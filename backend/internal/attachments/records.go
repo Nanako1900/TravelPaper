@@ -78,7 +78,7 @@ func visibility(owner string) string {
 	return "book"
 }
 
-func metadata(d core.Data) error {
+func displayInfo(d core.Data) error {
 	name := d.String("filename")
 	if !fields.Text(name, 200) || strings.ContainsAny(name, "/\\") || strings.IndexFunc(name, unicode.IsControl) >= 0 || name == "." || name == ".." {
 		return core.Invalid("filename")
@@ -88,6 +88,13 @@ func metadata(d core.Data) error {
 		if _, err := time.Parse(time.RFC3339Nano, ts); err != nil || len(ts) < 20 || len(ts) > 30 || strings.Contains(ts, ",") || ts[10] != 'T' || ts[13] != ':' || !strings.HasSuffix(ts, "Z") {
 			return core.Invalid("taken_at")
 		}
+	}
+	return nil
+}
+
+func metadata(d core.Data) error {
+	if err := displayInfo(d); err != nil {
+		return err
 	}
 	hash, err := hex.DecodeString(d.String("_digest"))
 	if err != nil || len(hash) != sha256.Size || hex.EncodeToString(hash) != d.String("_digest") || !fields.Integer(d["size"], 1, object.MaxFileBytes) {
