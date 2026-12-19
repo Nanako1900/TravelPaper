@@ -5,6 +5,7 @@ import { DaysIndexRedirect } from '@/layouts/DaysIndexRedirect'
 import { RootLayout, type RouteHandle } from '@/layouts/RootLayout'
 // The two first screens load with the app: 我的旅书 and a book's 今天.
 import { HomePage } from '@/pages/home/HomePage'
+import { NotFoundPage } from '@/pages/placeholder/NotFoundPage'
 import { PlaceholderPage, type PlaceholderName } from '@/pages/placeholder/PlaceholderPage'
 import { TodayPage } from '@/pages/today/TodayPage'
 import { PageLoading } from './PageLoading'
@@ -52,7 +53,7 @@ export const appRoutes: RouteObject[] = [
       { path: patterns.share, element: p('share', 5) },
       {
         path: patterns.book,
-        element: <BookLayout />,
+        element: <BookLayout notFound={<NotFoundPage />} />,
         children: [
           { index: true, element: <TodayPage /> },
           { path: 'days', element: <DaysIndexRedirect /> },
@@ -71,7 +72,7 @@ export const appRoutes: RouteObject[] = [
           { path: 'book', element: p('book', 5) },
         ],
       },
-      { path: '*', element: p('notFound', 0) },
+      { path: '*', element: <NotFoundPage /> },
     ],
   },
 ]

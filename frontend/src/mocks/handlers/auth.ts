@@ -1,7 +1,6 @@
 import { HttpResponse, http } from 'msw'
-import type { Attention } from '@/api/types'
+import { attentionFor } from '../attention'
 import { db } from '../db'
-import { SAMPLE } from '../fixtures/sampleTrip'
 import { api, apiError, auth, guardSession, guardWrite, latency, readBody } from '../http'
 import { scenario } from '../scenario'
 
@@ -15,18 +14,7 @@ export const authHandlers = [
     await latency()
     const blocked = guardSession()
     if (blocked) return blocked
-    const train = db.bookings.find((b) => b.id === SAMPLE.bookings.train)
-    const items: Attention[] = train
-      ? [
-          {
-            kind: 'booking_due',
-            target: { book_id: SAMPLE.bookId, type: 'booking', id: train.id },
-            subject: train.title,
-            date: train.due_date,
-            actor_member_id: null,
-          },
-        ]
-      : []
+    const items = attentionFor()
     return HttpResponse.json({ items, next_cursor: null })
   }),
 

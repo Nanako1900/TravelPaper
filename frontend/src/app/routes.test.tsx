@@ -6,10 +6,20 @@ import { renderApp } from '@/test/render'
 import { routes } from './paths'
 
 describe('routing', () => {
-  it('sends an unknown book back to 我的旅书', async () => {
-    const { router } = renderApp(routes.today('0195f000-0000-7000-8000-0000000fffff'))
+  it('shows the not-found page for an unknown book, with a way back to 我的旅书', async () => {
+    const { user, router } = renderApp(routes.today('0195f000-0000-7000-8000-0000000fffff'))
+    expect(await screen.findByRole('heading', { level: 1, name: '找不到这一页' })).toBeInTheDocument()
+    expect(screen.queryByRole('navigation', { name: '主导航' })).not.toBeInTheDocument()
+    await user.click(screen.getByRole('link', { name: '回到我的旅书' }))
     expect(await screen.findByRole('heading', { name: '我的旅书' })).toBeInTheDocument()
     expect(router.state.location.pathname).toBe('/')
+  })
+
+  it('shows the not-found page for an unknown address', async () => {
+    renderApp('/nothing/here')
+    expect(await screen.findByRole('heading', { level: 1, name: '找不到这一页' })).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: '回到我的旅书' })).toHaveAttribute('href', '/')
+    expect(screen.queryByText(/里程碑/)).not.toBeInTheDocument()
   })
 
   it('sends a logged-out visitor of a book back to the login entry', async () => {
