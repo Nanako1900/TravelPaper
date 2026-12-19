@@ -300,7 +300,7 @@
 | `DayDetail` | `GET /books/{book_id}/days/{date}` | `day`（`DaySummary`）、`items`、`legs`、`checks`（`DayCheck` 的数组） |
 | `DayCheck` | 单日的检查提示 | `kind`：`tight_connection`（上一项结束加路上的时间晚于下一项开始）、`long_transit`（当天路上合计超过 3 小时）、`late_return`（回住处很晚）；`item_id`（可空）；`minutes`（可空，超出或合计的分钟数） |
 | `InviteState` | `GET`、`PUT /books/{book_id}/invite` | `enabled`、`url`（关闭时为 `null`） |
-| `InviteCover` | `GET /invites/{token}` | `title`、`start_date`、`end_date`、`invited_by`（邀请人在书里的名字）、`unclaimed`（每个只带 `id`、`name`、`color`）、`my_book_id`（来的人已经登录并且已经是这本书的同行人时，是这本书的标识，否则为 `null`） |
+| `InviteCover` | `GET /invites/{token}` | `title`、`start_date`、`end_date`、`invited_by`（邀请人在书里的名字）、`members`（已经在书里的同行人，每个只带 `name`、`color`）、`unclaimed`（还没人认领的名字，每个只带 `id`、`name`、`color`）、`my_book_id`（来的人已经登录并且已经是这本书的同行人时，是这本书的标识，否则为 `null`） |
 | `AcceptInviteResult` | `POST /invites/{token}/accept` 的返回 | `book_id`、`member_id` |
 | `RevertResult` | 撤回的返回 | `change_set`（撤回产生的新改动组）、`results`：每条操作的 `op_id`、`outcome`（`reverted` 或 `skipped`）、`reason`（跳过时为 `changed_since`） |
 | `HeldResult` | AI 的写入被转为等确认时的 202 返回 | `change_set_id`、`status: "held"` |

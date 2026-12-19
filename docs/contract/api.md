@@ -65,7 +65,7 @@ AI 的写入被转为等确认时，返回 202，正文里有 `change_set_id` �
 | 方法 | 路径 | 作用 |
 |---|---|---|
 | GET | `/books` | 我的旅书 |
-| POST | `/books` | 开一本。可以同时带上同行人的名字 |
+| POST | `/books` | 开一本。可以用 `member_names`（字符串数组）同时带上同行人的名字。返回 201 和这本书 |
 | GET | `/books/{book_id}` | 这本书的概览：书、同行人、每天的摘要、几个计数、定稿信息 |
 | PATCH | `/books/{book_id}` | |
 | POST | `/books/{book_id}/archive`、`/unarchive` | |
@@ -85,7 +85,7 @@ AI 的写入被转为等确认时，返回 202，正文里有 `change_set_id` �
 | GET | `/books/{book_id}/invite` | 邀请链接的状态和地址 |
 | PUT | `/books/{book_id}/invite` | 打开、关闭、换一个新链接 |
 | GET | `/invites/{token}` | 不用登录。封面信息：标题、日期、谁邀请的、有哪些待认领的名字 |
-| POST | `/invites/{token}/accept` | 认领一个名字（带 `member_id`），或者用账号的名字加入（不带）。已经是同行人时直接返回这本书 |
+| POST | `/invites/{token}/accept` | 认领一个名字（带 `member_id`），或者用账号的名字加入（不带）。不带 `If-Match`。已经是同行人时直接返回这本书。要认领的名字刚被别人认领了，返回 422 `rule_violation`，`details.rule` 为 `member_already_claimed` |
 
 ### 行程（里程碑 1）
 
