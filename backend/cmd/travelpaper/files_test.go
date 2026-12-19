@@ -151,7 +151,8 @@ func TestMaintenanceCommitsPurgeBeforeReclaimAndReportsErrors(t *testing.T) {
 				t.Fatal("hid storage failure")
 			}
 			diagnostic.Failure(job.logger, "expire data", err)
-			if !strings.Contains(log.String(), "reclaim unused files") || !strings.Contains(log.String(), `"module":"attachments"`) || strings.Contains(log.String(), probe.key) {
+			if !strings.Contains(log.String(), "reclaim unused files") || !strings.Contains(log.String(), `"module":"attachments"`) ||
+				!strings.Contains(log.String(), `"reason":"permission denied"`) || strings.Contains(log.String(), probe.key) {
 				t.Fatal("cleanup diagnostics")
 			}
 			t.Log(log.String())

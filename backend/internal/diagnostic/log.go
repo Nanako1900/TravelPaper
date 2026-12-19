@@ -190,10 +190,14 @@ func reason(err error) string {
 		return "connection refused"
 	case errors.Is(err, syscall.EADDRINUSE):
 		return "address already in use"
-	case errors.Is(err, syscall.EACCES):
+	case errors.Is(err, fs.ErrPermission):
 		return "permission denied"
+	case errors.Is(err, fs.ErrExist):
+		return "file already exists"
 	case errors.Is(err, fs.ErrNotExist):
 		return "file not found"
+	case errors.Is(err, io.ErrUnexpectedEOF):
+		return "unexpected end of file"
 	case errors.Is(err, fs.ErrInvalid):
 		return "invalid argument"
 	case errors.As(err, &dns):
