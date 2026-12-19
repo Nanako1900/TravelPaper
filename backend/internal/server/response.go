@@ -113,7 +113,7 @@ func PublicError(err error) (int, core.Data) {
 // WriteError sends the same public error envelope as a JSON endpoint. Raw
 // handlers must call it before writing any response status or data.
 func WriteError(w http.ResponseWriter, req *http.Request, err error) {
-	status, p := PublicError(err)
+	status, p := classify(err)
 	if status == http.StatusInternalServerError {
 		diagnostic.Failure(Logger(req), "handle request", err)
 	}

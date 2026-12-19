@@ -6,13 +6,17 @@ import (
 	"net/http"
 
 	"github.com/Nanako1900/TravelPaper/backend/internal/account"
+	"github.com/Nanako1900/TravelPaper/backend/internal/book"
 	"github.com/Nanako1900/TravelPaper/backend/internal/books"
 	"github.com/Nanako1900/TravelPaper/backend/internal/changes"
 	"github.com/Nanako1900/TravelPaper/backend/internal/companions"
 	"github.com/Nanako1900/TravelPaper/backend/internal/config"
 	"github.com/Nanako1900/TravelPaper/backend/internal/core"
+	"github.com/Nanako1900/TravelPaper/backend/internal/history"
 	"github.com/Nanako1900/TravelPaper/backend/internal/identity"
+	"github.com/Nanako1900/TravelPaper/backend/internal/mcp"
 	"github.com/Nanako1900/TravelPaper/backend/internal/members"
+	"github.com/Nanako1900/TravelPaper/backend/internal/oauth"
 	"github.com/Nanako1900/TravelPaper/backend/internal/server"
 	"github.com/Nanako1900/TravelPaper/backend/internal/session"
 )
@@ -24,6 +28,8 @@ type API struct {
 	Login       identity.Flow
 	Development bool
 	Invites     companions.Service
+	Access      *mcp.Access
+	OAuth       *oauth.Server
 }
 
 // New wires the same domain commands into the application and HTTP tests.
@@ -38,7 +44,21 @@ func New(e *changes.Engine, sessions session.Reader, cfg config.Config) API {
 	i.Register(e)
 	registerItinerary(e)
 	registerLedger(e)
-	return API{Engine: e, Resolve: sessions.Resolve, Login: identity.Flow{Store: sessions, Provider: provider}, Development: cfg.AuthMode == "dev", Invites: i}
+	book.Register(e)
+	history.Register(e)
+	grant := &oauth.Server{Store: sessions, Engine: e, PublicURL: cfg.PublicURL, Development: cfg.AuthMode == "dev",
+		Session: func(r *http.Request) (core.Actor, string, error) {
+			if len(r.Header.Values("Authorization")) != 0 {
+				return core.Actor{}, "", &core.Error{Code: core.HumanOnly}
+			}
+			p, err := sessions.Resolve(r)
+			if err == nil && p.Actor.Via == core.Web {
+				renewSession(r)
+			}
+			return p.Actor, p.CSRF, err
+		},
+	}
+	return API{Engine: e, Access: mcp.NewAccess(sessions), OAuth: grant, Resolve: sessions.Resolve, Login: identity.Flow{Store: sessions, Provider: provider}, Development: cfg.AuthMode == "dev", Invites: i}
 }
 
 const bookPath = "/api/v1/books/{book_id}"
@@ -50,9 +70,20 @@ func (a API) Register(r *server.Routes) {
 	a.historyRoutes(r)
 	a.itineraryRoutes(r)
 	a.ledgerRoutes(r)
+	a.snapshotRoutes(r)
+	if a.OAuth != nil {
+		a.aiRoutes(r)
+	}
 }
 
 func (a API) principal(req *http.Request) (session.Principal, error) {
+	if len(req.Header.Values("Authorization")) != 0 {
+		if a.Access == nil {
+			return session.Principal{}, &core.Error{Code: core.Unauthenticated}
+		}
+		actor, err := a.Access.Authenticate(req)
+		return session.Principal{Actor: actor}, err
+	}
 	p, err := a.Resolve(req)
 	if err != nil {
 		return session.Principal{}, err
@@ -61,9 +92,7 @@ func (a API) principal(req *http.Request) (session.Principal, error) {
 		return session.Principal{}, &core.Error{Code: core.Unauthenticated}
 	}
 	if p.Actor.Via == core.Web {
-		if raw := cookieValue(req, session.Cookie); raw != "" {
-			server.SetCookie(req, sessionCookie(raw))
-		}
+		renewSession(req)
 	}
 	if req.Method != "GET" && req.Method != "HEAD" && p.Actor.Via == core.Web {
 		values := req.Header.Values("X-TP-CSRF")
@@ -101,4 +130,10 @@ func response(result changes.Result) server.Result {
 		headers.Set("X-Change-Set", result.GroupID)
 	}
 	return server.Result{Status: result.Status, Body: result.Body, Header: headers}
+}
+
+func renewSession(req *http.Request) {
+	if raw := cookieValue(req, session.Cookie); raw != "" {
+		server.SetCookie(req, sessionCookie(raw))
+	}
 }
