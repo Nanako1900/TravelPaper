@@ -203,6 +203,11 @@ func TestModuleRoutesDispatchByMethodAndConvertWrappedErrors(t *testing.T) {
 	if w.Code != 204 || w.Body.Len() != 0 || w.Header().Get("X-Change-Set") != "example" {
 		t.Fatalf("expected empty 204 with change set, got %d %v %v", w.Code, w.Body, w.Header())
 	}
+	w = request(s, "POST", "/example/abc")
+	checkJSON(t, w, 405, `{"error":{"code":"method_not_allowed","message":"method not allowed","details":{}}}`)
+	if got := w.Header().Get("Allow"); got != "DELETE, GET, HEAD, PATCH" {
+		t.Errorf("Allow = %q, want all registered methods and implicit HEAD", got)
+	}
 }
 
 func TestTimeoutsAndRequestLimits(t *testing.T) {

@@ -143,13 +143,14 @@ func TestFailureLogsNestedStepsAndLeafTypeWithoutFormattingCause(t *testing.T) {
 	cause := &privateCause{value: rand.Text()}
 	inner := &StepError{Step: "read migration", Migration: "0002_second.up.sql", Version: 2,
 		Err: &fs.PathError{Path: cause.value, Err: cause}}
-	outer := &StepError{Step: "run migrations", Err: fmt.Errorf("%s: %w", cause.value, inner)}
+	middle := &StepError{Step: "apply version", Err: fmt.Errorf("%s: %w", cause.value, inner)}
+	outer := &StepError{Step: "run migrations", Err: middle}
 	got := failureFields(t, "migrate up", errors.Join(outer, errors.New(cause.value)), cause.value)
 	if cause.called {
 		t.Error("formatted private cause")
 	}
 	for key, want := range map[string]any{
-		"step": "run migrations", "steps": []any{"run migrations", "read migration"},
+		"step": "run migrations", "steps": []any{"run migrations", "apply version", "read migration"},
 		"migration": "0002_second.up.sql", "version": float64(2),
 		"reason": "unexpected failure", "error_type": "*diagnostic.privateCause",
 	} {
