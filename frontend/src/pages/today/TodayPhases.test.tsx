@@ -13,6 +13,8 @@ const path = routes.today(SAMPLE.bookId)
 const LAST = 4
 
 const actions = () => screen.queryByRole('group', { name: '路上随手记' })
+/** The trip buttons load in their own chunk: wait for them. */
+const foundActions = () => screen.findByRole('group', { name: '路上随手记' })
 const region = (name: string) => screen.getByRole('region', { name })
 
 describe('今天 — the phase follows the date at the destination', () => {
@@ -54,7 +56,7 @@ describe('今天 — the phase follows the date at the destination', () => {
     expect(within(shown).getByText('河边食堂订位').closest('li')).toHaveTextContent('还没订')
     expect(within(shown).queryByText('河畔旅舍 2 晚')).not.toBeInTheDocument() // it is tonight's stay
 
-    expect(actions()).toBeInTheDocument()
+    expect(await foundActions()).toBeInTheDocument()
   })
 
   it("opens 记一笔 with today's date from the fixed buttons, on other book pages too", async () => {
@@ -78,7 +80,7 @@ describe('今天 — the phase follows the date at the destination', () => {
       const before = db.attachments.length
       const { user } = renderApp(path)
       await screen.findByRole('heading', { level: 1, name: '今天在雾川' })
-      await user.upload(within(actions() as HTMLElement).getByLabelText('拍一张'), pngFile('路边.png'))
+      await user.upload(within(await foundActions()).getByLabelText('拍一张'), pngFile('路边.png'))
       expect(await screen.findByText('放进待整理了')).toBeInTheDocument()
       const added = db.attachments.slice(before)
       expect(added).toHaveLength(1)
@@ -91,7 +93,7 @@ describe('今天 — the phase follows the date at the destination', () => {
       const before = db.attachments.length
       const { user } = renderApp(path)
       await screen.findByRole('heading', { level: 1, name: '今天在雾川' })
-      const input = within(actions() as HTMLElement).getByLabelText('拍一张')
+      const input = within(await foundActions()).getByLabelText('拍一张')
       fireEvent.change(input, { target: { files: [new File(['x'], '说明.txt', { type: 'text/plain' })] } })
       expect(await screen.findByRole('alert')).toHaveTextContent('说明.txt 不是图片或 PDF，传不了。')
       await user.click(screen.getByRole('button', { name: '不传 说明.txt 了' }))
@@ -119,7 +121,7 @@ describe('今天 — the phase follows the date at the destination', () => {
     expect(block).toHaveTextContent(/今天 .+ 回程。/)
     expect(block).toHaveTextContent('你带 2 样去办')
     expect(screen.getByRole('heading', { level: 1, name: '今天在星原' })).toBeInTheDocument()
-    expect(actions()).toBeInTheDocument()
+    expect(await foundActions()).toBeInTheDocument()
   })
 
   it('the day after is 回来后: what is left to settle and the trip book', async () => {

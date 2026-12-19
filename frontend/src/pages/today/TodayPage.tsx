@@ -1,6 +1,6 @@
+import { lazy, Suspense } from 'react'
 import { useBook } from '@/api/books'
 import { ErrorState } from '@/components/ui'
-import { BookCover } from '@/features/photos'
 import { useBookId } from '@/layouts/useBookId'
 import { bookToday } from '@/lib/phase'
 import { AfterTrip } from './AfterTrip'
@@ -14,6 +14,9 @@ import { OnTheRoad } from './OnTheRoad'
 import { TaxRefundPin } from './TaxRefundPin'
 import { TodayHeader } from './TodayHeader'
 import { TodaySkeleton } from './TodaySkeleton'
+
+// The cover and its upload sheet load after the page itself (they pull in the attachment code).
+const BookCover = lazy(() => import('@/features/photos').then((m) => ({ default: m.BookCover })))
 
 /**
  * /b/:bookId 今天. What it shows follows the three phases of a trip (product
@@ -41,7 +44,9 @@ export function TodayPage() {
   return (
     <>
       <TodayHeader book={book} members={members} />
-      <BookCover book={book} className="px-page pt-3" />
+      <Suspense fallback={null}>
+        <BookCover book={book} className="px-page pt-3" />
+      </Suspense>
       {phase === 'before' && (
         <>
           <Countdown book={book} days={days} people={people} />

@@ -1,7 +1,12 @@
-import { useState } from 'react'
+import { lazy, Suspense, useState } from 'react'
 import type { Book, Member } from '@/api/types'
 import { useExpenseActions } from '../useExpenseActions'
-import { ExpenseSheet, type SheetTarget } from './ExpenseSheet'
+import type { SheetTarget } from './ExpenseSheet'
+
+// The sheet and its form libraries load the first time someone opens it: the
+// 记一笔 button sits on every book page during the trip, so a static import
+// would put them in the entry chunk.
+const ExpenseSheet = lazy(() => import('./ExpenseSheet').then((m) => ({ default: m.ExpenseSheet })))
 
 let opened = 0
 
@@ -25,14 +30,16 @@ export function useExpenseSheet(book: Book | undefined, members: Member[]) {
   }
   const element =
     state && book ? (
-      <ExpenseSheet
-        key={state.key}
-        book={book}
-        members={members}
-        target={state.target}
-        actions={actions}
-        onClose={close}
-      />
+      <Suspense fallback={null}>
+        <ExpenseSheet
+          key={state.key}
+          book={book}
+          members={members}
+          target={state.target}
+          actions={actions}
+          onClose={close}
+        />
+      </Suspense>
     ) : null
   return { open, close, element, isOpen: state !== null, actions }
 }

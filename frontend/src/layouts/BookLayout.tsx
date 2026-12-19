@@ -1,14 +1,18 @@
-import type { ReactNode } from 'react'
+import { lazy, Suspense, type ReactNode } from 'react'
 import { Navigate, Outlet, useLocation } from 'react-router'
 import { useBook } from '@/api/books'
 import { routes } from '@/app/paths'
 import { Banner, BottomNav } from '@/components/ui'
 import { copy } from '@/copy'
 import { isApiError } from '@/api/errors'
-import { OnTheRoadActions } from '@/features/onTheRoad/OnTheRoadActions'
 import { isNoAccess } from '@/lib/errors'
 import { bookToday } from '@/lib/phase'
 import { useBookId } from './useBookId'
+
+// Only during the trip, with uploads and the 记一笔 sheet behind it: its own chunk.
+const OnTheRoadActions = lazy(() =>
+  import('@/features/onTheRoad/OnTheRoadActions').then((m) => ({ default: m.OnTheRoadActions })),
+)
 
 /**
  * Shell of every /b/:bookId page: loads the overview once (pages read the same
@@ -32,7 +36,11 @@ export function BookLayout({ notFound }: { notFound?: ReactNode }) {
       <main className={onTheRoad ? 'flex flex-1 flex-col pb-24' : 'flex flex-1 flex-col pb-7'}>
         <Outlet />
       </main>
-      {onTheRoad && <OnTheRoadActions book={data.book} members={data.members} />}
+      {onTheRoad && (
+        <Suspense fallback={null}>
+          <OnTheRoadActions book={data.book} members={data.members} />
+        </Suspense>
+      )}
       <BottomNav bookId={bookId} pathname={pathname} />
     </div>
   )
