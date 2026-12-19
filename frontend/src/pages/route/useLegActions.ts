@@ -9,6 +9,7 @@ import type { Leg } from '@/api/types'
 import { useUndoToast } from '@/components/ui'
 import { copy } from '@/copy'
 import { errorText, isConflict } from '@/lib/errors'
+import { revertMessage } from '@/pages/itinerary/revertOutcome'
 
 const t = copy.route.legEditor
 
@@ -33,7 +34,7 @@ export function useLegActions(bookId: string, onDone: () => void) {
       onUndo: changeSetId
         ? () =>
             revert.mutate(changeSetId, {
-              onSuccess: () => toast.show({ message: t.undone }),
+              onSuccess: (res) => toast.show({ message: revertMessage(res) }),
               onError: (err) => toast.show({ message: errorText(err) }),
             })
         : undefined,

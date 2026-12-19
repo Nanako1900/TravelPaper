@@ -3,7 +3,8 @@ import { http } from 'msw'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { routes } from '@/app/paths'
 import { formatDayLabel } from '@/lib/time'
-import { db } from '@/mocks/db'
+import { patchDay } from '@/api/days'
+import { db, daySummary } from '@/mocks/db'
 import { SAMPLE } from '@/mocks/fixtures/sampleTrip'
 import { apiError } from '@/mocks/http'
 import { server } from '@/mocks/server'
@@ -11,6 +12,7 @@ import { renderApp } from '@/test/render'
 import { dbItem, setViewport, startDate, timelineTitles, tripDay } from './testUtils'
 
 const dayPath = (n: number) => routes.day(SAMPLE.bookId, tripDay(n))
+const dayOf = (n: number) => daySummary(SAMPLE.bookId, tripDay(n))
 
 beforeEach(() => {
   vi.restoreAllMocks()
@@ -145,6 +147,23 @@ describe('ItineraryPage — the day head', () => {
     await user.click(screen.getByRole('button', { name: '撤回' }))
     expect(await screen.findByText('雾川 · 住 河畔旅舍')).toBeInTheDocument()
     server.events.removeAllListeners()
+  })
+
+  it('says so when the undo is skipped because the day changed since', async () => {
+    const { user } = renderApp(dayPath(0))
+    await screen.findByRole('heading', { level: 2, name: /到雾川/ })
+    await user.click(screen.getByRole('button', { name: '改这一天' }))
+    const sheet = await screen.findByRole('dialog', { name: '改这一天' })
+    const city = within(sheet).getByRole('textbox', { name: '城市' })
+    await user.clear(city)
+    await user.type(city, '雾川北')
+    await user.click(within(sheet).getByRole('button', { name: '保存' }))
+    await screen.findByText('雾川北 · 住 河畔旅舍')
+    // Someone edits the day again before 撤回 is pressed.
+    await patchDay(SAMPLE.bookId, { ...dayOf(0), version: 1 }, { city: '雾川东' })
+    await user.click(screen.getByRole('button', { name: '撤回' }))
+    expect(await screen.findByText('这期间有人又改过，没能撤回。')).toBeInTheDocument()
+    expect(daySummary(SAMPLE.bookId, startDate()).city).toBe('雾川东')
   })
 
   it('shows the other version on a day conflict', async () => {

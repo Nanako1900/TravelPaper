@@ -129,6 +129,25 @@ describe('ItineraryPage — add, delete, move', () => {
     expect(db.items.some((i) => i.title === '便利店买水')).toBe(false)
   })
 
+  it('places a new timed item by its time and an untimed one last', async () => {
+    const { user } = renderApp(dayPath(0))
+    await user.click(await screen.findByRole('button', { name: '加一项' }))
+    let sheet = await screen.findByRole('dialog', { name: '加一项' })
+    await user.type(within(sheet).getByRole('textbox', { name: '做什么' }), '放行李')
+    await user.click(within(sheet).getByRole('radio', { name: '具体时刻' }))
+    fireEvent.change(within(sheet).getByLabelText('时刻'), { target: { value: '16:00' } })
+    await user.click(within(sheet).getByRole('button', { name: '加上' }))
+    await waitFor(() => expect(timelineTitles()[2]).toContain('放行李'))
+
+    await user.click(screen.getByRole('button', { name: '加一项' }))
+    sheet = await screen.findByRole('dialog', { name: '加一项' })
+    await user.type(within(sheet).getByRole('textbox', { name: '做什么' }), '散步回去')
+    await user.click(within(sheet).getByRole('button', { name: '加上' }))
+    await waitFor(() => expect(timelineTitles().at(-1)).toContain('散步回去'))
+    // Change sets from the web carry no sentence (summary is null).
+    expect(db.changeSets[0]?.summary).toBeNull()
+  })
+
   it('deletes an item and brings it back with 撤回', async () => {
     const { user } = renderApp(dayPath(0))
     const sheet = await openItem(user, '老街散步')

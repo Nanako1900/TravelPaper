@@ -21,6 +21,7 @@ import { copy } from '@/copy'
 import { errorText, isConflict } from '@/lib/errors'
 import { formatDayLabel } from '@/lib/time'
 import { diffItem } from './itemForm'
+import { revertMessage } from './revertOutcome'
 
 const t = copy.itinerary
 
@@ -61,7 +62,7 @@ export function useItemActions(bookId: string, cb: Callbacks) {
       onUndo: changeSetId
         ? () =>
             revert.mutate(changeSetId, {
-              onSuccess: () => toast.show({ message: t.editor.undone }),
+              onSuccess: (res) => toast.show({ message: revertMessage(res) }),
               onError: (err) => toast.show({ message: errorText(err) }),
             })
         : undefined,

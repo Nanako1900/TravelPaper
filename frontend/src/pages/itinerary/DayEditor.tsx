@@ -12,6 +12,7 @@ import { copy } from '@/copy'
 import { errorText, isConflict } from '@/lib/errors'
 import { Field } from './formParts'
 import { inputClass } from './formStyles'
+import { revertMessage } from './revertOutcome'
 
 const t = copy.itinerary.dayEditor
 
@@ -54,7 +55,7 @@ export function DayEditor({ bookId, day, me, members, open, onClose }: Props) {
             onUndo: changeSetId
               ? () =>
                   revert.mutate(changeSetId, {
-                    onSuccess: () => toast.show({ message: copy.itinerary.editor.undone }),
+                    onSuccess: (res) => toast.show({ message: revertMessage(res) }),
                     onError: (err) => toast.show({ message: errorText(err) }),
                   })
               : undefined,
