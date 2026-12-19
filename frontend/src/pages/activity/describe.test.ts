@@ -107,3 +107,17 @@ describe('phrasing a change without an AI sentence', () => {
     expect(aiSummary({ ...cs, actor: actor({ via: 'mcp' }), summary: '排好了第 3 天' })).toBe('排好了第 3 天')
   })
 })
+
+describe('ledger changes in words', () => {
+  it('names transfers and rates', () => {
+    expect(phraseOp({ entity: 'transfer', title: null, action: 'create', fields: [] })).toBe('加了一条转账')
+    expect(
+      phraseOp({
+        entity: 'rate',
+        title: 'JPY',
+        action: 'update',
+        fields: [{ name: 'rate', before: '0.0485', after: '0.05' }],
+      }),
+    ).toBe('改了汇率「JPY」的数值')
+  })
+})

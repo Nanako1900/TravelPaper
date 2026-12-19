@@ -377,7 +377,8 @@ export interface FieldChange {
 }
 
 /** What a change touched, singular. */
-export type ChangeEntity = 'book' | 'member' | 'day' | 'item' | 'leg' | 'booking' | 'expense' | 'page' | 'attachment'
+export type ChangeEntity =
+  'book' | 'member' | 'day' | 'item' | 'leg' | 'booking' | 'expense' | 'transfer' | 'rate' | 'page' | 'attachment'
 
 export interface ChangeOp {
   id: Id

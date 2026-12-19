@@ -23,11 +23,8 @@ const KIND: Record<Collection, ChangeEntity> = {
   members: 'member',
   books: 'book',
   expenses: 'expense',
-  // ASSUMPTION: data-model.md ChangeOp.entity has no kind for transfers and
-  // rates, yet both are written through change sets. The mock names them
-  // plainly; the 动态 page words unknown kinds as "内容".
-  transfers: 'transfer' as ChangeEntity,
-  rates: 'rate' as ChangeEntity,
+  transfers: 'transfer',
+  rates: 'rate',
 }
 const TRASHABLE: Partial<Record<string, Collection>> = {
   item: 'items',
