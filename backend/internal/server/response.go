@@ -4,7 +4,9 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"regexp"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/Nanako1900/TravelPaper/backend/internal/core"
 	"github.com/Nanako1900/TravelPaper/backend/internal/diagnostic"
@@ -14,6 +16,7 @@ var (
 	errMethod      = errors.New("method not allowed")
 	errUnavailable = errors.New("service unavailable")
 	errTooLarge    = errors.New("request body too large")
+	ruleName       = regexp.MustCompile(`^[a-z][a-z0-9_]{0,99}$`)
 )
 
 type problem struct {
@@ -63,15 +66,44 @@ func publicDetails(domain *core.Error, details map[string]any) bool {
 	switch domain.Code {
 	case core.InvalidRequest:
 		details["fields"] = domain.Fields
-		return len(domain.Fields) > 0
+		return validFields(domain.Fields)
 	case core.VersionConflict:
-		details["current"] = domain.Current
-		return domain.Current != nil
+		// Check the actual wire value. A non-nil interface can encode as
+		// null, and a custom marshaler must not be called a second time.
+		raw, err := json.Marshal(domain.Current)
+		if err != nil || !versionedObject(raw) {
+			return false
+		}
+		details["current"] = json.RawMessage(raw)
 	case core.RuleViolation:
 		details["rule"] = domain.Rule
-		return domain.Rule != ""
+		return ruleName.MatchString(domain.Rule)
 	}
 	return true
+}
+
+func validFields(fields []string) bool {
+	if len(fields) == 0 || len(fields) > 128 {
+		return false
+	}
+	seen := make(map[string]bool, len(fields))
+	for _, field := range fields {
+		if seen[field] || field == "" || !utf8.ValidString(field) || utf8.RuneCountInString(field) > 128 {
+			return false
+		}
+		seen[field] = true
+	}
+	return true
+}
+
+func versionedObject(raw []byte) bool {
+	var fields map[string]json.RawMessage
+	if json.Unmarshal(raw, &fields) != nil {
+		return false
+	}
+	var version *int64
+	return json.Unmarshal(fields["version"], &version) == nil &&
+		version != nil && *version >= 0 && *version <= 999999999999999
 }
 
 func writeError(w http.ResponseWriter, req *http.Request, err error) {
