@@ -18,3 +18,21 @@ func (e *StepError) Error() string {
 }
 
 func (e *StepError) Unwrap() error { return e.Err }
+
+// Steps are visited from outermost to innermost. The most specific available
+// file and version identify the migration that failed.
+type stepContext struct {
+	steps     []string
+	migration string
+	version   int64
+}
+
+func (e *StepError) recordStep(c *stepContext) {
+	c.steps = append(c.steps, e.Step)
+	if e.Migration != "" {
+		c.migration = e.Migration
+	}
+	if e.Version != 0 {
+		c.version = e.Version
+	}
+}
