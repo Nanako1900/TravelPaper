@@ -82,7 +82,9 @@ func TestSnapshotAIMoveCountsBothDatesAndAttributesLatestRevision(t *testing.T) 
 	wantFields(t, v.call(t, v.owner, "getItem", path, "", 200).body, object{"title": "雾川", "date": "2026-12-01", "version": 4})
 	wantSnapshotEqual(t, v.site, v.peer, v.book, pre, "")
 	wantSnapshotDrift(t, v, [5]int{})
-	snapshotUndo(t, v.site, v.owner, v.book, restored, 1)
+	beforeRestore := rowsOf(t, v.call(t, v.peer, "listSnapshots", v.book+"?limit=1", "", 200).body, "items", 1)[0]
+	wantFields(t, beforeRestore, object{"kind": "auto_restore", "change_set_id": restored.body["change_set_id"]})
+	snapshotUndoWithPre(t, v.site, v.owner, v.book, restored, 1, textField(t, beforeRestore, "id"))
 	wantFields(t, v.call(t, v.peer, "getItem", path, "", 200).body, object{"title": "星原", "date": "2026-12-02", "version": 5})
 	wantSnapshotDrift(t, v, [5]int{1, 1})
 }

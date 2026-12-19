@@ -3,12 +3,44 @@
 package contract_test
 
 import (
+	"fmt"
 	"testing"
 )
 
 func (v *sdkVisit) holdEdits(t *testing.T) {
 	t.Helper()
 	v.edit(t, textField(t, v.grant(t), "id"), `{"hold_changes":true}`, 1)
+}
+
+func TestMCPHeldBookingKeepsItsOwnProjectionAfterIndependentRename(t *testing.T) {
+	v := visit(t)
+	v.holdEdits(t)
+	id := textField(t, v.call(t, v.owner, "createItem", v.book, itineraryItem, 201).body, "id")
+	group := v.held(t, "apply_changes", object{"book_id": v.book, "ops": []object{
+		{"tool": "update_item", "arguments": object{"item_id": id, "version": 1, "title": "星原"}},
+		{"tool": "upsert_booking", "arguments": object{"title": "雾川", "item_id": id}},
+	}})
+	path := v.book + "/" + group
+	pending := rowsOf(t, v.call(t, v.owner, "getChangeSet", path, "", 200).body, "ops", 3)
+	booking := textField(t, pending[1], "entity_id")
+	wantFields(t, rowsOf(t, pending[0], "fields", 1)[0], object{"name": "title", "before": "雾川", "after": "星原"})
+	wantFields(t, rowsOf(t, pending[2], "fields", 1)[0], object{"name": "booking_id", "before": nil, "after": booking})
+	confirmed := rowsOf(t, v.call(t, v.owner, "confirmChangeSet", path, "", 200).body, "ops", 3)
+	for i, part := range confirmed {
+		wantFields(t, part, object{"id": pending[i]["id"], "entity_id": pending[i]["entity_id"], "fields": pending[i]["fields"]})
+	}
+	pick := func(i int) reply {
+		t.Helper()
+		return v.call(t, v.peer, "revertChangeSet", path, fmt.Sprintf(`{"op_ids":[%q]}`, confirmed[i]["id"]), 200)
+	}
+	alone := pick(2)
+	wantFields(t, rowsOf(t, alone.body, "results", 1)[0], object{"outcome": "skipped", "op_id": confirmed[2]["id"], "reason": "changed_since"})
+	if alone.body["change_set"] != nil || alone.header.Get("X-Change-Set") != "" {
+		t.Fatal("projection-only undo wrote a version")
+	}
+	wantFields(t, v.call(t, v.peer, "getItem", v.book+"/"+id, "", 200).body, object{"title": "星原", "version": 3, "booking_id": booking})
+	wantFields(t, rowsOf(t, pick(1).body, "results", 1)[0], object{"outcome": "reverted"})
+	wantFields(t, v.call(t, v.peer, "getItem", v.book+"/"+id, "", 200).body, object{"title": "星原", "version": 4, "booking_id": nil})
 }
 
 func TestMCPHeldRemovalSkipsItsLegAndBookingTogetherButAppliesIndependentEdit(t *testing.T) {

@@ -133,6 +133,11 @@ func (ed *Editor) applyLinkedCommand(ops []state.Operation, blocked map[core.Key
 	if len(ops) < 2 || ops[0].ID != ops[0].CommandID {
 		return false, fs.ErrInvalid
 	}
+	// Match ApplyChanges' per-command link projection. An earlier edit
+	// of this same item must not absorb the new booking_id field.
+	if err := ed.refreshLinks(); err != nil {
+		return false, err
+	}
 	for _, op := range ops {
 		if op.Reverses != "" || op.Restoring || op.After.Kind == "snapshot" {
 			return false, fs.ErrInvalid
@@ -155,6 +160,10 @@ func (ed *Editor) applyLinkedCommand(ops []state.Operation, blocked map[core.Key
 			return false, err
 		}
 	}
+	if err := trial.refreshLinks(); err != nil {
+		return false, err
+	}
+	ed.linkedThrough = trial.linkedThrough
 	ed.image.Records, ed.image.Trash = image.Records, image.Trash
 	ed.group.Ops, *ed.delta = group.Ops, delta
 	return true, nil
