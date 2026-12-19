@@ -172,7 +172,9 @@ describe('出境前先办退税', () => {
     expect(block).toHaveTextContent(/今天 .+ 回程。/)
     expect(block).toHaveTextContent('你带 2 样去办')
     expect(block).toHaveTextContent('雾川药妆的小物、雾川百货的外套')
-    expect(block).toHaveTextContent('预计退 JP¥2,420')
+    // The drugstore purchase is still below the shop-day threshold: not counted as certain.
+    expect(block).toHaveTextContent('预计退 JP¥2,000')
+    expect(block).toHaveTextContent('还没到门槛的，凑够了才退 JP¥420')
     expect(block).toHaveTextContent('在托运行李之前办')
   })
 

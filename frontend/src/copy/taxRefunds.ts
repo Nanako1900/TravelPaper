@@ -20,6 +20,7 @@ export const taxRefunds = {
     tomorrow: (date: string) => `明天 ${date} 回程。`,
     bring: (name: string, n: number) => `${name}带 ${n} 样去办`,
     expect: '预计退 ',
+    ifQualifies: '还没到门槛的，凑够了才退 ',
     reminder: '东西要带在身上，在托运行李之前办。办完逐条点"海关已确认"。',
   },
   group: {

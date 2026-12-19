@@ -14,6 +14,7 @@ import {
 import type { StoredRate, StoredTransfer } from '../fixtures/sampleLedger'
 import { api, apiError, guardBook, guardSession, guardVersion, guardWrite, latency, readBody, written } from '../http'
 import { newId } from '../ids'
+import { expensesCsv } from '../ledgerCsv'
 import {
   balanceSummary,
   bookExpenses,
@@ -75,6 +76,8 @@ function matches(e: Expense, q: URLSearchParams, everyone: string[]): boolean {
   return true
 }
 
+const EXPENSE_PAGE_DEFAULT = 50
+
 const newestFirst = (a: Expense, b: Expense) =>
   a.date === b.date ? b.created_at.localeCompare(a.created_at) : b.date.localeCompare(a.date)
 
@@ -86,11 +89,29 @@ const expenseHandlers = [
     const everyone = bookMembers(r.book.id)
       .filter((m) => m.status === 'active')
       .map((m) => m.id)
-    const items = bookExpenses(r.book.id)
+    const all = bookExpenses(r.book.id)
       .filter((e) => canSee(e, r.book.me) && matches(e, q, everyone))
       .sort(newestFirst)
-      .map((e) => viewExpense(e, r.book))
-    return HttpResponse.json({ items, next_cursor: null })
+    // Pages of `limit` (default 50); the cursor is the last id of the previous page.
+    const limit = Math.min(Math.max(Number(q.get('limit')) || EXPENSE_PAGE_DEFAULT, 1), 200)
+    const cursor = q.get('cursor')
+    const start = cursor ? all.findIndex((e) => e.id === cursor) + 1 : 0
+    const page = all.slice(start, start + limit)
+    const more = start + limit < all.length
+    const items = page.map((e) => viewExpense(e, r.book))
+    return HttpResponse.json({ items, next_cursor: more ? (page.at(-1)?.id ?? null) : null })
+  }),
+
+  http.get(api('/books/:bookId/expenses.csv'), async ({ params }) => {
+    const r = await readable(params.bookId)
+    if ('error' in r) return r.error
+    const csv = expensesCsv(r.book, bookMembers(r.book.id))
+    return new HttpResponse(csv, {
+      headers: {
+        'Content-Type': 'text/csv; charset=utf-8',
+        'Content-Disposition': 'attachment; filename="expenses.csv"',
+      },
+    })
   }),
 
   http.get(api('/books/:bookId/expenses/:expenseId'), async ({ params }) => {
