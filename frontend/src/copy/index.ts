@@ -8,9 +8,11 @@ import { bookings } from './bookings'
 import { common, nav, phase } from './common'
 import { errorCopy, errorMessages } from './errors'
 import { home } from './home'
+import { itinerary } from './itinerary'
 import { join } from './join'
 import { newBook } from './newBook'
 import { placeholder } from './placeholder'
+import { route } from './route'
 import { today } from './today'
 import { ui } from './ui'
 
@@ -24,6 +26,8 @@ export const copy = {
   home,
   today,
   placeholder,
+  itinerary,
+  route,
   bookings,
   activity,
   newBook,

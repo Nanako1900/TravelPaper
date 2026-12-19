@@ -5,10 +5,12 @@ import { RootLayout } from '@/layouts/RootLayout'
 import { ActivityPage } from '@/pages/activity/ActivityPage'
 import { BookingsPage } from '@/pages/bookings/BookingsPage'
 import { HomePage } from '@/pages/home/HomePage'
+import { ItineraryPage } from '@/pages/itinerary/ItineraryPage'
 import { ClaimPage } from '@/pages/join/ClaimPage'
 import { JoinPage } from '@/pages/join/JoinPage'
 import { NewBookPage } from '@/pages/new-book/NewBookPage'
 import { PlaceholderPage, type PlaceholderName } from '@/pages/placeholder/PlaceholderPage'
+import { RoutePage } from '@/pages/route/RoutePage'
 import { TodayPage } from '@/pages/today/TodayPage'
 import { patterns } from './paths'
 
@@ -34,8 +36,8 @@ export const appRoutes: RouteObject[] = [
         children: [
           { index: true, element: <TodayPage /> },
           { path: 'days', element: <DaysIndexRedirect /> },
-          { path: 'days/:date', element: p('day', 1) },
-          { path: 'days/:date/route', element: p('route', 1) },
+          { path: 'days/:date', element: <ItineraryPage /> },
+          { path: 'days/:date/route', element: <RoutePage /> },
           { path: 'bookings', element: <BookingsPage /> },
           { path: 'activity', element: <ActivityPage /> },
           { path: 'ledger', element: p('ledger', 2) },
