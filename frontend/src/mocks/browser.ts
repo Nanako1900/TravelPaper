@@ -1,4 +1,5 @@
 import { FetchInterceptor } from '@mswjs/interceptors/fetch'
+import { XMLHttpRequestInterceptor } from '@mswjs/interceptors/XMLHttpRequest'
 import { setupWorker } from 'msw/browser'
 import { defineNetwork, InterceptorSource } from 'msw/experimental'
 import { handlers } from './handlers'
@@ -17,7 +18,7 @@ export async function startMockWorker(): Promise<void> {
     await setupWorker(...handlers).start({ onUnhandledFrame: 'bypass', quiet: true })
   } catch {
     const network = defineNetwork({
-      sources: [new InterceptorSource({ interceptors: [new FetchInterceptor()] })],
+      sources: [new InterceptorSource({ interceptors: [new FetchInterceptor(), new XMLHttpRequestInterceptor()] })],
       handlers,
       onUnhandledFrame: 'bypass',
     })

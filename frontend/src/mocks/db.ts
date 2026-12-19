@@ -5,6 +5,7 @@
  */
 import type {
   Actor,
+  Attachment,
   Book,
   BookListEntry,
   BookOverview,
@@ -20,13 +21,15 @@ import type {
   Snapshot,
 } from '@/api/types'
 import { daysBetween, dateRange, todayIn } from '@/lib/time'
+import { buildSampleAttachments, type StoredFile } from './fixtures/sampleAttachments'
 import { CHANGE_OP_SEEDS, type StoredChangeSet } from './fixtures/sampleChanges'
 import { buildSampleLedger, type StoredRate, type StoredTransfer } from './fixtures/sampleLedger'
 import { buildSampleTrip, SAMPLE, TIMEZONE } from './fixtures/sampleTrip'
 import { newId, resetIds } from './ids'
 
-export type Collection = 'items' | 'legs' | 'bookings' | 'members' | 'books' | 'expenses' | 'transfers' | 'rates'
-export type Entity = Item | Leg | Booking | Member | Book | Expense | StoredTransfer | StoredRate
+export type Collection =
+  'items' | 'legs' | 'bookings' | 'members' | 'books' | 'expenses' | 'transfers' | 'rates' | 'attachments'
+export type Entity = Item | Leg | Booking | Member | Book | Expense | StoredTransfer | StoredRate | Attachment
 
 /**
  * One operation of a change set, as written: what it did and both sides.
@@ -81,7 +84,10 @@ export interface MockDb {
   snapshots: Snapshot[]
   trash: TrashRecord[]
   invite: Map<string, { enabled: boolean; token: string }>
-  inboxCount: number
+  /** Milestone 4: attachments (privacy and `visibility` are applied on read, mocks/attachments.ts). */
+  attachments: Attachment[]
+  /** Attachment id → its bytes. Uploads are kept in memory. */
+  files: Map<string, StoredFile>
   /** Booking ids whose next claim races with another member (once). */
   raceOnce: Set<string>
 }
@@ -131,6 +137,7 @@ function seed(now: Date): MockDb {
     if (booking) booking.expense_id = e.id
   }
   const created = trip.members[0]?.created_at ?? now.toISOString()
+  const attachments = buildSampleAttachments(trip.startDate, now)
   const book: Book = {
     id: SAMPLE.bookId,
     book_id: SAMPLE.bookId,
@@ -181,10 +188,12 @@ function seed(now: Date): MockDb {
     snapshots: trip.snapshots,
     trash: [],
     invite: new Map([[book.id, { enabled: true, token: SAMPLE.inviteToken }]]),
-    inboxCount: 2,
+    attachments: attachments.attachments,
+    files: attachments.files,
     raceOnce: new Set([SAMPLE.raceBookingId]),
   }
   installHistory(db)
+  syncAttachmentIds(db)
   return db
 }
 
@@ -269,7 +278,7 @@ export function daySummary(bookId: string, date: string): DaySummary {
     stay_title: stay?.place?.name ?? stay?.title ?? null,
     item_count: db.items.filter((i) => i.book_id === bookId && i.date === date).length,
     drift: meta?.drift ?? 0,
-    photo_id: meta?.photo_id ?? null,
+    photo_id: meta?.photo_id ?? dayPhotoId(bookId, date),
   }
 }
 
@@ -297,7 +306,9 @@ export function overview(book: Book): BookOverview {
     members: bookMembers(book.id),
     days: dateRange(book.start_date, book.end_date).map((d) => daySummary(book.id, d)),
     counts: {
-      inbox: book.id === SAMPLE.bookId ? db.inboxCount : 0,
+      inbox: db.attachments.filter(
+        (a) => a.book_id === book.id && a.role === 'inbox' && a.uploaded_by_member_id === book.me,
+      ).length,
       bookings_todo: bookings.filter((b) => b.status === 'todo').length,
       bookings_total: bookings.length,
     },
@@ -341,6 +352,7 @@ function webActor(bookId: string): Actor {
 /** Apply writes as one change set (or join an existing one) and return its id. */
 export function commit(bookId: string, ops: OpRecord[], options: CommitOptions = {}): string {
   for (const op of ops) put(op.collection, op.id, op.after)
+  syncAttachmentIds(db)
   const { join = null, summary = null, actor = webActor(bookId) } = options
   const existing = join ? db.changeSets.find((c) => c.id === join && c.book_id === bookId) : undefined
   if (existing) {
@@ -381,4 +393,35 @@ export function moveToTrash(name: Collection, value: Entity, by: string | null):
 
 export function takeFromTrash(name: Collection, id: string): void {
   db.trash = db.trash.filter((t) => !(t.entity === name && t.value.id === id))
+}
+
+// --- milestone 4: attachments on other entities ----------------------------------
+
+/** A day's 配图 is the newest photo filed on that date (Day.photo_id). */
+function dayPhotoId(bookId: string, date: string): string | null {
+  const photos = db.attachments.filter(
+    (a) => a.book_id === bookId && a.role === 'photo' && a.target?.type === 'day' && a.target.id === date,
+  )
+  return photos.sort((a, b) => b.created_at.localeCompare(a.created_at))[0]?.id ?? null
+}
+
+/**
+ * Keep the computed `attachment_ids` of items and expenses in step with the
+ * attachments filed on them. Replaces the entity object only when it changes,
+ * so change-set records keep their own copies.
+ */
+function syncAttachmentIds(state: MockDb): void {
+  const on = (type: 'item' | 'expense', id: string) =>
+    state.attachments
+      .filter((a) => a.target?.type === type && a.target.id === id && a.role !== 'photo')
+      .map((a) => a.id)
+  const same = (a: string[], b: string[]) => a.length === b.length && a.every((x, i) => x === b[i])
+  state.items.forEach((it, i) => {
+    const ids = on('item', it.id)
+    if (!same(ids, it.attachment_ids)) state.items[i] = { ...it, attachment_ids: ids }
+  })
+  state.expenses.forEach((e, i) => {
+    const ids = on('expense', e.id)
+    if (!same(ids, e.attachment_ids)) state.expenses[i] = { ...e, attachment_ids: ids }
+  })
 }

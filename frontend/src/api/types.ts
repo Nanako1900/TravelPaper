@@ -340,8 +340,16 @@ export interface Attachment extends Versioned {
   taken_at: Timestamp | null
   uploaded_by_member_id: Id
   visibility: 'book' | 'private'
+  /** For `day` the id is the date (`YYYY-MM-DD`); for `book` it is the book id. */
   target: { type: AttachmentTargetType; id: Id } | null
-  photo: { source_name: string; source_url: string | null; origin: 'external' | 'own' | 'ai_generated' } | null
+  photo: {
+    source_name: string
+    source_url: string | null
+    origin: 'external' | 'own' | 'ai_generated'
+    /** Milestone 4: who took or made it, and under what licence; both optional. */
+    author: string | null
+    license: string | null
+  } | null
   /** computed */
   urls: { content: string; thumb: string }
 }

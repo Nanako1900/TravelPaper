@@ -12,6 +12,7 @@ export const errorMessages: Record<ApiErrorCode, string> = {
   book_archived: '这本书已归档，只能看，不能改。',
   rule_violation: '这样改不符合规则，看一下金额和人数。',
   rate_limited: '操作太快了，等一会儿再试。',
+  payload_too_large: '文件太大了，单个不能超过 20 MB。',
   internal: '服务器出了点问题，过一会儿再试。',
   network: '连不上服务器，看看网络再试。',
   unknown: '出了点问题，再试一次。',

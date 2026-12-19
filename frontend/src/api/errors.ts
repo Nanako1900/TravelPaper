@@ -9,6 +9,7 @@ export const API_ERROR_CODES = [
   'needs_second_approval',
   'book_archived',
   'rule_violation',
+  'payload_too_large',
   'rate_limited',
   'internal',
 ] as const

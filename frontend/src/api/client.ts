@@ -133,3 +133,16 @@ export function authRequest<T>(path: string, opts: RequestOptions = {}): Promise
 export async function getJson<T>(path: string, opts: Omit<RequestOptions, 'method' | 'body'> = {}): Promise<T> {
   return (await request<T>(path, opts)).data
 }
+
+// --- For transports that cannot use `request` --------------------------------
+// Milestone 4: multipart uploads (with progress) and file bytes.
+
+/** The session's CSRF token for a non-GET request made outside `request`. */
+export function sessionCsrfToken(): Promise<string | null> {
+  return ensureCsrfToken()
+}
+
+/** Absolute URL of `/api/v1{path}`. */
+export function apiUrl(path: string, query?: RequestOptions['query']): string {
+  return buildUrl(path, query, API_BASE)
+}
