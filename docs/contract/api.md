@@ -1,19 +1,19 @@
 # 接口约定与清单
 
-> **状态**：v0.1（2026-12-19）。本文定约定和接口清单。完整的请求和返回结构写在 `openapi.yaml` 里，由后端在 B0 落地，之后以它为准。
+> **状态**：v0.2（2026-12-19）。v0.2 写明了登录接口的位置、动作型请求的并发规则、冲突和撤回的返回。本文定约定和接口清单。完整的请求和返回结构写在 `openapi.yaml` 里，由后端在 B0 落地，之后以它为准。
 > 字段定义见 [data-model.md](data-model.md)。
 
 ## 约定
 
 | 事项 | 约定 |
 |---|---|
-| 基础路径 | `/api/v1` |
+| 基础路径 | `/api/v1`。例外：`/auth/*`、`/oauth/*`、`/mcp`、`/.well-known/*` 在根路径 |
 | 格式 | JSON，`snake_case`。上传用 `multipart/form-data` |
-| 网页鉴权 | 会话 cookie。所有非 `GET` 请求必须带 `X-TP-CSRF` 头，值来自 `GET /me` 返回的 `csrf_token` |
+| 网页鉴权 | 会话 cookie。所有非 `GET` 请求必须带 `X-TP-CSRF` 头，值来自 `GET /me` 返回的 `csrf_token`。唯一的例外是 `POST /auth/dev-login`，这时还没有会话 |
 | AI 和脚本鉴权 | `Authorization: Bearer <令牌>`，令牌绑定在一个 AI 连接上 |
 | 列表 | `{"items": [...], "next_cursor": "..."}`。没有下一页时 `next_cursor` 为 `null` |
 | 局部修改 | `PATCH` 用 JSON Merge Patch：不写的字段不变，写 `null` 表示清空 |
-| 并发 | `PATCH` 和 `DELETE` 必须带 `If-Match: "<version>"`。版本不对返回 409 |
+| 并发 | 凡是修改已有实体的请求都必须带 `If-Match: "<version>"`：`PATCH`、`DELETE`，以及动作型的 `POST`（认领、放弃认领、标为已订、移动、归档等）。版本不对返回 409 |
 | 改动组 | 每个写入的返回带 `X-Change-Set` 头，值是所在改动组的标识。请求里带同名的头，可以把多次写入归到一组 |
 | 幂等 | `POST` 可以带 `Idempotency-Key`，24 小时内重复提交返回第一次的结果 |
 | 时间 | 见 [技术方案 §4.8](../architecture.md) |
@@ -34,7 +34,7 @@
 | 403 | `forbidden` | 不是这本书的同行人，或 AI 连接的范围不够 |
 | 403 | `human_only` | 这件事只能本人在网页上做 |
 | 404 | `not_found` | 不存在，或者无权知道它存在 |
-| 409 | `version_conflict` | 版本不对。`details.current` 是最新内容 |
+| 409 | `version_conflict` | 版本不对。`details.current` 是最新内容，其中的 `updated_by_member_id` 说明是谁刚改过 |
 | 409 | `needs_second_approval` | 需要另一位同行人同意 |
 | 409 | `book_archived` | 书已归档，只读 |
 | 422 | `rule_violation` | 违反业务规则，例如分摊金额合计不等于总额。`details.rule` 说明是哪一条 |
@@ -48,6 +48,8 @@ AI 的写入被转为等确认时，返回 202，正文里有 `change_set_id` �
 标了里程碑的，表示在那个里程碑交付。B0 的 `openapi.yaml` 要把里程碑 1 的接口写全，其余的先列出路径。
 
 ### 登录与我（里程碑 1）
+
+`/auth` 开头的四个接口在根路径，其余在 `/api/v1` 下。
 
 | 方法 | 路径 | 作用 |
 |---|---|---|
@@ -83,7 +85,7 @@ AI 的写入被转为等确认时，返回 202，正文里有 `change_set_id` �
 | GET | `/books/{book_id}/invite` | 邀请链接的状态和地址 |
 | PUT | `/books/{book_id}/invite` | 打开、关闭、换一个新链接 |
 | GET | `/invites/{token}` | 不用登录。封面信息：标题、日期、谁邀请的、有哪些待认领的名字 |
-| POST | `/invites/{token}/accept` | 认领一个名字，或者用账号的名字加入 |
+| POST | `/invites/{token}/accept` | 认领一个名字（带 `member_id`），或者用账号的名字加入（不带）。已经是同行人时直接返回这本书 |
 
 ### 行程（里程碑 1）
 
@@ -107,7 +109,7 @@ AI 的写入被转为等确认时，返回 202，正文里有 `change_set_id` �
 |---|---|---|
 | GET | `/books/{book_id}/changes` | 改动组列表，新的在前 |
 | GET | `/books/{book_id}/changes/{change_set_id}` | 一组改动的每一条 |
-| POST | `/books/{book_id}/changes/{change_set_id}/revert` | 整组撤回，或者用 `op_ids` 只撤其中几条 |
+| POST | `/books/{book_id}/changes/{change_set_id}/revert` | 整组撤回，或者用 `op_ids` 只撤其中几条。返回逐条的结果，被跳过的写明原因 |
 | POST | `/books/{book_id}/changes/{change_set_id}/confirm`、`/discard` | 让等确认的一组生效，或者丢弃。只能本人 |
 | GET | `/books/{book_id}/trash` | |
 | POST | `/books/{book_id}/trash/{entity}/{id}/restore` | |
