@@ -109,3 +109,66 @@ func TestRevertAndRedoKeepIntermediateBookingLinks(t *testing.T) {
 		wantFields(t, s.call(t, a, "getItem", id+"/"+second, "", 200).body, object{"booking_id": current, "version": 3 + i})
 	}
 }
+
+func TestBookingRenameCannotBecomeTheSourceOfAReassignment(t *testing.T) {
+	s, a, id, _ := newItinerary(t)
+	makeItem := func() string { return textField(t, s.call(t, a, "createItem", id, itineraryItem, 201).body, "id") }
+	first, second := makeItem(), makeItem()
+	created := s.call(t, a, "createBooking", id, fmt.Sprintf(`{"title":"星原","item_id":%q}`, first), 201)
+	bid := textField(t, created.body, "id")
+	path := id + "/" + bid
+	renamed := s.call(t, a, "patchBooking", path, `{"title":"雾川"}`, 200, "If-Match", `"1"`)
+	group := renamed.header.Get("X-Change-Set")
+	s.call(t, a, "patchBooking", path, fmt.Sprintf(`{"item_id":%q}`, second), 200, "If-Match", `"2"`, "X-Change-Set", group)
+	pick := func(one, two object) string { return fmt.Sprintf(`{"op_ids":[%q,%q]}`, one["id"], two["id"]) }
+	ops := rowsOf(t, itineraryChange(t, s, a, id, renamed), "ops", 4)
+	undo := s.call(t, a, "revertChangeSet", id+"/"+group, pick(ops[0], ops[1]), 200)
+	current := s.call(t, a, "getItem", id+"/"+first, "", 200).body
+	wantFields(t, current, object{"booking_id": bid, "version": 4})
+	inverse := rowsOf(t, obj(t, undo.body["change_set"]), "ops", 4)
+	wantFields(t, inverse[1], object{"entity_id": bid})
+	wantFields(t, rowsOf(t, inverse[1], "fields", 1)[0], object{"name": "title"})
+	wantFields(t, inverse[3], object{"entity_id": first})
+	partial := s.call(t, a, "revertChangeSet", id+"/"+undo.header.Get("X-Change-Set"), pick(inverse[1], inverse[3]), 200)
+	results := rowsOf(t, partial.body, "results", 2)
+	wantFields(t, results[0], object{"outcome": "reverted"})
+	wantFields(t, results[1], object{"outcome": "skipped", "reason": "changed_since"})
+	wantFields(t, s.call(t, a, "getItem", id+"/"+first, "", 200).body, current)
+	wantFields(t, rowsOf(t, s.call(t, a, "listBookings", id, "", 200).body, "items", 1)[0], object{"item_id": first, "title": "雾川", "version": 6})
+}
+
+func TestTwoBookingsOnOneItemHaveIndependentInverseFields(t *testing.T) {
+	s, a, id, _ := newItinerary(t)
+	item := textField(t, s.call(t, a, "createItem", id, itineraryItem, 201).body, "id")
+	in := fmt.Sprintf(`{"title":"星原","item_id":%q}`, item)
+	p := textField(t, s.call(t, a, "createBooking", id, in, 201).body, "id")
+	detached := s.call(t, a, "patchBooking", id+"/"+p, `{"item_id":null}`, 200, "If-Match", `"1"`)
+	group := detached.header.Get("X-Change-Set")
+	q := textField(t, s.call(t, a, "createBooking", id, in, 201, "X-Change-Set", group).body, "id")
+	pick := func(one, two object) string { return fmt.Sprintf(`{"op_ids":[%q,%q]}`, one["id"], two["id"]) }
+	ops := rowsOf(t, itineraryChange(t, s, a, id, detached), "ops", 4)
+	undo := s.call(t, a, "revertChangeSet", id+"/"+group, pick(ops[0], ops[2]), 200)
+	inverse := rowsOf(t, obj(t, undo.body["change_set"]), "ops", 4)
+	wantFields(t, rowsOf(t, inverse[2], "fields", 1)[0], object{"name": "booking_id", "before": q, "after": nil})
+	wantFields(t, rowsOf(t, inverse[3], "fields", 1)[0], object{"name": "booking_id", "before": nil, "after": p})
+	partial := s.call(t, a, "revertChangeSet", id+"/"+undo.header.Get("X-Change-Set"), pick(inverse[1], inverse[3]), 200)
+	wantFields(t, rowsOf(t, rowsOf(t, obj(t, partial.body["change_set"]), "ops", 2)[1], "fields", 1)[0], object{"name": "booking_id", "before": p, "after": nil})
+	wantFields(t, s.call(t, a, "getItem", id+"/"+item, "", 200).body, object{"booking_id": nil, "needs_booking": false})
+}
+
+func TestIndependentItemRenameBetweenLinkEditsKeepsItsOwnDiff(t *testing.T) {
+	s, a, id, _ := newItinerary(t)
+	item := textField(t, s.call(t, a, "createItem", id, itineraryItem, 201).body, "id")
+	in := fmt.Sprintf(`{"title":"星原","item_id":%q}`, item)
+	created := s.call(t, a, "createBooking", id, in, 201)
+	bookingID := textField(t, created.body, "id")
+	group := created.header.Get("X-Change-Set")
+	s.call(t, a, "patchItem", id+"/"+item, `{"title":"示例之旅"}`, 200, "If-Match", `"2"`, "X-Change-Set", group)
+	s.call(t, a, "patchBooking", id+"/"+bookingID, `{"item_id":null}`, 200, "If-Match", `"1"`, "X-Change-Set", group)
+	undo := s.call(t, a, "revertChangeSet", id+"/"+group, "", 200)
+	inverse := rowsOf(t, obj(t, undo.body["change_set"]), "ops", 5)
+	wantFields(t, rowsOf(t, inverse[1], "fields", 1)[0], object{"name": "booking_id", "before": nil, "after": bookingID})
+	wantFields(t, rowsOf(t, inverse[2], "fields", 1)[0], object{"name": "title", "before": "示例之旅", "after": "雾川"})
+	wantFields(t, rowsOf(t, inverse[4], "fields", 1)[0], object{"name": "booking_id", "before": bookingID, "after": nil})
+	wantFields(t, s.call(t, a, "getItem", id+"/"+item, "", 200).body, object{"booking_id": nil, "title": "雾川", "version": 7})
+}

@@ -60,8 +60,9 @@ type View struct {
 // Editor can submit versioned intents but cannot execute SQL or commit.
 type Editor struct {
 	*View
-	group *state.Group
-	delta *state.Delta
+	group         *state.Group
+	delta         *state.Delta
+	linkedThrough int
 }
 
 // Handler is installed by a domain module at startup.

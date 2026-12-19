@@ -1,8 +1,6 @@
 package changes
 
 import (
-	"slices"
-
 	"github.com/Nanako1900/TravelPaper/backend/internal/core"
 )
 
@@ -22,51 +20,37 @@ func (l link) endpoint(r *core.Record) string {
 	return r.Data.String(l.field)
 }
 
-type relationChange struct {
-	before, after any
-	source        string
-}
-
-// Fold the actual operations, including replays. When an item and booking
-// are saved together the existing item operation already advanced its
-// version. Reuse it, leaving its normal editable-field diff intact.
+// Process each actual change in order. Two bookings may successively
+// own the same item. Collapsing both edges to their net effect would make
+// it impossible to undo only the second one.
 func (ed *Editor) refreshLinks() error {
 	for _, l := range ed.engine.links {
-		touched := map[string]int{}
-		links := map[string]relationChange{}
-		var ids []string
-		change := func(id string, from, to any, source string) {
-			if id == "" {
-				return
-			}
-			d, seen := links[id]
-			if !seen {
-				ids = append(ids, id)
-				d.before = from
-			}
-			d.after, d.source = to, source
-			links[id] = d
-		}
-		for i, op := range ed.delta.Ops {
-			switch op.After.Kind {
-			case l.target:
-				touched[op.After.ID] = i
-			case l.source:
-				before, after := l.endpoint(op.Before), l.endpoint(&op.After)
-				change(before, op.After.ID, nil, op.ID)
-				change(after, nil, op.After.ID, op.ID)
-			}
-		}
-		for _, id := range ids {
-			d := links[id]
-			if d.before == d.after {
+		type edge struct{ source, target string }
+		recorded := map[edge]bool{}
+		touched := map[string][]int{}
+		batch := ed.delta.Ops[ed.linkedThrough:]
+		for i, op := range batch {
+			if op.After.Kind != l.target {
 				continue
 			}
-			i, exists := touched[id]
-			if !exists {
+			if len(op.Fields) == 1 && op.Fields[0].String("_source") != "" {
+				recorded[edge{op.Fields[0].String("_source"), op.After.ID}] = true
+				continue
+			}
+			touched[op.After.ID] = append(touched[op.After.ID], ed.linkedThrough+i)
+		}
+		change := func(id string, from, to any, source string) error {
+			if id == "" || recorded[edge{source, id}] {
+				return nil
+			}
+			// Reuse a version already created by a combined item/booking save.
+			var i int
+			if existing := touched[id]; len(existing) > 0 {
+				i, touched[id] = existing[0], existing[1:]
+			} else {
 				r, ok := ed.Get(l.target, id)
 				if !ok || r.PrivateTo != "" {
-					continue
+					return nil
 				}
 				i = len(ed.delta.Ops)
 				if _, err := ed.Update(r, &r.Version, r.Data); err != nil {
@@ -74,18 +58,35 @@ func (ed *Editor) refreshLinks() error {
 				}
 			}
 			op := &ed.delta.Ops[i]
-			if op.Action != "update" || slices.ContainsFunc(op.Fields, func(f core.Data) bool { return f.String("name") == l.reverse }) {
-				continue
+			if op.Action != "update" {
+				return nil
 			}
-			field := core.Data{"name": l.reverse, "before": d.before, "after": d.after}
+			field := core.Data{"name": l.reverse, "before": from, "after": to}
 			if len(op.Fields) == 0 {
-				// This op has no independent edit. Journal projections publish only
-				// name/before/after, so the dependency stays inside the transaction log.
-				field["_source"] = d.source
+				// Journal projections publish only name/before/after, so this
+				// dependency remains internal to the change log.
+				field["_source"] = source
 			}
 			op.Fields = append(op.Fields, field)
 			ed.group.Ops[op.Seq-1].Fields = op.Fields
+			return nil
+		}
+		for _, op := range batch {
+			if op.After.Kind != l.source {
+				continue
+			}
+			before, after := l.endpoint(op.Before), l.endpoint(&op.After)
+			if before == after {
+				continue
+			}
+			if err := change(before, op.After.ID, nil, op.ID); err != nil {
+				return err
+			}
+			if err := change(after, nil, op.After.ID, op.ID); err != nil {
+				return err
+			}
 		}
 	}
+	ed.linkedThrough = len(ed.delta.Ops)
 	return nil
 }
