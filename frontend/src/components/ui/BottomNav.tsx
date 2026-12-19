@@ -29,8 +29,8 @@ export function BottomNav({ bookId, pathname }: { bookId: string; pathname: stri
       label: copy.nav.today,
       Icon: TodayIcon,
       end: true,
-      // 动态, 历史 and 待整理 are reached from 今天.
-      alsoActive: /\/(activity|history|inbox)(\/|$)/,
+      // 动态, 历史, 待整理 and the book's 设置 are reached from 今天.
+      alsoActive: /\/(activity|history|inbox|settings)(\/|$)/,
     },
     {
       to: routes.itinerary(bookId),

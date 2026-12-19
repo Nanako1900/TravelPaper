@@ -29,7 +29,7 @@ function VersionLine({ overview }: { overview: BookOverview }) {
     <p className="m-0 text-secondary text-ink-2">
       {r.versionFinal(formatMonthDay(timestampDate(base.set_at, book.timezone)), base.changes_since)}{' '}
       {base.changes_since > 0 && (
-        <Link to={routes.history(book.id)} className="print:hidden">
+        <Link to={routes.compare(book.id, { from: base.snapshot_id })} className="print:hidden">
           {r.versionCompare}
         </Link>
       )}
