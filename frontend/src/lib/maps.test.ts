@@ -3,6 +3,7 @@ import {
   MAX_WAYPOINTS,
   dayRouteUrl,
   directionsUrl,
+  isCompleteMapsUrl,
   isGoogleMapsUrl,
   legUrl,
   navigateUrl,
@@ -11,7 +12,11 @@ import {
   searchUrl,
 } from './maps'
 
-const params = (url: string) => new URL(url).searchParams
+function must(url: string | null): string {
+  if (url === null) throw new Error('expected a URL')
+  return url
+}
+const params = (url: string | null) => new URL(must(url)).searchParams
 
 describe('placeQuery', () => {
   it('joins name and address, trimming both', () => {
@@ -29,7 +34,7 @@ describe('searchUrl', () => {
 
   it('encodes characters that would otherwise break the URL', () => {
     const awkward = 'A&B #2 / C?x=1|y + 50% "q"\nnext'
-    const url = searchUrl(awkward)
+    const url = must(searchUrl(awkward))
     expect(url).not.toMatch(/[ #|"\n]/)
     expect(url.split('&')).toHaveLength(2) // api=1, query=… — no injected parameters
     expect(params(url).get('query')).toBe(awkward)
@@ -39,7 +44,7 @@ describe('searchUrl', () => {
 
 describe('directionsUrl', () => {
   it('builds directions with transit and no origin (current location)', () => {
-    const url = navigateUrl({ name: '星原展望台', address: null })
+    const url = must(navigateUrl({ name: '星原展望台', address: null }))
     expect(url.startsWith('https://www.google.com/maps/dir/?api=1&destination=')).toBe(true)
     expect(params(url).get('destination')).toBe('星原展望台')
     expect(params(url).get('travelmode')).toBe('transit')
@@ -47,7 +52,7 @@ describe('directionsUrl', () => {
   })
 
   it('encodes waypoints and their | separator', () => {
-    const url = directionsUrl({ origin: 'A', destination: 'D', waypoints: ['B|1', 'C & co'] })
+    const url = must(directionsUrl({ origin: 'A', destination: 'D', waypoints: ['B|1', 'C & co'] }))
     expect(url).toContain('waypoints=B%7C1%7CC%20%26%20co')
     expect(params(url).get('waypoints')).toBe('B|1|C & co')
     expect(params(url).has('travelmode')).toBe(false)
@@ -119,4 +124,36 @@ describe('isGoogleMapsUrl', () => {
     'ftp://maps.google.com/',
     'https://goo.gl/xyz',
   ])('rejects %s', (url) => expect(isGoogleMapsUrl(url)).toBe(false))
+})
+
+describe('missing parts give no link', () => {
+  it('returns null without a destination, query or leg origin', () => {
+    expect(searchUrl('  ')).toBeNull()
+    expect(directionsUrl({ destination: ' ' })).toBeNull()
+    expect(navigateUrl({ name: '', address: null })).toBeNull()
+    expect(legUrl({ name: '', address: null }, { name: 'B', address: null }, 'walk')).toBeNull()
+    expect(legUrl({ name: 'A', address: null }, { name: ' ', address: '' }, 'walk')).toBeNull()
+    expect(
+      dayRouteUrl([
+        { name: '', address: null },
+        { name: 'B', address: null },
+      ]),
+    ).toBeNull()
+  })
+})
+
+describe('isCompleteMapsUrl', () => {
+  it('rejects scheme links without their required parts', () => {
+    expect(isCompleteMapsUrl('https://www.google.com/maps/dir/?api=1&travelmode=transit')).toBe(false)
+    expect(isCompleteMapsUrl('https://www.google.com/maps/search/?api=1&query=')).toBe(false)
+    expect(isCompleteMapsUrl('https://www.google.com/maps/dir/?api=1&destination=B', true)).toBe(false)
+    expect(isCompleteMapsUrl('javascript:alert(1)')).toBe(false)
+    expect(isCompleteMapsUrl(null)).toBe(false)
+  })
+  it('accepts complete scheme links and opaque share links', () => {
+    expect(isCompleteMapsUrl('https://www.google.com/maps/dir/?api=1&destination=B')).toBe(true)
+    expect(isCompleteMapsUrl('https://www.google.com/maps/dir/?api=1&origin=A&destination=B', true)).toBe(true)
+    expect(isCompleteMapsUrl('https://www.google.com/maps/search/?api=1&query=x')).toBe(true)
+    expect(isCompleteMapsUrl('https://maps.app.goo.gl/AbC', true)).toBe(true)
+  })
 })

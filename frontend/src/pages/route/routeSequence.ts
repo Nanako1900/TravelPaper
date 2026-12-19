@@ -1,5 +1,5 @@
 import type { Item, Leg, Place } from '@/api/types'
-import { legUrl, safeHttpUrl } from '@/lib/maps'
+import { isCompleteMapsUrl, legUrl, safeHttpUrl } from '@/lib/maps'
 
 /** The space between two stops of a day. `null` ends mean that night's stay (data-model.md Leg). */
 export interface Gap {
@@ -48,10 +48,14 @@ export function buildRoute(
 
 type PlaceLike = Pick<Place, 'name' | 'address'>
 
-/** "看这一段": the leg's own link when it is a safe URL, else one built from the two ends' places. */
+/**
+ * "看这一段": the leg's own link when it is safe and complete (has origin and
+ * destination), else one built from the two ends' places; null when neither
+ * end is known, so no empty directions form is ever linked.
+ */
 export function gapMapsUrl(gap: Gap, stayPlace: { morning: PlaceLike | null; night: PlaceLike | null }): string | null {
-  const own = safeHttpUrl(gap.leg?.maps_url)
-  if (own) return own
+  const own = gap.leg?.maps_url
+  if (isCompleteMapsUrl(own, true)) return safeHttpUrl(own)
   const from = gap.from ? gap.from.place : stayPlace.morning
   const to = gap.to ? gap.to.place : stayPlace.night
   if (!from || !to || !gap.leg) return null

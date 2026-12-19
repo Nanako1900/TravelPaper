@@ -46,11 +46,19 @@ describe('gapMapsUrl', () => {
   const leg = { mode: 'walk', maps_url: null } as Leg
 
   it("prefers the leg's own safe URL and ignores unsafe ones", () => {
-    const own = { ...leg, maps_url: 'https://www.google.com/maps/dir/?api=1' }
+    const own = { ...leg, maps_url: 'https://www.google.com/maps/dir/?api=1&origin=X&destination=Y' }
     expect(gapMapsUrl({ key: 'k', from: a, to: b, leg: own }, { morning: null, night: null })).toBe(own.maps_url)
     const bad = { ...leg, maps_url: 'javascript:alert(1)' }
     const url = gapMapsUrl({ key: 'k', from: a, to: b, leg: bad }, { morning: null, night: null })
     expect(new URL(url ?? '').searchParams.get('travelmode')).toBe('walking')
+  })
+
+  it('rebuilds an incomplete stored link, and gives none when an end has no place', () => {
+    const empty = { ...leg, maps_url: 'https://www.google.com/maps/dir/?api=1&travelmode=transit' }
+    const url = gapMapsUrl({ key: 'k', from: a, to: b, leg: empty }, { morning: null, night: null })
+    expect(new URL(url ?? '').searchParams.get('origin')).toBe('A')
+    const noPlace = { place: null } as Item
+    expect(gapMapsUrl({ key: 'k', from: noPlace, to: b, leg: empty }, { morning: null, night: null })).toBeNull()
   })
 
   it('uses the stay for a null end, and gives up without a place', () => {

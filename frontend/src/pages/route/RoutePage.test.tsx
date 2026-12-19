@@ -33,10 +33,14 @@ describe('RoutePage — reading', () => {
     expect(screen.getByText('雾川 · 当晚住 河畔旅舍')).toBeInTheDocument()
     expect(screen.getByText('沿河往北')).toBeInTheDocument()
     expect(screen.getAllByText('步行 · 约 10 分钟')).toHaveLength(1)
-    expect(screen.getAllByRole('link', { name: '看这一段' })[0]).toHaveAttribute(
-      'href',
-      'https://www.google.com/maps/dir/?api=1&travelmode=transit',
-    )
+    // The fixture's stored leg links lack both ends, so they are rebuilt from the
+    // places; a leg whose start has no place gets no link at all.
+    const legs = screen.getAllByRole('link', { name: '看这一段' })
+    expect(legs).toHaveLength(2)
+    const first = new URL(legs[0]?.getAttribute('href') ?? '').searchParams
+    expect(first.get('origin')).toBe('河畔旅舍')
+    expect(first.get('destination')).toBe('雾川老街')
+    expect(first.get('travelmode')).toBe('walking')
 
     const nav = screen.getByRole('link', { name: '导航到 雾川老街' })
     expect(nav).toHaveAttribute('href', navigateUrl({ name: '雾川老街', address: null }))
@@ -88,6 +92,23 @@ describe('RoutePage — reading', () => {
     renderApp(routePath(2))
     await screen.findByRole('article', { name: '雾川 → 星原 特急' })
     expect(screen.queryByRole('button', { name: /改这一段|加一段怎么走|标为已订/ })).not.toBeInTheDocument()
+  })
+})
+
+describe('RoutePage — map links', () => {
+  it.each([0, 1, 2, 3, 4])('never renders an incomplete Google Maps link (day %i)', async (n) => {
+    renderApp(routePath(n))
+    await screen.findAllByRole('article')
+    const links = screen
+      .queryAllByRole('link')
+      .map((a) => ({ name: a.textContent, href: a.getAttribute('href') ?? '' }))
+      .filter((l) => l.href.includes('google.com/maps'))
+    for (const { name, href } of links) {
+      const url = new URL(href)
+      if (url.pathname.startsWith('/maps/search')) expect(url.searchParams.get('query'), href).toBeTruthy()
+      if (url.pathname.startsWith('/maps/dir')) expect(url.searchParams.get('destination'), href).toBeTruthy()
+      if (name === '看这一段') expect(url.searchParams.get('origin'), href).toBeTruthy()
+    }
   })
 })
 

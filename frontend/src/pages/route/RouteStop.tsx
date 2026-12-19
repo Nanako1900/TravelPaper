@@ -42,6 +42,7 @@ function StayInfo({ item }: { item: Item }) {
 /** One stop of the day: time, title, place and "导航"; a ticket card for long-distance transport; stay dates. */
 export function RouteStop({ bookId, item, booking, me, members, readOnly }: Props) {
   const time = timeLabel(item)
+  const nav = item.place ? navigateUrl(item.place) : null
   return (
     <Card as="article" aria-label={item.title} className="flex flex-col gap-2.5">
       <div className="flex items-start gap-3">
@@ -51,9 +52,9 @@ export function RouteStop({ bookId, item, booking, me, members, readOnly }: Prop
           {item.place && <span className="text-secondary text-ink-2">{item.place.name}</span>}
           {item.note && <span className="text-secondary text-ink-3">{item.note}</span>}
         </div>
-        {item.place && (
+        {item.place && nav && (
           <a
-            href={navigateUrl(item.place)}
+            href={nav}
             target="_blank"
             rel="noopener noreferrer"
             aria-label={t.navigateTo(item.place.name)}

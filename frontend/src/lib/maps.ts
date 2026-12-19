@@ -9,6 +9,10 @@ import type { LegMode, Place } from '@/api/types'
  * Every user-supplied value goes through encodeURIComponent, so spaces, `&`,
  * `#`, `?`, `|`, `/`, newlines and non-Latin text cannot break the URL or add
  * parameters. We only build links (product design §5.4); nothing is queried.
+ *
+ * A link without its destination (or, for a leg, its origin) opens an empty
+ * form in Google Maps, so every builder returns null when a required part is
+ * missing, and callers hide the link.
  */
 
 const SEARCH = 'https://www.google.com/maps/search/?api=1'
@@ -34,9 +38,10 @@ export function placeQuery(place: PlaceLike): string {
   return [name, address].filter(Boolean).join(' ')
 }
 
-/** Search for a place by name (and address). */
-export function searchUrl(query: string): string {
-  return `${SEARCH}${param('query', query.trim())}`
+/** Search for a place by name (and address). null without a query. */
+export function searchUrl(query: string): string | null {
+  const q = query.trim()
+  return q ? `${SEARCH}${param('query', q)}` : null
 }
 
 export interface DirectionsInput {
@@ -48,8 +53,9 @@ export interface DirectionsInput {
   waypoints?: string[]
 }
 
-/** Directions to `destination`. Without `travelmode`, Google picks. */
-export function directionsUrl({ origin, destination, travelmode, waypoints }: DirectionsInput): string {
+/** Directions to `destination`. Without `travelmode`, Google picks. null without a destination. */
+export function directionsUrl({ origin, destination, travelmode, waypoints }: DirectionsInput): string | null {
+  if (!destination.trim()) return null
   let url = DIR
   if (origin?.trim()) url += param('origin', origin.trim())
   url += param('destination', destination.trim())
@@ -61,7 +67,7 @@ export function directionsUrl({ origin, destination, travelmode, waypoints }: Di
 }
 
 /** "导航": from where you are now to the place, by public transport (product design §5.4). */
-export function navigateUrl(place: PlaceLike): string {
+export function navigateUrl(place: PlaceLike): string | null {
   return directionsUrl({ destination: placeQuery(place), travelmode: 'transit' })
 }
 
@@ -89,7 +95,8 @@ const LEG_TRAVEL_MODE: Record<LegMode, TravelMode> = {
 }
 
 /** "看这一段": one leg, from one place to the next, in the leg's mode. */
-export function legUrl(from: PlaceLike, to: PlaceLike, mode: LegMode): string {
+export function legUrl(from: PlaceLike, to: PlaceLike, mode: LegMode): string | null {
+  if (!placeQuery(from)) return null
   return directionsUrl({ origin: placeQuery(from), destination: placeQuery(to), travelmode: LEG_TRAVEL_MODE[mode] })
 }
 
@@ -116,4 +123,22 @@ export function isGoogleMapsUrl(raw: string): boolean {
   if (host === 'goo.gl') return pathname.startsWith('/maps')
   if (!GOOGLE_HOST.test(host)) return false
   return host.startsWith('maps.') || pathname.startsWith('/maps')
+}
+
+/**
+ * Whether a stored link (e.g. `Leg.maps_url`) is worth rendering. Google Maps
+ * URLs-scheme links must carry their required parts: `query` for search,
+ * `destination` for directions, and `origin` too when `needsOrigin` (a leg).
+ * Other http(s) links (share links such as maps.app.goo.gl) cannot be
+ * inspected and are kept.
+ */
+export function isCompleteMapsUrl(raw: string | null | undefined, needsOrigin = false): boolean {
+  const safe = safeHttpUrl(raw)
+  if (!safe) return false
+  const url = new URL(safe)
+  if (!GOOGLE_HOST.test(url.hostname) || url.searchParams.get('api') !== '1') return true
+  const has = (k: string) => Boolean(url.searchParams.get(k)?.trim())
+  if (url.pathname.startsWith('/maps/search')) return has('query')
+  if (url.pathname.startsWith('/maps/dir')) return has('destination') && (!needsOrigin || has('origin'))
+  return true
 }
