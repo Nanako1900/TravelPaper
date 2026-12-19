@@ -53,6 +53,10 @@ export function useExpenses(bookId: string, filters: ExpenseFilters = {}) {
   })
 }
 
+export function fetchExpense(bookId: string, id: string): Promise<Expense> {
+  return getJson<Expense>(onePath(bookId, id))
+}
+
 /** GET /books/{id}/expenses/{eid} */
 export function useExpense(bookId: string, id: string | null) {
   return useQuery({
