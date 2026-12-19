@@ -180,11 +180,21 @@ func TestWritePreparationErrorNamesFailingOperation(t *testing.T) {
 	g := f.group()
 	item := f.record("item", "", core.Data{"title": "雾川"})
 	operation(g, "create", nil, item)
-	_, err := pool.Exec(t.Context(), "ALTER TABLE tp_operations RENAME TO tp_missing")
+	// The latest-final lookup now reads tp_operations before any write.
+	// Break an INSERT-only column to exercise the batch preparation path.
+	_, err := pool.Exec(t.Context(), "ALTER TABLE tp_operations RENAME COLUMN before_version TO test_missing")
 	testdb.Require(t, err)
-	err = write(t, repo, f.Scope, &state.Delta{Records: []core.Record{item}, Groups: []*state.Group{g}, Ops: g.Ops})
-	wantSQLState(t, err, "42P01")
+	delta := &state.Delta{Records: []core.Record{item}, Groups: []*state.Group{g}, Ops: g.Ops}
+	err = write(t, repo, f.Scope, delta)
+	wantSQLState(t, err, "42703")
 	wantStep(t, err, "append operation")
+	countRows(t, pool, "SELECT count(*) FROM tp_items", 0)
+	countRows(t, pool, "SELECT count(*) FROM tp_change_sets", 0)
+	_, err = pool.Exec(t.Context(), "ALTER TABLE tp_operations RENAME TO tp_missing")
+	testdb.Require(t, err)
+	err = write(t, repo, f.Scope, delta)
+	wantSQLState(t, err, "42P01")
+	wantStep(t, err, "load snapshots")
 	countRows(t, pool, "SELECT count(*) FROM tp_items", 0)
 	countRows(t, pool, "SELECT count(*) FROM tp_change_sets", 0)
 }

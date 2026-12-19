@@ -15,7 +15,7 @@ import (
 func (v *sdkVisit) held(t *testing.T, tool string, args object) string {
 	t.Helper()
 	result := v.tool(t, tool, args, "")
-	if result["status"] != "held" || !strings.Contains(textField(t, result, "instruction"), "website") || result["version"] != nil || result["results"] != nil {
+	if result["status"] != "held" || !strings.Contains(textField(t, result, "instruction"), "website") || len(result) != 3 || result["version"] != nil || result["results"] != nil {
 		t.Fatalf("%s should direct the user to review on the website without reporting a committed version", tool)
 	}
 	return textField(t, result, "change_set_id")
@@ -64,6 +64,9 @@ func TestMCPHeldConflictsSkipOnlyChangedItemsAndDiscardWritesNothing(t *testing.
 		t.Fatal("description changed identity")
 	}
 	wantFields(t, v.call(t, v.owner, "getChangeSet", v.book+"/"+next, "", 200).body, object{"summary": "示例之旅"})
+	if v.held(t, "add_item", object{"book_id": v.book, "date": "2026-12-01", "title": "雾川"}) == next {
+		t.Fatal("a described proposal was extended")
+	}
 	discarded := v.call(t, v.owner, "discardChangeSet", v.book+"/"+next, "", 200)
 	wantFields(t, discarded.body, object{"status": "discarded"})
 	wantFields(t, v.call(t, v.peer, "getItem", v.book+"/"+ids[1], "", 200).body, object{"version": 2, "title": "星原"})

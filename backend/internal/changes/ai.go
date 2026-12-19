@@ -113,6 +113,9 @@ func describe(ed *Editor, c Command) (Result, error) {
 	g.Summary = &summary
 	g.Closed = true
 	ed.delta.Groups = append(ed.delta.Groups, g)
+	if g.Status == "held" {
+		return heldReply(g.ID), nil
+	}
 	body, err := ed.Change(g.ID)
 	return Result{Body: body, GroupID: g.ID}, err
 }
@@ -215,6 +218,10 @@ func (ed *Editor) hold(latest *state.Group, reply *Result, restoring bool) error
 		ed.autoSnapshot("auto_ai")
 	}
 	ed.image.Groups[g.ID] = &g
-	*reply = Result{Status: 202, GroupID: g.ID, Body: core.Data{"status": "held", "change_set_id": g.ID}}
+	*reply = heldReply(g.ID)
 	return nil
+}
+
+func heldReply(id string) Result {
+	return Result{Status: 202, GroupID: id, Body: core.Data{"status": "held", "change_set_id": id}}
 }
