@@ -130,7 +130,9 @@ func (e *Engine) run(ctx context.Context, req Request, cmd Command, b binding) (
 			return nil, startErr
 		}
 		ed.captureBefore()
-		if req.Actor.Via == core.MCP && !policy.NoAppend && !policy.CreateBook {
+		// A named save marks a point within the ongoing AI edit, even though
+		// the website cannot select a group for a snapshot via X-Change-Set.
+		if req.Actor.Via == core.MCP && (!policy.NoAppend || cmd.Name == "createSnapshot") && !policy.CreateBook {
 			ed.continueAIGroup()
 		}
 		reply, handleErr := b.handle(ed, cmd)

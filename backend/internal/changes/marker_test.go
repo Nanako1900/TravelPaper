@@ -7,6 +7,27 @@ import (
 	"github.com/Nanako1900/TravelPaper/backend/internal/core"
 )
 
+func TestManualAISnapshotStaysBetweenWritesOfTheSameGroup(t *testing.T) {
+	f, req := aiFixture()
+	fixtureVersions(f)
+	commands := addItems(2)
+	first := success(t, f, req, commands[0])
+	save := success(t, f, req, changes.Command{Name: "createSnapshot", Input: core.Data{"name": "星原"}})
+	last := success(t, f, req, commands[1])
+	g := f.Image.Groups[first.GroupID]
+	if save.GroupID != first.GroupID || last.GroupID != first.GroupID || len(g.Ops) != 3 || len(f.Image.Snapshots) != 2 {
+		t.Fatal("manual save split a continuous AI group")
+	}
+	s := f.Image.Snapshots[core.Object(save.Body).String("id")]
+	if s == nil || s.Kind != "manual" || s.Records[g.Ops[0].After.Key].Version != 1 || s.Records[g.Ops[2].After.Key].Version != 0 || f.Image.Snapshots[g.PreSnapshotID].Records[g.Ops[0].After.Key].Version != 0 {
+		t.Fatal("wrong save point")
+	}
+	undo(t, f, first.GroupID)
+	if !f.Image.Snapshots[s.ID].Hidden || len(f.Image.Trash) != 2 || f.Image.Groups[first.GroupID].Status != "reverted" {
+		t.Fatal("group undo must cover both items and the marker")
+	}
+}
+
 func TestNamedSaveCanBeHiddenAndRestoredWithoutReplacingItsContents(t *testing.T) {
 	f, req := aiFixture()
 	fixtureVersions(f)

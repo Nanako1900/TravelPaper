@@ -155,5 +155,6 @@ func TestJournalReadByAllOnlyAuthorCanWriteOrUndoAndKeyKeepsVersion(t *testing.T
 		t.Fatal("did not clear journal")
 	}
 	cmd.Target = "2026-12-04"
+	cmd.Version = nil
 	rejects(t, f, f.Request(), cmd, core.NotFound, "")
 }
