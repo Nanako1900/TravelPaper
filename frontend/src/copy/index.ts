@@ -6,6 +6,7 @@
 import { common, nav, phase } from './common'
 import { errorCopy, errorMessages } from './errors'
 import { home } from './home'
+import { join } from './join'
 import { newBook } from './newBook'
 import { placeholder } from './placeholder'
 import { today } from './today'
@@ -22,4 +23,5 @@ export const copy = {
   today,
   placeholder,
   newBook,
+  join,
 }

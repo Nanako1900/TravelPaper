@@ -3,6 +3,8 @@ import { BookLayout } from '@/layouts/BookLayout'
 import { DaysIndexRedirect } from '@/layouts/DaysIndexRedirect'
 import { RootLayout } from '@/layouts/RootLayout'
 import { HomePage } from '@/pages/home/HomePage'
+import { ClaimPage } from '@/pages/join/ClaimPage'
+import { JoinPage } from '@/pages/join/JoinPage'
 import { NewBookPage } from '@/pages/new-book/NewBookPage'
 import { PlaceholderPage, type PlaceholderName } from '@/pages/placeholder/PlaceholderPage'
 import { TodayPage } from '@/pages/today/TodayPage'
@@ -20,8 +22,8 @@ export const appRoutes: RouteObject[] = [
     children: [
       { path: patterns.home, element: <HomePage /> },
       { path: patterns.newBook, element: <NewBookPage /> },
-      { path: patterns.join, element: p('join', 1) },
-      { path: patterns.claim, element: p('claim', 1) },
+      { path: patterns.join, element: <JoinPage /> },
+      { path: patterns.claim, element: <ClaimPage /> },
       { path: patterns.connectAi, element: p('connectAi', 3) },
       { path: patterns.share, element: p('share', 5) },
       {
