@@ -1,8 +1,7 @@
 import { useId, useState } from 'react'
-import { Link } from 'react-router'
-import { routes } from '@/app/paths'
 import { Button, Card, StatusTag } from '@/components/ui'
 import { copy } from '@/copy'
+import { ConnectAiLine } from '@/features/ai/ConnectAiLine'
 
 const t = copy.newBook.next.ai
 
@@ -10,10 +9,10 @@ type CopyState = 'idle' | 'copied' | 'failed'
 
 /**
  * 让你的 AI 来建 — the primary way in: a sentence naming this book that the user
- * pastes into their own AI. AI connections arrive in a later milestone, so the
- * connection line always reads "还没连接 AI" and links to /me/ai.
+ * pastes into their own AI, and where their AI connection stands with this
+ * book (none yet / not this book / ready), linking to /me/ai.
  */
-export function AiPromptCard({ title }: { title: string }) {
+export function AiPromptCard({ title, bookId }: { title: string; bookId: string }) {
   const headingId = useId()
   const promptId = useId()
   const [state, setState] = useState<CopyState>('idle')
@@ -49,12 +48,7 @@ export function AiPromptCard({ title }: { title: string }) {
       <p role="status" className="m-0 text-secondary text-payable empty:hidden">
         {state === 'failed' ? t.copyFailed : ''}
       </p>
-      <p className="m-0 flex flex-wrap items-center gap-x-2 text-secondary text-ink-2">
-        <span>{t.notConnected}</span>
-        <Link to={routes.connectAi()} className="inline-flex min-h-target items-center font-semibold">
-          {t.connect}
-        </Link>
-      </p>
+      <ConnectAiLine bookId={bookId} />
       <p className="m-0 text-label text-ink-3">{t.safety}</p>
     </Card>
   )

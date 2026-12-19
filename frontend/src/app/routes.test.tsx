@@ -23,7 +23,6 @@ describe('routing', () => {
     [routes.history(SAMPLE.bookId), '历史', 3],
     [routes.inbox(SAMPLE.bookId), '待整理', 4],
     [routes.book(SAMPLE.bookId), '旅书', 5],
-    ['/me/ai', '连接 AI', 3],
   ])('%s renders a placeholder naming the page and milestone', async (path, title, milestone) => {
     renderApp(path)
     expect(await screen.findByRole('heading', { level: 1, name: title })).toBeInTheDocument()

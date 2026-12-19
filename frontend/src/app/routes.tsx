@@ -27,6 +27,7 @@ const ClaimPage = page(() => import('@/pages/join/ClaimPage'), 'ClaimPage')
 const JoinPage = page(() => import('@/pages/join/JoinPage'), 'JoinPage')
 const NewBookPage = page(() => import('@/pages/new-book/NewBookPage'), 'NewBookPage')
 const RoutePage = page(() => import('@/pages/route/RoutePage'), 'RoutePage')
+const ConnectAiPage = page(() => import('@/pages/connect-ai/ConnectAiPage'), 'ConnectAiPage')
 
 const lazyPage = (Page: LazyExoticComponent<ComponentType>) => (
   <Suspense fallback={<PageLoading />}>
@@ -48,7 +49,7 @@ export const appRoutes: RouteObject[] = [
       { path: patterns.newBook, element: lazyPage(NewBookPage) },
       { path: patterns.join, element: lazyPage(JoinPage) },
       { path: patterns.claim, element: lazyPage(ClaimPage) },
-      { path: patterns.connectAi, element: p('connectAi', 3) },
+      { path: patterns.connectAi, element: lazyPage(ConnectAiPage) },
       { path: patterns.share, element: p('share', 5) },
       {
         path: patterns.book,

@@ -4,6 +4,7 @@
  * Parameterised strings are functions so word order stays in Chinese hands.
  */
 import { activity } from './activity'
+import { ai } from './ai'
 import { attention } from './attention'
 import { bookings } from './bookings'
 import { common, nav, phase } from './common'
@@ -38,4 +39,5 @@ export const copy = {
   attention,
   ledger,
   taxRefunds,
+  ai,
 }
