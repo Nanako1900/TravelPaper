@@ -2,7 +2,7 @@
  * Attachment rules for the mock backend (product design §8.5, architecture.md §7):
  * who may see what, what a file may be, what the server computes.
  */
-import type { Attachment, Book, Id } from '@/api/types'
+import type { Attachment, Book, Expense, Id } from '@/api/types'
 import { db } from './db'
 import { canSee as canSeeExpense } from './ledger'
 
@@ -18,8 +18,15 @@ export const ALLOWED_MIME = new Set([
 ])
 export const MAX_BYTES = 20 * 1024 * 1024
 
-const expenseOf = (a: Attachment) =>
-  a.target?.type === 'expense' ? db.expenses.find((e) => e.id === a.target?.id && e.book_id === a.book_id) : undefined
+/** The expense a receipt hangs on, also when that expense is in the trash (its privacy goes with it). */
+function expenseOf(a: Attachment): Expense | undefined {
+  const t = a.target
+  if (t?.type !== 'expense') return undefined
+  const live = db.expenses.find((e) => e.id === t.id && e.book_id === a.book_id)
+  if (live) return live
+  const trashed = db.trash.find((x) => x.entity === 'expenses' && x.value.id === t.id && x.value.book_id === a.book_id)
+  return trashed?.value as Expense | undefined
+}
 
 /**
  * Who sees an attachment: an unfiled one only its uploader; a receipt on a

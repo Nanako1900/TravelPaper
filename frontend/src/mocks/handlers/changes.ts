@@ -270,7 +270,14 @@ const trashHandlers = [
     const since = new Date(Date.now() - TRASH_DAYS * 86_400_000).toISOString()
     const items = db.trash
       .filter((t) => IN_TRASH.has(t.entity) && t.value.book_id === r.book.id && t.deleted_at >= since)
-      .filter((t) => !hiddenAttachment(t.entity === 'attachments' ? t.value : null, r.book.me))
+      // Someone else's personal expense and private attachments stay out of my trash too.
+      .filter(
+        (t) =>
+          !hiddenFrom(
+            { collection: t.entity, id: t.value.id, action: 'delete', before: t.value, after: null },
+            r.book.me,
+          ),
+      )
       .sort((a, b) => (a.deleted_at < b.deleted_at ? 1 : -1))
       .map((t) => ({
         entity: KIND[t.entity] as TrashEntity,
@@ -292,6 +299,14 @@ const trashHandlers = [
     if ('error' in r) return r.error
     const entry = db.trash.find((t) => t.id === params.trashId && t.value.book_id === r.book.id)
     if (!entry || !IN_TRASH.has(entry.entity)) return apiError('not_found')
+    const hidden = {
+      collection: entry.entity,
+      id: entry.value.id,
+      action: 'delete' as const,
+      before: entry.value,
+      after: null,
+    }
+    if (hiddenFrom(hidden, r.book.me)) return apiError('not_found')
     if (find(entry.entity, entry.value.id)) return apiError('rule_violation', { rule: 'already_exists' })
     db.trash = db.trash.filter((t) => t.id !== entry.id)
     const cs = commit(r.book.id, [
