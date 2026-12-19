@@ -198,6 +198,39 @@ func TestInlinePhotoCreditRemovalAndHeldVisibility(t *testing.T) {
 	f.refused(t, f.me, "get_attachment", get, core.NotFound)
 }
 
+func TestPrimaryPhotoMustBelongToThatItemOrDate(t *testing.T) {
+	f := newTrip()
+	item := f.ok(t, "add_item", addItem(), 201)
+	other := f.ok(t, "add_item", addItem(), 201)
+	photo := photoInput()
+	photo["target"] = target("item", item.String("id"))
+	cover := f.ok(t, "add_photo", photo, 201)
+	day := f.ok(t, "add_photo", photoInput(), 201)
+	file := fileInput()
+	file["target"] = photo["target"]
+	voucher := f.ok(t, "attach_file", file, 201)
+	edit := core.Data{"item_id": item["id"], "version": 1, "cover_photo_id": cover["id"]}
+	set := core.Data{"date": first, "version": 0, "photo_id": day["id"]}
+	for _, tc := range []struct {
+		tool, key string
+		base      core.Data
+		value     any
+	}{
+		{"update_item", "item_id", edit, other["id"]},
+		{"update_item", "cover_photo_id", edit, voucher["id"]},
+		{"set_day", "date", set, second},
+	} {
+		bad := maps.Clone(tc.base)
+		bad[tc.key] = tc.value
+		f.refused(t, f.me, tc.tool, bad, core.NotFound)
+		f.refused(t, f.me, "apply_changes", ops(op(tc.tool, bad)), core.NotFound)
+	}
+	if f.ok(t, "update_item", edit, 200)["cover_photo_id"] != cover["id"] ||
+		f.ok(t, "set_day", set, 200)["photo_id"] != day["id"] {
+		t.Fatal("valid photos were not selected")
+	}
+}
+
 func TestDirectVoucherAndHeldFilingRespectTargetAndReader(t *testing.T) {
 	f := newTrip()
 	booking := f.ok(t, "upsert_booking", core.Data{"title": "星原"}, 201)

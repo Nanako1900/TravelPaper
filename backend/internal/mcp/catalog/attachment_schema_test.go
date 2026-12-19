@@ -118,6 +118,85 @@ func TestAttachmentDiscoveryAcceptsSupportedTypesAndTargets(t *testing.T) {
 	}
 }
 
+func TestPhotoSelectionSchemasOnlyAllowEditingTheMatchingField(t *testing.T) {
+	f := newTrip()
+	check := published(t)
+	validate := func(name string, args core.Data, invalid string) {
+		t.Helper()
+		err := check[name].Validate(core.Clone[any](f.args(name, args)))
+		if (err != nil) != (invalid != "") {
+			t.Fatalf("%s schema, expected invalid field %q, got %v", name, invalid, err)
+		}
+		if invalid != "" {
+			p := f.refused(t, f.me, name, args, core.InvalidRequest)
+			if !slices.Equal(p.Fields, []string{invalid}) {
+				t.Fatalf("%s fields = %v, want %s", name, p.Fields, invalid)
+			}
+		}
+	}
+	for _, tc := range []struct {
+		tool, field, wrong string
+		base               core.Data
+	}{
+		{"update_item", "cover_photo_id", "photo_id", core.Data{"item_id": core.NewID(), "version": 1}},
+		{"set_day", "photo_id", "cover_photo_id", core.Data{"date": first, "version": 0}},
+	} {
+		for _, value := range []any{core.NewID(), nil} {
+			args := maps.Clone(tc.base)
+			args[tc.field] = value
+			validate(tc.tool, args, "")
+			validate("apply_changes", ops(op(tc.tool, args)), "")
+			args[tc.wrong] = value
+			validate(tc.tool, args, "arguments")
+			validate("apply_changes", ops(op(tc.tool, args)), "ops")
+		}
+		bad := maps.Clone(tc.base)
+		bad[tc.field] = first
+		validate(tc.tool, bad, tc.field)
+		validate("apply_changes", ops(op(tc.tool, bad)), "ops")
+	}
+	for _, value := range []any{core.NewID(), nil} {
+		create := addItem()
+		create["cover_photo_id"] = value
+		validate("add_item", create, "arguments")
+		validate("apply_changes", ops(op("add_item", create)), "ops")
+	}
+}
+
+func TestAttachmentRestoreSchemaRequiresIDAndOnlyAllowsRole(t *testing.T) {
+	f := newTrip()
+	const name = "restore_change"
+	check := published(t)[name]
+	base := core.Data{"from": core.NewID(), "entity": "attachment", "entity_id": core.NewID(), "version": 0}
+	for _, withRole := range []bool{false, true} {
+		args := maps.Clone(base)
+		if withRole {
+			args["field"] = "role"
+		}
+		if err := check.Validate(core.Clone[any](f.args(name, args))); err != nil {
+			t.Fatal(err)
+		}
+	}
+	reject := func(args core.Data, key string) {
+		t.Helper()
+		if check.Validate(core.Clone[any](f.args(name, args))) == nil {
+			t.Fatalf("restore_change accepted invalid %s", key)
+		}
+		f.refused(t, f.me, name, args, core.InvalidRequest)
+	}
+	invalid := core.Data{"field": "target", "date": first, "entity": "photo", "entity_id": first, "version": -1, "attachment_id": core.NewID()}
+	for key, value := range invalid {
+		args := maps.Clone(base)
+		args[key] = value
+		reject(args, key)
+	}
+	for key := range base {
+		args := maps.Clone(base)
+		delete(args, key)
+		reject(args, key)
+	}
+}
+
 func TestFileToolsWithoutConfiguredServiceFailClosed(t *testing.T) {
 	f := newTrip()
 	f.files = nil

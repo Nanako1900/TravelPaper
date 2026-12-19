@@ -159,6 +159,7 @@ func itemInput(patch bool) core.Data {
 		"transport": nullable(transport(patch)), "stay": nullable(stay(patch)),
 	}
 	if patch {
+		props["cover_photo_id"] = nullable(id)
 		return update("item_id", props)
 	}
 	props["date"] = date
@@ -190,8 +191,11 @@ func legInput() core.Data {
 }
 
 func dayInput() core.Data {
-	s := scoped(core.Data{"date": date, "version": initialVersion, "city": nullable(text(40)), "title": nullable(nonblank(80))}, "date", "version")
-	s["anyOf"] = []core.Data{{"required": []string{"city"}}, {"required": []string{"title"}}}
+	props := core.Data{"city": nullable(text(40)), "title": nullable(nonblank(80)), "photo_id": nullable(id)}
+	choices := anyField(props)
+	props["date"], props["version"] = date, initialVersion
+	s := scoped(props, "date", "version")
+	s["anyOf"] = choices
 	return s
 }
 
@@ -269,13 +273,16 @@ func createBookInput() core.Data {
 
 func restoreInput() core.Data {
 	field := core.Data{"type": "string", "pattern": "^[a-z][a-z0-9_]{0,127}$"}
-	entity := enum("item", "leg", "booking", "expense", "transfer", "rate", "page", "journal")
+	entity := enum("item", "leg", "booking", "expense", "transfer", "rate", "page", "journal", "attachment")
 	props := core.Data{"from": id, "field": field, "version": initialVersion}
 	byID, byDate := maps.Clone(props), maps.Clone(props)
 	byID["entity"], byID["entity_id"] = entity, id
 	byDate["entity"], byDate["date"] = enum("day"), date
+	record := scoped(byID, "from", "entity", "entity_id", "version")
+	record["if"] = core.Data{"properties": core.Data{"entity": enum("attachment")}}
+	record["then"] = core.Data{"properties": core.Data{"field": enum("role")}}
 	return core.Data{"type": "object", "oneOf": []core.Data{
-		scoped(byID, "from", "entity", "entity_id", "version"),
+		record,
 		scoped(byDate, "from", "entity", "date", "version"),
 		scoped(core.Data{"change_set_id": id}, "change_set_id"),
 	}}
