@@ -1,7 +1,7 @@
 import type { RouteObject } from 'react-router'
 import { BookLayout } from '@/layouts/BookLayout'
 import { DaysIndexRedirect } from '@/layouts/DaysIndexRedirect'
-import { RootLayout } from '@/layouts/RootLayout'
+import { RootLayout, type RouteHandle } from '@/layouts/RootLayout'
 import { ActivityPage } from '@/pages/activity/ActivityPage'
 import { BookingsPage } from '@/pages/bookings/BookingsPage'
 import { HomePage } from '@/pages/home/HomePage'
@@ -36,7 +36,7 @@ export const appRoutes: RouteObject[] = [
         children: [
           { index: true, element: <TodayPage /> },
           { path: 'days', element: <DaysIndexRedirect /> },
-          { path: 'days/:date', element: <ItineraryPage /> },
+          { path: 'days/:date', element: <ItineraryPage />, handle: { layout: 'wide' } satisfies RouteHandle },
           { path: 'days/:date/route', element: <RoutePage /> },
           { path: 'bookings', element: <BookingsPage /> },
           { path: 'activity', element: <ActivityPage /> },

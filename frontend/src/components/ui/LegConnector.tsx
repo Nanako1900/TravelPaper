@@ -1,19 +1,31 @@
+import type { ReactNode } from 'react'
 import type { Leg } from '@/api/types'
 import { copy } from '@/copy'
 import type { MoneyBook } from '@/lib/money'
 import { Money } from './Money'
 
-/** Dashed connector between two items: mode, duration, cost, and "看这一段" (ui.md §6 路段). */
-export function LegConnector({
-  leg,
-  book,
-}: {
-  leg: Pick<Leg, 'mode' | 'minutes' | 'cost' | 'note' | 'maps_url'>
+interface LegConnectorProps {
+  leg: Pick<Leg, 'mode' | 'minutes' | 'cost' | 'cost_per_person' | 'note' | 'maps_url'>
+  /** The book's currencies, for the cost. */
   book: MoneyBook
-}) {
+  /** E.g. an "改这一段" button; sits on the line under the leg. */
+  action?: ReactNode
+  /** Shown when the cost is per person. Defaults to "每人". */
+  perPerson?: ReactNode
+}
+
+/**
+ * Dashed connector between two items (ui.md §6 路段): mode, duration, cost —
+ * marked per person when it is — the note, "看这一段", and an optional action.
+ */
+export function LegConnector({ leg, book, action, perPerson = copy.ui.leg.perPerson }: LegConnectorProps) {
+  const marker = leg.cost && leg.cost_per_person ? perPerson : null
   return (
     <div className="flex items-center gap-3 py-1 pl-[25px]">
-      <span aria-hidden="true" className="h-10 w-0 flex-none border-l-2 border-dashed border-line-strong" />
+      <span
+        aria-hidden="true"
+        className="min-h-10 w-0 flex-none self-stretch border-l-2 border-dashed border-line-strong"
+      />
       <div className="flex min-w-0 flex-1 flex-col text-secondary text-ink-2">
         <span>
           {copy.ui.leg.modes[leg.mode]}
@@ -26,6 +38,12 @@ export function LegConnector({
           )}
         </span>
         {leg.note && <span className="text-label text-ink-3">{leg.note}</span>}
+        {(marker || action) && (
+          <span className="flex items-center gap-3">
+            {marker && <span className="text-label text-ink-3">{marker}</span>}
+            {action}
+          </span>
+        )}
       </div>
       {leg.maps_url && (
         <a

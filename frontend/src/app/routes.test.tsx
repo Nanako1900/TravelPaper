@@ -38,3 +38,19 @@ describe('routing', () => {
     expect(screen.getByRole('link', { name: /行程/ })).toHaveAttribute('aria-current', 'page')
   })
 })
+
+describe('RootLayout width', () => {
+  const shell = () => document.querySelector('.max-w-content') as HTMLElement
+
+  it('lets the itinerary ask for the wide column', async () => {
+    renderApp(routes.itinerary(SAMPLE.bookId))
+    await screen.findByRole('heading', { level: 1, name: '行程' })
+    expect(shell()).toHaveClass('min-[1024px]:max-w-wide')
+  })
+
+  it('keeps every other page in the 480px column', async () => {
+    renderApp(routes.bookings(SAMPLE.bookId))
+    await screen.findByRole('heading', { level: 1, name: '预订清单' })
+    expect(shell()).not.toHaveClass('min-[1024px]:max-w-wide')
+  })
+})

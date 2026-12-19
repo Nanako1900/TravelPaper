@@ -25,6 +25,7 @@ export const ui = {
     },
     minutes: (n: number) => `约 ${n} 分钟`,
     view: '看这一段',
+    perPerson: '每人',
   },
   emptyDefault: '这里还空着。',
   avatarLabel: (name: string, claimed: boolean) => (claimed ? name : `${name}（还没登录）`),

@@ -4,7 +4,6 @@ import { routes } from '@/app/paths'
 import { Button, ErrorState, PageHeader } from '@/components/ui'
 import { copy } from '@/copy'
 import { useBookId } from '@/layouts/useBookId'
-import { cn } from '@/lib/cn'
 import { DayView } from './DayView'
 import { ItinerarySkeleton } from './ItinerarySkeleton'
 import { useWideScreen } from './useWideScreen'
@@ -12,7 +11,8 @@ import { useWideScreen } from './useWideScreen'
 /**
  * /b/:bookId/days/:date 行程 (ui.md §1, product design §5.1, §5.8).
  * Phones: one column, items open a bottom sheet. ≥ 1024px: two columns, the
- * selected item's editor on the right (ui.md §2).
+ * selected item's editor on the right (ui.md §2); the route's `layout: 'wide'`
+ * handle widens the shell for it.
  */
 export function ItineraryPage() {
   const bookId = useBookId()
@@ -36,7 +36,7 @@ export function ItineraryPage() {
   if (!dates.includes(date)) return <Navigate to={routes.itinerary(bookId)} replace />
 
   return (
-    <div className={cn('flex flex-col', wide && 'w-[min(1040px,calc(100vw-48px))] self-center')}>
+    <div className="flex flex-col">
       <PageHeader
         eyebrow={book.title}
         title={copy.itinerary.title}

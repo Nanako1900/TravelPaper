@@ -11,14 +11,31 @@ interface TimelineRowProps {
   tags?: ReactNode
   /** Small image for highlighted items (配图). */
   media?: ReactNode
+  /** Check hints about this item (检查提示), under the row. */
+  hints?: ReactNode
   /** Makes the whole row a button that opens the edit sheet. */
   onOpen?: () => void
+  /** The item open on the right (wide itinerary): tinted, and aria-current on the button. */
+  selected?: boolean
   /** compact = the Today preview (no divider padding, 14px title). */
   density?: 'default' | 'compact'
+  /** `li` when the rows are a list. */
+  as?: 'div' | 'li'
 }
 
 /** Left: the time; right: title, note, tags, optional image (ui.md §6 时间线的一条). */
-export function TimelineRow({ time, title, note, tags, media, onOpen, density = 'default' }: TimelineRowProps) {
+export function TimelineRow({
+  time,
+  title,
+  note,
+  tags,
+  media,
+  hints,
+  onOpen,
+  selected = false,
+  density = 'default',
+  as: Root = 'div',
+}: TimelineRowProps) {
   const t = formatItemTime(time)
   const isClock = time.kind === 'exact' || time.kind === 'range'
   const body = (
@@ -39,16 +56,28 @@ export function TimelineRow({ time, title, note, tags, media, onOpen, density = 
       </div>
     </>
   )
-  const rowClass = cn(
-    'flex w-full gap-3.5',
-    density === 'default' && 'border-b border-divider py-[13px] last:border-b-0',
+  const rowClass = cn('flex w-full gap-3.5', density === 'default' && 'py-[13px]')
+  const row = onOpen ? (
+    <button
+      type="button"
+      onClick={onOpen}
+      aria-current={selected ? 'true' : undefined}
+      className={cn(rowClass, 'bg-transparent px-0 text-ink')}
+    >
+      {body}
+    </button>
+  ) : (
+    <div className={rowClass}>{body}</div>
   )
-  if (onOpen) {
-    return (
-      <button type="button" onClick={onOpen} className={cn(rowClass, 'bg-transparent p-0 text-ink')}>
-        {body}
-      </button>
-    )
-  }
-  return <div className={rowClass}>{body}</div>
+  return (
+    <Root
+      className={cn(
+        density === 'default' && 'border-b border-divider last:border-b-0',
+        selected && '-mx-4 bg-accent-soft px-4',
+      )}
+    >
+      {row}
+      {hints && <div className="flex flex-col gap-2 pb-3">{hints}</div>}
+    </Root>
+  )
 }
