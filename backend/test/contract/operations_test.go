@@ -23,6 +23,8 @@ var versioned = map[string]string{
 	"patchAIConnection": "AIConnection", "deleteAIConnection": "AIConnection",
 	"restoreDifference": "RestoreCurrent",
 	"fileAttachment":    "Attachment", "deleteAttachment": "Attachment",
+	"patchPage": "Page", "movePage": "Page", "deletePage": "Page",
+	"writeJournal": "Journal", "setShare": "ShareSettings",
 }
 
 func TestReleasedBusinessOperations(t *testing.T) {
@@ -39,7 +41,7 @@ func TestReleasedBusinessOperations(t *testing.T) {
 			if !ok || id == "" {
 				t.Fatalf("%s %s needs operationId", method, path)
 			}
-			if obj(t, op["responses"])["501"] != nil || id == "healthz" || id == "readyz" {
+			if id == "healthz" || id == "readyz" {
 				continue // Independently checked by the inventory and probe tests.
 			}
 			found[id] = true
@@ -167,7 +169,7 @@ func (d document) checkParameters(t *testing.T, item, op object, method, id stri
 	if method != "get" {
 		checkWritePolicy(t, op, id, headers)
 		archivable := id != "devLogin" && id != "logout" && id != "createBook" &&
-			id != "patchAIConnection" && id != "deleteAIConnection"
+			id != "patchAIConnection" && id != "deleteAIConnection" && id != "setShare"
 		if _, ok := refs["book_archived"]; ok != archivable {
 			t.Errorf("book_archived declared = %v, want %v", ok, archivable)
 		}
@@ -201,7 +203,7 @@ func checkVersionPolicy(t *testing.T, op object, id string, match object, curren
 	if match == nil {
 		return
 	}
-	if match["required"] != (id != "upsertLeg" && id != "setRate" && id != "cancelBookDeletion" && id != "restoreDifference") {
+	if match["required"] != (id != "upsertLeg" && id != "setRate" && id != "cancelBookDeletion" && id != "restoreDifference" && id != "writeJournal") {
 		t.Error("If-Match may be omitted only on creation or restoration by book or group")
 	}
 	quoted := obj(t, match["schema"])
@@ -250,7 +252,7 @@ func checkWritePolicy(t *testing.T, op object, id string, headers map[string]obj
 	case "logout", "requestBookDeletion", "cancelBookDeletion", "approveBookDeletion",
 		"requestMemberRemoval", "approveMemberRemoval", "cancelMemberRemoval", "setInvite", "acceptInvite",
 		"confirmChangeSet", "discardChangeSet", "confirmTransfer", "cancelTransfer",
-		"patchAIConnection", "deleteAIConnection", "setFinalSnapshot", "restoreSnapshot":
+		"patchAIConnection", "deleteAIConnection", "setFinalSnapshot", "restoreSnapshot", "setShare":
 		if bearer {
 			t.Error("a web-only action allows Bearer")
 		}
@@ -329,6 +331,12 @@ func (d document) checkResponses(t *testing.T, op object, method, path string) m
 				typ = "image/jpeg"
 			case "getAttachmentThumbnail":
 				typ = "image/jpeg"
+			case "getPublicPhoto":
+				d.checkExample(t, obj(t, obj(t, resp["content"])["image/png"]))
+				typ = "image/jpeg"
+			case "exportBook":
+				d.checkExample(t, obj(t, obj(t, resp["content"])["application/zip"]))
+				typ = "text/markdown"
 			}
 		}
 		media := obj(t, obj(t, resp["content"])[typ])

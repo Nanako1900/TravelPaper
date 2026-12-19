@@ -30,8 +30,8 @@ func TestEveryReleasedOpenAPIMethodIsMounted(t *testing.T) {
 	count := 0
 	for path, raw := range obj(t, d.root["paths"]) {
 		var expected []string
-		for verb, value := range obj(t, raw) {
-			if verb == "parameters" || obj(t, obj(t, value)["responses"])["501"] != nil {
+		for verb := range obj(t, raw) {
+			if verb == "parameters" {
 				continue
 			}
 			count++
