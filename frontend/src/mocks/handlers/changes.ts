@@ -1,4 +1,5 @@
 import { HttpResponse, http } from 'msw'
+import type { ConfirmOpOutcome } from '@/api/history.types'
 import type { ChangeAction, ChangeEntity, ChangeOp, ChangeSet, Expense, FieldChange, TrashEntity } from '@/api/types'
 import {
   collection,
@@ -101,7 +102,7 @@ function allHidden(cs: StoredChangeSet, viewer: string): boolean {
   return ops.length > 0 && ops.every((op) => hiddenFrom(op, viewer))
 }
 
-function withOps(cs: StoredChangeSet, limit = Infinity): ChangeSet {
+export function withOps(cs: StoredChangeSet, limit = Infinity): ChangeSet {
   const viewer = findBook(cs.book_id)?.me
   const ops: ChangeOp[] = recordsOf(cs)
     .map((op, i) => ({ op, i }))
@@ -158,21 +159,32 @@ function revertOps(cs: StoredChangeSet, opIds: string[] | null, by: string) {
   return { id, results }
 }
 
-/** Apply a held set's operations on top of the current state; they become its applied operations. */
-function confirmHeld(cs: StoredChangeSet): void {
+/**
+ * Apply a held set's operations on top of the current state, each with a
+ * version check: one whose content someone changed after the AI read it is
+ * skipped (milestone 3 ConfirmResult). The applied ones become the set's
+ * operations; when none could be applied the set ends up discarded.
+ */
+function confirmHeld(cs: StoredChangeSet): ConfirmOpOutcome[] {
   const now = new Date().toISOString()
   const by = cs.actor.member_id
-  const applied = (db.held.get(cs.id) ?? []).map((op): OpRecord => {
+  const applied: OpRecord[] = []
+  const results = (db.held.get(cs.id) ?? []).map((op, i): ConfirmOpOutcome => {
     const current = find(op.collection, op.id)
+    const stale = op.before ? current?.version !== op.before.version : current !== null
+    if (stale) return { op_id: opId(cs, i), outcome: 'skipped', reason: 'changed_since' }
     const next = op.after
       ? ({ ...op.after, version: (current?.version ?? 0) + 1, updated_at: now, updated_by_member_id: by } as Entity)
       : null
     if (!next && current) moveToTrash(op.collection, current, by)
     put(op.collection, op.id, next)
-    return { ...op, before: current, after: next }
+    applied.push({ ...op, before: current, after: next })
+    return { op_id: opId(cs, i), outcome: 'applied', reason: null }
   })
   db.ops.set(cs.id, applied)
-  cs.status = 'applied'
+  cs.op_count = applied.length || cs.op_count
+  cs.status = applied.length > 0 ? 'applied' : 'discarded'
+  return results
 }
 
 function findSet(bookId: unknown, csId: unknown): StoredChangeSet | undefined {
@@ -241,9 +253,13 @@ const writeHandlers = [
       // Only the person whose AI made the group may decide (product design §9.5).
       if (cs.actor.member_id !== findBook(r.book.id)?.me) return apiError('forbidden')
       if (cs.status !== 'held') return apiError('rule_violation', { rule: 'not_held' })
-      if (action === 'confirm') confirmHeld(cs)
-      else cs.status = 'discarded'
-      return action === 'confirm' ? written(withOps(cs), cs.id) : HttpResponse.json(withOps(cs))
+      if (action === 'discard') {
+        cs.status = 'discarded'
+        return HttpResponse.json(withOps(cs))
+      }
+      const results = confirmHeld(cs)
+      const body = { change_set: withOps(cs), results }
+      return results.some((x) => x.outcome === 'applied') ? written(body, cs.id) : HttpResponse.json(body)
     }),
   ),
 ]

@@ -25,4 +25,8 @@ export const keys = {
   rates: (bookId: string) => ['book', bookId, 'ledger', 'rates'] as const,
   budget: (bookId: string) => ['book', bookId, 'ledger', 'budget'] as const,
   taxRefunds: (bookId: string) => ['book', bookId, 'ledger', 'tax-refunds'] as const,
+  /** Milestone 3. Snapshots and comparisons live under the book, so every write refreshes them. */
+  snapshots: (bookId: string) => ['book', bookId, 'snapshots'] as const,
+  compare: (bookId: string, params: Record<string, string>) => ['book', bookId, 'compare', params] as const,
+  aiConnections: ['me', 'ai-connections'] as const,
 }

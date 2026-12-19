@@ -1,7 +1,9 @@
+import { aiHandlers } from './ai'
 import { authHandlers } from './auth'
 import { bookHandlers } from './books'
 import { bookingHandlers } from './bookings'
 import { changeHandlers } from './changes'
+import { historyHandlers } from './history'
 import { inviteHandlers } from './invites'
 import { itineraryHandlers } from './itinerary'
 import { ledgerHandlers } from './ledger'
@@ -15,4 +17,6 @@ export const handlers = [
   ...changeHandlers,
   ...inviteHandlers,
   ...ledgerHandlers,
+  ...aiHandlers,
+  ...historyHandlers,
 ]

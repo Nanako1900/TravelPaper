@@ -47,7 +47,10 @@ describe('ItineraryPage — reading a day', () => {
 
   it('links the drift line when the day differs from the final version', async () => {
     renderApp(dayPath(1))
-    expect(await screen.findByRole('link', { name: '这一天和定稿差 2 处' })).toBeInTheDocument()
+    expect(await screen.findByRole('link', { name: '这一天和定稿差 1 处' })).toHaveAttribute(
+      'href',
+      routes.compare(SAMPLE.bookId, { day: tripDay(1) }),
+    )
   })
 
   it('shows each time kind: exact, range, period and none', async () => {

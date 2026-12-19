@@ -41,4 +41,13 @@ export const routes = {
   history: (bookId: string) => `${b(bookId)}/history`,
   inbox: (bookId: string) => `${b(bookId)}/inbox`,
   book: (bookId: string) => `${b(bookId)}/book`,
+  /** 历史 opened on a comparison: `from` a snapshot (default: the 定稿) to now, maybe one day, maybe only AI's. */
+  compare: (bookId: string, q: { from?: string; day?: string; ai?: boolean } = {}) => {
+    const params = new URLSearchParams()
+    if (q.from) params.set('from', q.from)
+    if (q.day) params.set('day', q.day)
+    if (q.ai) params.set('ai', '1')
+    const qs = params.toString()
+    return `${b(bookId)}/history${qs ? `?${qs}` : ''}#compare`
+  },
 }

@@ -1,6 +1,7 @@
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { getJson, request } from './client'
 import { keys } from './keys'
+import type { ConfirmResult } from './history.types'
 import type { ChangeSet, ListResponse, RevertResult, TrashEntry } from './types'
 
 const enc = encodeURIComponent
@@ -116,6 +117,26 @@ export function useRestoreFromTrash(bookId: string) {
         body: {},
       })
       return { changeSetId: res.changeSetId }
+    },
+    onSuccess: () => qc.invalidateQueries({ queryKey: keys.book(bookId) }),
+  })
+}
+
+/**
+ * POST …/confirm (milestone 3): the held group takes effect operation by
+ * operation, each with a version check. The answer says which ones were
+ * skipped because someone changed that content meanwhile. Only the person
+ * whose AI made the group, on the web; anyone else gets 403 `forbidden`.
+ */
+export function useConfirmHeld(bookId: string) {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: async (changeSetId: string) => {
+      const res = await request<ConfirmResult>(`${changesPath(bookId)}/${enc(changeSetId)}/confirm`, {
+        method: 'POST',
+        body: {},
+      })
+      return { ...res.data, changeSetId: res.changeSetId }
     },
     onSuccess: () => qc.invalidateQueries({ queryKey: keys.book(bookId) }),
   })

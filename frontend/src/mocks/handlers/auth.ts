@@ -27,6 +27,18 @@ export const authHandlers = [
           },
         ]
       : []
+    // Milestone 3: my AI's groups waiting for me to confirm (data-model.md Attention held_change_set).
+    for (const cs of db.changeSets) {
+      const book = db.books.find((b) => b.id === cs.book_id)
+      if (cs.status !== 'held' || !book || cs.actor.member_id !== book.me) continue
+      items.push({
+        kind: 'held_change_set',
+        target: { book_id: book.id, type: 'change_set', id: cs.id },
+        subject: null,
+        date: null,
+        actor_member_id: cs.actor.member_id,
+      })
+    }
     return HttpResponse.json({ items, next_cursor: null })
   }),
 
