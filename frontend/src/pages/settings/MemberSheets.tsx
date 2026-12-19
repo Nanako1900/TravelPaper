@@ -1,17 +1,14 @@
 import { zodResolver } from '@hookform/resolvers/zod'
-import { useId } from 'react'
+import { useId, type ReactNode } from 'react'
 import { useForm } from 'react-hook-form'
-import { z } from 'zod'
 import { useBalances } from '@/api/ledger'
 import type { Book, Member } from '@/api/types'
 import { BottomSheet, Button, Field, inputClass, Skeleton } from '@/components/ui'
 import { copy } from '@/copy'
 import { formatMoney } from '@/lib/money'
+import { nameSchema, type NameValues } from './nameSchema'
 
 const t = copy.settings.members
-
-export const nameSchema = z.object({ name: z.string().trim().min(1, t.nameRequired).max(20, t.nameTooLong) })
-export type NameValues = z.infer<typeof nameSchema>
 
 /** 改名字: a one-field sheet. */
 export function RenameSheet({
@@ -64,7 +61,7 @@ export function ConfirmSheet({
   busy: boolean
   onConfirm: () => void
   onClose: () => void
-  children?: React.ReactNode
+  children?: ReactNode
 }) {
   return (
     <BottomSheet
@@ -99,5 +96,9 @@ export function UnsettledNote({ book }: { book: Book }) {
   const s = copy.ledger.summary
   const sentence =
     net.amount > 0 ? s.othersOweMe(formatMoney(net, book)) : s.iOwe(formatMoney({ ...net, amount: -net.amount }, book))
-  return <p className="m-0 rounded-control bg-attention-soft p-3 text-secondary text-attention">{t.leaveUnsettled(sentence)}</p>
+  return (
+    <p className="m-0 rounded-control bg-attention-soft p-3 text-secondary text-attention">
+      {t.leaveUnsettled(sentence)}
+    </p>
+  )
 }

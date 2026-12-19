@@ -60,9 +60,12 @@ describe('这本书 — 同行人', () => {
 
   it("approves someone else's request to remove a member", async () => {
     const tuan = member(SAMPLE.members.tuan)
-    if (tuan) tuan.pending_removal = { requested_by_member_id: SAMPLE.members.he, requested_at: new Date().toISOString() }
+    if (tuan)
+      tuan.pending_removal = { requested_by_member_id: SAMPLE.members.he, requested_at: new Date().toISOString() }
     const { user } = renderApp(path)
-    expect(await within(await screen.findByRole('region', { name: '同行人' })).findByText('小禾想把团团移出这本书')).toBeInTheDocument()
+    expect(
+      await within(await screen.findByRole('region', { name: '同行人' })).findByText('小禾想把团团移出这本书'),
+    ).toBeInTheDocument()
     await user.click(within(row('团团')).getByRole('button', { name: '同意移出' }))
     expect(await within(people()).findByText('团团 · 已移出')).toBeInTheDocument()
     expect(member(SAMPLE.members.tuan)?.status).toBe('removed')
@@ -78,7 +81,9 @@ describe('这本书 — 同行人', () => {
 
   it('leaves the book after a warning about unsettled money', async () => {
     const { user, router } = renderApp(path)
-    await user.click(await within(await screen.findByRole('region', { name: '同行人' })).findByRole('button', { name: '退出这本书' }))
+    await user.click(
+      await within(await screen.findByRole('region', { name: '同行人' })).findByRole('button', { name: '退出这本书' }),
+    )
     const sheet = await screen.findByRole('dialog', { name: '退出这本书？' })
     expect(await within(sheet).findByText(/你还有没结清的账：你还欠大家/)).toBeInTheDocument()
     await user.click(within(sheet).getByRole('button', { name: '退出' }))

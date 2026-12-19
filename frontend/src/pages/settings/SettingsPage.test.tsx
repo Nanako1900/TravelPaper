@@ -90,7 +90,9 @@ describe('这本书 — invite link', () => {
 
     await user.click(within(invite).getByRole('button', { name: '换一个新链接' }))
     expect(await screen.findByText('已换成新链接')).toBeInTheDocument()
-    await waitFor(() => expect((within(invite).getByRole('textbox', { name: '邀请链接' }) as HTMLInputElement).value).not.toBe(old))
+    await waitFor(() =>
+      expect((within(invite).getByRole('textbox', { name: '邀请链接' }) as HTMLInputElement).value).not.toBe(old),
+    )
 
     await user.click(within(invite).getByRole('switch', { name: '邀请链接' }))
     expect(await screen.findByText('邀请链接已关闭')).toBeInTheDocument()

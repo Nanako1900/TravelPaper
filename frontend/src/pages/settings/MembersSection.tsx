@@ -7,7 +7,8 @@ import { routes } from '@/app/paths'
 import { Button, ConflictNotice, Field, inputClass, MemberAvatar, SectionHeading, StatusTag } from '@/components/ui'
 import { copy } from '@/copy'
 import { activeInOrder, nameOf } from '@/features/ledger/people'
-import { ConfirmSheet, nameSchema, RenameSheet, UnsettledNote, type NameValues } from './MemberSheets'
+import { ConfirmSheet, RenameSheet, UnsettledNote } from './MemberSheets'
+import { nameSchema, type NameValues } from './nameSchema'
 import type { SettingsActions } from './useSettingsActions'
 
 const t = copy.settings.members
@@ -41,7 +42,9 @@ export function MembersSection({ book, members, actions }: Props) {
           confirm={t.leaveConfirm}
           busy={actions.busy}
           onClose={close}
-          onConfirm={() => actions.run({ kind: 'leave', member: m }, { key: `member:${m.id}`, done: t.leftToast, onDone })}
+          onConfirm={() =>
+            actions.run({ kind: 'leave', member: m }, { key: `member:${m.id}`, done: t.leftToast, onDone })
+          }
         >
           <UnsettledNote book={book} />
         </ConfirmSheet>
@@ -55,7 +58,10 @@ export function MembersSection({ book, members, actions }: Props) {
         busy={actions.busy}
         onClose={close}
         onConfirm={() =>
-          actions.run({ kind: 'request-removal', member: m }, { key: `member:${m.id}`, done: t.removeRequested, onDone: close })
+          actions.run(
+            { kind: 'request-removal', member: m },
+            { key: `member:${m.id}`, done: t.removeRequested, onDone: close },
+          )
         }
       />
     )
@@ -67,7 +73,15 @@ export function MembersSection({ book, members, actions }: Props) {
       <p className="m-0 text-secondary text-ink-3">{t.intro}</p>
       <ul className="m-0 flex list-none flex-col rounded-card border border-line bg-surface p-0">
         {active.map((m) => (
-          <MemberRow key={m.id} book={book} members={members} member={m} canRemove={active.length > 2} actions={actions} onSheet={setSheet} />
+          <MemberRow
+            key={m.id}
+            book={book}
+            members={members}
+            member={m}
+            canRemove={active.length > 2}
+            actions={actions}
+            onSheet={setSheet}
+          />
         ))}
       </ul>
       {!ro && active.length <= 2 && <p className="m-0 text-label text-ink-3">{t.onlyTwo}</p>}
@@ -129,7 +143,12 @@ function MemberRow({ book, members, member: m, canRemove, actions, onSheet }: Ro
         </div>
         {!ro && (
           <div className="flex flex-none gap-1">
-            <Button variant="link" className="px-2" aria-label={t.renameFor(m.name)} onClick={() => onSheet({ kind: 'rename', member: m })}>
+            <Button
+              variant="link"
+              className="px-2"
+              aria-label={t.renameFor(m.name)}
+              onClick={() => onSheet({ kind: 'rename', member: m })}
+            >
               {t.rename}
             </Button>
             {me && (
@@ -138,7 +157,12 @@ function MemberRow({ book, members, member: m, canRemove, actions, onSheet }: Ro
               </Button>
             )}
             {!me && !pending && canRemove && (
-              <Button variant="link" className="px-2" aria-label={t.removeFor(m.name)} onClick={() => onSheet({ kind: 'remove', member: m })}>
+              <Button
+                variant="link"
+                className="px-2"
+                aria-label={t.removeFor(m.name)}
+                onClick={() => onSheet({ kind: 'remove', member: m })}
+              >
                 {t.remove}
               </Button>
             )}
@@ -151,11 +175,18 @@ function MemberRow({ book, members, member: m, canRemove, actions, onSheet }: Ro
           {!ro && (
             <div className="flex gap-2">
               {!mine && !me && (
-                <Button variant="accent" disabled={busy} onClick={() => actions.run({ kind: 'approve-removal', member: m }, { key, done: t.approved })}>
+                <Button
+                  variant="accent"
+                  disabled={busy}
+                  onClick={() => actions.run({ kind: 'approve-removal', member: m }, { key, done: t.approved })}
+                >
                   {t.approve}
                 </Button>
               )}
-              <Button disabled={busy} onClick={() => actions.run({ kind: 'cancel-removal', member: m }, { key, done: t.cancelled })}>
+              <Button
+                disabled={busy}
+                onClick={() => actions.run({ kind: 'cancel-removal', member: m }, { key, done: t.cancelled })}
+              >
                 {t.cancel}
               </Button>
             </div>
@@ -178,7 +209,10 @@ function MemberRow({ book, members, member: m, canRemove, actions, onSheet }: Ro
 function AddMember({ actions }: { actions: SettingsActions }) {
   const form = useForm<NameValues>({ resolver: zodResolver(nameSchema), defaultValues: { name: '' } })
   const submit = form.handleSubmit(({ name }) =>
-    actions.run({ kind: 'add-member', name }, { key: 'add-member', done: t.added, undoable: true, onDone: () => form.reset() }),
+    actions.run(
+      { kind: 'add-member', name },
+      { key: 'add-member', done: t.added, undoable: true, onDone: () => form.reset() },
+    ),
   )
   return (
     <form noValidate onSubmit={(e) => void submit(e)} className="flex flex-col gap-2">

@@ -15,7 +15,15 @@ const schema = z.object({ title: z.string().trim().min(1, t.required).max(80, t.
 type Values = z.infer<typeof schema>
 
 /** 书名: rename the book (PATCH with If-Match), with undo and the conflict notice. */
-export function BookNameSection({ book, members, actions }: { book: Book; members: Member[]; actions: SettingsActions }) {
+export function BookNameSection({
+  book,
+  members,
+  actions,
+}: {
+  book: Book
+  members: Member[]
+  actions: SettingsActions
+}) {
   const form = useForm<Values>({ resolver: zodResolver(schema), values: { title: book.title } })
   const conflict = actions.conflict?.key === KEY ? actions.conflict : null
   const submit = form.handleSubmit(({ title }) => {
@@ -25,7 +33,11 @@ export function BookNameSection({ book, members, actions }: { book: Book; member
   return (
     <section aria-labelledby="name-h" className="flex flex-col gap-3 px-page pt-6">
       <SectionHeading id="name-h">{t.heading}</SectionHeading>
-      <form noValidate onSubmit={(e) => void submit(e)} className="flex flex-col gap-3 rounded-card border border-line bg-surface p-card">
+      <form
+        noValidate
+        onSubmit={(e) => void submit(e)}
+        className="flex flex-col gap-3 rounded-card border border-line bg-surface p-card"
+      >
         <Field label={t.label} error={form.formState.errors.title?.message}>
           {(f) => <input {...f} className={inputClass} disabled={book.archived} {...form.register('title')} />}
         </Field>

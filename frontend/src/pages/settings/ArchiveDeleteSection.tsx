@@ -110,7 +110,9 @@ export function DeleteSection({ book, members, actions }: Props) {
             )}
             <Button
               disabled={busy}
-              onClick={() => actions.run({ kind: 'cancel-deletion', book }, { key: 'deletion', done: t.deletion.cancelled })}
+              onClick={() =>
+                actions.run({ kind: 'cancel-deletion', book }, { key: 'deletion', done: t.deletion.cancelled })
+              }
             >
               {t.deletion.cancel}
             </Button>
