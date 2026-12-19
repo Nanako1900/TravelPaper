@@ -17,11 +17,20 @@ type Scope struct {
 	Write     bool
 	History   bool
 	Snapshots bool
+	OpeningID string
+	Grant     *Grant
 	Now       time.Time
 	// Clock is sampled once after waiting for locks. Tests may instead
 	// supply a fixed Now to exercise a specific boundary.
 	Clock  func() time.Time
 	Replay *Fingerprint
+}
+
+// Grant binds a writer to the connection resolved by the HTTP layer.
+// Storage checks it again while holding the book lock.
+type Grant struct {
+	ID, UserID     string
+	Creating, Hold bool
 }
 
 // Fingerprint contains digests only. Lock the key before locking a book.
@@ -114,6 +123,7 @@ type Delta struct {
 	RemoveSnapshots            []string
 	GrantConnection, GrantUser string
 	Records                    []core.Record
+	Recreate                   map[core.Key]int64
 	Groups                     []*Group
 	Ops                        []Operation
 	Reversed                   map[string]string
@@ -127,6 +137,7 @@ type Delta struct {
 type Repository interface {
 	Run(context.Context, Scope, func(*Image) (*Delta, error)) error
 	BookIDs(context.Context, string) ([]string, error)
+	Openings(context.Context, string) (map[string]string, error)
 	InviteBook(context.Context, string) (string, error)
 	Purge(context.Context, time.Time) (int64, error)
 }

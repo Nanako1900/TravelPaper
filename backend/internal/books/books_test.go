@@ -168,7 +168,7 @@ func TestOpeningBookReservesExplicitNamesBeforeNamingFirstMember(t *testing.T) {
 	}
 }
 
-func TestCreateRequiresProfileAndPermissionAndKeepsNamesWebOnly(t *testing.T) {
+func TestCreateRequiresProfileAndPermissionAndKeepsAINamesUnclaimed(t *testing.T) {
 	f := fixture()
 	cmd := changes.Command{Name: "createBook", Input: input()}
 	req := changes.Request{Actor: f.Actor}
@@ -177,7 +177,12 @@ func TestCreateRequiresProfileAndPermissionAndKeepsNamesWebOnly(t *testing.T) {
 	reject(t, f, req, cmd, &core.Error{Code: core.Forbidden})
 	req.Actor.Connection.CanCreateBooks = true
 	cmd.Input["member_names"] = []string{"小禾"}
-	reject(t, f, req, cmd, &core.Error{Code: core.HumanOnly})
+	withNames := write(t, f, req, cmd)
+	named := f.Image.Groups[withNames.GroupID]
+	if len(named.Ops) != 3 || named.Ops[2].After.Kind != "member" ||
+		named.Ops[2].After.Data["name"] != "小禾" || named.Ops[2].After.Data["_user_id"] != nil {
+		t.Fatal("an unclaimed name must not issue an invitation or bind an account")
+	}
 	cmd.Input["member_names"] = []string{}
 	created := write(t, f, req, cmd)
 	g := f.Image.Groups[created.GroupID]

@@ -130,3 +130,16 @@ func (f *Fixture) InviteBook(_ context.Context, digest string) (string, error) {
 func (f *Fixture) Purge(context.Context, time.Time) (int64, error) {
 	return 0, errors.New("purge requires integration test")
 }
+
+// Openings returns pending group IDs only when no live book exists.
+func (f *Fixture) Openings(_ context.Context, user string) (map[string]string, error) {
+	out := map[string]string{}
+	for _, g := range f.Image.Groups {
+		if g.UserID == user && g.Status == "held" && len(g.Pending) > 0 && g.Pending[0].After.Kind == "book" {
+			if _, exists := f.Image.Records[core.Key{Kind: "book", ID: g.BookID}]; !exists {
+				out[g.ID] = g.BookID
+			}
+		}
+	}
+	return out, f.Failure
+}

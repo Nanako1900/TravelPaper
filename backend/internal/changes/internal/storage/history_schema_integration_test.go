@@ -3,12 +3,9 @@
 package storage
 
 import (
-	"errors"
 	"reflect"
 	"testing"
 	"time"
-
-	"github.com/jackc/pgx/v5/pgconn"
 
 	"github.com/Nanako1900/TravelPaper/backend/internal/changes/internal/state"
 	"github.com/Nanako1900/TravelPaper/backend/internal/core"
@@ -23,14 +20,6 @@ func (f fixture) page() core.Record {
 
 func (f fixture) journal() core.Record {
 	return f.record("journal", "", core.Data{"member_id": f.member, "date": "2026-12-02", "body_md": "星原"})
-}
-
-func wantConstraint(t *testing.T, err error, code, name string) {
-	t.Helper()
-	wantSQLState(t, err, code)
-	if pg, ok := errors.AsType[*pgconn.PgError](err); !ok || pg.ConstraintName != name {
-		t.Fatalf("expected constraint %s", name)
-	}
 }
 
 func TestJournalLiveUniquenessScopesBookMemberAndDay(t *testing.T) {
@@ -128,6 +117,7 @@ func TestHistoryMigrationProtectsDocumentsOperationsAndClosedGroups(t *testing.T
 			err := store.Migrate(t.Context(), pool, "down")
 			wantConstraint(t, err, "23514", constraint)
 			countRows(t, pool, "SELECT max(version) FROM tp_schema_migrations", 6)
+			testdb.Require(t, store.Migrate(t.Context(), pool, "up"))
 			if !reflect.DeepEqual(read(t, repo, f.Scope), before) {
 				t.Fatal("failed downgrade changed a book or its history")
 			}

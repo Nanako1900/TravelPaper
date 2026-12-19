@@ -67,15 +67,7 @@ func revert(ed *Editor, c Command) (Result, error) {
 		if err = ed.refreshLinks(); err != nil {
 			return Result{}, err
 		}
-		original.UpdatedAt = ed.Now
-		original.Status = "reverted"
-		for _, op := range original.Ops {
-			if ed.image.Reversed[op.ID] == "" {
-				original.Status = "partially_reverted"
-				break
-			}
-		}
-		ed.delta.Groups = append(ed.delta.Groups, original)
+		ed.markReversed(original)
 		ed.image.Groups[ed.group.ID] = ed.group
 		body["change_set"], err = ed.Change(ed.group.ID)
 		if err != nil {
@@ -83,6 +75,20 @@ func revert(ed *Editor, c Command) (Result, error) {
 		}
 	}
 	return Result{Body: body}, nil
+}
+
+func (ed *Editor) markReversed(original *state.Group) {
+	original.UpdatedAt = ed.Now
+	original.Status = "reverted"
+	for _, op := range original.Ops {
+		if ed.image.Reversed[op.ID] == "" {
+			original.Status = "partially_reverted"
+			break
+		}
+	}
+	if !slices.Contains(ed.delta.Groups, original) {
+		ed.delta.Groups = append(ed.delta.Groups, original)
+	}
 }
 
 func outcome(id string, reverted bool) core.Data {

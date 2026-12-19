@@ -41,6 +41,7 @@ type Policy struct {
 	Unarchive    bool
 	AllowDeleted bool
 	History      bool
+	Snapshots    bool
 	NoAppend     bool
 }
 
@@ -63,6 +64,8 @@ type Editor struct {
 	group         *state.Group
 	delta         *state.Delta
 	linkedThrough int
+	previous      *state.Image
+	fromSnapshot  bool
 }
 
 // Handler is installed by a domain module at startup.
@@ -88,6 +91,7 @@ type Engine struct {
 	projections map[string]Projection
 	guards      map[string]Guard
 	links       []link
+	settled     func(*View) (bool, error)
 }
 
 // NewWithRepository accepts only repositories inside this package tree.
@@ -97,7 +101,16 @@ func NewWithRepository(db state.Repository) *Engine {
 	e.Register("confirmChangeSet", Policy{History: true, NoAppend: true, HumanOnly: true}, decide)
 	e.Register("discardChangeSet", Policy{History: true, NoAppend: true, HumanOnly: true}, decide)
 	e.Register("restoreTrashEntry", Policy{History: true}, recoverTrash)
+	e.Register("describeChange", Policy{History: true, NoAppend: true}, describe)
 	return e
+}
+
+// CheckSettlement installs the ledger's definition of a settled book.
+func (e *Engine) CheckSettlement(check func(*View) (bool, error)) {
+	if check == nil || e.settled != nil {
+		panic("invalid settlement registration")
+	}
+	e.settled = check
 }
 
 // Guard registers one resource-specific replay check.

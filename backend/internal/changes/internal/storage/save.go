@@ -56,12 +56,15 @@ func (b *batch) execute(ctx context.Context, tx pgx.Tx) error {
 }
 
 func save(ctx context.Context, tx pgx.Tx, s state.Scope, d *state.Delta) error {
+	if err := checkGrant(ctx, tx, s, d); err != nil {
+		return err
+	}
 	var w writes
 	for _, r := range d.Records {
 		if r.BookID != s.BookID {
 			return diagnostic.At("storage", "validate entity", errors.New("wrong book"))
 		}
-		w.record(r)
+		w.record(r, d.Recreate[r.Key] == r.Version)
 	}
 	for _, g := range d.Groups {
 		if g.BookID != s.BookID {
@@ -100,8 +103,8 @@ func save(ctx context.Context, tx pgx.Tx, s state.Scope, d *state.Delta) error {
 	return w.flush(ctx, tx)
 }
 
-func (w *writes) record(r core.Record) {
-	if r.Version == 1 {
+func (w *writes) record(r core.Record, recreate bool) {
+	if r.Version == 1 || recreate {
 		w.add("insert entity", `INSERT INTO tp_entities
 			(book_id, kind, entity_key, version, data, created_at, updated_at, updated_by_member_id, private_to, deleted_at)
 			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, nullif($9, '')::uuid, $10)`,

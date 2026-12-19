@@ -133,7 +133,7 @@ func (v View) group(g *state.Group, preview bool) core.Data {
 	}
 	return core.Data{
 		"id": g.ID, "book_id": g.BookID, "created_at": g.CreatedAt.UTC(), "actor": actor,
-		"summary": summary, "status": v.StatusOf(g), "pre_snapshot_id": nil, "op_count": count, "ops": ops,
+		"summary": summary, "status": v.StatusOf(g), "pre_snapshot_id": nullable(g.PreSnapshotID), "op_count": count, "ops": ops,
 	}
 }
 

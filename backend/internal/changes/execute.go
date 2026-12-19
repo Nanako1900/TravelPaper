@@ -61,12 +61,21 @@ func (e *Engine) run(ctx context.Context, req Request, cmd Command, b binding) (
 	if err = checkRequest(req.Actor, req.BookID); err != nil {
 		return Result{}, err
 	}
-	if req.GroupID != "" && (b.policy.NoAppend || b.policy.CreateBook || b.policy.Join || !core.ValidID(req.GroupID)) {
+	if req.GroupID != "" && (req.Actor.Via == core.MCP || b.policy.NoAppend || b.policy.CreateBook || b.policy.Join || !core.ValidID(req.GroupID)) {
 		return Result{}, core.Invalid("X-Change-Set")
 	}
-	scope := state.Scope{BookID: req.BookID, UserID: req.Actor.UserID, Clock: e.timeNow, History: req.GroupID != "" || b.policy.History, Write: true, Replay: fp}
+	scope := state.Scope{BookID: req.BookID, UserID: req.Actor.UserID, Clock: e.timeNow,
+		History:   req.GroupID != "" || b.policy.History || req.Actor.Via == core.MCP || b.policy.Snapshots,
+		Snapshots: b.policy.Snapshots, Write: true, Replay: fp}
 	if b.policy.CreateBook || b.policy.Join {
 		scope.UserID = ""
+	}
+	if req.Actor.Via == core.MCP && req.Actor.Connection != nil {
+		scope.Grant = &state.Grant{ID: req.Actor.AIConnectionID, UserID: req.Actor.UserID,
+			Creating: b.policy.CreateBook, Hold: req.Actor.Connection.HoldChanges}
+	}
+	if (cmd.Name == "confirmChangeSet" || cmd.Name == "discardChangeSet") && core.ValidID(cmd.Target) {
+		scope.OpeningID = cmd.Target
 	}
 	var result Result
 	var replayBook, replayMember string
@@ -105,6 +114,9 @@ func (e *Engine) run(ctx context.Context, req Request, cmd Command, b binding) (
 				}
 			}
 			if policy.CreateBook {
+				if result.Status == 202 {
+					return nil, nil
+				}
 				replayMember = img.Replay.MemberID
 				replayBook = core.Object(result.Body).String("book_id")
 				if !core.ValidID(replayBook) {
@@ -117,6 +129,10 @@ func (e *Engine) run(ctx context.Context, req Request, cmd Command, b binding) (
 		if startErr != nil {
 			return nil, startErr
 		}
+		ed.captureBefore()
+		if req.Actor.Via == core.MCP && !policy.NoAppend && !policy.CreateBook {
+			ed.continueAIGroup()
+		}
 		reply, handleErr := b.handle(ed, cmd)
 		if handleErr != nil {
 			return nil, diagnostic.At("changes", "apply command", handleErr)
@@ -126,6 +142,9 @@ func (e *Engine) run(ctx context.Context, req Request, cmd Command, b binding) (
 		}
 		if (policy.Join || policy.CreateBook) && !view.bound() {
 			return nil, diagnostic.At("changes", "check new membership", errors.New("missing account binding"))
+		}
+		if prepareErr := ed.prepareGroup(cmd.Name, &reply); prepareErr != nil {
+			return nil, diagnostic.At("changes", "prepare change set", prepareErr)
 		}
 		if finishErr := ed.finish(&reply, fp); finishErr != nil {
 			return nil, finishErr

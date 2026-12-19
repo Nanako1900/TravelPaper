@@ -40,9 +40,6 @@ func create(ed *changes.Editor, cmd changes.Command) (changes.Result, error) {
 	if err != nil {
 		return changes.Result{}, err
 	}
-	if ed.Actor.Via != core.Web && len(names) > 0 {
-		return changes.Result{}, &core.Error{Code: core.HumanOnly}
-	}
 	if _, err = validate(cmd.Input); err != nil {
 		return changes.Result{}, err
 	}

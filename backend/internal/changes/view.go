@@ -77,6 +77,9 @@ func (e *Engine) view(actor core.Actor, scope state.Scope, policy Policy, img *s
 	if policy.CreateBook && exists {
 		return nil, core.Rule("already_exists")
 	}
+	if !exists && scope.OpeningID != "" {
+		return v.openingView(scope.OpeningID)
+	}
 	if !policy.CreateBook && (!exists || !v.visible(book) || book.DeletedAt != nil && !v.Now.Before(book.DeletedAt.Add(7*24*time.Hour))) {
 		return nil, &core.Error{Code: core.NotFound}
 	}

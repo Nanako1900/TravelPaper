@@ -270,10 +270,10 @@ func TestSnapshotRejectsDuplicatesUpdatesAndForeignRecordSQL(t *testing.T) {
 	wantStep(t, err, "add snapshot")
 	wantSQLState(t, err, "23505")
 	_, err = pool.Exec(t.Context(), "UPDATE tp_snapshots SET name = NULL WHERE id = $1", s.ID)
-	wantSQLState(t, err, "23514")
+	wantConstraint(t, err, "23514", "tp_snapshots_immutable")
 	_, err = pool.Exec(t.Context(), insertSnapshotSQL, core.NewID(), f.BookID, "manual", s.Name, f.member,
 		"", f.Now, f.Now, []core.Record{other.record("item", "", core.Data{"title": "星原"})})
-	wantSQLState(t, err, "23514")
+	wantConstraint(t, err, "23514", "tp_snapshots_records")
 	if !reflect.DeepEqual(read(t, repo, f.Scope), before) {
 		t.Fatal("invalid insert or update changed immutable content")
 	}

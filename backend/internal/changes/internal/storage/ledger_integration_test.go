@@ -5,13 +5,11 @@ package storage
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"reflect"
 	"strings"
 	"testing"
 	"time"
 
-	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/Nanako1900/TravelPaper/backend/internal/changes/internal/state"
@@ -46,10 +44,7 @@ func requireLedgerConstraint(t *testing.T, err error, step, code, constraint str
 	if step != "" {
 		wantStep(t, err, step)
 	}
-	wantSQLState(t, err, code)
-	if pg, ok := errors.AsType[*pgconn.PgError](err); !ok || pg.ConstraintName != constraint {
-		t.Fatalf("expected constraint %s", constraint)
-	}
+	wantConstraint(t, err, code, constraint)
 }
 
 func rejectLedgerInsert(t *testing.T, repo state.Repository, f fixture, row core.Record, constraint string) {
