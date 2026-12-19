@@ -3377,6 +3377,13 @@ components:
               maxItems: 10000
               items: {$ref: '#/components/schemas/ChangeOp'}
               readOnly: true
+            skipped:
+              description: '确认时无法生效的操作。仅有跳过时在本次确认响应里返回。全部跳过时整组为 discarded。'
+              type: array
+              minItems: 1
+              maxItems: 10000
+              items: {$ref: '#/components/schemas/SkippedOp'}
+              readOnly: true
       unevaluatedProperties: false
       description: '详情包含整组操作，按记录先后排列。'
     ChangeSetListEntry:

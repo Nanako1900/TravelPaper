@@ -49,7 +49,7 @@ func (e *Engine) run(ctx context.Context, req Request, cmd Command, b binding) (
 	if err = checkRequest(req.Actor, req.BookID); err != nil {
 		return Result{}, err
 	}
-	if req.GroupID != "" && (b.policy.CreateBook || b.policy.Join || !core.ValidID(req.GroupID)) {
+	if req.GroupID != "" && (b.policy.NoAppend || b.policy.CreateBook || b.policy.Join || !core.ValidID(req.GroupID)) {
 		return Result{}, core.Invalid("X-Change-Set")
 	}
 	scope := state.Scope{BookID: req.BookID, UserID: req.Actor.UserID, Now: e.timeNow(), History: req.GroupID != "" || b.policy.History, Write: true, Replay: fp}

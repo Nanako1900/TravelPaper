@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Nanako1900/TravelPaper/backend/internal/changes/internal/journal"
 	"github.com/Nanako1900/TravelPaper/backend/internal/changes/internal/state"
 	"github.com/Nanako1900/TravelPaper/backend/internal/core"
 )
@@ -77,14 +78,6 @@ func (ed *Editor) Delete(r core.Record, expected *int64) error {
 	return err
 }
 
-func trashKind(kind string) bool {
-	switch kind {
-	case "item", "leg", "booking", "expense", "page", "attachment":
-		return true
-	}
-	return false
-}
-
 func (ed *Editor) record(before *core.Record, next core.Record, action string) (core.Record, error) {
 	if len(ed.group.Ops) >= maxOperations {
 		return core.Record{}, core.Rule("change_set_not_appendable")
@@ -98,7 +91,7 @@ func (ed *Editor) record(before *core.Record, next core.Record, action string) (
 	ed.delta.Ops = append(ed.delta.Ops, op)
 	ed.image.Records[next.Key] = next
 	ed.delta.Records = append(ed.delta.Records, next)
-	if next.DeletedAt != nil && trashKind(next.Kind) {
+	if next.DeletedAt != nil && journal.TrashKind(next.Kind) {
 		t := state.Trash{ID: core.NewID(), Key: next.Key, BookID: ed.BookID, Version: next.Version, MemberID: next.By, DeletedAt: ed.Now, ExpiresAt: ed.Now.Add(30 * 24 * time.Hour)}
 		ed.image.Trash[t.ID] = t
 		ed.delta.AddTrash = append(ed.delta.AddTrash, t)

@@ -36,7 +36,7 @@ func TestRequiredResponseFields(t *testing.T) {
 		"Stay":      "check_in_date check_out_date check_in_time check_out_time room guests confirmation_no",
 		"Leg":       versioned + "date from_item_id to_item_id mode minutes cost cost_per_person note maps_url",
 		"Booking":   versioned + "title item_id assignee_member_id due_date status paid free_cancel_until confirmation_no note expense_id",
-		"ChangeSet": changes, "ChangeSetListEntry": changes, "Actor": "member_id via ai_connection_id client_name",
+		"ChangeSet": changes + " skipped?", "ChangeSetListEntry": changes, "Actor": "member_id via ai_connection_id client_name",
 		"ChangeOp": "id entity entity_id date? action title fields reverted", "FieldChange": "name before after",
 		"HeldResult": "change_set_id status", "TrashEntry": "entity id entity_id title deleted_at expires_at deleted_by_member_id",
 		"Money": "amount currency", "MoneyRange": "min max currency",

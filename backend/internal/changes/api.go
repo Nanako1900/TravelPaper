@@ -41,6 +41,7 @@ type Policy struct {
 	Unarchive    bool
 	AllowDeleted bool
 	History      bool
+	NoAppend     bool
 }
 
 // A View holds a transaction-local book. Only copy-returning query methods
@@ -65,6 +66,11 @@ type Handler func(*Editor, Command) (Result, error)
 
 // Projection computes the representation used for both reads and conflicts.
 type Projection func(*View, core.Record) core.Data
+
+// Guard rechecks resource-specific invariants against the current book when
+// an older image would be applied by undo, confirmation or trash recovery.
+type Guard func(*View, *core.Record, core.Record) error
+
 type binding struct {
 	policy Policy
 	handle Handler
@@ -76,11 +82,25 @@ type Engine struct {
 	now         func() time.Time
 	commands    map[string]binding
 	projections map[string]Projection
+	guards      map[string]Guard
 }
 
 // NewWithRepository accepts only repositories inside this package tree.
 func NewWithRepository(db state.Repository) *Engine {
-	return &Engine{db: db, now: time.Now, commands: make(map[string]binding), projections: make(map[string]Projection)}
+	e := &Engine{db: db, now: time.Now, commands: make(map[string]binding), projections: make(map[string]Projection), guards: make(map[string]Guard)}
+	e.Register("revertChangeSet", Policy{History: true, NoAppend: true}, revert)
+	e.Register("confirmChangeSet", Policy{History: true, NoAppend: true, HumanOnly: true}, decide)
+	e.Register("discardChangeSet", Policy{History: true, NoAppend: true, HumanOnly: true}, decide)
+	e.Register("restoreTrashEntry", Policy{History: true}, recoverTrash)
+	return e
+}
+
+// Guard registers one resource-specific replay check.
+func (e *Engine) Guard(kind string, fn Guard) {
+	if kind == "" || fn == nil || e.guards[kind] != nil {
+		panic("invalid guard registration")
+	}
+	e.guards[kind] = fn
 }
 
 // Register associates one trusted policy with an operation.
