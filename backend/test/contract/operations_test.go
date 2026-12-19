@@ -22,6 +22,7 @@ var versioned = map[string]string{
 	"confirmTransfer": "StoredTransfer", "cancelTransfer": "StoredTransfer",
 	"patchAIConnection": "AIConnection", "deleteAIConnection": "AIConnection",
 	"restoreDifference": "RestoreCurrent",
+	"fileAttachment":    "Attachment", "deleteAttachment": "Attachment",
 }
 
 func TestReleasedBusinessOperations(t *testing.T) {
@@ -180,7 +181,11 @@ func (d document) checkParameters(t *testing.T, item, op object, method, id stri
 	}
 	if method == "patch" || method == "put" || (method == "post" && id != "logout") {
 		content := obj(t, obj(t, op["requestBody"])["content"])
-		d.checkExample(t, obj(t, content["application/json"]))
+		typ := "application/json"
+		if id == "uploadAttachment" || id == "addPhoto" {
+			typ = "multipart/form-data"
+		}
+		d.checkExample(t, obj(t, content[typ]))
 		if method == "patch" {
 			d.checkExample(t, obj(t, content["application/merge-patch+json"]))
 		}
@@ -265,7 +270,7 @@ func checkWritePolicy(t *testing.T, op object, id string, headers map[string]obj
 func (d document) checkExample(t *testing.T, media object) {
 	t.Helper()
 	if media["schema"] == nil || len(d.samples(t, media)) == 0 {
-		t.Fatal("every JSON media type needs a schema and an example")
+		t.Fatal("every media type needs a schema and an example")
 	}
 }
 
@@ -314,8 +319,17 @@ func (d document) checkResponses(t *testing.T, op object, method, path string) m
 			continue
 		}
 		typ := "application/json"
-		if status == "200" && op["operationId"] == "exportExpensesCSV" {
-			typ = "text/csv"
+		if status == "200" {
+			switch op["operationId"] {
+			case "exportExpensesCSV":
+				typ = "text/csv"
+			case "getAttachmentContent":
+				d.checkExample(t, obj(t, obj(t, resp["content"])["application/pdf"]))
+				d.checkExample(t, obj(t, obj(t, resp["content"])["image/png"]))
+				typ = "image/jpeg"
+			case "getAttachmentThumbnail":
+				typ = "image/jpeg"
+			}
 		}
 		media := obj(t, obj(t, resp["content"])[typ])
 		d.checkExample(t, media)

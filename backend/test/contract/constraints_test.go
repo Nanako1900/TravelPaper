@@ -141,10 +141,14 @@ func TestFlatProjectionsPreserveSourceProperties(t *testing.T) {
 		if !ok {
 			t.Fatalf("%s must list its required properties", name)
 		}
+		sourceRequired, ok := base["required"].([]any)
+		if !ok {
+			t.Fatalf("%s must list its required properties", source)
+		}
 		for key, raw := range obj(t, base["properties"]) {
 			field := obj(t, obj(t, projection["properties"])[key])
 			if field["$ref"] != ref+"/properties/"+key || field["readOnly"] != obj(t, raw)["readOnly"] ||
-				!slices.Contains(required, any(key)) {
+				slices.Contains(required, any(key)) != slices.Contains(sourceRequired, any(key)) {
 				t.Errorf("%s must preserve %s.%s, including readOnly and required", name, source, key)
 			}
 		}

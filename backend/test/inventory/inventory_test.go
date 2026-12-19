@@ -91,8 +91,7 @@ func checkMilestone(t *testing.T, label, stage string, op operation) {
 	} else if op.Milestone.Tag != "!!int" || op.Milestone.Value != stage {
 		t.Errorf("%s has x-milestone %q, want integer %s", label, op.Milestone.Value, stage)
 	}
-	// B2 delivers the tax portion of the B4 country information endpoint.
-	if stage <= "3" || label == "GET /api/v1/rules/{country}" {
+	if stage <= "4" {
 		if hasStub {
 			t.Errorf("%s is B%s and cannot be a placeholder", label, stage)
 		}
