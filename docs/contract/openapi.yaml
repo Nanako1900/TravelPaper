@@ -3256,7 +3256,7 @@ paths:
           description: 读取成功。
           headers:
             X-Request-ID: {$ref: '#/components/headers/RequestID'}
-            Cache-Control: {$ref: '#/components/headers/PrivateNoStore'}
+            Cache-Control: {$ref: '#/components/headers/NoStore'}
           content:
             application/json:
               schema: {$ref: '#/components/schemas/ShareSettings'}
@@ -3291,7 +3291,7 @@ paths:
           headers:
             X-Request-ID: {$ref: '#/components/headers/RequestID'}
             X-Change-Set: {$ref: '#/components/headers/ChangeSetID'}
-            Cache-Control: {$ref: '#/components/headers/PrivateNoStore'}
+            Cache-Control: {$ref: '#/components/headers/NoStore'}
           content:
             application/json:
               schema: {$ref: '#/components/schemas/ShareSettings'}
