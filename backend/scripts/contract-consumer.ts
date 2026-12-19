@@ -46,3 +46,15 @@ const bookingConflict: S["BookingVersionConflict"] = conflict(booking)
 const writer: string = memberConflict.details.current.updated_by_member_id
 // @ts-expect-error - a leg cannot supply the current member
 const wrongCurrent: S["MemberVersionConflict"] = conflict(leg)
+
+declare const expense: S["Expense"]
+declare const transfer: S["StoredTransfer"]
+declare const rate: S["Rate"]
+const expenses: S["ExpenseList"] = { items: [expense], next_cursor: null }
+const amounts: (number | undefined)[] = expenses.items.map(e => e.effective?.amount)
+const expenseConflict: S["ExpenseVersionConflict"] = conflict(expense)
+const transferConflict: S["StoredTransferVersionConflict"] = conflict(transfer)
+const rateConflict: S["RateVersionConflict"] = conflict(rate)
+const refundPatch: S["ExpensePatch"] = {tax_refund: {status: "customs_confirmed"}}
+// @ts-expect-error - an unrecorded suggestion has no concurrency version
+const suggestion: S["StoredTransfer"] = { ...transfer, id: null, status: "suggested" }

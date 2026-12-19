@@ -14,6 +14,7 @@ func TestCursorListsUseSharedBoundsAndTypedItems(t *testing.T) {
 		{"/me/attention", "AttentionList", "Attention"}, {"/books", "BookList", "BookListEntry"},
 		{"/books/{book_id}/members", "MemberList", "Member"}, {"/books/{book_id}/days", "DayList", "DaySummary"},
 		{"/books/{book_id}/bookings", "BookingList", "Booking"},
+		{"/books/{book_id}/expenses", "ExpenseList", "Expense"},
 		{"/books/{book_id}/changes", "ChangeSetList", "ChangeSetListEntry"},
 		{"/books/{book_id}/trash", "TrashList", "TrashEntry"},
 	} {
@@ -60,6 +61,7 @@ func TestConflictResponsesUseClosedSchemasAndRequireCurrentVersion(t *testing.T)
 	for _, name := range []string{
 		"BookConflict", "MemberConflict", "DayConflict", "ItemConflict", "LegConflict",
 		"BookingConflict", "BookApprovalConflict", "MemberApprovalConflict",
+		"ExpenseConflict", "StoredTransferConflict", "RateConflict",
 	} {
 		t.Run(name, func(t *testing.T) {
 			media := mediaType(t, responses[name])

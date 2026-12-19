@@ -85,7 +85,15 @@ func checkMilestone(t *testing.T, label, stage string, op operation) {
 	t.Helper()
 	stub, hasStub := op.Responses["501"]
 	if stage == "0" || stage == "1" {
-		if op.Milestone.Kind != 0 || hasStub {
+		if op.Milestone.Kind != 0 {
+			t.Errorf("%s must not carry a later milestone tag", label)
+		}
+	} else if op.Milestone.Tag != "!!int" || op.Milestone.Value != stage {
+		t.Errorf("%s has x-milestone %q, want integer %s", label, op.Milestone.Value, stage)
+	}
+	// B2 delivers the tax portion of the B4 country information endpoint.
+	if stage <= "2" || label == "GET /api/v1/rules/{country}" {
+		if hasStub {
 			t.Errorf("%s is B%s and cannot be a placeholder", label, stage)
 		}
 		for code, response := range op.Responses {
@@ -95,9 +103,6 @@ func checkMilestone(t *testing.T, label, stage string, op operation) {
 		}
 		t.Errorf("%s has no success or redirect response", label)
 		return
-	}
-	if op.Milestone.Tag != "!!int" || op.Milestone.Value != stage {
-		t.Errorf("%s has x-milestone %q, want integer %s", label, op.Milestone.Value, stage)
 	}
 	if strings.TrimSpace(op.Summary) == "" || op.RequestBody.Kind != 0 ||
 		len(op.Responses) != 1 || len(stub) != 1 || stub["description"].Tag != "!!str" ||

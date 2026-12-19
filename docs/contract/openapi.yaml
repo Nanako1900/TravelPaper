@@ -1,11 +1,11 @@
 openapi: '3.1.2'
 info:
   title: TravelPaper
-  version: '0.2.0'
+  version: '0.3.0'
   contact: {url: 'https://github.com/Nanako1900/TravelPaper'}
   license: {name: All rights reserved, url: 'https://github.com/Nanako1900/TravelPaper/blob/main/README.md'}
   description: |-
-    B0 实现健康检查和就绪检查。里程碑 1 的业务接口供前端生成类型与模拟数据。x-milestone 标记里程碑 2–5 的占位操作及里程碑 2 的独立组合模型。
+    B0 实现健康检查和就绪检查。里程碑 1 和 2 已有完整的接口定义。x-milestone 保留对应的契约里程碑，响应只有 501 的操作尚未实现。
 
     网页请求使用会话 cookie。除开发登录外，网页写请求必须带 X-TP-CSRF。Bearer 令牌绑定 AI 连接，不能执行仅限本人的动作。
     涉及旅书的请求先验证当前同行人和连接范围，再校验关联对象属于同一本书。邀请封面和接受邀请按有效邀请校验。只返回调用者可见的内容。
@@ -39,6 +39,7 @@ tags:
     description: '预订清单与认领。'
   - name: 动态与回收站
     description: '改动记录、待确认操作、撤回和恢复。'
+  - {name: 账本, description: 原币记账，按旅书的结算货币分摊和结清。}
 security: [Session: [], Bearer: []]
 
 # A rejected method has no matching operation under paths.
@@ -1549,7 +1550,7 @@ paths:
       tags: [预订]
       operationId: markBookingBooked
       summary: 标为已订
-      description: '可同时填写实付和确认号，未认领的预订由本人负责。里程碑 1 不记到账本。'
+      description: '可同时填写实付和确认号，未认领的预订由本人负责。record_expense 为 true 时同组记一笔本人支付、全员均分的账，关联预订及其日程项。'
       security: [{Session: [], Csrf: []}, Bearer: []]
       parameters:
         - {$ref: '#/components/parameters/CsrfForSession'}
@@ -1804,7 +1805,7 @@ paths:
       tags: [动态与回收站]
       operationId: restoreTrashEntry
       summary: 恢复回收站中的一项
-      description: '按 trash_id 定位本次删除，原子校验同书、仍在保留期且实体仍为该次删除状态。失效或不可见时返回 404，实体已经恢复时返回 422。里程碑 1 支持日程项、路段、预订项。'
+      description: '按 trash_id 定位本次删除，原子校验同书、仍在保留期且实体仍为该次删除状态。失效或不可见时返回 404，实体已经恢复时返回 422。支持日程项、路段、预订项和账目。'
       security: [{Session: [], Csrf: []}, Bearer: []]
       parameters:
         - {$ref: '#/components/parameters/CsrfForSession'}
@@ -1829,6 +1830,7 @@ paths:
                   - {$ref: '#/components/schemas/Item'}
                   - {$ref: '#/components/schemas/Leg'}
                   - {$ref: '#/components/schemas/Booking'}
+                  - {$ref: '#/components/schemas/Expense'}
               examples: {default: {$ref: '#/components/examples/RestoreTrashEntry200'}}
         '202': {$ref: '#/components/responses/Held'}
         '400': {$ref: '#/components/responses/InvalidRequest'}
@@ -1838,7 +1840,7 @@ paths:
         '409': {$ref: '#/components/responses/BookArchived'}
         '413': {$ref: '#/components/responses/TooLarge'}
         '422':
-          description: '原实体已经恢复，不能覆盖。'
+          description: '恢复发生冲突或实体已经恢复，不能覆盖。'
           headers: {X-Request-ID: {$ref: '#/components/headers/RequestID'}}
           content:
             application/json:
@@ -1850,139 +1852,484 @@ paths:
   '/api/v1/books/{book_id}/expenses':
     parameters: [$ref: '#/components/parameters/BookID']
     get:
+      tags: [账本]
       operationId: listExpenses
       summary: '按日期、类别、同行人或日程筛选账目'
+      description: '先排除其他同行人的个人花费，再按所有筛选条件取交集。按 date、created_at、id 依次降序。每页默认 20 条，最多 100 条，下一页沿用相同的筛选条件。'
       x-milestone: 2
-      responses: {'501': {description: '里程碑 2 占位，尚未实现。'}}
+      security: [Session: [], Bearer: []]
+      parameters:
+        - {$ref: '#/components/parameters/ExpenseDate'}
+        - {$ref: '#/components/parameters/ExpenseCategory'}
+        - {$ref: '#/components/parameters/ExpenseMember'}
+        - {$ref: '#/components/parameters/ExpenseItem'}
+        - {$ref: '#/components/parameters/ExpenseRefund'}
+        - {$ref: '#/components/parameters/Cursor'}
+        - {$ref: '#/components/parameters/Limit'}
+      responses:
+        '200':
+          description: '查询成功。'
+          headers: {X-Request-ID: {$ref: '#/components/headers/RequestID'}}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ExpenseList'}
+              examples: {default: {$ref: '#/components/examples/ListExpenses200'}}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '500': {$ref: '#/components/responses/Internal'}
     post:
+      tags: [账本]
       operationId: createExpense
       summary: 记一笔账
+      description: '只需填写原币金额 amount。默认用目的地的今天、本人付款、全体同行人均分、类别 other。允许记录旅书日期以外的开销。付款金额合计和指定分摊金额合计都须与原币金额相等。个人花费仅本人可见。'
       x-milestone: 2
-      responses: {'501': {description: '里程碑 2 占位，尚未实现。'}}
+      security: [{Session: [], Csrf: []}, Bearer: []]
+      parameters:
+        - {$ref: '#/components/parameters/CsrfForSession'}
+        - {$ref: '#/components/parameters/ChangeSet'}
+        - {$ref: '#/components/parameters/IdempotencyKey'}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/NewExpense'}
+            examples:
+              default: {$ref: '#/components/examples/CreateExpenseInput'}
+              withRefund: {$ref: '#/components/examples/CreateExpenseInputWithRefund'}
+      responses:
+        '201':
+          description: '已保存。'
+          headers:
+            X-Request-ID: {$ref: '#/components/headers/RequestID'}
+            X-Change-Set: {$ref: '#/components/headers/ChangeSetID'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Expense'}
+              examples:
+                default: {$ref: '#/components/examples/CreateExpense201'}
+                withRefund: {$ref: '#/components/examples/CreateExpense201WithRefund'}
+        '202': {$ref: '#/components/responses/Held'}
+        '400': {$ref: '#/components/responses/InvalidRequest'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/BookArchived'}
+        '413': {$ref: '#/components/responses/TooLarge'}
+        '422': {$ref: '#/components/responses/ExpenseRuleViolation'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '500': {$ref: '#/components/responses/Internal'}
 
   '/api/v1/books/{book_id}/expenses/{expense_id}':
-    parameters:
-      - {$ref: '#/components/parameters/BookID'}
-      - name: expense_id
-        in: path
-        required: true
-        schema: {$ref: '#/components/schemas/Id'}
-        example: '0195f000-0000-7000-8000-000000000a01'
+    parameters: [$ref: '#/components/parameters/BookID', $ref: '#/components/parameters/ExpenseID']
     get:
+      tags: [账本]
       operationId: getExpense
       summary: 读取一笔账
+      description: '返回账目及当前计算的 effective 和退税提示。无法换算时 effective 为 null。其他同行人的个人花费与不存在的账目均返回 404。'
       x-milestone: 2
-      responses: {'501': {description: '里程碑 2 占位，尚未实现。'}}
+      security: [Session: [], Bearer: []]
+      responses:
+        '200':
+          description: '查询成功。'
+          headers: {X-Request-ID: {$ref: '#/components/headers/RequestID'}}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Expense'}
+              examples: {default: {$ref: '#/components/examples/CreateExpense201WithRefund'}}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '500': {$ref: '#/components/responses/Internal'}
     patch:
+      tags: [账本]
       operationId: patchExpense
       summary: 修改一笔账
+      description: '按账目版本合并修改。可只提交 tax_refund 中变化的字段，清除退税记录传 null。到账金额参与重算。不可见的账目返回 404。'
       x-milestone: 2
-      responses: {'501': {description: '里程碑 2 占位，尚未实现。'}}
+      security: [{Session: [], Csrf: []}, Bearer: []]
+      parameters:
+        - {$ref: '#/components/parameters/CsrfForSession'}
+        - {$ref: '#/components/parameters/IfMatch'}
+        - {$ref: '#/components/parameters/ChangeSet'}
+      requestBody:
+        required: true
+        content:
+          'application/merge-patch+json':
+            schema: {$ref: '#/components/schemas/ExpensePatch'}
+            examples: {default: {$ref: '#/components/examples/PatchExpenseInput'}}
+          application/json:
+            schema: {$ref: '#/components/schemas/ExpensePatch'}
+            examples: {default: {$ref: '#/components/examples/PatchExpenseInput'}}
+      responses:
+        '200':
+          description: '已保存。'
+          headers:
+            X-Request-ID: {$ref: '#/components/headers/RequestID'}
+            X-Change-Set: {$ref: '#/components/headers/ChangeSetID'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Expense'}
+              examples: {default: {$ref: '#/components/examples/PatchExpense200'}}
+        '202': {$ref: '#/components/responses/Held'}
+        '400': {$ref: '#/components/responses/InvalidRequest'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/ExpenseConflict'}
+        '413': {$ref: '#/components/responses/TooLarge'}
+        '422': {$ref: '#/components/responses/ExpenseRuleViolation'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '500': {$ref: '#/components/responses/Internal'}
     delete:
+      tags: [账本]
       operationId: deleteExpense
       summary: 删除一笔账
+      description: '按账目版本删除。可见的账目移入回收站，保留 30 天。不可见的账目返回 404。'
       x-milestone: 2
-      responses: {'501': {description: '里程碑 2 占位，尚未实现。'}}
+      security: [{Session: [], Csrf: []}, Bearer: []]
+      parameters:
+        - {$ref: '#/components/parameters/CsrfForSession'}
+        - {$ref: '#/components/parameters/IfMatch'}
+        - {$ref: '#/components/parameters/ChangeSet'}
+      responses:
+        '202': {$ref: '#/components/responses/Held'}
+        '204': {$ref: '#/components/responses/Deleted'}
+        '400': {$ref: '#/components/responses/InvalidRequest'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/ExpenseConflict'}
+        '413': {$ref: '#/components/responses/TooLarge'}
+        '422': {$ref: '#/components/responses/RuleViolation'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '500': {$ref: '#/components/responses/Internal'}
 
   '/api/v1/books/{book_id}/balances':
     parameters: [$ref: '#/components/parameters/BookID']
     get:
+      tags: [账本]
       operationId: listBalances
       summary: 查看余额和下一笔付款建议
+      description: '以结算货币统计每人的垫付、分摊和净额。净额为正表示应收。无法换算的账和个人花费不参与共同分摊，my_spent 包括本人的个人花费。下一笔建议由垫付最少的同行人支付。合计超过安全整数范围时返回 422 amount_out_of_range。'
       x-milestone: 2
-      responses: {'501': {description: '里程碑 2 占位，尚未实现。'}}
+      security: [Session: [], Bearer: []]
+      responses:
+        '200':
+          description: '查询成功。'
+          headers: {X-Request-ID: {$ref: '#/components/headers/RequestID'}}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/BalanceSummary'}
+              examples: {default: {$ref: '#/components/examples/ListBalances200'}}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '500': {$ref: '#/components/responses/Internal'}
+        '422': {$ref: '#/components/responses/RuleViolation'}
 
   '/api/v1/books/{book_id}/settlement':
     parameters: [$ref: '#/components/parameters/BookID']
     get:
+      tags: [账本]
       operationId: getSettlement
       summary: 查看建议转账与已有转账
+      description: '先列出建议的转账，再列出已标记的转账。已转未确认的款项在生成建议时按在途处理，确认后才改变净额。合计超过安全整数范围时返回 422 amount_out_of_range。'
       x-milestone: 2
-      responses: {'501': {description: '里程碑 2 占位，尚未实现。'}}
+      security: [Session: [], Bearer: []]
+      responses:
+        '200':
+          description: '查询成功。'
+          headers: {X-Request-ID: {$ref: '#/components/headers/RequestID'}}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Settlement'}
+              examples: {default: {$ref: '#/components/examples/GetSettlement200'}}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '500': {$ref: '#/components/responses/Internal'}
+        '422': {$ref: '#/components/responses/RuleViolation'}
 
   '/api/v1/books/{book_id}/transfers':
     parameters: [$ref: '#/components/parameters/BookID']
     post:
+      tags: [账本]
       operationId: markTransferSent
       summary: 标记已转账
+      description: '金额使用结算货币。付款人标记已转，付款人是未认领的名字时，任一同行人可以代标。收款人是未认领的名字时直接成为 confirmed，否则为 sent。'
       x-milestone: 2
-      responses: {'501': {description: '里程碑 2 占位，尚未实现。'}}
+      security: [{Session: [], Csrf: []}, Bearer: []]
+      parameters:
+        - {$ref: '#/components/parameters/CsrfForSession'}
+        - {$ref: '#/components/parameters/ChangeSet'}
+        - {$ref: '#/components/parameters/IdempotencyKey'}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/NewTransfer'}
+            examples:
+              default: {$ref: '#/components/examples/MarkTransferSentInput'}
+              unclaimedRecipient: {$ref: '#/components/examples/MarkTransferSentInputUnclaimedRecipient'}
+      responses:
+        '201':
+          description: '已保存。'
+          headers:
+            X-Request-ID: {$ref: '#/components/headers/RequestID'}
+            X-Change-Set: {$ref: '#/components/headers/ChangeSetID'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/StoredTransfer'}
+              examples:
+                default: {$ref: '#/components/examples/MarkTransferSent201'}
+                unclaimedRecipient: {$ref: '#/components/examples/MarkTransferSent201UnclaimedRecipient'}
+        '202': {$ref: '#/components/responses/Held'}
+        '400': {$ref: '#/components/responses/InvalidRequest'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/BookArchived'}
+        '413': {$ref: '#/components/responses/TooLarge'}
+        '422': {$ref: '#/components/responses/RuleViolation'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '500': {$ref: '#/components/responses/Internal'}
 
   '/api/v1/books/{book_id}/transfers/{transfer_id}/confirm':
-    parameters:
-      - {$ref: '#/components/parameters/BookID'}
-      - name: transfer_id
-        in: path
-        required: true
-        schema: {$ref: '#/components/schemas/Id'}
-        example: '0195f000-0000-7000-8000-000000000a02'
+    parameters: [$ref: '#/components/parameters/BookID', $ref: '#/components/parameters/TransferID']
     post:
+      tags: [账本]
       operationId: confirmTransfer
       summary: 收款人本人确认收到转账
+      description: '只有收款人能在网页确认状态为 sent 的转账，带上转账版本。其他同行人收到 403 forbidden，AI 收到 403 human_only。'
       x-milestone: 2
-      security: [Session: []]
-      responses: {'501': {description: '里程碑 2 占位，尚未实现。'}}
+      security: [{Session: [], Csrf: []}]
+      parameters:
+        - {$ref: '#/components/parameters/Csrf'}
+        - {$ref: '#/components/parameters/IfMatch'}
+        - {$ref: '#/components/parameters/ChangeSet'}
+        - {$ref: '#/components/parameters/IdempotencyKey'}
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/EmptyAction'}
+            examples: {default: {$ref: '#/components/examples/EmptyAction'}}
+      responses:
+        '200':
+          description: '已保存。'
+          headers:
+            X-Request-ID: {$ref: '#/components/headers/RequestID'}
+            X-Change-Set: {$ref: '#/components/headers/ChangeSetID'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/StoredTransfer'}
+              examples: {default: {$ref: '#/components/examples/ConfirmTransfer200'}}
+        '400': {$ref: '#/components/responses/InvalidRequest'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/WebOnly'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/StoredTransferConflict'}
+        '413': {$ref: '#/components/responses/TooLarge'}
+        '422':
+          description: '违反业务规则。根据 details.rule 区分原因。'
+          headers: {X-Request-ID: {$ref: '#/components/headers/RequestID'}}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/RuleViolationError'}
+              examples: {default: {$ref: '#/components/examples/NotSent'}}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '500': {$ref: '#/components/responses/Internal'}
 
   '/api/v1/books/{book_id}/transfers/{transfer_id}':
-    parameters:
-      - {$ref: '#/components/parameters/BookID'}
-      - name: transfer_id
-        in: path
-        required: true
-        schema: {$ref: '#/components/schemas/Id'}
-        example: '0195f000-0000-7000-8000-000000000a02'
+    parameters: [$ref: '#/components/parameters/BookID', $ref: '#/components/parameters/TransferID']
     delete:
+      tags: [账本]
       operationId: cancelTransfer
       summary: 付款人撤销尚未确认的转账
+      description: '仅限付款人本人在网页撤销尚未确认的转账，带上转账版本。其他同行人收到 403 forbidden，AI 收到 403 human_only。'
       x-milestone: 2
-      security: [Session: []]
-      responses: {'501': {description: '里程碑 2 占位，尚未实现。'}}
+      security: [{Session: [], Csrf: []}]
+      parameters:
+        - {$ref: '#/components/parameters/Csrf'}
+        - {$ref: '#/components/parameters/IfMatch'}
+        - {$ref: '#/components/parameters/ChangeSet'}
+      responses:
+        '204':
+          description: '已撤销转账，无正文。'
+          headers:
+            X-Request-ID: {$ref: '#/components/headers/RequestID'}
+            X-Change-Set: {$ref: '#/components/headers/ChangeSetID'}
+        '400': {$ref: '#/components/responses/InvalidRequest'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/WebOnly'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/StoredTransferConflict'}
+        '413': {$ref: '#/components/responses/TooLarge'}
+        '422':
+          description: '违反业务规则。根据 details.rule 区分原因。'
+          headers: {X-Request-ID: {$ref: '#/components/headers/RequestID'}}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/RuleViolationError'}
+              examples: {default: {$ref: '#/components/examples/AlreadyConfirmed'}}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '500': {$ref: '#/components/responses/Internal'}
 
   '/api/v1/books/{book_id}/rates':
     parameters: [$ref: '#/components/parameters/BookID']
     get:
+      tags: [账本]
       operationId: listRates
       summary: 列出约定汇率及缺少汇率的币种
+      description: '返回结算货币、已约定的汇率和可见账目中缺少汇率的币种。'
       x-milestone: 2
-      responses: {'501': {description: '里程碑 2 占位，尚未实现。'}}
+      security: [Session: [], Bearer: []]
+      responses:
+        '200':
+          description: '查询成功。'
+          headers: {X-Request-ID: {$ref: '#/components/headers/RequestID'}}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/RateTable'}
+              examples: {default: {$ref: '#/components/examples/ListRates200'}}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '500': {$ref: '#/components/responses/Internal'}
 
   '/api/v1/books/{book_id}/rates/{currency}':
-    parameters:
-      - {$ref: '#/components/parameters/BookID'}
-      - name: currency
-        in: path
-        required: true
-        schema: {$ref: '#/components/schemas/Currency'}
-        example: JPY
+    parameters: [$ref: '#/components/parameters/BookID', $ref: '#/components/parameters/RateCurrency']
     put:
+      tags: [账本]
       operationId: setRate
       summary: 按币种设置或修改约定汇率并重算全书
+      description: '1 单位外币折合的结算货币数用正十进制字符串表示。新建时省略 If-Match，已有汇率必须携带已读版本。修改后整本书重新换算，实际扣款仍优先。'
       x-milestone: 2
-      responses: {'501': {description: '里程碑 2 占位，尚未实现。'}}
+      security: [{Session: [], Csrf: []}, Bearer: []]
+      parameters:
+        - {$ref: '#/components/parameters/CsrfForSession'}
+        - {$ref: '#/components/parameters/IfMatchExistingRate'}
+        - {$ref: '#/components/parameters/ChangeSet'}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/SetRateBody'}
+            examples:
+              default: {$ref: '#/components/examples/SetRateInput'}
+              update: {$ref: '#/components/examples/SetRateInputUpdate'}
+      responses:
+        '200':
+          description: '已更新汇率。'
+          headers:
+            X-Request-ID: {$ref: '#/components/headers/RequestID'}
+            X-Change-Set: {$ref: '#/components/headers/ChangeSetID'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Rate'}
+              examples: {default: {$ref: '#/components/examples/SetRate200'}}
+        '201':
+          description: '已创建汇率。'
+          headers:
+            X-Request-ID: {$ref: '#/components/headers/RequestID'}
+            X-Change-Set: {$ref: '#/components/headers/ChangeSetID'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Rate'}
+              examples: {default: {$ref: '#/components/examples/SetRate201'}}
+        '202': {$ref: '#/components/responses/Held'}
+        '400': {$ref: '#/components/responses/InvalidRequest'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/RateConflict'}
+        '413': {$ref: '#/components/responses/TooLarge'}
+        '422': {$ref: '#/components/responses/RuleViolation'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '500': {$ref: '#/components/responses/Internal'}
 
   '/api/v1/books/{book_id}/budget':
     parameters: [$ref: '#/components/parameters/BookID']
     get:
+      tags: [账本]
       operationId: getBudget
       summary: '按天、类别和同行人对照预算与实际支出'
+      description: '日程项与路段的估价保留金额区间。按天、类别和同行人汇总共同花费，使用结算货币。按人统计的实际花费取每人的分摊金额。合计超过安全整数范围时返回 422 amount_out_of_range。'
       x-milestone: 2
-      responses: {'501': {description: '里程碑 2 占位，尚未实现。'}}
+      security: [Session: [], Bearer: []]
+      responses:
+        '200':
+          description: '查询成功。'
+          headers: {X-Request-ID: {$ref: '#/components/headers/RequestID'}}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Budget'}
+              examples: {default: {$ref: '#/components/examples/GetBudget200'}}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '500': {$ref: '#/components/responses/Internal'}
+        '422': {$ref: '#/components/responses/RuleViolation'}
 
   '/api/v1/books/{book_id}/tax-refunds':
     parameters: [$ref: '#/components/parameters/BookID']
     get:
+      tags: [账本]
       operationId: listTaxRefunds
       summary: 按同行人查看退税清单与各状态合计
+      description: '按护照所属同行人分组，列出可见的退税记录和待出境、等退款、已到账三项合计。修改退税状态请更新对应账目的 tax_refund。合计超过安全整数范围时返回 422 amount_out_of_range。'
       x-milestone: 2
-      responses: {'501': {description: '里程碑 2 占位，尚未实现。'}}
+      security: [Session: [], Bearer: []]
+      responses:
+        '200':
+          description: '查询成功。'
+          headers: {X-Request-ID: {$ref: '#/components/headers/RequestID'}}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/TaxRefundOverview'}
+              examples: {default: {$ref: '#/components/examples/ListTaxRefunds200'}}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '500': {$ref: '#/components/responses/Internal'}
+        '422': {$ref: '#/components/responses/RuleViolation'}
 
   '/api/v1/books/{book_id}/expenses.csv':
     parameters: [$ref: '#/components/parameters/BookID']
     get:
+      tags: [账本]
       operationId: exportExpensesCSV
       summary: 导出 CSV 账本
+      description: '下载 UTF-8 编码的账本，包含共同账目和调用者本人的个人花费。响应类型为 text/csv，文件名为 expenses.csv。'
       x-milestone: 2
-      responses: {'501': {description: '里程碑 2 占位，尚未实现。'}}
+      security: [Session: [], Bearer: []]
+      responses:
+        '200':
+          description: 'UTF-8 编码的 CSV，首行为列名。金额使用最小货币单位，未填的扣款和无法换算的实际花费留空。'
+          headers:
+            X-Request-ID: {$ref: '#/components/headers/RequestID'}
+            Content-Disposition:
+              required: true
+              description: '以固定文件名下载账本。'
+              schema: {type: string, const: 'attachment; filename="expenses.csv"'}
+              example: 'attachment; filename="expenses.csv"'
+          content:
+            text/csv:
+              schema: {type: string, minLength: 1}
+              examples: {default: {$ref: '#/components/examples/ExportExpensesCSV200'}}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '500': {$ref: '#/components/responses/Internal'}
 
   /api/v1/me/ai-connections:
     get:
@@ -2165,9 +2512,22 @@ paths:
         example: jp
     get:
       operationId: getRules
-      summary: '读取退税与订票规则、核实日期及来源'
+      summary: '读取国家规则资料'
       x-milestone: 4
-      responses: {'501': {description: '里程碑 4 占位，尚未实现。'}}
+      responses:
+        '200':
+          description: '查询成功。'
+          headers: {X-Request-ID: {$ref: '#/components/headers/RequestID'}}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/CountryRules'}
+              examples: {default: {$ref: '#/components/examples/GetRules200'}}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '500': {$ref: '#/components/responses/Internal'}
+      tags: [账本]
+      description: 无需登录。日本规则使用小写 jp。返回退税门槛、期限、核实日期和官方来源。未收录的国家返回 404。
+      security: []
 
   '/api/v1/books/{book_id}/pages':
     parameters: [$ref: '#/components/parameters/BookID']
@@ -2407,6 +2767,69 @@ components:
       description: '仅撤销待批准申请时必填。恢复已删除的书时省略。'
       schema: {$ref: '#/components/schemas/QuotedVersion'}
       example: '"1"'
+    ExpenseID:
+      name: expense_id
+      in: path
+      required: true
+      description: '本书中可见的账目标识。'
+      schema: {$ref: '#/components/schemas/Id'}
+      example: '0195f000-0000-7000-8000-000000000a01'
+    TransferID:
+      name: transfer_id
+      in: path
+      required: true
+      description: '已标记的转账标识。建议的转账没有标识。'
+      schema: {$ref: '#/components/schemas/Id'}
+      example: '0195f000-0000-7000-8000-000000000a02'
+    RateCurrency:
+      name: currency
+      in: path
+      required: true
+      description: '待约定汇率的外币代码，须区别于结算货币。'
+      schema: {$ref: '#/components/schemas/Currency'}
+      example: JPY
+    IfMatchExistingRate:
+      name: If-Match
+      in: header
+      required: false
+      description: '新建汇率时省略。已存在时必传，缺失或格式错误返回 400，版本过时返回 409。指定版本的汇率不存在时返回 404。'
+      schema: {$ref: '#/components/schemas/QuotedVersion'}
+      example: '"1"'
+    ExpenseDate:
+      name: date
+      in: query
+      required: false
+      description: '按记账日期筛选，允许在旅书日期范围之外。'
+      schema: {$ref: '#/components/schemas/DateString'}
+      example: '2026-12-30'
+    ExpenseCategory:
+      name: category
+      in: query
+      required: false
+      description: '按账目类别筛选。'
+      schema: {$ref: '#/components/schemas/ItemType'}
+      example: shop
+    ExpenseMember:
+      name: member_id
+      in: query
+      required: false
+      description: '该同行人付过钱或参与分摊。'
+      schema: {$ref: '#/components/schemas/Id'}
+      example: '0195f000-0000-7000-8000-000000000101'
+    ExpenseItem:
+      name: item_id
+      in: query
+      required: false
+      description: '只看挂在指定日程项上的账。'
+      schema: {$ref: '#/components/schemas/Id'}
+      example: '0195f000-0000-7000-8000-00000000020a'
+    ExpenseRefund:
+      name: tax_refund
+      in: query
+      required: false
+      description: '省略时不限。any 表示有退税记录，其他值按退税状态筛选。'
+      schema: {type: string, enum: [any, pending_customs, customs_confirmed, refunded, failed]}
+      example: any
   headers:
     RequestID:
       description: '服务端生成，与本次请求的日志标识一致。'
@@ -2570,7 +2993,11 @@ components:
       content:
         application/json:
           schema: {$ref: '#/components/schemas/RuleViolationError'}
-          examples: {default: {$ref: '#/components/examples/ChangeSetNotAppendable'}}
+          examples:
+            default: {$ref: '#/components/examples/ChangeSetNotAppendable'}
+            amountOutOfRange: {$ref: '#/components/examples/AmountOutOfRange'}
+            bookingPaymentRequired: {$ref: '#/components/examples/BookingPaymentRequired'}
+            settleCurrencyLocked: {$ref: '#/components/examples/SettleCurrencyLocked'}
     RateLimited:
       description: '请求过于频繁。'
       headers: {X-Request-ID: {$ref: '#/components/headers/RequestID'}}
@@ -2691,6 +3118,46 @@ components:
           examples:
             versionConflict: {$ref: '#/components/examples/BookingConflictVersionConflict'}
             bookArchived: {$ref: '#/components/examples/BookArchived'}
+    ExpenseConflict:
+      description: '版本已更新或旅书已归档。'
+      headers: {X-Request-ID: {$ref: '#/components/headers/RequestID'}}
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/ExpenseConflictError'}
+          examples:
+            versionConflict: {$ref: '#/components/examples/ExpenseConflictVersionConflict'}
+            bookArchived: {$ref: '#/components/examples/BookArchived'}
+    StoredTransferConflict:
+      description: '版本已更新或旅书已归档。'
+      headers: {X-Request-ID: {$ref: '#/components/headers/RequestID'}}
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/StoredTransferConflictError'}
+          examples:
+            versionConflict: {$ref: '#/components/examples/StoredTransferConflictVersionConflict'}
+            bookArchived: {$ref: '#/components/examples/BookArchived'}
+    RateConflict:
+      description: '版本已更新或旅书已归档。'
+      headers: {X-Request-ID: {$ref: '#/components/headers/RequestID'}}
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/RateConflictError'}
+          examples:
+            versionConflict: {$ref: '#/components/examples/RateConflictVersionConflict'}
+            bookArchived: {$ref: '#/components/examples/BookArchived'}
+    ExpenseRuleViolation:
+      description: '违反业务规则。根据 details.rule 区分原因。'
+      headers: {X-Request-ID: {$ref: '#/components/headers/RequestID'}}
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/RuleViolationError'}
+          examples:
+            default: {$ref: '#/components/examples/SplitTotal'}
+            payersTotal: {$ref: '#/components/examples/PayersTotal'}
+            personalIsMine: {$ref: '#/components/examples/PersonalIsMine'}
+            refundedAmountRequired: {$ref: '#/components/examples/RefundedAmountRequired'}
+            expenseVisibilityFixed: {$ref: '#/components/examples/ExpenseVisibilityFixed'}
+            invalidRefundTransition: {$ref: '#/components/examples/InvalidRefundTransition'}
 
   schemas:
 
@@ -3590,6 +4057,7 @@ components:
         settle_currency: {$ref: '#/components/schemas/Currency'}
         cover_photo_id: {anyOf: [$ref: '#/components/schemas/Id', type: 'null']}
       minProperties: 1
+      description: 有共同账目、约定汇率或转账时不能更改结算货币。
     CreateMemberInput:
       type: object
       required: [name]
@@ -3868,7 +4336,8 @@ components:
       properties:
         paid: {anyOf: [$ref: '#/components/schemas/NonNegativeMoney', type: 'null']}
         confirmation_no: {anyOf: [$ref: '#/components/schemas/ConfirmationNo', type: 'null']}
-      description: '省略表示保留原值，null 清空。record_expense 从里程碑 2 起支持。'
+        record_expense: {type: boolean, default: false}
+      description: '省略保留原值，null 清空。record_expense 为 true 时按实付建立共同账目，要求实付大于零。'
     RevertInput:
       type: object
       additionalProperties: false
@@ -4160,8 +4629,8 @@ components:
       additionalProperties: false
       properties:
         member_id: {$ref: '#/components/schemas/Id', readOnly: true}
-        paid: {$ref: '#/components/schemas/NonNegativeMoney', readOnly: true}
-        owed: {$ref: '#/components/schemas/NonNegativeMoney', readOnly: true}
+        paid: {$ref: '#/components/schemas/Money', readOnly: true}
+        owed: {$ref: '#/components/schemas/Money', readOnly: true}
         net: {$ref: '#/components/schemas/Money', readOnly: true}
         pending_refunds: {$ref: '#/components/schemas/NonNegativeMoney', readOnly: true}
       description: '金额均为结算货币。net 为正表示应收，为负表示应付。'
@@ -4174,11 +4643,10 @@ components:
         balances:
           type: array
           minItems: 1
-          maxItems: 12
           items: {$ref: '#/components/schemas/Balance'}
           readOnly: true
         my_net: {$ref: '#/components/schemas/Money', readOnly: true}
-        my_spent: {$ref: '#/components/schemas/NonNegativeMoney', readOnly: true}
+        my_spent: {$ref: '#/components/schemas/Money', readOnly: true}
         pending_refunds: {$ref: '#/components/schemas/NonNegativeMoney', readOnly: true}
         suggested_payer_member_id: {anyOf: [$ref: '#/components/schemas/Id', type: 'null'], readOnly: true}
         settled: {type: boolean, readOnly: true}
@@ -4210,25 +4678,16 @@ components:
       description: '建议转账尚未入库，id 为 null。已转或已确认的记录具有正式标识和用于并发控制的版本。'
       oneOf:
         - type: object
-          required: [id, from_member_id, to_member_id, amount, status]
+          required: [id, from_member_id, to_member_id, amount, status, version]
           additionalProperties: false
           properties:
             id: {type: 'null', readOnly: true}
             from_member_id: {$ref: '#/components/schemas/Id', readOnly: true}
             to_member_id: {$ref: '#/components/schemas/Id', readOnly: true}
-            amount: {$ref: '#/components/schemas/NonNegativeMoney', readOnly: true}
+            amount: {$ref: '#/components/schemas/PositiveMoney'}
             status: {type: string, const: suggested, readOnly: true}
-        - type: object
-          allOf:
-            - {$ref: '#/components/schemas/Versioned'}
-            - type: object
-              required: [from_member_id, to_member_id, amount, status]
-              properties:
-                from_member_id: {$ref: '#/components/schemas/Id', readOnly: true}
-                to_member_id: {$ref: '#/components/schemas/Id', readOnly: true}
-                amount: {$ref: '#/components/schemas/NonNegativeMoney', readOnly: true}
-                status: {type: string, enum: [sent, confirmed], readOnly: true}
-          unevaluatedProperties: false
+            version: {type: 'null', readOnly: true}
+        - {$ref: '#/components/schemas/StoredTransfer'}
     Settlement:
       x-milestone: 2
       type: object
@@ -4238,7 +4697,6 @@ components:
         transfers:
           type: array
           minItems: 0
-          maxItems: 10000
           items: {$ref: '#/components/schemas/Transfer'}
           readOnly: true
         settled: {type: boolean, readOnly: true}
@@ -4250,11 +4708,13 @@ components:
               to_member_id: '0195f000-0000-7000-8000-000000000101'
               amount: {amount: 24000, currency: CNY}
               status: suggested
+              version: null
             - id: null
               from_member_id: '0195f000-0000-7000-8000-000000000103'
               to_member_id: '0195f000-0000-7000-8000-000000000101'
               amount: {amount: 24000, currency: CNY}
               status: suggested
+              version: null
           settled: false
     Rate:
       x-milestone: 2
@@ -4310,12 +4770,11 @@ components:
           additionalProperties: false
           properties:
             estimate: {anyOf: [$ref: '#/components/schemas/MoneyRange', type: 'null'], readOnly: true}
-            actual: {$ref: '#/components/schemas/NonNegativeMoney', readOnly: true}
+            actual: {$ref: '#/components/schemas/Money', readOnly: true}
           readOnly: true
         by_day:
           type: array
           minItems: 0
-          maxItems: 366
           items:
             type: object
             required: [date, estimate, actual]
@@ -4323,7 +4782,7 @@ components:
             properties:
               date: {$ref: '#/components/schemas/DateString', readOnly: true}
               estimate: {anyOf: [$ref: '#/components/schemas/MoneyRange', type: 'null'], readOnly: true}
-              actual: {$ref: '#/components/schemas/NonNegativeMoney', readOnly: true}
+              actual: {$ref: '#/components/schemas/Money', readOnly: true}
           readOnly: true
         by_category:
           type: array
@@ -4336,12 +4795,11 @@ components:
             properties:
               category: {$ref: '#/components/schemas/ItemType', readOnly: true}
               estimate: {anyOf: [$ref: '#/components/schemas/MoneyRange', type: 'null'], readOnly: true}
-              actual: {$ref: '#/components/schemas/NonNegativeMoney', readOnly: true}
+              actual: {$ref: '#/components/schemas/Money', readOnly: true}
           readOnly: true
         by_member:
           type: array
           minItems: 0
-          maxItems: 12
           items:
             type: object
             required: [member_id, estimate, actual]
@@ -4349,7 +4807,7 @@ components:
             properties:
               member_id: {$ref: '#/components/schemas/Id', readOnly: true}
               estimate: {anyOf: [$ref: '#/components/schemas/MoneyRange', type: 'null'], readOnly: true}
-              actual: {$ref: '#/components/schemas/NonNegativeMoney', readOnly: true}
+              actual: {$ref: '#/components/schemas/Money', readOnly: true}
           readOnly: true
       description: '预算和实际支出均为结算货币。没有估价时 estimate 为 null。按相同筛选条件查询账目即可追溯明细。'
       examples:
@@ -4381,7 +4839,7 @@ components:
       additionalProperties: false
       properties:
         member_id: {$ref: '#/components/schemas/Id'}
-        amount: {$ref: '#/components/schemas/Amount'}
+        amount: {type: integer, minimum: 1, maximum: 9007199254740991}
       description: '原币最小单位，所有付款人金额之和等于原币总额。'
     SplitPart:
       x-milestone: 2
@@ -4391,7 +4849,7 @@ components:
       properties:
         member_id: {$ref: '#/components/schemas/Id'}
         shares: {type: integer, minimum: 1, maximum: 1000000}
-        amount: {$ref: '#/components/schemas/Amount'}
+        amount: {type: integer, minimum: 1, maximum: 9007199254740991}
       description: '按份数分摊时填写 shares，指定金额时填写原币最小单位的 amount。'
     Split:
       x-milestone: 2
@@ -4401,7 +4859,7 @@ components:
       properties:
         mode: {type: string, enum: [equal, subset, shares, exact, personal]}
         parts: {type: array, minItems: 0, maxItems: 12, items: {$ref: '#/components/schemas/SplitPart'}}
-      description: 'personal 仅本人可见，不计入共同分摊。equal 为全体均分。'
+      description: '同行人不可重复。equal 空数组按保存时的在书成员展开，subset 指定均分人员，shares 按正份数分摊，exact 指定原币分摊额。personal 只能由本人独付，parts 留空或只含本人。'
     TaxRefundHint:
       x-milestone: 2
       oneOf:
@@ -4435,7 +4893,7 @@ components:
         store: {type: string, minLength: 1, maxLength: 120}
         purchase_date: {$ref: '#/components/schemas/DateString'}
         tax_rate: {type: string, enum: ['0.10', '0.08']}
-        tax_included: {$ref: '#/components/schemas/NonNegativeMoney'}
+        tax_included: {$ref: '#/components/schemas/PositiveMoney'}
         estimated_refund: {$ref: '#/components/schemas/NonNegativeMoney'}
         refunded: {anyOf: [$ref: '#/components/schemas/NonNegativeMoney', type: 'null']}
         refund_method: {type: [string, 'null'], minLength: 1, maxLength: 200}
@@ -4457,14 +4915,21 @@ components:
             date: {$ref: '#/components/schemas/DateString'}
             description: {type: [string, 'null'], minLength: 1, maxLength: 200}
             category: {$ref: '#/components/schemas/ItemType'}
-            amount: {$ref: '#/components/schemas/NonNegativeMoney'}
-            charged: {anyOf: [$ref: '#/components/schemas/NonNegativeMoney', type: 'null']}
-            payers: {type: array, minItems: 1, maxItems: 12, items: {$ref: '#/components/schemas/Payer'}}
+            amount: {$ref: '#/components/schemas/PositiveMoney'}
+            charged:
+              anyOf:
+                - {$ref: '#/components/schemas/PositiveMoney'}
+                - {type: 'null'}
+            payers: {type: array, minItems: 1, maxItems: 2, items: {$ref: '#/components/schemas/Payer'}}
             split: {$ref: '#/components/schemas/Split'}
             item_id: {anyOf: [$ref: '#/components/schemas/Id', type: 'null']}
             booking_id: {anyOf: [$ref: '#/components/schemas/Id', type: 'null']}
             tax_refund: {anyOf: [$ref: '#/components/schemas/TaxRefund', type: 'null']}
-            effective: {$ref: '#/components/schemas/NonNegativeMoney', readOnly: true}
+            effective:
+              anyOf:
+                - {$ref: '#/components/schemas/Money'}
+                - {type: 'null'}
+              readOnly: true
             attachment_ids:
               type: array
               minItems: 0
@@ -4473,7 +4938,7 @@ components:
               uniqueItems: true
               readOnly: true
       unevaluatedProperties: false
-      description: 'amount 使用原币。实际扣款 charged 和扣除已到账退税后的 effective 使用结算货币。不退税时 tax_refund 为 null。'
+      description: 'amount 使用原币。实际扣款 charged 和扣除已到账退税后的 effective 使用结算货币。无法换算时 effective 为 null。退税超过扣款时允许负数。不退税时 tax_refund 为 null。'
     TaxRefundOverview:
       x-milestone: 2
       type: object
@@ -4492,7 +4957,6 @@ components:
         groups:
           type: array
           minItems: 0
-          maxItems: 12
           items:
             type: object
             required: [passport_member_id, expenses, estimated, refunded]
@@ -4502,7 +4966,6 @@ components:
               expenses:
                 type: array
                 minItems: 1
-                maxItems: 10000
                 items: {$ref: '#/components/schemas/Expense'}
                 readOnly: true
               estimated: {$ref: '#/components/schemas/NonNegativeMoney', readOnly: true}
@@ -4510,7 +4973,7 @@ components:
           readOnly: true
         departure_date: {$ref: '#/components/schemas/DateString', readOnly: true}
         rules: {type: string, minLength: 2, maxLength: 2, pattern: '^[a-z]{2}$', readOnly: true}
-      description: '按护照所属同行人分组，仅包含本人可见且标记退税的账。departure_date 是返程日，rules 是所用规则资料的国家代码。'
+      description: '按护照所属同行人分组。仅包含本人可见的退税账。按旅书当地货币合计，其他币种只列明细。departure_date 为返程日，rules 为规则资料国家代码。'
       examples:
         - totals:
             pending_customs: {amount: 0, currency: CNY}
@@ -4529,15 +4992,20 @@ components:
     RuleName:
       type: string
       enum:
+        - already_confirmed
         - already_exists
+        - amount_out_of_range
         - booking_already_claimed
+        - booking_payment_required
         - change_set_not_appendable
         - date_outside_book
         - day_item_limit
+        - expense_visibility_fixed
         - idempotency_key_reused
         - invalid_date_range
         - invalid_leg_endpoints
         - invalid_move_target
+        - invalid_refund_transition
         - invalid_time_range
         - item_type_details_mismatch
         - member_already_claimed
@@ -4546,7 +5014,13 @@ components:
         - no_pending_request
         - not_applied
         - not_held
+        - not_sent
+        - payers_total
         - pending_request_exists
+        - personal_is_mine
+        - refunded_amount_required
+        - settle_currency_locked
+        - split_total
       description: 规则名闭集。客户端根据名称选择本地文案。
     VersionConflict:
       type: object
@@ -4662,6 +5136,230 @@ components:
             - {type: 'null'}
           description: '末页为 null。'
           readOnly: true
+    PositiveMoney:
+      type: object
+      required: [amount, currency]
+      properties:
+        amount: {type: integer, minimum: 1, maximum: 9007199254740991}
+        currency: {$ref: '#/components/schemas/Currency'}
+      additionalProperties: false
+    PositiveMoneyPatch:
+      type: object
+      properties:
+        amount: {type: integer, minimum: 1, maximum: 9007199254740991}
+        currency: {$ref: '#/components/schemas/Currency'}
+      additionalProperties: false
+      minProperties: 1
+    SplitPatch:
+      type: object
+      properties:
+        mode: {type: string, enum: [equal, subset, shares, exact, personal]}
+        parts: {type: array, minItems: 0, maxItems: 12, items: {$ref: '#/components/schemas/SplitPart'}}
+      additionalProperties: false
+      minProperties: 1
+    TaxRefundInput:
+      type: object
+      required: [status, passport_member_id, store, purchase_date, tax_rate, tax_included]
+      properties:
+        status: {type: string, enum: [pending_customs, customs_confirmed, refunded, failed]}
+        passport_member_id: {$ref: '#/components/schemas/Id'}
+        store: {type: string, minLength: 1, maxLength: 120}
+        purchase_date: {$ref: '#/components/schemas/DateString'}
+        tax_rate: {type: string, enum: ['0.10', '0.08']}
+        tax_included: {$ref: '#/components/schemas/PositiveMoney'}
+        estimated_refund: {$ref: '#/components/schemas/NonNegativeMoney'}
+        refunded: {anyOf: [$ref: '#/components/schemas/NonNegativeMoney', type: 'null']}
+        refund_method: {type: [string, 'null'], minLength: 1, maxLength: 200}
+      additionalProperties: false
+      description: 所有金额同原币，省略 estimated_refund 时按含税价和税率向下取整。refunded 状态须填实际到账金额，其余状态该金额留空。
+    TaxRefundPatch:
+      type: object
+      properties:
+        status: {type: string, enum: [pending_customs, customs_confirmed, refunded, failed]}
+        passport_member_id: {$ref: '#/components/schemas/Id'}
+        store: {type: string, minLength: 1, maxLength: 120}
+        purchase_date: {$ref: '#/components/schemas/DateString'}
+        tax_rate: {type: string, enum: ['0.10', '0.08']}
+        tax_included: {$ref: '#/components/schemas/PositiveMoneyPatch'}
+        estimated_refund: {$ref: '#/components/schemas/MoneyPatch'}
+        refunded:
+          anyOf:
+            - {$ref: '#/components/schemas/MoneyPatch'}
+            - {type: 'null'}
+        refund_method: {type: [string, 'null'], minLength: 1, maxLength: 200}
+      additionalProperties: false
+      minProperties: 1
+      description: 允许从待确认到海关已确认、已到账或失败，从海关已确认到已到账或失败。同一状态仍可编辑。
+    NewExpense:
+      type: object
+      required: [amount]
+      properties:
+        date: {$ref: '#/components/schemas/DateString'}
+        description: {type: [string, 'null'], minLength: 1, maxLength: 200}
+        category: {$ref: '#/components/schemas/ItemType'}
+        amount: {$ref: '#/components/schemas/PositiveMoney'}
+        charged:
+          anyOf:
+            - {$ref: '#/components/schemas/PositiveMoney'}
+            - {type: 'null'}
+        payers: {type: array, minItems: 1, maxItems: 2, items: {$ref: '#/components/schemas/Payer'}}
+        split: {$ref: '#/components/schemas/Split'}
+        item_id: {anyOf: [$ref: '#/components/schemas/Id', type: 'null']}
+        booking_id: {anyOf: [$ref: '#/components/schemas/Id', type: 'null']}
+        tax_refund:
+          anyOf:
+            - {$ref: '#/components/schemas/TaxRefundInput'}
+            - {type: 'null'}
+      additionalProperties: false
+      description: 付款人列表和分摊人员列表各自不能重复，同一人可以同时付款和分摊。个人花费不能关联共享预订。单个预订只能关联一笔未删除的账。
+    ExpensePatch:
+      type: object
+      properties:
+        date: {$ref: '#/components/schemas/DateString'}
+        description: {type: [string, 'null'], minLength: 1, maxLength: 200}
+        category: {$ref: '#/components/schemas/ItemType'}
+        amount: {$ref: '#/components/schemas/PositiveMoneyPatch'}
+        charged:
+          anyOf:
+            - {$ref: '#/components/schemas/PositiveMoneyPatch'}
+            - {type: 'null'}
+        payers: {type: array, minItems: 1, maxItems: 2, items: {$ref: '#/components/schemas/Payer'}}
+        split: {$ref: '#/components/schemas/SplitPatch'}
+        item_id: {anyOf: [$ref: '#/components/schemas/Id', type: 'null']}
+        booking_id: {anyOf: [$ref: '#/components/schemas/Id', type: 'null']}
+        tax_refund:
+          anyOf:
+            - {$ref: '#/components/schemas/TaxRefundPatch'}
+            - {type: 'null'}
+      additionalProperties: false
+      minProperties: 1
+      description: 分摊参与者、付款人数组分别整体替换。付款与分摊总额按修改后的原币金额检查。共同与个人之间不能互改。
+    ExpenseList:
+      allOf:
+        - type: object
+          properties:
+            items:
+              type: array
+              items: {$ref: '#/components/schemas/Expense'}
+          required: [items]
+        - {$ref: '#/components/schemas/CursorList'}
+    SetRateBody:
+      type: object
+      required: [rate]
+      properties:
+        rate:
+          type: string
+          minLength: 1
+          maxLength: 25
+          pattern: '^(0|[1-9][0-9]{0,11})(\.[0-9]{1,12})?$'
+          not: {pattern: '^0(\.0+)?$'}
+      additionalProperties: false
+    NewTransfer:
+      type: object
+      required: [from_member_id, to_member_id, amount]
+      properties:
+        from_member_id: {$ref: '#/components/schemas/Id'}
+        to_member_id: {$ref: '#/components/schemas/Id'}
+        amount: {$ref: '#/components/schemas/PositiveMoney'}
+      additionalProperties: false
+    StoredTransfer:
+      type: object
+      allOf:
+        - {$ref: '#/components/schemas/Versioned'}
+        - type: object
+          required: [from_member_id, to_member_id, amount, status]
+          properties:
+            from_member_id: {$ref: '#/components/schemas/Id', readOnly: true}
+            to_member_id: {$ref: '#/components/schemas/Id', readOnly: true}
+            amount: {$ref: '#/components/schemas/PositiveMoney'}
+            status: {type: string, enum: [sent, confirmed], readOnly: true}
+      unevaluatedProperties: false
+    CountryRules:
+      type: object
+      required: [country, verified_at, tax_refund, sources]
+      properties:
+        country: {type: string, const: jp}
+        verified_at: {$ref: '#/components/schemas/DateString'}
+        tax_refund:
+          type: object
+          required: [effective_from, threshold, leave_within_days, before_baggage_check, goods_required, methods]
+          properties:
+            effective_from: {$ref: '#/components/schemas/DateString'}
+            threshold: {$ref: '#/components/schemas/PositiveMoney'}
+            leave_within_days: {type: integer, minimum: 1, maximum: 365}
+            before_baggage_check: {type: boolean}
+            goods_required: {type: boolean}
+            methods: {type: array, minItems: 1, items: {type: string, enum: [kiosk, visit_japan_web]}}
+          additionalProperties: false
+        sources:
+          type: array
+          minItems: 1
+          items: {$ref: '#/components/schemas/HttpUrl'}
+      additionalProperties: false
+      description: 日本退税资料。threshold 是同一护照、同店同日的不含税门槛。leave_within_days 自购买日算起。
+    ExpenseVersionConflict:
+      allOf:
+        - type: object
+          required: [details]
+          properties:
+            details:
+              type: object
+              required: [current]
+              properties:
+                current: {$ref: '#/components/schemas/Expense', readOnly: true}
+        - {$ref: '#/components/schemas/VersionConflict'}
+    ExpenseConflictError:
+      type: object
+      required: [error]
+      properties:
+        error:
+          oneOf:
+            - {$ref: '#/components/schemas/ExpenseVersionConflict'}
+            - {$ref: '#/components/schemas/BookArchivedProblem'}
+          readOnly: true
+      additionalProperties: false
+    StoredTransferVersionConflict:
+      allOf:
+        - type: object
+          required: [details]
+          properties:
+            details:
+              type: object
+              required: [current]
+              properties:
+                current: {$ref: '#/components/schemas/StoredTransfer', readOnly: true}
+        - {$ref: '#/components/schemas/VersionConflict'}
+    StoredTransferConflictError:
+      type: object
+      required: [error]
+      properties:
+        error:
+          oneOf:
+            - {$ref: '#/components/schemas/StoredTransferVersionConflict'}
+            - {$ref: '#/components/schemas/BookArchivedProblem'}
+          readOnly: true
+      additionalProperties: false
+    RateVersionConflict:
+      allOf:
+        - type: object
+          required: [details]
+          properties:
+            details:
+              type: object
+              required: [current]
+              properties:
+                current: {$ref: '#/components/schemas/Rate', readOnly: true}
+        - {$ref: '#/components/schemas/VersionConflict'}
+    RateConflictError:
+      type: object
+      required: [error]
+      properties:
+        error:
+          oneOf:
+            - {$ref: '#/components/schemas/RateVersionConflict'}
+            - {$ref: '#/components/schemas/BookArchivedProblem'}
+          readOnly: true
+      additionalProperties: false
   examples:
     Healthy: {value: {status: ok}}
     Held: {value: {change_set_id: '0195f000-0000-7000-8000-000000000504', status: held}}
@@ -5671,7 +6369,7 @@ components:
         confirmation_no: null
         note: '对号座，一个月前开售'
         expense_id: null
-    MarkBookingBookedInput: {value: {paid: {amount: 14400, currency: JPY}, confirmation_no: SAMPLE-0001}}
+    MarkBookingBookedInput: {value: {paid: {amount: 14400, currency: JPY}, confirmation_no: SAMPLE-0001, record_expense: true}}
     MarkBookingBooked200:
       value:
         id: '0195f000-0000-7000-8000-000000000403'
@@ -5689,7 +6387,7 @@ components:
         free_cancel_until: null
         confirmation_no: SAMPLE-0001
         note: '对号座，一个月前开售'
-        expense_id: null
+        expense_id: '0195f000-0000-7000-8000-000000000a31'
     ListChanges200Recent:
       value:
         items:
@@ -5835,3 +6533,344 @@ components:
         booking_id: null
         attachment_ids: []
     AlreadyExists: {value: {error: {code: rule_violation, message: rule violation, details: {rule: already_exists}}}}
+    GetRules200:
+      value:
+        "country": "jp"
+        "verified_at": "2026-12-19"
+        "tax_refund": {"effective_from": "2026-11-01", "threshold": {"amount": 5000, "currency": "JPY"}, "leave_within_days": 90, "before_baggage_check": true, "goods_required": true, "methods": ["kiosk", "visit_japan_web"]}
+        "sources": ["https://www.mlit.go.jp/kankocho/tax-free/page01_000001_00028.html", "https://www.customs.go.jp/kaigairyoko/taxrefund.htm"]
+    ExpenseConflictVersionConflict:
+      value:
+        error:
+          code: version_conflict
+          message: version conflict
+          details:
+            current: &sampleCustomsConfirmed
+              id: '0195f000-0000-7000-8000-000000000a01'
+              book_id: '0195f000-0000-7000-8000-000000000001'
+              version: 2
+              created_at: '2026-12-30T01:00:00Z'
+              updated_at: '2027-01-01T03:00:00Z'
+              updated_by_member_id: '0195f000-0000-7000-8000-000000000101'
+              date: '2026-12-30'
+              description: 雾川
+              category: shop
+              amount: {amount: 13200, currency: JPY}
+              charged: null
+              payers:
+                - {member_id: '0195f000-0000-7000-8000-000000000101', amount: 13200}
+              split:
+                mode: equal
+                parts:
+                  - {member_id: '0195f000-0000-7000-8000-000000000101'}
+                  - {member_id: '0195f000-0000-7000-8000-000000000102'}
+                  - {member_id: '0195f000-0000-7000-8000-000000000103'}
+              item_id: null
+              booking_id: null
+              tax_refund:
+                status: customs_confirmed
+                passport_member_id: '0195f000-0000-7000-8000-000000000101'
+                store: 雾川
+                purchase_date: '2026-12-30'
+                tax_rate: '0.10'
+                tax_included: {amount: 13200, currency: JPY}
+                estimated_refund: {amount: 1200, currency: JPY}
+                refunded: null
+                refund_method: null
+                hints: []
+              effective: {amount: 66000, currency: CNY}
+              attachment_ids: []
+    StoredTransferConflictVersionConflict:
+      value:
+        error:
+          code: version_conflict
+          message: version conflict
+          details:
+            current: &sampleReceived
+              id: '0195f000-0000-7000-8000-000000000a02'
+              book_id: '0195f000-0000-7000-8000-000000000001'
+              version: 2
+              created_at: '2026-12-30T04:00:00Z'
+              updated_at: '2026-12-30T05:00:00Z'
+              updated_by_member_id: '0195f000-0000-7000-8000-000000000101'
+              from_member_id: '0195f000-0000-7000-8000-000000000102'
+              to_member_id: '0195f000-0000-7000-8000-000000000101'
+              amount: {amount: 22000, currency: CNY}
+              status: confirmed
+    RateConflictVersionConflict:
+      value:
+        error:
+          code: version_conflict
+          message: version conflict
+          details:
+            current: &sampleUpdatedRate
+              currency: JPY
+              rate: '0.0485'
+              version: 2
+              updated_by_member_id: '0195f000-0000-7000-8000-000000000102'
+              updated_at: '2026-12-31T01:00:00Z'
+    SplitTotal:
+      value: {error: {code: rule_violation, message: rule violation, details: {rule: split_total}}}
+    PayersTotal:
+      value: {error: {code: rule_violation, message: rule violation, details: {rule: payers_total}}}
+    PersonalIsMine:
+      value: {error: {code: rule_violation, message: rule violation, details: {rule: personal_is_mine}}}
+    RefundedAmountRequired:
+      value: {error: {code: rule_violation, message: rule violation, details: {rule: refunded_amount_required}}}
+    ListExpenses200:
+      value:
+        items:
+          - id: '0195f000-0000-7000-8000-000000000a03'
+            book_id: '0195f000-0000-7000-8000-000000000001'
+            version: 1
+            created_at: '2026-12-30T02:00:00Z'
+            updated_at: '2026-12-30T02:00:00Z'
+            updated_by_member_id: '0195f000-0000-7000-8000-000000000102'
+            date: '2026-12-30'
+            description: null
+            category: other
+            amount: {amount: 2500, currency: USD}
+            charged: null
+            payers:
+              - {member_id: '0195f000-0000-7000-8000-000000000102', amount: 2500}
+            split:
+              mode: equal
+              parts:
+                - {member_id: '0195f000-0000-7000-8000-000000000101'}
+                - {member_id: '0195f000-0000-7000-8000-000000000102'}
+                - {member_id: '0195f000-0000-7000-8000-000000000103'}
+            item_id: null
+            booking_id: null
+            tax_refund: null
+            effective: null
+            attachment_ids: []
+          - &sampleExpense
+            id: '0195f000-0000-7000-8000-000000000a01'
+            book_id: '0195f000-0000-7000-8000-000000000001'
+            version: 1
+            created_at: '2026-12-30T01:00:00Z'
+            updated_at: '2026-12-30T01:00:00Z'
+            updated_by_member_id: '0195f000-0000-7000-8000-000000000101'
+            date: '2026-12-30'
+            description: 雾川
+            category: shop
+            amount: {amount: 13200, currency: JPY}
+            charged: null
+            payers:
+              - {member_id: '0195f000-0000-7000-8000-000000000101', amount: 13200}
+            split:
+              mode: equal
+              parts:
+                - {member_id: '0195f000-0000-7000-8000-000000000101'}
+                - {member_id: '0195f000-0000-7000-8000-000000000102'}
+                - {member_id: '0195f000-0000-7000-8000-000000000103'}
+            item_id: null
+            booking_id: null
+            tax_refund:
+              status: pending_customs
+              passport_member_id: '0195f000-0000-7000-8000-000000000101'
+              store: 雾川
+              purchase_date: '2026-12-30'
+              tax_rate: '0.10'
+              tax_included: {amount: 13200, currency: JPY}
+              estimated_refund: {amount: 1200, currency: JPY}
+              refunded: null
+              refund_method: null
+              hints:
+                - {kind: leave_by, date: '2027-03-30'}
+            effective: {amount: 66000, currency: CNY}
+            attachment_ids: []
+        next_cursor: null
+    CreateExpenseInput:
+      value:
+        amount: {amount: 3300, currency: JPY}
+    CreateExpenseInputWithRefund:
+      value:
+        date: '2026-12-30'
+        description: 雾川
+        category: shop
+        amount: {amount: 13200, currency: JPY}
+        tax_refund:
+          status: pending_customs
+          passport_member_id: '0195f000-0000-7000-8000-000000000101'
+          store: 雾川
+          purchase_date: '2026-12-30'
+          tax_rate: '0.10'
+          tax_included: {amount: 13200, currency: JPY}
+          estimated_refund: {amount: 1200, currency: JPY}
+          refunded: null
+          refund_method: null
+    CreateExpense201:
+      value:
+        id: '0195f000-0000-7000-8000-000000000a04'
+        book_id: '0195f000-0000-7000-8000-000000000001'
+        version: 1
+        created_at: '2026-12-30T03:00:00Z'
+        updated_at: '2026-12-30T03:00:00Z'
+        updated_by_member_id: '0195f000-0000-7000-8000-000000000101'
+        date: '2026-12-30'
+        description: null
+        category: other
+        amount: {amount: 3300, currency: JPY}
+        charged: null
+        payers:
+          - {member_id: '0195f000-0000-7000-8000-000000000101', amount: 3300}
+        split:
+          mode: equal
+          parts:
+            - {member_id: '0195f000-0000-7000-8000-000000000101'}
+            - {member_id: '0195f000-0000-7000-8000-000000000102'}
+            - {member_id: '0195f000-0000-7000-8000-000000000103'}
+        item_id: null
+        booking_id: null
+        tax_refund: null
+        effective: {amount: 16500, currency: CNY}
+        attachment_ids: []
+    CreateExpense201WithRefund:
+      value: *sampleExpense
+    PatchExpenseInput:
+      value:
+        tax_refund:
+          status: customs_confirmed
+    PatchExpense200:
+      value: *sampleCustomsConfirmed
+    ListBalances200:
+      value:
+        balances:
+          - member_id: '0195f000-0000-7000-8000-000000000101'
+            paid: {amount: 66000, currency: CNY}
+            owed: {amount: 22000, currency: CNY}
+            net: {amount: 44000, currency: CNY}
+            pending_refunds: {amount: 6000, currency: CNY}
+          - member_id: '0195f000-0000-7000-8000-000000000102'
+            paid: {amount: 0, currency: CNY}
+            owed: {amount: 22000, currency: CNY}
+            net: {amount: -22000, currency: CNY}
+            pending_refunds: {amount: 0, currency: CNY}
+          - member_id: '0195f000-0000-7000-8000-000000000103'
+            paid: {amount: 0, currency: CNY}
+            owed: {amount: 22000, currency: CNY}
+            net: {amount: -22000, currency: CNY}
+            pending_refunds: {amount: 0, currency: CNY}
+        my_net: {amount: 44000, currency: CNY}
+        my_spent: {amount: 22000, currency: CNY}
+        pending_refunds: {amount: 6000, currency: CNY}
+        suggested_payer_member_id: '0195f000-0000-7000-8000-000000000102'
+        settled: false
+    GetSettlement200:
+      value:
+        transfers:
+          - id: null
+            version: null
+            from_member_id: '0195f000-0000-7000-8000-000000000103'
+            to_member_id: '0195f000-0000-7000-8000-000000000101'
+            amount: {amount: 22000, currency: CNY}
+            status: suggested
+          - &sampleSent
+            id: '0195f000-0000-7000-8000-000000000a02'
+            book_id: '0195f000-0000-7000-8000-000000000001'
+            version: 1
+            created_at: '2026-12-30T04:00:00Z'
+            updated_at: '2026-12-30T04:00:00Z'
+            updated_by_member_id: '0195f000-0000-7000-8000-000000000102'
+            from_member_id: '0195f000-0000-7000-8000-000000000102'
+            to_member_id: '0195f000-0000-7000-8000-000000000101'
+            amount: {amount: 22000, currency: CNY}
+            status: sent
+        settled: false
+    MarkTransferSentInput:
+      value:
+        from_member_id: '0195f000-0000-7000-8000-000000000102'
+        to_member_id: '0195f000-0000-7000-8000-000000000101'
+        amount: {amount: 22000, currency: CNY}
+    MarkTransferSentInputUnclaimedRecipient:
+      value:
+        from_member_id: '0195f000-0000-7000-8000-000000000101'
+        to_member_id: '0195f000-0000-7000-8000-000000000103'
+        amount: {amount: 22000, currency: CNY}
+    MarkTransferSent201:
+      value: *sampleSent
+    MarkTransferSent201UnclaimedRecipient:
+      value:
+        id: '0195f000-0000-7000-8000-000000000a05'
+        book_id: '0195f000-0000-7000-8000-000000000001'
+        version: 1
+        created_at: '2026-12-30T04:00:00Z'
+        updated_at: '2026-12-30T04:00:00Z'
+        updated_by_member_id: '0195f000-0000-7000-8000-000000000101'
+        from_member_id: '0195f000-0000-7000-8000-000000000101'
+        to_member_id: '0195f000-0000-7000-8000-000000000103'
+        amount: {amount: 22000, currency: CNY}
+        status: confirmed
+    NotSent:
+      value: {error: {code: rule_violation, message: rule violation, details: {rule: not_sent}}}
+    ConfirmTransfer200:
+      value: *sampleReceived
+    AlreadyConfirmed:
+      value: {error: {code: rule_violation, message: rule violation, details: {rule: already_confirmed}}}
+    ListRates200:
+      value:
+        settle_currency: CNY
+        rates:
+          - &sampleRate
+            currency: JPY
+            rate: '0.05'
+            version: 1
+            updated_by_member_id: '0195f000-0000-7000-8000-000000000101'
+            updated_at: '2026-12-19T02:00:00Z'
+        missing:
+          - USD
+    SetRateInput:
+      value:
+        rate: '0.05'
+    SetRateInputUpdate:
+      value:
+        rate: '0.0485'
+    SetRate200:
+      value: *sampleUpdatedRate
+    SetRate201:
+      value: *sampleRate
+    GetBudget200:
+      value:
+        total:
+          estimate: {min: 60000, max: 75000, currency: CNY}
+          actual: {amount: 66000, currency: CNY}
+        by_day:
+          - date: '2026-12-30'
+            estimate: {min: 60000, max: 75000, currency: CNY}
+            actual: {amount: 66000, currency: CNY}
+        by_category:
+          - category: shop
+            estimate: {min: 60000, max: 75000, currency: CNY}
+            actual: {amount: 66000, currency: CNY}
+        by_member:
+          - member_id: '0195f000-0000-7000-8000-000000000101'
+            estimate: {min: 20000, max: 25000, currency: CNY}
+            actual: {amount: 22000, currency: CNY}
+          - member_id: '0195f000-0000-7000-8000-000000000102'
+            estimate: {min: 20000, max: 25000, currency: CNY}
+            actual: {amount: 22000, currency: CNY}
+          - member_id: '0195f000-0000-7000-8000-000000000103'
+            estimate: {min: 20000, max: 25000, currency: CNY}
+            actual: {amount: 22000, currency: CNY}
+    ListTaxRefunds200:
+      value:
+        totals:
+          pending_customs: {amount: 1200, currency: JPY}
+          customs_confirmed: {amount: 0, currency: JPY}
+          refunded: {amount: 0, currency: JPY}
+        groups:
+          - passport_member_id: '0195f000-0000-7000-8000-000000000101'
+            expenses:
+              - *sampleExpense
+            estimated: {amount: 1200, currency: JPY}
+            refunded: {amount: 0, currency: JPY}
+        departure_date: '2027-01-01'
+        rules: jp
+    ExportExpensesCSV200:
+      value: "id,date,description,category,amount,currency,charged_amount,effective_amount,settle_currency,split_mode,tax_refund_status\r\n0195f000-0000-7000-8000-000000000a01,2026-12-30,雾川,shop,13200,JPY,,66000,CNY,equal,pending_customs\r\n"
+    AmountOutOfRange: {value: {error: {code: rule_violation, message: rule violation, details: {rule: amount_out_of_range}}}}
+    BookingPaymentRequired: {value: {error: {code: rule_violation, message: rule violation, details: {rule: booking_payment_required}}}}
+    ExpenseVisibilityFixed: {value: {error: {code: rule_violation, message: rule violation, details: {rule: expense_visibility_fixed}}}}
+    InvalidRefundTransition: {value: {error: {code: rule_violation, message: rule violation, details: {rule: invalid_refund_transition}}}}
+    SettleCurrencyLocked: {value: {error: {code: rule_violation, message: rule violation, details: {rule: settle_currency_locked}}}}
