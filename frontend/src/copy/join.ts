@@ -1,0 +1,36 @@
+/** /join/:token 邀请 and /join/:token/claim 认领名字 (product design §4.1). */
+export const join = {
+  invitedBy: (name: string) => (name ? `${name} 邀请你一起去` : '有人邀请你一起去'),
+  span: (start: string, end: string, nights: number) =>
+    nights > 0 ? `${start} – ${end} · ${nights} 晚` : `${start} · 当天往返`,
+  alreadyIn: (names: string[]) => (names.length > 0 ? `${names.join('、')}已经在书里了` : ''),
+  loginAndJoin: '用 Nanako 登录并加入',
+  loginNote: '没有账号可以在登录页注册。旅书只读取你的名字和头像。',
+  join: '加入这本书',
+  joinedNote: '你已经在这本书里了。',
+  enter: '进入旅书',
+  closed: {
+    title: '这个邀请链接用不了了',
+    body: '它可能已经被同行人关掉，或者地址不完整。请同行人再发一次。',
+    home: '回到我的旅书',
+  },
+  claim: {
+    loggedInAs: (name: string) => `已登录：${name}`,
+    title: '你是哪一位？',
+    lead: '同行人提前把名字写进了书里。认领自己的那个，之前记在它下面的账和安排就归你。',
+    listLabel: '选一个名字',
+    unclaimedMeta: '还没人认领',
+    asNew: (name: string) => `都不是，用“${name}”加入`,
+    asNewMeta: '作为一位新的同行人',
+    hintNone: '点一个选项继续。',
+    hintClaim: (name: string) => `认领后，书里的“${name}”就是你。别人会在动态里看到“${name}加入了”。`,
+    hintNew: (me: string) => `会把“${me}”加进同行人，其他名字继续等人认领。`,
+    enterAs: (name: string) => `我是${name}，进入旅书`,
+    enterNew: (me: string) => `以 ${me} 的身份进入`,
+    entering: '正在进入…',
+    joining: '正在加入',
+    taken: '这个名字刚被别人认领了，换一个吧。',
+    joinFailed: '没能加入。',
+    footer: '进来之后你和其他人权限一样。在这本书里显示的名字可以随时改。',
+  },
+}
