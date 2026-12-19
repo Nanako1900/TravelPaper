@@ -39,6 +39,8 @@
 | `phase` | 计算：`before` `during` `after` | 按日期和时区算 |
 | `baseline` | 计算，可空 | 当前定稿：`snapshot_id`、`set_at`、`set_by_member_id`、`changes_since`、`ai_changes_since`、`highlights`（定稿之后最近的至多 3 个改动组：`change_set_id`、`actor`、`summary`、`op_count`） |
 | `me` | 计算 | 当前登录的人在这本书里的 `member_id` |
+| `pending_deletion` | 可空 | 有人发起了删除、还在等另一个人同意时：`requested_by_member_id`、`requested_at` |
+| `deleted_at` | 可空 | 已删除、还在 7 天恢复期内的书才有。只出现在"我的旅书"里 |
 
 ## 同行人 `Member`
 
@@ -50,6 +52,7 @@
 | `color` | 整数 | 头像底色的序号，服务端按加入顺序分配 |
 | `avatar_url` | 字符串，可空 | 来自账号 |
 | `order` | 整数 | 加入的先后，分摊余数时用 |
+| `pending_removal` | 可空 | 有人发起了移除这位同行人、还在等另一个人同意时：`requested_by_member_id`、`requested_at` |
 
 ## 某一天 `Day`
 
@@ -236,7 +239,7 @@
 | `status` | `applied` `held` `reverted` `partially_reverted` `discarded` |
 | `op_count` | 操作条数 |
 | `pre_snapshot_id` | 这组改动之前自动存的快照，可空 |
-| `ops` | 数组：`id`、`entity`（单数：`book` `member` `day` `item` `leg` `booking` `expense` `transfer` `rate` `page` `attachment`）、`entity_id`、`action`（`create` `update` `delete` `move`）、`title`（那条内容自己的标题，用户写的原文；没有标题的内容，例如路段，为 `null`）、`fields`（`{name, before, after}`）、`reverted` |
+| `ops` | 数组：`id`、`entity`（单数：`book` `member` `day` `item` `leg` `booking` `expense` `transfer` `rate` `page` `attachment`）、`entity_id`（`day` 没有标识，为 `null`）、`date`（只有 `day` 有，是哪一天）、`action`（`create` `update` `delete` `move`）、`title`（那条内容自己的标题，用户写的原文；没有标题的内容，例如路段，为 `null`）、`fields`（`{name, before, after}`）、`reverted` |
 
 ## 快照 `Snapshot`
 
@@ -282,7 +285,7 @@
 
 | 字段 | 说明 |
 |---|---|
-| `kind` | `booking_due`、`free_cancel_due`、`sale_opens`、`transfer_to_confirm`、`expense_changed`、`held_change_set`、`restored`、`final_set` |
+| `kind` | `booking_due`、`free_cancel_due`、`sale_opens`、`transfer_to_confirm`、`expense_changed`、`held_change_set`、`approval_needed`（有一个删除旅书或移除同行人的请求等我同意）、`restored`、`final_set` |
 | `target` | `{book_id, type, id}`。`type`：`booking` `item` `transfer` `expense` `change_set` `snapshot`。跳到哪个页面由前端决定 |
 | `subject` | 相关那条内容的标题，用户写的原文，可空 |
 | `date` | 相关的日期，例如最晚哪天订，可空 |
@@ -310,6 +313,6 @@
 | `RateTable` | `GET /books/{book_id}/rates` | `settle_currency`、`rates`（`Rate` 的数组）、`missing`（账里用到了但还没约定汇率的币种） |
 | `Budget` | `GET /books/{book_id}/budget` | `total`、`by_day`（每项带 `date`）、`by_category`（带 `category`）、`by_member`（带 `member_id`）。每一项都有 `estimate`（`MoneyRange`，可空）和 `actual`（`Money`），都是结算货币。要看某个数字由哪几笔组成，用同样的条件去查账的列表 |
 | `TaxRefundOverview` | `GET /books/{book_id}/tax-refunds` | `totals`：`pending_customs`、`customs_confirmed`、`refunded` 三个 `Money`；`groups`：按护照分组，每组有 `passport_member_id`、`expenses`（`Expense` 的数组）、`estimated`、`refunded`；这一页的金额用购物时的币种，不换算成结算货币；`departure_date`（回程那天）；`rules`（用的是哪份规则资料，例如 `jp`） |
-| `TrashEntry` | `GET /books/{book_id}/trash` 的每一项 | `entity`（`item` `leg` `booking` `expense` `page` `attachment`）、`id`、`title`（那条内容自己的标题，可空）、`deleted_at`、`expires_at`、`deleted_by_member_id` |
+| `TrashEntry` | `GET /books/{book_id}/trash` 的每一项 | `entity`（`item` `leg` `booking` `expense` `page` `attachment`）、`id`（这一次删除的标识，恢复时用它）、`entity_id`（那条内容的标识）、`title`（那条内容自己的标题，可空）、`deleted_at`、`expires_at`、`deleted_by_member_id` |
 | `RevertResult` | 撤回的返回 | `change_set`（撤回产生的新改动组）、`results`：每条操作的 `op_id`、`outcome`（`reverted` 或 `skipped`）、`reason`（跳过时为 `changed_since`）。一条都没撤成时 `change_set` 为 `null`，返回也不带 `X-Change-Set` 头 |
 | `HeldResult` | AI 的写入被转为等确认时的 202 返回 | `change_set_id`、`status: "held"` |

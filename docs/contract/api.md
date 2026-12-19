@@ -34,12 +34,15 @@
 | 403 | `forbidden` | 不是这本书的同行人，或 AI 连接的范围不够 |
 | 403 | `human_only` | 这件事只能本人在网页上做 |
 | 404 | `not_found` | 不存在，或者无权知道它存在 |
+| 405 | `method_not_allowed` | 这个路径不支持这个方法。带 `Allow` 头 |
 | 409 | `version_conflict` | 版本不对。`details.current` 是最新内容，其中的 `updated_by_member_id` 说明是谁刚改过 |
 | 409 | `needs_second_approval` | 需要另一位同行人同意 |
 | 409 | `book_archived` | 书已归档，只读 |
-| 422 | `rule_violation` | 违反业务规则，例如分摊金额合计不等于总额。`details.rule` 说明是哪一条 |
+| 413 | `payload_too_large` | 请求体超过上限 |
+| 422 | `rule_violation` | 违反业务规则，例如分摊金额合计不等于总额。`details.rule` 说明是哪一条。规则的名字是一个封闭的列表，以 `openapi.yaml` 里的枚举为准，前端按它做中文对照 |
 | 429 | `rate_limited` | |
 | 500 | `internal` | |
+| 503 | `unavailable` | 服务暂时不可用，例如数据库连不上 |
 
 AI 的写入被转为等确认时，返回 202，正文里有 `change_set_id` 和 `status: "held"`。
 
@@ -64,13 +67,14 @@ AI 的写入被转为等确认时，返回 202，正文里有 `change_set_id` �
 
 | 方法 | 路径 | 作用 |
 |---|---|---|
-| GET | `/books` | 我的旅书 |
+| GET | `/books` | 我的旅书。删除后 7 天内的书也在里面，带 `deleted_at`，可以从这里恢复 |
 | POST | `/books` | 开一本。可以用 `member_names`（字符串数组）同时带上同行人的名字。返回 201 和这本书 |
 | GET | `/books/{book_id}` | 这本书的概览：书、同行人、每天的摘要、几个计数、定稿信息 |
 | PATCH | `/books/{book_id}` | |
 | POST | `/books/{book_id}/archive`、`/unarchive` | |
-| POST | `/books/{book_id}/deletion` | 发起删除。另一位同行人调 `/deletion/approve` 才生效 |
-| DELETE | `/books/{book_id}/deletion` | 撤销删除的请求，或在 7 天内恢复 |
+| POST | `/books/{book_id}/deletion` | 发起删除，带 `If-Match`。书上出现 `pending_deletion`，其他同行人收到一条提醒。书里只有一个人时直接生效 |
+| POST | `/books/{book_id}/deletion/approve` | 另一位同行人同意，带 `If-Match`。发起的人自己调用返回 409 `needs_second_approval` |
+| DELETE | `/books/{book_id}/deletion` | 还没生效时是撤销请求，带 `If-Match`；已经删除的 7 天内是恢复，不带 `If-Match` |
 
 ### 同行人与邀请（里程碑 1）
 
@@ -81,9 +85,11 @@ AI 的写入被转为等确认时，返回 202，正文里有 `change_set_id` �
 | PATCH | `/books/{book_id}/members/{member_id}` | 改名字 |
 | POST | `/books/{book_id}/members/{member_id}/unclaim` | 解除认领，只能对自己 |
 | POST | `/books/{book_id}/members/me/leave` | 退出 |
-| POST | `/books/{book_id}/members/{member_id}/removal` | 发起移除。另一位同行人调 `/removal/approve` |
+| POST | `/books/{book_id}/members/{member_id}/removal` | 发起移除，带 `If-Match`（这位同行人的版本）。这位同行人身上出现 `pending_removal` |
+| POST | `/books/{book_id}/members/{member_id}/removal/approve` | 第三位同行人同意，带 `If-Match`。发起的人和被移除的人都不能调用 |
+| DELETE | `/books/{book_id}/members/{member_id}/removal` | 撤销移除的请求，带 `If-Match` |
 | GET | `/books/{book_id}/invite` | 邀请链接的状态和地址 |
-| PUT | `/books/{book_id}/invite` | 打开、关闭、换一个新链接 |
+| PUT | `/books/{book_id}/invite` | 打开、关闭、换一个新链接。请求体：`enabled`，以及 `rotate: true` 表示换一个新链接。不带 `If-Match`，也不改变书的版本 |
 | GET | `/invites/{token}` | 不用登录。封面信息：标题、日期、谁邀请的、有哪些待认领的名字 |
 | POST | `/invites/{token}/accept` | 认领一个名字（带 `member_id`），或者用账号的名字加入（不带）。不带 `If-Match`。已经是同行人时直接返回这本书。要认领的名字刚被别人认领了，返回 422 `rule_violation`，`details.rule` 为 `member_already_claimed` |
 
@@ -112,7 +118,7 @@ AI 的写入被转为等确认时，返回 202，正文里有 `change_set_id` �
 | POST | `/books/{book_id}/changes/{change_set_id}/revert` | 整组撤回，或者用 `op_ids` 只撤其中几条。返回逐条的结果，被跳过的写明原因 |
 | POST | `/books/{book_id}/changes/{change_set_id}/confirm`、`/discard` | 让等确认的一组生效，或者丢弃。只能是这组改动所属的那个人，在网页上做：别的同行人调用返回 403 `forbidden`，AI 调用返回 403 `human_only` |
 | GET | `/books/{book_id}/trash` | 最近 30 天删掉的东西，`TrashEntry` 的列表 |
-| POST | `/books/{book_id}/trash/{entity}/{id}/restore` | |
+| POST | `/books/{book_id}/trash/{trash_id}/restore` | 恢复回收站里的一条。`trash_id` 是这一次删除的标识，不是那条内容的标识，所以旧页面不会误恢复后来的另一次删除 |
 
 ### 账本（里程碑 2）
 
