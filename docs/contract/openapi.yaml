@@ -2209,7 +2209,7 @@ paths:
       tags: [账本]
       operationId: setRate
       summary: 按币种设置或修改约定汇率并重算全书
-      description: '1 单位外币折合的结算货币数用正十进制字符串表示。新建时省略 If-Match，已有汇率必须携带已读版本。修改后整本书重新换算，实际扣款仍优先。'
+      description: '1 单位外币折合的结算货币数用正十进制字符串表示。新建时省略 If-Match，已有汇率必须携带已读版本。修改后整本书重新换算，实际扣款仍优先。 撤回后重新设置的版本继续递增。'
       x-milestone: 2
       security: [{Session: [], Csrf: []}, Bearer: []]
       parameters:
@@ -2313,7 +2313,7 @@ paths:
       security: [Session: [], Bearer: []]
       responses:
         '200':
-          description: 'UTF-8 编码的 CSV，首行为列名。金额使用最小货币单位，未填的扣款和无法换算的实际花费留空。'
+          description: 'UTF-8 编码的 CSV，首行为列名。金额使用最小货币单位，未填的扣款和无法换算的实际花费留空。 charged_currency 保留原扣款币种，settle_currency 是当前结算币种。可能触发表格公式的说明加单引号前缀。'
           headers:
             X-Request-ID: {$ref: '#/components/headers/RequestID'}
             Content-Disposition:
@@ -5211,7 +5211,7 @@ components:
             - {$ref: '#/components/schemas/TaxRefundInput'}
             - {type: 'null'}
       additionalProperties: false
-      description: 付款人列表和分摊人员列表各自不能重复，同一人可以同时付款和分摊。个人花费不能关联共享预订。单个预订只能关联一笔未删除的账。
+      description: 付款人列表和分摊人员列表各自不能重复，同一人可以同时付款和分摊。个人花费不能关联共享预订。单个预订只能关联一笔未删除的账。 实际扣款只用于外币账，币种须为结算币。个人花费的付款人、分摊人和退税护照均须为本人。
     ExpensePatch:
       type: object
       properties:
@@ -5233,7 +5233,7 @@ components:
             - {type: 'null'}
       additionalProperties: false
       minProperties: 1
-      description: 分摊参与者、付款人数组分别整体替换。付款与分摊总额按修改后的原币金额检查。共同与个人之间不能互改。
+      description: 分摊参与者、付款人数组分别整体替换。付款与分摊总额按修改后的原币金额检查。共同与个人之间不能互改。 单人付款时只改总额会同步相同付款人的垫付额。
     ExpenseList:
       allOf:
         - type: object
@@ -6868,7 +6868,7 @@ components:
         departure_date: '2027-01-01'
         rules: jp
     ExportExpensesCSV200:
-      value: "id,date,description,category,amount,currency,charged_amount,effective_amount,settle_currency,split_mode,tax_refund_status\r\n0195f000-0000-7000-8000-000000000a01,2026-12-30,雾川,shop,13200,JPY,,66000,CNY,equal,pending_customs\r\n"
+      value: "id,date,description,category,amount,currency,charged_amount,charged_currency,effective_amount,settle_currency,split_mode,tax_refund_status\r\n0195f000-0000-7000-8000-000000000a01,2026-12-30,雾川,shop,13200,JPY,,,66000,CNY,equal,pending_customs\r\n"
     AmountOutOfRange: {value: {error: {code: rule_violation, message: rule violation, details: {rule: amount_out_of_range}}}}
     BookingPaymentRequired: {value: {error: {code: rule_violation, message: rule violation, details: {rule: booking_payment_required}}}}
     ExpenseVisibilityFixed: {value: {error: {code: rule_violation, message: rule violation, details: {rule: expense_visibility_fixed}}}}

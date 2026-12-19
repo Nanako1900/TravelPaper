@@ -254,7 +254,7 @@ func TestLedgerCSVIsAnAttachmentWithStableColumns(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	columns := strings.Fields("id date description category amount currency charged_amount effective_amount settle_currency split_mode tax_refund_status")
+	columns := strings.Fields("id date description category amount currency charged_amount charged_currency effective_amount settle_currency split_mode tax_refund_status")
 	if len(rows) < 2 || !slices.Equal(rows[0], columns) {
 		t.Fatalf("expected header and a complete data row, got %v", rows)
 	}
