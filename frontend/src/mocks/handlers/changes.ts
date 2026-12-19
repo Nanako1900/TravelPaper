@@ -1,6 +1,15 @@
 import { HttpResponse, http } from 'msw'
 import type { ConfirmOpOutcome } from '@/api/history.types'
-import type { ChangeAction, ChangeEntity, ChangeOp, ChangeSet, Expense, FieldChange, TrashEntity } from '@/api/types'
+import type {
+  ChangeAction,
+  ChangeEntity,
+  ChangeOp,
+  ChangeSet,
+  Expense,
+  FieldChange,
+  Journal,
+  TrashEntity,
+} from '@/api/types'
 import {
   collection,
   commit,
@@ -42,7 +51,17 @@ const TRASHABLE: Partial<Record<string, Collection>> = {
   page: 'pages',
 }
 const IN_TRASH = new Set<Collection>(Object.values(TRASHABLE).filter((c): c is Collection => Boolean(c)))
-const META = new Set(['id', 'book_id', 'version', 'created_at', 'updated_at', 'updated_by_member_id'])
+// Bookkeeping and computed fields (attachment ids, file addresses) are not changes of their own.
+const META = new Set([
+  'id',
+  'book_id',
+  'version',
+  'created_at',
+  'updated_at',
+  'updated_by_member_id',
+  'attachment_ids',
+  'urls',
+])
 const PAGE_SIZE = 20
 /** api.md: the list carries at most the first 20 operations of each set. */
 const LIST_OPS = 20
@@ -123,7 +142,10 @@ export function withOps(cs: StoredChangeSet, limit = Infinity): ChangeSet {
       entity: KIND[op.collection],
       // A day has no id; its operation names the date instead (data-model.md ChangeSet.ops).
       entity_id: op.collection === 'days' ? null : op.id,
-      ...(op.collection === 'days' ? { date: ((op.after ?? op.before) as DayRecord | null)?.date ?? null } : {}),
+      // A 手记 has no title; its operation names its day too.
+      ...(op.collection === 'days' || op.collection === 'journals'
+        ? { date: ((op.after ?? op.before) as DayRecord | Journal | null)?.date ?? null }
+        : {}),
       action: op.action,
       title: titleOf(op.after ?? op.before),
       fields: fieldsOf(op.before, op.after),

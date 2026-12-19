@@ -45,10 +45,14 @@ export function entityWord(entity: string): string {
 type OpLike = { entity: string; title: string | null; date?: string | null }
 
 const dayDate = (op: OpLike): string | null => (op.entity === 'day' && op.date ? formatMonthDay(op.date) : null)
+/** A 手记 has no title either; its operation carries its `date` too. */
+const journalDate = (op: OpLike): string | null => (op.entity === 'journal' && op.date ? formatMonthDay(op.date) : null)
 
 export function opTitle(op: OpLike): string {
   const date = dayDate(op)
   if (date) return t.dayTitle(date)
+  const journal = journalDate(op)
+  if (journal) return t.journalTitle(journal)
   return op.title || t.untitled(entityWord(op.entity))
 }
 
@@ -68,6 +72,8 @@ export function phraseOp(op: OpLike & Pick<ChangeOp, 'action' | 'fields'>): stri
   const date = dayDate(op)
   if (date) return t.phrase.day(verb, date, list)
   const entity = entityWord(op.entity)
+  const journal = journalDate(op)
+  if (journal) return t.phrase.journal(verb, journal)
   const head = op.title ? t.phrase.named(verb, entity, op.title) : t.phrase.unnamed(verb, entity)
   return list ? head + t.phrase.fields(list) : head
 }
@@ -80,7 +86,9 @@ export function phraseOps(ops: ChangeOp[], total: number = ops.length): string {
   const [first] = ops
   if (total === 1 && first) return phraseOp(first)
   const titled = [
-    ...new Set(ops.map((o) => (dayDate(o) ? opTitle(o) : o.title)).filter((x): x is string => Boolean(x))),
+    ...new Set(
+      ops.map((o) => (dayDate(o) || journalDate(o) ? opTitle(o) : o.title)).filter((x): x is string => Boolean(x)),
+    ),
   ]
   const list = titled.slice(0, 2).map(t.phrase.quoted).join(t.phrase.listSeparator)
   return t.phrase.many(total, list, total > Math.min(titled.length, 2))
