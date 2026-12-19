@@ -99,6 +99,7 @@ function checkSplit(split: unknown, amount: Money, ids: Set<Id>, active: Id[]): 
   const known = parts.every((p) => isObj(p) && typeof p.member_id === 'string' && ids.has(p.member_id))
   if (!known || new Set(parts.map((p) => p.member_id)).size !== parts.length) return { invalid: ['split'] }
   if (mode === 'equal' && parts.length === 0) return { ok: { mode, parts: active.map((member_id) => ({ member_id })) } }
+  if (mode === 'personal') return { ok: { mode, parts: [] } }
   if (parts.length === 0) return { invalid: ['split'] }
   if (mode === 'shares' && !parts.every((p) => posInt(p.shares))) return { invalid: ['split'] }
   if (mode === 'exact') {

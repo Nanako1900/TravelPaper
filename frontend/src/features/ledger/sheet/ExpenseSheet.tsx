@@ -27,6 +27,13 @@ import { TaxRefundFields } from './TaxRefundFields'
 
 const t = copy.ledger.sheet
 
+/**
+ * ASSUMPTION: besides the book's two currencies and those with a rate, a few
+ * common ones to pick from; an expense in one without a rate is recorded and
+ * shown as not convertible until someone agrees a rate.
+ */
+const OTHER_CURRENCIES = ['USD', 'EUR', 'GBP', 'HKD', 'KRW', 'TWD', 'SGD', 'THB']
+
 export type SheetTarget = { kind: 'create'; prefill?: ExpensePrefill } | { kind: 'edit'; expense: Expense }
 
 interface Props {
@@ -189,6 +196,7 @@ function MainFields({ form, people, book }: PartProps & { people: Member[]; book
       book.settle_currency,
       ...(rates.data?.rates.map((r) => r.currency) ?? []),
       v.currency,
+      ...OTHER_CURRENCIES,
     ]),
   ]
   const noRate =

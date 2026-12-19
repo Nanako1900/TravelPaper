@@ -22,7 +22,11 @@ export function SplitFields({ form, people, me, book }: Props) {
   const { register, formState } = form
   const v = useWatch({ control: form.control }) as ExpenseFormValues
   const errors = formState.errors
-  const groupError = (key: 'subset' | 'shares' | 'exact') => (errors[key] as { message?: string } | undefined)?.message
+  // A group-level error sits on `root` when the field names look like an array (member ids may start with a digit).
+  const groupError = (key: 'subset' | 'shares' | 'exact') => {
+    const e = errors[key] as { message?: string; root?: { message?: string } } | undefined
+    return e?.root?.message ?? e?.message
+  }
   const total = v.amount.trim() ? parseMoney(v.amount, v.currency) : null
   const fmt = (amount: number) => formatMoney({ amount, currency: v.currency }, book)
 
