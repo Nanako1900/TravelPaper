@@ -1,6 +1,7 @@
 package contract_test
 
 import (
+	"encoding/base64"
 	"maps"
 	"reflect"
 	"strings"
@@ -145,6 +146,52 @@ func TestBookWriteSchemasRejectIdentityAndOutOfBoundsFields(t *testing.T) {
 	d.check(t, schemas+page, object{"title": "雾川", "body_md": strings.Repeat("雾", 65536)})
 }
 
+func TestShareTokenExamplesAndSchemasRequireCanonicalBase64URL(t *testing.T) {
+	d := load(t)
+	components := obj(t, d.root["components"])
+	parameter := obj(t, obj(t, components["parameters"])["ShareToken"])
+	examples := obj(t, components["examples"])
+	success := obj(t, obj(t, examples["SetShare200"])["value"])
+	conflict := obj(t, obj(t, examples["ShareSettingsConflictVersionConflict"])["value"])
+	current := obj(t, obj(t, obj(t, conflict["error"])["details"])["current"])
+	paramToken, _ := parameter["example"].(string)
+	check := func(source, token string) {
+		t.Helper()
+		value, err := base64.RawURLEncoding.Strict().DecodeString(token)
+		if err != nil || len(value) != 32 || base64.RawURLEncoding.EncodeToString(value) != token {
+			t.Errorf("%s token must be the canonical encoding of 32 bytes", source)
+		}
+	}
+	check("parameter", paramToken)
+	for name, state := range map[string]object{"success": success, "conflict": current} {
+		token, _ := state["token"].(string)
+		check(name, token)
+		if state["url"] != "https://example.org/s/"+token {
+			t.Errorf("%s share URL and token disagree", name)
+		}
+	}
+	// Vary only the final character. Its two unused bits must be zero.
+	const param = "#/components/parameters/ShareToken/schema"
+	const settings = schemas + "ShareSettings"
+	const photo = schemas + "PublicPhoto"
+	for _, last := range "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_" {
+		token := strings.Repeat("A", 42) + string(last)
+		input := maps.Clone(success)
+		input["token"], input["url"] = token, "https://example.org/s/"+token
+		picture := publicSchemaPhoto()
+		picture["url"] = publicSchemaPhotos + token + "/photos/" + publicSchemaPhotoID
+		if _, err := base64.RawURLEncoding.Strict().DecodeString(token); err != nil {
+			d.reject(t, param, token, "", "pattern")
+			d.reject(t, settings, input, "/token", "pattern")
+			d.reject(t, photo, picture, "/url", "pattern")
+		} else {
+			d.check(t, param, token)
+			d.check(t, settings, input)
+			d.check(t, photo, picture)
+		}
+	}
+}
+
 func TestShareSettingsTokenAndAuthorFollowState(t *testing.T) {
 	d := load(t)
 	const path = schemas + "ShareSettings"
@@ -157,7 +204,7 @@ func TestShareSettingsTokenAndAuthorFollowState(t *testing.T) {
 			if method == "put" {
 				wrong[key] = nil
 			} else {
-				wrong[key] = map[string]string{"token": strings.Repeat("a", 43), "url": "https://example.org/s/" + strings.Repeat("a", 43), "updated_at": "2026-12-30T00:00:00Z", "updated_by_member_id": publicSchemaMemberID}[key]
+				wrong[key] = map[string]string{"token": strings.Repeat("A", 43), "url": "https://example.org/s/" + strings.Repeat("A", 43), "updated_at": "2026-12-30T00:00:00Z", "updated_by_member_id": publicSchemaMemberID}[key]
 			}
 			d.reject(t, path, wrong, "/"+key, "type")
 		}

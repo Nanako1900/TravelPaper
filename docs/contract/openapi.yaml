@@ -3688,8 +3688,8 @@ components:
       name: token
       in: path
       required: true
-      schema: {type: string, minLength: 43, maxLength: 43, pattern: '^[A-Za-z0-9_-]{43}$'}
-      example: example-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+      schema: {type: string, minLength: 43, maxLength: 43, pattern: '^[A-Za-z0-9_-]{42}[AEIMQUYcgkosw048]$'}
+      example: example-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaA
     PublicPhotoID:
       name: photo_id
       in: path
@@ -7113,7 +7113,7 @@ components:
           type: string
           minLength: 108
           maxLength: 108
-          pattern: '^/api/v1/public/books/[A-Za-z0-9_-]{43}/photos/[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$'
+          pattern: '^/api/v1/public/books/[A-Za-z0-9_-]{42}[AEIMQUYcgkosw048]/photos/[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$'
           description: '只使用本次只读链接下的配图地址。'
         source_name: {$ref: '#/components/schemas/PhotoSource/properties/source_name'}
         source_url: {anyOf: [$ref: '#/components/schemas/PhotoSource/properties/source_url', type: 'null']}
@@ -7369,7 +7369,7 @@ components:
         expires_at: {anyOf: [$ref: '#/components/schemas/Timestamp', type: 'null']}
         expires_on: {anyOf: [$ref: '#/components/schemas/DateString', type: 'null']}
         include: {$ref: '#/components/schemas/ShareInclude'}
-        token: {anyOf: [{type: string, minLength: 43, maxLength: 43, pattern: '^[A-Za-z0-9_-]{43}$'}, type: 'null']}
+        token: {anyOf: [{type: string, minLength: 43, maxLength: 43, pattern: '^[A-Za-z0-9_-]{42}[AEIMQUYcgkosw048]$'}, type: 'null']}
         url: {anyOf: [$ref: '#/components/schemas/HttpUrl', type: 'null']}
         version: {type: integer, minimum: 0, maximum: 999999999999999}
         updated_at: {anyOf: [$ref: '#/components/schemas/Timestamp', type: 'null']}
@@ -9561,8 +9561,8 @@ components:
             current:
               enabled: true
               mode: live
-              token: example-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
-              url: https://example.org/s/example-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+              token: example-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaA
+              url: https://example.org/s/example-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaA
               expires_at: '2026-12-31T15:00:00Z'
               expires_on: '2026-12-31'
               include:
@@ -9680,8 +9680,8 @@ components:
       value:
         enabled: true
         mode: live
-        token: example-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
-        url: https://example.org/s/example-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+        token: example-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaA
+        url: https://example.org/s/example-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaA
         expires_at: '2026-12-31T15:00:00Z'
         expires_on: '2026-12-31'
         include:
