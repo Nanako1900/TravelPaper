@@ -1,10 +1,8 @@
 package changes
 
 import (
-	"reflect"
 	"slices"
 
-	"github.com/Nanako1900/TravelPaper/backend/internal/changes/internal/state"
 	"github.com/Nanako1900/TravelPaper/backend/internal/core"
 )
 
@@ -24,28 +22,9 @@ func (l link) endpoint(r *core.Record) string {
 	return r.Data.String(l.field)
 }
 
-type relationChange struct{ before, after any }
-
-// A projected field cannot be edited on its own. In particular, selecting
-// only a booking_id change must not report success while leaving it linked.
-func (ed *Editor) hasLinkSource(op state.Operation, selected []state.Operation) bool {
-	if op.Action != "update" || op.Before == nil || len(op.Fields) != 1 {
-		return true
-	}
-	for _, l := range ed.engine.links {
-		if l.target != op.After.Kind || op.Fields[0].String("name") != l.reverse || !reflect.DeepEqual(op.Before.Data, op.After.Data) {
-			continue
-		}
-		return slices.ContainsFunc(selected, func(other state.Operation) bool {
-			if other.After.Kind != l.source {
-				return false
-			}
-			from, to := l.endpoint(other.Before), l.endpoint(&other.After)
-			return from != to && (from == op.After.ID && other.After.ID == op.Fields[0]["before"] ||
-				to == op.After.ID && other.After.ID == op.Fields[0]["after"])
-		})
-	}
-	return true
+type relationChange struct {
+	before, after any
+	source        string
 }
 
 // Fold the actual operations, including replays. When an item and booking
@@ -56,7 +35,7 @@ func (ed *Editor) refreshLinks() error {
 		touched := map[string]int{}
 		links := map[string]relationChange{}
 		var ids []string
-		change := func(id string, from, to any) {
+		change := func(id string, from, to any, source string) {
 			if id == "" {
 				return
 			}
@@ -65,7 +44,7 @@ func (ed *Editor) refreshLinks() error {
 				ids = append(ids, id)
 				d.before = from
 			}
-			d.after = to
+			d.after, d.source = to, source
 			links[id] = d
 		}
 		for i, op := range ed.delta.Ops {
@@ -74,8 +53,8 @@ func (ed *Editor) refreshLinks() error {
 				touched[op.After.ID] = i
 			case l.source:
 				before, after := l.endpoint(op.Before), l.endpoint(&op.After)
-				change(before, op.After.ID, nil)
-				change(after, nil, op.After.ID)
+				change(before, op.After.ID, nil, op.ID)
+				change(after, nil, op.After.ID, op.ID)
 			}
 		}
 		for _, id := range ids {
@@ -98,7 +77,13 @@ func (ed *Editor) refreshLinks() error {
 			if op.Action != "update" || slices.ContainsFunc(op.Fields, func(f core.Data) bool { return f.String("name") == l.reverse }) {
 				continue
 			}
-			op.Fields = append(op.Fields, core.Data{"name": l.reverse, "before": d.before, "after": d.after})
+			field := core.Data{"name": l.reverse, "before": d.before, "after": d.after}
+			if len(op.Fields) == 0 {
+				// This op has no independent edit. Journal projections publish only
+				// name/before/after, so the dependency stays inside the transaction log.
+				field["_source"] = d.source
+			}
+			op.Fields = append(op.Fields, field)
 			ed.group.Ops[op.Seq-1].Fields = op.Fields
 		}
 	}

@@ -37,7 +37,17 @@ func TestIndependentBookingEditsInvalidateOnlyAffectedItems(t *testing.T) {
 	wantFields(t, isolated.body, object{"change_set": nil})
 	wantFields(t, rowsOf(t, isolated.body, "results", 1)[0], object{"outcome": "skipped", "reason": "changed_since"})
 	check(firstPath, 2, peer, booking)
-	s.call(t, b, "claimBooking", link, "", 200, "If-Match", `"1"`)
+	claimed := s.call(t, a, "claimBooking", link, "", 200, "If-Match", `"1"`)
+	skipped := s.call(t, b, "revertChangeSet", id+"/"+created.header.Get("X-Change-Set"), "", 200)
+	wantFields(t, skipped.body, object{"change_set": nil})
+	if skipped.header.Get("X-Change-Set") != "" {
+		t.Fatal("stale booking created an inverse group")
+	}
+	for i, r := range rowsOf(t, skipped.body, "results", 2) {
+		wantFields(t, r, object{"op_id": ops[i]["id"], "outcome": "skipped", "reason": "changed_since"})
+	}
+	wantFields(t, rowsOf(t, s.call(t, a, "listBookings", id, "", 200).body, "items", 1)[0], claimed.body)
+	wantFields(t, itineraryChange(t, s, a, id, created), object{"status": "applied"})
 	check(firstPath, 2, peer, booking)
 	moved := s.call(t, b, "patchBooking", link, fmt.Sprintf(`{"item_id":%q}`, second), 200, "If-Match", `"2"`)
 	conflict(firstPath, `"2"`, true, check(firstPath, 3, peer, nil))
@@ -59,4 +69,43 @@ func TestIndependentBookingEditsInvalidateOnlyAffectedItems(t *testing.T) {
 	wantFields(t, obj(t, undo.body["change_set"]), object{"op_count": 2})
 	check(firstPath, 7, me, nil)
 	check(secondPath, 3, me, nil)
+}
+
+func TestRevertAndRedoKeepIntermediateBookingLinks(t *testing.T) {
+	s, a, id, _ := newItinerary(t)
+	makeItem := func() string { return textField(t, s.call(t, a, "createItem", id, itineraryItem, 201).body, "id") }
+	first, second := makeItem(), makeItem()
+	created := s.call(t, a, "createBooking", id, fmt.Sprintf(`{"title":"星原","item_id":%q}`, first), 201)
+	bid := textField(t, created.body, "id")
+	group := created.header.Get("X-Change-Set")
+	s.call(t, a, "patchBooking", id+"/"+bid, fmt.Sprintf(`{"item_id":%q}`, second), 200, "If-Match", `"1"`, "X-Change-Set", group)
+	for i := range 3 {
+		undo := s.call(t, a, "revertChangeSet", id+"/"+group, "", 200)
+		for _, r := range rowsOf(t, undo.body, "results", 5) {
+			wantFields(t, r, object{"outcome": "reverted", "reason": nil})
+		}
+		var transitions []object
+		var projectionID string
+		for _, op := range rowsOf(t, obj(t, undo.body["change_set"]), "ops", 5) {
+			if op["entity_id"] == first {
+				projectionID = textField(t, op, "id")
+				transitions = append(transitions, rowsOf(t, op, "fields", 1)[0])
+			}
+		}
+		if len(transitions) != 2 {
+			t.Fatal("missing intermediate links")
+		}
+		wantFields(t, transitions[0], object{"name": "booking_id", "before": nil, "after": bid})
+		wantFields(t, transitions[1], object{"name": "booking_id", "before": bid, "after": nil})
+		group = undo.header.Get("X-Change-Set")
+		skipped := s.call(t, a, "revertChangeSet", id+"/"+group, fmt.Sprintf(`{"op_ids":[%q]}`, projectionID), 200)
+		wantFields(t, skipped.body, object{"change_set": nil})
+		wantFields(t, rowsOf(t, skipped.body, "results", 1)[0], object{"outcome": "skipped"})
+		wantFields(t, s.call(t, a, "getItem", id+"/"+first, "", 200).body, object{"booking_id": nil, "version": 5 + 2*i})
+		var current any
+		if i == 1 {
+			current = bid
+		}
+		wantFields(t, s.call(t, a, "getItem", id+"/"+second, "", 200).body, object{"booking_id": current, "version": 3 + i})
+	}
 }

@@ -25,16 +25,39 @@ func revert(ed *Editor, c Command) (Result, error) {
 	versions := make(map[core.Key]int64)
 	ed.retracted = make(map[core.Key]bool)
 	results := make([]core.Data, len(ops))
-	for i, op := range slices.Backward(ops) {
-		if !ed.hasLinkSource(op, ops) {
-			results[i] = outcome(op.ID, false)
-			continue
-		}
+	// Projected updates are reversible only when their owning write
+	// actually succeeded. Run the source first regardless of journal order.
+	deferred := make(map[string][]int)
+	applied := make(map[string]bool)
+	apply := func(i int) error {
+		op := ops[i]
 		ok, invertErr := ed.invert(op, versions)
 		if invertErr != nil {
-			return Result{}, invertErr
+			return invertErr
 		}
 		results[i] = outcome(op.ID, ok)
+		applied[op.ID] = ok
+		return nil
+	}
+	for i, op := range slices.Backward(ops) {
+		if len(op.Fields) == 1 {
+			source := op.Fields[0].String("_source")
+			if source != "" && !applied[source] {
+				results[i] = outcome(op.ID, false)
+				deferred[source] = append(deferred[source], i)
+				continue
+			}
+		}
+		if err = apply(i); err != nil {
+			return Result{}, err
+		}
+		if applied[op.ID] {
+			for _, index := range deferred[op.ID] {
+				if err = apply(index); err != nil {
+					return Result{}, err
+				}
+			}
+		}
 	}
 	body := core.Data{"results": results, "change_set": nil}
 	if len(ed.delta.Ops) > 0 {
@@ -144,7 +167,14 @@ func (ed *Editor) invert(op state.Operation, versions map[core.Key]int64) (bool,
 	} else {
 		versions[key] = 0
 	}
-	last := ed.delta.Ops[len(ed.delta.Ops)-1]
+	last := &ed.delta.Ops[len(ed.delta.Ops)-1]
+	if len(op.Fields) == 1 && op.Fields[0].String("_source") != "" {
+		// The net change can be zero after two moves in one group. Preserve
+		// each intermediate projection and its inverse for a later redo.
+		f := op.Fields[0]
+		last.Fields = []core.Data{{"name": f["name"], "before": f["after"], "after": f["before"], "_source": ed.delta.Reversed[f.String("_source")]}}
+		ed.group.Ops[last.Seq-1].Fields = last.Fields
+	}
 	ed.retracted[key] = last.After.DeletedAt != nil
 	ed.delta.Reversed[op.ID] = last.ID
 	ed.image.Reversed[op.ID] = last.ID
