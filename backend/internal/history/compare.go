@@ -3,6 +3,7 @@ package history
 import (
 	"github.com/Nanako1900/TravelPaper/backend/internal/changes"
 	"github.com/Nanako1900/TravelPaper/backend/internal/core"
+	"github.com/Nanako1900/TravelPaper/backend/internal/diagnostic"
 )
 
 type summary struct {
@@ -48,7 +49,7 @@ func Compare(v *changes.View, from, to string, viaAIOnly bool) (core.Data, error
 	diff := differences(v, before, after)
 	ledger, err := compareLedger(before, after, v.Book().Data.String("settle_currency"))
 	if err != nil {
-		return nil, err
+		return nil, diagnostic.At("history", "compare budgets", err)
 	}
 	summary, sections, err := group(v, end, ledger, diff, viaAIOnly)
 	if err != nil {
@@ -109,7 +110,7 @@ func (d difference) entry(v *changes.View, src changes.Source, ledger accounts) 
 	case "ledger":
 		effects, err := ledger.effects(d)
 		if err != nil {
-			return nil, err
+			return nil, diagnostic.At("history", "compare balance effects", err)
 		}
 		entry["balance_effects"] = effects
 	}

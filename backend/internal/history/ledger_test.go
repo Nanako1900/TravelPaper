@@ -7,6 +7,7 @@ import (
 	"github.com/Nanako1900/TravelPaper/backend/internal/books"
 	"github.com/Nanako1900/TravelPaper/backend/internal/changes"
 	"github.com/Nanako1900/TravelPaper/backend/internal/core"
+	"github.com/Nanako1900/TravelPaper/backend/internal/diagnostic"
 	"github.com/Nanako1900/TravelPaper/backend/internal/fields"
 	"github.com/Nanako1900/TravelPaper/backend/internal/history"
 )
@@ -182,13 +183,17 @@ func TestAddingRateLeavesAlreadyChargedCostsAlone(t *testing.T) {
 
 func TestOutOfRangeBudgetOrNetDeltaNeverReturnsAPartialComparison(t *testing.T) {
 	f := setup()
-	check := func(from, to string) {
+	check := func(from, to, step string) {
 		t.Helper()
 		f.read(t, f.Actor, func(v *changes.View) {
 			data, err := history.Compare(v, from, to, false)
 			p, ok := errors.AsType[*core.Error](err)
 			if !ok || data != nil || p.Code != core.RuleViolation || p.Rule != "amount_out_of_range" {
 				t.Fatalf("missing range error or partial data: %v %v", data, p)
+			}
+			trace, traced := errors.AsType[*diagnostic.StepError](err)
+			if !traced || trace.Module != "history" || trace.Step != step {
+				t.Fatalf("missing history step %s", step)
 			}
 		})
 	}
@@ -201,11 +206,11 @@ func TestOutOfRangeBudgetOrNetDeltaNeverReturnsAPartialComparison(t *testing.T) 
 		"split":  core.Data{"mode": "subset", "parts": []core.Data{{"member_id": f.Actor.MemberID}}},
 	}})
 	to := f.save(t)
-	check(from, to)
-	check(to, from)
+	check(from, to, "compare balance effects")
+	check(to, from, "compare balance effects")
 	f.run(t, f.Request(), purchase(1, "CNY"))
-	check(to, "now")
-	check(f.save(t), to)
+	check(to, "now", "compare budgets")
+	check(f.save(t), to, "compare budgets")
 }
 
 func TestConfirmedTransferProtectedEvenWhenNewerSpendingIsOutstanding(t *testing.T) {

@@ -10,22 +10,39 @@ import (
 	"github.com/Nanako1900/TravelPaper/backend/internal/testdb"
 )
 
-func ledgerDiagnostic(t *testing.T, s *site, a browser, id string, r reply, want object, private ...string) {
+func restDiagnostic(t *testing.T, s *site, a browser, id string, r reply, want object, private ...string) {
 	t.Helper()
 	wantFields(t, obj(t, r.body["error"]), object{"code": "internal", "message": "internal error", "details": object{}})
+	if r.header.Get("X-Request-ID") == "" {
+		t.Fatal("missing response request ID")
+	}
+	checkErrorLog(t, s, r.header.Get("X-Request-ID"), want, append(private, a.csrf, a.token, id)...)
+}
+
+func checkErrorLog(t *testing.T, s *site, requestID string, want object, private ...string) {
+	t.Helper()
 	logs := s.logs.String()
-	for _, secret := range append(private, a.csrf, a.token, id, "阿树", "星原", "雾川") {
+	for _, secret := range append(private, "阿树", "星原", "雾川", "示例之旅") {
 		if strings.Contains(logs, secret) {
-			t.Fatal("private data in ledger log")
+			t.Fatal("private data in diagnostic")
 		}
 	}
+	var event object
+	var logged string
+	access := map[string]bool{}
 	for line := range strings.SplitSeq(strings.TrimSpace(logs), "\n") {
 		var fields object
 		testdb.Require(t, json.Unmarshal([]byte(line), &fields))
+		if fields["msg"] == "access" {
+			access[textField(t, fields, "request_id")] = true
+		}
 		if fields["level"] != "ERROR" {
 			continue
 		}
-		wantFields(t, fields, object{"request_id": r.header.Get("X-Request-ID")})
+		if event != nil {
+			t.Fatal("duplicate diagnostic")
+		}
+		event, logged = fields, line
 		wantFields(t, fields, want)
 		for field := range fields {
 			switch field {
@@ -34,10 +51,12 @@ func ledgerDiagnostic(t *testing.T, s *site, a browser, id string, r reply, want
 				t.Fatal("unexpected error log field")
 			}
 		}
-		t.Log(line)
-		return
 	}
-	t.Fatal("no ledger error log")
+	id := textField(t, event, "request_id")
+	if !access[id] || requestID != "" && requestID != id {
+		t.Fatal("diagnostic lacks matching request")
+	}
+	t.Log(logged)
 }
 
 func TestLedgerInvalidStoredExpenseFailsWithoutPartialCSVOrDataInLogs(t *testing.T) {
@@ -61,7 +80,7 @@ func TestLedgerInvalidStoredExpenseFailsWithoutPartialCSVOrDataInLogs(t *testing
 		if r.header.Get("Content-Disposition") != "" {
 			t.Fatal("error sent with download headers")
 		}
-		ledgerDiagnostic(t, s, a, id, r, object{
+		restDiagnostic(t, s, a, id, r, object{
 			"modules": []any{"changes", "storage", "expenses"}, "steps": []any{"read book", "evaluate changes", "read expense"}, "reason": "invalid argument",
 		}, key)
 	}
@@ -80,7 +99,7 @@ func TestLedgerFailedPaymentWritesLogStorageStepAndRollback(t *testing.T) {
 		before := s.call(t, a, "listChanges", id, "", 200).body
 		s.logs.Reset()
 		failed := s.call(t, a, q.op, q.path, q.body, 500)
-		ledgerDiagnostic(t, s, a, id, failed, object{"modules": []any{"changes", "storage"}, "steps": []any{"write book", "insert entity"}, "sqlstate": "23514", "db_message": "check violation"})
+		restDiagnostic(t, s, a, id, failed, object{"modules": []any{"changes", "storage"}, "steps": []any{"write book", "insert entity"}, "sqlstate": "23514", "db_message": "check violation"})
 		wantFields(t, s.call(t, a, "listChanges", id, "", 200).body, before)
 		rowsOf(t, s.call(t, a, "listRates", id, "", 200).body, "rates", 0)
 		rowsOf(t, s.call(t, a, "getSettlement", id, "", 200).body, "transfers", 0)
