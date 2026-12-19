@@ -99,7 +99,7 @@ AI 的写入被转为等确认时，返回 202，正文里有 `change_set_id` �
 |---|---|---|
 | GET | `/books/{book_id}/days` | 每天的摘要 |
 | GET | `/books/{book_id}/days/{date}` | 这一天的全部：日程项、路段、检查提示 |
-| PATCH | `/books/{book_id}/days/{date}` | 城市、标题、配图 |
+| PATCH | `/books/{book_id}/days/{date}` | 城市、标题，带 `If-Match`（这一天的 `version`，从没改过为 0）。在改动组里是一条 `entity` 为 `day`、`entity_id` 为 `null`、带 `date` 的操作。配图用 `POST /books/{book_id}/photos` 换 |
 | POST | `/books/{book_id}/items` | |
 | GET PATCH DELETE | `/books/{book_id}/items/{item_id}` | |
 | POST | `/books/{book_id}/items/{item_id}/move` | 挪到某一天、某一条之后 |
@@ -117,8 +117,8 @@ AI 的写入被转为等确认时，返回 202，正文里有 `change_set_id` �
 | GET | `/books/{book_id}/changes/{change_set_id}` | 一组改动的每一条 |
 | POST | `/books/{book_id}/changes/{change_set_id}/revert` | 整组撤回，或者用 `op_ids` 只撤其中几条。返回逐条的结果，被跳过的写明原因 |
 | POST | `/books/{book_id}/changes/{change_set_id}/confirm`、`/discard` | 让等确认的一组生效，或者丢弃。只能是这组改动所属的那个人，在网页上做：别的同行人调用返回 403 `forbidden`，AI 调用返回 403 `human_only` |
-| GET | `/books/{book_id}/trash` | 最近 30 天删掉的东西，`TrashEntry` 的列表 |
-| POST | `/books/{book_id}/trash/{trash_id}/restore` | 恢复回收站里的一条。`trash_id` 是这一次删除的标识，不是那条内容的标识，所以旧页面不会误恢复后来的另一次删除 |
+| GET | `/books/{book_id}/trash` | 最近 30 天删掉的东西，`TrashEntry` 的列表。别人的个人花费和别人看不到的附件不在里面 |
+| POST | `/books/{book_id}/trash/{trash_id}/restore` | 恢复回收站里的一条。`trash_id` 是这一次删除的标识，不是那条内容的标识，所以旧页面不会误恢复后来的另一次删除。我看不到的那几种返回 404 |
 
 ### 账本（里程碑 2）
 
@@ -150,7 +150,7 @@ AI 的写入被转为等确认时，返回 202，正文里有 `change_set_id` �
 | POST | `/books/{book_id}/snapshots` | 存一版。请求体：`name`（1–40 字），`final`（可选，为 `true` 时同时设为定稿，`kind` 为 `final`，这时 `name` 可以不写）。返回 201 和这一版。存一版不改书的内容，不产生改动组。带 `final: true` 只能本人 |
 | POST | `/books/{book_id}/snapshots/{snapshot_id}/set-final` | 设为定稿。不带 `If-Match`，已经是定稿时原样返回。返回这一版。只能本人 |
 | GET | `/books/{book_id}/compare` | `CompareResult`。参数：`from`（快照标识，不写时用当前定稿，没有定稿用最早的一版）、`to`（快照标识或 `now`，默认 `now`）、`via_ai_only`（`true` 时 `sections` 只留经 AI 的差别）。找不到那一版返回 404 |
-| POST | `/books/{book_id}/snapshots/{snapshot_id}/restore` | 整版恢复。请求体：`scopes`，非空，取值 `itinerary`（日程项和路段）、`bookings`、`ledger`、`pages`；产品默认前端只勾前三个。先自动存一版 `auto_restore`，再把选中范围里和那一版的每一处差别改回去，作为一个改动组，已结清的账跳过。返回 `RestoreResult`，带 `X-Change-Set`。只能本人 |
+| POST | `/books/{book_id}/snapshots/{snapshot_id}/restore` | 整版恢复。请求体：`scopes`，非空，取值 `itinerary`（日程项、路段和每一天自己的城市、标题、配图）、`bookings`、`ledger`、`pages`；产品默认前端只勾前三个。先自动存一版 `auto_restore`，再把选中范围里和那一版的每一处差别改回去，作为一个改动组，已结清的账跳过。返回 `RestoreResult`，带 `X-Change-Set`。只能本人 |
 | POST | `/books/{book_id}/compare/restore` | 恢复对比里的一处或一组（AI 也可以，对应 `restore_change`）。请求体：`from`（快照标识），`entries`（数组，每项 `id` 是 `CompareEntry.id`，`version` 是当时看到的 `now_version`，可以为 `null`）。按 `from` 那一版把这几处改回去，作为一个改动组。`version` 和现在不同的跳过，原因 `changed_since`。返回 `RestoreResult` |
 
 恢复和撤回一样是新的改动组：要反悔，就撤回它（`POST …/changes/{change_set_id}/revert`）。
@@ -171,7 +171,7 @@ MCP 服务在 `/mcp`，授权相关的端点在 `/oauth` 和 `/.well-known` 下�
 | GET DELETE | `/books/{book_id}/attachments/{attachment_id}` | `DELETE` 带 `If-Match`，进回收站，返回 204 和 `X-Change-Set`。删的是某一条的主配图时，同一组里把那一条的配图字段清空 |
 | GET | `/books/{book_id}/attachments/{attachment_id}/content`、`/thumb` | 文件本身和缩略图，过权限检查，靠会话 cookie。返回文件的字节，`Content-Type` 是文件的类型，`Cache-Control: private`。PDF 的缩略图是第一页的图片。网页不把这两个地址直接放进 `<img src>` 给别人，也没有可以猜到的公开地址 |
 | POST | `/books/{book_id}/attachments/{attachment_id}/file` | 归档到某笔账、某个预订或某条日程。带 `If-Match`（附件的版本）。请求体 `FileAttachment`。归到账上 `role` 变成 `receipt`，其余变成 `voucher`。配图不能归档（422，`details.rule` 为 `not_filable`）。可以带 `X-Change-Set`，例如"从这张图记一笔"：先建账，再把图归到这笔账上，同一组撤回 |
-| POST | `/books/{book_id}/photos` | 加配图或换配图，`multipart/form-data`，字段见 `PhotoUpload`。带 `If-Match`：那一天、那一条或这本书的版本。没有来源返回 400 `invalid_request`（`details.fields` 里有 `source_name` 或 `source_url`）。AI 生成的图放到住宿或景点的日程项上，返回 422，`details.rule` 为 `ai_photo_on_place`。成功后同一组里：新建这张配图，把目标的配图字段（`Day.photo_id`、`Item.cover_photo_id`、`Book.cover_photo_id`）指向它，原来的那张进回收站。返回 201 和 `Attachment` |
+| POST | `/books/{book_id}/photos` | 加配图或换配图，`multipart/form-data`，字段见 `PhotoUpload`。带 `If-Match`：那一天、那一条或这本书的版本。没有来源返回 400 `invalid_request`（`details.fields` 里有 `source_name` 或 `source_url`）。AI 生成的图放到住宿或景点的日程项上，返回 422，`details.rule` 为 `ai_photo_on_place`。成功后同一组里：新建这张配图，把目标的配图字段（`Day.photo_id`、`Item.cover_photo_id`、`Book.cover_photo_id`）指向它（分别是一条 `day`、`item`、`book` 的 `update` 操作），原来的那张进回收站。返回 201 和 `Attachment` |
 | GET | `/rules/{country}` | 规则资料：退税门槛、订票开售时间、核实日期、来源。（前端里程碑 4 没有用它：退税页的规则说明目前写在前端 `pages/tax-refunds/rules.ts` 里，等这个接口有了再换） |
 
 ### 旅书阅读、页面、分享、导出（里程碑 5）
@@ -187,5 +187,5 @@ MCP 服务在 `/mcp`，授权相关的端点在 `/oauth` 和 `/.well-known` 下�
 | GET | `/books/{book_id}/share` | `ShareSettings` |
 | PUT | `/books/{book_id}/share` | 只能本人在网页上做，AI 返回 403 `human_only`。请求体（都可以不带，不带的不变）：`enabled`、`mode`、`expires_on`、`include`（按键合并，只写要改的几项）、`rotate: true`（换一个新 token，旧链接马上失效）。必须带 `If-Match`（`ShareSettings.version`，从没保存过为 0），版本不对返回 409，`details.current` 是最新的 `ShareSettings`。`mode` 设为 `final` 而书没有定稿时返回 422 `rule_violation`，`details.rule` 为 `no_final`。返回 `ShareSettings`。不改变书的版本，不进改动组。书归档后仍然可以改（随时能把链接收回） |
 | GET | `/public/books/{token}` | 不用登录，不看 cookie，不要 CSRF。返回 `PublicBook`，由服务端按白名单拼出来。链接关了、换过、过了 `expires_on`、从来不存在，一律返回同样的 404 `not_found`，正文完全一样。响应带 `X-Robots-Tag: noindex` 和 `Cache-Control: no-store`；`/s/*` 页面本身也要带 `X-Robots-Tag: noindex`（前端另外在页面里加 `<meta name="robots" content="noindex">`）。`mode` 为 `final` 时内容是定稿那一版 |
-| GET | `/public/books/{token}/photos/{photo_id}` | **里程碑 5 新增。**只读链接里的配图文件，只对出现在这本 `PublicBook` 里的配图有效，其余 404 |
-| GET | `/books/{book_id}/export` | 文件下载，用 `Content-Disposition: attachment`，文件名用 `filename*=UTF-8''<书名>.<扩展名>`。`format=markdown`：`text/markdown; charset=utf-8`，每一天的安排、挂在那天的页面和手记、其余的自由页面，排版由服务端定（标题用书里的文字和日期）。`format=archive`：`application/zip`，里面是 `book.json`（`export_version: 1`、`exported_at`、`book`、`members`、`days`、`items`、`legs`、`bookings`、`expenses`、`rates`、`transfers`、`pages`、`journals`、`attachments`）和 `attachments/` 下的文件。两种都只含本人能看到的内容：别人的个人花费和小票、别人的待整理不在里面。`format` 不对返回 400 |
+| GET | `/public/books/{token}/photos/{photo_id}` | **里程碑 5 新增。**只读链接里的配图文件，只对此刻出现在这本 `PublicBook` 里的配图有效（`include` 改了、链接关了，马上 404），其余 404。不用登录；`Content-Type` 是图片的类型，带 `X-Robots-Tag: noindex` |
+| GET | `/books/{book_id}/export` | 文件下载，用 `Content-Disposition: attachment`，文件名用 `filename*=UTF-8''<书名>.<扩展名>`。`format=markdown`：`text/markdown; charset=utf-8`，每一天的安排、挂在那天的页面和手记、其余的自由页面，排版由服务端定（标题用书里的文字和日期）。`format=archive`：`application/zip`，里面是 `book.json`（`export_version: 1`、`exported_at`、`book`、`members`、`days`、`items`、`legs`、`bookings`、`expenses`、`rates`、`transfers`、`pages`、`journals`、`attachments`）和 `attachments/` 下的文件（`attachments/<attachment_id>-<文件名>`，文件名里的 `/` `\` 换成 `_`；`book.json` 的 `attachments` 是同一批的 `Attachment`）。两种都只含本人能看到的内容：别人的个人花费和小票、别人的待整理不在里面，我自己的待整理在里面。`format` 不对返回 400 |

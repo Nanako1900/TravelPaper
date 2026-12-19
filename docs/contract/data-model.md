@@ -62,11 +62,12 @@
 |---|---|---|
 | `date` | 日期 | |
 | `version` | 整数 | 从没改过的那天是 0。修改时带上 |
+| `updated_by_member_id` | 标识，可空 | 最后是谁改的；从没改过（`version` 为 0）为 `null` |
 | `city` | 字符串，可空 | |
 | `title` | 字符串，可空 | 例如"京都一日游" |
 | `stay_item_id` | 计算，可空 | 当晚的住处 |
 | `drift` | 计算 | 这一天和定稿相比有几处不同：等于"定稿和现在"对比里这一天那一节的条数。没有定稿时为 0 |
-| `photo_id` | 标识，可空 | 这一天的配图 |
+| `photo_id` | 标识，可空 | 这一天的配图。和城市、标题一样是这一天自己的字段：换配图在改动组里是一条 `entity` 为 `day` 的操作 |
 
 ## 日程项 `Item`
 
@@ -222,7 +223,7 @@
 | `photo` | 对象，仅配图 | `source_name`（必填，1–80 字）、`source_url`（`origin` 为 `external` 时必填，只允许 `http`、`https`）、`origin`（`external` `own` `ai_generated`）、`author`（可空，最多 80 字）、`license`（可空，最多 80 字）。网页在图下方的小字里显示类型、来源（有网址时可点）、作者、许可 |
 | `urls` | 计算 | `content`、`thumb`：`/api/v1/books/{book_id}/attachments/{id}/content` 和 `/thumb`，读取都过权限检查 |
 
-谁能看到：待整理里的只有上传的人；挂在个人花费上的只有那笔账的主人；其余同行人都能看到。看不到的，对这个人来说不存在（404，列表、动态、回收站里都没有）。
+谁能看到：待整理里的只有上传的人；挂在个人花费上的只有那笔账的主人（那笔账进了回收站也一样）；其余同行人都能看到。看不到的，对这个人来说不存在（404，列表、动态、回收站、对比、导出、只读链接里都没有）。
 
 ## 页面 `Page` 与手记 `Journal`
 
@@ -250,7 +251,7 @@
 | `status` | `applied` `held` `reverted` `partially_reverted` `discarded` |
 | `op_count` | 操作条数 |
 | `pre_snapshot_id` | 这组改动之前自动存的快照，可空 |
-| `ops` | 数组：`id`、`entity`（单数：`book` `member` `day` `item` `leg` `booking` `expense` `transfer` `rate` `page` `attachment` `journal`，`journal` 自里程碑 5）、`entity_id`（`day` 没有标识，为 `null`）、`date`（只有 `day` 有，是哪一天）、`action`（`create` `update` `delete` `move`）、`title`（那条内容自己的标题，用户写的原文；没有标题的内容，例如路段，为 `null`）、`fields`（`{name, before, after}`）、`reverted` |
+| `ops` | 数组：`id`、`entity`（单数：`book` `member` `day` `item` `leg` `booking` `expense` `transfer` `rate` `page` `attachment` `journal`，`journal` 自里程碑 5）、`entity_id`（`day` 没有标识，为 `null`）、`date`（`day` 和 `journal` 有，是哪一天；手记没有标题，网页用日期称呼它，例如"改了 12/29 的手记"；其余没有这个字段）、`action`（`create` `update` `delete` `move`）、`title`（那条内容自己的标题，用户写的原文；没有标题的内容，例如路段，为 `null`）、`fields`（`{name, before, after}`）、`reverted` |
 
 ## 快照 `Snapshot`
 
@@ -264,7 +265,7 @@
 | `is_current_final` | 是不是当前的定稿。一本书同一时间只有一个 |
 | `final_set_at` `final_set_by_member_id` | 里程碑 3 新增。最近一次被设为定稿的时间和人；从没当过定稿为 `null`。已经不是当前定稿的，靠它显示"以前的定稿" |
 | `diff_to_now` | 计算。和现在相比有几处不同，等于这一版和现在对比的 `summary.total` |
-| 内容 | 不在接口里返回。整本书的行程、路段、预订、账、页面，附件只记引用（技术方案 §4.5） |
+| 内容 | 不在接口里返回。整本书的行程、路段、每一天自己的字段（城市、标题、配图）、预订、账、页面，附件只记引用（技术方案 §4.5）。手记、汇率、转账不在快照里 |
 
 ## 对比结果 `CompareResult`（计算）
 
@@ -287,7 +288,7 @@
 | 字段 | 说明 |
 |---|---|
 | `id` | 稳定的标识：`<entity>:<entity_id>`，`day` 是 `day:<日期>`。同一个东西在任何一次对比里都是同一个标识，恢复时传回 |
-| `entity` | `item` `leg` `day`（这一天自己的城市、标题） `booking` `expense` `page` |
+| `entity` | `item` `leg` `day`（这一天自己的城市、标题、配图） `booking` `expense` `page` |
 | `entity_id` | `day` 为 `null` |
 | `date` | 行程和路段属于哪一天（删掉的，是它原来那天）；预订、账、页面为 `null` |
 | `kind` | `add` `remove` `modify` `move` |
@@ -354,7 +355,7 @@
 | `RateTable` | `GET /books/{book_id}/rates` | `settle_currency`、`rates`（`Rate` 的数组）、`missing`（账里用到了但还没约定汇率的币种） |
 | `Budget` | `GET /books/{book_id}/budget` | `total`、`by_day`（每项带 `date`）、`by_category`（带 `category`）、`by_member`（带 `member_id`）。每一项都有 `estimate`（`MoneyRange`，可空）和 `actual`（`Money`），都是结算货币。要看某个数字由哪几笔组成，用同样的条件去查账的列表 |
 | `TaxRefundOverview` | `GET /books/{book_id}/tax-refunds` | `totals`：`pending_customs`、`customs_confirmed`、`refunded` 三个 `Money`；`groups`：按护照分组，每组有 `passport_member_id`、`expenses`（`Expense` 的数组）、`estimated`、`refunded`；这一页的金额用购物时的币种，不换算成结算货币；`departure_date`（回程那天）；`rules`（用的是哪份规则资料，例如 `jp`） |
-| `TrashEntry` | `GET /books/{book_id}/trash` 的每一项 | `entity`（`item` `leg` `booking` `expense` `page` `attachment`）、`id`（这一次删除的标识，恢复时用它）、`entity_id`（那条内容的标识）、`title`（那条内容自己的标题，可空）、`deleted_at`、`expires_at`、`deleted_by_member_id` |
+| `TrashEntry` | `GET /books/{book_id}/trash` 的每一项 | 别人的个人花费、别人看不到的附件不在我的回收站里，用 `id` 恢复也是 404。`entity`（`item` `leg` `booking` `expense` `page` `attachment`）、`id`（这一次删除的标识，恢复时用它）、`entity_id`（那条内容的标识）、`title`（那条内容自己的标题，可空）、`deleted_at`、`expires_at`、`deleted_by_member_id` |
 | `RevertResult` | 撤回的返回 | `change_set`（撤回产生的新改动组）、`results`：每条操作的 `op_id`、`outcome`（`reverted` 或 `skipped`）、`reason`（跳过时为 `changed_since`）。一条都没撤成时 `change_set` 为 `null`，返回也不带 `X-Change-Set` 头 |
 | `HeldResult` | AI 的写入被转为等确认时的 202 返回 | `change_set_id`、`status: "held"` |
 | `InboxList` | `GET /books/{book_id}/inbox` | `{"items": [Attachment], "next_cursor": null}`，只有我自己的、还没归档的（`role` 为 `inbox`），按 `created_at` 新的在前。`BookOverview.counts.inbox` 是它的条数 |
@@ -365,7 +366,7 @@
 | `ShareSettings` | `GET`、`PUT /books/{book_id}/share` | `enabled`；`token`（关闭时为 `null`）；`url`（完整的公开地址 `https://<站点>/s/<token>`，关闭时为 `null`）；`expires_on`（日期，可空）；`mode`（`live` `final`）；`include`（`stay_names` `external_photos` `journals` `ledger` `tax_refunds`，布尔）；`version`（从没保存过为 0）；`updated_at`、`updated_by_member_id`（从没保存过为 `null`）。关掉后 `token` 作废；再打开发一个新的 `token`，不会恢复旧的 |
 | `PublicBook` | `GET /public/books/{token}` | **白名单，只有下面列出的字段**：`title`、`start_date`、`end_date`、`timezone`、`local_currency`、`settle_currency`、`mode`、`final_set_at`（`mode` 为 `final` 时定稿的时间，否则 `null`）、`members`（`PublicMember` 的数组，只有 `status` 为 `active` 的，按加入顺序）、`cover_photo`（`PublicPhoto`，可空）、`days`（`PublicDay` 的数组，每天一项）、`pages`（`PublicPage` 的数组，只有 `kind` 为 `page` 的，按 `sort`）、`spending`（`PublicSpending`，`include.ledger` 关时为 `null`）、`tax_refunds`（`PublicTaxRefunds`，`include.tax_refunds` 关时为 `null`） |
 | `PublicMember` | `PublicBook.members` | `id`、`name`、`color`。没有 `avatar_url`、`claimed`、账号 |
-| `PublicPhoto` | 只读链接里的配图 | `url`（`/api/v1/public/books/{token}/photos/{photo_id}`，跟着 token 走）、`source_name`、`source_url`（可空）、`origin`。`origin` 为 `external` 的只在 `include.external_photos` 打开时出现，否则为 `null`；凭证、小票、待整理永远不出现 |
+| `PublicPhoto` | 只读链接里的配图 | `url`（`/api/v1/public/books/{token}/photos/{photo_id}`，跟着 token 走）、`source_name`、`source_url`（可空）、`origin`。`origin` 为 `external` 的只在 `include.external_photos` 打开时出现，否则为 `null`；名字不公开的住宿（`PublicItem.withheld`）的配图也为 `null`；只有 `role` 为 `photo` 的附件能出现，凭证、小票、待整理永远不出现 |
 | `PublicDay` | `PublicBook.days` | `date`、`city`、`title`、`stay_title`（`include.stay_names` 关时为 `null`）、`stay_withheld`（当晚有住处但名字不公开时为 `true`）、`photo`（`PublicPhoto`，可空）、`items`（`PublicItem` 的数组，按 `sort`）、`legs`（`PublicLeg` 的数组）、`journals`（`PublicJournal` 的数组，`include.journals` 关时为空数组） |
 | `PublicItem` | `PublicDay.items` | `id`、`time`、`type`、`title`、`note`、`place`（`name`、`address`、`maps_url`）、`links`、`highlight`、`transport`（只有 `from`、`to`、`service`、`number`、`depart_time`、`arrive_time`）、`stay`（只有 `check_in_date`、`check_out_date`）、`withheld`、`photo`。`type` 为 `stay` 且 `include.stay_names` 关时：`withheld` 为 `true`，`title`、`note`、`place` 为 `null`，`links` 为空。没有估价、参与人、`booking_id`、`attachment_ids`、确认号、预约号、座位、取票方式、票价 |
 | `PublicLeg` | `PublicDay.legs` | `from_item_id`、`to_item_id`、`mode`、`minutes`、`note`。没有 `cost` 和 `maps_url`（两端是住处时地图链接会暴露地址） |
@@ -373,8 +374,8 @@
 | `PublicPage` | `PublicBook.pages` | `id`、`title`、`body_md`、`pinned_date` |
 | `PublicSpending` | `PublicBook.spending` | `total`、`per_person`（`total` 除以 `members` 人数，向下取整）、`by_category`（`category`、`actual`），都是结算货币的 `Money`。只算共同的花费，个人花费不计入；不含任何一笔账 |
 | `PublicTaxRefunds` | `PublicBook.tax_refunds` | `pending_customs`、`customs_confirmed`、`refunded`，当地货币的 `Money`，只算非个人花费的退税 |
-
-`PublicBook` 永远不带：账目明细、余额、转账、汇率、预订项（负责人、确认号、实付）、附件和它们的标识、待整理、改动组、快照、版本号、谁改的、头像和账号、邀请和只读链接的 token、贴进来的原文页。新加的字段默认不出去，要出去必须加进上面的白名单。
 | `SnapshotList` | `GET /books/{book_id}/snapshots`（里程碑 3） | 列表格式，`Snapshot` 的数组，新的在前，带 `diff_to_now`、`final_set_at`、`final_set_by_member_id` |
 | `RestoreResult` | `POST /books/{book_id}/compare/restore`、`POST /books/{book_id}/snapshots/{snapshot_id}/restore` 的返回（里程碑 3） | `change_set`（恢复产生的新改动组，可以用撤回整组撤销；一处都没恢复时为 `null`，也不带 `X-Change-Set` 头）；`results`：每一处的 `entry_id`、`entity`、`title`（同对比里的）、`outcome`（`restored` 或 `skipped`）、`reason`（跳过时：`changed_since` 传来的版本和现在不同，`settled` 账本已结清、不动账，`unchanged` 现在已经和那一版一样或者标识不认识；恢复了为 `null`）；`pre_snapshot_id`（整版恢复之前自动存的那一版；单处和单组为 `null`） |
 | `ConfirmResult` | `POST /books/{book_id}/changes/{change_set_id}/confirm` 的返回（里程碑 3，替代原来直接返回 `ChangeSet`） | `change_set`（确认之后的这一组，`ops` 只含真正生效的）；`results`：等确认时每一条操作的 `op_id`、`outcome`（`applied` 或 `skipped`）、`reason`（跳过时为 `changed_since`：这条内容在 AI 读到之后被别人改过）。一条都没生效时这一组变成 `discarded`，不带 `X-Change-Set` 头 |
+
+`PublicBook` 永远不带：账目明细、余额、转账、汇率、预订项（负责人、确认号、实付）、附件和它们的标识、待整理、改动组、快照、版本号、谁改的、头像和账号、邀请和只读链接的 token、贴进来的原文页。新加的字段默认不出去，要出去必须加进上面的白名单。
