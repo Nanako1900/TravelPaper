@@ -46,8 +46,12 @@ func (v *View) Origin(key core.Key, version int64) (Source, bool) {
 	for _, candidate := range v.image.Groups {
 		for _, op := range candidate.Ops {
 			row := op.After
-			if row.Key == key && row.Version > best && (version == 0 || row.Version == version) && j.Visible(op) {
+			if row.Key == key && row.Version > best && (version == 0 || row.Version == version) {
 				best = row.Version
+				if !j.Visible(op) {
+					g = nil
+					continue
+				}
 				g = candidate
 				at = row.UpdatedAt
 			}

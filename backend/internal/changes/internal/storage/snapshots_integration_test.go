@@ -223,6 +223,14 @@ func TestBaselineSourcesUseLatestEntityVersionAndRedactMixedGroups(t *testing.T)
 	if !reflect.DeepEqual(img.Sources[public.Key], second) || !reflect.DeepEqual(img.Sources[private.Key], second) {
 		t.Fatal("mixed group leaked summary or returned an operation body")
 	}
+	peer := f.Scope
+	peer.UserID = core.NewID()
+	member := f.record("member", "", core.Data{"name": "小禾", "status": "active", "order": 2, "color": 1, "_user_id": peer.UserID})
+	testdb.Require(t, write(t, repo, f.Scope, &state.Delta{Records: []core.Record{member}}))
+	otherSources := read(t, repo, peer).Sources
+	if len(otherSources) != 2 || otherSources[private.Key] != nil || !reflect.DeepEqual(otherSources[public.Key], second) {
+		t.Fatal("mixed group must keep public attribution only for the peer")
+	}
 	f.History = true
 	img = read(t, repo, f.Scope)
 	if len(img.Sources) != 0 || len(img.Groups) != 2 || img.Groups[second.ID].Summary == nil {

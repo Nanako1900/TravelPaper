@@ -44,8 +44,8 @@ func load(ctx context.Context, tx pgx.Tx, s state.Scope) (*state.Image, error) {
 }
 
 func loadRows(ctx context.Context, tx pgx.Tx, bookID string, img *state.Image, sql string,
-	read func(pgx.Row, *state.Image) error) error {
-	rows, err := tx.Query(ctx, sql, bookID)
+	read func(pgx.Row, *state.Image) error, extra ...any) error {
+	rows, err := tx.Query(ctx, sql, append([]any{bookID}, extra...)...)
 	if err != nil {
 		return err
 	}
