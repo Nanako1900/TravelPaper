@@ -3210,7 +3210,7 @@ paths:
       tags: [旅书与分享]
       operationId: writeJournal
       summary: 写本人的当天手记
-      description: '只写本人的手记。更新或删除时缺少 If-Match 返回 409，details.current 是本人当前的手记。清空不存在的手记不创建改动组。'
+      description: '只写本人的手记。重新认领同一名字不会继承原作者的写权限，改写或清空原作者仍在的手记返回 403。更新或删除自己的手记缺少 If-Match 返回 409，details.current 是本人当前的手记。清空不存在的手记不创建改动组。'
       x-milestone: 5
       security: [{Session: [], Csrf: []}, Bearer: []]
       parameters:

@@ -109,7 +109,7 @@ func (r *restoration) restricted(key core.Key, op core.Data, shared bool) string
 		}
 	}
 	if key.Kind == "journal" {
-		if data.String("member_id") != r.ed.Actor.MemberID {
+		if data.String("member_id") != r.ed.Actor.MemberID || !r.ed.OwnsJournal(key.ID) {
 			return "forbidden"
 		}
 		return ""

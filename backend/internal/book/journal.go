@@ -61,6 +61,8 @@ func writeJournal(ed *changes.Editor, c changes.Command) (changes.Result, error)
 	var err error
 	status := 200
 	switch {
+	case exists && !ed.OwnsJournal(old.ID):
+		return changes.Result{}, &core.Error{Code: core.Forbidden}
 	case !exists && c.Version != nil && *c.Version != 0:
 		return changes.Result{}, &core.Error{Code: core.NotFound}
 	case exists && put && c.Version == nil:
@@ -92,7 +94,7 @@ func guardJournal(v *changes.View, before *core.Record, after core.Record) error
 	if after.PrivateTo != "" || d.String("member_id") != v.Actor.MemberID || !schedule.InBook(v, date) || !fields.Only(d, "member_id", "date", "body_md") || !markdown(d["body_md"]) {
 		return forbidden
 	}
-	if before != nil && (before.PrivateTo != "" || before.Data["member_id"] != v.Actor.MemberID || before.Data["date"] != date) {
+	if before != nil && (!v.OwnsJournal(before.ID) || before.PrivateTo != "" || before.Data["member_id"] != v.Actor.MemberID || before.Data["date"] != date) {
 		return forbidden
 	}
 	if after.DeletedAt != nil && (before == nil || !reflect.DeepEqual(before.Data, d)) {

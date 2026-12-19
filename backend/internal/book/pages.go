@@ -18,7 +18,7 @@ func Register(e *changes.Engine) {
 	e.Register("patchPage", changes.Policy{}, patchPage)
 	e.Register("movePage", changes.Policy{}, movePage)
 	e.Register("deletePage", changes.Policy{}, deletePage)
-	e.Register("putJournal", changes.Policy{}, writeJournal)
+	e.Register("putJournal", changes.Policy{History: true}, writeJournal)
 	e.Register("writeJournal", changes.Policy{History: true}, writeJournal)
 	e.Guard("page", guardPage)
 	e.Guard("journal", guardJournal)
