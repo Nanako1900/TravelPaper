@@ -73,6 +73,16 @@ go build -o bin/travelpaper ./cmd/travelpaper
 
 0002 建账号、会话、登录状态、旅书和改动记录的表。0003 新增登录和退出的幂等校验表，0004 让业务重试同时核对原成员标识。过期数据在启动时和此后每小时清理一次。书删除后保留 7 天，其他回收站内容保留 30 天，期限届满即无法恢复。清理不改写存活旅书的操作历史。
 
+### 附件存储与清理
+
+0010 增加附件分区和文件登记表。首次写入附件前，确定这个数据库所用的存储位置。服务、清理命令和所有实例应指向同一份存储。换盘、换桶或恢复备份时，暂停写入和清理，同时迁移数据库和文件，核对后再重启。只改配置不会复制旧文件。存在附件、历史操作、待确认引用或文件登记时，0010 拒绝回退。
+
+- 本地默认在进程工作目录下创建 `.local/attachments`。Compose 的工作目录是 `/data`，默认保存在 `attachments` 持久卷。已有目录须为服务账号可读写的普通目录，权限 `0700`，文件系统须支持硬链接。容器使用 UID 和 GID 65532。目录不能与 `STATIC_DIR` 重叠。多实例需共享这个目录或使用同一个桶。
+- S3 使用私有、未启用版本控制的专用桶。使用路径式寻址，允许按键读、写和删除。服务依赖 [PutObject 的 If-None-Match 条件](https://docs.aws.amazon.com/AmazonS3/latest/API/API_PutObject.html)避免覆盖已有文件。启用版本控制时，[DeleteObject 可能只添加删除标记](https://docs.aws.amazon.com/AmazonS3/latest/API/API_DeleteObject.html)，无法兑现文件清理期限。不要把桶或本地目录公开，也不要另设提前删除的生命周期策略。
+- 上传的文件先以随机标识登记，再写入内容。数据库在同一旅书内对处理后的内容去重。回收站到期后，先清理过期记录，再检查有效引用、回收站和待确认改动。最后一个引用失效后才删文件。快照只保留引用。中断的上传登记保留一小时，删除失败的记录留待重试。
+
+手动清理与启动时及此后每小时的任务共用同一个实现。只需载入 `DATABASE_URL` 和与服务一致的存储配置。用源码构建的二进制执行 `./bin/travelpaper cleanup`，或在 Compose 项目中执行 `docker compose run --rm backend cleanup`。成功日志的 `rows` 是直接清理的数据库行数，`objects` 是本次完成删除登记的文件数。命令失败返回非零，排除故障后可以重跑。
+
 ## 配置
 
 | 变量 | 含义和限制 |
@@ -87,6 +97,11 @@ go build -o bin/travelpaper ./cmd/travelpaper
 | `LISTEN_ADDR` | 默认为 `127.0.0.1:8080`，端口范围 1–65535。 |
 | `LOG_LEVEL` | `debug`、`info`（默认）、`warn` 或 `error`，访问日志级别为 `info`。 |
 | `STATIC_DIR` | 可选。指向可信的前端构建输出目录，必须含可读的普通文件 `index.html`。不要指向源码或含私密文件的目录。 |
+| `ATTACHMENT_STORAGE` | 可选，默认 `local`，也支持 `s3`。本地模式下五个 S3 设置均留空。 |
+| `ATTACHMENT_DIR` | 本地模式可选，默认 `.local/attachments`。容器自定义路径须在持久卷内。S3 模式留空。 |
+| `S3_ENDPOINT` | S3 必填，服务根地址，示例 `https://objects.example.invalid`。无路径、查询和尾斜线。仅明确的回环 IP 可用 HTTP 测试。 |
+| `S3_REGION`、`S3_BUCKET` | S3 必填，服务商指定的区域和已创建的私有桶名。 |
+| `S3_ACCESS_KEY`、`S3_SECRET_KEY` | S3 必填，由部署平台注入专用的访问标识和密钥。不会读取机器上的默认配置。 |
 | `POSTGRES_PASSWORD`、`POSTGRES_PORT`、`HTTP_PORT` | 本地 Compose 与示例配置使用，密码由初始化脚本生成，默认端口分别为 5432、8080。 |
 | `TEST_DATABASE_URL` | 集成测试必填，示例使用本地开发库，账号需有创建 schema 的权限。仅使用测试或开发数据库。 |
 
