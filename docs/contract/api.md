@@ -97,7 +97,7 @@ AI 的写入被转为等确认时，返回 202，正文里有 `change_set_id` �
 | POST | `/books/{book_id}/items` | |
 | GET PATCH DELETE | `/books/{book_id}/items/{item_id}` | |
 | POST | `/books/{book_id}/items/{item_id}/move` | 挪到某一天、某一条之后 |
-| PUT | `/books/{book_id}/legs` | 按两端的日程项写一个路段，有就改，没有就加 |
+| PUT | `/books/{book_id}/legs` | 按两端的日程项写一个路段，有就改，没有就加。路段已经存在时要带 `If-Match` |
 | PATCH DELETE | `/books/{book_id}/legs/{leg_id}` | |
 | GET POST | `/books/{book_id}/bookings` | |
 | PATCH DELETE | `/books/{book_id}/bookings/{booking_id}` | |
