@@ -99,20 +99,22 @@ function RowAction({ rowKey, x, book, members, actions }: RowProps) {
   const from = members.find((m) => m.id === x.from_member_id)
   const to = members.find((m) => m.id === x.to_member_id)
   const me = book.me
+  // The payer marks it; for a name nobody has claimed, anyone may mark it on their behalf.
+  const forOther = from !== undefined && !from.claimed && from.id !== me
+  const mayMark = x.from_member_id === me || forOther
   if (x.status === 'suggested') {
-    if (x.from_member_id === me) {
-      const write = { kind: 'mark' as const, ...x }
-      return (
-        <div className="flex flex-col gap-1">
-          {to && !to.claimed && <p className="m-0 text-label text-ink-3">{t.oneStep(to.name)}</p>}
-          <Button variant="accent" className="self-start" disabled={busy} onClick={() => actions.run(rowKey, write)}>
-            {t.markSent}
-          </Button>
-        </div>
-      )
-    }
-    const text = from && !from.claimed ? t.unclaimedPayer(from.name) : t.waitMark(nameOf(x.from_member_id, me, members))
-    return <p className="m-0 text-secondary text-ink-3">{text}</p>
+    if (!mayMark)
+      return <p className="m-0 text-secondary text-ink-3">{t.waitMark(nameOf(x.from_member_id, me, members))}</p>
+    const write = { kind: 'mark' as const, ...x, onBehalfOf: forOther ? from.name : null }
+    return (
+      <div className="flex flex-col gap-1">
+        {forOther && <p className="m-0 text-label text-ink-3">{t.markForHint(from.name)}</p>}
+        {to && !to.claimed && <p className="m-0 text-label text-ink-3">{t.oneStep(to.name)}</p>}
+        <Button variant="accent" className="self-start" disabled={busy} onClick={() => actions.run(rowKey, write)}>
+          {forOther ? t.markFor(from.name) : t.markSent}
+        </Button>
+      </div>
+    )
   }
   if (x.status !== 'sent') return null
   return (
@@ -122,7 +124,7 @@ function RowAction({ rowKey, x, book, members, actions }: RowProps) {
           {t.confirm}
         </Button>
       )}
-      {x.from_member_id === me && (
+      {mayMark && (
         <Button disabled={busy} onClick={() => actions.run(rowKey, { kind: 'cancel', transfer: x })}>
           {t.cancelSent}
         </Button>

@@ -9,6 +9,11 @@ import { errorText, isConflict } from '@/lib/errors'
 
 const t = copy.ledger.settle.toast
 
+function markMessage(onBehalfOf: string | null, done: boolean): string {
+  if (done) return t.markDone
+  return onBehalfOf ? t.markFor(onBehalfOf) : t.mark
+}
+
 export interface TransferConflict {
   key: string
   write: Extract<TransferWrite, { kind: 'confirm' | 'cancel' }>
@@ -28,7 +33,8 @@ export function useTransferActions(bookId: string) {
     setPendingKey(key)
     mutation.mutate(w, {
       onSuccess: ({ transfer, changeSetId }) => {
-        const message = w.kind === 'mark' ? (transfer?.status === 'confirmed' ? t.markDone : t.mark) : t[w.kind]
+        const message =
+          w.kind === 'mark' ? markMessage(w.onBehalfOf ?? null, transfer?.status === 'confirmed') : t[w.kind]
         toast.show({ message, onUndo: undo(changeSetId) })
       },
       onError: (err) => {

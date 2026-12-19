@@ -37,7 +37,6 @@ describe('怎么结清', () => {
   it('suggests the fewest transfers; only the payer can mark one, and it can be undone', async () => {
     const { user } = renderApp(path)
     const section = await screen.findByRole('region', { name: '怎么结清' })
-    expect(within(section).getByText('团团还没登录，暂时没法在这里标。')).toBeInTheDocument()
     expect(within(section).getAllByRole('button', { name: '标为已转' })).toHaveLength(1)
 
     await user.click(within(section).getByRole('button', { name: '标为已转' }))
@@ -78,7 +77,48 @@ describe('怎么结清', () => {
     await expectNet('小禾（你）', '+CN¥800.56')
   })
 
-  it('the server refuses a confirm from anyone but the recipient', async () => {
+  it('anyone may mark a transfer for a payer nobody has claimed; the recipient still confirms it', async () => {
+    const { user, unmount } = renderApp(path)
+    const section = await screen.findByRole('region', { name: '怎么结清' })
+    expect(within(section).getByText('团团还没登录。团团转了的话，你可以替TA标。')).toBeInTheDocument()
+    await user.click(within(section).getByRole('button', { name: '替团团标为已转' }))
+    expect(await screen.findByText('已替团团标为已转')).toBeInTheDocument()
+    expect(db.transfers[0]).toMatchObject({ from_member_id: tuan, to_member_id: he, status: 'sent' })
+    expect(await within(settleSection()).findByText('已转，等小禾确认收到')).toBeInTheDocument()
+    expect(within(settleSection()).getByRole('button', { name: '撤回已转' })).toBeInTheDocument()
+    expect(within(settleSection()).queryByRole('button', { name: '确认收到' })).not.toBeInTheDocument()
+    unmount()
+
+    viewAsHe()
+    const again = renderApp(path)
+    const mine = await screen.findByRole('region', { name: '怎么结清' })
+    await again.user.click(within(mine).getByRole('button', { name: '确认收到' }))
+    expect(await within(settleSection()).findByText('已收到')).toBeInTheDocument()
+    await expectNet('团团', '两清')
+  })
+
+  it('when the unclaimed payer pays me, marking it sent and confirming receipt are two separate steps', async () => {
+    const lunch = db.expenses.find((e) => e.id === SAMPLE_LEDGER.expenses.lunch) as Expense
+    db.expenses = [
+      {
+        ...lunch,
+        amount: { amount: 4000, currency: 'JPY' },
+        payers: [{ member_id: me, amount: 4000 }],
+        split: { mode: 'subset', parts: [{ member_id: tuan }] },
+      },
+    ]
+    const { user } = renderApp(path)
+    const section = await screen.findByRole('region', { name: '怎么结清' })
+    await user.click(within(section).getByRole('button', { name: '替团团标为已转' }))
+    expect(await within(settleSection()).findByRole('button', { name: '确认收到' })).toBeInTheDocument()
+    expect(db.transfers[0]?.status).toBe('sent')
+    await expectNet('阿树（你）', '+CN¥194.00')
+    await user.click(within(settleSection()).getByRole('button', { name: '确认收到' }))
+    expect(await screen.findByText('大家的账都清了。之后再记账，账本会重新打开。')).toBeInTheDocument()
+    expect(db.transfers[0]?.status).toBe('confirmed')
+  })
+
+  it('the server refuses a confirm from anyone but the recipient, and a mark for a claimed payer by someone else', async () => {
     sentTransfer()
     const { request } = await import('@/api/client')
     await expect(
@@ -87,9 +127,15 @@ describe('怎么结清', () => {
     await expect(
       request(`/books/${SAMPLE.bookId}/transfers`, {
         method: 'POST',
-        body: { from_member_id: tuan, to_member_id: he, amount: { amount: 100, currency: 'CNY' } },
+        body: { from_member_id: he, to_member_id: tuan, amount: { amount: 100, currency: 'CNY' } },
       }),
     ).rejects.toMatchObject({ code: 'forbidden' })
+    // On behalf of an unclaimed payer, anyone may mark it.
+    const ok = await request<{ status: string }>(`/books/${SAMPLE.bookId}/transfers`, {
+      method: 'POST',
+      body: { from_member_id: tuan, to_member_id: he, amount: { amount: 100, currency: 'CNY' } },
+    })
+    expect(ok.data.status).toBe('sent')
   })
 
   it('settles in one step when the recipient is a name nobody has claimed yet', async () => {

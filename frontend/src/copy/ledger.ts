@@ -36,7 +36,8 @@ export const ledger = {
     confirm: '确认收到',
     cancelSent: '撤回已转',
     waitMark: (from: string) => `等${from}标为已转`,
-    unclaimedPayer: (from: string) => `${from}还没登录，暂时没法在这里标。`,
+    markFor: (from: string) => `替${from}标为已转`,
+    markForHint: (from: string) => `${from}还没登录。${from}转了的话，你可以替TA标。`,
     sent: '已转',
     waitConfirm: (to: string) => `已转，等${to}确认收到`,
     confirmed: '已收到',
@@ -45,6 +46,7 @@ export const ledger = {
     toast: {
       mark: '已标为已转',
       markDone: '已标为已转，这笔结清了',
+      markFor: (from: string) => `已替${from}标为已转`,
       confirm: '已确认收到',
       cancel: '已撤回已转',
     },

@@ -191,19 +191,26 @@ function findTransfer(book: Book, id: unknown): StoredTransfer | undefined {
   return db.transfers.find((t) => t.id === id && t.book_id === book.id)
 }
 
+/** The payer themself, or anyone when the payer is a name nobody has claimed (PM decision 2026-12-19). */
+function mayMarkFor(book: Book, payer: string): boolean {
+  const m = bookMembers(book.id).find((x) => x.id === payer)
+  return payer === book.me || (m !== undefined && !m.claimed)
+}
+
 const transferHandlers = [
-  // 标为已转: only the payer. To a name nobody has claimed yet: confirmed in one step (§6.4).
+  // 标为已转: the payer, or anyone on behalf of an unclaimed payer. To an unclaimed name: confirmed in one step (§6.4).
   http.post(api('/books/:bookId/transfers'), async ({ params, request }) => {
     const r = writable(request, params.bookId)
     if ('error' in r) return r.error
     const body = await readBody(request)
     const members = bookMembers(r.book.id)
     const to = members.find((m) => m.id === body.to_member_id)
-    const fromOk = members.some((m) => m.id === body.from_member_id)
-    if (!fromOk || !to || to.id === body.from_member_id || !isMoney(body.amount))
+    const from = members.find((m) => m.id === body.from_member_id)
+    if (!from || !to || to.id === body.from_member_id || !isMoney(body.amount))
       return apiError('invalid_request', { fields: ['from_member_id', 'to_member_id', 'amount'] })
     if (body.amount.currency !== r.book.settle_currency) return apiError('invalid_request', { fields: ['amount'] })
-    if (body.from_member_id !== r.book.me) return apiError('forbidden')
+    // The payer marks it; for a name nobody has claimed, anyone may mark it on their behalf.
+    if (!mayMarkFor(r.book, from.id)) return apiError('forbidden')
     const now = new Date().toISOString()
     const t: StoredTransfer = {
       id: newId(),
@@ -212,7 +219,7 @@ const transferHandlers = [
       created_at: now,
       updated_at: now,
       updated_by_member_id: r.book.me,
-      from_member_id: r.book.me,
+      from_member_id: from.id,
       to_member_id: to.id,
       amount: body.amount,
       status: to.claimed ? 'sent' : 'confirmed',
@@ -244,13 +251,13 @@ const transferHandlers = [
     return written(viewTransfer(next), cs)
   }),
 
-  // Take back a 已转 nobody has confirmed: only the payer.
+  // Take back a 已转 nobody has confirmed: the payer, or anyone for an unclaimed payer.
   http.delete(api('/books/:bookId/transfers/:transferId'), ({ params, request }) => {
     const r = writable(request, params.bookId)
     if ('error' in r) return r.error
     const t = findTransfer(r.book, params.transferId)
     if (!t) return apiError('not_found')
-    if (t.from_member_id !== r.book.me) return apiError('forbidden')
+    if (!mayMarkFor(r.book, t.from_member_id)) return apiError('forbidden')
     const conflict = guardVersion(request, t, true)
     if (conflict) return conflict
     if (t.status !== 'sent') return apiError('rule_violation', { rule: 'already_confirmed' })
