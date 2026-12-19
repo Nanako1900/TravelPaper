@@ -98,6 +98,7 @@ type Engine struct {
 func NewWithRepository(db state.Repository) *Engine {
 	e := &Engine{db: db, now: time.Now, commands: make(map[string]binding), projections: make(map[string]Projection), guards: make(map[string]Guard)}
 	e.Register("revertChangeSet", Policy{History: true, NoAppend: true}, revert)
+	e.Register("undoChange", Policy{History: true, NoAppend: true}, revert)
 	e.Register("confirmChangeSet", Policy{History: true, NoAppend: true, HumanOnly: true}, decide)
 	e.Register("discardChangeSet", Policy{History: true, NoAppend: true, HumanOnly: true}, decide)
 	e.Register("restoreTrashEntry", Policy{History: true}, recoverTrash)

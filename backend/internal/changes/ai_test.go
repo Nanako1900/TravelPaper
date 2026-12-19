@@ -261,3 +261,20 @@ func TestLedgerHoldChecksCommittedBookAndFailsClosedOnCalculationError(t *testin
 		t.Fatal("settled edit was not held")
 	}
 }
+
+func TestUndoToolIsBoundToIssuingConnection(t *testing.T) {
+	f, req := aiFixture()
+	group := success(t, f, req, addItems(1)[0]).GroupID
+	own := changes.Command{Name: "undoChange", Target: group}
+	other := req
+	other.Actor.AIConnectionID = core.NewID()
+	_, err := f.Engine.Execute(t.Context(), other, own)
+	_ = expect(t, err, core.Forbidden, "")
+	if f.Image.Groups[group].Status != "applied" {
+		t.Fatal("wrong connection reverted a group")
+	}
+	result := success(t, f, req, own)
+	if result.GroupID == group || f.Image.Groups[group].Status != "reverted" || len(f.Image.Trash) != 1 {
+		t.Fatal("missing undo by original connection")
+	}
+}

@@ -18,6 +18,13 @@ type Source struct {
 	At      time.Time
 }
 
+// CanReadHistory protects an old public image when a record has since
+// become private. Both sides must still pass their own visibility checks.
+func (v *View) CanReadHistory(key core.Key) bool {
+	current, exists := v.image.Records[key]
+	return !exists || v.visible(current)
+}
+
 // Revision also counts a deletion, which has no live entity to project.
 func (v *View) Revision(key core.Key) int64 {
 	if row, ok := v.image.Records[key]; ok && v.visible(row) {
@@ -72,9 +79,14 @@ func (v *View) Origin(key core.Key, version int64) (Source, bool) {
 // no operations must not return this ID.
 func (ed *Editor) GroupID() string { return ed.group.ID }
 
-// Reverse applies the same guarded, conflict-aware inverse as activity.
-func (ed *Editor) Reverse(id string) (Result, error) {
-	return revert(ed, Command{Name: "revertChangeSet", Target: id})
+// ReverseOps applies the same guarded, conflict-aware inverse as activity.
+// A nil selection means all visible operations.
+func (ed *Editor) ReverseOps(id string, opIDs []string) (Result, error) {
+	c := Command{Name: "restoreDifference", Target: id}
+	if opIDs != nil {
+		c.Input = core.Data{"op_ids": opIDs}
+	}
+	return revert(ed, c)
 }
 
 // RestoreRecord takes data only from a visible snapshot in this book.

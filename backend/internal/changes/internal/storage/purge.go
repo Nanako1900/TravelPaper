@@ -48,6 +48,10 @@ func (r *repository) Purge(ctx context.Context, now time.Time) (int64, error) {
 	for _, q := range []struct{ step, sql string }{
 		{"purge replays", `DELETE FROM tp_idempotency_keys WHERE expires_at <= $1`},
 		{"purge sessions", `DELETE FROM tp_sessions WHERE expires_at <= $1`},
+		{"purge unused public clients", `DELETE FROM tp_oauth_clients c
+			WHERE created_at <= $1::timestamptz - interval '2160 hours'
+			 AND NOT EXISTS (SELECT FROM tp_ai_connections a WHERE a.client_id=c.id)
+			 AND NOT EXISTS (SELECT FROM tp_oauth_codes o WHERE o.client_id=c.id)`},
 		{"purge discarded openings", `DELETE FROM tp_change_sets
 			WHERE live_book_id IS NULL AND status='discarded' AND updated_at <= $1::timestamptz - interval '720 hours'`},
 		{"purge login states", `DELETE FROM tp_login_states WHERE expires_at <= $1`},
@@ -71,7 +75,7 @@ func (r *repository) Purge(ctx context.Context, now time.Time) (int64, error) {
 // Keep one version counter per currency until the book itself expires.
 // A later PUT still has to reject edits of a rate that was undone months ago.
 const expired = `((kind = 'book' AND deleted_at <= $1::timestamptz - interval '168 hours')
-	OR (kind NOT IN ('book', 'rate') AND deleted_at <= $1::timestamptz - interval '720 hours'))`
+	OR (kind NOT IN ('book', 'rate', 'journal') AND deleted_at <= $1::timestamptz - interval '720 hours'))`
 
 const expiredSnapshot = `s.kind NOT IN ('manual','final') AND s.created_at <= $1::timestamptz - interval '720 hours'
 	AND (s.created_at <= $1::timestamptz - interval '8760 hours' OR EXISTS (

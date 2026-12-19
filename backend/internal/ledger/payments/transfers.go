@@ -25,6 +25,10 @@ func mark(ed *changes.Editor, cmd changes.Command) (changes.Result, error) {
 	if !fields.Only(cmd.Input, "from_member_id", "to_member_id", "amount") {
 		return changes.Result{}, core.Invalid("body")
 	}
+	if _, present := cmd.Input["from_member_id"]; !present && ed.Actor.Via == core.MCP && cmd.Input != nil {
+		cmd.Input = maps.Clone(cmd.Input)
+		cmd.Input["from_member_id"] = ed.Actor.MemberID
+	}
 	status, err := initialStatus(ed.View, cmd.Input)
 	if err != nil {
 		return changes.Result{}, err

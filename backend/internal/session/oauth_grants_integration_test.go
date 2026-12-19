@@ -147,6 +147,19 @@ func TestOAuthCodeBindingAndConsumption(t *testing.T) {
 	f.connections(t, 1)
 }
 
+func TestOAuth21ExchangeOmitsRedirectButStillRequiresPKCE(t *testing.T) {
+	f := newGrant(t)
+	code := f.authorize(t)
+	code.RedirectURI = ""
+	bad := code
+	bad.Challenge = rand.Text()
+	_, err := f.Exchange(t.Context(), bad, newPair())
+	reject(t, err, core.Unauthenticated)
+	_, err = f.Exchange(t.Context(), code, newPair())
+	testdb.Require(t, err)
+	f.connections(t, 1)
+}
+
 func TestOAuthCodeAndTokensPersistDigestsWithExactLifetimes(t *testing.T) {
 	f := newGrant(t)
 	ctx := t.Context()

@@ -222,3 +222,16 @@ func TestNewlyClaimedPayerCanCancelAProxyMark(t *testing.T) {
 		t.Fatal("new payer could not cancel the existing mark")
 	}
 }
+
+func TestMarkWithOmittedPayerBindsCurrentMCPActorOnly(t *testing.T) {
+	f := example()
+	cmd := f.mark()
+	delete(cmd.Input, "from_member_id")
+	f.reject(t, f.Actor, cmd, invalid("from_member_id"))
+	ai := f.ai(f.Actor)
+	ai.MemberID = f.guest
+	row := core.Object(f.write(t, ai, cmd, 201).Body)
+	if row["from_member_id"] != f.Actor.MemberID || row["status"] != "sent" || cmd.Input["from_member_id"] != nil {
+		t.Fatal("payer must be resolved from the book")
+	}
+}

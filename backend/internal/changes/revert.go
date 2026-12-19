@@ -19,6 +19,11 @@ func revert(ed *Editor, c Command) (Result, error) {
 	default:
 		return Result{}, core.Rule("not_applied")
 	}
+	if c.Name == "undoChange" &&
+		(ed.Actor.Via != core.MCP || original.Via != core.MCP || original.ConnectionID != ed.Actor.AIConnectionID ||
+			original.MemberID != ed.Actor.MemberID || original.UserID != ed.Actor.UserID) {
+		return Result{}, &core.Error{Code: core.Forbidden}
+	}
 	ops, err := ed.selectOps(original, c.Input)
 	if err != nil {
 		return Result{}, err

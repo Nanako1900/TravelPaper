@@ -9,7 +9,6 @@ import (
 	"github.com/Nanako1900/TravelPaper/backend/internal/days"
 	"github.com/Nanako1900/TravelPaper/backend/internal/itinerary"
 	"github.com/Nanako1900/TravelPaper/backend/internal/legs"
-	"github.com/Nanako1900/TravelPaper/backend/internal/schedule"
 	"github.com/Nanako1900/TravelPaper/backend/internal/server"
 )
 
@@ -22,7 +21,9 @@ func registerItinerary(e *changes.Engine) {
 
 func (a API) itineraryRoutes(r *server.Routes) {
 	r.Handle("GET", bookPath+"/days", a.read(listDays))
-	r.Handle("GET", bookPath+"/days/{date}", a.read(func(v *changes.View, r *http.Request) (core.Data, error) { return Day(v, r.PathValue("date")) }))
+	r.Handle("GET", bookPath+"/days/{date}", a.read(func(v *changes.View, r *http.Request) (core.Data, error) {
+		return itinerary.Day(v, r.PathValue("date"))
+	}))
 	r.Handle("PATCH", bookPath+"/days/{date}", a.write("patchDay", "date", matchRequired, requiredObject))
 	const item = bookPath + "/items/{item_id}"
 	r.Handle("POST", bookPath+"/items", a.write("createItem", "", noMatch, requiredObject))
@@ -62,26 +63,4 @@ func listDays(v *changes.View, r *http.Request) (core.Data, error) {
 		return nil, err
 	}
 	return page(r, rows, func(row core.Data) string { return row.String("date") })
-}
-
-// Day combines data from a single authorized book snapshot.
-func Day(v *changes.View, date string) (core.Data, error) {
-	summary, err := days.Summary(v, date)
-	if err != nil {
-		return nil, err
-	}
-	entries := schedule.Items(v, date)
-	items := make([]core.Data, 0, len(entries))
-	for _, r := range entries {
-		row, readErr := itinerary.Get(v, r.ID)
-		if readErr != nil {
-			return nil, readErr
-		}
-		items = append(items, row)
-	}
-	routes, checks, err := legs.Day(v, date, entries)
-	if err != nil {
-		return nil, err
-	}
-	return core.Data{"day": summary, "items": items, "legs": routes, "checks": checks}, nil
 }

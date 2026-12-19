@@ -19,6 +19,10 @@ import (
 func registerLedger(e *changes.Engine) {
 	expenses.Register(e)
 	payments.Register(e)
+	e.CheckSettlement(func(v *changes.View) (bool, error) {
+		result, err := ledger.Settlement(v)
+		return result.Bool("settled"), err
+	})
 }
 
 func (a API) ledgerRoutes(r *server.Routes) {

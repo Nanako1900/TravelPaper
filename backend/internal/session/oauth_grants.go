@@ -91,7 +91,7 @@ func (s Reader) Exchange(ctx context.Context, code oauth.Code, pair oauth.Pair) 
 	var scope string
 	err = tx.QueryRow(ctx, `WITH consent AS (
 		DELETE FROM tp_oauth_codes WHERE code_hash = $1 AND client_id = $2
-			AND redirect_uri = $3 AND challenge = $4 AND expires_at > clock_timestamp()
+			AND ($3::text = '' OR redirect_uri = $3) AND challenge = $4 AND expires_at > clock_timestamp()
 		RETURNING user_id, client_id, scope, book_ids, access, can_create_books, hold_changes
 	)
 	INSERT INTO tp_ai_connections(id, user_id, client_id, scope, book_ids, access,

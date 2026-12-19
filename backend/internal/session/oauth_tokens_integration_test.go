@@ -195,3 +195,28 @@ func TestOAuthPurgeKeepsSpentRefreshProofUntilFamilyExpires(t *testing.T) {
 	reject(t, err, core.Unauthenticated)
 	f.connections(t, 0)
 }
+
+func TestUnusedRegistrationsExpireWithoutRevokingActiveClient(t *testing.T) {
+	f := newGrant(t)
+	ctx := t.Context()
+	pair := f.issue(t)
+	unused := f.client
+	unused.ID = core.NewID()
+	testdb.Require(t, f.RegisterClient(ctx, unused))
+	n, err := changes.New(f.db).Purge(ctx)
+	testdb.Require(t, err)
+	if n != 0 {
+		t.Fatal("recent client prematurely expired")
+	}
+	_, err = f.db.Exec(ctx, "UPDATE tp_oauth_clients SET created_at=now()-interval '2160 hours'")
+	testdb.Require(t, err)
+	n, err = changes.New(f.db).Purge(ctx)
+	testdb.Require(t, err)
+	if n != 1 {
+		t.Fatal("must remove exactly the unused client")
+	}
+	_, err = f.FindClient(ctx, unused.ID)
+	reject(t, err, core.NotFound)
+	_, err = f.ResolveToken(ctx, pair.Access)
+	testdb.Require(t, err)
+}
