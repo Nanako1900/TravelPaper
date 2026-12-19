@@ -35,7 +35,6 @@ export const route = {
     delete: '删掉这一段',
     saved: '已保存',
     deleted: '已删掉',
-    undone: '已撤回',
     theirs: (mode: string, minutes: number | null) => (minutes === null ? mode : `${mode} · 约 ${minutes} 分钟`),
   },
   legPerPerson: '每人',
@@ -54,8 +53,8 @@ export const route = {
     fillIn: (date: string, from: string, to: string, pax: number, seat: string | null) =>
       `照着填：${date} · ${from} → ${to} · ${pax} 人${seat ? ` · ${seat}` : ''}`,
     markBooked: '标为已订',
+    markAnyway: '还是标为已订',
     bookedToast: '已标为已订',
-    undone: '已撤回',
     reservation: (no: string) => `预约号 ${no}`,
     seats: (s: string) => `座位 ${s}`,
   },

@@ -1,13 +1,15 @@
+import { useQueryClient } from '@tanstack/react-query'
+import { useState } from 'react'
 import { putBookingInCache, useBookingAction } from '@/api/bookings'
 import { useRevertChangeSet } from '@/api/changes'
 import { isApiError } from '@/api/errors'
 import type { Booking, Item, Member, Transport } from '@/api/types'
-import { Button, Money, StatusTag, useUndoToast } from '@/components/ui'
+import { Button, ConflictNotice, Money, StatusTag, useUndoToast } from '@/components/ui'
 import { copy } from '@/copy'
 import { errorText, isConflict } from '@/lib/errors'
 import { formatClock, formatMonthDay } from '@/lib/time'
+import { revertMessage } from '@/pages/itinerary/revertOutcome'
 import { bookingSite } from './bookingSites'
-import { useQueryClient } from '@tanstack/react-query'
 
 const t = copy.route.ticket
 
@@ -27,6 +29,16 @@ function statusTag(booking: Booking | undefined, item: Item) {
   return null
 }
 
+const nameOf = (id: string, me: string, members: Member[]) =>
+  id === me ? copy.common.you : (members.find((m) => m.id === id)?.name ?? null)
+
+/** The other person's version of the booking, in words, for the conflict notice. */
+function theirsLine(b: Booking, me: string, members: Member[]): string {
+  const status = t.status[b.status]
+  const who = b.assignee_member_id ? nameOf(b.assignee_member_id, me, members) : null
+  return who ? `${status} · ${t.by(who)}` : status
+}
+
 function ownerLine(booking: Booking | undefined, me: string, members: Member[]): string | null {
   if (!booking || booking.status !== 'todo') return null
   const id = booking.assignee_member_id
@@ -43,9 +55,11 @@ export function TransportCard({ bookId, item, booking, me, members, readOnly }: 
   const revert = useRevertChangeSet(bookId)
   const site = bookingSite(tr.booking_rule)
   const owner = ownerLine(booking, me, members)
+  const [theirs, setTheirs] = useState<Booking | null>(null)
   const times = t.times(tr.depart_time && formatClock(tr.depart_time), tr.arrive_time && formatClock(tr.arrive_time))
 
-  const markBooked = (b: Booking) =>
+  const markBooked = (b: Booking) => {
+    setTheirs(null)
     action.mutate(
       { booking: b, action: 'mark-booked' },
       {
@@ -55,19 +69,19 @@ export function TransportCard({ bookId, item, booking, me, members, readOnly }: 
             onUndo: changeSetId
               ? () =>
                   revert.mutate(changeSetId, {
-                    onSuccess: () => toast.show({ message: t.undone }),
+                    onSuccess: (res) => toast.show({ message: revertMessage(res) }),
                     onError: (err) => toast.show({ message: errorText(err) }),
                   })
               : undefined,
           }),
         onError: (err) => {
-          // Someone else just changed this booking: show theirs, they can try again.
           const current = isApiError(err) ? (err.details.current as Booking | undefined) : undefined
-          if (isConflict(err) && current) putBookingInCache(qc, bookId, current)
-          toast.show({ message: errorText(err) })
+          if (isConflict(err) && current) setTheirs(current)
+          else toast.show({ message: errorText(err) })
         },
       },
     )
+  }
 
   return (
     <div className="flex flex-col gap-2 rounded-control border border-line-strong p-3">
@@ -109,12 +123,25 @@ export function TransportCard({ bookId, item, booking, me, members, readOnly }: 
               {t.book(site.name)}
             </a>
           )}
-          {booking?.status === 'todo' && (
+          {booking?.status === 'todo' && !theirs && (
             <Button disabled={action.isPending} onClick={() => markBooked(booking)}>
               {t.markBooked}
             </Button>
           )}
         </div>
+      )}
+      {theirs && (
+        <ConflictNotice
+          by={theirs.assignee_member_id ? nameOf(theirs.assignee_member_id, me, members) : null}
+          theirs={theirsLine(theirs, me, members)}
+          onUseTheirs={() => {
+            putBookingInCache(qc, bookId, theirs)
+            setTheirs(null)
+          }}
+          onUseMine={() => markBooked(theirs)}
+          mineLabel={t.markAnyway}
+          busy={action.isPending}
+        />
       )}
     </div>
   )

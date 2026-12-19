@@ -134,6 +134,36 @@ describe('RoutePage — long-distance tickets', () => {
     expect(await within(card).findByText('待订')).toBeInTheDocument()
   })
 
+  it('shows the other version when someone changed the booking first', async () => {
+    const { user } = renderApp(routePath(2))
+    const card = await screen.findByRole('article', { name: '雾川 → 星原 特急' })
+    await within(card).findByText('你 负责')
+    const booking = db.bookings.find((b) => b.id === SAMPLE.bookings.train)
+    if (booking) Object.assign(booking, { assignee_member_id: SAMPLE.members.he, version: 2 })
+    await user.click(within(card).getByRole('button', { name: '标为已订' }))
+
+    const alert = await within(card).findByRole('alert')
+    expect(alert).toHaveTextContent('小禾刚改过这条')
+    expect(alert).toHaveTextContent('待订 · 小禾 负责')
+    expect(within(card).queryByRole('button', { name: '标为已订' })).not.toBeInTheDocument()
+    await user.click(within(alert).getByRole('button', { name: '还是标为已订' }))
+    expect(await within(card).findByText('已订')).toBeInTheDocument()
+    expect(within(card).queryByRole('alert')).not.toBeInTheDocument()
+  })
+
+  it('can keep the other version of the booking', async () => {
+    const { user } = renderApp(routePath(2))
+    const card = await screen.findByRole('article', { name: '雾川 → 星原 特急' })
+    await within(card).findByText('你 负责')
+    const booking = db.bookings.find((b) => b.id === SAMPLE.bookings.train)
+    if (booking) Object.assign(booking, { assignee_member_id: SAMPLE.members.he, version: 2 })
+    await user.click(within(card).getByRole('button', { name: '标为已订' }))
+    await user.click(within(await within(card).findByRole('alert')).getByRole('button', { name: '用对方的' }))
+    expect(within(card).queryByRole('alert')).not.toBeInTheDocument()
+    expect(within(card).getByText('小禾 负责')).toBeInTheDocument()
+    expect(db.bookings.find((b) => b.id === SAMPLE.bookings.train)?.status).toBe('todo')
+  })
+
   it('links to the official booking site for a known rule', async () => {
     const train = dbItem('雾川 → 星原 特急')
     if (train.transport) train.transport.booking_rule = 'jp.smartex'
