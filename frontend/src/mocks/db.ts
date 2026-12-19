@@ -345,23 +345,6 @@ export function daySummary(bookId: string, date: string): DaySummary {
   }
 }
 
-type DayFields = Pick<DayMeta, 'city' | 'title' | 'photo_id'>
-
-/** Edit a day's own fields as `by`: bumps its version. Returns the fields as they were. */
-export function writeDay(bookId: string, date: string, patch: Partial<DayFields>, by: string): DayFields {
-  const key = dayKey(bookId, date)
-  const old = db.dayMeta.get(key) ?? {
-    city: null,
-    title: null,
-    drift: 0,
-    photo_id: null,
-    version: 0,
-    updated_by_member_id: null,
-  }
-  db.dayMeta.set(key, { ...old, ...patch, version: old.version + 1, updated_by_member_id: by })
-  return { city: old.city, title: old.title, photo_id: old.photo_id }
-}
-
 export function overview(book: Book): BookOverview {
   const bookings = db.bookings.filter((b) => b.book_id === book.id && b.status !== 'dropped')
   return {

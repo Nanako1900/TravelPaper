@@ -12,7 +12,7 @@ import {
   canSeeAttachment,
   type FilingType,
 } from '../attachments'
-import { bumped, commit, db, daySummary, findBook, moveToTrash, viewBook, writeDay, type OpRecord } from '../db'
+import { bumped, commit, db, dayRecord, daySummary, findBook, moveToTrash, viewBook, type OpRecord } from '../db'
 import { contentUrl, PLACEHOLDER } from '../fixtures/sampleAttachments'
 import { api, apiError, guardBook, guardSession, guardVersion, guardWrite, latency, readBody, written } from '../http'
 import { newId } from '../ids'
@@ -218,6 +218,18 @@ function pointerOp(book: Book, photo: Attachment, next: string | null): OpRecord
       after: bumped(item, { cover_photo_id: next }, book.me),
     }
   }
+  if (t.type === 'day') {
+    // A day's 配图 is a day operation like its city or title (entity `day`, its date), in the same group.
+    const before = { ...dayRecord(book.id, t.id), photo_id: daySummary(book.id, t.id).photo_id }
+    if (next === null && before.photo_id !== photo.id) return null
+    return {
+      collection: 'days',
+      id: before.id,
+      action: 'update',
+      before,
+      after: bumped(before, { photo_id: next }, book.me),
+    }
+  }
   if (t.type === 'book') {
     const stored = findBook(book.id)
     if (!stored || (next === null && stored.cover_photo_id !== photo.id)) return null
@@ -306,7 +318,6 @@ const photoHandlers = [
     }
     const pointer = pointerOp(r.book, a, a.id)
     if (pointer) ops.push(pointer)
-    if (type === 'day') writeDay(r.book.id, id, {}, r.book.me)
     const cs = commit(r.book.id, ops, join(request))
     return written(viewAttachment(a), cs, 201)
   }),
