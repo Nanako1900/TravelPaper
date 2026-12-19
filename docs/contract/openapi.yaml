@@ -5111,13 +5111,19 @@ components:
               uniqueItems: true
               readOnly: true
       unevaluatedProperties: false
+      # A non-null detail object with a missing or different type is invalid.
+      # Reuse these checks when creating an item, where type can be omitted.
       dependentSchemas:
         transport:
-          if: { properties: { transport: { type: object } } }
-          then: { properties: { type: { const: transport } } }
+          not:
+            properties:
+              transport: { type: object }
+              type: { not: { const: transport } }
         stay:
-          if: { properties: { stay: { type: object } } }
-          then: { properties: { type: { const: stay } } }
+          not:
+            properties:
+              stay: { type: object }
+              type: { not: { const: stay } }
       description: 'transport 仅在 type 为 transport 时可有值，stay 仅在 type 为 stay 时可有值。标记 needs_booking 后进入预订清单。'
     LegMode: { type: string, enum: [walk, subway, jr, shinkansen, bus, taxi, other] }
     Leg:
@@ -5622,12 +5628,8 @@ components:
       required: [date, title]
       additionalProperties: false
       dependentSchemas:
-        transport:
-          if: { properties: { transport: { type: object } } }
-          then: { required: [type], properties: { type: { const: transport } } }
-        stay:
-          if: { properties: { stay: { type: object } } }
-          then: { required: [type], properties: { type: { const: stay } } }
+        transport: { $ref: '#/components/schemas/Item/dependentSchemas/transport' }
+        stay: { $ref: '#/components/schemas/Item/dependentSchemas/stay' }
       properties:
         date: { $ref: '#/components/schemas/DateString' }
         title: { $ref: '#/components/schemas/Title' }

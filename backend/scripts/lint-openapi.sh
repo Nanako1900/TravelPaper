@@ -4,8 +4,8 @@ spec=../docs/contract/openapi.yaml
 dir=$(mktemp -d)
 trap 'rm -f "$dir/b1.json" "$dir/api.ts"; rmdir "$dir"' EXIT
 
-# First check references and structure on the complete document, including stubs.
-npx --yes @redocly/cli@2.97.0 lint "$spec" --extends spec
+# Check references, structure and examples on the complete document, including stubs.
+npx --yes @redocly/cli@2.97.0 lint "$spec" --config .redocly.yaml
 go test -count=1 ./test/...
 
 # Spectral accepts real HTTP redirects as successes. A warning fails the build.

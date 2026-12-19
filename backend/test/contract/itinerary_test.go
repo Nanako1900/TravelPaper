@@ -141,8 +141,11 @@ func TestItemTypeSwitchRequiresClearingIncompatibleDetails(t *testing.T) {
 		}
 		found[kind] = true
 		d.check(t, schemas+"Item", item)
+		item["unexpected"] = true
+		d.reject(t, schemas+"Item", item, "/unexpected", "unevaluatedProperties")
+		delete(item, "unexpected")
 		item["type"] = "sight"
-		d.reject(t, schemas+"Item", item, "/type", "const")
+		d.reject(t, schemas+"Item", item, "", "not")
 		patch := object{"type": "sight", kind: nil}
 		d.check(t, schemas+"ItemPatch", patch)
 		item[kind] = nil
@@ -161,11 +164,21 @@ func TestItemTypeSwitchRequiresClearingIncompatibleDetails(t *testing.T) {
 
 func TestItemCreateDetailsHaveMatchingTypes(t *testing.T) {
 	d := load(t)
-	input := object{"date": "2026-12-30", "title": "入住星原山庄", "type": "stay",
-		"stay": object{"check_in_date": "2026-12-30", "check_out_date": "2027-01-01"}}
-	d.check(t, schemas+"ItemCreate", input)
-	input["type"] = "sight"
-	d.reject(t, schemas+"ItemCreate", input, "/type", "const")
-	delete(input, "type")
-	d.reject(t, schemas+"ItemCreate", input, "", "required")
+	for kind, detail := range map[string]object{
+		"stay":      {"check_in_date": "2026-12-30", "check_out_date": "2027-01-01"},
+		"transport": {"from": "雾川", "to": "星原", "service": "列车", "pax": 3},
+	} {
+		t.Run(kind, func(t *testing.T) {
+			input := object{"date": "2026-12-30", "title": "前往星原山庄", "type": kind, kind: detail}
+			d.check(t, schemas+"ItemCreate", input)
+			input["type"] = "sight"
+			d.reject(t, schemas+"ItemCreate", input, "", "not")
+			delete(input, "type")
+			d.reject(t, schemas+"ItemCreate", input, "", "not")
+			input[kind] = nil
+			d.check(t, schemas+"ItemCreate", input)
+			input["sort"] = "manual"
+			d.reject(t, schemas+"ItemCreate", input, "", "additionalProperties")
+		})
+	}
 }

@@ -84,7 +84,7 @@ make test-integration
 ```
 
 - `make tools` 把指定版本的 golangci-lint 和 govulncheck 装到 `backend/bin/`。单元测试带 `-race`，使用手写 fake，不连接数据库。
-- `make openapi-lint` 用 Redocly 校验全量 OpenAPI，按 Markdown 清单核对操作和组合，编译 JSON Schema 并校验示例、默认值、错误和真实探针响应。Spectral 只对已实现与里程碑 1 的部分执行，警告即失败。最后从全量文档生成临时 TypeScript 并严格编译。后续占位操作用 `x-milestone` 标记，另有清单测试约束它们。
+- `make openapi-lint` 用 Redocly 校验全量 OpenAPI 结构和参数、模型、请求及响应示例。Go 测试按 Markdown 清单核对操作和组合，编译 JSON Schema 并校验示例、默认值、错误和真实探针响应。Spectral 只对已实现与里程碑 1 的部分执行，警告即失败。最后从全量文档生成临时 TypeScript 并严格编译。后续占位操作用 `x-milestone` 标记，另有清单测试约束它们。
 - 集成测试需先载入环境并启动 PostgreSQL。每个测试创建和清理独立的随机 schema，使用 `-race`，不会回退到未指定的数据库。CI 还在一次性容器上执行 `make migrate`、`make migrate-down`、`make migrate`。
 
 ## 目录与接入

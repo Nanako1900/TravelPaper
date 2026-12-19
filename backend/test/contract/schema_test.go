@@ -128,6 +128,10 @@ func hasViolation(problem *jsonschema.ValidationError, field, keyword string) bo
 	}
 	if path == field {
 		keywords := problem.ErrorKind.KeywordPath()
+		// Boolean schemas report the keyword in their absolute location.
+		if _, ok := problem.ErrorKind.(*kind.FalseSchema); ok {
+			return strings.HasSuffix(problem.SchemaURL, "/"+pointer(keyword))
+		}
 		_, negated := problem.ErrorKind.(*kind.Not)
 		if (len(keywords) > 0 && keywords[0] == keyword) || (negated && keyword == "not") {
 			return true
