@@ -31,7 +31,6 @@ describe('routing', () => {
 
   it.each([
     [routes.history(SAMPLE.bookId), '历史', 3],
-    [routes.book(SAMPLE.bookId), '旅书', 5],
     ['/me/ai', '连接 AI', 3],
   ])('%s renders a placeholder naming the page and milestone', async (path, title, milestone) => {
     renderApp(path)

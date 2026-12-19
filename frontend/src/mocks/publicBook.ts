@@ -1,0 +1,163 @@
+/**
+ * The read-only link's payload (data-model.md PublicBook), built field by
+ * field from a whitelist. Nothing is copied with a spread: a new field on an
+ * entity never reaches the public page until it is listed here.
+ *
+ * Never out: expenses, balances, transfers, rates, bookings (assignees,
+ * confirmation numbers, paid amounts), stay confirmation / room / guests,
+ * ticket reservation numbers / seats / pickup / fares, estimates, attachments
+ * and their ids, the inbox, change sets, snapshots, versions, who edited,
+ * avatars and accounts, the invite and share tokens, pasted originals.
+ */
+import type {
+  PublicBook,
+  PublicDay,
+  PublicItem,
+  PublicLeg,
+  PublicPage,
+  PublicSpending,
+  PublicTaxRefunds,
+} from '@/api/book.types'
+import type { Book, Expense, Item, Leg, Money } from '@/api/types'
+import { dateRange, todayIn } from '@/lib/time'
+import { bookMembers, db, daySummary } from './db'
+import type { StoredShare } from './fixtures/sampleBook'
+import { bookExpenses, budget } from './ledger'
+
+/** The share whose token this is, if the link works today; otherwise null (one answer for every failure). */
+export function shareByToken(token: string): { book: Book; share: StoredShare } | null {
+  for (const [bookId, share] of db.shares) {
+    if (!share.enabled || !share.token || share.token !== token) continue
+    const book = db.books.find((b) => b.id === bookId)
+    if (!book) return null
+    if (share.expires_on && todayIn(book.timezone) > share.expires_on) return null
+    return { book, share }
+  }
+  return null
+}
+
+const isStay = (i: Item) => i.type === 'stay'
+
+function publicItem(i: Item, showStay: boolean): PublicItem {
+  const withheld = isStay(i) && !showStay
+  return {
+    id: i.id,
+    time: i.time,
+    type: i.type,
+    title: withheld ? null : i.title,
+    note: withheld ? null : i.note,
+    place: withheld || !i.place ? null : { name: i.place.name, address: i.place.address, maps_url: i.place.maps_url },
+    links: withheld ? [] : i.links.map((l) => ({ label: l.label, url: l.url })),
+    highlight: i.highlight,
+    transport: i.transport
+      ? {
+          from: i.transport.from,
+          to: i.transport.to,
+          service: i.transport.service,
+          number: i.transport.number,
+          depart_time: i.transport.depart_time,
+          arrive_time: i.transport.arrive_time,
+        }
+      : null,
+    stay: i.stay ? { check_in_date: i.stay.check_in_date, check_out_date: i.stay.check_out_date } : null,
+    withheld,
+    // ASSUMPTION: no picture store in the mock yet (milestone 4), so no item pictures.
+    photo: null,
+  }
+}
+
+function publicLeg(l: Leg): PublicLeg {
+  return { from_item_id: l.from_item_id, to_item_id: l.to_item_id, mode: l.mode, minutes: l.minutes, note: l.note }
+}
+
+function publicDay(book: Book, date: string, share: StoredShare): PublicDay {
+  const s = daySummary(book.id, date)
+  const items = db.items
+    .filter((i) => i.book_id === book.id && i.date === date)
+    .sort((a, b) => a.sort.localeCompare(b.sort))
+  const order = new Map(bookMembers(book.id).map((m) => [m.id, m.order]))
+  const journals = share.include.journals
+    ? db.journals
+        .filter((j) => j.book_id === book.id && j.date === date)
+        .sort((a, b) => (order.get(a.member_id) ?? 0) - (order.get(b.member_id) ?? 0))
+        .map((j) => ({ member_id: j.member_id, body_md: j.body_md }))
+    : []
+  return {
+    date,
+    city: s.city,
+    title: s.title,
+    stay_title: share.include.stay_names ? s.stay_title : null,
+    stay_withheld: !share.include.stay_names && s.stay_item_id !== null,
+    photo: null,
+    items: items.map((i) => publicItem(i, share.include.stay_names)),
+    legs: db.legs.filter((l) => l.book_id === book.id && l.date === date).map(publicLeg),
+    journals,
+  }
+}
+
+function publicPages(bookId: string): PublicPage[] {
+  return db.pages
+    .filter((p) => p.book_id === bookId && p.kind === 'page')
+    .sort((a, b) => a.sort.localeCompare(b.sort))
+    .map((p) => ({ id: p.id, title: p.title, body_md: p.body_md, pinned_date: p.pinned_date }))
+}
+
+/** Totals only, from the same numbers as 预算和实际 (shared expenses; personal ones never count). */
+function spending(book: Book): PublicSpending {
+  const b = budget(book)
+  const people = Math.max(1, bookMembers(book.id).filter((m) => m.status === 'active').length)
+  const cur = book.settle_currency
+  return {
+    total: { amount: b.total.actual.amount, currency: cur },
+    per_person: { amount: Math.floor(b.total.actual.amount / people), currency: cur },
+    by_category: b.by_category
+      .filter((c) => c.actual.amount > 0)
+      .map((c) => ({ category: c.category, actual: { amount: c.actual.amount, currency: cur } })),
+  }
+}
+
+function taxRefunds(book: Book): PublicTaxRefunds {
+  const cur = book.local_currency
+  const shared = bookExpenses(book.id).filter((e) => e.tax_refund && e.split.mode !== 'personal')
+  const sum = (status: string, pick: (e: Expense) => Money | null | undefined): Money => ({
+    amount: shared
+      .filter((e) => e.tax_refund?.status === status)
+      .reduce((n, e) => {
+        const m = pick(e)
+        return m && m.currency === cur ? n + m.amount : n
+      }, 0),
+    currency: cur,
+  })
+  return {
+    pending_customs: sum('pending_customs', (e) => e.tax_refund?.estimated_refund),
+    customs_confirmed: sum('customs_confirmed', (e) => e.tax_refund?.estimated_refund),
+    refunded: sum('refunded', (e) => e.tax_refund?.refunded),
+  }
+}
+
+/**
+ * ASSUMPTION (mock only): the mock keeps no snapshot contents, so `final`
+ * mode serves today's content and only reports when the 定稿 was set.
+ */
+export function buildPublicBook(book: Book, share: StoredShare): PublicBook {
+  const final = db.snapshots.find((s) => s.book_id === book.id && s.is_current_final)
+  return {
+    title: book.title,
+    start_date: book.start_date,
+    end_date: book.end_date,
+    timezone: book.timezone,
+    local_currency: book.local_currency,
+    settle_currency: book.settle_currency,
+    mode: share.mode,
+    final_set_at: share.mode === 'final' ? (final?.created_at ?? null) : null,
+    members: bookMembers(book.id)
+      .filter((m) => m.status === 'active')
+      .sort((a, b) => a.order - b.order)
+      .map((m) => ({ id: m.id, name: m.name, color: m.color })),
+    cover_photo: null,
+    days: dateRange(book.start_date, book.end_date).map((d) => publicDay(book, d, share)),
+    pages: publicPages(book.id),
+    spending: share.include.ledger ? spending(book) : null,
+    tax_refunds: share.include.tax_refunds ? taxRefunds(book) : null,
+  }
+}

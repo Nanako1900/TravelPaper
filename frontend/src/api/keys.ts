@@ -34,4 +34,10 @@ export const keys = {
   attachment: (bookId: string, id: string) => ['book', bookId, 'attachments', 'one', id] as const,
   /** The bytes behind an authenticated `/content` or `/thumb` URL. */
   attachmentFile: (bookId: string, url: string) => ['book', bookId, 'attachments', 'file', url] as const,
+  /** Milestone 5: 旅书阅读, 页面, 手记, 只读链接. */
+  pages: (bookId: string) => ['book', bookId, 'pages'] as const,
+  journal: (bookId: string, date: string) => ['book', bookId, 'journal', date] as const,
+  share: (bookId: string) => ['book', bookId, 'share'] as const,
+  readerPhoto: (bookId: string, photoId: string) => ['book', bookId, 'photo', photoId] as const,
+  publicBook: (token: string) => ['public-book', token] as const,
 }

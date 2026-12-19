@@ -60,6 +60,7 @@ export const activity = {
     page: '页面',
     attachment: '附件',
     day: '这一天',
+    journal: '手记',
     other: '内容',
   } as Record<string, string>,
   /** A manual change, phrased by the page from its operations (the server writes no sentence). */

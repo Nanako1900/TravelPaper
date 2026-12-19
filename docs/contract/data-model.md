@@ -231,6 +231,15 @@
 | `Page` | `title`、`body_md`、`sort`、`kind`（`page` 或 `original`，后者是贴进来的原文）、`pinned_date`（可空，挂到某一天）、`updated_by_member_id` |
 | `Journal` | `member_id`、`date`、`body_md`。只有本人能写 |
 
+里程碑 5 补充：
+
+- 两者都有公共字段（`id`、`version`、`updated_by_member_id` 等），改和删要带 `If-Match`。
+- `Page.title` 1–80 字；`Page.body_md` 最多 20000 字；`Journal.body_md` 1–5000 字。字数按 Unicode 码点算。
+- `body_md` 是 Markdown 的一个子集：`#`～`###` 标题、段落、`-` / `1.` 列表、`**加粗**`、`[文字](链接)`、表格（`| a | b |` 加分隔行）、`>` 引用。**不是 HTML**：服务端原样存、原样返回，不做转换；前端按子集解析，里面的 HTML 标签一律当文字显示。链接只认 `http`、`https`，别的协议只显示文字。
+- `Page.sort` 和 `Item.sort` 一样不透明，接口按它排好返回；新建的页面放在最后，挪动用移动接口。
+- 每人每天至多一条 `Journal`。`updated_by_member_id` 总是本人（本人的 AI 也算本人）。
+- 页面删除后进回收站（`TrashEntry.entity` 为 `page`）。手记删除不进回收站，可以从动态里撤回。
+
 ## 改动组 `ChangeSet`
 
 | 字段 | 说明 |
@@ -241,7 +250,7 @@
 | `status` | `applied` `held` `reverted` `partially_reverted` `discarded` |
 | `op_count` | 操作条数 |
 | `pre_snapshot_id` | 这组改动之前自动存的快照，可空 |
-| `ops` | 数组：`id`、`entity`（单数：`book` `member` `day` `item` `leg` `booking` `expense` `transfer` `rate` `page` `attachment`）、`entity_id`（`day` 没有标识，为 `null`）、`date`（只有 `day` 有，是哪一天）、`action`（`create` `update` `delete` `move`）、`title`（那条内容自己的标题，用户写的原文；没有标题的内容，例如路段，为 `null`）、`fields`（`{name, before, after}`）、`reverted` |
+| `ops` | 数组：`id`、`entity`（单数：`book` `member` `day` `item` `leg` `booking` `expense` `transfer` `rate` `page` `attachment` `journal`，`journal` 自里程碑 5）、`entity_id`（`day` 没有标识，为 `null`）、`date`（只有 `day` 有，是哪一天）、`action`（`create` `update` `delete` `move`）、`title`（那条内容自己的标题，用户写的原文；没有标题的内容，例如路段，为 `null`）、`fields`（`{name, before, after}`）、`reverted` |
 
 ## 快照 `Snapshot`
 
@@ -277,11 +286,13 @@
 
 ## 只读链接 `ShareLink`
 
+里程碑 5 起，接口里的形状是下面组合结构里的 `ShareSettings`。和 v0.2 相比：`expires_at` 改为 `expires_on`（日期），`include` 加了 `journals`，加了 `url`、`version`、`updated_at`、`updated_by_member_id`。
+
 | 字段 | 说明 |
 |---|---|
-| `enabled` `token` `expires_at` | |
+| `enabled` `token` `expires_on` | `expires_on` 是链接还能打开的最后一天（书的时区），可空 |
 | `mode` | `live`（跟着现在走）、`final`（停在定稿） |
-| `include` | `ledger`、`tax_refunds`、`stay_names`、`external_photos`，都默认 `false` |
+| `include` | `stay_names`、`external_photos`、`journals`、`ledger`、`tax_refunds`，都默认 `false` |
 
 ## 提醒 `Attention`（计算）
 
@@ -322,3 +333,17 @@
 | `AttachmentUpload` | `POST /books/{book_id}/attachments` 的 `multipart/form-data` 字段 | `file`（必填，文件本身，文件名取自它）；`target_type`（可选，`expense` `booking` `item`）和 `target_id`（有 `target_type` 时必填）；`taken_at`（可选，RFC 3339，客户端知道的拍摄时间）。不带 `target_type` 进待整理，`role` 为 `inbox`；带了直接挂上去，账上是 `receipt`，其余是 `voucher` |
 | `FileAttachment` | `POST …/attachments/{attachment_id}/file` 的请求体 | `{"target": {"type": "expense" \| "booking" \| "item", "id": "…"}}`。返回归档后的 `Attachment` |
 | `PhotoUpload` | `POST /books/{book_id}/photos` 的 `multipart/form-data` 字段 | `file`（必填，只能是图片）；`target_type`（`item` `day` `book`）、`target_id`（`day` 为日期，`book` 为书的标识）；`origin`；`source_name`；`source_url`（`origin` 为 `external` 时必填）；`author`、`license`（可选）。一条内容一张主配图：再传一张就是换掉 |
+| `DayJournal` | `GET`、`PUT /books/{book_id}/journal/{date}` | `date`、`entries`（`Journal` 的数组，每个写过的同行人一项，按加入顺序） |
+| `ShareSettings` | `GET`、`PUT /books/{book_id}/share` | `enabled`；`token`（关闭时为 `null`）；`url`（完整的公开地址 `https://<站点>/s/<token>`，关闭时为 `null`）；`expires_on`（日期，可空）；`mode`（`live` `final`）；`include`（`stay_names` `external_photos` `journals` `ledger` `tax_refunds`，布尔）；`version`（从没保存过为 0）；`updated_at`、`updated_by_member_id`（从没保存过为 `null`）。关掉后 `token` 作废；再打开发一个新的 `token`，不会恢复旧的 |
+| `PublicBook` | `GET /public/books/{token}` | **白名单，只有下面列出的字段**：`title`、`start_date`、`end_date`、`timezone`、`local_currency`、`settle_currency`、`mode`、`final_set_at`（`mode` 为 `final` 时定稿的时间，否则 `null`）、`members`（`PublicMember` 的数组，只有 `status` 为 `active` 的，按加入顺序）、`cover_photo`（`PublicPhoto`，可空）、`days`（`PublicDay` 的数组，每天一项）、`pages`（`PublicPage` 的数组，只有 `kind` 为 `page` 的，按 `sort`）、`spending`（`PublicSpending`，`include.ledger` 关时为 `null`）、`tax_refunds`（`PublicTaxRefunds`，`include.tax_refunds` 关时为 `null`） |
+| `PublicMember` | `PublicBook.members` | `id`、`name`、`color`。没有 `avatar_url`、`claimed`、账号 |
+| `PublicPhoto` | 只读链接里的配图 | `url`（`/api/v1/public/books/{token}/photos/{photo_id}`，跟着 token 走）、`source_name`、`source_url`（可空）、`origin`。`origin` 为 `external` 的只在 `include.external_photos` 打开时出现，否则为 `null`；凭证、小票、待整理永远不出现 |
+| `PublicDay` | `PublicBook.days` | `date`、`city`、`title`、`stay_title`（`include.stay_names` 关时为 `null`）、`stay_withheld`（当晚有住处但名字不公开时为 `true`）、`photo`（`PublicPhoto`，可空）、`items`（`PublicItem` 的数组，按 `sort`）、`legs`（`PublicLeg` 的数组）、`journals`（`PublicJournal` 的数组，`include.journals` 关时为空数组） |
+| `PublicItem` | `PublicDay.items` | `id`、`time`、`type`、`title`、`note`、`place`（`name`、`address`、`maps_url`）、`links`、`highlight`、`transport`（只有 `from`、`to`、`service`、`number`、`depart_time`、`arrive_time`）、`stay`（只有 `check_in_date`、`check_out_date`）、`withheld`、`photo`。`type` 为 `stay` 且 `include.stay_names` 关时：`withheld` 为 `true`，`title`、`note`、`place` 为 `null`，`links` 为空。没有估价、参与人、`booking_id`、`attachment_ids`、确认号、预约号、座位、取票方式、票价 |
+| `PublicLeg` | `PublicDay.legs` | `from_item_id`、`to_item_id`、`mode`、`minutes`、`note`。没有 `cost` 和 `maps_url`（两端是住处时地图链接会暴露地址） |
+| `PublicJournal` | `PublicDay.journals` | `member_id`、`body_md` |
+| `PublicPage` | `PublicBook.pages` | `id`、`title`、`body_md`、`pinned_date` |
+| `PublicSpending` | `PublicBook.spending` | `total`、`per_person`（`total` 除以 `members` 人数，向下取整）、`by_category`（`category`、`actual`），都是结算货币的 `Money`。只算共同的花费，个人花费不计入；不含任何一笔账 |
+| `PublicTaxRefunds` | `PublicBook.tax_refunds` | `pending_customs`、`customs_confirmed`、`refunded`，当地货币的 `Money`，只算非个人花费的退税 |
+
+`PublicBook` 永远不带：账目明细、余额、转账、汇率、预订项（负责人、确认号、实付）、附件和它们的标识、待整理、改动组、快照、版本号、谁改的、头像和账号、邀请和只读链接的 token、贴进来的原文页。新加的字段默认不出去，要出去必须加进上面的白名单。

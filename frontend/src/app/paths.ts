@@ -20,6 +20,10 @@ export const patterns = {
   inbox: '/b/:bookId/inbox',
   reader: '/b/:bookId/book',
   settings: '/b/:bookId/settings',
+  /** Milestone 5. Under the 旅书 so its tab stays lit; the read-only link is per book. */
+  bookPages: '/b/:bookId/book/pages',
+  journal: '/b/:bookId/book/journal/:date',
+  shareSettings: '/b/:bookId/book/share',
 } as const
 
 const b = (bookId: string) => `/b/${encodeURIComponent(bookId)}`
@@ -44,4 +48,10 @@ export const routes = {
   book: (bookId: string) => `${b(bookId)}/book`,
   /** 这本书的设置: name, members, invite link, archive, delete. */
   settings: (bookId: string) => `${b(bookId)}/settings`,
+  /** Milestone 5. */
+  bookPages: (bookId: string) => `${b(bookId)}/book/pages`,
+  journal: (bookId: string, date: string) => `${b(bookId)}/book/journal/${date}`,
+  shareSettings: (bookId: string) => `${b(bookId)}/book/share`,
+  /** The public read-only page (`patterns.share`), opened without login. */
+  publicBook: (token: string) => `/s/${encodeURIComponent(token)}`,
 }

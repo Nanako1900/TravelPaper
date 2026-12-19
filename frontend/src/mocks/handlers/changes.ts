@@ -29,6 +29,8 @@ const KIND: Record<Collection, ChangeEntity> = {
   rates: 'rate',
   days: 'day',
   attachments: 'attachment',
+  pages: 'page',
+  journals: 'journal',
 }
 const TRASHABLE: Partial<Record<string, Collection>> = {
   item: 'items',
@@ -36,6 +38,7 @@ const TRASHABLE: Partial<Record<string, Collection>> = {
   booking: 'bookings',
   expense: 'expenses',
   attachment: 'attachments',
+  page: 'pages',
 }
 const IN_TRASH = new Set<Collection>(Object.values(TRASHABLE).filter((c): c is Collection => Boolean(c)))
 const META = new Set(['id', 'book_id', 'version', 'created_at', 'updated_at', 'updated_by_member_id'])

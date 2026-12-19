@@ -45,7 +45,7 @@ export function BottomNav({ bookId, pathname }: { bookId: string; pathname: stri
   return (
     <nav
       aria-label={copy.nav.label}
-      className="sticky bottom-0 z-30 flex border-t border-line bg-surface px-2 pb-[max(10px,env(safe-area-inset-bottom))] pt-1.5"
+      className="sticky bottom-0 z-30 flex border-t border-line bg-surface px-2 pb-[max(10px,env(safe-area-inset-bottom))] pt-1.5 print:hidden"
     >
       {tabs.map(({ to, label, Icon, end, alsoActive }) => {
         const active = isActive(pathname, to, end) || (alsoActive?.test(pathname) ?? false)

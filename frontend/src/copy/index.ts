@@ -6,6 +6,7 @@
 import { activity } from './activity'
 import { attachments } from './attachments'
 import { attention } from './attention'
+import { book } from './book'
 import { bookings } from './bookings'
 import { common, nav, phase } from './common'
 import { errorCopy, errorMessages } from './errors'
@@ -46,4 +47,5 @@ export const copy = {
   attachments,
   photos,
   inbox,
+  book,
 }

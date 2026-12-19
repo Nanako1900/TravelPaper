@@ -15,23 +15,39 @@ import type {
   DaySummary,
   Expense,
   Item,
+  Journal,
   Leg,
   Me,
   Member,
+  Page,
   Snapshot,
 } from '@/api/types'
 import { phaseOn } from '@/lib/phase'
 import { dateRange, todayIn } from '@/lib/time'
 import { buildSampleAttachments, type StoredFile } from './fixtures/sampleAttachments'
+import { buildSampleJournals, buildSamplePages, buildSampleShare, type StoredShare } from './fixtures/sampleBook'
 import { CHANGE_OP_SEEDS, type StoredChangeSet } from './fixtures/sampleChanges'
 import { buildSampleLedger, type StoredRate, type StoredTransfer } from './fixtures/sampleLedger'
 import { buildSampleTrip, SAMPLE, TIMEZONE } from './fixtures/sampleTrip'
 import { newId, resetIds } from './ids'
 
 export type Collection =
-  'items' | 'legs' | 'bookings' | 'members' | 'books' | 'expenses' | 'transfers' | 'rates' | 'days' | 'attachments'
+  | 'items'
+  | 'legs'
+  | 'bookings'
+  | 'members'
+  | 'books'
+  | 'expenses'
+  | 'transfers'
+  | 'rates'
+  | 'days'
+  /** Milestone 4 */
+  | 'attachments'
+  /** Milestone 5 */
+  | 'pages'
+  | 'journals'
 export type Entity =
-  Item | Leg | Booking | Member | Book | Expense | StoredTransfer | StoredRate | DayRecord | Attachment
+  Item | Leg | Booking | Member | Book | Expense | StoredTransfer | StoredRate | DayRecord | Attachment | Page | Journal
 
 /**
  * A day's own fields as a change-set operation sees them. Days have no id in
@@ -112,6 +128,10 @@ export interface MockDb {
   files: Map<string, StoredFile>
   /** Booking ids whose next claim races with another member (once). */
   raceOnce: Set<string>
+  /** Milestone 5: free pages, journal entries, and each book's read-only link settings. */
+  pages: Page[]
+  journals: Journal[]
+  shares: Map<string, StoredShare>
 }
 
 export const dayKey = (bookId: string, date: string) => `${bookId}:${date}`
@@ -234,6 +254,9 @@ function seed(now: Date): MockDb {
     attachments: attachments.attachments,
     files: attachments.files,
     raceOnce: new Set([SAMPLE.raceBookingId]),
+    pages: buildSamplePages(trip.startDate, now),
+    journals: buildSampleJournals(trip.startDate, now),
+    shares: new Map([[book.id, buildSampleShare(now)]]),
   }
   installHistory(db)
   syncAttachmentIds(db)

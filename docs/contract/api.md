@@ -170,9 +170,14 @@ MCP 服务在 `/mcp`，授权相关的端点在 `/oauth` 和 `/.well-known` 下�
 
 | 方法 | 路径 | 作用 |
 |---|---|---|
-| GET POST | `/books/{book_id}/pages` | |
-| GET PATCH DELETE | `/books/{book_id}/pages/{page_id}` | |
-| GET PUT | `/books/{book_id}/journal/{date}` | 这一天所有人的手记；写自己的 |
-| GET PUT | `/books/{book_id}/share` | 只读链接的设置 |
-| GET | `/public/books/{token}` | 不用登录。只读链接看到的内容，服务端过滤 |
-| GET | `/books/{book_id}/export` | `format`：`markdown` 或 `archive`（数据加附件） |
+| GET | `/books/{book_id}/pages` | 所有自由页面，`{"items": [Page], "next_cursor": null}`，按 `sort` 排好。包括 `kind` 为 `original` 的原文页 |
+| POST | `/books/{book_id}/pages` | 请求体：`title`（必填）、`body_md`（不填为空字符串）、`pinned_date`（可空，要在旅行日期内）。新页面放在最后，`kind` 为 `page`。返回 201 和 `Page` |
+| GET PATCH DELETE | `/books/{book_id}/pages/{page_id}` | `PATCH` 可改 `title`、`body_md`、`pinned_date`，带 `If-Match`。`DELETE` 带 `If-Match`，返回 204，页面进回收站 |
+| POST | `/books/{book_id}/pages/{page_id}/move` | **里程碑 5 新增。**调整页面顺序，和日程项的移动一样：请求体 `after_page_id`（放到哪一页后面，`null` 表示放到最前），带 `If-Match`。返回 `Page` |
+| GET | `/books/{book_id}/journal/{date}` | `DayJournal`：这一天所有人的手记。日期不在旅行范围内返回 404 |
+| PUT | `/books/{book_id}/journal/{date}` | 写**本人**的这一天，请求体只有 `body_md`，没有办法指定别人。本人这天已经有手记时必须带 `If-Match`（那条手记的版本），没带或者版本不对都返回 409 `version_conflict`，`details.current` 是本人现在的那条；还没有时不带。`body_md` 为 `null` 或空字符串表示删掉本人这一天的手记。返回 `DayJournal`，有改动时带 `X-Change-Set`（`ops` 的 `entity` 为 `journal`），可以撤回 |
+| GET | `/books/{book_id}/share` | `ShareSettings` |
+| PUT | `/books/{book_id}/share` | 只能本人在网页上做，AI 返回 403 `human_only`。请求体（都可以不带，不带的不变）：`enabled`、`mode`、`expires_on`、`include`（按键合并，只写要改的几项）、`rotate: true`（换一个新 token，旧链接马上失效）。必须带 `If-Match`（`ShareSettings.version`，从没保存过为 0），版本不对返回 409，`details.current` 是最新的 `ShareSettings`。`mode` 设为 `final` 而书没有定稿时返回 422 `rule_violation`，`details.rule` 为 `no_final`。返回 `ShareSettings`。不改变书的版本，不进改动组。书归档后仍然可以改（随时能把链接收回） |
+| GET | `/public/books/{token}` | 不用登录，不看 cookie，不要 CSRF。返回 `PublicBook`，由服务端按白名单拼出来。链接关了、换过、过了 `expires_on`、从来不存在，一律返回同样的 404 `not_found`，正文完全一样。响应带 `X-Robots-Tag: noindex` 和 `Cache-Control: no-store`；`/s/*` 页面本身也要带 `X-Robots-Tag: noindex`（前端另外在页面里加 `<meta name="robots" content="noindex">`）。`mode` 为 `final` 时内容是定稿那一版 |
+| GET | `/public/books/{token}/photos/{photo_id}` | **里程碑 5 新增。**只读链接里的配图文件，只对出现在这本 `PublicBook` 里的配图有效，其余 404 |
+| GET | `/books/{book_id}/export` | 文件下载，用 `Content-Disposition: attachment`，文件名用 `filename*=UTF-8''<书名>.<扩展名>`。`format=markdown`：`text/markdown; charset=utf-8`，每一天的安排、挂在那天的页面和手记、其余的自由页面，排版由服务端定（标题用书里的文字和日期）。`format=archive`：`application/zip`，里面是 `book.json`（`export_version: 1`、`exported_at`、`book`、`members`、`days`、`items`、`legs`、`bookings`、`expenses`、`rates`、`transfers`、`pages`、`journals`、`attachments`）和 `attachments/` 下的文件。两种都只含本人能看到的内容：别人的个人花费和小票、别人的待整理不在里面。`format` 不对返回 400 |
