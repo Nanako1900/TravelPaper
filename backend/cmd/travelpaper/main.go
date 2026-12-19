@@ -16,7 +16,6 @@ import (
 	"github.com/Nanako1900/TravelPaper/backend/internal/changes"
 	"github.com/Nanako1900/TravelPaper/backend/internal/config"
 	"github.com/Nanako1900/TravelPaper/backend/internal/diagnostic"
-	"github.com/Nanako1900/TravelPaper/backend/internal/members"
 	"github.com/Nanako1900/TravelPaper/backend/internal/server"
 	"github.com/Nanako1900/TravelPaper/backend/internal/session"
 	"github.com/Nanako1900/TravelPaper/backend/internal/store"
@@ -31,7 +30,7 @@ func main() {
 }
 
 func run(ctx context.Context, args []string, get func(string) string, out io.Writer) int {
-	logger := diagnostic.New(out, slog.LevelInfo, get("DATABASE_URL"), get("SESSION_SECRET"))
+	logger := diagnostic.New(out, slog.LevelInfo, get("DATABASE_URL"), get("SESSION_SECRET"), get("NANAKO_CLIENT_ID"), get("NANAKO_CLIENT_SECRET"))
 	if len(args) != 0 {
 		if len(args) != 2 || args[0] != "migrate" || (args[1] != "up" && args[1] != "down") {
 			logger.Error("usage: travelpaper [migrate up|down]")
@@ -44,7 +43,7 @@ func run(ctx context.Context, args []string, get func(string) string, out io.Wri
 		logger.Error("invalid configuration", "reason", err.Error())
 		return 1
 	}
-	logger = diagnostic.New(out, cfg.LogLevel, cfg.DatabaseURL, cfg.SessionSecret)
+	logger = diagnostic.New(out, cfg.LogLevel, cfg.DatabaseURL, cfg.SessionSecret, cfg.NanakoClientID, cfg.NanakoClientSecret)
 	pool, err := store.Open(ctx, cfg.DatabaseURL)
 	if err != nil {
 		diagnostic.Failure(logger, "open database", err)
@@ -52,9 +51,8 @@ func run(ctx context.Context, args []string, get func(string) string, out io.Wri
 	}
 	defer pool.Close()
 	engine := changes.New(pool)
-	members.Register(engine)
 	sessions := session.New(pool, cfg.SessionSecret)
-	api := web.API{Engine: engine, Resolve: sessions.Resolve}
+	api := web.New(engine, sessions, cfg)
 	srv, err := server.New(cfg.ListenAddr, cfg.StaticDir, logger, pool, api.Register)
 	if err != nil {
 		diagnostic.Failure(logger, "configure HTTP server", err)

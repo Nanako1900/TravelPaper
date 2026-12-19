@@ -119,7 +119,7 @@ func writeResult(w http.ResponseWriter, req *http.Request, result Result) {
 		result.Status = http.StatusOK
 	}
 	var body []byte
-	if result.Status != http.StatusNoContent {
+	if result.Status != http.StatusNoContent && (result.Status != http.StatusFound || result.Body != nil) {
 		b, err := json.Marshal(result.Body)
 		if err != nil {
 			WriteError(w, req, diagnostic.At("server", "encode response", err))
