@@ -129,11 +129,11 @@ func references(v *changes.View, current *core.Record, d core.Data) error {
 	if err := members(v, old, d); err != nil {
 		return err
 	}
-	// Existing purchases survive deletion of an itinerary item or booking.
-	// New links and recovery can only point at a live, shared row in this book.
+	// An unchanged historical link must not shorten a purchase's own
+	// recovery period. New associations still require live shared targets.
 	for _, kind := range []string{"item", "booking"} {
 		key := kind + "_id"
-		if d[key] == nil || current != nil && current.DeletedAt == nil && old[key] == d[key] {
+		if d[key] == nil || old[key] == d[key] {
 			continue
 		}
 		row, ok := v.Get(kind, d.String(key))

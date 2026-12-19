@@ -10,11 +10,11 @@ import (
 	"github.com/Nanako1900/TravelPaper/backend/internal/testdb"
 )
 
-func ledgerDiagnostic(t *testing.T, s *site, a browser, id string, r reply, want object) {
+func ledgerDiagnostic(t *testing.T, s *site, a browser, id string, r reply, want object, private ...string) {
 	t.Helper()
 	wantFields(t, obj(t, r.body["error"]), object{"code": "internal", "message": "internal error", "details": object{}})
 	logs := s.logs.String()
-	for _, secret := range []string{a.csrf, a.token, id, "阿树", "星原", "雾川"} {
+	for _, secret := range append(private, a.csrf, a.token, id, "阿树", "星原", "雾川") {
 		if strings.Contains(logs, secret) {
 			t.Fatal("private data in ledger log")
 		}
@@ -27,6 +27,13 @@ func ledgerDiagnostic(t *testing.T, s *site, a browser, id string, r reply, want
 		}
 		wantFields(t, fields, object{"request_id": r.header.Get("X-Request-ID")})
 		wantFields(t, fields, want)
+		for field := range fields {
+			switch field {
+			case "time", "level", "msg", "request_id", "route", "operation", "module", "modules", "step", "steps", "reason", "error_type", "sqlstate", "db_message":
+			default:
+				t.Fatal("unexpected error log field")
+			}
+		}
 		t.Log(line)
 		return
 	}
@@ -38,8 +45,12 @@ func TestLedgerInvalidStoredExpenseFailsWithoutPartialCSVOrDataInLogs(t *testing
 	expense := s.call(t, a, "createExpense", id, personalExpense, 201)
 	key := textField(t, expense.body, "id")
 	// Only this test's isolated schema. The normal API rejects this shape.
-	_, err := s.pool.Exec(t.Context(), `UPDATE tp_expenses SET data=jsonb_set(data,'{description}', '42'::jsonb) WHERE entity_key=$1`, key)
+	var description string
+	err := s.pool.QueryRow(t.Context(), `UPDATE tp_expenses SET data=jsonb_set(data,'{payers,0,amount}', '42'::jsonb) WHERE entity_key=$1 RETURNING data->>'description'`, key).Scan(&description)
 	testdb.Require(t, err)
+	if description != "星原" {
+		t.Fatal("missing private description")
+	}
 	for _, op := range []string{"listExpenses", "getExpense", "exportExpensesCSV"} {
 		path := id
 		if op == "getExpense" {
@@ -52,7 +63,7 @@ func TestLedgerInvalidStoredExpenseFailsWithoutPartialCSVOrDataInLogs(t *testing
 		}
 		ledgerDiagnostic(t, s, a, id, r, object{
 			"modules": []any{"changes", "storage", "expenses"}, "steps": []any{"read book", "evaluate changes", "read expense"}, "reason": "invalid argument",
-		})
+		}, key)
 	}
 }
 

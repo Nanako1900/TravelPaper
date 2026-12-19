@@ -93,7 +93,7 @@ func TestBookingUniquenessRecheckedOnRestoreAndUndo(t *testing.T) {
 	same(t, f.Image.Records[booking.Key].Version, 6)
 }
 
-func TestDeletedTargetsAllowOriginalExpenseEditAndUnlinkButBlockRestore(t *testing.T) {
+func TestDeletedTargetsPermitExistingLinkOnRecoveryButNotReassignment(t *testing.T) {
 	for _, kind := range []string{"item", "booking"} {
 		f := example()
 		r := f.Seed(kind, "", core.Data{"title": "雾川"})
@@ -106,14 +106,14 @@ func TestDeletedTargetsAllowOriginalExpenseEditAndUnlinkButBlockRestore(t *testi
 		same(t, core.Object(edited.Body)[field], r.ID)
 		f.run(t, f.Actor, remove(id, 2))
 		cmd := changes.Command{Name: "restoreTrashEntry", Target: f.Delta.AddTrash[0].ID}
-		f.reject(t, f.Actor, cmd, &core.Error{Code: core.NotFound})
-		r.DeletedAt = nil
-		f.Image.Records[r.Key] = r
-		f.run(t, f.Actor, cmd)
-		r.DeletedAt = &r.UpdatedAt
-		f.Image.Records[r.Key] = r
+		restored := f.run(t, f.Actor, cmd)
+		same(t, core.Object(restored.Body)[field], r.ID)
+		if f.Image.Records[r.Key].DeletedAt == nil {
+			t.Fatal("expense recovery restored the target")
+		}
 		detached := f.run(t, f.Actor, patch(id, 4, core.Data{field: nil}))
 		same(t, core.Object(detached.Body)[field], nil)
+		f.reject(t, f.Actor, patch(id, 5, core.Data{field: r.ID}), &core.Error{Code: core.NotFound})
 	}
 }
 

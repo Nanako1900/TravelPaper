@@ -20,6 +20,27 @@ func wantSuggestion(t *testing.T, row object, from, to string, amount int) {
 	wantMoney(t, row, "amount", "CNY", amount)
 }
 
+func TestLedgerDepartureKeepsDebtWithoutGrantingPaymentRights(t *testing.T) {
+	s, a, id, me := newItinerary(t)
+	b, peer := itineraryPeer(t, s, a, id)
+	first := s.call(t, a, "createExpense", id, ledgerExpense, 201)
+	s.call(t, a, "leaveBook", id, "", 200, "If-Match", `"1"`)
+	body := s.call(t, b, "listBalances", id, "", 200).body
+	balances := rowsOf(t, body, "balances", 2)
+	wantLedgerBalance(t, balances[0], me, 200, 100, 100, 0)
+	wantLedgerBalance(t, balances[1], peer, 0, 100, -100, 0)
+	wantFields(t, body, object{"settled": false, "suggested_payer_member_id": nil})
+	suggestion := rowsOf(t, s.call(t, b, "getSettlement", id, "", 200).body, "transfers", 1)[0]
+	wantSuggestion(t, suggestion, peer, me, 100)
+	wantProblem(t, s.call(t, b, "markTransferSent", id, ledgerTransfer(peer, me, 100), 404), "not_found", nil)
+	wantProblem(t, s.call(t, b, "markTransferSent", id, ledgerTransfer(me, peer, 100), 404), "not_found", nil)
+	wantProblem(t, s.call(t, a, "listBalances", id, "", 404), "not_found", nil)
+	path := id + "/" + textField(t, first.body, "id")
+	edit := s.call(t, b, "patchExpense", path, `{"description":"星原"}`, 200, "If-Match", `"1"`)
+	wantFields(t, edit.body, object{"split": first.body["split"], "payers": first.body["payers"]})
+	wantFields(t, s.call(t, b, "listBalances", id, "", 200).body, body)
+}
+
 func TestLedgerSentTransferReservesAmountUntilPayerCancels(t *testing.T) {
 	s, a, id, me := newItinerary(t)
 	b, peer := itineraryPeer(t, s, a, id)

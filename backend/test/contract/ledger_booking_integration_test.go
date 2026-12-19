@@ -5,6 +5,8 @@ package contract_test
 import (
 	"strings"
 	"testing"
+
+	"github.com/Nanako1900/TravelPaper/backend/internal/testdb"
 )
 
 func TestLedgerBookingAndExpenseAreRecordedAndRevertedTogether(t *testing.T) {
@@ -85,6 +87,37 @@ func TestLedgerBookingLinkTracksDeletionAndRestoration(t *testing.T) {
 	other := add()
 	wantRule(t, s.call(t, b, "restoreTrashEntry", id+"/"+textField(t, second, "id"), "", 422), "already_exists")
 	wantFields(t, current(), object{"expense_id": other.body["id"], "version": 6})
+}
+
+func TestLedgerRecoveryAfterReferencedItemAndBookingWerePurged(t *testing.T) {
+	s, a, id, _ := newItinerary(t)
+	item := textField(t, s.call(t, a, "createItem", id, itineraryItem, 201).body, "id")
+	booking := textField(t, s.call(t, a, "createBooking", id, itineraryBooking, 201).body, "id")
+	in := object{"amount": object{"amount": 300, "currency": "CNY"}, "item_id": item, "booking_id": booking}
+	created := s.call(t, a, "createExpense", id, ledgerInput(t, in), 201)
+	path := id + "/" + textField(t, created.body, "id")
+	s.call(t, a, "deleteItem", id+"/"+item, "", 204, "If-Match", `"1"`)
+	s.call(t, a, "deleteBooking", id+"/"+booking, "", 204, "If-Match", `"2"`)
+	// Advance the age of only the two linked tombstones in the test schema.
+	_, err := s.pool.Exec(t.Context(), `UPDATE tp_entities SET deleted_at=now()-interval '31 days'
+ WHERE book_id=$1 AND deleted_at IS NOT NULL AND kind IN ('item','booking')`, id)
+	testdb.Require(t, err)
+	n, err := s.engine.Purge(t.Context())
+	testdb.Require(t, err)
+	if n != 2 {
+		t.Fatal("expected two expired targets")
+	}
+	s.call(t, a, "deleteExpense", path, "", 204, "If-Match", `"1"`)
+	trash := rowsOf(t, s.call(t, a, "listTrash", id, "", 200).body, "items", 1)[0]
+	restored := s.call(t, a, "restoreTrashEntry", id+"/"+textField(t, trash, "id"), "", 200)
+	wantFields(t, restored.body, object{"amount": created.body["amount"], "version": 3, "item_id": item, "booking_id": booking})
+	wantProblem(t, s.call(t, a, "getItem", id+"/"+item, "", 404), "not_found", nil)
+	rowsOf(t, s.call(t, a, "listBookings", id, "", 200).body, "items", 0)
+	detached := s.call(t, a, "patchExpense", path, `{"item_id":null,"booking_id":null}`, 200, "If-Match", `"3"`)
+	wantFields(t, detached.body, object{"item_id": nil, "booking_id": nil, "version": 4})
+	for field, target := range map[string]string{"item_id": item, "booking_id": booking} {
+		wantProblem(t, s.call(t, a, "patchExpense", path, ledgerInput(t, object{field: target}), 404, "If-Match", `"4"`), "not_found", nil)
+	}
 }
 
 func TestLedgerBudgetCombinesItemRangePerPersonLegAndActualShares(t *testing.T) {
