@@ -112,7 +112,9 @@ func TestCommandShapesRejectReadOnlyFieldsAndEmptyPatch(t *testing.T) {
 		reject(t, f, f.Request(), bad, core.InvalidRequest, "body")
 		reject(t, f, f.Request(), editCommand("patchBooking", r, bad.Input), core.InvalidRequest, "body")
 	}
-	for _, in := range []core.Data{{"record_expense": true}, {"assignee_member_id": f.Actor.MemberID}, {"status": "booked"}, {"free_cancel_until": "2026-12-27"}} {
+	reject(t, f, f.Request(), editCommand("markBookingBooked", r, core.Data{"record_expense": "true"}), core.InvalidRequest, "record_expense")
+	reject(t, f, f.Request(), editCommand("markBookingBooked", r, core.Data{"record_expense": true}), core.RuleViolation, "booking_payment_required")
+	for _, in := range []core.Data{{"expense_id": core.NewID()}, {"assignee_member_id": f.Actor.MemberID}, {"status": "booked"}, {"free_cancel_until": "2026-12-27"}} {
 		reject(t, f, f.Request(), editCommand("markBookingBooked", r, in), core.InvalidRequest, "body")
 	}
 	reject(t, f, f.Request(), editCommand("markBookingBooked", r, core.Data{"confirmation_no": " "}), core.InvalidRequest, "confirmation_no")
