@@ -109,6 +109,14 @@ func (ed *Editor) RestoreRecord(id string, key core.Key, field string) (bool, er
 	if exists && !ed.visible(row) || found && !ed.visible(old) {
 		return false, &core.Error{Code: core.NotFound}
 	}
+	if key.Kind == "attachment" {
+		// Restoring a filing also restores its ownership. Never splice a
+		// private role into a public document or the other way around.
+		if field != "" && field != "role" {
+			return false, core.Invalid("field")
+		}
+		field = ""
+	}
 	present, want := exists && row.DeletedAt == nil, found && old.DeletedAt == nil
 	if !present && !want {
 		return false, nil
@@ -154,6 +162,9 @@ func (ed *Editor) RestoreRecord(id string, key core.Key, field string) (bool, er
 		next.Data[field] = value
 	default:
 		next.Data = maps.Clone(old.Data)
+		if key.Kind == "attachment" {
+			next.PrivateTo = old.PrivateTo
+		}
 		delete(next.Data, "_restored_from")
 		if trash := row.Data.String("_restored_from"); trash != "" {
 			next.Data["_restored_from"] = trash
@@ -197,6 +208,11 @@ func (ed *Editor) recreate(deletion core.Record) {
 // An old manual version can outlive trash. Preserve the previous version
 // sequence so an ancient If-Match cannot edit a restored row.
 func (ed *Editor) previousDeletion(key core.Key) (core.Record, bool) {
+	// Snapshots contain references only. Cleanup releases the object
+	// after the trash deadline, even if a named snapshot survives.
+	if key.Kind == "attachment" {
+		return core.Record{}, false
+	}
 	var last core.Record
 	for _, g := range ed.image.Groups {
 		for _, op := range g.Ops {

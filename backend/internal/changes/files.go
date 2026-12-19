@@ -1,0 +1,110 @@
+package changes
+
+import (
+	"maps"
+
+	"github.com/Nanako1900/TravelPaper/backend/internal/core"
+)
+
+// CreateAttachment adopts an already normalized object. Only this book
+// can reuse it. The random key is never part of the exposed document.
+func (ed *Editor) CreateAttachment(data core.Data, key, privateTo string) (core.Record, error) {
+	digest := data.String("_digest")
+	if !core.ValidID(key) || len(digest) != 64 {
+		return core.Record{}, core.Invalid("file")
+	}
+	d := maps.Clone(data)
+	d["_object"] = ed.objectKey(digest, key)
+	return ed.Create("attachment", "", d, privateTo)
+}
+
+func (ed *Editor) objectKey(digest, fallback string) string {
+	match := func(r core.Record) bool {
+		return r.Kind == "attachment" && r.BookID == ed.BookID && r.Data.String("_digest") == digest && core.ValidID(r.Data.String("_object"))
+	}
+	// Tombstones and unapproved creations also own their file. Other
+	// historical references cannot be used to resurrect a removed object.
+	for _, r := range ed.image.Records {
+		if match(r) {
+			return r.Data.String("_object")
+		}
+	}
+	for _, g := range ed.image.Groups {
+		if g.Status != "held" || g.BookID != ed.BookID {
+			continue
+		}
+		for _, op := range g.Pending {
+			if op.Before == nil && match(op.After) {
+				return op.After.Data.String("_object")
+			}
+		}
+	}
+	return fallback
+}
+
+// FileInbox is the only forward edit that can publish a private attachment.
+// Visibility follows its destination. Payload and uploader stay unchanged.
+func (ed *Editor) FileInbox(id string, version *int64, target core.Data) (core.Record, error) {
+	current, err := ed.Check("attachment", id, version)
+	if err != nil {
+		return core.Record{}, err
+	}
+	if current.Data.String("role") != "inbox" {
+		return core.Record{}, core.Rule("attachment_already_filed")
+	}
+	if current.PrivateTo != ed.Actor.UserID {
+		return core.Record{}, &core.Error{Code: core.NotFound}
+	}
+	kind := target.String("type")
+	dst, ok := ed.Get(kind, target.String("id"))
+	if !isFileTarget(kind) || !ok {
+		return core.Record{}, &core.Error{Code: core.NotFound}
+	}
+	next := current
+	next.Data = maps.Clone(current.Data)
+	next.PrivateTo = dst.PrivateTo
+	next.Data["role"], next.Data["target"], next.Data["visibility"] = "voucher", target, "book"
+	if kind == "expense" {
+		next.Data["role"] = "receipt"
+	}
+	if next.PrivateTo != "" {
+		next.Data["visibility"] = "private"
+	}
+	return ed.record(&current, next, "update")
+}
+
+func isFileTarget(kind string) bool {
+	return kind == "expense" || kind == "booking" || kind == "item"
+}
+
+func (ed *Editor) attached(key core.Key) []core.Record {
+	var rows []core.Record
+	for _, r := range ed.List("attachment") {
+		target := core.Object(r.Data["target"])
+		if target.String("type") == key.Kind && target.String("id") == key.ID {
+			rows = append(rows, r)
+		}
+	}
+	return rows
+}
+
+// Delete dependents before their target so undo restores the target
+// first. A selected cover is a forward reference and is restored last.
+func (ed *Editor) deleteFiles(row core.Record) (core.Record, error) {
+	files := ed.attached(row.Key)
+	if len(files) > 0 && row.Kind == "item" && row.Data["cover_photo_id"] != nil {
+		data := maps.Clone(row.Data)
+		data["cover_photo_id"] = nil
+		updated, err := ed.Update(row, &row.Version, data)
+		if err != nil {
+			return core.Record{}, err
+		}
+		row = updated
+	}
+	for _, r := range files {
+		if err := ed.Delete(r, &r.Version); err != nil {
+			return core.Record{}, err
+		}
+	}
+	return row, nil
+}
