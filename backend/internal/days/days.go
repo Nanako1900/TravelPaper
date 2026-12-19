@@ -102,7 +102,8 @@ func patch(ed *changes.Editor, c changes.Command) (changes.Result, error) {
 		return changes.Result{}, core.Invalid("If-Match")
 	}
 	if *c.Version != day.Version {
-		return changes.Result{}, &core.Error{Code: core.VersionConflict, Current: summary(ed.View, c.Target, ed.List("item"), history.Drift(ed.View, c.Target))}
+		v := ed.Committed()
+		return changes.Result{}, &core.Error{Code: core.VersionConflict, Current: summary(v, c.Target, v.List("item"), history.Drift(v, c.Target))}
 	}
 	if !validFields(c.Input) {
 		return changes.Result{}, core.Invalid("body")
