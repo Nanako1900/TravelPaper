@@ -215,12 +215,14 @@
 |---|---|---|
 | `role` | `inbox` `voucher` `receipt` `photo` | 待整理、凭证、小票、配图 |
 | `mime` `size` `filename` | | |
-| `taken_at` | 时间戳，可空 | |
+| `taken_at` | 时间戳，可空 | 拍的时间。服务端优先读图片自带的拍摄时间，没有时用上传时的 `taken_at` 字段 |
 | `uploaded_by_member_id` | 标识 | |
-| `visibility` | `book` `private` | 待整理和个人花费的小票是 `private` |
-| `target` | 对象，可空 | `{type, id}`，`type`：`expense` `booking` `item` `day` `book` |
-| `photo` | 对象，仅配图 | `source_name`、`source_url`、`origin`（`external` `own` `ai_generated`） |
-| `urls` | 计算 | `content`、`thumb` |
+| `visibility` | 计算：`book` `private` | 待整理和个人花费的小票是 `private`。按现在挂在哪里算：一笔账改成个人花费，它的小票随之变成 `private` |
+| `target` | 对象，可空 | `{type, id}`，`type`：`expense` `booking` `item` `day` `book`。`day` 的 `id` 是日期 `YYYY-MM-DD`，`book` 的 `id` 是书的标识。待整理为 `null` |
+| `photo` | 对象，仅配图 | `source_name`（必填，1–80 字）、`source_url`（`origin` 为 `external` 时必填，只允许 `http`、`https`）、`origin`（`external` `own` `ai_generated`）、`author`（可空，最多 80 字）、`license`（可空，最多 80 字）。网页在图下方的小字里显示类型、来源（有网址时可点）、作者、许可 |
+| `urls` | 计算 | `content`、`thumb`：`/api/v1/books/{book_id}/attachments/{id}/content` 和 `/thumb`，读取都过权限检查 |
+
+谁能看到：待整理里的只有上传的人；挂在个人花费上的只有那笔账的主人；其余同行人都能看到。看不到的，对这个人来说不存在（404，列表、动态、回收站里都没有）。
 
 ## 页面 `Page` 与手记 `Journal`
 
@@ -316,3 +318,7 @@
 | `TrashEntry` | `GET /books/{book_id}/trash` 的每一项 | `entity`（`item` `leg` `booking` `expense` `page` `attachment`）、`id`（这一次删除的标识，恢复时用它）、`entity_id`（那条内容的标识）、`title`（那条内容自己的标题，可空）、`deleted_at`、`expires_at`、`deleted_by_member_id` |
 | `RevertResult` | 撤回的返回 | `change_set`（撤回产生的新改动组）、`results`：每条操作的 `op_id`、`outcome`（`reverted` 或 `skipped`）、`reason`（跳过时为 `changed_since`）。一条都没撤成时 `change_set` 为 `null`，返回也不带 `X-Change-Set` 头 |
 | `HeldResult` | AI 的写入被转为等确认时的 202 返回 | `change_set_id`、`status: "held"` |
+| `InboxList` | `GET /books/{book_id}/inbox` | `{"items": [Attachment], "next_cursor": null}`，只有我自己的、还没归档的（`role` 为 `inbox`），按 `created_at` 新的在前。`BookOverview.counts.inbox` 是它的条数 |
+| `AttachmentUpload` | `POST /books/{book_id}/attachments` 的 `multipart/form-data` 字段 | `file`（必填，文件本身，文件名取自它）；`target_type`（可选，`expense` `booking` `item`）和 `target_id`（有 `target_type` 时必填）；`taken_at`（可选，RFC 3339，客户端知道的拍摄时间）。不带 `target_type` 进待整理，`role` 为 `inbox`；带了直接挂上去，账上是 `receipt`，其余是 `voucher` |
+| `FileAttachment` | `POST …/attachments/{attachment_id}/file` 的请求体 | `{"target": {"type": "expense" \| "booking" \| "item", "id": "…"}}`。返回归档后的 `Attachment` |
+| `PhotoUpload` | `POST /books/{book_id}/photos` 的 `multipart/form-data` 字段 | `file`（必填，只能是图片）；`target_type`（`item` `day` `book`）、`target_id`（`day` 为日期，`book` 为书的标识）；`origin`；`source_name`；`source_url`（`origin` 为 `external` 时必填）；`author`、`license`（可选）。一条内容一张主配图：再传一张就是换掉 |
