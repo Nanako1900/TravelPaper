@@ -10,4 +10,5 @@ export const keys = {
   bookings: (bookId: string) => ['book', bookId, 'bookings'] as const,
   invite: (bookId: string) => ['book', bookId, 'invite'] as const,
   changes: (bookId: string) => ['book', bookId, 'changes'] as const,
+  inviteCover: (token: string) => ['invite', token] as const,
 }
