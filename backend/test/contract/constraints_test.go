@@ -194,3 +194,48 @@ func TestLoginAndCallbackConstrainReturnPaths(t *testing.T) {
 		}
 	}
 }
+
+func TestCompanionAndDisplayNameLimits(t *testing.T) {
+	d := load(t)
+	long := strings.Repeat("🌱", 21)
+	d.check(t, schemas+"User/properties/display_name", long)
+	d.check(t, schemas+"Name", strings.Repeat("🌱", 20))
+	d.reject(t, schemas+"Name", long, "", "maxLength")
+	d.check(t, schemas+"Name", strings.Repeat("🌱", 18)+"·2")
+	names := []any{"阿树", "小禾", "团团"}
+	for i := 1; i <= 8; i++ {
+		names = append(names, "团团"+strings.Repeat("🌱", i))
+	}
+	input := object{"title": "示例之旅", "start_date": "2026-12-28", "end_date": "2027-01-01",
+		"timezone": "Asia/Tokyo", "local_currency": "JPY", "settle_currency": "CNY", "member_names": names}
+	d.check(t, schemas+"CreateBookInput", input)
+	input["member_names"] = append(names, "小禾🌱")
+	d.reject(t, schemas+"CreateBookInput", input, "/member_names", "maxItems")
+	input["member_names"] = names
+	names[1] = names[0]
+	d.reject(t, schemas+"CreateBookInput", input, "/member_names", "uniqueItems")
+}
+
+func TestSessionRetriesHaveNoChangeSetOrCredentialBody(t *testing.T) {
+	d := load(t)
+	for _, path := range []string{"/auth/dev-login", "/auth/logout"} {
+		op := obj(t, obj(t, obj(t, d.root["paths"])[path])["post"])
+		resp := obj(t, op["responses"])
+		success, _ := d.resolve(t, obj(t, resp["204"]), "")
+		headers := obj(t, success["headers"])
+		if success["content"] != nil || headers["Set-Cookie"] == nil || headers["X-Change-Set"] != nil {
+			t.Errorf("%s must set or clear the cookie without a response body or change set", path)
+		}
+		for status, code := range map[string]string{"401": "unauthenticated", "422": "rule_violation"} {
+			r, _ := d.resolve(t, obj(t, resp[status]), "")
+			example := obj(t, mediaType(t, r)["example"])
+			problem := obj(t, example["error"])
+			if problem["code"] != code {
+				t.Errorf("%s %s code = %v, want %s", path, status, problem["code"], code)
+			}
+			if status == "422" && obj(t, problem["details"])["rule"] != "idempotency_key_reused" {
+				t.Errorf("%s must explain the mismatched idempotency key", path)
+			}
+		}
+	}
+}

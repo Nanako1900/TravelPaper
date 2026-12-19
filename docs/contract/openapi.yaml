@@ -11,6 +11,7 @@ info:
     涉及旅书的请求先验证当前同行人和连接范围，再校验关联对象属于同一本书。邀请封面和接受邀请按有效邀请校验。只返回调用者可见的内容。
 
     时间按旅书所在地解释，时间戳使用 UTC。字符串长度按 Unicode 码点计，没有值时用 null。只读属性标记 readOnly，写入以请求模型为准。
+    开书和无 member_id 加入使用相同的自动命名规则。取去掉两端空白的账号显示名前 20 个码点。与当前同行人或待认领名字重复时，追加从 ·2 起最小的可用数字后缀，必要时缩短前缀以保持 20 个码点以内。账号名不变，重名不会自动认领。
     PATCH 的两种媒体类型都按 JSON Merge Patch 处理。省略属性保留原值，null 只清空可空属性，数组整体替换，合并结果重新校验。
     列表使用 cursor 和 limit。下一页用原筛选条件和返回的 next_cursor 请求，null 表示结束。
 
@@ -167,7 +168,7 @@ paths:
       tags: [登录与我]
       operationId: logout
       summary: 注销当前网页会话
-      description: '只注销会话，不操作旅书，不产生改动组。409 book_archived 是公共写入错误的预留项。'
+      description: '只注销会话，不操作旅书，不产生改动组。409 book_archived 是公共写入错误的预留项。24 小时内只有同键、同一原会话及原 CSRF 校验均匹配的重试可重复返回 204 并清除 cookie。缺少原会话凭据返回 401。'
       security: [{ Session: [], Csrf: [] }]
       parameters:
         - { $ref: '#/components/parameters/Csrf' }
@@ -199,7 +200,7 @@ paths:
       tags: [登录与我]
       operationId: devLogin
       summary: 使用开发模式登录
-      description: '仅限 AUTH_MODE=dev 的本地实例，其余环境返回 404。当前尚无会话，免交 X-TP-CSRF。只创建会话，不产生改动组，409 book_archived 为预留项。'
+      description: '仅限 AUTH_MODE=dev 的本地实例，其余环境返回 404。此接口免交 X-TP-CSRF。只创建会话，不产生改动组，409 book_archived 为预留项。24 小时内同键同名重试仅在携带首次创建且仍有效的会话时重用该会话。缺少原会话凭据返回 401，应使用新键重新登录。幂等键不能用于领回 cookie。'
       security: []
       parameters: [{ $ref: '#/components/parameters/IdempotencyKey' }]
       requestBody:
@@ -3850,7 +3851,7 @@ components:
       name: Idempotency-Key
       in: header
       required: false
-      description: '24 小时内，同一行动者以同键重发相同请求可取回首次结果。替换目标、请求体、版本或分组返回 422 idempotency_key_reused。'
+      description: '24 小时内，同一行动者仍有访问权时，以同键重发相同请求可取回首次结果。替换目标、请求体、版本或分组返回 422 idempotency_key_reused。会话操作还需证明持有原会话。'
       schema: { type: string, minLength: 1, maxLength: 128, pattern: '^[!-~]+$' }
       example: sample-trip-001
     IfMatch:
@@ -3892,7 +3893,7 @@ components:
       schema: { $ref: '#/components/schemas/Id' }
       example: '0195f000-0000-7000-8000-000000000506'
     SessionCookie:
-      description: '设置新的会话 cookie。示例值仅作占位。'
+      description: '设置会话 cookie。已验证的开发登录重试沿用当前会话。示例值仅作占位。'
       required: true
       schema: { type: string, minLength: 1, maxLength: 4096 }
       example: 'tp_session=example; Path=/; HttpOnly; Secure; SameSite=Lax'
