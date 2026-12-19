@@ -22,6 +22,7 @@ import (
 	"github.com/Nanako1900/TravelPaper/backend/internal/session"
 	"github.com/Nanako1900/TravelPaper/backend/internal/store"
 	"github.com/Nanako1900/TravelPaper/backend/internal/web"
+	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 func main() {
@@ -37,12 +38,16 @@ func processLogger(out io.Writer, level slog.Level, get func(string) string) *sl
 }
 
 func run(ctx context.Context, args []string, get func(string) string, out io.Writer) int {
+	if len(args) == 1 && args[0] == "healthcheck" {
+		return healthcheck(ctx, get("LISTEN_ADDR"))
+	}
 	logger := processLogger(out, slog.LevelInfo, get)
 	seed := len(args) == 1 && args[0] == "seed"
 	manual := len(args) == 1 && args[0] == "cleanup"
-	if len(args) != 0 && !seed && !manual {
+	deploy := len(args) == 1 && args[0] == "deploy"
+	if len(args) != 0 && !seed && !manual && !deploy {
 		if len(args) != 2 || args[0] != "migrate" || (args[1] != "up" && args[1] != "down") {
-			logger.Error("usage: travelpaper [migrate up|down|seed|cleanup]")
+			logger.Error("usage: travelpaper [migrate up|down|seed|cleanup|deploy|healthcheck]")
 			return 2
 		}
 		return migrate(ctx, get("DATABASE_URL"), args[1], logger)
@@ -98,6 +103,11 @@ func run(ctx context.Context, args []string, get func(string) string, out io.Wri
 	srv, err := server.New(cfg.ListenAddr, cfg.StaticDir, logger, pool, api.Register)
 	if err != nil {
 		diagnostic.Failure(logger, "configure HTTP server", err)
+		return 1
+	}
+	// The image opts in explicitly. Validate the entire runtime environment
+	// first, then commit the schema before serving traffic or starting cleanup.
+	if deploy && applyMigrations(ctx, pool, "up", logger) != 0 {
 		return 1
 	}
 	var lc net.ListenConfig
@@ -169,6 +179,12 @@ func migrate(ctx context.Context, dsn, direction string, logger *slog.Logger) in
 		return 1
 	}
 	defer pool.Close()
+	return applyMigrations(ctx, pool, direction, logger)
+}
+
+func applyMigrations(ctx context.Context, pool *pgxpool.Pool, direction string, logger *slog.Logger) int {
+	ctx, cancel := context.WithTimeout(ctx, time.Minute)
+	defer cancel()
 	versions, err := store.MigrateVersions(ctx, pool, direction)
 	if err != nil {
 		diagnostic.Failure(logger, "migrate "+direction, err)
