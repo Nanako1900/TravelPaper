@@ -1,0 +1,91 @@
+openapi: 3.1.2
+info:
+  title: TravelPaper
+  version: 0.1.0
+  description: B0 implements liveness and readiness. Business operations are contracts for later milestones.
+servers:
+  - url: /
+paths:
+  /api/v1/healthz:
+    get:
+      operationId: healthz
+      summary: Check that the process is alive
+      security: []
+      responses:
+        '200':
+          $ref: '#/components/responses/Healthy'
+        '500':
+          $ref: '#/components/responses/Internal'
+  /api/v1/readyz:
+    get:
+      operationId: readyz
+      summary: Check PostgreSQL connectivity
+      security: []
+      responses:
+        '200':
+          $ref: '#/components/responses/Healthy'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+        '500':
+          $ref: '#/components/responses/Internal'
+components:
+  headers:
+    RequestID:
+      description: Server-generated identifier shared by the response and its log records.
+      required: true
+      schema: { type: string, pattern: '^[0-9a-f]{32}$', minLength: 32, maxLength: 32 }
+      example: '0195f000000070008000000000000001'
+  responses:
+    Healthy:
+      description: Probe succeeded.
+      headers:
+        X-Request-ID: { $ref: '#/components/headers/RequestID' }
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [status]
+            additionalProperties: false
+            properties:
+              status: { type: string, const: ok, readOnly: true }
+          example: { status: ok }
+    Unavailable:
+      description: Database unavailable.
+      headers:
+        X-Request-ID: { $ref: '#/components/headers/RequestID' }
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [error]
+            additionalProperties: false
+            properties:
+              error:
+                type: object
+                required: [code, message, details]
+                additionalProperties: false
+                properties:
+                  code: { type: string, const: internal, readOnly: true }
+                  message: { type: string, const: service unavailable, readOnly: true }
+                  details: { type: object, additionalProperties: false, readOnly: true }
+          example: { error: { code: internal, message: service unavailable, details: {} } }
+    Internal:
+      description: Unexpected failure.
+      headers:
+        X-Request-ID: { $ref: '#/components/headers/RequestID' }
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [error]
+            additionalProperties: false
+            properties:
+              error:
+                type: object
+                required: [code, message, details]
+                additionalProperties: false
+                properties:
+                  code: { type: string, const: internal, readOnly: true }
+                  message: { type: string, const: internal error, readOnly: true }
+                  details: { type: object, additionalProperties: false, readOnly: true }
+          example: { error: { code: internal, message: internal error, details: {} } }
