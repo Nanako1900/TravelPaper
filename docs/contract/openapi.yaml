@@ -3318,7 +3318,7 @@ paths:
       tags: [旅书与分享]
       operationId: getPublicBook
       summary: 匿名读取服务端按分享设置过滤后的旅书
-      description: '忽略登录凭证。未开启、过期、已轮换、缺少指定定稿或找不到书时统一返回 404。匿名入口单独限流。所有响应均禁止索引和缓存，禁止发送来源地址。只按白名单返回当前或定稿内容，不返回原文页、手记、订单、个人花费和未选中的配图。'
+      description: '忽略登录凭证。未开启、过期、已轮换、缺少指定定稿或找不到书时统一返回 404。按直连 IPv4 地址或 IPv6 /64 前缀单独限流，每进程每秒补充 1 次，最多积累 60 次，查询令牌之前扣减。所有响应均禁止索引和缓存，禁止发送来源地址。只按白名单返回当前或定稿内容，不返回原文页、手记、订单、个人花费和未选中的配图。'
       x-milestone: 5
       security: []
       responses:
@@ -3345,7 +3345,7 @@ paths:
       tags: [旅书与分享]
       operationId: getPublicPhoto
       summary: 读取当前公开旅书中的一张配图
-      description: '忽略登录凭证。未开启、过期、已轮换、缺少指定定稿或找不到书时统一返回 404。匿名入口单独限流。所有响应均禁止索引和缓存，禁止发送来源地址。只允许读取当前公开视图列出的配图。原图必须仍然可见且目标相符。'
+      description: '忽略登录凭证。未开启、过期、已轮换、缺少指定定稿或找不到书时统一返回 404。配图按直连 IPv4 地址或 IPv6 /64 前缀单独限流，每进程每秒补充 3 次，最多积累 180 次，查询令牌之前扣减。所有响应均禁止索引和缓存，禁止发送来源地址。只允许读取当前公开视图列出的配图。原图必须仍然可见且目标相符。'
       x-milestone: 5
       security: []
       responses:
@@ -7259,7 +7259,7 @@ components:
         total: {$ref: '#/components/schemas/Money'}
         per_person: {$ref: '#/components/schemas/Money'}
         by_category: {type: array, minItems: 0, maxItems: 6, items: {$ref: '#/components/schemas/PublicSpendingCategory'}}
-      description: '共同花费汇总，按结算货币计。人均金额按同行人人数向下取整，不公开单笔账目。'
+      description: '共同花费汇总，按结算货币计。人均金额按活跃同行人人数向下取整，不公开单笔账目。没有活跃同行人、实际花费或已到账退税缺少换算汇率、汇总金额超出安全整数范围时，spending 为 null。'
     PublicSpendingCategory:
       type: object
       required: [category, actual]
@@ -7275,7 +7275,7 @@ components:
         pending_customs: {$ref: '#/components/schemas/Money'}
         customs_confirmed: {$ref: '#/components/schemas/Money'}
         refunded: {$ref: '#/components/schemas/Money'}
-      description: '仅共同花费的退税汇总，不公开护照分组和账目明细。'
+      description: '仅汇总当地货币的共同退税，未到账计预计金额，到账计实际金额，失败不计。不依赖结算汇率或人数，不公开护照分组和账目明细。'
     Page:
       allOf:
         - {$ref: '#/components/schemas/Versioned'}

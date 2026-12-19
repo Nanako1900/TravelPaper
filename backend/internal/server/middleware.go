@@ -48,6 +48,7 @@ type statusWriter struct {
 	http.ResponseWriter
 	requestID string
 	status    int
+	shared    bool
 }
 
 func (w *statusWriter) Unwrap() http.ResponseWriter { return w.ResponseWriter }
@@ -62,6 +63,13 @@ func (w *statusWriter) WriteHeader(status int) {
 			}
 		}
 		header.Set(requestIDHeader, w.requestID)
+		// Enforce the policy at commit time, including failed methods,
+		// pre-handler errors, SPA fallbacks and raw photo responses.
+		if w.shared {
+			header.Set("X-Robots-Tag", "noindex")
+			header.Set("Cache-Control", "no-store")
+			header.Set("Referrer-Policy", "no-referrer")
+		}
 		if status >= 200 || status == http.StatusSwitchingProtocols {
 			w.status = status
 		}
@@ -113,7 +121,8 @@ func serve(logger *slog.Logger, mux *http.ServeMux) http.HandlerFunc {
 		log := logger.With("request_id", requestID, "route", pattern)
 		r = r.WithContext(context.WithValue(r.Context(), loggerKey{}, log))
 		r = r.WithContext(context.WithValue(r.Context(), cookieKey{}, w.Header()))
-		sw := &statusWriter{ResponseWriter: w, requestID: requestID}
+		shared := strings.HasPrefix(r.URL.Path, "/s/") || strings.HasPrefix(r.URL.Path, "/api/v1/public/")
+		sw := &statusWriter{ResponseWriter: w, requestID: requestID, shared: shared}
 
 		defer func() {
 			abort := false
