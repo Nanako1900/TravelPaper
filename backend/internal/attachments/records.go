@@ -64,7 +64,7 @@ func create(ed *changes.Editor, c changes.Command) (changes.Result, error) {
 			d[k] = nil
 		}
 	}
-	row, err := ed.CreateAttachment(d, c.ObjectKey, owner)
+	row, err := ed.CreateAttachment(d, c, owner)
 	if err != nil {
 		return changes.Result{}, err
 	}

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"image"
 	"image/png"
+	"io"
 	"io/fs"
 	"reflect"
 	"slices"
@@ -28,7 +29,8 @@ type repository struct {
 	data                        map[string][]byte
 	logs                        bytes.Buffer
 	stageErr, putErr, finishErr error
-	afterPut                    func()
+	getErr                      error
+	afterPut, afterGet          func()
 }
 
 func fakeService() (*Service, *repository) {
@@ -67,9 +69,15 @@ func (r *repository) Put(ctx context.Context, key string, data []byte) error {
 
 func (r *repository) Get(_ context.Context, key string) ([]byte, error) {
 	r.events = append(r.events, "get")
+	if r.getErr != nil {
+		return nil, r.getErr
+	}
 	raw, ok := r.data[key]
 	if !ok {
 		return nil, fs.ErrNotExist
+	}
+	if r.afterGet != nil {
+		r.afterGet()
 	}
 	return slices.Clone(raw), nil
 }
@@ -142,12 +150,12 @@ func TestUploadDedupRetryAndReleaseVerifyOnlyStoredRepresentations(t *testing.T)
 		t.Fatal(info)
 	}
 	repeated, err := s.Upload(t.Context(), q, false, reader(in))
-	if err != nil || first.GroupID != repeated.GroupID || core.Object(repeated.Body).String("id") != id {
+	if err != nil || first.GroupID != repeated.GroupID || core.Object(repeated.Body).String("id") != id || len(r.events) != 3 {
 		t.Fatal("non-idempotent upload", err)
 	}
 	in.Filename = "星原.png"
 	second, err := s.Upload(t.Context(), r.f.Request(), false, reader(in))
-	if err != nil || core.Object(second.Body).String("id") == id || len(r.data) != 1 || len(r.reserved) != 0 || !slices.Equal(r.events[3:], []string{"stage", "put", "finish", "delete", "stage", "put", "finish", "delete"}) {
+	if err != nil || core.Object(second.Body).String("id") == id || len(r.data) != 1 || len(r.reserved) != 0 || !slices.Equal(r.events[3:], []string{"get"}) {
 		t.Fatal("duplicate storage", err, r.events)
 	}
 	got, file, err := s.Load(t.Context(), q.Actor, q.BookID, id)
@@ -403,5 +411,102 @@ func TestHeldUploadKeepsObjectPrivateUntilConfirmed(t *testing.T) {
 	d, file, err := s.Load(t.Context(), q.Actor, q.BookID, pending.ID)
 	if err != nil || d["id"] != pending.ID || file.MIME != "image/png" || len(file.Pages) != 1 {
 		t.Fatal(err, d)
+	}
+}
+
+func TestArchivePermitsKeyedReplayWithoutAccessToStorage(t *testing.T) {
+	s, r := fakeService()
+	req := r.f.Request()
+	req.IdempotencyKey = "camera"
+	in := picture(t)
+	first, err := s.Upload(t.Context(), req, false, reader(in))
+	if err != nil || first.Status != 201 {
+		t.Fatal(err, first)
+	}
+	r.f.Image.Records[core.Key{Kind: "book", ID: r.f.BookID}].Data["archived"] = true
+	r.events = nil
+	r.stageErr, r.getErr = fs.ErrPermission, fs.ErrPermission
+	got, err := s.Upload(t.Context(), req, false, reader(in))
+	if err != nil || got.GroupID != first.GroupID || got.Status != 201 || core.Object(got.Body).String("id") != core.Object(first.Body).String("id") {
+		t.Fatal("replay failed", err)
+	}
+	req.IdempotencyKey = "different"
+	_, err = s.Upload(t.Context(), req, false, reader(in))
+	fail(t, err, &core.Error{Code: core.BookArchived})
+	req.IdempotencyKey = ""
+	_, err = s.Upload(t.Context(), req, false, func() (Upload, error) { t.Fatal("read archived book body"); return Upload{}, nil })
+	fail(t, err, &core.Error{Code: core.BookArchived})
+	req.IdempotencyKey = "camera"
+	delete(r.f.Image.Records, core.Key{Kind: "member", ID: req.Actor.MemberID})
+	_, err = s.Upload(t.Context(), req, false, func() (Upload, error) { t.Fatal("read after membership ended"); return Upload{}, nil })
+	fail(t, err, missing())
+	if len(r.events) != 0 || len(r.f.Image.Groups) != 1 {
+		t.Fatal("storage or change group touched during replay", r.events)
+	}
+}
+
+func TestDuplicateRechecksReferenceAndMembershipAfterReading(t *testing.T) {
+	for _, lost := range []string{"reference", "membership"} {
+		s, r := fakeService()
+		req := r.f.Request()
+		in := picture(t)
+		orig, err := s.Upload(t.Context(), req, false, reader(in))
+		if err != nil {
+			t.Fatal(err)
+		}
+		key := core.Key{Kind: "attachment", ID: core.Object(orig.Body).String("id")}
+		old := r.f.Image.Records[key].Data.String("_object")
+		r.events = nil
+		r.afterGet = func() {
+			if lost == "membership" {
+				delete(r.f.Image.Records, core.Key{Kind: "member", ID: req.Actor.MemberID})
+				return
+			}
+			delete(r.f.Image.Records, key)
+			delete(r.data, old)
+		}
+		next, err := s.Upload(t.Context(), req, false, reader(in))
+		if lost == "membership" {
+			fail(t, err, missing())
+			if len(r.f.Image.Groups) != 1 || !slices.Equal(r.events, []string{"get"}) {
+				t.Fatal("permission loss wrote a file", r.events)
+			}
+			continue
+		}
+		key.ID = core.Object(next.Body).String("id")
+		now := r.f.Image.Records[key].Data.String("_object")
+		if err != nil || next.Status != 201 || now == old || len(r.data[now]) == 0 || !slices.Equal(r.events, []string{"get", "stage", "put", "finish"}) {
+			t.Fatal("adopted lost reference", err, r.events)
+		}
+	}
+}
+
+func TestDuplicateSkipsOnlyDamagedObjectsAndLogsWithoutKeys(t *testing.T) {
+	for _, fault := range []error{fs.ErrNotExist, fs.ErrInvalid, io.ErrUnexpectedEOF, fs.ErrPermission} {
+		s, r := fakeService()
+		req := r.f.Request()
+		in := picture(t)
+		orig, err := s.Upload(t.Context(), req, false, reader(in))
+		if err != nil {
+			t.Fatal(err)
+		}
+		id := core.Object(orig.Body).String("id")
+		old := r.f.Image.Records[core.Key{Kind: "attachment", ID: id}].Data.String("_object")
+		r.events = nil
+		r.getErr = &fs.PathError{Op: "read", Path: old, Err: fault}
+		next, err := s.Upload(t.Context(), req, false, reader(in))
+		if errors.Is(fault, fs.ErrPermission) {
+			if !errors.Is(err, fs.ErrPermission) || len(r.f.Image.Groups) != 1 || !slices.Equal(r.events, []string{"get"}) {
+				t.Fatal(err, r.events)
+			}
+			continue
+		}
+		log := r.logs.String()
+		if err != nil || next.Status != 201 || !slices.Equal(r.events, []string{"get", "stage", "put", "finish"}) || len(r.data) != 2 {
+			t.Fatal("did not preserve healthy copy", fault, err, r.events)
+		}
+		if !strings.Contains(log, `"step":"verify duplicate"`) || strings.Contains(log, old) || strings.Contains(log, id) || strings.Contains(log, in.Filename) {
+			t.Fatal("unexpected duplicate log")
+		}
 	}
 }

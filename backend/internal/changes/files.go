@@ -41,40 +41,66 @@ func (ed *Editor) ClearPrimary(key core.Key) (bool, error) {
 	return err == nil, err
 }
 
-// CreateAttachment adopts an already normalized object. Only this book
-// can reuse it. The random key is never part of the exposed document.
-func (ed *Editor) CreateAttachment(data core.Data, key, privateTo string) (core.Record, error) {
+// NeedObject aborts the transaction before a write. The upload service can
+// then verify a duplicate or store new bytes without holding the book lock.
+type NeedObject struct{ Key string }
+
+func (*NeedObject) Error() string { return "file object needs verification" }
+
+// CreateAttachment adopts an already normalized object. Every retry
+// rechecks that this book still has a reference to the candidate.
+func (ed *Editor) CreateAttachment(data core.Data, upload Command, privateTo string) (core.Record, error) {
 	digest := data.String("_digest")
-	if !core.ValidID(key) || len(digest) != 64 {
+	if !core.ValidID(upload.ObjectKey) || len(digest) != 64 {
 		return core.Record{}, core.Invalid("file")
 	}
+	key := ed.objectKey(digest, upload)
+	if !upload.ObjectChecks[key] {
+		return core.Record{}, &NeedObject{Key: key}
+	}
 	d := maps.Clone(data)
-	d["_object"] = ed.objectKey(digest, key)
+	d["_object"] = key
 	return ed.Create("attachment", "", d, privateTo)
 }
 
-func (ed *Editor) objectKey(digest, fallback string) string {
-	match := func(r core.Record) bool {
-		return r.Kind == "attachment" && r.BookID == ed.BookID && r.Data.String("_digest") == digest && core.ValidID(r.Data.String("_object"))
+const maxObjectChecks = 4
+
+func (ed *Editor) objectKey(digest string, upload Command) string {
+	var verified, candidate string
+	consider := func(r core.Record) {
+		if r.Kind != "attachment" || r.BookID != ed.BookID || r.Data.String("_digest") != digest {
+			return
+		}
+		key := r.Data.String("_object")
+		if !core.ValidID(key) {
+			return
+		}
+		// Prefer a verified duplicate. Otherwise check the newest UUIDv7
+		// first. Bound the number of external reads even after disk loss.
+		if usable, checked := upload.ObjectChecks[key]; checked {
+			if usable {
+				verified = max(verified, key)
+			}
+		} else if len(upload.ObjectChecks) < maxObjectChecks {
+			candidate = max(candidate, key)
+		}
 	}
 	// Tombstones and unapproved creations also own their file. Other
 	// historical references cannot be used to resurrect a removed object.
 	for _, r := range ed.image.Records {
-		if match(r) {
-			return r.Data.String("_object")
-		}
+		consider(r)
 	}
 	for _, g := range ed.image.Groups {
 		if g.Status != "held" || g.BookID != ed.BookID {
 			continue
 		}
 		for _, op := range g.Pending {
-			if op.Before == nil && match(op.After) {
-				return op.After.Data.String("_object")
+			if op.Before == nil {
+				consider(op.After)
 			}
 		}
 	}
-	return fallback
+	return cmp.Or(verified, candidate, upload.ObjectKey)
 }
 
 // FileInbox is the only forward edit that can publish a private attachment.

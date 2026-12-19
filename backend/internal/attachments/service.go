@@ -1,8 +1,10 @@
 package attachments
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"io"
 	"io/fs"
 	"log/slog"
 	"net/http"
@@ -36,6 +38,11 @@ func New(e *changes.Engine, store object.Store, log *slog.Logger) *Service {
 func (s *Service) authorize(ctx context.Context, req changes.Request, in *Upload) error {
 	return s.engine.Read(ctx, req.Actor, req.BookID, func(v *changes.View) error {
 		access := core.Access{BookID: v.BookID, Write: true, Archived: v.Book().Data.Bool("archived")}
+		// A keyed web retry may just read its original response. Execute
+		// compares the normalized request under lock before any object I/O.
+		if req.Actor.Via == core.Web && req.IdempotencyKey != "" {
+			access.Write = false
+		}
 		if _, err := core.Authorize(v.Actor, access, v.List("member")); err != nil {
 			return err
 		}
@@ -98,18 +105,54 @@ func (s *Service) Upload(ctx context.Context, req changes.Request, photo bool, r
 	}
 	cmd.ObjectKey = core.NewID()
 	cmd.Input["mime"], cmd.Input["size"], cmd.Input["_digest"] = f.MIME, len(f.Content), digest
-	if err = s.registry.Stage(ctx, req.BookID, cmd.ObjectKey, digest, time.Now().UTC()); err != nil {
-		return changes.Result{}, diagnostic.At("attachments", "reserve upload", err)
+	cmd.ObjectChecks = make(map[string]bool)
+	for {
+		result, err := s.engine.Execute(ctx, req, cmd)
+		var need *changes.NeedObject
+		if !errors.As(err, &need) {
+			return result, diagnostic.At("attachments", "commit upload", err)
+		}
+		if need.Key != cmd.ObjectKey {
+			ok, verifyErr := s.matches(ctx, need.Key, raw)
+			if verifyErr != nil {
+				return changes.Result{}, verifyErr
+			}
+			cmd.ObjectChecks[need.Key] = ok
+			continue
+		}
+		if err = s.registry.Stage(ctx, req.BookID, cmd.ObjectKey, digest, time.Now().UTC()); err != nil {
+			return changes.Result{}, diagnostic.At("attachments", "reserve upload", err)
+		}
+		defer s.finish(ctx, cmd.ObjectKey)
+		put, cancel := context.WithTimeout(ctx, 30*time.Second)
+		err = s.store.Put(put, cmd.ObjectKey, raw)
+		cancel()
+		if err != nil {
+			return changes.Result{}, diagnostic.At("attachments", "store upload", err)
+		}
+		cmd.ObjectChecks[cmd.ObjectKey] = true
 	}
-	defer s.finish(ctx, cmd.ObjectKey)
-	put, cancel := context.WithTimeout(ctx, 30*time.Second)
-	err = s.store.Put(put, cmd.ObjectKey, raw)
-	cancel()
-	if err != nil {
-		return changes.Result{}, diagnostic.At("attachments", "store upload", err)
+}
+
+// Never infer that the bytes survived from a matching database digest.
+// An older immutable object may be missing or damaged. Keep its references
+// untouched and adopt a separate healthy object for the new upload.
+func (s *Service) matches(ctx context.Context, key string, raw []byte) (bool, error) {
+	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+	existing, err := s.store.Get(ctx, key)
+	if err == nil {
+		if bytes.Equal(existing, raw) {
+			return true, nil
+		}
+		err = fs.ErrInvalid
 	}
-	result, err := s.engine.Execute(ctx, req, cmd)
-	return result, diagnostic.At("attachments", "commit upload", err)
+	cause := diagnostic.At("attachments", "verify duplicate", err)
+	if !errors.Is(err, fs.ErrNotExist) && !errors.Is(err, fs.ErrInvalid) && !errors.Is(err, io.ErrUnexpectedEOF) {
+		return false, cause
+	}
+	diagnostic.Failure(s.log, "skip damaged duplicate", cause)
+	return false, nil
 }
 
 func (s *Service) process(ctx context.Context, req changes.Request, photo bool, in Upload) (object.File, error) {

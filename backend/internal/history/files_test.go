@@ -25,7 +25,8 @@ func target(kind, key string) core.Data {
 }
 
 func upload(dst core.Data, photo bool) changes.Command {
-	cmd := changes.Command{Name: "uploadAttachment", ObjectKey: core.NewID(), Input: core.Data{
+	const key = "0195f000-0000-7000-8000-000000000502"
+	cmd := changes.Command{Name: "uploadAttachment", ObjectKey: key, ObjectChecks: map[string]bool{key: true}, Input: core.Data{
 		"filename": "雾川.jpg", "size": 1, "mime": "image/jpeg", "_digest": strings.Repeat("2", 64),
 	}}
 	if dst != nil {

@@ -1,6 +1,8 @@
 package changes_test
 
 import (
+	"errors"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -35,7 +37,7 @@ func fileFixture() (*testkit.Fixture, changes.Request) {
 	f, ai := aiFixture()
 	fixtureVersions(f)
 	f.Engine.Register("newFile", changes.Policy{History: true}, func(ed *changes.Editor, c changes.Command) (changes.Result, error) {
-		r, err := ed.CreateAttachment(c.Input, c.ObjectKey, ed.Actor.UserID)
+		r, err := ed.CreateAttachment(c.Input, c, ed.Actor.UserID)
 		return changes.Result{Body: ed.Render(r), Status: 201}, err
 	})
 	f.Engine.Register("fileInbox", changes.Policy{}, func(ed *changes.Editor, c changes.Command) (changes.Result, error) {
@@ -57,7 +59,40 @@ func fileFixture() (*testkit.Fixture, changes.Request) {
 }
 
 func newFile() changes.Command {
-	return changes.Command{Name: "newFile", ObjectKey: core.NewID(), Input: core.Data{"role": "inbox", "visibility": "private", "target": nil, "filename": "雾川.png", "_digest": strings.Repeat("3", 64)}}
+	key := core.NewID()
+	return changes.Command{Name: "newFile", ObjectKey: key, ObjectChecks: map[string]bool{key: true}, Input: core.Data{"role": "inbox", "visibility": "private", "target": nil, "filename": "雾川.png", "_digest": strings.Repeat("3", 64)}}
+}
+
+func TestOnlyVerifiedObjectsAreAdoptedAndRetriesBoundDuplicateReads(t *testing.T) {
+	f, _ := fileFixture()
+	cmd := newFile()
+	cmd.ObjectChecks = nil
+	need := func(want string) {
+		t.Helper()
+		_, err := f.Engine.Execute(t.Context(), f.Request(), cmd)
+		n, ok := errors.AsType[*changes.NeedObject](err)
+		if !ok || n.Key != want || n.Error() != "file object needs verification" || len(f.Image.Groups) != 0 {
+			t.Fatalf("expected verification before committing, got %v", err)
+		}
+	}
+	need(cmd.ObjectKey)
+	keys := []string{}
+	for range 6 {
+		key := core.NewID()
+		keys = append(keys, key)
+		f.Seed("attachment", "", core.Data{"_object": key, "_digest": cmd.Input["_digest"]})
+	}
+	slices.Sort(keys)
+	cmd.ObjectChecks = map[string]bool{}
+	for i := 5; i >= 2; i-- {
+		need(keys[i])
+		cmd.ObjectChecks[keys[i]] = false
+	}
+	need(cmd.ObjectKey)
+	cmd.ObjectChecks[cmd.ObjectKey] = true
+	if r := addFile(t, f, cmd); r.Data.String("_object") != cmd.ObjectKey {
+		t.Fatal("adopted damaged duplicate")
+	}
 }
 
 func addFile(t *testing.T, f *testkit.Fixture, c changes.Command) core.Record {
@@ -86,7 +121,9 @@ func TestUploadRetryUsesDigestAndDedupSurvivesTrash(t *testing.T) {
 	_ = expect(t, err, core.RuleViolation, "idempotency_key_reused")
 	v := int64(1)
 	success(t, f, f.Request(), changes.Command{Name: "removeFile", Target: id, Version: &v})
-	next := addFile(t, f, newFile())
+	verified := newFile()
+	verified.ObjectChecks[c.ObjectKey] = true
+	next := addFile(t, f, verified)
 	if next.ID == id || next.Data.String("_object") != c.ObjectKey {
 		t.Fatal("tombstone no longer holds shared content")
 	}
@@ -114,6 +151,7 @@ func TestOnlyPendingNewUploadsOwnObjects(t *testing.T) {
 			success(t, f, f.Request(), changes.Command{Name: "discardChangeSet", Target: group})
 		}
 		next := newFile()
+		next.ObjectChecks[first.ObjectKey] = true
 		want := first.ObjectKey
 		if discard {
 			want = next.ObjectKey

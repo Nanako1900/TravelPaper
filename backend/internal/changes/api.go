@@ -18,6 +18,9 @@ type Command struct {
 	// ObjectKey identifies a one-use upload. Only the stable content
 	// digest in Input participates in idempotency, never the random key.
 	ObjectKey string `json:"-"`
+	// ObjectChecks belongs to a single upload. Each entry records whether
+	// this process has stored or verified those bytes outside the transaction.
+	ObjectChecks map[string]bool `json:"-"`
 }
 
 // Request binds a command to the authenticated endpoint and its book.
