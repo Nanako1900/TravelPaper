@@ -159,6 +159,12 @@ func safeMethod(method string) string {
 }
 
 func (l Limits) apply(w http.ResponseWriter, r *http.Request) error {
+	if l.ReadTimeout > 0 {
+		err := http.NewResponseController(w).SetReadDeadline(time.Now().Add(l.ReadTimeout))
+		if err != nil && !errors.Is(err, http.ErrNotSupported) {
+			return diagnostic.At("server", "set read deadline", err)
+		}
+	}
 	if l.WriteTimeout != 0 {
 		var deadline time.Time
 		if l.WriteTimeout > 0 {
@@ -174,10 +180,10 @@ func (l Limits) apply(w http.ResponseWriter, r *http.Request) error {
 	if l.MaxBody == 0 {
 		l.MaxBody = maxBody
 	}
-	return limitBody(w, r, l.MaxBody)
+	return limitBody(w, r, l.MaxBody, l.StreamBody)
 }
 
-func limitBody(w http.ResponseWriter, r *http.Request, limit int64) error {
+func limitBody(w http.ResponseWriter, r *http.Request, limit int64, stream bool) error {
 	if r.ContentLength > limit {
 		return errTooLarge
 	}
@@ -185,7 +191,7 @@ func limitBody(w http.ResponseWriter, r *http.Request, limit int64) error {
 		return nil
 	}
 	r.Body = http.MaxBytesReader(w, r.Body, limit)
-	if r.ContentLength > 0 {
+	if r.ContentLength > 0 || stream {
 		return nil
 	}
 	// Reject oversized chunked bodies before any handler can write or

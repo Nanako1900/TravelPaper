@@ -38,12 +38,13 @@ var statusByCode = map[core.Code]int{
 
 func classify(err error) (int, problem) {
 	details := map[string]any{}
+	var large *http.MaxBytesError
 	switch {
 	case errors.Is(err, errMethod):
 		return http.StatusMethodNotAllowed, problem{"method_not_allowed", errMethod.Error(), details}
 	case errors.Is(err, errUnavailable):
 		return http.StatusServiceUnavailable, problem{"unavailable", errUnavailable.Error(), details}
-	case errors.Is(err, errTooLarge):
+	case errors.Is(err, errTooLarge), errors.As(err, &large):
 		details["fields"] = []string{"body"}
 		return http.StatusRequestEntityTooLarge, problem{"payload_too_large", errTooLarge.Error(), details}
 	}
