@@ -3,6 +3,7 @@ import { BookLayout } from '@/layouts/BookLayout'
 import { DaysIndexRedirect } from '@/layouts/DaysIndexRedirect'
 import { RootLayout } from '@/layouts/RootLayout'
 import { HomePage } from '@/pages/home/HomePage'
+import { ItineraryPage } from '@/pages/itinerary/ItineraryPage'
 import { PlaceholderPage, type PlaceholderName } from '@/pages/placeholder/PlaceholderPage'
 import { TodayPage } from '@/pages/today/TodayPage'
 import { patterns } from './paths'
@@ -29,7 +30,7 @@ export const appRoutes: RouteObject[] = [
         children: [
           { index: true, element: <TodayPage /> },
           { path: 'days', element: <DaysIndexRedirect /> },
-          { path: 'days/:date', element: p('day', 1) },
+          { path: 'days/:date', element: <ItineraryPage /> },
           { path: 'days/:date/route', element: p('route', 1) },
           { path: 'bookings', element: p('bookings', 1) },
           { path: 'activity', element: p('activity', 1) },

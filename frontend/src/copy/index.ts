@@ -6,8 +6,20 @@
 import { common, nav, phase } from './common'
 import { errorCopy, errorMessages } from './errors'
 import { home } from './home'
+import { itinerary } from './itinerary'
 import { placeholder } from './placeholder'
 import { today } from './today'
 import { ui } from './ui'
 
-export const copy = { common, nav, phase, errors: errorMessages, error: errorCopy, ui, home, today, placeholder }
+export const copy = {
+  common,
+  nav,
+  phase,
+  errors: errorMessages,
+  error: errorCopy,
+  ui,
+  home,
+  today,
+  placeholder,
+  itinerary,
+}
