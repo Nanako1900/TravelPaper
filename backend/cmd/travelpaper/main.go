@@ -22,7 +22,6 @@ import (
 	"github.com/Nanako1900/TravelPaper/backend/internal/session"
 	"github.com/Nanako1900/TravelPaper/backend/internal/store"
 	"github.com/Nanako1900/TravelPaper/backend/internal/web"
-	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 func main() {
@@ -107,8 +106,13 @@ func run(ctx context.Context, args []string, get func(string) string, out io.Wri
 	}
 	// The image opts in explicitly. Validate the entire runtime environment
 	// first, then commit the schema before serving traffic or starting cleanup.
-	if deploy && applyMigrations(ctx, pool, "up", logger) != 0 {
-		return 1
+	if deploy {
+		attempt, cancel := context.WithTimeout(ctx, time.Minute)
+		versions, migrationErr := store.MigrateVersions(attempt, pool, "up")
+		cancel()
+		if code := reportMigration(logger, "up", versions, migrationErr); code != 0 {
+			return code
+		}
 	}
 	var lc net.ListenConfig
 	listener, err := lc.Listen(ctx, "tcp", srv.Addr)
@@ -179,13 +183,11 @@ func migrate(ctx context.Context, dsn, direction string, logger *slog.Logger) in
 		return 1
 	}
 	defer pool.Close()
-	return applyMigrations(ctx, pool, direction, logger)
+	versions, err := store.MigrateVersions(ctx, pool, direction)
+	return reportMigration(logger, direction, versions, err)
 }
 
-func applyMigrations(ctx context.Context, pool *pgxpool.Pool, direction string, logger *slog.Logger) int {
-	ctx, cancel := context.WithTimeout(ctx, time.Minute)
-	defer cancel()
-	versions, err := store.MigrateVersions(ctx, pool, direction)
+func reportMigration(logger *slog.Logger, direction string, versions []int64, err error) int {
 	if err != nil {
 		diagnostic.Failure(logger, "migrate "+direction, err)
 		return 1
