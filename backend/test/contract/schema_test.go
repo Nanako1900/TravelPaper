@@ -114,17 +114,31 @@ func (d document) reject(t *testing.T, path string, value any, field, keyword st
 	t.Helper()
 	err := d.validator(t, path).Validate(value)
 	var problems *jsonschema.ValidationError
-	if errors.As(err, &problems) {
-		for _, problem := range problems.BasicOutput().Errors {
-			// The validator reports a failed "not" at the enclosing schema.
-			_, negated := problem.Error.Kind.(*kind.Not)
-			matches := strings.HasSuffix(problem.KeywordLocation, "/"+keyword) || (negated && keyword == "not")
-			if problem.InstanceLocation == field && matches {
-				return
-			}
-		}
+	if errors.As(err, &problems) && hasViolation(problems, field, keyword) {
+		return
 	}
 	t.Errorf("expected %s to violate %s at %q, got %v", path, keyword, field, err)
+}
+
+// Follow the full cause tree, including failures within recursive array values.
+func hasViolation(problem *jsonschema.ValidationError, field, keyword string) bool {
+	var path string
+	for _, part := range problem.InstanceLocation {
+		path += "/" + pointer(part)
+	}
+	if path == field {
+		keywords := problem.ErrorKind.KeywordPath()
+		_, negated := problem.ErrorKind.(*kind.Not)
+		if (len(keywords) > 0 && keywords[0] == keyword) || (negated && keyword == "not") {
+			return true
+		}
+	}
+	for _, cause := range problem.Causes {
+		if hasViolation(cause, field, keyword) {
+			return true
+		}
+	}
+	return false
 }
 
 func TestAllSchemasExamplesAndDefaults(t *testing.T) {

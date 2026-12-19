@@ -1738,7 +1738,7 @@ paths:
                     cost: { amount: 600, currency: JPY }
                     cost_per_person: true
                     note: '星原站 2 号站台，坐往山庄的巴士'
-                    maps_url: 'https://www.google.com/maps/dir/?api=1&travelmode=transit'
+                    maps_url: 'https://www.google.com/maps/dir/?api=1&origin=%E6%98%9F%E5%8E%9F%E7%AB%99&destination=%E6%98%9F%E5%8E%9F%E5%B1%B1%E5%BA%84&travelmode=transit'
                 checks: []
         '400': { $ref: '#/components/responses/InvalidRequest' }
         '401': { $ref: '#/components/responses/Unauthenticated' }
@@ -1959,7 +1959,7 @@ paths:
       tags: [行程]
       operationId: patchItem
       summary: 修改日程项
-      description: '修改时刻不自动改变位置。日程项只能关联本书的同行人、预订和配图。'
+      description: '修改时刻不自动改变位置。日程项只能关联本书的同行人、预订和配图。切换类型前如有不兼容的交通或住宿详情，须由用户确认并在同一补丁里将原详情显式设为 null。否则返回 422 item_type_details_mismatch，保留原内容。'
       security: [{ Session: [], Csrf: [] }, { Bearer: [] }]
       parameters:
         - { $ref: '#/components/parameters/CsrfForSession' }
@@ -2028,7 +2028,18 @@ paths:
         '404': { $ref: '#/components/responses/NotFound' }
         '409': { $ref: '#/components/responses/ItemConflict' }
         '413': { $ref: '#/components/responses/TooLarge' }
-        '422': { $ref: '#/components/responses/RuleViolation' }
+        '422':
+          description: '合并后的类型与交通或住宿详情不匹配，或违反其他业务规则。'
+          headers:
+            X-Request-ID: { $ref: '#/components/headers/RequestID' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/RuleViolationError' }
+              example:
+                error:
+                  code: rule_violation
+                  message: rule violation
+                  details: { rule: item_type_details_mismatch }
         '429': { $ref: '#/components/responses/RateLimited' }
         '500': { $ref: '#/components/responses/Internal' }
     delete:
@@ -2139,7 +2150,7 @@ paths:
       tags: [行程]
       operationId: upsertLeg
       summary: 按日期和两端日程项写入路段
-      description: '原子判断路段是否存在。更新时必须带 If-Match，新建时省略。若路段已被人创建，未带版本的请求不能覆盖它。'
+      description: '原子判断路段是否存在。更新时必须带 If-Match，新建时省略。若路段已被人创建，未带版本的请求不能覆盖它。更新时保留所有省略的可选字段，包括手填的 maps_url。显式传 null 才清除覆盖，恢复自动生成。'
       security: [{ Session: [], Csrf: [] }, { Bearer: [] }]
       parameters:
         - { $ref: '#/components/parameters/CsrfForSession' }
@@ -2150,15 +2161,30 @@ paths:
         content:
           application/json:
             schema: { $ref: '#/components/schemas/LegUpsert' }
-            example:
-              date: '2026-12-30'
-              from_item_id: '0195f000-0000-7000-8000-00000000020a'
-              to_item_id: '0195f000-0000-7000-8000-00000000020b'
-              mode: bus
-              minutes: 40
-              cost: { amount: 600, currency: JPY }
-              cost_per_person: true
-              note: '星原站 2 号站台，坐往山庄的巴士'
+            examples:
+              minutesOnly:
+                summary: 更新耗时并保留自定义路线
+                value:
+                  date: '2026-12-30'
+                  from_item_id: '0195f000-0000-7000-8000-00000000020a'
+                  to_item_id: '0195f000-0000-7000-8000-00000000020b'
+                  mode: bus
+                  minutes: 40
+                  cost: { amount: 600, currency: JPY }
+                  cost_per_person: true
+                  note: '星原站 2 号站台，坐往山庄的巴士'
+              clearOverride:
+                summary: 清除自定义路线，起点缺少地点
+                value:
+                  date: '2026-12-30'
+                  from_item_id: '0195f000-0000-7000-8000-00000000020a'
+                  to_item_id: '0195f000-0000-7000-8000-00000000020b'
+                  mode: bus
+                  minutes: 40
+                  cost: { amount: 600, currency: JPY }
+                  cost_per_person: true
+                  note: '星原站 2 号站台，坐往山庄的巴士'
+                  maps_url: null
       responses:
         '200':
           description: '已更新现有路段。'
@@ -2168,22 +2194,43 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Leg' }
-              example:
-                id: '0195f000-0000-7000-8000-000000000305'
-                book_id: '0195f000-0000-7000-8000-000000000001'
-                version: 2
-                created_at: '2026-12-13T01:00:00Z'
-                updated_at: '2026-12-19T03:00:00Z'
-                updated_by_member_id: '0195f000-0000-7000-8000-000000000101'
-                date: '2026-12-30'
-                from_item_id: '0195f000-0000-7000-8000-00000000020a'
-                to_item_id: '0195f000-0000-7000-8000-00000000020b'
-                mode: bus
-                minutes: 40
-                cost: { amount: 600, currency: JPY }
-                cost_per_person: true
-                note: '星原站 2 号站台，坐往山庄的巴士'
-                maps_url: 'https://www.google.com/maps/dir/?api=1&travelmode=transit'
+              examples:
+                minutesOnly:
+                  summary: 更新耗时并保留自定义路线
+                  value:
+                    id: '0195f000-0000-7000-8000-000000000305'
+                    book_id: '0195f000-0000-7000-8000-000000000001'
+                    version: 2
+                    created_at: '2026-12-13T01:00:00Z'
+                    updated_at: '2026-12-19T03:00:00Z'
+                    updated_by_member_id: '0195f000-0000-7000-8000-000000000101'
+                    date: '2026-12-30'
+                    from_item_id: '0195f000-0000-7000-8000-00000000020a'
+                    to_item_id: '0195f000-0000-7000-8000-00000000020b'
+                    mode: bus
+                    minutes: 40
+                    cost: { amount: 600, currency: JPY }
+                    cost_per_person: true
+                    note: '星原站 2 号站台，坐往山庄的巴士'
+                    maps_url: 'https://www.google.com/maps/dir/?api=1&origin=%E6%98%9F%E5%8E%9F%E7%AB%99&destination=%E6%98%9F%E5%8E%9F%E5%B1%B1%E5%BA%84&travelmode=transit'
+                clearOverride:
+                  summary: 清除自定义路线，起点缺少地点
+                  value:
+                    id: '0195f000-0000-7000-8000-000000000305'
+                    book_id: '0195f000-0000-7000-8000-000000000001'
+                    version: 2
+                    created_at: '2026-12-13T01:00:00Z'
+                    updated_at: '2026-12-19T03:00:00Z'
+                    updated_by_member_id: '0195f000-0000-7000-8000-000000000101'
+                    date: '2026-12-30'
+                    from_item_id: '0195f000-0000-7000-8000-00000000020a'
+                    to_item_id: '0195f000-0000-7000-8000-00000000020b'
+                    mode: bus
+                    minutes: 40
+                    cost: { amount: 600, currency: JPY }
+                    cost_per_person: true
+                    note: '星原站 2 号站台，坐往山庄的巴士'
+                    maps_url: null
         '201':
           description: '已创建路段。'
           headers:
@@ -2207,7 +2254,7 @@ paths:
                 cost: { amount: 600, currency: JPY }
                 cost_per_person: true
                 note: '星原站 2 号站台，坐往山庄的巴士'
-                maps_url: 'https://www.google.com/maps/dir/?api=1&travelmode=transit'
+                maps_url: null
         '202': { $ref: '#/components/responses/Held' }
         '400': { $ref: '#/components/responses/InvalidRequest' }
         '401': { $ref: '#/components/responses/Unauthenticated' }
@@ -2277,7 +2324,7 @@ paths:
                 cost: { amount: 600, currency: JPY }
                 cost_per_person: true
                 note: '星原站 2 号站台，坐往山庄的巴士'
-                maps_url: 'https://www.google.com/maps/dir/?api=1&travelmode=transit'
+                maps_url: 'https://www.google.com/maps/dir/?api=1&origin=%E6%98%9F%E5%8E%9F%E7%AB%99&destination=%E6%98%9F%E5%8E%9F%E5%B1%B1%E5%BA%84&travelmode=transit'
         '202': { $ref: '#/components/responses/Held' }
         '400': { $ref: '#/components/responses/InvalidRequest' }
         '401': { $ref: '#/components/responses/Unauthenticated' }
@@ -4483,7 +4530,7 @@ components:
                       cost: { amount: 600, currency: JPY }
                       cost_per_person: true
                       note: '星原站 2 号站台，坐往山庄的巴士'
-                      maps_url: 'https://www.google.com/maps/dir/?api=1&travelmode=transit'
+                      maps_url: 'https://www.google.com/maps/dir/?api=1&origin=%E6%98%9F%E5%8E%9F%E7%AB%99&destination=%E6%98%9F%E5%8E%9F%E5%B1%B1%E5%BA%84&travelmode=transit'
             bookArchived:
               value:
                 error: { code: book_archived, message: book archived, details: {} }
@@ -5063,10 +5110,22 @@ components:
               uniqueItems: true
               readOnly: true
       unevaluatedProperties: false
+      dependentSchemas:
+        transport:
+          if: { properties: { transport: { type: object } } }
+          then: { properties: { type: { const: transport } } }
+        stay:
+          if: { properties: { stay: { type: object } } }
+          then: { properties: { type: { const: stay } } }
       description: 'transport 仅在 type 为 transport 时可有值，stay 仅在 type 为 stay 时可有值。标记 needs_booking 后进入预订清单。'
     LegMode: { type: string, enum: [walk, subway, jr, shinkansen, bus, taxi, other] }
     Leg:
       type: object
+      not:
+        required: [from_item_id, to_item_id]
+        properties:
+          from_item_id: { type: 'null' }
+          to_item_id: { type: 'null' }
       allOf:
         - { $ref: '#/components/schemas/Versioned' }
         - type: object
@@ -5114,7 +5173,12 @@ components:
         - { type: boolean }
         - { type: integer, minimum: -9007199254740991, maximum: 9007199254740991 }
         - { type: string, minLength: 1, maxLength: 1048576 }
-        - { type: array, minItems: 0, maxItems: 10000, items: {} }
+        - type: array
+          minItems: 0
+          maxItems: 10000
+          # JSON Schema 2020-12 §8.2.3.2. This pointer recurses during
+          # validation while the TS generator safely emits unknown[].
+          items: { $dynamicRef: '#/components/schemas/ChangeValue' }
         - type: object
           maxProperties: 128
           propertyNames: { type: string, minLength: 1, maxLength: 128 }
@@ -5556,6 +5620,13 @@ components:
       type: object
       required: [date, title]
       additionalProperties: false
+      dependentSchemas:
+        transport:
+          if: { properties: { transport: { type: object } } }
+          then: { required: [type], properties: { type: { const: transport } } }
+        stay:
+          if: { properties: { stay: { type: object } } }
+          then: { required: [type], properties: { type: { const: stay } } }
       properties:
         date: { $ref: '#/components/schemas/DateString' }
         title: { $ref: '#/components/schemas/Title' }
@@ -5628,6 +5699,11 @@ components:
       description: 'after_item_id 是目标日期中前一条日程项的标识，省略或为 null 表示排在第一条。'
     LegUpsert:
       type: object
+      not:
+        required: [from_item_id, to_item_id]
+        properties:
+          from_item_id: { type: 'null' }
+          to_item_id: { type: 'null' }
       required: [date, from_item_id, to_item_id, mode]
       additionalProperties: false
       properties:
@@ -5637,10 +5713,10 @@ components:
         mode: { $ref: '#/components/schemas/LegMode' }
         minutes: { type: [integer, 'null'], minimum: 0, maximum: 1440 }
         cost: { anyOf: [{ $ref: '#/components/schemas/NonNegativeMoney' }, { type: 'null' }] }
-        cost_per_person: { type: boolean, default: false }
+        cost_per_person: { type: boolean, description: '仅在新建时默认为 false，更新时省略保留原值。' }
         note: { type: [string, 'null'], minLength: 1, maxLength: 500 }
         maps_url: { anyOf: [{ $ref: '#/components/schemas/HttpUrl' }, { type: 'null' }] }
-      description: '日期和两端标识共同定位。只允许一端为 null，另一端必须指向日程项。省略可空属性按 null 处理。'
+      description: '日期和两端标识共同定位。至多一端为 null。新建时省略的可空属性按 null 处理。更新时省略则保留原值，显式 null 才清空。maps_url 无手填值时按两端地点生成路线，缺少地点时返回 null。'
     LegPatch:
       type: object
       additionalProperties: false

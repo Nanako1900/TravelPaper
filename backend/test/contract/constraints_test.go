@@ -86,6 +86,17 @@ func TestChangeValuesSupportObjectsArraysAndNull(t *testing.T) {
 	}
 }
 
+func TestChangeValuesRejectFractionalAmountsInsideArrays(t *testing.T) {
+	d := load(t)
+	payer := object{"member_id": "0195f000-0000-7000-8000-000000000101", "amount": 600}
+	change := object{"name": "payers", "before": nil, "after": []any{payer}}
+	d.check(t, schemas+"FieldChange", change)
+	payer["amount"] = 600.5
+	d.reject(t, schemas+"FieldChange", change, "/after/0/amount", "type")
+	d.check(t, schemas+"ChangeValue", []any{[]any{1}})
+	d.reject(t, schemas+"ChangeValue", []any{[]any{1.5}}, "/0/0", "type")
+}
+
 func TestOnlyProjectionsAcceptTheirAdditionalFields(t *testing.T) {
 	d := load(t)
 	user := object{
