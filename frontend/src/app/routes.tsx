@@ -2,6 +2,8 @@ import type { RouteObject } from 'react-router'
 import { BookLayout } from '@/layouts/BookLayout'
 import { DaysIndexRedirect } from '@/layouts/DaysIndexRedirect'
 import { RootLayout } from '@/layouts/RootLayout'
+import { ActivityPage } from '@/pages/activity/ActivityPage'
+import { BookingsPage } from '@/pages/bookings/BookingsPage'
 import { HomePage } from '@/pages/home/HomePage'
 import { PlaceholderPage, type PlaceholderName } from '@/pages/placeholder/PlaceholderPage'
 import { TodayPage } from '@/pages/today/TodayPage'
@@ -31,8 +33,8 @@ export const appRoutes: RouteObject[] = [
           { path: 'days', element: <DaysIndexRedirect /> },
           { path: 'days/:date', element: p('day', 1) },
           { path: 'days/:date/route', element: p('route', 1) },
-          { path: 'bookings', element: p('bookings', 1) },
-          { path: 'activity', element: p('activity', 1) },
+          { path: 'bookings', element: <BookingsPage /> },
+          { path: 'activity', element: <ActivityPage /> },
           { path: 'ledger', element: p('ledger', 2) },
           { path: 'ledger/tax-refunds', element: p('taxRefunds', 2) },
           { path: 'history', element: p('history', 3) },
