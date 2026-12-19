@@ -78,6 +78,9 @@ func (e *Engine) run(ctx context.Context, req Request, cmd Command, b binding) (
 		if fp != nil && img.Replay != nil && fp.Request == img.Replay.Request {
 			// A retry of an archive is a read, even when the archive succeeded.
 			policy.Unarchive = true
+			if cmd.Name == "requestBookDeletion" || cmd.Name == "approveBookDeletion" {
+				policy.AllowDeleted = true
+			}
 		}
 		view, gateErr := e.view(req.Actor, scope, policy, img)
 		if gateErr != nil {
@@ -103,6 +106,9 @@ func (e *Engine) run(ctx context.Context, req Request, cmd Command, b binding) (
 				if !core.ValidID(replayBook) {
 					return nil, &core.Error{Code: core.NotFound}
 				}
+			}
+			if policy.Join && core.Object(result.Body).String("member_id") != view.Actor.MemberID {
+				return nil, &core.Error{Code: core.NotFound}
 			}
 			return nil, nil
 		}

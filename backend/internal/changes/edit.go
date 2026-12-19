@@ -108,6 +108,12 @@ func diff(before *core.Record, after core.Record) []core.Data {
 		curr = after.Data
 	}
 	fields := []core.Data{}
+	if after.Kind == "member" && prev != nil && curr != nil {
+		was, now := prev["_user_id"] != nil, curr["_user_id"] != nil
+		if was != now {
+			fields = append(fields, core.Data{"name": "claimed", "before": was, "after": now})
+		}
+	}
 	keys := slices.AppendSeq(slices.Collect(maps.Keys(prev)), maps.Keys(curr))
 	slices.Sort(keys)
 	for _, k := range slices.Compact(keys) {
