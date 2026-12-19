@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { Item, Leg } from '@/api/types'
 import { db } from '@/mocks/db'
-import { dbItem } from '@/pages/itinerary/testUtils'
+import { dbItem } from '@/test/sampleData'
 import { parseMinor } from './legForm'
 import { buildRoute, gapMapsUrl } from './routeSequence'
 

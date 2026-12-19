@@ -8,7 +8,7 @@ import { db } from '@/mocks/db'
 import { SAMPLE } from '@/mocks/fixtures/sampleTrip'
 import { apiError } from '@/mocks/http'
 import { server } from '@/mocks/server'
-import { dbItem, tripDay } from '@/pages/itinerary/testUtils'
+import { dbItem, tripDay } from '@/test/sampleData'
 import { renderApp } from '@/test/render'
 
 /** An element whose whole text matches, and none of whose children does (text split by <Money>). */
