@@ -1,0 +1,147 @@
+package calc
+
+import (
+	"math/big"
+	"regexp"
+	"strings"
+
+	"github.com/Nanako1900/TravelPaper/backend/internal/core"
+	"github.com/Nanako1900/TravelPaper/backend/internal/fields"
+	"golang.org/x/text/currency"
+)
+
+var plainDecimal = regexp.MustCompile(`^[0-9]+(\.[0-9]+)?$`)
+
+// Restrict Rat's syntax to the non-negative decimal strings used by the
+// ledger. In particular, a fraction, exponent or signed rate is unusable.
+func decimal(s string) *big.Rat {
+	s = strings.TrimSpace(s)
+	if !plainDecimal.MatchString(s) {
+		return nil
+	}
+	r, _ := new(big.Rat).SetString(s)
+	return r
+}
+
+func unitScale(code string) *big.Int {
+	u, err := currency.ParseISO(code)
+	if err != nil {
+		return nil
+	}
+	digits, _ := currency.Standard.Rounding(u)
+	// Match frontend currencyDecimals (Intl.NumberFormat, ICU 78) where
+	// the currency data in x/text v0.45 still has different minor units.
+	switch code {
+	case "AMD", "GYD", "MNT", "MUR", "RSD", "TZS", "UZS":
+		digits = 2
+	case "HUF":
+		digits = 0
+	}
+	return new(big.Int).Exp(big.NewInt(10), big.NewInt(int64(digits)), nil)
+}
+
+// round divides by a positive denominator, rounding halves away from zero.
+func round(num, den *big.Int) *big.Int {
+	q, r := new(big.Int), new(big.Int)
+	q.QuoRem(num, den, r)
+	if r.Lsh(r.Abs(r), 1).Cmp(den) >= 0 {
+		q.Add(q, big.NewInt(int64(num.Sign())))
+	}
+	return q
+}
+
+func inRange(n int64) bool {
+	return -fields.MaxAmount <= n && n <= fields.MaxAmount
+}
+
+func fitsAmount(n *big.Int) bool {
+	return n.IsInt64() && inRange(n.Int64())
+}
+
+// Convert rounds only once, after applying both minor-unit scales and the
+// agreed rate. A missing or unusable rate leaves the amount unknown.
+func Convert(m Money, settle string, rates Rates) (*Money, error) {
+	if !inRange(m.Amount) {
+		return nil, core.Rule("amount_out_of_range")
+	}
+	if m.Currency == settle {
+		return &m, nil
+	}
+	rate := decimal(rates[m.Currency])
+	if rate == nil || rate.Sign() == 0 {
+		return nil, nil
+	}
+	from, to := unitScale(m.Currency), unitScale(settle)
+	if from == nil || to == nil {
+		return nil, nil
+	}
+	num := new(big.Int).Mul(big.NewInt(m.Amount), rate.Num())
+	num.Mul(num, to)
+	den := new(big.Int).Mul(rate.Denom(), from)
+	amount := round(num, den)
+	if !fitsAmount(amount) {
+		return nil, core.Rule("amount_out_of_range")
+	}
+	return &Money{Amount: amount.Int64(), Currency: settle}, nil
+}
+
+// Effective values the purchase and any received refund independently.
+// An actual charge overrides only the purchase side of the conversion.
+func Effective(e Expense, settle string, rates Rates) (*Money, error) {
+	purchase := e.Amount
+	if e.Charged != nil && e.Charged.Currency == settle {
+		purchase = *e.Charged
+	}
+	cost, err := Convert(purchase, settle, rates)
+	if err != nil || cost == nil {
+		return nil, err
+	}
+	tr := e.TaxRefund
+	if tr == nil || tr.Status != "refunded" || tr.Refunded == nil {
+		return cost, nil
+	}
+	back, err := Convert(*tr.Refunded, settle, rates)
+	if err != nil || back == nil {
+		return nil, err
+	}
+	cost.Amount -= back.Amount
+	if !inRange(cost.Amount) {
+		return nil, core.Rule("amount_out_of_range")
+	}
+	return cost, nil
+}
+
+// PendingRefund returns the estimated outstanding amount in settlement units.
+func PendingRefund(e Expense, settle string, rates Rates) (*Money, error) {
+	tr := e.TaxRefund
+	if tr == nil || (tr.Status != "pending_customs" && tr.Status != "customs_confirmed") {
+		return nil, nil
+	}
+	return Convert(tr.EstimatedRefund, settle, rates)
+}
+
+// EstimateRefund truncates price × rate / (1 + rate) in the original currency.
+func EstimateRefund(included Money, rate string) *Money {
+	return taxPart(included, rate, true)
+}
+
+// TaxExcluded truncates price / (1 + rate) independently. Subtracting the
+// truncated refund instead would overstate some store-day totals by a unit.
+func TaxExcluded(included Money, rate string) *Money {
+	return taxPart(included, rate, false)
+}
+
+func taxPart(included Money, rate string, tax bool) *Money {
+	r := decimal(rate)
+	if r == nil || !inRange(included.Amount) {
+		return nil
+	}
+	factor := r.Denom()
+	if tax {
+		factor = r.Num()
+	}
+	num := new(big.Int).Mul(big.NewInt(included.Amount), factor)
+	den := new(big.Int).Add(r.Denom(), r.Num())
+	included.Amount = num.Quo(num, den).Int64()
+	return &included
+}
