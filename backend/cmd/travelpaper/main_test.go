@@ -11,6 +11,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -35,6 +36,7 @@ func TestStartupRejectsInvalidSettingsWithoutLoggingValues(t *testing.T) {
 			env := map[string]string{
 				"ENVIRONMENT": "development", "AUTH_MODE": "dev",
 				"DATABASE_URL": dsn, "SESSION_SECRET": secret,
+				"ATTACHMENT_DIR": filepath.Join(t.TempDir(), "objects"),
 			}
 			env[tt.key] = tt.value
 			var log bytes.Buffer

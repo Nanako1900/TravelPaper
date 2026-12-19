@@ -23,6 +23,7 @@ type Config struct {
 	DatabaseURL        string
 	ListenAddr         string
 	StaticDir          string
+	Storage            Storage
 	LogLevel           slog.Level
 }
 
@@ -62,6 +63,9 @@ func Load(get func(string) string) (Config, error) {
 		return Config{}, errors.New("LOG_LEVEL must be debug, info, warn or error")
 	}
 	if err := c.validate(); err != nil {
+		return Config{}, err
+	}
+	if err := c.storage(get); err != nil {
 		return Config{}, err
 	}
 	return c, nil
