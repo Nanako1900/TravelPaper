@@ -19,6 +19,10 @@ export const patterns = {
   history: '/b/:bookId/history',
   inbox: '/b/:bookId/inbox',
   reader: '/b/:bookId/book',
+  /** Milestone 5. Under the 旅书 so its tab stays lit; the read-only link is per book. */
+  bookPages: '/b/:bookId/book/pages',
+  journal: '/b/:bookId/book/journal/:date',
+  shareSettings: '/b/:bookId/book/share',
 } as const
 
 const b = (bookId: string) => `/b/${encodeURIComponent(bookId)}`
@@ -41,4 +45,10 @@ export const routes = {
   history: (bookId: string) => `${b(bookId)}/history`,
   inbox: (bookId: string) => `${b(bookId)}/inbox`,
   book: (bookId: string) => `${b(bookId)}/book`,
+  /** Milestone 5. */
+  bookPages: (bookId: string) => `${b(bookId)}/book/pages`,
+  journal: (bookId: string, date: string) => `${b(bookId)}/book/journal/${date}`,
+  shareSettings: (bookId: string) => `${b(bookId)}/book/share`,
+  /** The public read-only page (`patterns.share`), opened without login. */
+  publicBook: (token: string) => `/s/${encodeURIComponent(token)}`,
 }

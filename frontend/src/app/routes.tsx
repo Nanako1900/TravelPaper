@@ -27,6 +27,12 @@ const ClaimPage = page(() => import('@/pages/join/ClaimPage'), 'ClaimPage')
 const JoinPage = page(() => import('@/pages/join/JoinPage'), 'JoinPage')
 const NewBookPage = page(() => import('@/pages/new-book/NewBookPage'), 'NewBookPage')
 const RoutePage = page(() => import('@/pages/route/RoutePage'), 'RoutePage')
+// Milestone 5: 旅书阅读, 页面, 手记, 只读链接.
+const ReaderPage = page(() => import('@/pages/book/ReaderPage'), 'ReaderPage')
+const PagesPage = page(() => import('@/pages/book/PagesPage'), 'PagesPage')
+const JournalPage = page(() => import('@/pages/book/JournalPage'), 'JournalPage')
+const ShareSettingsPage = page(() => import('@/pages/share/ShareSettingsPage'), 'ShareSettingsPage')
+const PublicBookPage = page(() => import('@/pages/public/PublicBookPage'), 'PublicBookPage')
 
 const lazyPage = (Page: LazyExoticComponent<ComponentType>) => (
   <Suspense fallback={<PageLoading />}>
@@ -49,7 +55,7 @@ export const appRoutes: RouteObject[] = [
       { path: patterns.join, element: lazyPage(JoinPage) },
       { path: patterns.claim, element: lazyPage(ClaimPage) },
       { path: patterns.connectAi, element: p('connectAi', 3) },
-      { path: patterns.share, element: p('share', 5) },
+      { path: patterns.share, element: lazyPage(PublicBookPage) },
       {
         path: patterns.book,
         element: <BookLayout />,
@@ -68,7 +74,10 @@ export const appRoutes: RouteObject[] = [
           { path: 'ledger/tax-refunds', element: lazyPage(TaxRefundsPage) },
           { path: 'history', element: p('history', 3) },
           { path: 'inbox', element: p('inbox', 4) },
-          { path: 'book', element: p('book', 5) },
+          { path: 'book', element: lazyPage(ReaderPage) },
+          { path: 'book/pages', element: lazyPage(PagesPage) },
+          { path: 'book/journal/:date', element: lazyPage(JournalPage) },
+          { path: 'book/share', element: lazyPage(ShareSettingsPage) },
         ],
       },
       { path: '*', element: p('notFound', 0) },

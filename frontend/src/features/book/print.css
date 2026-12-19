@@ -1,0 +1,33 @@
+/*
+ * 打印 / 存成 PDF from the browser (product design §7.6: real PDF export is
+ * phase 2). Only print rules here; the screen look is Tailwind in the
+ * components. Anything marked `print:hidden` disappears on paper.
+ */
+@media print {
+  @page {
+    margin: 16mm 14mm;
+  }
+  html,
+  body {
+    background: #ffffff !important;
+  }
+  /* The app's 480px column becomes the full page width. */
+  #root > div {
+    max-width: none !important;
+    background: #ffffff !important;
+  }
+  .tp-reader {
+    padding: 0 !important;
+    font-size: 11pt;
+    line-height: 1.7;
+  }
+  .tp-reader a {
+    color: inherit;
+    text-decoration: underline;
+  }
+  .tp-reader h1,
+  .tp-reader h2,
+  .tp-reader h3 {
+    break-after: avoid;
+  }
+}
