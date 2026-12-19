@@ -3478,60 +3478,67 @@ components:
       description: '不透明值，按原样回传到相同筛选条件。'
     AttentionList:
       allOf:
-        - {$ref: '#/components/schemas/CursorList'}
         - type: object
           properties:
             items:
               type: array
               items: {$ref: '#/components/schemas/Attention'}
+          required: [items]
+        - {$ref: '#/components/schemas/CursorList'}
     BookList:
       allOf:
-        - {$ref: '#/components/schemas/CursorList'}
         - type: object
           properties:
             items:
               type: array
               items: {$ref: '#/components/schemas/BookListEntry'}
+          required: [items]
+        - {$ref: '#/components/schemas/CursorList'}
     MemberList:
       allOf:
-        - {$ref: '#/components/schemas/CursorList'}
         - type: object
           properties:
             items:
               type: array
               items: {$ref: '#/components/schemas/Member'}
+          required: [items]
+        - {$ref: '#/components/schemas/CursorList'}
     DayList:
       allOf:
-        - {$ref: '#/components/schemas/CursorList'}
         - type: object
           properties:
             items:
               type: array
               items: {$ref: '#/components/schemas/DaySummary'}
+          required: [items]
+        - {$ref: '#/components/schemas/CursorList'}
     BookingList:
       allOf:
-        - {$ref: '#/components/schemas/CursorList'}
         - type: object
           properties:
             items:
               type: array
               items: {$ref: '#/components/schemas/Booking'}
+          required: [items]
+        - {$ref: '#/components/schemas/CursorList'}
     ChangeSetList:
       allOf:
-        - {$ref: '#/components/schemas/CursorList'}
         - type: object
           properties:
             items:
               type: array
               items: {$ref: '#/components/schemas/ChangeSetListEntry'}
+          required: [items]
+        - {$ref: '#/components/schemas/CursorList'}
     TrashList:
       allOf:
-        - {$ref: '#/components/schemas/CursorList'}
         - type: object
           properties:
             items:
               type: array
               items: {$ref: '#/components/schemas/TrashEntry'}
+          required: [items]
+        - {$ref: '#/components/schemas/CursorList'}
     DevLoginInput:
       type: object
       required: [name]
@@ -4071,58 +4078,70 @@ components:
           readOnly: true
     BookVersionConflict:
       allOf:
-        - {$ref: '#/components/schemas/VersionConflict'}
         - type: object
           properties:
             details:
               type: object
               properties:
                 current: {$ref: '#/components/schemas/Book', readOnly: true}
+              required: [current]
+          required: [details]
+        - {$ref: '#/components/schemas/VersionConflict'}
     MemberVersionConflict:
       allOf:
-        - {$ref: '#/components/schemas/VersionConflict'}
         - type: object
           properties:
             details:
               type: object
               properties:
                 current: {$ref: '#/components/schemas/Member', readOnly: true}
+              required: [current]
+          required: [details]
+        - {$ref: '#/components/schemas/VersionConflict'}
     DayVersionConflict:
       allOf:
-        - {$ref: '#/components/schemas/VersionConflict'}
         - type: object
           properties:
             details:
               type: object
               properties:
                 current: {$ref: '#/components/schemas/DaySummary', readOnly: true}
+              required: [current]
+          required: [details]
+        - {$ref: '#/components/schemas/VersionConflict'}
     ItemVersionConflict:
       allOf:
-        - {$ref: '#/components/schemas/VersionConflict'}
         - type: object
           properties:
             details:
               type: object
               properties:
                 current: {$ref: '#/components/schemas/Item', readOnly: true}
+              required: [current]
+          required: [details]
+        - {$ref: '#/components/schemas/VersionConflict'}
     LegVersionConflict:
       allOf:
-        - {$ref: '#/components/schemas/VersionConflict'}
         - type: object
           properties:
             details:
               type: object
               properties:
                 current: {$ref: '#/components/schemas/Leg', readOnly: true}
+              required: [current]
+          required: [details]
+        - {$ref: '#/components/schemas/VersionConflict'}
     BookingVersionConflict:
       allOf:
-        - {$ref: '#/components/schemas/VersionConflict'}
         - type: object
           properties:
             details:
               type: object
               properties:
                 current: {$ref: '#/components/schemas/Booking', readOnly: true}
+              required: [current]
+          required: [details]
+        - {$ref: '#/components/schemas/VersionConflict'}
     Balance:
       x-milestone: 2
       type: object
@@ -4529,7 +4548,7 @@ components:
           required: [current]
           additionalProperties: false
           properties:
-            current: {type: object, readOnly: true}
+            current: {type: object, readOnly: true, additionalProperties: true}
           readOnly: true
       readOnly: true
     BookConflictError:
@@ -4623,7 +4642,7 @@ components:
           type: array
           minItems: 0
           maxItems: 100
-          items: {type: object}
+          items: {type: object, additionalProperties: true}
           readOnly: true
         next_cursor:
           anyOf:
