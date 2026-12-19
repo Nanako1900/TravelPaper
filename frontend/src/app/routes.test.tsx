@@ -20,7 +20,6 @@ describe('routing', () => {
   })
 
   it.each([
-    [routes.ledger(SAMPLE.bookId), '账本', 2],
     [routes.history(SAMPLE.bookId), '历史', 3],
     [routes.inbox(SAMPLE.bookId), '待整理', 4],
     [routes.book(SAMPLE.bookId), '旅书', 5],

@@ -15,6 +15,7 @@ import { DayTimeline } from './DayTimeline'
 import { ItemEditor, type ItemEditorProps } from './ItemEditor'
 import { ItinerarySkeleton } from '@/features/itinerary/ItinerarySkeleton'
 import { useItemActions } from './useItemActions'
+import { useExpenseSheet } from '@/features/ledger/sheet/useExpenseSheet'
 
 const t = copy.itinerary
 
@@ -34,6 +35,7 @@ export function DayView({ book, members, dates, date, wide }: Props) {
   const bookings = useBookings(book.id)
   const [dayEditorOpen, setDayEditorOpen] = useState(false)
   const [askAiOpen, setAskAiOpen] = useState(false)
+  const expenseSheet = useExpenseSheet(book, members)
   const readOnly = book.archived
 
   const select = (id: string | null) => {
@@ -73,6 +75,19 @@ export function DayView({ book, members, dates, date, wide }: Props) {
     date,
     dayItems: items,
     dates,
+    onRecordExpense: (item: Item) => {
+      if (!wide) select(null)
+      expenseSheet.open({
+        kind: 'create',
+        prefill: {
+          description: item.title,
+          participants: item.participant_ids,
+          category: item.type,
+          item_id: item.id,
+          booking_id: item.booking_id,
+        },
+      })
+    },
   }
   const editorTitle = creating ? t.editor.newTitle : t.editor.editTitle
   const editor = editorOpen && <ItemEditor key={creating ? 'new' : selected?.id} {...editorProps} />
@@ -146,6 +161,7 @@ export function DayView({ book, members, dates, date, wide }: Props) {
         open={dayEditorOpen}
         onClose={() => setDayEditorOpen(false)}
       />
+      {expenseSheet.element}
       <AskAiSheet open={askAiOpen} onClose={() => setAskAiOpen(false)} bookTitle={book.title} dayLabel={dayLabel} />
     </>
   )

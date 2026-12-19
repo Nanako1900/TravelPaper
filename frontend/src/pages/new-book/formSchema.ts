@@ -12,8 +12,8 @@ export type TimezoneName = keyof typeof copy.newBook.timezones
 export const CURRENCIES = Object.keys(copy.newBook.currencies) as [CurrencyCode, ...CurrencyCode[]]
 export const TIMEZONES = Object.keys(copy.newBook.timezones) as [TimezoneName, ...TimezoneName[]]
 
-/** data-model.md: Book.title 1–80, Member.name 1–20. One name is the creator's own. */
-export const MAX_COMPANIONS = 19
+/** Book.title 1–80, Member.name 1–20. A book holds at most 12 people (product design §14); one is the creator. */
+export const MAX_COMPANIONS = 11
 
 const DATE = /^\d{4}-\d{2}-\d{2}$/
 

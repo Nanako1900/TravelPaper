@@ -1,5 +1,5 @@
 import { HttpResponse, http } from 'msw'
-import type { ChangeAction, ChangeEntity, ChangeOp, ChangeSet, FieldChange, TrashEntity } from '@/api/types'
+import type { ChangeAction, ChangeEntity, ChangeOp, ChangeSet, Expense, FieldChange, TrashEntity } from '@/api/types'
 import {
   collection,
   commit,
@@ -22,8 +22,17 @@ const KIND: Record<Collection, ChangeEntity> = {
   bookings: 'booking',
   members: 'member',
   books: 'book',
+  expenses: 'expense',
+  transfers: 'transfer',
+  rates: 'rate',
 }
-const TRASHABLE: Partial<Record<string, Collection>> = { item: 'items', leg: 'legs', booking: 'bookings' }
+const TRASHABLE: Partial<Record<string, Collection>> = {
+  item: 'items',
+  leg: 'legs',
+  booking: 'bookings',
+  expense: 'expenses',
+}
+const IN_TRASH = new Set<Collection>(Object.values(TRASHABLE).filter((c): c is Collection => Boolean(c)))
 const META = new Set(['id', 'book_id', 'version', 'created_at', 'updated_at', 'updated_by_member_id'])
 const PAGE_SIZE = 20
 /** api.md: the list carries at most the first 20 operations of each set. */
@@ -69,6 +78,8 @@ function titleOf(e: Entity | null): string | null {
   if (!e) return null
   if ('title' in e && typeof e.title === 'string') return e.title
   if ('name' in e && typeof e.name === 'string') return e.name
+  if ('description' in e) return e.description
+  if ('currency' in e && typeof e.currency === 'string') return e.currency
   return null
 }
 
@@ -79,10 +90,24 @@ function isReverted(cs: StoredChangeSet, i: number): boolean {
 }
 
 /** The change set as the API returns it, with at most `limit` operations. */
+/** Someone else's personal expense: only its payer may see it, here too (AGENTS.md 红线 5). */
+function hiddenFrom(op: OpRecord, viewer: string | undefined): boolean {
+  const e = (op.after ?? op.before) as Expense | null
+  return op.collection === 'expenses' && e?.split.mode === 'personal' && e.payers[0]?.member_id !== viewer
+}
+
+function allHidden(cs: StoredChangeSet, viewer: string): boolean {
+  const ops = recordsOf(cs)
+  return ops.length > 0 && ops.every((op) => hiddenFrom(op, viewer))
+}
+
 function withOps(cs: StoredChangeSet, limit = Infinity): ChangeSet {
+  const viewer = findBook(cs.book_id)?.me
   const ops: ChangeOp[] = recordsOf(cs)
+    .map((op, i) => ({ op, i }))
+    .filter(({ op }) => !hiddenFrom(op, viewer))
     .slice(0, limit)
-    .map((op, i) => ({
+    .map(({ op, i }) => ({
       id: opId(cs, i),
       entity: KIND[op.collection],
       entity_id: op.id,
@@ -165,7 +190,7 @@ const listHandlers = [
     const limit = Math.min(Math.max(Number(q.get('limit')) || PAGE_SIZE, 1), 100)
     const status = q.get('status')
     const all = db.changeSets
-      .filter((c) => c.book_id === r.book.id && (!status || c.status === status))
+      .filter((c) => c.book_id === r.book.id && (!status || c.status === status) && !allHidden(c, r.book.me))
       .sort(newerFirst)
     const cursor = q.get('cursor')
     const start = cursor ? all.findIndex((c) => c.id === cursor) + 1 : 0
@@ -232,7 +257,7 @@ const trashHandlers = [
     if ('error' in r) return r.error
     const since = new Date(Date.now() - TRASH_DAYS * 86_400_000).toISOString()
     const items = db.trash
-      .filter((t) => t.value.book_id === r.book.id && t.deleted_at >= since)
+      .filter((t) => IN_TRASH.has(t.entity) && t.value.book_id === r.book.id && t.deleted_at >= since)
       .sort((a, b) => (a.deleted_at < b.deleted_at ? 1 : -1))
       .map((t) => ({
         entity: KIND[t.entity] as TrashEntity,

@@ -4,8 +4,9 @@ import { bookingHandlers } from './bookings'
 import { changeHandlers } from './changes'
 import { inviteHandlers } from './invites'
 import { itineraryHandlers } from './itinerary'
+import { ledgerHandlers } from './ledger'
 
-/** Milestone-1 endpoints from docs/contract/api.md. Add new areas as new files. */
+/** Endpoints from docs/contract/api.md (milestones 1 and 2). Add new areas as new files. */
 export const handlers = [
   ...authHandlers,
   ...bookHandlers,
@@ -13,4 +14,5 @@ export const handlers = [
   ...bookingHandlers,
   ...changeHandlers,
   ...inviteHandlers,
+  ...ledgerHandlers,
 ]

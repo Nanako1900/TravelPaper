@@ -37,7 +37,7 @@ export const newBook = {
     nameRequired: '写一个名字，或者删掉这一行',
     nameTooLong: '名字最多 20 个字',
     nameDuplicate: '这个名字已经写过了',
-    tooMany: '最多写 19 位同行人',
+    tooMany: '最多写 11 位同行人',
   },
   currencies: {
     JPY: '日元 JPY',

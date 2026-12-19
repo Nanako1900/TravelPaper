@@ -68,6 +68,8 @@ export function useBookingAction(bookId: string) {
 export interface MarkBookedBody {
   paid?: Money | null
   confirmation_no?: string | null
+  /** Milestone 2: also record `paid` as an expense, in the same change set (api.md). */
+  record_expense?: boolean
 }
 
 /** The fields the edit sheet may change (JSON Merge Patch). */
@@ -144,6 +146,7 @@ export function useBookingWrite(bookId: string) {
       if (booking) putBookingInCache(qc, bookId, booking)
       else removeBookingFromCache(qc, bookId, old.id)
       void qc.invalidateQueries({ queryKey: keys.book(bookId), exact: true })
+      if (booking?.expense_id !== old.expense_id) void qc.invalidateQueries({ queryKey: keys.ledger(bookId) })
     },
   })
 }
