@@ -2713,7 +2713,7 @@ paths:
       tags: [动态与回收站]
       operationId: listChanges
       summary: 列出改动组
-      description: '按创建时间和标识倒序。只展示已封组的 held 改动。每组都含 ops，至多返回前 20 条。op_count 是组内操作总数，更多操作请读详情。'
+      description: '默认返回全部可见状态，按创建时间和标识倒序。待确认的 AI 改动只在封组后列出，传 status=held 可只看这些组。每组都含 ops，至多返回前 20 条。op_count 是组内操作总数，更多操作请读详情。'
       security: [{ Session: [] }, { Bearer: [] }]
       parameters:
         - { $ref: '#/components/parameters/ChangeStatus' }

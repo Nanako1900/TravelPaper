@@ -50,6 +50,44 @@ func TestMilestoneOneOperations(t *testing.T) {
 	}
 }
 
+func TestChangeListDocumentsDefaultAndHeldFilter(t *testing.T) {
+	d := load(t)
+	op := operation(t, d, "/changes", "get")
+	description, _ := op["description"].(string)
+	if !strings.Contains(description, "全部可见状态") {
+		t.Error("the operation must describe the default as all visible states")
+	}
+	params, _ := op["parameters"].([]any)
+	var status object
+	for _, raw := range params {
+		p, _ := d.resolve(t, obj(t, raw), "")
+		if p["in"] == "query" && p["name"] == "status" {
+			status = p
+		}
+	}
+	if status["required"] != false || status["example"] != "held" || obj(t, status["schema"])["default"] != nil {
+		t.Fatal("status must be optional with held as an example, not a default")
+	}
+	response := obj(t, op["responses"])["200"]
+	for _, name := range []string{"recent", "held"} {
+		items, ok := namedExample(t, response, name)["items"].([]any)
+		if !ok || len(items) == 0 {
+			t.Fatalf("empty change list example %s", name)
+		}
+		seen := map[string]bool{}
+		for _, raw := range items {
+			state, _ := obj(t, raw)["status"].(string)
+			if name == "held" && state != "held" {
+				t.Errorf("filtered change list included %q", state)
+			}
+			seen[state] = true
+		}
+		if name == "recent" && (!seen["applied"] || !seen["held"]) {
+			t.Errorf("expected both applied and held changes in the default list, got %v", seen)
+		}
+	}
+}
+
 func TestHeldDecisionsRejectOpenGroups(t *testing.T) {
 	d := load(t)
 	for _, action := range []string{"confirm", "discard"} {
