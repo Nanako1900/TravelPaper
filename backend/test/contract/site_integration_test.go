@@ -9,10 +9,14 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
 
+	"github.com/Nanako1900/TravelPaper/backend/internal/attachments"
+	"github.com/Nanako1900/TravelPaper/backend/internal/attachments/blob"
+	filestore "github.com/Nanako1900/TravelPaper/backend/internal/attachments/object"
 	"github.com/Nanako1900/TravelPaper/backend/internal/changes"
 	"github.com/Nanako1900/TravelPaper/backend/internal/config"
 	"github.com/Nanako1900/TravelPaper/backend/internal/diagnostic"
@@ -29,6 +33,9 @@ type site struct {
 	d       document
 	pool    *pgxpool.Pool
 	engine  *changes.Engine
+	dir     string
+	store   filestore.Store
+	files   *attachments.Service
 	handler http.Handler
 	logs    bytes.Buffer
 	checks  sync.Mutex
@@ -39,7 +46,16 @@ func newSite(t *testing.T, cfg config.Config) *site {
 	s := &site{d: load(t), pool: testdb.New(t)}
 	s.engine = changes.New(s.pool)
 	app := web.New(s.engine, session.New(s.pool, cfg.SessionSecret), cfg)
-	srv, err := server.New("", "", diagnostic.New(&s.logs, 0, "", cfg.SessionSecret, cfg.NanakoClientID, cfg.NanakoClientSecret), s.pool, app.Register)
+	log := diagnostic.New(&s.logs, 0, "", cfg.SessionSecret, cfg.NanakoClientID, cfg.NanakoClientSecret)
+	s.dir = filepath.Join(t.TempDir(), "objects")
+	store, err := blob.OpenLocal(s.dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.store = store
+	s.files = attachments.New(s.engine, store, log)
+	app.Files = s.files
+	srv, err := server.New("", "", log, s.pool, app.Register)
 	if err != nil {
 		t.Fatal(err)
 	}

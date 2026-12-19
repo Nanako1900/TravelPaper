@@ -6,6 +6,7 @@ import (
 	"net/http"
 
 	"github.com/Nanako1900/TravelPaper/backend/internal/account"
+	"github.com/Nanako1900/TravelPaper/backend/internal/attachments"
 	"github.com/Nanako1900/TravelPaper/backend/internal/book"
 	"github.com/Nanako1900/TravelPaper/backend/internal/books"
 	"github.com/Nanako1900/TravelPaper/backend/internal/changes"
@@ -24,6 +25,7 @@ import (
 // API binds one server to its engine and authenticated principal lookup.
 type API struct {
 	Engine      *changes.Engine
+	Files       attachments.Transfer
 	Resolve     func(*http.Request) (session.Principal, error)
 	Login       identity.Flow
 	Development bool
@@ -44,6 +46,7 @@ func New(e *changes.Engine, sessions session.Reader, cfg config.Config) API {
 	i.Register(e)
 	registerItinerary(e)
 	registerLedger(e)
+	attachments.Register(e)
 	book.Register(e)
 	history.Register(e)
 	grant := &oauth.Server{Store: sessions, Engine: e, PublicURL: cfg.PublicURL, Development: cfg.AuthMode == "dev",
@@ -68,6 +71,7 @@ func (a API) Register(r *server.Routes) {
 	a.itineraryRoutes(r)
 	a.ledgerRoutes(r)
 	a.snapshotRoutes(r)
+	a.attachmentRoutes(r)
 	if a.OAuth != nil {
 		a.aiRoutes(r)
 	}
