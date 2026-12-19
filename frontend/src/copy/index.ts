@@ -15,6 +15,7 @@ import { ledger } from './ledger'
 import { newBook } from './newBook'
 import { placeholder } from './placeholder'
 import { route } from './route'
+import { settings } from './settings'
 import { taxRefunds } from './taxRefunds'
 import { today } from './today'
 import { ui } from './ui'
@@ -38,4 +39,5 @@ export const copy = {
   attention,
   ledger,
   taxRefunds,
+  settings,
 }

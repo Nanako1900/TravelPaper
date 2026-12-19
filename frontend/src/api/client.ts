@@ -12,6 +12,11 @@ export interface RequestOptions {
   body?: unknown
   /** Entity version for `If-Match`. Required for PATCH and DELETE (api.md "并发"). */
   ifMatch?: number
+  /**
+   * The one DELETE the contract sends without `If-Match`: restoring a deleted
+   * book within 7 days (DELETE /books/{id}/deletion, api.md). Say so explicitly.
+   */
+  withoutIfMatch?: true
   /** Group this write into an existing change set (`X-Change-Set`). */
   changeSet?: string
   idempotencyKey?: string
@@ -66,7 +71,7 @@ function buildUrl(path: string, query: RequestOptions['query'], base: string): s
 }
 
 async function buildHeaders(method: Method, opts: RequestOptions): Promise<Headers> {
-  if ((method === 'PATCH' || method === 'DELETE') && opts.ifMatch === undefined) {
+  if ((method === 'PATCH' || method === 'DELETE') && opts.ifMatch === undefined && !opts.withoutIfMatch) {
     throw new Error(`${method} requires ifMatch (api.md concurrency rule)`)
   }
   const headers = new Headers({ Accept: 'application/json' })

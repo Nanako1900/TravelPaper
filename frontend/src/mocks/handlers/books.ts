@@ -14,7 +14,11 @@ export const bookHandlers = [
     const blocked = guardSession()
     if (blocked) return blocked
     if (scenario() === 'error') return apiError('internal')
-    const items = scenario() === 'empty' ? [] : db.books.map(listEntry)
+    // Deleted books stay listed for 7 days (restorable); books I left are gone.
+    const since = new Date(Date.now() - 7 * 86_400_000).toISOString()
+    const mine = (b: Book) => (db.members.find((m) => m.id === b.me)?.status ?? 'active') === 'active'
+    const listed = db.books.filter((b) => mine(b) && (!b.deleted_at || b.deleted_at >= since))
+    const items = scenario() === 'empty' ? [] : listed.map(listEntry)
     return HttpResponse.json({ items, next_cursor: null })
   }),
 

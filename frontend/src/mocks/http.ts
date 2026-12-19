@@ -66,7 +66,9 @@ export function guardBook(
 ): { book: NonNullable<ReturnType<typeof findBook>> } | { error: Response } {
   if (scenario() === 'error') return { error: apiError('internal') }
   const book = findBook(String(bookId))
-  if (!book) return { error: apiError('not_found') }
+  // A deleted book (restorable from 我的旅书 only) and a book I left or was removed from are not there for me.
+  const mine = book && db.members.find((m) => m.id === book.me)
+  if (!book || book.deleted_at || (mine && mine.status !== 'active')) return { error: apiError('not_found') }
   if (forWrite && book.archived) return { error: apiError('book_archived') }
   return { book }
 }
