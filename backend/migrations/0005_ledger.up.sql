@@ -42,13 +42,14 @@ ALTER TABLE tp_rates
     ADD FOREIGN KEY (book_id) REFERENCES tp_books (book_id) ON DELETE CASCADE DEFERRABLE INITIALLY DEFERRED,
     ADD CONSTRAINT tp_rates_id CHECK (tp_ledger_id(entity_key)),
     ADD CONSTRAINT tp_rates_shared CHECK (private_to IS NULL),
-    ADD CONSTRAINT tp_rates_fields CHECK (data - 'currency' - 'rate' = '{}'::jsonb),
+    ADD CONSTRAINT tp_rates_fields CHECK (data - 'currency' - 'rate' - '_settle_currency' = '{}'::jsonb),
+    ADD CONSTRAINT tp_rates_destination CHECK (((data->>'_settle_currency') COLLATE "C" ~ '^[A-Z]{3}$'
+        AND data->>'_settle_currency' IS DISTINCT FROM data->>'currency') IS TRUE),
     ADD CONSTRAINT tp_rates_currency CHECK (((data->>'currency') COLLATE "C" ~ '^[A-Z]{3}$') IS TRUE),
     ADD CONSTRAINT tp_rates_value CHECK ((jsonb_typeof(data->'rate') = 'string'
         AND (data->>'rate') COLLATE "C" ~ '^(0|[1-9][0-9]{0,11})([.][0-9]{1,12})?$'
         AND data->>'rate' !~ '^0([.]0+)?$') IS TRUE);
-CREATE UNIQUE INDEX tp_rates_live_currency ON tp_rates (book_id, (data->>'currency'))
-    WHERE deleted_at IS NULL;
+CREATE UNIQUE INDEX tp_rates_currency_key ON tp_rates (book_id, (data->>'currency'));
 
 -- Suggestions are calculated, never persisted.
 CREATE TABLE tp_transfers PARTITION OF tp_entities FOR VALUES IN ('transfer');

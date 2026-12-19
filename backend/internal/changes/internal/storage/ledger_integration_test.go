@@ -31,7 +31,7 @@ func (f fixture) expense() core.Record {
 }
 
 func (f fixture) rate() core.Record {
-	return f.record("rate", "", core.Data{"currency": "JPY", "rate": "0.0500"})
+	return f.record("rate", "", core.Data{"currency": "JPY", "rate": "0.0500", "_settle_currency": "CNY"})
 }
 
 func (f fixture) transfer() core.Record {
@@ -367,7 +367,7 @@ func TestLedgerExpenseAllowsOneOrTwoPayers(t *testing.T) {
 	}
 }
 
-func TestLedgerRateUsesPositiveDecimalStringAndCurrencyOnly(t *testing.T) {
+func TestLedgerRateUsesPositiveDecimalAndTwoDistinctCurrencies(t *testing.T) {
 	repo := New(testdb.New(t))
 	f := newBook(t, repo)
 	for _, value := range []any{nil, "", 1, "-2", "0", "0.00", ".5", "1.", "01.0", "1e3", "1\n", "1000000000000", "0.0000000000001"} {
@@ -379,6 +379,11 @@ func TestLedgerRateUsesPositiveDecimalStringAndCurrencyOnly(t *testing.T) {
 		bad := f.rate()
 		bad.Data["currency"] = value
 		rejectLedgerInsert(t, repo, f, bad, "tp_rates_currency")
+	}
+	for _, value := range []any{nil, "JPY", "cny", "CN"} {
+		bad := f.rate()
+		bad.Data["_settle_currency"] = value
+		rejectLedgerInsert(t, repo, f, bad, "tp_rates_destination")
 	}
 	extra := f.rate()
 	extra.Data["version"] = 1
@@ -438,7 +443,7 @@ func TestLedgerLiveBookingAndCurrencyAreUniquePerBook(t *testing.T) {
 		constraint    string
 	}{
 		{f.expense(), other.expense(), "tp_expenses_live_booking"},
-		{f.rate(), other.rate(), "tp_rates_live_currency"},
+		{f.rate(), other.rate(), "tp_rates_currency_key"},
 	} {
 		t.Run(tc.row.Kind, func(t *testing.T) {
 			if tc.row.Kind == "expense" {
@@ -452,6 +457,19 @@ func TestLedgerLiveBookingAndCurrencyAreUniquePerBook(t *testing.T) {
 			requireLedgerConstraint(t, err, "insert entity", "23505", tc.constraint)
 			tombstone := tc.row
 			tombstone.Version, tombstone.DeletedAt = 2, &f.Now
+			if tc.row.Kind == "rate" {
+				testdb.Require(t, write(t, repo, f.Scope, &state.Delta{Records: []core.Record{tombstone}}))
+				err = write(t, repo, f.Scope, &state.Delta{Records: []core.Record{next}})
+				requireLedgerConstraint(t, err, "insert entity", "23505", tc.constraint)
+
+				restore := tc.row
+				restore.Version = 3
+				testdb.Require(t, write(t, repo, f.Scope, &state.Delta{Records: []core.Record{restore}}))
+				if !reflect.DeepEqual(read(t, repo, f.Scope).Records[tc.row.Key], restore) {
+					t.Fatal("currency version lost after purge")
+				}
+				return
+			}
 			testdb.Require(t, write(t, repo, f.Scope, &state.Delta{Records: []core.Record{tombstone, next}}))
 			restore := tc.row
 			restore.Version = 3
@@ -462,5 +480,18 @@ func TestLedgerLiveBookingAndCurrencyAreUniquePerBook(t *testing.T) {
 				t.Fatal("failed restoration disturbed an existing replacement or tombstone")
 			}
 		})
+	}
+}
+
+func TestRateVersionSurvivesPurgeWhileOtherTombstonesExpire(t *testing.T) {
+	repo := New(testdb.New(t))
+	f := newBook(t, repo)
+	rate, transfer := f.rate(), f.transfer()
+	rate.DeletedAt, transfer.DeletedAt = &f.Now, &f.Now
+	testdb.Require(t, write(t, repo, f.Scope, &state.Delta{Records: []core.Record{rate, transfer}}))
+	purgeCount(t, repo, f.Now.Add(31*24*time.Hour), 1)
+	img := read(t, repo, f.Scope)
+	if _, ok := img.Records[transfer.Key]; ok || !reflect.DeepEqual(img.Records[rate.Key], rate) {
+		t.Fatal("lost rate version or retained expired transfer")
 	}
 }

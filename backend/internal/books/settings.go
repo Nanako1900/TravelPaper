@@ -94,6 +94,15 @@ func references(v *changes.View, data core.Data) error {
 	}
 	first, last := data.String("start_date"), data.String("end_date")
 	current := v.Book().Data
+	if current.String("settle_currency") != data.String("settle_currency") {
+		for _, kind := range []string{"rate", "transfer", "expense"} {
+			for _, r := range v.List(kind) {
+				if r.PrivateTo == "" {
+					return core.Rule("settle_currency_locked")
+				}
+			}
+		}
+	}
 	if first <= current.String("start_date") && last >= current.String("end_date") {
 		return nil
 	}
