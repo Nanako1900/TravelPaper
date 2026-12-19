@@ -39,7 +39,7 @@ type Command struct {
 
 ## 3. 持久化布局
 
-[0001](../migrations/0001_infrastructure.up.sql) 提供幂等表，[0002](../migrations/0002_core.up.sql) 定义核心数据，[0003](../migrations/0003_session_replay.up.sql) 处理会话重试与业务重试的成员绑定。时间为 UTC，业务日期用旅书当地日期。新标识为 UUID v7。JSONB 内的金额使用整数，读取时保留 JSON 数字精度。
+[0001](../migrations/0001_infrastructure.up.sql) 提供幂等表，[0002](../migrations/0002_core.up.sql) 定义核心数据，[0003](../migrations/0003_session_replay.up.sql) 处理会话重试，[0004](../migrations/0004_replay_member.up.sql) 保存业务重试的原成员。旧记录读取时沿用原组作者，无组且缺失原成员时拒绝重试。时间为 UTC，业务日期用旅书当地日期。新标识为 UUID v7。JSONB 内的金额使用整数，读取时保留 JSON 数字精度。
 
 | 表 | 列、键与约束 |
 | --- | --- |

@@ -57,4 +57,12 @@ func TestClaimReportsChangedPictureAlongsideBinding(t *testing.T) {
 	if !reflect.DeepEqual(b.Image.Groups[claim.GroupID].Ops[0].Fields, want) {
 		t.Fatal("unexpected profile fields")
 	}
+	peer.MemberID = id
+	detached := b.write(t, b.request(peer), action("unclaimMember", id, 2), 200)
+	for _, field := range want {
+		field["before"], field["after"] = field["after"], field["before"]
+	}
+	if !reflect.DeepEqual(b.Image.Groups[detached.GroupID].Ops[0].Fields, want) {
+		t.Fatal("unexpected profile fields on unclaim")
+	}
 }
