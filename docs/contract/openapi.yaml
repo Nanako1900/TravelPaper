@@ -4621,7 +4621,7 @@ components:
         id: { $ref: '#/components/schemas/Id', readOnly: true }
         display_name: { type: string, minLength: 1, maxLength: 120, pattern: '\S', readOnly: true }
         avatar_url: { anyOf: [{ $ref: '#/components/schemas/HttpUrl' }, { type: 'null' }], readOnly: true }
-      propertyNames: { type: string, enum: [id, display_name, avatar_url, csrf_token] }
+      additionalProperties: false
     CsrfToken:
       type: string
       minLength: 1
@@ -4630,13 +4630,14 @@ components:
       description: '会话绑定的防跨站请求值。保存在内存，登录状态变化后重新读取。'
     Me:
       type: object
-      allOf:
-        - { $ref: '#/components/schemas/User' }
-        - type: object
-          required: [csrf_token]
-          properties:
-            csrf_token: { $ref: '#/components/schemas/CsrfToken', readOnly: true }
-      unevaluatedProperties: false
+      not: { $ref: '#/components/schemas/User' }
+      required: [id, display_name, avatar_url, csrf_token]
+      additionalProperties: false
+      properties:
+        id: { $ref: '#/components/schemas/User/properties/id', readOnly: true }
+        display_name: { $ref: '#/components/schemas/User/properties/display_name', readOnly: true }
+        avatar_url: { $ref: '#/components/schemas/User/properties/avatar_url', readOnly: true }
+        csrf_token: { $ref: '#/components/schemas/CsrfToken', readOnly: true }
       description: '当前网页会话的账号资料。'
     AttentionTarget:
       type: object
@@ -4886,19 +4887,23 @@ components:
         stay_item_id: { anyOf: [{ $ref: '#/components/schemas/Id' }, { type: 'null' }], readOnly: true }
         drift: { type: integer, minimum: 0, maximum: 2147483647, readOnly: true }
       description: '按书和当地日期寻址，修改前 version 为 0 且 updated_by_member_id 为 null。drift 是相对定稿的差异数。'
-      propertyNames:
-        type: string
-        enum: [date, version, updated_by_member_id, city, title, photo_id, stay_item_id, drift, stay_title, item_count]
+      additionalProperties: false
     DaySummary:
       type: object
-      allOf:
-        - { $ref: '#/components/schemas/Day' }
-        - type: object
-          required: [stay_title, item_count]
-          properties:
-            stay_title: { anyOf: [{ $ref: '#/components/schemas/Title' }, { type: 'null' }], readOnly: true }
-            item_count: { type: integer, minimum: 0, maximum: 300, readOnly: true }
-      unevaluatedProperties: false
+      not: { $ref: '#/components/schemas/Day' }
+      required: [date, version, updated_by_member_id, city, title, photo_id, stay_item_id, drift, stay_title, item_count]
+      additionalProperties: false
+      properties:
+        date: { $ref: '#/components/schemas/Day/properties/date', readOnly: true }
+        version: { $ref: '#/components/schemas/Day/properties/version', readOnly: true }
+        updated_by_member_id: { $ref: '#/components/schemas/Day/properties/updated_by_member_id', readOnly: true }
+        city: { $ref: '#/components/schemas/Day/properties/city' }
+        title: { $ref: '#/components/schemas/Day/properties/title' }
+        photo_id: { $ref: '#/components/schemas/Day/properties/photo_id' }
+        stay_item_id: { $ref: '#/components/schemas/Day/properties/stay_item_id', readOnly: true }
+        drift: { $ref: '#/components/schemas/Day/properties/drift', readOnly: true }
+        stay_title: { anyOf: [{ $ref: '#/components/schemas/Title' }, { type: 'null' }], readOnly: true }
+        item_count: { type: integer, minimum: 0, maximum: 300, readOnly: true }
     DayCheck:
       type: object
       required: [kind, item_id, minutes]
