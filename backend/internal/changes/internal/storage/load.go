@@ -151,6 +151,10 @@ func readOperation(row pgx.Row, img *state.Image) error {
 	g.Ops = append(g.Ops, op)
 	if inverse != "" {
 		img.Reversed[op.ID] = inverse
+	} else if op.Action == "delete" && op.After.Kind == "snapshot" {
+		if s := img.Snapshots[op.After.ID]; s != nil {
+			s.Hidden = true
+		}
 	}
 	return nil
 }

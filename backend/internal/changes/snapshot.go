@@ -43,7 +43,7 @@ func (e *Engine) ReadSnapshots(ctx context.Context, a core.Actor, id string, fn 
 func (v *View) currentFinal() *state.Snapshot {
 	var best *state.Snapshot
 	for _, s := range v.image.Snapshots {
-		if s.BookID == v.BookID && s.Kind == "final" && (best == nil || s.Seq > best.Seq) {
+		if !s.Hidden && s.Records != nil && s.BookID == v.BookID && s.Kind == "final" && (best == nil || s.Seq > best.Seq) {
 			best = s
 		}
 	}
@@ -69,7 +69,7 @@ func (v *View) snapshot(s, current *state.Snapshot) Snapshot {
 }
 
 func (v *View) visibleSnapshot(s *state.Snapshot) bool {
-	return s != nil && s.BookID == v.BookID && s.Records != nil && (s.GroupID == "" || v.journal().StatusOf(v.image.Groups[s.GroupID]) != "")
+	return s != nil && !s.Hidden && s.BookID == v.BookID && s.Records != nil && (s.GroupID == "" || v.journal().StatusOf(v.image.Groups[s.GroupID]) != "")
 }
 
 // Snapshots returns newest first, omitting private-only groups before paging.

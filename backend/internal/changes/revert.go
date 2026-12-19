@@ -141,6 +141,9 @@ func (ed *Editor) selectOps(g *state.Group, input core.Data) ([]state.Operation,
 
 func (ed *Editor) invert(op state.Operation, versions map[core.Key]int64) (bool, error) {
 	key := op.After.Key
+	if key.Kind == "snapshot" {
+		return ed.toggleMarker(op.After, op.ID, core.NewID())
+	}
 	current, exists := ed.image.Records[key]
 	if !exists || !ed.visible(current) {
 		return false, nil

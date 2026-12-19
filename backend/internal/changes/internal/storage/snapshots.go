@@ -20,7 +20,13 @@ const snapshotColumns = `SELECT id::text, book_id::text, kind, name,
 
 // Two saves can share a timestamp. The book lock orders inserts, so the
 // identity column gives a stable latest final even if the clock moves back.
-const latestFinal = ` FROM tp_snapshots WHERE book_id = $1 AND kind = 'final' ORDER BY seq DESC LIMIT 1`
+const latestFinal = ` FROM tp_snapshots WHERE book_id = $1 AND kind = 'final'
+	AND NOT EXISTS (SELECT FROM tp_operations o
+		JOIN tp_change_sets g ON g.id=o.change_set_id AND g.book_id=tp_snapshots.book_id
+		LEFT JOIN tp_reversals r ON r.original_op_id=o.id
+		WHERE o.kind='snapshot' AND o.entity_key=tp_snapshots.id::text
+		AND o.action='delete' AND r.original_op_id IS NULL)
+	ORDER BY seq DESC LIMIT 1`
 
 const (
 	finalSQL     = snapshotColumns + `records` + latestFinal

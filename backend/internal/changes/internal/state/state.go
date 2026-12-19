@@ -82,6 +82,7 @@ type Snapshot struct {
 	CreatedAt                                time.Time
 	Records                                  map[core.Key]core.Record
 	Seq                                      int64
+	Hidden                                   bool // derived from marker operations
 }
 
 // Trash identifies one specific deletion, not a reusable entity address.

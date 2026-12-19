@@ -106,6 +106,9 @@ func decide(ed *Editor, c Command) (Result, error) {
 // actors or version numbers become authoritative at confirmation time.
 func (ed *Editor) applyProposed(op state.Operation) (bool, error) {
 	if op.After.Kind == "snapshot" {
+		if op.Reverses != "" {
+			return ed.approveMarker(op)
+		}
 		name := op.After.Data.String("name")
 		if op.Before != nil || op.After.Data.String("kind") != "manual" || !fields.Text(name, 80) {
 			return false, nil
