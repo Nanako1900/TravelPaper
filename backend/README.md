@@ -1,0 +1,108 @@
+# TravelPaper 后端
+
+B0 提供一个 Go 二进制、两个 HTTP 探针、静态站点托管和数据库迁移。[OpenAPI](../docs/contract/openapi.yaml) 也描述了后续接口，当前尚未提供登录或旅书业务。
+
+## 从新克隆启动
+
+在仓库根目录开始。需要 Go 1.26（允许自动获取 `go.mod` 指定的补丁版本）、Make、OpenSSL、Docker 和支持 `up --wait` 的 Compose v2。以下命令适用于 sh、bash 和 zsh。
+
+```sh
+cd backend
+make init-env
+set -a
+. ./.env
+set +a
+make db-up
+make migrate
+make run
+```
+
+`make init-env` 只在首次使用时运行，按 [.env.example](.env.example) 生成两个随机值，拒绝覆盖已有的 `.env`。文件只供本地使用，保持私密。新终端或修改配置后重新执行上面从 `set -a` 到 `set +a` 的三行。服务只读取环境变量。端口被占用时，先在 `.env` 改 `HTTP_PORT` 或 `POSTGRES_PORT`，再载入。
+
+在另一个终端检查默认地址。
+
+```sh
+curl -i http://127.0.0.1:8080/api/v1/healthz
+curl -i http://127.0.0.1:8080/api/v1/readyz
+```
+
+两者正常时都返回 200 和 `{"status":"ok"}`。前者检查进程，后者用时限 2 秒的 PostgreSQL Ping 检查连接。数据库不可用时后者返回 503，错误码为 `unavailable`，消息为 `service unavailable`。两个探针遇到不支持的方法都返回 405 `method_not_allowed` 和 `Allow: GET, HEAD`，请求体超限时返回 413 `payload_too_large`。用响应头 `X-Request-ID` 在标准错误的 JSON 日志中查找同一 `request_id`。默认记录访问日志，只记录路由模板，不记录查询参数、用户正文或凭证。
+
+按 Ctrl+C 停止前台进程。编译后的服务收到 SIGTERM 或中断时最多等 10 秒让请求完成。在 `backend/` 执行 `docker compose down` 停止容器，保留本地数据库卷。保留对应的 `.env`，已有数据卷不会随新密码重新初始化。
+
+### 只用容器
+
+在 `backend/` 生成 `.env` 后，也可以在没有启动宿主机服务时执行下面的命令。两个发布端口都只绑定宿主机的 `127.0.0.1`，容器内通过服务名 `db` 连接。
+
+```sh
+docker compose up -d --wait db
+docker compose build backend
+docker compose run --rm backend migrate up
+docker compose up -d backend
+docker compose logs -f backend
+```
+
+### 二进制与迁移
+
+```sh
+mkdir -p bin
+go build -o bin/travelpaper ./cmd/travelpaper
+./bin/travelpaper migrate up
+./bin/travelpaper
+```
+
+迁移命令只需 `DATABASE_URL`。迁移文件按 `NNNN_name.up.sql`、`NNNN_name.down.sql` 成对连续编号，随二进制编译。新增迁移后重新构建。迁移在事务内串行执行，要求数据库历史与已嵌入的版本及名称相符。`make migrate` 应用所有待执行的版本，`make migrate-down` 回退最后一个版本，可能删除数据。不要用共享库试回退。0001 只创建幂等表，运行器维护独立的版本表。
+
+## 配置
+
+| 变量 | 含义和限制 |
+|---|---|
+| `ENVIRONMENT` | 必填，`development`、`test`、`production` 三选一。 |
+| `AUTH_MODE` | 必填，`oidc` 或 `dev`。B0 只校验模式。`dev` 禁用于生产且只能监听回环 IP。容器内部监听所有网卡，使用示例的 `oidc`。 |
+| `SESSION_SECRET` | 必填，去掉两端空白后的长度为 32–1024 字节。用随机值，勿提交。 |
+| `DATABASE_URL` | 必填，完整的 PostgreSQL URL，须有主机和库名。示例的明文连接仅用于本机开发。 |
+| `LISTEN_ADDR` | 默认为 `127.0.0.1:8080`，端口范围 1–65535。 |
+| `LOG_LEVEL` | `debug`、`info`（默认）、`warn` 或 `error`，访问日志级别为 `info`。 |
+| `STATIC_DIR` | 可选。指向可信的前端构建输出目录，必须含可读的普通文件 `index.html`。不要指向源码或含私密文件的目录。 |
+| `POSTGRES_PASSWORD`、`POSTGRES_PORT`、`HTTP_PORT` | 本地 Compose 与示例配置使用，密码由初始化脚本生成，默认端口分别为 5432、8080。 |
+| `TEST_DATABASE_URL` | 集成测试必填，示例使用本地开发库，账号需有创建 schema 的权限。仅使用测试或开发数据库。 |
+
+SPA 仅在 GET 或 HEAD 找不到无扩展名的路径时回退到首页。静态服务保留 `/api`、`/auth`、`/oauth`、`/mcp`、`/.well-known` 及其子路径。B0 请求体上限 1 MiB。
+
+## 检查
+
+在 `backend/` 执行。竞态检测需要启用 cgo 并有 C 编译器。OpenAPI 工具使用 Node.js 22.13+ 和 npm 10+。首次运行需要访问 Go 与 npm 包源，漏洞检查需要访问 Go 漏洞库。
+
+```sh
+make tools
+make vet
+make lint
+make vuln
+make test
+make openapi-lint
+make test-integration
+```
+
+- `make tools` 把指定版本的 golangci-lint 和 govulncheck 装到 `backend/bin/`。单元测试带 `-race`，使用手写 fake，不连接数据库。
+- `make openapi-lint` 用 Redocly 校验全量 OpenAPI 结构和参数、模型、请求及响应示例。Go 测试按 Markdown 清单核对操作和组合，编译 JSON Schema 并校验示例、默认值、错误和真实探针响应。Spectral 只对已实现与里程碑 1 的部分执行，警告即失败。最后从全量文档生成临时 TypeScript 并严格编译。后续占位操作用 `x-milestone` 标记，另有清单测试约束它们。
+- 集成测试需先载入环境并启动 PostgreSQL。每个测试创建和清理独立的随机 schema，使用 `-race`，不会回退到未指定的数据库。CI 还在一次性容器上执行 `make migrate`、`make migrate-down`、`make migrate`。
+
+## 目录与接入
+
+```text
+cmd/travelpaper     装配服务、信号处理和迁移子命令
+internal/config     启动配置校验
+internal/diagnostic 结构化日志和可脱敏的步骤错误
+internal/server     HTTP 路由、请求标识、统一错误、探针、静态文件
+internal/core       三个入口共用的 Actor、Via 和领域错误
+internal/store      pgx 连接池与迁移运行器
+migrations          嵌入的 SQL
+test                跨模块契约和接口清单测试
+scripts             环境初始化与契约检查
+```
+
+后续入口共用 `internal/core` 和同一套业务规则。网页与只读页面由 `internal/server` 接入，AI 由 `internal/mcp` 接入。入口解析行动者后调用核心，所有旅书写入经 [`internal/changes` 的设计](docs/changes.md)到存储层，只读链接仅使用过滤后的读取接口。
+
+HTTP 模块在装配时向 `server.New` 传注册函数，用 `Routes.Handle` 声明方法与路径。处理函数返回 `server.Result` 和错误，领域失败返回 `*core.Error`，由 HTTP 入口统一映射。处理请求时用 `server.Logger(req)`。冲突的 `Current` 必须是当前身份有权查看的投影。
+
+B1 起的模块按[分工](../docs/prompts/backend/subagents.md)落在 `internal/` 下，身份用 `identity`，行程用 `itinerary`，账本用 `ledger`，历史用 `history`，授权用 `oauth`，附件用 `attachments`，旅书页面用 `book`。这些业务包随对应里程碑创建。

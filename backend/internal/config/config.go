@@ -1,0 +1,97 @@
+// Package config validates process settings before opening a listener.
+package config
+
+import (
+	"errors"
+	"log/slog"
+	"net"
+	"net/netip"
+	"net/url"
+	"strconv"
+	"strings"
+)
+
+// Config contains only settings consumed by the B0 process. Do not log it.
+type Config struct {
+	Environment   string
+	AuthMode      string
+	SessionSecret string
+	DatabaseURL   string
+	ListenAddr    string
+	StaticDir     string
+	LogLevel      slog.Level
+}
+
+// Load accepts os.Getenv or an isolated test environment.
+func Load(get func(string) string) (Config, error) {
+	c := Config{
+		Environment:   get("ENVIRONMENT"),
+		AuthMode:      get("AUTH_MODE"),
+		SessionSecret: get("SESSION_SECRET"),
+		DatabaseURL:   get("DATABASE_URL"),
+		ListenAddr:    get("LISTEN_ADDR"),
+		StaticDir:     get("STATIC_DIR"),
+	}
+	if c.ListenAddr == "" {
+		c.ListenAddr = "127.0.0.1:8080"
+	}
+	switch get("LOG_LEVEL") {
+	case "", "info":
+		c.LogLevel = slog.LevelInfo
+	case "debug":
+		c.LogLevel = slog.LevelDebug
+	case "warn":
+		c.LogLevel = slog.LevelWarn
+	case "error":
+		c.LogLevel = slog.LevelError
+	default:
+		return Config{}, errors.New("LOG_LEVEL must be debug, info, warn or error")
+	}
+	if err := c.validate(); err != nil {
+		return Config{}, err
+	}
+	return c, nil
+}
+
+func (c Config) validate() error {
+	switch c.Environment {
+	case "development", "test", "production":
+	default:
+		return errors.New("ENVIRONMENT must be development, test or production")
+	}
+	if c.AuthMode != "dev" && c.AuthMode != "oidc" {
+		return errors.New("AUTH_MODE must be dev or oidc")
+	}
+	if c.Environment == "production" && c.AuthMode == "dev" {
+		return errors.New("AUTH_MODE=dev is forbidden in production")
+	}
+	if n := len(strings.TrimSpace(c.SessionSecret)); n < 32 || n > 1024 {
+		return errors.New("SESSION_SECRET must contain 32 to 1024 bytes")
+	}
+	if err := ValidateDatabaseURL(c.DatabaseURL); err != nil {
+		return err
+	}
+	host, port, err := net.SplitHostPort(c.ListenAddr)
+	n, portErr := strconv.ParseUint(port, 10, 16)
+	if err != nil || portErr != nil || n == 0 {
+		return errors.New("LISTEN_ADDR must specify host and port 1 to 65535")
+	}
+	if c.AuthMode == "dev" {
+		ip, err := netip.ParseAddr(host)
+		if err != nil || !ip.IsLoopback() {
+			return errors.New("AUTH_MODE=dev requires a loopback IP in LISTEN_ADDR")
+		}
+	}
+	return nil
+}
+
+// ValidateDatabaseURL is shared with the migration command, which does not
+// need web credentials. Driver-specific settings are checked by the pool.
+func ValidateDatabaseURL(raw string) error {
+	u, err := url.Parse(raw)
+	if err != nil || (u.Scheme != "postgres" && u.Scheme != "postgresql") ||
+		u.Hostname() == "" || strings.Trim(u.Path, "/") == "" || u.Fragment != "" {
+		return errors.New("DATABASE_URL must be a PostgreSQL URL with host and database")
+	}
+	return nil
+}

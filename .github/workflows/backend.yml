@@ -1,0 +1,76 @@
+name: backend
+
+on:
+  pull_request:
+    paths:
+      - 'backend/**'
+      - 'docs/contract/**'
+      - '.github/workflows/backend.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'backend/**'
+      - 'docs/contract/**'
+      - '.github/workflows/backend.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: backend-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: backend/go.mod
+          cache-dependency-path: |
+            backend/go.sum
+            backend/Makefile
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+      - name: Install pinned Go tools
+        run: make tools
+      - name: Verify dependencies
+        run: |
+          go mod tidy -diff
+          go mod verify
+      - run: make vet
+      - run: make lint
+      - run: make vuln
+      - name: Unit tests with race detection, before starting PostgreSQL
+        run: make test
+      - name: OpenAPI, examples and TypeScript
+        run: make openapi-lint
+      - name: PostgreSQL migration round trip and integration tests
+        run: |
+          make init-env
+          set -a
+          . ./.env
+          set +a
+          echo "::add-mask::$POSTGRES_PASSWORD"
+          echo "::add-mask::$SESSION_SECRET"
+          docker compose config --format json | jq -e '
+            ([.services[].ports[].host_ip] == ["127.0.0.1", "127.0.0.1"]) and
+            (.services.db.environment.POSTGRES_PASSWORD | length > 0) and
+            (.services.db.environment.POSTGRES_HOST_AUTH_METHOD != "trust")
+          '
+          make db-up
+          make migrate
+          make migrate-down
+          make migrate
+          make test-integration
+      - name: Stop test database
+        if: always() && hashFiles('backend/.env') != ''
+        run: docker compose down --volumes

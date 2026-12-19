@@ -1,0 +1,195 @@
+// Package inventory_test checks that the OpenAPI inventory tracks its Markdown sources.
+package inventory_test
+
+import (
+	"io/fs"
+	"os"
+	"path"
+	"regexp"
+	"strings"
+	"testing"
+
+	"go.yaml.in/yaml/v4"
+)
+
+const contractDir = "../../../docs/contract/"
+
+var successStatus = regexp.MustCompile(`^[23][0-9]{2}$`)
+
+type operation struct {
+	Summary     string
+	Milestone   yaml.Node `yaml:"x-milestone"`
+	RequestBody yaml.Node `yaml:"requestBody"`
+	Responses   map[string]map[string]yaml.Node
+}
+
+type pathItem struct {
+	Summary, Description string
+	Parameters, Servers  yaml.Node
+	Operations           map[string]operation `yaml:",inline"`
+}
+
+type schema struct {
+	Properties map[string]yaml.Node
+	AllOf      []yaml.Node `yaml:"allOf"`
+	OneOf      []yaml.Node `yaml:"oneOf"`
+	AnyOf      []yaml.Node `yaml:"anyOf"`
+}
+
+func TestOpenAPIInventory(t *testing.T) {
+	var spec struct {
+		Paths      map[string]pathItem
+		Components struct {
+			Schemas map[string]schema
+		}
+	}
+	if err := yaml.Load(readDoc(t, "openapi.yaml"), &spec); err != nil {
+		t.Fatal(err)
+	}
+	t.Run("operations", func(t *testing.T) {
+		want := documentedOperations(t)
+		for route, item := range spec.Paths {
+			if _, ok := want[route]; !ok {
+				t.Errorf("unexpected path %s", route)
+				continue
+			}
+			for method, op := range item.Operations {
+				label := strings.ToUpper(method) + " " + route
+				stage, ok := want[route][method]
+				if !ok {
+					t.Errorf("unexpected operation %s", label)
+					continue
+				}
+				checkMilestone(t, label, stage, op)
+				delete(want[route], method)
+			}
+		}
+		for route, methods := range want {
+			for method, stage := range methods {
+				t.Errorf("missing B%s operation %s %s", stage, strings.ToUpper(method), route)
+			}
+		}
+	})
+	t.Run("composites", func(t *testing.T) {
+		for _, row := range tableRows(t, "data-model.md", "组合结构") {
+			name := strings.Trim(row.first, "`")
+			s := spec.Components.Schemas[name]
+			if len(s.Properties)+len(s.AllOf)+len(s.OneOf)+len(s.AnyOf) == 0 {
+				t.Errorf("missing or empty composite schema %s", name)
+			}
+		}
+	})
+}
+
+func checkMilestone(t *testing.T, label, stage string, op operation) {
+	t.Helper()
+	stub, hasStub := op.Responses["501"]
+	if stage == "0" || stage == "1" {
+		if op.Milestone.Kind != 0 || hasStub {
+			t.Errorf("%s is B%s and cannot be a placeholder", label, stage)
+		}
+		for code, response := range op.Responses {
+			if len(response) > 0 && successStatus.MatchString(code) {
+				return
+			}
+		}
+		t.Errorf("%s has no success or redirect response", label)
+		return
+	}
+	if op.Milestone.Tag != "!!int" || op.Milestone.Value != stage {
+		t.Errorf("%s has x-milestone %q, want integer %s", label, op.Milestone.Value, stage)
+	}
+	if strings.TrimSpace(op.Summary) == "" || op.RequestBody.Kind != 0 ||
+		len(op.Responses) != 1 || len(stub) != 1 || stub["description"].Tag != "!!str" ||
+		strings.TrimSpace(stub["description"].Value) == "" {
+		t.Errorf("%s needs a summary and only a 501 description, without a request body", label)
+	}
+}
+
+func documentedOperations(t *testing.T) map[string]map[string]string {
+	want := map[string]map[string]string{
+		"/api/v1/healthz": {"get": "0"},
+		"/api/v1/readyz":  {"get": "0"},
+	}
+	milestone := regexp.MustCompile(`里程碑\s*([1-5])\b`)
+	for _, row := range tableRows(t, "api.md", "接口清单") {
+		match := milestone.FindStringSubmatch(row.heading)
+		if match == nil || row.first == "" {
+			t.Fatalf("missing milestone or method for %s under %q", row.second, row.heading)
+		}
+		routes := strings.Split(row.second, "、")
+		for i, route := range routes {
+			route = strings.Trim(strings.TrimSpace(route), "`")
+			if !strings.HasPrefix(route, "/") || len(strings.Fields(route)) != 1 {
+				t.Fatalf("invalid path in api.md: %s", row.second)
+			}
+			if i > 0 { // /claim、/unclaim share a parent directory.
+				route = path.Join(path.Dir(routes[0]), route)
+			}
+			routes[i] = route
+		}
+		// The approval actions are mentioned in the description column.
+		if strings.Contains(row.third, "`/"+path.Base(routes[0])+"/approve`") {
+			routes = append(routes, routes[0]+"/approve")
+		}
+		for _, route := range routes {
+			if !strings.HasPrefix(route, "/auth/") {
+				route = "/api/v1" + route
+			}
+			if want[route] == nil {
+				want[route] = make(map[string]string)
+			}
+			for method := range strings.FieldsSeq(strings.ToLower(row.first)) {
+				if _, exists := want[route][method]; exists {
+					t.Fatalf("duplicate operation in api.md: %s %s", method, route)
+				}
+				want[route][method] = match[1]
+			}
+		}
+	}
+	return want
+}
+
+type row struct{ heading, first, second, third string }
+
+func tableRows(t *testing.T, file, section string) []row {
+	t.Helper()
+	_, body, ok := strings.Cut(string(readDoc(t, file)), "## "+section)
+	if !ok {
+		t.Fatalf("missing %s section in %s", section, file)
+	}
+	body, _, _ = strings.Cut(body, "\n## ")
+	var rows []row
+	var heading string
+	for line := range strings.Lines(body) {
+		line = strings.TrimSpace(line)
+		if strings.HasPrefix(line, "### ") {
+			heading = line
+		}
+		if !strings.HasPrefix(line, "|") {
+			continue
+		}
+		cells := strings.SplitN(strings.TrimSuffix(line[1:], "|"), "|", 3)
+		if len(cells) != 3 {
+			t.Fatalf("invalid %s row: %s", file, line)
+		}
+		first := strings.TrimSpace(cells[0])
+		if first == "方法" || first == "结构" || strings.HasPrefix(strings.TrimPrefix(first, ":"), "---") {
+			continue
+		}
+		rows = append(rows, row{heading, first, strings.TrimSpace(cells[1]), cells[2]})
+	}
+	if len(rows) == 0 {
+		t.Fatalf("empty %s table in %s", section, file)
+	}
+	return rows
+}
+
+func readDoc(t *testing.T, name string) []byte {
+	t.Helper()
+	data, err := fs.ReadFile(os.DirFS(contractDir), name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return data
+}
