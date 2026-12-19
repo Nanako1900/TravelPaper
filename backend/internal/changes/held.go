@@ -1,6 +1,8 @@
 package changes
 
 import (
+	"io/fs"
+	"maps"
 	"slices"
 
 	"github.com/Nanako1900/TravelPaper/backend/internal/changes/internal/state"
@@ -47,7 +49,28 @@ func decide(ed *Editor, c Command) (Result, error) {
 		// version as the basis for subsequent edits of this record.
 		blocked := make(map[core.Key]bool)
 		accepted := make(map[string]bool)
-		for _, op := range g.Pending {
+		for pending := g.Pending; len(pending) > 0; {
+			op := pending[0]
+			if op.CommandID != "" {
+				n := 1
+				for n < len(pending) && pending[n].CommandID == op.CommandID {
+					n++
+				}
+				applied, err := ed.applyLinkedCommand(pending[:n], blocked)
+				if err != nil {
+					return Result{}, err
+				}
+				for _, part := range pending[:n] {
+					accepted[part.ID] = applied
+					if !applied {
+						blocked[part.After.Key] = true
+						skipped = append(skipped, outcome(part.ID, false))
+					}
+				}
+				pending = pending[n:]
+				continue
+			}
+			pending = pending[1:]
 			if !j.Visible(op) {
 				return Result{}, &core.Error{Code: core.NotFound}
 			}
@@ -102,6 +125,41 @@ func decide(ed *Editor, c Command) (Result, error) {
 	return Result{Body: body, GroupID: g.ID}, nil
 }
 
+// Only ordinary edits have command boundaries. Run their replay guards
+// in order on a private copy of the affected maps. Publish the complete
+// command on success. Discard its record, trash and journal edits on a
+// late conflict while retaining earlier independent commands.
+func (ed *Editor) applyLinkedCommand(ops []state.Operation, blocked map[core.Key]bool) (bool, error) {
+	if len(ops) < 2 || ops[0].ID != ops[0].CommandID {
+		return false, fs.ErrInvalid
+	}
+	for _, op := range ops {
+		if op.Reverses != "" || op.Restoring || op.After.Kind == "snapshot" {
+			return false, fs.ErrInvalid
+		}
+		if !ed.journal().Visible(op) {
+			return false, &core.Error{Code: core.NotFound}
+		}
+		if blocked[op.After.Key] {
+			return false, nil
+		}
+	}
+	trial, view, image := *ed, *ed.View, *ed.image
+	group, delta := *ed.group, *ed.delta
+	image.Records = maps.Clone(image.Records)
+	image.Trash = maps.Clone(image.Trash)
+	view.image = &image
+	trial.View, trial.group, trial.delta = &view, &group, &delta
+	for _, op := range ops {
+		if applied, err := trial.applyProposed(op); err != nil || !applied {
+			return false, err
+		}
+	}
+	ed.image.Records, ed.image.Trash = image.Records, image.Trash
+	ed.group.Ops, *ed.delta = group.Ops, delta
+	return true, nil
+}
+
 // Pending snapshots describe intended content. No proposed timestamps,
 // actors or version numbers become authoritative at confirmation time.
 func (ed *Editor) applyProposed(op state.Operation) (bool, error) {
@@ -121,9 +179,6 @@ func (ed *Editor) applyProposed(op state.Operation) (bool, error) {
 		original = ed.originalOf(op)
 		if original == nil || ed.image.Reversed[op.Reverses] != "" {
 			return false, nil
-		}
-		if ed.retracted == nil {
-			ed.retracted = make(map[core.Key]bool)
 		}
 	}
 	current, exists := ed.image.Records[op.After.Key]
@@ -153,9 +208,21 @@ func (ed *Editor) applyProposed(op state.Operation) (bool, error) {
 	if op.Action == "delete" {
 		next.DeletedAt = &ed.Now
 	}
+	// An approval can mix inverse operations, snapshot restores and
+	// regular edits. Never let a prior reversal relax a regular guard.
+	retracted := ed.retracted
+	if op.Restoring || original != nil {
+		if retracted == nil {
+			retracted = make(map[core.Key]bool)
+		}
+		ed.retracted = retracted
+	} else {
+		ed.retracted = nil
+	}
 	ed.fromSnapshot = fromSnapshot
 	_, err := ed.historical(before, next, op.Action)
 	ed.fromSnapshot = false
+	ed.retracted = retracted
 	if err != nil {
 		if skipConflict(err) {
 			return false, nil
@@ -168,8 +235,10 @@ func (ed *Editor) applyProposed(op state.Operation) (bool, error) {
 	// Preserve the identity users saw while the proposal was held.
 	ed.group.Ops[len(ed.group.Ops)-1].ID = op.ID
 	ed.delta.Ops[len(ed.delta.Ops)-1].ID = op.ID
-	if original != nil {
+	if op.Restoring || original != nil {
 		ed.retracted[next.Key] = next.DeletedAt != nil
+	}
+	if original != nil {
 		ed.image.Reversed[op.Reverses] = op.ID
 		ed.delta.Reversed[op.Reverses] = op.ID
 		ed.markReversed(original)

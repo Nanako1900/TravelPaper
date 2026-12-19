@@ -65,6 +65,7 @@ type Group struct {
 // timestamps, order key and deletion marker. A nil Before means creation.
 type Operation struct {
 	ID, GroupID string
+	CommandID   string `json:",omitempty"` // first op of a compound pending edit
 	Reverses    string `json:",omitempty"`
 	Restoring   bool   `json:",omitempty"`
 	Seq         int

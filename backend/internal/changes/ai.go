@@ -38,6 +38,7 @@ func (e *Engine) ApplyChanges(ctx context.Context, req Request, commands []Comma
 			if ed.Book().Data.Bool("archived") {
 				return Result{}, &core.Error{Code: core.BookArchived}
 			}
+			start := len(ed.delta.Ops)
 			result, err := e.commands[cmd.Name].handle(ed, cmd)
 			if err != nil {
 				return Result{}, err
@@ -45,6 +46,7 @@ func (e *Engine) ApplyChanges(ctx context.Context, req Request, commands []Comma
 			if err = ed.refreshLinks(); err != nil {
 				return Result{}, err
 			}
+			linkCommand(ed.delta.Ops[start:])
 			responses = append(responses, result.Body)
 		}
 		if summary != "" {
@@ -137,6 +139,13 @@ func (ed *Editor) prepareGroup(name string, reply *Result) error {
 			}
 		}
 		if hold {
+			switch name {
+			case "applyChanges", "createBook", "restoreDifference", "undoChange", "revertChangeSet":
+				// A batch already delimits its individual commands. Openings
+				// have a separate decision path. Inverses permit partial undo.
+			default:
+				linkCommand(ed.delta.Ops)
+			}
 			return ed.hold(latest, reply, name == "restoreDifference")
 		}
 		if name == "createBook" {
@@ -156,6 +165,16 @@ func (ed *Editor) prepareGroup(name string, reply *Result) error {
 		ed.dailySnapshot()
 	}
 	return nil
+}
+
+// A single edit may detach a booking or remove a displaced leg before
+// touching its primary row. These effects must survive approval together.
+func linkCommand(ops []state.Operation) {
+	if len(ops) > 1 {
+		for i := range ops {
+			ops[i].CommandID = ops[0].ID
+		}
+	}
 }
 
 func deletions(ops []state.Operation) int {
