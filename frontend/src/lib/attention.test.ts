@@ -21,6 +21,24 @@ describe('attentionText', () => {
     )
     expect(attentionText({ ...base, kind: 'final_set', actor_member_id: 'gone' }, names)).toBe('有人定了稿')
     expect(attentionText({ ...base, kind: 'held_change_set' }, names)).toBe('你的 AI 有改动等你确认')
+    expect(
+      attentionText(
+        { ...base, kind: 'approval_needed', target: { book_id: 'b1', type: 'book', id: 'b1' }, actor_member_id: 'he' },
+        names,
+      ),
+    ).toBe('小禾想删除这本书，等你同意')
+    expect(
+      attentionText(
+        {
+          ...base,
+          kind: 'approval_needed',
+          target: { book_id: 'b1', type: 'member', id: 'm3' },
+          subject: '团团',
+          actor_member_id: 'he',
+        },
+        names,
+      ),
+    ).toBe('小禾想把团团移出这本书，等你同意')
   })
 })
 
@@ -30,5 +48,6 @@ describe('attentionPath', () => {
     expect(attentionPath({ ...base, target: { book_id: 'b1', type: 'item', id: 'i' } })).toBe('/b/b1/days/2030-03-01')
     expect(attentionPath({ ...base, target: { book_id: 'b1', type: 'change_set', id: 'c' } })).toBe('/b/b1/activity')
     expect(attentionPath({ ...base, target: { book_id: 'b1', type: 'transfer', id: 't' } })).toBe('/b/b1/ledger')
+    expect(attentionPath({ ...base, target: { book_id: 'b1', type: 'member', id: 'm' } })).toBe('/b/b1/settings')
   })
 })

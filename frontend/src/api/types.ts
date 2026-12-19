@@ -93,6 +93,16 @@ export interface Book extends Versioned {
   baseline: Baseline | null
   /** computed: the viewer's member_id in this book */
   me: Id
+  /** Someone asked to delete the book and waits for a second person (api.md). */
+  pending_deletion?: PendingApproval | null
+  /** Deleted, still restorable for 7 days. Only on 我的旅书 (GET /books). */
+  deleted_at?: Timestamp | null
+}
+
+/** A two-person request (delete a book, remove a member) waiting for someone else's yes. */
+export interface PendingApproval {
+  requested_by_member_id: Id
+  requested_at: Timestamp
 }
 
 export type MemberStatus = 'active' | 'left' | 'removed'
@@ -104,6 +114,8 @@ export interface Member extends Versioned {
   color: number
   avatar_url: string | null
   order: number
+  /** Someone asked to remove this member and waits for a third person (api.md). */
+  pending_removal?: PendingApproval | null
 }
 
 export interface Day {
@@ -383,7 +395,10 @@ export type ChangeEntity =
 export interface ChangeOp {
   id: Id
   entity: ChangeEntity
-  entity_id: Id
+  /** null for a day, which has no id: see `date`. */
+  entity_id: Id | null
+  /** Only on a day's operation: which day. */
+  date?: DateString | null
   action: ChangeAction
   /** The thing's own title, as its author wrote it; null for things without one, such as legs. */
   title: string | null
@@ -489,8 +504,10 @@ export type AttentionKind =
   | 'held_change_set'
   | 'restored'
   | 'final_set'
+  | 'approval_needed'
 
-export type AttentionTargetType = 'booking' | 'item' | 'transfer' | 'expense' | 'change_set' | 'snapshot'
+export type AttentionTargetType =
+  'booking' | 'item' | 'transfer' | 'expense' | 'change_set' | 'snapshot' | 'book' | 'member'
 
 /**
  * computed. No ready-made sentence: the page phrases it from `kind`
@@ -597,7 +614,10 @@ export type TrashEntity = 'item' | 'leg' | 'booking' | 'expense' | 'page' | 'att
 /** Each item of GET /books/{book_id}/trash. */
 export interface TrashEntry {
   entity: TrashEntity
+  /** This deletion; restore with it. */
   id: Id
+  /** The thing that was deleted. */
+  entity_id: Id
   /** The thing's own title; null for things without one, such as legs. */
   title: string | null
   deleted_at: Timestamp

@@ -38,10 +38,17 @@ export function entityWord(entity: string): string {
   return t.entity[entity] ?? t.entity.other ?? ''
 }
 
-/** `ChangeOp.title` is the entity's own title, or null (contract v0.2) for things without one. */
-type OpLike = { entity: string; title: string | null }
+/**
+ * `ChangeOp.title` is the entity's own title, or null (contract v0.2) for things
+ * without one. A day has no id and is named by its `date`.
+ */
+type OpLike = { entity: string; title: string | null; date?: string | null }
+
+const dayDate = (op: OpLike): string | null => (op.entity === 'day' && op.date ? formatMonthDay(op.date) : null)
 
 export function opTitle(op: OpLike): string {
+  const date = dayDate(op)
+  if (date) return t.dayTitle(date)
   return op.title || t.untitled(entityWord(op.entity))
 }
 
@@ -55,12 +62,14 @@ const MAX_FIELDS = 3
 /** "改了日程「竹林步道」的时间", "加了一条路段", "删了预订「办电话卡」". */
 export function phraseOp(op: OpLike & Pick<ChangeOp, 'action' | 'fields'>): string {
   const verb = t.phrase.verb[op.action]
+  const labels = [...new Set(op.fields.filter((f) => f.name !== 'sort').map((f) => fieldLabel(f.name)))]
+  const list =
+    op.action === 'update' && labels.length > 0 ? labels.slice(0, MAX_FIELDS).join(t.phrase.fieldSeparator) : null
+  const date = dayDate(op)
+  if (date) return t.phrase.day(verb, date, list)
   const entity = entityWord(op.entity)
   const head = op.title ? t.phrase.named(verb, entity, op.title) : t.phrase.unnamed(verb, entity)
-  if (op.action !== 'update') return head
-  const labels = [...new Set(op.fields.filter((f) => f.name !== 'sort').map((f) => fieldLabel(f.name)))]
-  if (labels.length === 0) return head
-  return head + t.phrase.fields(labels.slice(0, MAX_FIELDS).join(t.phrase.fieldSeparator))
+  return list ? head + t.phrase.fields(list) : head
 }
 
 /**
@@ -70,7 +79,9 @@ export function phraseOp(op: OpLike & Pick<ChangeOp, 'action' | 'fields'>): stri
 export function phraseOps(ops: ChangeOp[], total: number = ops.length): string {
   const [first] = ops
   if (total === 1 && first) return phraseOp(first)
-  const titled = [...new Set(ops.map((o) => o.title).filter((x): x is string => Boolean(x)))]
+  const titled = [
+    ...new Set(ops.map((o) => (dayDate(o) ? opTitle(o) : o.title)).filter((x): x is string => Boolean(x))),
+  ]
   const list = titled.slice(0, 2).map(t.phrase.quoted).join(t.phrase.listSeparator)
   return t.phrase.many(total, list, total > Math.min(titled.length, 2))
 }

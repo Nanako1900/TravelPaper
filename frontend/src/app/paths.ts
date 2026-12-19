@@ -19,6 +19,7 @@ export const patterns = {
   history: '/b/:bookId/history',
   inbox: '/b/:bookId/inbox',
   reader: '/b/:bookId/book',
+  settings: '/b/:bookId/settings',
 } as const
 
 const b = (bookId: string) => `/b/${encodeURIComponent(bookId)}`
@@ -41,4 +42,6 @@ export const routes = {
   history: (bookId: string) => `${b(bookId)}/history`,
   inbox: (bookId: string) => `${b(bookId)}/inbox`,
   book: (bookId: string) => `${b(bookId)}/book`,
+  /** 这本书的设置: name, members, invite link, archive, delete. */
+  settings: (bookId: string) => `${b(bookId)}/settings`,
 }

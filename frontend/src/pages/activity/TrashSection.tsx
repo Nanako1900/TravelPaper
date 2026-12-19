@@ -51,7 +51,11 @@ export function TrashSection({ bookId, timeZone, people, readOnly }: TrashSectio
                 })
             : undefined,
         }),
-      onError: (err) => toast.show({ message: errorText(err) }),
+      onError: (err) => {
+        toast.show({ message: errorText(err) })
+        // The list may be stale (restored or deleted again elsewhere): show what is there now.
+        void trash.refetch()
+      },
     })
 
   const items = trash.data?.items ?? []
@@ -67,10 +71,7 @@ export function TrashSection({ bookId, timeZone, people, readOnly }: TrashSectio
           {items.map((entry) => {
             const title = titleOf(entry)
             return (
-              <li
-                key={`${entry.entity}:${entry.id}`}
-                className="flex items-center gap-3 border-b border-divider px-4 py-3 last:border-b-0"
-              >
+              <li key={entry.id} className="flex items-center gap-3 border-b border-divider px-4 py-3 last:border-b-0">
                 <div className="flex min-w-0 flex-1 flex-col gap-[3px]">
                   <span className="text-body font-semibold">{title}</span>
                   <span className="tabular text-label text-ink-3">{whenLine(entry, timeZone, people)}</span>

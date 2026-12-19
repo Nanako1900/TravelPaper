@@ -19,14 +19,34 @@ import type {
   Member,
   Snapshot,
 } from '@/api/types'
-import { daysBetween, dateRange, todayIn } from '@/lib/time'
+import { phaseOn } from '@/lib/phase'
+import { dateRange, todayIn } from '@/lib/time'
 import { CHANGE_OP_SEEDS, type StoredChangeSet } from './fixtures/sampleChanges'
 import { buildSampleLedger, type StoredRate, type StoredTransfer } from './fixtures/sampleLedger'
 import { buildSampleTrip, SAMPLE, TIMEZONE } from './fixtures/sampleTrip'
 import { newId, resetIds } from './ids'
 
-export type Collection = 'items' | 'legs' | 'bookings' | 'members' | 'books' | 'expenses' | 'transfers' | 'rates'
-export type Entity = Item | Leg | Booking | Member | Book | Expense | StoredTransfer | StoredRate
+export type Collection =
+  'items' | 'legs' | 'bookings' | 'members' | 'books' | 'expenses' | 'transfers' | 'rates' | 'days'
+export type Entity = Item | Leg | Booking | Member | Book | Expense | StoredTransfer | StoredRate | DayRecord
+
+/**
+ * A day's own fields as a change-set operation sees them. Days have no id in
+ * the contract (a day op has `entity_id: null` and a `date`); in the mock its
+ * key is `book_id:date`, and it lives in `dayMeta`.
+ */
+export interface DayRecord {
+  id: string
+  book_id: string
+  version: number
+  created_at: string
+  updated_at: string
+  updated_by_member_id: string
+  date: string
+  city: string | null
+  title: string | null
+  photo_id: string | null
+}
 
 /**
  * One operation of a change set, as written: what it did and both sides.
@@ -51,6 +71,8 @@ interface DayMeta {
 }
 
 export interface TrashRecord {
+  /** This deletion (TrashEntry.id); the entity's own id is `value.id`. */
+  id: string
   entity: Collection
   value: Entity
   deleted_at: string
@@ -86,10 +108,31 @@ export interface MockDb {
   raceOnce: Set<string>
 }
 
-const dayKey = (bookId: string, date: string) => `${bookId}:${date}`
+export const dayKey = (bookId: string, date: string) => `${bookId}:${date}`
+
+/** Every day of every book as a DayRecord (a fresh array: write days with `put`). */
+function dayRecords(state: MockDb): DayRecord[] {
+  return [...state.dayMeta.entries()].map(([key, meta]) => {
+    const date = key.slice(key.lastIndexOf(':') + 1)
+    const bookId = key.slice(0, key.lastIndexOf(':'))
+    return {
+      id: key,
+      book_id: bookId,
+      version: meta.version,
+      created_at: '',
+      updated_at: '',
+      updated_by_member_id: meta.updated_by_member_id ?? '',
+      date,
+      city: meta.city,
+      title: meta.title,
+      photo_id: meta.photo_id,
+    }
+  })
+}
 
 function find(db: MockDb, name: Collection, id: string): Entity | null {
-  return (db[name] as Entity[]).find((e) => e.id === id) ?? null
+  const list = name === 'days' ? dayRecords(db) : (db[name] as Entity[])
+  return list.find((e) => e.id === id) ?? null
 }
 
 /**
@@ -199,10 +242,7 @@ export function resetDb(now: Date = new Date()): void {
 // --- computed fields ---------------------------------------------------------
 
 function phaseOf(book: Book): Book['phase'] {
-  const today = todayIn(book.timezone)
-  if (daysBetween(today, book.start_date) > 0) return 'before'
-  if (daysBetween(book.end_date, today) > 0) return 'after'
-  return 'during'
+  return phaseOn(book, todayIn(book.timezone))
 }
 
 function baselineOf(book: Book): Book['baseline'] {
@@ -307,11 +347,29 @@ export function overview(book: Book): BookOverview {
 // --- writes ------------------------------------------------------------------
 
 export function collection<T extends Entity>(name: Collection): T[] {
-  return db[name] as T[]
+  return (name === 'days' ? dayRecords(db) : db[name]) as T[]
+}
+
+/** The day as a DayRecord, for a change-set operation. */
+export function dayRecord(bookId: string, date: string): DayRecord {
+  const key = dayKey(bookId, date)
+  if (!db.dayMeta.has(key)) {
+    db.dayMeta.set(key, { city: null, title: null, drift: 0, photo_id: null, version: 0, updated_by_member_id: null })
+  }
+  return find(db, 'days', key) as DayRecord
 }
 
 /** Put `next` in place of entity `id` (null removes it). */
 export function put(name: Collection, id: string, next: Entity | null): void {
+  if (name === 'days') {
+    const old = db.dayMeta.get(id)
+    const day = next as DayRecord | null
+    if (old && day) {
+      const { city, title, photo_id, version, updated_by_member_id } = day
+      db.dayMeta.set(id, { ...old, city, title, photo_id, version, updated_by_member_id })
+    }
+    return
+  }
   const list = collection<Entity>(name)
   const i = list.findIndex((e) => e.id === id)
   if (next === null) {
@@ -376,7 +434,7 @@ export function bumped<T extends Entity>(entity: T, patch: Partial<T>, by: strin
 
 /** Soft delete: keep the entity for 30 days with who deleted it. */
 export function moveToTrash(name: Collection, value: Entity, by: string | null): void {
-  db.trash.push({ entity: name, value, deleted_at: new Date().toISOString(), deleted_by_member_id: by })
+  db.trash.push({ id: newId(), entity: name, value, deleted_at: new Date().toISOString(), deleted_by_member_id: by })
 }
 
 export function takeFromTrash(name: Collection, id: string): void {

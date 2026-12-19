@@ -83,6 +83,10 @@ describe('phrasing a change without an AI sentence', () => {
     expect(phraseOp(op({ entity: 'booking', action: 'delete', title: '办电话卡' }))).toBe('删了预订「办电话卡」')
     expect(phraseOp(op({ entity: 'leg', action: 'create', title: null }))).toBe('加了一条路段')
     expect(phraseOp(op({ action: 'move' }))).toBe('挪了日程「竹林步道」')
+    const day = op({ entity: 'day', entity_id: null, date: '2030-12-29', title: '到雾川' })
+    expect(phraseOp({ ...day, fields: [{ name: 'city', before: '雾川', after: '星原' }] })).toBe('改了 12/29 的城市')
+    expect(phraseOp({ ...day, fields: [] })).toBe('改了 12/29 这一天')
+    expect(opTitle(day)).toBe('12/29 这一天')
   })
 
   it('phrases several operations as a count with a few titles', () => {

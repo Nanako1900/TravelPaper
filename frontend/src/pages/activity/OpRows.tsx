@@ -30,7 +30,7 @@ export function OpRows({ id, ops, people, selectable, selected, onToggle, skippe
             key={op.id}
             kind={KIND[op.action]}
             title={title}
-            context={op.title ? entityWord(op.entity) : undefined}
+            context={op.title || op.entity === 'day' ? entityWord(op.entity) : undefined}
             fields={visibleFields(op).map((f) => ({
               key: f.name,
               label: fieldLabel(f.name),

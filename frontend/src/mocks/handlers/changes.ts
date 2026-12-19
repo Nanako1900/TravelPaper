@@ -9,6 +9,7 @@ import {
   put,
   takeFromTrash,
   type Collection,
+  type DayRecord,
   type Entity,
   type OpRecord,
 } from '../db'
@@ -25,6 +26,7 @@ const KIND: Record<Collection, ChangeEntity> = {
   expenses: 'expense',
   transfers: 'transfer',
   rates: 'rate',
+  days: 'day',
 }
 const TRASHABLE: Partial<Record<string, Collection>> = {
   item: 'items',
@@ -110,7 +112,9 @@ function withOps(cs: StoredChangeSet, limit = Infinity): ChangeSet {
     .map(({ op, i }) => ({
       id: opId(cs, i),
       entity: KIND[op.collection],
-      entity_id: op.id,
+      // A day has no id; its operation names the date instead (data-model.md ChangeSet.ops).
+      entity_id: op.collection === 'days' ? null : op.id,
+      ...(op.collection === 'days' ? { date: ((op.after ?? op.before) as DayRecord | null)?.date ?? null } : {}),
       action: op.action,
       title: titleOf(op.after ?? op.before),
       fields: fieldsOf(op.before, op.after),
@@ -261,7 +265,8 @@ const trashHandlers = [
       .sort((a, b) => (a.deleted_at < b.deleted_at ? 1 : -1))
       .map((t) => ({
         entity: KIND[t.entity] as TrashEntity,
-        id: t.value.id,
+        id: t.id,
+        entity_id: t.value.id,
         title: titleOf(t.value),
         deleted_at: t.deleted_at,
         expires_at: new Date(Date.parse(t.deleted_at) + TRASH_DAYS * 86_400_000).toISOString(),
@@ -270,18 +275,18 @@ const trashHandlers = [
     return HttpResponse.json({ items, next_cursor: null })
   }),
 
-  http.post(api('/books/:bookId/trash/:entity/:id/restore'), ({ params, request }) => {
+  // `trash_id` names one deletion, so a stale page cannot restore a later deletion of the same thing.
+  http.post(api('/books/:bookId/trash/:trashId/restore'), ({ params, request }) => {
     const blocked = guardWrite(request)
     if (blocked) return blocked
     const r = guardBook(String(params.bookId), true)
     if ('error' in r) return r.error
-    const name = TRASHABLE[String(params.entity)]
-    const entry = db.trash.find((t) => t.entity === name && t.value.id === params.id && t.value.book_id === r.book.id)
-    if (!name || !entry) return apiError('not_found')
-    if (find(name, entry.value.id)) return apiError('rule_violation', { rule: 'already_exists' })
-    takeFromTrash(name, entry.value.id)
+    const entry = db.trash.find((t) => t.id === params.trashId && t.value.book_id === r.book.id)
+    if (!entry || !IN_TRASH.has(entry.entity)) return apiError('not_found')
+    if (find(entry.entity, entry.value.id)) return apiError('rule_violation', { rule: 'already_exists' })
+    db.trash = db.trash.filter((t) => t.id !== entry.id)
     const cs = commit(r.book.id, [
-      { collection: name, id: entry.value.id, action: 'create', before: null, after: entry.value },
+      { collection: entry.entity, id: entry.value.id, action: 'create', before: null, after: entry.value },
     ])
     return written(entry.value, cs)
   }),

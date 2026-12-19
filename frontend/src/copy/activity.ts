@@ -59,6 +59,7 @@ export const activity = {
     rate: '汇率',
     page: '页面',
     attachment: '附件',
+    day: '这一天',
     other: '内容',
   } as Record<string, string>,
   /** A manual change, phrased by the page from its operations (the server writes no sentence). */
@@ -72,7 +73,11 @@ export const activity = {
       list ? `改了 ${n} 处：${list}${more ? '等' : ''}` : `改了 ${n} 处`,
     listSeparator: '、',
     quoted: (title: string) => `「${title}」`,
+    /** A day has no title of its own in a change: it is named by its date. "改了 12/29 的城市" */
+    day: (verb: string, date: string, labels: string | null) =>
+      labels ? `${verb} ${date} 的${labels}` : `${verb} ${date} 这一天`,
   },
+  dayTitle: (date: string) => `${date} 这一天`,
   untitled: (entity: string) => `一条${entity}`,
   fields: {
     title: '标题',
@@ -110,6 +115,11 @@ export const activity = {
     split: '怎么分',
     tax_refund: '退税',
     rate: '数值',
+    city: '城市',
+    photo_id: '配图',
+    archived: '归档',
+    pending_deletion: '删除请求',
+    pending_removal: '移除请求',
   } as Record<string, string>,
   otherField: '其他内容',
   value: {

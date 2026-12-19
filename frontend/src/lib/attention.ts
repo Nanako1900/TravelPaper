@@ -30,6 +30,8 @@ export function attentionText(a: Attention, nameOf: (memberId: string) => string
       return t.restored(who)
     case 'final_set':
       return t.final_set(who)
+    case 'approval_needed':
+      return a.target.type === 'member' ? t.removal_needed(who, subject) : t.deletion_needed(who)
   }
 }
 
@@ -48,5 +50,8 @@ export function attentionPath(a: Attention): string {
       return routes.activity(book)
     case 'snapshot':
       return routes.history(book)
+    case 'book':
+    case 'member':
+      return routes.settings(book)
   }
 }

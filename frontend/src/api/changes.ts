@@ -106,12 +106,15 @@ export function useTrash(bookId: string) {
   })
 }
 
-/** POST /books/{id}/trash/{entity}/{id}/restore */
+/**
+ * POST /books/{id}/trash/{trash_id}/restore. `entry.id` is this one deletion,
+ * not the thing's id, so an old page cannot restore a later deletion of it.
+ */
 export function useRestoreFromTrash(bookId: string) {
   const qc = useQueryClient()
   return useMutation({
     mutationFn: async (entry: TrashEntry) => {
-      const res = await request<unknown>(`/books/${enc(bookId)}/trash/${enc(entry.entity)}/${enc(entry.id)}/restore`, {
+      const res = await request<unknown>(`/books/${enc(bookId)}/trash/${enc(entry.id)}/restore`, {
         method: 'POST',
         body: {},
       })

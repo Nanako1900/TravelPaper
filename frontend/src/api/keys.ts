@@ -25,4 +25,6 @@ export const keys = {
   rates: (bookId: string) => ['book', bookId, 'ledger', 'rates'] as const,
   budget: (bookId: string) => ['book', bookId, 'ledger', 'budget'] as const,
   taxRefunds: (bookId: string) => ['book', bookId, 'ledger', 'tax-refunds'] as const,
+  /** GET /me/attention: across every book. */
+  attention: ['me', 'attention'] as const,
 }
