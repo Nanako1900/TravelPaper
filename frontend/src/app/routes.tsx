@@ -21,6 +21,8 @@ function page<K extends string>(
 const ActivityPage = page(() => import('@/pages/activity/ActivityPage'), 'ActivityPage')
 const BookingsPage = page(() => import('@/pages/bookings/BookingsPage'), 'BookingsPage')
 const ItineraryPage = page(() => import('@/pages/itinerary/ItineraryPage'), 'ItineraryPage')
+const LedgerPage = page(() => import('@/pages/ledger/LedgerPage'), 'LedgerPage')
+const TaxRefundsPage = page(() => import('@/pages/tax-refunds/TaxRefundsPage'), 'TaxRefundsPage')
 const ClaimPage = page(() => import('@/pages/join/ClaimPage'), 'ClaimPage')
 const JoinPage = page(() => import('@/pages/join/JoinPage'), 'JoinPage')
 const NewBookPage = page(() => import('@/pages/new-book/NewBookPage'), 'NewBookPage')
@@ -62,8 +64,8 @@ export const appRoutes: RouteObject[] = [
           { path: 'days/:date/route', element: lazyPage(RoutePage) },
           { path: 'bookings', element: lazyPage(BookingsPage) },
           { path: 'activity', element: lazyPage(ActivityPage) },
-          { path: 'ledger', element: p('ledger', 2) },
-          { path: 'ledger/tax-refunds', element: p('taxRefunds', 2) },
+          { path: 'ledger', element: lazyPage(LedgerPage) },
+          { path: 'ledger/tax-refunds', element: lazyPage(TaxRefundsPage) },
           { path: 'history', element: p('history', 3) },
           { path: 'inbox', element: p('inbox', 4) },
           { path: 'book', element: p('book', 5) },
