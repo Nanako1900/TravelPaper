@@ -12,7 +12,7 @@ import {
   canSeeAttachment,
   type FilingType,
 } from '../attachments'
-import { bumped, commit, db, daySummary, findBook, moveToTrash, writeDay, type OpRecord } from '../db'
+import { bumped, commit, db, daySummary, findBook, moveToTrash, viewBook, writeDay, type OpRecord } from '../db'
 import { contentUrl, PLACEHOLDER } from '../fixtures/sampleAttachments'
 import { api, apiError, guardBook, guardSession, guardVersion, guardWrite, latency, readBody, written } from '../http'
 import { newId } from '../ids'
@@ -233,7 +233,8 @@ function pointerOp(book: Book, photo: Attachment, next: string | null): OpRecord
 }
 
 interface PhotoTargetState {
-  version: number
+  /** The day, item or book as the API returns it: `details.current` on a conflict. */
+  entity: { version: number }
   current: string | null
   item?: Item
 }
@@ -241,15 +242,15 @@ interface PhotoTargetState {
 function photoTarget(book: Book, type: PhotoTarget, id: string): PhotoTargetState | null {
   if (type === 'item') {
     const item = db.items.find((i) => i.id === id && i.book_id === book.id)
-    return item ? { version: item.version, current: item.cover_photo_id, item } : null
+    return item ? { entity: item, current: item.cover_photo_id, item } : null
   }
   if (type === 'book') {
     const stored = findBook(book.id)
-    return stored && id === book.id ? { version: stored.version, current: stored.cover_photo_id } : null
+    return stored && id === book.id ? { entity: viewBook(stored), current: stored.cover_photo_id } : null
   }
   if (!dateRange(book.start_date, book.end_date).includes(id)) return null
   const day = daySummary(book.id, id)
-  return { version: day.version, current: day.photo_id }
+  return { entity: day, current: day.photo_id }
 }
 
 function readCredit(form: FormData): Attachment['photo'] | Response {
@@ -283,7 +284,7 @@ const photoHandlers = [
     if (credit instanceof Response) return credit
     const target = photoTarget(r.book, type, id)
     if (!target) return apiError('not_found')
-    const conflict = guardVersion(request, { version: target.version }, true)
+    const conflict = guardVersion(request, target.entity, true)
     if (conflict) return conflict
     // product design §8.6: an AI picture is not passed off as the real place.
     if (credit?.origin === 'ai_generated' && (target.item?.type === 'stay' || target.item?.type === 'sight'))
