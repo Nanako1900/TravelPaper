@@ -118,7 +118,7 @@ func (ed *Editor) historical(current *core.Record, next core.Record, action stri
 	if !ed.visible(next) || current != nil && (!ed.visible(*current) || current.Key != next.Key) {
 		return core.Record{}, &core.Error{Code: core.NotFound}
 	}
-	if next.DeletedAt != nil && isFileTarget(next.Kind) && len(ed.attached(next.Key)) != 0 {
+	if next.DeletedAt != nil && isFileTarget(next.Kind) && len(ed.Attached(next.Key)) != 0 {
 		// A new upload after the selected operation must survive. Only a
 		// replay that also removed the dependents may remove their target.
 		return core.Record{}, &core.Error{Code: core.NotFound}

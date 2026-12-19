@@ -1,7 +1,9 @@
 package changes
 
 import (
+	"cmp"
 	"maps"
+	"slices"
 
 	"github.com/Nanako1900/TravelPaper/backend/internal/core"
 )
@@ -77,21 +79,27 @@ func isFileTarget(kind string) bool {
 	return kind == "expense" || kind == "booking" || kind == "item"
 }
 
-func (ed *Editor) attached(key core.Key) []core.Record {
+// Attached selects live, visible dependents without decoding every other
+// file in the book for each row of the itinerary or ledger.
+func (v *View) Attached(key core.Key) []core.Record {
 	var rows []core.Record
-	for _, r := range ed.List("attachment") {
+	for _, r := range v.image.Records {
+		if r.Kind != "attachment" || r.DeletedAt != nil || !v.visible(r) {
+			continue
+		}
 		target := core.Object(r.Data["target"])
 		if target.String("type") == key.Kind && target.String("id") == key.ID {
-			rows = append(rows, r)
+			rows = append(rows, core.Clone(r))
 		}
 	}
+	slices.SortFunc(rows, func(a, b core.Record) int { return cmp.Compare(a.ID, b.ID) })
 	return rows
 }
 
 // Delete dependents before their target so undo restores the target
 // first. A selected cover is a forward reference and is restored last.
 func (ed *Editor) deleteFiles(row core.Record) (core.Record, error) {
-	files := ed.attached(row.Key)
+	files := ed.Attached(row.Key)
 	if len(files) > 0 && row.Kind == "item" && row.Data["cover_photo_id"] != nil {
 		data := maps.Clone(row.Data)
 		data["cover_photo_id"] = nil
