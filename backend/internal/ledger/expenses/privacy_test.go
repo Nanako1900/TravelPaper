@@ -181,6 +181,26 @@ func TestPrivateHistoricalChargeSurvivesCurrencyChange(t *testing.T) {
 	same(t, core.Object(cleared.Body)["effective"], amount(4620, "USD"))
 }
 
+func TestOnlyReversalRestoresClearedHistoricalPrivateCharge(t *testing.T) {
+	f := example()
+	c := f.private()
+	old := amount(22400, "CNY")
+	c.Input["charged"] = old
+	id := idOf(f.run(t, f.Actor, c))
+	f.Image.Records[core.Key{Kind: "book", ID: f.BookID}].Data["settle_currency"] = "USD"
+	f.Seed("rate", "", core.Data{"currency": "JPY", "rate": "0.01"})
+	cleared := f.run(t, f.Actor, patch(id, 1, core.Data{"charged": nil}))
+	f.reject(t, f.Actor, patch(id, 2, core.Data{"charged": old}), core.Invalid("charged"))
+	f.decide(t, f.Propose(f.row(id), "charged", old), false)
+	undo := f.run(t, f.Actor, changes.Command{Name: "revertChangeSet", Target: cleared.GroupID})
+	restored := f.get(t, f.Actor, id)
+	same(t, restored["charged"], old)
+	same(t, restored["effective"], amount(4620, "USD"))
+	same(t, restored["version"], 3)
+	f.run(t, f.Actor, changes.Command{Name: "revertChangeSet", Target: undo.GroupID})
+	same(t, f.get(t, f.Actor, id)["charged"], nil)
+}
+
 func TestAccountRebindAllowsPrivateOwnerEditsAndRecoveryOnly(t *testing.T) {
 	f := example()
 	created := f.run(t, f.Actor, f.private())

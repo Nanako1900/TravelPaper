@@ -77,7 +77,7 @@ func checkWrite(v *changes.View, current *core.Record, d core.Data) error {
 	// A private purchase must not lock the settlement currency for everyone.
 	// Keep its old charge for the owner, but only value a matching charge.
 	if charge := expense.Charged; charge != nil {
-		historical := personal(d) && charge.Currency != settle && model.Money(old["charged"]) == *charge
+		historical := personal(d) && charge.Currency != settle && (v.Reverting() || model.Money(old["charged"]) == *charge)
 		if !historical && (charge.Currency != settle || expense.Amount.Currency == settle) {
 			return core.Invalid("charged")
 		}
