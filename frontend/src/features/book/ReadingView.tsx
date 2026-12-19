@@ -1,9 +1,10 @@
 import type { ReactNode } from 'react'
 import type { PublicBook, PublicDay } from '@/api/book.types'
-import { Figure, MemberAvatar } from '@/components/ui'
+import { MemberAvatar } from '@/components/ui'
 import { copy } from '@/copy'
 import { formatMoney } from '@/lib/money'
 import { dateRange, formatDateSpan, formatDayLabel } from '@/lib/time'
+import { ReaderFigure } from './ReaderFigure'
 import { anchor, nightsOf, routeOf, splitPages, staysByNight } from './readerLogic'
 import { PageBody, ReaderDay } from './ReaderDay'
 import './print.css'
@@ -29,12 +30,7 @@ function Cover({ book, children }: { book: PublicBook; children?: ReactNode }) {
           </li>
         ))}
       </ul>
-      <Figure
-        src={book.cover_photo?.url}
-        alt={book.title}
-        source={book.cover_photo?.source_name}
-        sourceUrl={book.cover_photo?.source_url}
-      />
+      <ReaderFigure photo={book.cover_photo} alt={book.title} />
       {children}
     </header>
   )

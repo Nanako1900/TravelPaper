@@ -1,10 +1,11 @@
 import type { ReactNode } from 'react'
 import type { PublicDay, PublicItem, PublicLeg, PublicMember, PublicPage } from '@/api/book.types'
-import { Figure, MemberAvatar } from '@/components/ui'
+import { MemberAvatar } from '@/components/ui'
 import { copy } from '@/copy'
 import { safeHttpUrl } from '@/lib/maps'
 import { daysBetween, formatClock, formatDayLabel, formatItemTime } from '@/lib/time'
 import { Markdown } from './Markdown'
+import { ReaderFigure } from './ReaderFigure'
 import { anchor, daySequence } from './readerLogic'
 
 const r = copy.book.reader
@@ -63,12 +64,7 @@ function ItemDetails({ item }: { item: PublicItem }) {
           ))}
         </ul>
       )}
-      <Figure
-        src={item.photo?.url}
-        alt={item.title ?? ''}
-        source={item.photo?.source_name}
-        sourceUrl={item.photo?.source_url}
-      />
+      <ReaderFigure photo={item.photo} alt={item.title ?? ''} />
     </>
   )
 }
@@ -185,12 +181,7 @@ export function ReaderDay({ day, n, members, pages, editLink, journalAction }: R
         </div>
         {editLink}
       </header>
-      <Figure
-        src={day.photo?.url}
-        alt={day.title ?? ''}
-        source={day.photo?.source_name}
-        sourceUrl={day.photo?.source_url}
-      />
+      <ReaderFigure photo={day.photo} alt={day.title ?? ''} />
       {day.items.length === 0 ? (
         <p className="m-0 text-ink-3">{r.dayEmpty}</p>
       ) : (

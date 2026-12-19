@@ -2,16 +2,18 @@ import { useQueries } from '@tanstack/react-query'
 import { useEffect, useState } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router'
 import type { DayJournal } from '@/api/book.types'
+import { attachmentQuery } from '@/api/attachments'
 import { useBook } from '@/api/books'
 import { dayQuery } from '@/api/days'
 import { useDayJournals } from '@/api/journal'
 import { usePages } from '@/api/pages'
-import { useReaderPhoto } from '@/api/share'
 import type { BookOverview, DayDetail } from '@/api/types'
 import { routes } from '@/app/paths'
 import { Button, ButtonLink, EmptyState, ErrorState } from '@/components/ui'
 import { copy } from '@/copy'
-import { readerBookFromApp } from '@/features/book/fromApp'
+import { AuthImage } from '@/features/attachments'
+import { readerBookFromApp, readerPhotoIds } from '@/features/book/fromApp'
+import { ReaderImageContext } from '@/features/book/ReaderFigure'
 import { ReaderSkeleton } from '@/features/book/ReaderSkeleton'
 import { isEmptyBook } from '@/features/book/readerLogic'
 import { ReadingView } from '@/features/book/ReadingView'
@@ -55,7 +57,14 @@ function useReaderData(bookId: string) {
   const days = useQueries({ queries: dates.map((d) => dayQuery(bookId, d)) })
   const pages = usePages(bookId)
   const journals = useDayJournals(bookId, dates, overview.isSuccess)
-  const cover = useReaderPhoto(bookId, overview.data?.book.cover_photo_id ?? null)
+  const photoIds = overview.data
+    ? readerPhotoIds(
+        overview.data,
+        days.flatMap((q) => (q.data ? [q.data] : [])),
+      )
+    : []
+  // A picture is decoration: one that cannot be read is left out, never an error.
+  const photos = useQueries({ queries: photoIds.map((id) => ({ ...attachmentQuery(bookId, id), retry: false })) })
   const all = [overview, pages, ...days, ...journals]
   const error = all.find((q) => q.error)?.error ?? null
   const ready = all.every((q) => q.isSuccess)
@@ -70,7 +79,7 @@ function useReaderData(bookId: string) {
     days: dayMap,
     pages: pages.data.items,
     journals: journalMap,
-    cover: cover.data ?? null,
+    photos: new Map(photos.flatMap((q) => (q.data ? [[q.data.id, q.data] as const] : []))),
   })
   return { error, retry, data: { overview: overview.data, book } }
 }
@@ -98,6 +107,15 @@ export function ReaderPage() {
   if (!data) return <ReaderSkeleton />
 
   const { overview, book } = data
+  const renderImage = (url: string, alt: string) => (
+    <AuthImage
+      bookId={bookId}
+      url={url}
+      alt={alt}
+      className="w-full rounded-control object-cover"
+      skeletonClassName="h-48"
+    />
+  )
   const archived = overview.book.archived
   const me = overview.book.me
   const extra = (
@@ -124,7 +142,7 @@ export function ReaderPage() {
   }
 
   return (
-    <>
+    <ReaderImageContext.Provider value={renderImage}>
       <ReadingView
         book={book}
         coverExtra={extra}
@@ -154,6 +172,6 @@ export function ReaderPage() {
         }
       />
       {exportSheet}
-    </>
+    </ReaderImageContext.Provider>
   )
 }

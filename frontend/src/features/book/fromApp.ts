@@ -16,7 +16,21 @@ export function photoOf(a: Attachment | null | undefined): PublicPhoto | null {
   }
 }
 
-function readerItem(i: Item): PublicItem {
+type Photos = Map<string, Attachment>
+
+const photoById = (photos: Photos, id: string | null) => (id ? photoOf(photos.get(id)) : null)
+
+/** Every 配图 id the reader shows: the cover, each day's, each item's. */
+export function readerPhotoIds(overview: BookOverview, days: DayDetail[]): string[] {
+  const ids = [
+    overview.book.cover_photo_id,
+    ...overview.days.map((d) => d.photo_id),
+    ...days.flatMap((d) => d.items.map((i) => i.cover_photo_id)),
+  ]
+  return [...new Set(ids.filter((x): x is string => Boolean(x)))]
+}
+
+function readerItem(i: Item, photos: Photos): PublicItem {
   return {
     id: i.id,
     time: i.time,
@@ -29,7 +43,7 @@ function readerItem(i: Item): PublicItem {
     transport: i.transport,
     stay: i.stay ? { check_in_date: i.stay.check_in_date, check_out_date: i.stay.check_out_date } : null,
     withheld: false,
-    photo: null,
+    photo: photoById(photos, i.cover_photo_id),
   }
 }
 
@@ -38,10 +52,11 @@ export interface AppBookParts {
   days: Map<string, DayDetail>
   pages: Page[]
   journals: Map<string, DayJournal>
-  cover: Attachment | null
+  /** The 配图 that could be read, by id; a missing one is simply not shown. */
+  photos: Photos
 }
 
-export function readerBookFromApp({ overview, days, pages, journals, cover }: AppBookParts): PublicBook {
+export function readerBookFromApp({ overview, days, pages, journals, photos }: AppBookParts): PublicBook {
   const { book } = overview
   const members = overview.members.filter((m) => m.status === 'active').sort((a, b) => a.order - b.order)
   const readerDays: PublicDay[] = overview.days.map((s) => {
@@ -52,8 +67,8 @@ export function readerBookFromApp({ overview, days, pages, journals, cover }: Ap
       title: s.title,
       stay_title: s.stay_title,
       stay_withheld: false,
-      photo: null,
-      items: (detail?.items ?? []).map(readerItem),
+      photo: photoById(photos, s.photo_id),
+      items: (detail?.items ?? []).map((i) => readerItem(i, photos)),
       legs: (detail?.legs ?? []).map((l) => ({
         from_item_id: l.from_item_id,
         to_item_id: l.to_item_id,
@@ -74,7 +89,7 @@ export function readerBookFromApp({ overview, days, pages, journals, cover }: Ap
     mode: 'live',
     final_set_at: null,
     members: members.map((m) => ({ id: m.id, name: m.name, color: m.color })),
-    cover_photo: photoOf(cover),
+    cover_photo: photoById(photos, book.cover_photo_id),
     days: readerDays,
     pages: pages.map((p) => ({ id: p.id, title: p.title, body_md: p.body_md, pinned_date: p.pinned_date })),
     spending: null,

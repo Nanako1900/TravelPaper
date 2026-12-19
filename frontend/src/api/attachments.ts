@@ -33,6 +33,12 @@ export function useAttachmentsOn(bookId: string, target: AttachmentTarget, enabl
 }
 
 /** GET /books/{id}/attachments/{attachment_id}, e.g. a day's 配图 by `photo_id`. */
+/** One attachment by id, as a query any page can use (also with `useQueries`). */
+export const attachmentQuery = (bookId: string, id: string) => ({
+  queryKey: keys.attachment(bookId, id),
+  queryFn: ({ signal }: { signal: AbortSignal }) => getJson<Attachment>(one(bookId, id), { signal }),
+})
+
 export function useAttachment(bookId: string, id: string | null) {
   return useQuery({
     queryKey: keys.attachment(bookId, id ?? ''),

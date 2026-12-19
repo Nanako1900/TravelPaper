@@ -3,7 +3,6 @@ import type { ExportFormat, PublicBook, SharePatch, ShareSettings } from './book
 import { API_BASE, getJson, request } from './client'
 import { ApiError, parseErrorEnvelope } from './errors'
 import { keys } from './keys'
-import type { Attachment } from './types'
 
 const enc = encodeURIComponent
 const sharePath = (bookId: string) => `/books/${enc(bookId)}/share`
@@ -40,20 +39,6 @@ export function usePublicBook(token: string) {
   return useQuery({
     queryKey: keys.publicBook(token),
     queryFn: ({ signal }) => getJson<PublicBook>(`/public/books/${enc(token)}`, { signal }),
-    retry: false,
-  })
-}
-
-/**
- * GET /books/{id}/attachments/{photo_id} for a cover or day picture in the
- * in-app reader (milestone 4 endpoint). A picture is decoration: when it
- * cannot be loaded the reader simply shows none.
- */
-export function useReaderPhoto(bookId: string, photoId: string | null) {
-  return useQuery({
-    queryKey: keys.readerPhoto(bookId, photoId ?? ''),
-    queryFn: ({ signal }) => getJson<Attachment>(`/books/${enc(bookId)}/attachments/${enc(photoId ?? '')}`, { signal }),
-    enabled: Boolean(photoId),
     retry: false,
   })
 }

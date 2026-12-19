@@ -107,6 +107,19 @@ describe('ReaderPage', () => {
     expect(screen.getByText('这本书已归档，只能看，不能改。')).toBeInTheDocument()
   })
 
+  it('shows a day’s 配图 with its source, read with the session', async () => {
+    renderApp(path)
+    const day = await screen.findByRole('region', { name: /第 1 天/ })
+    expect(await within(day).findByRole('img', { name: '到雾川' })).toHaveAttribute(
+      'src',
+      expect.stringMatching(/^blob:/),
+    )
+    expect(within(day).getByRole('link', { name: '雾川观光协会' })).toHaveAttribute(
+      'href',
+      'https://example.org/wuchuan',
+    )
+  })
+
   it('exports Markdown as a download', async () => {
     const created = vi.fn((b: Blob) => (b.size > 0 ? 'blob:export' : ''))
     URL.createObjectURL = created
@@ -118,7 +131,8 @@ describe('ReaderPage', () => {
     await user.click(within(sheet).getByRole('button', { name: 'Markdown（给人读）' }))
     expect(await screen.findByText('已导出 示例之旅.md')).toBeInTheDocument()
     expect(click).toHaveBeenCalledTimes(1)
-    const blob = created.mock.calls[0]?.[0]
+    // The reader's pictures are blobs too: the download is the Markdown one.
+    const blob = created.mock.calls.map((c) => c[0]).find((b) => b.type.startsWith('text/markdown'))
     const text = await blob?.text()
     expect(text).toContain('# 示例之旅')
     expect(text).toContain('到雾川站')
