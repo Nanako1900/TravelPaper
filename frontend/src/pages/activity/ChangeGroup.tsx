@@ -4,7 +4,7 @@ import type { ChangeOp, ChangeSet, RevertResult } from '@/api/types'
 import { Button, ErrorState, Skeleton, StatusTag } from '@/components/ui'
 import { copy } from '@/copy'
 import { formatTimestamp } from '@/lib/time'
-import { actorLabel, aiSummary, canUndo, isAi, opTitle, ownerName, phraseOps, type People } from './describe'
+import { actorLabel, aiSummary, canUndo, isAi, opTitle, phraseOps, type People } from '@/features/changes/describe'
 import { OpRows } from './OpRows'
 import { useGroupActions } from './useGroupActions'
 
@@ -81,7 +81,7 @@ function PlainChange({ cs, ctx }: ChangeGroupProps) {
 }
 
 /** A group (an AI's, or several operations): who, "经 AI · N 处", the summary, expandable, undoable. */
-function GroupCard({ cs, ctx, held }: ChangeGroupProps & { held: boolean }) {
+function GroupCard({ cs, ctx }: ChangeGroupProps) {
   const listId = useId()
   const g = useGroupActions(ctx.bookId, cs.id)
   const [expanded, setExpanded] = useState(false)
@@ -89,8 +89,7 @@ function GroupCard({ cs, ctx, held }: ChangeGroupProps & { held: boolean }) {
   const skipped = new Set(g.outcome?.results.filter((r) => r.outcome === 'skipped').map((r) => r.op_id))
   const what = useWhat(cs, ctx, expanded || skipped.size > 0)
   const { detail } = what
-  const undoable = !held && !ctx.readOnly && canUndo(cs)
-  const mine = cs.actor.member_id === ctx.people.me
+  const undoable = !ctx.readOnly && canUndo(cs)
 
   /** Show which operations were skipped, and clear the selection. */
   const afterRevert = (result: RevertResult) => {
@@ -147,26 +146,13 @@ function GroupCard({ cs, ctx, held }: ChangeGroupProps & { held: boolean }) {
             {t.undoGroup}
           </Button>
         )}
-        {held && !ctx.readOnly && mine && (
-          <>
-            <Button variant="accent-outline" disabled={g.busy} onClick={g.confirm}>
-              {t.held.confirm}
-            </Button>
-            <Button disabled={g.busy} onClick={g.discard}>
-              {t.held.discard}
-            </Button>
-          </>
-        )}
-        {held && !mine && (
-          <span className="text-secondary text-attention">{t.held.waitingFor(ownerName(cs, ctx.people))}</span>
-        )}
       </div>
     </li>
   )
 }
 
-/** One entry of 动态. */
-export function ChangeGroup({ cs, ctx, held = false }: ChangeGroupProps & { held?: boolean }) {
-  if (!held && !isAi(cs) && cs.op_count <= 1) return <PlainChange cs={cs} ctx={ctx} />
-  return <GroupCard cs={cs} ctx={ctx} held={held} />
+/** One entry of 动态. Held groups have their own row (HeldGroup). */
+export function ChangeGroup({ cs, ctx }: ChangeGroupProps) {
+  if (!isAi(cs) && cs.op_count <= 1) return <PlainChange cs={cs} ctx={ctx} />
+  return <GroupCard cs={cs} ctx={ctx} />
 }

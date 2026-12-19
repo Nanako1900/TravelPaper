@@ -47,7 +47,7 @@ export function attentionPath(a: Attention): string {
     case 'expense':
       return routes.ledger(book)
     case 'change_set':
-      return routes.activity(book)
+      return a.kind === 'held_change_set' ? `${routes.activity(book)}#held` : routes.activity(book)
     case 'snapshot':
       return routes.history(book)
     case 'book':

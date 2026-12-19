@@ -79,8 +79,6 @@ export const newBook = {
       copy: '复制这句话',
       copied: '已复制，去发给你的 AI',
       copyFailed: '没能复制。长按上面这句话，自己复制。',
-      notConnected: '还没连接 AI。',
-      connect: '去连接',
       safety: 'AI 建的内容是一组改动。动手之前站点自动存一版，不满意可以整组撤回。',
     },
     manual: {

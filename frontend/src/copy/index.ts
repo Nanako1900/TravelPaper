@@ -5,11 +5,13 @@
  */
 import { activity } from './activity'
 import { attachments } from './attachments'
+import { ai } from './ai'
 import { attention } from './attention'
 import { book } from './book'
 import { bookings } from './bookings'
 import { common, nav, phase } from './common'
 import { errorCopy, errorMessages } from './errors'
+import { history } from './history'
 import { home } from './home'
 import { inbox } from './inbox'
 import { itinerary } from './itinerary'
@@ -48,4 +50,6 @@ export const copy = {
   photos,
   inbox,
   book,
+  ai,
+  history,
 }

@@ -36,7 +36,10 @@ export function DayHeader({ book, dates, day, readOnly, onSelectDate, onEditDay 
         </p>
         <div className="flex flex-wrap items-center gap-x-4">
           {book.baseline && (
-            <Link to={routes.history(book.id)} className="flex min-h-target items-center text-secondary font-medium">
+            <Link
+              to={day.drift > 0 ? routes.compare(book.id, { day: day.date }) : routes.history(book.id)}
+              className="flex min-h-target items-center text-secondary font-medium"
+            >
               {day.drift > 0 ? t.drift(day.drift) : t.sameAsFinal}
             </Link>
           )}

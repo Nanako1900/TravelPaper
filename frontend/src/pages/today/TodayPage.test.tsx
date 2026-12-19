@@ -27,7 +27,7 @@ describe('TodayPage (before departure)', () => {
     expect(screen.getByText('雾川')).toBeInTheDocument()
     expect(screen.getByText('2 晚 · 河畔旅舍')).toBeInTheDocument()
     expect(screen.getByRole('heading', { name: '待整理 2 张' })).toBeInTheDocument()
-    expect(screen.getByText('改了 7 处，其中 5 处经 AI')).toBeInTheDocument()
+    expect(screen.getByText('改了 6 处，其中 5 处经 AI')).toBeInTheDocument()
     expect(screen.getByRole('navigation', { name: '主导航' })).toBeInTheDocument()
     expect(screen.getByRole('link', { name: /今天/ })).toHaveAttribute('aria-current', 'page')
   })

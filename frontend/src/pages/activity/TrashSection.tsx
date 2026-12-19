@@ -5,7 +5,7 @@ import { copy } from '@/copy'
 import { revertMessage } from '@/features/changes/revertMessage'
 import { errorText } from '@/lib/errors'
 import { formatMonthDay, formatTimestamp, timestampDate } from '@/lib/time'
-import { actorLabel, entityWord, type People } from './describe'
+import { actorLabel, entityWord, type People } from '@/features/changes/describe'
 
 const t = copy.activity.trash
 

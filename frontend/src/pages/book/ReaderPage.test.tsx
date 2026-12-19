@@ -2,7 +2,7 @@ import { screen, waitFor, within } from '@testing-library/react'
 import { http, HttpResponse } from 'msw'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { routes } from '@/app/paths'
-import { db } from '@/mocks/db'
+import { db, findBook, viewBook } from '@/mocks/db'
 import { SAMPLE } from '@/mocks/fixtures/sampleTrip'
 import { server } from '@/mocks/server'
 import { renderApp } from '@/test/render'
@@ -10,6 +10,9 @@ import { tripDay } from '@/test/sampleData'
 import { setViewport } from '@/test/viewport'
 
 const path = routes.book(SAMPLE.bookId)
+const fail = (): never => {
+  throw new Error('fixture book')
+}
 const daySection = (n: number) => screen.getByRole('region', { name: new RegExp(`^第 ${n} 天`) })
 
 describe('ReaderPage', () => {
@@ -20,7 +23,8 @@ describe('ReaderPage', () => {
     expect(await screen.findByRole('heading', { level: 1, name: '示例之旅' })).toBeInTheDocument()
     expect(screen.getByText('雾川 → 星原')).toBeInTheDocument()
     expect(screen.getByText(/5 天 4 晚/)).toBeInTheDocument()
-    expect(screen.getByText(/之后改了 7 处/)).toBeInTheDocument()
+    const since = viewBook(findBook(SAMPLE.bookId) ?? fail()).baseline?.changes_since
+    expect(screen.getByText(new RegExp(`之后改了 ${since} 处`))).toBeInTheDocument()
 
     const toc = screen.getByRole('navigation', { name: '目录' })
     expect(within(toc).getByRole('link', { name: /第 1 天/ })).toHaveAttribute('href', `#day-${tripDay(0)}`)

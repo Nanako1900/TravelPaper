@@ -37,7 +37,7 @@
 | `cover_photo_id` | 标识，可空 | 封面配图 |
 | `archived` | 布尔 | 归档后只读 |
 | `phase` | 计算：`before` `during` `after` | 按日期和时区算 |
-| `baseline` | 计算，可空 | 当前定稿：`snapshot_id`、`set_at`、`set_by_member_id`、`changes_since`、`ai_changes_since`、`highlights`（定稿之后最近的至多 3 个改动组：`change_set_id`、`actor`、`summary`、`op_count`） |
+| `baseline` | 计算，可空 | 当前定稿：`snapshot_id`、`set_at`、`set_by_member_id`、`changes_since`、`ai_changes_since`、`highlights`（定稿之后最近的至多 3 个改动组：`change_set_id`、`actor`、`summary`、`op_count`）。里程碑 3 明确：`set_at`、`set_by_member_id` 是这一版被设为定稿的时间和人；`changes_since` 等于"定稿和现在"对比的 `summary.total`，`ai_changes_since` 等于其中的 `summary.via_ai`。没有定稿时为 `null` |
 | `me` | 计算 | 当前登录的人在这本书里的 `member_id` |
 | `pending_deletion` | 可空 | 有人发起了删除、还在等另一个人同意时：`requested_by_member_id`、`requested_at` |
 | `deleted_at` | 可空 | 已删除、还在 7 天恢复期内的书才有。只出现在"我的旅书"里 |
@@ -65,7 +65,7 @@
 | `city` | 字符串，可空 | |
 | `title` | 字符串，可空 | 例如"京都一日游" |
 | `stay_item_id` | 计算，可空 | 当晚的住处 |
-| `drift` | 计算 | 这一天和定稿相比有几处不同 |
+| `drift` | 计算 | 这一天和定稿相比有几处不同：等于"定稿和现在"对比里这一天那一节的条数。没有定稿时为 0 |
 | `photo_id` | 标识，可空 | 这一天的配图 |
 
 ## 日程项 `Item`
@@ -256,33 +256,61 @@
 
 | 字段 | 说明 |
 |---|---|
-| `id` `book_id` `created_at` | 快照不可修改，没有 `version` |
-| `kind` | `auto_ai` `auto_daily` `auto_restore` `auto_import` `manual` `final` |
-| `name` | 手动存的和定稿是用户起的名字。自动存的为 `null`，由前端按 `kind`、时间和改动组的行动者拼出名字 |
-| `created_by_member_id` | 可空 |
-| `change_set_id` | `auto_ai` 时，对应的改动组 |
-| `is_current_final` | 是不是当前的定稿 |
-| `diff_to_now` | 计算。和现在相比有几处不同 |
+| `id` `book_id` `created_at` | 快照不可修改，没有 `version`。下面两个 `final_set_*` 和 `is_current_final` 例外，随设定稿变化 |
+| `kind` | `auto_ai` `auto_daily` `auto_restore` `auto_import` `manual` `final`（存的时候就设为定稿） |
+| `name` | 手动存的是用户起的名字，1–40 字。自动存的为 `null`；`final` 可以不起名字，也为 `null`。为 `null` 时由前端按 `kind`、时间和人拼出名字 |
+| `created_by_member_id` | 可空。`auto_ai`：是谁的 AI 改的；`auto_restore`：谁点的整版恢复；`manual` `final`：谁存的；`auto_daily` `auto_import`：`null` |
+| `change_set_id` | `auto_ai` 时，紧接着的那个改动组 |
+| `is_current_final` | 是不是当前的定稿。一本书同一时间只有一个 |
+| `final_set_at` `final_set_by_member_id` | 里程碑 3 新增。最近一次被设为定稿的时间和人；从没当过定稿为 `null`。已经不是当前定稿的，靠它显示"以前的定稿" |
+| `diff_to_now` | 计算。和现在相比有几处不同，等于这一版和现在对比的 `summary.total` |
+| 内容 | 不在接口里返回。整本书的行程、路段、预订、账、页面，附件只记引用（技术方案 §4.5） |
 
-## 对比结果 `Compare`（计算）
+## 对比结果 `CompareResult`（计算）
+
+里程碑 3 重写了这一节：去掉了带句子的 `label` 和含义不清的 `count`，给每一处加了稳定的标识，余额影响挪到账本那一节。
+
+两份内容按实体标识逐个比：只在后一份里有的是 `add`，只在前一份里有的是 `remove`，两边都有但内容不同的是 `modify`；只有日期或顺序变了的是 `move`。不比的字段：`id` `book_id` `version` `created_at` `updated_at` `updated_by_member_id` 和计算字段（`booking_id` `attachment_ids` `effective`）。别人的个人花费在两边都看不见，不出现在对比里，也不计入任何数字。
 
 | 字段 | 说明 |
 |---|---|
-| `from` `to` | 快照标识，`to` 为 `now` 表示现在 |
-| `summary` | `total`、`via_ai`、`by_category`（键为 `items` `legs` `bookings` `ledger` `attachments` `pages`，值是各有几处） |
-| `sections` | 数组。`key`（日期，或 `bookings` `ledger` `pages`）、`label`、`entries` |
-| `entries[]` | `entity`、`entity_id`、`kind`（`add` `remove` `modify`）、`title`、`fields`、`count`、`change_set_id`、`actor`、`balance_effects`（仅账本） |
+| `from` | 快照标识 |
+| `to` | 快照标识，或 `now` |
+| `summary` | `total`（全部差别的条数）、`via_ai`（其中造成它的改动组是经 AI 的条数）、`by_category`：键为 `items` `legs` `days` `bookings` `ledger` `pages`，值是各有几条。`via_ai_only` 过滤时 `summary` 仍按全部算 |
+| `sections` | 数组，先按日期从早到晚，再是 `bookings` `ledger` `pages`。没有差别的节不出现。每节：`key`（日期，或和 `kind` 相同）、`kind`（`day` `bookings` `ledger` `pages`）、`entries`、`balance_effects`（只有 `ledger` 有，其余为 `null`） |
+| `entries[]` | `CompareEntry`，见下 |
+| `balance_effects[]` | 从 `from` 到 `to`，每个人的净额变了多少：`member_id`、`delta`（`Money`，结算货币，正数表示应收变多）。没变的人不列 |
+| `change_sets` | 数组。`entries` 里提到的改动组：`id`、`actor`、`summary`（AI 写的原样返回，网页保存为 `null`）、`created_at`，新的在前。给"恢复这一组"用 |
+
+**一处差别 `CompareEntry`**
+
+| 字段 | 说明 |
+|---|---|
+| `id` | 稳定的标识：`<entity>:<entity_id>`，`day` 是 `day:<日期>`。同一个东西在任何一次对比里都是同一个标识，恢复时传回 |
+| `entity` | `item` `leg` `day`（这一天自己的城市、标题） `booking` `expense` `page` |
+| `entity_id` | `day` 为 `null` |
+| `date` | 行程和路段属于哪一天（删掉的，是它原来那天）；预订、账、页面为 `null` |
+| `kind` | `add` `remove` `modify` `move` |
+| `title` | 那条内容自己的标题，用户写的原文（新的一边，删掉的用旧的）；路段等没有标题的为 `null` |
+| `fields` | `modify` `move`：`{name, before, after}`，`before` 是 `from` 一边。`add` `remove` 为空数组。`sort` 是不透明的排序键，只表示顺序变了 |
+| `change_set_id` `actor` | `from` 之后、`to` 之前，最后一个动过这条内容的改动组和它的行动者；不知道时都为 `null` |
+| `now_version` | `to` 为 `now` 时，这条内容现在的 `version`，恢复时原样传回做版本检查；现在已经没有了，或者 `to` 不是 `now`，为 `null` |
 
 ## AI 连接 `AIConnection`
 
+只属于授权它的那个人，别人看不到，也改不了。
+
 | 字段 | 说明 |
 |---|---|
-| `client_name` | 客户端的名字 |
-| `book_ids` | 能碰哪几本书 |
+| `id` | |
+| `version` | 里程碑 3 新增。整数，每次修改加一。改和断开时带 `If-Match` |
+| `client_name` | 客户端的名字，客户端自己报的，原样返回 |
+| `created_at` | 里程碑 3 新增。什么时候连上的（同意授权的时间） |
+| `book_ids` | 能碰哪几本书。只能是本人在的书 |
 | `access` | `read` `write` |
 | `can_create_books` | 布尔 |
-| `hold_changes` | 布尔，改动先等本人确认 |
-| `last_used_at` | 时间戳，可空 |
+| `hold_changes` | 布尔，改动先等本人确认。默认 `false` |
+| `last_used_at` | 时间戳，可空。从没用过为 `null` |
 
 ## 只读链接 `ShareLink`
 
@@ -347,3 +375,6 @@
 | `PublicTaxRefunds` | `PublicBook.tax_refunds` | `pending_customs`、`customs_confirmed`、`refunded`，当地货币的 `Money`，只算非个人花费的退税 |
 
 `PublicBook` 永远不带：账目明细、余额、转账、汇率、预订项（负责人、确认号、实付）、附件和它们的标识、待整理、改动组、快照、版本号、谁改的、头像和账号、邀请和只读链接的 token、贴进来的原文页。新加的字段默认不出去，要出去必须加进上面的白名单。
+| `SnapshotList` | `GET /books/{book_id}/snapshots`（里程碑 3） | 列表格式，`Snapshot` 的数组，新的在前，带 `diff_to_now`、`final_set_at`、`final_set_by_member_id` |
+| `RestoreResult` | `POST /books/{book_id}/compare/restore`、`POST /books/{book_id}/snapshots/{snapshot_id}/restore` 的返回（里程碑 3） | `change_set`（恢复产生的新改动组，可以用撤回整组撤销；一处都没恢复时为 `null`，也不带 `X-Change-Set` 头）；`results`：每一处的 `entry_id`、`entity`、`title`（同对比里的）、`outcome`（`restored` 或 `skipped`）、`reason`（跳过时：`changed_since` 传来的版本和现在不同，`settled` 账本已结清、不动账，`unchanged` 现在已经和那一版一样或者标识不认识；恢复了为 `null`）；`pre_snapshot_id`（整版恢复之前自动存的那一版；单处和单组为 `null`） |
+| `ConfirmResult` | `POST /books/{book_id}/changes/{change_set_id}/confirm` 的返回（里程碑 3，替代原来直接返回 `ChangeSet`） | `change_set`（确认之后的这一组，`ops` 只含真正生效的）；`results`：等确认时每一条操作的 `op_id`、`outcome`（`applied` 或 `skipped`）、`reason`（跳过时为 `changed_since`：这条内容在 AI 读到之后被别人改过）。一条都没生效时这一组变成 `discarded`，不带 `X-Change-Set` 头 |

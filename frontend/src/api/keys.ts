@@ -40,4 +40,8 @@ export const keys = {
   share: (bookId: string) => ['book', bookId, 'share'] as const,
   readerPhoto: (bookId: string, photoId: string) => ['book', bookId, 'photo', photoId] as const,
   publicBook: (token: string) => ['public-book', token] as const,
+  /** Milestone 3. Snapshots and comparisons live under the book, so every write refreshes them. */
+  snapshots: (bookId: string) => ['book', bookId, 'snapshots'] as const,
+  compare: (bookId: string, params: Record<string, string>) => ['book', bookId, 'compare', params] as const,
+  aiConnections: ['me', 'ai-connections'] as const,
 }

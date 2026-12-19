@@ -31,7 +31,7 @@ export function NextSteps({ book }: { book: Book }) {
       </div>
       <section aria-labelledby="new-book-next" className="flex flex-col gap-3 px-page">
         <SectionHeading id="new-book-next">{t.heading}</SectionHeading>
-        <AiPromptCard title={book.title} />
+        <AiPromptCard title={book.title} bookId={book.id} />
         <Card as="section" aria-labelledby="new-book-manual" className="flex flex-col gap-3">
           <h3 id="new-book-manual" className="m-0 text-section font-bold">
             {t.manual.title}

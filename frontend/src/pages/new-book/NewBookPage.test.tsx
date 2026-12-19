@@ -54,8 +54,9 @@ describe('NewBookPage (/new)', () => {
 
     const ways = screen.getAllByRole('heading', { level: 3 }).map((h) => h.textContent)
     expect(ways).toEqual(['让你的 AI 来建', '自己手动建'])
-    expect(screen.getByText(/还没连接 AI/)).toBeInTheDocument()
-    expect(screen.getByRole('link', { name: '去连接' })).toHaveAttribute('href', '/me/ai')
+    // 阿树's AI is connected, but not to a book that did not exist yet.
+    expect(await screen.findByText('你的 AI 还碰不到这本书。')).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: '去加上这本' })).toHaveAttribute('href', '/me/ai')
     expect(screen.getByText('从空白的 3 天开始，一条一条加。')).toBeInTheDocument()
     expect(screen.getByRole('link', { name: '打开空白的行程' })).toHaveAttribute(
       'href',

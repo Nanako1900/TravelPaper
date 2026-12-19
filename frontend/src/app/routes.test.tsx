@@ -29,15 +29,6 @@ describe('routing', () => {
     expect(router.state.location.pathname).toBe('/')
   })
 
-  it.each([
-    [routes.history(SAMPLE.bookId), '历史', 3],
-    ['/me/ai', '连接 AI', 3],
-  ])('%s renders a placeholder naming the page and milestone', async (path, title, milestone) => {
-    renderApp(path)
-    expect(await screen.findByRole('heading', { level: 1, name: title })).toBeInTheDocument()
-    expect(screen.getByText(`这一页在里程碑 ${milestone} 做。`)).toBeInTheDocument()
-  })
-
   it('redirects /days to the first day before departure and lights 行程', async () => {
     const { router } = renderApp(routes.itinerary(SAMPLE.bookId))
     await screen.findByRole('heading', { level: 1, name: '行程' })

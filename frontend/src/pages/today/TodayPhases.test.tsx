@@ -187,9 +187,10 @@ describe('今天 — 和你有关', () => {
       name: `「雾川到星原的特急」最晚 ${formatMonthDay(train?.due_date ?? '')} 要订`,
     })
     expect(link).toHaveAttribute('href', routes.bookings(SAMPLE.bookId))
+    // A held group opens 动态 at the held groups.
     expect(within(list).getByRole('link', { name: '你的 AI 有改动等你确认' })).toHaveAttribute(
       'href',
-      routes.activity(SAMPLE.bookId),
+      `${routes.activity(SAMPLE.bookId)}#held`,
     )
   })
 

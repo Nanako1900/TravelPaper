@@ -1,0 +1,133 @@
+import { useId } from 'react'
+import { useCompare } from '@/api/history'
+import type { CompareEntryView, SnapshotEntry } from '@/api/history.types'
+import type { Book, DaySummary } from '@/api/types'
+import { Button, EmptyState, ErrorState, Field, inputClass, Skeleton, Switch } from '@/components/ui'
+import { copy } from '@/copy'
+import type { People } from '@/features/changes/describe'
+import { snapshotName, type NameContext } from '@/features/history/snapshotName'
+import { formatDayLabel } from '@/lib/time'
+import { ChangeSetGroups } from './ChangeSetGroups'
+import { CompareSections } from './CompareSections'
+import { allEntries, breakdown, defaultFrom } from './compareView'
+import { RestoreOutcomeNote } from './RestoreOutcomeNote'
+import type { CompareParams } from './useCompareParams'
+import type { useHistoryActions } from './useHistoryActions'
+
+const t = copy.history.compare
+
+interface Props {
+  book: Book
+  people: People
+  names: NameContext
+  days: DaySummary[]
+  snapshots: SnapshotEntry[]
+  params: CompareParams
+  setParams: (next: Partial<CompareParams>) => void
+  actions: ReturnType<typeof useHistoryActions>
+}
+
+function Pickers({
+  snapshots,
+  names,
+  from,
+  params,
+  setParams,
+}: Pick<Props, 'snapshots' | 'names' | 'params' | 'setParams'> & { from: string }) {
+  const label = (s: SnapshotEntry) => snapshotName(s, names)
+  return (
+    <div className="grid grid-cols-1 gap-3 min-[420px]:grid-cols-2">
+      <Field label={t.from}>
+        {(f) => (
+          <select {...f} className={inputClass} value={from} onChange={(e) => setParams({ from: e.target.value })}>
+            {snapshots.map((s) => (
+              <option key={s.id} value={s.id}>
+                {label(s)}
+              </option>
+            ))}
+          </select>
+        )}
+      </Field>
+      <Field label={t.to}>
+        {(f) => (
+          <select {...f} className={inputClass} value={params.to} onChange={(e) => setParams({ to: e.target.value })}>
+            <option value="now">{t.now}</option>
+            {snapshots.map((s) => (
+              <option key={s.id} value={s.id}>
+                {label(s)}
+              </option>
+            ))}
+          </select>
+        )}
+      </Field>
+    </div>
+  )
+}
+
+/** 对比: pick two versions (or one and now), filter to AI's, and restore one difference or a whole group. */
+export function ComparePanel({ book, people, names, days, snapshots, params, setParams, actions }: Props) {
+  const headingId = useId()
+  const from = params.from ?? defaultFrom(snapshots)?.id ?? ''
+  const compare = useCompare(book.id, { from, to: params.to, viaAiOnly: params.ai }, Boolean(from))
+  const canRestore = params.to === 'now' && !book.archived
+  const sections = (compare.data?.sections ?? []).filter((s) => !params.day || s.key === params.day)
+  const entries = allEntries({ sections })
+  const restore = canRestore ? (list: CompareEntryView[]) => actions.restore(from, list) : undefined
+  const pre = actions.outcome?.pre_snapshot_id
+  const preSnapshot = pre ? snapshots.find((s) => s.id === pre) : undefined
+
+  return (
+    <section id="compare" aria-labelledby={headingId} className="flex scroll-mt-4 flex-col gap-3 px-page pt-6">
+      <h2 id={headingId} className="m-0 text-section font-bold">
+        {t.heading}
+      </h2>
+      <Pickers snapshots={snapshots} names={names} from={from} params={params} setParams={setParams} />
+      <Switch checked={params.ai} onChange={(ai) => setParams({ ai })} label={t.aiOnly} description={t.aiOnlyHint} />
+      {params.day && (
+        <div className="flex flex-wrap items-center gap-2 text-secondary">
+          <span className="font-semibold">{t.oneDay(formatDayLabel(params.day))}</span>
+          <Button variant="link" className="px-1" onClick={() => setParams({ day: undefined })}>
+            {t.allDays}
+          </Button>
+        </div>
+      )}
+      {actions.outcome && (
+        <RestoreOutcomeNote
+          outcome={actions.outcome}
+          preSnapshotName={preSnapshot ? snapshotName(preSnapshot, names) : null}
+        />
+      )}
+      {compare.isPending && <Skeleton className="h-[220px]" />}
+      {compare.isError && (
+        <ErrorState title={t.loadFailed} error={compare.error} onRetry={() => void compare.refetch()} />
+      )}
+      {compare.data && (
+        <>
+          <div className="flex flex-col gap-0.5">
+            <p className="m-0 text-[16px] font-semibold">
+              {t.summary(compare.data.summary.total, compare.data.summary.via_ai)}
+            </p>
+            {entries.length > 0 && <p className="m-0 text-secondary text-ink-2">{breakdown(entries)}</p>}
+            {!canRestore && !book.archived && <p className="m-0 text-label text-ink-3">{t.restoreOnlyNow}</p>}
+          </div>
+          {entries.length === 0 && <EmptyState message={params.day ? t.dayEmpty : params.ai ? t.sameAi : t.same} />}
+          <ChangeSetGroups
+            sets={compare.data.change_sets}
+            entries={entries}
+            people={people}
+            timeZone={book.timezone}
+            onRestore={restore}
+            busy={actions.busy}
+          />
+          <CompareSections
+            sections={sections}
+            people={people}
+            days={days}
+            onRestore={restore ? (e) => restore([e]) : undefined}
+            busy={actions.busy}
+          />
+        </>
+      )}
+    </section>
+  )
+}

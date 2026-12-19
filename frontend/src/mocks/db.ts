@@ -20,14 +20,22 @@ import type {
   Me,
   Member,
   Page,
-  Snapshot,
 } from '@/api/types'
+import type { AiConnection } from '@/api/ai.types'
 import { phaseOn } from '@/lib/phase'
 import { dateRange, todayIn } from '@/lib/time'
 import { buildSampleAttachments, type StoredFile } from './fixtures/sampleAttachments'
 import { buildSampleJournals, buildSamplePages, buildSampleShare, type StoredShare } from './fixtures/sampleBook'
+import { compareWithNow, materializeSnapshots, type SnapshotContent } from './compare'
 import { CHANGE_OP_SEEDS, type StoredChangeSet } from './fixtures/sampleChanges'
 import { buildSampleLedger, type StoredRate, type StoredTransfer } from './fixtures/sampleLedger'
+import {
+  HISTORY_OP_SEEDS,
+  historyChangeSets,
+  sampleAiConnections,
+  sampleSnapshots,
+  type StoredSnapshot,
+} from './fixtures/sampleHistory'
 import { buildSampleTrip, SAMPLE, TIMEZONE } from './fixtures/sampleTrip'
 import { newId, resetIds } from './ids'
 
@@ -119,7 +127,8 @@ export interface MockDb {
   held: Map<string, OpRecord[]>
   /** Change set id → indexes of its operations already reverted. */
   revertedOps: Map<string, Set<number>>
-  snapshots: Snapshot[]
+  /** Milestone 3: `diff_to_now` is computed on read; content lives in `snapshotContents`. */
+  snapshots: StoredSnapshot[]
   trash: TrashRecord[]
   invite: Map<string, { enabled: boolean; token: string }>
   /** Milestone 4: attachments (privacy and `visibility` are applied on read, mocks/attachments.ts). */
@@ -132,6 +141,10 @@ export interface MockDb {
   pages: Page[]
   journals: Journal[]
   shares: Map<string, StoredShare>
+  /** Milestone 3: snapshot id → the book as it was then (mocks/compare.ts). */
+  snapshotContents: Map<string, SnapshotContent>
+  /** Milestone 3: the logged-in user's AI connections. */
+  aiConnections: AiConnection[]
 }
 
 export const dayKey = (bookId: string, date: string) => `${bookId}:${date}`
@@ -169,7 +182,9 @@ function find(db: MockDb, name: Collection, id: string): Entity | null {
  */
 function installHistory(db: MockDb): void {
   const when = (csId: string) => db.changeSets.find((c) => c.id === csId)?.created_at ?? ''
-  const seeds = [...CHANGE_OP_SEEDS].sort((a, b) => when(a.changeSetId).localeCompare(when(b.changeSetId)))
+  const seeds = [...CHANGE_OP_SEEDS, ...HISTORY_OP_SEEDS].sort((a, b) =>
+    when(a.changeSetId).localeCompare(when(b.changeSetId)),
+  )
   seeds.forEach((seed, i) => {
     const current = find(db, seed.collection, seed.id)
     if (!current) return
@@ -244,11 +259,11 @@ function seed(now: Date): MockDb {
     rates: ledger.rates,
     dayMeta,
     checks: trip.checks,
-    changeSets: trip.changeSets,
+    changeSets: [...trip.changeSets, ...historyChangeSets(book.id, now)],
     ops: new Map(),
     held: new Map(),
     revertedOps: new Map(),
-    snapshots: trip.snapshots,
+    snapshots: sampleSnapshots(book.id, now, SAMPLE.members),
     trash: [],
     invite: new Map([[book.id, { enabled: true, token: SAMPLE.inviteToken }]]),
     attachments: attachments.attachments,
@@ -257,9 +272,12 @@ function seed(now: Date): MockDb {
     pages: buildSamplePages(trip.startDate, now),
     journals: buildSampleJournals(trip.startDate, now),
     shares: new Map([[book.id, buildSampleShare(now)]]),
+    snapshotContents: new Map(),
+    aiConnections: sampleAiConnections(book.id, now),
   }
   installHistory(db)
   syncAttachmentIds(db)
+  materializeSnapshots(db)
   return db
 }
 
@@ -280,20 +298,20 @@ function phaseOf(book: Book): Book['phase'] {
 function baselineOf(book: Book): Book['baseline'] {
   const final = db.snapshots.find((s) => s.book_id === book.id && s.is_current_final)
   if (!final) return null
+  const diff = compareWithNow(db, book.id, final.id, { viewer: book.me })
   const since = db.changeSets.filter(
     (c) => c.book_id === book.id && c.created_at > final.created_at && c.status === 'applied',
   )
-  const ai = since.filter((c) => c.actor.via === 'mcp').reduce((n, c) => n + c.op_count, 0)
   const highlights = [...since]
     .sort((a, b) => b.created_at.localeCompare(a.created_at))
     .slice(0, 3)
     .map((c) => ({ change_set_id: c.id, actor: c.actor, summary: c.summary, op_count: c.op_count }))
   return {
     snapshot_id: final.id,
-    set_at: final.created_at,
-    set_by_member_id: final.created_by_member_id,
-    changes_since: final.diff_to_now,
-    ai_changes_since: Math.min(ai, final.diff_to_now),
+    set_at: final.final_set_at ?? final.created_at,
+    set_by_member_id: final.final_set_by_member_id ?? final.created_by_member_id,
+    changes_since: diff?.summary.total ?? 0,
+    ai_changes_since: diff?.summary.via_ai ?? 0,
     highlights,
   }
 }
@@ -340,9 +358,18 @@ export function daySummary(bookId: string, date: string): DaySummary {
     stay_item_id: stay?.id ?? null,
     stay_title: stay?.place?.name ?? stay?.title ?? null,
     item_count: db.items.filter((i) => i.book_id === bookId && i.date === date).length,
-    drift: meta?.drift ?? 0,
+    drift: dayDrift(bookId, date),
     photo_id: meta?.photo_id ?? dayPhotoId(bookId, date),
   }
+}
+
+/** How many differences this day has from the current 定稿 (computed, data-model.md Day.drift). */
+function dayDrift(bookId: string, date: string): number {
+  const book = findBook(bookId)
+  const final = db.snapshots.find((s) => s.book_id === bookId && s.is_current_final)
+  if (!book || !final) return 0
+  const diff = compareWithNow(db, bookId, final.id, { viewer: book.me })
+  return diff?.sections.find((s) => s.key === date)?.entries.length ?? 0
 }
 
 export function overview(book: Book): BookOverview {

@@ -6,7 +6,6 @@ import { RootLayout, type RouteHandle } from '@/layouts/RootLayout'
 // The two first screens load with the app: 我的旅书 and a book's 今天.
 import { HomePage } from '@/pages/home/HomePage'
 import { NotFoundPage } from '@/pages/placeholder/NotFoundPage'
-import { PlaceholderPage, type PlaceholderName } from '@/pages/placeholder/PlaceholderPage'
 import { TodayPage } from '@/pages/today/TodayPage'
 import { PageLoading } from './PageLoading'
 import { patterns } from './paths'
@@ -36,6 +35,8 @@ const PagesPage = page(() => import('@/pages/book/PagesPage'), 'PagesPage')
 const JournalPage = page(() => import('@/pages/book/JournalPage'), 'JournalPage')
 const ShareSettingsPage = page(() => import('@/pages/share/ShareSettingsPage'), 'ShareSettingsPage')
 const PublicBookPage = page(() => import('@/pages/public/PublicBookPage'), 'PublicBookPage')
+const ConnectAiPage = page(() => import('@/pages/connect-ai/ConnectAiPage'), 'ConnectAiPage')
+const HistoryPage = page(() => import('@/pages/history/HistoryPage'), 'HistoryPage')
 
 const lazyPage = (Page: LazyExoticComponent<ComponentType>) => (
   <Suspense fallback={<PageLoading />}>
@@ -43,12 +44,7 @@ const lazyPage = (Page: LazyExoticComponent<ComponentType>) => (
   </Suspense>
 )
 
-const p = (name: PlaceholderName, milestone: number) => <PlaceholderPage name={name} milestone={milestone} />
-
-/**
- * Every route in ui.md §1. Pages that are not built yet render a placeholder
- * naming the page and its milestone — replace the element when you build one.
- */
+/** Every route in ui.md §1; anything else is 找不到这一页. */
 export const appRoutes: RouteObject[] = [
   {
     element: <RootLayout />,
@@ -57,7 +53,7 @@ export const appRoutes: RouteObject[] = [
       { path: patterns.newBook, element: lazyPage(NewBookPage) },
       { path: patterns.join, element: lazyPage(JoinPage) },
       { path: patterns.claim, element: lazyPage(ClaimPage) },
-      { path: patterns.connectAi, element: p('connectAi', 3) },
+      { path: patterns.connectAi, element: lazyPage(ConnectAiPage) },
       { path: patterns.share, element: lazyPage(PublicBookPage) },
       {
         path: patterns.book,
@@ -75,7 +71,7 @@ export const appRoutes: RouteObject[] = [
           { path: 'activity', element: lazyPage(ActivityPage) },
           { path: 'ledger', element: lazyPage(LedgerPage) },
           { path: 'ledger/tax-refunds', element: lazyPage(TaxRefundsPage) },
-          { path: 'history', element: p('history', 3) },
+          { path: 'history', element: lazyPage(HistoryPage) },
           { path: 'inbox', element: lazyPage(InboxPage) },
           { path: 'book', element: lazyPage(ReaderPage) },
           { path: 'book/pages', element: lazyPage(PagesPage) },

@@ -54,4 +54,13 @@ export const routes = {
   shareSettings: (bookId: string) => `${b(bookId)}/book/share`,
   /** The public read-only page (`patterns.share`), opened without login. */
   publicBook: (token: string) => `/s/${encodeURIComponent(token)}`,
+  /** 历史 opened on a comparison: `from` a snapshot (default: the 定稿) to now, maybe one day, maybe only AI's. */
+  compare: (bookId: string, q: { from?: string; day?: string; ai?: boolean } = {}) => {
+    const params = new URLSearchParams()
+    if (q.from) params.set('from', q.from)
+    if (q.day) params.set('day', q.day)
+    if (q.ai) params.set('ai', '1')
+    const qs = params.toString()
+    return `${b(bookId)}/history${qs ? `?${qs}` : ''}#compare`
+  },
 }
