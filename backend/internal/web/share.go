@@ -49,7 +49,7 @@ func (a API) publicView(r *http.Request) (core.Data, map[string]core.Record, err
 		return diagnostic.At("sharing", "project public book", err)
 	})
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, diagnostic.At("sharing", "read public book", err)
 	}
 	return data, photos, nil
 }

@@ -91,6 +91,7 @@ func (a API) Register(r *server.Routes) {
 	a.attachmentRoutes(r)
 	a.pageRoutes(r)
 	a.shareRoutes(r)
+	a.exportRoutes(r)
 	if a.OAuth != nil {
 		a.aiRoutes(r)
 	}
