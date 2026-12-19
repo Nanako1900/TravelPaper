@@ -29,15 +29,18 @@ export function LegGap({ gap, label, mapsUrl, readOnly, onEdit }: Props) {
     )
   }
   return (
-    <div role="group" aria-label={label} className="flex items-center">
-      <div className="min-w-0 flex-1">
-        <LegConnector leg={{ ...leg, maps_url: mapsUrl }} />
-      </div>
-      {leg.cost_per_person && leg.cost && <span className="flex-none text-label text-ink-3">{t.legPerPerson}</span>}
-      {!readOnly && (
-        <Button variant="link" className="ml-2 flex-none" aria-label={t.editLegFor(label)} onClick={onEdit}>
-          {t.editLeg}
-        </Button>
+    <div role="group" aria-label={label} className="flex flex-col">
+      <LegConnector leg={{ ...leg, maps_url: mapsUrl }} />
+      {/* LegConnector has no slot for these; they sit on their own line under it (reported to PM). */}
+      {((leg.cost_per_person && leg.cost) || !readOnly) && (
+        <div className="-mt-2 flex items-center gap-3 pl-[39px]">
+          {leg.cost_per_person && leg.cost && <span className="text-label text-ink-3">{t.legPerPerson}</span>}
+          {!readOnly && (
+            <Button variant="link" className="text-secondary" aria-label={t.editLegFor(label)} onClick={onEdit}>
+              {t.editLeg}
+            </Button>
+          )}
+        </div>
       )}
     </div>
   )

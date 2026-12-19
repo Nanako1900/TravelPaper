@@ -120,7 +120,7 @@ export function DayView({ book, members, dates, date, wide }: Props) {
         </div>
         {wide && (
           <aside aria-label={editorOpen ? editorTitle : t.editor.editTitle} className="sticky top-4 pt-3 pr-page">
-            <Card className="flex flex-col gap-3">
+            <Card className="flex max-h-[calc(100dvh-120px)] flex-col gap-3 overflow-y-auto">
               {editorOpen ? (
                 <>
                   <h2 className="m-0 text-section font-bold">{creating ? editorTitle : selected?.title}</h2>
