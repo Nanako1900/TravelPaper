@@ -26,7 +26,7 @@ curl -i http://127.0.0.1:8080/api/v1/healthz
 curl -i http://127.0.0.1:8080/api/v1/readyz
 ```
 
-两者正常时都返回 200 和 `{"status":"ok"}`。前者检查进程，后者用时限 2 秒的 PostgreSQL Ping 检查连接。数据库不可用时后者返回 503，错误码为 `internal`，消息为 `service unavailable`。用响应头 `X-Request-ID` 在标准错误的 JSON 日志中查找同一 `request_id`。默认记录访问日志，只记录路由模板，不记录查询参数、用户正文或凭证。
+两者正常时都返回 200 和 `{"status":"ok"}`。前者检查进程，后者用时限 2 秒的 PostgreSQL Ping 检查连接。数据库不可用时后者返回 503，错误码为 `unavailable`，消息为 `service unavailable`。两个探针遇到不支持的方法都返回 405 `method_not_allowed` 和 `Allow: GET, HEAD`，请求体超限时返回 413 `payload_too_large`。用响应头 `X-Request-ID` 在标准错误的 JSON 日志中查找同一 `request_id`。默认记录访问日志，只记录路由模板，不记录查询参数、用户正文或凭证。
 
 按 Ctrl+C 停止前台进程。编译后的服务收到 SIGTERM 或中断时最多等 10 秒让请求完成。在 `backend/` 执行 `docker compose down` 停止容器，保留本地数据库卷。保留对应的 `.env`，已有数据卷不会随新密码重新初始化。
 

@@ -42,12 +42,12 @@ func classify(err error) (int, problem) {
 	details := map[string]any{}
 	switch {
 	case errors.Is(err, errMethod):
-		return http.StatusMethodNotAllowed, problem{core.InvalidRequest, errMethod.Error(), details}
+		return http.StatusMethodNotAllowed, problem{"method_not_allowed", errMethod.Error(), details}
 	case errors.Is(err, errUnavailable):
-		return http.StatusServiceUnavailable, problem{core.Internal, errUnavailable.Error(), details}
+		return http.StatusServiceUnavailable, problem{"unavailable", errUnavailable.Error(), details}
 	case errors.Is(err, errTooLarge):
 		details["fields"] = []string{"body"}
-		return http.StatusRequestEntityTooLarge, problem{core.InvalidRequest, errTooLarge.Error(), details}
+		return http.StatusRequestEntityTooLarge, problem{"payload_too_large", errTooLarge.Error(), details}
 	}
 
 	var domain *core.Error

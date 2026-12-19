@@ -161,11 +161,11 @@ func TestRoutingErrorsAndReadinessFailure(t *testing.T) {
 	s, _ := newTestServer(t, "", pingFunc(func(context.Context) error { return errors.New("private") }))
 	checkJSON(t, request(s, "GET", "/absent"), 404, `{"error":{"code":"not_found","message":"not found","details":{}}}`)
 	w := request(s, "POST", "/api/v1/readyz")
-	checkJSON(t, w, 405, `{"error":{"code":"invalid_request","message":"method not allowed","details":{}}}`)
+	checkJSON(t, w, 405, `{"error":{"code":"method_not_allowed","message":"method not allowed","details":{}}}`)
 	if w.Header().Get("Allow") != "GET, HEAD" {
 		t.Fatalf("unexpected Allow header %q", w.Header().Get("Allow"))
 	}
-	checkJSON(t, request(s, "GET", "/api/v1/readyz"), 503, `{"error":{"code":"internal","message":"service unavailable","details":{}}}`)
+	checkJSON(t, request(s, "GET", "/api/v1/readyz"), 503, `{"error":{"code":"unavailable","message":"service unavailable","details":{}}}`)
 }
 
 func TestPanicReturnsInternalAndLogsSameRequestID(t *testing.T) {
@@ -229,7 +229,7 @@ func TestTimeoutsAndRequestLimits(t *testing.T) {
 			if size == 1048576 {
 				checkJSON(t, w, 200, "1048576")
 			} else {
-				checkJSON(t, w, 413, `{"error":{"code":"invalid_request","message":"request body too large","details":{"fields":["body"]}}}`)
+				checkJSON(t, w, 413, `{"error":{"code":"payload_too_large","message":"request body too large","details":{"fields":["body"]}}}`)
 			}
 		}
 	}

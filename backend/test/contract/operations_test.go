@@ -264,8 +264,9 @@ func (d document) checkResponses(t *testing.T, op object, businessWrite bool) ma
 
 var codes = map[string][]string{
 	"400": {"invalid_request"}, "401": {"unauthenticated"}, "403": {"forbidden", "human_only"},
-	"404": {"not_found"}, "409": {"book_archived", "version_conflict", "needs_second_approval"},
-	"413": {"invalid_request"}, "422": {"rule_violation"}, "429": {"rate_limited"}, "500": {"internal"},
+	"404": {"not_found"}, "405": {"method_not_allowed"}, "409": {"book_archived", "version_conflict", "needs_second_approval"},
+	"413": {"payload_too_large"}, "422": {"rule_violation"}, "429": {"rate_limited"}, "500": {"internal"},
+	"503": {"unavailable"},
 }
 
 func (d document) checkErrors(t *testing.T, status string, media object, found map[string]string) {

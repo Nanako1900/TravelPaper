@@ -18,8 +18,9 @@ info:
     每次业务写入都经过改动组。可追加的请求传 X-Change-Set 选择已有组。连续 10 分钟无写入、创建满 60 分钟、达到 10000 条或会话结束时封组，撤回已生效的组也会封组。
     越权追加返回 403，向已封组追加返回 422，规则名 change_set_closed。AI 写入需确认时返回 202 和 HeldResult，未改变业务实体。
     202 表示整组需要确认。仅在封组后发布 held 明细，发布后不能再追加。确认或丢弃尚未封组的暂存改动返回 422 change_set_open。
-    请求体上限为 1 MiB。所有响应带 X-Request-ID。未知路径返回 404 not_found，消息为 not found。方法不支持时返回 405 invalid_request，
+    所有响应带 X-Request-ID。未知路径返回 404 not_found，消息为 not found。方法不支持时返回 405 method_not_allowed，
     消息为 method not allowed，并带 Allow 头。这两类路由错误的 details 都是空对象。
+    请求体超过 1 MiB 返回 413 payload_too_large。就绪检查无法连接数据库时返回 503 unavailable。
 
 servers:
   - { url: / }
@@ -40,6 +41,10 @@ tags:
   - name: 动态与回收站
     description: '改动记录、待确认操作、撤回和恢复。'
 security: [{ Session: [] }, { Bearer: [] }]
+
+# A rejected method has no matching operation under paths.
+x-routing-errors:
+  '405': { $ref: '#/components/responses/MethodNotAllowed' }
 
 paths:
   /api/v1/healthz:
@@ -4106,6 +4111,19 @@ components:
           schema: { $ref: '#/components/schemas/BookArchivedError' }
           example:
             error: { code: book_archived, message: book archived, details: {} }
+    MethodNotAllowed:
+      description: '路径存在，但不支持请求所用的方法。Allow 列出该路径支持的方法。'
+      headers:
+        X-Request-ID: { $ref: '#/components/headers/RequestID' }
+        Allow:
+          required: true
+          schema: { type: string, minLength: 1, maxLength: 256, pattern: '^[A-Z]+(, [A-Z]+)*$' }
+          example: 'GET, HEAD'
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/MethodNotAllowedError' }
+          example:
+            error: { code: method_not_allowed, message: method not allowed, details: {} }
     TooLarge:
       description: '请求体超过 1 MiB。'
       headers:
@@ -4115,7 +4133,7 @@ components:
           schema: { $ref: '#/components/schemas/TooLargeError' }
           example:
             error:
-              code: invalid_request
+              code: payload_too_large
               message: request body too large
               details: { fields: [body] }
     RuleViolation:
@@ -4156,7 +4174,7 @@ components:
         application/json:
           schema: { $ref: '#/components/schemas/UnavailableError' }
           example:
-            error: { code: internal, message: service unavailable, details: {} }
+            error: { code: unavailable, message: service unavailable, details: {} }
     WebOnly:
       description: '其他同行人或权限不足时返回 forbidden。AI 调用本人专属动作返回 human_only。'
       headers:
@@ -5922,6 +5940,20 @@ components:
         message: { type: string, const: needs second approval, readOnly: true }
         details: { $ref: '#/components/schemas/NoDetails', readOnly: true }
       readOnly: true
+    MethodNotAllowedError:
+      type: object
+      required: [error]
+      additionalProperties: false
+      properties:
+        error:
+          type: object
+          required: [code, message, details]
+          additionalProperties: false
+          properties:
+            code: { type: string, const: method_not_allowed, readOnly: true }
+            message: { type: string, const: method not allowed, readOnly: true }
+            details: { $ref: '#/components/schemas/NoDetails', readOnly: true }
+          readOnly: true
     TooLargeError:
       type: object
       required: [error]
@@ -5932,7 +5964,7 @@ components:
           required: [code, message, details]
           additionalProperties: false
           properties:
-            code: { type: string, const: invalid_request, readOnly: true }
+            code: { type: string, const: payload_too_large, readOnly: true }
             message: { type: string, const: request body too large, readOnly: true }
             details: { $ref: '#/components/schemas/OversizeBody', readOnly: true }
           readOnly: true
@@ -5988,7 +6020,7 @@ components:
           required: [code, message, details]
           additionalProperties: false
           properties:
-            code: { type: string, const: internal, readOnly: true }
+            code: { type: string, const: unavailable, readOnly: true }
             message: { type: string, const: service unavailable, readOnly: true }
             details: { $ref: '#/components/schemas/NoDetails', readOnly: true }
           readOnly: true
