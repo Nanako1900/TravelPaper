@@ -58,8 +58,7 @@ func run(ctx context.Context, args []string, get func(string) string, out io.Wri
 		diagnostic.Failure(logger, "listen", err)
 		return 1
 	}
-	logger.Info("listening")
-	if err := serve(ctx, srv, listener); err != nil {
+	if err := serve(ctx, srv, listener, logger); err != nil {
 		diagnostic.Failure(logger, "serve HTTP", err)
 		return 1
 	}
@@ -67,7 +66,8 @@ func run(ctx context.Context, args []string, get func(string) string, out io.Wri
 	return 0
 }
 
-func serve(ctx context.Context, srv *http.Server, listener net.Listener) error {
+func serve(ctx context.Context, srv *http.Server, listener net.Listener, logger *slog.Logger) error {
+	logger.Info("listening", "address", listener.Addr().String())
 	done := make(chan error, 1)
 	go func() { done <- srv.Serve(listener) }()
 	select {
@@ -99,10 +99,11 @@ func migrate(ctx context.Context, dsn, direction string, logger *slog.Logger) in
 		return 1
 	}
 	defer pool.Close()
-	if err := store.Migrate(ctx, pool, direction); err != nil {
+	versions, err := store.MigrateVersions(ctx, pool, direction)
+	if err != nil {
 		diagnostic.Failure(logger, "migrate "+direction, err)
 		return 1
 	}
-	logger.Info("migration complete", "direction", direction)
+	logger.Info("migration complete", "direction", direction, "versions", versions)
 	return 0
 }

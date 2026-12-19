@@ -11,9 +11,11 @@ import (
 	"log/slog"
 	"net/http"
 	"runtime/debug"
+	"strings"
 	"time"
 
 	"github.com/Nanako1900/TravelPaper/backend/internal/core"
+	"github.com/Nanako1900/TravelPaper/backend/internal/diagnostic"
 )
 
 const (
@@ -34,14 +36,25 @@ func Logger(r *http.Request) *slog.Logger {
 
 type statusWriter struct {
 	http.ResponseWriter
-	status int
+	requestID string
+	status    int
 }
 
 func (w *statusWriter) Unwrap() http.ResponseWriter { return w.ResponseWriter }
 
 func (w *statusWriter) WriteHeader(status int) {
-	if w.status == 0 && status >= 200 {
-		w.status = status
+	if w.status == 0 {
+		// A raw handler may have replaced or cleared the headers.
+		header := w.Header()
+		for key := range header {
+			if strings.EqualFold(key, requestIDHeader) {
+				delete(header, key)
+			}
+		}
+		header.Set(requestIDHeader, w.requestID)
+		if status >= 200 || status == http.StatusSwitchingProtocols {
+			w.status = status
+		}
 	}
 	w.ResponseWriter.WriteHeader(status)
 }
@@ -53,18 +66,46 @@ func (w *statusWriter) Write(p []byte) (int, error) {
 	return w.ResponseWriter.Write(p)
 }
 
-func serve(logger *slog.Logger, next http.Handler) http.HandlerFunc {
+// A flush without a Write still commits a 200, including on an empty stream.
+func (w *statusWriter) FlushError() error {
+	if w.status == 0 {
+		w.WriteHeader(http.StatusOK)
+	}
+	return http.NewResponseController(w.ResponseWriter).Flush()
+}
+
+func (w *statusWriter) Flush() { _ = w.FlushError() }
+
+// Resolve policy before reading the body. ServeMux.ServeHTTP below still
+// performs dispatch so handlers get PathValue. Only our method tables carry
+// trusted patterns. A redirect or a nested handler can expose a concrete path.
+func policy(mux *http.ServeMux, req *http.Request) (string, Limits) {
+	h, pattern := mux.Handler(req)
+	if m, ok := h.(methodTable); ok {
+		return pattern, m.lookup(req.Method).limits
+	}
+	name := strings.TrimPrefix(req.URL.Path, "/")
+	if reserved(name) {
+		first, _, _ := strings.Cut(name, "/")
+		return "/" + first + "/{...}", Limits{}
+	}
+	return "/", Limits{}
+}
+
+func serve(logger *slog.Logger, mux *http.ServeMux) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		start := time.Now()
 		var id [16]byte
 		rand.Read(id[:])
 		requestID := hex.EncodeToString(id[:])
 		w.Header().Set(requestIDHeader, requestID)
-		log := logger.With("request_id", requestID)
+		pattern, limits := policy(mux, r)
+		log := logger.With("request_id", requestID, "route", pattern)
 		r = r.WithContext(context.WithValue(r.Context(), loggerKey{}, log))
-		sw := &statusWriter{ResponseWriter: w}
+		sw := &statusWriter{ResponseWriter: w, requestID: requestID}
 
 		defer func() {
+			abort := false
 			if value := recover(); value != nil {
 				// net/http only treats the exact panic sentinel as an abort.
 				if value == any(http.ErrAbortHandler) {
@@ -73,19 +114,28 @@ func serve(logger *slog.Logger, next http.Handler) http.HandlerFunc {
 				// The panic value may contain private request data.
 				log.Error("handler panic", "panic_type", fmt.Sprintf("%T", value), "stack", string(debug.Stack()))
 				if sw.status == 0 {
-					writeError(sw, r, &core.Error{Code: core.Internal})
+					clear(sw.Header())
+					WriteError(sw, r, diagnostic.At("server", "recover handler panic", &core.Error{Code: core.Internal}))
+				} else {
+					// A partial file must not appear to have completed normally.
+					abort = true
 				}
 			}
-			// Only log registered patterns, never query strings or path values.
-			log.Info("access", "method", safeMethod(r.Method), "route", r.Pattern,
+			if sw.status == 0 {
+				sw.WriteHeader(http.StatusOK)
+			}
+			log.Info("access", "method", safeMethod(r.Method),
 				"status", sw.status, "duration_ms", time.Since(start).Milliseconds())
+			if abort {
+				panic(http.ErrAbortHandler)
+			}
 		}()
 
-		if err := limitBody(sw, r); err != nil {
-			writeError(sw, r, err)
+		if err := limits.apply(sw, r); err != nil {
+			WriteError(sw, r, err)
 			return
 		}
-		next.ServeHTTP(sw, r)
+		mux.ServeHTTP(sw, r)
 	}
 }
 
@@ -97,19 +147,38 @@ func safeMethod(method string) string {
 	return "OTHER"
 }
 
-func limitBody(w http.ResponseWriter, r *http.Request) error {
-	if r.ContentLength > maxBody {
+func (l Limits) apply(w http.ResponseWriter, r *http.Request) error {
+	if l.WriteTimeout != 0 {
+		var deadline time.Time
+		if l.WriteTimeout > 0 {
+			deadline = time.Now().Add(l.WriteTimeout)
+		}
+		// net/http resets deadlines between requests. Writers without a
+		// transport (e.g. httptest.ResponseRecorder) may not support them.
+		err := http.NewResponseController(w).SetWriteDeadline(deadline)
+		if err != nil && !errors.Is(err, http.ErrNotSupported) {
+			return diagnostic.At("server", "set write deadline", err)
+		}
+	}
+	if l.MaxBody == 0 {
+		l.MaxBody = maxBody
+	}
+	return limitBody(w, r, l.MaxBody)
+}
+
+func limitBody(w http.ResponseWriter, r *http.Request, limit int64) error {
+	if r.ContentLength > limit {
 		return errTooLarge
 	}
 	if r.Body == nil || r.Body == http.NoBody {
 		return nil
 	}
-	r.Body = http.MaxBytesReader(w, r.Body, maxBody)
-	if r.ContentLength >= 0 {
+	r.Body = http.MaxBytesReader(w, r.Body, limit)
+	if r.ContentLength > 0 {
 		return nil
 	}
-	// With chunked input even a handler that ignores its body must reject
-	// oversized requests. Buffer only within the JSON API limit.
+	// Reject oversized chunked bodies before any handler can write or
+	// ignore them. Known-length uploads above stay streaming.
 	body, err := io.ReadAll(r.Body)
 	if err != nil {
 		var large *http.MaxBytesError

@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
-	"regexp"
 	"strings"
 	"unicode/utf8"
 
@@ -16,7 +15,6 @@ var (
 	errMethod      = errors.New("method not allowed")
 	errUnavailable = errors.New("service unavailable")
 	errTooLarge    = errors.New("request body too large")
-	ruleName       = regexp.MustCompile(`^[a-z][a-z0-9_]{0,99}$`)
 )
 
 type problem struct {
@@ -77,7 +75,7 @@ func publicDetails(domain *core.Error, details map[string]any) bool {
 		details["current"] = json.RawMessage(raw)
 	case core.RuleViolation:
 		details["rule"] = domain.Rule
-		return ruleName.MatchString(domain.Rule)
+		return core.ValidRule(domain.Rule)
 	}
 	return true
 }
@@ -106,7 +104,9 @@ func versionedObject(raw []byte) bool {
 		version != nil && *version >= 0 && *version <= 999999999999999
 }
 
-func writeError(w http.ResponseWriter, req *http.Request, err error) {
+// WriteError sends the same public error envelope as a JSON endpoint. Raw
+// handlers must call it before writing any response status or data.
+func WriteError(w http.ResponseWriter, req *http.Request, err error) {
 	status, p := classify(err)
 	if status == http.StatusInternalServerError {
 		diagnostic.Failure(Logger(req), "handle request", err)
@@ -122,7 +122,7 @@ func writeResult(w http.ResponseWriter, req *http.Request, result Result) {
 	if result.Status != http.StatusNoContent {
 		b, err := json.Marshal(result.Body)
 		if err != nil {
-			writeError(w, req, err)
+			WriteError(w, req, diagnostic.At("server", "encode response", err))
 			return
 		}
 		body = b
@@ -137,7 +137,7 @@ func writeResult(w http.ResponseWriter, req *http.Request, result Result) {
 	w.WriteHeader(result.Status)
 	if req.Method != http.MethodHead && len(body) > 0 {
 		if _, err := w.Write(body); err != nil {
-			diagnostic.Failure(Logger(req), "write response", err)
+			diagnostic.Failure(Logger(req), "write response", diagnostic.At("server", "write response", err))
 		}
 	}
 }

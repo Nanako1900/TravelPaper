@@ -5,13 +5,17 @@ import (
 	"bytes"
 	"context"
 	"crypto/rand"
+	"encoding/json"
 	"io"
+	"log/slog"
 	"net"
 	"net/http"
 	"net/url"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/Nanako1900/TravelPaper/backend/internal/diagnostic"
 )
 
 func TestStartupRejectsInvalidSettingsWithoutLoggingValues(t *testing.T) {
@@ -82,8 +86,36 @@ func (l *pipeListener) Accept() (net.Conn, error) {
 	}
 }
 
-func (l *pipeListener) Close() error   { close(l.closed); return nil }
-func (l *pipeListener) Addr() net.Addr { return &net.TCPAddr{} }
+func (l *pipeListener) Close() error { close(l.closed); return nil }
+func (l *pipeListener) Addr() net.Addr {
+	return &net.TCPAddr{IP: net.IPv4(127, 0, 0, 1), Port: 31918}
+}
+
+func TestListeningLogsBoundAddress(t *testing.T) {
+	var out bytes.Buffer
+	password, secret := rand.Text(), rand.Text()+rand.Text()
+	dsn := "postgres://" + url.UserPassword("local", password).String() + "@localhost/travelpaper"
+	logger := diagnostic.New(&out, slog.LevelInfo, dsn, secret)
+	listener := &pipeListener{closed: make(chan struct{})}
+	srv := &http.Server{Addr: "localhost:0", ReadHeaderTimeout: time.Second}
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	if err := serve(ctx, srv, listener, logger); err != nil {
+		t.Fatal(err)
+	}
+	for _, private := range []string{password, secret, "postgres://"} {
+		if strings.Contains(out.String(), private) {
+			t.Fatal("private value in listening log")
+		}
+	}
+	var line map[string]any
+	if err := json.Unmarshal(out.Bytes(), &line); err != nil {
+		t.Fatal(err)
+	}
+	if line["msg"] != "listening" || line["address"] != "127.0.0.1:31918" {
+		t.Fatal("listening log must carry the listener's bound TCP address")
+	}
+}
 
 func TestShutdownDrainsInFlightResponse(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
@@ -99,7 +131,7 @@ func TestShutdownDrainsInFlightResponse(t *testing.T) {
 	defer closeTestResource(t, client)
 	listener.next <- conn
 	done := make(chan error, 1)
-	go func() { done <- serve(ctx, srv, listener) }()
+	go func() { done <- serve(ctx, srv, listener, slog.New(slog.DiscardHandler)) }()
 	if err := client.SetDeadline(time.Now().Add(5 * time.Second)); err != nil {
 		t.Fatal(err)
 	}
