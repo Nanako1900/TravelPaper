@@ -65,6 +65,10 @@ func summary(v *changes.View, date string, items []core.Record) core.Data {
 	}
 }
 
+func validFields(d core.Data) bool {
+	return len(d) > 0 && fields.Only(d, "title", "city", "photo_id")
+}
+
 func validate(v *changes.View, d core.Data) error {
 	if d["title"] != nil && !fields.Text(d["title"], 80) {
 		return core.Invalid("title")
@@ -95,7 +99,7 @@ func patch(ed *changes.Editor, c changes.Command) (changes.Result, error) {
 	if *c.Version != day.Version {
 		return changes.Result{}, &core.Error{Code: core.VersionConflict, Current: summary(ed.View, c.Target, ed.List("item"))}
 	}
-	if len(c.Input) == 0 || !fields.Only(c.Input, "title", "city", "photo_id") {
+	if !validFields(c.Input) {
 		return changes.Result{}, core.Invalid("body")
 	}
 	data := fields.Merge(core.Data{"title": nil, "city": nil, "photo_id": nil}, day.Data)
@@ -116,7 +120,8 @@ func patch(ed *changes.Editor, c changes.Command) (changes.Result, error) {
 }
 
 func guard(v *changes.View, _ *core.Record, r core.Record) error {
-	if r.DeletedAt != nil || r.PrivateTo != "" || !schedule.InBook(v, r.ID) || validate(v, r.Data) != nil {
+	if r.DeletedAt != nil || r.PrivateTo != "" || !schedule.InBook(v, r.ID) ||
+		!validFields(r.Data) || validate(v, r.Data) != nil {
 		return &core.Error{Code: core.NotFound}
 	}
 	return nil

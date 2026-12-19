@@ -154,6 +154,43 @@ func TestHeldBookingRevalidatesPaymentReferencesAndServerFields(t *testing.T) {
 	}
 }
 
+func TestHeldBookingDeletePreservesRestoredData(t *testing.T) {
+	f := fixture()
+	r := save(t, f, fullInput(f))
+	_, restore := removeBooking(t, f, r)
+	deleteFields := f.Delta.Ops[0].Fields
+	run(t, f, f.Request(), restore, 200)
+	r = f.Image.Records[r.Key]
+	proposeDelete := func(title string) changes.Command {
+		id := f.Propose(r, "title", title)
+		op := &f.Image.Groups[id].Pending[0]
+		op.Action, op.Fields = "delete", deleteFields
+		return changes.Command{Name: "confirmChangeSet", Target: id}
+	}
+
+	bad := proposeDelete("星原")
+	opID := f.Image.Groups[bad.Target].Pending[0].ID
+	body := core.Object(run(t, f, f.Request(), bad, 200).Body)
+	want := []core.Data{{"op_id": opID, "outcome": "skipped", "reason": "changed_since"}}
+	if body["status"] != "discarded" || !reflect.DeepEqual(body["skipped"], want) ||
+		len(f.Delta.Ops) != 0 || len(f.Image.Trash) != 0 || !reflect.DeepEqual(f.Image.Records[r.Key], r) {
+		t.Fatalf("delete changed booking title: status=%v, skipped=%v, trash=%d", body["status"], body["skipped"], len(f.Image.Trash))
+	}
+
+	good := proposeDelete(r.Data.String("title"))
+	body = core.Object(run(t, f, f.Request(), good, 200).Body)
+	if body["status"] != "applied" || len(f.Delta.AddTrash) != 1 || !reflect.DeepEqual(f.Image.Records[r.Key].Data, r.Data) {
+		t.Fatal("valid held delete failed to preserve booking data")
+	}
+	fresh := f.Delta.AddTrash[0].ID
+	got := run(t, f, f.Request(), changes.Command{Name: "restoreTrashEntry", Target: fresh}, 200)
+	next := f.Image.Records[r.Key]
+	if fresh == restore.Target || next.Data["_restored_from"] != fresh || next.Version != r.Version+2 ||
+		next.Data["title"] != r.Data["title"] || !reflect.DeepEqual(got.Body, next.Public()) {
+		t.Fatal("restoring a second time lost the original title or exposed recovery metadata")
+	}
+}
+
 func TestFailedMarkBookedDoesNotCommitOrReserveIdempotencyKey(t *testing.T) {
 	f := fixture()
 	r := save(t, f, core.Data{"title": "雾川"})

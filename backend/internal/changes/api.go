@@ -52,6 +52,9 @@ type View struct {
 	Now    time.Time
 	image  *state.Image
 	engine *Engine
+	// Only tombstones produced by this very revert may be ignored when
+	// undoing an earlier creation in the same set.
+	retracted map[core.Key]bool
 }
 
 // Editor can submit versioned intents but cannot execute SQL or commit.

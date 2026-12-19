@@ -1,6 +1,7 @@
 package bookings
 
 import (
+	"reflect"
 	"slices"
 
 	"github.com/Nanako1900/TravelPaper/backend/internal/changes"
@@ -97,6 +98,10 @@ func guard(v *changes.View, before *core.Record, after core.Record) error {
 		return &core.Error{Code: core.Forbidden}
 	}
 	if after.DeletedAt != nil {
+		// A deletion cannot edit the booking that trash recovery will restore.
+		if before == nil || before.DeletedAt != nil || !reflect.DeepEqual(before.Data, after.Data) {
+			return &core.Error{Code: core.Forbidden}
+		}
 		return nil
 	}
 	return references(v, after.ID, after.Data)

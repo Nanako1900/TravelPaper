@@ -89,6 +89,35 @@ func TestFirstDayEditRequiresZeroAndUndoPreservesVersions(t *testing.T) {
 	}
 }
 
+func TestHeldDayRejectsUnknownFieldsAndAppliesCityChanges(t *testing.T) {
+	f := fixture()
+	if _, err := write(t, f, first, 0, core.Data{"title": "示例之旅", "city": "雾川"}); err != nil {
+		t.Fatal(err)
+	}
+	day := f.Image.Records[core.Key{Kind: "day", ID: first}]
+	id := f.Propose(day, "other", "星原")
+	opID := f.Image.Groups[id].Pending[0].ID
+	got, err := f.Engine.Execute(t.Context(), f.Request(), changes.Command{Name: "confirmChangeSet", Target: id})
+	if err != nil {
+		t.Fatal(err)
+	}
+	body := core.Object(got.Body)
+	want := []core.Data{{"op_id": opID, "outcome": "skipped", "reason": "changed_since"}}
+	if body["status"] != "discarded" || !reflect.DeepEqual(body["skipped"], want) ||
+		len(f.Delta.Ops) != 0 || !reflect.DeepEqual(f.Image.Records[day.Key], day) {
+		t.Fatalf("unknown day field: status=%v, skipped=%v, writes=%d", body["status"], body["skipped"], len(f.Delta.Ops))
+	}
+
+	id = f.Propose(day, "city", "星原")
+	got, err = f.Engine.Execute(t.Context(), f.Request(), changes.Command{Name: "confirmChangeSet", Target: id})
+	if err != nil || core.Object(got.Body)["status"] != "applied" {
+		t.Fatalf("valid held day change failed: %v", err)
+	}
+	if next := f.Image.Records[day.Key]; next.Version != day.Version+1 || next.Data["city"] != "星原" || next.Data["title"] != day.Data["title"] {
+		t.Fatal("city change did not preserve the day title and advance the version")
+	}
+}
+
 func TestDayPatchRejectsInvalidFieldsWithoutSaving(t *testing.T) {
 	f := fixture()
 	for _, tc := range []struct {

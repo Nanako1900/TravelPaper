@@ -101,5 +101,9 @@ func URL(s string) bool {
 		return false
 	}
 	u, err := url.Parse(s)
-	return err == nil && u.Hostname() != "" && u.User == nil
+	if err != nil || u.Hostname() == "" || u.User != nil {
+		return false
+	}
+	_, err = url.PathUnescape(u.RawQuery)
+	return err == nil
 }

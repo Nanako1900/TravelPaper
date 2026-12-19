@@ -59,6 +59,18 @@ func TestTimedInsertionStableTiesUntimedLastAndClockEditPreservesPosition(t *tes
 	expectOrder(t, f, first, early, clock, tie, untimed, period)
 }
 
+func TestInsertAfterLastTieEvenWhenTheClockOrderWasOverridden(t *testing.T) {
+	f := fixture()
+	early := at(t, f, first, "09:00")
+	peer := at(t, f, first, "09:00")
+	late := at(t, f, first, "11:00")
+	run(t, f, command("moveItem", late, 1, core.Data{"date": first}))
+	middle := at(t, f, first, "")
+	run(t, f, command("moveItem", middle, 1, core.Data{"date": first, "after_item_id": early}))
+	added := at(t, f, first, "09:00")
+	expectOrder(t, f, first, late, early, middle, peer, added)
+}
+
 func TestMoveAfterOrFirstAcrossDaysAndRevertBothWays(t *testing.T) {
 	f := fixture()
 	a := at(t, f, first, "08:00")

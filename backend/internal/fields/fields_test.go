@@ -53,6 +53,13 @@ func TestMoneyRequiresBoundedNonNegativeIntegerAndCanonicalCurrency(t *testing.T
 	}
 }
 
+func TestURLRejectsMalformedQueryEscapes(t *testing.T) {
+	if !URL("https://example.invalid/?q=%25%2F&x=a+b") || URL("https://example.invalid/?q=%xx") ||
+		URL("https://example.invalid/?q=1&x=%") {
+		t.Fatal("invalid percent escape handling in query")
+	}
+}
+
 func TestTextCountsRunesAndLinksRejectEmbeddedCredentials(t *testing.T) {
 	if !String(" ", 1) || String("", 1) || String("  ", 1) || String(1, 1) {
 		t.Fatal("string length boundary")

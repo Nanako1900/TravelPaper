@@ -23,6 +23,7 @@ func revert(ed *Editor, c Command) (Result, error) {
 	// The result is returned in original order, while dependent operations
 	// execute in reverse. Logical versions never get persisted.
 	versions := make(map[core.Key]int64)
+	ed.retracted = make(map[core.Key]bool)
 	results := make([]core.Data, len(ops))
 	for i, op := range slices.Backward(ops) {
 		ok, invertErr := ed.invert(op, versions)
@@ -137,6 +138,7 @@ func (ed *Editor) invert(op state.Operation, versions map[core.Key]int64) (bool,
 		versions[key] = 0
 	}
 	last := ed.delta.Ops[len(ed.delta.Ops)-1]
+	ed.retracted[key] = last.After.DeletedAt != nil
 	ed.delta.Reversed[op.ID] = last.ID
 	ed.image.Reversed[op.ID] = last.ID
 	return true, nil

@@ -16,7 +16,7 @@ import (
 
 // Register installs the commands, common response projection and replay checks.
 func Register(e *changes.Engine) {
-	e.Register("upsertLeg", changes.Policy{}, upsert)
+	e.Register("upsertLeg", changes.Policy{History: true}, upsert)
 	e.Register("patchLeg", changes.Policy{}, patch)
 	e.Register("deleteLeg", changes.Policy{}, remove)
 	e.Project("leg", project)
@@ -104,14 +104,25 @@ func upsert(ed *changes.Editor, cmd changes.Command) (changes.Result, error) {
 		return changes.Result{}, err
 	}
 	current, exists := key.find(ed.View, "")
+	expected, bound := in["leg_id"]
+	if bound {
+		if !core.ValidID(in.String("leg_id")) {
+			return changes.Result{}, core.Invalid("leg_id")
+		}
+		in = maps.Clone(in)
+		delete(in, "leg_id")
+	}
 	data := core.Data{"minutes": nil, "cost": nil, "cost_per_person": false, "note": nil, "maps_url": nil}
 	if exists {
 		current, err = ed.Check("leg", current.ID, cmd.Version)
 		if err != nil {
 			return changes.Result{}, diagnostic.At("legs", "check version", err)
 		}
+		if bound && expected != current.ID || !bound && ed.AmbiguousVersion(current, "date", "from_item_id", "to_item_id") {
+			return changes.Result{}, &core.Error{Code: core.VersionConflict, Current: ed.Render(current)}
+		}
 		data = current.Data
-	} else if cmd.Version != nil {
+	} else if cmd.Version != nil || bound {
 		return changes.Result{}, &core.Error{Code: core.NotFound}
 	}
 	if !fields.Only(in, legKeys...) {

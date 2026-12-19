@@ -2396,7 +2396,7 @@ components:
       name: If-Match
       in: header
       required: false
-      description: '按日期和两端标识定位。已有路段必传，遗漏返回 400，版本不符返回 409。创建时省略，传入版本但路段已不存在时返回 404。'
+      description: '按日期和两端标识定位。已有路段必传，遗漏返回 400，版本不符返回 409。创建时省略，传入版本但路段已不存在时返回 404。同一对端点删除重建后，若旧路段用过这个版本，更新还需带 leg_id，避免覆盖重建的路段。'
       schema: {$ref: '#/components/schemas/QuotedVersion'}
       example: '"1"'
 
@@ -3811,6 +3811,7 @@ components:
       required: [date, from_item_id, to_item_id, mode]
       additionalProperties: false
       properties:
+        leg_id: {$ref: '#/components/schemas/Id', description: '新建时省略。更新时可带原路段标识。标识不符，或省略时版本能指向本日同端点的多个历史路段，返回 409 version_conflict 和当前路段。核对后带当前标识和版本，或按标识 PATCH。'}
         date: {$ref: '#/components/schemas/DateString'}
         from_item_id: {anyOf: [$ref: '#/components/schemas/Id', type: 'null']}
         to_item_id: {anyOf: [$ref: '#/components/schemas/Id', type: 'null']}

@@ -104,6 +104,13 @@ func insertionIndex(others []core.Record, next core.Record, after string) int {
 		return -1
 	}
 	if start := core.Object(next.Data["time"]).String("start"); start != "" {
+		// Explicit moves and time edits can leave a later clock before a
+		// matching one. The last tie takes precedence over the first gap.
+		for i, r := range slices.Backward(others) {
+			if core.Object(r.Data["time"]).String("start") == start {
+				return i + 1
+			}
+		}
 		for i, r := range others {
 			other := core.Object(r.Data["time"]).String("start")
 			if other == "" || other > start {
