@@ -2,9 +2,11 @@ import { zodResolver } from '@hookform/resolvers/zod'
 import { useId, useState } from 'react'
 import { useWatch, useForm, type UseFormReturn } from 'react-hook-form'
 import { useRates } from '@/api/ledger'
-import type { Book, Expense, Member } from '@/api/types'
+import type { ExpenseWriteResult } from '@/api/expenses'
+import type { Attachment, Book, Expense, Member } from '@/api/types'
 import { BottomSheet, Button, ConflictNotice, Field, inputClass, Switch } from '@/components/ui'
 import { copy } from '@/copy'
+import { Attachments, AuthImage } from '@/features/attachments'
 import { formatMoney, minorToDecimalString } from '@/lib/money'
 import { todayIn } from '@/lib/time'
 import {
@@ -34,7 +36,16 @@ const t = copy.ledger.sheet
  */
 const OTHER_CURRENCIES = ['USD', 'EUR', 'GBP', 'HKD', 'KRW', 'TWD', 'SGD', 'THB']
 
-export type SheetTarget = { kind: 'create'; prefill?: ExpensePrefill } | { kind: 'edit'; expense: Expense }
+export type SheetTarget =
+  | {
+      kind: 'create'
+      prefill?: ExpensePrefill
+      /** Milestone 4: recording from a 待整理 picture — shown above the form (product design §8.2). */
+      fromAttachment?: Attachment
+      /** Milestone 4: after the expense is created, e.g. to file that picture onto it. */
+      onCreated?: (res: ExpenseWriteResult) => void
+    }
+  | { kind: 'edit'; expense: Expense }
 
 interface Props {
   book: Book
@@ -96,7 +107,14 @@ export function ExpenseSheet({ book, members, target, actions, onClose }: Props)
   const submit = form.handleSubmit((values) => {
     setNoChange(false)
     const fields = toFields(values, ctx, link, expense)
-    if (!expense) return actions.run({ kind: 'create', body: fields }, { onDone: onClose })
+    if (!expense) {
+      const onCreated = target.kind === 'create' ? target.onCreated : undefined
+      const onDone = (res: ExpenseWriteResult) => {
+        onCreated?.(res)
+        onClose()
+      }
+      return actions.run({ kind: 'create', body: fields }, { onDone })
+    }
     const patch = editPatch(expense, fields)
     if (Object.keys(patch).length === 0) return setNoChange(true)
     actions.run({ kind: 'edit', expense, patch }, { onDone: onClose })
@@ -131,6 +149,15 @@ export function ExpenseSheet({ book, members, target, actions, onClose }: Props)
     <BottomSheet open onClose={onClose} title={title} footer={footer}>
       <div className="flex flex-col gap-4">
         {readOnly && <p className="m-0 text-secondary text-ink-3">{t.readOnly}</p>}
+        {target.kind === 'create' && target.fromAttachment && (
+          <AuthImage
+            bookId={book.id}
+            url={target.fromAttachment.urls.content}
+            alt={target.fromAttachment.filename}
+            className="max-h-72 w-full rounded-control bg-muted object-contain"
+            skeletonClassName="h-48"
+          />
+        )}
         {actions.conflict && (
           <ConflictNotice
             by={nameOf(actions.conflict.theirs.updated_by_member_id, book.me, members)}
@@ -176,6 +203,13 @@ export function ExpenseSheet({ book, members, target, actions, onClose }: Props)
             {more && <MoreFields form={form} people={people} me={book.me} book={book} />}
           </fieldset>
         </form>
+        {expense && (
+          <Attachments
+            target={{ type: 'expense', id: expense.id }}
+            readOnly={readOnly}
+            personal={expense.split.mode === 'personal'}
+          />
+        )}
       </div>
     </BottomSheet>
   )
