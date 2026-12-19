@@ -51,16 +51,17 @@ func (s Reader) Resolve(req *http.Request) (Principal, error) {
 	raw := cookies[0].Value
 	digest := sha256.Sum256([]byte(raw))
 	var p Principal
-	err := s.pool.QueryRow(req.Context(), `SELECT u.id::text, u.display_name, u.avatar_url
- FROM tp_sessions s JOIN tp_users u ON u.id=s.user_id
- WHERE s.token_hash=$1 AND s.expires_at>now()`, digest[:]).Scan(&p.User.ID, &p.User.DisplayName, &p.User.AvatarURL)
+	err := s.pool.QueryRow(req.Context(), `UPDATE tp_sessions s
+ SET expires_at=clock_timestamp()+interval '720 hours'
+ FROM tp_users u WHERE u.id=s.user_id AND s.token_hash=$1 AND s.expires_at>clock_timestamp()
+ RETURNING u.id::text, u.display_name, u.avatar_url`, digest[:]).Scan(&p.User.ID, &p.User.DisplayName, &p.User.AvatarURL)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Principal{}, &core.Error{Code: core.Unauthenticated}
 	}
 	if err != nil {
 		return Principal{}, diagnostic.At("session", "resolve account", err)
 	}
-	p.Actor = core.Actor{UserID: p.User.ID, Via: core.Web}
+	p.Actor = core.Actor{UserID: p.User.ID, Via: core.Web, Account: &p.User}
 	p.CSRF = CSRF(s.secret, raw)
 	return p, nil
 }

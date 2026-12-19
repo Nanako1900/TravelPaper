@@ -24,7 +24,7 @@ func TestStartupRejectsInvalidSettingsWithoutLoggingValues(t *testing.T) {
 	for _, tt := range []struct {
 		key, value, reason string
 	}{
-		{"AUTH_MODE", "", "AUTH_MODE must be dev or oidc"},
+		{"AUTH_MODE", "", "AUTH_MODE must be dev or nanako"},
 		{"ENVIRONMENT", "prod", "ENVIRONMENT must be development, test or production"},
 		{"ENVIRONMENT", "production", "AUTH_MODE=dev is forbidden in production"},
 		{"SESSION_SECRET", secret[:31], "SESSION_SECRET must contain 32 to 1024 bytes"},

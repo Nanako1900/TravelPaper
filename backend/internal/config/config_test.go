@@ -26,7 +26,7 @@ func load(env map[string]string) (Config, error) {
 func TestInvalidSettingsRejectOneChange(t *testing.T) {
 	const (
 		envError  = "ENVIRONMENT must be development, test or production"
-		modeError = "AUTH_MODE must be dev or oidc"
+		modeError = "AUTH_MODE must be dev or nanako"
 		keyError  = "SESSION_SECRET must contain 32 to 1024 bytes"
 		addrError = "LISTEN_ADDR must specify host and port 1 to 65535"
 		devError  = "AUTH_MODE=dev requires a loopback IP in LISTEN_ADDR"
@@ -72,10 +72,14 @@ func TestAllowedSettings(t *testing.T) {
 		{"development", "dev", "", "127.0.0.1:8080"},
 		{"development", "dev", "[::1]:80", "[::1]:80"},
 		{"test", "dev", "127.0.0.2:1234", "127.0.0.2:1234"},
-		{"production", "oidc", "0.0.0.0:8080", "0.0.0.0:8080"},
+		{"production", "nanako", "0.0.0.0:8080", "0.0.0.0:8080"},
 	} {
 		env := validEnv()
 		env["ENVIRONMENT"], env["AUTH_MODE"], env["LISTEN_ADDR"] = tt.env, tt.auth, tt.addr
+		if tt.auth == "nanako" {
+			env["PUBLIC_URL"] = "https://example.org"
+			env["NANAKO_CLIENT_ID"], env["NANAKO_CLIENT_SECRET"] = rand.Text(), rand.Text()
+		}
 		env["STATIC_DIR"] = "dist"
 		c, err := load(env)
 		if err != nil || c.ListenAddr != tt.want || c.StaticDir != "dist" ||
