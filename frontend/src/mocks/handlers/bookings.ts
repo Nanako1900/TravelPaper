@@ -21,6 +21,22 @@ function pick(body: Record<string, unknown>): Partial<Booking> {
   return Object.fromEntries(Object.entries(body).filter(([k]) => FIELDS.includes(k))) as Partial<Booking>
 }
 
+/** Who wrote it last. ASSUMPTION: entities will carry `updated_by_member_id` (contract decision 2026-12-19). */
+function by(patch: Partial<Booking>, memberId: string): Partial<Booking> {
+  return { ...patch, updated_by_member_id: memberId } as Partial<Booking>
+}
+
+/** The server writes the summary of a web save; the mock writes it in Chinese like the UI. */
+const summaries = {
+  claim: (t: string) => `认领了「${t}」`,
+  unclaim: (t: string) => `放弃认领「${t}」`,
+  'mark-booked': (t: string) => `把「${t}」标为已订`,
+  add: (t: string) => `加了预订「${t}」`,
+  update: (t: string) => `改了预订「${t}」`,
+  drop: (t: string) => `把「${t}」标为不用了`,
+  delete: (t: string) => `删了预订「${t}」`,
+}
+
 function find(bookId: unknown, bookingId: unknown): Booking | undefined {
   return db.bookings.find((b) => b.id === bookingId && b.book_id === bookId)
 }
@@ -29,8 +45,8 @@ function find(bookId: unknown, bookingId: unknown): Booking | undefined {
 function maybeRace(booking: Booking): void {
   if (!db.raceOnce.has(booking.id)) return
   db.raceOnce.delete(booking.id)
-  const next = bumped(booking, { assignee_member_id: SAMPLE.members.he })
-  commit(booking.book_id, 'claim booking', [
+  const next = bumped(booking, by({ assignee_member_id: SAMPLE.members.he }, SAMPLE.members.he))
+  commit(booking.book_id, summaries.claim(booking.title), [
     { collection: 'bookings', id: booking.id, action: 'update', title: booking.title, before: booking, after: next },
   ])
 }
@@ -92,7 +108,7 @@ export const bookingHandlers = [
     }
     const cs = commit(
       r.book.id,
-      'add booking',
+      summaries.add(title),
       [{ collection: 'bookings', id: b.id, action: 'create', title, before: null, after: b }],
       request.headers.get('X-Change-Set'),
     )
@@ -108,10 +124,11 @@ export const bookingHandlers = [
     if (!b) return apiError('not_found')
     const conflict = guardVersion(request, b, true)
     if (conflict) return conflict
-    const next = bumped(b, pick(await readBody(request)))
+    const next = bumped(b, by(pick(await readBody(request)), r.book.me))
+    const dropped = next.status === 'dropped' && b.status !== 'dropped'
     const cs = commit(
       r.book.id,
-      'update booking',
+      (dropped ? summaries.drop : summaries.update)(b.title),
       [{ collection: 'bookings', id: b.id, action: 'update', title: b.title, before: b, after: next }],
       request.headers.get('X-Change-Set'),
     )
@@ -130,7 +147,7 @@ export const bookingHandlers = [
     moveToTrash('bookings', b)
     const cs = commit(
       r.book.id,
-      'delete booking',
+      summaries.delete(b.title),
       [{ collection: 'bookings', id: b.id, action: 'delete', title: b.title, before: b, after: null }],
       request.headers.get('X-Change-Set'),
     )
@@ -152,10 +169,10 @@ export const bookingHandlers = [
       if (conflict) return conflict
       const patch = applyAction(action, b, r.book.me, await readBody(request))
       if (patch instanceof Response) return patch
-      const next = bumped(b, patch)
+      const next = bumped(b, by(patch, r.book.me))
       const cs = commit(
         r.book.id,
-        `${action} booking`,
+        summaries[action](b.title),
         [{ collection: 'bookings', id: b.id, action: 'update', title: b.title, before: b, after: next }],
         request.headers.get('X-Change-Set'),
       )
