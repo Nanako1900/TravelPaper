@@ -1,0 +1,102 @@
+package books
+
+import (
+	"io/fs"
+	"time"
+
+	"github.com/Nanako1900/TravelPaper/backend/internal/changes"
+	"github.com/Nanako1900/TravelPaper/backend/internal/core"
+	"github.com/Nanako1900/TravelPaper/backend/internal/diagnostic"
+	"github.com/Nanako1900/TravelPaper/backend/internal/members"
+)
+
+func project(v *changes.View, book core.Record) core.Data {
+	dates, err := validate(book.Data)
+	if err != nil {
+		return nil
+	}
+	return render(v, book, dates)
+}
+
+func render(v *changes.View, book core.Record, dates calendar) core.Data {
+	d := book.Data
+	today := v.Now.In(dates.zone).Format(time.DateOnly)
+	phase := "during"
+	if today < d.String("start_date") {
+		phase = "before"
+	} else if today > d.String("end_date") {
+		phase = "after"
+	}
+	book.Data = core.Data{
+		"title": d["title"], "start_date": d["start_date"], "end_date": d["end_date"],
+		"timezone": d["timezone"], "local_currency": d["local_currency"], "settle_currency": d["settle_currency"],
+		"cover_photo_id": d["cover_photo_id"], "archived": d["archived"], "phase": phase,
+		"baseline": nil, "me": v.Actor.MemberID, "pending_deletion": nil,
+	}
+	if p := core.Object(d["pending_deletion"]); p != nil {
+		book.Data["pending_deletion"] = core.Data{
+			"requested_by_member_id": p["requested_by_member_id"], "requested_at": p["requested_at"],
+		}
+	}
+	return book.Public()
+}
+
+// Entry returns one library entry. Only the library includes the deletion
+// timestamp and a compact card for each active member.
+func Entry(v *changes.View) (core.Data, error) {
+	book := v.Book()
+	dates, err := validate(book.Data)
+	if err != nil {
+		return nil, diagnostic.At("books", "read book settings", fs.ErrInvalid)
+	}
+	out := render(v, book, dates)
+	out["deleted_at"] = nil
+	if book.DeletedAt != nil {
+		out["deleted_at"] = book.DeletedAt.UTC().Format(time.RFC3339Nano)
+	}
+	rows := members.Ordered(v, true)
+	cards := make([]core.Data, 0, len(rows))
+	for _, row := range rows {
+		m := v.Render(row)
+		cards = append(cards, core.Data{
+			"id": m["id"], "name": m["name"], "color": m["color"],
+			"claimed": m["claimed"], "avatar_url": m["avatar_url"],
+		})
+	}
+	out["members"] = cards
+	return out, nil
+}
+
+// Overview is restricted to live books even if called from a library visit.
+func Overview(v *changes.View) (core.Data, error) {
+	book, ok := v.Get("book", v.BookID)
+	if !ok {
+		return nil, &core.Error{Code: core.NotFound}
+	}
+	dates, err := validate(book.Data)
+	if err != nil {
+		return nil, diagnostic.At("books", "read book settings", fs.ErrInvalid)
+	}
+	rows := members.Ordered(v, true)
+	people := make([]core.Data, 0, len(rows))
+	for _, row := range rows {
+		people = append(people, v.Render(row))
+	}
+	return core.Data{
+		"book": render(v, book, dates), "members": people, "days": dates.days(),
+		"counts": core.Data{"inbox": 0, "bookings_todo": 0, "bookings_total": 0},
+	}, nil
+}
+
+// Untouched days are derived from the book; reading them creates no records.
+func (c calendar) days() []core.Data {
+	days := []core.Data{}
+	for day := c.first; !day.After(c.last); day = day.AddDate(0, 0, 1) {
+		days = append(days, core.Data{
+			"date": day.Format(time.DateOnly), "version": 0, "updated_by_member_id": nil,
+			"city": nil, "title": nil, "photo_id": nil, "stay_item_id": nil,
+			"stay_title": nil, "drift": 0, "item_count": 0,
+		})
+	}
+	return days
+}

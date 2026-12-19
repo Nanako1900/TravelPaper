@@ -58,7 +58,7 @@ func Add(ed *changes.Editor, input any) (core.Record, error) {
 
 // AddSelf uses the reserved creator / joiner ID. Duplicate profile names
 // never silently claim an existing name.
-func AddSelf(ed *changes.Editor) (core.Record, error) {
+func AddSelf(ed *changes.Editor, reserved ...string) (core.Record, error) {
 	profile := ed.Actor.Account
 	if profile == nil || profile.ID != ed.Actor.UserID || strings.TrimSpace(profile.DisplayName) == "" {
 		return core.Record{}, diagnostic.At("members", "read account profile", fs.ErrInvalid)
@@ -70,7 +70,7 @@ func AddSelf(ed *changes.Editor) (core.Record, error) {
 			suffix = "·" + strconv.Itoa(i)
 		}
 		name := strings.TrimSpace(string(runes[:min(len(runes), 20-len([]rune(suffix)))])) + suffix
-		if Available(ed.View, name, "") {
+		if !slices.Contains(reserved, name) && Available(ed.View, name, "") {
 			return add(ed, ed.Actor.MemberID, name, profile)
 		}
 	}
