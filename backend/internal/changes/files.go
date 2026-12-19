@@ -8,6 +8,10 @@ import (
 	"github.com/Nanako1900/TravelPaper/backend/internal/core"
 )
 
+// CanRestoreFiles reports whether replay will check file ownership, capacity,
+// destination and attribution. History must otherwise leave attachments alone.
+func (v *View) CanRestoreFiles() bool { return v.engine.guards["attachment"] != nil }
+
 // CreateAttachment adopts an already normalized object. Only this book
 // can reuse it. The random key is never part of the exposed document.
 func (ed *Editor) CreateAttachment(data core.Data, key, privateTo string) (core.Record, error) {

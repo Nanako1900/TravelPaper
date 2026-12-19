@@ -10,6 +10,27 @@ import (
 	"github.com/Nanako1900/TravelPaper/backend/internal/core"
 )
 
+func TestFileRestorationRequiresItsOwnReplayGuard(t *testing.T) {
+	f := testkit.New()
+	verify := func(want bool) {
+		t.Helper()
+		err := f.Engine.Read(t.Context(), f.Actor, f.BookID, func(v *changes.View) error {
+			if v.CanRestoreFiles() != want {
+				t.Fatalf("file restore availability, want %v", want)
+			}
+			return nil
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	check := func(*changes.View, *core.Record, core.Record) error { return &core.Error{Code: core.Forbidden} }
+	f.Engine.Guard("item", check)
+	verify(false)
+	f.Engine.Guard("attachment", check)
+	verify(true)
+}
+
 func fileFixture() (*testkit.Fixture, changes.Request) {
 	f, ai := aiFixture()
 	fixtureVersions(f)
