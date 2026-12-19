@@ -29,7 +29,10 @@ type example struct {
 	e     *changes.Engine
 	req   changes.Request
 	start time.Time
+	owner string
+	peer  string
 	guest string
+	items map[int]core.Data
 }
 
 func developer(ctx context.Context, accounts Accounts, name string) (core.Actor, error) {
@@ -64,7 +67,7 @@ func Seed(ctx context.Context, e *changes.Engine, accounts Accounts, now time.Ti
 	if err != nil {
 		return false, diagnostic.At("sample", "resolve second account", err)
 	}
-	x := example{e: e, req: changes.Request{Actor: owner}, start: now.In(zone)}
+	x := example{e: e, req: changes.Request{Actor: owner}, start: now.In(zone), items: map[int]core.Data{}}
 	if err = x.open(ctx, peer); err != nil {
 		return false, diagnostic.At("sample", "create example", err)
 	}
@@ -72,6 +75,9 @@ func Seed(ctx context.Context, e *changes.Engine, accounts Accounts, now time.Ti
 		if err = x.day(ctx, n); err != nil {
 			return false, diagnostic.At("sample", "populate timeline", err)
 		}
+	}
+	if err = x.ledger(ctx, peer); err != nil {
+		return false, diagnostic.At("sample", "populate ledger", err)
 	}
 	return true, nil
 }
@@ -92,31 +98,42 @@ func (x example) write(ctx context.Context, c changes.Command) (core.Data, error
 func (x *example) open(ctx context.Context, peer core.Actor) error {
 	b, err := x.write(ctx, changes.Command{Name: "createBook", Input: core.Data{
 		"title": title, "start_date": x.date(0), "end_date": x.date(4), "timezone": "Asia/Tokyo",
-		"local_currency": "JPY", "settle_currency": "CNY", "member_names": []string{"团团"},
+		"local_currency": "JPY", "settle_currency": "CNY", "member_names": []string{"小禾", "团团"},
 	}})
 	if err != nil {
 		return err
 	}
 	x.req.BookID = b.String("id")
+	// Reserve names in the same order as sampleLedger.ts. Remainders
+	// must go to the same people even if a name is claimed later.
+	if err = x.e.Read(ctx, x.req.Actor, x.req.BookID, func(v *changes.View) error {
+		x.owner = v.Actor.MemberID
+		for _, m := range v.List("member") {
+			switch m.Data.String("name") {
+			case "小禾":
+				x.peer = m.ID
+			case "团团":
+				x.guest = m.ID
+			}
+		}
+		if x.peer == "" || x.guest == "" {
+			return diagnostic.At("sample", "find unclaimed members", fs.ErrNotExist)
+		}
+		return nil
+	}); err != nil {
+		return err
+	}
 	inv, err := x.write(ctx, changes.Command{Name: "setInvite", Input: core.Data{"enabled": true}})
 	if err != nil {
 		return err
 	}
 	_, token, _ := strings.Cut(inv.String("url"), "/join/")
-	_, joinErr := x.e.Execute(ctx, changes.Request{Actor: peer}, changes.Command{Name: "acceptInvite", Target: companions.Digest(token)})
+	_, joinErr := x.e.Execute(ctx, changes.Request{Actor: peer}, changes.Command{Name: "acceptInvite", Target: companions.Digest(token), Input: core.Data{"member_id": x.peer}})
 	_, closeErr := x.write(ctx, changes.Command{Name: "setInvite", Input: core.Data{"enabled": false}})
 	if joinErr != nil || closeErr != nil {
 		return errors.Join(joinErr, closeErr)
 	}
-	return x.e.Read(ctx, x.req.Actor, x.req.BookID, func(v *changes.View) error {
-		for _, r := range v.List("member") {
-			if r.Data.String("name") == "团团" && r.Data["_user_id"] == nil {
-				x.guest = r.ID
-				return nil
-			}
-		}
-		return diagnostic.At("sample", "find unclaimed member", fs.ErrNotExist)
-	})
+	return nil
 }
 
 func (x example) day(ctx context.Context, n int) error {
@@ -135,15 +152,21 @@ func (x example) day(ctx context.Context, n int) error {
 		if e != nil {
 			return e
 		}
+		x.items[4*n+i+1] = item
 		if booking := item.String("booking_id"); booking != "" {
 			if e = x.booking(ctx, booking, n); e != nil {
 				return e
 			}
 		}
 		if i == 1 {
-			_, e = x.write(ctx, changes.Command{Name: "upsertLeg", Input: core.Data{
+			leg := core.Data{
 				"date": date, "from_item_id": previous, "to_item_id": item.String("id"), "mode": "walk", "minutes": 15,
-			}})
+			}
+			if n == 2 {
+				leg["mode"], leg["minutes"] = "bus", 35
+				leg["cost"], leg["cost_per_person"] = yen(600), true
+			}
+			_, e = x.write(ctx, changes.Command{Name: "upsertLeg", Input: leg})
 			if e != nil {
 				return e
 			}
@@ -156,8 +179,12 @@ func (x example) day(ctx context.Context, n int) error {
 func (x example) booking(ctx context.Context, id string, n int) error {
 	version := int64(1)
 	c := changes.Command{Name: "patchBooking", Target: id, Version: &version, Input: core.Data{"due_date": x.date(n)}}
-	if n == 0 {
-		c.Input = core.Data{"status": "booked", "free_cancel_until": x.date(1), "paid": core.Data{"currency": "JPY", "amount": 1000}}
+	if n == 0 || n == 1 {
+		amount := 36000
+		if n == 1 {
+			amount = 4500
+		}
+		c.Input = core.Data{"status": "booked", "assignee_member_id": x.peer, "free_cancel_until": x.date(1), "paid": core.Data{"currency": "JPY", "amount": amount}}
 	}
 	_, err := x.write(ctx, c)
 	return err
@@ -168,6 +195,9 @@ func (x example) item(n, i int, city string) core.Data {
 	switch i {
 	case 0:
 		d["time"] = core.Data{"kind": "exact", "start": "09:00"}
+		if n == 1 {
+			d["needs_booking"] = true
+		}
 		if n == 2 {
 			d["type"], d["needs_booking"] = "transport", true
 			d["transport"] = core.Data{"from": "雾川", "to": "星原", "service": "星原", "pax": 3, "depart_time": "09:00", "arrive_time": "10:00"}
@@ -175,11 +205,14 @@ func (x example) item(n, i int, city string) core.Data {
 	case 1:
 		d["time"] = core.Data{"kind": "range", "start": "11:00", "end": "12:00"}
 		d["type"] = "food"
-		d["needs_booking"] = n == 1 || n == 3
+		d["needs_booking"] = n == 3
 	case 2:
 		d["time"] = core.Data{"kind": "period", "label": "PM"}
 		d["participant_ids"] = []string{x.guest}
 	case 3:
+		if n == 2 {
+			d["estimate"] = core.Data{"currency": "JPY", "min": 42000, "max": 48000}
+		}
 		if n == 0 || n == 2 {
 			d["type"], d["needs_booking"] = "stay", true
 			d["stay"] = core.Data{"check_in_date": x.date(n), "check_out_date": x.date(n + 2), "guests": 3}

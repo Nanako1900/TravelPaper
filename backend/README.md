@@ -1,6 +1,6 @@
 # TravelPaper 后端
 
-B1 已接入[改动组引擎](docs/changes.md)、网页登录、我的旅书、同行人、邀请、移除与删书审批、行程、路段、预订、动态、撤回、确认、丢弃和回收站。[OpenAPI](../docs/contract/openapi.yaml) 还列出了后续接口。
+B1 已接入[改动组引擎](docs/changes.md)、网页登录、我的旅书、同行人、邀请、移除与删书审批、行程、路段、预订、动态、撤回、确认、丢弃和回收站。B2 加入记账、汇率、分摊、结算、预算、退税和 CSV 导出。[OpenAPI](../docs/contract/openapi.yaml) 还列出了后续接口。
 
 ```sh
 go test -tags=integration -race -count=1 -v ./test/contract
@@ -56,6 +56,8 @@ docker compose logs -f backend
 
 阿树、小禾可以打开《示例之旅》。行程从首次生成时的目的地当天起共五天。团团尚未认领，但已分配日程。种子脚本只通过改动组写入，第二个账号加入后关闭邀请。如果阿树已能看到同名旅书，脚本保留已有内容，返回 `created=false`。各命令独立提交，若中途出错，用新的空开发库重跑，避免覆盖手动编辑。
 
+新建的示例账本按阿树、小禾、团团的顺序分摊。阿树能看到 11 笔，小禾看不到其中一笔个人花费。日元约定汇率为 0.0485，美元没有约定汇率。一笔已转记录随即撤销，方便从与前端示例相同的余额开始联调。已有的 B1 示例不会补写这些账。为看新版示例，可用新的空开发库执行迁移和种子命令。
+
 第一次编辑某一天传 `If-Match: "0"`。新增日程按起始时刻插入，之后用移动接口改顺序。日程的预订关联由对应预订项决定。解除关联保留独立预订，移动后不再相邻的路段进入回收站。想一起恢复这些关系，在动态里撤回整组。单独恢复只恢复本次删除标识对应的那一条。
 
 ### 二进制与迁移
@@ -105,7 +107,8 @@ make test-integration
 ```
 
 - `make tools` 把指定版本的 golangci-lint 和 govulncheck 装到 `backend/bin/`。单元测试带 `-race`，使用手写 fake，不连接数据库。
-- `make openapi-lint` 用 Redocly 校验全量 OpenAPI 结构和参数、模型、请求及响应示例。Go 测试按 Markdown 清单核对操作和组合，编译 JSON Schema 并校验示例、默认值、错误和真实探针响应。Spectral 只对已实现与里程碑 1 的部分执行，警告即失败。最后从全量文档生成临时 TypeScript 并严格编译。后续占位操作用 `x-milestone` 标记，另有清单测试约束它们。
+- `make test` 中的账本对照测试也需要 Node.js 22.13+，直接读取仓库内的前端算钱引擎与示例账本，逐项对比 Go 计算结果。无需安装前端依赖。
+- `make openapi-lint` 用 Redocly 校验全量 OpenAPI 结构和参数、模型、请求及响应示例。Go 测试按 Markdown 清单核对操作和组合，编译 JSON Schema 并校验示例、默认值、错误和真实探针响应。Spectral 对已实现的操作执行，警告即失败。最后从全量文档生成临时 TypeScript 并严格编译。后续占位操作用 `501` 响应标记，另有清单测试约束它们。
 - 集成测试需先载入环境并启动 PostgreSQL。每个测试创建和清理独立的随机 schema，使用 `-race`，不会回退到未指定的数据库。CI 还在一次性容器上执行 `make migrate`、`make migrate-down`、`make migrate`。
 
 ## 目录与接入
