@@ -28,6 +28,7 @@ const JoinPage = page(() => import('@/pages/join/JoinPage'), 'JoinPage')
 const NewBookPage = page(() => import('@/pages/new-book/NewBookPage'), 'NewBookPage')
 const RoutePage = page(() => import('@/pages/route/RoutePage'), 'RoutePage')
 const ConnectAiPage = page(() => import('@/pages/connect-ai/ConnectAiPage'), 'ConnectAiPage')
+const HistoryPage = page(() => import('@/pages/history/HistoryPage'), 'HistoryPage')
 
 const lazyPage = (Page: LazyExoticComponent<ComponentType>) => (
   <Suspense fallback={<PageLoading />}>
@@ -67,7 +68,7 @@ export const appRoutes: RouteObject[] = [
           { path: 'activity', element: lazyPage(ActivityPage) },
           { path: 'ledger', element: lazyPage(LedgerPage) },
           { path: 'ledger/tax-refunds', element: lazyPage(TaxRefundsPage) },
-          { path: 'history', element: p('history', 3) },
+          { path: 'history', element: lazyPage(HistoryPage) },
           { path: 'inbox', element: p('inbox', 4) },
           { path: 'book', element: p('book', 5) },
         ],

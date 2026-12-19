@@ -9,6 +9,7 @@ import { attention } from './attention'
 import { bookings } from './bookings'
 import { common, nav, phase } from './common'
 import { errorCopy, errorMessages } from './errors'
+import { history } from './history'
 import { home } from './home'
 import { itinerary } from './itinerary'
 import { join } from './join'
@@ -40,4 +41,5 @@ export const copy = {
   ledger,
   taxRefunds,
   ai,
+  history,
 }
