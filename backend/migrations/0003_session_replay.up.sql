@@ -9,3 +9,8 @@ CREATE TABLE tp_session_replays (
     PRIMARY KEY (scope_hash, key_hash)
 );
 CREATE INDEX tp_session_replays_expiry ON tp_session_replays (expires_at);
+
+-- Even a no-op POST with no change set belongs to its original member.
+ALTER TABLE tp_idempotency_keys ADD COLUMN member_id uuid;
+UPDATE tp_idempotency_keys k SET member_id = g.member_id
+    FROM tp_change_sets g WHERE k.change_set_id = g.id;

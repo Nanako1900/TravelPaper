@@ -71,9 +71,6 @@ func (f *Fixture) Run(ctx context.Context, scope state.Scope, fn func(*state.Ima
 	if scope.Replay != nil {
 		key = [2][32]byte{scope.Replay.Actor, scope.Replay.Key}
 		img.Replay = f.memos[key]
-		if img.Replay != nil && img.Groups[img.Replay.GroupID] != nil {
-			img.ReplayMember = img.Groups[img.Replay.GroupID].MemberID
-		}
 	}
 	d, err := fn(img)
 	if err != nil {

@@ -16,17 +16,22 @@ import (
 func TestLoginPictureFollowsAccountWithoutChangingMemberNameOrHistory(t *testing.T) {
 	s := devSite(t)
 	user := s.login(t, "阿树")
+	sessions := session.New(s.pool, rand.Text()+rand.Text())
+	initial := "https://example.org/initial"
+	_, err := sessions.Issue(t.Context(), account.Profile{Provider: "dev", Subject: "阿树", Name: "阿树", Picture: &initial}, "", "")
+	testdb.Require(t, err)
 	var ids []string
 	for range 2 {
 		created := s.call(t, user, "createBook", "", exampleBook, 201)
 		id, _ := created.body["id"].(string)
+		list := s.call(t, user, "listMembers", id, "", 200)
+		wantFields(t, rowsOf(t, list.body, "items", 1)[0], object{"avatar_url": initial})
 		ids = append(ids, id)
 	}
-	sessions := session.New(s.pool, rand.Text()+rand.Text())
 	updated := "https://example.org/avatar"
 	for _, avatar := range []*string{&updated, nil} {
-		token, err := sessions.Issue(t.Context(), account.Profile{Provider: "dev", Subject: "阿树", Name: "小禾", Picture: avatar}, "", "")
-		testdb.Require(t, err)
+		token, loginErr := sessions.Issue(t.Context(), account.Profile{Provider: "dev", Subject: "阿树", Name: "小禾", Picture: avatar}, "", "")
+		testdb.Require(t, loginErr)
 		actor := browser{token: token}
 		me := s.call(t, actor, "getMe", "", "", 200)
 		var want any
@@ -53,6 +58,31 @@ func TestLoginPictureFollowsAccountWithoutChangingMemberNameOrHistory(t *testing
 	if groups != 2 {
 		t.Fatal("login wrote to book")
 	}
+}
+
+func TestSkippedUndoRetryCannotFollowAnAccountToAnotherMembership(t *testing.T) {
+	s := devSite(t)
+	a, b := s.login(t, "阿树"), s.login(t, "小禾")
+	book := s.call(t, a, "createBook", "", exampleBook, 201)
+	id := textField(t, book.body, "id")
+	token := openInvite(t, s, a, id)
+	s.call(t, b, "acceptInvite", token, "", 201)
+	edit := s.call(t, a, "patchBook", id, `{"title":"雾川"}`, 200, "If-Match", `"1"`)
+	s.call(t, b, "patchBook", id, `{"title":"星原"}`, 200, "If-Match", `"2"`)
+	undo := func(status int) reply {
+		t.Helper()
+		return s.call(t, a, "revertChangeSet", id+"/"+edit.header.Get("X-Change-Set"), "", status, "Idempotency-Key", "skip")
+	}
+	for range 2 {
+		got := undo(200)
+		if got.header.Get("X-Change-Set") != "" || got.body["change_set"] != nil {
+			t.Fatal("no-op returned a group")
+		}
+		wantFields(t, rowsOf(t, got.body, "results", 1)[0], object{"outcome": "skipped", "reason": "changed_since"})
+	}
+	s.call(t, a, "leaveBook", id, "", 200, "If-Match", `"1"`)
+	s.call(t, a, "acceptInvite", token, "", 201)
+	wantProblem(t, undo(404), "not_found", nil)
 }
 
 func TestLoginFailureShowsStepsWithoutSessionOrInput(t *testing.T) {

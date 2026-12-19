@@ -92,7 +92,7 @@ func save(ctx context.Context, tx pgx.Tx, s state.Scope, d *state.Delta) error {
 		if f == nil || m.Request != f.Request {
 			return diagnostic.At("storage", "validate replay", errors.New("missing or mismatched request digest"))
 		}
-		w.add("save replay", memoSQL, f.Actor[:], f.Key[:], m.Request[:], m.Status, m.Body, m.GroupID, s.Now, s.Now.Add(24*time.Hour))
+		w.add("save replay", memoSQL, f.Actor[:], f.Key[:], m.Request[:], m.Status, m.Body, m.GroupID, s.Now, s.Now.Add(24*time.Hour), m.MemberID)
 	}
 	return w.flush(ctx, tx)
 }
@@ -149,9 +149,10 @@ const trashInsertSQL = `INSERT INTO tp_trash
 
 // Never replace a live response, even if a buggy caller sends a second delta.
 const memoSQL = `INSERT INTO tp_idempotency_keys AS old
-	(actor_scope, key_hash, request_hash, response_status, response_body, change_set_id, created_at, expires_at)
-	VALUES ($1, $2, $3, $4, $5, nullif($6, '')::uuid, $7, $8)
+	(actor_scope, key_hash, request_hash, response_status, response_body, change_set_id, created_at, expires_at, member_id)
+	VALUES ($1, $2, $3, $4, $5, nullif($6, '')::uuid, $7, $8, nullif($9, '')::uuid)
 	ON CONFLICT (actor_scope, key_hash) DO UPDATE SET request_hash = excluded.request_hash,
 	response_status = excluded.response_status, response_body = excluded.response_body,
-	change_set_id = excluded.change_set_id, created_at = excluded.created_at, expires_at = excluded.expires_at
+	change_set_id = excluded.change_set_id, created_at = excluded.created_at, expires_at = excluded.expires_at,
+	member_id = excluded.member_id
 	WHERE old.expires_at <= excluded.created_at`

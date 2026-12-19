@@ -157,9 +157,9 @@ func loadMemo(ctx context.Context, tx pgx.Tx, s state.Scope, img *state.Image) e
 	var m state.Memo
 	var digest []byte
 	err := tx.QueryRow(ctx, `SELECT request_hash, response_status, response_body, coalesce(change_set_id::text, ''),
-		coalesce(g.member_id::text,'') FROM tp_idempotency_keys k LEFT JOIN tp_change_sets g ON g.id=k.change_set_id
+		coalesce(member_id::text,'') FROM tp_idempotency_keys
 		WHERE actor_scope = $1 AND key_hash = $2 AND expires_at > $3`,
-		s.Replay.Actor[:], s.Replay.Key[:], s.Now).Scan(&digest, &m.Status, &m.Body, &m.GroupID, &img.ReplayMember)
+		s.Replay.Actor[:], s.Replay.Key[:], s.Now).Scan(&digest, &m.Status, &m.Body, &m.GroupID, &m.MemberID)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil
 	}

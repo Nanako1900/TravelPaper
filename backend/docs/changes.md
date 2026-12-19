@@ -31,7 +31,7 @@ type Command struct {
 
 ### 身份和邀请的事务边界
 
-开书先保留首位同行人的标识，显式填写的名字优先占用。接受邀请只从链接摘要解析旅书，在锁内重查邀请、绑定和可认领状态。重复接受返回当前身份，不另建组。认领和解除认领只在公开动态中记录 `claimed` 布尔值变化，不写入账号标识。重试使用第一次的改动组核对当时的同行人。退出后以新身份加入，旧身份的幂等响应不可取回。
+开书先保留首位同行人的标识，显式填写的名字优先占用。接受邀请只从链接摘要解析旅书，在锁内重查邀请、绑定和可认领状态。重复接受返回当前身份，不另建组。认领和解除认领在公开动态中用 `claimed` 布尔值表示账号绑定变化，不写入账号标识。头像等公开字段照常记录。重试直接核对幂等记录中的同行人，包含不产生改动组的操作。退出后以新身份加入，旧身份的幂等响应不可取回。
 
 删除和移除按已认领的有效账号计票。移除时目标不参与投票。成员离开时撤销该成员发起的待同意请求。批准移除已认领成员时同组关闭有效邀请。历史回放检查授权、当前归档状态和实体规则，无法通过撤回来替代审批或恢复邀请。
 
@@ -39,7 +39,7 @@ type Command struct {
 
 ## 3. 持久化布局
 
-[0001](../migrations/0001_infrastructure.up.sql) 提供幂等表，[0002](../migrations/0002_core.up.sql) 定义核心数据，[0003](../migrations/0003_session_replay.up.sql) 单独处理会话重试。时间为 UTC，业务日期用旅书当地日期。新标识为 UUID v7。JSONB 内的金额使用整数，读取时保留 JSON 数字精度。
+[0001](../migrations/0001_infrastructure.up.sql) 提供幂等表，[0002](../migrations/0002_core.up.sql) 定义核心数据，[0003](../migrations/0003_session_replay.up.sql) 处理会话重试与业务重试的成员绑定。时间为 UTC，业务日期用旅书当地日期。新标识为 UUID v7。JSONB 内的金额使用整数，读取时保留 JSON 数字精度。
 
 | 表 | 列、键与约束 |
 | --- | --- |
@@ -51,7 +51,7 @@ type Command struct {
 | `tp_operations` | `id, change_set_id uuid`，`seq integer` 组内唯一，`kind, entity_key, action text`。`before_data, after_data jsonb` 包含完整行镜像及位置，`before_version, after_version bigint`，`fields jsonb` 为对外字段变化。新建前镜像为空、版本为 0。记录只追加。 |
 | `tp_reversals` | `original_op_id uuid` 主键，`inverse_op_id uuid` 唯一，二者引用原操作和成功生效的逆操作。跳过时不插入。 |
 | `tp_trash` | `id, book_id uuid`，`kind, entity_key text`，`deleted_version bigint`，`deleted_by_member_id uuid`，`deleted_at, expires_at timestamptz`。每次删除有独立标识，恢复或清理后移去对应记录。 |
-| `tp_idempotency_keys` | 主键 `actor_scope, key_hash bytea`，`request_hash bytea`，`response_status smallint`，`response_body bytea` 和 `change_set_id uuid` 可空，`created_at, expires_at timestamptz`。三个摘要都是 32 字节。 |
+| `tp_idempotency_keys` | 主键 `actor_scope, key_hash bytea`，`request_hash bytea`，`response_status smallint`，`response_body bytea` 、`change_set_id uuid` 和 `member_id uuid` 可空，`created_at, expires_at timestamptz`。三个摘要都是 32 字节。 |
 
 ## 4. 组状态、动态与待确认
 

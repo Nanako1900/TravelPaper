@@ -95,7 +95,7 @@ func (e *Engine) run(ctx context.Context, req Request, cmd Command, b binding) (
 			}
 		}
 		if fp != nil && img.Replay != nil {
-			if img.Replay.GroupID != "" && !policy.CreateBook && img.ReplayMember != view.Actor.MemberID {
+			if !policy.CreateBook && img.Replay.MemberID != view.Actor.MemberID {
 				return nil, &core.Error{Code: core.NotFound}
 			}
 			result = Result{Status: img.Replay.Status, GroupID: img.Replay.GroupID}
@@ -105,14 +105,11 @@ func (e *Engine) run(ctx context.Context, req Request, cmd Command, b binding) (
 				}
 			}
 			if policy.CreateBook {
-				replayMember = img.ReplayMember
+				replayMember = img.Replay.MemberID
 				replayBook = core.Object(result.Body).String("book_id")
 				if !core.ValidID(replayBook) {
 					return nil, &core.Error{Code: core.NotFound}
 				}
-			}
-			if policy.Join && core.Object(result.Body).String("member_id") != view.Actor.MemberID {
-				return nil, &core.Error{Code: core.NotFound}
 			}
 			return nil, nil
 		}
@@ -193,7 +190,7 @@ func (ed *Editor) finish(reply *Result, fp *state.Fingerprint) error {
 		if err != nil {
 			return diagnostic.At("changes", "encode replay", err)
 		}
-		ed.delta.Memo = &state.Memo{Request: fp.Request, Status: reply.Status, Body: body, GroupID: reply.GroupID}
+		ed.delta.Memo = &state.Memo{Request: fp.Request, Status: reply.Status, Body: body, GroupID: reply.GroupID, MemberID: ed.Actor.MemberID}
 	}
 	return nil
 }

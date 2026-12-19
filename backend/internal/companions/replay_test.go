@@ -45,3 +45,16 @@ func TestClaimAndUnclaimReportOnlyBindingBooleanWhenAvatarAbsent(t *testing.T) {
 		}
 	}
 }
+
+func TestClaimReportsChangedPictureAlongsideBinding(t *testing.T) {
+	b := newBook()
+	token := b.enable(t, b.Actor, false)
+	peer := account("团团")
+	m := b.write(t, b.Request(), changes.Command{Name: "createMember", Input: core.Data{"name": "小禾"}}, 201)
+	id := core.Object(m.Body).String("id")
+	claim := b.write(t, changes.Request{Actor: peer}, accept(token, id), 200)
+	want := []core.Data{{"name": "claimed", "before": false, "after": true}, {"name": "avatar_url", "before": nil, "after": *peer.Account.AvatarURL}}
+	if !reflect.DeepEqual(b.Image.Groups[claim.GroupID].Ops[0].Fields, want) {
+		t.Fatal("unexpected profile fields")
+	}
+}

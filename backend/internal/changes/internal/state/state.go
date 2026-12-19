@@ -30,10 +30,11 @@ type Fingerprint struct {
 
 // Memo is a previously completed command committed atomically with the group.
 type Memo struct {
-	Request [32]byte
-	Status  int
-	Body    []byte
-	GroupID string
+	MemberID string
+	Request  [32]byte
+	Status   int
+	Body     []byte
+	GroupID  string
 }
 
 // Group belongs to a single actor. Held proposals never change live records.
@@ -76,10 +77,8 @@ type Image struct {
 	Reversed map[string]string
 	Trash    map[string]Trash
 	Replay   *Memo
-	// Derived from the original group and account rows, never persisted
-	// in an edit or included in a public history snapshot.
-	ReplayMember string
-	Avatars      map[string]*string
+	// Derived from account rows and excluded from history snapshots.
+	Avatars map[string]*string
 }
 
 // NewImage returns an initialized empty image for a new book.
