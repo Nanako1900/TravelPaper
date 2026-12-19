@@ -14,7 +14,17 @@ import type {
 } from '@/api/history.types'
 import type { Book, SnapshotKind } from '@/api/types'
 import { captureState, compareStates, compareWithNow, type ContentKey } from './compare'
-import { collection, commit, db, moveToTrash, takeFromTrash, type Entity, type OpRecord } from './db'
+import {
+  collection,
+  commit,
+  db,
+  dayRecord,
+  moveToTrash,
+  takeFromTrash,
+  type DayRecord,
+  type Entity,
+  type OpRecord,
+} from './db'
 import type { StoredSnapshot } from './fixtures/sampleHistory'
 import { newId } from './ids'
 import { isSettled } from './ledger'
@@ -24,15 +34,15 @@ const KEY_OF: Record<CompareEntryView['entity'], ContentKey | null> = {
   leg: 'legs',
   booking: 'bookings',
   expense: 'expenses',
-  day: null,
-  page: null,
+  day: 'days',
+  page: 'pages',
 }
 
 export const SCOPE_KEYS: Record<RestoreScope, ContentKey[]> = {
-  itinerary: ['items', 'legs'],
+  itinerary: ['items', 'legs', 'days'],
   bookings: ['bookings'],
   ledger: ['expenses'],
-  pages: [],
+  pages: ['pages'],
 }
 
 export function bookSnapshots(bookId: string): StoredSnapshot[] {
@@ -108,6 +118,7 @@ export function setFinal(bookId: string, snap: StoredSnapshot, by: string | null
 /** The write that puts one thing back the way `from` had it. */
 function restoreWrite(entry: CompareEntryView, from: StoredSnapshot, by: string): OpRecord | null {
   const key = KEY_OF[entry.entity]
+  if (key === 'days' && entry.date) return restoreDay(entry.date, from, by)
   if (!key || !entry.entity_id) return null
   const id = entry.entity_id
   const target = (db.snapshotContents.get(from.id)?.[key] as Entity[] | undefined)?.find((e) => e.id === id) ?? null
@@ -122,6 +133,22 @@ function restoreWrite(entry: CompareEntryView, from: StoredSnapshot, by: string)
   const version = (current?.version ?? target.version) + 1
   const after = { ...JSON.parse(JSON.stringify(target)), version, updated_at: now, updated_by_member_id: by } as Entity
   return { collection: key, id, action: current ? 'update' : 'create', before: current, after }
+}
+
+/** A day's own fields back as `from` had them (no record then: all empty). */
+function restoreDay(date: string, from: StoredSnapshot, by: string): OpRecord | null {
+  const before = dayRecord(from.book_id, date)
+  const then = db.snapshotContents.get(from.id)?.days.find((d) => d.date === date)
+  const fields = { city: then?.city ?? null, title: then?.title ?? null, photo_id: then?.photo_id ?? null }
+  if (fields.city === before.city && fields.title === before.title && fields.photo_id === before.photo_id) return null
+  const after: DayRecord = {
+    ...before,
+    ...fields,
+    version: before.version + 1,
+    updated_at: new Date().toISOString(),
+    updated_by_member_id: by,
+  }
+  return { collection: 'days', id: before.id, action: 'update', before, after }
 }
 
 const outcome = (e: CompareEntryView, reason: RestoreOutcome['reason']): RestoreOutcome => ({

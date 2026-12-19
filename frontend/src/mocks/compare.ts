@@ -2,8 +2,8 @@
  * Snapshots and comparisons for the mock backend (architecture.md §4.5), as
  * pure functions over a MockDb passed in — db.ts calls them while seeding.
  *
- *  - A snapshot's content is the book's items, legs, bookings and expenses at
- *    that moment. Snapshots made at runtime copy the current state; the
+ *  - A snapshot's content is the book's items, legs, bookings, expenses,
+ *    days' own fields (city, title, 配图) and pages at that moment. Snapshots made at runtime copy the current state; the
  *    fixture's are rebuilt by undoing, newest first, every change set made
  *    after them (`stateAt`).
  *  - A comparison matches the two sides by entity id: only in the newer side
@@ -18,9 +18,9 @@ import type {
   CompareResult,
   CompareSectionView,
 } from '@/api/history.types'
-import type { Actor, Booking, Expense, FieldChange, Item, Leg, Member } from '@/api/types'
+import type { Actor, Booking, Expense, FieldChange, Item, Leg, Member, Page } from '@/api/types'
 import { memberBalances, rateMap } from '@/features/ledger/engine'
-import type { Collection, Entity, MockDb } from './db'
+import type { Collection, DayRecord, Entity, MockDb } from './db'
 import type { StoredChangeSet } from './fixtures/sampleChanges'
 
 export interface SnapshotContent {
@@ -28,16 +28,21 @@ export interface SnapshotContent {
   legs: Leg[]
   bookings: Booking[]
   expenses: Expense[]
+  /** Every day that was ever edited (a day never edited has no record: all its fields are empty). */
+  days: DayRecord[]
+  pages: Page[]
 }
 
 export type ContentKey = keyof SnapshotContent
-export const CONTENT_KEYS: ContentKey[] = ['items', 'legs', 'bookings', 'expenses']
+export const CONTENT_KEYS: ContentKey[] = ['items', 'legs', 'bookings', 'expenses', 'days', 'pages']
 
 const ENTITY: Record<ContentKey, CompareEntity> = {
   items: 'item',
   legs: 'leg',
   bookings: 'booking',
   expenses: 'expense',
+  days: 'day',
+  pages: 'page',
 }
 
 /** Never compared: bookkeeping, and fields the server computes. */
@@ -59,12 +64,46 @@ const clone = <T>(v: T): T => JSON.parse(JSON.stringify(v)) as T
 export const isContentKey = (c: Collection): c is ContentKey => (CONTENT_KEYS as string[]).includes(c)
 
 /** The book's content right now, copied. */
+/** A day's own fields as stored (mock key `book_id:date`, like db.ts). */
+function daysOf(d: MockDb, bookId: string): DayRecord[] {
+  return [...d.dayMeta.entries()]
+    .filter(([key]) => key.startsWith(`${bookId}:`))
+    .map(([key, m]) => ({
+      id: key,
+      book_id: bookId,
+      version: m.version,
+      created_at: '',
+      updated_at: '',
+      updated_by_member_id: m.updated_by_member_id ?? '',
+      date: key.slice(bookId.length + 1),
+      city: m.city,
+      title: m.title,
+      photo_id: m.photo_id,
+    }))
+}
+
+/** A day nobody edited: what a missing record stands for. */
+const blankDay = (bookId: string, date: string): DayRecord => ({
+  id: `${bookId}:${date}`,
+  book_id: bookId,
+  version: 0,
+  created_at: '',
+  updated_at: '',
+  updated_by_member_id: '',
+  date,
+  city: null,
+  title: null,
+  photo_id: null,
+})
+
 export function captureState(d: MockDb, bookId: string): SnapshotContent {
   return {
     items: clone(d.items.filter((e) => e.book_id === bookId)),
     legs: clone(d.legs.filter((e) => e.book_id === bookId)),
     bookings: clone(d.bookings.filter((e) => e.book_id === bookId)),
     expenses: clone(d.expenses.filter((e) => e.book_id === bookId)),
+    days: clone(daysOf(d, bookId)),
+    pages: clone(d.pages.filter((e) => e.book_id === bookId)),
   }
 }
 
@@ -150,18 +189,23 @@ function entriesOf(
   const newer = new Map((to.content[key] as Entity[]).filter((e) => visible(e, key, viewer)).map((e) => [e.id, e]))
   const ids = [...new Set([...older.keys(), ...newer.keys()])]
   return ids.flatMap((id) => {
-    const b = older.get(id) ?? null
-    const a = newer.get(id) ?? null
+    // A day is always there: a missing record is a day with empty fields.
+    const blank = () => {
+      const day = (older.get(id) ?? newer.get(id)) as DayRecord
+      return blankDay(day.book_id, day.date)
+    }
+    const b = older.get(id) ?? (key === 'days' ? blank() : null)
+    const a = newer.get(id) ?? (key === 'days' ? blank() : null)
     const fields = b && a ? fieldsBetween(b, a) : []
     if (b && a && fields.length === 0) return []
     const kind = !b ? 'add' : !a ? 'remove' : fields.every((f) => MOVE_FIELDS.has(f.name)) ? 'move' : 'modify'
     const thing = (a ?? b) as Entity
-    const date = key === 'items' || key === 'legs' ? (thing as Item | Leg).date : null
+    const date = key === 'items' || key === 'legs' || key === 'days' ? (thing as Item | Leg | DayRecord).date : null
     return [
       {
-        id: `${ENTITY[key]}:${id}`,
+        id: key === 'days' ? `day:${date}` : `${ENTITY[key]}:${id}`,
         entity: ENTITY[key],
-        entity_id: id,
+        entity_id: key === 'days' ? null : id,
         date,
         kind,
         title: titleOf(thing),
@@ -235,7 +279,7 @@ export function compareStates(
   const who = attribution(d, bookId, from, to)
   const all: CompareEntryView[] = CONTENT_KEYS.flatMap((key) =>
     entriesOf(key, from, to, viewer).map((e) => {
-      const cs = who.get(`${key}:${e.entity_id}`)
+      const cs = who.get(`${key}:${e.entity_id ?? `${bookId}:${e.date}`}`)
       return { ...e, change_set_id: cs?.id ?? null, actor: cs ? (clone(cs.actor) as Actor) : null }
     }),
   )
