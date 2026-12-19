@@ -1,0 +1,90 @@
+import { Link } from 'react-router'
+import { useBooks } from '@/api/books'
+import { useLogout } from '@/api/me'
+import type { BookListEntry, Me } from '@/api/types'
+import { routes } from '@/app/paths'
+import {
+  AvatarStack,
+  Button,
+  ButtonLink,
+  EmptyState,
+  ErrorState,
+  LoadingRegion,
+  PageHeader,
+  Skeleton,
+  StatusTag,
+} from '@/components/ui'
+import { copy } from '@/copy'
+import { daysBetween, formatDateSpan } from '@/lib/time'
+
+const t = copy.home
+
+export function BookList({ me }: { me: Me }) {
+  const books = useBooks()
+  const logout = useLogout()
+
+  return (
+    <main className="flex flex-1 flex-col gap-4 pb-10">
+      <PageHeader
+        eyebrow={t.greeting(me.display_name)}
+        title={t.title}
+        action={
+          <ButtonLink to={routes.newBook()} variant="primary" pill>
+            {t.newBook}
+          </ButtonLink>
+        }
+      />
+      <div className="flex flex-col gap-gap px-page">
+        {books.isPending && (
+          <LoadingRegion>
+            <div className="flex flex-col gap-gap">
+              <Skeleton className="h-[104px]" />
+              <Skeleton className="h-[104px]" />
+            </div>
+          </LoadingRegion>
+        )}
+        {books.isError && <ErrorState error={books.error} onRetry={() => void books.refetch()} />}
+        {books.data?.items.length === 0 && <EmptyState message={t.empty} />}
+        {books.data && books.data.items.length > 0 && (
+          <ul className="m-0 flex list-none flex-col gap-gap p-0">
+            {books.data.items.map((b) => (
+              <li key={b.id}>
+                <BookCard book={b} />
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+      <div className="mt-auto px-page">
+        <Button variant="link" onClick={() => logout.mutate()} disabled={logout.isPending}>
+          {t.logout}
+        </Button>
+      </div>
+    </main>
+  )
+}
+
+function BookCard({ book }: { book: BookListEntry }) {
+  const days = daysBetween(book.start_date, book.end_date) + 1
+  return (
+    <Link
+      to={routes.today(book.id)}
+      className="flex flex-col gap-3 rounded-card border border-line bg-surface p-card text-ink no-underline hover:border-line-strong hover:text-ink"
+    >
+      <div className="flex items-start justify-between gap-3">
+        <div className="flex min-w-0 flex-col gap-1">
+          <span className="text-section font-bold">{book.title}</span>
+          <span className="tabular text-secondary text-ink-3">
+            {formatDateSpan(book.start_date, book.end_date)} · {t.daysCount(days)}
+          </span>
+        </div>
+        {book.archived ? (
+          <StatusTag tone="neutral">{t.archived}</StatusTag>
+        ) : (
+          <StatusTag tone="neutral">{copy.phase[book.phase]}</StatusTag>
+        )}
+      </div>
+      <AvatarStack members={book.members} />
+    </Link>
+  )
+}

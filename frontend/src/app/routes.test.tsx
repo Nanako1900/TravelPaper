@@ -1,0 +1,42 @@
+import { screen } from '@testing-library/react'
+import { describe, expect, it } from 'vitest'
+import { SAMPLE } from '@/mocks/fixtures/sampleTrip'
+import { setScenario } from '@/mocks/scenario'
+import { renderApp } from '@/test/render'
+import { routes } from './paths'
+
+describe('routing', () => {
+  it('sends an unknown book back to 我的旅书', async () => {
+    const { router } = renderApp(routes.today('0195f000-0000-7000-8000-0000000fffff'))
+    expect(await screen.findByRole('heading', { name: '我的旅书' })).toBeInTheDocument()
+    expect(router.state.location.pathname).toBe('/')
+  })
+
+  it('sends a logged-out visitor of a book back to the login entry', async () => {
+    setScenario('logged-out')
+    const { router } = renderApp(routes.today(SAMPLE.bookId))
+    expect(await screen.findByRole('link', { name: '用 Nanako 登录' })).toBeInTheDocument()
+    expect(router.state.location.pathname).toBe('/')
+  })
+
+  it.each([
+    [routes.bookings(SAMPLE.bookId), '预订清单', 1],
+    [routes.ledger(SAMPLE.bookId), '账本', 2],
+    [routes.history(SAMPLE.bookId), '历史', 3],
+    [routes.inbox(SAMPLE.bookId), '待整理', 4],
+    [routes.book(SAMPLE.bookId), '旅书', 5],
+    ['/new', '开一本', 1],
+    ['/me/ai', '连接 AI', 3],
+  ])('%s renders a placeholder naming the page and milestone', async (path, title, milestone) => {
+    renderApp(path)
+    expect(await screen.findByRole('heading', { level: 1, name: title })).toBeInTheDocument()
+    expect(screen.getByText(`这一页在里程碑 ${milestone} 做。`)).toBeInTheDocument()
+  })
+
+  it('redirects /days to the first day before departure and lights 行程', async () => {
+    const { router } = renderApp(routes.itinerary(SAMPLE.bookId))
+    await screen.findByRole('heading', { level: 1, name: '行程' })
+    expect(router.state.location.pathname).toMatch(/\/days\/\d{4}-\d{2}-\d{2}$/)
+    expect(screen.getByRole('link', { name: /行程/ })).toHaveAttribute('aria-current', 'page')
+  })
+})
