@@ -2972,7 +2972,7 @@ paths:
         '429': {$ref: '#/components/responses/RateLimited'}
         '500': {$ref: '#/components/responses/Internal'}
       tags: [账本]
-      description: 无需登录。日本规则使用小写 jp。返回退税门槛、期限、核实日期和官方来源。未收录的国家返回 404。
+      description: 无需登录。日本规则使用小写 jp。返回退税门槛、期限、订票开售时间、核实日期和官方来源。未收录的国家返回 404。
       security: []
 
   '/api/v1/books/{book_id}/pages':
@@ -5921,9 +5921,47 @@ components:
             amount: {$ref: '#/components/schemas/PositiveMoney'}
             status: {type: string, enum: [sent, confirmed], readOnly: true}
       unevaluatedProperties: false
+    BookingRule:
+      type: object
+      required: [key, name, url, time_zone, sale, advance, verified_at, sources]
+      properties:
+        key: {type: string, enum: [jp.ekinet, jp.smartex]}
+        name: {type: string, minLength: 1, maxLength: 100}
+        url: {$ref: '#/components/schemas/HttpUrl', pattern: '^https://'}
+        time_zone: {type: string, const: Asia/Tokyo}
+        sale:
+          type: object
+          required: [months_before, missing_day, time]
+          properties:
+            months_before: {type: integer, minimum: 1, maximum: 12}
+            missing_day: {type: string, const: first_of_next_month}
+            time: {$ref: '#/components/schemas/TimeString'}
+          additionalProperties: false
+          description: 乘车日往前推 months_before 个日历月。该月无对应日时取其下月 1 日。time 是当地普通开售时刻。
+        advance:
+          type: object
+          required: [kind, scope, months_before, days_before, missing_day, time, closes_at, results_from]
+          properties:
+            kind: {type: string, enum: [application, reservation]}
+            scope: {type: string, enum: [eligible_jr_reserved_seats_web, eligible_smartex_service_seats]}
+            months_before: {type: integer, minimum: 1, maximum: 12}
+            days_before: {type: integer, minimum: 0, maximum: 31}
+            missing_day: {type: string, const: first_of_next_month}
+            time: {$ref: '#/components/schemas/TimeString'}
+            closes_at: {$ref: '#/components/schemas/TimeString'}
+            results_from: {$ref: '#/components/schemas/TimeString'}
+          additionalProperties: false
+          description: 仅适用于官方说明中的指定产品。按 sale 的月算法独立推算，再减 days_before 天，time 为提前申请或预约开始时间。closes_at 和 results_from 分别是普通开售日的提前受理截止、开始给出结果或确定座位的当地时刻。提前申请不保证有票。
+        verified_at: {$ref: '#/components/schemas/DateString'}
+        sources:
+          type: array
+          minItems: 1
+          uniqueItems: true
+          items: {$ref: '#/components/schemas/HttpUrl', pattern: '^https://'}
+      additionalProperties: false
     CountryRules:
       type: object
-      required: [country, verified_at, tax_refund, sources]
+      required: [country, verified_at, tax_refund, sources, booking]
       properties:
         country: {type: string, const: jp}
         verified_at: {$ref: '#/components/schemas/DateString'}
@@ -5942,8 +5980,18 @@ components:
           type: array
           minItems: 1
           items: {$ref: '#/components/schemas/HttpUrl'}
+        booking:
+          type: array
+          minItems: 2
+          maxItems: 2
+          uniqueItems: true
+          items: {$ref: '#/components/schemas/BookingRule'}
+          prefixItems:
+            - {$ref: '#/components/schemas/BookingRule', properties: {key: {const: jp.ekinet}}}
+            - {$ref: '#/components/schemas/BookingRule', properties: {key: {const: jp.smartex}}}
+          description: 以 transport.booking_rule 匹配 key，依次为 jp.ekinet 和 jp.smartex。
       additionalProperties: false
-      description: 日本退税资料。threshold 是同一护照、同店同日的不含税门槛。leave_within_days 自购买日算起。
+      description: 日本退税和订票资料。threshold 是同一护照、同店同日的不含税门槛。leave_within_days 自购买日算起。顶层 sources 为退税来源，订票资料各自带来源和核实日期。
     ExpenseVersionConflict:
       allOf:
         - type: object
@@ -7761,6 +7809,9 @@ components:
         "verified_at": "2026-12-19"
         "tax_refund": {"effective_from": "2026-11-01", "threshold": {"amount": 5000, "currency": "JPY"}, "leave_within_days": 90, "before_baggage_check": true, "goods_required": true, "methods": ["kiosk", "visit_japan_web"]}
         "sources": ["https://www.mlit.go.jp/kankocho/tax-free/page01_000001_00028.html", "https://www.customs.go.jp/kaigairyoko/taxrefund.htm"]
+        "booking":
+          - {"key":"jp.ekinet","name":"えきねっと","url":"https://www.eki-net.com/","time_zone":"Asia/Tokyo","sale":{"months_before":1,"missing_day":"first_of_next_month","time":"10:00"},"advance":{"kind":"application","scope":"eligible_jr_reserved_seats_web","months_before":1,"days_before":7,"missing_day":"first_of_next_month","time":"14:00","closes_at":"09:54","results_from":"10:00"},"verified_at":"2026-12-19","sources":["https://www.eki-net.com/top/jrticket/guide/reserve/timein.html","https://www.eki-net.com/top/jrticket/guide/jizen/index.html"]}
+          - {"key":"jp.smartex","name":"smartEX","url":"https://smart-ex.jp/","time_zone":"Asia/Tokyo","sale":{"months_before":1,"missing_day":"first_of_next_month","time":"10:00"},"advance":{"kind":"reservation","scope":"eligible_smartex_service_seats","months_before":12,"days_before":0,"missing_day":"first_of_next_month","time":"05:30","closes_at":"07:30","results_from":"08:00"},"verified_at":"2026-12-19","sources":["https://smart-ex.jp/reservation/useful/accept_time/","https://smart-ex.jp/reservation/useful/pre_time/","https://www.jrkyushu-kippu.jp/fare/ticket/322"]}
     ExpenseConflictVersionConflict:
       value:
         error:

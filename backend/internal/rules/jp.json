@@ -15,6 +15,61 @@
       "visit_japan_web"
     ]
   },
+  "booking": [
+    {
+      "key": "jp.ekinet",
+      "name": "えきねっと",
+      "url": "https://www.eki-net.com/",
+      "time_zone": "Asia/Tokyo",
+      "sale": {
+        "months_before": 1,
+        "missing_day": "first_of_next_month",
+        "time": "10:00"
+      },
+      "advance": {
+        "kind": "application",
+        "scope": "eligible_jr_reserved_seats_web",
+        "months_before": 1,
+        "days_before": 7,
+        "missing_day": "first_of_next_month",
+        "time": "14:00",
+        "closes_at": "09:54",
+        "results_from": "10:00"
+      },
+      "verified_at": "2026-12-19",
+      "sources": [
+        "https://www.eki-net.com/top/jrticket/guide/reserve/timein.html",
+        "https://www.eki-net.com/top/jrticket/guide/jizen/index.html"
+      ]
+    },
+    {
+      "key": "jp.smartex",
+      "name": "smartEX",
+      "url": "https://smart-ex.jp/",
+      "time_zone": "Asia/Tokyo",
+      "sale": {
+        "months_before": 1,
+        "missing_day": "first_of_next_month",
+        "time": "10:00"
+      },
+      "advance": {
+        "kind": "reservation",
+        "scope": "eligible_smartex_service_seats",
+        "months_before": 12,
+        "days_before": 0,
+        "missing_day": "first_of_next_month",
+        "time": "05:30",
+        "closes_at": "07:30",
+        "results_from": "08:00"
+      },
+      "verified_at": "2026-12-19",
+      "sources": [
+        "https://smart-ex.jp/reservation/useful/accept_time/",
+        "https://smart-ex.jp/reservation/useful/pre_time/",
+        "https://www.jrkyushu-kippu.jp/fare/ticket/322"
+      ]
+    }
+  ],
   "sources": [
     "https://www.mlit.go.jp/kankocho/tax-free/page01_000001_00028.html",
     "https://www.customs.go.jp/kaigairyoko/taxrefund.htm"
