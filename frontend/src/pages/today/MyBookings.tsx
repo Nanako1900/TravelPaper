@@ -6,7 +6,7 @@ import { ErrorState, SectionHeading, Skeleton } from '@/components/ui'
 import { copy } from '@/copy'
 import { BookingRow } from './BookingRow'
 import { myTurn } from './myTurn'
-import { useBookingRowActions } from '@/pages/bookings/useBookingRowActions'
+import { useBookingRowActions } from '@/features/bookings/useBookingRowActions'
 
 const t = copy.today.bookings
 

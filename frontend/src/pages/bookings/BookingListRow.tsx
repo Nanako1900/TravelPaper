@@ -5,7 +5,7 @@ import { cn } from '@/lib/cn'
 import type { MoneyBook } from '@/lib/money'
 import { deadlineLines } from './deadline'
 import { conflictSummary, memberName, ownerLine, paidLine } from './describe'
-import type { Conflict } from './useBookingRowActions'
+import type { Conflict } from '@/features/bookings/useBookingRowActions'
 
 const t = copy.bookings
 

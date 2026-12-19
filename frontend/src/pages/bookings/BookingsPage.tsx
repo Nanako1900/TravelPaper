@@ -15,7 +15,7 @@ import { BookingsSkeleton } from './BookingsSkeleton'
 import { EditBookingSheet } from './EditBookingSheet'
 import { GROUP_ORDER, groupBookings, groupOf, type GroupKey } from './grouping'
 import { MarkBookedSheet } from './MarkBookedSheet'
-import { useBookingRowActions } from './useBookingRowActions'
+import { useBookingRowActions } from '@/features/bookings/useBookingRowActions'
 
 const t = copy.bookings
 

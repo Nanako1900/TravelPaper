@@ -39,6 +39,33 @@ export default defineConfig([
     },
   },
   {
+    // A page folder never imports from another page folder (README "Where shared code goes").
+    files: ['src/pages/**/*.{ts,tsx}'],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        {
+          patterns: [
+            {
+              group: ['@/pages/*', '../*'],
+              message: 'Pages do not import from other pages. Move shared code to components/, features/ or lib/.',
+            },
+          ],
+        },
+      ],
+    },
+  },
+  {
+    // Shared code never reaches into a page; only app/routes.tsx imports pages.
+    files: ['src/{api,components,copy,features,layouts,lib,mocks,test}/**/*.{ts,tsx}'],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        { patterns: [{ group: ['@/pages/*'], message: 'Shared code does not import from pages.' }] },
+      ],
+    },
+  },
+  {
     // Fixtures and tests may contain Chinese literals; page components may not.
     files: ['src/mocks/**', '**/*.test.{ts,tsx}', 'src/test/**'],
     rules: { 'no-restricted-syntax': 'off' },

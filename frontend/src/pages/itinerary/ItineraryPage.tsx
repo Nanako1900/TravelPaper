@@ -5,7 +5,7 @@ import { Button, ErrorState, PageHeader } from '@/components/ui'
 import { copy } from '@/copy'
 import { useBookId } from '@/layouts/useBookId'
 import { DayView } from './DayView'
-import { ItinerarySkeleton } from './ItinerarySkeleton'
+import { ItinerarySkeleton } from '@/features/itinerary/ItinerarySkeleton'
 import { useWideScreen } from './useWideScreen'
 
 /**
