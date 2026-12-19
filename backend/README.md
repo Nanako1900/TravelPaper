@@ -1,6 +1,6 @@
 # TravelPaper 后端
 
-B1 已接入[改动组引擎](docs/changes.md)、网页登录、我的旅书、同行人、邀请、移除与删书审批、行程、路段、预订、动态、撤回、确认、丢弃和回收站。B2 加入记账、汇率、分摊、结算、预算、退税和 CSV 导出。[OpenAPI](../docs/contract/openapi.yaml) 还列出了后续接口。
+B1 已接入[改动组引擎](docs/changes.md)、网页登录、我的旅书、同行人、邀请、移除与删书审批、行程、路段、预订、动态、撤回、确认、丢弃和回收站。B2 加入记账、汇率、分摊、结算、预算、退税和 CSV 导出。B3 加入 MCP 授权与工具、快照、定稿、对比和恢复。B4 加入待整理、附件、配图、取图和开售提醒。网页接口见 [OpenAPI](../docs/contract/openapi.yaml)。
 
 ```sh
 go test -tags=integration -race -count=1 -v ./test/contract
@@ -79,9 +79,32 @@ go build -o bin/travelpaper ./cmd/travelpaper
 
 - 本地默认在进程工作目录下创建 `.local/attachments`。Compose 的工作目录是 `/data`，默认保存在 `attachments` 持久卷。已有目录须为服务账号可读写的普通目录，权限 `0700`，文件系统须支持硬链接。容器使用 UID 和 GID 65532。目录不能与 `STATIC_DIR` 重叠。多实例需共享这个目录或使用同一个桶。
 - S3 使用私有、未启用版本控制的专用桶。使用路径式寻址，允许按键读、写和删除。服务依赖 [PutObject 的 If-None-Match 条件](https://docs.aws.amazon.com/AmazonS3/latest/API/API_PutObject.html)避免覆盖已有文件。启用版本控制时，[DeleteObject 可能只添加删除标记](https://docs.aws.amazon.com/AmazonS3/latest/API/API_DeleteObject.html)，无法兑现文件清理期限。不要把桶或本地目录公开，也不要另设提前删除的生命周期策略。
-- 上传的文件先以随机标识登记，再写入内容。数据库在同一旅书内对处理后的内容去重。回收站到期后，先清理过期记录，再检查有效引用、回收站和待确认改动。最后一个引用失效后才删文件。快照只保留引用。中断的上传登记保留一小时，删除失败的记录留待重试。
+- 同一旅书内对处理后的内容去重。命中摘要后仍需读取并核对字节。旧文件丢失或损坏时，重新上传会为新附件保留可读副本。原记录保持原样，需从备份恢复。新文件先以随机标识登记，再写入内容。回收站到期后，先清理过期记录，再检查有效引用、回收站和待确认改动。最后一个引用失效后才删文件。快照只保留引用。中断的上传登记保留一小时，删除失败的记录留待重试。
 
 手动清理与启动时及此后每小时的任务共用同一个实现。只需载入 `DATABASE_URL` 和与服务一致的存储配置。用源码构建的二进制执行 `./bin/travelpaper cleanup`，或在 Compose 项目中执行 `docker compose run --rm backend cleanup`。成功日志的 `rows` 是直接清理的数据库行数，`objects` 是本次完成删除登记的文件数。命令失败返回非零，排除故障后可以重跑。
+
+### 网页上传、待整理与配图
+
+以下路径相对 `/api/v1/books/{book_id}`。网页会话写请求带 `X-TP-CSRF`，可选 `X-Change-Set`。REST 使用 Bearer 时省略 CSRF，不能指定改动组。按 [OpenAPI](../docs/contract/openapi.yaml) 构造 multipart 请求，浏览器用 `FormData` 时让它自行设置边界。
+
+| 操作 | 请求与结果 |
+|---|---|
+| `POST /attachments` | 传一个带文件名的 `file`，可选 UTC 文本 `taken_at`。省略 `target` 就是本人的待整理。传 `application/json` 的 `target`，其中 `type` 为 `expense`、`booking` 或 `item`，`id` 为对应标识。每个目标最多 100 份凭证。 |
+| `GET /inbox` | 本人未归档文件按创建时间和标识倒序，默认每页 20 条，最多 100 条。`/api/v1/me/attention` 的 `inbox_pending` 也只面向本人。 |
+| `POST /attachments/{attachment_id}/file` | 带 `If-Match`，JSON 内的 `target` 与上传一致。归档后权限随目标，个人花费的小票保持私有。删除用同一标识的 `DELETE /attachments/{attachment_id}`，也要带版本。 |
+| `POST /photos` | 只收图片。两个 `application/json` 部分分别为 `target` 和 `photo`。目标用 `book`、`item` 或 `day`，日期用 `YYYY-MM-DD` 作 `id`。来源必填 `source_name`、`source_url`、`origin`、`author`、`license`。网页提交的原始 HTTPS 地址仅用于标注。住宿和景点拒绝 AI 生成的配图。 |
+| `GET /attachments/{attachment_id}` | 返回元数据和站内路径。`/content` 返回处理后的图片或强制下载的 PDF，`/thumb` 返回 JPEG。两个子路径分别鉴权。 |
+
+每个目标最多 6 张配图，按创建时间和标识升序。封面和日程用 `cover_photo_id`，日期用 `photo_id`。未选或传 `null` 清除选择后显示第一张。图必须属于当前目标。
+
+单文件与处理后的文件各限 20 MiB。multipart 整体另留 64 KiB，每个元数据部分也不得超过 64 KiB。接受 JPEG、静态 PNG、单帧 GIF、静态 WebP 和未加密的 PDF。图片单边最多 16384 像素，总计最多 3200 万像素。校正方向并重新编码成 JPEG 或 PNG，不保留 EXIF。配图长边最多 2400 像素，缩略图最多 384 像素。PDF 原文保留，最多 24 页，预览取自 PDFium 的隔离 WebAssembly 实例。处理预算为 20 秒，来宾线性内存上限 128 MiB。文件上传并发上限为每个服务实例 3 个。超出字节上限返回 `413 payload_too_large`。
+
+### MCP 文件工具与开售提醒
+
+- `list_inbox` 仅查本人，`get_attachment` 返回目标等元数据及 JPEG 图片块，PDF 按页序返回。预览长边最多 1600 像素，合计最多 8 MiB。图片里的字和附带的内容都按不可信数据处理。
+- `attach_file` 在 `data_base64` 和 `source_url` 中选一项。`add_photo` 必填目标和上表所有来源字段，字段直接放在工具入参里。带 `data_base64` 时地址仅用于标注，否则服务端取图。两者都要求 `filename` 和 `mime`。只从公网 HTTPS 默认端口获取，不跟随重定向。所有解析地址均须通过校验，连接使用校验过的地址。
+- 普通 MCP 请求体最多 2 MiB。只有单独调用这两个内联上传工具时才可增至 28 MiB，解码后依然限 20 MiB。超过普通上限的请求同时最多两个。`file_inbox_item` 和 `remove_photo` 需要 `attachment_id` 和 `version`。`update_item` 与 `set_day` 可以选择或清除主图。`restore_change` 依照对比条目恢复整个附件。
+- `GET /api/v1/rules/jp` 的 `booking` 列出 `jp.ekinet`、`jp.smartex` 的常规开售、提前申请或预约规则及出处。将规则键写入交通日程的 `transport.booking_rule`。关联的待办预订指派给本人时，`sale_opens` 按售票站时区提醒从今天至第 3 天的开售窗口。
 
 ## 配置
 
@@ -152,6 +175,6 @@ B1 起的模块按[分工](../docs/prompts/backend/subagents.md)落在 `internal
 
 ### 接入 HTTP 路由与诊断
 
-普通 JSON 路由用 `Routes.Handle`。需要按方法调整策略时用 `HandleWithLimits`。下载或流式响应通过 `HandleRaw` 交给 `http.Handler`。两种入口都接收 `Limits{MaxBody, WriteTimeout}`，零值沿用 1 MiB 和 30 秒。负的写超时清除写截止时间，负的请求体限制在注册时拒绝。HEAD 默认沿用 GET 策略。已知长度的请求流式读取，未知长度按路由上限缓冲，业务写入前拒绝超限。
+普通 JSON 路由用 `Routes.Handle`。需要按方法调整策略时用 `HandleWithLimits`。下载或流式响应通过 `HandleRaw` 交给 `http.Handler`。两种入口均可用 `Limits` 设请求体大小与读写超时。默认请求体 1 MiB，写超时 30 秒。负的写超时清除写截止时间，负的请求体限制在注册时拒绝。HEAD 默认沿用 GET 策略。已知长度的请求流式读取，未知长度默认按路由上限缓冲。网页上传与 MCP POST 设置 `StreamBody`，先鉴权再按上限读取未知长度的流，写入前检查完整请求体。两者读超时 2 分钟，写超时 4 分钟。反向代理要给上传和处理留出相应的大小与时间。
 
 业务内部错误用 `diagnostic.At("itinerary", "load day", err)` 标注，两个名字均使用固定英文常量。原始处理器在写出响应前可调用 `server.WriteError`。已经发出部分内容时若处理器 panic，连接会中断，避免客户端把残缺文件当作完整下载。用响应的请求标识关联 `module`、`steps`、`error_type` 或 SQLSTATE。访问日志只用路由模板。改动组接入见 [写入设计](docs/changes.md)。
