@@ -69,6 +69,9 @@ func save(ctx context.Context, tx pgx.Tx, s state.Scope, d *state.Delta) error {
 		}
 		w.group(g)
 	}
+	if err := w.snapshots(s.BookID, d); err != nil {
+		return diagnostic.At("storage", "validate snapshot", err)
+	}
 	for _, op := range d.Ops {
 		if op.After.BookID != s.BookID || op.Before != nil && op.Before.BookID != s.BookID {
 			return diagnostic.At("storage", "validate operation", errors.New("wrong book"))
@@ -113,15 +116,15 @@ func (w *writes) record(r core.Record) {
 
 func (w *writes) group(g *state.Group) {
 	w.add("save change set", `INSERT INTO tp_change_sets AS old
-		(id, book_id, user_id, member_id, via, ai_connection_id, client_name, summary, status, created_at, updated_at, pending)
-		VALUES ($1, $2, $3, $4, $5, nullif($6, '')::uuid, nullif($7, ''), $8, $9, $10, $11, $12)
+		(id, book_id, user_id, member_id, via, ai_connection_id, client_name, summary, status, created_at, updated_at, pending, closed)
+		VALUES ($1, $2, $3, $4, $5, nullif($6, '')::uuid, nullif($7, ''), $8, $9, $10, $11, $12, $13)
 		ON CONFLICT (id) DO UPDATE SET summary = excluded.summary, status = excluded.status,
-		updated_at = excluded.updated_at, pending = excluded.pending
+		updated_at = excluded.updated_at, pending = excluded.pending, closed = excluded.closed
 		WHERE old.book_id = excluded.book_id AND old.user_id = excluded.user_id
 		AND old.member_id = excluded.member_id AND old.via = excluded.via
 		AND old.ai_connection_id IS NOT DISTINCT FROM excluded.ai_connection_id`,
 		g.ID, g.BookID, g.UserID, g.MemberID, g.Via, g.ConnectionID, g.ClientName, g.Summary,
-		g.Status, g.CreatedAt, g.UpdatedAt, g.Pending)
+		g.Status, g.CreatedAt, g.UpdatedAt, g.Pending, g.Closed)
 }
 
 func (w *writes) operation(op state.Operation) {

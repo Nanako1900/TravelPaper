@@ -23,6 +23,7 @@ type Fixture struct {
 	Failure error
 	Last    state.Scope
 	Delta   *state.Delta
+	Now     time.Time
 	mu      sync.Mutex
 	memos   map[[2][32]byte]*state.Memo
 }
@@ -54,7 +55,9 @@ func (f *Fixture) Seed(kind, id string, d core.Data) core.Record {
 func (f *Fixture) Run(ctx context.Context, scope state.Scope, fn func(*state.Image) (*state.Delta, error)) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	if scope.Clock != nil {
+	if !f.Now.IsZero() {
+		scope.Now = f.Now
+	} else if scope.Clock != nil {
 		scope.Now = scope.Clock()
 	}
 	f.Last = scope
@@ -64,6 +67,11 @@ func (f *Fixture) Run(ctx context.Context, scope state.Scope, fn func(*state.Ima
 		img.Records[k] = core.Clone(v)
 	}
 	img.Groups = core.Clone(f.Image.Groups)
+	for id, snap := range f.Image.Snapshots {
+		copied := *snap
+		copied.Records = maps.Clone(snap.Records)
+		img.Snapshots[id] = &copied
+	}
 	img.Trash = maps.Clone(f.Image.Trash)
 	img.Avatars = core.Clone(f.Image.Avatars)
 	img.Reversed = maps.Clone(f.Image.Reversed)

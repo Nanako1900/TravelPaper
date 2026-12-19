@@ -21,6 +21,9 @@ func load(ctx context.Context, tx pgx.Tx, s state.Scope) (*state.Image, error) {
 	if err := loadRows(ctx, tx, s.BookID, img, recordsSQL, readRecord); err != nil {
 		return nil, diagnostic.At("storage", "load entities", err)
 	}
+	if err := loadSnapshots(ctx, tx, s, img); err != nil {
+		return nil, err
+	}
 	if s.History {
 		if err := loadRows(ctx, tx, s.BookID, img, groupsSQL, readGroup); err != nil {
 			return nil, diagnostic.At("storage", "load change sets", err)
@@ -85,16 +88,30 @@ func readRecord(row pgx.Row, img *state.Image) error {
 	return nil
 }
 
-const groupsSQL = `SELECT id::text, book_id::text, user_id::text, member_id::text, via,
-	coalesce(ai_connection_id::text, ''), coalesce(client_name, ''), summary, status,
-	created_at, updated_at, pending FROM tp_change_sets WHERE book_id = $1`
+const groupColumns = `g.id::text, g.book_id::text, g.user_id::text, g.member_id::text, g.via,
+	coalesce(g.ai_connection_id::text, ''), coalesce(g.client_name, ''), g.status,
+	g.created_at, g.updated_at, g.closed, coalesce(s.id::text, '')`
+
+const groupTables = ` FROM tp_change_sets g LEFT JOIN tp_snapshots s
+	ON s.book_id = g.book_id AND s.change_set_id = g.id`
+
+const groupsSQL = `SELECT ` + groupColumns + `, g.summary, g.pending` + groupTables + ` WHERE g.book_id = $1`
+
+func scanGroup(row pgx.Row, g *state.Group, extra ...any) error {
+	fields := []any{&g.ID, &g.BookID, &g.UserID, &g.MemberID, &g.Via,
+		&g.ConnectionID, &g.ClientName, &g.Status, &g.CreatedAt, &g.UpdatedAt,
+		&g.Closed, &g.PreSnapshotID, &g.Summary}
+	if err := row.Scan(append(fields, extra...)...); err != nil {
+		return err
+	}
+	g.CreatedAt, g.UpdatedAt = g.CreatedAt.UTC(), g.UpdatedAt.UTC()
+	return nil
+}
 
 func readGroup(row pgx.Row, img *state.Image) error {
 	var g state.Group
 	var pending []byte
-	if err := row.Scan(&g.ID, &g.BookID, &g.UserID, &g.MemberID, &g.Via,
-		&g.ConnectionID, &g.ClientName, &g.Summary, &g.Status,
-		&g.CreatedAt, &g.UpdatedAt, &pending); err != nil {
+	if err := scanGroup(row, &g, &pending); err != nil {
 		return err
 	}
 	if pending != nil {
@@ -102,7 +119,6 @@ func readGroup(row pgx.Row, img *state.Image) error {
 			return err
 		}
 	}
-	g.CreatedAt, g.UpdatedAt = g.CreatedAt.UTC(), g.UpdatedAt.UTC()
 	img.Groups[g.ID] = &g
 	return nil
 }

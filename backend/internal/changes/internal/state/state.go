@@ -12,11 +12,12 @@ import (
 // Scope selects one consistent view. Member checks in the query run before
 // loading data. Only create and verified invitations omit UserID.
 type Scope struct {
-	BookID  string
-	UserID  string
-	Write   bool
-	History bool
-	Now     time.Time
+	BookID    string
+	UserID    string
+	Write     bool
+	History   bool
+	Snapshots bool
+	Now       time.Time
 	// Clock is sampled once after waiting for locks. Tests may instead
 	// supply a fixed Now to exercise a specific boundary.
 	Clock  func() time.Time
@@ -42,6 +43,8 @@ type Group struct {
 	ID, BookID, UserID, MemberID string
 	Via                          core.Via
 	ConnectionID, ClientName     string
+	PreSnapshotID                string
+	Closed                       bool
 	Summary                      *string
 	Status                       string
 	CreatedAt, UpdatedAt         time.Time
@@ -53,11 +56,22 @@ type Group struct {
 // timestamps, order key and deletion marker. A nil Before means creation.
 type Operation struct {
 	ID, GroupID string
+	Reverses    string `json:",omitempty"`
 	Seq         int
 	Action      string
 	Before      *core.Record
 	After       core.Record
 	Fields      []core.Data
+}
+
+// Snapshot is an immutable before-image. Seq distinguishes two saves
+// with the same timestamp. Day is the local date at the destination.
+type Snapshot struct {
+	ID, BookID, Kind, MemberID, GroupID, Day string
+	Name                                     *string
+	CreatedAt                                time.Time
+	Records                                  map[core.Key]core.Record
+	Seq                                      int64
 }
 
 // Trash identifies one specific deletion, not a reusable entity address.
@@ -71,31 +85,41 @@ type Trash struct {
 
 // Image is discarded at transaction end, including on failure.
 type Image struct {
-	AsOf     time.Time
-	Records  map[core.Key]core.Record
-	Groups   map[string]*Group
-	Reversed map[string]string
-	Trash    map[string]Trash
-	Replay   *Memo
+	AsOf      time.Time
+	Records   map[core.Key]core.Record
+	Groups    map[string]*Group
+	Sources   map[core.Key]*Group
+	Snapshots map[string]*Snapshot
+	Reversed  map[string]string
+	Trash     map[string]Trash
+	Replay    *Memo
 	// Derived from account rows and excluded from history snapshots.
 	Avatars map[string]*string
 }
 
 // NewImage returns an initialized empty image for a new book.
 func NewImage() *Image {
-	return &Image{Records: make(map[core.Key]core.Record), Groups: make(map[string]*Group), Reversed: make(map[string]string), Trash: make(map[string]Trash), Avatars: make(map[string]*string)}
+	return &Image{
+		Records: make(map[core.Key]core.Record), Groups: make(map[string]*Group),
+		Reversed: make(map[string]string), Trash: make(map[string]Trash),
+		Avatars: make(map[string]*string), Sources: make(map[core.Key]*Group),
+		Snapshots: make(map[string]*Snapshot),
+	}
 }
 
 // Delta lists only touched rows. Operations are inserted once. Group updates
 // never overwrite the operations on an existing group.
 type Delta struct {
-	Records     []core.Record
-	Groups      []*Group
-	Ops         []Operation
-	Reversed    map[string]string
-	AddTrash    []Trash
-	RemoveTrash []string
-	Memo        *Memo
+	AddSnapshots               []*Snapshot
+	RemoveSnapshots            []string
+	GrantConnection, GrantUser string
+	Records                    []core.Record
+	Groups                     []*Group
+	Ops                        []Operation
+	Reversed                   map[string]string
+	AddTrash                   []Trash
+	RemoveTrash                []string
+	Memo                       *Memo
 }
 
 // Repository controls transaction lifetime. A nil delta means no writes,

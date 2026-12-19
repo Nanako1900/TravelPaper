@@ -43,6 +43,9 @@ func (r *repository) Purge(ctx context.Context, now time.Time) (int64, error) {
 		{"purge sessions", `DELETE FROM tp_sessions WHERE expires_at <= $1`},
 		{"purge login states", `DELETE FROM tp_login_states WHERE expires_at <= $1`},
 		{"purge session retries", `DELETE FROM tp_session_replays WHERE expires_at <= $1`},
+		{"purge authorization codes", `DELETE FROM tp_oauth_codes WHERE expires_at <= $1`},
+		{"purge AI connections", `DELETE FROM tp_ai_connections WHERE expires_at <= $1`},
+		{"purge access tokens", `DELETE FROM tp_oauth_tokens WHERE kind = 'access' AND expires_at <= $1`},
 	} {
 		tag, execErr := tx.Exec(ctx, q.sql, now)
 		if execErr != nil {

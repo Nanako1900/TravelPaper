@@ -1,0 +1,144 @@
+package storage
+
+import (
+	"cmp"
+	"context"
+	"errors"
+	"slices"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+
+	"github.com/Nanako1900/TravelPaper/backend/internal/changes/internal/state"
+	"github.com/Nanako1900/TravelPaper/backend/internal/core"
+	"github.com/Nanako1900/TravelPaper/backend/internal/diagnostic"
+)
+
+const snapshotColumns = `SELECT id::text, book_id::text, kind, name,
+	coalesce(created_by_member_id, ''), coalesce(change_set_id::text, ''),
+	to_char(local_day, 'YYYY-MM-DD'), created_at, seq, `
+
+// Two saves can share a timestamp. The book lock orders inserts, so the
+// identity column gives a stable latest final even if the clock moves back.
+const latestFinal = ` FROM tp_snapshots WHERE book_id = $1 AND kind = 'final' ORDER BY seq DESC LIMIT 1`
+
+const (
+	finalSQL     = snapshotColumns + `records` + latestFinal
+	snapshotsSQL = snapshotColumns + `records FROM tp_snapshots WHERE book_id = $1`
+	metadataSQL  = snapshotColumns + `CASE WHEN seq = (SELECT seq` + latestFinal + `)
+		THEN records END FROM tp_snapshots WHERE book_id = $1`
+)
+
+func loadSnapshots(ctx context.Context, tx pgx.Tx, s state.Scope, img *state.Image) error {
+	query := finalSQL
+	if s.Snapshots {
+		query = snapshotsSQL
+	} else if s.Write {
+		query = metadataSQL
+	}
+	if err := loadRows(ctx, tx, s.BookID, img, query, readSnapshot); err != nil {
+		return diagnostic.At("storage", "load snapshots", err)
+	}
+	if !s.History {
+		for _, snapshot := range img.Snapshots {
+			if snapshot.Kind == "final" {
+				err := loadRows(ctx, tx, s.BookID, img, sourcesSQL, readSource)
+				return diagnostic.At("storage", "load change sources", err)
+			}
+		}
+	}
+	return nil
+}
+
+func readSnapshot(row pgx.Row, img *state.Image) error {
+	var s state.Snapshot
+	var data []byte
+	if err := row.Scan(&s.ID, &s.BookID, &s.Kind, &s.Name, &s.MemberID,
+		&s.GroupID, &s.Day, &s.CreatedAt, &s.Seq, &data); err != nil {
+		return err
+	}
+	s.CreatedAt = s.CreatedAt.UTC()
+	if data != nil {
+		var records []core.Record
+		if err := core.Decode(data, &records); err != nil {
+			return err
+		}
+		s.Records = make(map[core.Key]core.Record, len(records))
+		for _, r := range records {
+			if r.BookID != s.BookID {
+				return errors.New("wrong snapshot book")
+			}
+			if _, exists := s.Records[r.Key]; exists {
+				return errors.New("duplicate snapshot record")
+			}
+			s.Records[r.Key] = r
+		}
+	}
+	img.Snapshots[s.ID] = &s
+	return nil
+}
+
+// An older group may append a newer version after another group edits the
+// same record. Order by entity version, never by the group's creation time.
+// Only project attribution. Even a public operation must not expose a
+// summary from a group that also changed private content.
+const sourcesSQL = `WITH latest AS (
+	SELECT DISTINCT ON (o.kind, o.entity_key) o.kind, o.entity_key, o.change_set_id
+	FROM tp_operations o JOIN tp_change_sets g ON g.id = o.change_set_id
+	WHERE g.book_id = $1 AND g.status NOT IN ('held', 'discarded')
+	ORDER BY o.kind, o.entity_key, o.after_version DESC, o.id DESC
+) SELECT ` + groupColumns + `,
+	CASE WHEN NOT EXISTS (SELECT 1 FROM tp_operations p WHERE p.change_set_id = g.id
+		AND (p.before_data ? 'private_to' OR p.after_data ? 'private_to')) THEN g.summary END,
+	latest.kind, latest.entity_key` + groupTables + `
+	JOIN latest ON latest.change_set_id = g.id WHERE g.book_id = $1`
+
+func readSource(row pgx.Row, img *state.Image) error {
+	var key core.Key
+	var g state.Group
+	if err := scanGroup(row, &g, &key.Kind, &key.ID); err != nil {
+		return err
+	}
+	img.Sources[key] = &g
+	return nil
+}
+
+const insertSnapshotSQL = `INSERT INTO tp_snapshots
+	(id, book_id, kind, name, created_by_member_id, change_set_id, local_day, created_at, records)
+	VALUES ($1, $2, $3, $4, nullif($5, ''), nullif($6, '')::uuid, $7, $8, $9)`
+
+func (w *writes) snapshots(bookID string, d *state.Delta) error {
+	for _, s := range d.AddSnapshots {
+		if s == nil || s.BookID != bookID || s.Records == nil {
+			return errors.New("invalid snapshot")
+		}
+		day, err := time.Parse(time.DateOnly, s.Day)
+		if err != nil {
+			return err
+		}
+		records := make([]core.Record, 0, len(s.Records))
+		for key, r := range s.Records {
+			if key != r.Key || r.BookID != bookID {
+				return errors.New("invalid snapshot record")
+			}
+			records = append(records, r)
+		}
+		slices.SortFunc(records, func(a, b core.Record) int {
+			return cmp.Or(cmp.Compare(a.Kind, b.Kind), cmp.Compare(a.ID, b.ID))
+		})
+		w.add("add snapshot", insertSnapshotSQL, s.ID, s.BookID, s.Kind, s.Name, s.MemberID,
+			s.GroupID, day, s.CreatedAt, records)
+	}
+	// The snapshot owns the link. A group carrying a link must agree with
+	// the persisted one, including when the pair is created in this delta.
+	for _, g := range d.Groups {
+		if g.PreSnapshotID != "" {
+			w.add("check pre-snapshot", `SELECT 1 FROM tp_snapshots
+				WHERE book_id = $1 AND id = $2 AND change_set_id = $3`, bookID, g.PreSnapshotID, g.ID)
+		}
+	}
+	for _, id := range d.RemoveSnapshots {
+		w.add("remove snapshot", `DELETE FROM tp_snapshots WHERE book_id = $1 AND id = $2`, bookID, id)
+	}
+	return nil
+}

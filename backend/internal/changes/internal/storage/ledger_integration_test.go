@@ -58,21 +58,36 @@ func rejectLedgerInsert(t *testing.T, repo state.Repository, f fixture, row core
 	requireLedgerConstraint(t, err, "insert entity", "23514", constraint)
 }
 
-func ledgerSchema(t *testing.T) *pgxpool.Pool {
+func downgradeTo(t *testing.T, pool *pgxpool.Pool, target int) {
 	t.Helper()
-	pool := testdb.New(t)
 	ctx := t.Context()
 	var version int
 	testdb.Require(t, pool.QueryRow(ctx, "SELECT max(version) FROM tp_schema_migrations").Scan(&version))
-	for ; version > 5; version-- {
+	for ; version > target; version-- {
 		testdb.Require(t, store.Migrate(ctx, pool, "down"))
 	}
-	countRows(t, pool, "SELECT max(version) FROM tp_schema_migrations", 5)
-	return pool
+	countRows(t, pool, "SELECT max(version) FROM tp_schema_migrations", target)
+}
+
+// The current repository requires the snapshot schema. Compare the full
+// underlying rows while exercising versions four and five, then also
+// compare repository images after reapplying all migrations.
+func legacyRows(t *testing.T, pool *pgxpool.Pool) string {
+	t.Helper()
+	var rows string
+	testdb.Require(t, pool.QueryRow(t.Context(), `SELECT jsonb_build_array(
+		(SELECT jsonb_agg(e ORDER BY book_id, kind, entity_key) FROM tp_entities e),
+		(SELECT jsonb_agg(g ORDER BY id) FROM tp_change_sets g),
+		(SELECT jsonb_agg(o ORDER BY id) FROM tp_operations o),
+		(SELECT jsonb_agg(r ORDER BY original_op_id) FROM tp_reversals r),
+		(SELECT jsonb_agg(t ORDER BY id) FROM tp_trash t),
+		(SELECT jsonb_agg(k ORDER BY actor_scope, key_hash) FROM tp_idempotency_keys k)
+	)::text`).Scan(&rows))
+	return rows
 }
 
 func TestLedgerMigrationDownToFourPreservesCoreAndReplay(t *testing.T) {
-	pool := ledgerSchema(t)
+	pool := testdb.New(t)
 	repo := New(pool)
 	f := newBook(t, repo)
 	f.History, f.Replay = true, fingerprint()
@@ -91,6 +106,8 @@ func TestLedgerMigrationDownToFourPreservesCoreAndReplay(t *testing.T) {
 	}))
 	before := read(t, repo, f.Scope)
 	ctx := t.Context()
+	downgradeTo(t, pool, 5)
+	rowsV5 := legacyRows(t, pool)
 	testdb.Require(t, store.Migrate(ctx, pool, "down"))
 	countRows(t, pool, "SELECT max(version) FROM tp_schema_migrations", 4)
 	requirePartitions(t, pool, []string{
@@ -98,7 +115,7 @@ func TestLedgerMigrationDownToFourPreservesCoreAndReplay(t *testing.T) {
 	})
 	countRows(t, pool, `SELECT count(*) FROM pg_proc WHERE pronamespace = current_schema()::regnamespace
 		AND proname IN ('tp_ledger_id', 'tp_ledger_money')`, 0)
-	if !reflect.DeepEqual(read(t, repo, f.Scope), before) {
+	if legacyRows(t, pool) != rowsV5 {
 		t.Fatal("rolling back ledger changed an existing book, item, member or replay")
 	}
 	testdb.Require(t, store.Migrate(ctx, pool, "up"))
@@ -118,7 +135,7 @@ func TestLedgerMigrationDownToFourPreservesCoreAndReplay(t *testing.T) {
 func TestLedgerMigrationRefusesToStrandRecordsOrHistory(t *testing.T) {
 	for _, source := range []string{"expense", "rate", "transfer", "tombstone", "history", "held", "discarded"} {
 		t.Run(source, func(t *testing.T) {
-			pool := ledgerSchema(t)
+			pool := testdb.New(t)
 			repo := New(pool)
 			f := newBook(t, repo)
 			f.History = true
@@ -150,9 +167,15 @@ func TestLedgerMigrationRefusesToStrandRecordsOrHistory(t *testing.T) {
 			}
 			testdb.Require(t, write(t, repo, f.Scope, &d))
 			before := read(t, repo, f.Scope)
+			downgradeTo(t, pool, 5)
+			rowsV5 := legacyRows(t, pool)
 			err := store.Migrate(t.Context(), pool, "down")
 			requireLedgerConstraint(t, err, "", "23514", constraint)
 			countRows(t, pool, "SELECT max(version) FROM tp_schema_migrations", 5)
+			if legacyRows(t, pool) != rowsV5 {
+				t.Fatal("failed ledger rollback changed stored rows")
+			}
+			testdb.Require(t, store.Migrate(t.Context(), pool, "up"))
 			if !reflect.DeepEqual(read(t, repo, f.Scope), before) {
 				t.Fatal("failed ledger rollback changed a book or its history")
 			}
@@ -161,9 +184,10 @@ func TestLedgerMigrationRefusesToStrandRecordsOrHistory(t *testing.T) {
 }
 
 func TestLedgerMigrationChecksWriterCommitAfterWaitingForLock(t *testing.T) {
-	pool := ledgerSchema(t)
+	pool := testdb.New(t)
 	repo := New(pool)
 	f := newBook(t, repo)
+	downgradeTo(t, pool, 5)
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 	defer cancel()
 	writer, err := pool.Begin(ctx)
@@ -178,6 +202,8 @@ func TestLedgerMigrationChecksWriterCommitAfterWaitingForLock(t *testing.T) {
 	waitForBlock(t, writer, done)
 	testdb.Require(t, writer.Commit(ctx))
 	requireLedgerConstraint(t, <-done, "", "23514", "tp_ledger_rollback_entities")
+	countRows(t, pool, "SELECT count(*) FROM tp_expenses WHERE book_id = $1 AND entity_key = $2", 1, f.BookID, r.ID)
+	testdb.Require(t, store.Migrate(ctx, pool, "up"))
 	if !reflect.DeepEqual(read(t, repo, f.Scope).Records[r.Key], r) {
 		t.Fatal("rollback lost the record committed while waiting for the lock")
 	}
