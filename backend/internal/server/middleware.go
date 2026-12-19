@@ -6,9 +6,11 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
+	"runtime/debug"
 	"time"
 
 	"github.com/Nanako1900/TravelPaper/backend/internal/core"
@@ -63,9 +65,13 @@ func serve(logger *slog.Logger, next http.Handler) http.HandlerFunc {
 		sw := &statusWriter{ResponseWriter: w}
 
 		defer func() {
-			if recover() != nil {
-				// The panic value may be private. Endpoints have no direct writer.
-				log.Error("handler panic")
+			if value := recover(); value != nil {
+				// net/http only treats the exact panic sentinel as an abort.
+				if value == any(http.ErrAbortHandler) {
+					panic(value)
+				}
+				// The panic value may contain private request data.
+				log.Error("handler panic", "panic_type", fmt.Sprintf("%T", value), "stack", string(debug.Stack()))
 				if sw.status == 0 {
 					writeError(sw, r, &core.Error{Code: core.Internal})
 				}
