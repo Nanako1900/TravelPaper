@@ -79,43 +79,30 @@ export function BudgetSection({ book, members, budget, onDrill }: Props) {
           ))}
         </div>
       </FieldGroup>
-      <table className="w-full border-separate border-spacing-0 rounded-card border border-line bg-surface text-left">
-        <thead>
-          <tr className="text-label text-ink-3">
-            <th scope="col" className="px-4 py-2 font-medium">
-              <span className="sr-only">{t.views[view]}</span>
-            </th>
-            <th scope="col" className="px-2 py-2 text-right font-medium">
-              {t.estimate}
-            </th>
-            <th scope="col" className="px-4 py-2 text-right font-medium">
-              {t.actual}
-            </th>
-          </tr>
-        </thead>
-        <tbody>
-          {rows.map((r) => (
-            <tr key={r.key} className={r.key === 'total' ? 'font-semibold' : undefined}>
-              <th scope="row" className="border-t border-divider px-4 py-1 text-left text-[14px] font-medium">
-                {r.label}
-              </th>
-              <td className="border-t border-divider px-2 py-1 text-right text-secondary text-ink-2">
-                {r.line.estimate ? <MoneyRange value={r.line.estimate} book={book} /> : t.noEstimate}
-              </td>
-              <td className="border-t border-divider px-2 py-1 text-right">
-                <button
-                  type="button"
-                  aria-label={t.seeItems(r.label, formatMoney(r.line.actual, book))}
-                  onClick={() => onDrill(r.filters)}
-                  className="min-h-target rounded-control px-2 text-[14px] font-semibold text-accent tabular underline-offset-2 hover:underline"
-                >
-                  {formatMoney(r.line.actual, book)}
-                </button>
-              </td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
+      <ul className="m-0 flex list-none flex-col rounded-card border border-line bg-surface p-0">
+        {rows.map((r) => (
+          <li
+            key={r.key}
+            className="flex items-center justify-between gap-3 border-b border-divider py-1.5 pl-4 pr-2 last:border-b-0"
+          >
+            <div className="flex min-w-0 flex-col">
+              <span className={r.key === 'total' ? 'text-body font-bold' : 'text-[14px] font-medium'}>{r.label}</span>
+              <span className="text-label text-ink-3">
+                {t.estimate} {r.line.estimate ? <MoneyRange value={r.line.estimate} book={book} /> : t.noEstimate}
+              </span>
+            </div>
+            <button
+              type="button"
+              aria-label={t.seeItems(r.label, formatMoney(r.line.actual, book))}
+              onClick={() => onDrill(r.filters)}
+              className="flex min-h-target flex-none flex-col items-end justify-center rounded-control px-2 text-accent underline-offset-2 hover:underline"
+            >
+              <span className="text-label text-ink-3">{t.actual}</span>
+              <span className="text-[14px] font-semibold tabular">{formatMoney(r.line.actual, book)}</span>
+            </button>
+          </li>
+        ))}
+      </ul>
     </section>
   )
 }

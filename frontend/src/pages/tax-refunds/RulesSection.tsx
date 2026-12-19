@@ -11,13 +11,13 @@ export function RulesSection({ book }: { book: MoneyBook }) {
   return (
     <section aria-labelledby="tax-rules" className="flex flex-col gap-2 px-page pt-6">
       <SectionHeading id="tax-rules">{t.heading}</SectionHeading>
-      <ul className="m-0 flex flex-col gap-1.5 pl-5 text-secondary text-ink-2">
+      <ul className="m-0 flex list-disc flex-col gap-1.5 pl-5 text-secondary text-ink-2">
         {t.items(formatMoney(JP_THRESHOLD, book)).map((line) => (
           <li key={line}>{line}</li>
         ))}
       </ul>
       <p className="m-0 text-label text-ink-3">{t.checked(RULES_CHECKED_ON)}</p>
-      <p className="m-0 flex flex-wrap gap-x-3 text-label">
+      <p className="m-0 flex flex-wrap items-center gap-x-3 text-label">
         <span className="text-ink-3">{t.sources}</span>
         {t.links.map((l) => (
           <a
