@@ -166,7 +166,7 @@ function buildItem(seed: ItemSeed, start: string, bookId: string, now: Date): It
           maps_url: `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(seed.place)}`,
         }
       : null,
-    estimate: seed.n === 11 ? { min: 4200000, max: 4800000, currency: 'JPY' } : null,
+    estimate: seed.n === 11 ? { min: 42000, max: 48000, currency: 'JPY' } : null,
     estimate_per_person: false,
     participant_ids: seed.n === 15 ? [SAMPLE.members.me, SAMPLE.members.tuan] : [],
     needs_booking: seed.booking ?? false,
@@ -181,7 +181,7 @@ function buildItem(seed: ItemSeed, start: string, bookId: string, now: Date): It
           arrive_time: '13:20',
           seat_class: '指定席',
           pax: 3,
-          fare: { amount: 480000, currency: 'JPY' },
+          fare: { amount: 4800, currency: 'JPY' },
           booking_rule: null,
           reservation_no: null,
           seats: null,
@@ -235,8 +235,8 @@ interface BookingSeed {
 function buildBookings(bookId: string, start: string, now: Date): Booking[] {
   const m = SAMPLE.members
   const seeds: BookingSeed[] = [
-    { id: SAMPLE.bookings.hotelA, title: '河畔旅舍 2 晚', item: 2, assignee: m.he, status: 'booked', paid: 3600000 },
-    { id: SAMPLE.bookings.museum, title: '雾川博物馆门票', item: 5, assignee: m.he, status: 'booked', paid: 450000 },
+    { id: SAMPLE.bookings.hotelA, title: '河畔旅舍 2 晚', item: 2, assignee: m.he, status: 'booked', paid: 36000 },
+    { id: SAMPLE.bookings.museum, title: '雾川博物馆门票', item: 5, assignee: m.he, status: 'booked', paid: 4500 },
     {
       id: SAMPLE.bookings.train,
       title: '雾川到星原的特急',
@@ -298,7 +298,7 @@ function buildLegs(bookId: string, start: string, now: Date): Leg[] {
     to_item_id: to === null ? null : uuid(0x200 + to),
     mode,
     minutes,
-    cost: mode === 'bus' ? { amount: 60000, currency: 'JPY' } : null,
+    cost: mode === 'bus' ? { amount: 600, currency: 'JPY' } : null,
     cost_per_person: mode === 'bus',
     note,
     maps_url: 'https://www.google.com/maps/dir/?api=1&travelmode=transit',

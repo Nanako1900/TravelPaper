@@ -3,7 +3,6 @@ import { http } from 'msw'
 import { describe, expect, it } from 'vitest'
 import { routes } from '@/app/paths'
 import { navigateUrl } from '@/lib/maps'
-import { formatMoney } from '@/lib/money'
 import { formatDayLabel, formatMonthDay } from '@/lib/time'
 import { db } from '@/mocks/db'
 import { SAMPLE } from '@/mocks/fixtures/sampleTrip'
@@ -63,8 +62,7 @@ describe('RoutePage — reading', () => {
     renderApp(routePath(2))
     expect(await screen.findByText('从住处出发')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '加一段怎么走：河畔旅舍 → 退房，寄存行李' })).toBeInTheDocument()
-    const bus = formatMoney({ amount: 60000, currency: 'JPY' })
-    expect(byFullText(new RegExp(`^巴士 · 约 35 分钟 · ${bus}$`))).toBeInTheDocument()
+    expect(byFullText(/^巴士 · 约 35 分钟 · JP¥600$/)).toBeInTheDocument()
     expect(screen.getByRole('group', { name: '雾川 → 星原 特急 → 入住星原山庄' })).toHaveTextContent('每人')
   })
 
@@ -102,8 +100,7 @@ describe('RoutePage — long-distance tickets', () => {
     expect(card).toHaveTextContent('11:12 出发，13:20 到')
     expect(card).toHaveTextContent('3 人')
     expect(card).toHaveTextContent('指定席')
-    // The fixture's fare (480000 JPY minor units) is shown exactly as stored.
-    expect(card).toHaveTextContent(`每人 ${formatMoney({ amount: 480000, currency: 'JPY' })}`)
+    expect(card).toHaveTextContent('每人 JP¥4,800')
     expect(await within(card).findByText('你 负责')).toBeInTheDocument()
     expect(within(card).getByText('待订')).toBeInTheDocument()
     // No booking rule on this one: no official site to send you to.
