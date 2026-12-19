@@ -1,7 +1,7 @@
 import { HttpResponse, http } from 'msw'
 import type { Book, Member } from '@/api/types'
 import { bookMembers, bumped, commit, db, listEntry, overview, viewBook } from '../db'
-import { SAMPLE, TIMEZONE } from '../fixtures/sampleTrip'
+import { TIMEZONE } from '../fixtures/sampleTrip'
 import { api, apiError, guardBook, guardSession, guardVersion, guardWrite, latency, readBody, written } from '../http'
 import { newId } from '../ids'
 import { scenario } from '../scenario'
@@ -28,6 +28,8 @@ export const bookHandlers = [
     if (!title || title.length > 80 || !DATE.test(start) || !DATE.test(end) || end < start) {
       return apiError('invalid_request', { fields: ['title', 'start_date', 'end_date'] })
     }
+    const names = memberNames(body.member_names)
+    if (!names) return apiError('invalid_request', { fields: ['member_names'] })
     const now = new Date().toISOString()
     const id = newId()
     const meId = newId()
@@ -42,7 +44,7 @@ export const bookHandlers = [
       end_date: end,
       timezone: typeof body.timezone === 'string' ? body.timezone : TIMEZONE,
       local_currency: typeof body.local_currency === 'string' ? body.local_currency : 'JPY',
-      settle_currency: typeof body.settle_currency === 'string' ? body.settle_currency : 'CNY',
+      settle_currency: typeof body.settle_currency === 'string' ? body.settle_currency : 'JPY',
       cover_photo_id: null,
       archived: false,
       phase: 'before',
@@ -62,10 +64,20 @@ export const bookHandlers = [
       avatar_url: null,
       order: 1,
     }
+    const others = names.map((name, i) => unclaimedMember(id, name, i + 2, now))
     const cs = commit(id, 'create book', [
       { collection: 'books', id, action: 'create', title, before: null, after: book },
       { collection: 'members', id: meId, action: 'create', title: me.name, before: null, after: me },
+      ...others.map((m) => ({
+        collection: 'members' as const,
+        id: m.id,
+        action: 'create' as const,
+        title: m.name,
+        before: null,
+        after: m,
+      })),
     ])
+    db.invite.set(id, { enabled: true, token: `invite-${id}` })
     return written(viewBook(book), cs, 201)
   }),
 
@@ -157,25 +169,33 @@ export const bookHandlers = [
     const url = inv?.enabled ? `${globalThis.location?.origin ?? ''}/join/${inv.token}` : null
     return HttpResponse.json({ enabled: inv?.enabled ?? false, url })
   }),
-
-  http.get(api('/invites/:token'), ({ params }) => {
-    const entry = [...db.invite.entries()].find(([, v]) => v.token === params.token && v.enabled)
-    const book = entry && db.books.find((b) => b.id === entry[0])
-    if (!book) return apiError('not_found')
-    const unclaimed = bookMembers(book.id)
-      .filter((m) => !m.claimed && m.status === 'active')
-      .map(({ id, name, color }) => ({ id, name, color }))
-    const inviter = bookMembers(book.id).find((m) => m.id === SAMPLE.members.he)
-    return HttpResponse.json({
-      title: book.title,
-      start_date: book.start_date,
-      end_date: book.end_date,
-      invited_by: inviter?.name ?? '',
-      unclaimed,
-    })
-  }),
 ]
 
 function pick(body: Record<string, unknown>, keys: string[]): Partial<Book> {
   return Object.fromEntries(Object.entries(body).filter(([k]) => keys.includes(k))) as Partial<Book>
+}
+
+/** `member_names`: optional, each 1–20 characters, no duplicates. null = invalid. */
+function memberNames(raw: unknown): string[] | null {
+  if (raw === undefined) return []
+  if (!Array.isArray(raw)) return null
+  const names = raw.map((n) => (typeof n === 'string' ? n.trim() : ''))
+  if (names.some((n) => !n || n.length > 20) || new Set(names).size !== names.length) return null
+  return names
+}
+
+function unclaimedMember(bookId: string, name: string, order: number, now: string): Member {
+  return {
+    id: newId(),
+    book_id: bookId,
+    version: 1,
+    created_at: now,
+    updated_at: now,
+    name,
+    claimed: false,
+    status: 'active',
+    color: order - 1,
+    avatar_url: null,
+    order,
+  }
 }

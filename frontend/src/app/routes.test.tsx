@@ -20,12 +20,10 @@ describe('routing', () => {
   })
 
   it.each([
-    [routes.bookings(SAMPLE.bookId), '预订清单', 1],
     [routes.ledger(SAMPLE.bookId), '账本', 2],
     [routes.history(SAMPLE.bookId), '历史', 3],
     [routes.inbox(SAMPLE.bookId), '待整理', 4],
     [routes.book(SAMPLE.bookId), '旅书', 5],
-    ['/new', '开一本', 1],
     ['/me/ai', '连接 AI', 3],
   ])('%s renders a placeholder naming the page and milestone', async (path, title, milestone) => {
     renderApp(path)

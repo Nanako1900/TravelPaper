@@ -1,0 +1,99 @@
+import { zodResolver } from '@hookform/resolvers/zod'
+import { useId } from 'react'
+import { useForm } from 'react-hook-form'
+import type { BookingWrite } from '@/api/bookings'
+import type { Booking, Member } from '@/api/types'
+import { BottomSheet, Button } from '@/components/ui'
+import { copy } from '@/copy'
+import { Field } from './Field'
+import { inputClass, textareaClass } from './fieldStyles'
+import { editDefaults, editPatch, editSchema, type EditValues } from './forms'
+import { PaidFields } from './PaidFields'
+
+const f = copy.bookings.form
+const a = copy.bookings.actions
+
+interface EditBookingSheetProps {
+  booking: Booking
+  me: string
+  members: Member[]
+  currencies: string[]
+  busy: boolean
+  onWrite: (write: BookingWrite) => void
+  onClose: () => void
+}
+
+/** The other writes a row has, besides its main button. */
+function otherWrites(b: Booking, me: string): { write: BookingWrite; label: string }[] {
+  const list: { write: BookingWrite; label: string }[] = []
+  if (b.status === 'todo' && b.assignee_member_id === me) list.push({ write: { kind: 'unclaim' }, label: a.unclaim })
+  if (b.status === 'todo') list.push({ write: { kind: 'drop' }, label: a.drop })
+  else list.push({ write: { kind: 'reopen' }, label: a.reopen })
+  list.push({ write: { kind: 'delete' }, label: a.delete })
+  return list
+}
+
+/** Edit any field, or give up / drop / reopen / delete. Everything is undoable. */
+export function EditBookingSheet({ booking, me, members, currencies, busy, onWrite, onClose }: EditBookingSheetProps) {
+  const formId = useId()
+  const { register, handleSubmit, formState } = useForm<EditValues>({
+    resolver: zodResolver(editSchema),
+    defaultValues: editDefaults(booking, currencies[0] ?? ''),
+  })
+  const submit = (v: EditValues) => {
+    const patch = editPatch(booking, v)
+    if (Object.keys(patch).length === 0) onClose()
+    else onWrite({ kind: 'edit', patch })
+  }
+  const active = members.filter((m) => m.status === 'active')
+  const currencyOptions = [...new Set([...(booking.paid ? [booking.paid.currency] : []), ...currencies])]
+  return (
+    <BottomSheet
+      open
+      onClose={onClose}
+      title={f.editTitle}
+      footer={
+        <Button type="submit" form={formId} variant="primary" block disabled={busy}>
+          {f.save}
+        </Button>
+      }
+    >
+      <form id={formId} noValidate className="flex flex-col gap-3" onSubmit={handleSubmit(submit)}>
+        <Field label={f.title} error={formState.errors.title?.message}>
+          {(x) => <input {...x} autoComplete="off" className={inputClass} {...register('title')} />}
+        </Field>
+        <Field label={f.assignee}>
+          {(x) => (
+            <select {...x} className={inputClass} {...register('assignee')}>
+              <option value="">{f.nobody}</option>
+              {active.map((m) => (
+                <option key={m.id} value={m.id}>
+                  {m.id === me ? f.youSuffix(m.name) : m.name}
+                </option>
+              ))}
+            </select>
+          )}
+        </Field>
+        <Field label={f.due}>
+          {(x) => <input {...x} type="date" className={inputClass} {...register('due_date')} />}
+        </Field>
+        <Field label={f.freeCancel}>
+          {(x) => <input {...x} type="date" className={inputClass} {...register('free_cancel_until')} />}
+        </Field>
+        {booking.status === 'booked' && (
+          <PaidFields register={register} errors={formState.errors} currencies={currencyOptions} />
+        )}
+        <Field label={f.note} error={formState.errors.note?.message}>
+          {(x) => <textarea {...x} className={textareaClass} {...register('note')} />}
+        </Field>
+      </form>
+      <section aria-label={f.otherActions} className="mt-5 flex flex-wrap gap-2 border-t border-divider pt-4">
+        {otherWrites(booking, me).map(({ write, label }) => (
+          <Button key={write.kind} disabled={busy} onClick={() => onWrite(write)}>
+            {label}
+          </Button>
+        ))}
+      </section>
+    </BottomSheet>
+  )
+}
