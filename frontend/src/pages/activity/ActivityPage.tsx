@@ -73,7 +73,7 @@ function ActivityView({ book, members }: { book: Book; members: Member[] }) {
   const ctx: GroupContext = {
     bookId: book.id,
     timeZone: book.timezone,
-    people: { me: book.me, members },
+    people: { me: book.me, members, book },
     readOnly: book.archived,
   }
   const items = feed.data?.pages.flatMap((p) => p.items).filter((c) => c.status !== 'held') ?? []

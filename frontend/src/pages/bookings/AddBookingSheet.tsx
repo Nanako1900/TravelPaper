@@ -2,10 +2,8 @@ import { zodResolver } from '@hookform/resolvers/zod'
 import { useId } from 'react'
 import { useForm } from 'react-hook-form'
 import type { NewBooking } from '@/api/bookings'
-import { BottomSheet, Button } from '@/components/ui'
+import { BottomSheet, Button, Field, inputClass, textareaClass } from '@/components/ui'
 import { copy } from '@/copy'
-import { Field } from './Field'
-import { inputClass, textareaClass } from './fieldStyles'
 import { addSchema, type AddValues } from './forms'
 
 const f = copy.bookings.form

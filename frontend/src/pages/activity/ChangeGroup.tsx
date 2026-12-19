@@ -1,11 +1,11 @@
 import { useId, useState } from 'react'
-import { useChangeSet, type RevertResult } from '@/api/changes'
-import type { ChangeOp, ChangeSet } from '@/api/types'
+import { useChangeSet } from '@/api/changes'
+import type { ChangeOp, ChangeSet, RevertResult } from '@/api/types'
 import { Button, ErrorState, Skeleton, StatusTag } from '@/components/ui'
 import { copy } from '@/copy'
 import { formatTimestamp } from '@/lib/time'
 import { actorLabel, aiSummary, canUndo, isAi, opTitle, ownerName, phraseOps, type People } from './describe'
-import { OpList } from './OpList'
+import { OpRows } from './OpRows'
 import { useGroupActions } from './useGroupActions'
 
 const t = copy.activity
@@ -49,16 +49,17 @@ function Outcome({ result, ops }: { result: RevertResult; ops: ChangeOp[] | unde
 }
 
 /**
- * What a change set did, in words: the AI's own sentence when it wrote one,
- * otherwise phrased from the operations (loaded with the detail when the list
- * item does not carry them).
+ * What a change set did, in words — the AI's own sentence when it wrote one,
+ * otherwise phrased from the operations the list already carries — and all of
+ * its operations. The list carries at most the first 20 (api.md), so the
+ * detail is loaded only when every operation is needed and some are missing.
  */
-function useWhat(cs: ChangeSet, ctx: GroupContext, needDetail: boolean) {
-  const sentence = aiSummary(cs)
-  const detail = useChangeSet(ctx.bookId, cs.id, needDetail || (!sentence && !cs.ops))
-  const ops = cs.ops ?? detail.data?.ops
-  const text = sentence ?? (ops ? phraseOps(ops) : t.phrase.many(cs.op_count, '', false))
-  return { text, detail }
+function useWhat(cs: ChangeSet, ctx: GroupContext, needAll: boolean) {
+  const complete = cs.ops.length >= cs.op_count
+  const detail = useChangeSet(ctx.bookId, cs.id, needAll && !complete)
+  const text = aiSummary(cs) ?? phraseOps(cs.ops, cs.op_count)
+  const ops = complete ? cs.ops : detail.data?.ops
+  return { text, ops, detail: complete ? null : detail }
 }
 
 /** A single manual save: one plain line — who, when, what. */
@@ -87,7 +88,7 @@ function GroupCard({ cs, ctx, held }: ChangeGroupProps & { held: boolean }) {
   const [selected, setSelected] = useState<ReadonlySet<string>>(new Set())
   const skipped = new Set(g.outcome?.results.filter((r) => r.outcome === 'skipped').map((r) => r.op_id))
   const what = useWhat(cs, ctx, expanded || skipped.size > 0)
-  const detail = what.detail
+  const { detail } = what
   const undoable = !held && !ctx.readOnly && canUndo(cs)
   const mine = cs.actor.member_id === ctx.people.me
 
@@ -116,15 +117,15 @@ function GroupCard({ cs, ctx, held }: ChangeGroupProps & { held: boolean }) {
         <StatusLabel cs={cs} />
       </div>
       <p className="m-0 text-body">{what.text}</p>
-      {g.outcome && <Outcome result={g.outcome} ops={detail.data?.ops} />}
-      {expanded && detail.isPending && <Skeleton className="h-16" />}
-      {expanded && detail.isError && (
+      {g.outcome && <Outcome result={g.outcome} ops={what.ops} />}
+      {expanded && detail?.isPending && <Skeleton className="h-16" />}
+      {expanded && detail?.isError && (
         <ErrorState title={t.opsLoadFailed} error={detail.error} onRetry={() => void detail.refetch()} />
       )}
-      {expanded && detail.data && (
-        <OpList
+      {expanded && what.ops && (
+        <OpRows
           id={listId}
-          ops={detail.data.ops ?? []}
+          ops={what.ops}
           people={ctx.people}
           selectable={undoable}
           selected={selected}

@@ -10,7 +10,7 @@ import { copy } from '@/copy'
 import { useBookId } from '@/layouts/useBookId'
 import { dayRouteUrl } from '@/lib/maps'
 import { formatDayLabel } from '@/lib/time'
-import { ItinerarySkeleton } from '@/pages/itinerary/ItinerarySkeleton'
+import { ItinerarySkeleton } from '@/features/itinerary/ItinerarySkeleton'
 import { LegEditor } from './LegEditor'
 import { LegGap } from './LegGap'
 import { RouteStop } from './RouteStop'
@@ -89,6 +89,7 @@ function RouteDay({ overview, date }: { overview: BookOverview; date: string }) 
     <LegGap
       key={gap.key}
       gap={gap}
+      book={book}
       label={t.legBetween(name(gap.from, morningStay), name(gap.to, nightStay))}
       mapsUrl={gapMapsUrl(gap, stayPlace)}
       readOnly={readOnly}
@@ -133,10 +134,9 @@ function RouteDay({ overview, date }: { overview: BookOverview; date: string }) 
               <Fragment key={item.id}>
                 {i > 0 && layout.between[i - 1] && gapView(layout.between[i - 1] as Gap)}
                 <RouteStop
-                  bookId={book.id}
+                  book={book}
                   item={item}
                   booking={findBooking(bookings.data?.items ?? [], item)}
-                  me={book.me}
                   members={members}
                   readOnly={readOnly}
                 />

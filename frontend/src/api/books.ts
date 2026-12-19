@@ -50,8 +50,7 @@ export function useInvite(bookId: string, enabled: boolean) {
 }
 
 /**
- * POST /books body. ASSUMPTION: api.md says "可以同时带上同行人的名字" without
- * naming the field; `member_names` until openapi.yaml lands.
+ * POST /books body; `member_names` brings the companions' names along (api.md).
  */
 export interface CreateBookInput {
   title: string
@@ -63,7 +62,7 @@ export interface CreateBookInput {
   member_names: string[]
 }
 
-/** ASSUMPTION: 201 with the created Book (viewer's `me` already set). */
+/** 201 with the created Book (api.md), the viewer's `me` already set. */
 export interface CreateBookResult {
   book: Book
   changeSetId: string | null

@@ -53,7 +53,6 @@ export const bookings = {
     reopen: '已改回待订',
     delete: '已删除',
     create: '已加上',
-    undone: '已撤回',
   },
   form: {
     editTitle: '改预订项',

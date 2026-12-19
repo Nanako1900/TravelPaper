@@ -1,10 +1,9 @@
 import { HttpResponse, http } from 'msw'
 import type { Booking } from '@/api/types'
-import { bumped, db, moveToTrash } from '../db'
+import { bumped, commit, db, moveToTrash } from '../db'
 import { SAMPLE } from '../fixtures/sampleTrip'
 import { api, apiError, guardBook, guardSession, guardVersion, guardWrite, latency, readBody, written } from '../http'
 import { newId } from '../ids'
-import { commitWeb } from './changes'
 
 const FIELDS = [
   'title',
@@ -22,11 +21,6 @@ function pick(body: Record<string, unknown>): Partial<Booking> {
   return Object.fromEntries(Object.entries(body).filter(([k]) => FIELDS.includes(k))) as Partial<Booking>
 }
 
-/** Who wrote it last. ASSUMPTION: entities will carry `updated_by_member_id` (contract decision 2026-12-19). */
-function by(patch: Partial<Booking>, memberId: string): Partial<Booking> {
-  return { ...patch, updated_by_member_id: memberId } as Partial<Booking>
-}
-
 function find(bookId: unknown, bookingId: unknown): Booking | undefined {
   return db.bookings.find((b) => b.id === bookingId && b.book_id === bookId)
 }
@@ -35,10 +29,15 @@ function find(bookId: unknown, bookingId: unknown): Booking | undefined {
 function maybeRace(booking: Booking): void {
   if (!db.raceOnce.has(booking.id)) return
   db.raceOnce.delete(booking.id)
-  const next = bumped(booking, by({ assignee_member_id: SAMPLE.members.he }, SAMPLE.members.he))
-  commitWeb(booking.book_id, [
-    { collection: 'bookings', id: booking.id, action: 'update', title: booking.title, before: booking, after: next },
-  ])
+  const he = SAMPLE.members.he
+  const next = bumped(booking, { assignee_member_id: he }, he)
+  commit(
+    booking.book_id,
+    [{ collection: 'bookings', id: booking.id, action: 'update', before: booking, after: next }],
+    {
+      actor: { member_id: he, via: 'web', ai_connection_id: null, client_name: null },
+    },
+  )
 }
 
 type Action = 'claim' | 'unclaim' | 'mark-booked'
@@ -84,6 +83,7 @@ export const bookingHandlers = [
       version: 1,
       created_at: now,
       updated_at: now,
+      updated_by_member_id: r.book.me,
       title,
       item_id: null,
       assignee_member_id: null,
@@ -96,11 +96,9 @@ export const bookingHandlers = [
       expense_id: null,
       ...pick(body),
     }
-    const cs = commitWeb(
-      r.book.id,
-      [{ collection: 'bookings', id: b.id, action: 'create', title, before: null, after: b }],
-      request.headers.get('X-Change-Set'),
-    )
+    const cs = commit(r.book.id, [{ collection: 'bookings', id: b.id, action: 'create', before: null, after: b }], {
+      join: request.headers.get('X-Change-Set'),
+    })
     return written(b, cs, 201)
   }),
 
@@ -113,12 +111,10 @@ export const bookingHandlers = [
     if (!b) return apiError('not_found')
     const conflict = guardVersion(request, b, true)
     if (conflict) return conflict
-    const next = bumped(b, by(pick(await readBody(request)), r.book.me))
-    const cs = commitWeb(
-      r.book.id,
-      [{ collection: 'bookings', id: b.id, action: 'update', title: b.title, before: b, after: next }],
-      request.headers.get('X-Change-Set'),
-    )
+    const next = bumped(b, pick(await readBody(request)), r.book.me)
+    const cs = commit(r.book.id, [{ collection: 'bookings', id: b.id, action: 'update', before: b, after: next }], {
+      join: request.headers.get('X-Change-Set'),
+    })
     return written(next, cs)
   }),
 
@@ -131,12 +127,10 @@ export const bookingHandlers = [
     if (!b) return apiError('not_found')
     const conflict = guardVersion(request, b, true)
     if (conflict) return conflict
-    moveToTrash('bookings', b)
-    const cs = commitWeb(
-      r.book.id,
-      [{ collection: 'bookings', id: b.id, action: 'delete', title: b.title, before: b, after: null }],
-      request.headers.get('X-Change-Set'),
-    )
+    moveToTrash('bookings', b, r.book.me)
+    const cs = commit(r.book.id, [{ collection: 'bookings', id: b.id, action: 'delete', before: b, after: null }], {
+      join: request.headers.get('X-Change-Set'),
+    })
     return new HttpResponse(null, { status: 204, headers: { 'X-Change-Set': cs } })
   }),
 
@@ -155,12 +149,10 @@ export const bookingHandlers = [
       if (conflict) return conflict
       const patch = applyAction(action, b, r.book.me, await readBody(request))
       if (patch instanceof Response) return patch
-      const next = bumped(b, by(patch, r.book.me))
-      const cs = commitWeb(
-        r.book.id,
-        [{ collection: 'bookings', id: b.id, action: 'update', title: b.title, before: b, after: next }],
-        request.headers.get('X-Change-Set'),
-      )
+      const next = bumped(b, patch, r.book.me)
+      const cs = commit(r.book.id, [{ collection: 'bookings', id: b.id, action: 'update', before: b, after: next }], {
+        join: request.headers.get('X-Change-Set'),
+      })
       return written(next, cs)
     }),
   ),

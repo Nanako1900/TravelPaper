@@ -1,16 +1,9 @@
 import { useMutation, useQueryClient, type QueryClient } from '@tanstack/react-query'
 import { request } from './client'
-import type { ItineraryDay } from './days'
 import { keys } from './keys'
-import type { DateString, Id, Item } from './types'
+import type { DateString, DayDetail, Id, Item } from './types'
 
 const enc = encodeURIComponent
-
-/**
- * ASSUMPTION (contract decision): entities will carry `updated_by_member_id`.
- * Optional until the generated types arrive.
- */
-export type ItemWithEditor = Item & { updated_by_member_id?: Id | null }
 
 /** The fields a person edits by hand (product design §5.8). JSON Merge Patch. */
 export type ItemFields = Pick<
@@ -20,11 +13,11 @@ export type ItemFields = Pick<
 
 export type ItemPatch = Partial<ItemFields>
 
-/** POST body. ASSUMPTION: `date` plus any Item field; the server appends to the end of the day. */
+/** POST body: `date` plus the item's fields. The server places it by its time, untimed ones last (data-model.md Item.sort). */
 export type ItemCreate = ItemFields & { date: DateString }
 
 export interface ItemWriteResult {
-  item: ItemWithEditor
+  item: Item
   changeSetId: string | null
 }
 
@@ -32,12 +25,12 @@ const itemsPath = (bookId: string) => `/books/${enc(bookId)}/items`
 const itemPath = (bookId: string, id: string) => `${itemsPath(bookId)}/${enc(id)}`
 
 export async function createItem(bookId: string, body: ItemCreate): Promise<ItemWriteResult> {
-  const res = await request<ItemWithEditor>(itemsPath(bookId), { method: 'POST', body })
+  const res = await request<Item>(itemsPath(bookId), { method: 'POST', body })
   return { item: res.data, changeSetId: res.changeSetId }
 }
 
 export async function patchItem(bookId: string, item: Item, patch: ItemPatch): Promise<ItemWriteResult> {
-  const res = await request<ItemWithEditor>(itemPath(bookId, item.id), {
+  const res = await request<Item>(itemPath(bookId, item.id), {
     method: 'PATCH',
     body: patch,
     ifMatch: item.version,
@@ -58,7 +51,7 @@ export interface MoveTarget {
 
 /** POST …/items/{id}/move — an action-style write, so it sends If-Match too (contract decision). */
 export async function moveItem(bookId: string, item: Item, target: MoveTarget): Promise<ItemWriteResult> {
-  const res = await request<ItemWithEditor>(`${itemPath(bookId, item.id)}/move`, {
+  const res = await request<Item>(`${itemPath(bookId, item.id)}/move`, {
     method: 'POST',
     body: target,
     ifMatch: item.version,
@@ -68,7 +61,7 @@ export async function moveItem(bookId: string, item: Item, target: MoveTarget): 
 
 /** Replace one item in its day's cached detail. */
 export function putItemInCache(qc: QueryClient, bookId: string, next: Item): void {
-  qc.setQueryData<ItineraryDay>(keys.day(bookId, next.date), (old) =>
+  qc.setQueryData<DayDetail>(keys.day(bookId, next.date), (old) =>
     old ? { ...old, items: old.items.map((i) => (i.id === next.id ? next : i)) } : old,
   )
 }

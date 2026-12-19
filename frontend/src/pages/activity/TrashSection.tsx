@@ -1,6 +1,8 @@
-import { useRestoreFromTrash, useRevertChangeSet, useTrash, type TrashEntry } from '@/api/changes'
+import { useRestoreFromTrash, useRevertChangeSet, useTrash } from '@/api/changes'
+import type { TrashEntry } from '@/api/types'
 import { Button, ErrorState, SectionHeading, Skeleton, useUndoToast } from '@/components/ui'
 import { copy } from '@/copy'
+import { revertMessage } from '@/features/changes/revertMessage'
 import { errorText } from '@/lib/errors'
 import { formatMonthDay, formatTimestamp, timestampDate } from '@/lib/time'
 import { actorLabel, entityWord, type People } from './describe'
@@ -44,7 +46,7 @@ export function TrashSection({ bookId, timeZone, people, readOnly }: TrashSectio
           onUndo: changeSetId
             ? () =>
                 revert.mutate(changeSetId, {
-                  onSuccess: () => toast.show({ message: copy.bookings.toast.undone }),
+                  onSuccess: (res) => toast.show({ message: revertMessage(res) }),
                   onError: (err) => toast.show({ message: errorText(err) }),
                 })
             : undefined,

@@ -1,11 +1,11 @@
-import type { BookingWithAuthor } from '@/api/bookings'
 import type { Booking, DateString, Member } from '@/api/types'
 import { Button, ConflictNotice, StatusTag, type StatusTone } from '@/components/ui'
 import { copy } from '@/copy'
 import { cn } from '@/lib/cn'
+import type { MoneyBook } from '@/lib/money'
 import { deadlineLines } from './deadline'
 import { conflictSummary, memberName, ownerLine, paidLine } from './describe'
-import type { Conflict } from './useBookingRowActions'
+import type { Conflict } from '@/features/bookings/useBookingRowActions'
 
 const t = copy.bookings
 
@@ -13,6 +13,8 @@ const statusTone: Record<Booking['status'], StatusTone> = { todo: 'attention', b
 
 interface BookingListRowProps {
   booking: Booking
+  /** Its currencies decide how amounts are written. */
+  book: MoneyBook
   me: string
   members: Member[]
   today: DateString
@@ -29,6 +31,7 @@ interface BookingListRowProps {
 /** One row of 预订清单: what, who, deadlines in words, status, and its actions. */
 export function BookingListRow({
   booking: b,
+  book,
   me,
   members,
   today,
@@ -41,8 +44,8 @@ export function BookingListRow({
   onUseTheirs,
   onUseMine,
 }: BookingListRowProps) {
-  const paid = paidLine(b)
-  const theirs = conflict?.theirs as BookingWithAuthor | undefined
+  const paid = paidLine(b, book)
+  const theirs = conflict?.theirs
   return (
     <li className="flex flex-col gap-2.5 border-b border-divider px-4 py-3.5 last:border-b-0">
       <div className="flex items-start gap-3">

@@ -1,34 +1,11 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { getJson, request } from './client'
 import { keys } from './keys'
-import type { DateString, Id, Member } from './types'
+import type { AcceptInviteResult, InviteCover } from './types'
 
 const enc = encodeURIComponent
 
-/**
- * GET /invites/{token} — contract v0.2. Supersedes `InviteCover` in types.ts
- * until the generated openapi types replace both.
- */
-export interface InviteCover {
-  title: string
-  start_date: DateString
-  end_date: DateString
-  invited_by: string
-  /** People already in the book. */
-  members: Pick<Member, 'name' | 'color'>[]
-  /** Names nobody has claimed yet. */
-  unclaimed: Pick<Member, 'id' | 'name' | 'color'>[]
-  /** The book's id when the visitor is logged in and already a member; otherwise null. */
-  my_book_id: Id | null
-}
-
 export type UnclaimedMember = InviteCover['unclaimed'][number]
-
-/** POST /invites/{token}/accept answer (200 when already a member, same shape). */
-export interface AcceptInviteResult {
-  book_id: Id
-  member_id: Id
-}
 
 /** 422 `rule_violation` rule when the chosen name was claimed by someone else first. */
 export const MEMBER_ALREADY_CLAIMED = 'member_already_claimed'

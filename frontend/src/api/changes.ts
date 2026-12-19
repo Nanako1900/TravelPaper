@@ -1,39 +1,9 @@
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { getJson, request } from './client'
 import { keys } from './keys'
-import type { ChangeSet, Id, ListResponse, Timestamp } from './types'
+import type { ChangeSet, ListResponse, RevertResult, TrashEntry } from './types'
 
 const enc = encodeURIComponent
-
-/**
- * The answer to a revert (contract v0.2): the new change set, or null (and no
- * `X-Change-Set`) when nothing could be reverted, plus one outcome per operation.
- */
-export interface RevertOpOutcome {
-  op_id: Id
-  outcome: 'reverted' | 'skipped'
-  /** Why it was skipped. */
-  reason: 'changed_since' | null
-}
-
-export interface RevertResult {
-  change_set: ChangeSet | null
-  results: RevertOpOutcome[]
-}
-
-export type TrashEntity = 'item' | 'leg' | 'booking' | 'expense' | 'page' | 'attachment'
-
-/** GET /books/{id}/trash item (contract v0.2). */
-export interface TrashEntry {
-  entity: TrashEntity
-  id: Id
-  /** The entity's own title; null for things without one, such as legs. */
-  title: string | null
-  deleted_at: Timestamp
-  /** Until when it can be restored. */
-  expires_at: Timestamp
-  deleted_by_member_id: Id | null
-}
 
 const changesPath = (bookId: string) => `/books/${enc(bookId)}/changes`
 
@@ -43,7 +13,10 @@ export interface RevertInput {
   opIds?: string[]
 }
 
-async function revertChangeSet(bookId: string, { changeSetId, opIds }: RevertInput) {
+/** A revert's answer, plus the `X-Change-Set` header (null when nothing was reverted). */
+export type RevertDone = RevertResult & { changeSetId: string | null }
+
+async function revertChangeSet(bookId: string, { changeSetId, opIds }: RevertInput): Promise<RevertDone> {
   const res = await request<RevertResult>(`${changesPath(bookId)}/${enc(changeSetId)}/revert`, {
     method: 'POST',
     body: opIds ? { op_ids: opIds } : {},
@@ -54,10 +27,12 @@ async function revertChangeSet(bookId: string, { changeSetId, opIds }: RevertInp
 /**
  * POST /books/{id}/changes/{cs}/revert — the "撤回" behind every undo toast.
  * Reverting is itself a new change set; everything in the book is refetched.
+ * Word the outcome with `revertMessage` (features/changes): some or all
+ * operations may come back skipped.
  */
 export function useRevertChangeSet(bookId: string) {
   const qc = useQueryClient()
-  return useMutation({
+  return useMutation<RevertDone, Error, string>({
     mutationFn: (changeSetId: string) => revertChangeSet(bookId, { changeSetId }),
     onSuccess: () => qc.invalidateQueries({ queryKey: keys.book(bookId) }),
   })
@@ -74,7 +49,7 @@ export function useRevertOps(bookId: string) {
 
 export const CHANGE_PAGE_SIZE = 20
 
-/** GET /books/{id}/changes — newest first, page by page with the cursor. */
+/** GET /books/{id}/changes — newest first, page by page; each set carries its first 20 ops. */
 export function useChangeFeed(bookId: string) {
   return useInfiniteQuery({
     queryKey: keys.changeFeed(bookId),
@@ -88,7 +63,7 @@ export function useChangeFeed(bookId: string) {
   })
 }
 
-/** Groups held for confirmation. ASSUMPTION: the list accepts `?status=held`. */
+/** Groups held for confirmation (`?status=held`, api.md). */
 export function useHeldChanges(bookId: string) {
   return useQuery({
     queryKey: keys.heldChanges(bookId),

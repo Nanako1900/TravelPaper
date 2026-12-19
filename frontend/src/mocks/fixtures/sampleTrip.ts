@@ -6,10 +6,10 @@
  * Dates are relative to "today" so the book is always before departure:
  * day 1 is `today + 9`. Tests pass a fixed `today`.
  */
-import type { Booking, ChangeSet, DayCheck, Item, ItemTime, ItemType, Leg, Member, Snapshot } from '@/api/types'
+import type { Booking, DayCheck, Item, ItemTime, ItemType, Leg, Member, Snapshot } from '@/api/types'
 import { addDays } from '@/lib/time'
 import { uuid } from '../ids'
-import { extraChangeSets } from './sampleChanges'
+import { extraChangeSets, type StoredChangeSet } from './sampleChanges'
 
 export const SAMPLE = {
   bookId: uuid(0x1),
@@ -43,7 +43,7 @@ export interface SampleTrip {
   legs: Leg[]
   bookings: Booking[]
   checks: Record<string, DayCheck[]>
-  changeSets: ChangeSet[]
+  changeSets: StoredChangeSet[]
   snapshots: Snapshot[]
 }
 
@@ -153,6 +153,7 @@ function buildItem(seed: ItemSeed, start: string, bookId: string, now: Date): It
     version: 1,
     created_at: stamp(now, 6000),
     updated_at: stamp(now, 3000),
+    updated_by_member_id: SAMPLE.members.he,
     date,
     sort: `a${String(seed.n).padStart(3, '0')}`,
     time: seed.time,
@@ -212,6 +213,7 @@ function buildMembers(bookId: string, now: Date): Member[] {
     version: 1,
     created_at: stamp(now, 9000),
     updated_at: stamp(now, 9000),
+    updated_by_member_id: SAMPLE.members.me,
     status: 'active' as const,
     avatar_url: null,
   }
@@ -266,6 +268,7 @@ function buildBookings(bookId: string, start: string, now: Date): Booking[] {
     version: 1,
     created_at: stamp(now, 6000),
     updated_at: stamp(now, 3000),
+    updated_by_member_id: SAMPLE.members.he,
     title: s.title,
     item_id: s.item === null ? null : uuid(0x200 + s.item),
     assignee_member_id: s.assignee,
@@ -294,6 +297,7 @@ function buildLegs(bookId: string, start: string, now: Date): Leg[] {
     version: 1,
     created_at: stamp(now, 5000),
     updated_at: stamp(now, 5000),
+    updated_by_member_id: SAMPLE.members.he,
     date: addDays(start, day),
     from_item_id: from === null ? null : uuid(0x200 + from),
     to_item_id: to === null ? null : uuid(0x200 + to),
@@ -313,9 +317,9 @@ function buildLegs(bookId: string, start: string, now: Date): Leg[] {
   ]
 }
 
-function buildHistory(bookId: string, now: Date): { changeSets: ChangeSet[]; snapshots: Snapshot[] } {
+function buildHistory(bookId: string, now: Date): { changeSets: StoredChangeSet[]; snapshots: Snapshot[] } {
   const m = SAMPLE.members
-  const changeSets: ChangeSet[] = [
+  const changeSets: StoredChangeSet[] = [
     {
       id: uuid(0x501),
       book_id: bookId,

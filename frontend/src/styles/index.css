@@ -91,6 +91,7 @@
   --spacing-gap: 12px; /* 卡片之间 */
   --spacing-target: 44px; /* 最小点击高度 */
   --container-content: 480px; /* 电脑上内容区最宽 */
+  --container-wide: min(1040px, calc(100vw - 48px)); /* 行程页在电脑上分两栏时 */
 
   /* Motion — always used through `motion-safe:` */
   --animate-sheet-in: sheet-in 180ms ease-out;

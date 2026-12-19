@@ -1,4 +1,4 @@
-import type { InviteCover } from '@/api/invites'
+import type { InviteCover } from '@/api/types'
 import { AvatarStack } from '@/components/ui'
 import { copy } from '@/copy'
 import { daysBetween, formatDayLabel } from '@/lib/time'

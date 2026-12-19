@@ -58,7 +58,8 @@ describe('BookingsPage edit, delete, add', () => {
     const alert = await within(row('办电话卡')).findByRole('alert')
     expect(alert).toHaveTextContent('小禾刚改过这条')
     expect(alert).toHaveTextContent('机场柜台')
-    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    // The sheet closes when the write settles; wait for it rather than assume the same render.
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
     await user.click(within(alert).getByRole('button', { name: '还是用我的' }))
     await waitFor(() => expect(stored(SAMPLE.bookings.sim).title).toBe('办电话卡（两张）'))
     // Only the field I changed was re-applied; 小禾's note stays.

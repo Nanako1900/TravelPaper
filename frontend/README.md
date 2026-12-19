@@ -39,17 +39,54 @@ npm run build
 src/
   main.tsx              starts MSW in dev, renders <App>
   app/                  App, providers, query client, route table (routes.tsx), path builders (paths.ts)
-  layouts/              RootLayout (480px column), BookLayout (loads book, bottom nav, no-access redirect)
+  layouts/              RootLayout (480px column, or wide), BookLayout (loads book, bottom nav, no-access redirect)
   pages/<page>/         one folder per page: Page component, its sections, pure helpers, tests
+  features/<area>/      logic and pieces two or more pages share (see below)
   components/ui/        the shared components from ui.md §6 — import from '@/components/ui'
   api/                  fetch client, error type, query keys, one module per resource (hooks live here)
-    types.ts            HAND-WRITTEN entity types from data-model.md — replaced by openapi types later
-  lib/                  money.ts, time.ts, errors.ts (code → Chinese), small helpers
+    types.ts            HAND-WRITTEN types from data-model.md / api.md v0.2 — replaced by openapi types later
+  lib/                  money.ts, time.ts, errors.ts (code → Chinese), attention.ts, small helpers
   copy/                 every user-facing Chinese string, one file per area
   mocks/                MSW handlers, in-memory db, the 示例之旅 fixture, scenarios
   styles/index.css      Tailwind import + design tokens (@theme)
-  test/                 Vitest setup and render helpers
+  test/                 Vitest setup, render helpers, viewport switch, 示例之旅 helpers
 ```
+
+### Where shared code goes
+
+**A page folder never imports from another page folder.** ESLint enforces it (`no-restricted-imports` on `src/pages/**`), and shared code never imports from `pages/` either; only `app/routes.tsx` does. When a second page needs something:
+
+- a presentational piece with no domain logic → `components/ui/` (and the list below);
+- a hook, helper or page-shaped piece about one area → `features/<area>/`;
+- a pure helper with no React → `lib/`.
+
+Today `features/` holds: `auth/DevLoginForm` (我的旅书, 邀请, 开一本), `bookings/useBookingRowActions` (今天, 预订清单), `changes/revertMessage` (every undo toast), `itinerary/ItinerarySkeleton` (行程, 这一天怎么走).
+
+## Shared components (`@/components/ui`)
+
+| Component                                               | What it is                                                                                                                                                                            |
+| ------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `Button`, `ButtonLink`, `buttonClass`                   | ui.md §6 buttons: `primary`, `accent`, `secondary`, `accent-outline`, `link`; `pill`, `block`                                                                                         |
+| `Card`, `CardRow`                                       | white card with border; `as`, `padding`                                                                                                                                               |
+| `PageHeader`, `SectionHeading`                          | page title with back link / eyebrow / action; section title with an aside                                                                                                             |
+| `StatusTag`                                             | small label; tones `attention` `done` `accent` `removed` `neutral` (text always carries the meaning)                                                                                  |
+| `Banner`                                                | the archived banner                                                                                                                                                                   |
+| `BottomNav`                                             | 今天 / 行程 / 账本 / 旅书. 今天 also lights for 动态, 历史, 待整理; 行程 for every day, 这一天怎么走 and 预订清单                                                                     |
+| `BottomSheet`                                           | modal sheet with title, focus trap, Escape, optional footer                                                                                                                           |
+| `UndoToastProvider`, `useUndoToast`                     | the "… · 撤回" toast                                                                                                                                                                  |
+| `ConflictNotice`                                        | version conflict: who changed it, their version, 用对方的 / 还是用我的                                                                                                                |
+| `EmptyState`, `ErrorState`, `Skeleton`, `LoadingRegion` | the ui.md §7 states                                                                                                                                                                   |
+| `Field`                                                 | label + control + hint + error. Children get `{ id, aria-invalid, aria-describedby }` to spread on the control: `{(f) => <input {...f} className={inputClass} {...register('x')} />}` |
+| `FieldGroup`                                            | a fieldset with a visible legend and a linked hint / error, for several fields or choices                                                                                             |
+| `Choice`                                                | a 44px radio or checkbox chip                                                                                                                                                         |
+| `inputClass`, `textareaClass`                           | the input, select and textarea styles (orange border while `aria-invalid`)                                                                                                            |
+| `Switch`                                                | on/off with label and description                                                                                                                                                     |
+| `Money`, `MoneyRange`                                   | amounts; pass the `book` (or `{ local_currency, settle_currency }`) so yen and yuan get `¥` or `JP¥` / `CN¥`                                                                          |
+| `DateStrip`                                             | row of days; roving tabindex; scrolls sideways and keeps the selected day in view on long trips                                                                                       |
+| `TimelineRow`                                           | one item of a timeline; `selected`, `hints` (check hints under the row), `as="li"`, `density`                                                                                         |
+| `LegConnector`                                          | a leg between two items; marks per-person costs (`perPerson` slot) and takes an `action`                                                                                              |
+| `DiffRow`, `DiffList`                                   | one line of a comparison or change set: `add` `remove` `modify` `move`, fields old → new, optional `by`, `select`, `onRestore`                                                        |
+| `MemberAvatar`, `AvatarStack`, `Figure`, icons          | people, images with source, the SVG icons                                                                                                                                             |
 
 ## Design tokens
 
@@ -72,12 +109,12 @@ src/
 
 ## How to add a page
 
-1. **Route.** The route already exists in `src/app/routes.tsx` as a placeholder. Replace its `element` with your page. Build links with `routes.x()` from `src/app/paths.ts`, never by hand.
-2. **Folder.** `src/pages/<page>/`: `<Page>Page.tsx` plus one file per section; pure logic (grouping, sorting, deriving) in plain `.ts` files with unit tests. Keep files under 800 lines, functions under ~50.
+1. **Route.** The route already exists in `src/app/routes.tsx` as a placeholder. Replace its `element` with your page, loaded with `page(() => import(...), 'XPage')` and `lazyPage(...)` like the others (only 我的旅书 and 今天 are in the first chunk). A page that needs the wide two-column shell sets `handle: { layout: 'wide' }`. Build links with `routes.x()` from `src/app/paths.ts`, never by hand.
+2. **Folder.** `src/pages/<page>/`: `<Page>Page.tsx` plus one file per section; pure logic (grouping, sorting, deriving) in plain `.ts` files with unit tests. Keep files under 800 lines, functions under ~50. Nothing in it is imported by another page; see "Where shared code goes".
 3. **Data.** Server data only through TanStack Query hooks in `src/api/<resource>.ts`, with keys from `src/api/keys.ts` (everything in a book starts with `keys.book(id)`). In-book pages read the overview with `useBook(useBookId())` — it is already cached by `BookLayout`. Never call `fetch` in a component. Types come from `src/api/types.ts`; if a field is missing, do not invent it — note it in your report / open a `contract` issue.
-4. **Writes.** Follow `pages/today/useBookingRowActions.ts`:
+4. **Writes.** Follow `features/bookings/useBookingRowActions.ts`:
    - send the version the user saw (`ifMatch`; the client refuses PATCH/DELETE without it);
-   - on success show `useUndoToast().show({ message, onUndo })`, where undo reverts the returned `changeSetId` with `useRevertChangeSet`;
+   - on success show `useUndoToast().show({ message, onUndo })`, where undo reverts the returned `changeSetId` with `useRevertChangeSet` and words the result with `revertMessage` (`features/changes`), which says when some or all of it was skipped;
    - on `version_conflict`, show `<ConflictNotice>` with `err.details.current` and let the user pick — never silently overwrite;
    - any other error: a toast or inline message with `errorText(err)`.
 5. **Copy.** Every Chinese string goes in `src/copy/<area>.ts` and is exported through `copy`. Parameterised strings are functions. ESLint fails on Chinese text in JSX. Short sentences, plain speech (product design §11).
@@ -89,9 +126,12 @@ src/
    - conflict → `<ConflictNotice>`;
    - no access / not found → `BookLayout` already redirects to `/`;
    - archived → `book.archived`: hide or disable every write control (the banner is in the layout).
-8. **UI.** Use `@/components/ui` and the tokens. One primary button per screen. Every control ≥ 44px (`min-h-target`), keyboard reachable, labelled; state never by color alone (text or symbol too). Money via `<Money>` / `lib/money.ts`; dates and times via `lib/time.ts` in the **book's** timezone (`book.timezone`), never `new Date().toLocaleString()`.
+8. **UI.** Use `@/components/ui` and the tokens. One primary button per screen. Every control ≥ 44px (`min-h-target`), keyboard reachable, labelled; state never by color alone (text or symbol too). Forms use `Field` / `FieldGroup` / `Choice` and `inputClass`. Money via `<Money book>` / `formatMoney(m, book)`, typed amounts via `parseMoney(text, currency)` (exact, no floats) and `moneyInputText` — never decide a currency symbol in a page. Dates and times via `lib/time.ts` in the **book's** timezone (`book.timezone`), never `new Date().toLocaleString()`.
 9. **Mocks.** If your page needs an endpoint, add or extend a handler in `src/mocks/handlers/<area>.ts` that behaves like the contract (CSRF check, `If-Match`, `X-Change-Set`, error envelope via `apiError`), and keep the fixture fictional (示例之旅 only — never real trips, places, names or orders).
 10. **Tests.** Render through the whole app with `renderApp(path)` from `src/test/render.tsx` (real routes, providers and MSW; db reset before each test). Cover: the happy path, each state above, and every write (including its undo and a conflict if the entity is versioned). Query by role and accessible name. Override a handler for one test with `server.use(...)`.
+    - Every test starts on a **390px phone**. For the desktop layout call `setViewport(1280)` from `src/test/viewport.ts` (it answers `matchMedia` `min-width` / `max-width` queries and notifies listeners). `window.scrollTo` is stubbed in setup.
+    - `src/test/sampleData.ts` has `tripDay(n)`, `dbItem(title)`, `editedByOther(title, patch)` for the 示例之旅.
+    - Something that disappears after a request or an animation (a sheet closing after save, a row after delete): `await waitFor(() => expect(...).not.toBeInTheDocument())`, never a bare `expect` right after the click.
 
 ## Mock API
 

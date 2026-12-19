@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { getJson, request } from './client'
 import { keys } from './keys'
-import type { Booking, Id, ListResponse, Money } from './types'
+import type { Booking, ListResponse, Money } from './types'
 
 const enc = encodeURIComponent
 
@@ -28,7 +28,7 @@ export interface BookingActionResult {
 /**
  * POST /books/{id}/bookings/{bid}/claim | unclaim | mark-booked.
  * Sends `If-Match` with the version the user saw, so a concurrent claim comes
- * back as `version_conflict` (ASSUMPTION: api.md only requires it for PATCH/DELETE).
+ * back as `version_conflict` (api.md 并发: action-style POSTs carry If-Match).
  */
 export async function bookingAction(
   bookId: string,
@@ -63,12 +63,6 @@ export function useBookingAction(bookId: string) {
 // Every write the 预订清单 page makes. Each one that touches an existing booking
 // sends `If-Match` with the version the user saw (contract decision 2026-12-19).
 // ---------------------------------------------------------------------------
-
-/**
- * ASSUMPTION: entities will carry `updated_by_member_id` once the generated
- * types arrive (contract decision 2026-12-19). Optional until then.
- */
-export type BookingWithAuthor = Booking & { updated_by_member_id?: Id | null }
 
 /** Body of POST …/mark-booked. Both optional (product design §5.2). */
 export interface MarkBookedBody {

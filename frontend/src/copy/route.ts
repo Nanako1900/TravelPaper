@@ -37,7 +37,6 @@ export const route = {
     deleted: '已删掉',
     theirs: (mode: string, minutes: number | null) => (minutes === null ? mode : `${mode} · 约 ${minutes} 分钟`),
   },
-  legPerPerson: '每人',
   ticket: {
     label: '长途票',
     route: (from: string, to: string) => `${from} → ${to}`,

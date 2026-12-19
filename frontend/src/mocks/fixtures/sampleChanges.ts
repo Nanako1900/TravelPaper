@@ -25,6 +25,9 @@ const item = (n: number) => uuid(0x200 + n)
 const leg = (n: number) => uuid(0x300 + n)
 const exact = (start: string): ItemTime => ({ kind: 'exact', start })
 
+/** A change set as stored: its operations live in the mock db (db.ops / db.held). */
+export type StoredChangeSet = Omit<ChangeSet, 'ops'>
+
 export type ChangeOpCollection = 'items' | 'legs' | 'bookings'
 
 /**
@@ -70,7 +73,7 @@ function stamp(now: Date, minutesAgo: number): string {
 }
 
 /** The change sets added on top of the two in sampleTrip's history. */
-export function extraChangeSets(bookId: string, now: Date, m: { me: string; he: string }): ChangeSet[] {
+export function extraChangeSets(bookId: string, now: Date, m: { me: string; he: string }): StoredChangeSet[] {
   const ai = (member: string, n: number) => ({
     member_id: member,
     via: 'mcp' as const,

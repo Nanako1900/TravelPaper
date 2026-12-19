@@ -3,21 +3,20 @@ import { useState } from 'react'
 import { putBookingInCache, useBookingAction } from '@/api/bookings'
 import { useRevertChangeSet } from '@/api/changes'
 import { isApiError } from '@/api/errors'
-import type { Booking, Item, Member, Transport } from '@/api/types'
+import type { Book, Booking, Item, Member, Transport } from '@/api/types'
 import { Button, ConflictNotice, Money, StatusTag, useUndoToast } from '@/components/ui'
 import { copy } from '@/copy'
 import { errorText, isConflict } from '@/lib/errors'
 import { formatClock, formatMonthDay } from '@/lib/time'
-import { revertMessage } from '@/pages/itinerary/revertOutcome'
+import { revertMessage } from '@/features/changes/revertMessage'
 import { bookingSite } from './bookingSites'
 
 const t = copy.route.ticket
 
 interface Props {
-  bookId: string
+  book: Book
   item: Item & { transport: Transport }
   booking: Booking | undefined
-  me: string
   members: Member[]
   readOnly: boolean
 }
@@ -47,7 +46,8 @@ function ownerLine(booking: Booking | undefined, me: string, members: Member[]):
 }
 
 /** 长途票 (product design §5.6): route, service, times, people, fare, status, "去订票", "标为已订". */
-export function TransportCard({ bookId, item, booking, me, members, readOnly }: Props) {
+export function TransportCard({ book, item, booking, members, readOnly }: Props) {
+  const { id: bookId, me } = book
   const qc = useQueryClient()
   const tr = item.transport
   const toast = useUndoToast()
@@ -99,7 +99,7 @@ export function TransportCard({ bookId, item, booking, me, members, readOnly }: 
         {tr.seat_class && <span>{tr.seat_class}</span>}
         {tr.fare && (
           <span>
-            {t.farePerPerson} <Money value={tr.fare} />
+            {t.farePerPerson} <Money value={tr.fare} book={book} />
           </span>
         )}
       </p>

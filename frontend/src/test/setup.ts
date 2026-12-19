@@ -5,6 +5,14 @@ import { setCsrfToken } from '@/api/client'
 import { resetDb } from '@/mocks/db'
 import { setScenario } from '@/mocks/scenario'
 import { server } from '@/mocks/server'
+import { installViewport, resetViewport } from './viewport'
+
+// jsdom has no layout: scrolling is a no-op here (and it logs "Not implemented"
+// for window.scrollTo, which React Router's ScrollRestoration calls).
+window.scrollTo = () => undefined
+
+// Every test starts on a phone (390px); `setViewport` from ./viewport switches.
+installViewport()
 
 // Every test talks to the same MSW handlers as `npm run dev`.
 beforeAll(() => server.listen({ onUnhandledFrame: 'error' }))
@@ -12,6 +20,7 @@ beforeEach(() => {
   resetDb()
   setScenario('default')
   setCsrfToken(null)
+  resetViewport()
 })
 afterEach(() => {
   cleanup()

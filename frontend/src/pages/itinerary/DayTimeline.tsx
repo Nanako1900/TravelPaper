@@ -1,7 +1,6 @@
 import type { Booking, DayCheck, Item, Member } from '@/api/types'
 import { Card, StatusTag, TimelineRow } from '@/components/ui'
 import { copy } from '@/copy'
-import { cn } from '@/lib/cn'
 import { formatDayLabel } from '@/lib/time'
 import { itemTags } from './itemTags'
 
@@ -47,36 +46,25 @@ export function DayTimeline({ date, items, checks, bookings, me, members, select
           const tags = itemTags(item, booking, me, members)
           const own = checks.filter((c) => c.item_id === item.id)
           return (
-            <li
+            <TimelineRow
               key={item.id}
-              className={cn(
-                'border-b border-divider last:border-b-0',
-                selectedId === item.id && '-mx-4 bg-accent-soft px-4',
-              )}
-            >
-              <TimelineRow
-                time={item.time}
-                title={item.title}
-                note={item.note}
-                onOpen={() => onOpen(item)}
-                tags={
-                  tags.length > 0
-                    ? tags.map((tag) => (
-                        <StatusTag key={tag.text} tone={tag.tone}>
-                          {tag.text}
-                        </StatusTag>
-                      ))
-                    : undefined
-                }
-              />
-              {own.length > 0 && (
-                <div className="flex flex-col gap-2 pb-3">
-                  {own.map((c, i) => (
-                    <CheckHint key={`${c.kind}-${i}`} check={c} />
-                  ))}
-                </div>
-              )}
-            </li>
+              as="li"
+              selected={selectedId === item.id}
+              time={item.time}
+              title={item.title}
+              note={item.note}
+              onOpen={() => onOpen(item)}
+              tags={
+                tags.length > 0
+                  ? tags.map((tag) => (
+                      <StatusTag key={tag.text} tone={tag.tone}>
+                        {tag.text}
+                      </StatusTag>
+                    ))
+                  : undefined
+              }
+              hints={own.length > 0 && own.map((c, i) => <CheckHint key={`${c.kind}-${i}`} check={c} />)}
+            />
           )
         })}
       </ul>

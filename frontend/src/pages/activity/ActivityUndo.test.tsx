@@ -87,7 +87,12 @@ describe('ActivityPage trash', () => {
     const i = db.bookings.findIndex((b) => b.id === SAMPLE.bookings.sim)
     const [sim] = db.bookings.splice(i, 1)
     if (!sim) throw new Error('fixture')
-    db.trash.push({ entity: 'bookings', value: sim, deleted_at: new Date().toISOString() })
+    db.trash.push({
+      entity: 'bookings',
+      value: sim,
+      deleted_at: new Date().toISOString(),
+      deleted_by_member_id: SAMPLE.members.me,
+    })
 
     const { user } = renderApp(path)
     const trash = (await screen.findByRole('heading', { name: '回收站' })).closest('section') as HTMLElement
@@ -99,5 +104,22 @@ describe('ActivityPage trash', () => {
     await waitFor(() => expect(within(trash).getByText('回收站是空的。')).toBeInTheDocument())
     expect(db.bookings.some((b) => b.id === SAMPLE.bookings.sim)).toBe(true)
     expect(await screen.findByText(/加了预订「办电话卡」$/)).toBeInTheDocument()
+  })
+
+  it('names whoever deleted it, as recorded when it was deleted', async () => {
+    const first = renderApp(routes.bookings(SAMPLE.bookId))
+    await screen.findByText('办电话卡')
+    await first.user.click(screen.getByRole('button', { name: '改「办电话卡」' }))
+    await first.user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: '删除' }))
+    await waitFor(() => expect(db.trash.some((t) => t.value.id === SAMPLE.bookings.sim)).toBe(true))
+    const deleted = db.trash.find((t) => t.value.id === SAMPLE.bookings.sim)
+    expect(deleted?.deleted_by_member_id).toBe(SAMPLE.members.me)
+    first.unmount()
+
+    // Say 小禾 had deleted it: the trash names 小禾, not whoever is looking.
+    if (deleted) deleted.deleted_by_member_id = SAMPLE.members.he
+    renderApp(path)
+    const trash = (await screen.findByRole('heading', { name: '回收站' })).closest('section') as HTMLElement
+    expect(await within(trash).findByText(/^小禾删于 /)).toBeInTheDocument()
   })
 })

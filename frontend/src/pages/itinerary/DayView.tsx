@@ -13,7 +13,7 @@ import { DayEditor } from './DayEditor'
 import { DayHeader } from './DayHeader'
 import { DayTimeline } from './DayTimeline'
 import { ItemEditor, type ItemEditorProps } from './ItemEditor'
-import { ItinerarySkeleton } from './ItinerarySkeleton'
+import { ItinerarySkeleton } from '@/features/itinerary/ItinerarySkeleton'
 import { useItemActions } from './useItemActions'
 
 const t = copy.itinerary
