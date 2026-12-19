@@ -69,8 +69,12 @@ func attentionFor(v *changes.View) ([]core.Data, error) {
 			rows = append(rows, alert(v, "approval_needed", "member", m.ID, m.Data["name"], nil, person))
 		}
 	}
+	if b.Data.Bool("archived") {
+		return rows, nil
+	}
+	rows = append(rows, ledgerAttention(v)...)
 	bookings := v.List("booking")
-	if b.Data.Bool("archived") || len(bookings) == 0 {
+	if len(bookings) == 0 {
 		return rows, nil
 	}
 	zone := b.Data.String("timezone")
