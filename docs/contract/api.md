@@ -122,7 +122,7 @@ AI 的写入被转为等确认时，返回 202，正文里有 `change_set_id` �
 | GET PATCH DELETE | `/books/{book_id}/expenses/{expense_id}` | |
 | GET | `/books/{book_id}/balances` | `BalanceSummary`：每个人的余额、我的应收应付、下一笔建议谁付 |
 | GET | `/books/{book_id}/settlement` | `Settlement`：建议的转账，加已经标记的转账 |
-| POST | `/books/{book_id}/transfers` | 标为已转。请求体：`from_member_id`、`to_member_id`、`amount`。只能由付款人本人标。收款的是还没登录的名字时，直接成为 `confirmed` |
+| POST | `/books/{book_id}/transfers` | 标为已转。请求体：`from_member_id`、`to_member_id`、`amount`。只能由付款人本人标；付款的是还没登录的名字时，任何同行人都可以替这个名字标。收款的是还没登录的名字时，直接成为 `confirmed` |
 | POST | `/books/{book_id}/transfers/{transfer_id}/confirm` | 确认收到，带 `If-Match`。只能收款人本人在网页上做：别人调用返回 403 `forbidden`，AI 调用返回 403 `human_only` |
 | DELETE | `/books/{book_id}/transfers/{transfer_id}` | 撤销一条还没被确认的"已转"，带 `If-Match`。只能付款人本人 |
 | GET | `/books/{book_id}/rates` | `RateTable` |

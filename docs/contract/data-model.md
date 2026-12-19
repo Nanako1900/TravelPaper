@@ -156,7 +156,7 @@
 | `split` | 对象 | `mode`：`equal`、`subset`、`shares`、`exact`、`personal`；`parts`：`{member_id, shares?, amount?}` |
 | `item_id` `booking_id` | 标识，可空 | |
 | `tax_refund` | 对象，可空 | 见下 |
-| `effective` | 计算，`Money` | 换算并减去已到账退税之后的实际花费，结算货币 |
+| `effective` | 计算，`Money`，可空 | 换算并减去已到账退税之后的实际花费，结算货币。用到的币种还没有约定汇率、又没填实际扣款时为 `null`，这笔账不计入余额 |
 | `attachment_ids` | 计算 | 小票 |
 
 `split.mode` 为 `personal` 时，这笔账只有付款人自己能看到。
@@ -204,6 +204,7 @@
 | `amount` | `Money`，结算货币 |
 | `status` | `suggested`（未存）、`sent`、`confirmed` |
 | `id` | `suggested` 时为 `null` |
+| `version` | 存下来的转账才有，确认和撤销时带上 |
 
 ## 附件 `Attachment`
 
@@ -235,7 +236,7 @@
 | `status` | `applied` `held` `reverted` `partially_reverted` `discarded` |
 | `op_count` | 操作条数 |
 | `pre_snapshot_id` | 这组改动之前自动存的快照，可空 |
-| `ops` | 数组：`id`、`entity`（单数：`book` `member` `day` `item` `leg` `booking` `expense` `page` `attachment`）、`entity_id`、`action`（`create` `update` `delete` `move`）、`title`（那条内容自己的标题，用户写的原文；没有标题的内容，例如路段，为 `null`）、`fields`（`{name, before, after}`）、`reverted` |
+| `ops` | 数组：`id`、`entity`（单数：`book` `member` `day` `item` `leg` `booking` `expense` `transfer` `rate` `page` `attachment`）、`entity_id`、`action`（`create` `update` `delete` `move`）、`title`（那条内容自己的标题，用户写的原文；没有标题的内容，例如路段，为 `null`）、`fields`（`{name, before, after}`）、`reverted` |
 
 ## 快照 `Snapshot`
 
@@ -308,7 +309,7 @@
 | `Settlement` | `GET /books/{book_id}/settlement` | `transfers`（`Transfer` 的数组：算出来的建议在前，已经标记的在后）、`settled` |
 | `RateTable` | `GET /books/{book_id}/rates` | `settle_currency`、`rates`（`Rate` 的数组）、`missing`（账里用到了但还没约定汇率的币种） |
 | `Budget` | `GET /books/{book_id}/budget` | `total`、`by_day`（每项带 `date`）、`by_category`（带 `category`）、`by_member`（带 `member_id`）。每一项都有 `estimate`（`MoneyRange`，可空）和 `actual`（`Money`），都是结算货币。要看某个数字由哪几笔组成，用同样的条件去查账的列表 |
-| `TaxRefundOverview` | `GET /books/{book_id}/tax-refunds` | `totals`：`pending_customs`、`customs_confirmed`、`refunded` 三个 `Money`；`groups`：按护照分组，每组有 `passport_member_id`、`expenses`（`Expense` 的数组）、`estimated`、`refunded`；`departure_date`（回程那天）；`rules`（用的是哪份规则资料，例如 `jp`） |
+| `TaxRefundOverview` | `GET /books/{book_id}/tax-refunds` | `totals`：`pending_customs`、`customs_confirmed`、`refunded` 三个 `Money`；`groups`：按护照分组，每组有 `passport_member_id`、`expenses`（`Expense` 的数组）、`estimated`、`refunded`；这一页的金额用购物时的币种，不换算成结算货币；`departure_date`（回程那天）；`rules`（用的是哪份规则资料，例如 `jp`） |
 | `TrashEntry` | `GET /books/{book_id}/trash` 的每一项 | `entity`（`item` `leg` `booking` `expense` `page` `attachment`）、`id`、`title`（那条内容自己的标题，可空）、`deleted_at`、`expires_at`、`deleted_by_member_id` |
 | `RevertResult` | 撤回的返回 | `change_set`（撤回产生的新改动组）、`results`：每条操作的 `op_id`、`outcome`（`reverted` 或 `skipped`）、`reason`（跳过时为 `changed_since`）。一条都没撤成时 `change_set` 为 `null`，返回也不带 `X-Change-Set` 头 |
 | `HeldResult` | AI 的写入被转为等确认时的 202 返回 | `change_set_id`、`status: "held"` |
