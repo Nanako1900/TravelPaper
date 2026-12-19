@@ -161,16 +161,16 @@ AI 的权限永远是本人权限的子集：先按本人算一遍，再按 AI �
 
 ## 10. 后端技术选择
 
-由后端负责人在 B0 里填写，每项一行理由。
+OIDC 和 MCP 在接入时复核最新稳定版和官方规范。B0 没有引入登录或 AI 依赖。
 
 | 事项 | 选择 | 理由 |
 |---|---|---|
-| 路由库 | | |
-| 数据访问 | | |
-| 迁移工具 | | |
-| OIDC 库 | | |
-| MCP SDK 和版本 | | |
-| 测试时的数据库 | | |
+| 路由库 | Go 1.26 标准库 `net/http.ServeMux` | 支持方法和路径参数，共用中间件，可用 `ResponseController` 逐层解包。 |
+| 数据访问 | [pgx/v5](https://pkg.go.dev/github.com/jackc/pgx/v5) v5.13.0 和 pgxpool | 直接写 PostgreSQL 事务和锁，能提取 SQLSTATE，连接数与寿命有上限。 |
+| 迁移工具 | `embed.FS` + pgx，内置 `travelpaper migrate up\|down` | 成对 SQL 随二进制发布，事务级 advisory lock 串行执行并校验历史。 |
+| OIDC 库 | B1 选 [go-oidc/v3](https://pkg.go.dev/github.com/coreos/go-oidc/v3/oidc) v3.22.0 + `golang.org/x/oauth2` | 分别负责提供方发现与 ID Token 验证、授权码交换，按 [OIDC Core](https://openid.net/specs/openid-connect-core-1_0.html) 接入。 |
+| MCP SDK 和版本 | B3 选官方 [Go SDK v1.9.1](https://github.com/modelcontextprotocol/go-sdk/releases/tag/v1.9.1) | 使用 [Streamable HTTP](https://modelcontextprotocol.io/specification/latest/basic/transports)，便于同进程挂载 `/mcp` 并按[授权规范](https://modelcontextprotocol.io/specification/latest/basic/authorization)收窄权限。 |
+| 测试时的数据库 | Docker Compose 中的 PostgreSQL 16 Alpine | CI 和本地都用真实的事务与锁，每个集成测试隔离到临时 schema，单元测试用手写 fake。 |
 
 ## 11. 安全清单
 
