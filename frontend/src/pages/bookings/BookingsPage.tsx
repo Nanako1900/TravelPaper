@@ -15,7 +15,7 @@ import { BookingsSkeleton } from './BookingsSkeleton'
 import { EditBookingSheet } from './EditBookingSheet'
 import { GROUP_ORDER, groupBookings, groupOf, type GroupKey } from './grouping'
 import { MarkBookedSheet } from './MarkBookedSheet'
-import { useBookingRowActions } from './useBookingRowActions'
+import { useBookingRowActions } from '@/features/bookings/useBookingRowActions'
 
 const t = copy.bookings
 
@@ -99,6 +99,7 @@ function BookingsView({ book, members, bookings }: { book: Book; members: Member
               <BookingListRow
                 key={b.id}
                 booking={b}
+                book={book}
                 me={book.me}
                 members={members}
                 today={today}

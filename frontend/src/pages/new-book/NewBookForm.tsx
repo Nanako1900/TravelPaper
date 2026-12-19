@@ -2,11 +2,10 @@ import { zodResolver } from '@hookform/resolvers/zod'
 import { useForm } from 'react-hook-form'
 import { useCreateBook } from '@/api/books'
 import type { Book } from '@/api/types'
-import { Button, Card } from '@/components/ui'
+import { Button, Card, Field, inputClass } from '@/components/ui'
 import { copy } from '@/copy'
 import { errorText } from '@/lib/errors'
 import { CompanionFields } from './CompanionFields'
-import { Field, inputClass } from './Field'
 import {
   CURRENCIES,
   currencyLabel,

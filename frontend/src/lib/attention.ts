@@ -1,0 +1,52 @@
+import type { Attention } from '@/api/types'
+import { routes } from '@/app/paths'
+import { copy } from '@/copy'
+import { formatMonthDay } from './time'
+
+const t = copy.attention
+
+/**
+ * One 提醒 in words. `nameOf` turns `actor_member_id` into a name (or 你);
+ * unknown people are 有人.
+ */
+export function attentionText(a: Attention, nameOf: (memberId: string) => string | null): string {
+  const subject = a.subject ?? t.untitled
+  const date = a.date ? formatMonthDay(a.date) : null
+  const who = (a.actor_member_id && nameOf(a.actor_member_id)) || t.someone
+  switch (a.kind) {
+    case 'booking_due':
+      return t.booking_due(subject, date)
+    case 'free_cancel_due':
+      return t.free_cancel_due(subject, date)
+    case 'sale_opens':
+      return t.sale_opens(subject, date)
+    case 'transfer_to_confirm':
+      return t.transfer_to_confirm(who)
+    case 'expense_changed':
+      return t.expense_changed(who, subject)
+    case 'held_change_set':
+      return t.held_change_set
+    case 'restored':
+      return t.restored(who)
+    case 'final_set':
+      return t.final_set(who)
+  }
+}
+
+/** Where a 提醒 leads. The server names the thing; the page picks the screen. */
+export function attentionPath(a: Attention): string {
+  const book = a.target.book_id
+  switch (a.target.type) {
+    case 'booking':
+      return routes.bookings(book)
+    case 'item':
+      return a.date ? routes.day(book, a.date) : routes.itinerary(book)
+    case 'transfer':
+    case 'expense':
+      return routes.ledger(book)
+    case 'change_set':
+      return routes.activity(book)
+    case 'snapshot':
+      return routes.history(book)
+  }
+}

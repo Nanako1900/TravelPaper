@@ -39,6 +39,7 @@ export const bookHandlers = [
       version: 1,
       created_at: now,
       updated_at: now,
+      updated_by_member_id: meId,
       title,
       start_date: start,
       end_date: end,
@@ -57,6 +58,7 @@ export const bookHandlers = [
       version: 1,
       created_at: now,
       updated_at: now,
+      updated_by_member_id: meId,
       name: db.user.display_name,
       claimed: true,
       status: 'active',
@@ -64,19 +66,22 @@ export const bookHandlers = [
       avatar_url: null,
       order: 1,
     }
-    const others = names.map((name, i) => unclaimedMember(id, name, i + 2, now))
-    const cs = commit(id, 'create book', [
-      { collection: 'books', id, action: 'create', title, before: null, after: book },
-      { collection: 'members', id: meId, action: 'create', title: me.name, before: null, after: me },
-      ...others.map((m) => ({
-        collection: 'members' as const,
-        id: m.id,
-        action: 'create' as const,
-        title: m.name,
-        before: null,
-        after: m,
-      })),
-    ])
+    const others = names.map((name, i) => unclaimedMember(id, name, i + 2, now, meId))
+    const cs = commit(
+      id,
+      [
+        { collection: 'books', id, action: 'create', before: null, after: book },
+        { collection: 'members', id: meId, action: 'create', before: null, after: me },
+        ...others.map((m) => ({
+          collection: 'members' as const,
+          id: m.id,
+          action: 'create' as const,
+          before: null,
+          after: m,
+        })),
+      ],
+      { actor: { member_id: meId, via: 'web', ai_connection_id: null, client_name: null } },
+    )
     db.invite.set(id, { enabled: true, token: `invite-${id}` })
     return written(viewBook(book), cs, 201)
   }),
@@ -100,12 +105,14 @@ export const bookHandlers = [
     const next = bumped(
       r.book,
       pick(body, ['title', 'start_date', 'end_date', 'local_currency', 'settle_currency', 'cover_photo_id']),
+      r.book.me,
     )
     const cs = commit(
       r.book.id,
-      'update book',
-      [{ collection: 'books', id: r.book.id, action: 'update', title: next.title, before: r.book, after: next }],
-      request.headers.get('X-Change-Set'),
+      [{ collection: 'books', id: r.book.id, action: 'update', before: r.book, after: next }],
+      {
+        join: request.headers.get('X-Change-Set'),
+      },
     )
     return written(viewBook(next), cs)
   }),
@@ -116,9 +123,9 @@ export const bookHandlers = [
       if (blocked) return blocked
       const r = guardBook(String(params.bookId))
       if ('error' in r) return r.error
-      const next = bumped(r.book, { archived: action === 'archive' })
-      const cs = commit(r.book.id, action, [
-        { collection: 'books', id: r.book.id, action: 'update', title: next.title, before: r.book, after: next },
+      const next = bumped(r.book, { archived: action === 'archive' }, r.book.me)
+      const cs = commit(r.book.id, [
+        { collection: 'books', id: r.book.id, action: 'update', before: r.book, after: next },
       ])
       return written(viewBook(next), cs)
     }),
@@ -147,6 +154,7 @@ export const bookHandlers = [
       version: 1,
       created_at: now,
       updated_at: now,
+      updated_by_member_id: r.book.me,
       name,
       claimed: false,
       status: 'active',
@@ -154,9 +162,7 @@ export const bookHandlers = [
       avatar_url: null,
       order,
     }
-    const cs = commit(r.book.id, 'add member', [
-      { collection: 'members', id: m.id, action: 'create', title: name, before: null, after: m },
-    ])
+    const cs = commit(r.book.id, [{ collection: 'members', id: m.id, action: 'create', before: null, after: m }])
     return written(m, cs, 201)
   }),
 
@@ -184,13 +190,14 @@ function memberNames(raw: unknown): string[] | null {
   return names
 }
 
-function unclaimedMember(bookId: string, name: string, order: number, now: string): Member {
+function unclaimedMember(bookId: string, name: string, order: number, now: string, by: string): Member {
   return {
     id: newId(),
     book_id: bookId,
     version: 1,
     created_at: now,
     updated_at: now,
+    updated_by_member_id: by,
     name,
     claimed: false,
     status: 'active',

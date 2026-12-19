@@ -1,19 +1,16 @@
 import { fireEvent, screen, waitFor, within } from '@testing-library/react'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { describe, expect, it } from 'vitest'
 import { routes } from '@/app/paths'
 import { formatDayLabel } from '@/lib/time'
 import { db } from '@/mocks/db'
 import { SAMPLE } from '@/mocks/fixtures/sampleTrip'
 import { server } from '@/mocks/server'
 import { renderApp } from '@/test/render'
-import { dbItem, editedByOther, setViewport, timelineTitles, tripDay } from './testUtils'
+import { dbItem, editedByOther, tripDay } from '@/test/sampleData'
+import { setViewport } from '@/test/viewport'
+import { timelineTitles } from './testUtils'
 
 const dayPath = (n: number) => routes.day(SAMPLE.bookId, tripDay(n))
-
-beforeEach(() => {
-  vi.restoreAllMocks()
-  setViewport(390)
-})
 
 async function openItem(user: ReturnType<typeof renderApp>['user'], title: string) {
   await user.click(await screen.findByRole('button', { name: new RegExp(title) }))

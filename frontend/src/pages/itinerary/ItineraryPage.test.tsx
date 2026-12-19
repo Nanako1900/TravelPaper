@@ -1,6 +1,6 @@
 import { screen, waitFor, within } from '@testing-library/react'
 import { http } from 'msw'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { describe, expect, it } from 'vitest'
 import { routes } from '@/app/paths'
 import { formatDayLabel } from '@/lib/time'
 import { patchDay } from '@/api/days'
@@ -9,15 +9,11 @@ import { SAMPLE } from '@/mocks/fixtures/sampleTrip'
 import { apiError } from '@/mocks/http'
 import { server } from '@/mocks/server'
 import { renderApp } from '@/test/render'
-import { dbItem, setViewport, startDate, timelineTitles, tripDay } from './testUtils'
+import { dbItem, startDate, tripDay } from '@/test/sampleData'
+import { timelineTitles } from './testUtils'
 
 const dayPath = (n: number) => routes.day(SAMPLE.bookId, tripDay(n))
 const dayOf = (n: number) => daySummary(SAMPLE.bookId, tripDay(n))
-
-beforeEach(() => {
-  vi.restoreAllMocks()
-  setViewport(390)
-})
 
 describe('ItineraryPage — reading a day', () => {
   it('shows a skeleton, then the day head, timeline, tags and check hints', async () => {

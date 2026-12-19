@@ -1,7 +1,6 @@
 import { zodResolver } from '@hookform/resolvers/zod'
 import { useId } from 'react'
 import { useForm } from 'react-hook-form'
-import type { ItemWithEditor } from '@/api/items'
 import type { Item, Member } from '@/api/types'
 import { Button, ConflictNotice } from '@/components/ui'
 import { copy } from '@/copy'
@@ -33,8 +32,7 @@ function theirsText(theirs: Item): string {
 }
 
 function conflictBy(c: ItemConflict, me: string, members: Member[]): string | null {
-  const id = (c.theirs as ItemWithEditor).updated_by_member_id
-  if (!id) return null
+  const id = c.theirs.updated_by_member_id
   return id === me ? copy.common.you : (members.find((m) => m.id === id)?.name ?? null)
 }
 

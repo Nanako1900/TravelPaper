@@ -12,7 +12,6 @@ import {
   type ItemCreate,
   type ItemFields,
   type ItemPatch,
-  type ItemWithEditor,
   type MoveTarget,
 } from '@/api/items'
 import type { Item } from '@/api/types'
@@ -21,15 +20,15 @@ import { copy } from '@/copy'
 import { errorText, isConflict } from '@/lib/errors'
 import { formatDayLabel } from '@/lib/time'
 import { diffItem } from './itemForm'
-import { revertMessage } from './revertOutcome'
+import { revertMessage } from '@/features/changes/revertMessage'
 
 const t = copy.itinerary
 
 export type ItemConflict =
   /** `patch`: only what this user changed relative to the version they saw. */
-  | { kind: 'save'; theirs: ItemWithEditor; patch: ItemPatch }
-  | { kind: 'delete'; theirs: ItemWithEditor }
-  | { kind: 'move'; theirs: ItemWithEditor; target: MoveTarget }
+  | { kind: 'save'; theirs: Item; patch: ItemPatch }
+  | { kind: 'delete'; theirs: Item }
+  | { kind: 'move'; theirs: Item; target: MoveTarget }
 
 interface Callbacks {
   /** After a create or a save. */
@@ -68,8 +67,8 @@ export function useItemActions(bookId: string, cb: Callbacks) {
         : undefined,
     })
 
-  const failed = (err: unknown, onConflict: (theirs: ItemWithEditor) => ItemConflict) => {
-    const current = isApiError(err) ? (err.details.current as ItemWithEditor | undefined) : undefined
+  const failed = (err: unknown, onConflict: (theirs: Item) => ItemConflict) => {
+    const current = isApiError(err) ? (err.details.current as Item | undefined) : undefined
     if (isConflict(err) && current) setConflict(onConflict(current))
     else toast.show({ message: errorText(err) })
   }

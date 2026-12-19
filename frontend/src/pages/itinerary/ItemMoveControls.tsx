@@ -1,11 +1,9 @@
 import { useState } from 'react'
 import type { MoveTarget } from '@/api/items'
 import type { Item } from '@/api/types'
-import { Button } from '@/components/ui'
+import { Button, Field, FieldGroup, inputClass } from '@/components/ui'
 import { copy } from '@/copy'
 import { formatDayLabel } from '@/lib/time'
-import { Field, Group } from './formParts'
-import { inputClass } from './formStyles'
 import { neighbourTarget } from './moves'
 
 const t = copy.itinerary.move
@@ -30,7 +28,7 @@ export function ItemMoveControls({ item, dayItems, dates, busy, onMove, onMoveTo
   const up = neighbourTarget(item, dayItems, 'up')
   const down = neighbourTarget(item, dayItems, 'down')
   return (
-    <Group legend={t.heading}>
+    <FieldGroup legend={t.heading}>
       <div className="flex gap-2">
         <Button disabled={busy || !up} onClick={() => up && onMove(up)}>
           {t.up}
@@ -44,7 +42,7 @@ export function ItemMoveControls({ item, dayItems, dates, busy, onMove, onMoveTo
           <div className="min-w-0 flex-1">
             <Field label={t.toDay}>
               {(f) => (
-                <select id={f.id} value={target} onChange={(e) => setTarget(e.target.value)} className={inputClass}>
+                <select {...f} value={target} onChange={(e) => setTarget(e.target.value)} className={inputClass}>
                   {others.map((d) => (
                     <option key={d} value={d}>
                       {formatDayLabel(d)}
@@ -59,6 +57,6 @@ export function ItemMoveControls({ item, dayItems, dates, busy, onMove, onMoveTo
           </Button>
         </div>
       )}
-    </Group>
+    </FieldGroup>
   )
 }

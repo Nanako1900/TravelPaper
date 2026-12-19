@@ -1,15 +1,14 @@
 import { useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
 import { useRevertChangeSet } from '@/api/changes'
-import type { ItineraryDay } from '@/api/days'
 import { isApiError } from '@/api/errors'
 import { keys } from '@/api/keys'
 import { useDeleteLeg, useUpsertLeg, type LegUpsert } from '@/api/legs'
-import type { Leg } from '@/api/types'
+import type { DayDetail, Leg } from '@/api/types'
 import { useUndoToast } from '@/components/ui'
 import { copy } from '@/copy'
 import { errorText, isConflict } from '@/lib/errors'
-import { revertMessage } from '@/pages/itinerary/revertOutcome'
+import { revertMessage } from '@/features/changes/revertMessage'
 
 const t = copy.route.legEditor
 
@@ -69,7 +68,7 @@ export function useLegActions(bookId: string, onDone: () => void) {
   const useTheirs = () => {
     if (!conflict) return
     const theirs = conflict.theirs
-    qc.setQueryData<ItineraryDay>(keys.day(bookId, theirs.date), (old) =>
+    qc.setQueryData<DayDetail>(keys.day(bookId, theirs.date), (old) =>
       old ? { ...old, legs: old.legs.map((l) => (l.id === theirs.id ? theirs : l)) } : old,
     )
     setConflict(null)

@@ -1,7 +1,9 @@
 import { useState } from 'react'
-import { useDecideHeld, useRevertChangeSet, useRevertOps, type HeldDecision, type RevertResult } from '@/api/changes'
+import { useDecideHeld, useRevertChangeSet, useRevertOps, type HeldDecision } from '@/api/changes'
+import type { RevertResult } from '@/api/types'
 import { useUndoToast } from '@/components/ui'
 import { copy } from '@/copy'
+import { revertMessage } from '@/features/changes/revertMessage'
 import { errorText } from '@/lib/errors'
 
 const t = copy.activity
@@ -22,7 +24,7 @@ export function useGroupActions(bookId: string, changeSetId: string) {
     id
       ? () =>
           revertAgain.mutate(id, {
-            onSuccess: () => toast.show({ message: copy.bookings.toast.undone }),
+            onSuccess: (res) => toast.show({ message: revertMessage(res) }),
             onError: (err) => toast.show({ message: errorText(err) }),
           })
       : undefined

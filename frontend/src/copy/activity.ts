@@ -48,12 +48,6 @@ export const activity = {
     skipped: (n: number) => `跳过了 ${n} 处，因为之后又被改过：`,
     separator: '、',
   },
-  action: {
-    create: '+ 新增',
-    update: '~ 修改',
-    delete: '− 删除',
-    move: '↕ 移动',
-  },
   entity: {
     item: '日程',
     leg: '路段',

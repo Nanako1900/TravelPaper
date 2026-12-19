@@ -101,11 +101,6 @@ export const itinerary = {
     moveAnyway: '还是挪',
     theirs: (time: string, title: string) => (time ? `${time} ${title}` : title),
   },
-  revert: {
-    done: '已撤回',
-    none: '这期间有人又改过，没能撤回。',
-    some: '有几处这期间被人改过，没有撤回。',
-  },
   move: {
     heading: '位置',
     up: '上移',

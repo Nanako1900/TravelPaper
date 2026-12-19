@@ -1,10 +1,8 @@
 import { useId } from 'react'
 import { useWatch, type UseFormReturn } from 'react-hook-form'
 import type { Member } from '@/api/types'
-import { Switch } from '@/components/ui'
+import { Choice, Field, FieldGroup, inputClass, Switch, textareaClass } from '@/components/ui'
 import { copy } from '@/copy'
-import { Choice, Field, Group } from './formParts'
-import { inputClass, textareaClass } from './formStyles'
 import { ITEM_TYPES, TIME_KINDS, type ItemFormValues } from './itemForm'
 
 const t = copy.itinerary.editor
@@ -21,7 +19,7 @@ function TimeFields({ form }: Pick<Props, 'form'>) {
   const err = formState.errors
   return (
     <>
-      <Group legend={t.time}>
+      <FieldGroup legend={t.time}>
         <div className="flex flex-wrap gap-2">
           {TIME_KINDS.map((k) => (
             <Choice
@@ -34,36 +32,18 @@ function TimeFields({ form }: Pick<Props, 'form'>) {
             />
           ))}
         </div>
-      </Group>
+      </FieldGroup>
       {(kind === 'exact' || kind === 'range') && (
         <div className="flex gap-3">
           <div className="flex-1">
             <Field label={kind === 'exact' ? t.at : t.start} error={err.start?.message}>
-              {(f) => (
-                <input
-                  id={f.id}
-                  type="time"
-                  aria-invalid={f.invalid}
-                  aria-describedby={f.describedBy}
-                  className={inputClass}
-                  {...register('start')}
-                />
-              )}
+              {(f) => <input {...f} type="time" className={inputClass} {...register('start')} />}
             </Field>
           </div>
           {kind === 'range' && (
             <div className="flex-1">
               <Field label={t.end} error={err.end?.message}>
-                {(f) => (
-                  <input
-                    id={f.id}
-                    type="time"
-                    aria-invalid={f.invalid}
-                    aria-describedby={f.describedBy}
-                    className={inputClass}
-                    {...register('end')}
-                  />
-                )}
+                {(f) => <input {...f} type="time" className={inputClass} {...register('end')} />}
               </Field>
             </div>
           )}
@@ -73,15 +53,7 @@ function TimeFields({ form }: Pick<Props, 'form'>) {
         <Field label={t.period} hint={t.periodHint} error={err.label?.message}>
           {(f) => (
             <>
-              <input
-                id={f.id}
-                list={listId}
-                autoComplete="off"
-                aria-invalid={f.invalid}
-                aria-describedby={f.describedBy}
-                className={inputClass}
-                {...register('label')}
-              />
+              <input {...f} list={listId} autoComplete="off" className={inputClass} {...register('label')} />
               <datalist id={listId}>
                 {t.periodPresets.map((p) => (
                   <option key={p} value={p} />
@@ -99,39 +71,28 @@ function PlaceFields({ form }: Pick<Props, 'form'>) {
   const { register, formState } = form
   const err = formState.errors
   return (
-    <Group legend={t.place}>
+    <FieldGroup legend={t.place}>
       <div className="flex flex-col gap-3">
         <Field label={t.placeName} error={err.placeName?.message}>
-          {(f) => (
-            <input
-              id={f.id}
-              autoComplete="off"
-              aria-invalid={f.invalid}
-              aria-describedby={f.describedBy}
-              className={inputClass}
-              {...register('placeName')}
-            />
-          )}
+          {(f) => <input {...f} autoComplete="off" className={inputClass} {...register('placeName')} />}
         </Field>
         <Field label={t.placeAddress}>
-          {(f) => <input id={f.id} autoComplete="off" className={inputClass} {...register('placeAddress')} />}
+          {(f) => <input {...f} autoComplete="off" className={inputClass} {...register('placeAddress')} />}
         </Field>
         <Field label={t.placeLink} hint={t.placeLinkHint} error={err.placeUrl?.message}>
           {(f) => (
             <input
-              id={f.id}
+              {...f}
               type="url"
               inputMode="url"
               autoComplete="off"
-              aria-invalid={f.invalid}
-              aria-describedby={f.describedBy}
               className={inputClass}
               {...register('placeUrl')}
             />
           )}
         </Field>
       </div>
-    </Group>
+    </FieldGroup>
   )
 }
 
@@ -142,8 +103,7 @@ function WhoFields({ form, members }: Props) {
     form.setValue('participants', next, { shouldDirty: true, shouldValidate: form.formState.isSubmitted })
   }
   return (
-    <Group legend={t.who} error={form.formState.errors.participants?.message}>
-      <p className="m-0 text-label text-ink-3">{t.whoHint}</p>
+    <FieldGroup legend={t.who} hint={t.whoHint} error={form.formState.errors.participants?.message}>
       <div className="flex flex-wrap gap-2">
         {members.map((m) => (
           <Choice
@@ -155,7 +115,7 @@ function WhoFields({ form, members }: Props) {
           />
         ))}
       </div>
-    </Group>
+    </FieldGroup>
   )
 }
 
@@ -168,21 +128,12 @@ export function ItemFormFields({ form, members }: Props) {
   return (
     <>
       <Field label={t.title} error={err.title?.message}>
-        {(f) => (
-          <input
-            id={f.id}
-            autoComplete="off"
-            aria-invalid={f.invalid}
-            aria-describedby={f.describedBy}
-            className={inputClass}
-            {...register('title')}
-          />
-        )}
+        {(f) => <input {...f} autoComplete="off" className={inputClass} {...register('title')} />}
       </Field>
       <TimeFields form={form} />
       <Field label={t.type}>
         {(f) => (
-          <select id={f.id} className={inputClass} {...register('type')}>
+          <select {...f} className={inputClass} {...register('type')}>
             {ITEM_TYPES.map((ty) => (
               <option key={ty} value={ty}>
                 {copy.itinerary.types[ty]}
@@ -192,16 +143,7 @@ export function ItemFormFields({ form, members }: Props) {
         )}
       </Field>
       <Field label={t.note} error={err.note?.message}>
-        {(f) => (
-          <textarea
-            id={f.id}
-            rows={3}
-            aria-invalid={f.invalid}
-            aria-describedby={f.describedBy}
-            className={textareaClass}
-            {...register('note')}
-          />
-        )}
+        {(f) => <textarea {...f} rows={3} className={textareaClass} {...register('note')} />}
       </Field>
       <PlaceFields form={form} />
       <WhoFields form={form} members={members} />

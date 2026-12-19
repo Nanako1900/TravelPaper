@@ -71,10 +71,14 @@ function claim(book: Book, memberId: string): Response {
   const member = bookMembers(book.id).find((m) => m.id === memberId && m.status === 'active')
   if (!member) return apiError('not_found')
   if (member.claimed) return apiError('rule_violation', { rule: 'member_already_claimed' })
-  const next = bumped(member, { claimed: true, avatar_url: db.user.avatar_url })
-  const cs = commit(book.id, 'join', [
-    { collection: 'members', id: member.id, action: 'update', title: member.name, before: member, after: next },
-  ])
+  const next = bumped(member, { claimed: true, avatar_url: db.user.avatar_url }, member.id)
+  const cs = commit(
+    book.id,
+    [{ collection: 'members', id: member.id, action: 'update', before: member, after: next }],
+    {
+      actor: { member_id: member.id, via: 'web', ai_connection_id: null, client_name: null },
+    },
+  )
   recordJoin(book, next)
   return written(accepted(next), cs)
 }
@@ -82,12 +86,14 @@ function claim(book: Book, memberId: string): Response {
 function joinAsNew(book: Book): Response {
   const now = new Date().toISOString()
   const order = bookMembers(book.id).length + 1
+  const id = newId()
   const m: Member = {
-    id: newId(),
+    id,
     book_id: book.id,
     version: 1,
     created_at: now,
     updated_at: now,
+    updated_by_member_id: id,
     name: db.user.display_name.slice(0, 20),
     claimed: true,
     status: 'active',
@@ -95,9 +101,9 @@ function joinAsNew(book: Book): Response {
     avatar_url: db.user.avatar_url,
     order,
   }
-  const cs = commit(book.id, 'join', [
-    { collection: 'members', id: m.id, action: 'create', title: m.name, before: null, after: m },
-  ])
+  const cs = commit(book.id, [{ collection: 'members', id: m.id, action: 'create', before: null, after: m }], {
+    actor: { member_id: m.id, via: 'web', ai_connection_id: null, client_name: null },
+  })
   recordJoin(book, m)
   return written(accepted(m), cs, 201)
 }

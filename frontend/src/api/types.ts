@@ -2,14 +2,13 @@
  * ============================================================================
  *  HAND-WRITTEN ENTITY TYPES — TEMPORARY
  * ============================================================================
- *  Source: docs/contract/data-model.md v0.1 and docs/contract/api.md v0.1.
+ *  Source: docs/contract/data-model.md v0.2 and docs/contract/api.md v0.2.
  *  To be REPLACED by types generated from docs/contract/openapi.yaml once the
  *  backend delivers it (B0). Do not add fields that are not in the docs; if a
  *  page needs one, open a `contract` issue instead.
  *
- *  Section A mirrors data-model.md one-to-one.
- *  Section B are request/response shapes that api.md names but does not spell
- *  out. Every field there is an ASSUMPTION and is marked as such.
+ *  Section A mirrors the entities of data-model.md one-to-one.
+ *  Section B mirrors its 组合结构 (the composite shapes some endpoints return).
  * ============================================================================
  */
 
@@ -37,6 +36,8 @@ export interface Versioned {
   version: number
   created_at: Timestamp
   updated_at: Timestamp
+  /** Who changed it last; a conflict names this person. */
+  updated_by_member_id: Id
 }
 
 /** Integer amount in the currency's minor unit. */
@@ -60,12 +61,21 @@ export interface User {
 
 export type BookPhase = 'before' | 'during' | 'after'
 
+/** One of the (at most 3) latest change sets since the 定稿. */
+export interface BaselineHighlight {
+  change_set_id: Id
+  actor: Actor
+  summary: string | null
+  op_count: number
+}
+
 export interface Baseline {
   snapshot_id: Id
   set_at: Timestamp
   set_by_member_id: Id | null
   changes_since: number
   ai_changes_since: number
+  highlights: BaselineHighlight[]
 }
 
 export interface Book extends Versioned {
@@ -98,6 +108,13 @@ export interface Member extends Versioned {
 
 export interface Day {
   date: DateString
+  /** 0 for a day nobody has edited yet. Sent as If-Match when editing it. */
+  version: number
+  /**
+   * Who edited the day last; null while `version` is 0. data-model.md gives
+   * every editable entity this field but leaves it out of the Day table.
+   */
+  updated_by_member_id: Id | null
   city: string | null
   title: string | null
   /** computed */
@@ -309,7 +326,6 @@ export interface Page extends Versioned {
   sort: string
   kind: 'page' | 'original'
   pinned_date: DateString | null
-  updated_by_member_id: Id
 }
 
 export interface Journal extends Versioned {
@@ -334,12 +350,16 @@ export interface FieldChange {
   after: unknown
 }
 
+/** What a change touched, singular. */
+export type ChangeEntity = 'book' | 'member' | 'day' | 'item' | 'leg' | 'booking' | 'expense' | 'page' | 'attachment'
+
 export interface ChangeOp {
   id: Id
-  entity: string
+  entity: ChangeEntity
   entity_id: Id
   action: ChangeAction
-  title: string
+  /** The thing's own title, as its author wrote it; null for things without one, such as legs. */
+  title: string | null
   fields: FieldChange[]
   reverted: boolean
 }
@@ -349,12 +369,14 @@ export interface ChangeSet {
   book_id: Id
   created_at: Timestamp
   actor: Actor
-  summary: string
+  /** The AI's own sentence (describe_change), as written. null for a web save: the page phrases it from `ops`. */
+  summary: string | null
   status: ChangeSetStatus
+  /** All operations, even when `ops` is cut short. */
   op_count: number
   pre_snapshot_id: Id | null
-  /** Present on GET /changes/{id}; the list endpoint may omit it. */
-  ops?: ChangeOp[]
+  /** Every operation on GET /changes/{id}; at most the first 20 in the list (GET /changes). */
+  ops: ChangeOp[]
 }
 
 export type SnapshotKind = 'auto_ai' | 'auto_daily' | 'auto_restore' | 'auto_import' | 'manual' | 'final'
@@ -364,7 +386,8 @@ export interface Snapshot {
   book_id: Id
   created_at: Timestamp
   kind: SnapshotKind
-  name: string
+  /** null for automatic snapshots: the page names them from `kind`, time and actor. */
+  name: string | null
   created_by_member_id: Id | null
   change_set_id: Id | null
   is_current_final: boolean
@@ -440,18 +463,25 @@ export type AttentionKind =
   | 'restored'
   | 'final_set'
 
-/** computed */
+export type AttentionTargetType = 'booking' | 'item' | 'transfer' | 'expense' | 'change_set' | 'snapshot'
+
+/**
+ * computed. No ready-made sentence: the page phrases it from `kind`
+ * (lib/attention.ts, words in copy/) and decides where it leads.
+ */
 export interface Attention {
   kind: AttentionKind
-  book_id: Id
-  title: string
-  /** where to jump: an in-app path */
-  target: string
+  target: { book_id: Id; type: AttentionTargetType; id: Id }
+  /** Title of the thing it is about, as its author wrote it. */
+  subject: string | null
+  /** The date that matters, e.g. the last day to book. */
+  date: DateString | null
+  /** Who caused it. */
+  actor_member_id: Id | null
 }
 
 // ---------------------------------------------------------------------------
-// B. Request/response shapes named in api.md but not specified.
-//    ASSUMPTION — every field below is a guess until openapi.yaml lands.
+// B. Composite shapes (data-model.md 组合结构, api.md)
 // ---------------------------------------------------------------------------
 
 /** `{"items": [...], "next_cursor": "..."}` — api.md "列表". */
@@ -460,20 +490,17 @@ export interface ListResponse<T> {
   next_cursor: string | null
 }
 
-/** GET /me — "账号资料、csrf_token". ASSUMPTION: User fields at the top level. */
+/** GET /me */
 export interface Me extends User {
   csrf_token: string
 }
 
-/** GET /books item. ASSUMPTION: a Book plus enough to draw a list card. */
+/** Each item of GET /books. */
 export interface BookListEntry extends Book {
   members: Pick<Member, 'id' | 'name' | 'color' | 'claimed' | 'avatar_url'>[]
 }
 
-/**
- * GET /books/{id} — "书、同行人、每天的摘要、几个计数、定稿信息".
- * ASSUMPTION: shape and the names of the counts.
- */
+/** GET /books/{book_id} */
 export interface BookOverview {
   book: Book
   members: Member[]
@@ -486,17 +513,15 @@ export interface BookOverview {
   }
 }
 
-/**
- * ASSUMPTION: the per-day summary carries the title of that night's stay so the
- * route summary can say where you sleep without loading every day.
- */
+/** A day's summary: the Day plus where we sleep that night and how many items it has. */
 export interface DaySummary extends Day {
   stay_title: string | null
+  item_count: number
 }
 
 export type DayCheckKind = 'tight_connection' | 'long_transit' | 'late_return'
 
-/** ASSUMPTION: 检查提示 (product design §5.5) as codes; the front end words them. */
+/** 检查提示 (product design §5.5) as codes; the front end words them. */
 export interface DayCheck {
   kind: DayCheckKind
   item_id: Id | null
@@ -504,7 +529,7 @@ export interface DayCheck {
   minutes: number | null
 }
 
-/** GET /books/{id}/days/{date} — "日程项、路段、检查提示". ASSUMPTION: shape. */
+/** GET /books/{book_id}/days/{date} */
 export interface DayDetail {
   day: DaySummary
   items: Item[]
@@ -512,23 +537,66 @@ export interface DayDetail {
   checks: DayCheck[]
 }
 
-/** GET /books/{id}/invite. ASSUMPTION. */
+/** GET and PUT /books/{book_id}/invite */
 export interface InviteState {
   enabled: boolean
+  /** null while the link is off */
   url: string | null
 }
 
-/** GET /invites/{token}. ASSUMPTION. */
+/** GET /invites/{token}. Works without login. */
 export interface InviteCover {
   title: string
   start_date: DateString
   end_date: DateString
+  /** The inviter's name in this book. */
   invited_by: string
+  /** People already in the book. */
+  members: Pick<Member, 'name' | 'color'>[]
+  /** Names nobody has claimed yet. */
   unclaimed: Pick<Member, 'id' | 'name' | 'color'>[]
+  /** The book's id when the visitor is logged in and already a member; otherwise null. */
+  my_book_id: Id | null
 }
 
-/** 202 body when an AI write is held — api.md "错误" last line. */
-export interface HeldResponse {
+/** POST /invites/{token}/accept (200 when already a member, same shape). */
+export interface AcceptInviteResult {
+  book_id: Id
+  member_id: Id
+}
+
+export type TrashEntity = 'item' | 'leg' | 'booking' | 'expense' | 'page' | 'attachment'
+
+/** Each item of GET /books/{book_id}/trash. */
+export interface TrashEntry {
+  entity: TrashEntity
+  id: Id
+  /** The thing's own title; null for things without one, such as legs. */
+  title: string | null
+  deleted_at: Timestamp
+  /** Until when it can be restored. */
+  expires_at: Timestamp
+  deleted_by_member_id: Id | null
+}
+
+export interface RevertOpOutcome {
+  op_id: Id
+  outcome: 'reverted' | 'skipped'
+  /** Why it was skipped; null when reverted. */
+  reason: 'changed_since' | null
+}
+
+/**
+ * The answer to a revert: the change set the revert made, or null (and no
+ * `X-Change-Set` header) when nothing could be reverted, plus one outcome per operation.
+ */
+export interface RevertResult {
+  change_set: ChangeSet | null
+  results: RevertOpOutcome[]
+}
+
+/** The 202 body when an AI's write is held for its owner to confirm. */
+export interface HeldResult {
   change_set_id: Id
   status: 'held'
 }

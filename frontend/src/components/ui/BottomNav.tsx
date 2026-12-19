@@ -1,5 +1,5 @@
 import type { ComponentType, SVGProps } from 'react'
-import { NavLink } from 'react-router'
+import { Link } from 'react-router'
 import { routes } from '@/app/paths'
 import { copy } from '@/copy'
 import { cn } from '@/lib/cn'
@@ -15,15 +15,29 @@ interface Tab {
   alsoActive?: RegExp
 }
 
+/** The tab's own path, or below it unless `end`. */
+function isActive(pathname: string, to: string, end = false): boolean {
+  const path = pathname.replace(/\/+$/, '')
+  return path === to || (!end && path.startsWith(`${to}/`))
+}
+
 /** 今天 / 行程 / 账本 / 旅书. The current one is blue and bold, and has aria-current (ui.md §6). */
 export function BottomNav({ bookId, pathname }: { bookId: string; pathname: string }) {
   const tabs: Tab[] = [
-    { to: routes.today(bookId), label: copy.nav.today, Icon: TodayIcon, end: true },
+    {
+      to: routes.today(bookId),
+      label: copy.nav.today,
+      Icon: TodayIcon,
+      end: true,
+      // 动态, 历史 and 待整理 are reached from 今天.
+      alsoActive: /\/(activity|history|inbox)(\/|$)/,
+    },
     {
       to: routes.itinerary(bookId),
       label: copy.nav.itinerary,
       Icon: CalendarIcon,
-      alsoActive: /\/(days|bookings|activity|history|inbox)(\/|$)/,
+      // Every day, 这一天怎么走, and 预订清单.
+      alsoActive: /\/(days|bookings)(\/|$)/,
     },
     { to: routes.ledger(bookId), label: copy.nav.ledger, Icon: LedgerIcon },
     { to: routes.book(bookId), label: copy.nav.book, Icon: BookIcon },
@@ -34,23 +48,20 @@ export function BottomNav({ bookId, pathname }: { bookId: string; pathname: stri
       className="sticky bottom-0 z-30 flex border-t border-line bg-surface px-2 pb-[max(10px,env(safe-area-inset-bottom))] pt-1.5"
     >
       {tabs.map(({ to, label, Icon, end, alsoActive }) => {
-        const extra = alsoActive?.test(pathname) ?? false
+        const active = isActive(pathname, to, end) || (alsoActive?.test(pathname) ?? false)
         return (
-          <NavLink
+          <Link
             key={label}
             to={to}
-            end={end}
-            aria-current={extra ? 'page' : undefined}
-            className={({ isActive }) =>
-              cn(
-                'flex min-h-12 flex-1 flex-col items-center justify-center gap-[3px] text-nav no-underline',
-                isActive || extra ? 'font-bold text-accent hover:text-accent' : 'font-medium text-ink-2 hover:text-ink',
-              )
-            }
+            aria-current={active ? 'page' : undefined}
+            className={cn(
+              'flex min-h-12 flex-1 flex-col items-center justify-center gap-[3px] text-nav no-underline',
+              active ? 'font-bold text-accent hover:text-accent' : 'font-medium text-ink-2 hover:text-ink',
+            )}
           >
             <Icon />
             {label}
-          </NavLink>
+          </Link>
         )
       })}
     </nav>

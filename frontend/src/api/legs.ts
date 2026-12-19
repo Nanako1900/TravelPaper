@@ -25,7 +25,7 @@ export interface LegWriteResult {
 /**
  * PUT /books/{id}/legs — "有就改，没有就加". When the user edited an existing
  * leg we send its version as If-Match so a concurrent edit is not overwritten
- * (ASSUMPTION: api.md only requires If-Match for PATCH/DELETE).
+ * (api.md: PUT needs If-Match when the leg already exists).
  */
 export async function upsertLeg(bookId: string, body: LegUpsert, existing: Leg | null): Promise<LegWriteResult> {
   const res = await request<Leg>(`/books/${enc(bookId)}/legs`, {

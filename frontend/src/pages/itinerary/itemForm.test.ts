@@ -3,7 +3,7 @@ import { db } from '@/mocks/db'
 import { sortBetween } from '@/mocks/handlers/itinerary'
 import { diffItem, itemSchema, toFormValues, toItemFields } from './itemForm'
 import { neighbourTarget } from './moves'
-import { dbItem } from './testUtils'
+import { dbItem } from '@/test/sampleData'
 
 const ids = ['m1', 'm2', 'm3']
 

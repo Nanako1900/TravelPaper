@@ -1,6 +1,5 @@
 import { Link } from 'react-router'
-import type { VersionedDay } from '@/api/days'
-import type { Book } from '@/api/types'
+import type { Book, DaySummary } from '@/api/types'
 import { routes } from '@/app/paths'
 import { Button, DateStrip } from '@/components/ui'
 import { copy } from '@/copy'
@@ -11,7 +10,7 @@ const t = copy.itinerary.day
 interface Props {
   book: Book
   dates: string[]
-  day: VersionedDay
+  day: DaySummary
   readOnly: boolean
   onSelectDate: (date: string) => void
   onEditDay: () => void

@@ -4,7 +4,6 @@ import { db } from '../db'
 import { SAMPLE } from '../fixtures/sampleTrip'
 import { api, apiError, auth, guardSession, guardWrite, latency, readBody } from '../http'
 import { scenario } from '../scenario'
-import { routes } from '@/app/paths'
 
 export const authHandlers = [
   http.get(api('/me'), async () => {
@@ -16,14 +15,18 @@ export const authHandlers = [
     await latency()
     const blocked = guardSession()
     if (blocked) return blocked
-    const items: Attention[] = [
-      {
-        kind: 'booking_due',
-        book_id: SAMPLE.bookId,
-        title: '雾川到星原的特急',
-        target: routes.bookings(SAMPLE.bookId),
-      },
-    ]
+    const train = db.bookings.find((b) => b.id === SAMPLE.bookings.train)
+    const items: Attention[] = train
+      ? [
+          {
+            kind: 'booking_due',
+            target: { book_id: SAMPLE.bookId, type: 'booking', id: train.id },
+            subject: train.title,
+            date: train.due_date,
+            actor_member_id: null,
+          },
+        ]
+      : []
     return HttpResponse.json({ items, next_cursor: null })
   }),
 

@@ -1,107 +1,57 @@
 import { HttpResponse, http } from 'msw'
-import type { Book, Booking, ChangeAction, ChangeOp, ChangeSet, FieldChange, Item, Leg, Member } from '@/api/types'
-import { collection, commit, db, findBook, moveToTrash, type Collection, type MockDb, type WriteOp } from '../db'
-import { CHANGE_OP_SEEDS } from '../fixtures/sampleChanges'
+import type { ChangeAction, ChangeEntity, ChangeOp, ChangeSet, FieldChange, TrashEntity } from '@/api/types'
+import {
+  collection,
+  commit,
+  db,
+  findBook,
+  moveToTrash,
+  put,
+  takeFromTrash,
+  type Collection,
+  type Entity,
+  type OpRecord,
+} from '../db'
+import type { StoredChangeSet } from '../fixtures/sampleChanges'
 import { api, apiError, guardBook, guardSession, guardWrite, latency, readBody, written } from '../http'
 
-type Entity = Item | Leg | Booking | Member | Book
-
-/** Entity kinds on the wire are singular (contract v0.2 TrashEntry.entity). */
-const KIND: Record<Collection, string> = {
+/** Entity kinds on the wire are singular (data-model.md ChangeSet.ops). */
+const KIND: Record<Collection, ChangeEntity> = {
   items: 'item',
   legs: 'leg',
   bookings: 'booking',
   members: 'member',
   books: 'book',
 }
-const TRASHABLE: Record<string, Collection> = { item: 'items', leg: 'legs', booking: 'bookings' }
+const TRASHABLE: Partial<Record<string, Collection>> = { item: 'items', leg: 'legs', booking: 'bookings' }
 const META = new Set(['id', 'book_id', 'version', 'created_at', 'updated_at', 'updated_by_member_id'])
 const PAGE_SIZE = 20
+/** api.md: the list carries at most the first 20 operations of each set. */
+const LIST_OPS = 20
 const TRASH_DAYS = 30
-
-/** One operation of a change set, with both sides (derived from db.undo). */
-interface OpState {
-  collection: Collection
-  id: string
-  before: Entity | null
-  after: Entity | null
-}
-
-/** Mock-only state that db.ts does not keep: held operations and per-op revert flags. */
-interface ChangeState {
-  pending: Map<string, OpState[]>
-  reverted: Map<string, Set<number>>
-}
-
-const states = new WeakMap<MockDb, ChangeState>()
-
-/**
- * A web save or a revert: the server writes no sentence (AGENTS.md 红线 9), so
- * `summary` is null and the page phrases the line from its operations.
- * (db.ts's `commit` still types `summary` as a string, hence the cast.)
- */
-export function commitWeb(bookId: string, ops: WriteOp[], joinChangeSet?: string | null): string {
-  const id = commit(bookId, '', ops, joinChangeSet)
-  const cs = db.changeSets.find((c) => c.id === id)
-  if (cs && cs.summary === '') (cs as { summary: string | null }).summary = null
-  return id
-}
 
 const find = (name: Collection, id: string): Entity | null => collection<Entity>(name).find((e) => e.id === id) ?? null
 
-/** Install the fixture's operations into this db the first time they are needed. */
-function state(): ChangeState {
-  const existing = states.get(db)
-  if (existing) return existing
-  const s: ChangeState = { pending: new Map(), reverted: new Map() }
-  for (const seed of CHANGE_OP_SEEDS) {
-    const current = find(seed.collection, seed.id)
-    if (!current) continue
-    if (seed.after !== undefined) {
-      const after = seed.after === null ? null : ({ ...current, ...seed.after } as Entity)
-      s.pending.set(seed.changeSetId, [
-        ...(s.pending.get(seed.changeSetId) ?? []),
-        { collection: seed.collection, id: seed.id, before: current, after },
-      ])
-    } else {
-      const before = seed.before === null ? null : ({ ...current, ...seed.before } as Entity)
-      const list = db.undo.get(seed.changeSetId) ?? []
-      db.undo.set(seed.changeSetId, [...list, { collection: seed.collection, id: seed.id, before }])
-    }
-  }
-  states.set(db, s)
-  return s
-}
-
 /** Newest first; `commit` unshifts, so a lower index wins a tie. */
-function newerFirst(a: ChangeSet, b: ChangeSet): number {
+function newerFirst(a: StoredChangeSet, b: StoredChangeSet): number {
   if (a.created_at !== b.created_at) return a.created_at < b.created_at ? 1 : -1
   return db.changeSets.indexOf(a) - db.changeSets.indexOf(b)
 }
 
-/** Change sets made after `cs`, oldest first. */
-function laterThan(cs: ChangeSet): ChangeSet[] {
-  return db.changeSets
-    .filter((c) => c.book_id === cs.book_id && c !== cs && newerFirst(c, cs) < 0)
-    .sort((a, b) => newerFirst(b, a))
+/** Did a change set made after `cs` touch this entity? Then undoing `cs` there is skipped. */
+function touchedLater(cs: StoredChangeSet, op: { collection: Collection; id: string }): boolean {
+  return db.changeSets.some(
+    (later) =>
+      later.book_id === cs.book_id &&
+      later !== cs &&
+      newerFirst(later, cs) < 0 &&
+      (db.ops.get(later.id) ?? []).some((u) => u.collection === op.collection && u.id === op.id),
+  )
 }
 
-function touchedLater(cs: ChangeSet, op: { collection: Collection; id: string }) {
-  for (const later of laterThan(cs)) {
-    const hit = (db.undo.get(later.id) ?? []).find((u) => u.collection === op.collection && u.id === op.id)
-    if (hit) return hit
-  }
-  return undefined
-}
-
-function opsOf(cs: ChangeSet): OpState[] {
-  const s = state()
-  if (cs.status === 'held' || cs.status === 'discarded') return s.pending.get(cs.id) ?? []
-  return (db.undo.get(cs.id) ?? []).map((u) => {
-    const next = touchedLater(cs, u)
-    const after = next ? (next.before as Entity | null) : find(u.collection, u.id)
-    return { collection: u.collection, id: u.id, before: u.before as Entity | null, after }
-  })
+function recordsOf(cs: StoredChangeSet): OpRecord[] {
+  if (cs.status === 'held' || cs.status === 'discarded') return db.held.get(cs.id) ?? []
+  return db.ops.get(cs.id) ?? []
 }
 
 function fieldsOf(before: Entity | null, after: Entity | null): FieldChange[] {
@@ -114,14 +64,6 @@ function fieldsOf(before: Entity | null, after: Entity | null): FieldChange[] {
     .map((name) => ({ name, before: b[name] ?? null, after: a[name] ?? null }))
 }
 
-function actionOf(op: OpState, fields: FieldChange[]): ChangeAction {
-  if (!op.before) return 'create'
-  if (!op.after) return 'delete'
-  if (op.collection === 'items' && fields.length > 0 && fields.every((f) => f.name === 'date' || f.name === 'sort'))
-    return 'move'
-  return 'update'
-}
-
 /** The entity's own title (user text), or null for things without one, such as legs. */
 function titleOf(e: Entity | null): string | null {
   if (!e) return null
@@ -130,105 +72,85 @@ function titleOf(e: Entity | null): string | null {
   return null
 }
 
-const opId = (cs: ChangeSet, i: number) => `${cs.id}-${i}`
+const opId = (cs: StoredChangeSet, i: number) => `${cs.id}-${i}`
 
-function isReverted(cs: ChangeSet, i: number): boolean {
-  return cs.status === 'reverted' || (state().reverted.get(cs.id)?.has(i) ?? false)
+function isReverted(cs: StoredChangeSet, i: number): boolean {
+  return cs.status === 'reverted' || (db.revertedOps.get(cs.id)?.has(i) ?? false)
 }
 
-function detail(cs: ChangeSet): ChangeSet {
-  const ops = opsOf(cs).map((op, i) => {
-    const fields = fieldsOf(op.before, op.after)
-    return {
+/** The change set as the API returns it, with at most `limit` operations. */
+function withOps(cs: StoredChangeSet, limit = Infinity): ChangeSet {
+  const ops: ChangeOp[] = recordsOf(cs)
+    .slice(0, limit)
+    .map((op, i) => ({
       id: opId(cs, i),
       entity: KIND[op.collection],
       entity_id: op.id,
-      action: actionOf(op, fields),
+      action: op.action,
       title: titleOf(op.after ?? op.before),
-      fields,
+      fields: fieldsOf(op.before, op.after),
       reverted: isReverted(cs, i),
-    }
-  })
-  // ChangeOp.title is `string | null` in contract v0.2; types.ts still says string.
-  return { ...cs, ops: ops as unknown as ChangeOp[] }
-}
-
-function put(name: Collection, id: string, next: Entity | null): void {
-  const list = collection<Entity>(name)
-  const i = list.findIndex((e) => e.id === id)
-  if (next === null) {
-    if (i >= 0) list.splice(i, 1)
-  } else if (i >= 0) list[i] = next
-  else list.push(next)
-}
-
-function takeFromTrash(name: Collection, id: string): void {
-  db.trash = db.trash.filter((t) => !(t.entity === name && t.value.id === id))
+    }))
+  return { ...cs, ops }
 }
 
 /** The write that undoes one operation, or null when it was changed since. */
-function undoWrite(cs: ChangeSet, op: OpState, now: string): WriteOp | null {
+function undoWrite(cs: StoredChangeSet, op: OpRecord, now: string, by: string): OpRecord | null {
   if (touchedLater(cs, op)) return null
   const current = find(op.collection, op.id)
   const restored = op.before
-    ? ({ ...op.before, version: (current?.version ?? op.before.version) + 1, updated_at: now } as Entity)
+    ? ({
+        ...op.before,
+        version: (current?.version ?? op.before.version) + 1,
+        updated_at: now,
+        updated_by_member_id: by,
+      } as Entity)
     : null
-  if (!restored && current) moveToTrash(op.collection, current)
+  if (!restored && current) moveToTrash(op.collection, current, by)
   if (restored && !current) takeFromTrash(op.collection, op.id)
   const action: ChangeAction = !restored ? 'delete' : current ? 'update' : 'create'
-  return {
-    collection: op.collection,
-    id: op.id,
-    action,
-    title: titleOf(restored ?? current) ?? '',
-    before: current,
-    after: restored,
-  }
+  return { collection: op.collection, id: op.id, action, before: current, after: restored }
 }
 
-export interface MockRevertOutcome {
-  op_id: string
-  outcome: 'reverted' | 'skipped'
-  reason: 'changed_since' | null
-}
-
-function revertOps(cs: ChangeSet, opIds: string[] | null) {
-  const s = state()
-  const ops = opsOf(cs)
+function revertOps(cs: StoredChangeSet, opIds: string[] | null, by: string) {
+  const ops = recordsOf(cs)
   const now = new Date().toISOString()
-  const flags = s.reverted.get(cs.id) ?? new Set<number>()
-  const writes: WriteOp[] = []
-  const results: MockRevertOutcome[] = []
+  const flags = db.revertedOps.get(cs.id) ?? new Set<number>()
+  const writes: OpRecord[] = []
+  const results: { op_id: string; outcome: 'reverted' | 'skipped'; reason: 'changed_since' | null }[] = []
   ops.forEach((op, i) => {
     if (isReverted(cs, i) || (opIds && !opIds.includes(opId(cs, i)))) return
-    const w = undoWrite(cs, op, now)
+    const w = undoWrite(cs, op, now, by)
     if (!w) return results.push({ op_id: opId(cs, i), outcome: 'skipped', reason: 'changed_since' })
     writes.push(w)
     flags.add(i)
     results.push({ op_id: opId(cs, i), outcome: 'reverted', reason: null })
   })
-  s.reverted.set(cs.id, flags)
+  db.revertedOps.set(cs.id, flags)
   const all = ops.every((_, i) => flags.has(i))
   if (flags.size > 0) cs.status = all ? 'reverted' : 'partially_reverted'
-  const id = writes.length > 0 ? commitWeb(cs.book_id, writes) : null
+  const id = writes.length > 0 ? commit(cs.book_id, writes) : null
   return { id, results }
 }
 
-function confirmHeld(cs: ChangeSet): void {
-  const ops = state().pending.get(cs.id) ?? []
+/** Apply a held set's operations on top of the current state; they become its applied operations. */
+function confirmHeld(cs: StoredChangeSet): void {
   const now = new Date().toISOString()
-  const undo = ops.map((op) => {
+  const by = cs.actor.member_id
+  const applied = (db.held.get(cs.id) ?? []).map((op): OpRecord => {
     const current = find(op.collection, op.id)
-    const next = op.after ? ({ ...op.after, version: (current?.version ?? 0) + 1, updated_at: now } as Entity) : null
-    if (!next && current) moveToTrash(op.collection, current)
+    const next = op.after
+      ? ({ ...op.after, version: (current?.version ?? 0) + 1, updated_at: now, updated_by_member_id: by } as Entity)
+      : null
+    if (!next && current) moveToTrash(op.collection, current, by)
     put(op.collection, op.id, next)
-    return { collection: op.collection, id: op.id, before: current }
+    return { ...op, before: current, after: next }
   })
-  db.undo.set(cs.id, undo)
+  db.ops.set(cs.id, applied)
   cs.status = 'applied'
 }
 
-function findSet(bookId: unknown, csId: unknown): ChangeSet | undefined {
+function findSet(bookId: unknown, csId: unknown): StoredChangeSet | undefined {
   return db.changeSets.find((c) => c.id === csId && c.book_id === bookId)
 }
 
@@ -249,7 +171,7 @@ const listHandlers = [
     const start = cursor ? all.findIndex((c) => c.id === cursor) + 1 : 0
     const page = all.slice(start, start + limit)
     const more = start + limit < all.length
-    const items = page.map(({ ops: _ops, ...rest }) => rest)
+    const items = page.map((cs) => withOps(cs, LIST_OPS))
     return HttpResponse.json({ items, next_cursor: more ? (page[page.length - 1]?.id ?? null) : null })
   }),
 
@@ -261,7 +183,7 @@ const listHandlers = [
     if ('error' in r) return r.error
     const cs = findSet(r.book.id, params.csId)
     if (!cs) return apiError('not_found')
-    return HttpResponse.json(detail(cs))
+    return HttpResponse.json(withOps(cs))
   }),
 ]
 
@@ -276,9 +198,9 @@ const writeHandlers = [
     if (cs.status === 'held' || cs.status === 'discarded') return apiError('rule_violation', { rule: 'not_applied' })
     const body = await readBody(request)
     const opIds = Array.isArray(body.op_ids) ? body.op_ids.filter((x): x is string => typeof x === 'string') : null
-    const { id, results } = revertOps(cs, opIds)
-    const created = id ? (db.changeSets.find((c) => c.id === id) ?? null) : null
-    const payload = { change_set: created, results }
+    const { id, results } = revertOps(cs, opIds, r.book.me)
+    const created = id ? db.changeSets.find((c) => c.id === id) : undefined
+    const payload = { change_set: created ? withOps(created) : null, results }
     return id ? written(payload, id) : HttpResponse.json(payload)
   }),
 
@@ -296,7 +218,7 @@ const writeHandlers = [
       if (cs.status !== 'held') return apiError('rule_violation', { rule: 'not_held' })
       if (action === 'confirm') confirmHeld(cs)
       else cs.status = 'discarded'
-      return action === 'confirm' ? written(cs, cs.id) : HttpResponse.json(cs)
+      return action === 'confirm' ? written(withOps(cs), cs.id) : HttpResponse.json(withOps(cs))
     }),
   ),
 ]
@@ -313,13 +235,12 @@ const trashHandlers = [
       .filter((t) => t.value.book_id === r.book.id && t.deleted_at >= since)
       .sort((a, b) => (a.deleted_at < b.deleted_at ? 1 : -1))
       .map((t) => ({
-        entity: KIND[t.entity],
+        entity: KIND[t.entity] as TrashEntity,
         id: t.value.id,
         title: titleOf(t.value),
         deleted_at: t.deleted_at,
         expires_at: new Date(Date.parse(t.deleted_at) + TRASH_DAYS * 86_400_000).toISOString(),
-        // db.ts does not record who deleted; in the mock it is always the viewer.
-        deleted_by_member_id: r.book.me,
+        deleted_by_member_id: t.deleted_by_member_id,
       }))
     return HttpResponse.json({ items, next_cursor: null })
   }),
@@ -334,15 +255,8 @@ const trashHandlers = [
     if (!name || !entry) return apiError('not_found')
     if (find(name, entry.value.id)) return apiError('rule_violation', { rule: 'already_exists' })
     takeFromTrash(name, entry.value.id)
-    const cs = commitWeb(r.book.id, [
-      {
-        collection: name,
-        id: entry.value.id,
-        action: 'create',
-        title: titleOf(entry.value) ?? '',
-        before: null,
-        after: entry.value,
-      },
+    const cs = commit(r.book.id, [
+      { collection: name, id: entry.value.id, action: 'create', before: null, after: entry.value },
     ])
     return written(entry.value, cs)
   }),

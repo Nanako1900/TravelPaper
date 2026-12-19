@@ -8,7 +8,7 @@ import { db } from '@/mocks/db'
 import { SAMPLE } from '@/mocks/fixtures/sampleTrip'
 import { apiError } from '@/mocks/http'
 import { server } from '@/mocks/server'
-import { dbItem, tripDay } from '@/pages/itinerary/testUtils'
+import { dbItem, tripDay } from '@/test/sampleData'
 import { renderApp } from '@/test/render'
 
 /** An element whose whole text matches, and none of whose children does (text split by <Money>). */
@@ -68,6 +68,14 @@ describe('RoutePage — reading', () => {
     expect(screen.getByRole('button', { name: '加一段怎么走：河畔旅舍 → 退房，寄存行李' })).toBeInTheDocument()
     expect(byFullText(/^巴士 · 约 35 分钟 · JP¥600$/)).toBeInTheDocument()
     expect(screen.getByRole('group', { name: '雾川 → 星原 特急 → 入住星原山庄' })).toHaveTextContent('每人')
+  })
+
+  it('writes yen as plain ¥ in a book that does not also use yuan (ui.md 金额)', async () => {
+    const book = db.books[0]
+    if (book) book.settle_currency = 'JPY'
+    renderApp(routePath(2))
+    expect(await screen.findByRole('article', { name: '雾川 → 星原 特急' })).toHaveTextContent('每人 ¥4,800')
+    expect(byFullText(/^巴士 · 约 35 分钟 · ¥600$/)).toBeInTheDocument()
   })
 
   it('shows the empty state for a day with nothing in it', async () => {

@@ -1,7 +1,6 @@
 import type { FieldErrors, UseFormRegister } from 'react-hook-form'
+import { Field, inputClass } from '@/components/ui'
 import { copy } from '@/copy'
-import { Field } from './Field'
-import { inputClass } from './fieldStyles'
 
 const f = copy.bookings.form
 

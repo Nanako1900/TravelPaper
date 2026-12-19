@@ -1,22 +1,28 @@
 import { zodResolver } from '@hookform/resolvers/zod'
-import { useId } from 'react'
+import { useId, useState } from 'react'
 import { useForm } from 'react-hook-form'
 import { z } from 'zod'
 import { useDevLogin } from '@/api/me'
-import { Button, Card } from '@/components/ui'
+import { Button, Card, inputClass } from '@/components/ui'
 import { copy } from '@/copy'
 import { errorText } from '@/lib/errors'
 
-const t = copy.home.devLogin
+/**
+ * The reference form: zod schema → react-hook-form → labelled inputs with linked errors.
+ * Built on first use, so the module has no top-level side effects: production
+ * builds, where `import.meta.env.DEV && <DevLoginForm />` is dead code, drop
+ * it (and zod with it) from the first-screen chunk.
+ */
+function devLoginSchema() {
+  const t = copy.home.devLogin
+  return z.object({ name: z.string().trim().min(1, t.nameRequired).max(20, t.nameTooLong) })
+}
+type Values = z.infer<ReturnType<typeof devLoginSchema>>
 
-/** The reference form: zod schema → react-hook-form → labelled inputs with linked errors. */
-const schema = z.object({
-  name: z.string().trim().min(1, t.nameRequired).max(20, t.nameTooLong),
-})
-type Values = z.infer<typeof schema>
-
-/** POST /auth/dev-login. Only rendered when import.meta.env.DEV. */
+/** POST /auth/dev-login. Only rendered when import.meta.env.DEV (我的旅书, 邀请, 开一本). */
 export function DevLoginForm() {
+  const t = copy.home.devLogin
+  const [schema] = useState(devLoginSchema)
   const inputId = useId()
   const errorId = useId()
   const login = useDevLogin()
@@ -41,7 +47,7 @@ export function DevLoginForm() {
           autoComplete="off"
           aria-invalid={Boolean(fieldError)}
           aria-describedby={message ? errorId : undefined}
-          className="min-h-target rounded-control border border-line-strong bg-surface px-3 text-body"
+          className={inputClass}
           {...register('name')}
         />
         {message && (

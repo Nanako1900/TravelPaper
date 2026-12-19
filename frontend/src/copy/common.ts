@@ -18,6 +18,12 @@ export const common = {
   sourcePrefix: '图片来源：',
   you: '你',
   members: (n: number) => `${n} 位同行人`,
+  /** The toast after an undo; see features/changes/revertMessage.ts. */
+  revert: {
+    done: '已撤回',
+    none: '这期间有人又改过，没能撤回。',
+    some: '有几处这期间被人改过，没有撤回。',
+  },
 }
 
 export const nav = {
