@@ -173,7 +173,7 @@
 | `estimated_refund` | `Money` |
 | `refunded` | `Money`，可空，实际到账 |
 | `refund_method` | 字符串，可空 |
-| `hint` | 计算。按规则资料给出的提示，例如同店同日还差多少到门槛 |
+| `hints` | 计算，数组。按规则资料给出的提示，不带句子。每项有 `kind`：`below_threshold`（同店同日没到门槛，带 `store_day_total`、`shortfall`，都是不含税的 `Money`）、`leave_by`（最晚哪天出境，带 `date`）、`consumable`（吃掉用掉的不能退） |
 
 不退税的账，`tax_refund` 为 `null`。
 
@@ -183,6 +183,8 @@
 |---|---|
 | `currency` | 外币 |
 | `rate` | 十进制字符串。1 单位外币折合多少结算货币 |
+| `version` | 整数 |
+| `updated_by_member_id` `updated_at` | 谁在什么时候改的 |
 
 ## 余额 `Balance`（计算）
 
@@ -302,6 +304,11 @@
 | `InviteState` | `GET`、`PUT /books/{book_id}/invite` | `enabled`、`url`（关闭时为 `null`） |
 | `InviteCover` | `GET /invites/{token}` | `title`、`start_date`、`end_date`、`invited_by`（邀请人在书里的名字）、`members`（已经在书里的同行人，每个只带 `name`、`color`）、`unclaimed`（还没人认领的名字，每个只带 `id`、`name`、`color`）、`my_book_id`（来的人已经登录并且已经是这本书的同行人时，是这本书的标识，否则为 `null`） |
 | `AcceptInviteResult` | `POST /invites/{token}/accept` 的返回 | `book_id`、`member_id` |
+| `BalanceSummary` | `GET /books/{book_id}/balances` | `balances`（`Balance` 的数组，每个同行人一项）、`my_net`（我的应收或应付，`Money`）、`my_spent`（我这趟一共花了多少，含个人花费）、`pending_refunds`（全书还在路上的退税）、`suggested_payer_member_id`（下一笔建议谁付，目前垫得最少的人，可空）、`settled`（是不是已结清） |
+| `Settlement` | `GET /books/{book_id}/settlement` | `transfers`（`Transfer` 的数组：算出来的建议在前，已经标记的在后）、`settled` |
+| `RateTable` | `GET /books/{book_id}/rates` | `settle_currency`、`rates`（`Rate` 的数组）、`missing`（账里用到了但还没约定汇率的币种） |
+| `Budget` | `GET /books/{book_id}/budget` | `total`、`by_day`（每项带 `date`）、`by_category`（带 `category`）、`by_member`（带 `member_id`）。每一项都有 `estimate`（`MoneyRange`，可空）和 `actual`（`Money`），都是结算货币。要看某个数字由哪几笔组成，用同样的条件去查账的列表 |
+| `TaxRefundOverview` | `GET /books/{book_id}/tax-refunds` | `totals`：`pending_customs`、`customs_confirmed`、`refunded` 三个 `Money`；`groups`：按护照分组，每组有 `passport_member_id`、`expenses`（`Expense` 的数组）、`estimated`、`refunded`；`departure_date`（回程那天）；`rules`（用的是哪份规则资料，例如 `jp`） |
 | `TrashEntry` | `GET /books/{book_id}/trash` 的每一项 | `entity`（`item` `leg` `booking` `expense` `page` `attachment`）、`id`、`title`（那条内容自己的标题，可空）、`deleted_at`、`expires_at`、`deleted_by_member_id` |
 | `RevertResult` | 撤回的返回 | `change_set`（撤回产生的新改动组）、`results`：每条操作的 `op_id`、`outcome`（`reverted` 或 `skipped`）、`reason`（跳过时为 `changed_since`）。一条都没撤成时 `change_set` 为 `null`，返回也不带 `X-Change-Set` 头 |
 | `HeldResult` | AI 的写入被转为等确认时的 202 返回 | `change_set_id`、`status: "held"` |
