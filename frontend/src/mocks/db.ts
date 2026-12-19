@@ -14,19 +14,33 @@ import type {
   DaySummary,
   Expense,
   Item,
+  Journal,
   Leg,
   Me,
   Member,
+  Page,
   Snapshot,
 } from '@/api/types'
 import { daysBetween, dateRange, todayIn } from '@/lib/time'
+import { buildSampleJournals, buildSamplePages, buildSampleShare, type StoredShare } from './fixtures/sampleBook'
 import { CHANGE_OP_SEEDS, type StoredChangeSet } from './fixtures/sampleChanges'
 import { buildSampleLedger, type StoredRate, type StoredTransfer } from './fixtures/sampleLedger'
 import { buildSampleTrip, SAMPLE, TIMEZONE } from './fixtures/sampleTrip'
 import { newId, resetIds } from './ids'
 
-export type Collection = 'items' | 'legs' | 'bookings' | 'members' | 'books' | 'expenses' | 'transfers' | 'rates'
-export type Entity = Item | Leg | Booking | Member | Book | Expense | StoredTransfer | StoredRate
+export type Collection =
+  | 'items'
+  | 'legs'
+  | 'bookings'
+  | 'members'
+  | 'books'
+  | 'expenses'
+  | 'transfers'
+  | 'rates'
+  /** Milestone 5 */
+  | 'pages'
+  | 'journals'
+export type Entity = Item | Leg | Booking | Member | Book | Expense | StoredTransfer | StoredRate | Page | Journal
 
 /**
  * One operation of a change set, as written: what it did and both sides.
@@ -84,6 +98,10 @@ export interface MockDb {
   inboxCount: number
   /** Booking ids whose next claim races with another member (once). */
   raceOnce: Set<string>
+  /** Milestone 5: free pages, journal entries, and each book's read-only link settings. */
+  pages: Page[]
+  journals: Journal[]
+  shares: Map<string, StoredShare>
 }
 
 const dayKey = (bookId: string, date: string) => `${bookId}:${date}`
@@ -183,6 +201,9 @@ function seed(now: Date): MockDb {
     invite: new Map([[book.id, { enabled: true, token: SAMPLE.inviteToken }]]),
     inboxCount: 2,
     raceOnce: new Set([SAMPLE.raceBookingId]),
+    pages: buildSamplePages(trip.startDate, now),
+    journals: buildSampleJournals(trip.startDate, now),
+    shares: new Map([[book.id, buildSampleShare(now)]]),
   }
   installHistory(db)
   return db

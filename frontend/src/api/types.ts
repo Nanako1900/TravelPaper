@@ -378,7 +378,19 @@ export interface FieldChange {
 
 /** What a change touched, singular. */
 export type ChangeEntity =
-  'book' | 'member' | 'day' | 'item' | 'leg' | 'booking' | 'expense' | 'transfer' | 'rate' | 'page' | 'attachment'
+  | 'book'
+  | 'member'
+  | 'day'
+  | 'item'
+  | 'leg'
+  | 'booking'
+  | 'expense'
+  | 'transfer'
+  | 'rate'
+  | 'page'
+  | 'attachment'
+  /** Milestone 5: a 手记 entry (data-model.md ChangeSet.ops). */
+  | 'journal'
 
 export interface ChangeOp {
   id: Id
