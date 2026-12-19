@@ -233,7 +233,7 @@
 | `status` | `applied` `held` `reverted` `partially_reverted` `discarded` |
 | `op_count` | 操作条数 |
 | `pre_snapshot_id` | 这组改动之前自动存的快照，可空 |
-| `ops` | 数组：`id`、`entity`、`entity_id`、`action`（`create` `update` `delete` `move`）、`title`、`fields`（`{name, before, after}`）、`reverted` |
+| `ops` | 数组：`id`、`entity`、`entity_id`、`action`（`create` `update` `delete` `move`）、`title`（那条内容自己的标题，用户写的原文；没有标题的内容，例如路段，为 `null`）、`fields`（`{name, before, after}`）、`reverted` |
 
 ## 快照 `Snapshot`
 
@@ -302,5 +302,6 @@
 | `InviteState` | `GET`、`PUT /books/{book_id}/invite` | `enabled`、`url`（关闭时为 `null`） |
 | `InviteCover` | `GET /invites/{token}` | `title`、`start_date`、`end_date`、`invited_by`（邀请人在书里的名字）、`members`（已经在书里的同行人，每个只带 `name`、`color`）、`unclaimed`（还没人认领的名字，每个只带 `id`、`name`、`color`）、`my_book_id`（来的人已经登录并且已经是这本书的同行人时，是这本书的标识，否则为 `null`） |
 | `AcceptInviteResult` | `POST /invites/{token}/accept` 的返回 | `book_id`、`member_id` |
-| `RevertResult` | 撤回的返回 | `change_set`（撤回产生的新改动组）、`results`：每条操作的 `op_id`、`outcome`（`reverted` 或 `skipped`）、`reason`（跳过时为 `changed_since`） |
+| `TrashEntry` | `GET /books/{book_id}/trash` 的每一项 | `entity`（`item` `leg` `booking` `expense` `page` `attachment`）、`id`、`title`（那条内容自己的标题，可空）、`deleted_at`、`expires_at`、`deleted_by_member_id` |
+| `RevertResult` | 撤回的返回 | `change_set`（撤回产生的新改动组）、`results`：每条操作的 `op_id`、`outcome`（`reverted` 或 `skipped`）、`reason`（跳过时为 `changed_since`）。一条都没撤成时 `change_set` 为 `null`，返回也不带 `X-Change-Set` 头 |
 | `HeldResult` | AI 的写入被转为等确认时的 202 返回 | `change_set_id`、`status: "held"` |

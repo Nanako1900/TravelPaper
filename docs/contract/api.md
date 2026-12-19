@@ -101,17 +101,17 @@ AI 的写入被转为等确认时，返回 202，正文里有 `change_set_id` �
 | PATCH DELETE | `/books/{book_id}/legs/{leg_id}` | |
 | GET POST | `/books/{book_id}/bookings` | |
 | PATCH DELETE | `/books/{book_id}/bookings/{booking_id}` | |
-| POST | `/books/{book_id}/bookings/{booking_id}/claim`、`/unclaim`、`/mark-booked` | `mark-booked` 可以同时记一笔账 |
+| POST | `/books/{book_id}/bookings/{booking_id}/claim`、`/unclaim`、`/mark-booked` | `mark-booked` 的请求体：`paid`（`Money`）、`confirmation_no`，都可以不带。里程碑 2 起可以带 `record_expense: true`，同时记一笔账 |
 
 ### 动态与回收站（里程碑 1）
 
 | 方法 | 路径 | 作用 |
 |---|---|---|
-| GET | `/books/{book_id}/changes` | 改动组列表，新的在前 |
+| GET | `/books/{book_id}/changes` | 改动组列表，新的在前。可以用 `status` 过滤，例如 `status=held` 只看等确认的 |
 | GET | `/books/{book_id}/changes/{change_set_id}` | 一组改动的每一条 |
 | POST | `/books/{book_id}/changes/{change_set_id}/revert` | 整组撤回，或者用 `op_ids` 只撤其中几条。返回逐条的结果，被跳过的写明原因 |
-| POST | `/books/{book_id}/changes/{change_set_id}/confirm`、`/discard` | 让等确认的一组生效，或者丢弃。只能本人 |
-| GET | `/books/{book_id}/trash` | |
+| POST | `/books/{book_id}/changes/{change_set_id}/confirm`、`/discard` | 让等确认的一组生效，或者丢弃。只能是这组改动所属的那个人，在网页上做：别的同行人调用返回 403 `forbidden`，AI 调用返回 403 `human_only` |
+| GET | `/books/{book_id}/trash` | 最近 30 天删掉的东西，`TrashEntry` 的列表 |
 | POST | `/books/{book_id}/trash/{entity}/{id}/restore` | |
 
 ### 账本（里程碑 2）
