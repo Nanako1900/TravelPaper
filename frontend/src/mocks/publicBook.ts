@@ -18,7 +18,8 @@ import type {
   PublicSpending,
   PublicTaxRefunds,
 } from '@/api/book.types'
-import type { Book, Expense, Item, Leg, Money } from '@/api/types'
+import type { PublicPhoto } from '@/api/book.types'
+import type { Book, Expense, Id, Item, Leg, Money } from '@/api/types'
 import { dateRange, todayIn } from '@/lib/time'
 import { bookMembers, db, daySummary } from './db'
 import type { StoredShare } from './fixtures/sampleBook'
@@ -38,7 +39,26 @@ export function shareByToken(token: string): { book: Book; share: StoredShare } 
 
 const isStay = (i: Item) => i.type === 'stay'
 
-function publicItem(i: Item, showStay: boolean): PublicItem {
+/**
+ * A 配图 as the read-only link shows it, or null. Only attachments whose role
+ * is `photo` ever come out (never a receipt, voucher or anything in 待整理);
+ * a picture from elsewhere only with `include.external_photos`. Its file is
+ * served under the same token.
+ */
+function publicPhoto(book: Book, share: StoredShare, id: Id | null): PublicPhoto | null {
+  if (!id || !share.token) return null
+  const a = db.attachments.find((x) => x.id === id && x.book_id === book.id && x.role === 'photo')
+  if (!a?.photo) return null
+  if (a.photo.origin === 'external' && !share.include.external_photos) return null
+  return {
+    url: `/api/v1/public/books/${encodeURIComponent(share.token)}/photos/${a.id}`,
+    source_name: a.photo.source_name,
+    source_url: a.photo.source_url,
+    origin: a.photo.origin,
+  }
+}
+
+function publicItem(i: Item, showStay: boolean, photo: (id: Id | null) => PublicPhoto | null): PublicItem {
   const withheld = isStay(i) && !showStay
   return {
     id: i.id,
@@ -61,8 +81,8 @@ function publicItem(i: Item, showStay: boolean): PublicItem {
       : null,
     stay: i.stay ? { check_in_date: i.stay.check_in_date, check_out_date: i.stay.check_out_date } : null,
     withheld,
-    // ASSUMPTION: no picture store in the mock yet (milestone 4), so no item pictures.
-    photo: null,
+    // A withheld stay shows no picture either: it could give the place away.
+    photo: withheld ? null : photo(i.cover_photo_id),
   }
 }
 
@@ -88,8 +108,8 @@ function publicDay(book: Book, date: string, share: StoredShare): PublicDay {
     title: s.title,
     stay_title: share.include.stay_names ? s.stay_title : null,
     stay_withheld: !share.include.stay_names && s.stay_item_id !== null,
-    photo: null,
-    items: items.map((i) => publicItem(i, share.include.stay_names)),
+    photo: publicPhoto(book, share, s.photo_id),
+    items: items.map((i) => publicItem(i, share.include.stay_names, (id) => publicPhoto(book, share, id))),
     legs: db.legs.filter((l) => l.book_id === book.id && l.date === date).map(publicLeg),
     journals,
   }
@@ -154,10 +174,19 @@ export function buildPublicBook(book: Book, share: StoredShare): PublicBook {
       .filter((m) => m.status === 'active')
       .sort((a, b) => a.order - b.order)
       .map((m) => ({ id: m.id, name: m.name, color: m.color })),
-    cover_photo: null,
+    cover_photo: publicPhoto(book, share, book.cover_photo_id),
     days: dateRange(book.start_date, book.end_date).map((d) => publicDay(book, d, share)),
     pages: publicPages(book.id),
     spending: share.include.ledger ? spending(book) : null,
     tax_refunds: share.include.tax_refunds ? taxRefunds(book) : null,
   }
+}
+
+/** The ids of every picture this payload shows: the only ones `/public/books/{token}/photos/{id}` serves. */
+export function publicPhotoIds(payload: PublicBook): Set<string> {
+  const urls = [
+    payload.cover_photo?.url,
+    ...payload.days.flatMap((d) => [d.photo?.url, ...d.items.map((i) => i.photo?.url)]),
+  ]
+  return new Set(urls.filter((u): u is string => Boolean(u)).map((u) => u.slice(u.lastIndexOf('/') + 1)))
 }

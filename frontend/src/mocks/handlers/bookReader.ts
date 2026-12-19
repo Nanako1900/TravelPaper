@@ -2,7 +2,7 @@ import { HttpResponse, http } from 'msw'
 import type { DayJournal, ShareInclude, ShareSettings } from '@/api/book.types'
 import type { Book, Journal } from '@/api/types'
 import { bookMembers, bumped, commit, db, type OpRecord } from '../db'
-import { bookArchiveJson, bookMarkdown, zip } from '../exportBook'
+import { bookArchive, bookMarkdown } from '../exportBook'
 import type { StoredShare } from '../fixtures/sampleBook'
 import {
   api,
@@ -17,7 +17,7 @@ import {
   written,
 } from '../http'
 import { newId } from '../ids'
-import { buildPublicBook, shareByToken } from '../publicBook'
+import { buildPublicBook, publicPhotoIds, shareByToken } from '../publicBook'
 import { scenario } from '../scenario'
 import { pageHandlers } from './bookPages'
 
@@ -210,6 +210,19 @@ const publicHandlers = [
       headers: { 'X-Robots-Tag': 'noindex', 'Cache-Control': 'no-store' },
     })
   }),
+
+  // A picture of the read-only link: only one the payload shows today; anything else is 404.
+  http.get(api('/public/books/:token/photos/:photoId'), async ({ params }) => {
+    await latency()
+    const found = shareByToken(String(params.token))
+    if (!found) return apiError('not_found')
+    const id = String(params.photoId)
+    const stored = db.files.get(id)
+    if (!stored || !publicPhotoIds(buildPublicBook(found.book, found.share)).has(id)) return apiError('not_found')
+    return new HttpResponse(stored.bytes.slice().buffer, {
+      headers: { 'Content-Type': stored.mime, 'Cache-Control': 'no-store', 'X-Robots-Tag': 'noindex' },
+    })
+  }),
 ]
 
 const exportHandlers = [
@@ -230,7 +243,7 @@ const exportHandlers = [
       })
     }
     if (format === 'archive') {
-      const bytes = zip([{ name: 'book.json', text: bookArchiveJson(r.book) }])
+      const bytes = bookArchive(r.book)
       return new HttpResponse(bytes, {
         headers: {
           'Content-Type': 'application/zip',

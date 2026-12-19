@@ -2,11 +2,12 @@
  * GET /books/{id}/export for the mock: a Markdown file to read, or a zip with
  * the whole book as data (book.json) plus attachments/ (api.md 里程碑 5).
  * Both contain only what the viewer may see: someone else's personal expense
- * never goes in, nor anyone else's inbox.
+ * and its receipts never go in, nor anyone else's inbox.
  */
-import type { Book, Item } from '@/api/types'
+import type { Attachment, Book, Item } from '@/api/types'
 import { dateRange, formatDayLabel, formatItemTime } from '@/lib/time'
 import { bookMembers, daySummary, db } from './db'
+import { canSeeAttachment, viewAttachment } from './attachments'
 import { bookExpenses, canSee } from './ledger'
 
 const byDate = (bookId: string, date: string) =>
@@ -43,6 +44,23 @@ export function bookMarkdown(book: Book): string {
   return `${out.join('\n').trimEnd()}\n`
 }
 
+/** The attachments the viewer may see (my own 待整理 included, nobody else's). */
+export function exportedAttachments(book: Book): Attachment[] {
+  return db.attachments.filter((a) => a.book_id === book.id && canSeeAttachment(a, book.me)).map(viewAttachment)
+}
+
+/** Where an attachment's file sits in the zip: `attachments/<id>-<its name, without slashes>`. */
+export const archivePath = (a: Attachment) => `attachments/${a.id}-${a.filename.replace(/[/\\]/g, '_')}`
+
+/** book.json plus each attachment's bytes. */
+export function bookArchive(book: Book): Uint8Array {
+  const files = exportedAttachments(book).flatMap((a) => {
+    const stored = db.files.get(a.id)
+    return stored ? [{ name: archivePath(a), bytes: stored.bytes }] : []
+  })
+  return zip([{ name: 'book.json', text: bookArchiveJson(book) }, ...files])
+}
+
 /** Everything the viewer can see, as data. */
 export function bookArchiveJson(book: Book): string {
   const of = <T extends { book_id: string }>(list: T[]) => list.filter((x) => x.book_id === book.id)
@@ -60,7 +78,7 @@ export function bookArchiveJson(book: Book): string {
     transfers: of(db.transfers),
     pages: of(db.pages),
     journals: of(db.journals),
-    attachments: [],
+    attachments: exportedAttachments(book),
   }
   return JSON.stringify(data, null, 2)
 }
@@ -86,14 +104,14 @@ function header(size: number, fill: (v: DataView) => void): Uint8Array {
 }
 
 /** A zip with each file stored as-is. Enough for the mock; the real server streams one. */
-export function zip(files: { name: string; text: string }[]): Uint8Array {
+export function zip(files: ({ name: string; text: string } | { name: string; bytes: Uint8Array })[]): Uint8Array {
   const enc = new TextEncoder()
   const parts: Uint8Array[] = []
   const central: Uint8Array[] = []
   let offset = 0
   for (const f of files) {
     const name = enc.encode(f.name)
-    const data = enc.encode(f.text)
+    const data = 'bytes' in f ? f.bytes : enc.encode(f.text)
     const crc = crc32(data)
     const local = header(30, (v) => {
       v.setUint32(0, 0x04034b50, true)

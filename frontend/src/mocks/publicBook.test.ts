@@ -100,7 +100,8 @@ describe('GET /public/books/{token} (mock)', () => {
     // Pasted originals stay home; ledger rows and invite tokens never leave.
     expect(text).not.toContain('ORIGINAL-ONLY-0001')
     expect(text).not.toContain(SAMPLE.inviteToken)
-    expect(text).not.toContain(SAMPLE_BOOK.shareToken)
+    // The token the visitor already holds appears only inside the pictures' own addresses.
+    expect(text.replace(/\/api\/v1\/public\/books\/[^/"]+\/photos\//g, '')).not.toContain(SAMPLE_BOOK.shareToken)
     const unexpected = [...keysOf(body)].filter((k) => !ALLOWED.has(k))
     expect(unexpected).toEqual([])
     const book = body as PublicBook
