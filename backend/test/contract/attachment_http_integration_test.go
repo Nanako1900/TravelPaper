@@ -205,28 +205,36 @@ func TestB4HTTPCameraJPEGOrientationAndGPSRemoval(t *testing.T) {
 	wantProblem(t, s.call(t, a, "getAttachmentContent", book+"/"+key, "", 404), "not_found", nil)
 }
 
-// A solid red PDF page. Generate the cross-reference table from byte
+// A solid red PDF page, optionally followed by a blue one. Generate the table from byte
 // positions so every test exercises an actual well-formed document.
-func b4PDF() []byte {
+func b4PDF(twoPages bool) []byte {
 	const paint = "1 0 0 rg 0 0 160 20 re f\n"
+	const blue = "0 0 1 rg 0 0 160 20 re f\n"
 	var buf bytes.Buffer
 	buf.WriteString("%PDF-1.7\n")
 	var offsets []int
-	for i, body := range []string{
+	objects := []string{
 		"<< /Type /Catalog /Pages 2 0 R >>",
 		"<< /Type /Pages /Count 1 /Kids [3 0 R] >>",
 		"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 160 20] /Resources << >> /Contents 4 0 R >>",
 		fmt.Sprintf("<< /Length %d >>\nstream\n%sendstream", len(paint), paint),
-	} {
+	}
+	if twoPages {
+		objects[1] = "<< /Type /Pages /Count 2 /Kids [3 0 R 5 0 R] >>"
+		objects = append(objects,
+			"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 160 20] /Resources << >> /Contents 6 0 R >>",
+			fmt.Sprintf("<< /Length %d >>\nstream\n%sendstream", len(blue), blue))
+	}
+	for i, body := range objects {
 		offsets = append(offsets, buf.Len())
 		fmt.Fprintf(&buf, "%d 0 obj\n%s\nendobj\n", i+1, body)
 	}
 	start := buf.Len()
-	buf.WriteString("xref\n0 5\n0000000000 65535 f \n")
+	fmt.Fprintf(&buf, "xref\n0 %d\n0000000000 65535 f \n", len(objects)+1)
 	for _, off := range offsets {
 		fmt.Fprintf(&buf, "%010d 00000 n \n", off)
 	}
-	fmt.Fprintf(&buf, "trailer\n<< /Size 5 /Root 1 0 R >>\nstartxref\n%d\n%%%%EOF\n", start)
+	fmt.Fprintf(&buf, "trailer\n<< /Size %d /Root 1 0 R >>\nstartxref\n%d\n%%%%EOF\n", len(objects)+1, start)
 	return buf.Bytes()
 }
 
@@ -235,7 +243,7 @@ func TestB4HTTPBookingPDFAndThumbnail(t *testing.T) {
 	b, _ := itineraryPeer(t, s, a, book)
 	booking := s.call(t, a, "createBooking", book, itineraryBooking, 201)
 	target := b4Target("booking", textField(t, booking.body, "id"))
-	f := b4Form{filename: "星原.pdf", media: "application/pdf", file: b4PDF(), target: target}
+	f := b4Form{filename: "星原.pdf", media: "application/pdf", file: b4PDF(false), target: target}
 	added := f.send(t, s, a, "uploadAttachment", book, 201)
 	id := textField(t, added.body, "id")
 	path := book + "/" + id
@@ -301,32 +309,33 @@ func TestB4HTTPInvalidMediaAndMetadata(t *testing.T) {
 	wantFields(t, saved.body, object{"mime": "image/png"})
 }
 
+// Insert a private ancillary chunk before IEND, keeping the file valid
+// on both sides of the byte limit without allocating a huge image.
+func (f b4Form) padded(t *testing.T, n int) b4Form {
+	t.Helper()
+	img := f
+	start := len(f.file) - 12
+	length := n - len(f.file) - 12
+	if length < 0 || length > b4Maximum {
+		t.Fatal("invalid PNG padding length")
+		return b4Form{}
+	}
+	img.file = make([]byte, n)
+	copy(img.file, f.file[:start])
+	binary.BigEndian.PutUint32(img.file[start:], uint32(length))
+	copy(img.file[start+4:], "tpPa")
+	binary.BigEndian.PutUint32(img.file[n-16:], crc32.ChecksumIEEE(img.file[start+4:n-16]))
+	copy(img.file[n-12:], f.file[start:])
+	return img
+}
+
 func TestB4HTTPUploadByteLimits(t *testing.T) {
 	s, a, book, _ := newItinerary(t)
 	f := b4PNG(t)
-	// Insert a private ancillary chunk before IEND, keeping the file valid
-	// on both sides of the byte limit without allocating a huge image.
-	padded := func(n int) b4Form {
-		t.Helper()
-		img := f
-		start := len(f.file) - 12
-		length := n - len(f.file) - 12
-		if length < 0 || length > b4Maximum {
-			t.Fatal("invalid PNG padding length")
-			return b4Form{}
-		}
-		img.file = make([]byte, n)
-		copy(img.file, f.file[:start])
-		binary.BigEndian.PutUint32(img.file[start:], uint32(length))
-		copy(img.file[start+4:], "tpPa")
-		binary.BigEndian.PutUint32(img.file[n-16:], crc32.ChecksumIEEE(img.file[start+4:n-16]))
-		copy(img.file[n-12:], f.file[start:])
-		return img
-	}
 	tooLarge := object{"error": object{
 		"code": "payload_too_large", "message": "request body too large", "details": object{"fields": []any{"body"}},
 	}}
-	wantFields(t, padded(b4Maximum+1).send(t, s, a, "uploadAttachment", book, 413).body, tooLarge)
+	wantFields(t, f.padded(t, b4Maximum+1).send(t, s, a, "uploadAttachment", book, 413).body, tooLarge)
 	// A legal file followed by a chunked epilogue exceeds only the body limit.
 	r := f.request(t, s, a, "uploadAttachment", book)
 	tail := make([]byte, b4Maximum+(64<<10)+1-r.ContentLength)
@@ -336,7 +345,7 @@ func TestB4HTTPUploadByteLimits(t *testing.T) {
 	s.handler.ServeHTTP(w, r)
 	wantFields(t, s.check(t, "uploadAttachment", w, 413).body, tooLarge)
 	b4Objects(t, s, 0)
-	accepted := padded(b4Maximum).send(t, s, a, "uploadAttachment", book, 201)
+	accepted := f.padded(t, b4Maximum).send(t, s, a, "uploadAttachment", book, 201)
 	wantFields(t, accepted.body, object{"mime": "image/png", "size": len(f.file)})
 	wantFields(t, rowsOf(t, s.call(t, a, "listInbox", book, "", 200).body, "items", 1)[0], accepted.body)
 }
@@ -365,7 +374,7 @@ func TestB4HTTPPhotoRequiresImageTargetAndCompleteSource(t *testing.T) {
 	missing.target = nil
 	wantInvalid(t, missing.send(t, s, a, "addPhoto", book, 400), "target")
 	pdf := b4Photo(t, "book", book)
-	pdf.file, pdf.media, pdf.filename = b4PDF(), "application/pdf", "星原.pdf"
+	pdf.file, pdf.media, pdf.filename = b4PDF(false), "application/pdf", "星原.pdf"
 	wantInvalid(t, pdf.send(t, s, a, "addPhoto", book, 400), "file")
 	b4Objects(t, s, 0)
 	valid := b4Photo(t, "book", book)

@@ -97,8 +97,14 @@ func TestStrictActorAndOperationBoundaries(t *testing.T) {
 		change(&incomplete)
 		f.refused(t, incomplete, "get_rules", core.Data{"country": "jp"}, core.Unauthenticated)
 	}
-	for _, tool := range []string{"createItem", "patchBook", "applyChanges", "attach_file", "get_attachment", "add_photo", "list_inbox", "file_inbox_item", "remove_photo"} {
+	for _, tool := range []string{"createItem", "patchBook", "applyChanges", "uploadAttachment", "getAttachment", "addPhoto", "listInbox", "fileAttachment", "removePhoto"} {
 		f.refused(t, f.me, tool, nil, core.InvalidRequest)
+	}
+	for _, tool := range []string{"attach_file", "get_attachment", "add_photo", "list_inbox", "file_inbox_item", "remove_photo"} {
+		if tool != "list_inbox" {
+			f.refused(t, f.me, tool, nil, core.InvalidRequest)
+		}
+		f.refused(t, f.me, "apply_changes", ops(op(tool, f.examples()[tool])), core.InvalidRequest)
 	}
 	var nested any = addItem()
 	for range 33 {

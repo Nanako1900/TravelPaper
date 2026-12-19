@@ -26,11 +26,12 @@ func serveMCP(t *testing.T, g *testGrant, access *Access) (http.Handler, *bytes.
 	f := testkit.New()
 	g.actor.UserID = f.Actor.UserID
 	g.actor.Connection.BookIDs = []string{f.BookID}
-	h := Handler(f.Engine, access, "https://example.org")
+	h := Handler(f.Engine, access, "https://example.org", nil)
 	srv, err := server.New("", "", diagnostic.New(&logs, 0, "", ""), nil, func(r *server.Routes) {
-		for _, method := range []string{"GET", "POST", "DELETE"} {
+		for _, method := range []string{"GET", "DELETE"} {
 			r.HandleRaw(method, "/mcp", h, server.Limits{MaxBody: BodyLimit})
 		}
+		r.HandleRaw("POST", "/mcp", h, server.Limits{MaxBody: UploadBodyLimit, StreamBody: true})
 	})
 	if err != nil {
 		t.Fatal(err)

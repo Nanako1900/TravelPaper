@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Nanako1900/TravelPaper/backend/internal/attachments"
 	"github.com/Nanako1900/TravelPaper/backend/internal/book"
 	"github.com/Nanako1900/TravelPaper/backend/internal/bookings"
 	"github.com/Nanako1900/TravelPaper/backend/internal/books"
@@ -33,14 +34,16 @@ const (
 type trip struct {
 	*testkit.Fixture
 	me, peer core.Actor
+	files    attachments.Transfer
 }
 
 func newTrip() *trip {
 	f := testkit.New()
+	files := testFiles(f)
 	f.Now = time.Date(2026, 12, 28, 10, 0, 0, 0, time.UTC)
 	for _, register := range []func(*changes.Engine){
 		members.Register, books.Register, days.Register, itinerary.Register, legs.Register, bookings.Register,
-		expenses.Register, payments.Register, book.Register, history.Register,
+		expenses.Register, payments.Register, book.Register, history.Register, attachments.Register,
 	} {
 		register(f.Engine)
 	}
@@ -54,7 +57,7 @@ func newTrip() *trip {
 	peer := core.Actor{Via: core.MCP, UserID: core.NewID(), MemberID: core.NewID(), AIConnectionID: core.NewID(),
 		Connection: &core.Connection{BookIDs: []string{f.BookID}, Write: true, ClientName: "mock"}}
 	f.Seed("member", peer.MemberID, core.Data{"name": "小禾", "status": "active", "_user_id": peer.UserID, "order": 2, "color": 1})
-	return &trip{f, me, peer}
+	return &trip{f, me, peer, files}
 }
 
 func bookInput() core.Data {
@@ -75,7 +78,7 @@ func (f *trip) args(name string, d core.Data) core.Data {
 
 func (f *trip) call(t *testing.T, actor core.Actor, name string, args core.Data, status int) changes.Result {
 	t.Helper()
-	res, err := catalog.Call(t.Context(), f.Engine, actor, name, f.args(name, args))
+	res, err := catalog.Call(t.Context(), f.Engine, f.files, actor, name, f.args(name, args))
 	if err != nil || res.Status != status || res.Body == nil {
 		problem, _ := errors.AsType[*core.Error](err)
 		t.Fatalf("%s = %#v, %v (%#v), want %d", name, res, err, problem, status)
@@ -90,7 +93,7 @@ func (f *trip) call(t *testing.T, actor core.Actor, name string, args core.Data,
 			t.Fatalf("unattributed %s %#v", name, res)
 		}
 	}
-	return res
+	return res.Result
 }
 
 func (f *trip) ok(t *testing.T, name string, args core.Data, status int) core.Data {
@@ -125,9 +128,9 @@ func number(t *testing.T, d core.Data, key string, want int64) {
 func (f *trip) refused(t *testing.T, actor core.Actor, name string, args core.Data, want core.Code) core.Error {
 	t.Helper()
 	before := f.Image
-	res, err := catalog.Call(t.Context(), f.Engine, actor, name, f.args(name, args))
+	res, err := catalog.Call(t.Context(), f.Engine, f.files, actor, name, f.args(name, args))
 	problem, ok := errors.AsType[*core.Error](err)
-	if !ok || problem.Code != want || res != (changes.Result{}) || before != f.Image {
+	if !ok || problem.Code != want || res.Result != (changes.Result{}) || res.Pages != nil || before != f.Image {
 		t.Fatalf("%s = %#v, %v (%#v), want %s and no commit", name, res, err, problem, want)
 	}
 	return *problem
@@ -136,7 +139,7 @@ func (f *trip) refused(t *testing.T, actor core.Actor, name string, args core.Da
 var readTools = map[string]bool{
 	"get_rules": true, "list_books": true, "get_book": true, "get_day": true, "list_bookings": true, "list_expenses": true,
 	"get_balances": true, "list_tax_refunds": true, "list_pages": true, "get_page": true, "get_activity": true,
-	"search": true, "list_snapshots": true, "compare_versions": true,
+	"search": true, "list_snapshots": true, "compare_versions": true, "get_attachment": true, "list_inbox": true,
 }
 
 func (f *trip) examples() map[string]core.Data {
@@ -145,7 +148,10 @@ func (f *trip) examples() map[string]core.Data {
 		"list_books": {}, "get_book": {}, "get_day": {"date": first}, "get_balances": {}, "get_rules": {"country": "jp"},
 		"list_bookings": {}, "list_expenses": {}, "list_tax_refunds": {}, "list_pages": {}, "get_page": {"page_id": id},
 		"get_activity": {}, "search": {"query": "雾川"}, "list_snapshots": {}, "compare_versions": {"from": id},
-		"add_item": addItem(), "set_place": {"item_id": id, "version": 1, "name": "星原"},
+		"list_inbox": {}, "get_attachment": {"attachment_id": id}, "attach_file": fileInput(), "add_photo": photoInput(),
+		"file_inbox_item": {"attachment_id": id, "version": 1, "target": target("expense", id)},
+		"remove_photo":    {"attachment_id": id, "version": 1},
+		"add_item":        addItem(), "set_place": {"item_id": id, "version": 1, "name": "星原"},
 		"update_item": {"item_id": id, "version": 1, "note": "星原"}, "move_item": {"item_id": id, "version": 1, "date": second},
 		"remove_item": {"item_id": id, "version": 1}, "set_leg": {"date": first, "to_item_id": id, "mode": "walk"},
 		"set_day": {"date": first, "version": 0, "city": "雾川"}, "upsert_booking": {"title": "星原"},
@@ -168,7 +174,7 @@ func TestDiscoveryMatchesContractAndIsDetached(t *testing.T) {
 				t.Fatalf("bad tool %s", tool.Name)
 			}
 			switch tool.Name {
-			case "remove_item", "remove_expense", "undo_change", "restore_change", "apply_changes":
+			case "remove_item", "remove_expense", "remove_photo", "file_inbox_item", "undo_change", "restore_change", "apply_changes":
 				if !tool.Destructive {
 					t.Error("missing destructive hint", tool.Name)
 				}
