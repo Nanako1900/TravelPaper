@@ -1,6 +1,7 @@
-import { screen, waitFor, within } from '@testing-library/react'
+import { fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { describe, expect, it } from 'vitest'
 import { routes } from '@/app/paths'
+import { pngFile, useFetchUploads } from '@/features/attachments/testUtils'
 import { db } from '@/mocks/db'
 import { SAMPLE } from '@/mocks/fixtures/sampleTrip'
 import { formatDayLabel, formatMonthDay } from '@/lib/time'
@@ -67,10 +68,36 @@ describe('今天 — the phase follows the date at the destination', () => {
     expect(within(sheet).getByLabelText('日期')).toHaveValue(tripDay(1))
     await user.keyboard('{Escape}')
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+  })
 
-    // 拍一张 opens the same sheet until the photo inbox exists.
-    await user.click(within(actions() as HTMLElement).getByRole('button', { name: '拍一张' }))
-    expect(await screen.findByRole('dialog', { name: '记一笔' })).toBeInTheDocument()
+  describe('拍一张 puts the picture into my 待整理', () => {
+    useFetchUploads()
+
+    it('uploads without a target, shows a 撤回 toast and counts it on the inbox card', async () => {
+      setToday(tripDay(0), '16:00')
+      const before = db.attachments.length
+      const { user } = renderApp(path)
+      await screen.findByRole('heading', { level: 1, name: '今天在雾川' })
+      await user.upload(within(actions() as HTMLElement).getByLabelText('拍一张'), pngFile('路边.png'))
+      expect(await screen.findByText('放进待整理了')).toBeInTheDocument()
+      const added = db.attachments.slice(before)
+      expect(added).toHaveLength(1)
+      expect(added[0]).toMatchObject({ role: 'inbox', target: null, uploaded_by_member_id: SAMPLE.members.me })
+      expect(screen.queryByRole('dialog', { name: '记一笔' })).not.toBeInTheDocument()
+    })
+
+    it('refuses a file that is not a picture and says why, next to the buttons', async () => {
+      setToday(tripDay(0), '16:00')
+      const before = db.attachments.length
+      const { user } = renderApp(path)
+      await screen.findByRole('heading', { level: 1, name: '今天在雾川' })
+      const input = within(actions() as HTMLElement).getByLabelText('拍一张')
+      fireEvent.change(input, { target: { files: [new File(['x'], '说明.txt', { type: 'text/plain' })] } })
+      expect(await screen.findByRole('alert')).toHaveTextContent('说明.txt 不是图片或 PDF，传不了。')
+      await user.click(screen.getByRole('button', { name: '不传 说明.txt 了' }))
+      await waitFor(() => expect(screen.queryByRole('alert')).not.toBeInTheDocument())
+      expect(db.attachments).toHaveLength(before)
+    })
   })
 
   it('says when the day is done', async () => {
