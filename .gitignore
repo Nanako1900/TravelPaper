@@ -4,6 +4,7 @@
 .env
 .env.*
 !.env.example
+!backend/.env.example
 *.log
 
 # 前端
@@ -16,4 +17,5 @@ test-results/
 # 后端
 /backend/bin/
 /backend/tmp/
+/backend/coverage.out
 /data/

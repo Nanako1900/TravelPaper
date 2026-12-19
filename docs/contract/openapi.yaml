@@ -1,0 +1,1492 @@
+openapi: 3.1.0
+info:
+  title: TravelPaper API
+  version: 0.1.0
+  description: TravelPaper 旅书 HTTP API。示例均为虚构的“示例之旅”。
+servers:
+  - url: /
+# Operations opt in to cookie authentication explicitly.
+security: []
+tags:
+  - { name: health, description: 进程和数据库状态 }
+  - { name: auth, description: 登录和会话 }
+  - { name: me, description: 当前账号和提醒 }
+  - { name: books, description: 旅书 }
+  - { name: members, description: 同行人和邀请 }
+  - { name: itinerary, description: 行程、路段和预订 }
+  - { name: changes, description: 改动组和回收站 }
+  - { name: ledger, description: 账本（后续里程碑） }
+  - { name: history, description: AI 连接和历史（后续里程碑） }
+  - { name: attachments, description: 附件和配图（后续里程碑） }
+  - { name: pages, description: 页面和分享（后续里程碑） }
+paths:
+  /api/v1/healthz:
+    get:
+      tags: [health]
+      summary: 进程健康检查
+      operationId: healthz
+      responses:
+        '200':
+          description: 进程存活
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Health' }
+              example: { status: ok }
+  /api/v1/readyz:
+    get:
+      tags: [health]
+      summary: 数据库就绪检查
+      operationId: readyz
+      responses:
+        '200':
+          description: 数据库可连接
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Health' }
+              example: { status: ready }
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+  /api/v1/auth/login:
+    get:
+      tags: [auth]
+      summary: 跳转到 Nanako 登录
+      operationId: authLogin
+      parameters:
+        - name: return_to
+          in: query
+          required: false
+          schema: { type: string, format: uri-reference, maxLength: 2048 }
+      responses:
+        '302': { description: 重定向到身份提供方 }
+        '400': { $ref: '#/components/responses/InvalidRequest' }
+  /api/v1/auth/callback:
+    get:
+      tags: [auth]
+      summary: 处理 Nanako 登录回调
+      operationId: authCallback
+      parameters:
+        - { name: code, in: query, required: true, schema: { type: string, minLength: 1, maxLength: 4096 } }
+        - { name: state, in: query, required: true, schema: { type: string, minLength: 1, maxLength: 512 } }
+      responses:
+        '302': { description: 登录成功后重定向 }
+        '400': { $ref: '#/components/responses/InvalidRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+  /api/v1/auth/logout:
+    post:
+      tags: [auth]
+      summary: 退出登录
+      operationId: logout
+      security: [{ cookieAuth: [] }]
+      parameters: [{ $ref: '#/components/parameters/CSRF' }]
+      responses:
+        '204': { description: 已退出 }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+  /api/v1/auth/dev-login:
+    post:
+      tags: [auth]
+      summary: 开发模式假登录
+      description: 仅 AUTH_MODE=dev 可用，生产环境禁用。
+      operationId: devLogin
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [display_name]
+              properties:
+                display_name: { type: string, minLength: 1, maxLength: 80 }
+            example: { display_name: 示例旅伴 }
+      responses:
+        '200':
+          description: 登录成功
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/User' }
+              example: { id: 018f4d5e-7b22-7a34-8f45-123456789abc, display_name: 示例旅伴, avatar_url: null }
+        '400': { $ref: '#/components/responses/InvalidRequest' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+  /api/v1/me:
+    get:
+      tags: [me]
+      summary: 获取当前账号
+      operationId: getMe
+      security: [{ cookieAuth: [] }]
+      responses:
+        '200':
+          description: 当前账号和 CSRF 令牌
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [user, csrf_token]
+                properties:
+                  user: { $ref: '#/components/schemas/User' }
+                  csrf_token: { type: string, minLength: 32, maxLength: 256, readOnly: true }
+              example:
+                user: { id: 018f4d5e-7b22-7a34-8f45-123456789abc, display_name: 示例旅伴, avatar_url: null }
+                csrf_token: 0123456789abcdef0123456789abcdef
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+  /api/v1/me/attention:
+    get:
+      tags: [me]
+      summary: 获取与当前账号有关的提醒
+      operationId: listAttention
+      security: [{ cookieAuth: [] }]
+      parameters: [{ $ref: '#/components/parameters/Cursor' }, { $ref: '#/components/parameters/Limit' }]
+      responses:
+        '200':
+          description: 提醒列表
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AttentionList' }
+              example: { items: [{ id: 018f4d5e-7b22-7a34-8f45-123456789abd, kind: booking_due, title: 示例之旅的预订即将到期, target: /books/018f4d5e-7b22-7a34-8f45-123456789abe/bookings }], next_cursor: null }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+  /api/v1/books:
+    get:
+      tags: [books]
+      summary: 列出我的旅书
+      operationId: listBooks
+      security: [{ cookieAuth: [] }]
+      parameters: [{ $ref: '#/components/parameters/Cursor' }, { $ref: '#/components/parameters/Limit' }]
+      responses:
+        '200':
+          description: 旅书列表
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/BookList' }
+              example: { items: [], next_cursor: null }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+    post:
+      tags: [books]
+      summary: 开一本旅书
+      operationId: createBook
+      security: [{ cookieAuth: [] }]
+      parameters: [{ $ref: '#/components/parameters/CSRF' }, { $ref: '#/components/parameters/ChangeSet' }, { $ref: '#/components/parameters/IdempotencyKey' }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [title, start_date, end_date, timezone, local_currency, settle_currency]
+              properties:
+                title: { type: string, minLength: 1, maxLength: 80 }
+                start_date: { $ref: '#/components/schemas/Date' }
+                end_date: { $ref: '#/components/schemas/Date' }
+                timezone: { type: string, minLength: 1, maxLength: 64, example: Asia/Tokyo }
+                local_currency: { $ref: '#/components/schemas/Currency' }
+                settle_currency: { $ref: '#/components/schemas/Currency' }
+                member_names:
+                  type: array
+                  maxItems: 50
+                  items: { type: string, minLength: 1, maxLength: 20 }
+            example: { title: 示例之旅, start_date: '2026-10-01', end_date: '2026-10-07', timezone: Asia/Tokyo, local_currency: JPY, settle_currency: JPY, member_names: [示例旅伴, 另一位旅伴] }
+      responses:
+        '201':
+          description: 已创建
+          headers: { X-Change-Set: { $ref: '#/components/headers/ChangeSet' } }
+          content: { application/json: { schema: { $ref: '#/components/schemas/Book' }, examples: { default: { $ref: '#/components/examples/BookExample' } } } }
+        '400': { $ref: '#/components/responses/InvalidRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+  /api/v1/books/{book_id}:
+    parameters: [{ $ref: '#/components/parameters/BookID' }]
+    get:
+      tags: [books]
+      summary: 获取旅书概览
+      operationId: getBook
+      security: [{ cookieAuth: [] }]
+      responses:
+        '200': { description: 旅书概览, content: { application/json: { schema: { $ref: '#/components/schemas/BookOverview' }, examples: { default: { $ref: '#/components/examples/BookOverviewExample' } } } } }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    patch:
+      tags: [books]
+      summary: 修改旅书基本信息
+      operationId: updateBook
+      security: [{ cookieAuth: [] }]
+      parameters: [{ $ref: '#/components/parameters/CSRF' }, { $ref: '#/components/parameters/IfMatch' }, { $ref: '#/components/parameters/ChangeSet' }]
+      requestBody:
+        required: true
+        content:
+          application/merge-patch+json:
+            schema:
+              type: object
+              properties:
+                title: { type: [string, 'null'], minLength: 1, maxLength: 80 }
+                start_date: { type: [string, 'null'], format: date }
+                end_date: { type: [string, 'null'], format: date }
+                timezone: { type: [string, 'null'], maxLength: 64 }
+                local_currency: { type: [string, 'null'], pattern: '^[A-Z]{3}$' }
+                settle_currency: { type: [string, 'null'], pattern: '^[A-Z]{3}$' }
+            example: { title: 示例之旅（更新） }
+      responses:
+        '200': { description: 已修改, headers: { X-Change-Set: { $ref: '#/components/headers/ChangeSet' } }, content: { application/json: { schema: { $ref: '#/components/schemas/Book' }, examples: { default: { $ref: '#/components/examples/BookExample' } } } } }
+        '400': { $ref: '#/components/responses/InvalidRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/VersionConflict' }
+        '422': { $ref: '#/components/responses/RuleViolation' }
+  /api/v1/books/{book_id}/archive:
+    post:
+      tags: [books]
+      summary: 归档旅书
+      operationId: archiveBook
+      security: [{ cookieAuth: [] }]
+      parameters: [{ $ref: '#/components/parameters/BookID' }, { $ref: '#/components/parameters/CSRF' }, { $ref: '#/components/parameters/ChangeSet' }]
+      responses:
+        '200': { description: 已归档, headers: { X-Change-Set: { $ref: '#/components/headers/ChangeSet' } }, content: { application/json: { schema: { $ref: '#/components/schemas/Book' }, examples: { default: { $ref: '#/components/examples/BookExample' } } } } }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/VersionConflict' }
+  /api/v1/books/{book_id}/unarchive:
+    post:
+      tags: [books]
+      summary: 取消旅书归档
+      operationId: unarchiveBook
+      security: [{ cookieAuth: [] }]
+      parameters: [{ $ref: '#/components/parameters/BookID' }, { $ref: '#/components/parameters/CSRF' }, { $ref: '#/components/parameters/ChangeSet' }]
+      responses:
+        '200': { description: 已取消归档, headers: { X-Change-Set: { $ref: '#/components/headers/ChangeSet' } }, content: { application/json: { schema: { $ref: '#/components/schemas/Book' }, examples: { default: { $ref: '#/components/examples/BookExample' } } } } }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /api/v1/books/{book_id}/deletion:
+    parameters: [{ $ref: '#/components/parameters/BookID' }]
+    post:
+      tags: [books]
+      summary: 发起或批准删除旅书
+      operationId: requestBookDeletion
+      security: [{ cookieAuth: [] }]
+      parameters: [{ $ref: '#/components/parameters/CSRF' }, { $ref: '#/components/parameters/ChangeSet' }]
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema: { type: object, properties: { approve: { type: boolean, default: false } } }
+            example: { approve: false }
+      responses:
+        '202': { description: 等待另一位同行人批准, headers: { X-Change-Set: { $ref: '#/components/headers/ChangeSet' } }, content: { application/json: { schema: { $ref: '#/components/schemas/DeletionRequest' } } } }
+        '200': { description: 已批准并标记删除, headers: { X-Change-Set: { $ref: '#/components/headers/ChangeSet' } }, content: { application/json: { schema: { $ref: '#/components/schemas/DeletionRequest' } } } }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/SecondApproval' }
+    delete:
+      tags: [books]
+      summary: 撤销删除请求或恢复旅书
+      operationId: cancelOrRestoreBookDeletion
+      security: [{ cookieAuth: [] }]
+      parameters: [{ $ref: '#/components/parameters/CSRF' }, { $ref: '#/components/parameters/IfMatch' }, { $ref: '#/components/parameters/ChangeSet' }]
+      responses:
+        '200': { description: 已恢复或撤销, headers: { X-Change-Set: { $ref: '#/components/headers/ChangeSet' } }, content: { application/json: { schema: { $ref: '#/components/schemas/Book' } } } }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/RuleViolation' }
+  /api/v1/books/{book_id}/deletion/approve:
+    post:
+      tags: [books]
+      summary: 批准删除旅书
+      operationId: approveBookDeletion
+      security: [{ cookieAuth: [] }]
+      parameters: [{ $ref: '#/components/parameters/BookID' }, { $ref: '#/components/parameters/CSRF' }, { $ref: '#/components/parameters/ChangeSet' }]
+      responses:
+        '200': { description: 已批准并标记删除, headers: { X-Change-Set: { $ref: '#/components/headers/ChangeSet' } }, content: { application/json: { schema: { $ref: '#/components/schemas/DeletionRequest' }, example: { status: approved, requested_by_member_id: 018f4d5e-7b22-7a34-8f45-123456789abd, requested_at: '2026-01-01T00:00:00Z' } } } }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/SecondApproval' }
+  /api/v1/books/{book_id}/members:
+    parameters: [{ $ref: '#/components/parameters/BookID' }]
+    get:
+      tags: [members]
+      summary: 列出同行人
+      operationId: listMembers
+      security: [{ cookieAuth: [] }]
+      responses:
+        '200': { description: 同行人, content: { application/json: { schema: { $ref: '#/components/schemas/MemberList' }, examples: { default: { value: { items: [{ id: 018f4d5e-7b22-7a34-8f45-123456789abd, book_id: 018f4d5e-7b22-7a34-8f45-123456789abe, name: 示例旅伴, claimed: true, status: active, color: 1, avatar_url: null, order: 1, version: 1, created_at: '2026-09-01T00:00:00Z', updated_at: '2026-09-01T00:00:00Z' }], next_cursor: null } } } } } }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    post:
+      tags: [members]
+      summary: 添加同行人名字
+      operationId: createMember
+      security: [{ cookieAuth: [] }]
+      parameters: [{ $ref: '#/components/parameters/CSRF' }, { $ref: '#/components/parameters/ChangeSet' }, { $ref: '#/components/parameters/IdempotencyKey' }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [name], properties: { name: { type: string, minLength: 1, maxLength: 20 } } }
+            example: { name: 另一位旅伴 }
+      responses:
+        '201': { description: 已添加, headers: { X-Change-Set: { $ref: '#/components/headers/ChangeSet' } }, content: { application/json: { schema: { $ref: '#/components/schemas/Member' }, examples: { default: { $ref: '#/components/examples/MemberExample' } } } } }
+        '400': { $ref: '#/components/responses/InvalidRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/BookArchived' }
+  /api/v1/books/{book_id}/members/{member_id}:
+    parameters: [{ $ref: '#/components/parameters/BookID' }, { $ref: '#/components/parameters/MemberID' }]
+    patch:
+      tags: [members]
+      summary: 修改同行人显示名字
+      operationId: updateMember
+      security: [{ cookieAuth: [] }]
+      parameters: [{ $ref: '#/components/parameters/CSRF' }, { $ref: '#/components/parameters/IfMatch' }, { $ref: '#/components/parameters/ChangeSet' }]
+      requestBody:
+        required: true
+        content:
+          application/merge-patch+json:
+            schema: { type: object, properties: { name: { type: [string, 'null'], minLength: 1, maxLength: 20 } } }
+            example: { name: 示例旅伴 }
+      responses:
+        '200': { description: 已修改, headers: { X-Change-Set: { $ref: '#/components/headers/ChangeSet' } }, content: { application/json: { schema: { $ref: '#/components/schemas/Member' }, examples: { default: { $ref: '#/components/examples/MemberExample' } } } } }
+        '400': { $ref: '#/components/responses/InvalidRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/VersionConflict' }
+    delete:
+      tags: [members]
+      summary: 删除同行人
+      operationId: removeMember
+      security: [{ cookieAuth: [] }]
+      parameters: [{ $ref: '#/components/parameters/CSRF' }, { $ref: '#/components/parameters/IfMatch' }, { $ref: '#/components/parameters/ChangeSet' }]
+      responses:
+        '204': { description: 已移除, headers: { X-Change-Set: { $ref: '#/components/headers/ChangeSet' } } }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/SecondApproval' }
+  /api/v1/books/{book_id}/members/{member_id}/unclaim:
+    post:
+      tags: [members]
+      summary: 解除自己的同行人认领
+      operationId: unclaimMember
+      security: [{ cookieAuth: [] }]
+      parameters: [{ $ref: '#/components/parameters/BookID' }, { $ref: '#/components/parameters/MemberID' }, { $ref: '#/components/parameters/CSRF' }, { $ref: '#/components/parameters/ChangeSet' }]
+      responses:
+        '200': { description: 已解除认领, headers: { X-Change-Set: { $ref: '#/components/headers/ChangeSet' } }, content: { application/json: { schema: { $ref: '#/components/schemas/Member' } } } }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '422': { $ref: '#/components/responses/RuleViolation' }
+  /api/v1/books/{book_id}/members/me/leave:
+    post:
+      tags: [members]
+      summary: 自己退出旅书
+      operationId: leaveBook
+      security: [{ cookieAuth: [] }]
+      parameters: [{ $ref: '#/components/parameters/BookID' }, { $ref: '#/components/parameters/CSRF' }, { $ref: '#/components/parameters/ChangeSet' }]
+      responses:
+        '200': { description: 已退出, headers: { X-Change-Set: { $ref: '#/components/headers/ChangeSet' } }, content: { application/json: { schema: { $ref: '#/components/schemas/Member' } } } }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /api/v1/books/{book_id}/members/{member_id}/removal:
+    post:
+      tags: [members]
+      summary: 发起或批准移除同行人
+      operationId: requestMemberRemoval
+      security: [{ cookieAuth: [] }]
+      parameters: [{ $ref: '#/components/parameters/BookID' }, { $ref: '#/components/parameters/MemberID' }, { $ref: '#/components/parameters/CSRF' }, { $ref: '#/components/parameters/ChangeSet' }]
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema: { type: object, properties: { approve: { type: boolean, default: false } } }
+      responses:
+        '202': { description: 等待另一位同行人批准, headers: { X-Change-Set: { $ref: '#/components/headers/ChangeSet' } }, content: { application/json: { schema: { $ref: '#/components/schemas/ApprovalRequest' } } } }
+        '200': { description: 已批准移除, headers: { X-Change-Set: { $ref: '#/components/headers/ChangeSet' } }, content: { application/json: { schema: { $ref: '#/components/schemas/Member' } } } }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/SecondApproval' }
+  /api/v1/books/{book_id}/members/{member_id}/removal/approve:
+    post:
+      tags: [members]
+      summary: 批准移除同行人
+      operationId: approveMemberRemoval
+      security: [{ cookieAuth: [] }]
+      parameters: [{ $ref: '#/components/parameters/BookID' }, { $ref: '#/components/parameters/MemberID' }, { $ref: '#/components/parameters/CSRF' }, { $ref: '#/components/parameters/ChangeSet' }]
+      responses:
+        '200': { description: 已批准移除, headers: { X-Change-Set: { $ref: '#/components/headers/ChangeSet' } }, content: { application/json: { schema: { $ref: '#/components/schemas/Member' }, examples: { default: { $ref: '#/components/examples/MemberExample' } } } } }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/SecondApproval' }
+  /api/v1/books/{book_id}/invite:
+    parameters: [{ $ref: '#/components/parameters/BookID' }]
+    get:
+      tags: [members]
+      summary: 查看邀请链接状态
+      operationId: getInvite
+      security: [{ cookieAuth: [] }]
+      responses:
+        '200': { description: 邀请状态, content: { application/json: { schema: { $ref: '#/components/schemas/Invite' }, example: { enabled: true, url: "https://travelpaper.example/invites/example-token", expires_at: null } } } }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    put:
+      tags: [members]
+      summary: 打开、关闭或更新邀请链接
+      operationId: updateInvite
+      security: [{ cookieAuth: [] }]
+      parameters: [{ $ref: '#/components/parameters/CSRF' }, { $ref: '#/components/parameters/ChangeSet' }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [enabled]
+              properties:
+                enabled: { type: boolean }
+                regenerate: { type: boolean, default: false }
+                expires_at: { type: [string, 'null'], format: date-time }
+            example: { enabled: true, regenerate: false, expires_at: null }
+      responses:
+        '200': { description: 邀请状态, headers: { X-Change-Set: { $ref: '#/components/headers/ChangeSet' } }, content: { application/json: { schema: { $ref: '#/components/schemas/Invite' } } } }
+        '400': { $ref: '#/components/responses/InvalidRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/HumanOnly' }
+  /api/v1/invites/{token}:
+    get:
+      tags: [members]
+      summary: 查看邀请封面
+      operationId: getInvitePreview
+      parameters: [{ $ref: '#/components/parameters/InviteToken' }]
+      responses:
+        '200': { description: 邀请封面, content: { application/json: { schema: { $ref: '#/components/schemas/InvitePreview' }, example: { title: 示例之旅, start_date: '2026-10-01', end_date: '2026-10-07', inviter_name: 示例旅伴, unclaimed_members: [另一位旅伴] } } } }
+        '404': { $ref: '#/components/responses/NotFound' }
+    post:
+      tags: [members]
+      summary: 接受邀请并认领同行人
+      operationId: acceptInvite
+      security: [{ cookieAuth: [] }]
+      parameters: [{ $ref: '#/components/parameters/InviteToken' }, { $ref: '#/components/parameters/CSRF' }, { $ref: '#/components/parameters/IdempotencyKey' }]
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema: { type: object, properties: { member_id: { type: [string, 'null'], format: uuid }, name: { type: [string, 'null'], minLength: 1, maxLength: 20 } } }
+            example: { member_id: 018f4d5e-7b22-7a34-8f45-123456789abf }
+      responses:
+        '200': { description: 已加入, headers: { X-Change-Set: { $ref: '#/components/headers/ChangeSet' } }, content: { application/json: { schema: { $ref: '#/components/schemas/Member' } } } }
+        '400': { $ref: '#/components/responses/InvalidRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/RuleViolation' }
+  /api/v1/books/{book_id}/days:
+    get:
+      tags: [itinerary]
+      summary: 列出每天摘要
+      operationId: listDays
+      security: [{ cookieAuth: [] }]
+      parameters: [{ $ref: '#/components/parameters/BookID' }]
+      responses:
+        '200': { description: 每天摘要, content: { application/json: { schema: { $ref: '#/components/schemas/DayList' }, examples: { default: { value: { items: [{ date: '2026-10-01', city: 京都, title: 示例之旅第一天, stay_item_id: null, drift: 0, photo_id: null }], next_cursor: null } } } } } }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /api/v1/books/{book_id}/days/{date}:
+    parameters: [{ $ref: '#/components/parameters/BookID' }, { $ref: '#/components/parameters/DatePath' }]
+    get:
+      tags: [itinerary]
+      summary: 获取一天的行程
+      operationId: getDay
+      security: [{ cookieAuth: [] }]
+      responses:
+        '200': { description: 一天的全部日程, content: { application/json: { schema: { $ref: '#/components/schemas/DayDetail' }, example: { date: '2026-10-01', city: 京都, title: 初到京都, stay_item_id: null, drift: 0, photo_id: null, items: [], legs: [], attentions: [] } } } }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    patch:
+      tags: [itinerary]
+      summary: 修改一天的城市、标题或配图
+      operationId: updateDay
+      security: [{ cookieAuth: [] }]
+      parameters: [{ $ref: '#/components/parameters/CSRF' }, { $ref: '#/components/parameters/IfMatch' }, { $ref: '#/components/parameters/ChangeSet' }]
+      requestBody:
+        required: true
+        content:
+          application/merge-patch+json:
+            schema: { type: object, properties: { city: { type: [string, 'null'], maxLength: 100 }, title: { type: [string, 'null'], maxLength: 80 }, photo_id: { type: [string, 'null'], format: uuid } } }
+            example: { city: 京都, title: 初到京都 }
+      responses:
+        '200': { description: 已修改, headers: { X-Change-Set: { $ref: '#/components/headers/ChangeSet' } }, content: { application/json: { schema: { $ref: '#/components/schemas/Day' } } } }
+        '400': { $ref: '#/components/responses/InvalidRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/VersionConflict' }
+  /api/v1/books/{book_id}/items:
+    get:
+      tags: [itinerary]
+      summary: 列出旅书日程项
+      operationId: listItems
+      security: [{ cookieAuth: [] }]
+      parameters: [{ $ref: '#/components/parameters/BookID' }, { name: date, in: query, required: false, schema: { $ref: '#/components/schemas/Date' } }, { $ref: '#/components/parameters/Cursor' }, { $ref: '#/components/parameters/Limit' }]
+      responses:
+        '200': { description: 日程项列表, content: { application/json: { schema: { $ref: '#/components/schemas/ItemList' }, example: { items: [], next_cursor: null } } } }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    post:
+      tags: [itinerary]
+      summary: 添加日程项
+      operationId: createItem
+      security: [{ cookieAuth: [] }]
+      parameters: [{ $ref: '#/components/parameters/BookID' }, { $ref: '#/components/parameters/CSRF' }, { $ref: '#/components/parameters/ChangeSet' }, { $ref: '#/components/parameters/IdempotencyKey' }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ItemInput' }
+            example: { date: '2026-10-01', title: 清水寺, type: sight, time: { kind: exact, start: '09:00' }, participant_ids: [], needs_booking: false }
+      responses:
+        '201': { description: 已添加, headers: { X-Change-Set: { $ref: '#/components/headers/ChangeSet' } }, content: { application/json: { schema: { $ref: '#/components/schemas/Item' } } } }
+        '400': { $ref: '#/components/responses/InvalidRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/BookArchived' }
+  /api/v1/books/{book_id}/items/{item_id}:
+    parameters: [{ $ref: '#/components/parameters/BookID' }, { $ref: '#/components/parameters/ItemID' }]
+    get:
+      tags: [itinerary]
+      summary: 获取日程项
+      operationId: getItem
+      security: [{ cookieAuth: [] }]
+      responses:
+        '200': { description: 日程项, content: { application/json: { schema: { $ref: '#/components/schemas/Item' } } } }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    patch:
+      tags: [itinerary]
+      summary: 修改日程项
+      operationId: updateItem
+      security: [{ cookieAuth: [] }]
+      parameters: [{ $ref: '#/components/parameters/CSRF' }, { $ref: '#/components/parameters/IfMatch' }, { $ref: '#/components/parameters/ChangeSet' }]
+      requestBody:
+        required: true
+        content: { application/merge-patch+json: { schema: { $ref: '#/components/schemas/ItemPatch' }, example: { note: 早点出发 } } }
+      responses:
+        '200': { description: 已修改, headers: { X-Change-Set: { $ref: '#/components/headers/ChangeSet' } }, content: { application/json: { schema: { $ref: '#/components/schemas/Item' } } } }
+        '400': { $ref: '#/components/responses/InvalidRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/VersionConflict' }
+    delete:
+      tags: [itinerary]
+      summary: 删除日程项
+      operationId: deleteItem
+      security: [{ cookieAuth: [] }]
+      parameters: [{ $ref: '#/components/parameters/CSRF' }, { $ref: '#/components/parameters/IfMatch' }, { $ref: '#/components/parameters/ChangeSet' }]
+      responses:
+        '204': { description: 已移入回收站, headers: { X-Change-Set: { $ref: '#/components/headers/ChangeSet' } } }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/VersionConflict' }
+  /api/v1/books/{book_id}/items/{item_id}/move:
+    post:
+      tags: [itinerary]
+      summary: 移动日程项
+      operationId: moveItem
+      security: [{ cookieAuth: [] }]
+      parameters: [{ $ref: '#/components/parameters/BookID' }, { $ref: '#/components/parameters/ItemID' }, { $ref: '#/components/parameters/CSRF' }, { $ref: '#/components/parameters/IfMatch' }, { $ref: '#/components/parameters/ChangeSet' }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [date]
+              properties:
+                date: { $ref: '#/components/schemas/Date' }
+                after_item_id: { type: [string, 'null'], format: uuid }
+            example: { date: '2026-10-02', after_item_id: null }
+      responses:
+        '200': { description: 已移动, headers: { X-Change-Set: { $ref: '#/components/headers/ChangeSet' } }, content: { application/json: { schema: { $ref: '#/components/schemas/Item' } } } }
+        '400': { $ref: '#/components/responses/InvalidRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/VersionConflict' }
+  /api/v1/books/{book_id}/legs:
+    put:
+      tags: [itinerary]
+      summary: 新增或修改两项之间的路段
+      operationId: upsertLeg
+      security: [{ cookieAuth: [] }]
+      parameters: [{ $ref: '#/components/parameters/BookID' }, { $ref: '#/components/parameters/CSRF' }, { $ref: '#/components/parameters/ChangeSet' }, { $ref: '#/components/parameters/IdempotencyKey' }]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: '#/components/schemas/LegInput' }, example: { date: '2026-10-01', from_item_id: null, to_item_id: null, mode: subway, minutes: 35 } } }
+      responses:
+        '200': { description: 已写入路段, headers: { X-Change-Set: { $ref: '#/components/headers/ChangeSet' } }, content: { application/json: { schema: { $ref: '#/components/schemas/Leg' } } } }
+        '400': { $ref: '#/components/responses/InvalidRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/VersionConflict' }
+  /api/v1/books/{book_id}/legs/{leg_id}:
+    parameters: [{ $ref: '#/components/parameters/BookID' }, { $ref: '#/components/parameters/LegID' }]
+    patch:
+      tags: [itinerary]
+      summary: 修改路段
+      operationId: updateLeg
+      security: [{ cookieAuth: [] }]
+      parameters: [{ $ref: '#/components/parameters/CSRF' }, { $ref: '#/components/parameters/IfMatch' }, { $ref: '#/components/parameters/ChangeSet' }]
+      requestBody:
+        required: true
+        content: { application/merge-patch+json: { schema: { $ref: '#/components/schemas/LegPatch' }, example: { minutes: 40 } } }
+      responses:
+        '200': { description: 已修改, headers: { X-Change-Set: { $ref: '#/components/headers/ChangeSet' } }, content: { application/json: { schema: { $ref: '#/components/schemas/Leg' } } } }
+        '400': { $ref: '#/components/responses/InvalidRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/VersionConflict' }
+    delete:
+      tags: [itinerary]
+      summary: 删除路段
+      operationId: deleteLeg
+      security: [{ cookieAuth: [] }]
+      parameters: [{ $ref: '#/components/parameters/CSRF' }, { $ref: '#/components/parameters/IfMatch' }, { $ref: '#/components/parameters/ChangeSet' }]
+      responses:
+        '204': { description: 已移入回收站, headers: { X-Change-Set: { $ref: '#/components/headers/ChangeSet' } } }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/VersionConflict' }
+  /api/v1/books/{book_id}/bookings:
+    get:
+      tags: [itinerary]
+      summary: 列出预订项
+      operationId: listBookings
+      security: [{ cookieAuth: [] }]
+      parameters: [{ $ref: '#/components/parameters/BookID' }, { name: status, in: query, required: false, schema: { type: string, enum: [todo, booked, dropped] } }, { $ref: '#/components/parameters/Cursor' }, { $ref: '#/components/parameters/Limit' }]
+      responses:
+        '200': { description: 预订清单, content: { application/json: { schema: { $ref: '#/components/schemas/BookingList' }, example: { items: [], next_cursor: null } } } }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    post:
+      tags: [itinerary]
+      summary: 添加预订项
+      operationId: createBooking
+      security: [{ cookieAuth: [] }]
+      parameters: [{ $ref: '#/components/parameters/BookID' }, { $ref: '#/components/parameters/CSRF' }, { $ref: '#/components/parameters/ChangeSet' }, { $ref: '#/components/parameters/IdempotencyKey' }]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: '#/components/schemas/BookingInput' }, example: { title: 示例住宿, status: todo } } }
+      responses:
+        '201': { description: 已添加, headers: { X-Change-Set: { $ref: '#/components/headers/ChangeSet' } }, content: { application/json: { schema: { $ref: '#/components/schemas/Booking' } } } }
+        '400': { $ref: '#/components/responses/InvalidRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/BookArchived' }
+  /api/v1/books/{book_id}/bookings/{booking_id}:
+    parameters: [{ $ref: '#/components/parameters/BookID' }, { $ref: '#/components/parameters/BookingID' }]
+    patch:
+      tags: [itinerary]
+      summary: 修改预订项
+      operationId: updateBooking
+      security: [{ cookieAuth: [] }]
+      parameters: [{ $ref: '#/components/parameters/CSRF' }, { $ref: '#/components/parameters/IfMatch' }, { $ref: '#/components/parameters/ChangeSet' }]
+      requestBody:
+        required: true
+        content: { application/merge-patch+json: { schema: { $ref: '#/components/schemas/BookingPatch' }, example: { status: booked, confirmation_no: DEMO-001 } } }
+      responses:
+        '200': { description: 已修改, headers: { X-Change-Set: { $ref: '#/components/headers/ChangeSet' } }, content: { application/json: { schema: { $ref: '#/components/schemas/Booking' } } } }
+        '400': { $ref: '#/components/responses/InvalidRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/VersionConflict' }
+    delete:
+      tags: [itinerary]
+      summary: 删除预订项
+      operationId: deleteBooking
+      security: [{ cookieAuth: [] }]
+      parameters: [{ $ref: '#/components/parameters/CSRF' }, { $ref: '#/components/parameters/IfMatch' }, { $ref: '#/components/parameters/ChangeSet' }]
+      responses:
+        '204': { description: 已移入回收站, headers: { X-Change-Set: { $ref: '#/components/headers/ChangeSet' } } }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/VersionConflict' }
+  /api/v1/books/{book_id}/bookings/{booking_id}/claim:
+    post:
+      tags: [itinerary]
+      summary: 认领预订项
+      operationId: claimBooking
+      security: [{ cookieAuth: [] }]
+      parameters: [{ $ref: '#/components/parameters/BookID' }, { $ref: '#/components/parameters/BookingID' }, { $ref: '#/components/parameters/CSRF' }, { $ref: '#/components/parameters/ChangeSet' }]
+      responses:
+        '200': { description: 已认领, headers: { X-Change-Set: { $ref: '#/components/headers/ChangeSet' } }, content: { application/json: { schema: { $ref: '#/components/schemas/Booking' } } } }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/VersionConflict' }
+  /api/v1/books/{book_id}/bookings/{booking_id}/unclaim:
+    post:
+      tags: [itinerary]
+      summary: 放弃认领预订项
+      operationId: unclaimBooking
+      security: [{ cookieAuth: [] }]
+      parameters: [{ $ref: '#/components/parameters/BookID' }, { $ref: '#/components/parameters/BookingID' }, { $ref: '#/components/parameters/CSRF' }, { $ref: '#/components/parameters/ChangeSet' }]
+      responses:
+        '200': { description: 已放弃认领, headers: { X-Change-Set: { $ref: '#/components/headers/ChangeSet' } }, content: { application/json: { schema: { $ref: '#/components/schemas/Booking' } } } }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/VersionConflict' }
+  /api/v1/books/{book_id}/bookings/{booking_id}/mark-booked:
+    post:
+      tags: [itinerary]
+      summary: 标记预订已完成
+      operationId: markBookingBooked
+      security: [{ cookieAuth: [] }]
+      parameters: [{ $ref: '#/components/parameters/BookID' }, { $ref: '#/components/parameters/BookingID' }, { $ref: '#/components/parameters/CSRF' }, { $ref: '#/components/parameters/IfMatch' }, { $ref: '#/components/parameters/ChangeSet' }]
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                paid: { $ref: '#/components/schemas/Money' }
+                date: { $ref: '#/components/schemas/Date' }
+                description: { type: string, maxLength: 200 }
+                create_expense: { type: boolean, default: false }
+            example: { paid: { amount: 12000, currency: JPY }, date: '2026-09-01', create_expense: true }
+      responses:
+        '200': { description: 已标记已订, headers: { X-Change-Set: { $ref: '#/components/headers/ChangeSet' } }, content: { application/json: { schema: { $ref: '#/components/schemas/Booking' } } } }
+        '400': { $ref: '#/components/responses/InvalidRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/VersionConflict' }
+  /api/v1/books/{book_id}/changes:
+    get:
+      tags: [changes]
+      summary: 列出改动组
+      operationId: listChanges
+      security: [{ cookieAuth: [] }]
+      parameters: [{ $ref: '#/components/parameters/BookID' }, { $ref: '#/components/parameters/Cursor' }, { $ref: '#/components/parameters/Limit' }]
+      responses:
+        '200': { description: 动态列表, content: { application/json: { schema: { $ref: '#/components/schemas/ChangeSetList' }, example: { items: [], next_cursor: null } } } }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /api/v1/books/{book_id}/changes/{change_set_id}:
+    parameters: [{ $ref: '#/components/parameters/BookID' }, { $ref: '#/components/parameters/ChangeSetID' }]
+    get:
+      tags: [changes]
+      summary: 获取改动组详情
+      operationId: getChangeSet
+      security: [{ cookieAuth: [] }]
+      responses:
+        '200': { description: 改动组详情, content: { application/json: { schema: { $ref: '#/components/schemas/ChangeSet' } } } }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /api/v1/books/{book_id}/changes/{change_set_id}/revert:
+    post:
+      tags: [changes]
+      summary: 撤回整组或部分改动
+      operationId: revertChangeSet
+      security: [{ cookieAuth: [] }]
+      parameters: [{ $ref: '#/components/parameters/BookID' }, { $ref: '#/components/parameters/ChangeSetID' }, { $ref: '#/components/parameters/CSRF' }, { $ref: '#/components/parameters/ChangeSet' }]
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema: { type: object, properties: { op_ids: { type: array, maxItems: 500, items: { type: string, format: uuid } } } }
+            example: { op_ids: [] }
+      responses:
+        '200': { description: 撤回结果, headers: { X-Change-Set: { $ref: '#/components/headers/ChangeSet' } }, content: { application/json: { schema: { $ref: '#/components/schemas/RevertResult' } } } }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/VersionConflict' }
+  /api/v1/books/{book_id}/changes/{change_set_id}/confirm:
+    post:
+      tags: [changes]
+      summary: 确认等确认的改动组
+      operationId: confirmChangeSet
+      security: [{ cookieAuth: [] }]
+      parameters: [{ $ref: '#/components/parameters/BookID' }, { $ref: '#/components/parameters/ChangeSetID' }, { $ref: '#/components/parameters/CSRF' }, { $ref: '#/components/parameters/ChangeSet' }]
+      responses:
+        '200': { description: 已确认, headers: { X-Change-Set: { $ref: '#/components/headers/ChangeSet' } }, content: { application/json: { schema: { $ref: '#/components/schemas/ChangeSet' } } } }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/HumanOnly' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /api/v1/books/{book_id}/changes/{change_set_id}/discard:
+    post:
+      tags: [changes]
+      summary: 丢弃等确认的改动组
+      operationId: discardChangeSet
+      security: [{ cookieAuth: [] }]
+      parameters: [{ $ref: '#/components/parameters/BookID' }, { $ref: '#/components/parameters/ChangeSetID' }, { $ref: '#/components/parameters/CSRF' }, { $ref: '#/components/parameters/ChangeSet' }]
+      responses:
+        '200': { description: 已丢弃, headers: { X-Change-Set: { $ref: '#/components/headers/ChangeSet' } }, content: { application/json: { schema: { $ref: '#/components/schemas/ChangeSet' } } } }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/HumanOnly' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /api/v1/books/{book_id}/trash:
+    get:
+      tags: [changes]
+      summary: 列出回收站
+      operationId: listTrash
+      security: [{ cookieAuth: [] }]
+      parameters: [{ $ref: '#/components/parameters/BookID' }, { $ref: '#/components/parameters/Cursor' }, { $ref: '#/components/parameters/Limit' }]
+      responses:
+        '200': { description: 回收站列表, content: { application/json: { schema: { $ref: '#/components/schemas/TrashList' }, example: { items: [], next_cursor: null } } } }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /api/v1/books/{book_id}/trash/{entity}/{id}/restore:
+    post:
+      tags: [changes]
+      summary: 从回收站恢复实体
+      operationId: restoreTrash
+      security: [{ cookieAuth: [] }]
+      parameters:
+        - { $ref: '#/components/parameters/BookID' }
+        - { name: entity, in: path, required: true, schema: { type: string, enum: [item, leg, booking, expense, page, attachment] } }
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+        - { $ref: '#/components/parameters/CSRF' }
+        - { $ref: '#/components/parameters/ChangeSet' }
+      responses:
+        '200': { description: 已恢复, headers: { X-Change-Set: { $ref: '#/components/headers/ChangeSet' } }, content: { application/json: { schema: { $ref: '#/components/schemas/TrashEntry' } } } }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/VersionConflict' }
+  # Milestone 2-5 paths are declared here so clients can reserve operation names. Schemas land with each milestone.
+  /api/v1/books/{book_id}/expenses:
+    parameters: [{ $ref: '#/components/parameters/BookID' }]
+    get: { tags: [ledger], summary: 列出账目（里程碑 2）, operationId: listExpenses, responses: { '501': { description: 里程碑 2 实现 } } }
+    post: { tags: [ledger], summary: 记一笔账（里程碑 2）, operationId: createExpense, responses: { '501': { description: 里程碑 2 实现 } } }
+  /api/v1/books/{book_id}/expenses/{expense_id}:
+    parameters: [{ $ref: '#/components/parameters/BookID' }, { name: expense_id, in: path, required: true, schema: { $ref: '#/components/schemas/UUID' } }]
+    get: { tags: [ledger], summary: 获取账目（里程碑 2）, operationId: getExpense, responses: { '501': { description: 里程碑 2 实现 } } }
+    patch: { tags: [ledger], summary: 修改账目（里程碑 2）, operationId: updateExpense, responses: { '501': { description: 里程碑 2 实现 } } }
+    delete: { tags: [ledger], summary: 删除账目（里程碑 2）, operationId: deleteExpense, responses: { '501': { description: 里程碑 2 实现 } } }
+  /api/v1/books/{book_id}/balances:
+    parameters: [{ $ref: '#/components/parameters/BookID' }]
+    get: { tags: [ledger], summary: 获取余额（里程碑 2）, operationId: getBalances, responses: { '501': { description: 里程碑 2 实现 } } }
+  /api/v1/books/{book_id}/settlement:
+    parameters: [{ $ref: '#/components/parameters/BookID' }]
+    get: { tags: [ledger], summary: 获取结算建议（里程碑 2）, operationId: getSettlement, responses: { '501': { description: 里程碑 2 实现 } } }
+  /api/v1/books/{book_id}/transfers:
+    parameters: [{ $ref: '#/components/parameters/BookID' }]
+    post: { tags: [ledger], summary: 标记转账已发出（里程碑 2）, operationId: createTransfer, responses: { '501': { description: 里程碑 2 实现 } } }
+  /api/v1/books/{book_id}/transfers/{transfer_id}/confirm:
+    parameters: [{ $ref: '#/components/parameters/BookID' }, { name: transfer_id, in: path, required: true, schema: { $ref: '#/components/schemas/UUID' } }]
+    post: { tags: [ledger], summary: 确认收到转账（里程碑 2）, operationId: confirmTransfer, responses: { '501': { description: 里程碑 2 实现 } } }
+  /api/v1/books/{book_id}/rates:
+    parameters: [{ $ref: '#/components/parameters/BookID' }]
+    get: { tags: [ledger], summary: 获取汇率（里程碑 2）, operationId: listRates, responses: { '501': { description: 里程碑 2 实现 } } }
+    put: { tags: [ledger], summary: 设置汇率（里程碑 2）, operationId: setRate, responses: { '501': { description: 里程碑 2 实现 } } }
+  /api/v1/books/{book_id}/budget:
+    parameters: [{ $ref: '#/components/parameters/BookID' }]
+    get: { tags: [ledger], summary: 获取预算（里程碑 2）, operationId: getBudget, responses: { '501': { description: 里程碑 2 实现 } } }
+  /api/v1/books/{book_id}/tax-refunds:
+    parameters: [{ $ref: '#/components/parameters/BookID' }]
+    get: { tags: [ledger], summary: 获取退税清单（里程碑 2）, operationId: listTaxRefunds, responses: { '501': { description: 里程碑 2 实现 } } }
+  /api/v1/books/{book_id}/expenses.csv:
+    parameters: [{ $ref: '#/components/parameters/BookID' }]
+    get: { tags: [ledger], summary: 导出账目 CSV（里程碑 2）, operationId: exportExpensesCSV, responses: { '501': { description: 里程碑 2 实现 } } }
+  /api/v1/me/ai-connections:
+    get: { tags: [history], summary: 列出 AI 连接（里程碑 3）, operationId: listAIConnections, responses: { '501': { description: 里程碑 3 实现 } } }
+    post: { tags: [history], summary: 创建 AI 连接（里程碑 3）, operationId: createAIConnection, responses: { '501': { description: 里程碑 3 实现 } } }
+  /api/v1/me/ai-connections/{connection_id}:
+    parameters: [{ name: connection_id, in: path, required: true, schema: { $ref: '#/components/schemas/UUID' } }]
+    patch: { tags: [history], summary: 修改 AI 连接（里程碑 3）, operationId: updateAIConnection, responses: { '501': { description: 里程碑 3 实现 } } }
+    delete: { tags: [history], summary: 断开 AI 连接（里程碑 3）, operationId: deleteAIConnection, responses: { '501': { description: 里程碑 3 实现 } } }
+  /api/v1/books/{book_id}/snapshots:
+    parameters: [{ $ref: '#/components/parameters/BookID' }]
+    get: { tags: [history], summary: 列出快照（里程碑 3）, operationId: listSnapshots, responses: { '501': { description: 里程碑 3 实现 } } }
+    post: { tags: [history], summary: 存一版快照（里程碑 3）, operationId: createSnapshot, responses: { '501': { description: 里程碑 3 实现 } } }
+  /api/v1/books/{book_id}/snapshots/{snapshot_id}/set-final:
+    parameters: [{ $ref: '#/components/parameters/BookID' }, { name: snapshot_id, in: path, required: true, schema: { $ref: '#/components/schemas/UUID' } }]
+    post: { tags: [history], summary: 设为定稿（里程碑 3）, operationId: setFinalSnapshot, responses: { '501': { description: 里程碑 3 实现 } } }
+  /api/v1/books/{book_id}/compare:
+    parameters: [{ $ref: '#/components/parameters/BookID' }]
+    get: { tags: [history], summary: 对比两个版本（里程碑 3）, operationId: compareVersions, responses: { '501': { description: 里程碑 3 实现 } } }
+  /api/v1/books/{book_id}/snapshots/{snapshot_id}/restore:
+    parameters: [{ $ref: '#/components/parameters/BookID' }, { name: snapshot_id, in: path, required: true, schema: { $ref: '#/components/schemas/UUID' } }]
+    post: { tags: [history], summary: 整版恢复（里程碑 3）, operationId: restoreSnapshot, responses: { '501': { description: 里程碑 3 实现 } } }
+  /api/v1/books/{book_id}/compare/restore:
+    parameters: [{ $ref: '#/components/parameters/BookID' }]
+    post: { tags: [history], summary: 恢复对比中的一处（里程碑 3）, operationId: restoreComparison, responses: { '501': { description: 里程碑 3 实现 } } }
+  /api/v1/books/{book_id}/attachments:
+    parameters: [{ $ref: '#/components/parameters/BookID' }]
+    post: { tags: [attachments], summary: 上传附件（里程碑 4）, operationId: uploadAttachment, responses: { '501': { description: 里程碑 4 实现 } } }
+  /api/v1/books/{book_id}/inbox:
+    parameters: [{ $ref: '#/components/parameters/BookID' }]
+    get: { tags: [attachments], summary: 列出待整理附件（里程碑 4）, operationId: listInbox, responses: { '501': { description: 里程碑 4 实现 } } }
+  /api/v1/books/{book_id}/attachments/{attachment_id}:
+    parameters: [{ $ref: '#/components/parameters/BookID' }, { name: attachment_id, in: path, required: true, schema: { $ref: '#/components/schemas/UUID' } }]
+    get: { tags: [attachments], summary: 获取附件元数据（里程碑 4）, operationId: getAttachment, responses: { '501': { description: 里程碑 4 实现 } } }
+    delete: { tags: [attachments], summary: 删除附件（里程碑 4）, operationId: deleteAttachment, responses: { '501': { description: 里程碑 4 实现 } } }
+  /api/v1/books/{book_id}/attachments/{attachment_id}/content:
+    parameters: [{ $ref: '#/components/parameters/BookID' }, { name: attachment_id, in: path, required: true, schema: { $ref: '#/components/schemas/UUID' } }]
+    get: { tags: [attachments], summary: 获取附件内容（里程碑 4）, operationId: getAttachmentContent, responses: { '501': { description: 里程碑 4 实现 } } }
+  /api/v1/books/{book_id}/attachments/{attachment_id}/thumb:
+    parameters: [{ $ref: '#/components/parameters/BookID' }, { name: attachment_id, in: path, required: true, schema: { $ref: '#/components/schemas/UUID' } }]
+    get: { tags: [attachments], summary: 获取附件缩略图（里程碑 4）, operationId: getAttachmentThumb, responses: { '501': { description: 里程碑 4 实现 } } }
+  /api/v1/books/{book_id}/attachments/{attachment_id}/file:
+    parameters: [{ $ref: '#/components/parameters/BookID' }, { name: attachment_id, in: path, required: true, schema: { $ref: '#/components/schemas/UUID' } }]
+    post: { tags: [attachments], summary: 将附件归档到实体（里程碑 4）, operationId: fileInboxItem, responses: { '501': { description: 里程碑 4 实现 } } }
+  /api/v1/books/{book_id}/photos:
+    parameters: [{ $ref: '#/components/parameters/BookID' }]
+    post: { tags: [attachments], summary: 添加配图（里程碑 4）, operationId: addPhoto, responses: { '501': { description: 里程碑 4 实现 } } }
+  /api/v1/rules/{country}:
+    parameters: [{ name: country, in: path, required: true, schema: { $ref: '#/components/schemas/UUID' } }]
+    get: { tags: [attachments], summary: 获取国家规则资料（里程碑 4）, operationId: getRules, responses: { '501': { description: 里程碑 4 实现 } } }
+  /api/v1/books/{book_id}/pages:
+    parameters: [{ $ref: '#/components/parameters/BookID' }]
+    get: { tags: [pages], summary: 列出页面（里程碑 5）, operationId: listPages, responses: { '501': { description: 里程碑 5 实现 } } }
+    post: { tags: [pages], summary: 创建页面（里程碑 5）, operationId: createPage, responses: { '501': { description: 里程碑 5 实现 } } }
+  /api/v1/books/{book_id}/pages/{page_id}:
+    parameters: [{ $ref: '#/components/parameters/BookID' }, { name: page_id, in: path, required: true, schema: { $ref: '#/components/schemas/UUID' } }]
+    get: { tags: [pages], summary: 获取页面（里程碑 5）, operationId: getPage, responses: { '501': { description: 里程碑 5 实现 } } }
+    patch: { tags: [pages], summary: 修改页面（里程碑 5）, operationId: updatePage, responses: { '501': { description: 里程碑 5 实现 } } }
+    delete: { tags: [pages], summary: 删除页面（里程碑 5）, operationId: deletePage, responses: { '501': { description: 里程碑 5 实现 } } }
+  /api/v1/books/{book_id}/journal/{date}:
+    parameters: [{ $ref: '#/components/parameters/BookID' }, { $ref: '#/components/parameters/DatePath' }]
+    get: { tags: [pages], summary: 获取当天手记（里程碑 5）, operationId: getJournal, responses: { '501': { description: 里程碑 5 实现 } } }
+    put: { tags: [pages], summary: 写当天手记（里程碑 5）, operationId: putJournal, responses: { '501': { description: 里程碑 5 实现 } } }
+  /api/v1/books/{book_id}/share:
+    parameters: [{ $ref: '#/components/parameters/BookID' }]
+    get: { tags: [pages], summary: 获取只读链接设置（里程碑 5）, operationId: getShare, responses: { '501': { description: 里程碑 5 实现 } } }
+    put: { tags: [pages], summary: 修改只读链接设置（里程碑 5）, operationId: putShare, responses: { '501': { description: 里程碑 5 实现 } } }
+  /api/v1/public/books/{token}:
+    parameters: [{ $ref: '#/components/parameters/InviteToken' }]
+    get: { tags: [pages], summary: 查看只读旅书（里程碑 5）, operationId: getPublicBook, responses: { '501': { description: 里程碑 5 实现 } } }
+  /api/v1/books/{book_id}/export:
+    parameters: [{ $ref: '#/components/parameters/BookID' }]
+    get: { tags: [pages], summary: 导出旅书（里程碑 5）, operationId: exportBook, responses: { '501': { description: 里程碑 5 实现 } } }
+components:
+  securitySchemes:
+    cookieAuth: { type: apiKey, in: cookie, name: travelpaper_session }
+    bearerAuth: { type: http, scheme: bearer, bearerFormat: opaque }
+  parameters:
+    BookID: { name: book_id, in: path, required: true, schema: { type: string, format: uuid } }
+    MemberID: { name: member_id, in: path, required: true, schema: { type: string, format: uuid } }
+    ItemID: { name: item_id, in: path, required: true, schema: { type: string, format: uuid } }
+    LegID: { name: leg_id, in: path, required: true, schema: { type: string, format: uuid } }
+    BookingID: { name: booking_id, in: path, required: true, schema: { type: string, format: uuid } }
+    ChangeSetID: { name: change_set_id, in: path, required: true, schema: { type: string, format: uuid } }
+    InviteToken: { name: token, in: path, required: true, schema: { type: string, minLength: 16, maxLength: 256, pattern: '^[A-Za-z0-9_-]+$' } }
+    DatePath: { name: date, in: path, required: true, schema: { $ref: '#/components/schemas/Date' } }
+    Cursor: { name: cursor, in: query, required: false, schema: { type: string, maxLength: 512 } }
+    Limit: { name: limit, in: query, required: false, schema: { type: integer, minimum: 1, maximum: 100, default: 50 } }
+    IfMatch: { name: If-Match, in: header, required: true, schema: { type: string, pattern: '^"[1-9][0-9]*"$' }, example: '"3"' }
+    ChangeSet: { name: X-Change-Set, in: header, required: false, schema: { type: string, format: uuid } }
+    IdempotencyKey: { name: Idempotency-Key, in: header, required: false, schema: { type: string, minLength: 8, maxLength: 128 } }
+    CSRF: { name: X-TP-CSRF, in: header, required: true, schema: { type: string, minLength: 32, maxLength: 256 } }
+  headers:
+    ChangeSet: { description: 所在改动组标识, required: true, schema: { type: string, format: uuid } }
+  responses:
+    InvalidRequest: { description: 请求校验失败, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorResponse' }, example: { error: { code: invalid_request, message: invalid request, details: { fields: { title: must not be empty } } } } } } }
+    Unauthenticated: { description: 未登录或令牌失效, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorResponse' }, example: { error: { code: unauthenticated, message: unauthenticated, details: {} } } } } }
+    Forbidden: { description: 无权访问, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorResponse' }, example: { error: { code: forbidden, message: forbidden, details: {} } } } } }
+    HumanOnly: { description: 只能由本人在网页完成, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorResponse' }, example: { error: { code: human_only, message: human only, details: {} } } } } }
+    NotFound: { description: 不存在或无权知道其存在, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorResponse' }, example: { error: { code: not_found, message: not found, details: {} } } } } }
+    VersionConflict: { description: 版本冲突, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorResponse' }, example: { error: { code: version_conflict, message: version conflict, details: { current: {} } } } } } }
+    SecondApproval: { description: 需要另一位同行人同意, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorResponse' }, example: { error: { code: needs_second_approval, message: needs second approval, details: {} } } } } }
+    BookArchived: { description: 旅书已归档, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorResponse' }, example: { error: { code: book_archived, message: book archived, details: {} } } } } }
+    RuleViolation: { description: 违反业务规则, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorResponse' }, example: { error: { code: rule_violation, message: rule violation, details: { rule: date outside book range } } } } } }
+    ServiceUnavailable: { description: 服务未就绪, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorResponse' }, example: { error: { code: internal, message: service unavailable, details: {} } } } } }
+  examples:
+    BookExample:
+      value:
+        id: 018f4d5e-7b22-7a34-8f45-123456789abe
+        title: 示例之旅
+        start_date: '2026-10-01'
+        end_date: '2026-10-07'
+        timezone: Asia/Tokyo
+        local_currency: JPY
+        settle_currency: JPY
+        cover_photo_id: null
+        archived: false
+        phase: before
+        baseline: null
+        me: 018f4d5e-7b22-7a34-8f45-123456789abd
+        version: 1
+        created_at: '2026-01-01T00:00:00Z'
+        updated_at: '2026-01-01T00:00:00Z'
+    MemberExample:
+      value:
+        id: 018f4d5e-7b22-7a34-8f45-123456789abd
+        book_id: 018f4d5e-7b22-7a34-8f45-123456789abe
+        name: 示例旅伴
+        claimed: true
+        status: active
+        color: 0
+        avatar_url: null
+        order: 0
+        version: 1
+        created_at: '2026-01-01T00:00:00Z'
+        updated_at: '2026-01-01T00:00:00Z'
+    DayExample:
+      value:
+        date: '2026-10-01'
+        city: 京都
+        title: 初到京都
+        stay_item_id: null
+        drift: 0
+        photo_id: null
+    BookOverviewExample:
+      value:
+        book:
+          id: 018f4d5e-7b22-7a34-8f45-123456789abe
+          book_id: 018f4d5e-7b22-7a34-8f45-123456789abe
+          title: 示例之旅
+          start_date: '2026-10-01'
+          end_date: '2026-10-07'
+          timezone: Asia/Tokyo
+          local_currency: JPY
+          settle_currency: JPY
+          cover_photo_id: null
+          archived: false
+          phase: before
+          baseline: null
+          me: 018f4d5e-7b22-7a34-8f45-123456789abd
+          version: 1
+          created_at: '2026-09-01T00:00:00Z'
+          updated_at: '2026-09-01T00:00:00Z'
+        members: []
+        days: []
+        counts: { items: 0, bookings_todo: 0, changes: 0 }
+  schemas:
+    UUID: { type: string, format: uuid, description: UUID v7 标识 }
+    Date: { type: string, format: date, pattern: '^[0-9]{4}-[0-9]{2}-[0-9]{2}$' }
+    Time: { type: string, pattern: '^([01][0-9]|2[0-3]):[0-5][0-9]$' }
+    Currency: { type: string, pattern: '^[A-Z]{3}$', minLength: 3, maxLength: 3, example: JPY }
+    Timestamp: { type: string, format: date-time, readOnly: true }
+    Health:
+      type: object
+      required: [status]
+      properties: { status: { type: string, enum: [ok, ready] } }
+    Money:
+      type: object
+      required: [amount, currency]
+      properties:
+        amount: { type: integer, format: int64, minimum: 0, description: 最小货币单位的整数 }
+        currency: { $ref: '#/components/schemas/Currency' }
+    MoneyRange:
+      type: object
+      required: [min, max, currency]
+      properties:
+        min: { type: integer, format: int64, minimum: 0 }
+        max: { type: integer, format: int64, minimum: 0 }
+        currency: { $ref: '#/components/schemas/Currency' }
+    User:
+      type: object
+      required: [id, display_name, avatar_url]
+      properties:
+        id: { $ref: '#/components/schemas/UUID', readOnly: true }
+        display_name: { type: string, minLength: 1, maxLength: 80 }
+        avatar_url: { type: [string, 'null'], format: uri, readOnly: true }
+    Baseline:
+      type: object
+      required: [snapshot_id, set_at, set_by_member_id, changes_since, ai_changes_since]
+      properties:
+        snapshot_id: { $ref: '#/components/schemas/UUID' }
+        set_at: { $ref: '#/components/schemas/Timestamp' }
+        set_by_member_id: { $ref: '#/components/schemas/UUID' }
+        changes_since: { type: integer, minimum: 0, readOnly: true }
+        ai_changes_since: { type: integer, minimum: 0, readOnly: true }
+    Book:
+      type: object
+      required: [id, title, start_date, end_date, timezone, local_currency, settle_currency, cover_photo_id, archived, phase, baseline, me, version, created_at, updated_at]
+      properties:
+        id: { $ref: '#/components/schemas/UUID', readOnly: true }
+        book_id: { $ref: '#/components/schemas/UUID', readOnly: true }
+        title: { type: string, minLength: 1, maxLength: 80 }
+        start_date: { $ref: '#/components/schemas/Date' }
+        end_date: { $ref: '#/components/schemas/Date' }
+        timezone: { type: string, minLength: 1, maxLength: 64 }
+        local_currency: { $ref: '#/components/schemas/Currency' }
+        settle_currency: { $ref: '#/components/schemas/Currency' }
+        cover_photo_id: { type: [string, 'null'], format: uuid }
+        archived: { type: boolean }
+        phase: { type: string, enum: [before, during, after], readOnly: true }
+        baseline: { oneOf: [{ $ref: '#/components/schemas/Baseline' }, { type: 'null' }] }
+        me: { $ref: '#/components/schemas/UUID', readOnly: true }
+        version: { type: integer, minimum: 1 }
+        created_at: { $ref: '#/components/schemas/Timestamp' }
+        updated_at: { $ref: '#/components/schemas/Timestamp' }
+    Member:
+      type: object
+      required: [id, book_id, name, claimed, status, color, avatar_url, order, version, created_at, updated_at]
+      properties:
+        id: { $ref: '#/components/schemas/UUID', readOnly: true }
+        book_id: { $ref: '#/components/schemas/UUID', readOnly: true }
+        name: { type: string, minLength: 1, maxLength: 20 }
+        claimed: { type: boolean, readOnly: true }
+        status: { type: string, enum: [active, left, removed] }
+        color: { type: integer, minimum: 0, maximum: 49, readOnly: true }
+        avatar_url: { type: [string, 'null'], format: uri, readOnly: true }
+        order: { type: integer, minimum: 0, readOnly: true }
+        version: { type: integer, minimum: 1 }
+        created_at: { $ref: '#/components/schemas/Timestamp' }
+        updated_at: { $ref: '#/components/schemas/Timestamp' }
+    Day:
+      type: object
+      required: [date, city, title, stay_item_id, drift, photo_id]
+      properties:
+        date: { $ref: '#/components/schemas/Date' }
+        city: { type: [string, 'null'], maxLength: 100 }
+        title: { type: [string, 'null'], maxLength: 80 }
+        stay_item_id: { type: [string, 'null'], format: uuid, readOnly: true }
+        drift: { type: integer, minimum: 0, readOnly: true }
+        photo_id: { type: [string, 'null'], format: uuid }
+    TimeSpec:
+      type: object
+      required: [kind]
+      properties:
+        kind: { type: string, enum: [exact, range, period, none] }
+        start: { type: [string, 'null'], pattern: '^([01][0-9]|2[0-3]):[0-5][0-9]$' }
+        end: { type: [string, 'null'], pattern: '^([01][0-9]|2[0-3]):[0-5][0-9]$' }
+        label: { type: [string, 'null'], maxLength: 20 }
+    Link:
+      type: object
+      required: [label, url]
+      properties:
+        label: { type: string, minLength: 1, maxLength: 80 }
+        url: { type: string, format: uri, pattern: '^https?://', maxLength: 2048 }
+    Place:
+      type: object
+      required: [name, address, maps_url]
+      properties:
+        name: { type: string, minLength: 1, maxLength: 200 }
+        address: { type: [string, 'null'], maxLength: 500 }
+        maps_url: { type: [string, 'null'], format: uri, pattern: '^https?://', maxLength: 2048 }
+    Transport:
+      type: object
+      required: [from, to, service, number, depart_time, arrive_time, seat_class, pax, fare, booking_rule, reservation_no, seats, pickup]
+      properties:
+        from: { type: string, minLength: 1, maxLength: 100 }
+        to: { type: string, minLength: 1, maxLength: 100 }
+        service: { type: string, minLength: 1, maxLength: 100 }
+        number: { type: [string, 'null'], maxLength: 40 }
+        depart_time: { type: [string, 'null'], pattern: '^([01][0-9]|2[0-3]):[0-5][0-9]$' }
+        arrive_time: { type: [string, 'null'], pattern: '^([01][0-9]|2[0-3]):[0-5][0-9]$' }
+        seat_class: { type: [string, 'null'], maxLength: 40 }
+        pax: { type: integer, minimum: 1, maximum: 999 }
+        fare: { oneOf: [{ $ref: '#/components/schemas/Money' }, { type: 'null' }] }
+        booking_rule: { type: [string, 'null'], maxLength: 100 }
+        reservation_no: { type: [string, 'null'], maxLength: 100 }
+        seats: { type: [string, 'null'], maxLength: 100 }
+        pickup: { type: [string, 'null'], maxLength: 100 }
+    Stay:
+      type: object
+      required: [check_in_date, check_out_date, check_in_time, check_out_time, room, guests, confirmation_no]
+      properties:
+        check_in_date: { $ref: '#/components/schemas/Date' }
+        check_out_date: { $ref: '#/components/schemas/Date' }
+        check_in_time: { type: [string, 'null'], pattern: '^([01][0-9]|2[0-3]):[0-5][0-9]$' }
+        check_out_time: { type: [string, 'null'], pattern: '^([01][0-9]|2[0-3]):[0-5][0-9]$' }
+        room: { type: [string, 'null'], maxLength: 100 }
+        guests: { type: [integer, 'null'], minimum: 1, maximum: 999 }
+        confirmation_no: { type: [string, 'null'], maxLength: 100 }
+    Item:
+      type: object
+      required: [id, book_id, date, sort, time, title, type, note, links, place, estimate, estimate_per_person, participant_ids, needs_booking, highlight, transport, stay, cover_photo_id, booking_id, attachment_ids, version, created_at, updated_at]
+      properties:
+        id: { $ref: '#/components/schemas/UUID', readOnly: true }
+        book_id: { $ref: '#/components/schemas/UUID', readOnly: true }
+        date: { $ref: '#/components/schemas/Date' }
+        sort: { type: string, minLength: 1, maxLength: 100, readOnly: true }
+        time: { $ref: '#/components/schemas/TimeSpec' }
+        title: { type: string, minLength: 1, maxLength: 80 }
+        type: { type: string, enum: [transport, stay, food, sight, shop, other] }
+        note: { type: [string, 'null'], maxLength: 2000 }
+        links: { type: array, maxItems: 20, items: { $ref: '#/components/schemas/Link' } }
+        place: { oneOf: [{ $ref: '#/components/schemas/Place' }, { type: 'null' }] }
+        estimate: { oneOf: [{ $ref: '#/components/schemas/MoneyRange' }, { type: 'null' }] }
+        estimate_per_person: { type: boolean }
+        participant_ids: { type: array, maxItems: 100, items: { $ref: '#/components/schemas/UUID' } }
+        needs_booking: { type: boolean }
+        highlight: { type: boolean }
+        transport: { oneOf: [{ $ref: '#/components/schemas/Transport' }, { type: 'null' }] }
+        stay: { oneOf: [{ $ref: '#/components/schemas/Stay' }, { type: 'null' }] }
+        cover_photo_id: { type: [string, 'null'], format: uuid }
+        booking_id: { type: [string, 'null'], format: uuid, readOnly: true }
+        attachment_ids: { type: array, readOnly: true, items: { $ref: '#/components/schemas/UUID' } }
+        version: { type: integer, minimum: 1 }
+        created_at: { $ref: '#/components/schemas/Timestamp' }
+        updated_at: { $ref: '#/components/schemas/Timestamp' }
+    ItemInput:
+      type: object
+      required: [date, title, type]
+      properties:
+        date: { $ref: '#/components/schemas/Date' }
+        time: { $ref: '#/components/schemas/TimeSpec' }
+        title: { type: string, minLength: 1, maxLength: 80 }
+        type: { type: string, enum: [transport, stay, food, sight, shop, other] }
+        note: { type: [string, 'null'], maxLength: 2000 }
+        links: { type: array, maxItems: 20, items: { $ref: '#/components/schemas/Link' } }
+        place: { oneOf: [{ $ref: '#/components/schemas/Place' }, { type: 'null' }] }
+        estimate: { oneOf: [{ $ref: '#/components/schemas/MoneyRange' }, { type: 'null' }] }
+        estimate_per_person: { type: boolean, default: false }
+        participant_ids: { type: array, maxItems: 100, items: { $ref: '#/components/schemas/UUID' }, default: [] }
+        needs_booking: { type: boolean, default: false }
+        highlight: { type: boolean, default: false }
+        transport: { oneOf: [{ $ref: '#/components/schemas/Transport' }, { type: 'null' }] }
+        stay: { oneOf: [{ $ref: '#/components/schemas/Stay' }, { type: 'null' }] }
+        cover_photo_id: { type: [string, 'null'], format: uuid }
+    ItemPatch:
+      type: object
+      properties:
+        date: { type: [string, 'null'], format: date }
+        time: { oneOf: [{ $ref: '#/components/schemas/TimeSpec' }, { type: 'null' }] }
+        title: { type: [string, 'null'], minLength: 1, maxLength: 80 }
+        type: { type: [string, 'null'], enum: [transport, stay, food, sight, shop, other] }
+        note: { type: [string, 'null'], maxLength: 2000 }
+        links: { type: [array, 'null'], maxItems: 20, items: { $ref: '#/components/schemas/Link' } }
+        place: { oneOf: [{ $ref: '#/components/schemas/Place' }, { type: 'null' }] }
+        estimate: { oneOf: [{ $ref: '#/components/schemas/MoneyRange' }, { type: 'null' }] }
+        estimate_per_person: { type: [boolean, 'null'] }
+        participant_ids: { type: [array, 'null'], items: { $ref: '#/components/schemas/UUID' } }
+        needs_booking: { type: [boolean, 'null'] }
+        highlight: { type: [boolean, 'null'] }
+        transport: { oneOf: [{ $ref: '#/components/schemas/Transport' }, { type: 'null' }] }
+        stay: { oneOf: [{ $ref: '#/components/schemas/Stay' }, { type: 'null' }] }
+        cover_photo_id: { type: [string, 'null'], format: uuid }
+    Leg:
+      type: object
+      required: [id, book_id, date, from_item_id, to_item_id, mode, minutes, cost, cost_per_person, note, maps_url, version, created_at, updated_at]
+      properties:
+        id: { $ref: '#/components/schemas/UUID', readOnly: true }
+        book_id: { $ref: '#/components/schemas/UUID', readOnly: true }
+        date: { $ref: '#/components/schemas/Date' }
+        from_item_id: { type: [string, 'null'], format: uuid }
+        to_item_id: { type: [string, 'null'], format: uuid }
+        mode: { type: string, enum: [walk, subway, jr, shinkansen, bus, taxi, other] }
+        minutes: { type: [integer, 'null'], minimum: 0, maximum: 1440 }
+        cost: { oneOf: [{ $ref: '#/components/schemas/Money' }, { type: 'null' }] }
+        cost_per_person: { type: boolean }
+        note: { type: [string, 'null'], maxLength: 2000 }
+        maps_url: { type: [string, 'null'], format: uri, pattern: '^https?://', maxLength: 2048 }
+        version: { type: integer, minimum: 1 }
+        created_at: { $ref: '#/components/schemas/Timestamp' }
+        updated_at: { $ref: '#/components/schemas/Timestamp' }
+    LegInput:
+      type: object
+      required: [date, mode]
+      properties:
+        date: { $ref: '#/components/schemas/Date' }
+        from_item_id: { type: [string, 'null'], format: uuid }
+        to_item_id: { type: [string, 'null'], format: uuid }
+        mode: { type: string, enum: [walk, subway, jr, shinkansen, bus, taxi, other] }
+        minutes: { type: [integer, 'null'], minimum: 0, maximum: 1440 }
+        cost: { oneOf: [{ $ref: '#/components/schemas/Money' }, { type: 'null' }] }
+        cost_per_person: { type: boolean, default: false }
+        note: { type: [string, 'null'], maxLength: 2000 }
+        maps_url: { type: [string, 'null'], format: uri, pattern: '^https?://', maxLength: 2048 }
+    LegPatch:
+      type: object
+      properties:
+        mode: { type: [string, 'null'], enum: [walk, subway, jr, shinkansen, bus, taxi, other] }
+        minutes: { type: [integer, 'null'], minimum: 0, maximum: 1440 }
+        cost: { oneOf: [{ $ref: '#/components/schemas/Money' }, { type: 'null' }] }
+        cost_per_person: { type: [boolean, 'null'] }
+        note: { type: [string, 'null'], maxLength: 2000 }
+        maps_url: { type: [string, 'null'], format: uri, pattern: '^https?://', maxLength: 2048 }
+    Booking:
+      type: object
+      required: [id, book_id, title, item_id, assignee_member_id, due_date, status, paid, free_cancel_until, confirmation_no, note, expense_id, version, created_at, updated_at]
+      properties:
+        id: { $ref: '#/components/schemas/UUID', readOnly: true }
+        book_id: { $ref: '#/components/schemas/UUID', readOnly: true }
+        title: { type: string, minLength: 1, maxLength: 200 }
+        item_id: { type: [string, 'null'], format: uuid }
+        assignee_member_id: { type: [string, 'null'], format: uuid }
+        due_date: { type: [string, 'null'], format: date }
+        status: { type: string, enum: [todo, booked, dropped] }
+        paid: { oneOf: [{ $ref: '#/components/schemas/Money' }, { type: 'null' }] }
+        free_cancel_until: { type: [string, 'null'], format: date }
+        confirmation_no: { type: [string, 'null'], maxLength: 100 }
+        note: { type: [string, 'null'], maxLength: 2000 }
+        expense_id: { type: [string, 'null'], format: uuid, readOnly: true }
+        version: { type: integer, minimum: 1 }
+        created_at: { $ref: '#/components/schemas/Timestamp' }
+        updated_at: { $ref: '#/components/schemas/Timestamp' }
+    BookingInput:
+      type: object
+      required: [title]
+      properties:
+        title: { type: string, minLength: 1, maxLength: 200 }
+        item_id: { type: [string, 'null'], format: uuid }
+        assignee_member_id: { type: [string, 'null'], format: uuid }
+        due_date: { type: [string, 'null'], format: date }
+        status: { type: string, enum: [todo, booked, dropped], default: todo }
+        paid: { oneOf: [{ $ref: '#/components/schemas/Money' }, { type: 'null' }] }
+        free_cancel_until: { type: [string, 'null'], format: date }
+        confirmation_no: { type: [string, 'null'], maxLength: 100 }
+        note: { type: [string, 'null'], maxLength: 2000 }
+    BookingPatch:
+      type: object
+      properties:
+        title: { type: [string, 'null'], minLength: 1, maxLength: 200 }
+        item_id: { type: [string, 'null'], format: uuid }
+        assignee_member_id: { type: [string, 'null'], format: uuid }
+        due_date: { type: [string, 'null'], format: date }
+        status: { type: [string, 'null'], enum: [todo, booked, dropped] }
+        paid: { oneOf: [{ $ref: '#/components/schemas/Money' }, { type: 'null' }] }
+        free_cancel_until: { type: [string, 'null'], format: date }
+        confirmation_no: { type: [string, 'null'], maxLength: 100 }
+        note: { type: [string, 'null'], maxLength: 2000 }
+    ChangeOperation:
+      type: object
+      required: [id, entity, entity_id, action, title, fields, reverted]
+      properties:
+        id: { $ref: '#/components/schemas/UUID' }
+        entity: { type: string, minLength: 1, maxLength: 40 }
+        entity_id: { $ref: '#/components/schemas/UUID' }
+        action: { type: string, enum: [create, update, delete, move] }
+        title: { type: string, maxLength: 200 }
+        fields: { type: array, items: { $ref: '#/components/schemas/FieldChange' } }
+        reverted: { type: boolean }
+    FieldChange:
+      type: object
+      required: [name, before, after]
+      properties:
+        name: { type: string, maxLength: 100 }
+        before: { type: [object, string, number, boolean, 'null'] }
+        after: { type: [object, string, number, boolean, 'null'] }
+    ChangeSet:
+      type: object
+      required: [id, book_id, actor, summary, status, op_count, pre_snapshot_id, ops, created_at]
+      properties:
+        id: { $ref: '#/components/schemas/UUID', readOnly: true }
+        book_id: { $ref: '#/components/schemas/UUID', readOnly: true }
+        actor:
+          type: object
+          required: [member_id, via, ai_connection_id, client_name]
+          properties:
+            member_id: { $ref: '#/components/schemas/UUID' }
+            via: { type: string, enum: [web, mcp] }
+            ai_connection_id: { type: [string, 'null'], format: uuid }
+            client_name: { type: [string, 'null'], maxLength: 100 }
+        summary: { type: string, minLength: 1, maxLength: 200 }
+        status: { type: string, enum: [applied, held, reverted, partially_reverted, discarded] }
+        op_count: { type: integer, minimum: 0, readOnly: true }
+        pre_snapshot_id: { type: [string, 'null'], format: uuid, readOnly: true }
+        ops: { type: array, maxItems: 1000, items: { $ref: '#/components/schemas/ChangeOperation' } }
+        created_at: { $ref: '#/components/schemas/Timestamp' }
+    Attention:
+      type: object
+      required: [id, kind, title, target]
+      properties:
+        id: { $ref: '#/components/schemas/UUID' }
+        kind: { type: string, enum: [booking_due, free_cancel_due, sale_opens, transfer_to_confirm, expense_changed, held_change_set, restored, final_set] }
+        title: { type: string, minLength: 1, maxLength: 200 }
+        target: { type: string, minLength: 1, maxLength: 2048 }
+    Error:
+      type: object
+      required: [code, message, details]
+      properties:
+        code: { type: string, enum: [invalid_request, unauthenticated, forbidden, human_only, not_found, version_conflict, needs_second_approval, book_archived, rule_violation, rate_limited, internal] }
+        message: { type: string, pattern: '^[a-z0-9]+( [a-z0-9]+)*$' }
+        details: { type: object, additionalProperties: true }
+    ErrorResponse:
+      type: object
+      required: [error]
+      properties: { error: { $ref: '#/components/schemas/Error' } }
+    Page:
+      type: object
+      required: [items, next_cursor]
+      properties:
+        items: { type: array, items: {} }
+        next_cursor: { type: [string, 'null'] }
+    BookList: { type: object, required: [items, next_cursor], properties: { items: { type: array, items: { $ref: '#/components/schemas/Book' } }, next_cursor: { type: [string, 'null'] } } }
+    MemberList: { type: object, required: [items, next_cursor], properties: { items: { type: array, items: { $ref: '#/components/schemas/Member' } }, next_cursor: { type: [string, 'null'] } } }
+    DayList: { type: object, required: [items, next_cursor], properties: { items: { type: array, items: { $ref: '#/components/schemas/Day' } }, next_cursor: { type: [string, 'null'] } } }
+    ItemList: { type: object, required: [items, next_cursor], properties: { items: { type: array, items: { $ref: '#/components/schemas/Item' } }, next_cursor: { type: [string, 'null'] } } }
+    BookingList: { type: object, required: [items, next_cursor], properties: { items: { type: array, items: { $ref: '#/components/schemas/Booking' } }, next_cursor: { type: [string, 'null'] } } }
+    ChangeSetList: { type: object, required: [items, next_cursor], properties: { items: { type: array, items: { $ref: '#/components/schemas/ChangeSet' } }, next_cursor: { type: [string, 'null'] } } }
+    AttentionList: { type: object, required: [items, next_cursor], properties: { items: { type: array, items: { $ref: '#/components/schemas/Attention' } }, next_cursor: { type: [string, 'null'] } } }
+    TrashEntry:
+      type: object
+      required: [entity, id, title, deleted_at, expires_at]
+      properties:
+        entity: { type: string, enum: [item, leg, booking, expense, page, attachment] }
+        id: { $ref: '#/components/schemas/UUID' }
+        title: { type: string, maxLength: 200 }
+        deleted_at: { $ref: '#/components/schemas/Timestamp' }
+        expires_at: { $ref: '#/components/schemas/Timestamp' }
+    TrashList: { type: object, required: [items, next_cursor], properties: { items: { type: array, items: { $ref: '#/components/schemas/TrashEntry' } }, next_cursor: { type: [string, 'null'] } } }
+    DayDetail:
+      allOf:
+        - { $ref: '#/components/schemas/Day' }
+        - type: object
+          required: [items, legs, attentions]
+          properties:
+            items: { type: array, items: { $ref: '#/components/schemas/Item' } }
+            legs: { type: array, items: { $ref: '#/components/schemas/Leg' } }
+            attentions: { type: array, items: { $ref: '#/components/schemas/Attention' } }
+    BookOverview:
+      type: object
+      required: [book, members, days, counts]
+      properties:
+        book: { $ref: '#/components/schemas/Book' }
+        members: { type: array, items: { $ref: '#/components/schemas/Member' } }
+        days: { type: array, items: { $ref: '#/components/schemas/Day' } }
+        counts: { type: object, additionalProperties: { type: integer, minimum: 0 } }
+    Invite:
+      type: object
+      required: [enabled, url, expires_at]
+      properties:
+        enabled: { type: boolean }
+        url: { type: [string, 'null'], format: uri, readOnly: true }
+        expires_at: { type: [string, 'null'], format: date-time }
+    InvitePreview:
+      type: object
+      required: [title, start_date, end_date, inviter_name, unclaimed_members]
+      properties:
+        title: { type: string, minLength: 1, maxLength: 80 }
+        start_date: { $ref: '#/components/schemas/Date' }
+        end_date: { $ref: '#/components/schemas/Date' }
+        inviter_name: { type: string, minLength: 1, maxLength: 20 }
+        unclaimed_members: { type: array, maxItems: 50, items: { type: string, minLength: 1, maxLength: 20 } }
+    ApprovalRequest:
+      type: object
+      required: [status, requested_by_member_id, requested_at]
+      properties:
+        status: { type: string, enum: [pending, approved] }
+        requested_by_member_id: { $ref: '#/components/schemas/UUID' }
+        requested_at: { $ref: '#/components/schemas/Timestamp' }
+    DeletionRequest:
+      allOf:
+        - { $ref: '#/components/schemas/ApprovalRequest' }
+        - type: object
+          properties:
+            book_id: { $ref: '#/components/schemas/UUID' }
+    RevertResult:
+      type: object
+      required: [change_set, reverted_op_ids, skipped_op_ids]
+      properties:
+        change_set: { $ref: '#/components/schemas/ChangeSet' }
+        reverted_op_ids: { type: array, items: { $ref: '#/components/schemas/UUID' } }
+        skipped_op_ids: { type: array, items: { $ref: '#/components/schemas/UUID' } }

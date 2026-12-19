@@ -165,12 +165,12 @@ AI 的权限永远是本人权限的子集：先按本人算一遍，再按 AI �
 
 | 事项 | 选择 | 理由 |
 |---|---|---|
-| 路由库 | | |
-| 数据访问 | | |
-| 迁移工具 | | |
-| OIDC 库 | | |
-| MCP SDK 和版本 | | |
-| 测试时的数据库 | | |
+| 路由库 | Go 标准库 `net/http` 的 `ServeMux`（Go 1.26） | 依赖少，支持方法和路径模式，足够承载同源 API、MCP 和静态文件入口 |
+| 数据访问 | `database/sql` + `github.com/jackc/pgx/v5/stdlib` | 使用标准接口便于 fake 和事务测试，pgx 提供 PostgreSQL 16 的驱动能力 |
+| 迁移工具 | `backend/internal/store` 内置事务化迁移器 | 不引入额外 CLI 依赖，迁移文件可审查且支持 up/down |
+| OIDC 库 | `golang.org/x/oauth2` + `github.com/coreos/go-oidc/v3`（B1 接入并固定版本） | 分离授权码交换和 OIDC 声明校验，接口可替换，遵循 Nanako OIDC 配置 |
+| MCP SDK 和版本 | 官方 MCP Go SDK（B3 接入时固定当前稳定版本） | 使用官方 Streamable HTTP 实现，避免自行复制协议细节 |
+| 测试时的数据库 | PostgreSQL 16 Alpine（`backend/docker-compose.yml`） | 和生产数据库同类，集成测试覆盖迁移与关键查询；单元测试使用接口 fake |
 
 ## 11. 安全清单
 
