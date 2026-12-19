@@ -457,41 +457,6 @@ export interface Snapshot {
   diff_to_now: number
 }
 
-export type CompareKind = 'add' | 'remove' | 'modify'
-
-export interface CompareEntry {
-  entity: string
-  entity_id: Id
-  kind: CompareKind
-  title: string
-  fields: FieldChange[]
-  count: number
-  change_set_id: Id | null
-  actor: Actor | null
-  /** ledger only */
-  balance_effects?: { member_id: Id; delta: Money }[]
-}
-
-export interface CompareSection {
-  /** a date, or `bookings` `ledger` `pages` */
-  key: string
-  label: string
-  entries: CompareEntry[]
-}
-
-/** computed */
-export interface Compare {
-  from: Id
-  /** snapshot id or `now` */
-  to: Id | 'now'
-  summary: {
-    total: number
-    via_ai: number
-    by_category: Record<'items' | 'legs' | 'bookings' | 'ledger' | 'attachments' | 'pages', number>
-  }
-  sections: CompareSection[]
-}
-
 export interface AIConnection {
   id: Id
   client_name: string
