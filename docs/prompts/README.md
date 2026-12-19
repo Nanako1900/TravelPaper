@@ -10,7 +10,10 @@
 | [backend/subagents.md](backend/subagents.md) | 子代理的分工表和简报的写法 | 后端负责人派活时自己读 |
 | [backend/B0-foundation.md](backend/B0-foundation.md) | 里程碑 0：脚手架、CI、`openapi.yaml` | 现在 |
 | [backend/B1-core.md](backend/B1-core.md) | 里程碑 1：登录、旅书、同行人、行程、改动组 | B0 合并之后 |
-| B2 账本、B3 AI 与历史、B4 图片、B5 旅书 | 还没写 | 前一个里程碑评审完之后，PM 结合评审里发现的问题再写 |
+| [backend/B2-ledger.md](backend/B2-ledger.md) | 里程碑 2：账本、结算、退税 | B1 之后 |
+| [backend/B3-ai-history.md](backend/B3-ai-history.md) | 里程碑 3：MCP、AI 改动的成组与确认、快照、对比 | B2 之后 |
+| [backend/B4-attachments.md](backend/B4-attachments.md) | 里程碑 4：附件、待整理、配图 | B3 之后 |
+| [backend/B5-book.md](backend/B5-book.md) | 里程碑 5：页面、手记、只读链接、导出、部署 | B4 之后 |
 
 ### 怎么发给 GPT
 
@@ -49,3 +52,4 @@ GPT 读不到仓库时，把 `00-lead.md` 和当次任务书的全文依次贴�
 | 2026-12-19 | B0、B1 升到 v1.1：跟上契约 v0.2。服务端不生成中文句子；动作型请求也校验版本；`openapi.yaml` 要包含组合结构，并对照前端的临时类型 |
 | 2026-12-19 | 第一次的 B0（PR #3）没有合并，后端从头重做。`00-lead.md` 升到 v2，加了"工作纪律"；`B0-foundation.md` 升到 v2，把评审里发现的问题写成了具体的验收项 |
 | 2026-12-19 | B1 升到 v2：B0 评审（PR #13）留下的事放在开头；否决 AI 私有暂存；Issue #10 的结论；分三个 PR 交；验收加上和前端联调 |
+| 2026-12-19 | 写了 B2 到 B5。`00-lead.md` 加"连续执行"：后端一路做完，不在 PR 之间等评审。B1 升到 v3：Nanako 登录是 OAuth 2.0 不是 OIDC，写明接入方式和配置 |

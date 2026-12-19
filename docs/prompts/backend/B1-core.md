@@ -1,7 +1,7 @@
 # B1 核心（任务书）
 
 > 给 GPT，接在 [00-lead.md](00-lead.md) 之后。B0 合并之后再开始。
-> 版本：v2（2026-12-19）。分支：`backend/b1-core`。
+> 版本：v3（2026-12-19）。分支：`backend/b1-core`。
 
 ---
 
@@ -47,8 +47,17 @@ Issue #10 其余各条的结论在那个 Issue 的回复里，契约文档已经
 
 ### 2. 登录、会话、行动者
 
-- Nanako 登录：标准的 OIDC 授权码流程，发行方地址、客户端标识、密钥、回调地址从配置读。登录这一层是一个接口，Nanako 是它的一个实现。
-- 开发模式：`AUTH_MODE=dev` 时 `POST /auth/dev-login` 可用，传一个名字就登录。配置的对外地址不是本机地址时，开发模式拒绝启动。
+- Nanako 登录。先读官方文档 <https://docs.nanako.org/nanako/oauth2/> 的每一页（概览、scopes、endpoints、authorization-code、security、errors），以文档为准。PM 读到的要点：
+  - 它是 OAuth 2.0，**不是 OIDC**：没有 `id_token`，JWKS 是空的，发现文档里的端点地址是错的。不要用 OIDC 的库，不要读发现文档，端点直接写：`https://api.nanako.org/oauth/authorize`、`/oauth/token`、`/oauth/userinfo`、`/oauth/revoke`。
+  - 授权码流程，带 `state` 和 PKCE（`code_challenge_method=S256`，大小写敏感）。`scope` 必须显式传，只要 `profile`；不要依赖默认值，默认值里的 `openid` 会被拒绝。
+  - 换令牌只支持 `client_secret_post`，请求体是表单编码，不是 JSON。密钥和授权码以 `=` 结尾，用参数表编码，不要手拼字符串。授权码 10 分钟有效、只能用一次，换失败不要用同一个码重试。
+  - 身份靠用访问令牌调 `/oauth/userinfo` 得到。用 `sub` 作账号的唯一标识（有 UUID 和纯数字两种形式，都当不透明字符串），`name` 是显示名，`picture` 是头像，可能是空串。没有的字段是省略而不是 `null`。
+  - 我们只用它确认"这是谁"。拿到 `sub`、`name`、`picture` 之后建立自己的服务端会话，然后把 Nanako 的访问令牌和刷新令牌丢掉，**不保存**。这样不用处理刷新令牌轮换和重放检测。显示名在每次登录时更新。
+  - 回调里收到 `error=access_denied` 时回到登录页，不当成内部错误。
+  - 配置：`AUTH_MODE` 的取值改成 `dev` 和 `nanako`（原来的 `oidc` 改名）。新增 `PUBLIC_URL`（站点对外的地址，回调地址是它加 `/auth/callback`，必须和在 Nanako 登记的逐字节一致）、`NANAKO_CLIENT_ID`、`NANAKO_CLIENT_SECRET`、`NANAKO_BASE_URL`（默认 `https://api.nanako.org`，测试时指向假的服务）。`AUTH_MODE=nanako` 时这几个缺了就拒绝启动。所有者会在部署平台（Coolify）里填真实的值；仓库里、测试里、日志里都不出现真实的客户端标识和密钥。
+  - 测试：用 `httptest` 起一个假的 Nanako，覆盖成功、`state` 不对、用户拒绝、换令牌失败、userinfo 失败、`sub` 是数字形式这几种情况。真实的 Nanako 你连不上，也不要去连。
+  - 登录这一层是一个接口，Nanako 是它的一个实现，开发模式是另一个。
+- 开发模式：`AUTH_MODE=dev` 时 `POST /auth/dev-login` 可用，传一个名字就登录。生产环境拒绝启动（B0 已做）。
 - 服务端会话，cookie 的属性按技术方案 §5。会改数据的请求校验 `X-TP-CSRF`。
 - 每个请求解析成一个行动者（技术方案 §4.1），业务代码只认行动者，不直接读会话。`via=mcp` 现在用不到，但类型里要有。
 - `GET /me`、`GET /me/attention`。提醒里，这个里程碑能算出来的有：预订快到期、免费取消的期限快到、有等确认的改动组。其余的种类先返回空。
@@ -117,7 +126,7 @@ Issue #10 其余各条的结论在那个 Issue 的回复里，契约文档已经
 2. `backend/b1-identity`：登录、会话、旅书、同行人、邀请、两件需要同意的事、`/me`。
 3. `backend/b1-itinerary`：行程、路段、预订项、检查提示、动态与回收站、示例数据、和前端联调。
 
-每个 PR 开出来就告诉所有者，PM 评审通过并合并之后再开下一个。等评审的时候可以在下一个分支上先做，但要基于上一个分支。
+怎么推进见 [00-lead.md](00-lead.md) 的"连续执行"：不等评审，一个接一个做下去。
 
 ## 这次不做
 
