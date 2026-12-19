@@ -62,6 +62,8 @@ src/
 
 Today `features/` holds: `auth/DevLoginForm` (我的旅书, 邀请, 开一本), `bookings/useBookingRowActions` (今天, 预订清单), `changes/revertMessage` (every undo toast), `itinerary/ItinerarySkeleton` (行程, 这一天怎么走), `ledger/` (账本, 退税, 行程, 预订清单): `engine/` — the money rules as pure functions (convert then split, remainders by join order, balances, fewest transfers, refund estimates; the mock backend computes with them too), `sheet/useExpenseSheet` — the 记一笔 sheet any page can open, `useUndo`.
 
+Milestone 3 adds to `features/`: `changes/describe` (how a change, its fields and its actor are worded — 动态 and 历史), `history/snapshotName` (names automatic versions from their cause), `ai/ConnectAiLine` (where my AI stands with a book — 开一本, and any page that invites connecting).
+
 ## Shared components (`@/components/ui`)
 
 | Component                                               | What it is                                                                                                                                                                            |
@@ -138,3 +140,5 @@ Today `features/` holds: `auth/DevLoginForm` (我的旅书, 邀请, 开一本), 
 `src/mocks/` covers the milestone-1 endpoints of `docs/contract/api.md`: `/me`, `/me/attention`, `/auth/dev-login`, `/auth/logout`, books (list, create, overview, patch, archive), members, invite, `/invites/{token}`, days, items (CRUD + move), legs (upsert, patch, delete), bookings (CRUD + claim / unclaim / mark-booked), changes (list, detail, revert, confirm, discard) and trash. Writes check the CSRF header and versions, return `X-Change-Set`, and can really be reverted.
 
 Milestone 2 adds the ledger (`handlers/ledger.ts`, `ledger.ts`, `expenseRules.ts`, `fixtures/sampleLedger.ts`): expenses (CRUD, filters), balances, settlement, transfers (mark / confirm / take back), rates, budget, the tax-refund list, and `record_expense` on mark-booked. Someone else's personal expenses never come back, not even in 动态. In the 示例之旅, 1 JPY = 0.0485 CNY, one expense is in USD with no rate (not convertible), and one tax refund is ¥800 below the shop-day threshold.
+
+Milestone 3 adds history and AI connections (`handlers/history.ts`, `handlers/ai.ts`, `compare.ts`, `history.ts`, `fixtures/sampleHistory.ts`): snapshots keep real content (the fixture's are rebuilt by undoing the change history after them), comparisons are computed by entity id with the change set behind each difference, and restoring one difference, a group or a whole version is a new change set that can be reverted. `Book.baseline` and `Day.drift` are computed against the 定稿. Confirming a held group checks each operation's version and reports the skipped ones. In the 示例之旅, the 定稿 is 2 days old and 6 differences behind (5 by 小禾's AI); 阿树 has two AI connections (Claude, which can write, and a read-only 灯塔笔记).

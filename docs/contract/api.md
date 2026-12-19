@@ -139,15 +139,23 @@ AI 的写入被转为等确认时，返回 202，正文里有 `change_set_id` �
 
 ### AI 连接与历史（里程碑 3）
 
+"只能本人"指本人在网页上做：AI 调用返回 403 `human_only`。
+
 | 方法 | 路径 | 作用 |
 |---|---|---|
-| GET | `/me/ai-connections` | |
-| PATCH DELETE | `/me/ai-connections/{connection_id}` | 改范围，断开 |
-| GET POST | `/books/{book_id}/snapshots` | 列出各版；手动存一版 |
-| POST | `/books/{book_id}/snapshots/{snapshot_id}/set-final` | 设为定稿。只能本人 |
-| GET | `/books/{book_id}/compare` | `from`、`to`（默认 `now`）、`via_ai_only` |
-| POST | `/books/{book_id}/snapshots/{snapshot_id}/restore` | 整版恢复，`scopes` 选范围。只能本人 |
-| POST | `/books/{book_id}/compare/restore` | 恢复对比里的一处或一组 |
+| GET | `/me/ai-connections` | 我自己的 `AIConnection` 列表，新连的在前。只能本人 |
+| PATCH | `/me/ai-connections/{connection_id}` | 改范围和开关，带 `If-Match`。请求体是下面任意几项：`book_ids`（只能是我在的书，否则 400）、`access`、`can_create_books`、`hold_changes`。返回改好的 `AIConnection`。只能本人 |
+| DELETE | `/me/ai-connections/{connection_id}` | 断开，带 `If-Match`。立刻生效，发出的令牌马上失效，不能撤回。返回 204。之前的改动组不受影响。只能本人 |
+| GET | `/books/{book_id}/snapshots` | 各版，新的在前，见 `SnapshotList` |
+| POST | `/books/{book_id}/snapshots` | 存一版。请求体：`name`（1–40 字），`final`（可选，为 `true` 时同时设为定稿，`kind` 为 `final`，这时 `name` 可以不写）。返回 201 和这一版。存一版不改书的内容，不产生改动组。带 `final: true` 只能本人 |
+| POST | `/books/{book_id}/snapshots/{snapshot_id}/set-final` | 设为定稿。不带 `If-Match`，已经是定稿时原样返回。返回这一版。只能本人 |
+| GET | `/books/{book_id}/compare` | `CompareResult`。参数：`from`（快照标识，不写时用当前定稿，没有定稿用最早的一版）、`to`（快照标识或 `now`，默认 `now`）、`via_ai_only`（`true` 时 `sections` 只留经 AI 的差别）。找不到那一版返回 404 |
+| POST | `/books/{book_id}/snapshots/{snapshot_id}/restore` | 整版恢复。请求体：`scopes`，非空，取值 `itinerary`（日程项和路段）、`bookings`、`ledger`、`pages`；产品默认前端只勾前三个。先自动存一版 `auto_restore`，再把选中范围里和那一版的每一处差别改回去，作为一个改动组，已结清的账跳过。返回 `RestoreResult`，带 `X-Change-Set`。只能本人 |
+| POST | `/books/{book_id}/compare/restore` | 恢复对比里的一处或一组（AI 也可以，对应 `restore_change`）。请求体：`from`（快照标识），`entries`（数组，每项 `id` 是 `CompareEntry.id`，`version` 是当时看到的 `now_version`，可以为 `null`）。按 `from` 那一版把这几处改回去，作为一个改动组。`version` 和现在不同的跳过，原因 `changed_since`。返回 `RestoreResult` |
+
+恢复和撤回一样是新的改动组：要反悔，就撤回它（`POST …/changes/{change_set_id}/revert`）。
+
+**里程碑 3 改了一个里程碑 1 的返回**：`POST /books/{book_id}/changes/{change_set_id}/confirm` 现在返回 `ConfirmResult`（逐条的结果，跳过的写明原因），不再直接返回 `ChangeSet`。确认时每一条都带版本检查：AI 读到之后被别人改过的那一条跳过。`discard` 的返回不变。
 
 MCP 服务在 `/mcp`，授权相关的端点在 `/oauth` 和 `/.well-known` 下，按 MCP 规范来。工具见 [mcp-tools.md](mcp-tools.md)。
 
