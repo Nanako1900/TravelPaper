@@ -41,6 +41,8 @@ func TestPendingApprovalsAreRequiredNullableAndReadOnly(t *testing.T) {
 				delete(incomplete, key)
 				value[tc.field] = incomplete
 				d.reject(t, path, value, "/"+tc.field, "required")
+				incomplete[key] = "invalid"
+				d.reject(t, path, value, "/"+tc.field+"/"+key, "format")
 			}
 			value[tc.field] = nil
 			d.check(t, path, value)
@@ -98,8 +100,12 @@ func TestInviteRotationIsOptionalAndRequiresEnabling(t *testing.T) {
 	d := load(t)
 	invite := operation(t, d, "/invite", "put")
 	const path = schemas + "SetInviteInput"
-	if ref := obj(t, mediaType(t, invite["requestBody"])["schema"])["$ref"]; ref != path {
+	input, ref := d.resolve(t, obj(t, mediaType(t, invite["requestBody"])["schema"]), "")
+	if ref != path {
 		t.Fatalf("invite input = %v, want %s", ref, path)
+	}
+	if obj(t, obj(t, input["properties"])["rotate"])["default"] != false {
+		t.Error("omitting rotate must keep an existing link")
 	}
 	for _, enabled := range []bool{true, false} {
 		d.check(t, path, object{"enabled": enabled})

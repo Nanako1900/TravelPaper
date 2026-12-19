@@ -158,20 +158,7 @@ func (d document) checkParameters(t *testing.T, item, op object, method, id stri
 	if (headers["Idempotency-Key"] != nil) != (method == "post") {
 		t.Error("unexpected POST idempotency policy")
 	}
-	match := headers["If-Match"]
-	want := versioned[id]
-	if (match != nil) != (want != "") || refs["version_conflict"] != want {
-		t.Errorf("If-Match present=%v, details.current=%q, expected entity %q", match != nil, refs["version_conflict"], want)
-	}
-	if match != nil {
-		if match["required"] != (id != "upsertLeg" && id != "cancelBookDeletion") {
-			t.Error("If-Match may be omitted only when creating a leg or restoring a deleted book")
-		}
-		quoted := obj(t, match["schema"])
-		if quoted["$ref"] != schemas+"QuotedVersion" {
-			t.Errorf("unrecognized version parameter: %v", quoted)
-		}
-	}
+	checkVersionPolicy(t, op, id, headers["If-Match"], refs["version_conflict"])
 	if method != "get" {
 		checkWritePolicy(t, op, id, headers)
 		archivable := id != "devLogin" && id != "logout" && id != "createBook"
@@ -192,6 +179,33 @@ func (d document) checkParameters(t *testing.T, item, op object, method, id stri
 		if method == "patch" {
 			d.checkExample(t, obj(t, content["application/merge-patch+json"]))
 		}
+	}
+}
+
+func checkVersionPolicy(t *testing.T, op object, id string, match object, current string) {
+	t.Helper()
+	want := versioned[id]
+	if (match != nil) != (want != "") || current != want {
+		t.Errorf("If-Match present=%v, details.current=%q, expected entity %q", match != nil, current, want)
+	}
+	if match == nil {
+		return
+	}
+	if match["required"] != (id != "upsertLeg" && id != "cancelBookDeletion") {
+		t.Error("If-Match may be omitted only when creating a leg or restoring a deleted book")
+	}
+	quoted := obj(t, match["schema"])
+	if quoted["$ref"] != schemas+"QuotedVersion" {
+		t.Errorf("unrecognized version parameter: %v", quoted)
+	}
+	name := strings.TrimSuffix(want, "Summary")
+	switch id {
+	case "requestBookDeletion", "approveBookDeletion", "requestMemberRemoval", "approveMemberRemoval":
+		name += "Approval"
+	}
+	conflict := obj(t, obj(t, op["responses"])["409"])
+	if conflict["$ref"] != "#/components/responses/"+name+"Conflict" {
+		t.Errorf("%s must use the shared %sConflict response", id, name)
 	}
 }
 
