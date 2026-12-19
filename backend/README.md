@@ -133,13 +133,13 @@ go build -o bin/travelpaper ./cmd/travelpaper
 |---|---|---|---|
 | `ENVIRONMENT` | 是 | `production` | 生产校验，拒绝开发登录和明文站点。 |
 | `AUTH_MODE` | 是 | `nanako` | 使用 Nanako 登录。 |
-| `PUBLIC_URL` | 是 | `https://travel.example.invalid` | 浏览器访问的站点源，用于回调、邀请、分享和 MCP 授权。 |
+| `PUBLIC_URL` | 是 | `https://travel.example.invalid` | 浏览器访问的站点源，不带尾斜杠、路径、查询或片段。用于回调、邀请、分享和 MCP 授权。 |
 | `NANAKO_CLIENT_ID` | 是 | `<客户端标识>` | 识别登记的应用。 |
 | `NANAKO_CLIENT_SECRET` | 是 | `<客户端密钥>` | 服务端换取令牌。 |
 | `SESSION_SECRET` | 是 | `<独立随机值>` | 会话 CSRF 和链接等用途的密钥，去除两端空白后 32–1024 字节。可在受信任的本机用 `openssl rand -hex 32` 生成一次，多实例及重新部署保持一致。更换会使原有 CSRF 值和只读链接失效，已有会话仍需另行撤销。 |
 | `DATABASE_URL` | 是 | `postgresql://<账号>:<编码后的密码>@<内部主机>:5432/<库名>` | 应用、清理和迁移使用的 PostgreSQL 连接。 |
 | `NANAKO_BASE_URL` | 否 | `https://api.nanako.org` | 提供方根地址。正式部署保留默认。 |
-| `LISTEN_ADDR` | 否 | `0.0.0.0:8080` | 镜像内监听地址，端口要与 Coolify 一致。 |
+| `LISTEN_ADDR` | 否 | `0.0.0.0:8080` | 镜像内保留 `0.0.0.0`，只调整端口并与 Coolify 同步。探针通过回环地址连接。 |
 | `STATIC_DIR` | 否 | `/site` | 镜像内静态目录，保留默认，不要挂卷覆盖。 |
 | `LOG_LEVEL` | 否 | `info` | 访问日志使用 `info`。也可选 `debug`、`warn`、`error`。 |
 | `ATTACHMENT_STORAGE` | 否 | `local` | 本地卷或 `s3`。 |
@@ -155,7 +155,8 @@ go build -o bin/travelpaper ./cmd/travelpaper
 1. 本地存储在 [Persistent Storage](https://coolify.io/docs/applications/configuration/persistent-storage) 添加 Volume Mount，Destination Path 填 `/data`，五个 S3 变量留空。使用空的 Docker 命名卷可以继承镜像预建目录。已有卷或主机挂载需提前保证 `/data/.local/attachments` 属于 `65532:65532`，权限 `0700`，可建立硬链接。使用 S3 时无需本地附件卷，按[附件存储与清理](#附件存储与清理)配置私有桶。
 2. 把代理的请求体上限设到至少 28 MiB，给上传和 MCP 留出 4 分钟写响应时间，ZIP 下载允许流式传送，应用写超时 30 分钟。禁用会记录完整 URL、凭证和正文的代理日志，保留响应自带的隐私头。按 [Coolify 健康检查说明](https://coolify.io/docs/applications/configuration/health-checks)关闭面板的 Healthcheck 覆盖，让 Docker 使用镜像自带的 `/travelpaper healthcheck`。最终镜像没有 shell、curl 或 wget。
 3. 升级前同步备份数据库和附件，另行保管配置和密钥。点击 Deploy。镜像默认执行 `/travelpaper deploy`，校验配置、连接数据库、初始化存储和 HTTP 路由，在一分钟时限内事务式执行 `migrate up`，成功后才监听并启动清理。无需另设迁移钩子。检查运行日志的 `migration complete` 和 `listening`，已是最新版本时 `versions` 为 `[]`。失败时查看 `steps`、迁移版本和 SQLSTATE，修复后重新部署。不要对生产库自动执行 `down`。0011 在已有分享设置或分享操作时会拒绝回退。
-4. 检查容器变为 `healthy`，浏览器访问 `/api/v1/readyz` 应返回 `{"status":"ok"}`。访问首页确认静态资源和 Nanako 登录入口，完成一次登录并确认回到原站点。上传一份测试文件，重新部署后再下载，核对持久化。健康检查只验证应用和数据库就绪，不能替代登录或存储读写验证。
+4. 检查容器变为 `healthy`，浏览器访问 `/api/v1/readyz` 应返回 `{"status":"ok"}`。访问首页确认静态资源和 Nanako 登录入口，完成一次登录并确认回到原站点。健康检查只验证应用和数据库就绪。网页功能取决于所部署分支里的前端版本，待整理或只读入口仍是占位页时，可直接按接口验收。
+5. 在测试旅书验证持久化。用同源的已登录网页会话，调用 `GET /api/v1/me` 取 `csrf_token`，按[上传说明](#网页上传待整理与配图)向 `POST /api/v1/books/{book_id}/attachments` 发送带 `X-TP-CSRF` 的表单。只传 `file`，用不含个人信息的小 PNG。收到 201 后记下附件标识，访问响应里的 `urls.content` 下载处理后的文件。重新部署，用同一账号在 `GET /api/v1/books/{book_id}/inbox` 找到该标识，再下载一次，比较两份下载内容。避免将会话和 CSRF 值写进命令历史或截图。
 
 ## 本地配置补充
 
@@ -185,7 +186,7 @@ make test-integration
 - `make tools` 把指定版本的 golangci-lint 和 govulncheck 装到 `backend/bin/`。单元测试带 `-race`，使用手写 fake，不连接数据库。
 - `make test` 中的账本对照测试也需要 Node.js 22.13+，直接读取仓库内的前端算钱引擎与示例账本，逐项对比 Go 计算结果。无需安装前端依赖。
 - `make openapi-lint` 用 Redocly 校验全量 OpenAPI 结构和参数、模型、请求及响应示例。Go 测试按 Markdown 清单核对操作和组合，编译 JSON Schema 并校验示例、默认值、错误和真实探针响应。Spectral 对已实现的操作执行，警告即失败。最后从全量文档生成临时 TypeScript 并严格编译。
-- `TestEveryReleasedOpenAPIMethodIsMounted` 逐条核对挂载的方法和路径。CI 的 `image` 作业还用新数据库验证生产镜像、启动迁移、就绪探针、静态页面和入口资源。
+- `TestEveryReleasedOpenAPIMethodIsMounted` 逐条核对挂载的方法和路径。CI 的 `image` 作业还用新数据库验证生产镜像、启动迁移、就绪探针、静态页面和入口资源。镜像使用同一提交中的前端，单独改动 `frontend/` 也会触发后端工作流。
 - 集成测试需先载入环境并启动 PostgreSQL。每个测试创建和清理独立的随机 schema，使用 `-race`，不会回退到未指定的数据库。CI 还在一次性容器上执行 `make migrate`、`make migrate-down`、`make migrate`。
 
 ## 目录与接入
