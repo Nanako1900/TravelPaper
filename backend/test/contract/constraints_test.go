@@ -72,6 +72,11 @@ func TestContractBoundaries(t *testing.T) {
 	}
 }
 
+func TestChangeOfMarkdownCanClearText(t *testing.T) {
+	d := load(t)
+	d.check(t, schemas+"FieldChange", object{"name": "body_md", "before": "雾川", "after": ""})
+}
+
 func TestChangeValuesSupportObjectsArraysAndNull(t *testing.T) {
 	d := load(t)
 	values := []any{

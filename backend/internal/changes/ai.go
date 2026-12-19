@@ -134,7 +134,7 @@ func (ed *Editor) prepareGroup(name string, reply *Result) error {
 			}
 		}
 		if hold {
-			return ed.hold(latest, reply)
+			return ed.hold(latest, reply, name == "restoreDifference")
 		}
 		if name == "createBook" {
 			ed.delta.GrantConnection = ed.Actor.AIConnectionID
@@ -178,7 +178,7 @@ func (v *View) Settled() (bool, error) {
 	return v.engine.settled(v)
 }
 
-func (ed *Editor) hold(latest *state.Group, reply *Result) error {
+func (ed *Editor) hold(latest *state.Group, reply *Result, restoring bool) error {
 	g := *ed.group
 	g.Status = "held"
 	g.Ops = nil
@@ -202,6 +202,7 @@ func (ed *Editor) hold(latest *state.Group, reply *Result) error {
 	}
 	for _, op := range ed.delta.Ops {
 		op.Reverses = reverse[op.ID]
+		op.Restoring = restoring
 		op.GroupID = g.ID
 		op.Seq = len(g.Pending) + 1
 		g.Pending = append(g.Pending, op)

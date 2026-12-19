@@ -2545,6 +2545,7 @@ paths:
         '401': {$ref: '#/components/responses/Unauthenticated'}
         '403': {$ref: '#/components/responses/Forbidden'}
         '404': {$ref: '#/components/responses/NotFound'}
+        '422': {$ref: '#/components/responses/CompareOutOfRange'}
         '429': {$ref: '#/components/responses/RateLimited'}
         '500': {$ref: '#/components/responses/Internal'}
 
@@ -2582,7 +2583,7 @@ paths:
         '404': {$ref: '#/components/responses/NotFound'}
         '409': {$ref: '#/components/responses/BookArchived'}
         '413': {$ref: '#/components/responses/TooLarge'}
-        '422': {$ref: '#/components/responses/HistoryRuleViolation'}
+        '422': {$ref: '#/components/responses/RestoreRuleViolation'}
         '429': {$ref: '#/components/responses/RateLimited'}
         '500': {$ref: '#/components/responses/Internal'}
 
@@ -3439,8 +3440,15 @@ components:
           examples:
             default: {$ref: '#/components/examples/IdempotencyKeyReused'}
             notAppendable: {$ref: '#/components/examples/ChangeSetNotAppendable'}
+    CompareOutOfRange:
+      description: '快照中的汇总或对比差额超出可表示的金额范围。'
+      headers: {X-Request-ID: {$ref: '#/components/headers/RequestID'}}
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/RuleViolationError'}
+          examples: {default: {$ref: '#/components/examples/AmountOutOfRange'}}
     RestoreRuleViolation:
-      description: '幂等键已用于其他请求，或目标改动组没有可撤回的操作。'
+      description: '幂等键已用于其他请求、目标组没有可撤回的操作、无法追加操作或金额超限。'
       headers: {X-Request-ID: {$ref: '#/components/headers/RequestID'}}
       content:
         application/json:
@@ -3448,6 +3456,8 @@ components:
           examples:
             default: {$ref: '#/components/examples/IdempotencyKeyReused'}
             notApplied: {$ref: '#/components/examples/NotApplied'}
+            amountOutOfRange: {$ref: '#/components/examples/AmountOutOfRange'}
+            notAppendable: {$ref: '#/components/examples/ChangeSetNotAppendable'}
     InvalidSnapshot:
       description: '请求格式无效、手动存档没有有效的名字，或无名快照设为定稿时遗漏了 name。'
       headers: {X-Request-ID: {$ref: '#/components/headers/RequestID'}}
@@ -4073,12 +4083,12 @@ components:
 
     # 动态、撤回结果与回收站
     ChangeValue:
-      description: '字段改动前后的 JSON 值。金额用整数，汇率用十进制字符串。只展示当前身份可读的数据。'
+      description: '字段改动前后的 JSON 值。金额用整数，汇率用十进制字符串。只展示当前身份可读的数据。页面和手记的正文可以清空。'
       oneOf:
         - {type: 'null'}
         - {type: boolean}
         - {type: integer, minimum: -9007199254740991, maximum: 9007199254740991}
-        - {type: string, minLength: 1, maxLength: 1048576}
+        - {type: string, minLength: 0, maxLength: 1048576}
         - type: array
           minItems: 0
           maxItems: 10000
@@ -4211,7 +4221,7 @@ components:
       properties:
         op_id: {$ref: '#/components/schemas/Id', readOnly: true}
         outcome: {type: string, const: skipped, readOnly: true}
-        reason: {type: string, const: changed_since, readOnly: true}
+        reason: {type: string, enum: [changed_since, settled], readOnly: true, description: 'settled 表示待确认的恢复操作涉及已经结清的公共账本。'}
     RevertOpOutcome:
       oneOf:
         - {$ref: '#/components/schemas/RevertedOp'}

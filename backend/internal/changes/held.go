@@ -1,6 +1,8 @@
 package changes
 
 import (
+	"slices"
+
 	"github.com/Nanako1900/TravelPaper/backend/internal/changes/internal/state"
 	"github.com/Nanako1900/TravelPaper/backend/internal/core"
 	"github.com/Nanako1900/TravelPaper/backend/internal/fields"
@@ -28,6 +30,18 @@ func decide(ed *Editor, c Command) (Result, error) {
 	var skipped []core.Data
 	if c.Name == "confirmChangeSet" {
 		j := ed.journal()
+		// Recheck the book at approval. A settlement may have completed
+		// without advancing the version of the row selected for restoration.
+		var settled bool
+		if slices.ContainsFunc(g.Pending, func(op state.Operation) bool {
+			return op.Restoring && affectsLedger(op)
+		}) {
+			var err error
+			settled, err = ed.Settled()
+			if err != nil {
+				return Result{}, err
+			}
+		}
 		// A concurrent writer can reach the same version number that a
 		// skipped proposal would have produced. Do not adopt that writer's
 		// version as the basis for subsequent edits of this record.
@@ -38,6 +52,13 @@ func decide(ed *Editor, c Command) (Result, error) {
 				return Result{}, &core.Error{Code: core.NotFound}
 			}
 			key := op.After.Key
+			if settled && op.Restoring && affectsLedger(op) {
+				blocked[key] = true
+				item := outcome(op.ID, false)
+				item["reason"] = "settled"
+				skipped = append(skipped, item)
+				continue
+			}
 			if len(op.Fields) == 1 {
 				if source := op.Fields[0].String("_source"); source != "" && !accepted[source] {
 					blocked[key] = true
@@ -103,6 +124,12 @@ func (ed *Editor) applyProposed(op state.Operation) (bool, error) {
 		}
 	}
 	current, exists := ed.image.Records[op.After.Key]
+	fromSnapshot := op.Restoring && op.Reverses == ""
+	purged := false
+	if !exists && fromSnapshot && op.Before != nil && op.Before.DeletedAt != nil {
+		current, exists = ed.previousDeletion(op.After.Key)
+		purged = exists
+	}
 	next := op.After
 	var before *core.Record
 	if op.Before == nil {
@@ -123,11 +150,17 @@ func (ed *Editor) applyProposed(op state.Operation) (bool, error) {
 	if op.Action == "delete" {
 		next.DeletedAt = &ed.Now
 	}
-	if _, err := ed.historical(before, next, op.Action); err != nil {
+	ed.fromSnapshot = fromSnapshot
+	_, err := ed.historical(before, next, op.Action)
+	ed.fromSnapshot = false
+	if err != nil {
 		if skipConflict(err) {
 			return false, nil
 		}
 		return false, err
+	}
+	if purged {
+		ed.recreate(current)
 	}
 	// Preserve the identity users saw while the proposal was held.
 	ed.group.Ops[len(ed.group.Ops)-1].ID = op.ID

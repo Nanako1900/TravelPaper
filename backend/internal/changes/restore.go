@@ -113,7 +113,7 @@ func (ed *Editor) RestoreRecord(id string, key core.Key, field string) (bool, er
 	if !present && !want {
 		return false, nil
 	}
-	if field != "" && (!present || !want) {
+	if field != "" && (!present || !want && key.Kind != "day") {
 		return false, core.Invalid("field")
 	}
 	if key.Kind == "transfer" && (row.Data.String("status") == "confirmed" || old.Data.String("status") == "confirmed") {
@@ -135,6 +135,13 @@ func (ed *Editor) RestoreRecord(id string, key core.Key, field string) (bool, er
 	switch {
 	case !want && key.Kind == "day":
 		next.Data = core.Data{"title": nil, "photo_id": nil, "city": nil}
+		if field != "" {
+			if _, ok := next.Data[field]; !ok {
+				return false, core.Invalid("field")
+			}
+			next.Data = maps.Clone(row.Data)
+			next.Data[field] = nil
+		}
 	case !want:
 		action = "delete"
 		next.DeletedAt = &ed.Now
@@ -174,13 +181,17 @@ func (ed *Editor) RestoreRecord(id string, key core.Key, field string) (bool, er
 		return false, err
 	}
 	if purged {
-		if ed.delta.Recreate == nil {
-			ed.delta.Recreate = make(map[core.Key]int64)
-		}
-		ed.delta.Recreate[key] = next.Version + 1
+		ed.recreate(row)
 	}
 	ed.retracted[key] = next.DeletedAt != nil
 	return true, nil
+}
+
+func (ed *Editor) recreate(deletion core.Record) {
+	if ed.delta.Recreate == nil {
+		ed.delta.Recreate = make(map[core.Key]int64)
+	}
+	ed.delta.Recreate[deletion.Key] = deletion.Version + 1
 }
 
 // An old manual version can outlive trash. Preserve the previous version

@@ -66,6 +66,7 @@ type Group struct {
 type Operation struct {
 	ID, GroupID string
 	Reverses    string `json:",omitempty"`
+	Restoring   bool   `json:",omitempty"`
 	Seq         int
 	Action      string
 	Before      *core.Record
