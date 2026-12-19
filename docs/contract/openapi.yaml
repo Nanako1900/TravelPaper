@@ -1,11 +1,11 @@
 openapi: '3.1.2'
 info:
   title: TravelPaper
-  version: '0.3.0'
+  version: '0.4.0'
   contact: {url: 'https://github.com/Nanako1900/TravelPaper'}
   license: {name: All rights reserved, url: 'https://github.com/Nanako1900/TravelPaper/blob/main/README.md'}
   description: |-
-    B0 实现健康检查和就绪检查。里程碑 1 和 2 已有完整的接口定义。x-milestone 保留对应的契约里程碑，响应只有 501 的操作尚未实现。
+    B0 实现健康检查和就绪检查。里程碑 1 至 3 已有完整的接口定义。x-milestone 保留对应的契约里程碑，响应只有 501 的操作尚未实现。
 
     网页请求使用会话 cookie。除开发登录外，网页写请求必须带 X-TP-CSRF。Bearer 令牌绑定 AI 连接，不能执行仅限本人的动作。
     涉及旅书的请求先验证当前同行人和连接范围，再校验关联对象属于同一本书。邀请封面和接受邀请按有效邀请校验。只返回调用者可见的内容。
@@ -40,6 +40,8 @@ tags:
   - name: 动态与回收站
     description: '改动记录、待确认操作、撤回和恢复。'
   - {name: 账本, description: 原币记账，按旅书的结算货币分摊和结清。}
+  - {name: AI 连接, description: 本人授权的客户端和访问范围。}
+  - {name: 快照与对比, description: 存档、定稿、对比和恢复。}
 security: [Session: [], Bearer: []]
 
 # A rejected method has no matching operation under paths.
@@ -288,7 +290,7 @@ paths:
       tags: [旅书]
       operationId: createBook
       summary: 开一本旅书
-      description: '开书者没有额外权限。AI 连接须有开书许可，不能替本人邀请同行人。首次写入单独开组。AI 开书时不能同时添加同行人名字。账号显示名过长时先截到 20 字，自动加入时重名用 ·2、·3 依次区分。重试开书时仍需有原同行人身份，否则返回 404。'
+      description: '开书者没有额外权限。可写且有开书许可的 AI 可以填待认领的名字，不能发出邀请或绑定他人账号。成功后这本书加入该连接的范围，至多 100 本。开启先确认时，只生成开书请求，可在本人提醒里查看。首次写入单独开组。账号显示名过长时先截到 20 字，自动加入时重名用 ·2、·3 依次区分。重试已经生效的开书时仍需有原同行人身份，否则返回 404。'
       security: [{Session: [], Csrf: []}, Bearer: []]
       parameters: [$ref: '#/components/parameters/CsrfForSession', $ref: '#/components/parameters/IdempotencyKey']
       requestBody:
@@ -2333,90 +2335,300 @@ paths:
 
   /api/v1/me/ai-connections:
     get:
+      tags: [AI 连接]
       operationId: listAIConnections
       summary: 列出本人的 AI 连接
+      description: '按游标分页列出本人授权的连接。只有本人能在网页上查看和管理连接。'
       x-milestone: 3
       security: [Session: []]
-      responses: {'501': {description: '里程碑 3 占位，尚未实现。'}}
+      parameters: [$ref: '#/components/parameters/Cursor', $ref: '#/components/parameters/Limit']
+      responses:
+        '200':
+          description: '当前账号的连接。'
+          headers: {X-Request-ID: {$ref: '#/components/headers/RequestID'}}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/AIConnectionList'}
+              examples: {default: {$ref: '#/components/examples/ListAIConnections200'}}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/WebOnly'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '500': {$ref: '#/components/responses/Internal'}
 
   '/api/v1/me/ai-connections/{connection_id}':
-    parameters:
-      - name: connection_id
-        in: path
-        required: true
-        schema: {$ref: '#/components/schemas/Id'}
-        example: '0195f000-0000-7000-8000-000000000a03'
+    parameters: [$ref: '#/components/parameters/ConnectionID']
     patch:
+      tags: [AI 连接]
       operationId: patchAIConnection
       summary: 修改本人 AI 连接的权限范围
+      description: '凭连接版本修改至少一项权限。只能选择本人仍可访问的旅书。其他账号的连接返回 404。'
       x-milestone: 3
-      security: [Session: []]
-      responses: {'501': {description: '里程碑 3 占位，尚未实现。'}}
+      security: [{Session: [], Csrf: []}]
+      parameters: [$ref: '#/components/parameters/Csrf', $ref: '#/components/parameters/IfMatch']
+      requestBody:
+        required: true
+        content:
+          'application/merge-patch+json':
+            schema: {$ref: '#/components/schemas/AIConnectionPatch'}
+            examples:
+              default: {$ref: '#/components/examples/PatchAIConnectionInput'}
+              clearBooks: {$ref: '#/components/examples/ClearConnectionBooks'}
+          application/json:
+            schema: {$ref: '#/components/schemas/AIConnectionPatch'}
+            examples:
+              default: {$ref: '#/components/examples/PatchAIConnectionInput'}
+              clearBooks: {$ref: '#/components/examples/ClearConnectionBooks'}
+      responses:
+        '200':
+          description: '修改后的连接。'
+          headers: {X-Request-ID: {$ref: '#/components/headers/RequestID'}}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/AIConnection'}
+              examples: {default: {$ref: '#/components/examples/PatchAIConnection200'}}
+        '400':
+          description: '请求、连接版本格式或授权范围无效。'
+          headers: {X-Request-ID: {$ref: '#/components/headers/RequestID'}}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/InvalidRequestError'}
+              examples:
+                default: {$ref: '#/components/examples/InvalidRequest'}
+                bookIds: {$ref: '#/components/examples/InvalidConnectionBooks'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/WebOnly'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/AIConnectionConflict'}
+        '413': {$ref: '#/components/responses/TooLarge'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '500': {$ref: '#/components/responses/Internal'}
     delete:
+      tags: [AI 连接]
       operationId: deleteAIConnection
       summary: 断开本人的 AI 连接
+      description: '凭连接版本断开本人的连接，使该连接的令牌立即失效。其他账号的连接返回 404。'
       x-milestone: 3
-      security: [Session: []]
-      responses: {'501': {description: '里程碑 3 占位，尚未实现。'}}
+      security: [{Session: [], Csrf: []}]
+      parameters: [$ref: '#/components/parameters/Csrf', $ref: '#/components/parameters/IfMatch']
+      responses:
+        '204':
+          description: '已断开连接，无正文。'
+          headers: {X-Request-ID: {$ref: '#/components/headers/RequestID'}}
+        '400': {$ref: '#/components/responses/InvalidRequest'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/WebOnly'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/AIConnectionConflict'}
+        '413': {$ref: '#/components/responses/TooLarge'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '500': {$ref: '#/components/responses/Internal'}
 
   '/api/v1/books/{book_id}/snapshots':
     parameters: [$ref: '#/components/parameters/BookID']
     get:
+      tags: [快照与对比]
       operationId: listSnapshots
       summary: 列出旅书快照
+      description: '按游标分页列出本书的快照，新的在前。数量和关联信息只反映当前身份可见的内容。'
       x-milestone: 3
-      responses: {'501': {description: '里程碑 3 占位，尚未实现。'}}
+      security: [Session: [], Bearer: []]
+      parameters: [$ref: '#/components/parameters/Cursor', $ref: '#/components/parameters/Limit']
+      responses:
+        '200':
+          description: '快照元数据列表。'
+          headers: {X-Request-ID: {$ref: '#/components/headers/RequestID'}}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/SnapshotList'}
+              examples: {default: {$ref: '#/components/examples/ListSnapshots200'}}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '500': {$ref: '#/components/responses/Internal'}
     post:
+      tags: [快照与对比]
       operationId: createSnapshot
       summary: 手动存一版快照
+      description: '使用给定的名字保存本书当前内容。快照不可修改，创建操作记入改动组。'
       x-milestone: 3
-      responses: {'501': {description: '里程碑 3 占位，尚未实现。'}}
+      security: [{Session: [], Csrf: []}, Bearer: []]
+      parameters: [$ref: '#/components/parameters/CsrfForSession', $ref: '#/components/parameters/IdempotencyKey']
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/CreateSnapshotInput'}
+            examples: {default: {$ref: '#/components/examples/CreateSnapshotInput'}}
+      responses:
+        '201':
+          description: '已保存手动快照。'
+          headers:
+            X-Request-ID: {$ref: '#/components/headers/RequestID'}
+            X-Change-Set: {$ref: '#/components/headers/ChangeSetID'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Snapshot'}
+              examples: {default: {$ref: '#/components/examples/CreateSnapshot201'}}
+        '202': {$ref: '#/components/responses/Held'}
+        '400': {$ref: '#/components/responses/InvalidSnapshot'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/BookArchived'}
+        '413': {$ref: '#/components/responses/TooLarge'}
+        '422': {$ref: '#/components/responses/HistoryRuleViolation'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '500': {$ref: '#/components/responses/Internal'}
 
   '/api/v1/books/{book_id}/snapshots/{snapshot_id}/set-final':
-    parameters:
-      - {$ref: '#/components/parameters/BookID'}
-      - name: snapshot_id
-        in: path
-        required: true
-        schema: {$ref: '#/components/schemas/Id'}
-        example: '0195f000-0000-7000-8000-000000000a04'
+    parameters: [$ref: '#/components/parameters/BookID', $ref: '#/components/parameters/SnapshotID']
     post:
+      tags: [快照与对比]
       operationId: setFinalSnapshot
       summary: 本人将此快照设为定稿
+      description: '仅本人在网页上操作。复制所选快照的内容并创建新的定稿，保留源快照和旧定稿。省略 name 时继承原名，源快照无名时须提供 name，否则返回 400。'
       x-milestone: 3
-      security: [Session: []]
-      responses: {'501': {description: '里程碑 3 占位，尚未实现。'}}
+      security: [{Session: [], Csrf: []}]
+      parameters: [$ref: '#/components/parameters/Csrf', $ref: '#/components/parameters/IdempotencyKey']
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/SetFinalSnapshotInput'}
+            examples:
+              default: {$ref: '#/components/examples/EmptyAction'}
+              named: {$ref: '#/components/examples/NamedFinal'}
+      responses:
+        '201':
+          description: '新的当前定稿。'
+          headers:
+            X-Request-ID: {$ref: '#/components/headers/RequestID'}
+            X-Change-Set: {$ref: '#/components/headers/ChangeSetID'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Snapshot'}
+              examples: {default: {$ref: '#/components/examples/SetFinalSnapshot201'}}
+        '400': {$ref: '#/components/responses/InvalidSnapshot'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/WebOnly'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/BookArchived'}
+        '413': {$ref: '#/components/responses/TooLarge'}
+        '422': {$ref: '#/components/responses/HistoryRuleViolation'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '500': {$ref: '#/components/responses/Internal'}
 
   '/api/v1/books/{book_id}/compare':
     parameters: [$ref: '#/components/parameters/BookID']
     get:
+      tags: [快照与对比]
       operationId: compareVersions
       summary: '对比两版，可只看 AI 的改动'
+      description: '以 from 为起点，对比同一本书的另一版或当前内容。via_ai_only 为 true 时只显示经 AI 的差异。对比的两端都按当前权限过滤。'
       x-milestone: 3
-      responses: {'501': {description: '里程碑 3 占位，尚未实现。'}}
+      security: [Session: [], Bearer: []]
+      parameters:
+        - {$ref: '#/components/parameters/CompareFrom'}
+        - {$ref: '#/components/parameters/CompareTo'}
+        - {$ref: '#/components/parameters/CompareViaAIOnly'}
+      responses:
+        '200':
+          description: '按日期和类别分组的可见差异及汇总。'
+          headers: {X-Request-ID: {$ref: '#/components/headers/RequestID'}}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Compare'}
+              examples:
+                default: {$ref: '#/components/examples/CompareVersions200'}
+                aiOnly: {$ref: '#/components/examples/CompareAIOnly'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '500': {$ref: '#/components/responses/Internal'}
 
   '/api/v1/books/{book_id}/snapshots/{snapshot_id}/restore':
-    parameters:
-      - {$ref: '#/components/parameters/BookID'}
-      - name: snapshot_id
-        in: path
-        required: true
-        schema: {$ref: '#/components/schemas/Id'}
-        example: '0195f000-0000-7000-8000-000000000a04'
+    parameters: [$ref: '#/components/parameters/BookID', $ref: '#/components/parameters/SnapshotID']
     post:
+      tags: [快照与对比]
       operationId: restoreSnapshot
       summary: 本人选择范围并整版恢复
+      description: '仅本人在网页上操作。恢复前自动存一版。可选择行程和路段、预订、账本、页面。默认不恢复账本，已结清的账始终跳过。'
       x-milestone: 3
-      security: [Session: []]
-      responses: {'501': {description: '里程碑 3 占位，尚未实现。'}}
+      security: [{Session: [], Csrf: []}]
+      parameters: [$ref: '#/components/parameters/Csrf', $ref: '#/components/parameters/IdempotencyKey']
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/RestoreSnapshotInput'}
+            examples:
+              default: {$ref: '#/components/examples/EmptyAction'}
+              selected: {$ref: '#/components/examples/RestoreScopes'}
+      responses:
+        '200': {$ref: '#/components/responses/Restored'}
+        '400':
+          description: '请求无效，或 scopes 为空、重复或含有未知范围。'
+          headers: {X-Request-ID: {$ref: '#/components/headers/RequestID'}}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/InvalidRequestError'}
+              examples:
+                default: {$ref: '#/components/examples/InvalidRequest'}
+                scopes: {$ref: '#/components/examples/InvalidRestoreScopes'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/WebOnly'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/BookArchived'}
+        '413': {$ref: '#/components/responses/TooLarge'}
+        '422': {$ref: '#/components/responses/HistoryRuleViolation'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '500': {$ref: '#/components/responses/Internal'}
 
   '/api/v1/books/{book_id}/compare/restore':
     parameters: [$ref: '#/components/parameters/BookID']
     post:
+      tags: [快照与对比]
       operationId: restoreDifference
       summary: 恢复对比中的一处或一组改动
+      description: '单处恢复按 from 的内容还原条目或字段。传入当前版本，缺失或格式错误返回 400，过时返回 409。整组恢复只提交 change_set_id，逐条核对版本，跳过之后被修改的内容。已结清的账始终跳过。'
       x-milestone: 3
-      responses: {'501': {description: '里程碑 3 占位，尚未实现。'}}
+      security: [{Session: [], Csrf: []}, Bearer: []]
+      parameters:
+        - {$ref: '#/components/parameters/CsrfForSession'}
+        - {$ref: '#/components/parameters/IfMatchRestore'}
+        - {$ref: '#/components/parameters/IdempotencyKey'}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/RestoreDifferenceInput'}
+            examples:
+              default: {$ref: '#/components/examples/RestoreItem'}
+              field: {$ref: '#/components/examples/RestoreField'}
+              day: {$ref: '#/components/examples/RestoreDay'}
+              group: {$ref: '#/components/examples/RestoreGroup'}
+      responses:
+        '200': {$ref: '#/components/responses/Restored'}
+        '202': {$ref: '#/components/responses/Held'}
+        '400':
+          description: '恢复目标无效，混用了两种恢复方式，或缺少单处恢复所需的版本。'
+          headers: {X-Request-ID: {$ref: '#/components/headers/RequestID'}}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/InvalidRequestError'}
+              examples:
+                default: {$ref: '#/components/examples/InvalidRequest'}
+                version: {$ref: '#/components/examples/InvalidRestoreVersion'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/RestoreCurrentConflict'}
+        '413': {$ref: '#/components/responses/TooLarge'}
+        '422': {$ref: '#/components/responses/RestoreRuleViolation'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '500': {$ref: '#/components/responses/Internal'}
 
   '/api/v1/books/{book_id}/attachments':
     parameters: [$ref: '#/components/parameters/BookID']
@@ -2830,6 +3042,50 @@ components:
       description: '省略时不限。any 表示有退税记录，其他值按退税状态筛选。'
       schema: {type: string, enum: [any, pending_customs, customs_confirmed, refunded, failed]}
       example: any
+
+    # AI 连接与历史
+    ConnectionID:
+      name: connection_id
+      in: path
+      required: true
+      description: '当前登录账号授权的 AI 连接。'
+      schema: {$ref: '#/components/schemas/Id'}
+      example: '0195f000-0000-7000-8000-000000000703'
+    SnapshotID:
+      name: snapshot_id
+      in: path
+      required: true
+      description: '本书中已保存的快照。'
+      schema: {$ref: '#/components/schemas/Id'}
+      example: '0195f000-0000-7000-8000-000000000605'
+    CompareFrom:
+      name: from
+      in: query
+      required: true
+      description: '作为对比起点的快照标识。'
+      schema: {$ref: '#/components/schemas/Id'}
+      example: '0195f000-0000-7000-8000-000000000605'
+    CompareTo:
+      name: to
+      in: query
+      required: false
+      description: '作为对比终点的快照标识。省略时使用当前内容。'
+      schema: {$ref: '#/components/schemas/CompareTarget', default: now}
+      example: now
+    CompareViaAIOnly:
+      name: via_ai_only
+      in: query
+      required: false
+      description: '只显示经 AI 改动的差异。'
+      schema: {type: boolean, default: false}
+      example: false
+    IfMatchRestore:
+      name: If-Match
+      in: header
+      required: false
+      description: '恢复单条或字段时必传，使用 CompareEntry.version 对应的当前版本。目标当前不存在时传 "0"。恢复整组时省略。'
+      schema: {$ref: '#/components/schemas/QuotedVersion'}
+      example: '"2"'
   headers:
     RequestID:
       description: '服务端生成，与本次请求的日志标识一致。'
@@ -3158,6 +3414,61 @@ components:
             refundedAmountRequired: {$ref: '#/components/examples/RefundedAmountRequired'}
             expenseVisibilityFixed: {$ref: '#/components/examples/ExpenseVisibilityFixed'}
             invalidRefundTransition: {$ref: '#/components/examples/InvalidRefundTransition'}
+    AIConnectionConflict:
+      description: '连接权限已被修改，current 为当前连接。'
+      headers: {X-Request-ID: {$ref: '#/components/headers/RequestID'}}
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/AIConnectionConflictError'}
+          examples: {versionConflict: {$ref: '#/components/examples/AIConnectionConflictVersionConflict'}}
+    RestoreCurrentConflict:
+      description: '单处恢复时当前版本已变化，或旅书已归档。'
+      headers: {X-Request-ID: {$ref: '#/components/headers/RequestID'}}
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/RestoreCurrentConflictError'}
+          examples:
+            versionConflict: {$ref: '#/components/examples/RestoreCurrentConflictVersionConflict'}
+            bookArchived: {$ref: '#/components/examples/BookArchived'}
+    HistoryRuleViolation:
+      description: '同一个幂等键已用于其他请求，或写入无法追加到当前组。'
+      headers: {X-Request-ID: {$ref: '#/components/headers/RequestID'}}
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/RuleViolationError'}
+          examples:
+            default: {$ref: '#/components/examples/IdempotencyKeyReused'}
+            notAppendable: {$ref: '#/components/examples/ChangeSetNotAppendable'}
+    RestoreRuleViolation:
+      description: '幂等键已用于其他请求，或目标改动组没有可撤回的操作。'
+      headers: {X-Request-ID: {$ref: '#/components/headers/RequestID'}}
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/RuleViolationError'}
+          examples:
+            default: {$ref: '#/components/examples/IdempotencyKeyReused'}
+            notApplied: {$ref: '#/components/examples/NotApplied'}
+    InvalidSnapshot:
+      description: '请求格式无效、手动存档没有有效的名字，或无名快照设为定稿时遗漏了 name。'
+      headers: {X-Request-ID: {$ref: '#/components/headers/RequestID'}}
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/InvalidRequestError'}
+          examples:
+            default: {$ref: '#/components/examples/InvalidRequest'}
+            name: {$ref: '#/components/examples/InvalidSnapshotName'}
+    Restored:
+      description: '返回成功数量和跳过的内容。实际恢复时响应头与正文中的改动组标识相同。'
+      headers:
+        X-Request-ID: {$ref: '#/components/headers/RequestID'}
+        X-Change-Set: {$ref: '#/components/headers/ChangeSetIDIfWritten'}
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/RestoreResult'}
+          examples:
+            default: {$ref: '#/components/examples/Restored'}
+            partial: {$ref: '#/components/examples/RestoredPartial'}
+            allSkipped: {$ref: '#/components/examples/RestoredNone'}
 
   schemas:
 
@@ -3794,7 +4105,7 @@ components:
         id: {$ref: '#/components/schemas/Id', readOnly: true}
         entity:
           type: string
-          enum: [book, member, day, item, leg, booking, expense, page, attachment, transfer, rate]
+          enum: [book, member, day, item, leg, booking, expense, page, attachment, transfer, rate, journal, snapshot]
           readOnly: true
         entity_id:
           anyOf:
@@ -5360,6 +5671,360 @@ components:
             - {$ref: '#/components/schemas/BookArchivedProblem'}
           readOnly: true
       additionalProperties: false
+
+    # AI 连接、快照、对比与恢复
+    AIConnectionPatch:
+      type: object
+      minProperties: 1
+      additionalProperties: false
+      properties:
+        book_ids: {$ref: '#/components/schemas/AIConnection/properties/book_ids'}
+        access: {$ref: '#/components/schemas/AIConnection/properties/access'}
+        can_create_books: {$ref: '#/components/schemas/AIConnection/properties/can_create_books'}
+        hold_changes: {$ref: '#/components/schemas/AIConnection/properties/hold_changes'}
+      description: '只提交要改的权限。book_ids 整体替换，空数组撤销对现有旅书的访问。四个字段都不能设为 null。'
+    AIConnection:
+      x-milestone: 3
+      type: object
+      required: [id, client_name, book_ids, access, can_create_books, hold_changes, last_used_at, version, created_at, updated_at]
+      additionalProperties: false
+      properties:
+        id: {$ref: '#/components/schemas/Id', readOnly: true}
+        client_name: {type: string, minLength: 1, maxLength: 120, pattern: '\S', readOnly: true}
+        book_ids: {type: array, minItems: 0, maxItems: 100, uniqueItems: true, items: {$ref: '#/components/schemas/Id'}}
+        access: {type: string, enum: [read, write]}
+        can_create_books: {type: boolean}
+        hold_changes: {type: boolean}
+        last_used_at: {anyOf: [$ref: '#/components/schemas/Timestamp', type: 'null'], readOnly: true}
+        version: {$ref: '#/components/schemas/Versioned/properties/version', readOnly: true}
+        created_at: {$ref: '#/components/schemas/Timestamp', readOnly: true}
+        updated_at: {$ref: '#/components/schemas/Timestamp', readOnly: true}
+      description: '仅返回本人连接的公开属性。未使用过的连接 last_used_at 为 null。hold_changes 开启时，AI 对旅书内容的写入需先由本人确认。'
+    AIConnectionList:
+      allOf:
+        - type: object
+          required: [items]
+          properties:
+            items:
+              type: array
+              items: {$ref: '#/components/schemas/AIConnection'}
+        - {$ref: '#/components/schemas/CursorList'}
+
+    CreateSnapshotInput:
+      type: object
+      required: [name]
+      additionalProperties: false
+      properties:
+        name: {$ref: '#/components/schemas/Title'}
+    SetFinalSnapshotInput:
+      type: object
+      additionalProperties: false
+      properties:
+        name: {$ref: '#/components/schemas/Title'}
+      description: '省略 name 时沿用源快照的名字。源快照没有名字时必须提供。'
+    Snapshot:
+      x-milestone: 3
+      type: object
+      required: [id, book_id, created_at, kind, name, created_by_member_id, change_set_id, is_current_final, diff_to_now]
+      additionalProperties: false
+      properties:
+        id: {$ref: '#/components/schemas/Id', readOnly: true}
+        book_id: {$ref: '#/components/schemas/Id', readOnly: true}
+        created_at: {$ref: '#/components/schemas/Timestamp', readOnly: true}
+        kind: {type: string, enum: [auto_ai, auto_daily, auto_restore, auto_import, manual, final], readOnly: true}
+        name: {anyOf: [$ref: '#/components/schemas/Title', type: 'null'], readOnly: true}
+        created_by_member_id: {anyOf: [$ref: '#/components/schemas/Id', type: 'null'], readOnly: true}
+        change_set_id: {anyOf: [$ref: '#/components/schemas/Id', type: 'null'], readOnly: true}
+        is_current_final: {type: boolean, readOnly: true}
+        diff_to_now: {type: integer, minimum: 0, maximum: 2147483647, readOnly: true}
+      allOf:
+        - if: {properties: {kind: {enum: [manual, final]}}, additionalProperties: true}
+          then: {properties: {name: {$ref: '#/components/schemas/Title'}}, additionalProperties: true}
+          else: {properties: {name: {type: 'null'}}, additionalProperties: true}
+        - if: {properties: {is_current_final: {const: true}}, additionalProperties: true}
+          then: {properties: {kind: {const: final}}, additionalProperties: true}
+      description: '只读快照的元数据。自动快照没有名字。change_set_id 可关联 AI 改动组。is_current_final 和当前身份可见的差异数 diff_to_now 随查询计算。'
+    SnapshotList:
+      allOf:
+        - type: object
+          required: [items]
+          properties:
+            items:
+              type: array
+              items: {$ref: '#/components/schemas/Snapshot'}
+        - {$ref: '#/components/schemas/CursorList'}
+
+    CompareTarget:
+      oneOf:
+        - {$ref: '#/components/schemas/Id'}
+        - {type: string, const: now}
+      description: '同一本旅书中的另一版，或用 now 对比当前内容。'
+    CompareSummary:
+      type: object
+      required: [total, via_ai, by_category, by_kind, budget]
+      additionalProperties: false
+      properties:
+        total: {type: integer, minimum: 0, maximum: 2147483647, readOnly: true}
+        via_ai: {type: integer, minimum: 0, maximum: 2147483647, readOnly: true}
+        by_category:
+          type: object
+          required: [items, legs, bookings, ledger, attachments, pages]
+          additionalProperties: false
+          properties:
+            items: {type: integer, minimum: 0, maximum: 2147483647}
+            legs: {type: integer, minimum: 0, maximum: 2147483647}
+            bookings: {type: integer, minimum: 0, maximum: 2147483647}
+            ledger: {type: integer, minimum: 0, maximum: 2147483647}
+            attachments: {type: integer, minimum: 0, maximum: 2147483647}
+            pages: {type: integer, minimum: 0, maximum: 2147483647}
+          readOnly: true
+        by_kind:
+          type: object
+          required: [add, remove, modify]
+          additionalProperties: false
+          properties:
+            add: {type: integer, minimum: 0, maximum: 2147483647}
+            remove: {type: integer, minimum: 0, maximum: 2147483647}
+            modify: {type: integer, minimum: 0, maximum: 2147483647}
+          readOnly: true
+        budget:
+          type: object
+          required: [before, after]
+          additionalProperties: false
+          properties:
+            before: {$ref: '#/components/schemas/Budget/properties/total'}
+            after: {$ref: '#/components/schemas/Budget/properties/total'}
+          readOnly: true
+          description: '分别为两端可见的预算和实际花费，按各自的结算货币表示。无估价时 estimate 为 null。'
+      description: '按可见差异汇总。日期归入 items，路段归入 legs，账目、汇率和转账归入 ledger，页面和手记归入 pages。'
+    HistoryEntityByID:
+      type: string
+      enum: [item, leg, booking, expense, transfer, rate, page, journal, attachment]
+    HistoryEntity:
+      oneOf:
+        - {$ref: '#/components/schemas/HistoryEntityByID'}
+        - {type: string, const: day}
+    ParagraphChange:
+      type: object
+      required: [kind, index, text]
+      additionalProperties: false
+      properties:
+        kind: {type: string, enum: [add, remove], readOnly: true}
+        index: {type: integer, minimum: 0, maximum: 1048575, readOnly: true}
+        text: {type: string, minLength: 1, maxLength: 1048576, readOnly: true}
+      description: '段落序号从 0 开始。remove 按旧正文计，add 按新正文计。text 是用户原文。'
+    BalanceEffect:
+      type: object
+      required: [member_id, delta]
+      additionalProperties: false
+      properties:
+        member_id: {$ref: '#/components/schemas/Id', readOnly: true}
+        delta: {$ref: '#/components/schemas/Money', readOnly: true}
+      description: '这处差异带来的净余额变动，正数表示应收增加或应付减少。'
+    CompareEntry:
+      type: object
+      required: [entity, entity_id, kind, title, fields, count, change_set_id, actor, version]
+      additionalProperties: false
+      properties:
+        entity: {$ref: '#/components/schemas/HistoryEntity', readOnly: true}
+        entity_id: {anyOf: [$ref: '#/components/schemas/Id', type: 'null'], readOnly: true}
+        date: {$ref: '#/components/schemas/DateString', readOnly: true}
+        kind: {type: string, enum: [add, remove, modify], readOnly: true}
+        title: {$ref: '#/components/schemas/ChangeOp/properties/title', readOnly: true}
+        fields: {$ref: '#/components/schemas/ChangeOp/properties/fields', readOnly: true}
+        count: {type: integer, minimum: 1, maximum: 2147483647, readOnly: true}
+        change_set_id: {anyOf: [$ref: '#/components/schemas/Id', type: 'null'], readOnly: true}
+        actor: {anyOf: [$ref: '#/components/schemas/Actor', type: 'null'], readOnly: true}
+        version: {type: integer, minimum: 0, maximum: 999999999999999, readOnly: true}
+        paragraphs:
+          type: array
+          minItems: 0
+          items: {$ref: '#/components/schemas/ParagraphChange'}
+          readOnly: true
+        balance_effects:
+          type: array
+          minItems: 0
+          items: {$ref: '#/components/schemas/BalanceEffect'}
+          readOnly: true
+      if: {properties: {entity: {const: day}}, additionalProperties: true}
+      then: {required: [date], properties: {entity_id: {type: 'null'}}, additionalProperties: true}
+      else: {not: {required: [date]}, properties: {entity_id: {$ref: '#/components/schemas/Id'}}, additionalProperties: true}
+      allOf:
+        - if: {required: [paragraphs]}
+          then: {properties: {entity: {enum: [page, journal]}}, additionalProperties: true}
+        - if: {required: [balance_effects]}
+          then: {properties: {entity: {enum: [expense, transfer, rate]}}, additionalProperties: true}
+      description: 'day 用 date 定位，entity_id 为 null。其余实体用 entity_id，省略 date。version 始终是查询时的当前版本，当前不存在时为 0。新增和删除列出整条内容的可见字段，修改只列变化字段。移动体现为 date 或 sort 改变。无法归因时 actor 和 change_set_id 为 null。'
+    CompareSection:
+      type: object
+      required: [key, label, entries]
+      additionalProperties: false
+      properties:
+        key:
+          oneOf:
+            - {$ref: '#/components/schemas/DateString'}
+            - {type: string, enum: [bookings, ledger, pages]}
+          readOnly: true
+        label: {type: string, minLength: 1, maxLength: 80, readOnly: true}
+        entries:
+          type: array
+          minItems: 1
+          items: {$ref: '#/components/schemas/CompareEntry'}
+          readOnly: true
+      description: '按当地日期或预订、账本、页面分组。key 用于定位，label 由前端本地化。'
+    Compare:
+      x-milestone: 3
+      type: object
+      required: [from, to, summary, sections]
+      additionalProperties: false
+      properties:
+        from: {$ref: '#/components/schemas/Id', readOnly: true}
+        to: {$ref: '#/components/schemas/CompareTarget', readOnly: true}
+        summary: {$ref: '#/components/schemas/CompareSummary', readOnly: true}
+        sections:
+          type: array
+          minItems: 0
+          items: {$ref: '#/components/schemas/CompareSection'}
+          readOnly: true
+      description: '按 from 到 to 的方向比较。只包含当前身份可见的数据，没有差异时 sections 为空数组。'
+
+    RestoreSnapshotInput:
+      type: object
+      additionalProperties: false
+      properties:
+        scopes:
+          type: array
+          minItems: 1
+          maxItems: 4
+          uniqueItems: true
+          items: {type: string, enum: [itinerary, bookings, ledger, pages]}
+          default: [itinerary, bookings, pages]
+      description: 'itinerary 含日期、日程项和路段。pages 含页面和手记。省略 scopes 时保留现有账本，显式选择 ledger 也会跳过已结清的账。'
+    RestoreField:
+      type: string
+      minLength: 1
+      maxLength: 128
+      pattern: '^[a-z][a-z0-9_]*$'
+      description: '取对比中的可恢复字段名。只恢复这个顶层字段，省略时恢复整条。'
+    RestoreDifferenceInput:
+      oneOf:
+        - type: object
+          required: [from, entity, entity_id]
+          additionalProperties: false
+          properties:
+            from: {$ref: '#/components/schemas/Id'}
+            entity: {$ref: '#/components/schemas/HistoryEntityByID'}
+            entity_id: {$ref: '#/components/schemas/Id'}
+            field: {$ref: '#/components/schemas/RestoreField'}
+        - type: object
+          required: [from, entity, date]
+          additionalProperties: false
+          properties:
+            from: {$ref: '#/components/schemas/Id'}
+            entity: {type: string, const: day}
+            date: {$ref: '#/components/schemas/DateString'}
+            field: {$ref: '#/components/schemas/RestoreField'}
+        - type: object
+          required: [change_set_id]
+          additionalProperties: false
+          properties:
+            change_set_id: {$ref: '#/components/schemas/Id'}
+      description: '恢复一处时用 from 指定源快照，day 传 date，其余实体传 entity_id。恢复整组时只传 change_set_id。'
+    RestoreSkipped:
+      type: object
+      required: [entity, entity_id, date, reason]
+      additionalProperties: false
+      properties:
+        entity: {$ref: '#/components/schemas/HistoryEntity', readOnly: true}
+        entity_id: {anyOf: [$ref: '#/components/schemas/Id', type: 'null'], readOnly: true}
+        date: {anyOf: [$ref: '#/components/schemas/DateString', type: 'null'], readOnly: true}
+        reason: {type: string, enum: [settled, conflict, forbidden, referenced], readOnly: true}
+      if: {properties: {entity: {const: day}}, additionalProperties: true}
+      then: {properties: {entity_id: {type: 'null'}, date: {$ref: '#/components/schemas/DateString'}}, additionalProperties: true}
+      else: {properties: {entity_id: {$ref: '#/components/schemas/Id'}, date: {type: 'null'}}, additionalProperties: true}
+      description: '已结清、与后续改动冲突、无权修改或被其他内容引用的条目会跳过。只列出可见的条目。'
+    RestoreCurrent:
+      type: object
+      required: [entity, entity_id, date, version, updated_by_member_id, fields]
+      additionalProperties: false
+      properties:
+        entity: {$ref: '#/components/schemas/HistoryEntity', readOnly: true}
+        entity_id: {anyOf: [$ref: '#/components/schemas/Id', type: 'null'], readOnly: true}
+        date: {anyOf: [$ref: '#/components/schemas/DateString', type: 'null'], readOnly: true}
+        version: {$ref: '#/components/schemas/CompareEntry/properties/version', readOnly: true}
+        updated_by_member_id: {anyOf: [$ref: '#/components/schemas/Id', type: 'null'], readOnly: true}
+        fields:
+          type: array
+          minItems: 0
+          maxItems: 128
+          items:
+            allOf:
+              - {$ref: '#/components/schemas/FieldChange'}
+              - type: object
+                properties:
+                  before: {type: 'null'}
+          readOnly: true
+      if: {properties: {entity: {const: day}}, additionalProperties: true}
+      then: {properties: {entity_id: {type: 'null'}, date: {$ref: '#/components/schemas/DateString'}}, additionalProperties: true}
+      else: {properties: {entity_id: {$ref: '#/components/schemas/Id'}, date: {type: 'null'}}, additionalProperties: true}
+      allOf:
+        - if: {properties: {version: {const: 0}}, additionalProperties: true}
+          then: {properties: {fields: {maxItems: 0}}, additionalProperties: true}
+      description: '单处恢复发生版本冲突时返回的当前值。fields 中 before 均为 null，after 为当前可见内容。目标已不存在时 version 为 0，fields 为空数组。'
+    RestoreResult:
+      type: object
+      required: [change_set_id, restored, skipped]
+      additionalProperties: false
+      properties:
+        change_set_id: {anyOf: [$ref: '#/components/schemas/Id', type: 'null'], readOnly: true}
+        restored: {type: integer, minimum: 0, maximum: 10000, readOnly: true}
+        skipped:
+          type: array
+          minItems: 0
+          items: {$ref: '#/components/schemas/RestoreSkipped'}
+          readOnly: true
+      if: {properties: {restored: {const: 0}}, additionalProperties: true}
+      then: {properties: {change_set_id: {type: 'null'}}, additionalProperties: true}
+      else: {properties: {change_set_id: {$ref: '#/components/schemas/Id'}}, additionalProperties: true}
+      description: 'restored 是成功恢复的数量。没有实际改动时 change_set_id 为 null 且不返回 X-Change-Set。'
+    AIConnectionVersionConflict:
+      allOf:
+        - type: object
+          required: [details]
+          properties:
+            details:
+              type: object
+              required: [current]
+              properties:
+                current: {$ref: '#/components/schemas/AIConnection', readOnly: true}
+        - {$ref: '#/components/schemas/VersionConflict'}
+    AIConnectionConflictError:
+      type: object
+      required: [error]
+      properties:
+        error: {$ref: '#/components/schemas/AIConnectionVersionConflict'}
+      additionalProperties: false
+    RestoreCurrentVersionConflict:
+      allOf:
+        - type: object
+          required: [details]
+          properties:
+            details:
+              type: object
+              required: [current]
+              properties:
+                current: {$ref: '#/components/schemas/RestoreCurrent', readOnly: true}
+        - {$ref: '#/components/schemas/VersionConflict'}
+    RestoreCurrentConflictError:
+      type: object
+      required: [error]
+      properties:
+        error:
+          oneOf:
+            - {$ref: '#/components/schemas/RestoreCurrentVersionConflict'}
+            - {$ref: '#/components/schemas/BookArchivedProblem'}
+          readOnly: true
+      additionalProperties: false
   examples:
     Healthy: {value: {status: ok}}
     Held: {value: {change_set_id: '0195f000-0000-7000-8000-000000000504', status: held}}
@@ -6874,3 +7539,254 @@ components:
     ExpenseVisibilityFixed: {value: {error: {code: rule_violation, message: rule violation, details: {rule: expense_visibility_fixed}}}}
     InvalidRefundTransition: {value: {error: {code: rule_violation, message: rule violation, details: {rule: invalid_refund_transition}}}}
     SettleCurrencyLocked: {value: {error: {code: rule_violation, message: rule violation, details: {rule: settle_currency_locked}}}}
+    AIConnectionConflictVersionConflict:
+      value:
+        error:
+          code: version_conflict
+          message: version conflict
+          details:
+            current: &sampleConnection
+              id: '0195f000-0000-7000-8000-000000000703'
+              client_name: 示例之旅
+              book_ids: ['0195f000-0000-7000-8000-000000000001']
+              access: write
+              can_create_books: false
+              hold_changes: true
+              last_used_at: null
+              version: 2
+              created_at: '2026-12-17T00:00:00Z'
+              updated_at: '2026-12-17T01:00:00Z'
+    RestoreCurrentConflictVersionConflict:
+      value:
+        error:
+          code: version_conflict
+          message: version conflict
+          details:
+            current:
+              entity: day
+              entity_id: null
+              date: '2026-12-31'
+              version: 2
+              updated_by_member_id: '0195f000-0000-7000-8000-000000000101'
+              fields:
+                - {name: city, before: null, after: 雾川}
+    InvalidSnapshotName:
+      value: {error: {code: invalid_request, message: invalid request, details: {fields: [name]}}}
+    Restored:
+      value: {change_set_id: '0195f000-0000-7000-8000-000000000506', restored: 1, skipped: []}
+    RestoredPartial:
+      value:
+        change_set_id: '0195f000-0000-7000-8000-000000000506'
+        restored: 2
+        skipped:
+          - {entity: expense, entity_id: '0195f000-0000-7000-8000-000000000a09', date: null, reason: settled}
+    RestoredNone:
+      value:
+        change_set_id: null
+        restored: 0
+        skipped:
+          - {entity: day, entity_id: null, date: '2026-12-31', reason: conflict}
+    PatchAIConnectionInput:
+      value: {access: write, hold_changes: true}
+    ClearConnectionBooks:
+      value: {book_ids: []}
+    ListAIConnections200:
+      value:
+        items:
+          - id: '0195f000-0000-7000-8000-000000000703'
+            client_name: 示例之旅
+            book_ids: ['0195f000-0000-7000-8000-000000000001']
+            access: read
+            can_create_books: false
+            hold_changes: false
+            last_used_at: null
+            version: 1
+            created_at: '2026-12-17T00:00:00Z'
+            updated_at: '2026-12-17T00:00:00Z'
+        next_cursor: null
+    PatchAIConnection200:
+      value: *sampleConnection
+    InvalidConnectionBooks:
+      value: {error: {code: invalid_request, message: invalid request, details: {fields: [book_ids]}}}
+    ListSnapshots200:
+      value:
+        items:
+          - id: '0195f000-0000-7000-8000-000000000607'
+            book_id: '0195f000-0000-7000-8000-000000000001'
+            created_at: '2026-12-18T03:00:00Z'
+            kind: auto_ai
+            name: null
+            created_by_member_id: '0195f000-0000-7000-8000-000000000102'
+            change_set_id: '0195f000-0000-7000-8000-000000000508'
+            is_current_final: false
+            diff_to_now: 5
+          - id: '0195f000-0000-7000-8000-000000000606'
+            book_id: '0195f000-0000-7000-8000-000000000001'
+            created_at: '2026-12-18T02:00:00Z'
+            kind: final
+            name: 示例之旅
+            created_by_member_id: '0195f000-0000-7000-8000-000000000101'
+            change_set_id: null
+            is_current_final: true
+            diff_to_now: 5
+          - id: '0195f000-0000-7000-8000-000000000605'
+            book_id: '0195f000-0000-7000-8000-000000000001'
+            created_at: '2026-12-18T01:00:00Z'
+            kind: manual
+            name: 示例之旅
+            created_by_member_id: '0195f000-0000-7000-8000-000000000101'
+            change_set_id: null
+            is_current_final: false
+            diff_to_now: 5
+        next_cursor: null
+    CreateSnapshot201:
+      value:
+        id: '0195f000-0000-7000-8000-000000000605'
+        book_id: '0195f000-0000-7000-8000-000000000001'
+        created_at: '2026-12-18T01:00:00Z'
+        kind: manual
+        name: 示例之旅
+        created_by_member_id: '0195f000-0000-7000-8000-000000000101'
+        change_set_id: null
+        is_current_final: false
+        diff_to_now: 0
+    CreateSnapshotInput:
+      value: {name: 示例之旅}
+    SetFinalSnapshot201:
+      value:
+        id: '0195f000-0000-7000-8000-000000000606'
+        book_id: '0195f000-0000-7000-8000-000000000001'
+        created_at: '2026-12-18T02:00:00Z'
+        kind: final
+        name: 示例之旅
+        created_by_member_id: '0195f000-0000-7000-8000-000000000101'
+        change_set_id: null
+        is_current_final: true
+        diff_to_now: 0
+    NamedFinal:
+      value: {name: 星原}
+    CompareVersions200:
+      value:
+        from: '0195f000-0000-7000-8000-000000000605'
+        to: now
+        summary:
+          total: 5
+          via_ai: 3
+          by_category: {items: 2, legs: 0, bookings: 1, ledger: 1, attachments: 0, pages: 1}
+          by_kind: {add: 1, remove: 1, modify: 3}
+          budget:
+            before: {estimate: null, actual: {amount: 3000, currency: CNY}}
+            after: {estimate: null, actual: {amount: 3600, currency: CNY}}
+        sections:
+          - &sampleCompareDay
+            key: '2026-12-31'
+            label: '2026-12-31'
+            entries:
+              - entity: day
+                entity_id: null
+                date: '2026-12-31'
+                kind: add
+                title: null
+                fields:
+                  - {name: city, before: null, after: 星原}
+                count: 1
+                change_set_id: '0195f000-0000-7000-8000-000000000508'
+                actor: {member_id: '0195f000-0000-7000-8000-000000000102', via: mcp, ai_connection_id: '0195f000-0000-7000-8000-000000000703', client_name: 示例之旅}
+                version: 1
+              - entity: item
+                entity_id: '0195f000-0000-7000-8000-000000000214'
+                kind: modify
+                title: 星原
+                fields:
+                  - {name: date, before: '2026-12-30', after: '2026-12-31'}
+                  - {name: sort, before: a010, after: a008}
+                count: 1
+                change_set_id: '0195f000-0000-7000-8000-000000000508'
+                actor: {member_id: '0195f000-0000-7000-8000-000000000102', via: mcp, ai_connection_id: '0195f000-0000-7000-8000-000000000703', client_name: 示例之旅}
+                version: 2
+          - key: bookings
+            label: bookings
+            entries:
+              - entity: booking
+                entity_id: '0195f000-0000-7000-8000-000000000408'
+                kind: remove
+                title: 雾川
+                fields:
+                  - {name: status, before: todo, after: null}
+                  - {name: title, before: 雾川, after: null}
+                count: 1
+                change_set_id: '0195f000-0000-7000-8000-000000000509'
+                actor: {member_id: '0195f000-0000-7000-8000-000000000101', via: web, ai_connection_id: null, client_name: null}
+                version: 0
+          - key: ledger
+            label: ledger
+            entries:
+              - entity: expense
+                entity_id: '0195f000-0000-7000-8000-000000000a09'
+                kind: modify
+                title: 星原
+                fields:
+                  - {name: amount, before: {amount: 3000, currency: CNY}, after: {amount: 3600, currency: CNY}}
+                  - {name: payers, before: [{member_id: '0195f000-0000-7000-8000-000000000101', amount: 3000}], after: [{member_id: '0195f000-0000-7000-8000-000000000101', amount: 3600}]}
+                count: 1
+                change_set_id: '0195f000-0000-7000-8000-00000000050a'
+                actor: {member_id: '0195f000-0000-7000-8000-000000000101', via: web, ai_connection_id: null, client_name: null}
+                version: 2
+                balance_effects:
+                  - {member_id: '0195f000-0000-7000-8000-000000000101', delta: {amount: 400, currency: CNY}}
+                  - {member_id: '0195f000-0000-7000-8000-000000000102', delta: {amount: -200, currency: CNY}}
+                  - {member_id: '0195f000-0000-7000-8000-000000000103', delta: {amount: -200, currency: CNY}}
+          - &sampleComparePages
+            key: pages
+            label: pages
+            entries:
+              - entity: page
+                entity_id: '0195f000-0000-7000-8000-000000000b01'
+                kind: modify
+                title: 雾川
+                fields:
+                  - name: body_md
+                    before: |-
+                      雾川
+
+                      星原
+                    after: |-
+                      雾川
+
+                      示例之旅
+                count: 1
+                change_set_id: '0195f000-0000-7000-8000-000000000508'
+                actor: {member_id: '0195f000-0000-7000-8000-000000000102', via: mcp, ai_connection_id: '0195f000-0000-7000-8000-000000000703', client_name: 示例之旅}
+                version: 2
+                paragraphs:
+                  - {kind: remove, index: 1, text: 星原}
+                  - {kind: add, index: 1, text: 示例之旅}
+    CompareAIOnly:
+      value:
+        from: '0195f000-0000-7000-8000-000000000605'
+        to: now
+        summary:
+          total: 3
+          via_ai: 3
+          by_category: {items: 2, legs: 0, bookings: 0, ledger: 0, attachments: 0, pages: 1}
+          by_kind: {add: 1, remove: 0, modify: 2}
+          budget:
+            before: {estimate: null, actual: {amount: 3000, currency: CNY}}
+            after: {estimate: null, actual: {amount: 3600, currency: CNY}}
+        sections:
+          - *sampleCompareDay
+          - *sampleComparePages
+    RestoreScopes:
+      value: {scopes: [itinerary, ledger]}
+    InvalidRestoreScopes:
+      value: {error: {code: invalid_request, message: invalid request, details: {fields: [scopes]}}}
+    RestoreItem:
+      value: {from: '0195f000-0000-7000-8000-000000000605', entity: item, entity_id: '0195f000-0000-7000-8000-000000000214'}
+    RestoreField:
+      value: {from: '0195f000-0000-7000-8000-000000000605', entity: item, entity_id: '0195f000-0000-7000-8000-000000000214', field: date}
+    RestoreDay:
+      value: {from: '0195f000-0000-7000-8000-000000000605', entity: day, date: '2026-12-31'}
+    RestoreGroup:
+      value: {change_set_id: '0195f000-0000-7000-8000-000000000508'}
+    InvalidRestoreVersion:
+      value: {error: {code: invalid_request, message: invalid request, details: {fields: [If-Match]}}}

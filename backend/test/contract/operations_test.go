@@ -20,6 +20,8 @@ var versioned = map[string]string{
 	"unclaimBooking": "Booking", "markBookingBooked": "Booking",
 	"patchExpense": "Expense", "deleteExpense": "Expense", "setRate": "Rate",
 	"confirmTransfer": "StoredTransfer", "cancelTransfer": "StoredTransfer",
+	"patchAIConnection": "AIConnection", "deleteAIConnection": "AIConnection",
+	"restoreDifference": "RestoreCurrent",
 }
 
 func TestReleasedBusinessOperations(t *testing.T) {
@@ -163,7 +165,8 @@ func (d document) checkParameters(t *testing.T, item, op object, method, id stri
 	checkVersionPolicy(t, op, id, headers["If-Match"], refs["version_conflict"])
 	if method != "get" {
 		checkWritePolicy(t, op, id, headers)
-		archivable := id != "devLogin" && id != "logout" && id != "createBook"
+		archivable := id != "devLogin" && id != "logout" && id != "createBook" &&
+			id != "patchAIConnection" && id != "deleteAIConnection"
 		if _, ok := refs["book_archived"]; ok != archivable {
 			t.Errorf("book_archived declared = %v, want %v", ok, archivable)
 		}
@@ -193,8 +196,8 @@ func checkVersionPolicy(t *testing.T, op object, id string, match object, curren
 	if match == nil {
 		return
 	}
-	if match["required"] != (id != "upsertLeg" && id != "setRate" && id != "cancelBookDeletion") {
-		t.Error("If-Match may be omitted only when creating a leg or rate, or restoring a deleted book")
+	if match["required"] != (id != "upsertLeg" && id != "setRate" && id != "cancelBookDeletion" && id != "restoreDifference") {
+		t.Error("If-Match may be omitted only on creation or restoration by book or group")
 	}
 	quoted := obj(t, match["schema"])
 	if quoted["$ref"] != schemas+"QuotedVersion" {
@@ -241,7 +244,8 @@ func checkWritePolicy(t *testing.T, op object, id string, headers map[string]obj
 	switch id {
 	case "logout", "requestBookDeletion", "cancelBookDeletion", "approveBookDeletion",
 		"requestMemberRemoval", "approveMemberRemoval", "cancelMemberRemoval", "setInvite", "acceptInvite",
-		"confirmChangeSet", "discardChangeSet", "confirmTransfer", "cancelTransfer":
+		"confirmChangeSet", "discardChangeSet", "confirmTransfer", "cancelTransfer",
+		"patchAIConnection", "deleteAIConnection", "setFinalSnapshot", "restoreSnapshot":
 		if bearer {
 			t.Error("a web-only action allows Bearer")
 		}
@@ -267,7 +271,8 @@ func (d document) checkExample(t *testing.T, media object) {
 
 func (d document) checkResponses(t *testing.T, op object, method, path string) map[string]string {
 	t.Helper()
-	businessWrite := method != "get" && !strings.HasPrefix(path, "/auth/")
+	account := strings.HasPrefix(path, "/api/v1/me/ai-connections")
+	businessWrite := method != "get" && !strings.HasPrefix(path, "/auth/") && !account
 	responses := obj(t, op["responses"])
 	required := []string{"429", "500"}
 	if method != "get" {
@@ -288,9 +293,15 @@ func (d document) checkResponses(t *testing.T, op object, method, path string) m
 		if businessWrite && strings.HasPrefix(status, "2") && headers["X-Change-Set"] == nil {
 			t.Errorf("%s missing change set", status)
 		}
+		if account && (headers["X-Change-Set"] != nil || headers["Set-Cookie"] != nil) {
+			t.Error("managing a connection must not change a book or replace a session")
+		}
 		if status == "302" || status == "204" {
 			if resp["content"] != nil {
 				t.Errorf("%s should have no body", status)
+			}
+			if account && status == "204" {
+				continue
 			}
 			name := "X-Change-Set"
 			if status == "302" {
