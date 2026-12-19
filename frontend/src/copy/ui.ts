@@ -1,0 +1,30 @@
+/** Words inside shared UI components (src/components/ui). */
+export const ui = {
+  sheetClose: '关闭面板',
+  dateStripLabel: '选择日期',
+  diff: {
+    add: '+ 新增',
+    remove: '− 删除',
+    modify: '~ 修改',
+    restore: '恢复',
+    arrow: '→',
+    colon: '：',
+    by: (who: string, viaAi: boolean) => (viaAi ? `${who} · 经 AI` : who),
+  },
+  leg: {
+    modes: {
+      walk: '步行',
+      subway: '地铁',
+      jr: 'JR',
+      shinkansen: '新干线',
+      bus: '巴士',
+      taxi: '出租车',
+      other: '其他',
+    },
+    minutes: (n: number) => `约 ${n} 分钟`,
+    view: '看这一段',
+  },
+  emptyDefault: '这里还空着。',
+  avatarLabel: (name: string, claimed: boolean) => (claimed ? name : `${name}（还没登录）`),
+  moreMembers: (n: number) => `还有 ${n} 位`,
+}
