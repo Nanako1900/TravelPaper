@@ -12,6 +12,35 @@ import (
 // destination and attribution. History must otherwise leave attachments alone.
 func (v *View) CanRestoreFiles() bool { return v.engine.guards["attachment"] != nil }
 
+func primaryField(kind string) string {
+	if kind == "day" {
+		return "photo_id"
+	}
+	return "cover_photo_id"
+}
+
+// ClearPrimary releases an explicit selection via the parent's own replay
+// guard before replacing files during a snapshot restore.
+func (ed *Editor) ClearPrimary(key core.Key) (bool, error) {
+	if !ed.CanRestoreFiles() || ed.engine.guards[key.Kind] == nil ||
+		key.Kind != "book" && key.Kind != "day" && key.Kind != "item" {
+		return false, &core.Error{Code: core.Forbidden}
+	}
+	row, ok := ed.Get(key.Kind, key.ID)
+	if !ok || key.Kind == "book" && key.ID != ed.BookID {
+		return false, &core.Error{Code: core.NotFound}
+	}
+	field := primaryField(key.Kind)
+	if row.Data[field] == nil {
+		return false, nil
+	}
+	next := row
+	next.Data = maps.Clone(row.Data)
+	next.Data[field] = nil
+	_, err := ed.historical(&row, next, "update")
+	return err == nil, err
+}
+
 // CreateAttachment adopts an already normalized object. Only this book
 // can reuse it. The random key is never part of the exposed document.
 func (ed *Editor) CreateAttachment(data core.Data, key, privateTo string) (core.Record, error) {

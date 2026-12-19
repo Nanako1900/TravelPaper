@@ -92,8 +92,27 @@ func (ed *Editor) ReverseOps(id string, opIDs []string) (Result, error) {
 // RestoreRecord takes data only from a visible snapshot in this book.
 // Callers select a key or a single top-level field, never a new value.
 func (ed *Editor) RestoreRecord(id string, key core.Key, field string) (bool, error) {
+	return ed.restoreRecord(id, key, field, false)
+}
+
+// RestoreWithoutPhoto breaks the cycle between a restored parent and its
+// selected photo. Restore the selected field after its live file is back.
+func (ed *Editor) RestoreWithoutPhoto(id string, key core.Key) (bool, error) {
+	if (key.Kind != "item" && key.Kind != "day") || !ed.CanRestoreFiles() || ed.engine.guards[key.Kind] == nil {
+		return false, &core.Error{Code: core.Forbidden}
+	}
+	return ed.restoreRecord(id, key, "", true)
+}
+
+func (ed *Editor) restoreRecord(id string, key core.Key, field string, withoutPhoto bool) (bool, error) {
 	switch key.Kind {
 	case "day", "item", "leg", "booking", "expense", "rate", "transfer", "page", "journal", "attachment":
+	case "book":
+		// An itinerary restore may select this book's cover only. Settings,
+		// consent and archive state are never copied from a snapshot.
+		if key.ID != ed.BookID || field != "cover_photo_id" || !ed.CanRestoreFiles() {
+			return false, core.Invalid("entity")
+		}
 	default:
 		return false, core.Invalid("entity")
 	}
@@ -162,6 +181,9 @@ func (ed *Editor) RestoreRecord(id string, key core.Key, field string) (bool, er
 		next.Data[field] = value
 	default:
 		next.Data = maps.Clone(old.Data)
+		if withoutPhoto {
+			next.Data[primaryField(key.Kind)] = nil
+		}
 		if key.Kind == "attachment" {
 			next.PrivateTo = old.PrivateTo
 		}
