@@ -1,0 +1,188 @@
+package history
+
+import (
+	"cmp"
+	"reflect"
+	"slices"
+
+	"github.com/Nanako1900/TravelPaper/backend/internal/changes"
+	"github.com/Nanako1900/TravelPaper/backend/internal/core"
+)
+
+// Only stored business fields participate. In particular a booking's
+// expense_id and an item's booking_id are projections of other records.
+// Attachments contribute a reference, never a filename, URL or storage key.
+var columns = map[string][]string{
+	"day": {"city", "photo_id", "title"},
+	"item": {"cover_photo_id", "date", "estimate", "estimate_per_person", "highlight", "links",
+		"note", "participant_ids", "place", "sort", "stay", "time", "title", "transport", "type"},
+	"leg":        {"cost", "cost_per_person", "date", "from_item_id", "maps_url", "minutes", "mode", "note", "to_item_id"},
+	"booking":    {"assignee_member_id", "confirmation_no", "due_date", "free_cancel_until", "item_id", "note", "paid", "status", "title"},
+	"expense":    {"amount", "booking_id", "category", "charged", "date", "description", "item_id", "payers", "split", "tax_refund"},
+	"transfer":   {"amount", "from_member_id", "status", "to_member_id"},
+	"rate":       {"currency", "rate"},
+	"page":       {"body_md", "kind", "pinned_date", "sort", "title"},
+	"journal":    {"body_md", "date", "member_id"},
+	"attachment": {"role"},
+}
+
+var category = map[string]string{
+	"day": "items", "item": "items", "leg": "legs", "booking": "bookings",
+	"expense": "ledger", "rate": "ledger", "transfer": "ledger",
+	"page": "pages", "journal": "pages", "attachment": "attachments",
+}
+
+// Cache only accessed, visible documents within this one request. Captures
+// made at the same revision share their business content. Different revisions
+// always undergo a field comparison, including after an undo.
+type image struct {
+	view *changes.View
+	rows map[core.Key]*core.Record
+}
+
+func document(v *changes.View) image {
+	keys := v.LiveKeys()
+	d := image{view: v, rows: make(map[core.Key]*core.Record, len(keys))}
+	for _, key := range keys {
+		if columns[key.Kind] != nil {
+			d.rows[key] = nil
+		}
+	}
+	return d
+}
+
+func (d image) record(key core.Key) core.Record {
+	row, live := d.rows[key]
+	if !live {
+		return core.Record{}
+	}
+	if row == nil {
+		r, _ := d.view.Get(key.Kind, key.ID)
+		projected := project(r)
+		row = &projected
+		d.rows[key] = row
+	}
+	return *row
+}
+
+func project(r core.Record) core.Record {
+	data := core.Data{}
+	for _, name := range columns[r.Kind] {
+		if value := r.Data[name]; value != nil {
+			data[name] = value
+		}
+	}
+	r.Data = core.Object(core.PublicValue(data))
+	return r
+}
+
+type difference struct {
+	key           core.Key
+	before, after core.Record
+}
+
+func (d difference) kind() string {
+	switch {
+	case d.before.ID == "":
+		return "add"
+	case d.after.ID == "":
+		return "remove"
+	default:
+		return "modify"
+	}
+}
+
+func (d difference) fields() []core.Data {
+	out := []core.Data{}
+	for _, name := range columns[d.key.Kind] {
+		before, after := d.before.Data[name], d.after.Data[name]
+		if !reflect.DeepEqual(before, after) {
+			out = append(out, core.Data{"name": name, "before": before, "after": after})
+		}
+	}
+	return out
+}
+
+func (d difference) content() core.Record {
+	if d.after.ID != "" {
+		return d.after
+	}
+	return d.before
+}
+
+func (d difference) section() string {
+	switch d.key.Kind {
+	case "day":
+		return d.key.ID
+	case "item", "leg":
+		return d.content().Data.String("date")
+	case "attachment":
+		if d.content().Data.String("role") == "receipt" {
+			return "ledger"
+		}
+		return "pages"
+	default:
+		return category[d.key.Kind]
+	}
+}
+
+// Cleared day metadata retains its version for optimistic locking, but
+// represents the same empty calendar day as a day that was never edited.
+func (d difference) changed() bool {
+	if d.key.Kind == "day" && len(d.before.Data) == 0 && len(d.after.Data) == 0 {
+		return false
+	}
+	return !reflect.DeepEqual(d.before.Data, d.after.Data)
+}
+
+func differences(now *changes.View, before, after image) []difference {
+	out := []difference{}
+	add := func(key core.Key) {
+		if !now.CanReadHistory(key) || !before.view.CanReadHistory(key) || !after.view.CanReadHistory(key) {
+			return
+		}
+		_, had := before.rows[key]
+		_, has := after.rows[key]
+		if had && has && before.view.Revision(key) == after.view.Revision(key) {
+			return
+		}
+		d := difference{key, before.record(key), after.record(key)}
+		if d.changed() {
+			out = append(out, d)
+		}
+	}
+	for key := range before.rows {
+		add(key)
+	}
+	for key := range after.rows {
+		if _, found := before.rows[key]; !found {
+			add(key)
+		}
+	}
+	slices.SortFunc(out, func(a, b difference) int {
+		return cmp.Or(cmp.Compare(a.section(), b.section()), cmp.Compare(a.key.Kind, b.key.Kind),
+			cmp.Compare(a.content().Data.String("sort"), b.content().Data.String("sort")), cmp.Compare(a.key.ID, b.key.ID))
+	})
+	return out
+}
+
+// A snapshot can outlive its trash entry. Revision preserves the deletion's
+// attribution while the public version for a missing record remains zero.
+func (d difference) source(now, to *changes.View) changes.Source {
+	rev := to.Revision(d.key)
+	if rev == 0 && to != now {
+		// Comparing backwards to a version before creation must not pick
+		// up a later edit made after both snapshots.
+		rev = d.before.Version
+	}
+	src, _ := now.Origin(d.key, rev)
+	return src
+}
+
+func address(k core.Key) core.Data {
+	out := core.Data{"entity": k.Kind, "entity_id": k.ID, "date": nil}
+	if k.Kind == "day" {
+		out["date"], out["entity_id"] = k.ID, nil
+	}
+	return out
+}

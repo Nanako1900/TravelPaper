@@ -24,6 +24,18 @@ func (v *View) visible(r core.Record) bool {
 	return r.BookID == v.BookID && (r.PrivateTo == "" || r.PrivateTo == v.Actor.UserID)
 }
 
+// LiveKeys returns only the keys that Get can read, in unspecified order.
+// Compare revisions first to avoid decoding unchanged snapshot data.
+func (v *View) LiveKeys() []core.Key {
+	out := make([]core.Key, 0, len(v.image.Records))
+	for key, r := range v.image.Records {
+		if r.DeletedAt == nil && v.visible(r) {
+			out = append(out, key)
+		}
+	}
+	return out
+}
+
 // List orders by key for deterministic selection. Resources apply their
 // own business ordering, such as the order of joining a book.
 func (v *View) List(kind string) []core.Record {

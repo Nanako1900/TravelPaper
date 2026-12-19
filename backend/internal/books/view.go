@@ -8,6 +8,7 @@ import (
 	"github.com/Nanako1900/TravelPaper/backend/internal/core"
 	"github.com/Nanako1900/TravelPaper/backend/internal/days"
 	"github.com/Nanako1900/TravelPaper/backend/internal/diagnostic"
+	"github.com/Nanako1900/TravelPaper/backend/internal/history"
 	"github.com/Nanako1900/TravelPaper/backend/internal/members"
 )
 
@@ -32,7 +33,7 @@ func render(v *changes.View, book core.Record, dates calendar) core.Data {
 		"title": d["title"], "start_date": d["start_date"], "end_date": d["end_date"],
 		"timezone": d["timezone"], "local_currency": d["local_currency"], "settle_currency": d["settle_currency"],
 		"cover_photo_id": d["cover_photo_id"], "archived": d["archived"], "phase": phase,
-		"baseline": nil, "me": v.Actor.MemberID, "pending_deletion": nil,
+		"baseline": history.Baseline(v), "me": v.Actor.MemberID, "pending_deletion": nil,
 	}
 	if p := core.Object(d["pending_deletion"]); p != nil {
 		book.Data["pending_deletion"] = core.Data{
