@@ -12,7 +12,7 @@ var versioned = map[string]string{
 	"patchBook": "Book", "archiveBook": "Book", "unarchiveBook": "Book", "setInvite": "Book",
 	"requestBookDeletion": "Book", "approveBookDeletion": "Book", "cancelBookDeletion": "Book",
 	"patchMember": "Member", "unclaimMember": "Member", "leaveBook": "Member",
-	"requestMemberRemoval": "Member", "approveMemberRemoval": "Member",
+	"requestMemberRemoval": "Member", "approveMemberRemoval": "Member", "cancelMemberRemoval": "Member",
 	"patchDay":  "DaySummary",
 	"patchItem": "Item", "moveItem": "Item", "deleteItem": "Item",
 	"upsertLeg": "Leg", "patchLeg": "Leg", "deleteLeg": "Leg",
@@ -196,7 +196,7 @@ func checkWritePolicy(t *testing.T, op object, id string, headers map[string]obj
 	}
 	switch id {
 	case "logout", "requestBookDeletion", "cancelBookDeletion", "approveBookDeletion",
-		"requestMemberRemoval", "approveMemberRemoval", "setInvite", "acceptInvite",
+		"requestMemberRemoval", "approveMemberRemoval", "cancelMemberRemoval", "setInvite", "acceptInvite",
 		"confirmChangeSet", "discardChangeSet":
 		if bearer {
 			t.Error("a web-only action allows Bearer")

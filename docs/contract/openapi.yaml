@@ -1271,6 +1271,32 @@ paths:
         '429': { $ref: '#/components/responses/RateLimited' }
         '500': { $ref: '#/components/responses/Internal' }
 
+    delete:
+      tags: [同行人与邀请]
+      operationId: cancelMemberRemoval
+      summary: 撤销移除同行人的申请
+      description: '使用目标同行人的当前版本撤销待处理的申请，保留同行人。'
+      security: [{ Session: [], Csrf: [] }]
+      parameters:
+        - { $ref: '#/components/parameters/Csrf' }
+        - { $ref: '#/components/parameters/IfMatch' }
+        - { $ref: '#/components/parameters/ChangeSet' }
+      responses:
+        '204':
+          description: '申请已撤销，无正文。'
+          headers:
+            X-Request-ID: { $ref: '#/components/headers/RequestID' }
+            X-Change-Set: { $ref: '#/components/headers/ChangeSetID' }
+        '400': { $ref: '#/components/responses/InvalidRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/WebOnly' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/MemberConflict' }
+        '413': { $ref: '#/components/responses/TooLarge' }
+        '422': { $ref: '#/components/responses/RuleViolation' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '500': { $ref: '#/components/responses/Internal' }
+
   '/api/v1/books/{book_id}/members/{member_id}/removal/approve':
     parameters:
       - { $ref: '#/components/parameters/BookID' }
@@ -3176,7 +3202,8 @@ paths:
               example:
                 items:
                   - entity: item
-                    id: '0195f000-0000-7000-8000-000000000213'
+                    id: '0195f000-0000-7000-8000-000000000901'
+                    entity_id: '0195f000-0000-7000-8000-000000000213'
                     title: 买点心带回家
                     deleted_at: '2026-12-19T02:00:00Z'
                     expires_at: '2027-01-18T02:00:00Z'
@@ -3190,16 +3217,15 @@ paths:
         '429': { $ref: '#/components/responses/RateLimited' }
         '500': { $ref: '#/components/responses/Internal' }
 
-  '/api/v1/books/{book_id}/trash/{entity}/{id}/restore':
+  '/api/v1/books/{book_id}/trash/{trash_id}/restore':
     parameters:
       - { $ref: '#/components/parameters/BookID' }
-      - { $ref: '#/components/parameters/TrashEntity' }
       - { $ref: '#/components/parameters/TrashID' }
     post:
       tags: [动态与回收站]
       operationId: restoreTrashEntry
       summary: 恢复回收站中的一项
-      description: '删除记录没有版本。原子校验同书、同标识、仍在保留期且实体仍为删除状态。失效或不可见时返回 404，实体已经恢复时返回 422。里程碑 1 支持日程项、路段、预订项。'
+      description: '按 trash_id 定位本次删除，原子校验同书、仍在保留期且实体仍为该次删除状态。失效或不可见时返回 404，实体已经恢复时返回 422。里程碑 1 支持日程项、路段、预订项。'
       security: [{ Session: [], Csrf: [] }, { Bearer: [] }]
       parameters:
         - { $ref: '#/components/parameters/CsrfForSession' }
@@ -3781,23 +3807,17 @@ components:
       schema: { $ref: '#/components/schemas/Id' }
       example: '0195f000-0000-7000-8000-000000000502'
     TrashID:
-      name: id
+      name: trash_id
       in: path
       required: true
       schema: { $ref: '#/components/schemas/Id' }
-      example: '0195f000-0000-7000-8000-000000000213'
+      example: '0195f000-0000-7000-8000-000000000901'
     Date:
       name: date
       in: path
       required: true
       schema: { $ref: '#/components/schemas/DateString' }
       example: '2026-12-30'
-    TrashEntity:
-      name: entity
-      in: path
-      required: true
-      schema: { $ref: '#/components/schemas/TrashEntity' }
-      example: item
     InviteToken:
       name: token
       in: path
@@ -5319,16 +5339,17 @@ components:
     TrashEntity: { type: string, enum: [item, leg, booking, expense, page, attachment] }
     TrashEntry:
       type: object
-      required: [entity, id, title, deleted_at, expires_at, deleted_by_member_id]
+      required: [entity, id, entity_id, title, deleted_at, expires_at, deleted_by_member_id]
       additionalProperties: false
       properties:
         entity: { $ref: '#/components/schemas/TrashEntity', readOnly: true }
         id: { $ref: '#/components/schemas/Id', readOnly: true }
+        entity_id: { $ref: '#/components/schemas/Id', readOnly: true }
         title: { type: [string, 'null'], minLength: 1, maxLength: 200, readOnly: true }
         deleted_at: { $ref: '#/components/schemas/Timestamp', readOnly: true }
         expires_at: { $ref: '#/components/schemas/Timestamp', readOnly: true }
         deleted_by_member_id: { anyOf: [{ $ref: '#/components/schemas/Id' }, { type: 'null' }], readOnly: true }
-      description: '只读删除记录，id 是原内容标识。删除后可恢复 30 天。'
+      description: '只读删除记录。id 标识这一次删除，用作恢复路径中的 trash_id。entity_id 标识原内容。删除后可恢复 30 天。'
 
     # 游标与列表
     Cursor:

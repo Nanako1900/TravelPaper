@@ -37,7 +37,7 @@ func TestRequiredResponseFields(t *testing.T) {
 		"Booking":   versioned + "title item_id assignee_member_id due_date status paid free_cancel_until confirmation_no note expense_id",
 		"ChangeSet": changes, "ChangeSetListEntry": changes, "Actor": "member_id via ai_connection_id client_name",
 		"ChangeOp": "id entity entity_id action title fields reverted", "FieldChange": "name before after",
-		"HeldResult": "change_set_id status", "TrashEntry": "entity id title deleted_at expires_at deleted_by_member_id",
+		"HeldResult": "change_set_id status", "TrashEntry": "entity id entity_id title deleted_at expires_at deleted_by_member_id",
 		"Money": "amount currency", "MoneyRange": "min max currency",
 		"BalanceSummary": "balances my_net my_spent pending_refunds suggested_payer_member_id settled",
 		"Settlement":     "transfers settled", "RateTable": "settle_currency rates missing",
@@ -46,6 +46,24 @@ func TestRequiredResponseFields(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			checkFields(t, d, obj(t, models[name]), strings.Fields(fields))
 		})
+	}
+}
+
+func TestRestoreUsesDeletionIDAndReturnsOriginalEntity(t *testing.T) {
+	d := load(t)
+	list := obj(t, operation(t, d, "/trash", "get")["responses"])
+	items, ok := obj(t, mediaType(t, list["200"])["example"])["items"].([]any)
+	if !ok || len(items) == 0 {
+		t.Fatal("expected a deleted item in the trash example")
+	}
+	entry := obj(t, items[0])
+	param := obj(t, obj(t, obj(t, d.root["components"])["parameters"])["TrashID"])
+	if param["name"] != "trash_id" || param["example"] != entry["id"] || entry["id"] == entry["entity_id"] {
+		t.Fatal("trash_id must identify the deletion separately from the original entity")
+	}
+	restore := obj(t, operation(t, d, "/trash/{trash_id}/restore", "post")["responses"])
+	if obj(t, mediaType(t, restore["200"])["example"])["id"] != entry["entity_id"] {
+		t.Fatal("restore must return the original entity ID")
 	}
 }
 
