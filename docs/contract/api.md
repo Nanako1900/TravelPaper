@@ -153,15 +153,18 @@ MCP 服务在 `/mcp`，授权相关的端点在 `/oauth` 和 `/.well-known` 下�
 
 ### 附件、待整理、配图（里程碑 4）
 
+附件只有图片和 PDF（`image/jpeg` `image/png` `image/webp` `image/gif` `image/heic` `image/heif` `application/pdf`），单个不超过 20 MB。SVG 不收。类型不对返回 422 `rule_violation`，`details.rule` 为 `unsupported_file_type`；太大返回 413 `payload_too_large`。别人看不到的附件（别人的待整理、别人个人花费的小票），对我一律是 404，在列表、动态和回收站里也不出现。
+
 | 方法 | 路径 | 作用 |
 |---|---|---|
-| POST | `/books/{book_id}/attachments` | 上传。不带 `target` 就进待整理 |
-| GET | `/books/{book_id}/inbox` | 我的待整理 |
-| GET DELETE | `/books/{book_id}/attachments/{attachment_id}` | |
-| GET | `/books/{book_id}/attachments/{attachment_id}/content`、`/thumb` | 文件本身和缩略图 |
-| POST | `/books/{book_id}/attachments/{attachment_id}/file` | 归档到某笔账、某个预订或某条日程 |
-| POST | `/books/{book_id}/photos` | 加配图。必须带来源 |
-| GET | `/rules/{country}` | 规则资料：退税门槛、订票开售时间、核实日期、来源 |
+| POST | `/books/{book_id}/attachments` | 上传，`multipart/form-data`，字段见 `AttachmentUpload`。不带 `target_type` 就进我的待整理。返回 201 和 `Attachment`，带 `X-Change-Set`；请求带 `X-Change-Set` 可以把一次选的几张归到同一组，一次撤回 |
+| GET | `/books/{book_id}/attachments` | **新增（里程碑 4 前端提出）**：某一条内容上挂的附件，`target_type`、`target_id` 两个参数都必填。`Booking` 没有 `attachment_ids`，挂在预订上的凭证只能这样取；账和日程项也用它，一次取全。按上传先后排。返回 `{"items": [Attachment], "next_cursor": null}` |
+| GET | `/books/{book_id}/inbox` | 我的待整理，`InboxList`，新的在前。只有自己的 |
+| GET DELETE | `/books/{book_id}/attachments/{attachment_id}` | `DELETE` 带 `If-Match`，进回收站，返回 204 和 `X-Change-Set`。删的是某一条的主配图时，同一组里把那一条的配图字段清空 |
+| GET | `/books/{book_id}/attachments/{attachment_id}/content`、`/thumb` | 文件本身和缩略图，过权限检查，靠会话 cookie。返回文件的字节，`Content-Type` 是文件的类型，`Cache-Control: private`。PDF 的缩略图是第一页的图片。网页不把这两个地址直接放进 `<img src>` 给别人，也没有可以猜到的公开地址 |
+| POST | `/books/{book_id}/attachments/{attachment_id}/file` | 归档到某笔账、某个预订或某条日程。带 `If-Match`（附件的版本）。请求体 `FileAttachment`。归到账上 `role` 变成 `receipt`，其余变成 `voucher`。配图不能归档（422，`details.rule` 为 `not_filable`）。可以带 `X-Change-Set`，例如"从这张图记一笔"：先建账，再把图归到这笔账上，同一组撤回 |
+| POST | `/books/{book_id}/photos` | 加配图或换配图，`multipart/form-data`，字段见 `PhotoUpload`。带 `If-Match`：那一天、那一条或这本书的版本。没有来源返回 400 `invalid_request`（`details.fields` 里有 `source_name` 或 `source_url`）。AI 生成的图放到住宿或景点的日程项上，返回 422，`details.rule` 为 `ai_photo_on_place`。成功后同一组里：新建这张配图，把目标的配图字段（`Day.photo_id`、`Item.cover_photo_id`、`Book.cover_photo_id`）指向它，原来的那张进回收站。返回 201 和 `Attachment` |
+| GET | `/rules/{country}` | 规则资料：退税门槛、订票开售时间、核实日期、来源。（前端里程碑 4 没有用它：退税页的规则说明目前写在前端 `pages/tax-refunds/rules.ts` 里，等这个接口有了再换） |
 
 ### 旅书阅读、页面、分享、导出（里程碑 5）
 

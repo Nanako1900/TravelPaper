@@ -4,15 +4,18 @@
  * Parameterised strings are functions so word order stays in Chinese hands.
  */
 import { activity } from './activity'
+import { attachments } from './attachments'
 import { attention } from './attention'
 import { bookings } from './bookings'
 import { common, nav, phase } from './common'
 import { errorCopy, errorMessages } from './errors'
 import { home } from './home'
+import { inbox } from './inbox'
 import { itinerary } from './itinerary'
 import { join } from './join'
 import { ledger } from './ledger'
 import { newBook } from './newBook'
+import { photos } from './photos'
 import { placeholder } from './placeholder'
 import { route } from './route'
 import { settings } from './settings'
@@ -40,4 +43,7 @@ export const copy = {
   ledger,
   taxRefunds,
   settings,
+  attachments,
+  photos,
+  inbox,
 }

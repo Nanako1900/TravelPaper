@@ -3,6 +3,7 @@ import type { Book, DaySummary } from '@/api/types'
 import { routes } from '@/app/paths'
 import { Button, DateStrip } from '@/components/ui'
 import { copy } from '@/copy'
+import { DayPhoto } from '@/features/photos'
 import { formatDayLabel } from '@/lib/time'
 
 const t = copy.itinerary.day
@@ -24,6 +25,7 @@ export function DayHeader({ book, dates, day, readOnly, onSelectDate, onEditDay 
         <DateStrip dates={dates} selected={day.date} onSelect={onSelectDate} />
       </div>
       <section aria-labelledby="day-h" className="flex flex-col gap-1 px-page pt-4">
+        <DayPhoto day={day} readOnly={readOnly} />
         <h2 id="day-h" className="m-0 text-section font-bold">
           {t.heading(formatDayLabel(day.date), day.title)}
         </h2>

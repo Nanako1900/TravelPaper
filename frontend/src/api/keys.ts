@@ -27,4 +27,11 @@ export const keys = {
   taxRefunds: (bookId: string) => ['book', bookId, 'ledger', 'tax-refunds'] as const,
   /** GET /me/attention: across every book. */
   attention: ['me', 'attention'] as const,
+  /** Milestone 4. Every attachment read starts with this. */
+  attachments: (bookId: string) => ['book', bookId, 'attachments'] as const,
+  inbox: (bookId: string) => ['book', bookId, 'attachments', 'inbox'] as const,
+  attachmentsOn: (bookId: string, type: string, id: string) => ['book', bookId, 'attachments', 'on', type, id] as const,
+  attachment: (bookId: string, id: string) => ['book', bookId, 'attachments', 'one', id] as const,
+  /** The bytes behind an authenticated `/content` or `/thumb` URL. */
+  attachmentFile: (bookId: string, url: string) => ['book', bookId, 'attachments', 'file', url] as const,
 }

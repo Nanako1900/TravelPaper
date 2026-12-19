@@ -1,3 +1,4 @@
+import { attachmentHandlers } from './attachments'
 import { authHandlers } from './auth'
 import { bookHandlers } from './books'
 import { bookingHandlers } from './bookings'
@@ -17,4 +18,5 @@ export const handlers = [
   ...inviteHandlers,
   ...ledgerHandlers,
   ...settingsHandlers,
+  ...attachmentHandlers,
 ]

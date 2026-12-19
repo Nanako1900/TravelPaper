@@ -1,5 +1,6 @@
 import { useBook } from '@/api/books'
 import { ErrorState } from '@/components/ui'
+import { BookCover } from '@/features/photos'
 import { useBookId } from '@/layouts/useBookId'
 import { bookToday } from '@/lib/phase'
 import { AfterTrip } from './AfterTrip'
@@ -40,6 +41,7 @@ export function TodayPage() {
   return (
     <>
       <TodayHeader book={book} members={members} />
+      <BookCover book={book} className="px-page pt-3" />
       {phase === 'before' && (
         <>
           <Countdown book={book} days={days} people={people} />

@@ -13,6 +13,7 @@ import {
   type Entity,
   type OpRecord,
 } from '../db'
+import { hiddenAttachment } from '../attachments'
 import type { StoredChangeSet } from '../fixtures/sampleChanges'
 import { api, apiError, guardBook, guardSession, guardWrite, latency, readBody, written } from '../http'
 
@@ -27,12 +28,14 @@ const KIND: Record<Collection, ChangeEntity> = {
   transfers: 'transfer',
   rates: 'rate',
   days: 'day',
+  attachments: 'attachment',
 }
 const TRASHABLE: Partial<Record<string, Collection>> = {
   item: 'items',
   leg: 'legs',
   booking: 'bookings',
   expense: 'expenses',
+  attachment: 'attachments',
 }
 const IN_TRASH = new Set<Collection>(Object.values(TRASHABLE).filter((c): c is Collection => Boolean(c)))
 const META = new Set(['id', 'book_id', 'version', 'created_at', 'updated_at', 'updated_by_member_id'])
@@ -82,6 +85,7 @@ function titleOf(e: Entity | null): string | null {
   if ('name' in e && typeof e.name === 'string') return e.name
   if ('description' in e) return e.description
   if ('currency' in e && typeof e.currency === 'string') return e.currency
+  if ('filename' in e) return e.filename
   return null
 }
 
@@ -95,6 +99,7 @@ function isReverted(cs: StoredChangeSet, i: number): boolean {
 /** Someone else's personal expense: only its payer may see it, here too (AGENTS.md 红线 5). */
 function hiddenFrom(op: OpRecord, viewer: string | undefined): boolean {
   const e = (op.after ?? op.before) as Expense | null
+  if (op.collection === 'attachments') return hiddenAttachment(op.after ?? op.before, viewer)
   return op.collection === 'expenses' && e?.split.mode === 'personal' && e.payers[0]?.member_id !== viewer
 }
 
@@ -262,6 +267,7 @@ const trashHandlers = [
     const since = new Date(Date.now() - TRASH_DAYS * 86_400_000).toISOString()
     const items = db.trash
       .filter((t) => IN_TRASH.has(t.entity) && t.value.book_id === r.book.id && t.deleted_at >= since)
+      .filter((t) => !hiddenAttachment(t.entity === 'attachments' ? t.value : null, r.book.me))
       .sort((a, b) => (a.deleted_at < b.deleted_at ? 1 : -1))
       .map((t) => ({
         entity: KIND[t.entity] as TrashEntity,
