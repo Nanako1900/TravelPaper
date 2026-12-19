@@ -1,7 +1,7 @@
 import type { ChangeAction, ChangeOp } from '@/api/types'
 import { DiffList, DiffRow, StatusTag, type DiffKind } from '@/components/ui'
 import { copy } from '@/copy'
-import { entityWord, fieldLabel, formatValue, opTitle, visibleFields, type People } from './describe'
+import { entityWord, fieldLabel, formatValue, opTitle, visibleFields, type People } from '@/features/changes/describe'
 
 const t = copy.activity
 

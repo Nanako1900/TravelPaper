@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { useDecideHeld, useRevertChangeSet, useRevertOps, type HeldDecision } from '@/api/changes'
+import { useRevertChangeSet, useRevertOps } from '@/api/changes'
 import type { RevertResult } from '@/api/types'
 import { useUndoToast } from '@/components/ui'
 import { copy } from '@/copy'
@@ -9,14 +9,13 @@ import { errorText } from '@/lib/errors'
 const t = copy.activity
 
 /**
- * Writes on one change set: undo all or some of it (keeping the per-operation
- * outcome to show), and confirm or discard it while it is held.
+ * Writes on one change set: undo all or some of it, keeping the
+ * per-operation outcome to show. Held groups are decided in HeldGroup.
  */
 export function useGroupActions(bookId: string, changeSetId: string) {
   const toast = useUndoToast()
   const revertOps = useRevertOps(bookId)
   const revertAgain = useRevertChangeSet(bookId)
-  const decide = useDecideHeld(bookId)
   const [outcome, setOutcome] = useState<RevertResult | null>(null)
 
   /** Undoing is itself a change, so it can be undone from the toast too. */
@@ -43,23 +42,9 @@ export function useGroupActions(bookId: string, changeSetId: string) {
       },
     )
 
-  const settle = (decision: HeldDecision) =>
-    decide.mutate(
-      { changeSetId, decision },
-      {
-        onSuccess: ({ changeSetId: applied }) =>
-          decision === 'confirm'
-            ? toast.show({ message: t.held.confirmed, onUndo: undoOf(applied) })
-            : toast.show({ message: t.held.discarded }),
-        onError: (err) => toast.show({ message: errorText(err) }),
-      },
-    )
-
   return {
     revert,
     outcome,
-    confirm: () => settle('confirm'),
-    discard: () => settle('discard'),
-    busy: revertOps.isPending || decide.isPending,
+    busy: revertOps.isPending,
   }
 }
