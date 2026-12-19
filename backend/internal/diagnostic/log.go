@@ -22,6 +22,10 @@ func New(w io.Writer, level slog.Level, dsn, sessionSecret string) *slog.Logger 
 		if password, ok := u.User.Password(); ok {
 			secrets = append(secrets, password)
 		}
+		// pgx also accepts credentials as URL parameters.
+		query := u.Query()
+		secrets = append(secrets, query["password"]...)
+		secrets = append(secrets, query["sslpassword"]...)
 	}
 	opts := &slog.HandlerOptions{
 		Level: level,

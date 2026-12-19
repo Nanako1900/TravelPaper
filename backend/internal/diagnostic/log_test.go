@@ -64,6 +64,23 @@ func TestConnectionAndHistoryDiagnostics(t *testing.T) {
 	}
 }
 
+func TestDatabaseURLQueryPasswordIsRedacted(t *testing.T) {
+	password := rand.Text()
+	var out bytes.Buffer
+	dsn := "postgres://localhost/travelpaper?password=" + url.QueryEscape(password)
+	logger := New(&out, slog.LevelInfo, dsn, "")
+	Failure(logger, "ping", &pgconn.PgError{Code: "08006", Message: "connection failed for " + password})
+	var entry struct {
+		Message string `json:"db_message"`
+	}
+	if err := json.Unmarshal(out.Bytes(), &entry); err != nil {
+		t.Fatal(err)
+	}
+	if entry.Message != "connection failed for [redacted]" || strings.Contains(out.String(), password) {
+		t.Fatal("password from a URL query was not removed from the diagnostic")
+	}
+}
+
 func TestLoggerRespectsMinimumLevel(t *testing.T) {
 	var out bytes.Buffer
 	logger := New(&out, slog.LevelWarn, "", "")
