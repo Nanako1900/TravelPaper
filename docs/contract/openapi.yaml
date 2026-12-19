@@ -353,18 +353,6 @@ paths:
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
         '409': { $ref: '#/components/responses/VersionConflict' }
-    delete:
-      tags: [members]
-      summary: 删除同行人
-      operationId: removeMember
-      security: [{ cookieAuth: [] }]
-      parameters: [{ $ref: '#/components/parameters/CSRF' }, { $ref: '#/components/parameters/IfMatch' }, { $ref: '#/components/parameters/ChangeSet' }]
-      responses:
-        '204': { description: 已移除, headers: { X-Change-Set: { $ref: '#/components/headers/ChangeSet' } } }
-        '401': { $ref: '#/components/responses/Unauthenticated' }
-        '403': { $ref: '#/components/responses/Forbidden' }
-        '404': { $ref: '#/components/responses/NotFound' }
-        '409': { $ref: '#/components/responses/SecondApproval' }
   /api/v1/books/{book_id}/members/{member_id}/unclaim:
     post:
       tags: [members]
