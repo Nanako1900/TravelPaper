@@ -15,7 +15,7 @@ import (
 // pgx can fail while preparing a batch, before the first result. Batch
 // consecutive statements of one type so even preparation errors identify
 // the failing step. Repeated edits of one record stay in the given order.
-type writes []batch
+type writes struct{ batches []batch }
 
 type batch struct {
 	step    string
@@ -23,16 +23,18 @@ type batch struct {
 }
 
 func (w *writes) add(step, query string, args ...any) {
-	if len(*w) == 0 || (*w)[len(*w)-1].step != step {
-		*w = append(*w, batch{step: step})
+	n := len(w.batches)
+	if n == 0 || w.batches[n-1].step != step {
+		w.batches = append(w.batches, batch{step: step})
 	}
-	(*w)[len(*w)-1].queries.Queue(query, args...)
+	w.batches[len(w.batches)-1].queries.Queue(query, args...)
 }
 
 func (w writes) flush(ctx context.Context, tx pgx.Tx) error {
-	for i := range w {
-		if err := w[i].execute(ctx, tx); err != nil {
-			return diagnostic.At("storage", w[i].step, err)
+	for i := range w.batches {
+		b := &w.batches[i]
+		if err := b.execute(ctx, tx); err != nil {
+			return diagnostic.At("storage", b.step, err)
 		}
 	}
 	return nil

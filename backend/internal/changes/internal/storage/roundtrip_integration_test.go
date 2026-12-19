@@ -124,3 +124,35 @@ func TestHeldGroupRoundTripsWithoutChangingLiveRows(t *testing.T) {
 	wantStep(t, err, "save change set")
 	wantSQLState(t, err, "23514")
 }
+
+func TestAppendPreservesPriorOperationAndRejectsVersionGap(t *testing.T) {
+	repo := New(testdb.New(t))
+	f := newBook(t, repo)
+	f.History = true
+	g := f.group()
+	day := f.record("day", "2026-12-01", core.Data{"city": "雾川"})
+	first := operation(g, "create", nil, day)
+	testdb.Require(t, write(t, repo, f.Scope, &state.Delta{
+		Records: []core.Record{day}, Groups: []*state.Group{g}, Ops: g.Ops,
+	}))
+	loaded := read(t, repo, f.Scope).Groups[g.ID]
+	loaded.UpdatedAt = f.Now.Add(time.Microsecond)
+	next := core.Clone(day)
+	next.UpdatedAt, next.Version, next.Data["city"] = loaded.UpdatedAt, 2, "星原"
+	second := operation(loaded, "update", &day, next)
+	// Group updates must ignore previously recorded operations in g.Ops.
+	loaded.Ops[0].After.Data["city"] = "星原"
+	testdb.Require(t, write(t, repo, f.Scope, &state.Delta{
+		Records: []core.Record{next}, Groups: []*state.Group{loaded}, Ops: []state.Operation{second},
+	}))
+	gap := core.Clone(next)
+	gap.Version = 4
+	err := write(t, repo, f.Scope, &state.Delta{Records: []core.Record{gap}})
+	wantStep(t, err, "update entity")
+	img := read(t, repo, f.Scope)
+	saved := img.Groups[g.ID]
+	if saved.UpdatedAt != next.UpdatedAt || saved.CreatedAt != g.CreatedAt ||
+		!reflect.DeepEqual(saved.Ops, []state.Operation{first, second}) || !reflect.DeepEqual(img.Records[day.Key], next) {
+		t.Fatal("append rewrote history, reset creation time or skipped an entity version")
+	}
+}
