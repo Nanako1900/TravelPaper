@@ -2,8 +2,7 @@ import { z } from 'zod'
 import type { BookingPatch, MarkBookedBody } from '@/api/bookings'
 import type { Booking } from '@/api/types'
 import { copy } from '@/copy'
-import { currencyDecimals } from '@/lib/money'
-import { amountText, parseAmount } from './amount'
+import { currencyDecimals, moneyInputText, parseMoney } from '@/lib/money'
 
 const f = copy.bookings.form
 
@@ -14,7 +13,7 @@ const confirmationNo = z.string().trim().max(60, f.confirmationTooLong)
 const paidFields = { amount: z.string(), currency: z.string(), confirmation_no: confirmationNo }
 
 function checkAmount(v: { amount: string; currency: string }, ctx: z.RefinementCtx): void {
-  if (v.amount.trim() && parseAmount(v.amount, v.currency) === null)
+  if (v.amount.trim() && parseMoney(v.amount, v.currency) === null)
     ctx.addIssue({ code: 'custom', path: ['amount'], message: f.amountInvalid(currencyDecimals(v.currency)) })
 }
 
@@ -39,7 +38,7 @@ export type EditValues = z.infer<typeof editSchema>
 const orNull = (s: string): string | null => (s.trim() ? s.trim() : null)
 
 function paidOf(v: { amount: string; currency: string }) {
-  const amount = v.amount.trim() ? parseAmount(v.amount, v.currency) : null
+  const amount = v.amount.trim() ? parseMoney(v.amount, v.currency) : null
   return amount === null ? null : { amount, currency: v.currency }
 }
 
@@ -58,7 +57,7 @@ export function editDefaults(b: Booking, currency: string): EditValues {
     due_date: b.due_date ?? '',
     free_cancel_until: b.free_cancel_until ?? '',
     note: b.note ?? '',
-    amount: amountText(b.paid),
+    amount: moneyInputText(b.paid),
     currency: b.paid?.currency ?? currency,
     confirmation_no: b.confirmation_no ?? '',
   }

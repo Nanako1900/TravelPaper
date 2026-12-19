@@ -99,6 +99,7 @@ function BookingsView({ book, members, bookings }: { book: Book; members: Member
               <BookingListRow
                 key={b.id}
                 booking={b}
+                book={book}
                 me={book.me}
                 members={members}
                 today={today}

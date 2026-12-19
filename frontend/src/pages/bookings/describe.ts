@@ -1,6 +1,6 @@
 import type { Booking, Member } from '@/api/types'
 import { copy } from '@/copy'
-import { formatMoney } from '@/lib/money'
+import { formatMoney, type MoneyBook } from '@/lib/money'
 
 const t = copy.bookings
 
@@ -21,9 +21,9 @@ export function ownerLine(b: Booking, me: string, members: Member[]): string {
 }
 
 /** "实付 JP¥36,000 · 确认号 A-1", or null when neither is known. */
-export function paidLine(b: Booking): string | null {
+export function paidLine(b: Booking, book: MoneyBook): string | null {
   const parts = [
-    b.paid ? t.paid(formatMoney(b.paid)) : null,
+    b.paid ? t.paid(formatMoney(b.paid, book)) : null,
     b.confirmation_no ? t.confirmation(b.confirmation_no) : null,
   ]
   const text = parts.filter(Boolean).join(' · ')

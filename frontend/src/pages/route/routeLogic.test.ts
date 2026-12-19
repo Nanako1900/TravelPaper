@@ -2,25 +2,7 @@ import { describe, expect, it } from 'vitest'
 import type { Item, Leg } from '@/api/types'
 import { db } from '@/mocks/db'
 import { dbItem } from '@/test/sampleData'
-import { parseMinor } from './legForm'
 import { buildRoute, gapMapsUrl } from './routeSequence'
-
-describe('parseMinor', () => {
-  it('turns decimals into exact minor units per currency', () => {
-    expect(parseMinor('230', 'JPY')).toBe(230)
-    expect(parseMinor('1,200', 'JPY')).toBe(1200)
-    expect(parseMinor('12.50', 'CNY')).toBe(1250)
-    expect(parseMinor('12.5', 'CNY')).toBe(1250)
-    expect(parseMinor('0.07', 'CNY')).toBe(7)
-  })
-  it('rejects what it cannot represent exactly', () => {
-    expect(parseMinor('12.5', 'JPY')).toBeNull()
-    expect(parseMinor('1.005', 'CNY')).toBeNull()
-    expect(parseMinor('-3', 'CNY')).toBeNull()
-    expect(parseMinor('abc', 'CNY')).toBeNull()
-    expect(parseMinor('', 'CNY')).toBeNull()
-  })
-})
 
 describe('buildRoute', () => {
   const day = (title: string) => db.items.filter((i) => i.date === dbItem(title).date)

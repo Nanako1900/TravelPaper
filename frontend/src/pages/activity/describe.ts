@@ -1,13 +1,15 @@
 import type { Actor, ChangeOp, ChangeSet, ItemTime, Member, Money } from '@/api/types'
 import { copy } from '@/copy'
-import { formatMoney } from '@/lib/money'
+import { formatMoney, type MoneyBook } from '@/lib/money'
 import { formatItemTime, formatMonthDay } from '@/lib/time'
 
 const t = copy.activity
 
+/** Who is who, and the book's currencies: what it takes to put a change in words. */
 export interface People {
   me: string
   members: Member[]
+  book: MoneyBook
 }
 
 function nameOf(id: string | null | undefined, { me, members }: People): string | null {
@@ -85,9 +87,9 @@ function formatTime(time: ItemTime): string {
   return secondary ? t.value.range(primary, secondary) : primary
 }
 
-function formatObject(v: object): string {
+function formatObject(v: object, book: MoneyBook): string {
   if (Array.isArray(v)) return t.value.items(v.length)
-  if (isMoney(v) && typeof v.amount === 'number') return formatMoney(v)
+  if (isMoney(v) && typeof v.amount === 'number') return formatMoney(v, book)
   if (isItemTime(v)) return formatTime(v)
   if ('name' in v && typeof v.name === 'string') return v.name
   return t.value.changed
@@ -102,7 +104,7 @@ export function formatValue(field: string, value: unknown, people: People): stri
   if (typeof value === 'boolean') return value ? t.value.yes : t.value.no
   if (typeof value === 'string') return /^\d{4}-\d{2}-\d{2}$/.test(value) ? formatMonthDay(value) : value
   if (typeof value === 'number') return String(value)
-  if (typeof value === 'object') return formatObject(value)
+  if (typeof value === 'object') return formatObject(value, people.book)
   return t.value.changed
 }
 

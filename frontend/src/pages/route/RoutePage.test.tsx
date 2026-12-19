@@ -70,6 +70,14 @@ describe('RoutePage — reading', () => {
     expect(screen.getByRole('group', { name: '雾川 → 星原 特急 → 入住星原山庄' })).toHaveTextContent('每人')
   })
 
+  it('writes yen as plain ¥ in a book that does not also use yuan (ui.md 金额)', async () => {
+    const book = db.books[0]
+    if (book) book.settle_currency = 'JPY'
+    renderApp(routePath(2))
+    expect(await screen.findByRole('article', { name: '雾川 → 星原 特急' })).toHaveTextContent('每人 ¥4,800')
+    expect(byFullText(/^巴士 · 约 35 分钟 · ¥600$/)).toBeInTheDocument()
+  })
+
   it('shows the empty state for a day with nothing in it', async () => {
     db.items = db.items.filter((i) => i.date !== tripDay(4))
     renderApp(routePath(4))

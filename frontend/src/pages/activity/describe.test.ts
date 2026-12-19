@@ -15,7 +15,11 @@ const member = (id: string, name: string): Member => ({
   avatar_url: null,
   order: 1,
 })
-const people = { me: 'me', members: [member('me', '阿树'), member('he', '小禾')] }
+const people = {
+  me: 'me',
+  members: [member('me', '阿树'), member('he', '小禾')],
+  book: { local_currency: 'JPY', settle_currency: 'CNY' },
+}
 const actor = (patch: Partial<Actor>): Actor => ({
   member_id: 'he',
   via: 'web',

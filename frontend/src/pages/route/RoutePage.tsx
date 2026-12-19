@@ -89,6 +89,7 @@ function RouteDay({ overview, date }: { overview: BookOverview; date: string }) 
     <LegGap
       key={gap.key}
       gap={gap}
+      book={book}
       label={t.legBetween(name(gap.from, morningStay), name(gap.to, nightStay))}
       mapsUrl={gapMapsUrl(gap, stayPlace)}
       readOnly={readOnly}
@@ -133,10 +134,9 @@ function RouteDay({ overview, date }: { overview: BookOverview; date: string }) 
               <Fragment key={item.id}>
                 {i > 0 && layout.between[i - 1] && gapView(layout.between[i - 1] as Gap)}
                 <RouteStop
-                  bookId={book.id}
+                  book={book}
                   item={item}
                   booking={findBooking(bookings.data?.items ?? [], item)}
-                  me={book.me}
                   members={members}
                   readOnly={readOnly}
                 />

@@ -1,4 +1,4 @@
-import type { Booking, Item, Member, Transport } from '@/api/types'
+import type { Book, Booking, Item, Member, Transport } from '@/api/types'
 import { Card } from '@/components/ui'
 import { copy } from '@/copy'
 import { navigateUrl } from '@/lib/maps'
@@ -8,10 +8,9 @@ import { TransportCard } from './TransportCard'
 const t = copy.route
 
 interface Props {
-  bookId: string
+  book: Book
   item: Item
   booking: Booking | undefined
-  me: string
   members: Member[]
   readOnly: boolean
 }
@@ -40,7 +39,7 @@ function StayInfo({ item }: { item: Item }) {
 }
 
 /** One stop of the day: time, title, place and "导航"; a ticket card for long-distance transport; stay dates. */
-export function RouteStop({ bookId, item, booking, me, members, readOnly }: Props) {
+export function RouteStop({ book, item, booking, members, readOnly }: Props) {
   const time = timeLabel(item)
   const nav = item.place ? navigateUrl(item.place) : null
   return (
@@ -66,10 +65,9 @@ export function RouteStop({ bookId, item, booking, me, members, readOnly }: Prop
       </div>
       {item.transport && (
         <TransportCard
-          bookId={bookId}
+          book={book}
           item={item as Item & { transport: Transport }}
           booking={booking}
-          me={me}
           members={members}
           readOnly={readOnly}
         />
