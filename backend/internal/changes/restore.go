@@ -96,7 +96,8 @@ func (ed *Editor) RestoreRecord(id string, key core.Key, field string) (bool, er
 }
 
 // RestoreWithoutPhoto breaks the cycle between a restored parent and its
-// selected photo. Restore the selected field after its live file is back.
+// selected photo. Keep a live parent's current choice until the old file
+// is available. Never carry a deleted parent's stale forward reference.
 func (ed *Editor) RestoreWithoutPhoto(id string, key core.Key) (bool, error) {
 	if (key.Kind != "item" && key.Kind != "day") || !ed.CanRestoreFiles() || ed.engine.guards[key.Kind] == nil {
 		return false, &core.Error{Code: core.Forbidden}
@@ -182,7 +183,11 @@ func (ed *Editor) restoreRecord(id string, key core.Key, field string, withoutPh
 	default:
 		next.Data = maps.Clone(old.Data)
 		if withoutPhoto {
-			next.Data[primaryField(key.Kind)] = nil
+			name := primaryField(key.Kind)
+			next.Data[name] = nil
+			if present {
+				next.Data[name] = row.Data[name]
+			}
 		}
 		if key.Kind == "attachment" {
 			next.PrivateTo = old.PrivateTo

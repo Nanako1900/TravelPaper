@@ -7,6 +7,7 @@ import (
 
 	"github.com/Nanako1900/TravelPaper/backend/internal/changes"
 	"github.com/Nanako1900/TravelPaper/backend/internal/core"
+	"github.com/Nanako1900/TravelPaper/backend/internal/fields"
 )
 
 type highlight struct {
@@ -72,7 +73,8 @@ func Drifts(v *changes.View) map[string]int {
 	if !ok {
 		return out
 	}
-	for _, d := range differences(v, document(final.View), document(v)) {
+	before, now := document(final.View), document(v)
+	for _, d := range differences(v, before, now) {
 		switch d.key.Kind {
 		case "day":
 			out[d.key.ID]++
@@ -80,6 +82,13 @@ func Drifts(v *changes.View) map[string]int {
 			date := d.section()
 			out[date]++
 			if old := d.before.Data.String("date"); old != "" && old != date {
+				out[old]++
+			}
+		case "attachment":
+			if fields.Date(d.fileSection) {
+				out[d.fileSection]++
+			}
+			if old := fileSection(d.before, before); old != d.fileSection && fields.Date(old) {
 				out[old]++
 			}
 		}

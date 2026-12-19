@@ -6265,7 +6265,7 @@ components:
           minItems: 1
           items: {$ref: '#/components/schemas/CompareEntry'}
           readOnly: true
-      description: '按当地日期或预订、账本、页面分组。key 用于定位，label 由前端本地化。'
+      description: '按当地日期或预订、账本、页面分组。key 用于定位，label 由前端本地化。附件按目标归组，日程项和日期归入相应日期，预订凭证归入 bookings，小票归入 ledger，封面配图和未归档文件放在 pages。'
     Compare:
       x-milestone: 3
       type: object
@@ -6293,7 +6293,7 @@ components:
           uniqueItems: true
           items: {type: string, enum: [itinerary, bookings, ledger, pages]}
           default: [itinerary, bookings, pages]
-      description: 'itinerary 含日期、日程项和路段。pages 含页面和手记。省略 scopes 时保留现有账本，显式选择 ledger 也会跳过已结清的账。'
+      description: 'itinerary 含日期、日程项、路段、封面选择及这些目标上的配图和凭证。pages 含页面和手记。预订凭证随 bookings 恢复，小票随 ledger 恢复。两端分属不同范围时须同时选择两端。纯待整理文件不批量恢复。省略 scopes 时保留现有账本，显式选择 ledger 也会跳过已结清的共同账目及其小票。已过期的文件不会恢复。'
     RestoreField:
       type: string
       minLength: 1

@@ -12,15 +12,17 @@ import (
 )
 
 type restoration struct {
-	ed       *changes.Editor
-	source   string
-	restored int
-	skipped  []core.Data
-	settled  bool
+	ed         *changes.Editor
+	source     string
+	operations int
+	changed    map[core.Key]bool
+	photos     []core.Key
+	skipped    []core.Data
+	settled    bool
 }
 
 func newRestoration(ed *changes.Editor, source string, ledger bool) (*restoration, error) {
-	r := &restoration{ed: ed, source: source, skipped: []core.Data{}}
+	r := &restoration{ed: ed, source: source, skipped: []core.Data{}, changed: map[core.Key]bool{}}
 	if ledger {
 		var err error
 		r.settled, err = ed.Settled()
@@ -31,6 +33,13 @@ func newRestoration(ed *changes.Editor, source string, ledger bool) (*restoratio
 	return r, nil
 }
 
+// A selected cover can take multiple writes. Each one makes progress for
+// dependency retries, but snapshot results count each entity only once.
+func (r *restoration) count(key core.Key) {
+	r.changed[key] = true
+	r.operations++
+}
+
 func (r *restoration) skip(key core.Key, reason string) {
 	item := address(key)
 	item["reason"] = reason
@@ -38,8 +47,12 @@ func (r *restoration) skip(key core.Key, reason string) {
 }
 
 func (r *restoration) result() changes.Result {
-	body := core.Data{"change_set_id": nil, "restored": r.restored, "skipped": r.skipped}
-	if r.restored > 0 {
+	restored := r.operations
+	if r.source != "" {
+		restored = len(r.changed)
+	}
+	body := core.Data{"change_set_id": nil, "restored": restored, "skipped": r.skipped}
+	if restored > 0 {
 		body["change_set_id"] = r.ed.GroupID()
 	}
 	return changes.Result{Body: body}
@@ -69,7 +82,7 @@ func restoreDifference(ed *changes.Editor, c changes.Command) (changes.Result, e
 	if err != nil {
 		return changes.Result{}, err
 	}
-	if !ed.CanReadHistory(key) || !from.View.CanReadHistory(key) {
+	if !readable(ed.View, key) || !readable(from.View, key) {
 		return changes.Result{}, &core.Error{Code: core.NotFound}
 	}
 	before, had := from.View.Get(key.Kind, key.ID)
@@ -77,7 +90,7 @@ func restoreDifference(ed *changes.Editor, c changes.Command) (changes.Result, e
 	if !had && !has && ed.Revision(key) == 0 && from.View.Revision(key) == 0 {
 		return changes.Result{}, &core.Error{Code: core.NotFound}
 	}
-	d := difference{key, project(before), project(current)}
+	d := difference{key: key, before: project(from.View, before), after: project(ed.View, current)}
 	if *c.Version != current.Version {
 		return changes.Result{}, conflict(d)
 	}
@@ -92,7 +105,8 @@ func parseKey(body core.Data) (core.Key, error) {
 	if columns[kind] == nil {
 		return core.Key{}, core.Invalid("entity")
 	}
-	if _, supplied := body["field"]; supplied && !slices.Contains(columns[kind], body.String("field")) {
+	field, supplied := body["field"]
+	if supplied && (!slices.Contains(columns[kind], body.String("field")) || kind == "attachment" && field != "role") {
 		return core.Key{}, core.Invalid("field")
 	}
 	if kind == "day" {
@@ -116,13 +130,18 @@ func conflict(d difference) error {
 }
 
 func restoreOne(ed *changes.Editor, d difference, from changes.Snapshot, field string) (changes.Result, error) {
+	// The legacy role selector always restores the whole filing, including
+	// a move between two targets with the same role, or a removed file.
+	if d.key.Kind == "attachment" {
+		field = ""
+	}
 	if field != "" && (d.after.ID == "" || d.before.ID == "" && d.key.Kind != "day") {
 		return changes.Result{}, core.Invalid("field")
 	}
 	if !d.changed() || field != "" && reflect.DeepEqual(d.before.Data[field], d.after.Data[field]) {
 		return (&restoration{skipped: []core.Data{}}).result(), nil
 	}
-	r, err := newRestoration(ed, from.ID, category[d.key.Kind] == "ledger")
+	r, err := newRestoration(ed, from.ID, d.sharedLedger())
 	if err != nil {
 		return changes.Result{}, err
 	}
@@ -151,13 +170,13 @@ func (r *restoration) apply(d difference, field string) (string, error) {
 		return skipReason(err)
 	}
 	if ok {
-		r.restored++
+		r.count(d.key)
 	}
 	return "", nil
 }
 
 func (r *restoration) protected(d difference) string {
-	if r.settled && category[d.key.Kind] == "ledger" && d.content().PrivateTo == "" {
+	if r.settled && d.sharedLedger() {
 		return "settled"
 	}
 	switch d.key.Kind {
@@ -170,8 +189,9 @@ func (r *restoration) protected(d difference) string {
 			return "forbidden"
 		}
 	case "attachment":
-		// Filing requires the attachment module's storage checks.
-		return "forbidden"
+		if !r.ed.CanRestoreFiles() {
+			return "forbidden"
+		}
 	case "item":
 		if d.before.ID == "" {
 			if _, linked := schedule.Linked(r.ed.View, d.key.ID); linked {

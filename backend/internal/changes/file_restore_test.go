@@ -98,6 +98,34 @@ func TestRestoreParentBeforeSelectingSnapshotPhotoAndUndoInReverse(t *testing.T)
 	}
 }
 
+func TestDeferredPhotoKeepsOnlyLiveSelectionWhileRestoringOtherFields(t *testing.T) {
+	for _, live := range []bool{true, false} {
+		f, _ := fileFixture()
+		selectionCommands(f)
+		check := func(*changes.View, *core.Record, core.Record) error { return nil }
+		f.Engine.Guard("attachment", check)
+		f.Engine.Guard("item", check)
+		parent := f.Seed("item", "", core.Data{"cover_photo_id": core.NewID(), "title": "雾川"})
+		save := success(t, f, f.Request(), changes.Command{Name: "createSnapshot", Input: core.Data{"name": "星原"}})
+		current := core.Clone(f.Image.Records[parent.Key])
+		current.Data["cover_photo_id"] = core.NewID()
+		current.Data["title"] = "星原"
+		var selected any
+		if live {
+			selected = current.Data["cover_photo_id"]
+		} else {
+			current.DeletedAt = &current.UpdatedAt
+		}
+		f.Image.Records[parent.Key] = current
+		cmd := changes.Command{Name: "selectPhoto", Target: core.Object(save.Body).String("id"), Input: core.Data{"kind": "item", "id": parent.ID, "do": "without"}}
+		result := success(t, f, f.Request(), cmd)
+		got := f.Image.Records[parent.Key]
+		if !core.Object(result.Body).Bool("changed") || got.Data["title"] != "雾川" || got.DeletedAt != nil || got.Data["cover_photo_id"] != selected {
+			t.Fatalf("live=%v, got %+v", live, got)
+		}
+	}
+}
+
 func TestPhotoReplayRequiresParentAndFileGuardsAndNeverEditsOtherKinds(t *testing.T) {
 	for _, mode := range []string{"no file guard", "no parent guard", "unsupported", "missing", "denied", "foreign book"} {
 		f, _ := fileFixture()

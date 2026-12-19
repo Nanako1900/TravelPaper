@@ -1,8 +1,6 @@
 package history
 
 import (
-	"slices"
-
 	"github.com/Nanako1900/TravelPaper/backend/internal/changes"
 	"github.com/Nanako1900/TravelPaper/backend/internal/core"
 )
@@ -20,25 +18,19 @@ func restoreGroup(ed *changes.Editor, id string) (changes.Result, error) {
 		return changes.Result{}, core.Rule("not_applied")
 	}
 	ops, _ := group["ops"].([]core.Data)
-	hasLedger := slices.ContainsFunc(ops, func(op core.Data) bool {
-		return !op.Bool("reverted") && category[op.String("entity")] == "ledger"
-	})
-	r, err := newRestoration(ed, "", hasLedger)
+	ledger := ed.LedgerChanges(id)
+	r, err := newRestoration(ed, "", len(ledger) > 0)
 	if err != nil {
 		return changes.Result{}, err
 	}
 	keys := map[string]core.Key{}
 	var ids []string
 	for _, op := range ops {
-		kind := op.String("entity")
-		if op.Bool("reverted") || columns[kind] == nil {
+		key, ok := operationKey(ed.View, op)
+		if op.Bool("reverted") || !ok {
 			continue
 		}
-		key := core.Key{Kind: kind, ID: op.String("entity_id")}
-		if kind == "day" {
-			key.ID = op.String("date")
-		}
-		if reason := r.restricted(key, op); reason != "" {
+		if reason := r.restricted(key, op, ledger[op.String("id")]); reason != "" {
 			r.skip(key, reason)
 			continue
 		}
@@ -46,6 +38,31 @@ func restoreGroup(ed *changes.Editor, id string) (changes.Result, error) {
 		keys[op.String("id")] = key
 	}
 	return r.reverse(id, ids, keys)
+}
+
+// Removing a selected book photo also journals a cover-only edit. Never
+// accept a settings, invitation or lifecycle operation alongside it.
+func operationKey(v *changes.View, op core.Data) (core.Key, bool) {
+	key := core.Key{Kind: op.String("entity"), ID: op.String("entity_id")}
+	switch key.Kind {
+	case "day":
+		key.ID = op.String("date")
+	case "attachment":
+		return key, readable(v, key)
+	case "book":
+		fields, _ := op["fields"].([]core.Data)
+		if !v.CanRestoreFiles() || key.ID != v.BookID || op.String("action") != "update" ||
+			len(fields) != 1 || fields[0].String("name") != "cover_photo_id" {
+			return core.Key{}, false
+		}
+		id := fields[0].String("before")
+		if id == "" {
+			id = fields[0].String("after")
+		}
+		file := core.Key{Kind: "attachment", ID: id}
+		return file, core.ValidID(id) && readable(v, file)
+	}
+	return key, columns[key.Kind] != nil
 }
 
 func (r *restoration) reverse(id string, ids []string, keys map[string]core.Key) (changes.Result, error) {
@@ -62,7 +79,7 @@ func (r *restoration) reverse(id string, ids []string, keys map[string]core.Key)
 	results, _ := core.Object(result.Body)["results"].([]core.Data)
 	for _, item := range results {
 		if item.String("outcome") == "reverted" {
-			r.restored++
+			r.operations++
 		} else {
 			r.skip(keys[item.String("op_id")], "conflict")
 		}
@@ -72,11 +89,14 @@ func (r *restoration) reverse(id string, ids []string, keys map[string]core.Key)
 
 // For an operation that deleted its row, use the visible before image for
 // ownership. ReverseOps still verifies versions and the module replay guard.
-func (r *restoration) restricted(key core.Key, op core.Data) string {
-	if key.Kind == "attachment" {
+func (r *restoration) restricted(key core.Key, op core.Data, shared bool) string {
+	if key.Kind == "attachment" && !r.ed.CanRestoreFiles() {
 		return "forbidden"
 	}
-	if key.Kind != "journal" && category[key.Kind] != "ledger" {
+	if shared && r.settled {
+		return "settled"
+	}
+	if key.Kind != "journal" && key.Kind != "transfer" {
 		return ""
 	}
 	row, exists := r.ed.Get(key.Kind, key.ID)
@@ -95,9 +115,6 @@ func (r *restoration) restricted(key core.Key, op core.Data) string {
 		return ""
 	}
 	if key.Kind == "transfer" && data.String("status") == "confirmed" {
-		return "settled"
-	}
-	if r.settled && core.Object(data["split"]).String("mode") != "personal" {
 		return "settled"
 	}
 	return ""
