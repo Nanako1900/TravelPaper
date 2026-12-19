@@ -62,6 +62,13 @@ func deadline(data, input core.Data, zone string) error {
 			return core.Invalid("expires_at")
 		}
 		data["expires_at"] = parsed.Format(time.RFC3339Nano)
+		day, err := lastDay(data, zone)
+		if err != nil {
+			return err
+		}
+		if day == nil {
+			return core.Invalid("expires_at")
+		}
 	case calendar && on != nil:
 		day := input.String("expires_on")
 		if !fields.Date(day) {
@@ -96,7 +103,9 @@ func lastDay(data core.Data, zone string) (any, error) {
 	}
 	last := end.Add(-time.Nanosecond).In(loc)
 	if last.Year() < 0 || last.Year() > 9999 {
-		return nil, core.Invalid("expires_at")
+		// A later timezone edit can move the local date outside RFC 3339.
+		// Keep the exact UTC expiry and allow the link to be revoked.
+		return nil, nil
 	}
 	return last.Format(time.DateOnly), nil
 }

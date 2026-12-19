@@ -51,6 +51,34 @@ func TestShareDeadlineUsesLastLocalDayAcrossDSTThenKeepsExactInstant(t *testing.
 	}
 }
 
+func TestShareCanBeRevokedAfterLocalDateOverflows(t *testing.T) {
+	for _, tc := range []struct{ instant, zone, day string }{
+		{"9999-12-31T23:00:00Z", "Asia/Tokyo", "9999-12-31"},
+		{"0000-01-01T01:00:00Z", "Pacific/Honolulu", "0000-01-01"},
+	} {
+		t.Run(tc.zone, func(t *testing.T) {
+			s := setup("UTC")
+			s.Now = time.Date(0, 1, 1, 0, 0, 0, 0, time.UTC)
+			first := s.put(t, 0, core.Data{"enabled": true, "expires_at": tc.instant})
+			if first["expires_on"] != tc.day {
+				t.Fatal("representable UTC date was lost")
+			}
+			token := first.String("token")
+			s.Seed("book", s.BookID, core.Data{"title": "示例之旅", "timezone": tc.zone})
+			after := s.get(t)
+			if after["expires_on"] != nil || after["expires_at"] != tc.instant || after["token"] != token {
+				t.Fatal("timezone change altered the fixed expiry or returned an invalid date")
+			}
+			s.check(t, token, true)
+			closed := s.put(t, 1, core.Data{"enabled": false})
+			if closed["token"] != nil || closed["expires_at"] != tc.instant {
+				t.Fatal("closing the link changed the deadline or kept a token")
+			}
+			s.check(t, token, false)
+		})
+	}
+}
+
 func TestShareAbsoluteDeadlineAndUnrelatedEditsPreservePrecision(t *testing.T) {
 	s := setup("Asia/Tokyo")
 	const instant = "2026-03-06T15:00:00.000000001Z"

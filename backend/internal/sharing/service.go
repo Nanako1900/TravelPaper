@@ -165,7 +165,7 @@ func (s Service) save(ed *changes.Editor, cmd changes.Command) (changes.Result, 
 		return changes.Result{}, err
 	}
 	if data["mode"] == "final" && (data.Bool("enabled") || cmd.Input["mode"] == "final") {
-		if _, ok := ed.Final(); !ok {
+		if final, ok := ed.Final(); !ok || !final.HasBook() {
 			return changes.Result{}, core.Rule("no_final")
 		}
 	}

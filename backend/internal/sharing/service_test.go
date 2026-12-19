@@ -238,6 +238,24 @@ func TestShareFinalRequiresSnapshotButNeverPreventsRevocation(t *testing.T) {
 	s.check(t, settings.String("token"), false)
 }
 
+func TestShareRejectsExistingFinalWithoutBook(t *testing.T) {
+	s := setup("UTC")
+	manual, err := s.Engine.Execute(t.Context(), s.Request(), changes.Command{Name: "createSnapshot", Input: core.Data{"name": "星原"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	final, err := s.Engine.Execute(t.Context(), s.Request(), changes.Command{Name: "setFinalSnapshot", Target: core.Object(manual.Body).String("id")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// An older binary could have promoted an AI's pre-opening snapshot.
+	s.Image.Snapshots[core.Object(final.Body).String("id")].Records = map[core.Key]core.Record{}
+	_, err = s.Engine.Execute(t.Context(), s.Request(), changes.Command{Name: "setShare", Input: core.Data{"mode": "final", "enabled": true}, Version: new(int64)})
+	if denied(t, err, core.RuleViolation).Rule != "no_final" || s.get(t).Bool("enabled") {
+		t.Fatal("published an unreadable final")
+	}
+}
+
 func TestShareKeyChangeRevokesAndAllowsFreshActivation(t *testing.T) {
 	s := setup("UTC")
 	first := s.put(t, 0, core.Data{"enabled": true}).String("token")

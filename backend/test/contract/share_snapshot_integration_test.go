@@ -4,12 +4,42 @@ package contract_test
 
 import (
 	"bytes"
+	"encoding/base64"
+	"encoding/json"
 	"testing"
 
 	"github.com/Nanako1900/TravelPaper/backend/internal/changes"
 	"github.com/Nanako1900/TravelPaper/backend/internal/core"
 	"github.com/Nanako1900/TravelPaper/backend/internal/testdb"
 )
+
+func TestB5ShareCannotPublishSnapshotFromBeforeAIBookCreation(t *testing.T) {
+	v := visit(t)
+	v.edit(t, textField(t, v.grant(t), "id"), `{"can_create_books":true}`, 1)
+	v.tools(t, true)
+	var input object
+	testdb.Require(t, json.Unmarshal([]byte(exampleBook), &input))
+	created := v.tool(t, "create_book", input, "")
+	book := textField(t, created, "id")
+	list := v.call(t, v.owner, "listSnapshots", book, "", 200)
+	before := rowsOf(t, list.body, "items", 1)[0]
+	wantFields(t, before, object{"kind": "auto_ai", "is_current_final": false})
+	path := book + "/" + textField(t, before, "id")
+	wantInvalid(t, v.call(t, v.owner, "setFinalSnapshot", path, `{"name":"雾川"}`, 400), "snapshot_id")
+	const openFinal = `{"mode":"final","enabled":true}`
+	wantRule(t, v.call(t, v.owner, "setShare", book, openFinal, 422, "If-Match", `"0"`), "no_final")
+	wantFields(t, v.call(t, v.owner, "getShare", book, "", 200).body, object{"enabled": false, "version": 0, "token": nil})
+	saved := saveSnapshot(t, v.site, v.owner, book)
+	v.call(t, v.owner, "setFinalSnapshot", book+"/"+saved, "", 201)
+	opened := saveShare(t, v.site, v.owner, book, 0, openFinal)
+	token := textField(t, opened.body, "token")
+	raw, err := base64.RawURLEncoding.Strict().DecodeString(token)
+	if err != nil || len(raw) != 32 || opened.body["url"] != v.local.URL+"/s/"+token {
+		t.Fatal("invalid final share URL or token encoding")
+	}
+	got, _ := anonymousShare(t, v.site).read(t, token, "", 200)
+	wantFields(t, got, object{"title": "示例之旅", "mode": "final"})
+}
 
 func TestB5ShareFinalKeepsAgreedContentAndRechecksLiveFiles(t *testing.T) {
 	f := fullShareBook(t)

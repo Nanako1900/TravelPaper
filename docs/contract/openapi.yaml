@@ -2502,7 +2502,7 @@ paths:
       tags: [快照与对比]
       operationId: setFinalSnapshot
       summary: 本人将此快照设为定稿
-      description: '仅本人在网页上操作。复制所选快照的内容并创建新的定稿，保留源快照和旧定稿。省略 name 时继承原名，源快照无名时须提供 name，否则返回 400。'
+      description: '仅本人在网页上操作。复制所选快照的内容并创建新的定稿，保留源快照和旧定稿。省略 name 时继承原名，源快照无名时须提供 name，否则返回 400。AI 开书前的空快照可用于对比，不能设为定稿，返回 400，fields 包含 snapshot_id。'
       x-milestone: 3
       security: [{Session: [], Csrf: []}]
       parameters: [$ref: '#/components/parameters/Csrf', $ref: '#/components/parameters/IdempotencyKey']
@@ -3275,7 +3275,7 @@ paths:
       tags: [旅书与分享]
       operationId: setShare
       summary: 修改只读链接设置
-      description: '使用设置自己的版本。仅网页本人可修改，归档后也可操作。新开、重新开启、过期续期或轮换时签发新链接。设置 final 模式需有定稿。动态只记录 share_enabled，撤回不能恢复旧凭证。'
+      description: '使用设置自己的版本。仅网页本人可修改，归档后也可操作。新开、重新开启、过期续期或轮换时签发新链接。设置 final 模式需有包含旅书的定稿，否则返回 422 no_final。动态只记录 share_enabled，撤回不能恢复旧凭证。'
       x-milestone: 5
       security: [{Session: [], Csrf: []}]
       parameters:
@@ -4119,7 +4119,7 @@ components:
             amountOutOfRange: {$ref: '#/components/examples/AmountOutOfRange'}
             notAppendable: {$ref: '#/components/examples/ChangeSetNotAppendable'}
     InvalidSnapshot:
-      description: '请求格式无效、手动存档没有有效的名字，或无名快照设为定稿时遗漏了 name。'
+      description: '请求格式无效、手动存档没有有效的名字、无名快照设为定稿时遗漏了 name，或所选快照在旅书创建之前。'
       headers: {X-Request-ID: {$ref: '#/components/headers/RequestID'}}
       content:
         application/json:
@@ -7375,7 +7375,7 @@ components:
         updated_at: {anyOf: [$ref: '#/components/schemas/Timestamp', type: 'null']}
         updated_by_member_id: {anyOf: [$ref: '#/components/schemas/Id', type: 'null']}
       additionalProperties: false
-      description: '关闭时 token 和 url 为 null。expires_at 是失效瞬间，expires_on 是按书的时区换算的最后可见日期。二者都为 null 表示不限期。首次保存前版本为 0。'
+      description: '关闭时 token 和 url 为 null。expires_at 是失效瞬间，expires_on 是按书的时区换算的最后可见日期。修改时区后本地年份超出四位时，仅返回 expires_at，expires_on 为 null。二者都为 null 表示不限期。首次保存前版本为 0。'
       if:
         properties:
           enabled:
