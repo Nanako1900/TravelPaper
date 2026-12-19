@@ -1,0 +1,49 @@
+import { zodResolver } from '@hookform/resolvers/zod'
+import { useId } from 'react'
+import { useForm } from 'react-hook-form'
+import type { Booking } from '@/api/types'
+import { BottomSheet, Button } from '@/components/ui'
+import { copy } from '@/copy'
+import { markBody, markSchema, type MarkValues } from './forms'
+import { PaidFields } from './PaidFields'
+
+const f = copy.bookings.form
+
+interface MarkBookedSheetProps {
+  booking: Booking
+  currencies: string[]
+  busy: boolean
+  onSubmit: (body: ReturnType<typeof markBody>) => void
+  onClose: () => void
+}
+
+/** "标为已订", with the paid amount and confirmation number (both optional). */
+export function MarkBookedSheet({ booking, currencies, busy, onSubmit, onClose }: MarkBookedSheetProps) {
+  const formId = useId()
+  const { register, handleSubmit, formState } = useForm<MarkValues>({
+    resolver: zodResolver(markSchema),
+    defaultValues: { amount: '', currency: currencies[0] ?? '', confirmation_no: '' },
+  })
+  return (
+    <BottomSheet
+      open
+      onClose={onClose}
+      title={f.markTitle(booking.title)}
+      footer={
+        <Button type="submit" form={formId} variant="primary" block disabled={busy}>
+          {f.markSubmit}
+        </Button>
+      }
+    >
+      <form
+        id={formId}
+        noValidate
+        className="flex flex-col gap-3"
+        onSubmit={handleSubmit((v) => onSubmit(markBody(v)))}
+      >
+        <p className="m-0 text-secondary text-ink-2">{f.markHint}</p>
+        <PaidFields register={register} errors={formState.errors} currencies={currencies} />
+      </form>
+    </BottomSheet>
+  )
+}

@@ -1,0 +1,118 @@
+import { useNavigate } from 'react-router'
+import { useBook } from '@/api/books'
+import { useChangeFeed, useHeldChanges } from '@/api/changes'
+import type { Book, Member } from '@/api/types'
+import { routes } from '@/app/paths'
+import { Button, EmptyState, ErrorState, LoadingRegion, PageHeader, SectionHeading, Skeleton } from '@/components/ui'
+import { copy } from '@/copy'
+import { useBookId } from '@/layouts/useBookId'
+import { ChangeGroup, type GroupContext } from './ChangeGroup'
+import { TrashSection } from './TrashSection'
+
+const t = copy.activity
+
+function ActivitySkeleton() {
+  return (
+    <LoadingRegion>
+      <div className="flex flex-col gap-4 px-page pt-4">
+        <Skeleton className="h-6 w-16" />
+        <Skeleton className="h-8 w-24" />
+        <Skeleton className="h-4 w-full" />
+        <Skeleton className="mt-4 h-[140px]" />
+        <Skeleton className="h-[48px]" />
+        <Skeleton className="h-[140px]" />
+      </div>
+    </LoadingRegion>
+  )
+}
+
+/** /b/:bookId/activity 动态 (architecture.md §4.3, product design §9.4, prototype Connect.dc.html). */
+export function ActivityPage() {
+  const bookId = useBookId()
+  const overview = useBook(bookId)
+  if (overview.isPending) return <ActivitySkeleton />
+  if (overview.isError) {
+    return (
+      <div className="flex flex-col gap-4">
+        <PageHeader title={t.title} backTo={routes.today(bookId)} />
+        <div className="px-page">
+          <ErrorState error={overview.error} onRetry={() => void overview.refetch()} />
+        </div>
+      </div>
+    )
+  }
+  return <ActivityView book={overview.data.book} members={overview.data.members} />
+}
+
+function HeldSection({ ctx }: { ctx: GroupContext }) {
+  const held = useHeldChanges(ctx.bookId)
+  if (held.isError) {
+    return (
+      <div className="px-page pt-5">
+        <ErrorState error={held.error} onRetry={() => void held.refetch()} />
+      </div>
+    )
+  }
+  const items = held.data?.items ?? []
+  if (items.length === 0) return null
+  return (
+    <section aria-labelledby="held-h" className="flex flex-col gap-3 px-page pt-6">
+      <SectionHeading id="held-h">{t.held.heading}</SectionHeading>
+      <p className="m-0 text-secondary text-ink-3">{t.held.body}</p>
+      <ul className="m-0 flex list-none flex-col rounded-card border border-attention-soft bg-surface p-0">
+        {items.map((cs) => (
+          <ChangeGroup key={cs.id} cs={cs} ctx={ctx} held />
+        ))}
+      </ul>
+    </section>
+  )
+}
+
+function ActivityView({ book, members }: { book: Book; members: Member[] }) {
+  const navigate = useNavigate()
+  const feed = useChangeFeed(book.id)
+  const held = useHeldChanges(book.id)
+  const ctx: GroupContext = {
+    bookId: book.id,
+    timeZone: book.timezone,
+    people: { me: book.me, members },
+    readOnly: book.archived,
+  }
+  const items = feed.data?.pages.flatMap((p) => p.items).filter((c) => c.status !== 'held') ?? []
+  const empty = feed.isSuccess && held.isSuccess && items.length === 0 && held.data.items.length === 0
+
+  return (
+    <div className="flex flex-col">
+      <PageHeader title={t.title} backTo={routes.today(book.id)} />
+      <p className="m-0 px-page pt-2 text-secondary text-ink-3">{t.intro}</p>
+      <HeldSection ctx={ctx} />
+      <section aria-label={t.title} className="flex flex-col gap-3 px-page pt-6">
+        {feed.isPending && <Skeleton className="h-[200px]" />}
+        {feed.isError && <ErrorState error={feed.error} onRetry={() => void feed.refetch()} />}
+        {empty && (
+          <EmptyState
+            message={t.empty}
+            onAskAi={book.archived ? undefined : () => void navigate(routes.connectAi())}
+            onAdd={book.archived ? undefined : () => void navigate(routes.itinerary(book.id))}
+          />
+        )}
+        {items.length > 0 && (
+          <ul className="m-0 flex list-none flex-col rounded-card border border-line bg-surface p-0">
+            {items.map((cs) => (
+              <ChangeGroup key={cs.id} cs={cs} ctx={ctx} />
+            ))}
+          </ul>
+        )}
+        {feed.hasNextPage && (
+          <Button className="self-start" disabled={feed.isFetchingNextPage} onClick={() => void feed.fetchNextPage()}>
+            {feed.isFetchingNextPage ? t.loadingMore : t.loadMore}
+          </Button>
+        )}
+        {!feed.hasNextPage && (feed.data?.pages.length ?? 0) > 1 && (
+          <p className="m-0 text-secondary text-ink-3">{t.end}</p>
+        )}
+      </section>
+      <TrashSection bookId={book.id} timeZone={book.timezone} readOnly={book.archived} />
+    </div>
+  )
+}

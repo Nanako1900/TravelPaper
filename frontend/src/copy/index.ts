@@ -3,6 +3,8 @@
  * One file per page or area; components import `copy` and never inline strings.
  * Parameterised strings are functions so word order stays in Chinese hands.
  */
+import { activity } from './activity'
+import { bookings } from './bookings'
 import { common, nav, phase } from './common'
 import { errorCopy, errorMessages } from './errors'
 import { home } from './home'
@@ -10,4 +12,16 @@ import { placeholder } from './placeholder'
 import { today } from './today'
 import { ui } from './ui'
 
-export const copy = { common, nav, phase, errors: errorMessages, error: errorCopy, ui, home, today, placeholder }
+export const copy = {
+  common,
+  nav,
+  phase,
+  errors: errorMessages,
+  error: errorCopy,
+  ui,
+  home,
+  today,
+  placeholder,
+  bookings,
+  activity,
+}
