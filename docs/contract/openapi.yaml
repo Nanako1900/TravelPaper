@@ -353,7 +353,7 @@ paths:
       tags: [旅书]
       operationId: patchBook
       summary: 修改旅书
-      description: '缩短日期范围时，若现有日程、住宿、路段或有内容的某一天将落在范围外则返回 422。'
+      description: '修改日期范围时，若现有日程、住宿、路段、有内容的某一天、手记或页面的置顶日期落在新范围外，返回 422（date_outside_book）。'
       security: [{Session: [], Csrf: []}, Bearer: []]
       parameters:
         - {$ref: '#/components/parameters/CsrfForSession'}

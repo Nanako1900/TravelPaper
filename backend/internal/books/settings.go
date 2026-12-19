@@ -106,6 +106,10 @@ func references(v *changes.View, data core.Data) error {
 	if first <= current.String("start_date") && last >= current.String("end_date") {
 		return nil
 	}
+	return checkContentDates(v, first, last)
+}
+
+func checkContentDates(v *changes.View, first, last string) error {
 	outside := func(date string) bool { return date < first || date > last }
 	for _, item := range v.List("item") {
 		stay := core.Object(item.Data["stay"])
@@ -121,6 +125,16 @@ func references(v *changes.View, data core.Data) error {
 	for _, day := range v.List("day") {
 		// Undo of a first edit leaves an empty day with a nonzero version.
 		if outside(day.ID) && (day.Data["city"] != nil || day.Data["title"] != nil || day.Data["photo_id"] != nil) {
+			return core.Rule("date_outside_book")
+		}
+	}
+	for _, journal := range v.List("journal") {
+		if date := journal.Data.String("date"); date != "" && outside(date) {
+			return core.Rule("date_outside_book")
+		}
+	}
+	for _, page := range v.List("page") {
+		if date := page.Data.String("pinned_date"); date != "" && outside(date) {
 			return core.Rule("date_outside_book")
 		}
 	}
