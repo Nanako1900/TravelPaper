@@ -1,0 +1,31 @@
+import { render, type RenderResult } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import type { ReactElement } from 'react'
+import { createMemoryRouter } from 'react-router'
+import { RouterProvider } from 'react-router/dom'
+import { AppProviders } from '@/app/AppProviders'
+import { createQueryClient } from '@/app/queryClient'
+import { appRoutes } from '@/app/routes'
+
+/** Render the whole app at `path`, with real routes, providers and MSW. */
+export function renderApp(
+  path: string,
+): RenderResult & { user: ReturnType<typeof userEvent.setup>; router: ReturnType<typeof createMemoryRouter> } {
+  const client = createQueryClient()
+  client.setDefaultOptions({ queries: { retry: false, staleTime: 30_000 }, mutations: { retry: false } })
+  const router = createMemoryRouter(appRoutes, { initialEntries: [path] })
+  const user = userEvent.setup()
+  const result = render(
+    <AppProviders client={client}>
+      <RouterProvider router={router} />
+    </AppProviders>,
+  )
+  return { ...result, user, router }
+}
+
+/** Render a single component inside the providers (no router). */
+export function renderWithProviders(ui: ReactElement): RenderResult & { user: ReturnType<typeof userEvent.setup> } {
+  const client = createQueryClient()
+  const user = userEvent.setup()
+  return { ...render(<AppProviders client={client}>{ui}</AppProviders>), user }
+}

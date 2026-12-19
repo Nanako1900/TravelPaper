@@ -1,0 +1,35 @@
+/** Words shared by many screens. Short sentences, plain speech (product design §11). */
+export const common = {
+  appName: '旅书',
+  back: '返回',
+  retry: '重试',
+  undo: '撤回',
+  close: '关闭',
+  cancel: '取消',
+  save: '保存',
+  saved: '已保存',
+  loading: '正在加载',
+  copy: '复制',
+  copied: '已复制',
+  viaAi: '经 AI',
+  askAi: '让 AI 填',
+  addOne: '加一项',
+  archivedBanner: '这本书已归档，只能看，不能改。',
+  sourcePrefix: '图片来源：',
+  you: '你',
+  members: (n: number) => `${n} 位同行人`,
+}
+
+export const nav = {
+  label: '主导航',
+  today: '今天',
+  itinerary: '行程',
+  ledger: '账本',
+  book: '旅书',
+}
+
+export const phase = {
+  before: '出发前',
+  during: '路上',
+  after: '回来后',
+} as const

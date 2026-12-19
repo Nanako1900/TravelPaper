@@ -1,0 +1,154 @@
+@import 'tailwindcss';
+
+/*
+ * Design tokens — docs/design/ui.md §3–§5.
+ * Named by meaning, never by hex. Use them as Tailwind utilities:
+ *   bg-ground, bg-surface, border-line, text-ink-2, text-attention, bg-done-soft, rounded-card …
+ * The default Tailwind palette is switched off so nobody reaches for `bg-blue-600`.
+ */
+@theme {
+  --color-*: initial;
+  --color-transparent: transparent;
+  --color-current: currentColor;
+  --color-white: #ffffff;
+
+  /* Surfaces */
+  --color-ground: #f5f6f8; /* 底色：页面背景 */
+  --color-surface: #ffffff; /* 面：卡片、输入框 */
+  --color-line: #e1e5ea; /* 边线：卡片的边 */
+  --color-line-strong: #c9ced6; /* 边线（强）：输入框、次要按钮 */
+  --color-divider: #eef1f5; /* 分隔线：卡片里的分隔 */
+  --color-muted: #e6e9ee; /* 中性标签的底 */
+
+  /* Ink */
+  --color-ink: #14181f; /* 墨：正文、主要按钮、深色卡片 */
+  --color-ink-2: #3d4552; /* 墨 2：次要文字 */
+  --color-ink-3: #5b6472; /* 墨 3：说明、时间、来源 */
+  --color-on-ink-muted: #c9ced6; /* 深色卡片上的次要文字 */
+
+  /* Accent — 强调、链接、应收、选中 */
+  --color-accent: #1d4ed8;
+  --color-accent-strong: #163ba8;
+  --color-accent-soft: #edf2ff;
+
+  /* Attention — 只用于"要处理" */
+  --color-attention: #7a4b00;
+  --color-attention-soft: #ffefc7;
+  --color-attention-faint: #fff6dd;
+
+  /* Done — 只用于"办完了" */
+  --color-done: #14532d;
+  --color-done-soft: #ddf3e4;
+  --color-done-line: #9bd3ae;
+
+  /* Payable — 应付 */
+  --color-payable: #a14a07;
+
+  /* Removed — "删除"的标签 */
+  --color-removed: #8a3a00;
+  --color-removed-soft: #fdebdd;
+
+  /* Member avatar backgrounds, indexed by Member.color (see lib/avatar.ts). */
+  --color-member-0: #1d4ed8;
+  --color-member-1: #0f766e;
+  --color-member-2: #9a3412;
+  --color-member-3: #6d28d9;
+  --color-member-4: #be185d;
+  --color-member-5: #4d7c0f;
+  --color-member-6: #0e7490;
+  --color-member-7: #92400e;
+
+  /* Type — system-first stack, no web fonts (see README "Fonts"). */
+  --font-sans:
+    'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC',
+    'Noto Sans CJK SC', 'Source Han Sans SC', 'Microsoft YaHei', system-ui, sans-serif;
+  --font-serif: 'Noto Serif SC', 'Noto Serif CJK SC', 'Source Han Serif SC', 'Songti SC', 'STSong', 'SimSun', serif;
+
+  --text-display: 36px;
+  --text-display--line-height: 42px;
+  --text-title: 24px;
+  --text-title--line-height: 32px;
+  --text-section: 17px;
+  --text-section--line-height: 24px;
+  --text-body: 15px;
+  --text-body--line-height: 21px;
+  --text-secondary: 13px;
+  --text-secondary--line-height: 19px;
+  --text-label: 12px;
+  --text-label--line-height: 17px;
+  --text-nav: 11px;
+  --text-nav--line-height: 14px;
+
+  /* Shape */
+  --radius-card: 14px;
+  --radius-control: 10px;
+  --radius-tag: 6px;
+  --radius-pill: 22px;
+
+  /* Layout */
+  --spacing-page: 20px; /* 页面左右留白 */
+  --spacing-card: 16px; /* 卡片内边距 */
+  --spacing-gap: 12px; /* 卡片之间 */
+  --spacing-target: 44px; /* 最小点击高度 */
+  --container-content: 480px; /* 电脑上内容区最宽 */
+
+  /* Motion — always used through `motion-safe:` */
+  --animate-sheet-in: sheet-in 180ms ease-out;
+  --animate-toast-in: toast-in 160ms ease-out;
+
+  @keyframes sheet-in {
+    from {
+      transform: translateY(24px);
+      opacity: 0;
+    }
+  }
+  @keyframes toast-in {
+    from {
+      transform: translateY(8px);
+      opacity: 0;
+    }
+  }
+}
+
+@layer base {
+  html {
+    -webkit-text-size-adjust: 100%;
+    text-size-adjust: 100%;
+  }
+  body {
+    @apply bg-ground font-sans text-body text-ink antialiased;
+  }
+  a {
+    @apply text-accent;
+  }
+  a:hover {
+    @apply text-accent-strong;
+  }
+  :focus-visible {
+    outline: 2px solid var(--color-accent);
+    outline-offset: 2px;
+    border-radius: 4px;
+  }
+  button {
+    cursor: pointer;
+  }
+  button:disabled {
+    cursor: not-allowed;
+  }
+}
+
+@utility tabular {
+  font-variant-numeric: tabular-nums;
+}
+
+/* ui.md §8：尊重"减少动效"。 */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

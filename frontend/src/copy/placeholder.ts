@@ -1,0 +1,21 @@
+export const placeholder = {
+  body: (milestone: number) => `这一页在里程碑 ${milestone} 做。`,
+  home: '回到我的旅书',
+  pages: {
+    newBook: '开一本',
+    join: '邀请',
+    claim: '认领名字',
+    day: '行程',
+    route: '这一天怎么走',
+    bookings: '预订清单',
+    activity: '动态',
+    ledger: '账本',
+    taxRefunds: '退税',
+    history: '历史',
+    connectAi: '连接 AI',
+    inbox: '待整理',
+    book: '旅书',
+    share: '只读页面',
+    notFound: '找不到这一页',
+  },
+}

@@ -1,0 +1,534 @@
+/**
+ * ============================================================================
+ *  HAND-WRITTEN ENTITY TYPES — TEMPORARY
+ * ============================================================================
+ *  Source: docs/contract/data-model.md v0.1 and docs/contract/api.md v0.1.
+ *  To be REPLACED by types generated from docs/contract/openapi.yaml once the
+ *  backend delivers it (B0). Do not add fields that are not in the docs; if a
+ *  page needs one, open a `contract` issue instead.
+ *
+ *  Section A mirrors data-model.md one-to-one.
+ *  Section B are request/response shapes that api.md names but does not spell
+ *  out. Every field there is an ASSUMPTION and is marked as such.
+ * ============================================================================
+ */
+
+// ---------------------------------------------------------------------------
+// A. Entities (data-model.md)
+// ---------------------------------------------------------------------------
+
+/** UUID v7. */
+export type Id = string
+/** `YYYY-MM-DD`, in the book's timezone. */
+export type DateString = string
+/** `HH:MM`, 24h, in the book's timezone. */
+export type TimeString = string
+/** RFC 3339, UTC. */
+export type Timestamp = string
+/** ISO 4217 code, e.g. `JPY`. */
+export type Currency = string
+/** Decimal as a string, e.g. `"0.10"`. Never parse into a float for money math. */
+export type Decimal = string
+
+/** Common fields on every editable entity. */
+export interface Versioned {
+  id: Id
+  book_id: Id
+  version: number
+  created_at: Timestamp
+  updated_at: Timestamp
+}
+
+/** Integer amount in the currency's minor unit. */
+export interface Money {
+  amount: number
+  currency: Currency
+}
+
+/** `min === max` means an exact figure. */
+export interface MoneyRange {
+  min: number
+  max: number
+  currency: Currency
+}
+
+export interface User {
+  id: Id
+  display_name: string
+  avatar_url: string | null
+}
+
+export type BookPhase = 'before' | 'during' | 'after'
+
+export interface Baseline {
+  snapshot_id: Id
+  set_at: Timestamp
+  set_by_member_id: Id | null
+  changes_since: number
+  ai_changes_since: number
+}
+
+export interface Book extends Versioned {
+  title: string
+  start_date: DateString
+  end_date: DateString
+  timezone: string
+  local_currency: Currency
+  settle_currency: Currency
+  cover_photo_id: Id | null
+  archived: boolean
+  /** computed */
+  phase: BookPhase
+  /** computed */
+  baseline: Baseline | null
+  /** computed: the viewer's member_id in this book */
+  me: Id
+}
+
+export type MemberStatus = 'active' | 'left' | 'removed'
+
+export interface Member extends Versioned {
+  name: string
+  claimed: boolean
+  status: MemberStatus
+  color: number
+  avatar_url: string | null
+  order: number
+}
+
+export interface Day {
+  date: DateString
+  city: string | null
+  title: string | null
+  /** computed */
+  stay_item_id: Id | null
+  /** computed */
+  drift: number
+  photo_id: Id | null
+}
+
+export type ItemTime =
+  | { kind: 'exact'; start: TimeString }
+  | { kind: 'range'; start: TimeString; end: TimeString }
+  | { kind: 'period'; label: string }
+  | { kind: 'none' }
+
+export type ItemType = 'transport' | 'stay' | 'food' | 'sight' | 'shop' | 'other'
+
+export interface Link {
+  label: string
+  url: string
+}
+
+export interface Place {
+  name: string
+  address: string | null
+  maps_url: string | null
+}
+
+export interface Transport {
+  from: string
+  to: string
+  service: string
+  number: string | null
+  depart_time: TimeString | null
+  arrive_time: TimeString | null
+  seat_class: string | null
+  pax: number
+  fare: Money | null
+  booking_rule: string | null
+  reservation_no: string | null
+  seats: string | null
+  pickup: string | null
+}
+
+export interface Stay {
+  check_in_date: DateString
+  check_out_date: DateString
+  check_in_time: TimeString | null
+  check_out_time: TimeString | null
+  room: string | null
+  guests: number | null
+  confirmation_no: string | null
+}
+
+export interface Item extends Versioned {
+  date: DateString
+  /** Opaque ordering key. Never parse it; use the move endpoint. */
+  sort: string
+  time: ItemTime
+  title: string
+  type: ItemType
+  note: string | null
+  links: Link[]
+  place: Place | null
+  estimate: MoneyRange | null
+  estimate_per_person: boolean
+  /** Empty array means everyone. */
+  participant_ids: Id[]
+  needs_booking: boolean
+  highlight: boolean
+  transport: Transport | null
+  stay: Stay | null
+  cover_photo_id: Id | null
+  /** computed */
+  booking_id: Id | null
+  /** computed */
+  attachment_ids: Id[]
+}
+
+export type LegMode = 'walk' | 'subway' | 'jr' | 'shinkansen' | 'bus' | 'taxi' | 'other'
+
+export interface Leg extends Versioned {
+  date: DateString
+  /** null = that night's stay */
+  from_item_id: Id | null
+  /** null = that night's stay */
+  to_item_id: Id | null
+  mode: LegMode
+  minutes: number | null
+  cost: Money | null
+  cost_per_person: boolean
+  note: string | null
+  maps_url: string | null
+}
+
+export type BookingStatus = 'todo' | 'booked' | 'dropped'
+
+export interface Booking extends Versioned {
+  title: string
+  item_id: Id | null
+  /** null = nobody has claimed it */
+  assignee_member_id: Id | null
+  due_date: DateString | null
+  status: BookingStatus
+  paid: Money | null
+  free_cancel_until: DateString | null
+  confirmation_no: string | null
+  note: string | null
+  expense_id: Id | null
+}
+
+export interface Payer {
+  member_id: Id
+  amount: number
+}
+
+export type SplitMode = 'equal' | 'subset' | 'shares' | 'exact' | 'personal'
+
+export interface SplitPart {
+  member_id: Id
+  shares?: number
+  amount?: number
+}
+
+export interface Split {
+  mode: SplitMode
+  parts: SplitPart[]
+}
+
+export type TaxRefundStatus = 'pending_customs' | 'customs_confirmed' | 'refunded' | 'failed'
+
+export interface TaxRefund {
+  status: TaxRefundStatus
+  passport_member_id: Id
+  store: string
+  purchase_date: DateString
+  tax_rate: Decimal
+  tax_included: Money
+  estimated_refund: Money
+  refunded: Money | null
+  refund_method: string | null
+  /** computed */
+  hint: string | null
+}
+
+export interface Expense extends Versioned {
+  date: DateString
+  description: string | null
+  category: ItemType
+  amount: Money
+  charged: Money | null
+  payers: Payer[]
+  split: Split
+  item_id: Id | null
+  booking_id: Id | null
+  tax_refund: TaxRefund | null
+  /** computed, settle currency */
+  effective: Money
+  /** computed */
+  attachment_ids: Id[]
+}
+
+export interface Rate {
+  currency: Currency
+  rate: Decimal
+}
+
+/** computed */
+export interface Balance {
+  member_id: Id
+  paid: Money
+  owed: Money
+  /** positive = this member should receive */
+  net: Money
+  pending_refunds: Money
+}
+
+export type TransferStatus = 'suggested' | 'sent' | 'confirmed'
+
+export interface Transfer {
+  /** absent while `status === 'suggested'` (not stored) */
+  id?: Id
+  from_member_id: Id
+  to_member_id: Id
+  amount: Money
+  status: TransferStatus
+}
+
+export type AttachmentRole = 'inbox' | 'voucher' | 'receipt' | 'photo'
+export type AttachmentTargetType = 'expense' | 'booking' | 'item' | 'day' | 'book'
+
+export interface Attachment extends Versioned {
+  role: AttachmentRole
+  mime: string
+  size: number
+  filename: string
+  taken_at: Timestamp | null
+  uploaded_by_member_id: Id
+  visibility: 'book' | 'private'
+  target: { type: AttachmentTargetType; id: Id } | null
+  photo: { source_name: string; source_url: string | null; origin: 'external' | 'own' | 'ai_generated' } | null
+  /** computed */
+  urls: { content: string; thumb: string }
+}
+
+export interface Page extends Versioned {
+  title: string
+  body_md: string
+  sort: string
+  kind: 'page' | 'original'
+  pinned_date: DateString | null
+  updated_by_member_id: Id
+}
+
+export interface Journal extends Versioned {
+  member_id: Id
+  date: DateString
+  body_md: string
+}
+
+export interface Actor {
+  member_id: Id
+  via: 'web' | 'mcp'
+  ai_connection_id: Id | null
+  client_name: string | null
+}
+
+export type ChangeSetStatus = 'applied' | 'held' | 'reverted' | 'partially_reverted' | 'discarded'
+export type ChangeAction = 'create' | 'update' | 'delete' | 'move'
+
+export interface FieldChange {
+  name: string
+  before: unknown
+  after: unknown
+}
+
+export interface ChangeOp {
+  id: Id
+  entity: string
+  entity_id: Id
+  action: ChangeAction
+  title: string
+  fields: FieldChange[]
+  reverted: boolean
+}
+
+export interface ChangeSet {
+  id: Id
+  book_id: Id
+  created_at: Timestamp
+  actor: Actor
+  summary: string
+  status: ChangeSetStatus
+  op_count: number
+  pre_snapshot_id: Id | null
+  /** Present on GET /changes/{id}; the list endpoint may omit it. */
+  ops?: ChangeOp[]
+}
+
+export type SnapshotKind = 'auto_ai' | 'auto_daily' | 'auto_restore' | 'auto_import' | 'manual' | 'final'
+
+export interface Snapshot {
+  id: Id
+  book_id: Id
+  created_at: Timestamp
+  kind: SnapshotKind
+  name: string
+  created_by_member_id: Id | null
+  change_set_id: Id | null
+  is_current_final: boolean
+  /** computed */
+  diff_to_now: number
+}
+
+export type CompareKind = 'add' | 'remove' | 'modify'
+
+export interface CompareEntry {
+  entity: string
+  entity_id: Id
+  kind: CompareKind
+  title: string
+  fields: FieldChange[]
+  count: number
+  change_set_id: Id | null
+  actor: Actor | null
+  /** ledger only */
+  balance_effects?: { member_id: Id; delta: Money }[]
+}
+
+export interface CompareSection {
+  /** a date, or `bookings` `ledger` `pages` */
+  key: string
+  label: string
+  entries: CompareEntry[]
+}
+
+/** computed */
+export interface Compare {
+  from: Id
+  /** snapshot id or `now` */
+  to: Id | 'now'
+  summary: {
+    total: number
+    via_ai: number
+    by_category: Record<'items' | 'legs' | 'bookings' | 'ledger' | 'attachments' | 'pages', number>
+  }
+  sections: CompareSection[]
+}
+
+export interface AIConnection {
+  id: Id
+  client_name: string
+  book_ids: Id[]
+  access: 'read' | 'write'
+  can_create_books: boolean
+  hold_changes: boolean
+  last_used_at: Timestamp | null
+}
+
+export interface ShareLink {
+  enabled: boolean
+  token: string | null
+  expires_at: Timestamp | null
+  mode: 'live' | 'final'
+  include: {
+    ledger: boolean
+    tax_refunds: boolean
+    stay_names: boolean
+    external_photos: boolean
+  }
+}
+
+export type AttentionKind =
+  | 'booking_due'
+  | 'free_cancel_due'
+  | 'sale_opens'
+  | 'transfer_to_confirm'
+  | 'expense_changed'
+  | 'held_change_set'
+  | 'restored'
+  | 'final_set'
+
+/** computed */
+export interface Attention {
+  kind: AttentionKind
+  book_id: Id
+  title: string
+  /** where to jump: an in-app path */
+  target: string
+}
+
+// ---------------------------------------------------------------------------
+// B. Request/response shapes named in api.md but not specified.
+//    ASSUMPTION — every field below is a guess until openapi.yaml lands.
+// ---------------------------------------------------------------------------
+
+/** `{"items": [...], "next_cursor": "..."}` — api.md "列表". */
+export interface ListResponse<T> {
+  items: T[]
+  next_cursor: string | null
+}
+
+/** GET /me — "账号资料、csrf_token". ASSUMPTION: User fields at the top level. */
+export interface Me extends User {
+  csrf_token: string
+}
+
+/** GET /books item. ASSUMPTION: a Book plus enough to draw a list card. */
+export interface BookListEntry extends Book {
+  members: Pick<Member, 'id' | 'name' | 'color' | 'claimed' | 'avatar_url'>[]
+}
+
+/**
+ * GET /books/{id} — "书、同行人、每天的摘要、几个计数、定稿信息".
+ * ASSUMPTION: shape and the names of the counts.
+ */
+export interface BookOverview {
+  book: Book
+  members: Member[]
+  days: DaySummary[]
+  counts: {
+    /** the viewer's own inbox (private) */
+    inbox: number
+    bookings_todo: number
+    bookings_total: number
+  }
+}
+
+/**
+ * ASSUMPTION: the per-day summary carries the title of that night's stay so the
+ * route summary can say where you sleep without loading every day.
+ */
+export interface DaySummary extends Day {
+  stay_title: string | null
+}
+
+export type DayCheckKind = 'tight_connection' | 'long_transit' | 'late_return'
+
+/** ASSUMPTION: 检查提示 (product design §5.5) as codes; the front end words them. */
+export interface DayCheck {
+  kind: DayCheckKind
+  item_id: Id | null
+  /** minutes over / total minutes, depending on kind */
+  minutes: number | null
+}
+
+/** GET /books/{id}/days/{date} — "日程项、路段、检查提示". ASSUMPTION: shape. */
+export interface DayDetail {
+  day: DaySummary
+  items: Item[]
+  legs: Leg[]
+  checks: DayCheck[]
+}
+
+/** GET /books/{id}/invite. ASSUMPTION. */
+export interface InviteState {
+  enabled: boolean
+  url: string | null
+}
+
+/** GET /invites/{token}. ASSUMPTION. */
+export interface InviteCover {
+  title: string
+  start_date: DateString
+  end_date: DateString
+  invited_by: string
+  unclaimed: Pick<Member, 'id' | 'name' | 'color'>[]
+}
+
+/** 202 body when an AI write is held — api.md "错误" last line. */
+export interface HeldResponse {
+  change_set_id: Id
+  status: 'held'
+}
