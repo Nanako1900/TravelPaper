@@ -3220,7 +3220,7 @@ components:
               items: {$ref: '#/components/schemas/Id'}
               uniqueItems: true
               description: '空数组表示全员，包括之后加入的同行人。'
-            needs_booking: {type: boolean}
+            needs_booking: {type: boolean, description: '由当前预订关联决定。单独新建、改挂、删除、恢复或撤回预订导致关联变化时，涉及的日程版本也递增。写预订后请刷新相关日程。'}
             highlight: {type: boolean}
             transport: {anyOf: [$ref: '#/components/schemas/Transport', type: 'null']}
             stay: {anyOf: [$ref: '#/components/schemas/Stay', type: 'null']}

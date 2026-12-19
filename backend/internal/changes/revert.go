@@ -26,6 +26,10 @@ func revert(ed *Editor, c Command) (Result, error) {
 	ed.retracted = make(map[core.Key]bool)
 	results := make([]core.Data, len(ops))
 	for i, op := range slices.Backward(ops) {
+		if !ed.hasLinkSource(op, ops) {
+			results[i] = outcome(op.ID, false)
+			continue
+		}
 		ok, invertErr := ed.invert(op, versions)
 		if invertErr != nil {
 			return Result{}, invertErr
@@ -34,6 +38,9 @@ func revert(ed *Editor, c Command) (Result, error) {
 	}
 	body := core.Data{"results": results, "change_set": nil}
 	if len(ed.delta.Ops) > 0 {
+		if err = ed.refreshLinks(); err != nil {
+			return Result{}, err
+		}
 		original.UpdatedAt = ed.Now
 		original.Status = "reverted"
 		for _, op := range original.Ops {

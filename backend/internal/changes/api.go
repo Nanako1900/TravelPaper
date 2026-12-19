@@ -86,6 +86,7 @@ type Engine struct {
 	commands    map[string]binding
 	projections map[string]Projection
 	guards      map[string]Guard
+	links       []link
 }
 
 // NewWithRepository accepts only repositories inside this package tree.

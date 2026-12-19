@@ -21,6 +21,7 @@ func Register(e *changes.Engine) {
 	e.Register("deleteItem", changes.Policy{}, edit)
 	e.Project("item", project)
 	e.Guard("item", guard)
+	e.TrackLink("booking", "item_id", "item", "booking_id")
 }
 
 // Get returns the same representation used for day views and conflicts.
