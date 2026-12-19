@@ -65,7 +65,7 @@ AI 的写入被转为等确认时，返回 202，正文里有 `change_set_id` �
 | 方法 | 路径 | 作用 |
 |---|---|---|
 | GET | `/books` | 我的旅书 |
-| POST | `/books` | 开一本。可以同时带上同行人的名字 |
+| POST | `/books` | 开一本。可以用 `member_names`（字符串数组）同时带上同行人的名字。返回 201 和这本书 |
 | GET | `/books/{book_id}` | 这本书的概览：书、同行人、每天的摘要、几个计数、定稿信息 |
 | PATCH | `/books/{book_id}` | |
 | POST | `/books/{book_id}/archive`、`/unarchive` | |
@@ -85,7 +85,7 @@ AI 的写入被转为等确认时，返回 202，正文里有 `change_set_id` �
 | GET | `/books/{book_id}/invite` | 邀请链接的状态和地址 |
 | PUT | `/books/{book_id}/invite` | 打开、关闭、换一个新链接 |
 | GET | `/invites/{token}` | 不用登录。封面信息：标题、日期、谁邀请的、有哪些待认领的名字 |
-| POST | `/invites/{token}/accept` | 认领一个名字（带 `member_id`），或者用账号的名字加入（不带）。已经是同行人时直接返回这本书 |
+| POST | `/invites/{token}/accept` | 认领一个名字（带 `member_id`），或者用账号的名字加入（不带）。不带 `If-Match`。已经是同行人时直接返回这本书。要认领的名字刚被别人认领了，返回 422 `rule_violation`，`details.rule` 为 `member_already_claimed` |
 
 ### 行程（里程碑 1）
 
@@ -97,21 +97,21 @@ AI 的写入被转为等确认时，返回 202，正文里有 `change_set_id` �
 | POST | `/books/{book_id}/items` | |
 | GET PATCH DELETE | `/books/{book_id}/items/{item_id}` | |
 | POST | `/books/{book_id}/items/{item_id}/move` | 挪到某一天、某一条之后 |
-| PUT | `/books/{book_id}/legs` | 按两端的日程项写一个路段，有就改，没有就加 |
+| PUT | `/books/{book_id}/legs` | 按两端的日程项写一个路段，有就改，没有就加。路段已经存在时要带 `If-Match` |
 | PATCH DELETE | `/books/{book_id}/legs/{leg_id}` | |
 | GET POST | `/books/{book_id}/bookings` | |
 | PATCH DELETE | `/books/{book_id}/bookings/{booking_id}` | |
-| POST | `/books/{book_id}/bookings/{booking_id}/claim`、`/unclaim`、`/mark-booked` | `mark-booked` 可以同时记一笔账 |
+| POST | `/books/{book_id}/bookings/{booking_id}/claim`、`/unclaim`、`/mark-booked` | `mark-booked` 的请求体：`paid`（`Money`）、`confirmation_no`，都可以不带。里程碑 2 起可以带 `record_expense: true`，同时记一笔账 |
 
 ### 动态与回收站（里程碑 1）
 
 | 方法 | 路径 | 作用 |
 |---|---|---|
-| GET | `/books/{book_id}/changes` | 改动组列表，新的在前 |
+| GET | `/books/{book_id}/changes` | 改动组列表，新的在前。可以用 `status` 过滤，例如 `status=held` 只看等确认的。列表里每一组都带 `ops`，最多前 20 条；`op_count` 是总数，超出的用详情接口取 |
 | GET | `/books/{book_id}/changes/{change_set_id}` | 一组改动的每一条 |
 | POST | `/books/{book_id}/changes/{change_set_id}/revert` | 整组撤回，或者用 `op_ids` 只撤其中几条。返回逐条的结果，被跳过的写明原因 |
-| POST | `/books/{book_id}/changes/{change_set_id}/confirm`、`/discard` | 让等确认的一组生效，或者丢弃。只能本人 |
-| GET | `/books/{book_id}/trash` | |
+| POST | `/books/{book_id}/changes/{change_set_id}/confirm`、`/discard` | 让等确认的一组生效，或者丢弃。只能是这组改动所属的那个人，在网页上做：别的同行人调用返回 403 `forbidden`，AI 调用返回 403 `human_only` |
+| GET | `/books/{book_id}/trash` | 最近 30 天删掉的东西，`TrashEntry` 的列表 |
 | POST | `/books/{book_id}/trash/{entity}/{id}/restore` | |
 
 ### 账本（里程碑 2）

@@ -70,7 +70,7 @@
 | 字段 | 类型 | 说明 |
 |---|---|---|
 | `date` | 日期 | |
-| `sort` | 字符串 | 同一天内的排序键。有时刻的按时刻排，没有的按它排。客户端不解析它，移动用专门的接口 |
+| `sort` | 字符串 | 同一天内的排序键。顺序完全由它决定，接口按它排好返回。新建时服务端按时刻放到合适的位置，没有时刻的放到当天最后；之后改时刻不会自动挪动，要挪用移动接口。客户端不解析它 |
 | `time` | 对象 | `kind`：`exact`（`start`）、`range`（`start`、`end`）、`period`（`label`，如"上午"）、`none` |
 | `title` | 字符串，1–80 字 | |
 | `type` | `transport` `stay` `food` `sight` `shop` `other` | |
@@ -233,7 +233,7 @@
 | `status` | `applied` `held` `reverted` `partially_reverted` `discarded` |
 | `op_count` | 操作条数 |
 | `pre_snapshot_id` | 这组改动之前自动存的快照，可空 |
-| `ops` | 数组：`id`、`entity`、`entity_id`、`action`（`create` `update` `delete` `move`）、`title`、`fields`（`{name, before, after}`）、`reverted` |
+| `ops` | 数组：`id`、`entity`（单数：`book` `member` `day` `item` `leg` `booking` `expense` `page` `attachment`）、`entity_id`、`action`（`create` `update` `delete` `move`）、`title`（那条内容自己的标题，用户写的原文；没有标题的内容，例如路段，为 `null`）、`fields`（`{name, before, after}`）、`reverted` |
 
 ## 快照 `Snapshot`
 
@@ -300,7 +300,8 @@
 | `DayDetail` | `GET /books/{book_id}/days/{date}` | `day`（`DaySummary`）、`items`、`legs`、`checks`（`DayCheck` 的数组） |
 | `DayCheck` | 单日的检查提示 | `kind`：`tight_connection`（上一项结束加路上的时间晚于下一项开始）、`long_transit`（当天路上合计超过 3 小时）、`late_return`（回住处很晚）；`item_id`（可空）；`minutes`（可空，超出或合计的分钟数） |
 | `InviteState` | `GET`、`PUT /books/{book_id}/invite` | `enabled`、`url`（关闭时为 `null`） |
-| `InviteCover` | `GET /invites/{token}` | `title`、`start_date`、`end_date`、`invited_by`（邀请人在书里的名字）、`unclaimed`（每个只带 `id`、`name`、`color`）、`my_book_id`（来的人已经登录并且已经是这本书的同行人时，是这本书的标识，否则为 `null`） |
+| `InviteCover` | `GET /invites/{token}` | `title`、`start_date`、`end_date`、`invited_by`（邀请人在书里的名字）、`members`（已经在书里的同行人，每个只带 `name`、`color`）、`unclaimed`（还没人认领的名字，每个只带 `id`、`name`、`color`）、`my_book_id`（来的人已经登录并且已经是这本书的同行人时，是这本书的标识，否则为 `null`） |
 | `AcceptInviteResult` | `POST /invites/{token}/accept` 的返回 | `book_id`、`member_id` |
-| `RevertResult` | 撤回的返回 | `change_set`（撤回产生的新改动组）、`results`：每条操作的 `op_id`、`outcome`（`reverted` 或 `skipped`）、`reason`（跳过时为 `changed_since`） |
+| `TrashEntry` | `GET /books/{book_id}/trash` 的每一项 | `entity`（`item` `leg` `booking` `expense` `page` `attachment`）、`id`、`title`（那条内容自己的标题，可空）、`deleted_at`、`expires_at`、`deleted_by_member_id` |
+| `RevertResult` | 撤回的返回 | `change_set`（撤回产生的新改动组）、`results`：每条操作的 `op_id`、`outcome`（`reverted` 或 `skipped`）、`reason`（跳过时为 `changed_since`）。一条都没撤成时 `change_set` 为 `null`，返回也不带 `X-Change-Set` 头 |
 | `HeldResult` | AI 的写入被转为等确认时的 202 返回 | `change_set_id`、`status: "held"` |
