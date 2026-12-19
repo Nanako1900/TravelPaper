@@ -9,11 +9,14 @@ import (
 )
 
 func revert(ed *Editor, c Command) (Result, error) {
-	if _, err := ed.Change(c.Target); err != nil {
-		return Result{}, err
-	}
 	original := ed.image.Groups[c.Target]
-	if original.Status != "applied" && original.Status != "partially_reverted" {
+	// Check the same status as the caller's activity page. Validating
+	// op_ids against a hidden remainder would disclose private expenses.
+	switch ed.journal().StatusOf(original) {
+	case "":
+		return Result{}, &core.Error{Code: core.NotFound}
+	case "applied", "partially_reverted":
+	default:
 		return Result{}, core.Rule("not_applied")
 	}
 	ops, err := ed.selectOps(original, c.Input)
@@ -148,6 +151,13 @@ func (ed *Editor) invert(op state.Operation, versions map[core.Key]int64) (bool,
 		action = "delete"
 	default:
 		next.Data = maps.Clone(op.Before.Data)
+		// An earlier inverse may just have restored this row. Recover
+		// business fields without reviving a previous deletion's ID.
+		if restored := current.Data.String("_restored_from"); restored != "" {
+			next.Data["_restored_from"] = restored
+		} else {
+			delete(next.Data, "_restored_from")
+		}
 		next.PrivateTo = op.Before.PrivateTo
 		next.DeletedAt = nil
 		if current.DeletedAt != nil {

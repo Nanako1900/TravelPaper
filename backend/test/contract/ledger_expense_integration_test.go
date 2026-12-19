@@ -192,6 +192,35 @@ func TestLedgerDefaultExpensePageAndInvalidQueries(t *testing.T) {
 	}
 }
 
+func TestLedgerUndoEditAndDeleteKeepsLatestRecoveryIdentity(t *testing.T) {
+	s, a, id, _ := newItinerary(t)
+	expense := s.call(t, a, "createExpense", id, ledgerExpense, 201)
+	path := id + "/" + textField(t, expense.body, "id")
+	trash := func() string {
+		t.Helper()
+		row := rowsOf(t, s.call(t, a, "listTrash", id, "", 200).body, "items", 1)[0]
+		return id + "/" + textField(t, row, "id")
+	}
+	s.call(t, a, "deleteExpense", path, "", 204, "If-Match", `"1"`)
+	old := trash()
+	s.call(t, a, "restoreTrashEntry", old, "", 200)
+	patched := s.call(t, a, "patchExpense", path, `{"amount":{"amount":300}}`, 200, "If-Match", `"3"`)
+	group := patched.header.Get("X-Change-Set")
+	s.call(t, a, "deleteExpense", path, "", 204, "If-Match", `"4"`, "X-Change-Set", group)
+	last := trash()
+	if last == old {
+		t.Fatal("expected a fresh trash entry")
+	}
+	undo := s.call(t, a, "revertChangeSet", id+"/"+group, "", 200)
+	for _, op := range rowsOf(t, undo.body, "results", 2) {
+		wantFields(t, op, object{"outcome": "reverted", "reason": nil})
+	}
+	got := s.call(t, a, "getExpense", path, "", 200).body
+	wantFields(t, got, object{"version": 7, "amount": expense.body["amount"], "payers": expense.body["payers"]})
+	wantRule(t, s.call(t, a, "restoreTrashEntry", last, "", 422), "already_exists")
+	wantProblem(t, s.call(t, a, "restoreTrashEntry", old, "", 404), "not_found", nil)
+}
+
 func TestLedgerExpenseAttentionUsesLatestEditAndBothSetsOfPeople(t *testing.T) {
 	s, a, id, me := newItinerary(t)
 	b, peer := itineraryPeer(t, s, a, id)

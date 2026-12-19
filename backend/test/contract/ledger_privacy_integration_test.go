@@ -189,6 +189,33 @@ func TestLedgerMixedGroupHidesPrivateOperationsAndTheirReversal(t *testing.T) {
 	wantFields(t, rowsOf(t, s.call(t, b, "listExpenses", id, "", 200).body, "items", 1)[0], shared.body)
 }
 
+func TestLedgerRepeatedPublicUndoCannotRevealPrivateRemainder(t *testing.T) {
+	s, a, id, _ := newItinerary(t)
+	b, _ := itineraryPeer(t, s, a, id)
+	for _, mixed := range []bool{false, true} {
+		shared := s.call(t, a, "createExpense", id, ledgerExpense, 201)
+		group := shared.header.Get("X-Change-Set")
+		if mixed {
+			s.call(t, a, "createExpense", id, personalExpense, 201, "X-Change-Set", group)
+		}
+		op := rowsOf(t, itineraryChange(t, s, b, id, shared), "ops", 1)[0]
+		pick := ledgerInput(t, object{"op_ids": []any{op["id"]}})
+		path := id + "/" + group
+		undo := s.call(t, b, "revertChangeSet", path, pick, 200)
+		wantFields(t, rowsOf(t, undo.body, "results", 1)[0], object{"op_id": op["id"], "outcome": "reverted"})
+		wantFields(t, itineraryChange(t, s, b, id, shared), object{"status": "reverted", "op_count": 1})
+		for _, body := range []string{pick, ""} {
+			wantRule(t, s.call(t, b, "revertChangeSet", path, body, 422), "not_applied")
+		}
+		if mixed {
+			wantFields(t, itineraryChange(t, s, a, id, shared), object{"status": "partially_reverted", "op_count": 2})
+			left := s.call(t, a, "revertChangeSet", path, "", 200)
+			wantFields(t, rowsOf(t, left.body, "results", 1)[0], object{"outcome": "reverted"})
+			wantHiddenGroup(t, s, b, id, left.header.Get("X-Change-Set"))
+		}
+	}
+}
+
 func TestLedgerPrivateOwnerAndVisibilityAreImmutable(t *testing.T) {
 	s, a, id, _ := newItinerary(t)
 	b, peer := itineraryPeer(t, s, a, id)
