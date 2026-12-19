@@ -1,6 +1,10 @@
 # TravelPaper 后端
 
-B0 提供一个 Go 二进制、两个 HTTP 探针、静态站点托管和数据库迁移。[OpenAPI](../docs/contract/openapi.yaml) 也描述了后续接口，当前尚未提供登录或旅书业务。
+B1 第一步在 HTTP 探针、静态站点与迁移上接入[改动组引擎](docs/changes.md)。已挂载同行人改名、撤回、确认、丢弃。它们需要有效的本地会话和防跨站请求头。当前分支没有签发会话、建书或生成待确认组的入口。在隔离数据库用下面的集成测试验证这四个接口。[OpenAPI](../docs/contract/openapi.yaml) 还描述了后续接口。
+
+```sh
+go test -tags=integration -race -count=1 -v ./test/contract -run '^TestPostgres'
+```
 
 ## 从新克隆启动
 
@@ -53,6 +57,8 @@ go build -o bin/travelpaper ./cmd/travelpaper
 
 迁移命令只需 `DATABASE_URL`。迁移文件按 `NNNN_name.up.sql`、`NNNN_name.down.sql` 成对连续编号，随二进制编译。新增迁移后重新构建。迁移在事务内串行执行，要求数据库历史与已嵌入的版本及名称相符。`make migrate` 应用所有待执行的版本，`make migrate-down` 回退最后一个版本，可能删除数据。不要用共享库试回退。成功时日志的 `versions` 按实际执行顺序列出迁移编号，空跑时为 `[]`。同一事务无法使用 `CREATE INDEX CONCURRENTLY`，不要在迁移文件中使用该语句。0001 只创建幂等表，运行器维护独立的版本表。
 
+0002 建账号、会话、登录状态、旅书和改动记录的表。过期数据在启动时和此后每小时清理一次。书删除后保留 7 天，其他回收站内容保留 30 天，期限届满即无法恢复。清理不改写存活旅书的操作历史。
+
 ## 配置
 
 | 变量 | 含义和限制 |
@@ -67,7 +73,7 @@ go build -o bin/travelpaper ./cmd/travelpaper
 | `POSTGRES_PASSWORD`、`POSTGRES_PORT`、`HTTP_PORT` | 本地 Compose 与示例配置使用，密码由初始化脚本生成，默认端口分别为 5432、8080。 |
 | `TEST_DATABASE_URL` | 集成测试必填，示例使用本地开发库，账号需有创建 schema 的权限。仅使用测试或开发数据库。 |
 
-SPA 仅在 GET 或 HEAD 找不到无扩展名的路径时回退到首页。静态服务保留 `/api`、`/auth`、`/oauth`、`/mcp`、`/.well-known` 及其子路径。B0 请求体上限 1 MiB。
+SPA 仅在 GET 或 HEAD 找不到无扩展名的路径时回退到首页。静态服务保留 `/api`、`/auth`、`/oauth`、`/mcp`、`/.well-known` 及其子路径。默认请求体上限 1 MiB，写超时 30 秒。`Routes.HandleWithLimits` 和挂载原生处理器的 `Routes.HandleRaw` 可逐路由覆盖这两项。
 
 ## 检查
 
@@ -95,6 +101,10 @@ internal/config     启动配置校验
 internal/diagnostic 结构化日志和可脱敏的步骤错误
 internal/server     HTTP 路由、请求标识、统一错误、探针、静态文件
 internal/core       三个入口共用的 Actor、Via 和领域错误
+internal/web        HTTP 命令和版本、JSON、CSRF 校验
+internal/session    从本地会话摘要读取账号
+internal/members    同行人姓名、投影与历史写入校验
+internal/changes    权限、命令调度、幂等、记录、撤回、确认、回收站
 internal/store      pgx 连接池与迁移运行器
 migrations          嵌入的 SQL
 test                跨模块契约和接口清单测试

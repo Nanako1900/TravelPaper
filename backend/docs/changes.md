@@ -37,8 +37,8 @@ type Command struct {
 | --- | --- |
 | `tp_entities` | 按 `kind text` 分区。主键 `book_id uuid, kind text, entity_key text`。`version bigint` 从 1 递增，`data jsonb` 只存对象，`created_at, updated_at timestamptz`，`updated_by_member_id uuid`，可空 `private_to uuid` 表示仅此账号可见，可空 `deleted_at timestamptz` 表示墓碑。 |
 | `tp_books, tp_members, tp_days, tp_items, tp_legs, tp_bookings, tp_invites` | 以上表的分区。书键等于书标识，日期键为当地日期，其他一般用 UUID 文本。同行人通过 `_user_id` 绑定账号，按书限定有效绑定、姓名和加入次序。路段按书、日期和端点对唯一。邀请只保存随机版本与不可反查的查找摘要。带下划线的内部字段禁止出现在 API、字段变化或冲突投影。 |
-| `tp_users, tp_sessions, tp_login_states` | 账号用 `id uuid`，`provider, subject, display_name, avatar_url text`，提供方和 subject 唯一。只存本地会话摘要及到期时间。登录状态绑定浏览器，短期有效且只消费一次。不存 Nanako 令牌。 |
-| `tp_change_sets` | `id, book_id, user_id, member_id uuid`，`via text` 取 web 或 mcp，可空 `ai_connection_id uuid, client_name text, summary text`，`status text`，`created_at, updated_at timestamptz`。按书、创建时间和标识倒序读。 |
+| `tp_users, tp_sessions, tp_login_states` | 账号用 `id uuid`，`provider, subject, display_name, avatar_url text`，提供方和 subject 唯一。会话用 `token_hash bytea`、`user_id uuid`。登录状态用 `state_hash, browser_hash bytea` 和 `verifier, return_to text`。三表均有 `created_at timestamptz`，账号另有 `updated_at timestamptz`，会话和登录状态有 `expires_at timestamptz`。不存 Nanako 令牌。 |
+| `tp_change_sets` | `id, book_id, user_id, member_id uuid`，`via text` 取 web 或 mcp，可空 `ai_connection_id uuid, client_name text, summary text`，`status text`，`created_at, updated_at timestamptz`。可空的 `pending jsonb` 只在 held 或 discarded 时保留提议。按书、创建时间和标识倒序读。 |
 | `tp_operations` | `id, change_set_id uuid`，`seq integer` 组内唯一，`kind, entity_key, action text`。`before_data, after_data jsonb` 包含完整行镜像及位置，`before_version, after_version bigint`，`fields jsonb` 为对外字段变化。新建前镜像为空、版本为 0。记录只追加。 |
 | `tp_reversals` | `original_op_id uuid` 主键，`inverse_op_id uuid` 唯一，二者引用原操作和成功生效的逆操作。跳过时不插入。 |
 | `tp_trash` | `id, book_id uuid`，`kind, entity_key text`，`deleted_version bigint`，`deleted_by_member_id uuid`，`deleted_at, expires_at timestamptz`。每次删除有独立标识，恢复或清理后移去对应记录。 |
@@ -48,7 +48,7 @@ type Command struct {
 
 `applied` 可追加和撤回。撤回部分后是 `partially_reverted`，其余仍可撤回。全部已撤回为 `reverted`。`held` 只能由本人的网页确认或丢弃。丢弃后为 `discarded`，不写业务实体。状态变更和实体写入在书锁内一起提交。重复确认或丢弃返回 `not_held`。
 
-待确认组记录拟执行命令、原版本和新建时预分配的标识，不写业务行。普通读取始终取已提交的实体。确认时按原顺序重做权限、版本和约束检查，用真正落库时的镜像和版本生成生效记录。目标被其他人改过则跳过该条，记下结果，其余继续。其他不可恢复错误导致本次事务回滚。B1 用测试直接构造待确认组，不决定 AI 的成组与阈值。
+待确认组记录拟议的操作镜像、原版本和新建时预分配的标识，不写业务行。普通读取始终取已提交的实体。确认时按原顺序重做权限、版本和资源注册的 `Guard` 检查，用真正落库时的镜像和版本生成生效记录。目标被其他人改过则跳过该条，其余继续。确认响应的可选 `skipped` 列出跳过的操作和原因。部分生效时清空可能涉及未生效内容的摘要。全部跳过按 `discarded` 处理，仍返回同一个组标识。其他不可恢复错误导致本次事务回滚。B1 用测试直接构造待确认组，不决定 AI 的成组与阈值。
 
 列表按 `created_at, id` 倒序，按权限过滤后再计数、取前 20 条，空组不出现，详情按序返回全部可见操作。对外 `entity_id` 在日期操作中为 null，另带 `date`。`fields` 只列有变化的公开字段，前后值保留数组、对象和 null。`title` 取用户输入，缺失时为 null。私有内容的处理不能只隐藏正文，计数、标题、错误和历史也必须过滤。
 
