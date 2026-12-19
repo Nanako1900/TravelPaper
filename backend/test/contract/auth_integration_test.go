@@ -125,6 +125,11 @@ func TestNanakoHTTPFlowBindsBrowserAndKeepsOnlyProfile(t *testing.T) {
 		return u.Query().Get("state"), "tp_login=" + b.Value
 	}
 	state, b := begin()
+	var storedPath, storedVerifier string
+	testdb.Require(t, s.pool.QueryRow(t.Context(), "SELECT return_to,verifier FROM tp_login_states").Scan(&storedPath, &storedVerifier))
+	if storedPath == "" || strings.Contains(storedPath, "sample") || storedVerifier == "" {
+		t.Fatal("unprotected or missing login state")
+	}
 	query := "?" + url.Values{"state": {state}, "code": {code}}.Encode()
 	s.call(t, browser{}, "loginCallback", query, "", 401, "Cookie", "tp_login="+rand.Text())
 	result := s.call(t, browser{}, "loginCallback", query, "", 302, "Cookie", b)

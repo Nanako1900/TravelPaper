@@ -8,6 +8,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync"
 	"testing"
 
@@ -32,6 +33,11 @@ func TestAuthorizationAttemptExpiresAndIsBoundAndSingleUse(t *testing.T) {
 	ctx := t.Context()
 	a := account.Attempt{StateHash: sha256.Sum256([]byte(rand.Text())), BrowserHash: sha256.Sum256([]byte(rand.Text())), Verifier: rand.Text(), ReturnTo: "/join/sample"}
 	testdb.Require(t, s.Begin(ctx, a))
+	var stored string
+	testdb.Require(t, pool.QueryRow(ctx, "SELECT to_jsonb(s)::text FROM tp_login_states s").Scan(&stored))
+	if strings.Contains(stored, a.ReturnTo) || strings.Contains(stored, a.Verifier) {
+		t.Fatal("sensitive login fields readable in storage")
+	}
 	_, err := s.Consume(ctx, a.StateHash, [32]byte{})
 	reject(t, err, core.Unauthenticated)
 	var left float64
@@ -198,6 +204,9 @@ func TestConcurrentLoginKeyCannotRecoverACookie(t *testing.T) {
 	close(outcomes)
 	issued := 0
 	for r := range outcomes {
+		if (r.err == nil) != (r.token != "") {
+			t.Fatal("cookie issuance disagreed with login result")
+		}
 		if r.err != nil {
 			reject(t, r.err, core.Unauthenticated)
 		}

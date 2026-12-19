@@ -18,6 +18,9 @@ var _ account.Store = Reader{}
 
 // Begin binds the single-use authorization state to this browser.
 func (s Reader) Begin(ctx context.Context, a account.Attempt) error {
+	if err := s.protect(&a, true); err != nil {
+		return diagnostic.At("session", "protect login attempt", err)
+	}
 	_, err := s.pool.Exec(ctx, `INSERT INTO tp_login_states(state_hash,browser_hash,verifier,return_to,expires_at)
  VALUES ($1,$2,$3,$4,clock_timestamp()+interval '10 minutes')`, a.StateHash[:], a.BrowserHash[:], a.Verifier, a.ReturnTo)
 	return diagnostic.At("session", "begin login", err)
@@ -32,7 +35,13 @@ func (s Reader) Consume(ctx context.Context, state, browser [32]byte) (account.A
 	if errors.Is(err, pgx.ErrNoRows) {
 		return account.Attempt{}, unauthenticated()
 	}
-	return a, diagnostic.At("session", "consume login", err)
+	if err != nil {
+		return account.Attempt{}, diagnostic.At("session", "consume login", err)
+	}
+	if err = s.protect(&a, false); err != nil {
+		return account.Attempt{}, diagnostic.At("session", "read protected login attempt", err)
+	}
+	return a, nil
 }
 
 func unauthenticated() error { return &core.Error{Code: core.Unauthenticated} }

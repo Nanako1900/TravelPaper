@@ -98,6 +98,11 @@ paths:
               required: true
               schema: {$ref: '#/components/schemas/HttpUrl'}
               example: 'https://accounts.example.org/authorize'
+            Set-Cookie:
+              description: 设置仅发送给登录回调路径的临时浏览器校验 cookie，有效期 600 秒。
+              required: true
+              schema: {type: string, minLength: 1, maxLength: 4096}
+              example: tp_login=example; Path=/auth/callback; Max-Age=600; HttpOnly; Secure; SameSite=Lax
         '404': {$ref: '#/components/responses/NotFound'}
         '429': {$ref: '#/components/responses/RateLimited'}
         '500': {$ref: '#/components/responses/Internal'}
@@ -282,7 +287,7 @@ paths:
       tags: [旅书]
       operationId: createBook
       summary: 开一本旅书
-      description: '开书者没有额外权限。AI 连接须有开书许可，不能替本人邀请同行人。首次写入单独开组。AI 开书时不能同时添加同行人名字。账号显示名过长时先截到 20 字，自动加入时重名用 ·2、·3 依次区分。'
+      description: '开书者没有额外权限。AI 连接须有开书许可，不能替本人邀请同行人。首次写入单独开组。AI 开书时不能同时添加同行人名字。账号显示名过长时先截到 20 字，自动加入时重名用 ·2、·3 依次区分。重试开书时仍需有原同行人身份，否则返回 404。'
       security: [{Session: [], Csrf: []}, Bearer: []]
       parameters: [$ref: '#/components/parameters/CsrfForSession', $ref: '#/components/parameters/IdempotencyKey']
       requestBody:
@@ -304,10 +309,11 @@ paths:
         '202': {$ref: '#/components/responses/Held'}
         '400': {$ref: '#/components/responses/InvalidRequest'}
         '401': {$ref: '#/components/responses/Unauthenticated'}
+        '404': {$ref: '#/components/responses/NotFound'}
         '403': {$ref: '#/components/responses/WebOnly'}
         '413': {$ref: '#/components/responses/TooLarge'}
         '422':
-          description: '结束日期早于开始日期，或跨度超过 366 天。'
+          description: '结束日期早于开始日期、跨度超过 366 天、显式名字去掉两端空白后重复或幂等键用于不同的请求。'
           headers: {X-Request-ID: {$ref: '#/components/headers/RequestID'}}
           content:
             application/json:
@@ -609,7 +615,7 @@ paths:
         '409': {$ref: '#/components/responses/BookArchived'}
         '413': {$ref: '#/components/responses/TooLarge'}
         '422':
-          description: '有效同行人含未认领的名字，合计不能超过 12 人。'
+          description: '有效同行人含未认领的名字，合计不能超过 12 人。名字不得与现有有效名字重复。幂等键不能用于不同的请求。'
           headers: {X-Request-ID: {$ref: '#/components/headers/RequestID'}}
           content:
             application/json:
