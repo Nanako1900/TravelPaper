@@ -47,7 +47,7 @@ TravelPaper（旅书）是一个开源的多人旅行站点：一趟旅行是一
 | 改动范围 | 命令（在对应目录下执行） |
 |---|---|
 | `backend/` | `make vet` · `make lint` · `make test`（带 `-race`） |
-| `frontend/` | `npx tsc -b` · `npm test` · `npm run lint` · `npm run build` |
+| `frontend/` | `npx tsc -b` · `npm run lint` · `npm run format:check` · `npm test` · `npm run build` |
 
 这些命令由各自的 B0、F0 建立；建立之后以实际的 Makefile 和 `package.json` 为准，并保持这张表同步。
 

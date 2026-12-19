@@ -1,6 +1,6 @@
 # 数据模型
 
-> **状态**：v0.1（2026-12-19）。这是前后端共享的字段定义。`openapi.yaml` 落地之后，以它为准，本文保留为说明。
+> **状态**：v0.2（2026-12-19）。v0.2 补了前端在实现时发现的缺口：谁最后改的、接口的组合结构、某一天的版本、提醒和改动组不带中文句子。这是前后端共享的字段定义。`openapi.yaml` 落地之后，以它为准，本文保留为说明。
 > 字段名用 `snake_case`。标 `计算` 的字段由服务端算出，只读。
 
 ## 通用约定
@@ -8,7 +8,8 @@
 | 约定 | 内容 |
 |---|---|
 | 标识 | 字符串，UUID v7 |
-| 公共字段 | 每个可改的实体都有 `id`、`book_id`、`version`（整数，从 1 起，每次修改加一）、`created_at`、`updated_at` |
+| 公共字段 | 每个可改的实体都有 `id`、`book_id`、`version`（整数，从 1 起，每次修改加一）、`created_at`、`updated_at`、`updated_by_member_id`（最后是谁改的，冲突时用来告诉用户） |
+| 语言 | 服务端不生成中文句子。需要一句话的地方，服务端给出种类和数据，由前端拼成句子。用户自己写的文字原样返回 |
 | 金额 `Money` | `{"amount": 13200, "currency": "JPY"}`。`amount` 是最小货币单位的整数 |
 | 金额区间 `MoneyRange` | `{"min": 210000, "max": 250000, "currency": "JPY"}`。`min` 等于 `max` 表示一个确定的数 |
 | 日期 | `YYYY-MM-DD`，按书的时区 |
@@ -36,7 +37,7 @@
 | `cover_photo_id` | 标识，可空 | 封面配图 |
 | `archived` | 布尔 | 归档后只读 |
 | `phase` | 计算：`before` `during` `after` | 按日期和时区算 |
-| `baseline` | 计算，可空 | 当前定稿：`snapshot_id`、`set_at`、`set_by_member_id`、`changes_since`、`ai_changes_since` |
+| `baseline` | 计算，可空 | 当前定稿：`snapshot_id`、`set_at`、`set_by_member_id`、`changes_since`、`ai_changes_since`、`highlights`（定稿之后最近的至多 3 个改动组：`change_set_id`、`actor`、`summary`、`op_count`） |
 | `me` | 计算 | 当前登录的人在这本书里的 `member_id` |
 
 ## 同行人 `Member`
@@ -57,6 +58,7 @@
 | 字段 | 类型 | 说明 |
 |---|---|---|
 | `date` | 日期 | |
+| `version` | 整数 | 从没改过的那天是 0。修改时带上 |
 | `city` | 字符串，可空 | |
 | `title` | 字符串，可空 | 例如"京都一日游" |
 | `stay_item_id` | 计算，可空 | 当晚的住处 |
@@ -68,7 +70,7 @@
 | 字段 | 类型 | 说明 |
 |---|---|---|
 | `date` | 日期 | |
-| `sort` | 字符串 | 同一天内的排序键。有时刻的按时刻排，没有的按它排。客户端不解析它，移动用专门的接口 |
+| `sort` | 字符串 | 同一天内的排序键。顺序完全由它决定，接口按它排好返回。新建时服务端按时刻放到合适的位置，没有时刻的放到当天最后；之后改时刻不会自动挪动，要挪用移动接口。客户端不解析它 |
 | `time` | 对象 | `kind`：`exact`（`start`）、`range`（`start`、`end`）、`period`（`label`，如"上午"）、`none` |
 | `title` | 字符串，1–80 字 | |
 | `type` | `transport` `stay` `food` `sight` `shop` `other` | |
@@ -199,6 +201,7 @@
 | `from_member_id` `to_member_id` | |
 | `amount` | `Money`，结算货币 |
 | `status` | `suggested`（未存）、`sent`、`confirmed` |
+| `id` | `suggested` 时为 `null` |
 
 ## 附件 `Attachment`
 
@@ -224,19 +227,21 @@
 
 | 字段 | 说明 |
 |---|---|
+| `id` `book_id` `created_at` | 改动组写下之后不再修改，所以没有 `version`。只有 `status` 会变 |
 | `actor` | `member_id`、`via`（`web` `mcp`）、`ai_connection_id`、`client_name` |
-| `summary` | 一句说明。网页的单次保存由服务端生成 |
+| `summary` | AI 用 `describe_change` 写的一句说明，原样返回。网页的单次保存为 `null`，由前端按 `ops` 拼出一句话 |
 | `status` | `applied` `held` `reverted` `partially_reverted` `discarded` |
 | `op_count` | 操作条数 |
 | `pre_snapshot_id` | 这组改动之前自动存的快照，可空 |
-| `ops` | 数组：`id`、`entity`、`entity_id`、`action`（`create` `update` `delete` `move`）、`title`、`fields`（`{name, before, after}`）、`reverted` |
+| `ops` | 数组：`id`、`entity`（单数：`book` `member` `day` `item` `leg` `booking` `expense` `page` `attachment`）、`entity_id`、`action`（`create` `update` `delete` `move`）、`title`（那条内容自己的标题，用户写的原文；没有标题的内容，例如路段，为 `null`）、`fields`（`{name, before, after}`）、`reverted` |
 
 ## 快照 `Snapshot`
 
 | 字段 | 说明 |
 |---|---|
+| `id` `book_id` `created_at` | 快照不可修改，没有 `version` |
 | `kind` | `auto_ai` `auto_daily` `auto_restore` `auto_import` `manual` `final` |
-| `name` | 显示的名字 |
+| `name` | 手动存的和定稿是用户起的名字。自动存的为 `null`，由前端按 `kind`、时间和改动组的行动者拼出名字 |
 | `created_by_member_id` | 可空 |
 | `change_set_id` | `auto_ai` 时，对应的改动组 |
 | `is_current_final` | 是不是当前的定稿 |
@@ -247,7 +252,7 @@
 | 字段 | 说明 |
 |---|---|
 | `from` `to` | 快照标识，`to` 为 `now` 表示现在 |
-| `summary` | `total`、`via_ai`、`by_category`（行程、路段、预订、账本、附件、页面各几处） |
+| `summary` | `total`、`via_ai`、`by_category`（键为 `items` `legs` `bookings` `ledger` `attachments` `pages`，值是各有几处） |
 | `sections` | 数组。`key`（日期，或 `bookings` `ledger` `pages`）、`label`、`entries` |
 | `entries[]` | `entity`、`entity_id`、`kind`（`add` `remove` `modify`）、`title`、`fields`、`count`、`change_set_id`、`actor`、`balance_effects`（仅账本） |
 
@@ -272,4 +277,31 @@
 
 ## 提醒 `Attention`（计算）
 
-`kind`：`booking_due`、`free_cancel_due`、`sale_opens`、`transfer_to_confirm`、`expense_changed`、`held_change_set`、`restored`、`final_set`。每条带一句标题和要跳去的位置。
+| 字段 | 说明 |
+|---|---|
+| `kind` | `booking_due`、`free_cancel_due`、`sale_opens`、`transfer_to_confirm`、`expense_changed`、`held_change_set`、`restored`、`final_set` |
+| `target` | `{book_id, type, id}`。`type`：`booking` `item` `transfer` `expense` `change_set` `snapshot`。跳到哪个页面由前端决定 |
+| `subject` | 相关那条内容的标题，用户写的原文，可空 |
+| `date` | 相关的日期，例如最晚哪天订，可空 |
+| `actor_member_id` | 是谁引起的，可空 |
+
+提醒不带现成的句子，句子由前端按 `kind` 拼。
+
+## 组合结构
+
+几个接口返回的是多个实体的组合。
+
+| 结构 | 用在 | 内容 |
+|---|---|---|
+| `Me` | `GET /me` | `User` 的字段，加 `csrf_token` |
+| `BookListEntry` | `GET /books` 的每一项 | `Book` 的字段，加 `members`（每人只带 `id`、`name`、`color`、`claimed`、`avatar_url`） |
+| `BookOverview` | `GET /books/{book_id}` | `book`、`members`、`days`（`DaySummary` 的数组）、`counts`：`inbox`（我自己的待整理）、`bookings_todo`、`bookings_total` |
+| `DaySummary` | 每天的摘要 | `Day` 的字段，加 `stay_title`（当晚住处的标题，可空）、`item_count` |
+| `DayDetail` | `GET /books/{book_id}/days/{date}` | `day`（`DaySummary`）、`items`、`legs`、`checks`（`DayCheck` 的数组） |
+| `DayCheck` | 单日的检查提示 | `kind`：`tight_connection`（上一项结束加路上的时间晚于下一项开始）、`long_transit`（当天路上合计超过 3 小时）、`late_return`（回住处很晚）；`item_id`（可空）；`minutes`（可空，超出或合计的分钟数） |
+| `InviteState` | `GET`、`PUT /books/{book_id}/invite` | `enabled`、`url`（关闭时为 `null`） |
+| `InviteCover` | `GET /invites/{token}` | `title`、`start_date`、`end_date`、`invited_by`（邀请人在书里的名字）、`members`（已经在书里的同行人，每个只带 `name`、`color`）、`unclaimed`（还没人认领的名字，每个只带 `id`、`name`、`color`）、`my_book_id`（来的人已经登录并且已经是这本书的同行人时，是这本书的标识，否则为 `null`） |
+| `AcceptInviteResult` | `POST /invites/{token}/accept` 的返回 | `book_id`、`member_id` |
+| `TrashEntry` | `GET /books/{book_id}/trash` 的每一项 | `entity`（`item` `leg` `booking` `expense` `page` `attachment`）、`id`、`title`（那条内容自己的标题，可空）、`deleted_at`、`expires_at`、`deleted_by_member_id` |
+| `RevertResult` | 撤回的返回 | `change_set`（撤回产生的新改动组）、`results`：每条操作的 `op_id`、`outcome`（`reverted` 或 `skipped`）、`reason`（跳过时为 `changed_since`）。一条都没撤成时 `change_set` 为 `null`，返回也不带 `X-Change-Set` 头 |
+| `HeldResult` | AI 的写入被转为等确认时的 202 返回 | `change_set_id`、`status: "held"` |

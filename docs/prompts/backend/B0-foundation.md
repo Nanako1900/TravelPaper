@@ -1,7 +1,7 @@
 # B0 地基（任务书）
 
 > 给 GPT，接在 [00-lead.md](00-lead.md) 之后。
-> 版本：v1（2026-12-19）。分支：`backend/b0-foundation`。
+> 版本：v1.1（2026-12-19）。分支：`backend/b0-foundation`。
 
 ---
 
@@ -38,10 +38,11 @@
 这是这个里程碑最重要的产出。
 
 - OpenAPI 3.1。把 `docs/contract/api.md` 里**里程碑 1** 的接口全部写完整：路径、参数、请求体、每种返回、每种错误。
-- 把 `docs/contract/data-model.md` 里里程碑 1 用到的实体写成可复用的结构：`User`、`Book`、`Member`、`Day`、`Item`（含 `transport` 和 `stay`）、`Leg`、`Booking`、`ChangeSet`、`Attention`，以及 `Money`、`MoneyRange`、错误结构、列表结构。
+- 把 `docs/contract/data-model.md` 里里程碑 1 用到的实体写成可复用的结构：`User`、`Book`、`Member`、`Day`、`Item`（含 `transport` 和 `stay`）、`Leg`、`Booking`、`ChangeSet`、`Attention`，以及 `Money`、`MoneyRange`、错误结构、列表结构，和 `data-model.md`"组合结构"一节里的全部结构。
 - 里程碑 2 到 5 的接口先只列出路径、方法和一句说明，结构留到对应的里程碑再写。
 - 每个字段写清：类型、是否必填、是否可空、长度或取值范围、是否只读。前端会用它生成类型和 mock，所以这些信息缺了，前端就只能猜。
 - 每个接口至少一个示例。示例数据用虚构的"示例之旅"。
+- 前端已经按 `data-model.md` 手写了一份临时的类型，在 `frontend/src/api/types.ts`（合并后可见）。写的时候对照一遍；你认为契约该和它不一样的地方，在 PR 里逐条说明，因为前端要跟着改。
 - 公共的约定用可复用的组件表达：`If-Match`、`X-Change-Set`、`Idempotency-Key`、`X-TP-CSRF`、分页、错误。
 - `data-model.md` 和 `api.md` 里没写清的细节由你定，并在 PR 的"假设"里列出来。发现它们之间有矛盾，或者照着做会有问题，同样列出来，并给出你的建议。
 
