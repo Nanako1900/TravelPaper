@@ -14,7 +14,7 @@ import (
 var (
 	errMethod      = errors.New("method not allowed")
 	errUnavailable = errors.New("service unavailable")
-	errTooLarge    = errors.New("request body too large")
+	errTooLarge    = core.ErrTooLarge
 )
 
 type problem struct {

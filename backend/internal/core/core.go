@@ -2,6 +2,11 @@
 // It deliberately has no dependency on HTTP or a database driver.
 package core
 
+import "errors"
+
+// ErrTooLarge applies to a whole request or an individual uploaded file.
+var ErrTooLarge = errors.New("request body too large")
+
 // Via identifies how an actor reached the core.
 type Via string
 
