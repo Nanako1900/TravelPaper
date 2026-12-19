@@ -1,6 +1,6 @@
-import { useState } from 'react'
+import { lazy, Suspense, useState } from 'react'
 import { useAttachment } from '@/api/attachments'
-import type { PhotoTargetType } from '@/api/attachments.types'
+import type { PhotoTargetType, PhotoUploadFields } from '@/api/attachments.types'
 import { useBook } from '@/api/books'
 import { isApiError } from '@/api/errors'
 import { usePhotoWrite } from '@/api/photos'
@@ -13,8 +13,9 @@ import { useBookId } from '@/layouts/useBookId'
 import { cn } from '@/lib/cn'
 import { errorText, isConflict } from '@/lib/errors'
 import { PhotoFigure } from './PhotoFigure'
-import { blankPhotoValues, toPhotoFields, type PhotoFormValues } from './photoForm'
-import { PhotoSheet, type PhotoSheetConflict } from './PhotoSheet'
+import type { PhotoSheetConflict } from './PhotoSheet'
+
+const PhotoSheet = lazy(() => import('./PhotoSheet'))
 
 const t = copy.photos
 
@@ -65,11 +66,11 @@ export function PhotoSlot(props: PhotoSlotProps) {
     setError(null)
     setOpen(true)
   }
-  const save = (file: File, values: PhotoFormValues, version = targetVersion) => {
+  const save = (file: File, fields: PhotoUploadFields, version = targetVersion) => {
     setConflict(null)
     setError(null)
     write.mutate(
-      { kind: 'add', input: { file, fields: toPhotoFields(values, target), targetVersion: version } },
+      { kind: 'add', input: { file, fields, targetVersion: version } },
       {
         onSuccess: ({ changeSetId }) => {
           toast.show({ message: t.toast.added, onUndo: undo(changeSetId) })
@@ -131,17 +132,20 @@ export function PhotoSlot(props: PhotoSlotProps) {
         </div>
       )}
       {open && (
-        <PhotoSheet
-          title={cover ? t.sheet.titleCover : photoId ? t.sheet.titleReplace : t.sheet.titleAdd}
-          isPlace={isPlace}
-          defaults={blankPhotoValues(myName)}
-          busy={write.isPending}
-          error={error}
-          conflict={conflict}
-          onSubmit={save}
-          onUseTheirs={() => setOpen(false)}
-          onClose={() => setOpen(false)}
-        />
+        <Suspense fallback={null}>
+          <PhotoSheet
+            title={cover ? t.sheet.titleCover : photoId ? t.sheet.titleReplace : t.sheet.titleAdd}
+            target={target}
+            isPlace={isPlace}
+            myName={myName}
+            busy={write.isPending}
+            error={error}
+            conflict={conflict}
+            onSubmit={save}
+            onUseTheirs={() => setOpen(false)}
+            onClose={() => setOpen(false)}
+          />
+        </Suspense>
       )}
     </div>
   )

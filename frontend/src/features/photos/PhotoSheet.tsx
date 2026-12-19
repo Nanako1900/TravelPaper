@@ -4,7 +4,8 @@ import { useForm, useWatch } from 'react-hook-form'
 import { BottomSheet, Button, Choice, ConflictNotice, Field, FieldGroup, inputClass } from '@/components/ui'
 import { copy } from '@/copy'
 import { ACCEPT_IMAGES, checkFile } from '@/features/attachments'
-import { ORIGINS, photoSchema, type PhotoFormValues } from './photoForm'
+import type { PhotoTargetType, PhotoUploadFields } from '@/api/attachments.types'
+import { blankPhotoValues, ORIGINS, photoSchema, toPhotoFields, type PhotoFormValues } from './photoForm'
 
 const t = copy.photos.sheet
 
@@ -13,28 +14,33 @@ export interface PhotoSheetConflict {
   version: number
 }
 
-interface Props {
+export interface PhotoSheetProps {
   title: string
+  target: { type: PhotoTargetType; id: string }
   /** A stay or sight: an AI picture may not stand in for it. */
   isPlace: boolean
-  defaults: PhotoFormValues
+  /** For the default source of my own picture: "<name>拍的". */
+  myName: string
   busy: boolean
   error: string | null
   conflict: PhotoSheetConflict | null
-  onSubmit: (file: File, values: PhotoFormValues, version?: number) => void
+  onSubmit: (file: File, fields: PhotoUploadFields, version?: number) => void
   onUseTheirs: () => void
   onClose: () => void
 }
 
-/** Add or replace a 配图: the picture, what kind it is, and its source. No source, no save. */
-export function PhotoSheet(props: Props) {
-  const { title, isPlace, defaults, busy, error, conflict, onSubmit, onUseTheirs, onClose } = props
+/**
+ * Add or replace a 配图: the picture, what kind it is, and its source. No
+ * source, no save. Loaded on demand (the form library stays out of the first chunk).
+ */
+export default function PhotoSheet(props: PhotoSheetProps) {
+  const { title, target, isPlace, myName, busy, error, conflict, onSubmit, onUseTheirs, onClose } = props
   const formId = useId()
   const [file, setFile] = useState<File | null>(null)
   const [fileError, setFileError] = useState<string | null>(null)
   const { register, handleSubmit, formState, control, getValues } = useForm<PhotoFormValues>({
     resolver: zodResolver(photoSchema(isPlace)),
-    defaultValues: defaults,
+    defaultValues: blankPhotoValues(myName),
   })
   const origin = useWatch({ control, name: 'origin' })
   const errors = formState.errors
@@ -47,7 +53,7 @@ export function PhotoSheet(props: Props) {
   const submit = handleSubmit((values) => {
     if (!file) return setFileError(t.fileRequired)
     if (fileError) return
-    onSubmit(file, values)
+    onSubmit(file, toPhotoFields(values, target))
   })
   const footer = (
     <Button type="submit" form={formId} variant="primary" block disabled={busy}>
@@ -70,7 +76,7 @@ export function PhotoSheet(props: Props) {
             by={conflict.by}
             theirs={t.theirs}
             onUseTheirs={onUseTheirs}
-            onUseMine={() => file && onSubmit(file, getValues(), conflict.version)}
+            onUseMine={() => file && onSubmit(file, toPhotoFields(getValues(), target), conflict.version)}
             busy={busy}
           />
         )}
