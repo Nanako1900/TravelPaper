@@ -9,6 +9,7 @@
 import type { Booking, ChangeSet, DayCheck, Item, ItemTime, ItemType, Leg, Member, Snapshot } from '@/api/types'
 import { addDays } from '@/lib/time'
 import { uuid } from '../ids'
+import { extraChangeSets } from './sampleChanges'
 
 export const SAMPLE = {
   bookId: uuid(0x1),
@@ -335,6 +336,7 @@ function buildHistory(bookId: string, now: Date): { changeSets: ChangeSet[]; sna
       op_count: 1,
       pre_snapshot_id: null,
     },
+    ...extraChangeSets(bookId, now, m),
   ]
   const snapshots: Snapshot[] = [
     {
