@@ -4,6 +4,8 @@ import { useForm } from 'react-hook-form'
 import type { Item, Member } from '@/api/types'
 import { Button, ConflictNotice } from '@/components/ui'
 import { copy } from '@/copy'
+import { Attachments } from '@/features/attachments'
+import { ItemPhoto } from '@/features/photos'
 import { formatItemTime } from '@/lib/time'
 import { ItemFormFields } from './ItemFormFields'
 import { ItemMoveControls } from './ItemMoveControls'
@@ -82,6 +84,8 @@ export function ItemEditor(props: ItemEditorProps) {
           <ItemFormFields form={form} members={active} />
         </fieldset>
       </form>
+      {item && <ItemPhoto item={item} readOnly={readOnly} />}
+      {item && <Attachments target={{ type: 'item', id: item.id }} readOnly={readOnly} />}
       {item && !readOnly && onRecordExpense && (
         <Button variant="accent-outline" className="self-start" onClick={() => onRecordExpense(item)}>
           {copy.ledger.entry.fromItem}

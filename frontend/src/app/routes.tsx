@@ -27,6 +27,7 @@ const ClaimPage = page(() => import('@/pages/join/ClaimPage'), 'ClaimPage')
 const JoinPage = page(() => import('@/pages/join/JoinPage'), 'JoinPage')
 const NewBookPage = page(() => import('@/pages/new-book/NewBookPage'), 'NewBookPage')
 const RoutePage = page(() => import('@/pages/route/RoutePage'), 'RoutePage')
+const InboxPage = page(() => import('@/pages/inbox/InboxPage'), 'InboxPage')
 
 const lazyPage = (Page: LazyExoticComponent<ComponentType>) => (
   <Suspense fallback={<PageLoading />}>
@@ -67,7 +68,7 @@ export const appRoutes: RouteObject[] = [
           { path: 'ledger', element: lazyPage(LedgerPage) },
           { path: 'ledger/tax-refunds', element: lazyPage(TaxRefundsPage) },
           { path: 'history', element: p('history', 3) },
-          { path: 'inbox', element: p('inbox', 4) },
+          { path: 'inbox', element: lazyPage(InboxPage) },
           { path: 'book', element: p('book', 5) },
         ],
       },

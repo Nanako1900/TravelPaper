@@ -2,6 +2,7 @@ import { useBook } from '@/api/books'
 import { routes } from '@/app/paths'
 import { ButtonLink, ErrorState } from '@/components/ui'
 import { copy } from '@/copy'
+import { BookCover } from '@/features/photos'
 import { useBookId } from '@/layouts/useBookId'
 import { CompareCard } from './CompareCard'
 import { Countdown } from './Countdown'
@@ -31,6 +32,7 @@ export function TodayPage() {
   return (
     <>
       <TodayHeader book={book} members={members} />
+      <BookCover book={book} className="px-page pt-3" />
       {book.phase === 'before' ? (
         <>
           <Countdown book={book} days={days} people={people} />
