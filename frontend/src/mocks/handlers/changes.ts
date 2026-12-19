@@ -6,7 +6,15 @@ import { api, apiError, guardBook, guardSession, guardWrite, latency, readBody, 
 
 type Entity = Item | Leg | Booking | Member | Book
 
-const TRASHABLE: Record<string, Collection> = { items: 'items', legs: 'legs', bookings: 'bookings' }
+/** Entity kinds on the wire are singular (contract v0.2 TrashEntry.entity). */
+const KIND: Record<Collection, string> = {
+  items: 'item',
+  legs: 'leg',
+  bookings: 'booking',
+  members: 'member',
+  books: 'book',
+}
+const TRASHABLE: Record<string, Collection> = { item: 'items', leg: 'legs', booking: 'bookings' }
 const META = new Set(['id', 'book_id', 'version', 'created_at', 'updated_at', 'updated_by_member_id'])
 const PAGE_SIZE = 20
 const TRASH_DAYS = 30
@@ -26,6 +34,18 @@ interface ChangeState {
 }
 
 const states = new WeakMap<MockDb, ChangeState>()
+
+/**
+ * A web save or a revert: the server writes no sentence (AGENTS.md 红线 9), so
+ * `summary` is null and the page phrases the line from its operations.
+ * (db.ts's `commit` still types `summary` as a string, hence the cast.)
+ */
+export function commitWeb(bookId: string, ops: WriteOp[], joinChangeSet?: string | null): string {
+  const id = commit(bookId, '', ops, joinChangeSet)
+  const cs = db.changeSets.find((c) => c.id === id)
+  if (cs && cs.summary === '') (cs as { summary: string | null }).summary = null
+  return id
+}
 
 const find = (name: Collection, id: string): Entity | null => collection<Entity>(name).find((e) => e.id === id) ?? null
 
@@ -102,11 +122,12 @@ function actionOf(op: OpState, fields: FieldChange[]): ChangeAction {
   return 'update'
 }
 
-function titleOf(e: Entity | null): string {
-  if (!e) return ''
+/** The entity's own title (user text), or null for things without one, such as legs. */
+function titleOf(e: Entity | null): string | null {
+  if (!e) return null
   if ('title' in e && typeof e.title === 'string') return e.title
   if ('name' in e && typeof e.name === 'string') return e.name
-  return ''
+  return null
 }
 
 const opId = (cs: ChangeSet, i: number) => `${cs.id}-${i}`
@@ -116,11 +137,11 @@ function isReverted(cs: ChangeSet, i: number): boolean {
 }
 
 function detail(cs: ChangeSet): ChangeSet {
-  const ops: ChangeOp[] = opsOf(cs).map((op, i) => {
+  const ops = opsOf(cs).map((op, i) => {
     const fields = fieldsOf(op.before, op.after)
     return {
       id: opId(cs, i),
-      entity: op.collection,
+      entity: KIND[op.collection],
       entity_id: op.id,
       action: actionOf(op, fields),
       title: titleOf(op.after ?? op.before),
@@ -128,7 +149,8 @@ function detail(cs: ChangeSet): ChangeSet {
       reverted: isReverted(cs, i),
     }
   })
-  return { ...cs, ops }
+  // ChangeOp.title is `string | null` in contract v0.2; types.ts still says string.
+  return { ...cs, ops: ops as unknown as ChangeOp[] }
 }
 
 function put(name: Collection, id: string, next: Entity | null): void {
@@ -158,7 +180,7 @@ function undoWrite(cs: ChangeSet, op: OpState, now: string): WriteOp | null {
     collection: op.collection,
     id: op.id,
     action,
-    title: titleOf(restored ?? current),
+    title: titleOf(restored ?? current) ?? '',
     before: current,
     after: restored,
   }
@@ -166,8 +188,8 @@ function undoWrite(cs: ChangeSet, op: OpState, now: string): WriteOp | null {
 
 export interface MockRevertOutcome {
   op_id: string
-  result: 'reverted' | 'skipped'
-  reason?: 'changed_since'
+  outcome: 'reverted' | 'skipped'
+  reason: 'changed_since' | null
 }
 
 function revertOps(cs: ChangeSet, opIds: string[] | null) {
@@ -180,16 +202,15 @@ function revertOps(cs: ChangeSet, opIds: string[] | null) {
   ops.forEach((op, i) => {
     if (isReverted(cs, i) || (opIds && !opIds.includes(opId(cs, i)))) return
     const w = undoWrite(cs, op, now)
-    if (!w) return results.push({ op_id: opId(cs, i), result: 'skipped', reason: 'changed_since' })
+    if (!w) return results.push({ op_id: opId(cs, i), outcome: 'skipped', reason: 'changed_since' })
     writes.push(w)
     flags.add(i)
-    results.push({ op_id: opId(cs, i), result: 'reverted' })
+    results.push({ op_id: opId(cs, i), outcome: 'reverted', reason: null })
   })
   s.reverted.set(cs.id, flags)
   const all = ops.every((_, i) => flags.has(i))
   if (flags.size > 0) cs.status = all ? 'reverted' : 'partially_reverted'
-  const summary = opIds ? `撤回了「${cs.summary}」里的 ${writes.length} 处` : `撤回了「${cs.summary}」`
-  const id = writes.length > 0 ? commit(cs.book_id, summary, writes) : null
+  const id = writes.length > 0 ? commitWeb(cs.book_id, writes) : null
   return { id, results }
 }
 
@@ -291,6 +312,15 @@ const trashHandlers = [
     const items = db.trash
       .filter((t) => t.value.book_id === r.book.id && t.deleted_at >= since)
       .sort((a, b) => (a.deleted_at < b.deleted_at ? 1 : -1))
+      .map((t) => ({
+        entity: KIND[t.entity],
+        id: t.value.id,
+        title: titleOf(t.value),
+        deleted_at: t.deleted_at,
+        expires_at: new Date(Date.parse(t.deleted_at) + TRASH_DAYS * 86_400_000).toISOString(),
+        // db.ts does not record who deleted; in the mock it is always the viewer.
+        deleted_by_member_id: r.book.me,
+      }))
     return HttpResponse.json({ items, next_cursor: null })
   }),
 
@@ -304,9 +334,15 @@ const trashHandlers = [
     if (!name || !entry) return apiError('not_found')
     if (find(name, entry.value.id)) return apiError('rule_violation', { rule: 'already_exists' })
     takeFromTrash(name, entry.value.id)
-    const title = titleOf(entry.value)
-    const cs = commit(r.book.id, title ? `从回收站恢复了「${title}」` : '从回收站恢复了一条', [
-      { collection: name, id: entry.value.id, action: 'create', title, before: null, after: entry.value },
+    const cs = commitWeb(r.book.id, [
+      {
+        collection: name,
+        id: entry.value.id,
+        action: 'create',
+        title: titleOf(entry.value) ?? '',
+        before: null,
+        after: entry.value,
+      },
     ])
     return written(entry.value, cs)
   }),

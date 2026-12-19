@@ -1,20 +1,19 @@
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { getJson, request } from './client'
 import { keys } from './keys'
-import type { ChangeSet, Id, ListResponse, Timestamp, Versioned } from './types'
+import type { ChangeSet, Id, ListResponse, Timestamp } from './types'
 
 const enc = encodeURIComponent
 
 /**
- * ASSUMPTION — api.md says a revert "skips an operation that was changed since
- * and says so in the result", but not how. Assumed body: the new change set
- * (null when nothing could be reverted) and one outcome per operation tried.
+ * The answer to a revert (contract v0.2): the new change set, or null (and no
+ * `X-Change-Set`) when nothing could be reverted, plus one outcome per operation.
  */
 export interface RevertOpOutcome {
   op_id: Id
-  result: 'reverted' | 'skipped'
-  /** Why it was skipped. Only `changed_since` is known so far. */
-  reason?: string
+  outcome: 'reverted' | 'skipped'
+  /** Why it was skipped. */
+  reason: 'changed_since' | null
 }
 
 export interface RevertResult {
@@ -22,14 +21,18 @@ export interface RevertResult {
   results: RevertOpOutcome[]
 }
 
-/**
- * ASSUMPTION — GET /books/{id}/trash is listed in api.md without a shape.
- * Assumed: the collection name, the entity as it was, and when it was deleted.
- */
+export type TrashEntity = 'item' | 'leg' | 'booking' | 'expense' | 'page' | 'attachment'
+
+/** GET /books/{id}/trash item (contract v0.2). */
 export interface TrashEntry {
-  entity: string
-  value: Versioned & { title?: string; name?: string }
+  entity: TrashEntity
+  id: Id
+  /** The entity's own title; null for things without one, such as legs. */
+  title: string | null
   deleted_at: Timestamp
+  /** Until when it can be restored. */
+  expires_at: Timestamp
+  deleted_by_member_id: Id | null
 }
 
 const changesPath = (bookId: string) => `/books/${enc(bookId)}/changes`
@@ -133,10 +136,10 @@ export function useRestoreFromTrash(bookId: string) {
   const qc = useQueryClient()
   return useMutation({
     mutationFn: async (entry: TrashEntry) => {
-      const res = await request<unknown>(
-        `/books/${enc(bookId)}/trash/${enc(entry.entity)}/${enc(entry.value.id)}/restore`,
-        { method: 'POST', body: {} },
-      )
+      const res = await request<unknown>(`/books/${enc(bookId)}/trash/${enc(entry.entity)}/${enc(entry.id)}/restore`, {
+        method: 'POST',
+        body: {},
+      })
       return { changeSetId: res.changeSetId }
     },
     onSuccess: () => qc.invalidateQueries({ queryKey: keys.book(bookId) }),
