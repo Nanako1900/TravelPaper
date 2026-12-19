@@ -21,6 +21,12 @@ Mock scenarios (to look at each page state in the browser), set in the devtools 
 localStorage.setItem('tp:mock-scenario', 'logged-out') // or 'empty' | 'error' | 'slow' | 'default'
 ```
 
+To see 今天 on the road or after the trip, pin the day of the trip (0 = the first day; the mock and the pages share the clock):
+
+```js
+localStorage.setItem('tp:mock-trip-day', '1 16:00') // or '-1' (the day before) | '4' (going home) | '5' (back); remove to unpin
+```
+
 In the 示例之旅, claiming **星原手作工坊** always races with 小禾 once, so you can see the version-conflict state.
 
 ## Checks (all must pass; CI runs them on every change under `frontend/`)
