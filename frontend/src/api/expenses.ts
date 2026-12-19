@@ -1,0 +1,98 @@
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { getJson, request } from './client'
+import { keys } from './keys'
+import type { Expense, ListResponse, TaxRefundStatus } from './types'
+
+const enc = encodeURIComponent
+
+/** GET /books/{id}/expenses filters (api.md 账本). `member_id`: paid for it or shares it. */
+export interface ExpenseFilters {
+  date?: string
+  category?: string
+  member_id?: string
+  item_id?: string
+  tax_refund?: 'any' | TaxRefundStatus
+}
+
+/** The fields a person writes. JSON Merge Patch on PATCH; on POST only `amount` is required. */
+export type ExpenseFields = Pick<
+  Expense,
+  'date' | 'description' | 'category' | 'amount' | 'charged' | 'payers' | 'split' | 'item_id' | 'booking_id'
+> & {
+  /** Without the computed `hints`; PATCH may send part of it (merged one level down). */
+  tax_refund: Omit<NonNullable<Expense['tax_refund']>, 'hints'> | null
+}
+
+export type ExpenseCreate = Partial<ExpenseFields> & Pick<ExpenseFields, 'amount'>
+export type ExpensePatch = Partial<Omit<ExpenseFields, 'tax_refund'>> & {
+  tax_refund?: Partial<NonNullable<ExpenseFields['tax_refund']>> | null
+}
+
+export interface ExpenseWriteResult {
+  /** null after a delete */
+  expense: Expense | null
+  changeSetId: string | null
+}
+
+const listPath = (bookId: string) => `/books/${enc(bookId)}/expenses`
+const onePath = (bookId: string, id: string) => `${listPath(bookId)}/${enc(id)}`
+
+function clean(filters: ExpenseFilters): Record<string, string> {
+  return Object.fromEntries(Object.entries(filters).filter(([, v]) => typeof v === 'string' && v)) as Record<
+    string,
+    string
+  >
+}
+
+/** GET /books/{id}/expenses — newest first; someone else's personal expenses never come back. */
+export function useExpenses(bookId: string, filters: ExpenseFilters = {}) {
+  const query = clean(filters)
+  return useQuery({
+    queryKey: keys.expenses(bookId, query),
+    queryFn: ({ signal }) => getJson<ListResponse<Expense>>(listPath(bookId), { signal, query }),
+  })
+}
+
+/** GET /books/{id}/expenses/{eid} */
+export function useExpense(bookId: string, id: string | null) {
+  return useQuery({
+    queryKey: keys.expense(bookId, id ?? ''),
+    queryFn: ({ signal }) => getJson<Expense>(onePath(bookId, id ?? ''), { signal }),
+    enabled: Boolean(id),
+  })
+}
+
+export type ExpenseWrite =
+  | { kind: 'create'; body: ExpenseCreate }
+  | { kind: 'edit'; expense: Expense; patch: ExpensePatch }
+  | { kind: 'delete'; expense: Expense }
+
+export async function writeExpense(bookId: string, w: ExpenseWrite): Promise<ExpenseWriteResult> {
+  if (w.kind === 'create') {
+    const res = await request<Expense>(listPath(bookId), { method: 'POST', body: w.body })
+    return { expense: res.data, changeSetId: res.changeSetId }
+  }
+  const path = onePath(bookId, w.expense.id)
+  if (w.kind === 'delete') {
+    const res = await request<null>(path, { method: 'DELETE', ifMatch: w.expense.version })
+    return { expense: null, changeSetId: res.changeSetId }
+  }
+  const res = await request<Expense>(path, { method: 'PATCH', ifMatch: w.expense.version, body: w.patch })
+  return { expense: res.data, changeSetId: res.changeSetId }
+}
+
+/**
+ * Every expense write. Balances, settlement, budget and the tax-refund list
+ * all depend on expenses, so the whole ledger is refetched; the book overview
+ * too (a linked booking may show the expense).
+ */
+export function useExpenseWrite(bookId: string) {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (w: ExpenseWrite) => writeExpense(bookId, w),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: keys.ledger(bookId) })
+      void qc.invalidateQueries({ queryKey: keys.bookings(bookId) })
+    },
+  })
+}

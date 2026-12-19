@@ -12,6 +12,7 @@ import type {
   ChangeAction,
   DayCheck,
   DaySummary,
+  Expense,
   Item,
   Leg,
   Me,
@@ -20,11 +21,12 @@ import type {
 } from '@/api/types'
 import { daysBetween, dateRange, todayIn } from '@/lib/time'
 import { CHANGE_OP_SEEDS, type StoredChangeSet } from './fixtures/sampleChanges'
+import { buildSampleLedger, type StoredRate, type StoredTransfer } from './fixtures/sampleLedger'
 import { buildSampleTrip, SAMPLE, TIMEZONE } from './fixtures/sampleTrip'
 import { newId, resetIds } from './ids'
 
-export type Collection = 'items' | 'legs' | 'bookings' | 'members' | 'books'
-export type Entity = Item | Leg | Booking | Member | Book
+export type Collection = 'items' | 'legs' | 'bookings' | 'members' | 'books' | 'expenses' | 'transfers' | 'rates'
+export type Entity = Item | Leg | Booking | Member | Book | Expense | StoredTransfer | StoredRate
 
 /**
  * One operation of a change set, as written: what it did and both sides.
@@ -63,6 +65,10 @@ export interface MockDb {
   items: Item[]
   legs: Leg[]
   bookings: Booking[]
+  /** Milestone 2: the ledger. `effective` and tax-refund `hints` are computed on read (mocks/ledger). */
+  expenses: Expense[]
+  transfers: StoredTransfer[]
+  rates: StoredRate[]
   dayMeta: Map<string, DayMeta>
   checks: Record<string, DayCheck[]>
   changeSets: StoredChangeSet[]
@@ -119,6 +125,11 @@ function installHistory(db: MockDb): void {
 function seed(now: Date): MockDb {
   const today = todayIn(TIMEZONE, now)
   const trip = buildSampleTrip(today, now)
+  const ledger = buildSampleLedger(SAMPLE.bookId, trip.startDate, now)
+  for (const e of ledger.expenses) {
+    const booking = e.booking_id ? trip.bookings.find((b) => b.id === e.booking_id) : undefined
+    if (booking) booking.expense_id = e.id
+  }
   const created = trip.members[0]?.created_at ?? now.toISOString()
   const book: Book = {
     id: SAMPLE.bookId,
@@ -158,6 +169,9 @@ function seed(now: Date): MockDb {
     items: trip.items,
     legs: trip.legs,
     bookings: trip.bookings,
+    expenses: ledger.expenses,
+    transfers: ledger.transfers,
+    rates: ledger.rates,
     dayMeta,
     checks: trip.checks,
     changeSets: trip.changeSets,

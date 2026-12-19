@@ -1,0 +1,108 @@
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { getJson, request } from './client'
+import { keys } from './keys'
+import type { BalanceSummary, Budget, Money, Rate, RateTable, Settlement, TaxRefundOverview, Transfer } from './types'
+
+const enc = encodeURIComponent
+const book = (bookId: string) => `/books/${enc(bookId)}`
+
+/** GET /books/{id}/balances */
+export function useBalances(bookId: string) {
+  return useQuery({
+    queryKey: keys.balances(bookId),
+    queryFn: ({ signal }) => getJson<BalanceSummary>(`${book(bookId)}/balances`, { signal }),
+  })
+}
+
+/** GET /books/{id}/settlement */
+export function useSettlement(bookId: string) {
+  return useQuery({
+    queryKey: keys.settlement(bookId),
+    queryFn: ({ signal }) => getJson<Settlement>(`${book(bookId)}/settlement`, { signal }),
+  })
+}
+
+/** GET /books/{id}/rates */
+export function useRates(bookId: string) {
+  return useQuery({
+    queryKey: keys.rates(bookId),
+    queryFn: ({ signal }) => getJson<RateTable>(`${book(bookId)}/rates`, { signal }),
+  })
+}
+
+/** GET /books/{id}/budget */
+export function useBudget(bookId: string) {
+  return useQuery({
+    queryKey: keys.budget(bookId),
+    queryFn: ({ signal }) => getJson<Budget>(`${book(bookId)}/budget`, { signal }),
+  })
+}
+
+/** GET /books/{id}/tax-refunds */
+export function useTaxRefunds(bookId: string) {
+  return useQuery({
+    queryKey: keys.taxRefunds(bookId),
+    queryFn: ({ signal }) => getJson<TaxRefundOverview>(`${book(bookId)}/tax-refunds`, { signal }),
+  })
+}
+
+export type TransferWrite =
+  /** 标为已转: only the payer. */
+  | { kind: 'mark'; from_member_id: string; to_member_id: string; amount: Money }
+  /** 确认收到: only the recipient. */
+  | { kind: 'confirm'; transfer: Transfer }
+  /** Take back a 已转 nobody has confirmed: only the payer. */
+  | { kind: 'cancel'; transfer: Transfer }
+
+export interface TransferWriteResult {
+  transfer: Transfer | null
+  changeSetId: string | null
+}
+
+export async function writeTransfer(bookId: string, w: TransferWrite): Promise<TransferWriteResult> {
+  const base = `${book(bookId)}/transfers`
+  if (w.kind === 'mark') {
+    const { from_member_id, to_member_id, amount } = w
+    const res = await request<Transfer>(base, { method: 'POST', body: { from_member_id, to_member_id, amount } })
+    return { transfer: res.data, changeSetId: res.changeSetId }
+  }
+  const id = enc(w.transfer.id ?? '')
+  const ifMatch = w.transfer.version ?? undefined
+  if (w.kind === 'confirm') {
+    const res = await request<Transfer>(`${base}/${id}/confirm`, { method: 'POST', ifMatch, body: {} })
+    return { transfer: res.data, changeSetId: res.changeSetId }
+  }
+  const res = await request<null>(`${base}/${id}`, { method: 'DELETE', ifMatch })
+  return { transfer: null, changeSetId: res.changeSetId }
+}
+
+export function useTransferWrite(bookId: string) {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (w: TransferWrite) => writeTransfer(bookId, w),
+    onSuccess: () => qc.invalidateQueries({ queryKey: keys.ledger(bookId) }),
+  })
+}
+
+export interface RateWrite {
+  currency: string
+  rate: string
+  /** The rate the person saw; null when there was none yet (no If-Match then). */
+  current: Rate | null
+}
+
+/** PUT /books/{id}/rates/{currency} — the whole book is recalculated, so the whole ledger is refetched. */
+export function useRateWrite(bookId: string) {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: async ({ currency, rate, current }: RateWrite) => {
+      const res = await request<Rate>(`${book(bookId)}/rates/${enc(currency)}`, {
+        method: 'PUT',
+        body: { rate },
+        ifMatch: current?.version,
+      })
+      return { rate: res.data, changeSetId: res.changeSetId }
+    },
+    onSuccess: () => qc.invalidateQueries({ queryKey: keys.ledger(bookId) }),
+  })
+}

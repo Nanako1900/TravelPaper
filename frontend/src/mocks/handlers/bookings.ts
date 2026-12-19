@@ -1,6 +1,7 @@
 import { HttpResponse, http } from 'msw'
-import type { Booking } from '@/api/types'
-import { bumped, commit, db, moveToTrash } from '../db'
+import type { Book, Booking, Expense } from '@/api/types'
+import { bookMembers, bumped, commit, db, moveToTrash, viewBook, type OpRecord } from '../db'
+import { newExpenseDefaults } from '../expenseRules'
 import { SAMPLE } from '../fixtures/sampleTrip'
 import { api, apiError, guardBook, guardSession, guardVersion, guardWrite, latency, readBody, written } from '../http'
 import { newId } from '../ids'
@@ -41,6 +42,38 @@ function maybeRace(booking: Booking): void {
 }
 
 type Action = 'claim' | 'unclaim' | 'mark-booked'
+
+/**
+ * Milestone 2: mark-booked with `record_expense: true` records the paid amount
+ * as an expense in the same change set (api.md), with the usual defaults:
+ * paid by me, today, split among the item's participants (everyone when the
+ * item names nobody), described with the booking's title.
+ * ASSUMPTION: without a paid amount there is nothing to record → 422.
+ */
+function recordExpense(book: Book, booking: Booking): Expense | Response {
+  if (!booking.paid || booking.paid.amount <= 0) return apiError('rule_violation', { rule: 'paid_required' })
+  const item = db.items.find((i) => i.id === booking.item_id)
+  const fields = newExpenseDefaults(book, bookMembers(book.id), booking.paid)
+  const now = new Date().toISOString()
+  return {
+    id: newId(),
+    book_id: book.id,
+    version: 1,
+    created_at: now,
+    updated_at: now,
+    updated_by_member_id: book.me,
+    ...fields,
+    description: booking.title,
+    category: item?.type ?? 'other',
+    split: item?.participant_ids.length
+      ? { mode: 'subset', parts: item.participant_ids.map((member_id) => ({ member_id })) }
+      : fields.split,
+    item_id: booking.item_id,
+    booking_id: booking.id,
+    effective: null,
+    attachment_ids: [],
+  }
+}
 
 function applyAction(
   action: Action,
@@ -147,12 +180,19 @@ export const bookingHandlers = [
       const b = find(r.book.id, params.bookingId) as Booking
       const conflict = guardVersion(request, b, false)
       if (conflict) return conflict
-      const patch = applyAction(action, b, r.book.me, await readBody(request))
+      const body = await readBody(request)
+      const patch = applyAction(action, b, r.book.me, body)
       if (patch instanceof Response) return patch
-      const next = bumped(b, patch, r.book.me)
-      const cs = commit(r.book.id, [{ collection: 'bookings', id: b.id, action: 'update', before: b, after: next }], {
-        join: request.headers.get('X-Change-Set'),
-      })
+      let next = bumped(b, patch, r.book.me)
+      const ops: OpRecord[] = []
+      if (action === 'mark-booked' && body.record_expense === true) {
+        const recorded = recordExpense(viewBook(r.book), next)
+        if (recorded instanceof Response) return recorded
+        next = { ...next, expense_id: recorded.id }
+        ops.push({ collection: 'expenses', id: recorded.id, action: 'create', before: null, after: recorded })
+      }
+      ops.unshift({ collection: 'bookings', id: b.id, action: 'update', before: b, after: next })
+      const cs = commit(r.book.id, ops, { join: request.headers.get('X-Change-Set') })
       return written(next, cs)
     }),
   ),

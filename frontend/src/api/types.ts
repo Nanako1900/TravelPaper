@@ -246,18 +246,30 @@ export interface Split {
 
 export type TaxRefundStatus = 'pending_customs' | 'customs_confirmed' | 'refunded' | 'failed'
 
+/**
+ * A tax-refund hint as a code plus data (data-model.md 退税 `hints`); the
+ * page words it. Amounts in `below_threshold` are tax-excluded.
+ */
+export type TaxRefundHint =
+  | { kind: 'below_threshold'; store_day_total: Money; shortfall: Money }
+  | { kind: 'leave_by'; date: DateString }
+  | { kind: 'consumable' }
+
 export interface TaxRefund {
   status: TaxRefundStatus
+  /** Whose passport: the refund follows the passport. */
   passport_member_id: Id
   store: string
   purchase_date: DateString
+  /** `"0.10"` or `"0.08"` */
   tax_rate: Decimal
   tax_included: Money
   estimated_refund: Money
+  /** What actually arrived; null until it did. */
   refunded: Money | null
   refund_method: string | null
   /** computed */
-  hint: string | null
+  hints: TaxRefundHint[]
 }
 
 export interface Expense extends Versioned {
@@ -271,15 +283,24 @@ export interface Expense extends Versioned {
   item_id: Id | null
   booking_id: Id | null
   tax_refund: TaxRefund | null
-  /** computed, settle currency */
-  effective: Money
+  /**
+   * computed, settle currency: converted, minus a refund that has arrived.
+   * ASSUMPTION: null when it cannot be converted (no `charged` and no agreed
+   * rate for its currency); the contract gives no shape for that case.
+   */
+  effective: Money | null
   /** computed */
   attachment_ids: Id[]
 }
 
+/** The agreed rate for one foreign currency. Edit with `If-Match: version`. */
 export interface Rate {
   currency: Currency
+  /** How much settle currency 1 unit of `currency` is worth. Never parse into a float. */
   rate: Decimal
+  version: number
+  updated_by_member_id: Id
+  updated_at: Timestamp
 }
 
 /** computed */
@@ -295,8 +316,13 @@ export interface Balance {
 export type TransferStatus = 'suggested' | 'sent' | 'confirmed'
 
 export interface Transfer {
-  /** absent while `status === 'suggested'` (not stored) */
-  id?: Id
+  /** null while `status === 'suggested'` (computed, not stored) */
+  id: Id | null
+  /**
+   * ASSUMPTION: a stored transfer carries `version` like every editable entity
+   * (confirm and delete send `If-Match`); null while suggested.
+   */
+  version: number | null
   from_member_id: Id
   to_member_id: Id
   amount: Money
@@ -593,6 +619,71 @@ export interface RevertOpOutcome {
 export interface RevertResult {
   change_set: ChangeSet | null
   results: RevertOpOutcome[]
+}
+
+/** GET /books/{id}/balances */
+export interface BalanceSummary {
+  /** One per member. */
+  balances: Balance[]
+  /** Mine: positive = the others owe me. */
+  my_net: Money
+  /** What this trip cost me in all, personal expenses included. */
+  my_spent: Money
+  /** Refunds of the whole book that have not arrived yet. */
+  pending_refunds: Money
+  /** Who should pay next: who has paid least so far. */
+  suggested_payer_member_id: Id | null
+  settled: boolean
+}
+
+/** GET /books/{id}/settlement: suggested transfers first, then the marked ones. */
+export interface Settlement {
+  transfers: Transfer[]
+  settled: boolean
+}
+
+/** GET /books/{id}/rates */
+export interface RateTable {
+  settle_currency: Currency
+  rates: Rate[]
+  /** Currencies used in expenses that have no agreed rate yet. */
+  missing: Currency[]
+}
+
+/** One line of the budget: an estimate (a range, may be absent) and the actual. Settle currency. */
+export interface BudgetLine {
+  estimate: MoneyRange | null
+  actual: Money
+}
+
+/** GET /books/{id}/budget */
+export interface Budget {
+  total: BudgetLine
+  by_day: (BudgetLine & { date: DateString })[]
+  by_category: (BudgetLine & { category: ItemType })[]
+  by_member: (BudgetLine & { member_id: Id })[]
+}
+
+/** One passport's purchases on the tax-refund list. */
+export interface TaxRefundGroup {
+  passport_member_id: Id
+  expenses: Expense[]
+  estimated: Money
+  refunded: Money
+}
+
+/** GET /books/{id}/tax-refunds */
+export interface TaxRefundOverview {
+  totals: {
+    pending_customs: Money
+    customs_confirmed: Money
+    refunded: Money
+  }
+  groups: TaxRefundGroup[]
+  /** The day we fly home. */
+  departure_date: DateString
+  /** Which rules file, e.g. `jp`. */
+  rules: string
 }
 
 /** The 202 body when an AI's write is held for its owner to confirm. */
