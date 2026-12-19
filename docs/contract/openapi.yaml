@@ -106,6 +106,7 @@ paths:
               required: true
               schema: {type: string, minLength: 1, maxLength: 4096}
               example: tp_login=example; Path=/auth/callback; Max-Age=600; HttpOnly; Secure; SameSite=Lax
+        '403': {$ref: '#/components/responses/WebOnly'}
         '404': {$ref: '#/components/responses/NotFound'}
         '429': {$ref: '#/components/responses/RateLimited'}
         '500': {$ref: '#/components/responses/Internal'}
@@ -167,6 +168,7 @@ paths:
               schema: {type: string, minLength: 1, maxLength: 4096}
               example: tp_login=; Path=/auth/callback; Max-Age=0; HttpOnly; Secure; SameSite=Lax
         '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/WebOnly'}
         '404': {$ref: '#/components/responses/NotFound'}
         '429': {$ref: '#/components/responses/RateLimited'}
         '500': {$ref: '#/components/responses/Internal'}
@@ -213,6 +215,7 @@ paths:
         '204': {$ref: '#/components/responses/LoggedIn'}
         '400': {$ref: '#/components/responses/InvalidRequest'}
         '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/WebOnly'}
         '404': {$ref: '#/components/responses/NotFound'}
         '413': {$ref: '#/components/responses/TooLarge'}
         '422':

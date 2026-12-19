@@ -70,6 +70,11 @@ func (c consent) submit(ctx context.Context, method, uri string, body url.Values
 	if resp.StatusCode != 200 {
 		return "", fmt.Errorf("consent status %d", resp.StatusCode)
 	}
+	cookies := resp.Cookies()
+	if len(cookies) != 1 || cookies[0].Name != session.Cookie || cookies[0].Value != c.owner.token || !cookies[0].HttpOnly ||
+		!cookies[0].Secure || cookies[0].SameSite != http.SameSiteLaxMode || cookies[0].Path != "/" || cookies[0].MaxAge != 30*24*3600 {
+		return "", errors.New("consent did not renew the browser session")
+	}
 	b, err := io.ReadAll(io.LimitReader(resp.Body, 256<<10))
 	return string(b), err
 }

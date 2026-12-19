@@ -48,9 +48,6 @@ func New(e *changes.Engine, sessions session.Reader, cfg config.Config) API {
 	history.Register(e)
 	grant := &oauth.Server{Store: sessions, Engine: e, PublicURL: cfg.PublicURL, Development: cfg.AuthMode == "dev",
 		Session: func(r *http.Request) (core.Actor, string, error) {
-			if len(r.Header.Values("Authorization")) != 0 {
-				return core.Actor{}, "", &core.Error{Code: core.HumanOnly}
-			}
 			p, err := sessions.Resolve(r)
 			if err == nil && p.Actor.Via == core.Web {
 				renewSession(r)

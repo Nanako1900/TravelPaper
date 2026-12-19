@@ -143,6 +143,7 @@ func TestMCPHumanOnlyCallsFailInProtocolAndREST(t *testing.T) {
 	snap := v.book + "/" + textField(t, saved.body, "id")
 	for _, q := range []identityRequest{
 		{"getMe", "", "", ""}, {"listAttention", "", "", ""},
+		{"devLogin", "", `{"name":"团团"}`, ""}, {"logout", "", "", ""},
 		{"getInvite", v.book, "", ""}, {"setInvite", v.book, `{"enabled":false}`, ""},
 		{"setFinalSnapshot", snap, "", ""}, {"restoreSnapshot", snap, "", ""},
 		{"requestBookDeletion", v.book, "", `"1"`}, {"requestMemberRemoval", v.book + "/" + v.member, "", `"1"`},
