@@ -1,4 +1,4 @@
-import { useId } from 'react'
+import { useEffect, useId, useRef } from 'react'
 import type { Book, Member } from '@/api/types'
 import { Button, buttonClass } from '@/components/ui'
 import { copy } from '@/copy'
@@ -20,9 +20,26 @@ export function OnTheRoadActions({ book, members }: { book: Book; members: Membe
   const { capture, uploads } = useInboxCapture(book.id)
   const camId = useId()
   const readOnly = book.archived
+  // The undo toast sits where these buttons are: keep it above them (and above any upload rows) while they show.
+  const box = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    const root = document.documentElement
+    const el = box.current
+    const lift = () => root.style.setProperty('--toast-lift', `${(el?.offsetHeight ?? 48) + 4}px`)
+    lift()
+    const observer = typeof ResizeObserver === 'undefined' || !el ? null : new ResizeObserver(lift)
+    if (el) observer?.observe(el)
+    return () => {
+      observer?.disconnect()
+      root.style.removeProperty('--toast-lift')
+    }
+  }, [])
   return (
     <>
-      <div className="pointer-events-none fixed inset-x-0 bottom-[calc(76px+env(safe-area-inset-bottom))] z-40 mx-auto flex w-full max-w-content flex-col items-end gap-2 px-page">
+      <div
+        ref={box}
+        className="pointer-events-none fixed inset-x-0 bottom-[calc(76px+env(safe-area-inset-bottom))] z-40 mx-auto flex w-full max-w-content flex-col items-end gap-2 px-page"
+      >
         {uploads.entries.length > 0 && (
           <div className="pointer-events-auto w-full max-w-[22rem] rounded-card border border-line bg-ground p-2">
             <UploadList uploads={uploads} />
