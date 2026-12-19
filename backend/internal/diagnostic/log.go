@@ -18,8 +18,8 @@ import (
 
 // New creates the process logger. Error strings, request targets and user
 // content must never be logged. Redaction here is a last line of defense.
-func New(w io.Writer, level slog.Level, dsn, sessionSecret string) *slog.Logger {
-	secrets := []string{dsn, sessionSecret}
+func New(w io.Writer, level slog.Level, dsn, sessionSecret string, extra ...string) *slog.Logger {
+	secrets := append([]string{dsn, sessionSecret}, extra...)
 	if u, err := url.Parse(dsn); err == nil {
 		if password, ok := u.User.Password(); ok {
 			secrets = append(secrets, password)
