@@ -45,11 +45,7 @@ const bookPath = "/api/v1/books/{book_id}"
 func (a API) Register(r *server.Routes) {
 	a.identityRoutes(r)
 	r.Handle("PATCH", bookPath+"/members/{member_id}", a.write("patchMember", "member_id", matchRequired, requiredObject))
-	for _, op := range []struct{ suffix, name string }{
-		{"revert", "revertChangeSet"}, {"confirm", "confirmChangeSet"}, {"discard", "discardChangeSet"},
-	} {
-		r.Handle("POST", bookPath+"/changes/{change_set_id}/"+op.suffix, a.write(op.name, "change_set_id", noMatch, optionalObject))
-	}
+	a.historyRoutes(r)
 }
 
 func (a API) principal(req *http.Request) (session.Principal, error) {

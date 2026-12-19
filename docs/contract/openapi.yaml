@@ -1064,7 +1064,7 @@ paths:
       tags: [行程]
       operationId: createItem
       summary: 添加日程项
-      description: '新建时按起始时刻插入当天序列，无精确时刻的放在末尾。时间线最终由服务端 sort 决定。 每天至多 300 条，超过返回 422 day_item_limit。需要预订时同组创建待订项。插入、移动或删除造成不再相邻的路段同组移入回收站。'
+      description: '新建时按起始时刻插入当天序列，无精确时刻的放在末尾。时间线最终由服务端 sort 决定。 每天至多 300 条，超过返回 422 day_item_limit。需要预订时同组创建待订项。插入、移动或删除造成不再相邻的路段同组移入回收站。 时刻相同时按加入顺序排在已有同刻项之后。'
       security: [{Session: [], Csrf: []}, Bearer: []]
       parameters:
         - {$ref: '#/components/parameters/CsrfForSession'}
@@ -1469,7 +1469,7 @@ paths:
       tags: [预订]
       operationId: claimBooking
       summary: 认领预订项
-      description: '将本人设为负责人。若他人已先修改这条预订，返回 409 和最新预订项。'
+      description: '将本人设为负责人。若他人已先修改这条预订，返回 409 和最新预订项。 版本正确但已有其他负责人时返回 422 booking_already_claimed。'
       security: [{Session: [], Csrf: []}, Bearer: []]
       parameters:
         - {$ref: '#/components/parameters/CsrfForSession'}
@@ -1589,7 +1589,7 @@ paths:
       tags: [动态与回收站]
       operationId: listChanges
       summary: 列出改动组
-      description: '默认返回全部可见状态，按创建时间和标识倒序。status=held 只列待确认组。ops 展示前 20 条，op_count 为总数。'
+      description: '默认返回全部可见状态，按创建时间和标识倒序。status=held 只列待确认组。ops 展示前 20 条，op_count 为总数。 无效状态或不存在、不可见的游标返回 404。'
       security: [Session: [], Bearer: []]
       parameters:
         - {$ref: '#/components/parameters/ChangeStatus'}
@@ -1781,7 +1781,7 @@ paths:
       tags: [动态与回收站]
       operationId: listTrash
       summary: 列出回收站内容
-      description: '列出最近 30 天内删除且本人有权查看的内容。按删除时间和标识倒序。'
+      description: '列出最近 30 天内删除且本人有权查看的内容。按删除时间和标识倒序。 不存在或不可见的游标返回 404。'
       security: [Session: [], Bearer: []]
       parameters: [$ref: '#/components/parameters/Cursor', $ref: '#/components/parameters/Limit']
       responses:

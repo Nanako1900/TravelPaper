@@ -51,7 +51,13 @@ func Merge(old, patch core.Data) core.Data {
 // Text validates nonblank UTF-8 text using schema character counts.
 func Text(v any, limit int) bool {
 	s, ok := v.(string)
-	return ok && strings.TrimSpace(s) != "" && utf8.ValidString(s) && !strings.ContainsRune(s, 0) && utf8.RuneCountInString(s) <= limit
+	return ok && strings.TrimSpace(s) != "" && String(v, limit)
+}
+
+// String accepts 1..limit characters without imposing the nonblank constraint.
+func String(v any, limit int) bool {
+	s, ok := v.(string)
+	return ok && s != "" && utf8.ValidString(s) && !strings.ContainsRune(s, 0) && utf8.RuneCountInString(s) <= limit
 }
 
 // Integer accepts JSON integers only.

@@ -54,6 +54,9 @@ func TestMoneyRequiresBoundedNonNegativeIntegerAndCanonicalCurrency(t *testing.T
 }
 
 func TestTextCountsRunesAndLinksRejectEmbeddedCredentials(t *testing.T) {
+	if !String(" ", 1) || String("", 1) || String("  ", 1) || String(1, 1) {
+		t.Fatal("string length boundary")
+	}
 	if !Text("雾川", 2) || Text("雾川", 1) || Text(1, 2) || Text(" \t", 2) || Text("a\x00", 2) || Text("\xff", 1) {
 		t.Fatal("text boundary")
 	}

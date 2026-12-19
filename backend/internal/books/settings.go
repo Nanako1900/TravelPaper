@@ -25,8 +25,7 @@ func setting(key string) bool {
 // Keep calendar labels at UTC midnight for arithmetic. Only the conversion
 // from the current instant to a local date depends on the destination zone.
 type calendar struct {
-	first, last time.Time
-	zone        *time.Location
+	zone *time.Location
 }
 
 var zoneName = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9_+.-]*(/[A-Za-z0-9_+.-]+)*$`)
@@ -63,7 +62,7 @@ func validate(data core.Data) (calendar, error) {
 			return calendar{}, core.Invalid(key)
 		}
 	}
-	return calendar{first, last, loc}, nil
+	return calendar{zone: loc}, nil
 }
 
 func patch(v *changes.View, data, input core.Data) error {

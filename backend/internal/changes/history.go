@@ -58,6 +58,9 @@ func (ed *Editor) removeTrash(id string) {
 }
 
 func recoverTrash(ed *Editor, cmd Command) (Result, error) {
+	if len(cmd.Input) != 0 {
+		return Result{}, core.Invalid("body")
+	}
 	t, ok := ed.image.Trash[cmd.Target]
 	if !ok {
 		for _, r := range ed.image.Records {
