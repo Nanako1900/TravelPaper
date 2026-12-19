@@ -1,0 +1,81 @@
+/** 退税 (/b/:bookId/ledger/tax-refunds), product design §6.8. */
+export const taxRefunds = {
+  title: '退税',
+  intro: '标了退税的账都在这里，按护照分组。一笔一笔往前推。',
+  totals: {
+    label: '三个合计',
+    pending_customs: '待出境确认',
+    customs_confirmed: '等退款',
+    refunded: '已到账',
+  },
+  status: {
+    pending_customs: '待出境确认',
+    customs_confirmed: '海关已确认，等退款',
+    refunded: '已到账',
+    failed: '没退成',
+  } as Record<string, string>,
+  departure: {
+    heading: '出境前先办退税',
+    today: (date: string) => `今天 ${date} 回程。`,
+    tomorrow: (date: string) => `明天 ${date} 回程。`,
+    bring: (name: string, n: number) => `${name}带 ${n} 样去办`,
+    expect: '预计退 ',
+    reminder: '东西要带在身上，在托运行李之前办。办完逐条点"海关已确认"。',
+  },
+  group: {
+    heading: (name: string) => `${name}的护照`,
+    estimated: (amount: string) => `预计 ${amount}`,
+    refunded: (amount: string) => `已到账 ${amount}`,
+  },
+  row: {
+    noDescription: '没写说明',
+    bought: (store: string, date: string) => `${store} · ${date} 买的`,
+    taxIncluded: (amount: string, rate: string) => `含税 ${amount}（税率 ${rate}）`,
+    expect: (amount: string) => `预计退 ${amount}`,
+    got: (amount: string) => `到账 ${amount}`,
+    method: (m: string) => `退回方式：${m}`,
+    personal: '只算你自己的',
+    customs: '海关已确认',
+    received: '已到账',
+    failed: '没退成',
+    actionsFor: (title: string) => `「${title}」的退税`,
+  },
+  hints: {
+    below_threshold: (total: string, short: string, threshold: string) =>
+      `这家店这天不含税合计 ${total}，还差 ${short}。满 ${threshold} 才能退。`,
+    leave_by: (date: string) => `要在 ${date} 前出境。`,
+    consumable: '吃掉、用掉的不能退。',
+  },
+  received: {
+    title: '到账了多少',
+    field: (currency: string) => `实际到账金额（${currency}）`,
+    hint: '按到账的数填，有的店会扣手续费',
+    invalid: '写一个金额',
+    required: '写一下到账多少',
+    save: '已到账',
+  },
+  toast: {
+    customs_confirmed: '已标为海关已确认',
+    refunded: '已标为到账',
+    failed: '已标为没退成',
+  } as Record<string, string>,
+  anyway: '还是用我的',
+  theirs: (status: string) => `现在是"${status}"`,
+  empty: '还没有要退税的东西。记一笔时打开"退税"，就会出现在这里。',
+  rules: {
+    heading: '日本的退税规则',
+    checked: (date: string) => `核实于 ${date}。规则会变，以官方页面为准。`,
+    items: (threshold: string) => [
+      '日本从 2026 年 11 月 1 日起改成先付含税价、出境后退税。',
+      `同一家店同一天不含税满 ${threshold} 才能退。`,
+      '要在购买后 90 天内出境。',
+      '出境时东西要带在身上，在托运行李之前办手续。吃掉、用掉的不能退。',
+      '机场用退税机扫护照办理，也可以用 Visit Japan Web。',
+    ],
+    sources: '官方来源',
+    links: [
+      { label: '日本观光厅免税店网站', url: 'https://www.mlit.go.jp/kankocho/tax-free/page01_000001_00028.html' },
+      { label: '日本海关', url: 'https://www.customs.go.jp/kaigairyoko/taxrefund.htm' },
+    ],
+  },
+}
