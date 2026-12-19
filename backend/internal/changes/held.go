@@ -24,15 +24,23 @@ func decide(ed *Editor, c Command) (Result, error) {
 	var skipped []core.Data
 	if c.Name == "confirmChangeSet" {
 		j := ed.journal()
+		// A concurrent writer can reach the same version number that a
+		// skipped proposal would have produced. Do not adopt that writer's
+		// version as the basis for subsequent edits of this record.
+		blocked := make(map[core.Key]bool)
 		for _, op := range g.Pending {
 			if !j.Visible(op) {
 				return Result{}, &core.Error{Code: core.NotFound}
 			}
-			applied, err := ed.applyProposed(op)
-			if err != nil {
-				return Result{}, err
+			key := op.After.Key
+			if !blocked[key] {
+				applied, err := ed.applyProposed(op)
+				if err != nil {
+					return Result{}, err
+				}
+				blocked[key] = !applied
 			}
-			if !applied {
+			if blocked[key] {
 				skipped = append(skipped, outcome(op.ID, false))
 			}
 		}

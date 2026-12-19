@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"strings"
 	"time"
 
@@ -102,11 +103,9 @@ type Record struct {
 // Public returns only non-internal fields. Resource-specific projections
 // supply computed fields and enforce narrower field allowlists.
 func (r Record) Public() Data {
-	out := make(Data)
-	for k, v := range r.Data {
-		if !strings.HasPrefix(k, "_") {
-			out[k] = v
-		}
+	out := maps.Clone(r.Data)
+	if out == nil {
+		out = Data{}
 	}
 	if r.Kind == "day" {
 		out["date"] = r.ID
@@ -118,7 +117,7 @@ func (r Record) Public() Data {
 	}
 	out["version"] = r.Version
 	out["updated_by_member_id"] = r.By
-	return Clone(out)
+	return Object(PublicValue(out))
 }
 
 // User is the local account projection, independent of the login provider.
@@ -126,4 +125,30 @@ type User struct {
 	ID          string  `json:"id"`
 	DisplayName string  `json:"display_name"`
 	AvatarURL   *string `json:"avatar_url"`
+}
+
+// PublicValue removes storage-only keys from nested objects and arrays.
+func PublicValue(v any) any {
+	out := Clone(v)
+	stripInternal(out)
+	return out
+}
+
+// Values have been detached and normalized to JSON maps and slices. Removing
+// storage metadata here must never change the edit used by a later revert.
+func stripInternal(v any) {
+	switch obj := v.(type) {
+	case map[string]any:
+		for k, value := range obj {
+			if strings.HasPrefix(k, "_") {
+				delete(obj, k)
+			} else {
+				stripInternal(value)
+			}
+		}
+	case []any:
+		for _, value := range obj {
+			stripInternal(value)
+		}
+	}
 }

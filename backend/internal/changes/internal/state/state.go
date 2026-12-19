@@ -17,7 +17,10 @@ type Scope struct {
 	Write   bool
 	History bool
 	Now     time.Time
-	Replay  *Fingerprint
+	// Clock is sampled once after waiting for locks. Tests may instead
+	// supply a fixed Now to exercise a specific boundary.
+	Clock  func() time.Time
+	Replay *Fingerprint
 }
 
 // Fingerprint contains digests only. Lock the key before locking a book.
@@ -67,6 +70,7 @@ type Trash struct {
 
 // Image is discarded at transaction end, including on failure.
 type Image struct {
+	AsOf     time.Time
 	Records  map[core.Key]core.Record
 	Groups   map[string]*Group
 	Reversed map[string]string

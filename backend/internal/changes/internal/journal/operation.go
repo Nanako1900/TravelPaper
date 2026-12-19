@@ -3,7 +3,6 @@ package journal
 import (
 	"reflect"
 	"regexp"
-	"strings"
 
 	"github.com/Nanako1900/TravelPaper/backend/internal/changes/internal/state"
 	"github.com/Nanako1900/TravelPaper/backend/internal/core"
@@ -57,31 +56,10 @@ func publicFields(fields []core.Data) []core.Data {
 		if !fieldName.MatchString(name) {
 			continue
 		}
-		before, after := core.Clone(field["before"]), core.Clone(field["after"])
-		stripInternal(before)
-		stripInternal(after)
+		before, after := core.PublicValue(field["before"]), core.PublicValue(field["after"])
 		if !reflect.DeepEqual(before, after) {
 			out = append(out, core.Data{"name": name, "before": before, "after": after})
 		}
 	}
 	return out
-}
-
-// Values have been detached and normalized to JSON maps and slices. Removing
-// storage metadata here must never change the edit used by a later revert.
-func stripInternal(v any) {
-	switch obj := v.(type) {
-	case map[string]any:
-		for k, value := range obj {
-			if strings.HasPrefix(k, "_") {
-				delete(obj, k)
-			} else {
-				stripInternal(value)
-			}
-		}
-	case []any:
-		for _, value := range obj {
-			stripInternal(value)
-		}
-	}
 }

@@ -258,6 +258,11 @@ func TestAppendChecksGroupOwnerBookTransportAndStatus(t *testing.T) {
 	g.BookID = f.BookID
 	for _, s := range []string{"held", "discarded", "reverted", "partially_reverted"} {
 		g.Status = s
+		if s == "held" || s == "discarded" {
+			g.Pending = g.Ops
+		} else {
+			g.Pending = nil
+		}
 		_, err = f.Engine.Execute(t.Context(), req, c)
 		_ = expect(t, err, core.RuleViolation, "change_set_not_appendable")
 	}

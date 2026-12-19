@@ -35,10 +35,14 @@ func (r *repository) Run(ctx context.Context, scope state.Scope, fn func(*state.
 			return err
 		}
 	}
+	if scope.Clock != nil {
+		scope.Now = scope.Clock()
+	}
 	img, err := load(ctx, tx, scope)
 	if err != nil {
 		return err
 	}
+	img.AsOf = scope.Now
 	delta, err := fn(img)
 	if err != nil {
 		return diagnostic.At("storage", "evaluate changes", err)

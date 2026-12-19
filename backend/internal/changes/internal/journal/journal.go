@@ -40,6 +40,36 @@ func operations(g *state.Group) []state.Operation {
 	return g.Ops
 }
 
+// StatusOf hides private reversals as well as their content. In particular,
+// filtering a page by status must agree with the status on each visible row.
+func (v View) StatusOf(g *state.Group) string {
+	if g == nil || g.BookID != v.BookID {
+		return ""
+	}
+	src := operations(g)
+	visible, reversed := 0, 0
+	for _, op := range src {
+		if v.Visible(op) {
+			visible++
+			if v.Image.Reversed[op.ID] != "" {
+				reversed++
+			}
+		}
+	}
+	switch {
+	case visible == 0:
+		return ""
+	case visible == len(src) || g.Status == "held" || g.Status == "discarded":
+		return g.Status
+	case reversed == 0:
+		return "applied"
+	case reversed == visible:
+		return "reverted"
+	default:
+		return "partially_reverted"
+	}
+}
+
 // Detail returns every visible operation. Private and missing groups are
 // indistinguishable, including groups with no public operations left.
 func (v View) Detail(id string) (core.Data, error) {
@@ -64,10 +94,7 @@ func (v View) List(cursor string, limit int) (core.Data, error) {
 	}
 	var rows []row
 	for _, g := range v.Image.Groups {
-		if g.BookID != v.BookID || v.Status != "" && g.Status != v.Status {
-			continue
-		}
-		if slices.ContainsFunc(operations(g), v.Visible) {
+		if projected := v.StatusOf(g); projected != "" && (v.Status == "" || v.Status == projected) {
 			rows = append(rows, row{g.ID, g.CreatedAt})
 		}
 	}
@@ -106,7 +133,7 @@ func (v View) group(g *state.Group, preview bool) core.Data {
 	}
 	return core.Data{
 		"id": g.ID, "book_id": g.BookID, "created_at": g.CreatedAt.UTC(), "actor": actor,
-		"summary": summary, "status": g.Status, "pre_snapshot_id": nil, "op_count": count, "ops": ops,
+		"summary": summary, "status": v.StatusOf(g), "pre_snapshot_id": nil, "op_count": count, "ops": ops,
 	}
 }
 

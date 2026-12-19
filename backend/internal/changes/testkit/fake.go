@@ -54,8 +54,12 @@ func (f *Fixture) Seed(kind, id string, d core.Data) core.Record {
 func (f *Fixture) Run(ctx context.Context, scope state.Scope, fn func(*state.Image) (*state.Delta, error)) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	if scope.Clock != nil {
+		scope.Now = scope.Clock()
+	}
 	f.Last = scope
 	img := state.NewImage()
+	img.AsOf = scope.Now
 	for k, v := range f.Image.Records {
 		img.Records[k] = core.Clone(v)
 	}

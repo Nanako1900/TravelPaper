@@ -53,13 +53,13 @@ func (v *View) Render(r core.Record) core.Data {
 func (e *Engine) timeNow() time.Time { return e.now().UTC().Truncate(time.Microsecond) }
 
 func (e *Engine) view(actor core.Actor, scope state.Scope, policy Policy, img *state.Image) (*View, error) {
-	v := &View{Actor: actor, BookID: scope.BookID, Now: scope.Now, engine: e, image: img}
+	v := &View{Actor: actor, BookID: scope.BookID, Now: img.AsOf, engine: e, image: img}
 	book, exists := img.Records[core.Key{Kind: "book", ID: v.BookID}]
 	access := core.Access{BookID: v.BookID, Write: scope.Write, HumanOnly: policy.HumanOnly, Archived: book.Data.Bool("archived"), UndoArchive: policy.Unarchive, Deleted: book.DeletedAt != nil, AllowDeleted: policy.AllowDeleted, Create: policy.CreateBook || policy.Join}
 	if policy.CreateBook && exists {
 		return nil, core.Rule("already_exists")
 	}
-	if !policy.CreateBook && (!exists || !v.visible(book) || book.DeletedAt != nil && !scope.Now.Before(book.DeletedAt.Add(7*24*time.Hour))) {
+	if !policy.CreateBook && (!exists || !v.visible(book) || book.DeletedAt != nil && !v.Now.Before(book.DeletedAt.Add(7*24*time.Hour))) {
 		return nil, &core.Error{Code: core.NotFound}
 	}
 	if policy.Join && access.Deleted {
@@ -85,7 +85,7 @@ func (e *Engine) read(ctx context.Context, actor core.Actor, bookID string, hist
 	if err := checkRequest(actor, bookID); err != nil {
 		return err
 	}
-	scope := state.Scope{BookID: bookID, UserID: actor.UserID, Now: e.timeNow(), History: history}
+	scope := state.Scope{BookID: bookID, UserID: actor.UserID, Clock: e.timeNow, History: history}
 	err := e.db.Run(ctx, scope, func(img *state.Image) (*state.Delta, error) {
 		view, err := e.view(actor, scope, Policy{AllowDeleted: deleted}, img)
 		if err != nil {

@@ -52,7 +52,7 @@ func (e *Engine) run(ctx context.Context, req Request, cmd Command, b binding) (
 	if req.GroupID != "" && (b.policy.NoAppend || b.policy.CreateBook || b.policy.Join || !core.ValidID(req.GroupID)) {
 		return Result{}, core.Invalid("X-Change-Set")
 	}
-	scope := state.Scope{BookID: req.BookID, UserID: req.Actor.UserID, Now: e.timeNow(), History: req.GroupID != "" || b.policy.History, Write: true, Replay: fp}
+	scope := state.Scope{BookID: req.BookID, UserID: req.Actor.UserID, Clock: e.timeNow, History: req.GroupID != "" || b.policy.History, Write: true, Replay: fp}
 	if b.policy.CreateBook || b.policy.Join {
 		scope.UserID = ""
 	}
@@ -102,7 +102,7 @@ func (v *View) start(id string) (*Editor, error) {
 	}
 	if id != "" {
 		g = v.image.Groups[id]
-		if g == nil || g.BookID != v.BookID {
+		if v.journal().StatusOf(g) == "" {
 			return nil, &core.Error{Code: core.NotFound}
 		}
 		if g.UserID != a.UserID || g.MemberID != a.MemberID || g.Via != a.Via || g.ConnectionID != a.AIConnectionID {
