@@ -53,6 +53,7 @@ type Group struct {
 	Via                          core.Via
 	ConnectionID, ClientName     string
 	PreSnapshotID                string
+	Restored                     bool // derived from the linked auto_restore snapshot
 	Closed                       bool
 	Summary                      *string
 	Status                       string

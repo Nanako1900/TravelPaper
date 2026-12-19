@@ -79,6 +79,13 @@ func attentionFor(v *changes.View) ([]core.Data, error) {
 	if b.Data.Bool("archived") {
 		return rows, nil
 	}
+	final, restored, by := v.RecentHistory()
+	if final.ID != "" {
+		rows = append(rows, alert(v, "final_set", "snapshot", final.ID, final.Name, nil, final.MemberID))
+	}
+	if restored != "" {
+		rows = append(rows, alert(v, "restored", "change_set", restored, nil, nil, by))
+	}
 	rows = append(rows, ledgerAttention(v)...)
 	bookings := v.List("booking")
 	if len(bookings) == 0 {

@@ -22,6 +22,11 @@ func snapshotBaseline(t *testing.T, s *site, viewer browser, book string) object
 
 func snapshotUndo(t *testing.T, s *site, viewer browser, book string, saved reply, count int) {
 	t.Helper()
+	snapshotUndoWithPre(t, s, viewer, book, saved, count, nil)
+}
+
+func snapshotUndoWithPre(t *testing.T, s *site, viewer browser, book string, saved reply, count int, pre any) {
+	t.Helper()
 	id := saved.header.Get("X-Change-Set")
 	undo := s.call(t, viewer, "revertChangeSet", book+"/"+id, "", 200)
 	for _, result := range rowsOf(t, undo.body, "results", count) {
@@ -32,7 +37,8 @@ func snapshotUndo(t *testing.T, s *site, viewer browser, book string, saved repl
 	if inverse["id"] == id {
 		t.Fatal("undo must create a separate group")
 	}
-	wantFields(t, itineraryChange(t, s, viewer, book, saved), object{"status": "reverted"})
+	original := s.call(t, viewer, "getChangeSet", book+"/"+id, "", 200).body
+	wantFields(t, original, object{"status": "reverted", "book_id": book, "id": id, "summary": nil, "pre_snapshot_id": pre})
 }
 
 func TestSnapshotManualSaveCanBeReverted(t *testing.T) {

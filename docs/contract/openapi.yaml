@@ -253,7 +253,7 @@ paths:
       tags: [登录与我]
       operationId: listAttention
       summary: 列出跨旅书的个人提醒
-      description: '只展示本人在当前参与旅书中的提醒。近期日期在前，无日期的排在最后，同日按目标标识排序。页大小无效或游标不属于可见列表时返回 400。 预订提醒面向负责人或未分配时的全员。未归档书中，待订的 due_date 或已订的 free_cancel_until 位于当地今天到三天后（含）时列入。'
+      description: '只展示本人在当前参与旅书中的提醒。近期日期在前，无日期的排在最后，同日按目标标识排序。页大小无效或游标不属于可见列表时返回 400。预订提醒面向负责人或未分配时的全员。未归档书中，待订的 due_date 或已订的 free_cancel_until 位于当地今天到三天后（含）时列入。未归档书只提醒最近 7 天内其他同行人设立的当前定稿（final_set，指向 snapshot）和最近一次仍生效、本人可见的他人整版恢复（restored，指向 change_set）。'
       security: [Session: []]
       parameters: [$ref: '#/components/parameters/Cursor', $ref: '#/components/parameters/Limit']
       responses:
@@ -5756,7 +5756,7 @@ components:
           else: {properties: {name: {type: 'null'}}, additionalProperties: true}
         - if: {properties: {is_current_final: {const: true}}, additionalProperties: true}
           then: {properties: {kind: {const: final}}, additionalProperties: true}
-      description: '只读快照的元数据。自动快照没有名字。change_set_id 可关联 AI 改动组。is_current_final 和当前身份可见的差异数 diff_to_now 随查询计算。'
+      description: '只读快照的元数据。自动快照没有名字。change_set_id 可关联 AI 改动组或整版恢复组。is_current_final 和当前身份可见的差异数 diff_to_now 随查询计算。'
     SnapshotList:
       allOf:
         - type: object

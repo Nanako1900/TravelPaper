@@ -90,7 +90,7 @@ func readRecord(row pgx.Row, img *state.Image) error {
 
 const groupColumns = `g.id::text, g.book_id::text, g.user_id::text, g.member_id::text, g.via,
 	coalesce(g.ai_connection_id::text, ''), coalesce(g.client_name, ''), g.status,
-	g.created_at, g.updated_at, g.closed, coalesce(s.id::text, '')`
+	g.created_at, g.updated_at, g.closed, coalesce(s.id::text, ''), coalesce(s.kind='auto_restore', false)`
 
 const groupTables = ` FROM tp_change_sets g LEFT JOIN tp_snapshots s
 	ON s.book_id = g.book_id AND s.change_set_id = g.id`
@@ -100,7 +100,7 @@ const groupsSQL = `SELECT ` + groupColumns + `, g.summary, g.pending` + groupTab
 func scanGroup(row pgx.Row, g *state.Group, extra ...any) error {
 	fields := []any{&g.ID, &g.BookID, &g.UserID, &g.MemberID, &g.Via,
 		&g.ConnectionID, &g.ClientName, &g.Status, &g.CreatedAt, &g.UpdatedAt,
-		&g.Closed, &g.PreSnapshotID, &g.Summary}
+		&g.Closed, &g.PreSnapshotID, &g.Restored, &g.Summary}
 	if err := row.Scan(append(fields, extra...)...); err != nil {
 		return err
 	}

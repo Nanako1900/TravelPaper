@@ -119,9 +119,10 @@ func (ed *Editor) dailySnapshot() {
 
 func (ed *Editor) autoSnapshot(kind string) {
 	s := ed.saveImage(core.NewID(), kind, nil, ed.previous.Records)
-	if kind == "auto_ai" {
+	if kind == "auto_ai" || kind == "auto_restore" {
 		s.GroupID = ed.group.ID
 		ed.group.PreSnapshotID = s.ID
+		ed.group.Restored = kind == "auto_restore"
 	}
 }
 

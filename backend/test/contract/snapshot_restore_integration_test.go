@@ -37,7 +37,7 @@ func TestSnapshotDefaultRestorePreservesLedgerAndSavesExactBeforeImage(t *testin
 	wantRule(t, v.call(t, v.peer, "restoreSnapshot", path, `{"scopes":["ledger"]}`, 422, "Idempotency-Key", "restore"), "idempotency_key_reused")
 	versions := v.call(t, v.peer, "listSnapshots", v.book, "", 200).body
 	auto := rowsOf(t, versions, "items", 5)[0]
-	wantFields(t, auto, object{"kind": "auto_restore", "name": nil, "diff_to_now": 3})
+	wantFields(t, auto, object{"kind": "auto_restore", "name": nil, "diff_to_now": 3, "change_set_id": saved.body["change_set_id"]})
 	pre := textField(t, auto, "id")
 	wantSnapshotEqual(t, v.site, v.owner, v.book, pre, before)
 	wantProblem(t, v.call(t, v.owner, "getItem", v.book+"/"+textField(t, item.body, "id"), "", 404), "not_found", nil)
@@ -50,7 +50,7 @@ func TestSnapshotDefaultRestorePreservesLedgerAndSavesExactBeforeImage(t *testin
 	wantFields(t, entry, object{"kind": "add", "entity_id": expense.body["id"]})
 	wantSnapshotRestore(t, v.call(t, v.peer, "restoreSnapshot", path, `{}`, 200), 0)
 	wantFields(t, v.call(t, v.owner, "listSnapshots", v.book, "", 200).body, versions)
-	snapshotUndo(t, v.site, v.owner, v.book, saved, 3)
+	snapshotUndoWithPre(t, v.site, v.owner, v.book, saved, 3, pre)
 	wantSnapshotEqual(t, v.site, v.peer, v.book, pre, "")
 	wantFields(t, v.tool(t, "get_page", object{"book_id": v.book, "page_id": page["id"]}, ""), object{"body_md": "星原", "version": 3})
 }
