@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { useNavigate } from 'react-router'
-import { useBookings, useCreateBooking, type BookingWrite, type NewBooking } from '@/api/bookings'
+import { useBookings, useCreateBooking, type BookingWrite, type MarkBookedBody, type NewBooking } from '@/api/bookings'
 import { useBook } from '@/api/books'
 import type { Book, Booking, Member } from '@/api/types'
 import { routes } from '@/app/paths'
@@ -15,7 +15,9 @@ import { BookingsSkeleton } from './BookingsSkeleton'
 import { EditBookingSheet } from './EditBookingSheet'
 import { GROUP_ORDER, groupBookings, groupOf, type GroupKey } from './grouping'
 import { MarkBookedSheet } from './MarkBookedSheet'
-import { useBookingRowActions } from '@/features/bookings/useBookingRowActions'
+import { useBookingRowActions, type RunOptions } from '@/features/bookings/useBookingRowActions'
+import { fetchExpense } from '@/api/expenses'
+import { useExpenseSheet } from '@/features/ledger/sheet/useExpenseSheet'
 
 const t = copy.bookings
 
@@ -46,6 +48,7 @@ function BookingsView({ book, members, bookings }: { book: Book; members: Member
   const toast = useUndoToast()
   const actions = useBookingRowActions(book.id)
   const create = useCreateBooking(book.id)
+  const expenseSheet = useExpenseSheet(book, members)
   const [sheet, setSheet] = useState<Sheet>(null)
   const [pinned, setPinned] = useState<ReadonlyMap<string, GroupKey>>(new Map())
   const readOnly = book.archived
@@ -55,9 +58,25 @@ function BookingsView({ book, members, bookings }: { book: Book; members: Member
   const open = sheet && sheet.kind !== 'add' ? bookings.find((b) => b.id === sheet.id) : undefined
   const close = () => setSheet(null)
 
-  const write = (b: Booking, w: BookingWrite, fromSheet = false) => {
+  const write = (b: Booking, w: BookingWrite, fromSheet = false, more: RunOptions = {}) => {
     setPinned((m) => new Map(m).set(b.id, m.get(b.id) ?? groupOf(b, book.me)))
-    actions.run(b, w, fromSheet ? { onSettled: close } : {})
+    actions.run(b, w, fromSheet ? { ...more, onSettled: close } : more)
+  }
+
+  /** 记到账本 recorded an expense with the defaults; open it in the 记一笔 sheet to check how it is split. */
+  const markBooked = (b: Booking, body: MarkBookedBody) => {
+    const recorded: RunOptions = body.record_expense
+      ? {
+          message: copy.ledger.entry.recorded,
+          onSuccess: (saved) => {
+            if (saved?.expense_id)
+              fetchExpense(book.id, saved.expense_id)
+                .then((expense) => expenseSheet.open({ kind: 'edit', expense }))
+                .catch((err: unknown) => toast.show({ message: errorText(err) }))
+          },
+        }
+      : {}
+    write(b, { kind: 'mark-booked', body }, true, recorded)
   }
 
   const add = (input: NewBooking) =>
@@ -129,7 +148,7 @@ function BookingsView({ book, members, bookings }: { book: Book; members: Member
           booking={open}
           currencies={currencies}
           busy={actions.pendingId === open.id}
-          onSubmit={(body) => write(open, { kind: 'mark-booked', body }, true)}
+          onSubmit={(body) => markBooked(open, body)}
           onClose={close}
         />
       )}
@@ -144,6 +163,7 @@ function BookingsView({ book, members, bookings }: { book: Book; members: Member
           onClose={close}
         />
       )}
+      {expenseSheet.element}
     </div>
   )
 }

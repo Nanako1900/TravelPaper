@@ -23,6 +23,8 @@ export interface ItemEditorProps {
   date: string
   dayItems: Item[]
   dates: string[]
+  /** 记这一项的花费 (product design §6.1): opens the 记一笔 sheet with this item's title and people. */
+  onRecordExpense?: (item: Item) => void
 }
 
 function theirsText(theirs: Item): string {
@@ -44,7 +46,7 @@ const MINE_LABEL: Record<ItemConflict['kind'], string> = {
 
 /** The item editor (product design §5.8): in a bottom sheet on phones, in the right column on wide screens. */
 export function ItemEditor(props: ItemEditorProps) {
-  const { actions, me, members, readOnly, item, date, dayItems, dates } = props
+  const { actions, me, members, readOnly, item, date, dayItems, dates, onRecordExpense } = props
   const formId = useId()
   const active = members.filter((m) => m.status === 'active')
   const activeIds = active.map((m) => m.id)
@@ -80,6 +82,11 @@ export function ItemEditor(props: ItemEditorProps) {
           <ItemFormFields form={form} members={active} />
         </fieldset>
       </form>
+      {item && !readOnly && onRecordExpense && (
+        <Button variant="accent-outline" className="self-start" onClick={() => onRecordExpense(item)}>
+          {copy.ledger.entry.fromItem}
+        </Button>
+      )}
       {item && !readOnly && (
         <ItemMoveControls
           item={item}

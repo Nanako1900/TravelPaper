@@ -17,7 +17,13 @@ function checkAmount(v: { amount: string; currency: string }, ctx: z.RefinementC
     ctx.addIssue({ code: 'custom', path: ['amount'], message: f.amountInvalid(currencyDecimals(v.currency)) })
 }
 
-export const markSchema = z.object(paidFields).superRefine(checkAmount)
+export const markSchema = z
+  .object({ ...paidFields, record_expense: z.boolean() })
+  .superRefine(checkAmount)
+  .superRefine((v, ctx) => {
+    if (v.record_expense && !v.amount.trim())
+      ctx.addIssue({ code: 'custom', path: ['amount'], message: copy.ledger.entry.paidRequired })
+  })
 export type MarkValues = z.infer<typeof markSchema>
 
 export const addSchema = z.object({ title, due_date: z.string(), note })
@@ -47,6 +53,7 @@ export function markBody(v: MarkValues): MarkBookedBody {
   const paid = paidOf(v)
   if (paid) body.paid = paid
   if (v.confirmation_no.trim()) body.confirmation_no = v.confirmation_no.trim()
+  if (v.record_expense && paid) body.record_expense = true
   return body
 }
 

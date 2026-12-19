@@ -15,4 +15,14 @@ export const keys = {
   changeSet: (bookId: string, changeSetId: string) => ['book', bookId, 'changes', 'set', changeSetId] as const,
   trash: (bookId: string) => ['book', bookId, 'trash'] as const,
   inviteCover: (token: string) => ['invite', token] as const,
+  /** Milestone 2. Every ledger read starts with this, so one invalidation refreshes them all. */
+  ledger: (bookId: string) => ['book', bookId, 'ledger'] as const,
+  expenses: (bookId: string, filters: Record<string, string> = {}) =>
+    ['book', bookId, 'ledger', 'expenses', filters] as const,
+  expense: (bookId: string, id: string) => ['book', bookId, 'ledger', 'expense', id] as const,
+  balances: (bookId: string) => ['book', bookId, 'ledger', 'balances'] as const,
+  settlement: (bookId: string) => ['book', bookId, 'ledger', 'settlement'] as const,
+  rates: (bookId: string) => ['book', bookId, 'ledger', 'rates'] as const,
+  budget: (bookId: string) => ['book', bookId, 'ledger', 'budget'] as const,
+  taxRefunds: (bookId: string) => ['book', bookId, 'ledger', 'tax-refunds'] as const,
 }

@@ -25,6 +25,10 @@ export interface Conflict {
 export interface RunOptions {
   /** The write is finished with: it succeeded, or it came back as a conflict shown on the row. */
   onSettled?: () => void
+  /** After a success, with the booking as saved (e.g. to open the expense it recorded). */
+  onSuccess?: (booking: Booking | null) => void
+  /** Toast text instead of the default for this kind of write. */
+  message?: string
 }
 
 const t = copy.bookings.toast
@@ -62,9 +66,10 @@ export function useBookingRowActions(bookId: string) {
     mutation.mutate(
       { booking, write },
       {
-        onSuccess: ({ changeSetId }) => {
-          toast.show({ message: t[write.kind], onUndo: undo(changeSetId) })
+        onSuccess: ({ booking: saved, changeSetId }) => {
+          toast.show({ message: opts.message ?? t[write.kind], onUndo: undo(changeSetId) })
           opts.onSettled?.()
+          opts.onSuccess?.(saved)
         },
         onError: (err) => {
           const current = isApiError(err) ? (err.details.current as Booking | undefined) : undefined
