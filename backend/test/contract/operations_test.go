@@ -50,6 +50,38 @@ func TestMilestoneOneOperations(t *testing.T) {
 	}
 }
 
+func TestHeldDecisionsRejectOpenGroups(t *testing.T) {
+	d := load(t)
+	for _, action := range []string{"confirm", "discard"} {
+		t.Run(action, func(t *testing.T) {
+			path := "/api/v1/books/{book_id}/changes/{change_set_id}/" + action
+			op := obj(t, obj(t, obj(t, d.root["paths"])[path])["post"])
+			r := obj(t, obj(t, op["responses"])["422"])
+			media := obj(t, obj(t, r["content"])["application/json"])
+			rules := map[string]bool{}
+			for _, example := range samples(t, media) {
+				p := obj(t, obj(t, example)["error"])
+				if p["code"] != "rule_violation" {
+					t.Fatalf("422 code = %v, want rule_violation", p["code"])
+				}
+				rule, ok := obj(t, p["details"])["rule"].(string)
+				if !ok {
+					t.Fatal("missing 422 rule name")
+				}
+				rules[rule] = true
+			}
+			for _, rule := range []string{"change_set_open", "not_held"} {
+				if !rules[rule] {
+					t.Errorf("missing 422 rule %s", rule)
+				}
+			}
+			if rules["held_target_changed"] != (action == "confirm") {
+				t.Error("only confirmation checks the held target versions")
+			}
+		})
+	}
+}
+
 func (d document) checkParameters(t *testing.T, op object, method, id string, refs map[string]string) {
 	t.Helper()
 	headers := map[string]object{}

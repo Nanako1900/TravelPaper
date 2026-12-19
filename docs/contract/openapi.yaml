@@ -14,8 +14,9 @@ info:
     PATCH 的两种媒体类型都按 JSON Merge Patch 处理。省略属性保留原值，null 只清空可空属性，数组整体替换，合并结果重新校验。
     列表使用 cursor 和 limit。下一页用原筛选条件和返回的 next_cursor 请求，null 表示结束。
 
-    每次业务写入都经过改动组。可追加的请求传 X-Change-Set 选择已有组。连续 10 分钟无写入、创建满 60 分钟、撤回、确认或丢弃都会封组。
+    每次业务写入都经过改动组。可追加的请求传 X-Change-Set 选择已有组。连续 10 分钟无写入、创建满 60 分钟、达到 10000 条或会话结束时封组，撤回已生效的组也会封组。
     越权追加返回 403，向已封组追加返回 422，规则名 change_set_closed。AI 写入需确认时返回 202 和 HeldResult，未改变业务实体。
+    202 表示整组需要确认。仅在封组后发布 held 明细，发布后不能再追加。确认或丢弃尚未封组的暂存改动返回 422 change_set_open。
     请求体上限为 1 MiB。所有响应带 X-Request-ID。未知路径返回 404 not_found，消息为 not found。方法不支持时返回 405 invalid_request，
     消息为 method not allowed，并带 Allow 头。这两类路由错误的 details 都是空对象。
 
@@ -2664,7 +2665,7 @@ paths:
       tags: [动态与回收站]
       operationId: listChanges
       summary: 列出改动组
-      description: '按创建时间和标识倒序。每组都含 ops，至多返回前 20 条。op_count 是组内操作总数，更多操作请读详情。'
+      description: '按创建时间和标识倒序。只展示已封组的 held 改动。每组都含 ops，至多返回前 20 条。op_count 是组内操作总数，更多操作请读详情。'
       security: [{ Session: [] }, { Bearer: [] }]
       parameters:
         - { $ref: '#/components/parameters/ChangeStatus' }
@@ -2786,7 +2787,7 @@ paths:
       tags: [动态与回收站]
       operationId: getChangeSet
       summary: 读取改动组的全部操作
-      description: '按记录顺序返回整组操作与字段变化，包括列表省略的第 21 条及后续操作。'
+      description: '按记录顺序返回整组操作与字段变化，包括列表省略的第 21 条及后续操作。暂存中的 AI 组封组前返回 404。确认前应读取完整明细。'
       security: [{ Session: [] }, { Bearer: [] }]
       responses:
         '200':
@@ -2927,7 +2928,7 @@ paths:
       tags: [动态与回收站]
       operationId: confirmChangeSet
       summary: 确认本人 AI 暂存的改动
-      description: '仅允许授权该连接的本人在网页上操作。其他同行人返回 403 forbidden，AI 返回 403 human_only。改动组没有版本。原子校验 held 状态和每项原版本，任何目标已变化时整组不生效，返回 422 held_target_changed。'
+      description: '仅允许授权该连接的本人在网页上操作。其他同行人返回 403 forbidden，AI 返回 403 human_only。改动组没有版本。只确认已封组、不可追加的 held 明细。原子校验组状态和每项原版本，任何目标已变化时整组不生效，返回 422 held_target_changed。'
       security: [{ Session: [], Csrf: [] }]
       parameters:
         - { $ref: '#/components/parameters/Csrf' }
@@ -2985,13 +2986,19 @@ paths:
         '409': { $ref: '#/components/responses/BookArchived' }
         '413': { $ref: '#/components/responses/TooLarge' }
         '422':
-          description: '目标不是等确认的改动组，或确认时记录的原版本已失效。'
+          description: '目标仍可追加、已不在等确认状态，或确认时原版本已失效。'
           headers:
             X-Request-ID: { $ref: '#/components/headers/RequestID' }
           content:
             application/json:
               schema: { $ref: '#/components/schemas/RuleViolationError' }
               examples:
+                stillOpen:
+                  value:
+                    error:
+                      code: rule_violation
+                      message: rule violation
+                      details: { rule: change_set_open }
                 notHeld:
                   value:
                     error:
@@ -3019,7 +3026,7 @@ paths:
       tags: [动态与回收站]
       operationId: discardChangeSet
       summary: 丢弃本人 AI 暂存的改动
-      description: '仅允许授权该连接的本人在网页上操作。其他同行人返回 403 forbidden，AI 返回 403 human_only。改动组没有版本。原子校验 held 状态并封组。实体保持不变。'
+      description: '仅允许授权该连接的本人在网页上操作。其他同行人返回 403 forbidden，AI 返回 403 human_only。改动组没有版本。仅丢弃已封组、不可追加的 held 明细，实体保持不变。'
       security: [{ Session: [], Csrf: [] }]
       parameters:
         - { $ref: '#/components/parameters/Csrf' }
@@ -3077,13 +3084,19 @@ paths:
         '409': { $ref: '#/components/responses/BookArchived' }
         '413': { $ref: '#/components/responses/TooLarge' }
         '422':
-          description: '目标不是等确认的改动组。'
+          description: '目标仍可追加或已不在等确认状态。'
           headers:
             X-Request-ID: { $ref: '#/components/headers/RequestID' }
           content:
             application/json:
               schema: { $ref: '#/components/schemas/RuleViolationError' }
               examples:
+                stillOpen:
+                  value:
+                    error:
+                      code: rule_violation
+                      message: rule violation
+                      details: { rule: change_set_open }
                 notHeld:
                   value:
                     error:
