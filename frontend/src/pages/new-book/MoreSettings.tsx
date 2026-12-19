@@ -1,6 +1,6 @@
 import { useWatch, type UseFormReturn } from 'react-hook-form'
+import { Field, inputClass } from '@/components/ui'
 import { copy } from '@/copy'
-import { Field, inputClass } from './Field'
 import { CURRENCIES, currencyLabel, TIMEZONES, type NewBookValues } from './formSchema'
 
 const t = copy.newBook.form

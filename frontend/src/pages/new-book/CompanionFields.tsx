@@ -1,7 +1,6 @@
 import { useFieldArray, useWatch, type UseFormReturn } from 'react-hook-form'
-import { Button, CloseIcon, SectionHeading } from '@/components/ui'
+import { Button, CloseIcon, Field, inputClass, SectionHeading } from '@/components/ui'
 import { copy } from '@/copy'
-import { Field, inputClass } from './Field'
 import { MAX_COMPANIONS, type NewBookValues } from './formSchema'
 
 const t = copy.newBook.form

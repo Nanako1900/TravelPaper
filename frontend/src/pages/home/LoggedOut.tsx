@@ -1,7 +1,7 @@
 import { loginUrl } from '@/api/me'
 import { buttonClass } from '@/components/ui'
 import { copy } from '@/copy'
-import { DevLoginForm } from './DevLoginForm'
+import { DevLoginForm } from '@/features/auth/DevLoginForm'
 
 const t = copy.home.loggedOut
 

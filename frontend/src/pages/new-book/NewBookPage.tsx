@@ -4,7 +4,7 @@ import type { Book } from '@/api/types'
 import { routes } from '@/app/paths'
 import { buttonClass, ErrorState, LoadingRegion, PageHeader, Skeleton } from '@/components/ui'
 import { copy } from '@/copy'
-import { DevLoginForm } from '@/pages/home/DevLoginForm'
+import { DevLoginForm } from '@/features/auth/DevLoginForm'
 import { NewBookForm } from './NewBookForm'
 import { NextSteps } from './NextSteps'
 

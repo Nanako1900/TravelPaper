@@ -3,7 +3,7 @@ import { useId } from 'react'
 import { useForm } from 'react-hook-form'
 import { z } from 'zod'
 import { useDevLogin } from '@/api/me'
-import { Button, Card } from '@/components/ui'
+import { Button, Card, inputClass } from '@/components/ui'
 import { copy } from '@/copy'
 import { errorText } from '@/lib/errors'
 
@@ -15,7 +15,7 @@ const schema = z.object({
 })
 type Values = z.infer<typeof schema>
 
-/** POST /auth/dev-login. Only rendered when import.meta.env.DEV. */
+/** POST /auth/dev-login. Only rendered when import.meta.env.DEV (我的旅书, 邀请, 开一本). */
 export function DevLoginForm() {
   const inputId = useId()
   const errorId = useId()
@@ -41,7 +41,7 @@ export function DevLoginForm() {
           autoComplete="off"
           aria-invalid={Boolean(fieldError)}
           aria-describedby={message ? errorId : undefined}
-          className="min-h-target rounded-control border border-line-strong bg-surface px-3 text-body"
+          className={inputClass}
           {...register('name')}
         />
         {message && (

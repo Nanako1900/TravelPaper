@@ -7,11 +7,9 @@ import { useRevertChangeSet } from '@/api/changes'
 import { putDayInCache, usePatchDay, type DayPatch } from '@/api/days'
 import { isApiError } from '@/api/errors'
 import type { DaySummary, Member } from '@/api/types'
-import { BottomSheet, Button, ConflictNotice, useUndoToast } from '@/components/ui'
+import { BottomSheet, Button, ConflictNotice, Field, inputClass, useUndoToast } from '@/components/ui'
 import { copy } from '@/copy'
 import { errorText, isConflict } from '@/lib/errors'
-import { Field } from './formParts'
-import { inputClass } from './formStyles'
 import { revertMessage } from '@/features/changes/revertMessage'
 
 const t = copy.itinerary.dayEditor
@@ -100,28 +98,10 @@ export function DayEditor({ bookId, day, me, members, open, onClose }: Props) {
           />
         )}
         <Field label={t.city} hint={t.cityHint} error={err.city?.message}>
-          {(f) => (
-            <input
-              id={f.id}
-              autoComplete="off"
-              aria-invalid={f.invalid}
-              aria-describedby={f.describedBy}
-              className={inputClass}
-              {...form.register('city')}
-            />
-          )}
+          {(f) => <input {...f} autoComplete="off" className={inputClass} {...form.register('city')} />}
         </Field>
         <Field label={t.dayTitle} hint={t.dayTitleHint} error={err.title?.message}>
-          {(f) => (
-            <input
-              id={f.id}
-              autoComplete="off"
-              aria-invalid={f.invalid}
-              aria-describedby={f.describedBy}
-              className={inputClass}
-              {...form.register('title')}
-            />
-          )}
+          {(f) => <input {...f} autoComplete="off" className={inputClass} {...form.register('title')} />}
         </Field>
       </form>
     </BottomSheet>

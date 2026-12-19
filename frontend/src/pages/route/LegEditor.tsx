@@ -2,10 +2,8 @@ import { zodResolver } from '@hookform/resolvers/zod'
 import { useId } from 'react'
 import { useForm, useWatch } from 'react-hook-form'
 import type { Leg, Member } from '@/api/types'
-import { Button, ConflictNotice } from '@/components/ui'
+import { Button, Choice, ConflictNotice, Field, FieldGroup, inputClass, textareaClass } from '@/components/ui'
 import { copy } from '@/copy'
-import { Choice, Field, Group } from '@/pages/itinerary/formParts'
-import { inputClass, textareaClass } from '@/pages/itinerary/formStyles'
 import { LEG_MODES, legSchema, toLegUpsert, toLegValues, type LegFormValues } from './legForm'
 import type { Gap } from './routeSequence'
 import type { LegActions } from './useLegActions'
@@ -62,7 +60,7 @@ export function LegEditor({ actions, gap, date, currency, me, members }: Props) 
       <form id={formId} noValidate className="flex flex-col gap-4" onSubmit={(e) => void submit(e)}>
         <Field label={t.mode}>
           {(f) => (
-            <select id={f.id} className={inputClass} {...register('mode')}>
+            <select {...f} className={inputClass} {...register('mode')}>
               {LEG_MODES.map((m) => (
                 <option key={m} value={m}>
                   {copy.ui.leg.modes[m]}
@@ -73,31 +71,13 @@ export function LegEditor({ actions, gap, date, currency, me, members }: Props) 
         </Field>
         <Field label={t.minutes} error={err.minutes?.message}>
           {(f) => (
-            <input
-              id={f.id}
-              inputMode="numeric"
-              autoComplete="off"
-              aria-invalid={f.invalid}
-              aria-describedby={f.describedBy}
-              className={inputClass}
-              {...register('minutes')}
-            />
+            <input {...f} inputMode="numeric" autoComplete="off" className={inputClass} {...register('minutes')} />
           )}
         </Field>
         <Field label={t.cost(cur)} error={err.cost?.message}>
-          {(f) => (
-            <input
-              id={f.id}
-              inputMode="decimal"
-              autoComplete="off"
-              aria-invalid={f.invalid}
-              aria-describedby={f.describedBy}
-              className={inputClass}
-              {...register('cost')}
-            />
-          )}
+          {(f) => <input {...f} inputMode="decimal" autoComplete="off" className={inputClass} {...register('cost')} />}
         </Field>
-        <Group legend={t.costScope}>
+        <FieldGroup legend={t.costScope}>
           <div className="flex gap-2">
             <Choice
               type="radio"
@@ -108,18 +88,9 @@ export function LegEditor({ actions, gap, date, currency, me, members }: Props) 
             />
             <Choice type="radio" value="total" checked={scope === 'total'} label={t.total} {...register('costScope')} />
           </div>
-        </Group>
+        </FieldGroup>
         <Field label={t.note} hint={t.noteHint} error={err.note?.message}>
-          {(f) => (
-            <textarea
-              id={f.id}
-              rows={2}
-              aria-invalid={f.invalid}
-              aria-describedby={f.describedBy}
-              className={textareaClass}
-              {...register('note')}
-            />
-          )}
+          {(f) => <textarea {...f} rows={2} className={textareaClass} {...register('note')} />}
         </Field>
       </form>
       <div className="flex gap-2">
