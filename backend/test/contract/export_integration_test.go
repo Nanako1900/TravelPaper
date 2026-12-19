@@ -230,8 +230,10 @@ func newExportTrip(t *testing.T, v *sdkVisit) exportTrip {
 	v.call(t, v.peer, "markTransferSent", v.book, ledgerTransfer(textField(t, member, "me"), v.member, 100), 201)
 	v.call(t, v.owner, "createPage", v.book, `{"title":"雾川","body_md":"**雾川**","pinned_date":"2026-12-02"}`, 201)
 	v.call(t, v.peer, "createPage", v.book, `{"title":"星原","body_md":"<b>星原</b>"}`, 201)
-	v.call(t, v.owner, "writeJournal", v.book+"/"+b5Day, `{"body_md":"阿树手记"}`, 200)
+	// Write in reverse member order. The ZIP must match GET /journal
+	// regardless of which author wrote first.
 	v.call(t, v.peer, "writeJournal", v.book+"/"+b5Day, `{"body_md":"小禾手记"}`, 200)
+	v.call(t, v.owner, "writeJournal", v.book+"/"+b5Day, `{"body_md":"阿树手记"}`, 200)
 	trip.removed = v.call(t, v.owner, "createPage", v.book, `{"title":"示例之旅","body_md":"雾川旧稿"}`, 201)
 	trip.snapshot = saveSnapshot(t, v.site, v.peer, v.book)
 	v.call(t, v.owner, "deletePage", v.book+"/"+textField(t, trip.removed.body, "id"), "", 204, "If-Match", `"1"`)

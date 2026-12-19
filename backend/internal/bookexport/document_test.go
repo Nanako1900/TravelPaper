@@ -20,6 +20,34 @@ func personal(t *testing.T, f *trip, r changes.Request, description string) chan
 		"amount": core.Data{"amount": 1300, "currency": "CNY"}, "split": core.Data{"mode": "personal", "parts": []any{}}}})
 }
 
+func TestArchiveJournalsUseDayThenMemberOrderInLiveAndSavedCopies(t *testing.T) {
+	f := example()
+	var ids []string
+	for _, day := range []string{last, first} {
+		for _, req := range []changes.Request{f.peer, f.Request()} {
+			entry := f.run(t, req, changes.Command{Name: "writeJournal", Target: day, Input: core.Data{"body_md": "雾川"}})
+			ids = append(ids, id(entry))
+		}
+	}
+	saved := f.snapshot(t)
+	doc := decode(t, f.export(t, f.Request())["book.json"])
+	var past core.Data
+	for _, snap := range rows(t, doc, "snapshots") {
+		if snap["id"] == saved {
+			past = core.Object(snap["data"])
+		}
+	}
+	for _, copyOfBook := range []core.Data{doc, past} {
+		js := rows(t, copyOfBook, "journals")
+		if len(js) != 4 {
+			t.Fatal("expected two authors on both days")
+		}
+		for i, row := range js {
+			same(t, row["id"], ids[3-i])
+		}
+	}
+}
+
 func TestArchiveCurrentDataSnapshotAndHistory(t *testing.T) {
 	f := example()
 	f.itinerary(t)

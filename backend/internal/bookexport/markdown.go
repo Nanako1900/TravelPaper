@@ -2,7 +2,6 @@ package bookexport
 
 import (
 	"bytes"
-	"cmp"
 	"slices"
 	"strconv"
 	"strings"
@@ -28,10 +27,10 @@ func Markdown(v *changes.View) ([]byte, error) {
 	var out bytes.Buffer
 	b := v.Book().Data
 	heading(&out, "# ", inline(b.String("title")))
-	authors, ranks := map[string]string{}, map[string]int{}
+	authors := map[string]string{}
 	var names []string
-	for i, r := range members.Ordered(v, false) {
-		authors[r.ID], ranks[r.ID] = inline(r.Data.String("name")), i
+	for _, r := range members.Ordered(v, false) {
+		authors[r.ID] = inline(r.Data.String("name"))
 		if r.Data.String("status") == "active" {
 			names = append(names, authors[r.ID])
 		}
@@ -44,9 +43,6 @@ func Markdown(v *changes.View) ([]byte, error) {
 		heading(&out, "## ", date, inline(day.String("title")), inline(day.String("city")))
 		timeline(&out, items[date], legs[date], authors)
 		writePages(&out, "### ", pages[date])
-		slices.SortStableFunc(journals[date], func(a, b core.Data) int {
-			return cmp.Compare(ranks[a.String("member_id")], ranks[b.String("member_id")])
-		})
 		for _, j := range journals[date] {
 			heading(&out, "### ", authors[j.String("member_id")])
 			body(&out, j.String("body_md"))

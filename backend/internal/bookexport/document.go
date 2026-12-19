@@ -132,7 +132,16 @@ func ordered(v *changes.View, kind string) []core.Record {
 	switch kind {
 	case "page":
 		slices.SortFunc(rows, schedule.Order)
-	case "item", "leg", "journal":
+	case "journal":
+		rank := make(map[string]int)
+		for i, m := range members.Ordered(v, false) {
+			rank[m.ID] = i
+		}
+		slices.SortFunc(rows, func(a, b core.Record) int {
+			return cmp.Or(cmp.Compare(a.Data.String("date"), b.Data.String("date")),
+				cmp.Compare(rank[a.Data.String("member_id")], rank[b.Data.String("member_id")]))
+		})
+	case "item", "leg":
 		slices.SortFunc(rows, func(a, b core.Record) int {
 			return cmp.Or(cmp.Compare(a.Data.String("date"), b.Data.String("date")), schedule.Order(a, b))
 		})
