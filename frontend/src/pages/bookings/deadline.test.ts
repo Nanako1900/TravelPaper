@@ -11,6 +11,7 @@ function booking(patch: Partial<Booking>): Booking {
     version: 1,
     created_at: '2026-12-01T00:00:00Z',
     updated_at: '2026-12-01T00:00:00Z',
+    updated_by_member_id: 'me',
     title: '山庄',
     item_id: null,
     assignee_member_id: null,

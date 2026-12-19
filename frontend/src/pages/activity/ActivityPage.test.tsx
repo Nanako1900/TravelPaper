@@ -31,6 +31,43 @@ describe('ActivityPage list', () => {
     expect(within(entry(MORNING)).getByText(/^你的 AI（Claude） · /)).toBeInTheDocument()
   })
 
+  it('phrases and expands from the ops the list carries, without loading each set', async () => {
+    const details: string[] = []
+    server.use(
+      http.get('*/api/v1/books/:bookId/changes/:csId', ({ params }) => {
+        details.push(String(params.csId))
+        return undefined
+      }),
+    )
+    const { user } = renderApp(path)
+    expect(await screen.findByText(/改了日程「竹林步道」的时间$/)).toBeInTheDocument()
+    await user.click(within(entry(DAY_THREE)).getByRole('button', { name: '展开每一处' }))
+    expect(await within(entry(DAY_THREE)).findByText('时间：10:30 → 10:00')).toBeInTheDocument()
+    expect(details).toEqual([])
+  })
+
+  it('loads the rest of a set only when the list cut its ops short', async () => {
+    const cs = db.changeSets.find((c) => c.id === SAMPLE_CHANGES.dayThreeAi)
+    const retime = db.ops.get(SAMPLE_CHANGES.dayThreeAi)?.[2]
+    if (!retime) throw new Error('fixture')
+    const many = Array.from({ length: 25 }, () => retime)
+    db.ops.set(SAMPLE_CHANGES.dayThreeAi, many)
+    if (cs) cs.op_count = many.length
+    const details: string[] = []
+    server.use(
+      http.get('*/api/v1/books/:bookId/changes/:csId', ({ params }) => {
+        details.push(String(params.csId))
+        return undefined
+      }),
+    )
+    const { user } = renderApp(path)
+    await screen.findByText(DAY_THREE)
+    expect(details).toEqual([])
+    await user.click(within(entry(DAY_THREE)).getByRole('button', { name: '展开每一处' }))
+    await waitFor(() => expect(within(entry(DAY_THREE)).getAllByText('~ 修改')).toHaveLength(25))
+    expect(details).toEqual([SAMPLE_CHANGES.dayThreeAi])
+  })
+
   it('lists newest first', async () => {
     renderApp(path)
     await screen.findByText(DAY_THREE)

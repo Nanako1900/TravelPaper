@@ -22,8 +22,7 @@ interface Props {
 }
 
 function byName(leg: Leg, me: string, members: Member[]): string | null {
-  const id = (leg as Leg & { updated_by_member_id?: string | null }).updated_by_member_id
-  if (!id) return null
+  const id = leg.updated_by_member_id
   return id === me ? copy.common.you : (members.find((m) => m.id === id)?.name ?? null)
 }
 

@@ -8,6 +8,7 @@ const member = (id: string, name: string): Member => ({
   version: 1,
   created_at: '',
   updated_at: '',
+  updated_by_member_id: id,
   name,
   claimed: true,
   status: 'active',
@@ -80,7 +81,7 @@ describe('phrasing a change without an AI sentence', () => {
   it('phrases one operation with its kind, title and changed fields', () => {
     expect(phraseOp(op({ fields: [{ name: 'time', before: null, after: null }] }))).toBe('改了日程「竹林步道」的时间')
     expect(phraseOp(op({ entity: 'booking', action: 'delete', title: '办电话卡' }))).toBe('删了预订「办电话卡」')
-    expect(phraseOp(op({ entity: 'leg', action: 'create', title: null as unknown as string }))).toBe('加了一条路段')
+    expect(phraseOp(op({ entity: 'leg', action: 'create', title: null }))).toBe('加了一条路段')
     expect(phraseOp(op({ action: 'move' }))).toBe('挪了日程「竹林步道」')
   })
 
@@ -100,6 +101,7 @@ describe('phrasing a change without an AI sentence', () => {
       status: 'applied' as const,
       op_count: 1,
       pre_snapshot_id: null,
+      ops: [],
     }
     expect(aiSummary(cs)).toBeNull()
     expect(aiSummary({ ...cs, actor: actor({ via: 'mcp' }), summary: '排好了第 3 天' })).toBe('排好了第 3 天')

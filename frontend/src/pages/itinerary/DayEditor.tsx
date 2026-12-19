@@ -4,15 +4,15 @@ import { useId, useState } from 'react'
 import { useForm } from 'react-hook-form'
 import { z } from 'zod'
 import { useRevertChangeSet } from '@/api/changes'
-import { putDayInCache, usePatchDay, type DayPatch, type VersionedDay } from '@/api/days'
+import { putDayInCache, usePatchDay, type DayPatch } from '@/api/days'
 import { isApiError } from '@/api/errors'
-import type { Member } from '@/api/types'
+import type { DaySummary, Member } from '@/api/types'
 import { BottomSheet, Button, ConflictNotice, useUndoToast } from '@/components/ui'
 import { copy } from '@/copy'
 import { errorText, isConflict } from '@/lib/errors'
 import { Field } from './formParts'
 import { inputClass } from './formStyles'
-import { revertMessage } from './revertOutcome'
+import { revertMessage } from '@/features/changes/revertMessage'
 
 const t = copy.itinerary.dayEditor
 
@@ -22,11 +22,11 @@ const schema = z.object({
 })
 type Values = z.infer<typeof schema>
 
-const toValues = (day: VersionedDay): Values => ({ city: day.city ?? '', title: day.title ?? '' })
+const toValues = (day: DaySummary): Values => ({ city: day.city ?? '', title: day.title ?? '' })
 
 interface Props {
   bookId: string
-  day: VersionedDay
+  day: DaySummary
   me: string
   members: Member[]
   open: boolean
@@ -40,10 +40,10 @@ export function DayEditor({ bookId, day, me, members, open, onClose }: Props) {
   const toast = useUndoToast()
   const patch = usePatchDay(bookId)
   const revert = useRevertChangeSet(bookId)
-  const [theirs, setTheirs] = useState<{ day: VersionedDay; patch: DayPatch } | null>(null)
+  const [theirs, setTheirs] = useState<{ day: DaySummary; patch: DayPatch } | null>(null)
   const form = useForm<Values>({ resolver: zodResolver(schema), values: toValues(day) })
 
-  const send = (base: VersionedDay, body: DayPatch) => {
+  const send = (base: DaySummary, body: DayPatch) => {
     setTheirs(null)
     patch.mutate(
       { day: base, patch: body },
@@ -62,7 +62,7 @@ export function DayEditor({ bookId, day, me, members, open, onClose }: Props) {
           })
         },
         onError: (err) => {
-          const current = isApiError(err) ? (err.details.current as VersionedDay | undefined) : undefined
+          const current = isApiError(err) ? (err.details.current as DaySummary | undefined) : undefined
           if (isConflict(err) && current) setTheirs({ day: current, patch: body })
           else toast.show({ message: errorText(err) })
         },

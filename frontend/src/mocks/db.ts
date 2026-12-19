@@ -4,12 +4,12 @@
  * real revert, soft delete into a trash, server-computed fields.
  */
 import type {
+  Actor,
   Book,
   BookListEntry,
   BookOverview,
   Booking,
   ChangeAction,
-  ChangeSet,
   DayCheck,
   DaySummary,
   Item,
@@ -19,17 +19,23 @@ import type {
   Snapshot,
 } from '@/api/types'
 import { daysBetween, dateRange, todayIn } from '@/lib/time'
+import { CHANGE_OP_SEEDS, type StoredChangeSet } from './fixtures/sampleChanges'
 import { buildSampleTrip, SAMPLE, TIMEZONE } from './fixtures/sampleTrip'
 import { newId, resetIds } from './ids'
 
 export type Collection = 'items' | 'legs' | 'bookings' | 'members' | 'books'
-type Entity = Item | Leg | Booking | Member | Book
+export type Entity = Item | Leg | Booking | Member | Book
 
-interface UndoEntry {
+/**
+ * One operation of a change set, as written: what it did and both sides.
+ * `before` null = it created the entity; `after` null = it deleted it.
+ */
+export interface OpRecord {
   collection: Collection
   id: string
-  /** null = the entity did not exist before (revert deletes it) */
+  action: ChangeAction
   before: Entity | null
+  after: Entity | null
 }
 
 interface DayMeta {
@@ -37,12 +43,16 @@ interface DayMeta {
   title: string | null
   drift: number
   photo_id: string | null
+  /** 0 until the day is first edited (data-model.md Day.version). */
+  version: number
+  updated_by_member_id: string | null
 }
 
-interface TrashEntry {
+export interface TrashRecord {
   entity: Collection
   value: Entity
   deleted_at: string
+  deleted_by_member_id: string | null
 }
 
 export interface MockDb {
@@ -55,10 +65,15 @@ export interface MockDb {
   bookings: Booking[]
   dayMeta: Map<string, DayMeta>
   checks: Record<string, DayCheck[]>
-  changeSets: ChangeSet[]
-  undo: Map<string, UndoEntry[]>
+  changeSets: StoredChangeSet[]
+  /** Change set id → its operations, for applied (and later reverted) sets. */
+  ops: Map<string, OpRecord[]>
+  /** Change set id → what a held set would do once confirmed. */
+  held: Map<string, OpRecord[]>
+  /** Change set id → indexes of its operations already reverted. */
+  revertedOps: Map<string, Set<number>>
   snapshots: Snapshot[]
-  trash: TrashEntry[]
+  trash: TrashRecord[]
   invite: Map<string, { enabled: boolean; token: string }>
   inboxCount: number
   /** Booking ids whose next claim races with another member (once). */
@@ -66,6 +81,40 @@ export interface MockDb {
 }
 
 const dayKey = (bookId: string, date: string) => `${bookId}:${date}`
+
+function find(db: MockDb, name: Collection, id: string): Entity | null {
+  return (db[name] as Entity[]).find((e) => e.id === id) ?? null
+}
+
+/**
+ * The fixture's change history (sampleChanges.ts), as operations. Applied
+ * seeds give the entity's earlier state; its later state is the next applied
+ * seed's earlier state, or the entity as seeded now. Held seeds give what the
+ * set would make of it.
+ */
+function installHistory(db: MockDb): void {
+  const when = (csId: string) => db.changeSets.find((c) => c.id === csId)?.created_at ?? ''
+  const seeds = [...CHANGE_OP_SEEDS].sort((a, b) => when(a.changeSetId).localeCompare(when(b.changeSetId)))
+  seeds.forEach((seed, i) => {
+    const current = find(db, seed.collection, seed.id)
+    if (!current) return
+    const patched = (patch: Record<string, unknown> | null | undefined) =>
+      patch === null || patch === undefined ? null : ({ ...current, ...patch } as Entity)
+    const target = seed.after !== undefined ? db.held : db.ops
+    let before: Entity | null = current
+    let after: Entity | null = patched(seed.after)
+    if (seed.after === undefined) {
+      const next = seeds
+        .slice(i + 1)
+        .find((s) => s.after === undefined && s.collection === seed.collection && s.id === seed.id)
+      before = patched(seed.before)
+      after = next ? patched(next.before) : current
+    }
+    const action: ChangeAction = !before ? 'create' : !after ? 'delete' : 'update'
+    const record: OpRecord = { collection: seed.collection, id: seed.id, action, before, after }
+    target.set(seed.changeSetId, [...(target.get(seed.changeSetId) ?? []), record])
+  })
+}
 
 function seed(now: Date): MockDb {
   const today = todayIn(TIMEZONE, now)
@@ -77,6 +126,7 @@ function seed(now: Date): MockDb {
     version: 3,
     created_at: created,
     updated_at: created,
+    updated_by_member_id: SAMPLE.members.me,
     title: '示例之旅',
     start_date: trip.startDate,
     end_date: trip.endDate,
@@ -90,9 +140,17 @@ function seed(now: Date): MockDb {
     me: SAMPLE.members.me,
   }
   const dayMeta = new Map<string, DayMeta>()
-  for (const d of trip.days)
-    dayMeta.set(dayKey(book.id, d.date), { city: d.city, title: d.title, drift: d.drift, photo_id: null })
-  return {
+  for (const d of trip.days) {
+    dayMeta.set(dayKey(book.id, d.date), {
+      city: d.city,
+      title: d.title,
+      drift: d.drift,
+      photo_id: null,
+      version: 0,
+      updated_by_member_id: null,
+    })
+  }
+  const db: MockDb = {
     loggedIn: true,
     user: { id: SAMPLE.userId, display_name: '阿树', avatar_url: null, csrf_token: SAMPLE.csrfToken },
     books: [book],
@@ -103,13 +161,17 @@ function seed(now: Date): MockDb {
     dayMeta,
     checks: trip.checks,
     changeSets: trip.changeSets,
-    undo: new Map(),
+    ops: new Map(),
+    held: new Map(),
+    revertedOps: new Map(),
     snapshots: trip.snapshots,
     trash: [],
     invite: new Map([[book.id, { enabled: true, token: SAMPLE.inviteToken }]]),
     inboxCount: 2,
     raceOnce: new Set([SAMPLE.raceBookingId]),
   }
+  installHistory(db)
+  return db
 }
 
 export let db: MockDb = seed(new Date())
@@ -132,18 +194,21 @@ function phaseOf(book: Book): Book['phase'] {
 function baselineOf(book: Book): Book['baseline'] {
   const final = db.snapshots.find((s) => s.book_id === book.id && s.is_current_final)
   if (!final) return null
-  const ai = db.changeSets
-    .filter(
-      (c) =>
-        c.book_id === book.id && c.created_at > final.created_at && c.actor.via === 'mcp' && c.status === 'applied',
-    )
-    .reduce((n, c) => n + c.op_count, 0)
+  const since = db.changeSets.filter(
+    (c) => c.book_id === book.id && c.created_at > final.created_at && c.status === 'applied',
+  )
+  const ai = since.filter((c) => c.actor.via === 'mcp').reduce((n, c) => n + c.op_count, 0)
+  const highlights = [...since]
+    .sort((a, b) => b.created_at.localeCompare(a.created_at))
+    .slice(0, 3)
+    .map((c) => ({ change_set_id: c.id, actor: c.actor, summary: c.summary, op_count: c.op_count }))
   return {
     snapshot_id: final.id,
     set_at: final.created_at,
     set_by_member_id: final.created_by_member_id,
     changes_since: final.diff_to_now,
     ai_changes_since: Math.min(ai, final.diff_to_now),
+    highlights,
   }
 }
 
@@ -182,19 +247,33 @@ export function daySummary(bookId: string, date: string): DaySummary {
   const stay = stayFor(bookId, date)
   return {
     date,
+    version: meta?.version ?? 0,
+    updated_by_member_id: meta?.updated_by_member_id ?? null,
     city: meta?.city ?? null,
     title: meta?.title ?? null,
     stay_item_id: stay?.id ?? null,
     stay_title: stay?.place?.name ?? stay?.title ?? null,
+    item_count: db.items.filter((i) => i.book_id === bookId && i.date === date).length,
     drift: meta?.drift ?? 0,
     photo_id: meta?.photo_id ?? null,
   }
 }
 
-export function setDayMeta(bookId: string, date: string, patch: Partial<DayMeta>): void {
+type DayFields = Pick<DayMeta, 'city' | 'title' | 'photo_id'>
+
+/** Edit a day's own fields as `by`: bumps its version. Returns the fields as they were. */
+export function writeDay(bookId: string, date: string, patch: Partial<DayFields>, by: string): DayFields {
   const key = dayKey(bookId, date)
-  const old = db.dayMeta.get(key) ?? { city: null, title: null, drift: 0, photo_id: null }
-  db.dayMeta.set(key, { ...old, ...patch })
+  const old = db.dayMeta.get(key) ?? {
+    city: null,
+    title: null,
+    drift: 0,
+    photo_id: null,
+    version: 0,
+    updated_by_member_id: null,
+  }
+  db.dayMeta.set(key, { ...old, ...patch, version: old.version + 1, updated_by_member_id: by })
+  return { city: old.city, title: old.title, photo_id: old.photo_id }
 }
 
 export function overview(book: Book): BookOverview {
@@ -217,7 +296,8 @@ export function collection<T extends Entity>(name: Collection): T[] {
   return db[name] as T[]
 }
 
-function replaceIn(name: Collection, next: Entity | null, id: string): void {
+/** Put `next` in place of entity `id` (null removes it). */
+export function put(name: Collection, id: string, next: Entity | null): void {
   const list = collection<Entity>(name)
   const i = list.findIndex((e) => e.id === id)
   if (next === null) {
@@ -226,27 +306,32 @@ function replaceIn(name: Collection, next: Entity | null, id: string): void {
   else list.push(next)
 }
 
-export interface WriteOp {
-  collection: Collection
-  id: string
-  action: ChangeAction
-  title: string
-  before: Entity | null
-  after: Entity | null
+export interface CommitOptions {
+  /** The AI's own sentence. Web saves and reverts have none (data-model.md ChangeSet.summary). */
+  summary?: string | null
+  /** The `X-Change-Set` request header: join that set of the same book. */
+  join?: string | null
+  /** Who did it; defaults to the viewer's member in the book. */
+  actor?: Actor
 }
 
-/**
- * Apply writes as one change set and return its id. When `joinChangeSet` names
- * an existing set of the same book (the `X-Change-Set` request header), the
- * writes join it.
- */
-export function commit(bookId: string, summary: string, ops: WriteOp[], joinChangeSet?: string | null): string {
-  for (const op of ops) replaceIn(op.collection, op.after, op.id)
-  const existing = joinChangeSet ? db.changeSets.find((c) => c.id === joinChangeSet && c.book_id === bookId) : undefined
-  const undo: UndoEntry[] = ops.map((op) => ({ collection: op.collection, id: op.id, before: op.before }))
+function webActor(bookId: string): Actor {
+  return {
+    member_id: findBook(bookId)?.me ?? SAMPLE.members.me,
+    via: 'web',
+    ai_connection_id: null,
+    client_name: null,
+  }
+}
+
+/** Apply writes as one change set (or join an existing one) and return its id. */
+export function commit(bookId: string, ops: OpRecord[], options: CommitOptions = {}): string {
+  for (const op of ops) put(op.collection, op.id, op.after)
+  const { join = null, summary = null, actor = webActor(bookId) } = options
+  const existing = join ? db.changeSets.find((c) => c.id === join && c.book_id === bookId) : undefined
   if (existing) {
     existing.op_count += ops.length
-    db.undo.set(existing.id, [...(db.undo.get(existing.id) ?? []), ...undo])
+    db.ops.set(existing.id, [...(db.ops.get(existing.id) ?? []), ...ops])
     return existing.id
   }
   const id = newId()
@@ -254,48 +339,32 @@ export function commit(bookId: string, summary: string, ops: WriteOp[], joinChan
     id,
     book_id: bookId,
     created_at: new Date().toISOString(),
-    actor: {
-      member_id: findBook(bookId)?.me ?? SAMPLE.members.me,
-      via: 'web',
-      ai_connection_id: null,
-      client_name: null,
-    },
+    actor,
     summary,
     status: 'applied',
     op_count: ops.length,
     pre_snapshot_id: null,
   })
-  db.undo.set(id, undo)
+  db.ops.set(id, ops)
   return id
 }
 
-/** Revert a change set as a new change set. Returns the new id, or null if nothing to revert. */
-export function revert(bookId: string, changeSetId: string): string | null {
-  const cs = db.changeSets.find((c) => c.id === changeSetId && c.book_id === bookId)
-  const entries = db.undo.get(changeSetId)
-  if (!cs || !entries) return null
-  const ops: WriteOp[] = [...entries].reverse().map((u) => {
-    const current = collection<Entity>(u.collection).find((e) => e.id === u.id) ?? null
-    const restored = u.before
-      ? { ...u.before, version: (current?.version ?? u.before.version) + 1, updated_at: new Date().toISOString() }
-      : null
-    return {
-      collection: u.collection,
-      id: u.id,
-      action: u.before ? 'update' : 'delete',
-      title: 'revert',
-      before: current,
-      after: restored as Entity | null,
-    }
-  })
-  cs.status = 'reverted'
-  return commit(bookId, 'revert', ops)
+/** A new version of `entity` with `patch`, written by `by`. */
+export function bumped<T extends Entity>(entity: T, patch: Partial<T>, by: string): T {
+  return {
+    ...entity,
+    ...patch,
+    version: entity.version + 1,
+    updated_at: new Date().toISOString(),
+    updated_by_member_id: by,
+  }
 }
 
-export function bumped<T extends Entity>(entity: T, patch: Partial<T>): T {
-  return { ...entity, ...patch, version: entity.version + 1, updated_at: new Date().toISOString() }
+/** Soft delete: keep the entity for 30 days with who deleted it. */
+export function moveToTrash(name: Collection, value: Entity, by: string | null): void {
+  db.trash.push({ entity: name, value, deleted_at: new Date().toISOString(), deleted_by_member_id: by })
 }
 
-export function moveToTrash(name: Collection, value: Entity): void {
-  db.trash.push({ entity: name, value, deleted_at: new Date().toISOString() })
+export function takeFromTrash(name: Collection, id: string): void {
+  db.trash = db.trash.filter((t) => !(t.entity === name && t.value.id === id))
 }

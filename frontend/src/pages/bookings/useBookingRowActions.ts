@@ -12,6 +12,7 @@ import { isApiError } from '@/api/errors'
 import type { Booking } from '@/api/types'
 import { useUndoToast } from '@/components/ui'
 import { copy } from '@/copy'
+import { revertMessage } from '@/features/changes/revertMessage'
 import { errorText, isConflict } from '@/lib/errors'
 
 export interface Conflict {
@@ -49,7 +50,7 @@ export function useBookingRowActions(bookId: string) {
     changeSetId
       ? () =>
           revert.mutate(changeSetId, {
-            onSuccess: () => toast.show({ message: t.undone }),
+            onSuccess: (res) => toast.show({ message: revertMessage(res) }),
             onError: (err) => toast.show({ message: errorText(err) }),
           })
       : undefined

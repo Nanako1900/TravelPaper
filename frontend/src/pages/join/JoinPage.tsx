@@ -1,4 +1,5 @@
-import { useInviteCover, type InviteCover } from '@/api/invites'
+import { useInviteCover } from '@/api/invites'
+import type { InviteCover } from '@/api/types'
 import { loginUrl, useMe } from '@/api/me'
 import { routes } from '@/app/paths'
 import { buttonClass, ButtonLink, ErrorState, LoadingRegion, Skeleton } from '@/components/ui'

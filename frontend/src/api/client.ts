@@ -124,7 +124,7 @@ export function request<T>(path: string, opts: RequestOptions = {}): Promise<Api
   return send<T>(path, opts, API_BASE)
 }
 
-/** Call `/auth{path}` — login lives outside `/api/v1` (ASSUMPTION, see README). */
+/** Call `/auth{path}` — login lives at the root, outside `/api/v1` (api.md 登录与我). */
 export function authRequest<T>(path: string, opts: RequestOptions = {}): Promise<ApiResponse<T>> {
   return send<T>(path, opts, '/auth')
 }

@@ -8,7 +8,7 @@ import { Button, ConflictNotice, Money, StatusTag, useUndoToast } from '@/compon
 import { copy } from '@/copy'
 import { errorText, isConflict } from '@/lib/errors'
 import { formatClock, formatMonthDay } from '@/lib/time'
-import { revertMessage } from '@/pages/itinerary/revertOutcome'
+import { revertMessage } from '@/features/changes/revertMessage'
 import { bookingSite } from './bookingSites'
 
 const t = copy.route.ticket

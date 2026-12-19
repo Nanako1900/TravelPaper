@@ -1,7 +1,7 @@
 import { HttpResponse, http } from 'msw'
 import type { Item, Leg } from '@/api/types'
 import { dateRange } from '@/lib/time'
-import { bumped, collection, commit, db, daySummary, moveToTrash, setDayMeta, type MockDb, type WriteOp } from '../db'
+import { bumped, collection, commit, db, daySummary, moveToTrash, writeDay, type MockDb, type OpRecord } from '../db'
 import { api, apiError, guardBook, guardSession, guardVersion, guardWrite, latency, readBody, written } from '../http'
 import { newId } from '../ids'
 
@@ -26,13 +26,12 @@ const LEG_FIELDS = ['mode', 'minutes', 'cost', 'cost_per_person', 'note', 'maps_
 
 const LEG_MODES = ['walk', 'subway', 'jr', 'shinkansen', 'bus', 'taxi', 'other']
 
-// --- Day versions and revertible day edits ----------------------------------
-// db.ts keeps day meta without a version and day edits outside the undo log.
-// The contract gives Day a `version` (0 until first edited) checked by
-// If-Match, and every write must be revertible. That state lives here, keyed
-// on the current db object so resetDb() starts it fresh.
+// --- Revertible day edits --------------------------------------------------
+// Days are not in db.ts's collections (they have no id), so a day edit is a
+// change set with no operations, and how to undo it is kept here, keyed on the
+// current db object so resetDb() starts it fresh.
 
-interface DayMetaSnapshot {
+interface DayFields {
   city: string | null
   title: string | null
   photo_id: string | null
@@ -41,50 +40,20 @@ interface DayMetaSnapshot {
 interface DayUndo {
   bookId: string
   date: string
-  before: DayMetaSnapshot
+  before: DayFields
   /** The day's version right after the edit; anything else means it changed since. */
   versionAfter: number
 }
 
-interface DayState {
-  versions: Map<string, number>
-  updatedBy: Map<string, string>
-  /** change set id → the day as it was before that edit */
-  undo: Map<string, DayUndo>
-}
+const dayUndos = new WeakMap<MockDb, Map<string, DayUndo>>()
 
-const dayStates = new WeakMap<MockDb, DayState>()
-
-function dayState(): DayState {
-  let s = dayStates.get(db)
-  if (!s) {
-    s = { versions: new Map(), updatedBy: new Map(), undo: new Map() }
-    dayStates.set(db, s)
+function dayUndo(): Map<string, DayUndo> {
+  let m = dayUndos.get(db)
+  if (!m) {
+    m = new Map()
+    dayUndos.set(db, m)
   }
-  return s
-}
-
-const dayKey = (bookId: string, date: string) => `${bookId}:${date}`
-
-/** The day as the contract returns it: the summary plus `version` and `updated_by_member_id`. */
-function dayView(bookId: string, date: string) {
-  const s = dayState()
-  const key = dayKey(bookId, date)
-  return {
-    ...daySummary(bookId, date),
-    version: s.versions.get(key) ?? 0,
-    updated_by_member_id: s.updatedBy.get(key) ?? null,
-  }
-}
-
-function writeDay(bookId: string, date: string, patch: Partial<DayMetaSnapshot>, by: string): DayMetaSnapshot {
-  const { city, title, photo_id } = daySummary(bookId, date)
-  setDayMeta(bookId, date, patch)
-  const s = dayState()
-  const key = dayKey(bookId, date)
-  s.versions.set(key, (s.versions.get(key) ?? 0) + 1)
-  s.updatedBy.set(key, by)
-  return { city, title, photo_id }
+  return m
 }
 
 function optionalText(v: unknown, max: number): string | null | undefined | false {
@@ -92,19 +61,6 @@ function optionalText(v: unknown, max: number): string | null | undefined | fals
   if (v === null) return null
   if (typeof v !== 'string' || v.trim().length > max) return false
   return v.trim() || null
-}
-
-// --- Change sets --------------------------------------------------------------
-// The server never writes sentences (AGENTS.md 红线 9): `summary` is null for
-// web writes and reverts. db.commit() takes a string, so new sets are created
-// with '' and then cleared; a set joined via X-Change-Set keeps its summary.
-
-function record(bookId: string, ops: WriteOp[], joinChangeSet?: string | null): string {
-  const id = commit(bookId, '', ops, joinChangeSet)
-  const cs = db.changeSets.find((c) => c.id === id)
-  // ASSUMPTION: ChangeSet.summary becomes `string | null` in the generated types.
-  if (cs && cs.summary === '') (cs as { summary: string | null }).summary = null
-  return id
 }
 
 // --- Sort keys ----------------------------------------------------------------
@@ -138,11 +94,6 @@ function placeNew(day: Item[], time: Item['time']): string {
   return sortBetween(day[at - 1]?.sort ?? '', day[at]?.sort ?? null)
 }
 
-/** Items carry `updated_by_member_id` (contract decision); the hand-written type does not have it yet. */
-function editedBy<T extends Item>(item: T, memberId: string): T {
-  return { ...item, updated_by_member_id: memberId } as T
-}
-
 function pick<T>(body: Record<string, unknown>, keys: string[]): Partial<T> {
   return Object.fromEntries(Object.entries(body).filter(([k]) => keys.includes(k))) as Partial<T>
 }
@@ -171,7 +122,7 @@ export const itineraryHandlers = [
     const date = String(params.date)
     if (!DATE.test(date) || date < r.book.start_date || date > r.book.end_date) return apiError('not_found')
     return HttpResponse.json({
-      day: dayView(r.book.id, date),
+      day: daySummary(r.book.id, date),
       items: itemsOn(r.book.id, date),
       legs: db.legs.filter((l) => l.book_id === r.book.id && l.date === date),
       checks: db.checks[date] ?? [],
@@ -185,19 +136,19 @@ export const itineraryHandlers = [
     if ('error' in r) return r.error
     const date = String(params.date)
     if (!DATE.test(date) || date < r.book.start_date || date > r.book.end_date) return apiError('not_found')
-    const conflict = guardVersion(request, dayView(r.book.id, date), true)
+    const conflict = guardVersion(request, daySummary(r.book.id, date), true)
     if (conflict) return conflict
     const body = await readBody(request)
     const city = optionalText(body.city, 40)
     const title = optionalText(body.title, 80)
     if (city === false || title === false) return apiError('invalid_request', { fields: ['city', 'title'] })
-    const patch: Partial<DayMetaSnapshot> = {}
+    const patch: Partial<DayFields> = {}
     if (city !== undefined) patch.city = city
     if (title !== undefined) patch.title = title
     const before = writeDay(r.book.id, date, patch, r.book.me)
-    const cs = record(r.book.id, [], request.headers.get('X-Change-Set'))
-    const after = dayView(r.book.id, date)
-    dayState().undo.set(cs, { bookId: r.book.id, date, before, versionAfter: after.version })
+    const cs = commit(r.book.id, [], { join: request.headers.get('X-Change-Set') })
+    const after = daySummary(r.book.id, date)
+    dayUndo().set(cs, { bookId: r.book.id, date, before, versionAfter: after.version })
     return written(after, cs)
   }),
 
@@ -205,26 +156,27 @@ export const itineraryHandlers = [
   // other change set falls through to changes.ts.
   http.post(api('/books/:bookId/changes/:csId/revert'), ({ params, request }) => {
     const csId = String(params.csId)
-    const entry = dayState().undo.get(csId)
+    const entry = dayUndo().get(csId)
     if (!entry || entry.bookId !== params.bookId) return undefined
     const blocked = guardWrite(request)
     if (blocked) return blocked
     const r = guardBook(entry.bookId, true)
     if ('error' in r) return r.error
     const op_id = `${csId}-0`
-    if (dayView(entry.bookId, entry.date).version !== entry.versionAfter) {
+    if (daySummary(entry.bookId, entry.date).version !== entry.versionAfter) {
       return HttpResponse.json({ change_set: null, results: [{ op_id, outcome: 'skipped', reason: 'changed_since' }] })
     }
     const original = db.changeSets.find((c) => c.id === csId)
     if (original) original.status = 'reverted'
-    dayState().undo.delete(csId)
+    dayUndo().delete(csId)
     const before = writeDay(entry.bookId, entry.date, entry.before, r.book.me)
-    const cs = record(entry.bookId, [])
-    const versionAfter = dayView(entry.bookId, entry.date).version
-    dayState().undo.set(cs, { bookId: entry.bookId, date: entry.date, before, versionAfter })
+    const cs = commit(entry.bookId, [])
+    const versionAfter = daySummary(entry.bookId, entry.date).version
+    dayUndo().set(cs, { bookId: entry.bookId, date: entry.date, before, versionAfter })
+    const created = db.changeSets.find((c) => c.id === cs)
     return written(
       {
-        change_set: db.changeSets.find((c) => c.id === cs) ?? null,
+        change_set: created ? { ...created, ops: [] } : null,
         results: [{ op_id, outcome: 'reverted', reason: null }],
       },
       cs,
@@ -248,6 +200,7 @@ export const itineraryHandlers = [
       version: 1,
       created_at: now,
       updated_at: now,
+      updated_by_member_id: r.book.me,
       date,
       sort: '',
       time: { kind: 'none' },
@@ -269,13 +222,10 @@ export const itineraryHandlers = [
       ...pick<Item>(body, ITEM_FIELDS),
     }
     item.sort = placeNew(itemsOn(r.book.id, date), item.time)
-    const created = editedBy(item, r.book.me)
-    const cs = record(
-      r.book.id,
-      [{ collection: 'items', id: item.id, action: 'create', title, before: null, after: created }],
-      request.headers.get('X-Change-Set'),
-    )
-    return written(created, cs, 201)
+    const cs = commit(r.book.id, [{ collection: 'items', id: item.id, action: 'create', before: null, after: item }], {
+      join: request.headers.get('X-Change-Set'),
+    })
+    return written(item, cs, 201)
   }),
 
   http.get(api('/books/:bookId/items/:itemId'), ({ params }) => {
@@ -297,12 +247,10 @@ export const itineraryHandlers = [
     const patch = pick<Item>(await readBody(request), ITEM_FIELDS)
     if ('title' in patch && (typeof patch.title !== 'string' || !patch.title.trim() || patch.title.length > 80))
       return apiError('invalid_request', { fields: ['title'] })
-    const next = editedBy(bumped(item, patch), r.book.me)
-    const cs = record(
-      r.book.id,
-      [{ collection: 'items', id: item.id, action: 'update', title: next.title, before: item, after: next }],
-      request.headers.get('X-Change-Set'),
-    )
+    const next = bumped(item, patch, r.book.me)
+    const cs = commit(r.book.id, [{ collection: 'items', id: item.id, action: 'update', before: item, after: next }], {
+      join: request.headers.get('X-Change-Set'),
+    })
     return written(next, cs)
   }),
 
@@ -315,12 +263,10 @@ export const itineraryHandlers = [
     if (!item) return apiError('not_found')
     const conflict = guardVersion(request, item, true)
     if (conflict) return conflict
-    moveToTrash('items', item)
-    const cs = record(
-      r.book.id,
-      [{ collection: 'items', id: item.id, action: 'delete', title: item.title, before: item, after: null }],
-      request.headers.get('X-Change-Set'),
-    )
+    moveToTrash('items', item, r.book.me)
+    const cs = commit(r.book.id, [{ collection: 'items', id: item.id, action: 'delete', before: item, after: null }], {
+      join: request.headers.get('X-Change-Set'),
+    })
     return new HttpResponse(null, { status: 204, headers: { 'X-Change-Set': cs } })
   }),
 
@@ -341,12 +287,10 @@ export const itineraryHandlers = [
     const at = afterId === null ? -1 : others.findIndex((i) => i.id === afterId)
     if (afterId !== null && at < 0) return apiError('invalid_request', { fields: ['after_item_id'] })
     const sort = sortBetween(others[at]?.sort ?? '', others[at + 1]?.sort ?? null)
-    const next = editedBy(bumped(item, { date, sort }), r.book.me)
-    const cs = record(
-      r.book.id,
-      [{ collection: 'items', id: item.id, action: 'move', title: item.title, before: item, after: next }],
-      request.headers.get('X-Change-Set'),
-    )
+    const next = bumped(item, { date, sort }, r.book.me)
+    const cs = commit(r.book.id, [{ collection: 'items', id: item.id, action: 'move', before: item, after: next }], {
+      join: request.headers.get('X-Change-Set'),
+    })
     return written(next, cs)
   }),
 
@@ -370,13 +314,14 @@ export const itineraryHandlers = [
     if (conflict) return conflict
     const now = new Date().toISOString()
     const next: Leg = existing
-      ? bumped(existing, pick<Leg>(body, LEG_FIELDS))
+      ? bumped(existing, pick<Leg>(body, LEG_FIELDS), r.book.me)
       : {
           id: newId(),
           book_id: r.book.id,
           version: 1,
           created_at: now,
           updated_at: now,
+          updated_by_member_id: r.book.me,
           date,
           from_item_id: from,
           to_item_id: to,
@@ -388,20 +333,14 @@ export const itineraryHandlers = [
           maps_url: null,
           ...pick<Leg>(body, LEG_FIELDS),
         }
-    const cs = record(
-      r.book.id,
-      [
-        {
-          collection: 'legs',
-          id: next.id,
-          action: existing ? 'update' : 'create',
-          title: 'leg',
-          before: existing ?? null,
-          after: next,
-        },
-      ],
-      request.headers.get('X-Change-Set'),
-    )
+    const op: OpRecord = {
+      collection: 'legs',
+      id: next.id,
+      action: existing ? 'update' : 'create',
+      before: existing ?? null,
+      after: next,
+    }
+    const cs = commit(r.book.id, [op], { join: request.headers.get('X-Change-Set') })
     return written(next, cs, existing ? 200 : 201)
   }),
 
@@ -412,12 +351,11 @@ export const itineraryHandlers = [
     if (!leg) return apiError('not_found')
     const conflict = guardVersion(request, leg, true)
     if (conflict) return conflict
-    const next = bumped(leg, pick<Leg>(await readBody(request), LEG_FIELDS))
-    const cs = record(
-      leg.book_id,
-      [{ collection: 'legs', id: leg.id, action: 'update', title: 'leg', before: leg, after: next }],
-      request.headers.get('X-Change-Set'),
-    )
+    const by = db.books.find((b) => b.id === leg.book_id)?.me ?? null
+    const next = bumped(leg, pick<Leg>(await readBody(request), LEG_FIELDS), by ?? leg.updated_by_member_id)
+    const cs = commit(leg.book_id, [{ collection: 'legs', id: leg.id, action: 'update', before: leg, after: next }], {
+      join: request.headers.get('X-Change-Set'),
+    })
     return written(next, cs)
   }),
 
@@ -428,12 +366,10 @@ export const itineraryHandlers = [
     if (!leg) return apiError('not_found')
     const conflict = guardVersion(request, leg, true)
     if (conflict) return conflict
-    moveToTrash('legs', leg)
-    const cs = record(
-      leg.book_id,
-      [{ collection: 'legs', id: leg.id, action: 'delete', title: 'leg', before: leg, after: null }],
-      request.headers.get('X-Change-Set'),
-    )
+    moveToTrash('legs', leg, db.books.find((b) => b.id === leg.book_id)?.me ?? null)
+    const cs = commit(leg.book_id, [{ collection: 'legs', id: leg.id, action: 'delete', before: leg, after: null }], {
+      join: request.headers.get('X-Change-Set'),
+    })
     return new HttpResponse(null, { status: 204, headers: { 'X-Change-Set': cs } })
   }),
 ]

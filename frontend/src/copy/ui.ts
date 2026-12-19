@@ -6,6 +6,8 @@ export const ui = {
     add: '+ 新增',
     remove: '− 删除',
     modify: '~ 修改',
+    move: '↕ 移动',
+    contextSeparator: ' · ',
     restore: '恢复',
     arrow: '→',
     colon: '：',

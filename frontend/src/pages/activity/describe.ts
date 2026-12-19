@@ -63,13 +63,16 @@ export function phraseOp(op: OpLike & Pick<ChangeOp, 'action' | 'fields'>): stri
   return head + t.phrase.fields(labels.slice(0, MAX_FIELDS).join(t.phrase.fieldSeparator))
 }
 
-/** A change set without an AI sentence, phrased from its operations. */
-export function phraseOps(ops: ChangeOp[]): string {
+/**
+ * A change set without an AI sentence, phrased from its operations. `total`
+ * is the set's `op_count` when `ops` is only the first few (the list's cap).
+ */
+export function phraseOps(ops: ChangeOp[], total: number = ops.length): string {
   const [first] = ops
-  if (ops.length === 1 && first) return phraseOp(first)
+  if (total === 1 && first) return phraseOp(first)
   const titled = [...new Set(ops.map((o) => o.title).filter((x): x is string => Boolean(x)))]
   const list = titled.slice(0, 2).map(t.phrase.quoted).join(t.phrase.listSeparator)
-  return t.phrase.many(ops.length, list, ops.length > Math.min(titled.length, 2))
+  return t.phrase.many(total, list, total > Math.min(titled.length, 2))
 }
 
 export function fieldLabel(name: string): string {

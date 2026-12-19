@@ -1,4 +1,3 @@
-import type { BookingWithAuthor } from '@/api/bookings'
 import type { Booking, DateString, Member } from '@/api/types'
 import { Button, ConflictNotice, StatusTag, type StatusTone } from '@/components/ui'
 import { copy } from '@/copy'
@@ -46,7 +45,7 @@ export function BookingListRow({
   onUseMine,
 }: BookingListRowProps) {
   const paid = paidLine(b, book)
-  const theirs = conflict?.theirs as BookingWithAuthor | undefined
+  const theirs = conflict?.theirs
   return (
     <li className="flex flex-col gap-2.5 border-b border-divider px-4 py-3.5 last:border-b-0">
       <div className="flex items-start gap-3">
