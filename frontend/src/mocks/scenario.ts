@@ -1,0 +1,24 @@
+/**
+ * Switches the mock backend into a state a page must handle.
+ *  - default     the 示例之旅, logged in
+ *  - logged-out  GET /me answers 401
+ *  - empty       logged in, no books
+ *  - error       GET /books and GET /books/{id} answer 500 `internal`
+ *  - slow        every answer waits 1.5 s (to look at skeletons)
+ *
+ * In the browser: localStorage.setItem('tp:mock-scenario', 'error'); reload.
+ * In tests: setScenario('error').
+ */
+export type Scenario = 'default' | 'logged-out' | 'empty' | 'error' | 'slow'
+
+export const SCENARIO_STORAGE_KEY = 'tp:mock-scenario'
+
+let current: Scenario = 'default'
+
+export function setScenario(s: Scenario): void {
+  current = s
+}
+
+export function scenario(): Scenario {
+  return current
+}

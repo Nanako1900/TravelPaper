@@ -1,0 +1,85 @@
+import { delay, HttpResponse } from 'msw'
+import type { ServerErrorCode } from '@/api/errors'
+import { db, findBook } from './db'
+import { SAMPLE } from './fixtures/sampleTrip'
+import { scenario } from './scenario'
+
+/** Every mocked path goes through these so handlers read like the contract. */
+export const api = (path: string) => `*/api/v1${path}`
+export const auth = (path: string) => `*/auth${path}`
+
+const STATUS: Record<ServerErrorCode, number> = {
+  invalid_request: 400,
+  unauthenticated: 401,
+  forbidden: 403,
+  human_only: 403,
+  not_found: 404,
+  version_conflict: 409,
+  needs_second_approval: 409,
+  book_archived: 409,
+  rule_violation: 422,
+  rate_limited: 429,
+  internal: 500,
+}
+
+/** The error envelope from api.md "错误". */
+export function apiError(code: ServerErrorCode, details: Record<string, unknown> = {}) {
+  return HttpResponse.json({ error: { code, message: code.replace(/_/g, ' '), details } }, { status: STATUS[code] })
+}
+
+export async function latency(): Promise<void> {
+  if (scenario() === 'slow') await delay(1500)
+}
+
+/** Returns an error response when the request may not proceed, else null. */
+export function guardSession(): Response | null {
+  if (scenario() === 'logged-out' || !db.loggedIn) return apiError('unauthenticated')
+  return null
+}
+
+export function guardWrite(request: Request): Response | null {
+  const session = guardSession()
+  if (session) return session
+  if (request.headers.get('X-TP-CSRF') !== SAMPLE.csrfToken) return apiError('forbidden')
+  return null
+}
+
+/** `If-Match: "3"` → 3; missing or malformed → null. */
+export function ifMatch(request: Request): number | null {
+  const raw = request.headers.get('If-Match')
+  const m = raw ? /^"?(\d+)"?$/.exec(raw.trim()) : null
+  return m ? Number(m[1]) : null
+}
+
+/** Version check for PATCH/DELETE (and the booking action POSTs). */
+export function guardVersion(request: Request, current: { version: number }, required: boolean): Response | null {
+  const v = ifMatch(request)
+  if (v === null) return required ? apiError('invalid_request', { fields: ['If-Match'] }) : null
+  if (v !== current.version) return apiError('version_conflict', { current })
+  return null
+}
+
+/** The book, or a 404 / archived response. Non-members get 404 too (api.md not_found). */
+export function guardBook(
+  bookId: string,
+  forWrite = false,
+): { book: NonNullable<ReturnType<typeof findBook>> } | { error: Response } {
+  if (scenario() === 'error') return { error: apiError('internal') }
+  const book = findBook(String(bookId))
+  if (!book) return { error: apiError('not_found') }
+  if (forWrite && book.archived) return { error: apiError('book_archived') }
+  return { book }
+}
+
+export function written<T>(body: T, changeSetId: string, status = 200) {
+  return HttpResponse.json(body as never, { status, headers: { 'X-Change-Set': changeSetId } })
+}
+
+export async function readBody(request: Request): Promise<Record<string, unknown>> {
+  try {
+    const body = (await request.json()) as unknown
+    return body && typeof body === 'object' ? (body as Record<string, unknown>) : {}
+  } catch {
+    return {}
+  }
+}
