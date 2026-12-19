@@ -118,15 +118,17 @@ AI 的写入被转为等确认时，返回 202，正文里有 `change_set_id` �
 
 | 方法 | 路径 | 作用 |
 |---|---|---|
-| GET POST | `/books/{book_id}/expenses` | 列表支持按日期、类别、同行人、日程项筛选 |
+| GET POST | `/books/{book_id}/expenses` | 列表新的在前，可以用 `date`、`category`、`member_id`（付了钱或者分摊到的人）、`item_id`、`tax_refund`（`any` 或某个状态）筛选。别人的个人花费不出现在列表里。新建时只有 `amount` 必填，其余的默认值：`date` 是目的地的今天，`payers` 是我，`split` 是所有人均分 |
 | GET PATCH DELETE | `/books/{book_id}/expenses/{expense_id}` | |
-| GET | `/books/{book_id}/balances` | 每个人的余额，加一句"下一笔建议谁付" |
-| GET | `/books/{book_id}/settlement` | 建议的转账，加已经标记的转账 |
-| POST | `/books/{book_id}/transfers` | 标为已转 |
-| POST | `/books/{book_id}/transfers/{transfer_id}/confirm` | 确认收到。只能收款人本人 |
-| GET PUT | `/books/{book_id}/rates` | |
-| GET | `/books/{book_id}/budget` | 预算和实际，按天、按类别、按人 |
-| GET | `/books/{book_id}/tax-refunds` | 退税清单，按人分组，三个合计 |
+| GET | `/books/{book_id}/balances` | `BalanceSummary`：每个人的余额、我的应收应付、下一笔建议谁付 |
+| GET | `/books/{book_id}/settlement` | `Settlement`：建议的转账，加已经标记的转账 |
+| POST | `/books/{book_id}/transfers` | 标为已转。请求体：`from_member_id`、`to_member_id`、`amount`。只能由付款人本人标。收款的是还没登录的名字时，直接成为 `confirmed` |
+| POST | `/books/{book_id}/transfers/{transfer_id}/confirm` | 确认收到，带 `If-Match`。只能收款人本人在网页上做：别人调用返回 403 `forbidden`，AI 调用返回 403 `human_only` |
+| DELETE | `/books/{book_id}/transfers/{transfer_id}` | 撤销一条还没被确认的"已转"，带 `If-Match`。只能付款人本人 |
+| GET | `/books/{book_id}/rates` | `RateTable` |
+| PUT | `/books/{book_id}/rates/{currency}` | 约定或修改一种货币的汇率。请求体：`rate`。已经有的要带 `If-Match`。改了之后全书重算 |
+| GET | `/books/{book_id}/budget` | `Budget`：预算和实际，按天、按类别、按人 |
+| GET | `/books/{book_id}/tax-refunds` | `TaxRefundOverview`：退税清单，按护照分组，三个合计。推进一笔的状态用 `PATCH` 那笔账的 `tax_refund` |
 | GET | `/books/{book_id}/expenses.csv` | |
 
 ### AI 连接与历史（里程碑 3）
