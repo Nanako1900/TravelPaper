@@ -3376,7 +3376,7 @@ paths:
       tags: [旅书与分享]
       operationId: exportBook
       summary: 导出 Markdown 或包含附件的数据包
-      description: '下载本人可见的 Markdown 或 ZIP。ZIP 流包含 book.json 和 attachments/<标识>-<安全文件名>。清单版本为 1，含导出时间、旅书、同行人、日期、日程、路段、预订、账本、汇率、转账、页面、手记、附件和可见快照。未识别的 format 返回 400。'
+      description: '下载当前成员可见的 Markdown 或 ZIP。format 缺失、重复或无效时返回 400。ZIP 依次写入 attachments/<附件标识>-<安全文件名>、book.json、history.json。文件名移除路径分隔符和控制字符，含标识与连字符最多 255 字节。文件读取失败时，中断已经开始的下载，解压前请检查 ZIP 完整性。'
       x-milestone: 5
       security: [Session: [], Bearer: []]
       parameters:
@@ -7510,12 +7510,17 @@ components:
     MarkdownExport:
       type: string
       minLength: 1
-      description: 'UTF-8 纯文本。按日期排列日程和手记，包含挂载和独立的自由页面。'
+      description: 'UTF-8 纯文本。按日期排列日程和手记，包含挂载和独立的自由页面。正文中的 HTML 和内嵌链接按文字显示，保留经过检验的结构化 HTTP(S) 链接。'
     BookArchive:
       type: string
       format: binary
       minLength: 1
-      description: 'ZIP 字节流。文档中的样例使用 Base64 表示。book.json 的顶层键为 export_version、exported_at、book、members、days、items、legs、bookings、expenses、rates、transfers、pages、journals、attachments 和 snapshots。'
+      description: |-
+        ZIP 字节流，样例使用 Base64 表示。book.json 的 export_version 固定为 1，exported_at 为 UTC 时间。
+        当前数据包含 book、members、days、items、legs、bookings、expenses、rates、transfers、pages、journals、attachments。
+        除 book 为 Book 对象以外均为数组，对应 Member、DaySummary、Item、Leg、Booking、Expense、Rate、StoredTransfer、Page、Journal、Attachment。
+        snapshots 为可见 Snapshot 数组，每项另含 data，其结构与当前数据相同。创建旅书之前的快照中 book 为 null。
+        快照中的附件只保留 id、role、target，且要求现在仍可读。history.json 包含可见的 changes（ChangeSet 数组）和 trash（TrashEntry 数组）。
   examples:
     Healthy: {value: {status: ok}}
     Held: {value: {change_set_id: '0195f000-0000-7000-8000-000000000504', status: held}}
@@ -9734,10 +9739,18 @@ components:
       value: |
         # 示例之旅
 
+        2026-12-30 — 2026-12-31 · 阿树 · 小禾
+
         ## 2026-12-30
 
         ### 雾川
 
         星原
+
+        ### 阿树
+
+        **星原**
+
+        ## 2026-12-31
     ArchivedBook:
-      value: UEsDBBQAAAAIAAAInl25wWc5jwEAAGEEAAAJAAAAYm9vay5qc29uvVRBT8IwFP4rpt4IxA4j6G7GmwfjgYsaspTtAZOtXdpinISjJxITT5IYowf/g9ED/hnA8C98ZZuikjAPuizN3tfX7319X7seYVoztx0C14rYJ/UiaQjRIXaPAPccj2kgNinTcqVklUublBRJIFwWOG5XSuBujLP7h0cIK9A6gEV872COayb1UiLth3AhuMF3lc82aqITizmORAi+Pb6MR4Px82B6c0n6iTCft1KZHovNV4/8pO7jNJxHwBWkyRgJVHEGUvmCE9vKIPAcpr+srlHLphTfY5TiawhTilPRlZwFSc2G8GIn9HBhoTAd3k+u7gsFkih0fANTa2erSSktUTNUzbCdhelj4QJXAlulYVnr8tVgtIq5IYQNkDllWXNZ3chbKSvLaWAjfl/h0wljVgCZqwlV0mRXBEISm+bdbsLMWWjaNRu+Th+u50chYi34btv62ux2NHm6+yvT8hpUwVw81CbbyMQo8jmH5TdP4YE1l2Xhjnzs4r8tk8iUeqY4i1RbZP8PLRlXzcTEev8dUEsBAhQDFAAAAAgAAAieXbnBZzmPAQAAYQQAAAkAAAAAAAAAAAAAAIABAAAAAGJvb2suanNvblBLBQYAAAAAAQABADcAAAC2AQAAAAA=
+      value: UEsDBBQACAAIAAAAAAAAAAAAAAAAAAAAAAAJAAAAYm9vay5qc29uzFbNbtNAEH6XOUZrae00TeMb6o0D4lAOgCJr7J0kS9e71nodNVQ9cqoE4kQlhMoBceaG4FBepj/qW6C1YxraQH9QS3OIspPxzHzfzHzebUDnMJvkpF0J8fMhg9SYTYi3AW02kVMSEI9QlcQgxZKU1ASxrpRqHBMpIAYeYjTg3SgYdXka9DnnwRp2s2DQ6xOlFK7xLAUGmZmSTYqJcaZ+rgmTWUJHIkEHMUQ8Wg3CKOjyDR7GnMecPwMGpEUi0NGiRwgMrpNdmQxVklXWks5mEMPDx0+BQU7LQqwEaS/tBiKKein2KQr7PkRBWkg9TgQpctLoFkIxwdKHEZWVegwMSnJO0WKy9Uc+WenQugtIODBwMqeXxpMLTzbWa4NT/nTy6fvhwe7ht93jd6+AQVWIS9lqfdJZklOekv1Dl5aDnJIta2zhTtNjqcfz0RA487+2IZNu1oJfhkZYOXIQcwbSUZ5kptLN8XzzS4ezpPY5Z5vDbyy/HZaja/77VTvfYX+vMrwfVQ4Z0FZBuqQ5xbRVGOuSsya0pkt67qubh3hhKqtRNZ1KjZgluW9/p3O8t3/0er/TgZvs7hW2dNkkzHMMeiMfmfuvJkd7rD/I+/UqXntY73QdhgwUtbvQhGpIxik6tEll1c21UaHMvdg6W5GXSmVsPYtXIf46eDTWine69+P441tgYKwgW89Zq26WcjNFtTDoriohBsycnNJdk85ukd7wH+jFlWDQp34QZt2styLSsCsGZ/QefXlz8vngjN7ovtI7ZFDgmM6LRSMVtyUUVxWFVWCwKbX39kX6N7DUmi7eBbzSlMb6lA8W3p2n7w+Ovn74D5RadK2gO4u6HDVKMWRQaizKiWkuWzs/AwAA//9QSwcId9HDDZACAAB/CQAAUEsDBBQACAAIAAAAAAAAAAAAAAAAAAAAAAAMAAAAaGlzdG9yeS5qc29uqlZKzkjMS08tVrKKjtVRKilKLM4AMWsBAQAA//9QSwcIigoNbh0AAAAZAAAAUEsBAhQAFAAIAAgAAAAAAHfRww2QAgAAfwkAAAkAAAAAAAAAAAAAAAAAAAAAAGJvb2suanNvblBLAQIUABQACAAIAAAAAACKCg1uHQAAABkAAAAMAAAAAAAAAAAAAAAAAMcCAABoaXN0b3J5Lmpzb25QSwUGAAAAAAIAAgBxAAAAHgMAAAAA
