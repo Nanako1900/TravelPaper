@@ -1,4 +1,3 @@
-import { useNavigate } from 'react-router'
 import { useBook } from '@/api/books'
 import { useChangeFeed, useHeldChanges } from '@/api/changes'
 import type { Book, Member } from '@/api/types'
@@ -69,7 +68,6 @@ function HeldSection({ ctx }: { ctx: GroupContext }) {
 }
 
 function ActivityView({ book, members }: { book: Book; members: Member[] }) {
-  const navigate = useNavigate()
   const feed = useChangeFeed(book.id)
   const held = useHeldChanges(book.id)
   const ctx: GroupContext = {
@@ -89,13 +87,7 @@ function ActivityView({ book, members }: { book: Book; members: Member[] }) {
       <section aria-label={t.title} className="flex flex-col gap-3 px-page pt-6">
         {feed.isPending && <Skeleton className="h-[200px]" />}
         {feed.isError && <ErrorState error={feed.error} onRetry={() => void feed.refetch()} />}
-        {empty && (
-          <EmptyState
-            message={t.empty}
-            onAskAi={book.archived ? undefined : () => void navigate(routes.connectAi())}
-            onAdd={book.archived ? undefined : () => void navigate(routes.itinerary(book.id))}
-          />
-        )}
+        {empty && <EmptyState message={t.empty} />}
         {items.length > 0 && (
           <ul className="m-0 flex list-none flex-col rounded-card border border-line bg-surface p-0">
             {items.map((cs) => (
@@ -112,7 +104,7 @@ function ActivityView({ book, members }: { book: Book; members: Member[] }) {
           <p className="m-0 text-secondary text-ink-3">{t.end}</p>
         )}
       </section>
-      <TrashSection bookId={book.id} timeZone={book.timezone} readOnly={book.archived} />
+      <TrashSection bookId={book.id} timeZone={book.timezone} people={ctx.people} readOnly={book.archived} />
     </div>
   )
 }

@@ -25,7 +25,8 @@ describe('ActivityPage undo', () => {
     expect(await screen.findByText('已撤回 5 处')).toBeInTheDocument()
     await waitFor(() => expect(within(entry(DAY_THREE)).getByText('已撤回')).toBeInTheDocument())
     expect(within(entry(DAY_THREE)).queryByRole('button', { name: '整组撤回' })).not.toBeInTheDocument()
-    expect(await screen.findByText(`撤回了「${DAY_THREE}」`)).toBeInTheDocument()
+    // The undo is a web change set: no server sentence, phrased from its operations.
+    expect(await screen.findByText(/改了 5 处：「退房，寄存行李」、「入住星原山庄」等$/)).toBeInTheDocument()
     expect(item(9)?.time).toEqual({ kind: 'exact', start: '10:30' })
     expect(db.legs.some((l) => l.id === uuid(0x304))).toBe(false)
     expect(status(SAMPLE_CHANGES.dayThreeAi)).toBe('reverted')
@@ -69,7 +70,7 @@ describe('ActivityPage undo', () => {
 
   it('undoes a single manual save from its line, and the undo can be undone', async () => {
     const { user } = renderApp(path)
-    const line = await screen.findByText(/改了竹林步道的时间$/)
+    const line = await screen.findByText(/改了日程「竹林步道」的时间$/)
     await user.click(within(line.closest('li') as HTMLElement).getByRole('button', { name: '撤回' }))
     expect(await screen.findByText('已撤回 1 处')).toBeInTheDocument()
     await waitFor(() => expect(item(7)?.time).toEqual({ kind: 'exact', start: '14:00' }))
@@ -91,12 +92,12 @@ describe('ActivityPage trash', () => {
     const { user } = renderApp(path)
     const trash = (await screen.findByRole('heading', { name: '回收站' })).closest('section') as HTMLElement
     const restore = await within(trash).findByRole('button', { name: '恢复「预订 · 办电话卡」' })
-    expect(within(trash).getByText(/^删于 \d+\/\d+ \d\d:\d\d$/)).toBeInTheDocument()
+    expect(within(trash).getByText(/^你删于 \d+\/\d+ \d\d:\d\d · \d+\/\d+ 前可以恢复$/)).toBeInTheDocument()
     await user.click(restore)
 
     expect(await screen.findByText('已恢复')).toBeInTheDocument()
     await waitFor(() => expect(within(trash).getByText('回收站是空的。')).toBeInTheDocument())
     expect(db.bookings.some((b) => b.id === SAMPLE.bookings.sim)).toBe(true)
-    expect(await screen.findByText(/从回收站恢复了「办电话卡」$/)).toBeInTheDocument()
+    expect(await screen.findByText(/加了预订「办电话卡」$/)).toBeInTheDocument()
   })
 })

@@ -4,7 +4,7 @@ import type { ChangeOp, ChangeSet } from '@/api/types'
 import { Button, ErrorState, Skeleton, StatusTag } from '@/components/ui'
 import { copy } from '@/copy'
 import { formatTimestamp } from '@/lib/time'
-import { actorLabel, canUndo, isAi, opTitle, ownerName, type People } from './describe'
+import { actorLabel, aiSummary, canUndo, isAi, opTitle, ownerName, phraseOps, type People } from './describe'
 import { OpList } from './OpList'
 import { useGroupActions } from './useGroupActions'
 
@@ -32,8 +32,8 @@ function StatusLabel({ cs }: { cs: ChangeSet }) {
 }
 
 function Outcome({ result, ops }: { result: RevertResult; ops: ChangeOp[] | undefined }) {
-  const done = result.results.filter((r) => r.result === 'reverted').length
-  const skipped = result.results.filter((r) => r.result === 'skipped')
+  const done = result.results.filter((r) => r.outcome === 'reverted').length
+  const skipped = result.results.filter((r) => r.outcome === 'skipped')
   const titles = skipped.map((s) => ops?.find((o) => o.id === s.op_id)).filter((o): o is ChangeOp => Boolean(o))
   return (
     <p role="status" className="m-0 rounded-control bg-attention-faint px-3 py-2.5 text-secondary text-attention">
@@ -48,10 +48,24 @@ function Outcome({ result, ops }: { result: RevertResult; ops: ChangeOp[] | unde
   )
 }
 
+/**
+ * What a change set did, in words: the AI's own sentence when it wrote one,
+ * otherwise phrased from the operations (loaded with the detail when the list
+ * item does not carry them).
+ */
+function useWhat(cs: ChangeSet, ctx: GroupContext, needDetail: boolean) {
+  const sentence = aiSummary(cs)
+  const detail = useChangeSet(ctx.bookId, cs.id, needDetail || (!sentence && !cs.ops))
+  const ops = cs.ops ?? detail.data?.ops
+  const text = sentence ?? (ops ? phraseOps(ops) : t.phrase.many(cs.op_count, '', false))
+  return { text, detail }
+}
+
 /** A single manual save: one plain line — who, when, what. */
 function PlainChange({ cs, ctx }: ChangeGroupProps) {
   const g = useGroupActions(ctx.bookId, cs.id)
-  const line = [actorLabel(cs.actor, ctx.people), formatTimestamp(cs.created_at, ctx.timeZone), cs.summary].join(' · ')
+  const what = useWhat(cs, ctx, false)
+  const line = [actorLabel(cs.actor, ctx.people), formatTimestamp(cs.created_at, ctx.timeZone), what.text].join(' · ')
   return (
     <li className="flex items-center gap-3 border-b border-divider px-4 py-2.5 last:border-b-0">
       <p className="m-0 min-w-0 flex-1 text-secondary text-ink-2">{line}</p>
@@ -71,15 +85,16 @@ function GroupCard({ cs, ctx, held }: ChangeGroupProps & { held: boolean }) {
   const g = useGroupActions(ctx.bookId, cs.id)
   const [expanded, setExpanded] = useState(false)
   const [selected, setSelected] = useState<ReadonlySet<string>>(new Set())
-  const skipped = new Set(g.outcome?.results.filter((r) => r.result === 'skipped').map((r) => r.op_id))
-  const detail = useChangeSet(ctx.bookId, cs.id, expanded || skipped.size > 0)
+  const skipped = new Set(g.outcome?.results.filter((r) => r.outcome === 'skipped').map((r) => r.op_id))
+  const what = useWhat(cs, ctx, expanded || skipped.size > 0)
+  const detail = what.detail
   const undoable = !held && !ctx.readOnly && canUndo(cs)
   const mine = cs.actor.member_id === ctx.people.me
 
   /** Show which operations were skipped, and clear the selection. */
   const afterRevert = (result: RevertResult) => {
     setSelected(new Set())
-    if (result.results.some((r) => r.result === 'skipped')) setExpanded(true)
+    if (result.results.some((r) => r.outcome === 'skipped')) setExpanded(true)
   }
 
   const toggle = (opId: string) =>
@@ -100,7 +115,7 @@ function GroupCard({ cs, ctx, held }: ChangeGroupProps & { held: boolean }) {
         </StatusTag>
         <StatusLabel cs={cs} />
       </div>
-      <p className="m-0 text-body">{cs.summary}</p>
+      <p className="m-0 text-body">{what.text}</p>
       {g.outcome && <Outcome result={g.outcome} ops={detail.data?.ops} />}
       {expanded && detail.isPending && <Skeleton className="h-16" />}
       {expanded && detail.isError && (

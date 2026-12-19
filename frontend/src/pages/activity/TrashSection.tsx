@@ -2,19 +2,35 @@ import { useRestoreFromTrash, useRevertChangeSet, useTrash, type TrashEntry } fr
 import { Button, ErrorState, SectionHeading, Skeleton, useUndoToast } from '@/components/ui'
 import { copy } from '@/copy'
 import { errorText } from '@/lib/errors'
-import { formatTimestamp } from '@/lib/time'
-import { entityWord } from './describe'
+import { formatMonthDay, formatTimestamp, timestampDate } from '@/lib/time'
+import { actorLabel, entityWord, type People } from './describe'
 
 const t = copy.activity.trash
 
 function titleOf(entry: TrashEntry): string {
   const word = entityWord(entry.entity)
-  const name = entry.value.title ?? entry.value.name
-  return name ? `${word} · ${name}` : copy.activity.untitled(word)
+  return entry.title ? `${word} · ${entry.title}` : copy.activity.untitled(word)
+}
+
+/** "小禾删于 12/18 22:30 · 1/17 前可以恢复" */
+function whenLine(entry: TrashEntry, timeZone: string, people: People): string {
+  const who = actorLabel(
+    { member_id: entry.deleted_by_member_id ?? '', via: 'web', ai_connection_id: null, client_name: null },
+    people,
+  )
+  const until = formatMonthDay(timestampDate(entry.expires_at, timeZone))
+  return `${t.deletedBy(who, formatTimestamp(entry.deleted_at, timeZone))} · ${t.restorableUntil(until)}`
 }
 
 /** 回收站: what was deleted in the last 30 days, each with 恢复 (architecture.md §4.6). */
-export function TrashSection({ bookId, timeZone, readOnly }: { bookId: string; timeZone: string; readOnly: boolean }) {
+interface TrashSectionProps {
+  bookId: string
+  timeZone: string
+  people: People
+  readOnly: boolean
+}
+
+export function TrashSection({ bookId, timeZone, people, readOnly }: TrashSectionProps) {
   const trash = useTrash(bookId)
   const restore = useRestoreFromTrash(bookId)
   const revert = useRevertChangeSet(bookId)
@@ -50,14 +66,12 @@ export function TrashSection({ bookId, timeZone, readOnly }: { bookId: string; t
             const title = titleOf(entry)
             return (
               <li
-                key={`${entry.entity}:${entry.value.id}`}
+                key={`${entry.entity}:${entry.id}`}
                 className="flex items-center gap-3 border-b border-divider px-4 py-3 last:border-b-0"
               >
                 <div className="flex min-w-0 flex-1 flex-col gap-[3px]">
                   <span className="text-body font-semibold">{title}</span>
-                  <span className="tabular text-label text-ink-3">
-                    {t.deletedAt(formatTimestamp(entry.deleted_at, timeZone))}
-                  </span>
+                  <span className="tabular text-label text-ink-3">{whenLine(entry, timeZone, people)}</span>
                 </div>
                 {!readOnly && (
                   <Button

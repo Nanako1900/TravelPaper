@@ -33,7 +33,7 @@ export function useGroupActions(bookId: string, changeSetId: string) {
       {
         onSuccess: (result) => {
           setOutcome(result)
-          const n = result.results.filter((r) => r.result === 'reverted').length
+          const n = result.results.filter((r) => r.outcome === 'reverted').length
           toast.show({ message: n > 0 ? t.undoneToast(n) : t.nothingUndone, onUndo: undoOf(result.changeSetId) })
           onDone?.(result)
         },

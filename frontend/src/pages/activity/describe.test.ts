@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import type { Actor, Member } from '@/api/types'
-import { actorLabel, fieldLabel, formatValue, opTitle } from './describe'
+import type { Actor, ChangeOp, Member } from '@/api/types'
+import { actorLabel, aiSummary, fieldLabel, formatValue, opTitle, phraseOp, phraseOps } from './describe'
 
 const member = (id: string, name: string): Member => ({
   id,
@@ -56,7 +56,48 @@ describe('formatValue', () => {
   })
 
   it('names an untitled operation by its entity', () => {
-    expect(opTitle({ entity: 'legs', title: '' })).toBe('一条路段')
-    expect(opTitle({ entity: 'items', title: '早市' })).toBe('早市')
+    expect(opTitle({ entity: 'leg', title: null })).toBe('一条路段')
+    expect(opTitle({ entity: 'item', title: '早市' })).toBe('早市')
+  })
+})
+
+describe('phrasing a change without an AI sentence', () => {
+  const op = (patch: Partial<ChangeOp>): ChangeOp => ({
+    id: 'o',
+    entity: 'item',
+    entity_id: 'e',
+    action: 'update',
+    title: '竹林步道',
+    fields: [],
+    reverted: false,
+    ...patch,
+  })
+
+  it('phrases one operation with its kind, title and changed fields', () => {
+    expect(phraseOp(op({ fields: [{ name: 'time', before: null, after: null }] }))).toBe('改了日程「竹林步道」的时间')
+    expect(phraseOp(op({ entity: 'booking', action: 'delete', title: '办电话卡' }))).toBe('删了预订「办电话卡」')
+    expect(phraseOp(op({ entity: 'leg', action: 'create', title: null as unknown as string }))).toBe('加了一条路段')
+    expect(phraseOp(op({ action: 'move' }))).toBe('挪了日程「竹林步道」')
+  })
+
+  it('phrases several operations as a count with a few titles', () => {
+    expect(phraseOps([op({ title: 'a' }), op({ title: 'b' }), op({ title: 'c' })])).toBe('改了 3 处：「a」、「b」等')
+    expect(phraseOps([op({ title: 'a' }), op({ title: 'b' })])).toBe('改了 2 处：「a」、「b」')
+    expect(phraseOps([])).toBe('改了 0 处')
+  })
+
+  it("shows only an AI's own sentence, never a server sentence on a web save", () => {
+    const cs = {
+      id: 'c',
+      book_id: 'b',
+      created_at: '',
+      actor: actor({}),
+      summary: 'update item',
+      status: 'applied' as const,
+      op_count: 1,
+      pre_snapshot_id: null,
+    }
+    expect(aiSummary(cs)).toBeNull()
+    expect(aiSummary({ ...cs, actor: actor({ via: 'mcp' }), summary: '排好了第 3 天' })).toBe('排好了第 3 天')
   })
 })

@@ -36,8 +36,38 @@ export function entityWord(entity: string): string {
   return t.entity[entity] ?? t.entity.other ?? ''
 }
 
-export function opTitle(op: Pick<ChangeOp, 'entity' | 'title'>): string {
+/** `ChangeOp.title` is the entity's own title, or null (contract v0.2) for things without one. */
+type OpLike = { entity: string; title: string | null }
+
+export function opTitle(op: OpLike): string {
   return op.title || t.untitled(entityWord(op.entity))
+}
+
+/** Only an AI's own sentence (describe_change) is shown as is; any other summary is ignored. */
+export function aiSummary(cs: ChangeSet): string | null {
+  return isAi(cs) && cs.summary ? cs.summary : null
+}
+
+const MAX_FIELDS = 3
+
+/** "改了日程「竹林步道」的时间", "加了一条路段", "删了预订「办电话卡」". */
+export function phraseOp(op: OpLike & Pick<ChangeOp, 'action' | 'fields'>): string {
+  const verb = t.phrase.verb[op.action]
+  const entity = entityWord(op.entity)
+  const head = op.title ? t.phrase.named(verb, entity, op.title) : t.phrase.unnamed(verb, entity)
+  if (op.action !== 'update') return head
+  const labels = [...new Set(op.fields.filter((f) => f.name !== 'sort').map((f) => fieldLabel(f.name)))]
+  if (labels.length === 0) return head
+  return head + t.phrase.fields(labels.slice(0, MAX_FIELDS).join(t.phrase.fieldSeparator))
+}
+
+/** A change set without an AI sentence, phrased from its operations. */
+export function phraseOps(ops: ChangeOp[]): string {
+  const [first] = ops
+  if (ops.length === 1 && first) return phraseOp(first)
+  const titled = [...new Set(ops.map((o) => o.title).filter((x): x is string => Boolean(x)))]
+  const list = titled.slice(0, 2).map(t.phrase.quoted).join(t.phrase.listSeparator)
+  return t.phrase.many(ops.length, list, ops.length > Math.min(titled.length, 2))
 }
 
 export function fieldLabel(name: string): string {

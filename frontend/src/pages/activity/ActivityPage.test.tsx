@@ -24,7 +24,7 @@ describe('ActivityPage list', () => {
     expect(screen.getByText('正在加载').closest('[aria-busy]')).toHaveAttribute('aria-busy', 'true')
     expect(await screen.findByRole('heading', { level: 1, name: '动态' })).toBeInTheDocument()
 
-    expect(await screen.findByText(/^你 · \d+\/\d+ \d\d:\d\d · 改了竹林步道的时间$/)).toBeInTheDocument()
+    expect(await screen.findByText(/^你 · \d+\/\d+ \d\d:\d\d · 改了日程「竹林步道」的时间$/)).toBeInTheDocument()
     const ai = within(entry(DAY_THREE))
     expect(ai.getByText(/^小禾的 AI（Claude） · \d+\/\d+ \d\d:\d\d$/)).toBeInTheDocument()
     expect(ai.getByText('经 AI · 5 处')).toBeInTheDocument()
@@ -34,11 +34,12 @@ describe('ActivityPage list', () => {
   it('lists newest first', async () => {
     renderApp(path)
     await screen.findByText(DAY_THREE)
+    await screen.findByText(/改了日程「竹林步道」的时间$/)
     const feed = screen.getByRole('region', { name: '动态' })
     const order = within(feed)
       .getAllByRole('listitem')
       .map((li) => li.textContent ?? '')
-    expect(order[0]).toContain('改了竹林步道的时间')
+    expect(order[0]).toContain('改了日程「竹林步道」的时间')
     expect(order[1]).toContain(DAY_THREE)
     expect(order[2]).toContain(MORNING)
   })
@@ -65,7 +66,7 @@ describe('ActivityPage list', () => {
         id: uuid(0x5100 + n),
         book_id: SAMPLE.bookId,
         created_at: new Date(Date.now() - (5000 + n) * 60_000).toISOString(),
-        actor: { member_id: SAMPLE.members.he, via: 'web', ai_connection_id: null, client_name: null },
+        actor: { member_id: SAMPLE.members.he, via: 'mcp', ai_connection_id: uuid(0x701), client_name: 'Claude' },
         summary: `示例改动 ${n}`,
         status: 'applied',
         op_count: 1,
@@ -86,7 +87,8 @@ describe('ActivityPage list', () => {
     db.changeSets = []
     renderApp(path)
     expect(await screen.findByText(/这本书还没有改动/)).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: '让 AI 填' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '让 AI 填' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '加一项' })).not.toBeInTheDocument()
     expect(screen.getByText('回收站是空的。')).toBeInTheDocument()
   })
 
