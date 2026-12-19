@@ -38,6 +38,10 @@ describe('退税', () => {
     const drug = row('雾川药妆的小物')
     expect(drug).toHaveTextContent('这家店这天不含税合计 JP¥4,200，还差 JP¥800。满 JP¥5,000 才能退。')
     expect(drug).toHaveTextContent(/要在 \d+\/\d+ 前出境。/)
+    // Below the threshold the estimate is only what it would be: the row does not contradict itself.
+    expect(within(drug).getByText('够门槛的话预计退 JP¥420')).toBeInTheDocument()
+    expect(within(drug).queryByText('预计退 JP¥420')).not.toBeInTheDocument()
+    expect(within(row('雾川百货的外套')).getByText('预计退 JP¥2,000')).toBeInTheDocument()
     expect(within(row('雾川百货的外套')).getByText('只算你自己的')).toBeInTheDocument()
   })
 

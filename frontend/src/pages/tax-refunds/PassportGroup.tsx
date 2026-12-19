@@ -82,7 +82,11 @@ function RefundRow({
               {t.row.got(formatMoney(tr.refunded, book))}
             </span>
           ) : (
-            <span className="text-secondary tabular">{t.row.expect(formatMoney(tr.estimated_refund, book))}</span>
+            <span className="text-secondary tabular">
+              {tr.hints.some((h) => h.kind === 'below_threshold')
+                ? t.row.expectIfQualifies(formatMoney(tr.estimated_refund, book))
+                : t.row.expect(formatMoney(tr.estimated_refund, book))}
+            </span>
           )}
           {e.split.mode === 'personal' && <StatusTag tone="neutral">{t.row.personal}</StatusTag>}
         </div>

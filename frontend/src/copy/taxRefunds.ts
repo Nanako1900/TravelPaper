@@ -32,6 +32,7 @@ export const taxRefunds = {
     bought: (store: string, date: string) => `${store} · ${date} 买的`,
     taxIncluded: (amount: string, rate: string) => `含税 ${amount}（税率 ${rate}）`,
     expect: (amount: string) => `预计退 ${amount}`,
+    expectIfQualifies: (amount: string) => `够门槛的话预计退 ${amount}`,
     got: (amount: string) => `到账 ${amount}`,
     method: (m: string) => `退回方式：${m}`,
     personal: '只算你自己的',
