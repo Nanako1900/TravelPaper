@@ -35,7 +35,7 @@ describe('ItineraryPage — editing an item', () => {
     await user.click(within(sheet).getByRole('button', { name: '保存' }))
 
     expect(await screen.findByRole('button', { name: /老街夜游/ })).toBeInTheDocument()
-    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
     expect(screen.getByText('已保存')).toBeInTheDocument()
     expect(seen).toEqual(['"1"'])
     expect(dbItem('老街夜游').version).toBe(2)

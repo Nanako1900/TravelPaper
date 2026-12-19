@@ -186,7 +186,7 @@ describe('RoutePage — editing legs', () => {
 
     await screen.findByText(/^出租车 · 约 15 分钟/)
     expect(byFullText(/^出租车 · 约 15 分钟 · JP¥1,200$/)).toBeInTheDocument()
-    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
     const leg = legBetween('河边晚饭', '')
     expect(leg).toMatchObject({
       mode: 'taxi',

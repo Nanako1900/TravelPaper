@@ -143,7 +143,7 @@ describe('ItineraryPage — the day head', () => {
 
     expect(await screen.findByText('雾川北 · 住 河畔旅舍')).toBeInTheDocument()
     expect(ifMatch).toEqual(['"0"'])
-    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
     await user.click(screen.getByRole('button', { name: '撤回' }))
     expect(await screen.findByText('雾川 · 住 河畔旅舍')).toBeInTheDocument()
     server.events.removeAllListeners()
