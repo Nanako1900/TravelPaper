@@ -72,6 +72,7 @@ func (a API) Register(r *server.Routes) {
 	a.ledgerRoutes(r)
 	a.snapshotRoutes(r)
 	a.attachmentRoutes(r)
+	a.pageRoutes(r)
 	if a.OAuth != nil {
 		a.aiRoutes(r)
 	}

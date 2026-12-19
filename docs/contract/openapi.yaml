@@ -1839,8 +1839,12 @@ paths:
                   - {$ref: '#/components/schemas/Leg'}
                   - {$ref: '#/components/schemas/Booking'}
                   - {$ref: '#/components/schemas/Expense'}
+                  - {$ref: '#/components/schemas/Page'}
                   - {$ref: '#/components/schemas/Attachment'}
-              examples: {default: {$ref: '#/components/examples/RestoreTrashEntry200'}, attachment: {$ref: '#/components/examples/RestoreAttachment200'}}
+              examples:
+                default: {$ref: '#/components/examples/RestoreTrashEntry200'}
+                attachment: {$ref: '#/components/examples/RestoreAttachment200'}
+                page: {$ref: '#/components/examples/MovePage200'}
         '202': {$ref: '#/components/responses/Held'}
         '400': {$ref: '#/components/responses/InvalidRequest'}
         '401': {$ref: '#/components/responses/Unauthenticated'}

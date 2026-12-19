@@ -3,9 +3,7 @@
 package book
 
 import (
-	"cmp"
 	"reflect"
-	"slices"
 
 	"github.com/Nanako1900/TravelPaper/backend/internal/changes"
 	"github.com/Nanako1900/TravelPaper/backend/internal/core"
@@ -15,8 +13,12 @@ import (
 
 // Register attaches the page and journal commands and their replay guards.
 func Register(e *changes.Engine) {
+	e.Register("addPage", changes.Policy{}, createPage)
 	e.Register("createPage", changes.Policy{}, createPage)
 	e.Register("patchPage", changes.Policy{}, patchPage)
+	e.Register("movePage", changes.Policy{}, movePage)
+	e.Register("deletePage", changes.Policy{}, deletePage)
+	e.Register("putJournal", changes.Policy{}, writeJournal)
 	e.Register("writeJournal", changes.Policy{History: true}, writeJournal)
 	e.Guard("page", guardPage)
 	e.Guard("journal", guardJournal)
@@ -24,8 +26,7 @@ func Register(e *changes.Engine) {
 
 // ListPages orders pages by the editable key, then ID for tied positions.
 func ListPages(v *changes.View) []core.Data {
-	pages := v.List("page")
-	slices.SortStableFunc(pages, func(a, b core.Record) int { return cmp.Compare(a.Data.String("sort"), b.Data.String("sort")) })
+	pages := orderedPages(v)
 	out := make([]core.Data, len(pages))
 	for i, r := range pages {
 		out[i] = v.Render(r)
@@ -53,7 +54,7 @@ func validatePage(v *changes.View, d core.Data) error {
 	if !markdown(d["body_md"]) {
 		return core.Invalid("body_md")
 	}
-	if !fields.Text(d["sort"], 128) {
+	if !fields.Text(d["sort"], maxPageSort) {
 		return core.Invalid("sort")
 	}
 	if d["kind"] != "page" && d["kind"] != "original" {
@@ -75,7 +76,19 @@ func createPage(ed *changes.Editor, c changes.Command) (changes.Result, error) {
 	if c.Target != "" || c.Version != nil || !fields.Only(c.Input, pageKeys...) {
 		return changes.Result{}, core.Invalid("body")
 	}
-	data := fields.Merge(core.Data{"kind": "page", "pinned_date": nil, "sort": core.NewID()}, c.Input)
+	defaults := core.Data{"kind": "page", "pinned_date": nil}
+	if c.Name == "addPage" {
+		defaults["body_md"] = ""
+	}
+	data := fields.Merge(defaults, c.Input)
+	if _, explicit := data["sort"]; !explicit {
+		pages := orderedPages(ed.View)
+		key, err := pagePosition(ed, pages, len(pages))
+		if err != nil {
+			return changes.Result{}, err
+		}
+		data["sort"] = key
+	}
 	if err := validatePage(ed.View, data); err != nil {
 		return changes.Result{}, err
 	}
@@ -103,6 +116,20 @@ func patchPage(ed *changes.Editor, c changes.Command) (changes.Result, error) {
 		return changes.Result{}, err
 	}
 	return changes.Result{Body: ed.Render(row)}, nil
+}
+
+func deletePage(ed *changes.Editor, c changes.Command) (changes.Result, error) {
+	row, err := ed.Check("page", c.Target, c.Version)
+	if err != nil {
+		return changes.Result{}, err
+	}
+	if len(c.Input) != 0 {
+		return changes.Result{}, core.Invalid("body")
+	}
+	if err = ed.Delete(row, c.Version); err != nil {
+		return changes.Result{}, err
+	}
+	return changes.Result{Status: 204}, nil
 }
 
 func guardPage(v *changes.View, before *core.Record, after core.Record) error {
