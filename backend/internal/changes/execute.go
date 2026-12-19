@@ -46,6 +46,18 @@ func (e *Engine) run(ctx context.Context, req Request, cmd Command, b binding) (
 		}
 		req.BookID = core.NewID()
 	}
+	if b.policy.Join {
+		if req.BookID != "" || cmd.Target == "" {
+			return Result{}, &core.Error{Code: core.NotFound}
+		}
+		if req.Actor.Via != core.Web {
+			return Result{}, &core.Error{Code: core.HumanOnly}
+		}
+		req.BookID, err = e.db.InviteBook(ctx, cmd.Target)
+		if err != nil {
+			return Result{}, diagnostic.At("changes", "resolve invitation", err)
+		}
+	}
 	if err = checkRequest(req.Actor, req.BookID); err != nil {
 		return Result{}, err
 	}
@@ -57,19 +69,39 @@ func (e *Engine) run(ctx context.Context, req Request, cmd Command, b binding) (
 		scope.UserID = ""
 	}
 	var result Result
+	var replayBook string
 	err = e.db.Run(ctx, scope, func(img *state.Image) (*state.Delta, error) {
-		view, gateErr := e.view(req.Actor, scope, b.policy, img)
+		if b.policy.Join && !enabled(img, scope.BookID, cmd.Target) {
+			return nil, &core.Error{Code: core.NotFound}
+		}
+		policy := b.policy
+		if fp != nil && img.Replay != nil && fp.Request == img.Replay.Request {
+			// A retry of an archive is a read, even when the archive succeeded.
+			policy.Unarchive = true
+		}
+		view, gateErr := e.view(req.Actor, scope, policy, img)
 		if gateErr != nil {
 			return nil, gateErr
 		}
-		if fp != nil && img.Replay != nil {
-			if fp.Request != img.Replay.Request {
-				return nil, core.Rule("idempotency_key_reused")
+		if fp != nil && img.Replay != nil && fp.Request != img.Replay.Request {
+			return nil, core.Rule("idempotency_key_reused")
+		}
+		if policy.Join {
+			if joinErr := view.joinIdentity(cmd.Input, img.Replay != nil); joinErr != nil {
+				return nil, joinErr
 			}
+		}
+		if fp != nil && img.Replay != nil {
 			result = Result{Status: img.Replay.Status, GroupID: img.Replay.GroupID}
 			if len(img.Replay.Body) > 0 {
 				if decodeErr := core.Decode(img.Replay.Body, &result.Body); decodeErr != nil {
 					return nil, diagnostic.At("changes", "decode replay", decodeErr)
+				}
+			}
+			if policy.CreateBook {
+				replayBook = core.Object(result.Body).String("book_id")
+				if !core.ValidID(replayBook) {
+					return nil, &core.Error{Code: core.NotFound}
 				}
 			}
 			return nil, nil
@@ -82,6 +114,9 @@ func (e *Engine) run(ctx context.Context, req Request, cmd Command, b binding) (
 		if handleErr != nil {
 			return nil, diagnostic.At("changes", "apply command", handleErr)
 		}
+		if (policy.Join || policy.CreateBook) && !view.bound() {
+			return nil, diagnostic.At("changes", "check new membership", errors.New("missing account binding"))
+		}
 		if finishErr := ed.finish(&reply, fp); finishErr != nil {
 			return nil, finishErr
 		}
@@ -90,6 +125,13 @@ func (e *Engine) run(ctx context.Context, req Request, cmd Command, b binding) (
 	})
 	if err != nil {
 		return Result{}, diagnostic.At("changes", "write book", err)
+	}
+	if replayBook != "" {
+		// A new-book retry runs under a fresh random ID. Check the original
+		// book in a separate read after releasing the key and its locks.
+		if err := e.Read(ctx, req.Actor, replayBook, func(*View) error { return nil }); err != nil {
+			return Result{}, err
+		}
 	}
 	return result, nil
 }

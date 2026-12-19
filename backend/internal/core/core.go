@@ -15,7 +15,10 @@ const (
 // Actor is resolved by the entry point, never decoded from a request body.
 // MemberID is book-specific. AIConnectionID only applies to MCP.
 type Actor struct {
-	UserID         string
+	UserID string
+	// Account supplies the verified profile for creating and joining books.
+	// It never grants access. The gate uses UserID and stored bindings.
+	Account        *User
 	MemberID       string
 	Via            Via
 	AIConnectionID string
