@@ -107,7 +107,7 @@ AI 的写入被转为等确认时，返回 202，正文里有 `change_set_id` �
 
 | 方法 | 路径 | 作用 |
 |---|---|---|
-| GET | `/books/{book_id}/changes` | 改动组列表，新的在前。可以用 `status` 过滤，例如 `status=held` 只看等确认的 |
+| GET | `/books/{book_id}/changes` | 改动组列表，新的在前。可以用 `status` 过滤，例如 `status=held` 只看等确认的。列表里每一组都带 `ops`，最多前 20 条；`op_count` 是总数，超出的用详情接口取 |
 | GET | `/books/{book_id}/changes/{change_set_id}` | 一组改动的每一条 |
 | POST | `/books/{book_id}/changes/{change_set_id}/revert` | 整组撤回，或者用 `op_ids` 只撤其中几条。返回逐条的结果，被跳过的写明原因 |
 | POST | `/books/{book_id}/changes/{change_set_id}/confirm`、`/discard` | 让等确认的一组生效，或者丢弃。只能是这组改动所属的那个人，在网页上做：别的同行人调用返回 403 `forbidden`，AI 调用返回 403 `human_only` |
