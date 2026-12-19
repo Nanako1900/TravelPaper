@@ -123,7 +123,7 @@ export function JournalPage() {
         </LoadingRegion>
       ) : (
         <>
-          <section aria-label={j.mineLabel} className="px-page">
+          <section aria-label={j.mine} className="px-page">
             <Card className="flex flex-col gap-3">
               {conflict && (
                 <ConflictNotice
