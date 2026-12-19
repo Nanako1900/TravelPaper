@@ -254,7 +254,7 @@ paths:
       tags: [登录与我]
       operationId: listAttention
       summary: 列出跨旅书的个人提醒
-      description: '只展示本人在当前参与旅书中的提醒。近期日期在前，无日期的排在最后，同日按目标标识排序。页大小无效或游标不属于可见列表时返回 400。预订提醒面向负责人或未分配时的全员。未归档书中，待订的 due_date 或已订的 free_cancel_until 位于当地今天到三天后（含）时列入。未归档书只提醒最近 7 天内其他同行人设立的当前定稿（final_set，指向 snapshot）和最近一次仍生效、本人可见的他人整版恢复（restored，指向 change_set）。 本人的待整理附件对应 inbox_pending，target.type 为 attachment，target.id 为附件标识。'
+      description: '只展示本人在当前参与旅书中的提醒。近期日期在前，无日期的排在最后，同日按目标标识排序。页大小无效或游标不属于可见列表时返回 400。预订提醒面向负责人或未分配时的全员。未归档书中，待订的 due_date 或已订的 free_cancel_until 位于当地今天到三天后（含）时列入。未归档书只提醒最近 7 天内其他同行人设立的当前定稿（final_set，指向 snapshot）和最近一次仍生效、本人可见的他人整版恢复（restored，指向 change_set）。未归档书中，每份本人的待整理附件对应一条 inbox_pending，target.type 为 attachment，target.id 为附件标识，subject 为空。对于明确指派给本人的待订交通项，订票网站当地今天到三天后（含）的提前受理和普通开售都会列为 sale_opens，目标为 item，date 为网站当地日期，subject 为日程项标题。'
       security: [Session: []]
       parameters: [$ref: '#/components/parameters/Cursor', $ref: '#/components/parameters/Limit']
       responses:
@@ -3959,10 +3959,11 @@ components:
         actor_member_id: {anyOf: [$ref: '#/components/schemas/Id', type: 'null'], readOnly: true}
       description: '提醒中的 subject 只含用户写的相关标题。前端按 kind 和 target 拼提示并决定跳转地址。'
 
-    # 旅书、同行人、定稿与邀请
       if: {properties: {kind: {const: inbox_pending}}, additionalProperties: true}
       then: {properties: {target: {properties: {type: {const: attachment}}, additionalProperties: true}}, additionalProperties: true}
       else: {properties: {target: {properties: {type: {not: {const: attachment}}}, additionalProperties: true}}, additionalProperties: true}
+
+    # 旅书、同行人、定稿与邀请
     Actor:
       type: object
       required: [member_id, via, ai_connection_id, client_name]
