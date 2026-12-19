@@ -84,6 +84,9 @@ func (c Config) Validate() error {
 	if strings.TrimSpace(c.ListenAddr) == "" {
 		return errors.New("LISTEN_ADDR must not be empty")
 	}
+	if c.LogLevel != "debug" && c.LogLevel != "info" && c.LogLevel != "warn" && c.LogLevel != "error" {
+		return errors.New("LOG_LEVEL must be debug, info, warn, or error")
+	}
 	return nil
 }
 

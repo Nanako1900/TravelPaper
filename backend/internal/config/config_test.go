@@ -35,3 +35,10 @@ func TestConfigValidateRequiresOIDCConfiguration(t *testing.T) {
 		t.Fatalf("expected OIDC configuration error, got %v", err)
 	}
 }
+
+func TestConfigValidateRejectsUnknownLogLevel(t *testing.T) {
+	cfg := Config{DatabaseURL: "postgres://example", SessionSecret: "local-secret", AuthMode: "dev", Environment: "development", ListenAddr: ":8080", LogLevel: "trace"}
+	if err := cfg.Validate(); err == nil {
+		t.Fatal("expected invalid log level rejection")
+	}
+}
