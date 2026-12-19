@@ -1,7 +1,7 @@
 import { useId, useState, type FormEvent } from 'react'
 import { useNavigate } from 'react-router'
 import { isApiError } from '@/api/errors'
-import { useAcceptInvite, type InviteCoverView, type UnclaimedMember } from '@/api/invites'
+import { MEMBER_ALREADY_CLAIMED, useAcceptInvite, type InviteCover, type UnclaimedMember } from '@/api/invites'
 import type { Me } from '@/api/types'
 import { routes } from '@/app/paths'
 import { Button, MemberAvatar } from '@/components/ui'
@@ -13,7 +13,7 @@ const NEW = 'new'
 
 interface ClaimFormProps {
   token: string
-  cover: InviteCoverView
+  cover: InviteCover
   me: Me
   /** Someone else claimed the picked name first: re-read the list. */
   onTaken: () => void
@@ -35,9 +35,9 @@ export function ClaimForm({ token, cover, me, onTaken }: ClaimFormProps) {
     accept.mutate(
       { member: picked },
       {
-        onSuccess: (member) => navigate(routes.today(member.book_id), { replace: true }),
+        onSuccess: (result) => navigate(routes.today(result.book_id), { replace: true }),
         onError: (err) => {
-          if (isApiError(err) && (err.code === 'version_conflict' || err.code === 'not_found') && picked) {
+          if (isApiError(err) && err.code === 'rule_violation' && err.details.rule === MEMBER_ALREADY_CLAIMED) {
             setTaken(true)
             setPick(null)
             onTaken()

@@ -5,9 +5,9 @@ import { SAMPLE } from '@/mocks/fixtures/sampleTrip'
 import { setScenario } from '@/mocks/scenario'
 import { renderApp } from '@/test/render'
 import { formatDayLabel } from '@/lib/time'
-import { joinRoutes } from './joinPaths'
+import { routes } from '@/app/paths'
 
-const path = joinRoutes.join(SAMPLE.inviteToken)
+const path = routes.join(SAMPLE.inviteToken)
 
 /** Log in through the dev form as someone who is not in the 示例之旅 yet. */
 async function devLoginAs(user: ReturnType<typeof renderApp>['user'], name: string) {
@@ -45,7 +45,7 @@ describe('JoinPage (/join/:token)', () => {
     const { user, router } = renderApp(path)
     await devLoginAs(user, '阿岚')
     const join = await screen.findByRole('link', { name: '加入这本书' })
-    expect(join).toHaveAttribute('href', joinRoutes.claim(SAMPLE.inviteToken))
+    expect(join).toHaveAttribute('href', routes.claim(SAMPLE.inviteToken))
     expect(router.state.location.pathname).toBe(path)
   })
 
@@ -64,7 +64,7 @@ describe('JoinPage (/join/:token)', () => {
   })
 
   it('explains an unknown invite the same way', async () => {
-    renderApp(joinRoutes.join('no-such-token'))
+    renderApp(routes.join('no-such-token'))
     expect(await screen.findByRole('heading', { level: 1, name: '这个邀请链接用不了了' })).toBeInTheDocument()
   })
 

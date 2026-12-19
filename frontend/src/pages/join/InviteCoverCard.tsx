@@ -1,4 +1,4 @@
-import type { InviteCoverView } from '@/api/invites'
+import type { InviteCover } from '@/api/invites'
 import { AvatarStack } from '@/components/ui'
 import { copy } from '@/copy'
 import { daysBetween, formatDayLabel } from '@/lib/time'
@@ -6,9 +6,10 @@ import { daysBetween, formatDayLabel } from '@/lib/time'
 const t = copy.join
 
 /** 封面: who invited, where, which days, who is already in (product design §4.1 step 3). */
-export function InviteCoverCard({ cover }: { cover: InviteCoverView }) {
+export function InviteCoverCard({ cover }: { cover: InviteCover }) {
   const nights = daysBetween(cover.start_date, cover.end_date)
-  const members = cover.members ?? []
+  // AvatarStack wants Member-like entries; the cover only carries name and colour.
+  const members = cover.members.map((m, i) => ({ ...m, id: String(i), claimed: true }))
   return (
     <div className="flex flex-col gap-4">
       <div className="text-label tracking-[0.08em] text-ink-3">{copy.common.appName}</div>

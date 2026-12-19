@@ -2,7 +2,7 @@ import { HttpResponse, http } from 'msw'
 import type { Book, Member } from '@/api/types'
 import { bookMembers, bumped, commit, db, type MockDb } from '../db'
 import { SAMPLE } from '../fixtures/sampleTrip'
-import { api, apiError, guardVersion, guardWrite, latency, readBody, written } from '../http'
+import { api, apiError, guardWrite, latency, readBody, written } from '../http'
 import { newId } from '../ids'
 import { scenario } from '../scenario'
 
@@ -42,17 +42,21 @@ function inviter(book: Book): string {
 
 function cover(book: Book) {
   const active = bookMembers(book.id).filter((m) => m.status === 'active')
-  const joined = loggedIn() && viewerMember(book) !== undefined
+  const mine = loggedIn() ? viewerMember(book) : undefined
   return {
     title: book.title,
     start_date: book.start_date,
     end_date: book.end_date,
     invited_by: inviter(book),
-    unclaimed: active.filter((m) => !m.claimed).map(({ id, name, color, version }) => ({ id, name, color, version })),
-    members: active.filter((m) => m.claimed).map(({ id, name, color, claimed }) => ({ id, name, color, claimed })),
-    joined,
-    ...(joined ? { book_id: book.id } : {}),
+    members: active.filter((m) => m.claimed).map(({ name, color }) => ({ name, color })),
+    unclaimed: active.filter((m) => !m.claimed).map(({ id, name, color }) => ({ id, name, color })),
+    my_book_id: mine ? book.id : null,
   }
+}
+
+/** AcceptInviteResult (contract v0.2). */
+function accepted(m: Member) {
+  return { book_id: m.book_id, member_id: m.id }
 }
 
 function recordJoin(book: Book, member: Member): void {
@@ -63,18 +67,16 @@ function recordJoin(book: Book, member: Member): void {
   book.me = member.id
 }
 
-function claim(request: Request, book: Book, memberId: string): Response {
+function claim(book: Book, memberId: string): Response {
   const member = bookMembers(book.id).find((m) => m.id === memberId && m.status === 'active')
   if (!member) return apiError('not_found')
-  if (member.claimed) return apiError('version_conflict', { current: member })
-  const conflict = guardVersion(request, member, false)
-  if (conflict) return conflict
+  if (member.claimed) return apiError('rule_violation', { rule: 'member_already_claimed' })
   const next = bumped(member, { claimed: true, avatar_url: db.user.avatar_url })
   const cs = commit(book.id, 'join', [
     { collection: 'members', id: member.id, action: 'update', title: member.name, before: member, after: next },
   ])
   recordJoin(book, next)
-  return written(next, cs)
+  return written(accepted(next), cs)
 }
 
 function joinAsNew(book: Book): Response {
@@ -97,7 +99,7 @@ function joinAsNew(book: Book): Response {
     { collection: 'members', id: m.id, action: 'create', title: m.name, before: null, after: m },
   ])
   recordJoin(book, m)
-  return written(m, cs, 201)
+  return written(accepted(m), cs, 201)
 }
 
 export const inviteHandlers = [
@@ -117,11 +119,11 @@ export const inviteHandlers = [
     if (!book) return apiError('not_found')
     if (book.archived) return apiError('book_archived')
     const already = viewerMember(book)
-    if (already) return HttpResponse.json(already)
+    if (already) return HttpResponse.json(accepted(already))
     const body = await readBody(request)
     if (body.member_id !== undefined && typeof body.member_id !== 'string') {
       return apiError('invalid_request', { fields: ['member_id'] })
     }
-    return typeof body.member_id === 'string' ? claim(request, book, body.member_id) : joinAsNew(book)
+    return typeof body.member_id === 'string' ? claim(book, body.member_id) : joinAsNew(book)
   }),
 ]

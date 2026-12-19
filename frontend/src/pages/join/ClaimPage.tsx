@@ -7,7 +7,7 @@ import { ErrorState } from '@/components/ui'
 import { AutoJoin } from './AutoJoin'
 import { ClaimForm } from './ClaimForm'
 import { CoverSkeleton, InviteLoadError } from './InviteStates'
-import { joinRoutes, useInviteToken } from './joinPaths'
+import { useInviteToken } from './useInviteToken'
 
 /**
  * /join/:token/claim 认领名字. Where the login comes back to.
@@ -32,12 +32,12 @@ export function ClaimPage() {
       </div>
     )
   }
-  if (!me.data) return <Navigate to={joinRoutes.join(token)} replace />
+  if (!me.data) return <Navigate to={routes.join(token)} replace />
   if (cover.isPending) return <CoverSkeleton />
   if (cover.isError) return <InviteLoadError error={cover.error} onRetry={() => void cover.refetch()} />
 
   const data = cover.data
-  if (data.joined && data.book_id) return <Navigate to={routes.today(data.book_id)} replace />
+  if (data.my_book_id) return <Navigate to={routes.today(data.my_book_id)} replace />
   if (data.unclaimed.length === 0 && !raced) return <AutoJoin token={token} />
   const onTaken = () => {
     setRaced(true)

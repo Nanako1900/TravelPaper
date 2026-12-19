@@ -26,6 +26,8 @@ const b = (bookId: string) => `/b/${encodeURIComponent(bookId)}`
 export const routes = {
   home: () => '/',
   newBook: () => '/new',
+  join: (token: string) => `/join/${encodeURIComponent(token)}`,
+  claim: (token: string) => `/join/${encodeURIComponent(token)}/claim`,
   connectAi: () => '/me/ai',
   today: (bookId: string) => b(bookId),
   /** Without a date: redirects to today (during the trip) or the first day. */

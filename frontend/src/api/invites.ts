@@ -1,39 +1,43 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { getJson, request } from './client'
 import { keys } from './keys'
-import type { Id, InviteCover, Member } from './types'
+import type { DateString, Id, Member } from './types'
 
 const enc = encodeURIComponent
 
-/** A name nobody has claimed yet, as listed on the cover. */
-export type UnclaimedMember = InviteCover['unclaimed'][number] & {
-  /**
-   * ASSUMPTION: the member's version, so claiming it can send `If-Match`
-   * (contract decision: action-style POSTs on an existing entity send it).
-   * Optional until openapi.yaml says whether the cover carries it.
-   */
-  version?: number
-}
-
 /**
- * GET /invites/{token}. `InviteCover` in types.ts plus fields the pages need.
- * ASSUMPTION — every added field below is a guess until openapi.yaml lands:
- *  - `members`: who is already in the book, for "X 和 Y 已经在书里了" (product design §4.1 封面).
- *  - `joined` / `book_id`: when the viewer is logged in and already a member, so
- *    the claim step can go straight to the book. Absent for anonymous viewers.
+ * GET /invites/{token} — contract v0.2. Supersedes `InviteCover` in types.ts
+ * until the generated openapi types replace both.
  */
-export interface InviteCoverView extends Omit<InviteCover, 'unclaimed'> {
-  unclaimed: UnclaimedMember[]
-  members?: Pick<Member, 'id' | 'name' | 'color' | 'claimed'>[]
-  joined?: boolean
-  book_id?: Id
+export interface InviteCover {
+  title: string
+  start_date: DateString
+  end_date: DateString
+  invited_by: string
+  /** People already in the book. */
+  members: Pick<Member, 'name' | 'color'>[]
+  /** Names nobody has claimed yet. */
+  unclaimed: Pick<Member, 'id' | 'name' | 'color'>[]
+  /** The book's id when the visitor is logged in and already a member; otherwise null. */
+  my_book_id: Id | null
 }
 
-/** Works without login (api.md). Re-read after login so `joined` reflects the viewer. */
+export type UnclaimedMember = InviteCover['unclaimed'][number]
+
+/** POST /invites/{token}/accept answer (200 when already a member, same shape). */
+export interface AcceptInviteResult {
+  book_id: Id
+  member_id: Id
+}
+
+/** 422 `rule_violation` rule when the chosen name was claimed by someone else first. */
+export const MEMBER_ALREADY_CLAIMED = 'member_already_claimed'
+
+/** Works without login (api.md). Re-read after login so `my_book_id` reflects the viewer. */
 export function useInviteCover(token: string) {
   return useQuery({
     queryKey: keys.inviteCover(token),
-    queryFn: ({ signal }) => getJson<InviteCoverView>(`/invites/${enc(token)}`, { signal }),
+    queryFn: ({ signal }) => getJson<InviteCover>(`/invites/${enc(token)}`, { signal }),
   })
 }
 
@@ -42,16 +46,11 @@ export interface AcceptInviteInput {
   member?: UnclaimedMember
 }
 
-/**
- * POST /invites/{token}/accept.
- * ASSUMPTION: body `{ member_id }` (omitted = join with the account's name);
- * answer is the viewer's Member in the book (which carries `book_id`).
- */
-export async function acceptInvite(token: string, { member }: AcceptInviteInput): Promise<Member> {
-  const res = await request<Member>(`/invites/${enc(token)}/accept`, {
+/** POST /invites/{token}/accept: body `{ member_id }` to claim, `{}` to join as the account. */
+export async function acceptInvite(token: string, { member }: AcceptInviteInput): Promise<AcceptInviteResult> {
+  const res = await request<AcceptInviteResult>(`/invites/${enc(token)}/accept`, {
     method: 'POST',
     body: member ? { member_id: member.id } : {},
-    ifMatch: member?.version,
   })
   return res.data
 }

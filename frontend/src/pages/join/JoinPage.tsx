@@ -1,4 +1,4 @@
-import { useInviteCover, type InviteCoverView } from '@/api/invites'
+import { useInviteCover, type InviteCover } from '@/api/invites'
 import { loginUrl, useMe } from '@/api/me'
 import { routes } from '@/app/paths'
 import { buttonClass, ButtonLink, ErrorState, LoadingRegion, Skeleton } from '@/components/ui'
@@ -6,7 +6,7 @@ import { copy } from '@/copy'
 import { DevLoginForm } from '@/pages/home/DevLoginForm'
 import { InviteCoverCard } from './InviteCoverCard'
 import { CoverSkeleton, InviteLoadError } from './InviteStates'
-import { joinRoutes, useInviteToken } from './joinPaths'
+import { useInviteToken } from './useInviteToken'
 
 const t = copy.join
 
@@ -26,7 +26,7 @@ export function JoinPage() {
   )
 }
 
-function JoinAction({ token, cover }: { token: string; cover: InviteCoverView }) {
+function JoinAction({ token, cover }: { token: string; cover: InviteCover }) {
   const me = useMe()
 
   if (me.isPending) {
@@ -42,7 +42,7 @@ function JoinAction({ token, cover }: { token: string; cover: InviteCoverView })
     return (
       <div className="flex flex-col gap-3">
         {/* A full navigation: the backend sends the visitor to Nanako and back to the claim step. */}
-        <a href={loginUrl(joinRoutes.claim(token))} className={buttonClass({ variant: 'primary', block: true })}>
+        <a href={loginUrl(routes.claim(token))} className={buttonClass({ variant: 'primary', block: true })}>
           {t.loginAndJoin}
         </a>
         <p className="m-0 text-secondary text-ink-3">{t.loginNote}</p>
@@ -51,11 +51,11 @@ function JoinAction({ token, cover }: { token: string; cover: InviteCoverView })
     )
   }
 
-  if (cover.joined && cover.book_id) {
+  if (cover.my_book_id) {
     return (
       <div className="flex flex-col gap-3">
         <p className="m-0 text-body text-ink-2">{t.joinedNote}</p>
-        <ButtonLink to={routes.today(cover.book_id)} variant="primary" block>
+        <ButtonLink to={routes.today(cover.my_book_id)} variant="primary" block>
           {t.enter}
         </ButtonLink>
       </div>
@@ -63,7 +63,7 @@ function JoinAction({ token, cover }: { token: string; cover: InviteCoverView })
   }
 
   return (
-    <ButtonLink to={joinRoutes.claim(token)} variant="primary" block>
+    <ButtonLink to={routes.claim(token)} variant="primary" block>
       {t.join}
     </ButtonLink>
   )

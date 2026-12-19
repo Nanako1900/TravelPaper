@@ -6,10 +6,10 @@ import { SAMPLE } from '@/mocks/fixtures/sampleTrip'
 import { api, apiError } from '@/mocks/http'
 import { server } from '@/mocks/server'
 import { renderApp } from '@/test/render'
-import { joinRoutes } from './joinPaths'
+import { routes } from '@/app/paths'
 
 const token = SAMPLE.inviteToken
-const claimPath = joinRoutes.claim(token)
+const claimPath = routes.claim(token)
 const bookPath = `/b/${SAMPLE.bookId}`
 
 /** A logged-in account that is not in the 示例之旅 yet. */
@@ -24,7 +24,7 @@ function member(name: string) {
 describe('ClaimPage (/join/:token/claim)', () => {
   it('runs the whole join: logged out → login → claim a name → the book', async () => {
     db.loggedIn = false
-    const { user, router } = renderApp(joinRoutes.join(token))
+    const { user, router } = renderApp(routes.join(token))
 
     await user.type(await screen.findByLabelText('名字'), '阿岚')
     await user.click(screen.getByRole('button', { name: '直接登录' }))
@@ -45,19 +45,20 @@ describe('ClaimPage (/join/:token/claim)', () => {
     expect(db.members.filter((m) => m.book_id === SAMPLE.bookId)).toHaveLength(3)
   })
 
-  it('sends the version of the name being claimed', async () => {
+  it('sends the chosen member id, without If-Match', async () => {
     asStranger()
-    let ifMatch: string | null = null
+    const tuan = member('团团')
+    let sent: { ifMatch: string | null; body: unknown } | null = null
     server.use(
-      http.post(api('/invites/:token/accept'), ({ request }) => {
-        ifMatch = request.headers.get('If-Match')
+      http.post(api('/invites/:token/accept'), async ({ request }) => {
+        sent = { ifMatch: request.headers.get('If-Match'), body: await request.clone().json() }
       }),
     )
     const { user, router } = renderApp(claimPath)
     await user.click(await screen.findByRole('radio', { name: /团团/ }))
     await user.click(screen.getByRole('button', { name: '我是团团，进入旅书' }))
     await waitFor(() => expect(router.state.location.pathname).toBe(bookPath))
-    expect(ifMatch).toBe('"1"')
+    expect(sent).toEqual({ ifMatch: null, body: { member_id: tuan?.id } })
   })
 
   it('joins under the account name when none of the names is mine', async () => {
@@ -107,7 +108,7 @@ describe('ClaimPage (/join/:token/claim)', () => {
     db.loggedIn = false
     const { router } = renderApp(claimPath)
     expect(await screen.findByRole('link', { name: '用 Nanako 登录并加入' })).toBeInTheDocument()
-    expect(router.state.location.pathname).toBe(joinRoutes.join(token))
+    expect(router.state.location.pathname).toBe(routes.join(token))
   })
 
   it('when someone else takes the name first, says so and keeps the choice open', async () => {
