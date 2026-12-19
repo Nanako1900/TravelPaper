@@ -1,6 +1,6 @@
 # TravelPaper 后端
 
-B1 已接入[改动组引擎](docs/changes.md)、网页登录、我的旅书、同行人、邀请、移除与删书审批、行程、路段、预订、动态、撤回、确认、丢弃和回收站。B2 加入记账、汇率、分摊、结算、预算、退税和 CSV 导出。B3 加入 MCP 授权与工具、快照、定稿、对比和恢复。B4 加入待整理、附件、配图、取图和开售提醒。网页接口见 [OpenAPI](../docs/contract/openapi.yaml)。
+B1 已接入[改动组引擎](docs/changes.md)、网页登录、我的旅书、同行人、邀请、移除与删书审批、行程、路段、预订、动态、撤回、确认、丢弃和回收站。B2 加入记账、汇率、分摊、结算、预算、退税和 CSV 导出。B3 加入 MCP 授权与工具、快照、定稿、对比和恢复。B4 加入待整理、附件、配图、取图和开售提醒。B5 加入自由页面、手记、只读链接、Markdown 与 ZIP 导出，以及[部署到 Coolify](#部署到-coolify) 的单镜像流程。网页接口见 [OpenAPI](../docs/contract/openapi.yaml)。
 
 ```sh
 go test -tags=integration -race -count=1 -v ./test/contract
@@ -43,10 +43,11 @@ curl -i http://127.0.0.1:8080/api/v1/readyz
 ```sh
 docker compose up -d --wait db
 docker compose build backend
-docker compose run --rm backend migrate up
-docker compose up -d backend
+docker compose up -d --wait --wait-timeout 115 backend
 docker compose logs -f backend
 ```
+
+容器启动命令 `/travelpaper deploy` 自动迁移并托管镜像内的前端。直接运行无参数二进制和 `make run` 需要事先迁移。
 
 前端使用 `VITE_MOCK=off` 时，将后端 `PUBLIC_URL` 设为浏览器访问的前端源，例如 `http://localhost:5173`，以便邀请链接和登录回跳能打开前端页面。若后端直接托管构建产物，则配置 `STATIC_DIR` 并使用该站点的实际源。
 
@@ -106,25 +107,62 @@ go build -o bin/travelpaper ./cmd/travelpaper
 - 普通 MCP 请求体最多 2 MiB。只有单独调用这两个内联上传工具时才可增至 28 MiB，解码后依然限 20 MiB。超过普通上限的请求同时最多两个。`file_inbox_item` 和 `remove_photo` 需要 `attachment_id` 和 `version`。`update_item` 与 `set_day` 可以选择或清除主图。`restore_change` 依照对比条目恢复整个附件。
 - `GET /api/v1/rules/jp` 的 `booking` 列出 `jp.ekinet`、`jp.smartex` 的常规开售、提前申请或预约规则及出处。将规则键写入交通日程的 `transport.booking_rule`。关联的待办预订指派给本人时，`sale_opens` 按售票站时区提醒从今天至第 3 天的开售窗口。
 
-## 配置
+### 旅书、只读链接与导出
+
+- 自由页面和每人每天一篇的手记都经改动组写入。正文 `body_md` 是文本，允许包含 Markdown 源码。显示时禁用原始 HTML，按文本转义。读当天手记能看到全员内容，写入由会话或 AI 授权确定本人。网页清空本人已有的手记时带当前版本，传 `null` 或空串。
+- 同行人通过网页会话管理 `/api/v1/books/{book_id}/share`。第一次写用 `If-Match: "0"`，后续用设置本身的版本。`live` 跟随现在，`final` 跟随当前定稿。`expires_on` 包含指定的目的地日期，保存时换算成固定截止时刻，也可改用 `expires_at`。换链接或关闭后旧地址立即失效，不能通过撤回恢复凭证。
+- 持有链接的人无需登录。默认能看到公开的行程字段、同行人显示名和自由页面等。外部配图、住宿名、共同花费汇总、退税汇总分别选择公开。手记、账号、订单和确认号字段、凭证、个人账、待整理、明细和动态不会随链接发布。**先检查自由文本和配图**，例如写在标题或页面正文里的个人信息也会随文字公开。已被复制的内容无法收回。
+- 公开接口按直接连接的 IP 限流，IPv6 按 `/64` 合计，书和图片分别计数。反向代理后的用户可能共用同一额度。应用不信任客户端转发的地址。`/s/` 和 `/api/v1/public/` 响应禁止索引、缓存和发送来源信息。代理与 CDN 也要禁用缓存和含路径、查询、Cookie、认证头或请求体的日志，避免记录邀请、分享和授权凭证。
+- 用 `GET /api/v1/books/{book_id}/export?format=markdown` 下载可读文本。`format=archive` 下载私有 ZIP，`book.json` 含导出版本、当前数据和本人可见的快照，`history.json` 含可见动态与回收站，`attachments/` 含当前可见文件。快照只保留附件引用。JSON 元数据先在读取事务内准备，文件逐个流出。中途断流请重新下载，收到 HTTP 200 仍应检查 ZIP 能完整解压。包里可能有个人账和凭证，妥善保管。
+
+## 部署到 Coolify
+
+### 准备站点、身份与数据库
+
+1. 确定一个独立的 HTTPS 域名，例如 `https://travel.example.invalid`。应用占用整个站点根路径，网页、接口和登录共用同一源。将正式域名的 DNS 指向部署服务器。
+2. 在 Nanako 的 Developer 应用申请开发权限，获批后[创建 OAuth 2.0 应用](https://docs.nanako.org/nanako/oauth2/register)。填应用名，明确只选择 [`profile`](https://docs.nanako.org/nanako/oauth2/scopes)。Redirect URI 填 `PUBLIC_URL` 加 `/auth/callback`，例如 `https://travel.example.invalid/auth/callback`。协议、域名大小写、端口和路径逐字匹配，不加查询参数和结尾斜杠。将客户端标识及只展示一次的密钥直接存到部署平台，保留末尾的 `=`。服务通过[授权码流程](https://docs.nanako.org/nanako/oauth2/authorization-code)取得身份，建立自己的会话，不保存 Nanako 令牌。
+3. 在应用能访问的私有网络创建专用 [PostgreSQL](https://coolify.io/docs/databases/postgresql)，建议先用 CI 覆盖的 16 版。确认数据卷持久化，16 版容器挂载 `/var/lib/postgresql/data`。让应用账号拥有该库和业务 schema 的建表、建分区、索引及读写权限。复制内部连接 URL 供下一步使用，保留适合该网络的 TLS 配置，对连接串中的特殊字符做 URL 编码。不要把数据库端口发布到公网。
+
+### 创建应用并填写变量
+
+添加指向本仓库所需分支的 Git 应用，按 [Coolify 的 Dockerfile 配置](https://coolify.io/docs/applications/builds/dockerfile)选 Build Pack `Dockerfile`，Base Directory 填 `/`，Dockerfile Location 填 `backend/Dockerfile`，Ports Exposes 填 `8080`。绑定上面的 HTTPS 域名，保留镜像的启动命令。构建上下文必须含 `frontend/` 和 `backend/`，前端构建固定用 `VITE_MOCK=off`，运行时由 Go 服务托管 `/site`。
+
+在 [Environment Variables](https://coolify.io/docs/applications/configuration/environment-variables) 中将下表变量设为仅运行时可用，关闭 Build time，保留 Runtime。尖括号是占位符。预览实例使用独立的账号、回调地址、密钥、数据库和存储。
+
+| 变量 | 生产镜像是否必填 | 示例或默认值 | 用途 |
+|---|---|---|---|
+| `ENVIRONMENT` | 是 | `production` | 生产校验，拒绝开发登录和明文站点。 |
+| `AUTH_MODE` | 是 | `nanako` | 使用 Nanako 登录。 |
+| `PUBLIC_URL` | 是 | `https://travel.example.invalid` | 浏览器访问的站点源，用于回调、邀请、分享和 MCP 授权。 |
+| `NANAKO_CLIENT_ID` | 是 | `<客户端标识>` | 识别登记的应用。 |
+| `NANAKO_CLIENT_SECRET` | 是 | `<客户端密钥>` | 服务端换取令牌。 |
+| `SESSION_SECRET` | 是 | `<独立随机值>` | 会话 CSRF 和链接等用途的密钥，去除两端空白后 32–1024 字节。可在受信任的本机用 `openssl rand -hex 32` 生成一次，多实例及重新部署保持一致。更换会使原有 CSRF 值和只读链接失效，已有会话仍需另行撤销。 |
+| `DATABASE_URL` | 是 | `postgresql://<账号>:<编码后的密码>@<内部主机>:5432/<库名>` | 应用、清理和迁移使用的 PostgreSQL 连接。 |
+| `NANAKO_BASE_URL` | 否 | `https://api.nanako.org` | 提供方根地址。正式部署保留默认。 |
+| `LISTEN_ADDR` | 否 | `0.0.0.0:8080` | 镜像内监听地址，端口要与 Coolify 一致。 |
+| `STATIC_DIR` | 否 | `/site` | 镜像内静态目录，保留默认，不要挂卷覆盖。 |
+| `LOG_LEVEL` | 否 | `info` | 访问日志使用 `info`。也可选 `debug`、`warn`、`error`。 |
+| `ATTACHMENT_STORAGE` | 否 | `local` | 本地卷或 `s3`。 |
+| `ATTACHMENT_DIR` | 本地可选，S3 留空 | `.local/attachments` | 相对镜像工作目录 `/data` 的附件目录。 |
+| `S3_ENDPOINT` | 仅 S3 必填 | `https://objects.example.invalid` | 支持路径式寻址的服务根地址，无路径、查询或尾斜杠。 |
+| `S3_REGION` | 仅 S3 必填 | `<区域>` | 签名使用的服务区域。 |
+| `S3_BUCKET` | 仅 S3 必填 | `<私有桶名>` | 已创建的专用存储桶。 |
+| `S3_ACCESS_KEY` | 仅 S3 必填 | `<访问标识>` | 仅访问该桶的账号。 |
+| `S3_SECRET_KEY` | 仅 S3 必填 | `<存储密钥>` | 该账号的签名密钥。 |
+
+### 存储、迁移和上线检查
+
+1. 本地存储在 [Persistent Storage](https://coolify.io/docs/applications/configuration/persistent-storage) 添加 Volume Mount，Destination Path 填 `/data`，五个 S3 变量留空。使用空的 Docker 命名卷可以继承镜像预建目录。已有卷或主机挂载需提前保证 `/data/.local/attachments` 属于 `65532:65532`，权限 `0700`，可建立硬链接。使用 S3 时无需本地附件卷，按[附件存储与清理](#附件存储与清理)配置私有桶。
+2. 把代理的请求体上限设到至少 28 MiB，给上传和 MCP 留出 4 分钟写响应时间，ZIP 下载允许流式传送，应用写超时 30 分钟。禁用会记录完整 URL、凭证和正文的代理日志，保留响应自带的隐私头。按 [Coolify 健康检查说明](https://coolify.io/docs/applications/configuration/health-checks)关闭面板的 Healthcheck 覆盖，让 Docker 使用镜像自带的 `/travelpaper healthcheck`。最终镜像没有 shell、curl 或 wget。
+3. 升级前同步备份数据库和附件，另行保管配置和密钥。点击 Deploy。镜像默认执行 `/travelpaper deploy`，校验配置、连接数据库、初始化存储和 HTTP 路由，在一分钟时限内事务式执行 `migrate up`，成功后才监听并启动清理。无需另设迁移钩子。检查运行日志的 `migration complete` 和 `listening`，已是最新版本时 `versions` 为 `[]`。失败时查看 `steps`、迁移版本和 SQLSTATE，修复后重新部署。不要对生产库自动执行 `down`。0011 在已有分享设置或分享操作时会拒绝回退。
+4. 检查容器变为 `healthy`，浏览器访问 `/api/v1/readyz` 应返回 `{"status":"ok"}`。访问首页确认静态资源和 Nanako 登录入口，完成一次登录并确认回到原站点。上传一份测试文件，重新部署后再下载，核对持久化。健康检查只验证应用和数据库就绪，不能替代登录或存储读写验证。
+
+## 本地配置补充
+
+应用变量见[部署配置表](#创建应用并填写变量)。在开发机用 `ENVIRONMENT=development` 或 `test`，`AUTH_MODE=dev` 要求监听回环 IP。直接运行二进制默认监听 `127.0.0.1:8080`，开发模式缺省 `PUBLIC_URL` 取本地监听地址。`STATIC_DIR` 可选，若设置必须含可读的普通文件 `index.html`。不要指向源码或私密目录。开发用的明文数据库连接仅限本机。测试只用假的 Nanako 服务。
 
 | 变量 | 含义和限制 |
 |---|---|
-| `ENVIRONMENT` | 必填，`development`、`test`、`production` 三选一。 |
-| `AUTH_MODE` | 必填，`nanako` 或 `dev`。`dev` 禁用于生产且只能监听回环 IP。 |
-| `PUBLIC_URL` | 对外站点根地址，不带末尾斜杠、路径或查询参数。用于回调和邀请链接。`nanako` 必填。`dev` 默认取本地监听地址。 |
-| `NANAKO_CLIENT_ID`、`NANAKO_CLIENT_SECRET` | `nanako` 必填，部署时注入。授权码流程只请求 `profile`，换取身份后不保存提供方令牌。 |
-| `NANAKO_BASE_URL` | 默认 `https://api.nanako.org`。测试只用本机假的 OAuth 2.0 服务。 |
-| `SESSION_SECRET` | 必填，去掉两端空白后的长度为 32–1024 字节。用随机值，勿提交。 |
-| `DATABASE_URL` | 必填，完整的 PostgreSQL URL，须有主机和库名。示例的明文连接仅用于本机开发。 |
-| `LISTEN_ADDR` | 默认为 `127.0.0.1:8080`，端口范围 1–65535。 |
-| `LOG_LEVEL` | `debug`、`info`（默认）、`warn` 或 `error`，访问日志级别为 `info`。 |
-| `STATIC_DIR` | 可选。指向可信的前端构建输出目录，必须含可读的普通文件 `index.html`。不要指向源码或含私密文件的目录。 |
-| `ATTACHMENT_STORAGE` | 可选，默认 `local`，也支持 `s3`。本地模式下五个 S3 设置均留空。 |
-| `ATTACHMENT_DIR` | 本地模式可选，默认 `.local/attachments`。容器自定义路径须在持久卷内。S3 模式留空。 |
-| `S3_ENDPOINT` | S3 必填，服务根地址，示例 `https://objects.example.invalid`。无路径、查询和尾斜线。仅明确的回环 IP 可用 HTTP 测试。 |
-| `S3_REGION`、`S3_BUCKET` | S3 必填，服务商指定的区域和已创建的私有桶名。 |
-| `S3_ACCESS_KEY`、`S3_SECRET_KEY` | S3 必填，由部署平台注入专用的访问标识和密钥。不会读取机器上的默认配置。 |
 | `POSTGRES_PASSWORD`、`POSTGRES_PORT`、`HTTP_PORT` | 本地 Compose 与示例配置使用，密码由初始化脚本生成，默认端口分别为 5432、8080。 |
 | `TEST_DATABASE_URL` | 集成测试必填，示例使用本地开发库，账号需有创建 schema 的权限。仅使用测试或开发数据库。 |
 
@@ -146,7 +184,8 @@ make test-integration
 
 - `make tools` 把指定版本的 golangci-lint 和 govulncheck 装到 `backend/bin/`。单元测试带 `-race`，使用手写 fake，不连接数据库。
 - `make test` 中的账本对照测试也需要 Node.js 22.13+，直接读取仓库内的前端算钱引擎与示例账本，逐项对比 Go 计算结果。无需安装前端依赖。
-- `make openapi-lint` 用 Redocly 校验全量 OpenAPI 结构和参数、模型、请求及响应示例。Go 测试按 Markdown 清单核对操作和组合，编译 JSON Schema 并校验示例、默认值、错误和真实探针响应。Spectral 对已实现的操作执行，警告即失败。最后从全量文档生成临时 TypeScript 并严格编译。后续占位操作用 `501` 响应标记，另有清单测试约束它们。
+- `make openapi-lint` 用 Redocly 校验全量 OpenAPI 结构和参数、模型、请求及响应示例。Go 测试按 Markdown 清单核对操作和组合，编译 JSON Schema 并校验示例、默认值、错误和真实探针响应。Spectral 对已实现的操作执行，警告即失败。最后从全量文档生成临时 TypeScript 并严格编译。
+- `TestEveryReleasedOpenAPIMethodIsMounted` 逐条核对挂载的方法和路径。CI 的 `image` 作业还用新数据库验证生产镜像、启动迁移、就绪探针、静态页面和入口资源。
 - 集成测试需先载入环境并启动 PostgreSQL。每个测试创建和清理独立的随机 schema，使用 `-race`，不会回退到未指定的数据库。CI 还在一次性容器上执行 `make migrate`、`make migrate-down`、`make migrate`。
 
 ## 目录与接入
@@ -167,11 +206,11 @@ test                跨模块契约和接口清单测试
 scripts             环境初始化与契约检查
 ```
 
-后续入口共用 `internal/core` 和同一套业务规则。网页与只读页面由 `internal/server` 接入，AI 由 `internal/mcp` 接入。入口解析行动者后调用核心，所有旅书写入经 [`internal/changes` 的设计](docs/changes.md)到存储层，只读链接仅使用过滤后的读取接口。
+三个入口共用 `internal/core` 和同一套业务规则。网页与只读页面由 `internal/server` 接入，AI 由 `internal/mcp` 接入。入口解析行动者后调用核心，所有旅书写入经 [`internal/changes` 的设计](docs/changes.md)到存储层，只读链接仅使用过滤后的读取接口。
 
 HTTP 模块在装配时向 `server.New` 传注册函数，用 `Routes.Handle` 声明方法与路径。处理函数返回 `server.Result` 和错误，领域失败返回 `*core.Error`，由 HTTP 入口统一映射。处理请求时用 `server.Logger(req)`。冲突的 `Current` 必须是当前身份有权查看的投影。
 
-B1 起的模块按[分工](../docs/prompts/backend/subagents.md)落在 `internal/` 下，身份用 `identity`，行程用 `itinerary`，账本用 `ledger`，历史用 `history`，授权用 `oauth`，附件用 `attachments`，旅书页面用 `book`。这些业务包随对应里程碑创建。
+B1 起的模块按[分工](../docs/prompts/backend/subagents.md)落在 `internal/` 下，身份用 `identity`，行程用 `itinerary`，账本用 `ledger`，历史用 `history`，授权用 `oauth`，附件用 `attachments`，旅书页面用 `book`，分享设置用 `sharing`，匿名投影用 `publicbook`，导出用 `bookexport`。
 
 ### 接入 HTTP 路由与诊断
 
