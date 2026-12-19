@@ -128,7 +128,7 @@ func TestCompanionBoundsAndAtomicRejection(t *testing.T) {
 	f := fixture()
 	req := changes.Request{Actor: f.Actor}
 	cmd := changes.Command{Name: "createBook", Input: input()}
-	for _, names := range []any{nil, []string(nil), []any(nil), "小禾", []any{"小禾", nil}, []any{1}, []any{""}, []string{"小禾", "\xff"}, []string{strings.Repeat("团", 21)}, make([]any, 12)} {
+	for _, names := range []any{nil, []string(nil), []any(nil), "小禾", []any{"小禾", nil}, []any{1}, []any{""}, []string{"小禾", "\xff"}, []string{strings.Repeat("团", 21)}} {
 		cmd.Input["member_names"] = names
 		reject(t, f, req, cmd, core.Invalid("member_names"))
 	}
@@ -140,6 +140,8 @@ func TestCompanionBoundsAndAtomicRejection(t *testing.T) {
 	for i := 1; i <= 10; i++ {
 		names = append(names, strings.Repeat("团团", i))
 	}
+	cmd.Input["member_names"] = core.Clone[any](append(names, "阿树"))
+	reject(t, f, req, cmd, core.Invalid("member_names"))
 	cmd.Input["member_names"] = names
 	cmd.Input["title"] = strings.Repeat("示例之旅", 20)
 	created := write(t, f, req, cmd)

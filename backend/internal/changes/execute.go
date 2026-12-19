@@ -69,7 +69,7 @@ func (e *Engine) run(ctx context.Context, req Request, cmd Command, b binding) (
 		scope.UserID = ""
 	}
 	var result Result
-	var replayBook string
+	var replayBook, replayMember string
 	err = e.db.Run(ctx, scope, func(img *state.Image) (*state.Delta, error) {
 		if b.policy.Join && !enabled(img, scope.BookID, cmd.Target) {
 			return nil, &core.Error{Code: core.NotFound}
@@ -95,6 +95,9 @@ func (e *Engine) run(ctx context.Context, req Request, cmd Command, b binding) (
 			}
 		}
 		if fp != nil && img.Replay != nil {
+			if img.Replay.GroupID != "" && !policy.CreateBook && img.ReplayMember != view.Actor.MemberID {
+				return nil, &core.Error{Code: core.NotFound}
+			}
 			result = Result{Status: img.Replay.Status, GroupID: img.Replay.GroupID}
 			if len(img.Replay.Body) > 0 {
 				if decodeErr := core.Decode(img.Replay.Body, &result.Body); decodeErr != nil {
@@ -102,6 +105,7 @@ func (e *Engine) run(ctx context.Context, req Request, cmd Command, b binding) (
 				}
 			}
 			if policy.CreateBook {
+				replayMember = img.ReplayMember
 				replayBook = core.Object(result.Body).String("book_id")
 				if !core.ValidID(replayBook) {
 					return nil, &core.Error{Code: core.NotFound}
@@ -135,7 +139,12 @@ func (e *Engine) run(ctx context.Context, req Request, cmd Command, b binding) (
 	if replayBook != "" {
 		// A new-book retry runs under a fresh random ID. Check the original
 		// book in a separate read after releasing the key and its locks.
-		if err := e.Read(ctx, req.Actor, replayBook, func(*View) error { return nil }); err != nil {
+		if err := e.Read(ctx, req.Actor, replayBook, func(v *View) error {
+			if replayMember != v.Actor.MemberID {
+				return &core.Error{Code: core.NotFound}
+			}
+			return nil
+		}); err != nil {
 			return Result{}, err
 		}
 	}

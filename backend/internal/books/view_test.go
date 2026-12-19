@@ -39,6 +39,23 @@ func libraryEntry(t *testing.T, f *testkit.Fixture) core.Data {
 	return entry
 }
 
+func TestOverviewAndLibraryHideOtherBooksEvenWithForgedMemberID(t *testing.T) {
+	f := fixture()
+	other := fixture().Actor
+	other.MemberID = f.Actor.MemberID
+	reached := func(*changes.View) error {
+		t.Fatal("another book's member reached book data")
+		return nil
+	}
+	err := f.Engine.Read(t.Context(), other, f.BookID, reached)
+	if problem, ok := errors.AsType[*core.Error](err); !ok || problem.Code != core.NotFound {
+		t.Fatalf("unexpected cross-book result: %v", err)
+	}
+	if err = f.Engine.Books(t.Context(), other, false, reached); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestLibraryAndOverviewAllowlistMembersInJoinOrder(t *testing.T) {
 	f := fixture()
 	other := second(f)

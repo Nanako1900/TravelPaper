@@ -112,7 +112,7 @@ func TestMergePatchAndConflictPreserveSettingsAndResolveMePerViewer(t *testing.T
 	reject(t, f, f.Request(), update(f, 1, core.Data{"title": nil}), &core.Error{Code: core.VersionConflict, Current: saved})
 }
 
-func TestShrinkingRangeProtectsHiddenItineraryContent(t *testing.T) {
+func TestShrinkingRangeProtectsLiveItineraryContent(t *testing.T) {
 	for _, tc := range []struct {
 		label, kind, id string
 		data            core.Data

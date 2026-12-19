@@ -69,12 +69,13 @@ func TestRevertRechecksItineraryAndCoverInCurrentBook(t *testing.T) {
 }
 
 func TestHeldBookImagesMustStillBeValidEditsAtConfirmation(t *testing.T) {
+	f := fixture()
 	for _, tc := range []struct {
 		label string
 		alter func(*core.Record)
 	}{
 		{"foreign key", func(r *core.Record) { r.ID = core.NewID() }},
-		{"private", func(r *core.Record) { r.PrivateTo = core.NewID() }},
+		{"private", func(r *core.Record) { r.PrivateTo = f.Actor.UserID }},
 		{"approval", func(r *core.Record) { r.Data["pending_deletion"] = core.Data{"requested_by_member_id": core.NewID()} }},
 		{"unknown field", func(r *core.Record) { r.Data["_user_id"] = core.NewID() }},
 		{"removed field", func(r *core.Record) { delete(r.Data, "pending_deletion") }},
@@ -86,14 +87,10 @@ func TestHeldBookImagesMustStillBeValidEditsAtConfirmation(t *testing.T) {
 		{"invalid cover", func(r *core.Record) { r.Data["cover_photo_id"] = "x" }},
 	} {
 		t.Run(tc.label, func(t *testing.T) {
-			f := fixture()
 			b := core.Clone(book(f))
 			group := f.Propose(b, "title", "星原")
 			op := &f.Image.Groups[group].Pending[0]
 			tc.alter(&op.After)
-			if tc.label == "private" {
-				op.After.PrivateTo = f.Actor.UserID
-			}
 			result := write(t, f, f.Request(), changes.Command{Name: "confirmChangeSet", Target: group})
 			want := []core.Data{{"op_id": op.ID, "outcome": "skipped", "reason": "changed_since"}}
 			if !reflect.DeepEqual(book(f), b) || f.Image.Groups[group].Status != "discarded" || !reflect.DeepEqual(core.Object(result.Body)["skipped"], want) {
@@ -115,5 +112,28 @@ func TestValidHeldPatchAndStandaloneArchiveCanBeConfirmed(t *testing.T) {
 		if result.GroupID != group || book(f).Version != before.Version+1 || book(f).Data[tc.key] != tc.value || f.Image.Groups[group].Status != "applied" {
 			t.Fatalf("valid held edit failed: %+v", result)
 		}
+	}
+}
+
+func TestRevertingUnarchiveStopsEarlierEditsInTheSameGroup(t *testing.T) {
+	f := fixture()
+	rename := changes.Command{
+		Name: "patchMember", Target: f.Actor.MemberID, Version: new(int64(1)),
+		Input: core.Data{"name": "团团"},
+	}
+	first := write(t, f, f.Request(), rename)
+	write(t, f, f.Request(), command(f, "archiveBook", 1))
+	appendToFirst := f.Request()
+	appendToFirst.GroupID = first.GroupID
+	write(t, f, appendToFirst, command(f, "unarchiveBook", 2))
+	reverted := write(t, f, f.Request(), changes.Command{Name: "revertChangeSet", Target: first.GroupID})
+	ops := f.Image.Groups[first.GroupID].Ops
+	want := []core.Data{
+		{"op_id": ops[0].ID, "outcome": "skipped", "reason": "changed_since"},
+		{"op_id": ops[1].ID, "outcome": "reverted", "reason": nil},
+	}
+	person := f.Image.Records[core.Key{Kind: "member", ID: f.Actor.MemberID}]
+	if !book(f).Data.Bool("archived") || person.Data["name"] != "团团" || !reflect.DeepEqual(core.Object(reverted.Body)["results"], want) {
+		t.Fatalf("reverting unarchive did not stop writes: %+v", reverted)
 	}
 }

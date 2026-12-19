@@ -160,3 +160,27 @@ func TestDeletionAndRecoveryAreWebOnlyEvenWithWriteAccess(t *testing.T) {
 	write(t, f, web, command(f, "approveBookDeletion", 2))
 	reject(t, f, req, changes.Command{Name: "cancelBookDeletion", Target: f.BookID}, &core.Error{Code: core.HumanOnly})
 }
+
+func TestSameKeyDeletionRetryReturnsLastVersionOnlyToActiveMember(t *testing.T) {
+	for _, action := range []string{"requestBookDeletion", "approveBookDeletion"} {
+		t.Run(action, func(t *testing.T) {
+			f := fixture()
+			req := f.Request()
+			if action == "approveBookDeletion" {
+				req = second(f)
+				write(t, f, f.Request(), command(f, "requestBookDeletion", 1))
+			}
+			cmd := command(f, action, book(f).Version)
+			req.IdempotencyKey = "sample"
+			deleted := write(t, f, req, cmd)
+			before := core.Clone(book(f))
+			again := write(t, f, req, cmd)
+			if before.DeletedAt == nil || !reflect.DeepEqual(book(f), before) || deleted.GroupID != again.GroupID ||
+				!reflect.DeepEqual(core.Object(deleted.Body), core.Object(again.Body)) {
+				t.Fatalf("unexpected deletion replay: %+v", again)
+			}
+			f.Image.Records[core.Key{Kind: "member", ID: req.Actor.MemberID}].Data["status"] = "left"
+			reject(t, f, req, cmd, &core.Error{Code: core.NotFound})
+		})
+	}
+}

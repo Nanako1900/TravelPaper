@@ -39,6 +39,24 @@ func (v *View) List(kind string) []core.Record {
 	return out
 }
 
+// MemberAvatar reads the latest account picture at the same snapshot as the
+// book. Only a visible binding can select a profile. New members and departed
+// members use the picture recorded when they joined.
+func (v *View) MemberAvatar(m core.Record) any {
+	if m.Kind != "member" || !v.visible(m) {
+		return nil
+	}
+	if m.Data.String("status") == "active" {
+		if picture, ok := v.image.Avatars[m.Data.String("_user_id")]; ok {
+			if picture == nil {
+				return nil
+			}
+			return *picture
+		}
+	}
+	return m.Data["avatar_url"]
+}
+
 // Render uses the same projection for normal and conflict responses.
 func (v *View) Render(r core.Record) core.Data {
 	if !v.visible(r) {

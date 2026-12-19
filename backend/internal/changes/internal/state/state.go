@@ -76,11 +76,15 @@ type Image struct {
 	Reversed map[string]string
 	Trash    map[string]Trash
 	Replay   *Memo
+	// Derived from the original group and account rows, never persisted
+	// in an edit or included in a public history snapshot.
+	ReplayMember string
+	Avatars      map[string]*string
 }
 
 // NewImage returns an initialized empty image for a new book.
 func NewImage() *Image {
-	return &Image{Records: make(map[core.Key]core.Record), Groups: make(map[string]*Group), Reversed: make(map[string]string), Trash: make(map[string]Trash)}
+	return &Image{Records: make(map[core.Key]core.Record), Groups: make(map[string]*Group), Reversed: make(map[string]string), Trash: make(map[string]Trash), Avatars: make(map[string]*string)}
 }
 
 // Delta lists only touched rows. Operations are inserted once. Group updates

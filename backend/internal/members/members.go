@@ -20,11 +20,15 @@ func Register(engine *changes.Engine) {
 
 // Project allowlists Member and PendingApproval fields. Account bindings stay
 // in the stored row and in the engine's private undo images.
-func Project(_ *changes.View, r core.Record) core.Data {
+func Project(v *changes.View, r core.Record) core.Data {
 	d := r.Data
+	avatar := d["avatar_url"]
+	if v != nil {
+		avatar = v.MemberAvatar(r)
+	}
 	r.Data = core.Data{
 		"name": d["name"], "status": d["status"], "order": d["order"], "color": d["color"],
-		"claimed": d["_user_id"] != nil, "avatar_url": d["avatar_url"], "pending_removal": nil,
+		"claimed": d["_user_id"] != nil, "avatar_url": avatar, "pending_removal": nil,
 	}
 	if p := core.Object(d["pending_removal"]); p != nil {
 		r.Data["pending_removal"] = core.Data{

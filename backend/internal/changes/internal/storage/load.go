@@ -55,16 +55,24 @@ func loadRows(ctx context.Context, tx pgx.Tx, bookID string, img *state.Image, s
 	return rows.Err()
 }
 
-const recordsSQL = `SELECT book_id::text, kind, entity_key, version, data, created_at,
-	updated_at, updated_by_member_id::text, coalesce(private_to::text, ''), deleted_at
-	FROM tp_entities WHERE book_id = $1`
+const recordsSQL = `SELECT book_id::text, kind, entity_key, version, data, e.created_at,
+	e.updated_at, updated_by_member_id::text, coalesce(private_to::text, ''), deleted_at,
+	coalesce(u.id::text,''), u.avatar_url
+	FROM tp_entities e LEFT JOIN tp_users u ON u.id = CASE WHEN e.kind = 'member'
+	AND pg_input_is_valid(e.data->>'_user_id', 'uuid') THEN (e.data->>'_user_id')::uuid END
+	WHERE book_id = $1`
 
 func readRecord(row pgx.Row, img *state.Image) error {
 	var r core.Record
 	var data []byte
+	var user string
+	var avatar *string
 	if err := row.Scan(&r.BookID, &r.Kind, &r.ID, &r.Version, &data, &r.CreatedAt,
-		&r.UpdatedAt, &r.By, &r.PrivateTo, &r.DeletedAt); err != nil {
+		&r.UpdatedAt, &r.By, &r.PrivateTo, &r.DeletedAt, &user, &avatar); err != nil {
 		return err
+	}
+	if user != "" {
+		img.Avatars[user] = avatar
 	}
 	if err := core.Decode(data, &r.Data); err != nil {
 		return err
@@ -148,9 +156,10 @@ func readTrash(row pgx.Row, img *state.Image) error {
 func loadMemo(ctx context.Context, tx pgx.Tx, s state.Scope, img *state.Image) error {
 	var m state.Memo
 	var digest []byte
-	err := tx.QueryRow(ctx, `SELECT request_hash, response_status, response_body, coalesce(change_set_id::text, '')
-		FROM tp_idempotency_keys WHERE actor_scope = $1 AND key_hash = $2 AND expires_at > $3`,
-		s.Replay.Actor[:], s.Replay.Key[:], s.Now).Scan(&digest, &m.Status, &m.Body, &m.GroupID)
+	err := tx.QueryRow(ctx, `SELECT request_hash, response_status, response_body, coalesce(change_set_id::text, ''),
+		coalesce(g.member_id::text,'') FROM tp_idempotency_keys k LEFT JOIN tp_change_sets g ON g.id=k.change_set_id
+		WHERE actor_scope = $1 AND key_hash = $2 AND expires_at > $3`,
+		s.Replay.Actor[:], s.Replay.Key[:], s.Now).Scan(&digest, &m.Status, &m.Body, &m.GroupID, &img.ReplayMember)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil
 	}
