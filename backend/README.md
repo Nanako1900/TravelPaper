@@ -1,6 +1,6 @@
 # TravelPaper 后端
 
-B1 已接入[改动组引擎](docs/changes.md)、网页登录、我的旅书、同行人、邀请、移除与删书审批、撤回、确认和丢弃。行程、动态和回收站的读接口在下一步接入。[OpenAPI](../docs/contract/openapi.yaml) 还描述了后续接口。
+B1 已接入[改动组引擎](docs/changes.md)、网页登录、我的旅书、同行人、邀请、移除与删书审批、行程、路段、预订、动态、撤回、确认、丢弃和回收站。[OpenAPI](../docs/contract/openapi.yaml) 还列出了后续接口。
 
 ```sh
 go test -tags=integration -race -count=1 -v ./test/contract
@@ -49,6 +49,14 @@ docker compose logs -f backend
 ```
 
 前端使用 `VITE_MOCK=off` 时，将后端 `PUBLIC_URL` 设为浏览器访问的前端源，例如 `http://localhost:5173`，以便邀请链接和登录回跳能打开前端页面。若后端直接托管构建产物，则配置 `STATIC_DIR` 并使用该站点的实际源。
+
+### 本机示例与联调
+
+在本机开发库完成 `make migrate` 后，使用 `AUTH_MODE=dev` 执行 `make seed`，再用 `PUBLIC_URL=http://localhost:5173 make run` 启动后端。前端在自己的目录内安装锁文件依赖，执行 `VITE_MOCK=off npm run dev`。Vite 默认把 `/api`、`/auth` 等转到本机 8080 端口。浏览器打开 `http://localhost:5173`，使用开发登录。
+
+阿树、小禾可以打开《示例之旅》。行程从首次生成时的目的地当天起共五天。团团尚未认领，但已分配日程。种子脚本只通过改动组写入，第二个账号加入后关闭邀请。如果阿树已能看到同名旅书，脚本保留已有内容，返回 `created=false`。各命令独立提交，若中途出错，用新的空开发库重跑，避免覆盖手动编辑。
+
+第一次编辑某一天传 `If-Match: "0"`。新增日程按起始时刻插入，之后用移动接口改顺序。日程的预订关联由对应预订项决定。解除关联保留独立预订，移动后不再相邻的路段进入回收站。想一起恢复这些关系，在动态里撤回整组。单独恢复只恢复本次删除标识对应的那一条。
 
 ### 二进制与迁移
 

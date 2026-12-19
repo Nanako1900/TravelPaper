@@ -71,13 +71,9 @@ func (s Reader) Issue(ctx context.Context, p account.Profile, key, previous stri
 		}
 		return previous, nil
 	}
-	var id string
-	err = tx.QueryRow(ctx, `INSERT INTO tp_users(id,provider,subject,display_name,avatar_url)
- VALUES($1,$2,$3,$4,$5) ON CONFLICT(provider,subject) DO UPDATE
- SET display_name=excluded.display_name,avatar_url=excluded.avatar_url,updated_at=now()
- RETURNING id::text`, core.NewID(), p.Provider, p.Subject, p.Name, p.Picture).Scan(&id)
+	id, err := saveAccount(ctx, tx, p)
 	if err != nil {
-		return "", diagnostic.At("session", "save account", err)
+		return "", err
 	}
 	var entropy [32]byte
 	rand.Read(entropy[:])
@@ -95,6 +91,36 @@ func (s Reader) Issue(ctx context.Context, p account.Profile, key, previous stri
 		return "", diagnostic.At("session", "commit session", err)
 	}
 	return raw, nil
+}
+
+func saveAccount(ctx context.Context, tx pgx.Tx, p account.Profile) (string, error) {
+	var id string
+	err := tx.QueryRow(ctx, `INSERT INTO tp_users(id,provider,subject,display_name,avatar_url)
+ VALUES($1,$2,$3,$4,$5) ON CONFLICT(provider,subject) DO UPDATE
+ SET display_name=excluded.display_name,avatar_url=excluded.avatar_url,updated_at=now()
+ RETURNING id::text`, core.NewID(), p.Provider, p.Subject, p.Name, p.Picture).Scan(&id)
+	return id, diagnostic.At("session", "save account", err)
+}
+
+// DevelopmentAccount uses the same identity key as a subsequent dev login
+// without manufacturing a browser session or accepting a Nanako identity.
+func (s Reader) DevelopmentAccount(ctx context.Context, p account.Profile) (core.Actor, error) {
+	if p.Provider != "dev" || p.Subject == "" || p.Subject != p.Name || p.Picture != nil {
+		return core.Actor{}, &core.Error{Code: core.Forbidden}
+	}
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return core.Actor{}, diagnostic.At("session", "begin example account", err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	id, err := saveAccount(ctx, tx, p)
+	if err != nil {
+		return core.Actor{}, err
+	}
+	if err = tx.Commit(ctx); err != nil {
+		return core.Actor{}, diagnostic.At("session", "commit example account", err)
+	}
+	return core.Actor{Via: core.Web, UserID: id, Account: &core.User{ID: id, DisplayName: p.Name}}, nil
 }
 
 // Revoke verifies CSRF even for an otherwise successful idempotent retry.

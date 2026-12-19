@@ -16,6 +16,7 @@ import (
 	"github.com/Nanako1900/TravelPaper/backend/internal/changes"
 	"github.com/Nanako1900/TravelPaper/backend/internal/config"
 	"github.com/Nanako1900/TravelPaper/backend/internal/diagnostic"
+	"github.com/Nanako1900/TravelPaper/backend/internal/sample"
 	"github.com/Nanako1900/TravelPaper/backend/internal/server"
 	"github.com/Nanako1900/TravelPaper/backend/internal/session"
 	"github.com/Nanako1900/TravelPaper/backend/internal/store"
@@ -31,9 +32,10 @@ func main() {
 
 func run(ctx context.Context, args []string, get func(string) string, out io.Writer) int {
 	logger := diagnostic.New(out, slog.LevelInfo, get("DATABASE_URL"), get("SESSION_SECRET"), get("NANAKO_CLIENT_ID"), get("NANAKO_CLIENT_SECRET"))
-	if len(args) != 0 {
+	seed := len(args) == 1 && args[0] == "seed"
+	if len(args) != 0 && !seed {
 		if len(args) != 2 || args[0] != "migrate" || (args[1] != "up" && args[1] != "down") {
-			logger.Error("usage: travelpaper [migrate up|down]")
+			logger.Error("usage: travelpaper [migrate up|down|seed]")
 			return 2
 		}
 		return migrate(ctx, get("DATABASE_URL"), args[1], logger)
@@ -41,6 +43,10 @@ func run(ctx context.Context, args []string, get func(string) string, out io.Wri
 	cfg, err := config.Load(get)
 	if err != nil {
 		logger.Error("invalid configuration", "reason", err.Error())
+		return 1
+	}
+	if seed && cfg.AuthMode != "dev" {
+		logger.Error("seed requires AUTH_MODE=dev")
 		return 1
 	}
 	logger = diagnostic.New(out, cfg.LogLevel, cfg.DatabaseURL, cfg.SessionSecret, cfg.NanakoClientID, cfg.NanakoClientSecret)
@@ -53,6 +59,15 @@ func run(ctx context.Context, args []string, get func(string) string, out io.Wri
 	engine := changes.New(pool)
 	sessions := session.New(pool, cfg.SessionSecret)
 	api := web.New(engine, sessions, cfg)
+	if seed {
+		created, seedErr := sample.Seed(ctx, engine, sessions, time.Now())
+		if seedErr != nil {
+			diagnostic.Failure(logger, "seed example", seedErr)
+			return 1
+		}
+		logger.Info("seed complete", "created", created)
+		return 0
+	}
 	srv, err := server.New(cfg.ListenAddr, cfg.StaticDir, logger, pool, api.Register)
 	if err != nil {
 		diagnostic.Failure(logger, "configure HTTP server", err)
