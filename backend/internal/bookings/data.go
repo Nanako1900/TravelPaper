@@ -4,6 +4,7 @@ import (
 	"reflect"
 	"slices"
 
+	"github.com/Nanako1900/TravelPaper/backend/internal/attachments"
 	"github.com/Nanako1900/TravelPaper/backend/internal/changes"
 	"github.com/Nanako1900/TravelPaper/backend/internal/core"
 	"github.com/Nanako1900/TravelPaper/backend/internal/fields"
@@ -26,6 +27,7 @@ func project(v *changes.View, r core.Record) core.Data {
 			break
 		}
 	}
+	attachments.Include(v, "booking", r.ID, r.Data)
 	return r.Public()
 }
 

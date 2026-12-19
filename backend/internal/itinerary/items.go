@@ -6,6 +6,7 @@ import (
 	"io/fs"
 	"net/url"
 
+	"github.com/Nanako1900/TravelPaper/backend/internal/attachments"
 	"github.com/Nanako1900/TravelPaper/backend/internal/changes"
 	"github.com/Nanako1900/TravelPaper/backend/internal/core"
 	"github.com/Nanako1900/TravelPaper/backend/internal/diagnostic"
@@ -60,7 +61,7 @@ func project(v *changes.View, r core.Record) core.Data {
 	if linked {
 		d["booking_id"] = booking.ID
 	}
-	d["attachment_ids"] = []any{}
+	attachments.Include(v, "item", r.ID, d)
 	// Keep an automatic search out of storage so renaming the place always
 	// updates the query. A manual URL survives a rename until explicitly cleared.
 	if place := core.Object(d["place"]); place != nil && place["maps_url"] == nil {
@@ -81,6 +82,9 @@ func create(ed *changes.Editor, c changes.Command) (changes.Result, error) {
 		return changes.Result{}, err
 	}
 	next := core.Record{Key: core.Key{Kind: "item", ID: core.NewID()}, BookID: ed.BookID, Data: data}
+	if err = checkPhotos(ed.View, next.ID, data); err != nil {
+		return changes.Result{}, err
+	}
 	if err = position(ed, &next, ""); err != nil {
 		return changes.Result{}, err
 	}
@@ -109,11 +113,18 @@ func edit(ed *changes.Editor, c changes.Command) (changes.Result, error) {
 	if err != nil {
 		return changes.Result{}, err
 	}
+	if err = checkPhotos(ed.View, item.ID, data); err != nil {
+		return changes.Result{}, err
+	}
 	next, err := ed.Update(item, c.Version, data)
 	if err != nil {
 		return changes.Result{}, diagnostic.At("itinerary", "update item", err)
 	}
 	return saved(ed, next, c.Input, 200)
+}
+
+func checkPhotos(v *changes.View, id string, d core.Data) error {
+	return attachments.CheckPrimary(v, "item", id, d.String("cover_photo_id"), d.String("type"))
 }
 
 func saved(ed *changes.Editor, item core.Record, input core.Data, status int) (changes.Result, error) {
@@ -139,6 +150,11 @@ func remove(ed *changes.Editor, item core.Record, c changes.Command) (changes.Re
 	}
 	if err := ed.Delete(item, c.Version); err != nil {
 		return changes.Result{}, diagnostic.At("itinerary", "delete item", err)
+	}
+	if ed.Actor.Via == core.MCP {
+		// Clearing an explicit selection before removal also advances the
+		// parent version. Report the actual tombstone inside this transaction.
+		return changes.Result{Status: 204, Body: core.Data{"id": item.ID, "version": ed.Revision(item.Key), "deleted": true}}, nil
 	}
 	return changes.Result{Status: 204}, nil
 }

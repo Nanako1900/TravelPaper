@@ -61,7 +61,7 @@ func TestRevertRechecksItineraryAndCoverInCurrentBook(t *testing.T) {
 	extended := write(t, f, f.Request(), update(f, 1, core.Data{"end_date": "2027-01-02"}))
 	f.Seed("item", "", core.Data{"date": "2027-01-02", "title": "星原"})
 	skipped(t, f, f.Request(), extended.GroupID)
-	photo := f.Seed("attachment", "", core.Data{"role": "photo", "visibility": "book"})
+	photo := f.Seed("attachment", "", core.Data{"role": "photo", "visibility": "book", "target": core.Data{"type": "book", "id": f.BookID}})
 	write(t, f, f.Request(), update(f, 2, core.Data{"cover_photo_id": photo.ID}))
 	cleared := write(t, f, f.Request(), update(f, 3, core.Data{"cover_photo_id": nil}))
 	delete(f.Image.Records, photo.Key)

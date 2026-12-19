@@ -10,6 +10,7 @@ import (
 
 	"golang.org/x/text/currency"
 
+	"github.com/Nanako1900/TravelPaper/backend/internal/attachments"
 	"github.com/Nanako1900/TravelPaper/backend/internal/changes"
 	"github.com/Nanako1900/TravelPaper/backend/internal/core"
 )
@@ -87,9 +88,8 @@ func references(v *changes.View, data core.Data) error {
 		if !core.ValidID(id) {
 			return core.Invalid("cover_photo_id")
 		}
-		photo, ok := v.Get("attachment", id)
-		if !ok || photo.PrivateTo != "" || photo.Data.String("role") != "photo" || photo.Data.String("visibility") != "book" {
-			return &core.Error{Code: core.NotFound}
+		if err := attachments.CheckPrimary(v, "book", v.BookID, id, ""); err != nil {
+			return err
 		}
 	}
 	first, last := data.String("start_date"), data.String("end_date")
@@ -111,6 +111,12 @@ func references(v *changes.View, data core.Data) error {
 
 func checkContentDates(v *changes.View, first, last string) error {
 	outside := func(date string) bool { return date < first || date > last }
+	for _, file := range v.List("attachment") {
+		t := core.Object(file.Data["target"])
+		if t.String("type") == "day" && outside(t.String("id")) {
+			return core.Rule("date_outside_book")
+		}
+	}
 	for _, item := range v.List("item") {
 		stay := core.Object(item.Data["stay"])
 		if outside(item.Data.String("date")) || stay != nil && (outside(stay.String("check_in_date")) || outside(stay.String("check_out_date"))) {

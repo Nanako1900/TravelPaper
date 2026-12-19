@@ -56,6 +56,9 @@ func replayDocument(v *changes.View, current *core.Record, next core.Record) err
 		}
 		return err
 	}
+	if err := checkPhotos(v, next.ID, d); err != nil {
+		return err
+	}
 	complete := core.Clone(d)
 	completeDetails(complete)
 	if !reflect.DeepEqual(d, complete) {

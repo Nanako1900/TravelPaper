@@ -184,9 +184,11 @@ func TestParticipantAndPhotoReferencesRejectForeignOrPrivateRows(t *testing.T) {
 			reject(t, f, createInput(input), notFound)
 		}
 	}
-	photo := f.Seed("attachment", "", core.Data{"visibility": "book", "role": "photo"})
-	r := run(t, f, createInput(core.Data{"cover_photo_id": photo.ID}))
-	if core.Object(r.Body)["cover_photo_id"] != photo.ID {
+	id := idOf(run(t, f, createInput(nil)))
+	photo := f.Seed("attachment", "", core.Data{"visibility": "book", "role": "photo", "target": core.Data{"type": "item", "id": id}})
+	reject(t, f, createInput(core.Data{"cover_photo_id": photo.ID}), notFound)
+	r := run(t, f, command("patchItem", id, 1, core.Data{"cover_photo_id": photo.ID}))
+	if core.Object(r.Body)["cover_photo_id"] != photo.ID || itemRow(f, id).Data["cover_photo_id"] != photo.ID {
 		t.Fatal("missing book photo")
 	}
 }

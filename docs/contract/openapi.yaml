@@ -2704,7 +2704,7 @@ paths:
       tags: [附件与配图]
       operationId: listInbox
       summary: '列出本人的待整理附件'
-      description: '只返回本人的待整理图片和 PDF。按 created_at、id 依次降序。每页默认 20 条，最多 100 条。'
+      description: '只返回本人的待整理图片和 PDF。按 created_at、id 依次降序。每页默认 20 条，最多 100 条。页大小无效或游标不属于可见列表时返回 400。'
       x-milestone: 4
       security: [Session: [], Bearer: []]
       parameters: [$ref: '#/components/parameters/Cursor', $ref: '#/components/parameters/Limit']
@@ -4873,7 +4873,7 @@ components:
         transport: {anyOf: [$ref: '#/components/schemas/TransportInput', type: 'null']}
         stay: {anyOf: [$ref: '#/components/schemas/StayInput', type: 'null']}
         cover_photo_id: {anyOf: [$ref: '#/components/schemas/Id', type: 'null']}
-      description: '新建时除日期和标题外均可省略。没有默认值的可空字段省略时取 null。'
+      description: '新建时除日期和标题外均可省略。没有默认值的可空字段省略时取 null。配图须先绑定到已创建的日程项，新建时请省略 cover_photo_id 或传 null。引用其他目标的配图返回 404。'
     ItemTimePatch:
       type: object
       additionalProperties: false
@@ -6616,7 +6616,7 @@ components:
       items: {$ref: '#/components/schemas/Id'}
       uniqueItems: true
       readOnly: true
-      description: '按 created_at、id 升序排列的可见配图，无配图时省略。主图使用 cover_photo_id 或当天的 photo_id，默认取最早一张。'
+      description: '按 created_at、id 升序排列的可见配图，无配图时省略。主图使用 cover_photo_id 或当天的 photo_id，只能选择本目标上的一张。未指定或传 null 清除选择时，默认取最早一张。'
     AttachmentIDs:
       type: array
       minItems: 0

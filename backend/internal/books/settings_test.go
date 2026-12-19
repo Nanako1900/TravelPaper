@@ -124,6 +124,7 @@ func TestShrinkingRangeProtectsLiveItineraryContent(t *testing.T) {
 		{"city", "day", "2026-12-28", core.Data{"city": "雾川"}},
 		{"title", "day", "2027-01-01", core.Data{"title": "星原"}},
 		{"photo", "day", "2027-01-01", core.Data{"photo_id": core.NewID()}},
+		{"photo without day edit", "attachment", "", core.Data{"role": "photo", "target": core.Data{"type": "day", "id": "2027-01-01"}}},
 	} {
 		t.Run(tc.label, func(t *testing.T) {
 			f := fixture()
@@ -150,8 +151,9 @@ func TestCoverRequiresLivePublicPhotoWithinTheBookAndCanBeCleared(t *testing.T) 
 	id := core.NewID()
 	cmd.Input["cover_photo_id"] = id
 	reject(t, f, f.Request(), cmd, &core.Error{Code: core.NotFound})
-	photo := f.Seed("attachment", id, core.Data{"role": "photo", "visibility": "book"})
+	photo := f.Seed("attachment", id, core.Data{"role": "photo", "visibility": "book", "target": core.Data{"type": "book", "id": f.BookID}})
 	for _, change := range []func(*core.Record){
+		func(r *core.Record) { r.Data["target"] = core.Data{"type": "item", "id": core.NewID()} },
 		func(r *core.Record) { r.BookID = core.NewID() },
 		func(r *core.Record) { r.PrivateTo = f.Actor.UserID },
 		func(r *core.Record) { r.Data["visibility"] = "private" },
@@ -165,9 +167,11 @@ func TestCoverRequiresLivePublicPhotoWithinTheBookAndCanBeCleared(t *testing.T) 
 	}
 	f.Image.Records[photo.Key] = photo
 	covered := write(t, f, f.Request(), cmd)
-	if core.Object(covered.Body)["cover_photo_id"] != id {
+	if core.Object(covered.Body)["cover_photo_id"] != id || book(f).Data["cover_photo_id"] != id {
 		t.Fatal("cover not set")
 	}
+	// With no live photos there is no default when the selection is cleared.
+	delete(f.Image.Records, photo.Key)
 	cleared := write(t, f, f.Request(), update(f, 2, core.Data{"cover_photo_id": nil}))
 	if val, ok := core.Object(cleared.Body)["cover_photo_id"]; !ok || val != nil {
 		t.Fatal("explicit null must clear the cover")
