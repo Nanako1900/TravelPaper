@@ -8,6 +8,7 @@ import { errorCopy, errorMessages } from './errors'
 import { home } from './home'
 import { itinerary } from './itinerary'
 import { placeholder } from './placeholder'
+import { route } from './route'
 import { today } from './today'
 import { ui } from './ui'
 
@@ -22,4 +23,5 @@ export const copy = {
   today,
   placeholder,
   itinerary,
+  route,
 }

@@ -5,6 +5,7 @@ import { RootLayout } from '@/layouts/RootLayout'
 import { HomePage } from '@/pages/home/HomePage'
 import { ItineraryPage } from '@/pages/itinerary/ItineraryPage'
 import { PlaceholderPage, type PlaceholderName } from '@/pages/placeholder/PlaceholderPage'
+import { RoutePage } from '@/pages/route/RoutePage'
 import { TodayPage } from '@/pages/today/TodayPage'
 import { patterns } from './paths'
 
@@ -31,7 +32,7 @@ export const appRoutes: RouteObject[] = [
           { index: true, element: <TodayPage /> },
           { path: 'days', element: <DaysIndexRedirect /> },
           { path: 'days/:date', element: <ItineraryPage /> },
-          { path: 'days/:date/route', element: p('route', 1) },
+          { path: 'days/:date/route', element: <RoutePage /> },
           { path: 'bookings', element: p('bookings', 1) },
           { path: 'activity', element: p('activity', 1) },
           { path: 'ledger', element: p('ledger', 2) },
