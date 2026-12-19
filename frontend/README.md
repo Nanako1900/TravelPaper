@@ -62,6 +62,10 @@ src/
 
 Today `features/` holds: `auth/DevLoginForm` (我的旅书, 邀请, 开一本), `bookings/useBookingRowActions` (今天, 预订清单), `changes/revertMessage` (every undo toast), `itinerary/ItinerarySkeleton` (行程, 这一天怎么走), `ledger/` (账本, 退税, 行程, 预订清单): `engine/` — the money rules as pure functions (convert then split, remainders by join order, balances, fewest transfers, refund estimates; the mock backend computes with them too), `sheet/useExpenseSheet` — the 记一笔 sheet any page can open, `useUndo`.
 
+Added with 今天 (路上 / 回来后): `features/onTheRoad/` — the 记一笔 · 拍一张 buttons `BookLayout` shows on every book page during the trip (`useSnapPhoto` is the hook the photo inbox replaces), and `features/ledger/taxRefund/` — the "出境前先办退税" block shared by 今天 and 退税.
+
+**Today.** Never decide today with `new Date()`: use `todayIn(book.timezone)` / `clockIn(...)` from `lib/time.ts` and `bookToday(book)` from `lib/phase.ts`. They read `lib/clock.ts`, which tests pin with `setToday(date, 'HH:MM')` from `src/test/today.ts` (the mock backend reads the same clock, so its `phase` agrees).
+
 ## Shared components (`@/components/ui`)
 
 | Component                                               | What it is                                                                                                                                                                            |
@@ -138,3 +142,5 @@ Today `features/` holds: `auth/DevLoginForm` (我的旅书, 邀请, 开一本), 
 `src/mocks/` covers the milestone-1 endpoints of `docs/contract/api.md`: `/me`, `/me/attention`, `/auth/dev-login`, `/auth/logout`, books (list, create, overview, patch, archive), members, invite, `/invites/{token}`, days, items (CRUD + move), legs (upsert, patch, delete), bookings (CRUD + claim / unclaim / mark-booked), changes (list, detail, revert, confirm, discard) and trash. Writes check the CSRF header and versions, return `X-Change-Set`, and can really be reverted.
 
 Milestone 2 adds the ledger (`handlers/ledger.ts`, `ledger.ts`, `expenseRules.ts`, `fixtures/sampleLedger.ts`): expenses (CRUD, filters), balances, settlement, transfers (mark / confirm / take back), rates, budget, the tax-refund list, and `record_expense` on mark-booked. Someone else's personal expenses never come back, not even in 动态. In the 示例之旅, 1 JPY = 0.0485 CNY, one expense is in USD with no rate (not convertible), and one tax refund is ¥800 below the shop-day threshold.
+
+Also mocked: `/me/attention` computed from the db (my bookings due within 7 days, transfers waiting for me, my AI's held changes, two-person requests waiting for my yes), the book settings endpoints (`handlers/settings.ts`: rename / leave / removal and deletion with their approvals, restore, `PUT /invite`), paged expenses (`cursor`, `limit`) and `expenses.csv` (`mocks/ledgerCsv.ts`). Day edits are change-set operations (`entity: "day"`, `entity_id: null`, `date`), and the trash restores by deletion id.

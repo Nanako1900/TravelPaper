@@ -286,7 +286,7 @@
 | 字段 | 说明 |
 |---|---|
 | `kind` | `booking_due`、`free_cancel_due`、`sale_opens`、`transfer_to_confirm`、`expense_changed`、`held_change_set`、`approval_needed`（有一个删除旅书或移除同行人的请求等我同意）、`restored`、`final_set` |
-| `target` | `{book_id, type, id}`。`type`：`booking` `item` `transfer` `expense` `change_set` `snapshot`。跳到哪个页面由前端决定 |
+| `target` | `{book_id, type, id}`。`type`：`booking` `item` `transfer` `expense` `change_set` `snapshot` `book` `member`。`approval_needed` 的目标是要删除的书（`book`，`subject` 是书名）或要移除的同行人（`member`，`subject` 是这个人在书里的名字），`actor_member_id` 是发起的人。跳到哪个页面由前端决定 |
 | `subject` | 相关那条内容的标题，用户写的原文，可空 |
 | `date` | 相关的日期，例如最晚哪天订，可空 |
 | `actor_member_id` | 是谁引起的，可空 |

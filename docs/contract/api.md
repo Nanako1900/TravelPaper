@@ -67,13 +67,13 @@ AI 的写入被转为等确认时，返回 202，正文里有 `change_set_id` �
 
 | 方法 | 路径 | 作用 |
 |---|---|---|
-| GET | `/books` | 我的旅书。删除后 7 天内的书也在里面，带 `deleted_at`，可以从这里恢复 |
+| GET | `/books` | 我的旅书。删除后 7 天内的书也在里面，带 `deleted_at`，可以从这里恢复。自己已经退出或被移除的书不在里面 |
 | POST | `/books` | 开一本。可以用 `member_names`（字符串数组）同时带上同行人的名字。返回 201 和这本书 |
 | GET | `/books/{book_id}` | 这本书的概览：书、同行人、每天的摘要、几个计数、定稿信息 |
 | PATCH | `/books/{book_id}` | |
 | POST | `/books/{book_id}/archive`、`/unarchive` | |
-| POST | `/books/{book_id}/deletion` | 发起删除，带 `If-Match`。书上出现 `pending_deletion`，其他同行人收到一条提醒。书里只有一个人时直接生效 |
-| POST | `/books/{book_id}/deletion/approve` | 另一位同行人同意，带 `If-Match`。发起的人自己调用返回 409 `needs_second_approval` |
+| POST | `/books/{book_id}/deletion` | 发起删除，带 `If-Match`。书上出现 `pending_deletion`，其他同行人收到一条提醒。书里只有一个人时直接生效。"一个人"指已经登录认领的同行人只有一位：还没登录的名字没法同意，不算。已经有一个请求时返回 422 `rule_violation`，`details.rule` 为 `already_requested`。返回这本书；直接生效时带 `deleted_at` |
+| POST | `/books/{book_id}/deletion/approve` | 另一位同行人同意，带 `If-Match`。发起的人自己调用返回 409 `needs_second_approval`。返回这本书，带 `deleted_at` |
 | DELETE | `/books/{book_id}/deletion` | 还没生效时是撤销请求，带 `If-Match`；已经删除的 7 天内是恢复，不带 `If-Match` |
 
 ### 同行人与邀请（里程碑 1）
@@ -84,12 +84,12 @@ AI 的写入被转为等确认时，返回 202，正文里有 `change_set_id` �
 | POST | `/books/{book_id}/members` | 加一个名字 |
 | PATCH | `/books/{book_id}/members/{member_id}` | 改名字 |
 | POST | `/books/{book_id}/members/{member_id}/unclaim` | 解除认领，只能对自己 |
-| POST | `/books/{book_id}/members/me/leave` | 退出 |
-| POST | `/books/{book_id}/members/{member_id}/removal` | 发起移除，带 `If-Match`（这位同行人的版本）。这位同行人身上出现 `pending_removal` |
-| POST | `/books/{book_id}/members/{member_id}/removal/approve` | 第三位同行人同意，带 `If-Match`。发起的人和被移除的人都不能调用 |
-| DELETE | `/books/{book_id}/members/{member_id}/removal` | 撤销移除的请求，带 `If-Match` |
+| POST | `/books/{book_id}/members/me/leave` | 退出，带 `If-Match`（自己的版本）。有没结清的余额也不阻止，提醒由前端做。返回自己（`status: "left"`）。之后这本书对自己返回 404 |
+| POST | `/books/{book_id}/members/{member_id}/removal` | 发起移除，带 `If-Match`（这位同行人的版本）。这位同行人身上出现 `pending_removal`。`details.rule`：对自己发起是 `remove_self`；书里只剩两个同行人（含还没登录的名字）是 `two_members_left`；已经有一个请求是 `already_requested`，都是 422 `rule_violation`。返回这位同行人 |
+| POST | `/books/{book_id}/members/{member_id}/removal/approve` | 第三位同行人同意，带 `If-Match`。发起的人调用返回 409 `needs_second_approval`，被移除的人调用返回 403 `forbidden`。返回这位同行人（`status: "removed"`） |
+| DELETE | `/books/{book_id}/members/{member_id}/removal` | 撤销移除的请求，带 `If-Match`。任何同行人都可以撤销，包括被移除的人。返回这位同行人 |
 | GET | `/books/{book_id}/invite` | 邀请链接的状态和地址 |
-| PUT | `/books/{book_id}/invite` | 打开、关闭、换一个新链接。请求体：`enabled`，以及 `rotate: true` 表示换一个新链接。不带 `If-Match`，也不改变书的版本 |
+| PUT | `/books/{book_id}/invite` | 打开、关闭、换一个新链接。请求体：`enabled`，以及 `rotate: true` 表示换一个新链接。不带 `If-Match`，也不改变书的版本。返回 `InviteState` |
 | GET | `/invites/{token}` | 不用登录。封面信息：标题、日期、谁邀请的、有哪些待认领的名字 |
 | POST | `/invites/{token}/accept` | 认领一个名字（带 `member_id`），或者用账号的名字加入（不带）。不带 `If-Match`。已经是同行人时直接返回这本书。要认领的名字刚被别人认领了，返回 422 `rule_violation`，`details.rule` 为 `member_already_claimed` |
 
@@ -124,7 +124,7 @@ AI 的写入被转为等确认时，返回 202，正文里有 `change_set_id` �
 
 | 方法 | 路径 | 作用 |
 |---|---|---|
-| GET POST | `/books/{book_id}/expenses` | 列表新的在前，可以用 `date`、`category`、`member_id`（付了钱或者分摊到的人）、`item_id`、`tax_refund`（`any` 或某个状态）筛选。别人的个人花费不出现在列表里。新建时只有 `amount` 必填，其余的默认值：`date` 是目的地的今天，`payers` 是我，`split` 是所有人均分 |
+| GET POST | `/books/{book_id}/expenses` | 列表新的在前，分页：`limit`（默认 50，最多 200）、`cursor`（上一页的 `next_cursor`）。可以用 `date`、`category`、`member_id`（付了钱或者分摊到的人）、`item_id`、`tax_refund`（`any` 或某个状态）筛选。别人的个人花费不出现在列表里。新建时只有 `amount` 必填，其余的默认值：`date` 是目的地的今天，`payers` 是我，`split` 是所有人均分 |
 | GET PATCH DELETE | `/books/{book_id}/expenses/{expense_id}` | |
 | GET | `/books/{book_id}/balances` | `BalanceSummary`：每个人的余额、我的应收应付、下一笔建议谁付 |
 | GET | `/books/{book_id}/settlement` | `Settlement`：建议的转账，加已经标记的转账 |
@@ -135,7 +135,7 @@ AI 的写入被转为等确认时，返回 202，正文里有 `change_set_id` �
 | PUT | `/books/{book_id}/rates/{currency}` | 约定或修改一种货币的汇率。请求体：`rate`。已经有的要带 `If-Match`。改了之后全书重算 |
 | GET | `/books/{book_id}/budget` | `Budget`：预算和实际，按天、按类别、按人 |
 | GET | `/books/{book_id}/tax-refunds` | `TaxRefundOverview`：退税清单，按护照分组，三个合计。推进一笔的状态用 `PATCH` 那笔账的 `tax_refund` |
-| GET | `/books/{book_id}/expenses.csv` | |
+| GET | `/books/{book_id}/expenses.csv` | 导出明细。`text/csv; charset=utf-8`，开头带 BOM，`Content-Disposition: attachment`。一行一笔，按日期从早到晚；别人的个人花费不导出，自己的导出。列名是固定的英文键：`date`、`description`、`category`、`amount`（原币，十进制字符串）、`currency`、`paid_by`（付款人在书里的名字，空格分隔）、`split`（`split.mode`）、`shared_with`（分摊到的人的名字）、`effective`（结算货币的实际花费，换算不了时为空）、`settle_currency`、`tax_refund`（退税状态，没有为空） |
 
 ### AI 连接与历史（里程碑 3）
 
