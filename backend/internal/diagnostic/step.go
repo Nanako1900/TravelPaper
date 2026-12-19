@@ -6,6 +6,7 @@ package diagnostic
 type StepError struct {
 	Step      string
 	Migration string
+	Version   int64
 	Err       error
 }
 
