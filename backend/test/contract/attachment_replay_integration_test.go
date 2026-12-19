@@ -92,3 +92,34 @@ func TestB4ConcurrentDuplicateKeepsOneReadableObject(t *testing.T) {
 	b4Objects(t, s, 1)
 	rowsOf(t, s.call(t, a, "listInbox", book, "", 200).body, "items", 2)
 }
+
+func TestB4BearerUploadReplayRequiresCurrentWriteGrant(t *testing.T) {
+	v := visit(t)
+	grant := textField(t, v.grant(t), "id")
+	send := func(t *testing.T, op string, key string, status int) reply {
+		t.Helper()
+		form := b4PNG(t)
+		if op == "addPhoto" {
+			form = b4Photo(t, "book", v.book)
+		}
+		headers := append(v.bearer(), "Idempotency-Key", key)
+		return form.send(t, v.site, browser{}, op, v.book, status, headers...)
+	}
+	uploads := []string{"uploadAttachment", "addPhoto"}
+	first := map[string]reply{}
+	for _, op := range uploads {
+		first[op] = send(t, op, op, 201)
+	}
+	v.call(t, v.owner, "archiveBook", v.book, "", 200, "If-Match", `"1"`)
+	for _, op := range uploads {
+		t.Run(op, func(t *testing.T) {
+			v.call(t, browser{}, "getAttachment", v.book+"/"+textField(t, first[op].body, "id"), "", 200, v.bearer()...)
+			wantReplay(t, first[op], send(t, op, op, 201))
+			wantProblem(t, send(t, op, "fresh", 409), "book_archived", nil)
+		})
+	}
+	v.edit(t, grant, `{"access":"read"}`, 1)
+	for _, op := range uploads {
+		wantProblem(t, send(t, op, op, 403), "forbidden", nil)
+	}
+}

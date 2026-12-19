@@ -445,6 +445,28 @@ func TestArchivePermitsKeyedReplayWithoutAccessToStorage(t *testing.T) {
 	}
 }
 
+func TestKeyedBearerKeepsWriteAndRemoteArchiveChecks(t *testing.T) {
+	s, r := fakeService()
+	req := mcpWriter(r.f)
+	req.IdempotencyKey = "camera"
+	r.f.Image.Records[core.Key{Kind: "book", ID: r.f.BookID}].Data["archived"] = true
+	req.Actor.Connection.Write = false
+	_, err := s.Upload(t.Context(), req, false, func() (Upload, error) { t.Fatal("read from read-only connection"); return Upload{}, nil })
+	fail(t, err, &core.Error{Code: core.Forbidden})
+	req.Actor.Connection.Write = true
+	in := picture(t)
+	in.Remote, in.Data = credit().String("source_url"), nil
+	s.remote = func(context.Context, string) ([]byte, string, error) {
+		t.Fatal("fetched on an archived book")
+		return nil, "", nil
+	}
+	_, err = s.Upload(t.Context(), req, false, reader(in))
+	fail(t, err, &core.Error{Code: core.BookArchived})
+	if len(r.events) != 0 {
+		t.Fatal(r.events)
+	}
+}
+
 func TestDuplicateRechecksReferenceAndMembershipAfterReading(t *testing.T) {
 	for _, lost := range []string{"reference", "membership"} {
 		s, r := fakeService()

@@ -38,11 +38,10 @@ func New(e *changes.Engine, store object.Store, log *slog.Logger) *Service {
 func (s *Service) authorize(ctx context.Context, req changes.Request, in *Upload) error {
 	return s.engine.Read(ctx, req.Actor, req.BookID, func(v *changes.View) error {
 		access := core.Access{BookID: v.BookID, Write: true, Archived: v.Book().Data.Bool("archived")}
-		// A keyed web retry may just read its original response. Execute
-		// compares the normalized request under lock before any object I/O.
-		if req.Actor.Via == core.Web && req.IdempotencyKey != "" {
-			access.Write = false
-		}
+		// Both cookie and bearer retries must still have write access.
+		// Defer only the archive decision to Execute's exact replay check,
+		// never the separate check immediately before an external fetch.
+		access.UndoArchive = in == nil && req.IdempotencyKey != ""
 		if _, err := core.Authorize(v.Actor, access, v.List("member")); err != nil {
 			return err
 		}
