@@ -4,6 +4,7 @@ import { routes } from '@/app/paths'
 import { db } from '@/mocks/db'
 import { SAMPLE_BOOK } from '@/mocks/fixtures/sampleBook'
 import { SAMPLE } from '@/mocks/fixtures/sampleTrip'
+import { formatDayLabel } from '@/lib/time'
 import { renderApp } from '@/test/render'
 import { tripDay } from '@/test/sampleData'
 
@@ -19,7 +20,7 @@ describe('PagesPage', () => {
     renderApp(path)
     expect(await screen.findByRole('heading', { level: 2, name: '留意' })).toBeInTheDocument()
     expect(titles()).toEqual(['留意', '带什么', '下雨怎么办', '原文'])
-    expect(screen.getByText(/挂在 .* 周四/)).toBeInTheDocument()
+    expect(screen.getByText(`挂在 ${formatDayLabel(tripDay(3))}`)).toBeInTheDocument()
     expect(screen.getAllByText(/小禾 在 .* 改过/).length).toBeGreaterThan(0)
   })
 
