@@ -3,10 +3,9 @@ package contract_test
 import (
 	"archive/zip"
 	"bytes"
+	"maps"
 	"net/http"
 	"net/http/httptest"
-
-	"maps"
 	"reflect"
 	"strings"
 	"testing"
@@ -40,8 +39,8 @@ func TestAlbumSessionBoundary(t *testing.T) {
 			}
 		}
 	}
-	if count != 18 {
-		t.Fatalf("got %d album operations, want 18", count)
+	if count != 20 {
+		t.Fatalf("got %d album operations, want 20", count)
 	}
 }
 
@@ -49,7 +48,14 @@ func TestAlbumContractBoundsAndPrivacy(t *testing.T) {
 	d := load(t)
 	register := operation(t, d, "/album/photos", "post")
 	input := d.example(t, register["requestBody"], "default")
-	for _, filename := range []string{"", ".", "..", "a/b", "a\\b", "x\ry", strings.Repeat("树", 256)} {
+	for _, filename := range []string{"Café.png", "雾川📷.HEIC", "星原.raf"} {
+		in := maps.Clone(input)
+		in["filename"] = filename
+		if err := d.validator(t, schemas+"AlbumRegister").Validate(in); err != nil {
+			t.Errorf("rejected legal filename %q", filename)
+		}
+	}
+	for _, filename := range []string{"", ".", "..", "a/b", "a\\b", "x\ry", "A\u202ex.png", "星\u200b原.jpg", "星\U000E0001原.tiff", strings.Repeat("树", 256)} {
 		in := maps.Clone(input)
 		in["filename"] = filename
 		if d.validator(t, schemas+"AlbumRegister").Validate(in) == nil {

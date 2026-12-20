@@ -68,10 +68,13 @@ func TestGETOperationsOmitRequestBodyErrors(t *testing.T) {
 			continue
 		}
 		responses := obj(t, get["responses"])
-		for _, status := range []string{"400", "413"} {
-			if _, ok := responses[status]; ok {
-				t.Errorf("GET %s declares a routing error %s", path, status)
-			}
+		if get["requestBody"] != nil || responses["413"] != nil {
+			t.Errorf("GET %s must not accept a body or return a payload-size error", path)
+		}
+		// Only the B8 list, activity and ZIP endpoints declare query validation.
+		query := get["operationId"] == "listAlbumPhotos" || get["operationId"] == "listAlbumActivity" || get["operationId"] == "downloadAlbum"
+		if (responses["400"] != nil) != query || query && obj(t, responses["400"])["$ref"] != "#/components/responses/InvalidRequest" {
+			t.Errorf("GET %s unexpected query error policy", path)
 		}
 	}
 }
@@ -205,7 +208,7 @@ func (d document) checkParameters(t *testing.T, item, op object, method, id stri
 func checkVersionPolicy(t *testing.T, op object, id string, match object, current string) {
 	t.Helper()
 	want := versioned[id]
-	if id == "moveAlbumPhotos" {
+	if id == "moveAlbumPhotos" || id == "deleteAlbumPhotos" || id == "restoreAlbumPhotos" {
 		if match != nil || current != "AlbumPhoto" {
 			t.Error("batch versions belong in photos, with the conflicting AlbumPhoto in details.current")
 		}
@@ -413,10 +416,12 @@ func (d document) checkErrors(t *testing.T, status string, media object, found m
 		props := obj(t, branch["properties"])
 		code, _ := obj(t, props["code"])["const"].(string)
 		schema := obj(t, media["schema"])["$ref"]
-		albumError := status == "409" && (code == "album_full" && schema == schemas+"AlbumQuotaError" ||
+		albumError := status == "409" && ((code == "album_full" || code == "upload_reservation_limit") && schema == schemas+"AlbumQuotaError" ||
 			code == "download_in_progress" && schema == schemas+"AlbumDownloadConflictError" ||
 			code == "preview_not_ready" && schema == schemas+"AlbumCoverTargetConflictError") ||
-			status == "422" && (code == "checksum_mismatch" && (schema == schemas+"AlbumMismatchError" || schema == schemas+"AlbumContentError") ||
+			status == "429" && schema == schemas+"AlbumTransferError" && (code == "album_busy" || code == "upload_in_progress" || code == "download_limit") ||
+			status == "422" && (code == "unsupported_album_file" && schema == schemas+"AlbumContentError" ||
+				code == "checksum_mismatch" && (schema == schemas+"AlbumMismatchError" || schema == schemas+"AlbumContentError") ||
 				code == "video_not_supported" && (schema == schemas+"AlbumVideoError" || schema == schemas+"AlbumContentError"))
 		if !albumError && !slices.Contains(codes[status], code) {
 			t.Errorf("HTTP %s cannot return %q", status, code)
