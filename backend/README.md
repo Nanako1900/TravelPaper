@@ -117,6 +117,30 @@ go build -o bin/travelpaper ./cmd/travelpaper
 
 ## 部署到 Coolify
 
+### 用 Compose 一键部署
+
+想让应用和数据库一起启动，用仓库根目录的 [docker-compose.coolify.yml](../docker-compose.coolify.yml)。它包含应用和 PostgreSQL 16 两个服务、两个持久卷，不发布任何主机端口。数据库密码和会话密钥由 Coolify 生成并在重新部署时保持不变。下面分开部署的三节是另一种做法，二选一。
+
+1. 按下一节第 1、2 步准备域名并在 Nanako 登记应用。不需要另建数据库。
+2. 在 Coolify 新建资源，来源选本仓库和所需分支。Build Pack 选 `Docker Compose`，Base Directory 填 `/`，Docker Compose Location 填 `/docker-compose.coolify.yml`。
+3. 在 Domains 给 `app` 服务填 `https://<域名>:8080`。结尾的 8080 是容器内端口，访客仍用普通的 HTTPS 地址。`db` 服务不填域名。
+4. 在 Environment Variables 填三个必填项，缺任何一个 Coolify 都会拦住部署。
+
+   | 变量 | 值 |
+   |---|---|
+   | `PUBLIC_URL` | `https://<域名>`，不带端口和结尾斜杠，与第 3 步的域名一致 |
+   | `NANAKO_CLIENT_ID` | 客户端标识 |
+   | `NANAKO_CLIENT_SECRET` | 客户端密钥 |
+
+   `SERVICE_PASSWORD_64_POSTGRES` 和 `SERVICE_HEX_64_SESSION` 由 Coolify 自动生成，不要改。改前者会让应用连不上已有数据库，改后者会让已有的只读链接失效。
+5. 部署。应用等数据库就绪后自动迁移再监听，按[存储、迁移和上线检查](#存储迁移和上线检查)第 2、4、5 步核对代理上限、就绪探针和附件持久化。
+
+数据在 `pgdata` 和 `attachments` 两个卷里，重新部署会保留，删除资源时默认会一起删除。这种方式下 Coolify 只能对卷做文件级归档，对运行中的数据库不保证一致。请定期在服务器上做逻辑备份并和附件卷一起保存，容器名以 `docker ps` 为准：
+
+```sh
+docker exec <db 容器名> pg_dump -U travelpaper -Fc travelpaper > travelpaper-$(date +%F).dump
+```
+
 ### 准备站点、身份与数据库
 
 1. 确定一个独立的 HTTPS 域名，例如 `https://travel.example.invalid`。应用占用整个站点根路径，网页、接口和登录共用同一源。将正式域名的 DNS 指向部署服务器。
