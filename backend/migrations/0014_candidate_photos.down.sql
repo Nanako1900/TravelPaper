@@ -15,13 +15,13 @@ ALTER TABLE tp_attachments
 
 -- Do not allow an old binary to replay, restore, or return a candidate it
 -- does not understand. These helpers only exist inside the rollback.
-LOCK TABLE tp_items, tp_operations, tp_change_sets, tp_snapshots, tp_idempotency_keys IN SHARE MODE;
+LOCK TABLE tp_items, tp_bookings, tp_operations, tp_change_sets, tp_snapshots, tp_idempotency_keys IN SHARE MODE;
 
 CREATE FUNCTION tp_0014_data(doc jsonb) RETURNS boolean
     LANGUAGE sql IMMUTABLE STRICT
     RETURN doc->'candidates' NOT IN ('null'::jsonb, '[]'::jsonb)
         OR doc->>'chosen_candidate_id' IS NOT NULL OR doc->>'decide_by' IS NOT NULL
-        OR doc#>>'{target,type}' = 'candidate';
+        OR doc->>'_candidate_id' IS NOT NULL OR doc#>>'{target,type}' = 'candidate';
 
 CREATE FUNCTION tp_0014_fields(fields jsonb) RETURNS boolean
     LANGUAGE sql IMMUTABLE STRICT
@@ -37,18 +37,20 @@ BEGIN
     IF EXISTS (
         SELECT FROM tp_items WHERE tp_0014_data(data)
         UNION ALL
+        SELECT FROM tp_bookings WHERE tp_0014_data(data)
+        UNION ALL
         SELECT FROM tp_operations
-            WHERE kind IN ('item','attachment')
+            WHERE kind IN ('item','attachment','booking')
               AND (tp_0014_data(before_data->'data') OR tp_0014_data(after_data->'data')
                 OR tp_0014_fields(fields))
         UNION ALL
         SELECT FROM tp_change_sets, jsonb_array_elements(pending) op
-            WHERE op#>>'{After,kind}' IN ('item','attachment')
+            WHERE op#>>'{After,kind}' IN ('item','attachment','booking')
               AND (tp_0014_data(op#>'{Before,data}') OR tp_0014_data(op#>'{After,data}')
                 OR tp_0014_fields(op->'Fields'))
         UNION ALL
         SELECT FROM tp_snapshots, jsonb_array_elements(records) r
-            WHERE r->>'kind' IN ('item','attachment') AND tp_0014_data(r->'data')
+            WHERE r->>'kind' IN ('item','attachment','booking') AND tp_0014_data(r->'data')
     ) OR EXISTS (
         WITH cached AS MATERIALIZED (
             SELECT convert_from(response_body, 'UTF8')::jsonb AS body FROM tp_idempotency_keys
@@ -64,7 +66,7 @@ BEGIN
         SELECT FROM replies, jsonb_array_elements(
             coalesce(nullif(body->'ops', 'null'), '[]') ||
             coalesce(nullif(body#>'{change_set,ops}', 'null'), '[]')) op
-            WHERE op->>'entity' IN ('item','attachment') AND tp_0014_fields(op->'fields')
+            WHERE op->>'entity' IN ('item','attachment','booking') AND tp_0014_fields(op->'fields')
     ) THEN
         RAISE EXCEPTION 'candidate data requires migration 0014'
             USING ERRCODE = '23514', CONSTRAINT = 'tp_candidates_rollback';

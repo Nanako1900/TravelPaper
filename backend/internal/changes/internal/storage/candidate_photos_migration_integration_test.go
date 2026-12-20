@@ -45,19 +45,30 @@ func TestCandidatePhotoMigrationExtendsOnlyPhotoTargets(t *testing.T) {
 }
 
 func TestCandidateMigrationProtectsEveryReplaySource(t *testing.T) {
-	for _, source := range []string{"item", "before", "after", "fields", "held", "discarded", "snapshot", "replay", "replay_fields", "unrelated"} {
+	for _, source := range []string{"item", "before", "after", "fields", "held", "discarded", "snapshot", "booking", "booking_op", "booking_held", "booking_snapshot", "replay", "replay_fields", "unrelated"} {
 		t.Run(source, func(t *testing.T) {
 			pool := testdb.New(t)
 			repo := New(pool)
 			f := newBook(t, repo)
 			f.History, f.Snapshots = true, true
 			a, b := core.NewID(), core.NewID()
-			options := []core.Data{{"id": a, "title": "雾川"}, {"id": b, "title": "星原"}}
+			options := []core.Data{{"id": a, "name": "雾川"}, {"id": b, "name": "星原"}}
 			item := f.record("item", "", core.Data{"title": "星原", "candidates": options, "chosen_candidate_id": a, "decide_by": "2026-12-01"})
 			photo := f.photoRecord(core.NewID())
 			photo.Data["target"] = core.Data{"type": "candidate", "id": b}
 			d, g := &state.Delta{}, f.group()
+			booking := f.record("booking", "", core.Data{"item_id": item.ID, "title": "雾川", "_candidate_id": a})
 			switch source {
+			case "booking":
+				d.Records = []core.Record{booking}
+			case "booking_op":
+				operation(g, "create", nil, booking)
+			case "booking_held":
+				operation(g, "create", nil, booking)
+				g.Status, g.Via, g.ConnectionID = "held", core.MCP, core.NewID()
+				g.Pending, g.Ops = g.Ops, nil
+			case "booking_snapshot":
+				d.AddSnapshots = []*state.Snapshot{f.snapshot("manual", booking)}
 			case "item":
 				item.DeletedAt = &f.Now
 				d.Records = []core.Record{item}
