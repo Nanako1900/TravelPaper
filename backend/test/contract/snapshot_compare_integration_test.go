@@ -28,6 +28,7 @@ func wantSnapshotEqual(t *testing.T, s *site, viewer browser, book, from, to str
 	report := snapshotReport(t, s, viewer, book, from, to, false)
 	wantFields(t, obj(t, report["summary"]), object{"total": 0, "via_ai": 0})
 	rowsOf(t, report, "sections", 0)
+	rowsOf(t, report, "change_sets", 0)
 }
 
 func snapshotEntry(t *testing.T, section object, key string) object {
@@ -98,6 +99,7 @@ func TestSnapshotCompareTwoVersionsAndNowWithAIFilter(t *testing.T) {
 	create := v.tool(t, "add_item", object{"book_id": v.book, "date": "2026-12-03", "title": "星原"}, "")
 	group := textField(t, move, "change_set_id")
 	wantFields(t, create, object{"change_set_id": group})
+	v.tool(t, "describe_change", object{"book_id": v.book, "summary": "示例之旅"}, "")
 	removed := v.call(t, v.peer, "deleteBooking", v.book+"/"+booking, "", 204, "If-Match", `"1"`)
 	to := saveSnapshot(t, v.site, v.peer, v.book)
 	// Change the live revision and author after the end snapshot. Only
@@ -119,11 +121,22 @@ func TestSnapshotCompareTwoVersionsAndNowWithAIFilter(t *testing.T) {
 	wantFields(t, deleted, object{"entity": "booking", "entity_id": booking, "kind": "remove", "version": 0, "change_set_id": removed.header.Get("X-Change-Set")})
 	wantFields(t, obj(t, deleted["actor"]), object{"via": "web", "ai_connection_id": nil, "client_name": nil})
 	wantFields(t, rowsOf(t, deleted, "fields", 2)[1], object{"name": "title", "before": "星原", "after": nil})
+	// Two entries reference one AI group. Neither the manual snapshots
+	// nor the more recent live edit may contribute a header.
+	detail := v.call(t, v.peer, "getChangeSet", v.book+"/"+group, "", 200).body
+	web := itineraryChange(t, v.site, v.peer, v.book, removed)
+	aiHeader := object{"id": group, "actor": moved["actor"], "via_ai": true, "summary": "示例之旅", "created_at": detail["created_at"]}
+	webHeader := object{"id": web["id"], "actor": deleted["actor"], "via_ai": false, "summary": nil, "created_at": web["created_at"]}
+	wantFields(t, report, object{"change_sets": []any{aiHeader, webHeader}})
 	filtered := snapshotReport(t, v.site, v.owner, v.book, from, to, true)
+	wantFields(t, filtered, object{"change_sets": []any{aiHeader}})
+	viaSDK := v.tool(t, "compare_versions", object{"book_id": v.book, "from": from, "to": to, "via_ai_only": true}, "")
+	wantFields(t, viaSDK, filtered)
 	wantFields(t, filtered, object{"sections": []any{sections[0], sections[1]}})
 	wantFields(t, obj(t, filtered["summary"]), object{"total": 2, "via_ai": 2, "budget": summary["budget"]})
 	now := snapshotReport(t, v.site, v.peer, v.book, from, "now", true)
-	wantFields(t, now, object{"sections": []any{sections[1]}})
+	wantFields(t, now, object{"sections": []any{sections[1]}, "change_sets": []any{aiHeader}})
+	t.Log("3 differences, 2 referenced groups, via_ai_only retained 1 AI group across 2 entries for HTTP and MCP")
 	wantFields(t, obj(t, now["summary"]), object{"total": 1, "via_ai": 1})
 	reverse := snapshotReport(t, v.site, v.owner, v.book, to, from, false)
 	back := rowsOf(t, reverse, "sections", 3)
