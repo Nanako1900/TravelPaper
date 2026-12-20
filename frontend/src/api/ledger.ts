@@ -64,10 +64,13 @@ export function useTaxRefunds(bookId: string) {
 export type TransferWrite =
   /** 标为已转: the payer, or anyone on behalf of a payer nobody has claimed (`onBehalfOf`, for the wording only). */
   | { kind: 'mark'; from_member_id: string; to_member_id: string; amount: Money; onBehalfOf?: string | null }
-  /** 确认收到: only the recipient. */
-  | { kind: 'confirm'; transfer: Transfer }
-  /** Take back a 已转 nobody has confirmed: whoever may mark it. */
-  | { kind: 'cancel'; transfer: Transfer }
+  /** 确认收到: the recipient, or anyone for a recipient with no account or gone (`onBehalfOf`, for the wording). */
+  | { kind: 'confirm'; transfer: Transfer; onBehalfOf?: string | null }
+  /**
+   * Take back a 已转 nobody has confirmed (the payer, whoever marked it, anyone once the payer is gone),
+   * or a one-step confirmation (only whoever marked it).
+   */
+  | { kind: 'cancel'; transfer: Transfer; onBehalfOf?: string | null }
 
 export interface TransferWriteResult {
   transfer: Transfer | null

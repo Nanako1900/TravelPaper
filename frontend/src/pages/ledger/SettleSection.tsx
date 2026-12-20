@@ -4,8 +4,10 @@ import { copy } from '@/copy'
 import { nameOf } from '@/features/ledger/people'
 import { useSettled } from '@/features/ledger/useSettled'
 import { useTransferActions } from './useTransferActions'
+import { peopleMore } from '@/copy/peopleMore'
 
 const t = copy.ledger.settle
+const more = peopleMore.settle
 
 interface Props {
   book: Book
@@ -95,53 +97,105 @@ function RowStatus({ x, name }: { x: Transfer; name: (id: string) => string }) {
   return null
 }
 
+const away = (m: Member | undefined): m is Member => m !== undefined && (!m.claimed || m.status !== 'active')
+const departed = (m: Member | undefined): m is Member => m !== undefined && m.status !== 'active'
+
+/**
+ * Who may do what (openapi markTransferSent / confirmTransfer / cancelTransfer, 0.7.0; backend payments):
+ * - mark: the payer; anyone when the payer has no account or is gone. To such a recipient it is done in one step.
+ * - confirm: the recipient; anyone when the recipient has no account any more or is gone.
+ * - take back a 已转: the payer or whoever marked it; anyone when the payer is gone.
+ * - take back a one-step confirmation: only whoever marked it. The page knows the marker only while
+ *   the transfer is unchanged (version 1, `updated_by_member_id`); after undo and redo it shows nothing.
+ */
 function RowAction({ rowKey, x, book, members, actions }: RowProps) {
   if (book.archived) return null
   const busy = actions.pendingKey === rowKey
   const from = members.find((m) => m.id === x.from_member_id)
   const to = members.find((m) => m.id === x.to_member_id)
   const me = book.me
-  // The payer marks it; for a name nobody has claimed, or someone who has left, anyone may mark it on their behalf.
-  const away = (m: Member) => !m.claimed || m.status !== 'active'
-  const forOther = from !== undefined && from.id !== me && away(from)
-  const mayMark = x.from_member_id === me || forOther
-  // PM decision: the payer or whoever marked it may take back an unconfirmed 已转.
-  const mayCancel = x.from_member_id === me || x.updated_by_member_id === me
-  if (x.status === 'suggested') {
-    if (!mayMark)
-      return <p className="m-0 text-secondary text-ink-3">{t.waitMark(nameOf(x.from_member_id, me, members))}</p>
-    const write = { kind: 'mark' as const, ...x, onBehalfOf: forOther ? from.name : null }
+  if (x.status === 'suggested') return <MarkAction {...{ rowKey, x, book, members, actions, from, to, busy }} />
+  if (x.status === 'confirmed') {
+    if (x.version !== 1 || x.updated_by_member_id !== me) return null
     return (
       <div className="flex flex-col gap-1">
-        {forOther && (
-          <p className="m-0 text-label text-ink-3">
-            {from.status === 'active' ? t.markForHint(from.name) : t.markForLeftHint(from.name)}
-          </p>
-        )}
-        {to && away(to) && (
-          <p className="m-0 text-label text-ink-3">
-            {to.status === 'active' ? t.oneStep(to.name) : t.oneStepLeft(to.name)}
-          </p>
-        )}
-        <Button variant="accent" className="self-start" disabled={busy} onClick={() => actions.run(rowKey, write)}>
-          {forOther ? t.markFor(from.name) : t.markSent}
+        <p className="m-0 text-label text-ink-3">{more.cancelOneStepHint}</p>
+        <Button
+          className="self-start"
+          disabled={busy}
+          onClick={() => actions.run(rowKey, { kind: 'cancel', transfer: x })}
+        >
+          {t.cancelSent}
         </Button>
       </div>
     )
   }
-  if (x.status !== 'sent') return null
+  const confirmFor = x.to_member_id !== me && away(to) ? to : null
+  const mine = x.from_member_id === me || x.updated_by_member_id === me
+  const cancelFor = !mine && departed(from) ? from : null
   return (
-    <div className="flex flex-wrap gap-2">
-      {x.to_member_id === me && (
-        <Button variant="accent" disabled={busy} onClick={() => actions.run(rowKey, { kind: 'confirm', transfer: x })}>
-          {t.confirm}
-        </Button>
+    <div className="flex flex-col gap-1">
+      {confirmFor && (
+        <p className="m-0 text-label text-ink-3">
+          {confirmFor.status === 'active'
+            ? more.confirmForUnclaimedHint(confirmFor.name)
+            : more.confirmForHint(confirmFor.name)}
+        </p>
       )}
-      {mayCancel && (
-        <Button disabled={busy} onClick={() => actions.run(rowKey, { kind: 'cancel', transfer: x })}>
-          {t.cancelSent}
-        </Button>
+      {cancelFor && <p className="m-0 text-label text-ink-3">{more.cancelForHint(cancelFor.name)}</p>}
+      <div className="flex flex-wrap gap-2">
+        {(x.to_member_id === me || confirmFor) && (
+          <Button
+            variant="accent"
+            disabled={busy}
+            onClick={() => actions.run(rowKey, { kind: 'confirm', transfer: x, onBehalfOf: confirmFor?.name ?? null })}
+          >
+            {confirmFor ? more.confirmFor(confirmFor.name) : t.confirm}
+          </Button>
+        )}
+        {(mine || cancelFor) && (
+          <Button
+            disabled={busy}
+            onClick={() => actions.run(rowKey, { kind: 'cancel', transfer: x, onBehalfOf: cancelFor?.name ?? null })}
+          >
+            {cancelFor ? more.cancelFor(cancelFor.name) : t.cancelSent}
+          </Button>
+        )}
+      </div>
+    </div>
+  )
+}
+
+function MarkAction({
+  rowKey,
+  x,
+  book,
+  members,
+  actions,
+  from,
+  to,
+  busy,
+}: Omit<RowProps, 'name'> & { from: Member | undefined; to: Member | undefined; busy: boolean }) {
+  const me = book.me
+  const forOther = from !== undefined && from.id !== me && away(from)
+  if (x.from_member_id !== me && !forOther)
+    return <p className="m-0 text-secondary text-ink-3">{t.waitMark(nameOf(x.from_member_id, me, members))}</p>
+  const write = { kind: 'mark' as const, ...x, onBehalfOf: forOther ? from.name : null }
+  return (
+    <div className="flex flex-col gap-1">
+      {forOther && (
+        <p className="m-0 text-label text-ink-3">
+          {from.status === 'active' ? t.markForHint(from.name) : t.markForLeftHint(from.name)}
+        </p>
       )}
+      {away(to) && (
+        <p className="m-0 text-label text-ink-3">
+          {to.status === 'active' ? t.oneStep(to.name) : t.oneStepLeft(to.name)}
+        </p>
+      )}
+      <Button variant="accent" className="self-start" disabled={busy} onClick={() => actions.run(rowKey, write)}>
+        {forOther ? t.markFor(from.name) : t.markSent}
+      </Button>
     </div>
   )
 }

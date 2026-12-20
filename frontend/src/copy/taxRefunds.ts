@@ -54,6 +54,7 @@ export const taxRefunds = {
     hint: '按到账的数填，有的店会扣手续费',
     invalid: '写一个金额',
     required: '写一下到账多少',
+    tooMuch: (amount: string, currency: string) => `到账的不会比含税价 ${amount} ${currency} 还多，核对一下。`,
     save: '已到账',
   },
   toast: {

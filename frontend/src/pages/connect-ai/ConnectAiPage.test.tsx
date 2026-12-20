@@ -131,6 +131,16 @@ describe('ConnectAiPage', () => {
     expect(mine()).toMatchObject({ access: 'read', can_create_books: false })
   })
 
+  it('the mock refuses read-only that may still open books, like the server (400 can_create_books)', async () => {
+    const { request } = await import('@/api/client')
+    const conn = mine()
+    if (!conn) throw new Error('fixture')
+    await expect(
+      request(`/me/ai-connections/${conn.id}`, { method: 'PATCH', ifMatch: conn.version, body: { access: 'read' } }),
+    ).rejects.toMatchObject({ code: 'invalid_request', details: { fields: ['can_create_books'] } })
+    expect(mine()).toMatchObject({ access: 'write', can_create_books: true })
+  })
+
   it('reads every page of connections', async () => {
     const seen: string[] = []
     server.events.on('request:start', ({ request }) => {
@@ -155,8 +165,8 @@ describe('ConnectAiPage', () => {
     await screen.findByRole('heading', { level: 3, name: 'Claude' })
     const conn = mine()
     if (!conn) throw new Error('fixture')
-    // Changed in another tab meanwhile.
-    Object.assign(conn, { access: 'read', version: conn.version + 1 })
+    // Changed in another tab meanwhile (read-only never opens books: openapi AIConnection 0.7.0).
+    Object.assign(conn, { access: 'read', can_create_books: false, version: conn.version + 1 })
 
     await user.click(within(card('Claude')).getByRole('switch', { name: '改动先等我确认' }))
     const alert = await within(card('Claude')).findByRole('alert')

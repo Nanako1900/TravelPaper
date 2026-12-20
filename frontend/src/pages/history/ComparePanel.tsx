@@ -114,6 +114,8 @@ export function ComparePanel({ book, people, names, days, snapshots, params, set
           </div>
           {entries.length === 0 && <EmptyState message={params.day ? t.dayEmpty : params.ai ? t.sameAi : t.same} />}
           <ChangeSetGroups
+            changeSets={compare.data.change_sets}
+            timeZone={book.timezone}
             entries={entries}
             people={people}
             onRestore={canRestore ? actions.restoreGroup : undefined}
@@ -121,6 +123,8 @@ export function ComparePanel({ book, people, names, days, snapshots, params, set
           />
           <CompareSections
             sections={sections}
+            changeSets={compare.data.change_sets}
+            timeZone={book.timezone}
             people={people}
             days={days}
             onRestore={canRestore ? (e) => actions.restoreOne(from, e) : undefined}

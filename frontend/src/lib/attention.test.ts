@@ -70,4 +70,21 @@ describe('mergeAttention', () => {
     expect(attentionText(lines[1] as Attention, names)).toBe('待整理里有 3 个文件等你归档')
     expect(attentionPath(lines[1] as Attention)).toBe('/b/b1/inbox')
   })
+
+  it("keeps the server's count of one line per book (openapi 0.7.0), and adds up any repeats", () => {
+    const line = (book: string, count: number): Attention => ({
+      kind: 'inbox_pending',
+      count,
+      target: { book_id: book, type: 'attachment', id: `${book}-newest` },
+      subject: null,
+      date: null,
+      actor_member_id: null,
+    })
+    const lines = mergeAttention([line('b1', 4), line('b2', 1), line('b1', 2)])
+    expect(lines.map((l) => [l.target.book_id, l.count])).toEqual([
+      ['b1', 6],
+      ['b2', 1],
+    ])
+    expect(attentionText(mergeAttention([line('b1', 4)])[0] as Attention, names)).toBe('待整理里有 4 个文件等你归档')
+  })
 })

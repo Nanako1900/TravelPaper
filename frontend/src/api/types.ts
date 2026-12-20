@@ -377,8 +377,9 @@ export interface Attachment extends Versioned {
     source_name: string
     source_url: string | null
     origin: 'external' | 'own' | 'ai_generated'
-    /** Milestone 4: who took or made it, and under what licence; both optional. */
-    author: string | null
+    /** Who took or made it (always there: the uploader's name in the book when left out of an own picture). */
+    author: string
+    /** Under what licence; null for a picture of my own uploaded without one (openapi 0.7.0). */
     license: string | null
   } | null
   /** computed */
@@ -511,7 +512,7 @@ export type AttentionKind =
   | 'restored'
   | 'final_set'
   | 'approval_needed'
-  /** One per file of mine waiting in 待整理; target type `attachment`, no subject. */
+  /** One per book for my files waiting in 待整理, with `count`; target the newest file, no subject. */
   | 'inbox_pending'
 
 export type AttentionTargetType =
@@ -530,6 +531,8 @@ export interface Attention {
   date: DateString | null
   /** Who caused it. */
   actor_member_id: Id | null
+  /** `inbox_pending` only: how many of my files wait in 待整理 in that book (openapi 0.7.0). */
+  count?: number
 }
 
 // ---------------------------------------------------------------------------

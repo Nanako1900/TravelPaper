@@ -1,5 +1,5 @@
 import { lazy, Suspense, useState } from 'react'
-import { Link, useNavigate } from 'react-router'
+import { Link, useLocation, useNavigate } from 'react-router'
 import { useBooks } from '@/api/books'
 import { useLogout } from '@/api/me'
 import type { BookListEntry, Me } from '@/api/types'
@@ -16,10 +16,13 @@ import {
   StatusTag,
 } from '@/components/ui'
 import { copy } from '@/copy'
+import { readLeftBook } from '@/features/ledger/leftBook'
 import { daysBetween, formatDateSpan } from '@/lib/time'
 
 // Rare (only within 7 days of deleting a book), and it brings the settings API: its own chunk.
 const DeletedBooks = lazy(() => import('./DeletedBooks').then((m) => ({ default: m.DeletedBooks })))
+// Only right after leaving a book with a 已转 in flight: its own chunk too.
+const LeftMarks = lazy(() => import('./LeftMarks').then((m) => ({ default: m.LeftMarks })))
 
 const t = copy.home
 
@@ -27,6 +30,7 @@ export function BookList({ me }: { me: Me }) {
   const books = useBooks()
   const logout = useLogout()
   const navigate = useNavigate()
+  const left = readLeftBook(useLocation().state)
   // Unsent expenses (features/outbox) are lost on logout: say how many and ask first.
   const [unsent, setUnsent] = useState(0)
   const outbox = () => import('@/features/outbox/ops')
@@ -76,6 +80,11 @@ export function BookList({ me }: { me: Me }) {
           </ul>
         )}
       </div>
+      {left && (
+        <Suspense fallback={null}>
+          <LeftMarks left={left} />
+        </Suspense>
+      )}
       <div className="px-page">
         <Link
           to={routes.connectAi()}

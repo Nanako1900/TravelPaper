@@ -85,21 +85,18 @@ export function useHistoryActions(bookId: string) {
           onUndo: previous ? () => makeFinal(previous.id, undefined, () => undefined) : undefined,
         }),
       ),
+    /**
+     * 存一版, and with `final` the 定稿 at once: one request, one change set (openapi createSnapshot
+     * `final: true`, 0.7.0). Undoing that set brings the previous 定稿 back.
+     */
     save: (name: string, final: boolean, onDone: () => void) =>
       create.mutate(
-        { name },
+        { name, final },
         {
-          onSuccess: (snap) => {
+          onSuccess: ({ snapshot, changeSetId }) => {
             onDone()
-            if (!final) return toast.show({ message: t.saved(snap.name ?? name) })
-            // The server does not take `final` on POST /snapshots yet, so 存为定稿 is two steps:
-            // save, then set-final on the new snapshot. Once it accepts `final: true`, send that instead.
-            makeFinal(
-              snap.id,
-              undefined,
-              () => toast.show({ message: t.savedFinal }),
-              () => toast.show({ message: t.savedNotFinal(snap.name ?? name) }),
-            )
+            if (!final) return toast.show({ message: t.saved(snapshot.name ?? name) })
+            toast.show({ message: t.savedFinal, onUndo: undo(changeSetId) })
           },
           onError: fail,
         },

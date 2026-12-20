@@ -59,6 +59,9 @@ export const aiHandlers = [
     const patch = patchOf(await readBody(request))
     if (!patch)
       return apiError('invalid_request', { fields: ['book_ids', 'access', 'can_create_books', 'hold_changes'] })
+    // 0.7.0: only a connection that may write may open books; read-only must turn it off in the same patch.
+    if ((patch.access ?? current.access) === 'read' && (patch.can_create_books ?? current.can_create_books))
+      return apiError('invalid_request', { fields: ['can_create_books'] })
     const next: AiConnection = {
       ...current,
       ...patch,

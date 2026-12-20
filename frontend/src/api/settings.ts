@@ -1,5 +1,6 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { request } from './client'
+import { forgetLastBook, lastBook } from '@/lib/lastBook'
 import { keys } from './keys'
 import type { Book, InviteState, Member } from './types'
 
@@ -99,7 +100,13 @@ export function useSettingsWrite(bookId: string) {
     },
     onSuccess: (_res, w) => {
       if (w.kind === 'invite') qc.setQueryData<InviteState>(keys.invite(bookId), _res.data as InviteState)
-      void qc.invalidateQueries({ queryKey: keys.book(bookId) })
+      if (w.kind === 'leave') {
+        // A book I left answers 404 from now on: drop what this device kept of it (README local cache),
+        // so it never opens again from the copy, offline or at the next launch.
+        void qc.cancelQueries({ queryKey: keys.book(bookId) })
+        qc.removeQueries({ queryKey: keys.book(bookId) })
+        if (lastBook() === bookId) forgetLastBook()
+      } else void qc.invalidateQueries({ queryKey: keys.book(bookId) })
       void qc.invalidateQueries({ queryKey: keys.books })
       void qc.invalidateQueries({ queryKey: keys.attention })
     },

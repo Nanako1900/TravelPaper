@@ -7,9 +7,12 @@ import { routes } from '@/app/paths'
 import { Button, ConflictNotice, Field, inputClass, MemberAvatar, SectionHeading, StatusTag } from '@/components/ui'
 import { copy } from '@/copy'
 import { activeInOrder, nameOf } from '@/features/ledger/people'
-import { ConfirmSheet, RenameSheet, UnsettledNote } from './MemberSheets'
+import { leftBookState } from '@/features/ledger/leftBook'
+import { LeaveSheet } from './LeaveSheet'
+import { ConfirmSheet, RenameSheet } from './MemberSheets'
 import { nameSchema, type NameValues } from './nameSchema'
 import type { SettingsActions } from './useSettingsActions'
+import { peopleMore } from '@/copy/peopleMore'
 
 const t = copy.settings.members
 
@@ -22,15 +25,19 @@ interface Props {
 }
 
 /**
- * The backend's rule today (companions.go): only claimed accounts count, the
- * target not counted, and at least 2 must remain to say yes. Unclaimed names
- * count for nothing, so in a book with one account no name can be removed yet.
- * PM asked for unclaimed names to be removable without a yes; when the backend
- * does that, this is where it changes.
+ * The backend's rule (companions.go, openapi requestMemberRemoval): a name
+ * nobody has claimed is removed at once, by anyone, however few are left.
+ * A claimed one needs a second yes: only claimed accounts count, the target
+ * not counted, and at least 2 must remain.
  */
 function removable(active: Member[], target: Member): boolean {
-  const voters = active.filter((m) => m.claimed).length
-  return voters - (target.claimed ? 1 : 0) >= 2
+  if (!target.claimed) return true
+  return active.filter((m) => m.claimed).length - 1 >= 2
+}
+
+/** Am I the last one here with an account? Then leaving deletes the book (restorable by me for 7 days). */
+function lastClaimed(active: Member[], me: string): boolean {
+  return active.filter((m) => m.claimed).every((m) => m.id === me)
 }
 
 /** 同行人: add a name, rename, remove with a second person's yes, leave (product design §4.1, §4.2). */
@@ -46,20 +53,43 @@ export function MembersSection({ book, members, actions }: Props) {
     if (!sheet || sheet.kind === 'rename') return null
     const m = sheet.member
     if (sheet.kind === 'leave') {
-      const onDone = () => void navigate(routes.home())
+      const last = lastClaimed(active, book.me)
+      return (
+        <LeaveSheet
+          book={book}
+          last={last}
+          busy={actions.busy}
+          onClose={close}
+          onLeave={(marks) => {
+            const onDone = () => void navigate(routes.home(), { state: leftBookState(book, members, marks) })
+            actions.run(
+              { kind: 'leave', member: m },
+              { key: `member:${m.id}`, done: last ? peopleMore.members.leftDeletedToast : t.leftToast, onDone },
+            )
+          }}
+        />
+      )
+    }
+    if (!m.claimed) {
       return (
         <ConfirmSheet
-          title={t.leaveTitle}
-          body={t.leaveBody}
-          confirm={t.leaveConfirm}
+          title={t.removeTitle(m.name)}
+          body={peopleMore.members.removeUnclaimedBody}
+          confirm={peopleMore.members.removeUnclaimedConfirm}
           busy={actions.busy}
           onClose={close}
           onConfirm={() =>
-            actions.run({ kind: 'leave', member: m }, { key: `member:${m.id}`, done: t.leftToast, onDone })
+            actions.run(
+              { kind: 'request-removal', member: m },
+              {
+                key: `member:${m.id}`,
+                done: peopleMore.members.removedUnclaimed(m.name),
+                undoable: true,
+                onDone: close,
+              },
+            )
           }
-        >
-          <UnsettledNote book={book} />
-        </ConfirmSheet>
+        />
       )
     }
     return (

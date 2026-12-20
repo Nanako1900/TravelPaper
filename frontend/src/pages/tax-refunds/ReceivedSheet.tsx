@@ -21,12 +21,17 @@ export function ReceivedSheet({ expense, busy, onSubmit, onClose }: Props) {
   const formId = useId()
   const est = expense.tax_refund?.estimated_refund
   const currency = est?.currency ?? expense.amount.currency
+  const included = expense.tax_refund?.tax_included.currency === currency ? expense.tax_refund.tax_included : null
   const schema = z.object({
     amount: z
       .string()
       .trim()
       .min(1, t.required)
-      .refine((s) => parseMoney(s, currency) !== null, t.invalid),
+      .refine((s) => parseMoney(s, currency) !== null, t.invalid)
+      // The server refuses more than the tax-included price (openapi TaxRefundInput, 400 tax_refund).
+      .refine((s) => !included || (parseMoney(s, currency) ?? 0) <= included.amount, {
+        message: included ? t.tooMuch(minorToDecimalString(included.amount, currency), currency) : t.invalid,
+      }),
   })
   const form = useForm<{ amount: string }>({
     resolver: zodResolver(schema),

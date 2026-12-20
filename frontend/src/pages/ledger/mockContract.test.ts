@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { request } from '@/api/client'
-import type { ChangeSet, Expense, ListResponse } from '@/api/types'
+import type { ChangeSet, Expense, ListResponse, RateTable, Settlement } from '@/api/types'
 import { db } from '@/mocks/db'
 import { SAMPLE_LEDGER } from '@/mocks/fixtures/sampleLedger'
 import { SAMPLE } from '@/mocks/fixtures/sampleTrip'
@@ -24,6 +24,49 @@ describe('mock ledger API follows the contract', () => {
     await expect(request(`${base}/expenses/${mine.data.id}`)).rejects.toMatchObject({ code: 'not_found' })
     const feed = await request<ListResponse<ChangeSet>>(`${base}/changes`)
     expect(JSON.stringify(feed.data)).not.toContain('自己的')
+  })
+
+  it('keeps the charge of a refund that arrived without a rate, and never says 已结清 until it is counted', async () => {
+    const { me, he } = SAMPLE.members
+    const shared = db.expenses.find((e) => e.split.mode !== 'personal')
+    if (!shared) throw new Error('fixture has no shared expense')
+    const krw = (amount: number) => ({ amount, currency: 'KRW' })
+    db.expenses = [
+      {
+        ...shared,
+        amount: krw(11000),
+        charged: { amount: 9000, currency: 'CNY' },
+        payers: [
+          { member_id: me, amount: 5500 },
+          { member_id: he, amount: 5500 },
+        ],
+        split: { mode: 'equal', parts: [{ member_id: me }, { member_id: he }] },
+        tax_refund: {
+          status: 'refunded',
+          passport_member_id: me,
+          store: '星原工坊',
+          purchase_date: '2026-12-30',
+          tax_rate: '0.10',
+          tax_included: krw(11000),
+          estimated_refund: krw(1000),
+          refunded: krw(1000),
+          refund_method: null,
+          hints: [],
+        },
+      },
+    ]
+    db.transfers = []
+    const one = await request<Expense>(`${base}/expenses/${shared.id}`)
+    expect(one.data.effective).toEqual({ amount: 9000, currency: 'CNY' })
+    expect((await request<Settlement>(`${base}/settlement`)).data.settled).toBe(false)
+    expect((await request<RateTable>(`${base}/rates`)).data.missing).toContain('KRW')
+
+    await request(`${base}/rates/KRW`, { method: 'PUT', body: { rate: '0.005' } })
+    expect((await request<Expense>(`${base}/expenses/${shared.id}`)).data.effective).toEqual({
+      amount: 8500,
+      currency: 'CNY',
+    })
+    expect((await request<Settlement>(`${base}/settlement`)).data.settled).toBe(true)
   })
 
   it('creates with only an amount, using the defaults', async () => {

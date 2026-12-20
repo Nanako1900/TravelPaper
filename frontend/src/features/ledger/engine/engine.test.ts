@@ -4,6 +4,7 @@ import {
   allocate,
   convert,
   effectiveOf,
+  fullyPriced,
   estimateRefund,
   memberBalances,
   rateMap,
@@ -198,6 +199,40 @@ describe('balances and settlement', () => {
     expect(after[1]).toMatchObject({ paid: 0, owed: 48985, net: -48985 })
     // Even when the passport is someone else's, the payer is the one who gets it back.
     expect(after[1]?.paid).toBe(0)
+  })
+
+  it('keeps the card charge when a refund that arrived has no rate yet, and takes it off once it has one', () => {
+    const refund: TaxRefund = {
+      status: 'refunded',
+      passport_member_id: 'a',
+      store: '星原工坊',
+      purchase_date: '2026-12-30',
+      tax_rate: '0.10',
+      tax_included: { amount: 11000, currency: 'KRW' },
+      estimated_refund: { amount: 1000, currency: 'KRW' },
+      refunded: { amount: 1000, currency: 'KRW' },
+      refund_method: null,
+      hints: [],
+    }
+    const charged: LedgerExpense = {
+      amount: { amount: 11000, currency: 'KRW' },
+      charged: { amount: 9000, currency: 'CNY' },
+      payers: [{ member_id: 'a', amount: 11000 }],
+      split: { mode: 'equal', parts: [{ member_id: 'a' }, { member_id: 'b' }] },
+      tax_refund: refund,
+    }
+    // No KRW rate: the 90.00 CNY charge counts, the refund waits.
+    expect(effectiveOf(charged, 'CNY', rates)).toEqual({ amount: 9000, currency: 'CNY' })
+    expect(fullyPriced(charged, 'CNY', rates)).toBe(false)
+    expect(memberBalances(input([charged]))[0]).toMatchObject({ paid: 9000, owed: 4500, net: 4500 })
+    // With a rate, the refund comes off: 1,000 KRW × 0.005 = 5.00 CNY.
+    const withKrw = rateMap([{ currency: 'KRW', rate: '0.005' }])
+    expect(effectiveOf(charged, 'CNY', withKrw)).toEqual({ amount: 8500, currency: 'CNY' })
+    expect(fullyPriced(charged, 'CNY', withKrw)).toBe(true)
+    // Without a charge in the settle currency nothing is known.
+    const uncharged = { ...charged, charged: null }
+    expect(effectiveOf(uncharged, 'CNY', rates)).toBeNull()
+    expect(fullyPriced(uncharged, 'CNY', rates)).toBe(false)
   })
 
   it('splits exact amounts exactly when no conversion is needed, and in proportion when it is', () => {

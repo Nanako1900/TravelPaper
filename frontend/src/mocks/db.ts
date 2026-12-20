@@ -145,6 +145,14 @@ export interface MockDb {
   snapshotContents: Map<string, SnapshotContent>
   /** Milestone 3: the logged-in user's AI connections. */
   aiConnections: AiConnection[]
+  /**
+   * 0.7.0, not in any answer: who marked each transfer and whether that mark
+   * confirmed it at once (the backend's `TransferMark`). Only that marker may
+   * take back a one-step confirmation.
+   */
+  transferMarks: Map<string, { marker: string; oneStep: boolean }>
+  /** 0.7.0: book id → the member whose leaving deleted it (the last claimed one); only they restore it. */
+  lastDeparture: Map<string, string>
 }
 
 export const dayKey = (bookId: string, date: string) => `${bookId}:${date}`
@@ -274,6 +282,8 @@ function seed(now: Date): MockDb {
     shares: new Map([[book.id, buildSampleShare(now)]]),
     snapshotContents: new Map(),
     aiConnections: sampleAiConnections(book.id, now),
+    transferMarks: new Map(),
+    lastDeparture: new Map(),
   }
   installHistory(db)
   syncAttachmentIds(db)
