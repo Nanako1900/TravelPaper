@@ -70,6 +70,48 @@ func TestConsentRejectsTamperingAndDuplicates(t *testing.T) {
 	expectError(t, f.run(f.decision(t, form)), 400, "invalid_request")
 }
 
+func TestConsentRejectsRegistrationCleanedUpWhileFormWasOpen(t *testing.T) {
+	f := setup()
+	form := formFor(t, f.authorize(t))
+	f.store.fail = &core.Error{Code: core.Unauthenticated}
+	expectError(t, f.run(f.decision(t, form)), 400, invalidRequest)
+	if f.store.saves != 0 {
+		t.Fatal("issued a code after the public registration expired")
+	}
+}
+
+func TestConsentRequiresWriteToGrantBookCreation(t *testing.T) {
+	for _, access := range []string{"read", ""} {
+		f := setup()
+		form := formFor(t, f.authorize(t))
+		if access != "" {
+			form.Set("access", access)
+		}
+		form.Set("can_create_books", "true")
+		expectError(t, f.run(f.decision(t, form)), 400, "invalid_request")
+		if f.store.saves != 0 {
+			t.Fatal("read-only consent authorized book creation")
+		}
+		form.Set("access", "write")
+		object(t, f.run(f.decision(t, form)), 200)
+		if f.store.saves != 1 || !f.store.grant.Write || !f.store.grant.CanCreateBooks {
+			t.Fatal("rejected choice could not be corrected")
+		}
+	}
+}
+
+func TestReadOnlyCreationDoesNotPreventDenial(t *testing.T) {
+	f := setup()
+	form := formFor(t, f.authorize(t))
+	form.Set("decision", "deny")
+	form.Set("access", "read")
+	form.Set("can_create_books", "true")
+	result := callbackQuery(t, f.run(f.decision(t, form)), callback+"&")
+	if result.Get("error") != "access_denied" || result.Has("code") || f.store.saves != 0 {
+		t.Fatal("denying consent should never issue a grant")
+	}
+}
+
 func TestConsentChecksMembershipAndLiveBookAgainAtSubmit(t *testing.T) {
 	for _, change := range []string{"unknown", "deleted", "departed", "unbound", "inactive"} {
 		t.Run(change, func(t *testing.T) {

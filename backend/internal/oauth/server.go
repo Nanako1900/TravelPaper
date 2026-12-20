@@ -10,6 +10,7 @@ import (
 	"mime"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -35,23 +36,29 @@ type Server struct {
 }
 
 const (
-	offlineScope   = "mcp offline_access"
-	invalidRequest = "invalid_request"
-	invalidGrant   = "invalid_grant"
-	invalidClient  = "invalid_client"
-	formType       = "application/x-www-form-urlencoded"
-	maxBody        = 16 << 10
+	offlineScope         = "mcp offline_access"
+	invalidRequest       = "invalid_request"
+	invalidGrant         = "invalid_grant"
+	invalidClient        = "invalid_client"
+	formType             = "application/x-www-form-urlencoded"
+	maxBody              = 16 << 10
+	registrationInterval = 6 * time.Second
 )
 
 type endpoints struct {
 	*Server
-	pending       requests
-	registrations *rate.Limiter
+	pending, logins               requests
+	authorizations, registrations *clientip.Quota
 }
 
 // Handler constructs one handler shared across all discovery and OAuth routes.
 func (s *Server) Handler() http.Handler {
-	h := &endpoints{Server: s, registrations: rate.NewLimiter(rate.Every(6*time.Second), 12)}
+	h := &endpoints{
+		Server:         s,
+		logins:         requests{perSource: 16},
+		authorizations: clientip.NewQuota(1, 60),
+		registrations:  clientip.NewQuota(rate.Every(registrationInterval), 12),
+	}
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /.well-known/oauth-protected-resource/mcp", h.resource)
 	mux.HandleFunc("GET /.well-known/oauth-protected-resource", h.resource)
@@ -109,6 +116,11 @@ func writeJSON(w http.ResponseWriter, status int, body core.Data) {
 
 func problem(w http.ResponseWriter, status int, code string) {
 	writeJSON(w, status, core.Data{"error": code})
+}
+
+func retryLater(w http.ResponseWriter, after time.Duration) {
+	w.Header().Set("Retry-After", strconv.Itoa(int(after/time.Second)))
+	problem(w, http.StatusTooManyRequests, "temporarily_unavailable")
 }
 
 func domain(err error, code core.Code) bool {
