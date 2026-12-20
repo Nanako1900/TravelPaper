@@ -119,7 +119,7 @@ go build -o bin/travelpaper ./cmd/travelpaper
 
 ### 用 Compose 一键部署
 
-想让应用和数据库一起启动，用仓库根目录的 [docker-compose.coolify.yml](../docker-compose.coolify.yml)。它包含应用和 PostgreSQL 16 两个服务、两个持久卷，不发布任何主机端口。数据库密码和会话密钥由 Coolify 生成并在重新部署时保持不变。下面分开部署的三节是另一种做法，二选一。
+想让应用和数据库一起启动，用仓库根目录的 [docker-compose.coolify.yml](../docker-compose.coolify.yml)。它包含应用和 PostgreSQL 16 两个服务、两个持久卷，不发布任何主机端口。数据库密码和会话密钥由 Coolify 生成并在重新部署时保持不变。分开部署时从[准备站点、身份与数据库](#准备站点身份与数据库)开始。两种方式都需要核对[反向代理与来源限流](#反向代理与来源限流)。
 
 1. 按下一节第 1、2 步准备域名并在 Nanako 登记应用。不需要另建数据库。
 2. 在 Coolify 新建资源，来源选本仓库和所需分支。Build Pack 选 `Docker Compose`，Base Directory 填 `/`，Docker Compose Location 填 `/docker-compose.coolify.yml`。
@@ -178,6 +178,14 @@ docker exec <db 容器名> pg_dump -U travelpaper -Fc travelpaper > travelpaper-
 ### 反向代理与来源限流
 
 公开分享、MCP 授权页和动态注册使用同一种来源判断。应用直接对外时让 `TRUSTED_PROXIES` 保持空值。通过 Coolify 的代理部署时，未配置会让该代理后的所有访客共用额度。
+
+用 Dockerfile 部署可直接设置运行时变量。用 [Coolify Compose](https://coolify.io/docs/applications/configuration/environment-variables#docker-compose-variables) 部署时，先确认部署分支的 `docker-compose.coolify.yml` 在 `services.app.environment` 下有这一行。若缺少，请与 `LOG_LEVEL` 同级补上，再在 Coolify 中加载更新后的定义。只在宿主机上设置变量不会让 [Compose](https://docs.docker.com/compose/how-tos/environment-variables/set-environment-variables/) 自动传给容器。
+
+```yaml
+TRUSTED_PROXIES: ${TRUSTED_PROXIES:-}
+```
+
+本地开发的 `backend/docker-compose.yml` 已为 `backend` 服务传入这个变量。两种配置缺省都不信任转发头。
 
 1. 在部署主机上查看应用所在 Docker 网络，确认连接应用端口的是哪个代理容器。只允许该代理访问应用端口。把**代理在这条网络上的地址**填入 Coolify 的运行时变量 `TRUSTED_PROXIES`，例如 `192.0.2.10,2001:db8::a`。示例地址需要换成实际值。代理地址会变时，可声明仅供受信任代理使用的网络前缀。不要填整个共享容器网络、任意客户端网段或默认路由。新增或更换代理后重新核对并部署。
 2. 边缘代理必须覆盖外部提供的 `X-Forwarded-For`，或在右端追加实际直连来源。若前面还有 CDN，请核对每一跳。使用 Traefik 时仅将已核实的上游代理加入 [forwardedHeaders.trustedIPs](https://doc.traefik.io/traefik/reference/install-configuration/entrypoints/#forwarded-headers)，保持 `forwardedHeaders.insecure` 关闭。
