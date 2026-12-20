@@ -49,6 +49,7 @@ func decide(ed *Editor, c Command) (Result, error) {
 		// version as the basis for subsequent edits of this record.
 		blocked := make(map[core.Key]bool)
 		accepted := make(map[string]bool)
+		var order orderReplay
 		for pending := g.Pending; len(pending) > 0; {
 			op := pending[0]
 			if op.CommandID != "" {
@@ -70,6 +71,7 @@ func decide(ed *Editor, c Command) (Result, error) {
 				pending = pending[n:]
 				continue
 			}
+			check := order.view(ed, pending, 0, nil, blocked)
 			pending = pending[1:]
 			if !j.Visible(op) {
 				return Result{}, &core.Error{Code: core.NotFound}
@@ -88,7 +90,7 @@ func decide(ed *Editor, c Command) (Result, error) {
 				}
 			}
 			if !blocked[key] {
-				applied, err := ed.applyProposed(op)
+				applied, err := ed.applyProposed(op, check)
 				if err != nil {
 					return Result{}, err
 				}
@@ -155,8 +157,9 @@ func (ed *Editor) applyLinkedCommand(ops []state.Operation, blocked map[core.Key
 	image.Trash = maps.Clone(image.Trash)
 	view.image = &image
 	trial.View, trial.group, trial.delta = &view, &group, &delta
-	for _, op := range ops {
-		if applied, err := trial.applyProposed(op); err != nil || !applied {
+	var order orderReplay
+	for i, op := range ops {
+		if applied, err := trial.applyProposed(op, order.view(&trial, ops, i, nil, blocked)); err != nil || !applied {
 			return false, err
 		}
 	}
@@ -171,7 +174,10 @@ func (ed *Editor) applyLinkedCommand(ops []state.Operation, blocked map[core.Key
 
 // Pending snapshots describe intended content. No proposed timestamps,
 // actors or version numbers become authoritative at confirmation time.
-func (ed *Editor) applyProposed(op state.Operation) (bool, error) {
+func (ed *Editor) applyProposed(op state.Operation, check *View) (bool, error) {
+	if op.Day != "" && !maps.Equal(op.DayVersions, ed.dayVersions(ed.image, op.Day)) {
+		return false, nil
+	}
 	if op.After.Kind == "snapshot" {
 		if op.Reverses != "" {
 			return ed.approveMarker(op)
@@ -229,7 +235,7 @@ func (ed *Editor) applyProposed(op state.Operation) (bool, error) {
 		ed.retracted = nil
 	}
 	ed.fromSnapshot = fromSnapshot
-	_, err := ed.historical(before, next, op.Action)
+	_, err := ed.historicalAt(check, before, next, op.Action)
 	ed.fromSnapshot = false
 	ed.retracted = retracted
 	if err != nil {
@@ -242,6 +248,7 @@ func (ed *Editor) applyProposed(op state.Operation) (bool, error) {
 		ed.recreate(current)
 	}
 	// Preserve the identity users saw while the proposal was held.
+	ed.copyReorder(op)
 	ed.group.Ops[len(ed.group.Ops)-1].ID = op.ID
 	ed.delta.Ops[len(ed.delta.Ops)-1].ID = op.ID
 	if op.Restoring || original != nil {

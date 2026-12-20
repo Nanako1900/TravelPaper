@@ -37,9 +37,10 @@ func revert(ed *Editor, c Command) (Result, error) {
 	// actually succeeded. Run the source first regardless of journal order.
 	deferred := make(map[string][]int)
 	applied := make(map[string]bool)
+	var order orderReplay
 	apply := func(i int) error {
 		op := ops[i]
-		ok, invertErr := ed.invert(op, versions)
+		ok, invertErr := ed.invert(op, versions, order.view(ed, ops, i, versions, nil))
 		if invertErr != nil {
 			return invertErr
 		}
@@ -139,7 +140,7 @@ func (ed *Editor) selectOps(g *state.Group, input core.Data) ([]state.Operation,
 	return ops, nil
 }
 
-func (ed *Editor) invert(op state.Operation, versions map[core.Key]int64) (bool, error) {
+func (ed *Editor) invert(op state.Operation, versions map[core.Key]int64, check *View) (bool, error) {
 	key := op.After.Key
 	if key.Kind == "snapshot" {
 		return ed.toggleMarker(op.After, op.ID, core.NewID())
@@ -180,12 +181,13 @@ func (ed *Editor) invert(op state.Operation, versions map[core.Key]int64) (bool,
 			action = "move"
 		}
 	}
-	if _, err := ed.historical(&current, next, action); err != nil {
+	if _, err := ed.historicalAt(check, &current, next, action); err != nil {
 		if skipConflict(err) {
 			return false, nil
 		}
 		return false, err
 	}
+	ed.copyReorder(op)
 	if op.Before != nil {
 		versions[key] = op.Before.Version
 	} else {

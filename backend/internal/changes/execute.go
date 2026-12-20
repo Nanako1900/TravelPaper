@@ -142,6 +142,9 @@ func (e *Engine) run(ctx context.Context, req Request, cmd Command, b binding) (
 		if linkErr := ed.refreshLinks(); linkErr != nil {
 			return nil, diagnostic.At("changes", "update linked versions", linkErr)
 		}
+		if cmd.Name == "reorderDay" {
+			ed.noteReorder(cmd.Target)
+		}
 		if (policy.Join || policy.CreateBook) && !view.bound() {
 			return nil, diagnostic.At("changes", "check new membership", errors.New("missing account binding"))
 		}
