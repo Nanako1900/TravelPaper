@@ -16,6 +16,7 @@ import (
 // stay immediately updates automatic directions, including conflict responses.
 func project(v *changes.View, leg core.Record) core.Data {
 	d := leg.Data
+	normalizeStored(d)
 	key, err := identify(d)
 	if err != nil || validate(d) != nil {
 		return nil
@@ -53,8 +54,10 @@ func (r route) directions(v *changes.View, mode string) any {
 	switch mode {
 	case "walk":
 		travel = "walking"
-	case "taxi":
+	case "taxi", "car":
 		travel = "driving"
+	case "bike":
+		travel = "bicycling"
 	}
 	makeURL := func(a, b string) string {
 		return "https://www.google.com/maps/dir/?api=1&origin=" + url.QueryEscape(a) +

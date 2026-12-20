@@ -28,7 +28,8 @@ type route struct {
 }
 
 var (
-	patchKeys = []string{"mode", "minutes", "cost", "cost_per_person", "note", "maps_url"}
+	modes     = schedule.LegModes()
+	patchKeys = []string{"mode", "line", "minutes", "cost", "cost_per_person", "note", "maps_url"}
 	legKeys   = append(slices.Clone(patchKeys), "date", "from_item_id", "to_item_id")
 )
 
@@ -70,11 +71,24 @@ func (r route) find(v *changes.View, except string) (core.Record, bool) {
 	return core.Record{}, false
 }
 
+// Called only on detached stored records. Normalize before merging a patch
+// so an explicitly supplied legacy mode still fails write validation.
+func normalizeStored(d core.Data) {
+	if d == nil {
+		return
+	}
+	d["mode"] = schedule.LegMode(d.String("mode"))
+	if _, present := d["line"]; !present {
+		d["line"] = nil
+	}
+}
+
 func validate(d core.Data) error {
-	switch d.String("mode") {
-	case "walk", "subway", "jr", "shinkansen", "bus", "taxi", "other":
-	default:
+	if !slices.Contains(modes, d.String("mode")) {
 		return core.Invalid("mode")
+	}
+	if d["line"] != nil && !fields.Text(d["line"], 100) {
+		return core.Invalid("line")
 	}
 	if d["minutes"] != nil && !fields.Integer(d["minutes"], 0, 1440) {
 		return core.Invalid("minutes")
@@ -112,7 +126,7 @@ func upsert(ed *changes.Editor, cmd changes.Command) (changes.Result, error) {
 		in = maps.Clone(in)
 		delete(in, "leg_id")
 	}
-	data := core.Data{"minutes": nil, "cost": nil, "cost_per_person": false, "note": nil, "maps_url": nil}
+	data := core.Data{"line": nil, "minutes": nil, "cost": nil, "cost_per_person": false, "note": nil, "maps_url": nil}
 	if exists {
 		current, err = ed.Check("leg", current.ID, cmd.Version)
 		if err != nil {
@@ -158,6 +172,7 @@ func patch(ed *changes.Editor, cmd changes.Command) (changes.Result, error) {
 	if err = key.check(ed.View); err != nil {
 		return changes.Result{}, err
 	}
+	normalizeStored(current.Data)
 	return save(ed, current, cmd.Version, fields.Merge(current.Data, in))
 }
 
@@ -209,6 +224,7 @@ func guard(v *changes.View, before *core.Record, after core.Record) error {
 		return nil
 	}
 	d := after.Data
+	normalizeStored(d)
 	if _, restored := d["_restored_from"]; restored {
 		if !core.ValidID(d.String("_restored_from")) {
 			return forbidden

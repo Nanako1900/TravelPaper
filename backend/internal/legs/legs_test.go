@@ -95,7 +95,7 @@ func TestCreateStoresOnlyInputsAndProjectsCompleteLeg(t *testing.T) {
 	want := core.Clone(core.Data{
 		"id": id, "book_id": f.BookID, "created_at": now, "updated_at": now,
 		"updated_by_member_id": f.Actor.MemberID, "version": 1, "date": date,
-		"from_item_id": f.first.ID, "to_item_id": f.last.ID, "mode": "bus",
+		"from_item_id": f.first.ID, "to_item_id": f.last.ID, "mode": "bus", "line": nil,
 		"minutes": nil, "cost": nil, "cost_per_person": false, "note": nil,
 		"maps_url": "https://www.google.com/maps/dir/?api=1&origin=%E9%9B%BE%E5%B7%9D&destination=%E6%98%9F%E5%8E%9F&travelmode=transit",
 	})
@@ -108,7 +108,7 @@ func TestCreateStoresOnlyInputsAndProjectsCompleteLeg(t *testing.T) {
 	}
 	stored := g.Ops[0].After
 	expected := maps.Clone(cmd.Input)
-	maps.Copy(expected, core.Data{"minutes": nil, "cost": nil, "cost_per_person": false, "note": nil, "maps_url": nil})
+	maps.Copy(expected, core.Data{"line": nil, "minutes": nil, "cost": nil, "cost_per_person": false, "note": nil, "maps_url": nil})
 	if stored.ID != id || !reflect.DeepEqual(stored.Data, expected) || !reflect.DeepEqual(f.Image.Records[stored.Key], stored) {
 		t.Fatalf("stored %+v, want %+v", stored, expected)
 	}
@@ -119,7 +119,7 @@ func TestUpsertPreservesOmittedOptionsAndClearsExplicitNulls(t *testing.T) {
 	cmd := f.route()
 	maps.Copy(cmd.Input, core.Data{
 		"minutes": 1440, "cost": core.Data{"currency": "JPY", "amount": 100}, "cost_per_person": true,
-		"note": strings.Repeat("雾", 500), "maps_url": override,
+		"note": strings.Repeat("雾", 500), "maps_url": override, "line": strings.Repeat("雾", 100),
 	})
 	old := f.add(t, cmd)
 	next := f.route()
@@ -136,12 +136,12 @@ func TestUpsertPreservesOmittedOptionsAndClearsExplicitNulls(t *testing.T) {
 		t.Fatalf("expected only mode change, got %+v", ops)
 	}
 	next.Version = &ops[0].After.Version
-	for _, k := range []string{"minutes", "cost", "note", "maps_url"} {
+	for _, k := range []string{"line", "minutes", "cost", "note", "maps_url"} {
 		next.Input[k] = nil
 	}
 	next.Input["cost_per_person"] = false
 	body := core.Object(f.write(t, next, 200).Body)
-	if body["minutes"] != nil || body["cost"] != nil || body["note"] != nil || body["cost_per_person"] != false ||
+	if body["line"] != nil || body["minutes"] != nil || body["cost"] != nil || body["note"] != nil || body["cost_per_person"] != false ||
 		!strings.HasSuffix(body.String("maps_url"), "&travelmode=walking") || f.Image.Records[old.Key].Data["maps_url"] != nil {
 		t.Fatal(body)
 	}

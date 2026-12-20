@@ -139,11 +139,15 @@ func TestDirectionsEncodeCurrentPlacesAndSelectTravelMode(t *testing.T) {
 	f.Image.Records[f.first.Key].Data["place"] = core.Data{"name": " " + origin, "address": " 星原 "}
 	f.Image.Records[f.last.Key].Data["place"] = core.Data{"name": "星原", "maps_url": override}
 	for mode, travel := range map[string]string{
-		"walk": "walking", "taxi": "driving", "subway": "transit", "jr": "transit",
-		"shinkansen": "transit", "bus": "transit", "other": "transit",
+		"walk": "walking", "taxi": "driving", "car": "driving", "bike": "bicycling",
+		"metro": "transit", "train": "transit", "high_speed_rail": "transit", "tram": "transit",
+		"bus": "transit", "ferry": "transit", "flight": "transit", "other": "transit",
 	} {
 		cmd := change(f.Image.Records[row.Key], core.Data{"mode": mode})
 		body := core.Object(f.write(t, cmd, 200).Body)
+		if body["mode"] != mode || f.Image.Records[row.Key].Data.String("mode") != mode {
+			t.Fatalf("mode %s was changed during write or projection", mode)
+		}
 		assertDirections(t, body["maps_url"], origin+" 星原", "星原", travel)
 		rows, _ := f.day(t, date)
 		if !reflect.DeepEqual(rows, []core.Data{body}) {
