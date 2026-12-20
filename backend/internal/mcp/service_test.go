@@ -9,6 +9,8 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -43,6 +45,48 @@ func send(h http.Handler, r *http.Request) *httptest.ResponseRecorder {
 	w := httptest.NewRecorder()
 	h.ServeHTTP(w, r)
 	return w
+}
+
+func TestToolInventoriesBuildOnceOnDemandAndFollowEachGrant(t *testing.T) {
+	var regular, creator atomic.Int32
+	ordinary, withCreate := new(sdk.Server), new(sdk.Server)
+	selectServer := serverForGrant(func(canCreate bool) *sdk.Server {
+		if canCreate {
+			creator.Add(1)
+			return withCreate
+		}
+		regular.Add(1)
+		return ordinary
+	})
+	if regular.Load() != 0 || creator.Load() != 0 {
+		t.Fatal("unused handler built an inventory")
+	}
+	g, r := authorized(t)
+	check := func(write, create bool, want *sdk.Server) {
+		t.Helper()
+		g.actor.Connection = &core.Connection{Write: write, CanCreateBooks: create}
+		req := r.WithContext(context.WithValue(r.Context(), authContext{}, &request{actor: g.actor}))
+		var wg sync.WaitGroup
+		for range 8 {
+			wg.Go(func() {
+				if selectServer(req) != want {
+					t.Error("inventory does not match this request's grant")
+				}
+			})
+		}
+		wg.Wait()
+	}
+	check(true, false, ordinary)
+	if regular.Load() != 1 || creator.Load() != 0 {
+		t.Fatal("ordinary access should build only the ordinary inventory once")
+	}
+	check(true, true, withCreate)
+	check(false, true, ordinary)
+	check(true, false, ordinary)
+	check(true, true, withCreate)
+	if selectServer(r) != ordinary || regular.Load() != 1 || creator.Load() != 1 {
+		t.Fatal("inventory reused the wrong grant or was rebuilt")
+	}
 }
 
 func TestMetadataChallengeOriginAndQuotaHeaders(t *testing.T) {

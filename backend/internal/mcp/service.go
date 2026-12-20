@@ -9,6 +9,7 @@ import (
 	"maps"
 	"net/http"
 	"runtime/debug"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -73,17 +74,26 @@ func (s *privateStream) FlushError() error {
 	return http.NewResponseController(s.ResponseWriter).Flush()
 }
 
-// Handler builds two static tool inventories. Sessions are stateless.
-// Authentication and all capability checks are repeated for each HTTP POST.
-func Handler(engine *changes.Engine, access *Access, origin string, files attachments.Transfer) http.Handler {
-	regular, creator := service(engine, files, false), service(engine, files, true)
-	stream := boundedRequests(sdk.NewStreamableHTTPHandler(func(r *http.Request) *sdk.Server {
+// Build each SDK inventory on first use within this handler. The caller's
+// identity and permissions belong to the current request, never the cache.
+func serverForGrant(build func(bool) *sdk.Server) func(*http.Request) *sdk.Server {
+	regular := sync.OnceValue(func() *sdk.Server { return build(false) })
+	creator := sync.OnceValue(func() *sdk.Server { return build(true) })
+	return func(r *http.Request) *sdk.Server {
 		req, _ := r.Context().Value(authContext{}).(*request)
-		if req != nil && req.actor.Connection.Write && req.actor.Connection.CanCreateBooks {
-			return creator
+		if req != nil && req.actor.Connection != nil && req.actor.Connection.Write && req.actor.Connection.CanCreateBooks {
+			return creator()
 		}
-		return regular
-	}, &sdk.StreamableHTTPOptions{
+		return regular()
+	}
+}
+
+// Handler authenticates each stateless HTTP POST and checks current capabilities.
+func Handler(engine *changes.Engine, access *Access, origin string, files attachments.Transfer) http.Handler {
+	selectServer := serverForGrant(func(canCreate bool) *sdk.Server {
+		return service(engine, files, canCreate)
+	})
+	stream := boundedRequests(sdk.NewStreamableHTTPHandler(selectServer, &sdk.StreamableHTTPOptions{
 		Stateless: true, MaxRequestBodyBytes: UploadBodyLimit, PropagateRequestCancellation: true,
 		Logger: slog.New(slog.DiscardHandler),
 	}))
