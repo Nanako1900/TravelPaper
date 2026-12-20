@@ -33,7 +33,7 @@ func move(ed *changes.Editor, item core.Record, input core.Data) (changes.Result
 		}
 	}
 	item.Data["date"] = date
-	if err := position(ed, &item, after); err != nil {
+	if err := position(ed, &item, &after); err != nil {
 		return changes.Result{}, err
 	}
 	next, err := ed.Move(item, &item.Version, item.Data)
@@ -59,7 +59,7 @@ func shiftStay(v *changes.View, stay core.Data, date string) error {
 	return nil
 }
 
-func position(ed *changes.Editor, next *core.Record, after string) error {
+func position(ed *changes.Editor, next *core.Record, after *string) error {
 	rows := schedule.Items(ed.View, next.Data.String("date"))
 	peers := func() []core.Record {
 		return slices.DeleteFunc(slices.Clone(rows), func(r core.Record) bool { return r.ID == next.ID })
@@ -94,10 +94,13 @@ func position(ed *changes.Editor, next *core.Record, after string) error {
 // A peer can reorder a day while an insertion waits for approval. Sort
 // keys can change or be reused. Only delete a previously checked leg if
 // its endpoints still bracket the new item, including the two open ends.
-func approvedPosition(v *changes.View, next core.Record, removed []core.Record) string {
+func approvedPosition(v *changes.View, next core.Record, removed []core.Record, after *string) string {
 	date := next.Data.String("date")
 	rows := schedule.Items(v, date)
-	at := insertionIndex(rows, next, "")
+	at := insertionIndex(rows, next, after)
+	if at < 0 {
+		return ""
+	}
 	var from, to string
 	if at > 0 {
 		from = rows[at-1].ID
@@ -113,13 +116,13 @@ func approvedPosition(v *changes.View, next core.Record, removed []core.Record) 
 	return gap(rows, at)
 }
 
-func insertionIndex(others []core.Record, next core.Record, after string) int {
-	if next.Version != 0 {
-		if after == "" {
+func insertionIndex(others []core.Record, next core.Record, after *string) int {
+	if after != nil {
+		if *after == "" {
 			return 0
 		}
 		for i, r := range others {
-			if r.ID == after {
+			if r.ID == *after {
 				return i + 1
 			}
 		}

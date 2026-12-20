@@ -10,6 +10,18 @@ import (
 	"github.com/Nanako1900/TravelPaper/backend/internal/fields"
 )
 
+// NoteInsertAfter remembers explicit placement only while assembling an
+// AI proposal. A later confirmation resolves the anchor against that day.
+func (ed *Editor) NoteInsertAfter(id, after string) {
+	if ed.Actor.Via != core.MCP {
+		return
+	}
+	if ed.insertAfter == nil {
+		ed.insertAfter = make(map[string]string)
+	}
+	ed.insertAfter[id] = after
+}
+
 func decide(ed *Editor, c Command) (Result, error) {
 	if len(c.Input) > 0 {
 		return Result{}, core.Invalid("body")
@@ -219,7 +231,7 @@ func (ed *Editor) applyProposed(op state.Operation, check *View, removedLegs []c
 			// Separate held calls may have planned the same gap. Only a
 			// fresh creation should be placed again. The ordinary guard
 			// still rejects any newly displaced leg.
-			key := ed.engine.itemPosition(ed.View, next, removedLegs)
+			key := ed.engine.itemPosition(ed.View, next, removedLegs, op.InsertAfter)
 			if key == "" {
 				return false, nil
 			}

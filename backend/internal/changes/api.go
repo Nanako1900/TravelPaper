@@ -77,6 +77,7 @@ type Editor struct {
 	linkedThrough int
 	previous      *state.Image
 	fromSnapshot  bool
+	insertAfter   map[string]string // explicit placement intent, held creations only
 }
 
 // Handler is installed by a domain module at startup.
@@ -101,7 +102,7 @@ type Engine struct {
 	commands     map[string]binding
 	projections  map[string]Projection
 	guards       map[string]Guard
-	itemPosition func(*View, core.Record, []core.Record) string
+	itemPosition func(*View, core.Record, []core.Record, *string) string
 	links        []link
 	settled      func(*View) (bool, error)
 }
@@ -137,7 +138,7 @@ func (e *Engine) Guard(kind string, fn Guard) {
 // PositionNewItem supplies the initial sort key when approving a creation
 // against the live timeline and any leg deletions in the same command.
 // An empty result skips the command, including those deletions.
-func (e *Engine) PositionNewItem(fn func(*View, core.Record, []core.Record) string) {
+func (e *Engine) PositionNewItem(fn func(*View, core.Record, []core.Record, *string) string) {
 	if fn == nil || e.itemPosition != nil {
 		panic("invalid item position registration")
 	}

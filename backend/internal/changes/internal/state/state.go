@@ -84,6 +84,7 @@ type Operation struct {
 	Restoring   bool             `json:",omitempty"`
 	Day         string           `json:",omitempty"` // held reorder precondition
 	DayVersions map[string]int64 `json:",omitempty"`
+	InsertAfter *string          `json:",omitempty"` // held insertion: nil uses time, empty means first
 	Seq         int
 	Action      string
 	Before      *core.Record

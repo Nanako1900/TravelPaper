@@ -4,6 +4,7 @@ package itinerary
 import (
 	"errors"
 	"io/fs"
+	"maps"
 	"net/url"
 
 	"github.com/Nanako1900/TravelPaper/backend/internal/attachments"
@@ -79,7 +80,9 @@ func create(ed *changes.Editor, c changes.Command) (changes.Result, error) {
 	if c.Version != nil {
 		return changes.Result{}, core.Invalid("If-Match")
 	}
-	data, err := document(ed.View, nil, c.Input)
+	input := maps.Clone(c.Input)
+	delete(input, "after")
+	data, err := document(ed.View, nil, input)
 	if err != nil {
 		return changes.Result{}, err
 	}
@@ -91,7 +94,7 @@ func create(ed *changes.Editor, c changes.Command) (changes.Result, error) {
 	if err = checkPhotos(ed.View, next.ID, data); err != nil {
 		return changes.Result{}, err
 	}
-	if err = position(ed, &next, ""); err != nil {
+	if err = positionNew(ed, &next, c.Input); err != nil {
 		return changes.Result{}, err
 	}
 	item, err := ed.Create("item", next.ID, next.Data, "")

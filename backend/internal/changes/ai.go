@@ -250,6 +250,9 @@ func (ed *Editor) hold(latest *state.Group, reply *Result, restoring bool) error
 		op.Restoring = restoring
 		op.GroupID = g.ID
 		op.Seq = len(g.Pending) + 1
+		if after, ok := ed.insertAfter[op.After.ID]; ok && op.After.Kind == "item" && op.Before == nil {
+			op.InsertAfter = &after
+		}
 		g.Pending = append(g.Pending, op)
 	}
 	g.UpdatedAt = ed.Now
