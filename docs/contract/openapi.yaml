@@ -1952,7 +1952,7 @@ paths:
       tags: [账本]
       operationId: getExpense
       summary: 读取一笔账
-      description: '返回账目及当前计算的 effective 和退税提示。无法换算时 effective 为 null。其他同行人的个人花费与不存在的账目均返回 404。'
+      description: '返回账目及当前计算的 effective 和退税提示。无法换算且没有可用实际扣款时 effective 为 null。其他同行人的个人花费与不存在的账目均返回 404。'
       x-milestone: 2
       security: [Session: [], Bearer: []]
       responses:
@@ -2086,7 +2086,7 @@ paths:
       tags: [账本]
       operationId: markTransferSent
       summary: 标记已转账
-      description: '金额使用结算货币。付款人标记已转，付款人是未认领的名字时，任一同行人可以代标。收款人是未认领的名字时直接成为 confirmed，否则为 sent。'
+      description: '使用结算货币。付款人标记已转。付款人未认领、已退出或被移除时，在书同行人可以代标。收款人未认领、已退出或被移除时，仅网页可标，直接成为 confirmed，AI 返回 403 human_only。其他转账先为 sent。'
       x-milestone: 2
       security: [{Session: [], Csrf: []}, Bearer: []]
       parameters:
@@ -2116,7 +2116,7 @@ paths:
         '202': {$ref: '#/components/responses/Held'}
         '400': {$ref: '#/components/responses/InvalidRequest'}
         '401': {$ref: '#/components/responses/Unauthenticated'}
-        '403': {$ref: '#/components/responses/Forbidden'}
+        '403': {$ref: '#/components/responses/WebOnly'}
         '404': {$ref: '#/components/responses/NotFound'}
         '409': {$ref: '#/components/responses/BookArchived'}
         '413': {$ref: '#/components/responses/TooLarge'}
@@ -2129,8 +2129,8 @@ paths:
     post:
       tags: [账本]
       operationId: confirmTransfer
-      summary: 收款人本人确认收到转账
-      description: '只有收款人能在网页确认状态为 sent 的转账，带上转账版本。其他同行人收到 403 forbidden，AI 收到 403 human_only。'
+      summary: 在网页上确认收到转账
+      description: '收款人本人在网页确认 sent 转账，须带转账版本。收款人已退出、被移除或不再被认领时，在书同行人都可代为确认。其他无权者收到 403 forbidden，AI 收到 403 human_only。'
       x-milestone: 2
       security: [{Session: [], Csrf: []}]
       parameters:
@@ -2175,8 +2175,8 @@ paths:
     delete:
       tags: [账本]
       operationId: cancelTransfer
-      summary: 付款人撤销尚未确认的转账
-      description: '仅限付款人本人在网页撤销尚未确认的转账，带上转账版本。其他同行人收到 403 forbidden，AI 收到 403 human_only。'
+      summary: 在网页上撤销转账标记
+      description: '未确认时付款人本人或原标记人可撤销。标记时一步确认的转账仅原标记人可撤销。撤销要带版本，经改动组。分两步确认的转账不能撤销，纠错另记反向转账。无权者收到 403 forbidden，AI 收到 403 human_only。'
       x-milestone: 2
       security: [{Session: [], Csrf: []}]
       parameters:
@@ -2234,7 +2234,7 @@ paths:
       tags: [账本]
       operationId: setRate
       summary: 按币种设置或修改约定汇率并重算全书
-      description: '1 单位外币折合的结算货币数用正十进制字符串表示。新建时省略 If-Match，已有汇率必须携带已读版本。修改后整本书重新换算，实际扣款仍优先。 撤回后重新设置的版本继续递增。'
+      description: '1 单位外币折合的结算货币数用正十进制字符串表示。新建时省略 If-Match，已有汇率必须携带已读版本。并发首次设置只有一人新建成功，后到者收到 409 version_conflict 和 details.current。修改后整本书重新换算，实际扣款仍优先。撤回后重新设置的版本继续递增。'
       x-milestone: 2
       security: [{Session: [], Csrf: []}, Bearer: []]
       parameters:
@@ -2333,12 +2333,12 @@ paths:
       tags: [账本]
       operationId: exportExpensesCSV
       summary: 导出 CSV 账本
-      description: '下载 UTF-8 编码的账本，包含共同账目和调用者本人的个人花费。响应类型为 text/csv，文件名为 expenses.csv。'
+      description: '下载带 UTF-8 BOM 的账本，包含共同账目和调用者本人的个人花费。响应类型为 text/csv，文件名为 expenses.csv。'
       x-milestone: 2
       security: [Session: [], Bearer: []]
       responses:
         '200':
-          description: 'UTF-8 编码的 CSV，首行为列名。金额使用最小货币单位，未填的扣款和无法换算的实际花费留空。 charged_currency 保留原扣款币种，settle_currency 是当前结算币种。可能触发表格公式的说明加单引号前缀。'
+          description: 'UTF-8 BOM 后首行为列名。原额、扣款和实际花费按各自币种的小数位数输出，未填的扣款和无法换算的实际花费留空。charged_currency 保留原扣款币种，settle_currency 是当前结算币种。末两列 payers、participants 按保存顺序用顿号连接付款人和分摊人的书内名字。可能触发表格公式的说明及姓名列加单引号前缀。'
           headers:
             X-Request-ID: {$ref: '#/components/headers/RequestID'}
             Content-Disposition:
@@ -3595,7 +3595,7 @@ components:
       name: If-Match
       in: header
       required: false
-      description: '新建汇率时省略。已存在时必传，缺失或格式错误返回 400，版本过时返回 409。指定版本的汇率不存在时返回 404。'
+      description: '新建汇率时省略。已有汇率时省略或版本过时返回 409 version_conflict 和 details.current，格式错误返回 400。指定版本的汇率不存在时返回 404。'
       schema: {$ref: '#/components/schemas/QuotedVersion'}
       example: '"1"'
     ExpenseDate:
@@ -5752,7 +5752,7 @@ components:
         my_spent: {$ref: '#/components/schemas/Money', readOnly: true}
         pending_refunds: {$ref: '#/components/schemas/NonNegativeMoney', readOnly: true}
         suggested_payer_member_id: {anyOf: [$ref: '#/components/schemas/Id', type: 'null'], readOnly: true}
-        settled: {type: boolean, readOnly: true}
+        settled: {type: boolean, readOnly: true, description: '有共同账且每笔 effective 均非 null、所有净额为零、没有在途转账时为 true。个人花费不影响结清。'}
       description: '每位同行人各一项。my_spent 包含本人的个人花费。汇总排除他人的个人花费及相关退税。'
       examples:
         - balances:
@@ -5802,7 +5802,7 @@ components:
           minItems: 0
           items: {$ref: '#/components/schemas/Transfer'}
           readOnly: true
-        settled: {type: boolean, readOnly: true}
+        settled: {type: boolean, readOnly: true, description: '有共同账且每笔 effective 均非 null、所有净额为零、没有在途转账时为 true。个人花费不影响结清。'}
       description: '结算货币。建议转账排在前面，已标记的转账排在后面。'
       examples:
         - transfers:
@@ -6035,7 +6035,7 @@ components:
               readOnly: true
             attachment_ids: {$ref: '#/components/schemas/AttachmentIDs', readOnly: true}
       unevaluatedProperties: false
-      description: 'amount 使用原币。实际扣款 charged 和扣除已到账退税后的 effective 使用结算货币。无法换算时 effective 为 null。退税超过扣款时允许负数。不退税时 tax_refund 为 null。'
+      description: 'amount 使用原币。实际扣款 charged 和扣除已到账退税后的 effective 使用结算货币。有可用扣款但到账退税缺汇率时，effective 先取扣款，缺的币种仍列入 missing。没有可用扣款且无法换算时 effective 为 null。退税超过扣款时允许负数。不退税时 tax_refund 为 null。'
     TaxRefundOverview:
       x-milestone: 2
       type: object
@@ -6273,7 +6273,7 @@ components:
         refunded: {anyOf: [$ref: '#/components/schemas/NonNegativeMoney', type: 'null']}
         refund_method: {type: [string, 'null'], minLength: 1, maxLength: 200}
       additionalProperties: false
-      description: 所有金额同原币，省略 estimated_refund 时按含税价和税率向下取整。refunded 状态须填实际到账金额，其余状态该金额留空。
+      description: 所有金额同原币，省略 estimated_refund 时按含税价和税率向下取整。refunded 状态须填实际到账金额，不得超过 tax_included，超出时返回 400 invalid_request（tax_refund）。其余状态该金额留空。
     TaxRefundPatch:
       type: object
       properties:
@@ -6291,7 +6291,7 @@ components:
         refund_method: {type: [string, 'null'], minLength: 1, maxLength: 200}
       additionalProperties: false
       minProperties: 1
-      description: 允许从待确认到海关已确认、已到账或失败，从海关已确认到已到账或失败。同一状态仍可编辑。
+      description: 允许从待确认到海关已确认、已到账或失败，从海关已确认到已到账或失败。同一状态仍可编辑。合并后的 refunded 不得超过 tax_included。
     NewExpense:
       type: object
       required: [amount]
@@ -9051,7 +9051,7 @@ components:
         departure_date: '2027-01-01'
         rules: jp
     ExportExpensesCSV200:
-      value: "id,date,description,category,amount,currency,charged_amount,charged_currency,effective_amount,settle_currency,split_mode,tax_refund_status\r\n0195f000-0000-7000-8000-000000000a01,2026-12-30,雾川,shop,13200,JPY,,,66000,CNY,equal,pending_customs\r\n"
+      value: "\uFEFFid,date,description,category,amount,currency,charged_amount,charged_currency,effective_amount,settle_currency,split_mode,tax_refund_status,payers,participants\r\n0195f000-0000-7000-8000-000000000a01,2026-12-30,雾川,shop,13200,JPY,,,660.00,CNY,equal,pending_customs,阿树,阿树、小禾\r\n"
     AmountOutOfRange: {value: {error: {code: rule_violation, message: rule violation, details: {rule: amount_out_of_range}}}}
     BookingPaymentRequired: {value: {error: {code: rule_violation, message: rule violation, details: {rule: booking_payment_required}}}}
     ExpenseVisibilityFixed: {value: {error: {code: rule_violation, message: rule violation, details: {rule: expense_visibility_fixed}}}}

@@ -5,6 +5,32 @@ import "github.com/Nanako1900/TravelPaper/backend/internal/core"
 // Reverting distinguishes an inverse operation from approval of a proposal.
 func (v *View) Reverting() bool { return v.retracted != nil }
 
+// TransferMark returns whether the caller marked the transfer and whether
+// the mark itself confirmed receipt. The immutable first write survives
+// rename, reassignment of a member name, cancellation and undo. It is the
+// account that made the mark, not the latest editor, that owns it.
+// Callers must load history. No proof gives no extra permission.
+func (v *View) TransferMark(id string) (byCaller, oneStep bool) {
+	key := core.Key{Kind: "transfer", ID: id}
+	row, ok := v.image.Records[key]
+	if !ok || row.BookID != v.BookID || row.PrivateTo != "" {
+		return false, false
+	}
+	for _, group := range v.image.Groups {
+		if group.BookID != v.BookID || group.UserID == "" {
+			continue
+		}
+		for _, op := range group.Ops {
+			first := op.After
+			if first.Key == key && first.BookID == v.BookID && first.PrivateTo == "" && first.Version == 1 &&
+				op.Action == "create" && op.Before == nil && first.DeletedAt == nil {
+				return group.UserID == v.Actor.UserID, first.Data.String("status") == "confirmed"
+			}
+		}
+	}
+	return false, false
+}
+
 // RateID returns the permanent key for this book and currency. A rate may
 // be undone, but reusing version 1 would let an old If-Match edit a new rate.
 func (v *View) RateID(currency string) string {
