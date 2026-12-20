@@ -5,6 +5,7 @@ import type { BookingWrite } from '@/api/bookings'
 import type { Booking, Member } from '@/api/types'
 import { BottomSheet, Button, Field, inputClass, textareaClass } from '@/components/ui'
 import { copy } from '@/copy'
+import { Attachments } from '@/features/attachments'
 import { editDefaults, editPatch, editSchema, type EditValues } from './forms'
 import { PaidFields } from './PaidFields'
 
@@ -85,6 +86,9 @@ export function EditBookingSheet({ booking, me, members, currencies, busy, onWri
           {(x) => <textarea {...x} className={textareaClass} {...register('note')} />}
         </Field>
       </form>
+      <div className="mt-5 border-t border-divider pt-4">
+        <Attachments target={{ type: 'booking', id: booking.id }} attachmentIds={booking.attachment_ids} />
+      </div>
       <section aria-label={f.otherActions} className="mt-5 flex flex-wrap gap-2 border-t border-divider pt-4">
         {otherWrites(booking, me).map(({ write, label }) => (
           <Button key={write.kind} disabled={busy} onClick={() => onWrite(write)}>

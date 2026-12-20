@@ -2,9 +2,11 @@ import { zodResolver } from '@hookform/resolvers/zod'
 import { useId, useState } from 'react'
 import { useWatch, useForm, type UseFormReturn } from 'react-hook-form'
 import { useRates } from '@/api/ledger'
-import type { Book, Expense, Member } from '@/api/types'
+import type { ExpenseWriteResult } from '@/api/expenses'
+import type { Attachment, Book, Expense, Member } from '@/api/types'
 import { BottomSheet, Button, ConflictNotice, Field, inputClass, Switch } from '@/components/ui'
 import { copy } from '@/copy'
+import { Attachments, AuthImage } from '@/features/attachments'
 import { formatMoney, minorToDecimalString } from '@/lib/money'
 import { todayIn } from '@/lib/time'
 import {
@@ -14,6 +16,7 @@ import {
   editPatch,
   expenseSchema,
   expenseValues,
+  splitTouched,
   toFields,
   type ExpenseFormValues,
   type ExpensePrefill,
@@ -34,7 +37,16 @@ const t = copy.ledger.sheet
  */
 const OTHER_CURRENCIES = ['USD', 'EUR', 'GBP', 'HKD', 'KRW', 'TWD', 'SGD', 'THB']
 
-export type SheetTarget = { kind: 'create'; prefill?: ExpensePrefill } | { kind: 'edit'; expense: Expense }
+export type SheetTarget =
+  | {
+      kind: 'create'
+      prefill?: ExpensePrefill
+      /** Milestone 4: recording from a 待整理 picture — shown above the form (product design §8.2). */
+      fromAttachment?: Attachment
+      /** Milestone 4: after the expense is created, e.g. to file that picture onto it. */
+      onCreated?: (res: ExpenseWriteResult) => void
+    }
+  | { kind: 'edit'; expense: Expense }
 
 interface Props {
   book: Book
@@ -44,10 +56,17 @@ interface Props {
   onClose: () => void
 }
 
-function contextOf(book: Book, members: Member[]): FormContext {
+/** Who left but is still in this expense (split or payers): kept in the form so their part stays. */
+function pastIn(expense: Expense | null, members: Member[]): Member[] {
+  if (!expense) return []
+  const ids = new Set([...expense.split.parts.map((p) => p.member_id), ...expense.payers.map((p) => p.member_id)])
+  return members.filter((m) => m.status !== 'active' && ids.has(m.id)).sort((a, b) => a.order - b.order)
+}
+
+function contextOf(book: Book, members: Member[], expense: Expense | null): FormContext {
   return {
     me: book.me,
-    people: activeInOrder(members).map((m) => m.id),
+    people: [...activeInOrder(members), ...pastIn(expense, members)].map((m) => m.id),
     localCurrency: book.local_currency,
     settleCurrency: book.settle_currency,
     today: todayIn(book.timezone),
@@ -64,13 +83,15 @@ function initialValues(target: SheetTarget, ctx: FormContext): ExpenseFormValues
  */
 export function ExpenseSheet({ book, members, target, actions, onClose }: Props) {
   const formId = useId()
-  const ctx = contextOf(book, members)
-  const people = activeInOrder(members)
+  const editing = target.kind === 'edit' ? target.expense : null
+  const ctx = contextOf(book, members, editing)
+  const people = [...activeInOrder(members), ...pastIn(editing, members)]
   const readOnly = book.archived
   const [expense, setExpense] = useState<Expense | null>(target.kind === 'edit' ? target.expense : null)
+  const [initial, setInitial] = useState(() => initialValues(target, ctx))
   const form = useForm<ExpenseFormValues>({
     resolver: zodResolver(expenseSchema),
-    defaultValues: initialValues(target, ctx),
+    defaultValues: initial,
   })
   const [more, setMore] = useState(() => {
     const v = form.getValues()
@@ -96,8 +117,16 @@ export function ExpenseSheet({ book, members, target, actions, onClose }: Props)
   const submit = form.handleSubmit((values) => {
     setNoChange(false)
     const fields = toFields(values, ctx, link, expense)
-    if (!expense) return actions.run({ kind: 'create', body: fields }, { onDone: onClose })
-    const patch = editPatch(expense, fields)
+    if (!expense) {
+      const onCreated = target.kind === 'create' ? target.onCreated : undefined
+      const onDone = (res: ExpenseWriteResult) => {
+        onCreated?.(res)
+        onClose()
+      }
+      return actions.run({ kind: 'create', body: fields }, { onDone })
+    }
+    // 算谁的 not touched: keep the stored split and do not send it (B10).
+    const patch = editPatch(expense, fields, !splitTouched(initial, values))
     if (Object.keys(patch).length === 0) return setNoChange(true)
     actions.run({ kind: 'edit', expense, patch }, { onDone: onClose })
   })
@@ -106,7 +135,9 @@ export function ExpenseSheet({ book, members, target, actions, onClose }: Props)
     const theirs = actions.useTheirs()
     if (!theirs) return
     setExpense(theirs)
-    form.reset(expenseValues(theirs, ctx))
+    const values = expenseValues(theirs, contextOf(book, members, theirs))
+    setInitial(values)
+    form.reset(values)
   }
 
   const title = readOnly ? t.viewTitle : expense ? t.editTitle : t.addTitle
@@ -131,6 +162,15 @@ export function ExpenseSheet({ book, members, target, actions, onClose }: Props)
     <BottomSheet open onClose={onClose} title={title} footer={footer}>
       <div className="flex flex-col gap-4">
         {readOnly && <p className="m-0 text-secondary text-ink-3">{t.readOnly}</p>}
+        {target.kind === 'create' && target.fromAttachment && (
+          <AuthImage
+            bookId={book.id}
+            url={target.fromAttachment.urls.content}
+            alt={target.fromAttachment.filename}
+            className="max-h-72 w-full rounded-control bg-muted object-contain"
+            skeletonClassName="h-48"
+          />
+        )}
         {actions.conflict && (
           <ConflictNotice
             by={nameOf(actions.conflict.theirs.updated_by_member_id, book.me, members)}
@@ -157,7 +197,13 @@ export function ExpenseSheet({ book, members, target, actions, onClose }: Props)
         <form id={formId} noValidate onSubmit={(e) => void submit(e)}>
           <fieldset disabled={readOnly} className="m-0 flex min-w-0 flex-col gap-4 border-0 p-0">
             <MainFields form={form} people={people} book={book} />
-            <SplitFields form={form} people={people} me={book.me} book={book} />
+            <SplitFields
+              form={form}
+              people={people}
+              me={book.me}
+              book={book}
+              visibility={expense ? (expense.split.mode === 'personal' ? 'personal' : 'shared') : null}
+            />
             <DateAndCategory form={form} />
             <TaxRefundToggle form={form} />
             {taxRefundOn && (
@@ -176,6 +222,14 @@ export function ExpenseSheet({ book, members, target, actions, onClose }: Props)
             {more && <MoreFields form={form} people={people} me={book.me} book={book} />}
           </fieldset>
         </form>
+        {expense && (
+          <Attachments
+            target={{ type: 'expense', id: expense.id }}
+            attachmentIds={expense.attachment_ids}
+            readOnly={readOnly}
+            personal={expense.split.mode === 'personal'}
+          />
+        )}
       </div>
     </BottomSheet>
   )

@@ -1,7 +1,17 @@
 import { HttpResponse, http } from 'msw'
 import type { Item, Leg } from '@/api/types'
 import { dateRange } from '@/lib/time'
-import { bumped, collection, commit, db, daySummary, moveToTrash, writeDay, type MockDb, type OpRecord } from '../db'
+import {
+  bumped,
+  collection,
+  commit,
+  dayRecord,
+  db,
+  daySummary,
+  moveToTrash,
+  type DayRecord,
+  type OpRecord,
+} from '../db'
 import { api, apiError, guardBook, guardSession, guardVersion, guardWrite, latency, readBody, written } from '../http'
 import { newId } from '../ids'
 
@@ -25,36 +35,6 @@ const ITEM_FIELDS = [
 const LEG_FIELDS = ['mode', 'minutes', 'cost', 'cost_per_person', 'note', 'maps_url']
 
 const LEG_MODES = ['walk', 'subway', 'jr', 'shinkansen', 'bus', 'taxi', 'other']
-
-// --- Revertible day edits --------------------------------------------------
-// Days are not in db.ts's collections (they have no id), so a day edit is a
-// change set with no operations, and how to undo it is kept here, keyed on the
-// current db object so resetDb() starts it fresh.
-
-interface DayFields {
-  city: string | null
-  title: string | null
-  photo_id: string | null
-}
-
-interface DayUndo {
-  bookId: string
-  date: string
-  before: DayFields
-  /** The day's version right after the edit; anything else means it changed since. */
-  versionAfter: number
-}
-
-const dayUndos = new WeakMap<MockDb, Map<string, DayUndo>>()
-
-function dayUndo(): Map<string, DayUndo> {
-  let m = dayUndos.get(db)
-  if (!m) {
-    m = new Map()
-    dayUndos.set(db, m)
-  }
-  return m
-}
 
 function optionalText(v: unknown, max: number): string | null | undefined | false {
   if (v === undefined) return undefined
@@ -142,45 +122,23 @@ export const itineraryHandlers = [
     const city = optionalText(body.city, 40)
     const title = optionalText(body.title, 80)
     if (city === false || title === false) return apiError('invalid_request', { fields: ['city', 'title'] })
-    const patch: Partial<DayFields> = {}
+    const patch: Partial<Pick<DayRecord, 'city' | 'title' | 'photo_id'>> = {}
     if (city !== undefined) patch.city = city
     if (title !== undefined) patch.title = title
-    const before = writeDay(r.book.id, date, patch, r.book.me)
-    const cs = commit(r.book.id, [], { join: request.headers.get('X-Change-Set') })
-    const after = daySummary(r.book.id, date)
-    dayUndo().set(cs, { bookId: r.book.id, date, before, versionAfter: after.version })
-    return written(after, cs)
-  }),
-
-  // Reverting a day edit, answering with the contract's RevertResult. Any
-  // other change set falls through to changes.ts.
-  http.post(api('/books/:bookId/changes/:csId/revert'), ({ params, request }) => {
-    const csId = String(params.csId)
-    const entry = dayUndo().get(csId)
-    if (!entry || entry.bookId !== params.bookId) return undefined
-    const blocked = guardWrite(request)
-    if (blocked) return blocked
-    const r = guardBook(entry.bookId, true)
-    if ('error' in r) return r.error
-    const op_id = `${csId}-0`
-    if (daySummary(entry.bookId, entry.date).version !== entry.versionAfter) {
-      return HttpResponse.json({ change_set: null, results: [{ op_id, outcome: 'skipped', reason: 'changed_since' }] })
+    // The day's main 配图: one of its own pictures, or null for the earliest (openapi Day.photo_id).
+    if ('photo_id' in body) {
+      const ok = body.photo_id === null || (daySummary(r.book.id, date).photo_ids ?? []).includes(String(body.photo_id))
+      if (!ok) return apiError('invalid_request', { fields: ['photo_id'] })
+      patch.photo_id = body.photo_id as string | null
     }
-    const original = db.changeSets.find((c) => c.id === csId)
-    if (original) original.status = 'reverted'
-    dayUndo().delete(csId)
-    const before = writeDay(entry.bookId, entry.date, entry.before, r.book.me)
-    const cs = commit(entry.bookId, [])
-    const versionAfter = daySummary(entry.bookId, entry.date).version
-    dayUndo().set(cs, { bookId: entry.bookId, date: entry.date, before, versionAfter })
-    const created = db.changeSets.find((c) => c.id === cs)
-    return written(
-      {
-        change_set: created ? { ...created, ops: [] } : null,
-        results: [{ op_id, outcome: 'reverted', reason: null }],
-      },
-      cs,
-    )
+    // A day edit is an operation like any other (entity `day`, no id, its date),
+    // so 动态 can word it and every undo goes through the same revert.
+    const before = dayRecord(r.book.id, date)
+    const after = bumped(before, patch, r.book.me)
+    const cs = commit(r.book.id, [{ collection: 'days', id: before.id, action: 'update', before, after }], {
+      join: request.headers.get('X-Change-Set'),
+    })
+    return written(daySummary(r.book.id, date), cs)
   }),
 
   http.post(api('/books/:bookId/items'), async ({ params, request }) => {
@@ -248,6 +206,9 @@ export const itineraryHandlers = [
     if ('title' in patch && (typeof patch.title !== 'string' || !patch.title.trim() || patch.title.length > 80))
       return apiError('invalid_request', { fields: ['title'] })
     const next = bumped(item, patch, r.book.me)
+    // Like the backend (itinerary/details.go): transport details only on a transport, stay only on a stay.
+    if ((next.transport && next.type !== 'transport') || (next.stay && next.type !== 'stay'))
+      return apiError('rule_violation', { rule: 'item_type_details_mismatch' })
     const cs = commit(r.book.id, [{ collection: 'items', id: item.id, action: 'update', before: item, after: next }], {
       join: request.headers.get('X-Change-Set'),
     })
@@ -304,14 +265,20 @@ export const itineraryHandlers = [
     const to = (body.to_item_id as string | null | undefined) ?? null
     const date = String(body.date ?? '')
     if (!DATE.test(date)) return apiError('invalid_request', { fields: ['date'] })
-    if (body.mode !== undefined && !LEG_MODES.includes(String(body.mode)))
-      return apiError('invalid_request', { fields: ['mode'] })
+    // PUT needs `mode` even on updates (backend legs.go).
+    if (!LEG_MODES.includes(String(body.mode))) return apiError('invalid_request', { fields: ['mode'] })
+    const legId = body.leg_id
+    if (legId !== undefined && typeof legId !== 'string') return apiError('invalid_request', { fields: ['leg_id'] })
     const existing = db.legs.find(
       (l) => l.book_id === r.book.id && l.from_item_id === from && l.to_item_id === to && l.date === date,
     )
-    // PUT is an upsert: If-Match is required when the leg already exists.
+    // PUT is an upsert: If-Match is required when the leg already exists. `leg_id` names the leg
+    // the person saw: another one on the same ends is a 409 with the current leg; none is a 404.
     const conflict = existing ? guardVersion(request, existing, true) : null
     if (conflict) return conflict
+    if (existing && legId !== undefined && legId !== existing.id)
+      return apiError('version_conflict', { current: existing })
+    if (!existing && (legId !== undefined || request.headers.get('If-Match'))) return apiError('not_found')
     const now = new Date().toISOString()
     const next: Leg = existing
       ? bumped(existing, pick<Leg>(body, LEG_FIELDS), r.book.me)

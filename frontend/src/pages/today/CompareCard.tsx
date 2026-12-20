@@ -40,7 +40,10 @@ export function CompareCard({ book }: { book: Book }) {
               {t.manual(base.changes_since - base.ai_changes_since)}
               {t.aiOnly}
             </p>
-            <Link to={routes.history(book.id)} className="flex min-h-target items-center text-[14px] font-semibold">
+            <Link
+              to={routes.compare(book.id, { from: base.snapshot_id })}
+              className="flex min-h-target items-center text-[14px] font-semibold"
+            >
               {t.view}
             </Link>
           </>

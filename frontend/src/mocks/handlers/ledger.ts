@@ -12,8 +12,20 @@ import {
   type RuleResult,
 } from '../expenseRules'
 import type { StoredRate, StoredTransfer } from '../fixtures/sampleLedger'
-import { api, apiError, guardBook, guardSession, guardVersion, guardWrite, latency, readBody, written } from '../http'
+import {
+  api,
+  apiError,
+  guardBook,
+  guardSession,
+  guardVersion,
+  guardWrite,
+  latency,
+  paginate,
+  readBody,
+  written,
+} from '../http'
 import { newId } from '../ids'
+import { expensesCsv } from '../ledgerCsv'
 import {
   balanceSummary,
   bookExpenses,
@@ -86,11 +98,26 @@ const expenseHandlers = [
     const everyone = bookMembers(r.book.id)
       .filter((m) => m.status === 'active')
       .map((m) => m.id)
-    const items = bookExpenses(r.book.id)
+    const all = bookExpenses(r.book.id)
       .filter((e) => canSee(e, r.book.me) && matches(e, q, everyone))
       .sort(newestFirst)
-      .map((e) => viewExpense(e, r.book))
-    return HttpResponse.json({ items, next_cursor: null })
+    return paginate(
+      request,
+      all.map((e) => viewExpense(e, r.book)),
+      (e) => e.id,
+    )
+  }),
+
+  http.get(api('/books/:bookId/expenses.csv'), async ({ params }) => {
+    const r = await readable(params.bookId)
+    if ('error' in r) return r.error
+    const csv = expensesCsv(r.book, bookMembers(r.book.id))
+    return new HttpResponse(csv, {
+      headers: {
+        'Content-Type': 'text/csv; charset=utf-8',
+        'Content-Disposition': 'attachment; filename="expenses.csv"',
+      },
+    })
   }),
 
   http.get(api('/books/:bookId/expenses/:expenseId'), async ({ params }) => {
@@ -138,6 +165,9 @@ const expenseHandlers = [
     const members = bookMembers(r.book.id)
     const res = validateExpense(mergeExpense(e, await readBody(request)), r.book, members)
     if (!('ok' in res)) return refused(res)
+    // Like the server: a saved expense stays personal or shared.
+    if ((res.ok.split.mode === 'personal') !== (e.split.mode === 'personal'))
+      return apiError('rule_violation', { rule: 'expense_visibility_fixed' })
     const next = bumped(e, stored(res.ok), r.book.me)
     const cs = commit(
       r.book.id,
@@ -191,11 +221,19 @@ function findTransfer(book: Book, id: unknown): StoredTransfer | undefined {
   return db.transfers.find((t) => t.id === id && t.book_id === book.id)
 }
 
-/** The payer themself, or anyone when the payer is a name nobody has claimed (PM decision 2026-12-19). */
+/**
+ * The payer themself, or anyone when the payer is a name nobody has claimed
+ * (PM decision 2026-12-19) or someone who has left (PM decision 2026-12-20:
+ * treated like an unclaimed name; the backend still answers 404 for a payer
+ * or recipient who is not active).
+ */
 function mayMarkFor(book: Book, payer: string): boolean {
   const m = bookMembers(book.id).find((x) => x.id === payer)
-  return payer === book.me || (m !== undefined && !m.claimed)
+  return payer === book.me || (m !== undefined && (!m.claimed || m.status !== 'active'))
 }
+
+/** Nobody can confirm for this recipient, so a mark is the whole thing: unclaimed, or left. */
+const confirmsAlone = (m: { claimed: boolean; status: string }) => !m.claimed || m.status !== 'active'
 
 const transferHandlers = [
   // 标为已转: the payer, or anyone on behalf of an unclaimed payer. To an unclaimed name: confirmed in one step (§6.4).
@@ -222,7 +260,7 @@ const transferHandlers = [
       from_member_id: from.id,
       to_member_id: to.id,
       amount: body.amount,
-      status: to.claimed ? 'sent' : 'confirmed',
+      status: confirmsAlone(to) ? 'confirmed' : 'sent',
     }
     const cs = commit(
       r.book.id,
@@ -251,13 +289,14 @@ const transferHandlers = [
     return written(viewTransfer(next), cs)
   }),
 
-  // Take back a 已转 nobody has confirmed: the payer, or anyone for an unclaimed payer.
+  // Take back a 已转 nobody has confirmed: the payer or whoever marked it (PM decision 2026-12-20).
+  // The backend still allows the payer only, so a marker who is not the payer gets 403 there.
   http.delete(api('/books/:bookId/transfers/:transferId'), ({ params, request }) => {
     const r = writable(request, params.bookId)
     if ('error' in r) return r.error
     const t = findTransfer(r.book, params.transferId)
     if (!t) return apiError('not_found')
-    if (!mayMarkFor(r.book, t.from_member_id)) return apiError('forbidden')
+    if (t.from_member_id !== r.book.me && t.updated_by_member_id !== r.book.me) return apiError('forbidden')
     const conflict = guardVersion(request, t, true)
     if (conflict) return conflict
     if (t.status !== 'sent') return apiError('rule_violation', { rule: 'already_confirmed' })
@@ -284,10 +323,12 @@ const rateHandlers = [
       return apiError('invalid_request', { fields: ['currency'] })
     if (!RATE.test(rate) || !isPositiveDecimal(rate)) return apiError('invalid_request', { fields: ['rate'] })
     const old = db.rates.find((x) => x.book_id === r.book.id && x.currency === currency)
+    // Like the backend today: an existing rate needs If-Match (400 without, also when two agree it at
+    // once; PM asked for 409 there, not done yet); If-Match on a rate that does not exist is a 404.
     if (old) {
       const conflict = guardVersion(request, old, true)
       if (conflict) return conflict
-    }
+    } else if (request.headers.get('If-Match')) return apiError('not_found')
     const now = new Date().toISOString()
     const next: StoredRate = old
       ? bumped(old, { rate }, r.book.me)

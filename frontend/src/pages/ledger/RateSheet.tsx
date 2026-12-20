@@ -3,7 +3,7 @@ import { useId, useState } from 'react'
 import { useForm } from 'react-hook-form'
 import { z } from 'zod'
 import { isApiError } from '@/api/errors'
-import { useRateWrite } from '@/api/ledger'
+import { useRates, useRateWrite } from '@/api/ledger'
 import type { Book, Member, Rate } from '@/api/types'
 import { BottomSheet, Button, ConflictNotice, Field, inputClass, useUndoToast } from '@/components/ui'
 import { copy } from '@/copy'
@@ -31,11 +31,23 @@ interface Props {
   onClose: () => void
 }
 
+/**
+ * Someone agreed a rate for this currency while I was agreeing one too (my PUT
+ * had no `If-Match`). The backend answers 400 today (`If-Match` required); PM
+ * asked for 409 with `current`. Both are the same conflict to the person.
+ */
+function firstTimeRace(err: unknown, on: Rate | null): boolean {
+  if (on !== null || !isApiError(err)) return false
+  if (err.code === 'version_conflict') return true
+  return err.code === 'invalid_request' && (err.details.fields ?? []).includes('If-Match')
+}
+
 /** Agree on or change one currency's rate; `If-Match` when it exists. The whole book is recalculated. */
 export function RateSheet({ book, members, currency, current, undo, onClose }: Props) {
   const formId = useId()
   const toast = useUndoToast()
   const write = useRateWrite(book.id)
+  const table = useRates(book.id)
   const [base, setBase] = useState<Rate | null>(current)
   const [theirs, setTheirs] = useState<Rate | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -53,8 +65,14 @@ export function RateSheet({ book, members, currency, current, undo, onClose }: P
         },
         onError: (err) => {
           const cur = isApiError(err) ? (err.details.current as Rate | undefined) : undefined
-          if (isConflict(err) && cur) setTheirs(cur)
-          else setError(errorText(err))
+          if (isConflict(err) && cur) return setTheirs(cur)
+          if (!firstTimeRace(err, on)) return setError(errorText(err))
+          // No `current` in a 400: read the rate that now exists.
+          void table.refetch().then((r) => {
+            const now = r.data?.rates.find((x) => x.currency === currency)
+            if (now) setTheirs(now)
+            else setError(errorText(err))
+          })
         },
       },
     )

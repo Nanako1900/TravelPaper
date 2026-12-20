@@ -1,6 +1,6 @@
 import { useRef } from 'react'
 import { useNavigate, useSearchParams } from 'react-router'
-import { useBook } from '@/api/books'
+import { useBook, useNamedMembers } from '@/api/books'
 import { useBalances, useBudget, useRates, useSettlement } from '@/api/ledger'
 import type { Book, Member } from '@/api/types'
 import { routes } from '@/app/paths'
@@ -23,6 +23,7 @@ const t = copy.ledger
 export function LedgerPage() {
   const bookId = useBookId()
   const overview = useBook(bookId)
+  const members = useNamedMembers(bookId, overview.data?.members)
   const queries = [overview, useBalances(bookId), useSettlement(bookId), useRates(bookId), useBudget(bookId)] as const
 
   if (queries.some((q) => q.isError)) {
@@ -37,7 +38,7 @@ export function LedgerPage() {
     )
   }
   if (!overview.isSuccess || queries.some((q) => q.isPending)) return <LedgerSkeleton />
-  return <LedgerView book={overview.data.book} members={overview.data.members} />
+  return <LedgerView book={overview.data.book} members={members} />
 }
 
 function LedgerView({ book, members }: { book: Book; members: Member[] }) {

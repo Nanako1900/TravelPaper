@@ -1,5 +1,5 @@
 import { Navigate, useNavigate, useParams } from 'react-router'
-import { useBook } from '@/api/books'
+import { useBook, useNamedMembers } from '@/api/books'
 import { routes } from '@/app/paths'
 import { Button, ErrorState, PageHeader } from '@/components/ui'
 import { copy } from '@/copy'
@@ -19,6 +19,7 @@ export function ItineraryPage() {
   const { date = '' } = useParams<{ date: string }>()
   const navigate = useNavigate()
   const overview = useBook(bookId)
+  const members = useNamedMembers(bookId, overview.data?.members)
   const wide = useWideScreen()
 
   if (overview.isPending) return <ItinerarySkeleton />
@@ -30,7 +31,7 @@ export function ItineraryPage() {
     )
   }
 
-  const { book, members, days } = overview.data
+  const { book, days } = overview.data
   const dates = days.map((d) => d.date)
   // A date outside the trip: go to the default day.
   if (!dates.includes(date)) return <Navigate to={routes.itinerary(bookId)} replace />

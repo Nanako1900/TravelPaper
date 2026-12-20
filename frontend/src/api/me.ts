@@ -37,13 +37,21 @@ export function useDevLogin() {
   })
 }
 
+/**
+ * POST /auth/logout (204, cookie cleared). Afterwards the mounted `useMe`
+ * must see `null` at once, so every page that reads it shows the login entry;
+ * then every other cached answer (another person's data) is dropped. The
+ * caller sends the user to `/`.
+ */
 export function useLogout() {
   const qc = useQueryClient()
   return useMutation({
     mutationFn: () => authRequest<unknown>('/logout', { method: 'POST' }),
-    onSuccess: () => {
+    onSuccess: async () => {
       setCsrfToken(null)
-      qc.clear()
+      await qc.cancelQueries()
+      qc.setQueryData<Me | null>(keys.me, null)
+      qc.removeQueries({ predicate: (q) => q.queryKey[0] !== keys.me[0] || q.queryKey.length !== keys.me.length })
     },
   })
 }

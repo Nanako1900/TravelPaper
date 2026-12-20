@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { API_ERROR_CODES, ApiError } from '@/api/errors'
 import { copy } from '@/copy'
-import { errorCode, errorText, isConflict, isNoAccess } from './errors'
+import { errorCode, errorText, isConflict, isNoAccess, ruleOf } from './errors'
 
 describe('errorText', () => {
   it('has Chinese for every contract error code', () => {
@@ -14,6 +14,25 @@ describe('errorText', () => {
     const err = new ApiError(409, 'version_conflict', 'version conflict: row 42 secret detail')
     expect(errorText(err)).toBe(copy.errors.version_conflict)
     expect(errorText(err)).not.toContain('secret')
+  })
+
+  it('has a sentence for every rule in openapi RuleName, and says which rule was broken', () => {
+    expect(Object.keys(copy.rules)).toHaveLength(34)
+    for (const text of Object.values(copy.rules)) expect(text).toMatch(/[\u4e00-\u9fff]/)
+    const err = new ApiError(422, 'rule_violation', 'rule violation', { rule: 'item_type_details_mismatch' })
+    expect(errorText(err)).toBe(copy.rules.item_type_details_mismatch)
+    expect(ruleOf(err)).toBe('item_type_details_mismatch')
+  })
+
+  it('falls back to the generic rule sentence for a rule it does not know', () => {
+    const err = new ApiError(422, 'rule_violation', 'rule violation', { rule: 'something_new' })
+    expect(errorText(err)).toBe(copy.errors.rule_violation)
+    expect(ruleOf(err)).toBeNull()
+  })
+
+  it('knows method_not_allowed and unavailable', () => {
+    expect(errorText(new ApiError(405, 'method_not_allowed', 'x'))).toBe(copy.errors.method_not_allowed)
+    expect(errorText(new ApiError(503, 'unavailable', 'x'))).toBe(copy.errors.unavailable)
   })
 
   it('treats anything that is not an ApiError as unknown', () => {

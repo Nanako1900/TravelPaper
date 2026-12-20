@@ -165,18 +165,28 @@ function hasShared(book: Book): boolean {
   return bookExpenses(book.id).some((e) => e.split.mode !== 'personal')
 }
 
-/** Settled: there is something shared, every net is zero, and no transfer waits to be confirmed. */
+/**
+ * Settled: there is something shared, every net is zero, and no transfer
+ * waits to be confirmed. PM decision (not in the backend yet): never while a
+ * shared expense could not be converted and so is missing from the balances.
+ */
 export function isSettled(book: Book): boolean {
   const input = ledgerInput(book)
   if (!hasShared(book)) return false
+  if (input.expenses.some((e) => !effectiveOf(e, input.settle, input.rates))) return false
   if (input.transfers.some((t) => t.status === 'sent')) return false
   return memberBalances(input).every((b) => b.net === 0)
 }
 
+/** A stored transfer as openapi `StoredTransfer`: the `Versioned` fields, then the transfer. */
 export function viewTransfer(t: StoredTransfer): Transfer {
   return {
     id: t.id,
+    book_id: t.book_id,
     version: t.version,
+    created_at: t.created_at,
+    updated_at: t.updated_at,
+    updated_by_member_id: t.updated_by_member_id,
     from_member_id: t.from_member_id,
     to_member_id: t.to_member_id,
     amount: t.amount,

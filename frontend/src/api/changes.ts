@@ -1,6 +1,7 @@
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { getJson, request } from './client'
+import { getAllPages, getJson, request } from './client'
 import { keys } from './keys'
+import type { SkippedOp } from './history.types'
 import type { ChangeSet, ListResponse, RevertResult, TrashEntry } from './types'
 
 const enc = encodeURIComponent
@@ -63,12 +64,12 @@ export function useChangeFeed(bookId: string) {
   })
 }
 
-/** Groups held for confirmation (`?status=held`, api.md). */
+/** Groups held for confirmation (`?status=held`, api.md), every page. */
 export function useHeldChanges(bookId: string) {
   return useQuery({
     queryKey: keys.heldChanges(bookId),
-    queryFn: ({ signal }) =>
-      getJson<ListResponse<ChangeSet>>(changesPath(bookId), { signal, query: { status: 'held', limit: 100 } }),
+    queryFn: ({ signal }): Promise<ListResponse<ChangeSet>> =>
+      getAllPages<ChangeSet>(changesPath(bookId), { signal, query: { status: 'held' } }),
   })
 }
 
@@ -98,24 +99,60 @@ export function useDecideHeld(bookId: string) {
   })
 }
 
-/** GET /books/{id}/trash — deleted in the last 30 days. */
+/** GET /books/{id}/trash — deleted in the last 30 days, every page (`limit=100`). */
 export function useTrash(bookId: string) {
   return useQuery({
     queryKey: keys.trash(bookId),
-    queryFn: ({ signal }) => getJson<ListResponse<TrashEntry>>(`/books/${enc(bookId)}/trash`, { signal }),
+    queryFn: ({ signal }): Promise<ListResponse<TrashEntry>> =>
+      getAllPages<TrashEntry>(`/books/${enc(bookId)}/trash`, { signal }),
   })
 }
 
-/** POST /books/{id}/trash/{entity}/{id}/restore */
+/**
+ * POST /books/{id}/trash/{trash_id}/restore. `entry.id` is this one deletion,
+ * not the thing's id, so an old page cannot restore a later deletion of it.
+ */
 export function useRestoreFromTrash(bookId: string) {
   const qc = useQueryClient()
   return useMutation({
     mutationFn: async (entry: TrashEntry) => {
-      const res = await request<unknown>(`/books/${enc(bookId)}/trash/${enc(entry.entity)}/${enc(entry.id)}/restore`, {
+      const res = await request<unknown>(`/books/${enc(bookId)}/trash/${enc(entry.id)}/restore`, {
         method: 'POST',
         body: {},
       })
       return { changeSetId: res.changeSetId }
+    },
+    onSuccess: () => qc.invalidateQueries({ queryKey: keys.book(bookId) }),
+  })
+}
+
+/**
+ * POST …/confirm's answer: the same group with its new status. `skipped` is
+ * there only when some operations could not take effect (`changed_since`:
+ * someone changed that content after the AI read it; `settled`: a restore
+ * that touches a settled ledger). The group then holds only the applied
+ * operations, so `op_count` is how many took effect; when none did, it is
+ * `discarded` and keeps every proposed operation.
+ */
+export type ConfirmedChangeSet = ChangeSet & { skipped?: SkippedOp[] }
+
+/** How many operations of a confirmed group took effect. */
+export const appliedCount = (cs: ConfirmedChangeSet): number => (cs.status === 'discarded' ? 0 : cs.op_count)
+
+/**
+ * POST …/confirm (milestone 3): the held group takes effect operation by
+ * operation, each with a version check. Only the person whose AI made the
+ * group, on the web; anyone else gets 403 `forbidden`.
+ */
+export function useConfirmHeld(bookId: string) {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: async (changeSetId: string) => {
+      const res = await request<ConfirmedChangeSet>(`${changesPath(bookId)}/${enc(changeSetId)}/confirm`, {
+        method: 'POST',
+        body: {},
+      })
+      return { ...res.data, changeSetId: res.changeSetId }
     },
     onSuccess: () => qc.invalidateQueries({ queryKey: keys.book(bookId) }),
   })

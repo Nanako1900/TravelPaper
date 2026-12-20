@@ -24,13 +24,15 @@ export interface LegWriteResult {
 
 /**
  * PUT /books/{id}/legs — "有就改，没有就加". When the user edited an existing
- * leg we send its version as If-Match so a concurrent edit is not overwritten
- * (api.md: PUT needs If-Match when the leg already exists).
+ * leg we send its id (`leg_id`) and its version as If-Match, so a concurrent
+ * edit is not overwritten and a leg deleted and made again on the same two
+ * ends is not mistaken for an older one (openapi `LegUpsert.leg_id`: without
+ * it, a version that several past legs share is a 409).
  */
 export async function upsertLeg(bookId: string, body: LegUpsert, existing: Leg | null): Promise<LegWriteResult> {
   const res = await request<Leg>(`/books/${enc(bookId)}/legs`, {
     method: 'PUT',
-    body,
+    body: existing ? { leg_id: existing.id, ...body } : body,
     ifMatch: existing?.version,
   })
   return { leg: res.data, changeSetId: res.changeSetId }

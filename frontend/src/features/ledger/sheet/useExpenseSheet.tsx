@@ -1,7 +1,8 @@
 import { useState } from 'react'
 import type { Book, Member } from '@/api/types'
 import { useExpenseActions } from '../useExpenseActions'
-import { ExpenseSheet, type SheetTarget } from './ExpenseSheet'
+import type { SheetTarget } from './ExpenseSheet'
+import { LazyExpenseSheet } from './LazyExpenseSheet'
 
 let opened = 0
 
@@ -25,7 +26,7 @@ export function useExpenseSheet(book: Book | undefined, members: Member[]) {
   }
   const element =
     state && book ? (
-      <ExpenseSheet
+      <LazyExpenseSheet
         key={state.key}
         book={book}
         members={members}

@@ -1,4 +1,4 @@
-import { Link } from 'react-router'
+import { Link, useNavigate } from 'react-router'
 import { useBooks } from '@/api/books'
 import { useLogout } from '@/api/me'
 import type { BookListEntry, Me } from '@/api/types'
@@ -16,12 +16,17 @@ import {
 } from '@/components/ui'
 import { copy } from '@/copy'
 import { daysBetween, formatDateSpan } from '@/lib/time'
+import { DeletedBooks } from './DeletedBooks'
 
 const t = copy.home
 
 export function BookList({ me }: { me: Me }) {
   const books = useBooks()
   const logout = useLogout()
+  const navigate = useNavigate()
+  const signOut = () => logout.mutate(undefined, { onSuccess: () => void navigate(routes.home(), { replace: true }) })
+  const all = books.data?.items ?? []
+  const live = all.filter((b) => !b.deleted_at)
 
   return (
     <main className="flex flex-1 flex-col gap-4 pb-10">
@@ -44,10 +49,10 @@ export function BookList({ me }: { me: Me }) {
           </LoadingRegion>
         )}
         {books.isError && <ErrorState error={books.error} onRetry={() => void books.refetch()} />}
-        {books.data?.items.length === 0 && <EmptyState message={t.empty} />}
-        {books.data && books.data.items.length > 0 && (
+        {books.data && live.length === 0 && <EmptyState message={t.empty} />}
+        {live.length > 0 && (
           <ul className="m-0 flex list-none flex-col gap-gap p-0">
-            {books.data.items.map((b) => (
+            {live.map((b) => (
               <li key={b.id}>
                 <BookCard book={b} />
               </li>
@@ -55,8 +60,9 @@ export function BookList({ me }: { me: Me }) {
           </ul>
         )}
       </div>
+      <DeletedBooks books={all.filter((b) => b.deleted_at)} />
       <div className="mt-auto px-page">
-        <Button variant="link" onClick={() => logout.mutate()} disabled={logout.isPending}>
+        <Button variant="link" onClick={signOut} disabled={logout.isPending}>
           {t.logout}
         </Button>
       </div>
@@ -78,7 +84,9 @@ function BookCard({ book }: { book: BookListEntry }) {
             {formatDateSpan(book.start_date, book.end_date)} · {t.daysCount(days)}
           </span>
         </div>
-        {book.archived ? (
+        {book.pending_deletion ? (
+          <StatusTag tone="attention">{t.pendingDeletion}</StatusTag>
+        ) : book.archived ? (
           <StatusTag tone="neutral">{t.archived}</StatusTag>
         ) : (
           <StatusTag tone="neutral">{copy.phase[book.phase]}</StatusTag>

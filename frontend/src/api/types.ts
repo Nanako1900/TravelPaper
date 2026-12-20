@@ -1,16 +1,18 @@
 /**
  * ============================================================================
- *  HAND-WRITTEN ENTITY TYPES — TEMPORARY
+ *  HAND-WRITTEN ENTITY TYPES
  * ============================================================================
- *  Source: docs/contract/data-model.md v0.2 and docs/contract/api.md v0.2.
- *  To be REPLACED by types generated from docs/contract/openapi.yaml once the
- *  backend delivers it (B0). Do not add fields that are not in the docs; if a
- *  page needs one, open a `contract` issue instead.
+ *  Hand-written views of openapi.yaml's schemas (data-model.md, api.md),
+ *  kept because they carry the page's own notes. New types should alias
+ *  `components['schemas'][...]` from schema.gen.ts instead. types.contract.ts
+ *  checks every type here against the generated one, so `tsc -b` fails when
+ *  openapi changes and this file has not followed.
  *
  *  Section A mirrors the entities of data-model.md one-to-one.
  *  Section B mirrors its 组合结构 (the composite shapes some endpoints return).
  * ============================================================================
  */
+import type { components } from './schema.gen'
 
 // ---------------------------------------------------------------------------
 // A. Entities (data-model.md)
@@ -93,6 +95,18 @@ export interface Book extends Versioned {
   baseline: Baseline | null
   /** computed: the viewer's member_id in this book */
   me: Id
+  /** Someone asked to delete the book and waits for a second person (api.md). */
+  pending_deletion?: PendingApproval | null
+  /** Deleted, still restorable for 7 days. Only on 我的旅书 (GET /books). */
+  deleted_at?: Timestamp | null
+  /** computed: every cover picture, oldest first; left out when there is none (openapi PhotoIDs). */
+  photo_ids?: Id[]
+}
+
+/** A two-person request (delete a book, remove a member) waiting for someone else's yes. */
+export interface PendingApproval {
+  requested_by_member_id: Id
+  requested_at: Timestamp
 }
 
 export type MemberStatus = 'active' | 'left' | 'removed'
@@ -104,6 +118,8 @@ export interface Member extends Versioned {
   color: number
   avatar_url: string | null
   order: number
+  /** Someone asked to remove this member and waits for a third person (api.md). */
+  pending_removal?: PendingApproval | null
 }
 
 export interface Day {
@@ -121,7 +137,10 @@ export interface Day {
   stay_item_id: Id | null
   /** computed */
   drift: number
+  /** The main 配图: the chosen one, else the earliest (openapi Day). */
   photo_id: Id | null
+  /** computed: every 配图 of the day, oldest first; left out when there is none (openapi PhotoIDs). */
+  photo_ids?: Id[]
 }
 
 export type ItemTime =
@@ -192,6 +211,8 @@ export interface Item extends Versioned {
   booking_id: Id | null
   /** computed */
   attachment_ids: Id[]
+  /** computed: every 配图, oldest first; left out when there is none (openapi PhotoIDs). */
+  photo_ids?: Id[]
 }
 
 export type LegMode = 'walk' | 'subway' | 'jr' | 'shinkansen' | 'bus' | 'taxi' | 'other'
@@ -224,6 +245,8 @@ export interface Booking extends Versioned {
   confirmation_no: string | null
   note: string | null
   expense_id: Id | null
+  /** computed: the vouchers, oldest first; left out when there is none (openapi Booking). */
+  attachment_ids?: Id[]
 }
 
 export interface Payer {
@@ -261,8 +284,8 @@ export interface TaxRefund {
   passport_member_id: Id
   store: string
   purchase_date: DateString
-  /** `"0.10"` or `"0.08"` */
-  tax_rate: Decimal
+  /** 10% or 8% (openapi closed set). */
+  tax_rate: '0.10' | '0.08'
   tax_included: Money
   estimated_refund: Money
   /** What actually arrived; null until it did. */
@@ -327,6 +350,14 @@ export interface Transfer {
   to_member_id: Id
   amount: Money
   status: TransferStatus
+  /**
+   * openapi `StoredTransfer` (`Versioned`): present once marked, absent while
+   * suggested. While `sent`, `updated_by_member_id` is who marked it.
+   */
+  book_id?: Id
+  created_at?: Timestamp
+  updated_at?: Timestamp
+  updated_by_member_id?: Id
 }
 
 export type AttachmentRole = 'inbox' | 'voucher' | 'receipt' | 'photo'
@@ -340,8 +371,16 @@ export interface Attachment extends Versioned {
   taken_at: Timestamp | null
   uploaded_by_member_id: Id
   visibility: 'book' | 'private'
+  /** For `day` the id is the date (`YYYY-MM-DD`); for `book` it is the book id. */
   target: { type: AttachmentTargetType; id: Id } | null
-  photo: { source_name: string; source_url: string | null; origin: 'external' | 'own' | 'ai_generated' } | null
+  photo: {
+    source_name: string
+    source_url: string | null
+    origin: 'external' | 'own' | 'ai_generated'
+    /** Milestone 4: who took or made it, and under what licence; both optional. */
+    author: string | null
+    license: string | null
+  } | null
   /** computed */
   urls: { content: string; thumb: string }
 }
@@ -378,12 +417,29 @@ export interface FieldChange {
 
 /** What a change touched, singular. */
 export type ChangeEntity =
-  'book' | 'member' | 'day' | 'item' | 'leg' | 'booking' | 'expense' | 'transfer' | 'rate' | 'page' | 'attachment'
+  | 'book'
+  | 'member'
+  | 'day'
+  | 'item'
+  | 'leg'
+  | 'booking'
+  | 'expense'
+  | 'transfer'
+  | 'rate'
+  | 'page'
+  | 'attachment'
+  /** Milestone 5: a 手记 entry (data-model.md ChangeSet.ops). */
+  | 'journal'
+  /** 存一版 / 设为定稿 are change sets too (openapi ChangeOp.entity). */
+  | 'snapshot'
 
 export interface ChangeOp {
   id: Id
   entity: ChangeEntity
-  entity_id: Id
+  /** null for a day, which has no id: see `date`. */
+  entity_id: Id | null
+  /** Only on a day's operation: which day. */
+  date?: DateString | null
   action: ChangeAction
   /** The thing's own title, as its author wrote it; null for things without one, such as legs. */
   title: string | null
@@ -422,41 +478,6 @@ export interface Snapshot {
   diff_to_now: number
 }
 
-export type CompareKind = 'add' | 'remove' | 'modify'
-
-export interface CompareEntry {
-  entity: string
-  entity_id: Id
-  kind: CompareKind
-  title: string
-  fields: FieldChange[]
-  count: number
-  change_set_id: Id | null
-  actor: Actor | null
-  /** ledger only */
-  balance_effects?: { member_id: Id; delta: Money }[]
-}
-
-export interface CompareSection {
-  /** a date, or `bookings` `ledger` `pages` */
-  key: string
-  label: string
-  entries: CompareEntry[]
-}
-
-/** computed */
-export interface Compare {
-  from: Id
-  /** snapshot id or `now` */
-  to: Id | 'now'
-  summary: {
-    total: number
-    via_ai: number
-    by_category: Record<'items' | 'legs' | 'bookings' | 'ledger' | 'attachments' | 'pages', number>
-  }
-  sections: CompareSection[]
-}
-
 export interface AIConnection {
   id: Id
   client_name: string
@@ -489,8 +510,12 @@ export type AttentionKind =
   | 'held_change_set'
   | 'restored'
   | 'final_set'
+  | 'approval_needed'
+  /** One per file of mine waiting in 待整理; target type `attachment`, no subject. */
+  | 'inbox_pending'
 
-export type AttentionTargetType = 'booking' | 'item' | 'transfer' | 'expense' | 'change_set' | 'snapshot'
+export type AttentionTargetType =
+  'booking' | 'item' | 'transfer' | 'expense' | 'change_set' | 'snapshot' | 'book' | 'member' | 'attachment'
 
 /**
  * computed. No ready-made sentence: the page phrases it from `kind`
@@ -597,7 +622,10 @@ export type TrashEntity = 'item' | 'leg' | 'booking' | 'expense' | 'page' | 'att
 /** Each item of GET /books/{book_id}/trash. */
 export interface TrashEntry {
   entity: TrashEntity
+  /** This deletion; restore with it. */
   id: Id
+  /** The thing that was deleted. */
+  entity_id: Id
   /** The thing's own title; null for things without one, such as legs. */
   title: string | null
   deleted_at: Timestamp
@@ -606,21 +634,18 @@ export interface TrashEntry {
   deleted_by_member_id: Id | null
 }
 
-export interface RevertOpOutcome {
-  op_id: Id
-  outcome: 'reverted' | 'skipped'
-  /** Why it was skipped; null when reverted. */
-  reason: 'changed_since' | null
-}
+/**
+ * One operation's outcome of a revert (openapi RevertOpOutcome): `reverted`,
+ * or `skipped` because it was changed since (`changed_since`) or the money
+ * has been settled since (`settled`).
+ */
+export type RevertOpOutcome = components['schemas']['RevertOpOutcome']
 
 /**
  * The answer to a revert: the change set the revert made, or null (and no
  * `X-Change-Set` header) when nothing could be reverted, plus one outcome per operation.
  */
-export interface RevertResult {
-  change_set: ChangeSet | null
-  results: RevertOpOutcome[]
-}
+export type RevertResult = components['schemas']['RevertResult']
 
 /** GET /books/{id}/balances */
 export interface BalanceSummary {

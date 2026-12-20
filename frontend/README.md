@@ -21,6 +21,12 @@ Mock scenarios (to look at each page state in the browser), set in the devtools 
 localStorage.setItem('tp:mock-scenario', 'logged-out') // or 'empty' | 'error' | 'slow' | 'default'
 ```
 
+To see 今天 on the road or after the trip, pin the day of the trip (0 = the first day; the mock and the pages share the clock):
+
+```js
+localStorage.setItem('tp:mock-trip-day', '1 16:00') // or '-1' (the day before) | '4' (going home) | '5' (back); remove to unpin
+```
+
 In the 示例之旅, claiming **星原手作工坊** always races with 小禾 once, so you can see the version-conflict state.
 
 ## Checks (all must pass; CI runs them on every change under `frontend/`)
@@ -61,6 +67,14 @@ src/
 - a pure helper with no React → `lib/`.
 
 Today `features/` holds: `auth/DevLoginForm` (我的旅书, 邀请, 开一本), `bookings/useBookingRowActions` (今天, 预订清单), `changes/revertMessage` (every undo toast), `itinerary/ItinerarySkeleton` (行程, 这一天怎么走), `ledger/` (账本, 退税, 行程, 预订清单): `engine/` — the money rules as pure functions (convert then split, remainders by join order, balances, fewest transfers, refund estimates; the mock backend computes with them too), `sheet/useExpenseSheet` — the 记一笔 sheet any page can open, `useUndo`.
+
+Added with 今天 (路上 / 回来后): `features/onTheRoad/` — the 记一笔 · 拍一张 buttons `BookLayout` shows on every book page during the trip (拍一张 uploads into my 待整理 through `useInboxCapture`, with progress and failures above the buttons; the buttons, the 记一笔 sheet and 今天's cover load in their own chunks, so the entry chunk stays under Vite's 500 kB warning — keep anything with forms or uploads out of `BookLayout`'s and 今天's static imports), and `features/ledger/taxRefund/` — the "出境前先办退税" block shared by 今天 and 退税.
+
+**Today.** Never decide today with `new Date()`: use `todayIn(book.timezone)` / `clockIn(...)` from `lib/time.ts` and `bookToday(book)` from `lib/phase.ts`. They read `lib/clock.ts`, which tests pin with `setToday(date, 'HH:MM')` from `src/test/today.ts` (the mock backend reads the same clock, so its `phase` agrees).
+
+Milestone 4 adds `attachments/` — `<Attachments target attachmentIds>` (the files on an expense, booking or item, read one by one from the entity's `attachment_ids` — there is no list endpoint; add, view, remove), `inboxAttention` (words and link for the `inbox_pending` 提醒), `useUploads` (checked, one-at-a-time uploads with progress and retry), `useInboxCapture` / `<InboxCapture>` (a file selection straight into my 待整理, for the 拍一张 button), `AuthImage` (pictures read through the authenticated `/thumb` and `/content`, shown from a blob), `useOpenAttachment` (image viewer with zoom; PDFs in a new tab) — and `photos/` — `<PhotoSlot>` plus `BookCover`, `DayPhoto`, `ItemPhoto` (up to 6 配图 per target from its `photo_ids`, each with its credit; add, remove, 设为主图 through the target's own PATCH; a credit is required, an HTTPS address too unless the picture is your own). Upload tests call `useFetchUploads()` from `features/attachments/testUtils.ts`: jsdom's XMLHttpRequest goes around MSW.
+
+Milestone 3 adds to `features/`: `changes/describe` (how a change, its fields and its actor are worded — 动态 and 历史), `history/snapshotName` (names automatic versions from their cause), `ai/ConnectAiLine` (where my AI stands with a book — 开一本, and any page that invites connecting).
 
 ## Shared components (`@/components/ui`)
 
@@ -109,7 +123,7 @@ Today `features/` holds: `auth/DevLoginForm` (我的旅书, 邀请, 开一本), 
 
 ## How to add a page
 
-1. **Route.** The route already exists in `src/app/routes.tsx` as a placeholder. Replace its `element` with your page, loaded with `page(() => import(...), 'XPage')` and `lazyPage(...)` like the others (only 我的旅书 and 今天 are in the first chunk). A page that needs the wide two-column shell sets `handle: { layout: 'wide' }`. Build links with `routes.x()` from `src/app/paths.ts`, never by hand.
+1. **Route.** Add it to `src/app/routes.tsx` (every route of ui.md §1 is a real page now; anything else is 找不到这一页), loaded with `page(() => import(...), 'XPage')` and `lazyPage(...)` like the others (only 我的旅书 and 今天 are in the first chunk). A page that needs the wide two-column shell sets `handle: { layout: 'wide' }`. Build links with `routes.x()` from `src/app/paths.ts`, never by hand.
 2. **Folder.** `src/pages/<page>/`: `<Page>Page.tsx` plus one file per section; pure logic (grouping, sorting, deriving) in plain `.ts` files with unit tests. Keep files under 800 lines, functions under ~50. Nothing in it is imported by another page; see "Where shared code goes".
 3. **Data.** Server data only through TanStack Query hooks in `src/api/<resource>.ts`, with keys from `src/api/keys.ts` (everything in a book starts with `keys.book(id)`). In-book pages read the overview with `useBook(useBookId())` — it is already cached by `BookLayout`. Never call `fetch` in a component. Types come from `src/api/types.ts`; if a field is missing, do not invent it — note it in your report / open a `contract` issue.
 4. **Writes.** Follow `features/bookings/useBookingRowActions.ts`:
@@ -138,3 +152,13 @@ Today `features/` holds: `auth/DevLoginForm` (我的旅书, 邀请, 开一本), 
 `src/mocks/` covers the milestone-1 endpoints of `docs/contract/api.md`: `/me`, `/me/attention`, `/auth/dev-login`, `/auth/logout`, books (list, create, overview, patch, archive), members, invite, `/invites/{token}`, days, items (CRUD + move), legs (upsert, patch, delete), bookings (CRUD + claim / unclaim / mark-booked), changes (list, detail, revert, confirm, discard) and trash. Writes check the CSRF header and versions, return `X-Change-Set`, and can really be reverted.
 
 Milestone 2 adds the ledger (`handlers/ledger.ts`, `ledger.ts`, `expenseRules.ts`, `fixtures/sampleLedger.ts`): expenses (CRUD, filters), balances, settlement, transfers (mark / confirm / take back), rates, budget, the tax-refund list, and `record_expense` on mark-booked. Someone else's personal expenses never come back, not even in 动态. In the 示例之旅, 1 JPY = 0.0485 CNY, one expense is in USD with no rate (not convertible), and one tax refund is ¥800 below the shop-day threshold.
+
+Also mocked: `/me/attention` computed from the db (my bookings due within 7 days, transfers waiting for me, my AI's held changes, two-person requests waiting for my yes), the book settings endpoints (`handlers/settings.ts`: rename / leave / removal and deletion with their approvals, restore, `PUT /invite`), paged expenses (`cursor`, `limit`) and `expenses.csv` (`mocks/ledgerCsv.ts`). Day edits are change-set operations (`entity: "day"`, `entity_id: null`, `date`), and the trash restores by deletion id.
+
+Milestone 4 adds attachments (`handlers/attachments.ts`, `attachments.ts`, `fixtures/sampleAttachments.ts`): upload (multipart, kept in memory), inbox, list by target, file, delete (trash, undoable), `/content` and `/thumb`, and `/photos` with a required source. Fixture files are generated few-pixel PNGs and a blank PDF. Someone else's inbox and someone else's personal receipts never come back, not by id, in 动态 or in the trash. In the 示例之旅, 阿树 has two pictures waiting, 小禾 one (invisible to 阿树), day 1 has a 配图 and the 特急 has a PDF ticket.
+
+Milestone 5 adds the 旅书 (`handlers/bookReader.ts`, `handlers/bookPages.ts`, `publicBook.ts`, `exportBook.ts`, `fixtures/sampleBook.ts`): pages (CRUD, move, trash), journals (each person writes only their own), share settings and `GET /public/books/{token}`, built field by field from a whitelist (`publicBook.test.ts` plants confirmation numbers, a personal expense and attachment ids and checks none come out), and the Markdown / zip export. In the 示例之旅 the read-only link is on at `/s/sample-share-token`. `features/book/` holds the reading view shared by the in-app 旅书 and the public page, and the Markdown subset renderer (`Markdown`, never HTML).
+
+After the merge of milestones 3–5: the link serves 配图 under its token (`/public/books/{token}/photos/{id}`, only those the payload shows; external ones only with `include.external_photos`, never a withheld stay's); the zip carries `attachments/` with what the viewer may see; the in-app 旅书 reads its pictures with the session (`ReaderImageContext` gives `ReaderFigure` an `AuthImage`). A day's 配图 is a `day` operation; compare and restore cover days' own fields and pages. Someone else's personal expense and its receipts stay out of the trash too, even after the expense is deleted. `mocks/crossPrivacy.test.ts` and `mocks/compareDaysPages.test.ts` hold these cross-feature cases; `app/crossLinks.test.tsx` the links between features.
+
+Milestone 3 adds history and AI connections (`handlers/history.ts`, `handlers/ai.ts`, `compare.ts`, `history.ts`, `fixtures/sampleHistory.ts`): snapshots keep real content (the fixture's are rebuilt by undoing the change history after them), comparisons are computed by entity id with the change set behind each difference, and restoring one difference, a group or a whole version is a new change set that can be reverted. `Book.baseline` and `Day.drift` are computed against the 定稿. Confirming a held group checks each operation's version and reports the skipped ones. In the 示例之旅, the 定稿 is 2 days old and 6 differences behind (5 by 小禾's AI); 阿树 has two AI connections (Claude, which can write, and a read-only 灯塔笔记).

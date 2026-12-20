@@ -1,4 +1,6 @@
-import { useBook } from '@/api/books'
+import { useEffect, useState } from 'react'
+import { Link, useLocation } from 'react-router'
+import { useBook, useNamedMembers } from '@/api/books'
 import { useChangeFeed, useHeldChanges } from '@/api/changes'
 import type { Book, Member } from '@/api/types'
 import { routes } from '@/app/paths'
@@ -6,6 +8,8 @@ import { Button, EmptyState, ErrorState, LoadingRegion, PageHeader, SectionHeadi
 import { copy } from '@/copy'
 import { useBookId } from '@/layouts/useBookId'
 import { ChangeGroup, type GroupContext } from './ChangeGroup'
+import { ConfirmOutcome } from './ConfirmOutcome'
+import { HeldGroup, type Confirmed } from './HeldGroup'
 import { TrashSection } from './TrashSection'
 
 const t = copy.activity
@@ -29,6 +33,7 @@ function ActivitySkeleton() {
 export function ActivityPage() {
   const bookId = useBookId()
   const overview = useBook(bookId)
+  const members = useNamedMembers(bookId, overview.data?.members)
   if (overview.isPending) return <ActivitySkeleton />
   if (overview.isError) {
     return (
@@ -40,11 +45,18 @@ export function ActivityPage() {
       </div>
     )
   }
-  return <ActivityView book={overview.data.book} members={overview.data.members} />
+  return <ActivityView book={overview.data.book} members={members} />
 }
 
 function HeldSection({ ctx }: { ctx: GroupContext }) {
   const held = useHeldChanges(ctx.bookId)
+  const [done, setDone] = useState<Confirmed | null>(null)
+  const { hash } = useLocation()
+  const ready = held.isSuccess
+  // The 提醒 held_change_set links here (`#held`); jump once the groups are on screen.
+  useEffect(() => {
+    if (ready && hash === '#held') document.getElementById('held')?.scrollIntoView?.({ block: 'start' })
+  }, [ready, hash])
   if (held.isError) {
     return (
       <div className="px-page pt-5">
@@ -53,16 +65,19 @@ function HeldSection({ ctx }: { ctx: GroupContext }) {
     )
   }
   const items = held.data?.items ?? []
-  if (items.length === 0) return null
+  if (items.length === 0 && !done) return null
   return (
-    <section aria-labelledby="held-h" className="flex flex-col gap-3 px-page pt-6">
+    <section id="held" aria-labelledby="held-h" className="flex scroll-mt-4 flex-col gap-3 px-page pt-6">
       <SectionHeading id="held-h">{t.held.heading}</SectionHeading>
       <p className="m-0 text-secondary text-ink-3">{t.held.body}</p>
-      <ul className="m-0 flex list-none flex-col rounded-card border border-attention-soft bg-surface p-0">
-        {items.map((cs) => (
-          <ChangeGroup key={cs.id} cs={cs} ctx={ctx} held />
-        ))}
-      </ul>
+      {done && <ConfirmOutcome done={done} />}
+      {items.length > 0 && (
+        <ul className="m-0 flex list-none flex-col rounded-card border border-attention-soft bg-surface p-0">
+          {items.map((cs) => (
+            <HeldGroup key={cs.id} cs={cs} ctx={ctx} onConfirmed={setDone} />
+          ))}
+        </ul>
+      )}
     </section>
   )
 }
@@ -83,6 +98,14 @@ function ActivityView({ book, members }: { book: Book; members: Member[] }) {
     <div className="flex flex-col">
       <PageHeader title={t.title} backTo={routes.today(book.id)} />
       <p className="m-0 px-page pt-2 text-secondary text-ink-3">{t.intro}</p>
+      {book.baseline && (
+        <Link
+          to={routes.compare(book.id, { from: book.baseline.snapshot_id })}
+          className="flex min-h-target items-center self-start px-page text-[14px] font-semibold"
+        >
+          {t.compareFinal}
+        </Link>
+      )}
       <HeldSection ctx={ctx} />
       <section aria-label={t.title} className="flex flex-col gap-3 px-page pt-6">
         {feed.isPending && <Skeleton className="h-[200px]" />}

@@ -5,6 +5,7 @@
  */
 import type {
   Actor,
+  Attachment,
   Book,
   BookListEntry,
   BookOverview,
@@ -14,19 +15,65 @@ import type {
   DaySummary,
   Expense,
   Item,
+  Journal,
   Leg,
   Me,
   Member,
-  Snapshot,
+  Page,
 } from '@/api/types'
-import { daysBetween, dateRange, todayIn } from '@/lib/time'
+import type { AiConnection } from '@/api/ai.types'
+import { phaseOn } from '@/lib/phase'
+import { dateRange, todayIn } from '@/lib/time'
+import { buildSampleAttachments, type StoredFile } from './fixtures/sampleAttachments'
+import { buildSampleJournals, buildSamplePages, buildSampleShare, type StoredShare } from './fixtures/sampleBook'
+import { compareWithNow, materializeSnapshots, type SnapshotContent } from './compare'
 import { CHANGE_OP_SEEDS, type StoredChangeSet } from './fixtures/sampleChanges'
 import { buildSampleLedger, type StoredRate, type StoredTransfer } from './fixtures/sampleLedger'
+import {
+  HISTORY_OP_SEEDS,
+  historyChangeSets,
+  sampleAiConnections,
+  sampleSnapshots,
+  type StoredSnapshot,
+} from './fixtures/sampleHistory'
 import { buildSampleTrip, SAMPLE, TIMEZONE } from './fixtures/sampleTrip'
 import { newId, resetIds } from './ids'
 
-export type Collection = 'items' | 'legs' | 'bookings' | 'members' | 'books' | 'expenses' | 'transfers' | 'rates'
-export type Entity = Item | Leg | Booking | Member | Book | Expense | StoredTransfer | StoredRate
+export type Collection =
+  | 'items'
+  | 'legs'
+  | 'bookings'
+  | 'members'
+  | 'books'
+  | 'expenses'
+  | 'transfers'
+  | 'rates'
+  | 'days'
+  /** Milestone 4 */
+  | 'attachments'
+  /** Milestone 5 */
+  | 'pages'
+  | 'journals'
+export type Entity =
+  Item | Leg | Booking | Member | Book | Expense | StoredTransfer | StoredRate | DayRecord | Attachment | Page | Journal
+
+/**
+ * A day's own fields as a change-set operation sees them. Days have no id in
+ * the contract (a day op has `entity_id: null` and a `date`); in the mock its
+ * key is `book_id:date`, and it lives in `dayMeta`.
+ */
+export interface DayRecord {
+  id: string
+  book_id: string
+  version: number
+  created_at: string
+  updated_at: string
+  updated_by_member_id: string
+  date: string
+  city: string | null
+  title: string | null
+  photo_id: string | null
+}
 
 /**
  * One operation of a change set, as written: what it did and both sides.
@@ -51,6 +98,8 @@ interface DayMeta {
 }
 
 export interface TrashRecord {
+  /** This deletion (TrashEntry.id); the entity's own id is `value.id`. */
+  id: string
   entity: Collection
   value: Entity
   deleted_at: string
@@ -78,18 +127,51 @@ export interface MockDb {
   held: Map<string, OpRecord[]>
   /** Change set id → indexes of its operations already reverted. */
   revertedOps: Map<string, Set<number>>
-  snapshots: Snapshot[]
+  /** Milestone 3: `diff_to_now` is computed on read; content lives in `snapshotContents`. */
+  snapshots: StoredSnapshot[]
   trash: TrashRecord[]
   invite: Map<string, { enabled: boolean; token: string }>
-  inboxCount: number
+  /** Milestone 4: attachments (privacy and `visibility` are applied on read, mocks/attachments.ts). */
+  attachments: Attachment[]
+  /** Attachment id → its bytes. Uploads are kept in memory. */
+  files: Map<string, StoredFile>
   /** Booking ids whose next claim races with another member (once). */
   raceOnce: Set<string>
+  /** Milestone 5: free pages, journal entries, and each book's read-only link settings. */
+  pages: Page[]
+  journals: Journal[]
+  shares: Map<string, StoredShare>
+  /** Milestone 3: snapshot id → the book as it was then (mocks/compare.ts). */
+  snapshotContents: Map<string, SnapshotContent>
+  /** Milestone 3: the logged-in user's AI connections. */
+  aiConnections: AiConnection[]
 }
 
-const dayKey = (bookId: string, date: string) => `${bookId}:${date}`
+export const dayKey = (bookId: string, date: string) => `${bookId}:${date}`
+
+/** Every day of every book as a DayRecord (a fresh array: write days with `put`). */
+function dayRecords(state: MockDb): DayRecord[] {
+  return [...state.dayMeta.entries()].map(([key, meta]) => {
+    const date = key.slice(key.lastIndexOf(':') + 1)
+    const bookId = key.slice(0, key.lastIndexOf(':'))
+    return {
+      id: key,
+      book_id: bookId,
+      version: meta.version,
+      created_at: '',
+      updated_at: '',
+      updated_by_member_id: meta.updated_by_member_id ?? '',
+      date,
+      city: meta.city,
+      title: meta.title,
+      photo_id: meta.photo_id,
+    }
+  })
+}
 
 function find(db: MockDb, name: Collection, id: string): Entity | null {
-  return (db[name] as Entity[]).find((e) => e.id === id) ?? null
+  const list = name === 'days' ? dayRecords(db) : (db[name] as Entity[])
+  return list.find((e) => e.id === id) ?? null
 }
 
 /**
@@ -100,7 +182,9 @@ function find(db: MockDb, name: Collection, id: string): Entity | null {
  */
 function installHistory(db: MockDb): void {
   const when = (csId: string) => db.changeSets.find((c) => c.id === csId)?.created_at ?? ''
-  const seeds = [...CHANGE_OP_SEEDS].sort((a, b) => when(a.changeSetId).localeCompare(when(b.changeSetId)))
+  const seeds = [...CHANGE_OP_SEEDS, ...HISTORY_OP_SEEDS].sort((a, b) =>
+    when(a.changeSetId).localeCompare(when(b.changeSetId)),
+  )
   seeds.forEach((seed, i) => {
     const current = find(db, seed.collection, seed.id)
     if (!current) return
@@ -131,6 +215,7 @@ function seed(now: Date): MockDb {
     if (booking) booking.expense_id = e.id
   }
   const created = trip.members[0]?.created_at ?? now.toISOString()
+  const attachments = buildSampleAttachments(trip.startDate, now)
   const book: Book = {
     id: SAMPLE.bookId,
     book_id: SAMPLE.bookId,
@@ -174,17 +259,25 @@ function seed(now: Date): MockDb {
     rates: ledger.rates,
     dayMeta,
     checks: trip.checks,
-    changeSets: trip.changeSets,
+    changeSets: [...trip.changeSets, ...historyChangeSets(book.id, now)],
     ops: new Map(),
     held: new Map(),
     revertedOps: new Map(),
-    snapshots: trip.snapshots,
+    snapshots: sampleSnapshots(book.id, now, SAMPLE.members),
     trash: [],
     invite: new Map([[book.id, { enabled: true, token: SAMPLE.inviteToken }]]),
-    inboxCount: 2,
+    attachments: attachments.attachments,
+    files: attachments.files,
     raceOnce: new Set([SAMPLE.raceBookingId]),
+    pages: buildSamplePages(trip.startDate, now),
+    journals: buildSampleJournals(trip.startDate, now),
+    shares: new Map([[book.id, buildSampleShare(now)]]),
+    snapshotContents: new Map(),
+    aiConnections: sampleAiConnections(book.id, now),
   }
   installHistory(db)
+  syncAttachmentIds(db)
+  materializeSnapshots(db)
   return db
 }
 
@@ -199,19 +292,16 @@ export function resetDb(now: Date = new Date()): void {
 // --- computed fields ---------------------------------------------------------
 
 function phaseOf(book: Book): Book['phase'] {
-  const today = todayIn(book.timezone)
-  if (daysBetween(today, book.start_date) > 0) return 'before'
-  if (daysBetween(book.end_date, today) > 0) return 'after'
-  return 'during'
+  return phaseOn(book, todayIn(book.timezone))
 }
 
 function baselineOf(book: Book): Book['baseline'] {
   const final = db.snapshots.find((s) => s.book_id === book.id && s.is_current_final)
   if (!final) return null
+  const diff = compareWithNow(db, book.id, final.id, { viewer: book.me })
   const since = db.changeSets.filter(
     (c) => c.book_id === book.id && c.created_at > final.created_at && c.status === 'applied',
   )
-  const ai = since.filter((c) => c.actor.via === 'mcp').reduce((n, c) => n + c.op_count, 0)
   const highlights = [...since]
     .sort((a, b) => b.created_at.localeCompare(a.created_at))
     .slice(0, 3)
@@ -220,15 +310,21 @@ function baselineOf(book: Book): Book['baseline'] {
     snapshot_id: final.id,
     set_at: final.created_at,
     set_by_member_id: final.created_by_member_id,
-    changes_since: final.diff_to_now,
-    ai_changes_since: Math.min(ai, final.diff_to_now),
+    changes_since: diff?.summary.total ?? 0,
+    ai_changes_since: diff?.summary.via_ai ?? 0,
     highlights,
   }
 }
 
 export function viewBook(book: Book): Book {
   const me = db.members.find((m) => m.book_id === book.id && m.claimed && m.id === book.me)
-  return { ...book, phase: phaseOf(book), baseline: baselineOf(book), me: me?.id ?? book.me }
+  return {
+    ...book,
+    ...photoFields(photoIdsOn(db, book.id, 'book', book.id), book.cover_photo_id, 'cover_photo_id'),
+    phase: phaseOf(book),
+    baseline: baselineOf(book),
+    me: me?.id ?? book.me,
+  }
 }
 
 export function findBook(bookId: string): Book | undefined {
@@ -268,36 +364,31 @@ export function daySummary(bookId: string, date: string): DaySummary {
     stay_item_id: stay?.id ?? null,
     stay_title: stay?.place?.name ?? stay?.title ?? null,
     item_count: db.items.filter((i) => i.book_id === bookId && i.date === date).length,
-    drift: meta?.drift ?? 0,
-    photo_id: meta?.photo_id ?? null,
+    drift: dayDrift(bookId, date),
+    ...photoFields(photoIdsOn(db, bookId, 'day', date), meta?.photo_id ?? null, 'photo_id'),
   }
 }
 
-type DayFields = Pick<DayMeta, 'city' | 'title' | 'photo_id'>
-
-/** Edit a day's own fields as `by`: bumps its version. Returns the fields as they were. */
-export function writeDay(bookId: string, date: string, patch: Partial<DayFields>, by: string): DayFields {
-  const key = dayKey(bookId, date)
-  const old = db.dayMeta.get(key) ?? {
-    city: null,
-    title: null,
-    drift: 0,
-    photo_id: null,
-    version: 0,
-    updated_by_member_id: null,
-  }
-  db.dayMeta.set(key, { ...old, ...patch, version: old.version + 1, updated_by_member_id: by })
-  return { city: old.city, title: old.title, photo_id: old.photo_id }
+/** How many differences this day has from the current 定稿 (computed, data-model.md Day.drift). */
+function dayDrift(bookId: string, date: string): number {
+  const book = findBook(bookId)
+  const final = db.snapshots.find((s) => s.book_id === bookId && s.is_current_final)
+  if (!book || !final) return 0
+  const diff = compareWithNow(db, bookId, final.id, { viewer: book.me })
+  return diff?.sections.find((s) => s.key === date)?.entries.length ?? 0
 }
 
 export function overview(book: Book): BookOverview {
   const bookings = db.bookings.filter((b) => b.book_id === book.id && b.status !== 'dropped')
   return {
     book: viewBook(book),
-    members: bookMembers(book.id),
+    // Like the backend: the overview lists active members only; GET /members has everyone.
+    members: bookMembers(book.id).filter((m) => m.status === 'active'),
     days: dateRange(book.start_date, book.end_date).map((d) => daySummary(book.id, d)),
     counts: {
-      inbox: book.id === SAMPLE.bookId ? db.inboxCount : 0,
+      inbox: db.attachments.filter(
+        (a) => a.book_id === book.id && a.role === 'inbox' && a.uploaded_by_member_id === book.me,
+      ).length,
       bookings_todo: bookings.filter((b) => b.status === 'todo').length,
       bookings_total: bookings.length,
     },
@@ -307,11 +398,29 @@ export function overview(book: Book): BookOverview {
 // --- writes ------------------------------------------------------------------
 
 export function collection<T extends Entity>(name: Collection): T[] {
-  return db[name] as T[]
+  return (name === 'days' ? dayRecords(db) : db[name]) as T[]
+}
+
+/** The day as a DayRecord, for a change-set operation. */
+export function dayRecord(bookId: string, date: string): DayRecord {
+  const key = dayKey(bookId, date)
+  if (!db.dayMeta.has(key)) {
+    db.dayMeta.set(key, { city: null, title: null, drift: 0, photo_id: null, version: 0, updated_by_member_id: null })
+  }
+  return find(db, 'days', key) as DayRecord
 }
 
 /** Put `next` in place of entity `id` (null removes it). */
 export function put(name: Collection, id: string, next: Entity | null): void {
+  if (name === 'days') {
+    const old = db.dayMeta.get(id)
+    const day = next as DayRecord | null
+    if (old && day) {
+      const { city, title, photo_id, version, updated_by_member_id } = day
+      db.dayMeta.set(id, { ...old, city, title, photo_id, version, updated_by_member_id })
+    }
+    return
+  }
   const list = collection<Entity>(name)
   const i = list.findIndex((e) => e.id === id)
   if (next === null) {
@@ -341,6 +450,7 @@ function webActor(bookId: string): Actor {
 /** Apply writes as one change set (or join an existing one) and return its id. */
 export function commit(bookId: string, ops: OpRecord[], options: CommitOptions = {}): string {
   for (const op of ops) put(op.collection, op.id, op.after)
+  syncAttachmentIds(db)
   const { join = null, summary = null, actor = webActor(bookId) } = options
   const existing = join ? db.changeSets.find((c) => c.id === join && c.book_id === bookId) : undefined
   if (existing) {
@@ -376,9 +486,70 @@ export function bumped<T extends Entity>(entity: T, patch: Partial<T>, by: strin
 
 /** Soft delete: keep the entity for 30 days with who deleted it. */
 export function moveToTrash(name: Collection, value: Entity, by: string | null): void {
-  db.trash.push({ entity: name, value, deleted_at: new Date().toISOString(), deleted_by_member_id: by })
+  db.trash.push({ id: newId(), entity: name, value, deleted_at: new Date().toISOString(), deleted_by_member_id: by })
 }
 
 export function takeFromTrash(name: Collection, id: string): void {
   db.trash = db.trash.filter((t) => !(t.entity === name && t.value.id === id))
+}
+
+// --- milestone 4: attachments on other entities ----------------------------------
+
+/** The 配图 on a book cover, a day or an item, oldest first (openapi PhotoIDs). */
+function photoIdsOn(state: MockDb, bookId: string, type: 'book' | 'day' | 'item', id: string): string[] {
+  return state.attachments
+    .filter((a) => a.book_id === bookId && a.role === 'photo' && a.target?.type === type && a.target.id === id)
+    .sort((a, b) => a.created_at.localeCompare(b.created_at) || a.id.localeCompare(b.id))
+    .map((a) => a.id)
+}
+
+/**
+ * openapi PhotoIDs: `photo_ids` only when there are pictures; the main one is
+ * the chosen one while it is still there, else the earliest.
+ */
+function photoFields<K extends 'photo_id' | 'cover_photo_id'>(ids: string[], chosen: string | null, key: K) {
+  const main = chosen && ids.includes(chosen) ? chosen : (ids[0] ?? null)
+  return { [key]: main, ...(ids.length ? { photo_ids: ids } : {}) } as Record<K, string | null> & {
+    photo_ids?: string[]
+  }
+}
+
+/**
+ * Keep the computed `attachment_ids` of items and expenses in step with the
+ * attachments filed on them. Replaces the entity object only when it changes,
+ * so change-set records keep their own copies.
+ */
+function syncAttachmentIds(state: MockDb): void {
+  const on = (type: 'item' | 'expense' | 'booking', id: string) =>
+    state.attachments
+      .filter((a) => a.target?.type === type && a.target.id === id && a.role !== 'photo')
+      .sort((a, b) => a.created_at.localeCompare(b.created_at) || a.id.localeCompare(b.id))
+      .map((a) => a.id)
+  const same = (a: string[] | undefined, b: string[] | undefined) =>
+    (a ?? []).length === (b ?? []).length && (a ?? []).every((x, i) => x === b?.[i])
+  state.items.forEach((it, i) => {
+    const ids = on('item', it.id)
+    const photos = photoFields(photoIdsOn(state, it.book_id, 'item', it.id), it.cover_photo_id, 'cover_photo_id')
+    if (
+      same(ids, it.attachment_ids) &&
+      same(photos.photo_ids, it.photo_ids) &&
+      photos.cover_photo_id === it.cover_photo_id
+    )
+      return
+    const { photo_ids: _old, ...rest } = it
+    void _old
+    state.items[i] = { ...rest, attachment_ids: ids, ...photos }
+  })
+  // openapi Booking: attachment_ids is left out when there is none.
+  state.bookings.forEach((b, i) => {
+    const ids = on('booking', b.id)
+    if (same(ids, b.attachment_ids) && ids.length > 0 === 'attachment_ids' in b) return
+    const { attachment_ids: _old, ...rest } = b
+    void _old
+    state.bookings[i] = ids.length ? { ...rest, attachment_ids: ids } : rest
+  })
+  state.expenses.forEach((e, i) => {
+    const ids = on('expense', e.id)
+    if (!same(ids, e.attachment_ids)) state.expenses[i] = { ...e, attachment_ids: ids }
+  })
 }

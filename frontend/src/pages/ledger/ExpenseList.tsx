@@ -1,10 +1,11 @@
 import type { Ref } from 'react'
-import { useExpenses } from '@/api/expenses'
+import { useExpensePages, useExpenses } from '@/api/expenses'
 import type { Book, Expense, Member } from '@/api/types'
 import { Button, EmptyState, ErrorState, LoadingRegion, Skeleton } from '@/components/ui'
 import { copy } from '@/copy'
 import { nameOf } from '@/features/ledger/people'
 import { formatMoney } from '@/lib/money'
+import { ExportCsvLink } from './ExportCsvLink'
 import { ExpenseFiltersBar } from './ExpenseFiltersBar'
 import { ExpenseRow } from './ExpenseRow'
 import { hasFilters, NO_FILTERS, toQuery, type ListFilters } from './filters'
@@ -25,14 +26,17 @@ interface Props {
 
 /** 明细: newest first, filterable; open one to edit or delete it. Personal ones are marked as only mine. */
 export function ExpenseList({ ref, book, members, filters, onFilters, onOpen, onAdd, onAskAi }: Props) {
-  const list = useExpenses(book.id, toQuery(filters))
+  const list = useExpensePages(book.id, toQuery(filters))
   const all = useExpenses(book.id)
   const filtered = hasFilters(filters)
   return (
     <section aria-labelledby="ledger-list" className="flex flex-col gap-3 px-page pt-6">
-      <h2 id="ledger-list" ref={ref} tabIndex={-1} className="m-0 text-section font-bold">
-        {t.heading}
-      </h2>
+      <div className="flex items-center justify-between gap-3">
+        <h2 id="ledger-list" ref={ref} tabIndex={-1} className="m-0 text-section font-bold">
+          {t.heading}
+        </h2>
+        <ExportCsvLink book={book} />
+      </div>
       <ExpenseFiltersBar
         book={book}
         members={members}
@@ -51,7 +55,7 @@ export function ExpenseList({ ref, book, members, filters, onFilters, onOpen, on
 }
 
 interface BodyProps extends Omit<Props, 'ref' | 'onFilters'> {
-  list: ReturnType<typeof useExpenses>
+  list: ReturnType<typeof useExpensePages>
   filtered: boolean
 }
 
@@ -63,7 +67,8 @@ function ListBody({ list, book, members, filters, onOpen, onAdd, onAskAi, filter
       </LoadingRegion>
     )
   if (list.isError) return <ErrorState error={list.error} onRetry={() => void list.refetch()} />
-  const items = list.data.items
+  const items = list.data.pages.flatMap((p) => p.items)
+  const more = list.hasNextPage
   if (items.length === 0)
     return filtered ? (
       <p className="m-0 text-secondary text-ink-2">{t.emptyFiltered}</p>
@@ -75,16 +80,27 @@ function ListBody({ list, book, members, filters, onOpen, onAdd, onAskAi, filter
   return (
     <>
       <p className="m-0 text-secondary text-ink-2 tabular" aria-live="polite">
-        {t.count(items.length)} ·{' '}
-        {member
-          ? t.memberTotal(nameOf(member, book.me, members), formatMoney(total, book))
-          : t.total(formatMoney(total, book))}
+        {more ? (
+          t.countShown(items.length)
+        ) : (
+          <>
+            {t.count(items.length)} ·{' '}
+            {member
+              ? t.memberTotal(nameOf(member, book.me, members), formatMoney(total, book))
+              : t.total(formatMoney(total, book))}
+          </>
+        )}
       </p>
       <ul className="m-0 flex list-none flex-col rounded-card border border-line bg-surface p-0">
         {items.map((e) => (
           <ExpenseRow key={e.id} expense={e} book={book} members={members} member={member} onOpen={() => onOpen(e)} />
         ))}
       </ul>
+      {more && (
+        <Button className="self-center" disabled={list.isFetchingNextPage} onClick={() => void list.fetchNextPage()}>
+          {list.isFetchingNextPage ? t.loadingMore : t.more}
+        </Button>
+      )}
     </>
   )
 }

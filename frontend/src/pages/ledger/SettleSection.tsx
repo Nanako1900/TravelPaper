@@ -2,6 +2,7 @@ import type { Book, Member, Settlement, Transfer } from '@/api/types'
 import { Button, ConflictNotice, Money, SectionHeading, StatusTag } from '@/components/ui'
 import { copy } from '@/copy'
 import { nameOf } from '@/features/ledger/people'
+import { useSettled } from '@/features/ledger/useSettled'
 import { useTransferActions } from './useTransferActions'
 
 const t = copy.ledger.settle
@@ -24,10 +25,11 @@ export function SettleSection({ book, members, settlement }: Props) {
   const suggested = settlement.transfers.filter((x) => x.status === 'suggested')
   const marked = settlement.transfers.filter((x) => x.status !== 'suggested')
   const name = (id: string) => nameOf(id, book.me, members)
+  const settled = useSettled(book.id, settlement.settled)
 
   return (
     <section aria-labelledby="ledger-settle" className="flex flex-col gap-3 px-page pt-6">
-      <SectionHeading id="ledger-settle" aside={settlement.settled ? t.settled : undefined}>
+      <SectionHeading id="ledger-settle" aside={settled ? t.settled : undefined}>
         {t.heading}
       </SectionHeading>
       {suggested.length === 0 && marked.length === 0 && <p className="m-0 text-secondary text-ink-2">{t.none}</p>}
@@ -99,17 +101,28 @@ function RowAction({ rowKey, x, book, members, actions }: RowProps) {
   const from = members.find((m) => m.id === x.from_member_id)
   const to = members.find((m) => m.id === x.to_member_id)
   const me = book.me
-  // The payer marks it; for a name nobody has claimed, anyone may mark it on their behalf.
-  const forOther = from !== undefined && !from.claimed && from.id !== me
+  // The payer marks it; for a name nobody has claimed, or someone who has left, anyone may mark it on their behalf.
+  const away = (m: Member) => !m.claimed || m.status !== 'active'
+  const forOther = from !== undefined && from.id !== me && away(from)
   const mayMark = x.from_member_id === me || forOther
+  // PM decision: the payer or whoever marked it may take back an unconfirmed 已转.
+  const mayCancel = x.from_member_id === me || x.updated_by_member_id === me
   if (x.status === 'suggested') {
     if (!mayMark)
       return <p className="m-0 text-secondary text-ink-3">{t.waitMark(nameOf(x.from_member_id, me, members))}</p>
     const write = { kind: 'mark' as const, ...x, onBehalfOf: forOther ? from.name : null }
     return (
       <div className="flex flex-col gap-1">
-        {forOther && <p className="m-0 text-label text-ink-3">{t.markForHint(from.name)}</p>}
-        {to && !to.claimed && <p className="m-0 text-label text-ink-3">{t.oneStep(to.name)}</p>}
+        {forOther && (
+          <p className="m-0 text-label text-ink-3">
+            {from.status === 'active' ? t.markForHint(from.name) : t.markForLeftHint(from.name)}
+          </p>
+        )}
+        {to && away(to) && (
+          <p className="m-0 text-label text-ink-3">
+            {to.status === 'active' ? t.oneStep(to.name) : t.oneStepLeft(to.name)}
+          </p>
+        )}
         <Button variant="accent" className="self-start" disabled={busy} onClick={() => actions.run(rowKey, write)}>
           {forOther ? t.markFor(from.name) : t.markSent}
         </Button>
@@ -124,7 +137,7 @@ function RowAction({ rowKey, x, book, members, actions }: RowProps) {
           {t.confirm}
         </Button>
       )}
-      {mayMark && (
+      {mayCancel && (
         <Button disabled={busy} onClick={() => actions.run(rowKey, { kind: 'cancel', transfer: x })}>
           {t.cancelSent}
         </Button>

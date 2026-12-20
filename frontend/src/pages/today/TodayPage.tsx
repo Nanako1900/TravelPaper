@@ -1,20 +1,33 @@
-import { useBook } from '@/api/books'
-import { routes } from '@/app/paths'
-import { ButtonLink, ErrorState } from '@/components/ui'
-import { copy } from '@/copy'
+import { lazy, Suspense } from 'react'
+import { useBook, useNamedMembers } from '@/api/books'
+import { ErrorState } from '@/components/ui'
 import { useBookId } from '@/layouts/useBookId'
+import { bookToday } from '@/lib/phase'
+import { AfterTrip } from './AfterTrip'
+import { AttentionCard } from './AttentionCard'
 import { CompareCard } from './CompareCard'
 import { Countdown } from './Countdown'
 import { DepartureDay } from './DepartureDay'
 import { InboxCard } from './InboxCard'
 import { MyBookings } from './MyBookings'
+import { OnTheRoad } from './OnTheRoad'
+import { TaxRefundPin } from './TaxRefundPin'
 import { TodayHeader } from './TodayHeader'
 import { TodaySkeleton } from './TodaySkeleton'
 
-/** /b/:bookId 今天. Built for the before-departure phase (prototype Main.dc.html). */
+// The cover and its upload sheet load after the page itself (they pull in the attachment code).
+const BookCover = lazy(() => import('@/features/photos').then((m) => ({ default: m.BookCover })))
+
+/**
+ * /b/:bookId 今天. What it shows follows the three phases of a trip (product
+ * design §2), by the date at the destination: 出发前, 路上, 回来后. Reminders
+ * for this book sit near the top in every phase; on the departure day and
+ * the day before, "出境前先办退税" is pinned.
+ */
 export function TodayPage() {
   const bookId = useBookId()
   const overview = useBook(bookId)
+  const members = useNamedMembers(bookId, overview.data?.members)
 
   if (overview.isPending) return <TodaySkeleton />
   if (overview.isError) {
@@ -25,27 +38,47 @@ export function TodayPage() {
     )
   }
 
-  const { book, members, days, counts } = overview.data
+  const { book, days, counts } = overview.data
   const people = members.filter((m) => m.status === 'active').length
+  const { today, phase } = bookToday(book)
 
   return (
     <>
       <TodayHeader book={book} members={members} />
-      {book.phase === 'before' ? (
+      <Suspense fallback={null}>
+        <BookCover book={book} className="px-page pt-3" />
+      </Suspense>
+      {phase === 'before' && (
         <>
           <Countdown book={book} days={days} people={people} />
+          <AttentionCard book={book} members={members} withoutInbox />
           <InboxCard bookId={book.id} count={counts.inbox} />
           <CompareCard book={book} />
           <MyBookings book={book} members={members} total={counts.bookings_total} />
           <DepartureDay book={book} />
         </>
-      ) : (
-        <div className="flex flex-col gap-3 px-page pt-6">
-          <p className="m-0 text-body text-ink-2">{copy.today.otherPhase}</p>
-          <ButtonLink to={routes.itinerary(book.id)} variant="link">
-            {copy.nav.itinerary}
-          </ButtonLink>
-        </div>
+      )}
+      {phase === 'during' && (
+        <>
+          <OnTheRoad
+            book={book}
+            today={today}
+            days={days}
+            top={
+              <>
+                <TaxRefundPin book={book} members={members} today={today} />
+                <AttentionCard book={book} members={members} withoutInbox />
+                <InboxCard bookId={book.id} count={counts.inbox} />
+              </>
+            }
+          />
+        </>
+      )}
+      {phase === 'after' && (
+        <>
+          <AfterTrip book={book} members={members} today={today} />
+          <AttentionCard book={book} members={members} />
+        </>
       )}
     </>
   )

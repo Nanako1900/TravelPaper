@@ -30,6 +30,15 @@ describe('HomePage', () => {
     expect(await screen.findByRole('heading', { name: '我的旅书' })).toBeInTheDocument()
   })
 
+  it('goes straight back to the login entry after logging out', async () => {
+    const { user } = renderApp('/')
+    await screen.findByRole('link', { name: /示例之旅/ })
+    await user.click(screen.getByRole('button', { name: '退出登录' }))
+    expect(await screen.findByRole('link', { name: '用 Nanako 登录' })).toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: '我的旅书' })).not.toBeInTheDocument()
+    expect(screen.queryByText('登录已过期，请重新登录。')).not.toBeInTheDocument()
+  })
+
   it('shows the empty state when there are no books', async () => {
     setScenario('empty')
     renderApp('/')

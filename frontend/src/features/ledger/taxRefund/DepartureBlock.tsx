@@ -37,10 +37,18 @@ export function DepartureBlock({ book, members, data, today }: Props) {
               <span className="text-secondary text-ink-2">
                 {c.expenses.map((e) => e.description ?? e.tax_refund?.store ?? '').join(copy.itinerary.nameSep)}
               </span>
-              <span className="text-secondary">
-                {t.expect}
-                <Money value={{ amount: c.expected, currency: c.currency }} book={book} className="font-semibold" />
-              </span>
+              {c.expected > 0 && (
+                <span className="text-secondary">
+                  {t.expect}
+                  <Money value={{ amount: c.expected, currency: c.currency }} book={book} className="font-semibold" />
+                </span>
+              )}
+              {c.conditional > 0 && (
+                <span className="text-secondary text-ink-2">
+                  {t.ifQualifies}
+                  <Money value={{ amount: c.conditional, currency: c.currency }} book={book} />
+                </span>
+              )}
             </li>
           ))}
         </ul>

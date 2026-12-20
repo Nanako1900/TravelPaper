@@ -1,5 +1,15 @@
 import { HttpResponse, http } from 'msw'
-import type { ChangeAction, ChangeEntity, ChangeOp, ChangeSet, Expense, FieldChange, TrashEntity } from '@/api/types'
+import type { SkippedOp } from '@/api/history.types'
+import type {
+  ChangeAction,
+  ChangeEntity,
+  ChangeOp,
+  ChangeSet,
+  Expense,
+  FieldChange,
+  Journal,
+  TrashEntity,
+} from '@/api/types'
 import {
   collection,
   commit,
@@ -9,11 +19,13 @@ import {
   put,
   takeFromTrash,
   type Collection,
+  type DayRecord,
   type Entity,
   type OpRecord,
 } from '../db'
+import { hiddenAttachment } from '../attachments'
 import type { StoredChangeSet } from '../fixtures/sampleChanges'
-import { api, apiError, guardBook, guardSession, guardWrite, latency, readBody, written } from '../http'
+import { api, apiError, guardBook, guardSession, guardWrite, latency, paginate, readBody, written } from '../http'
 
 /** Entity kinds on the wire are singular (data-model.md ChangeSet.ops). */
 const KIND: Record<Collection, ChangeEntity> = {
@@ -25,15 +37,31 @@ const KIND: Record<Collection, ChangeEntity> = {
   expenses: 'expense',
   transfers: 'transfer',
   rates: 'rate',
+  days: 'day',
+  attachments: 'attachment',
+  pages: 'page',
+  journals: 'journal',
 }
 const TRASHABLE: Partial<Record<string, Collection>> = {
   item: 'items',
   leg: 'legs',
   booking: 'bookings',
   expense: 'expenses',
+  attachment: 'attachments',
+  page: 'pages',
 }
 const IN_TRASH = new Set<Collection>(Object.values(TRASHABLE).filter((c): c is Collection => Boolean(c)))
-const META = new Set(['id', 'book_id', 'version', 'created_at', 'updated_at', 'updated_by_member_id'])
+// Bookkeeping and computed fields (attachment ids, file addresses) are not changes of their own.
+const META = new Set([
+  'id',
+  'book_id',
+  'version',
+  'created_at',
+  'updated_at',
+  'updated_by_member_id',
+  'attachment_ids',
+  'urls',
+])
 const PAGE_SIZE = 20
 /** api.md: the list carries at most the first 20 operations of each set. */
 const LIST_OPS = 20
@@ -80,6 +108,7 @@ function titleOf(e: Entity | null): string | null {
   if ('name' in e && typeof e.name === 'string') return e.name
   if ('description' in e) return e.description
   if ('currency' in e && typeof e.currency === 'string') return e.currency
+  if ('filename' in e) return e.filename
   return null
 }
 
@@ -93,6 +122,7 @@ function isReverted(cs: StoredChangeSet, i: number): boolean {
 /** Someone else's personal expense: only its payer may see it, here too (AGENTS.md 红线 5). */
 function hiddenFrom(op: OpRecord, viewer: string | undefined): boolean {
   const e = (op.after ?? op.before) as Expense | null
+  if (op.collection === 'attachments') return hiddenAttachment(op.after ?? op.before, viewer)
   return op.collection === 'expenses' && e?.split.mode === 'personal' && e.payers[0]?.member_id !== viewer
 }
 
@@ -101,7 +131,7 @@ function allHidden(cs: StoredChangeSet, viewer: string): boolean {
   return ops.length > 0 && ops.every((op) => hiddenFrom(op, viewer))
 }
 
-function withOps(cs: StoredChangeSet, limit = Infinity): ChangeSet {
+export function withOps(cs: StoredChangeSet, limit = Infinity): ChangeSet {
   const viewer = findBook(cs.book_id)?.me
   const ops: ChangeOp[] = recordsOf(cs)
     .map((op, i) => ({ op, i }))
@@ -110,7 +140,12 @@ function withOps(cs: StoredChangeSet, limit = Infinity): ChangeSet {
     .map(({ op, i }) => ({
       id: opId(cs, i),
       entity: KIND[op.collection],
-      entity_id: op.id,
+      // A day has no id; its operation names the date instead (data-model.md ChangeSet.ops).
+      entity_id: op.collection === 'days' ? null : op.id,
+      // A 手记 has no title; its operation names its day too.
+      ...(op.collection === 'days' || op.collection === 'journals'
+        ? { date: ((op.after ?? op.before) as DayRecord | Journal | null)?.date ?? null }
+        : {}),
       action: op.action,
       title: titleOf(op.after ?? op.before),
       fields: fieldsOf(op.before, op.after),
@@ -119,10 +154,18 @@ function withOps(cs: StoredChangeSet, limit = Infinity): ChangeSet {
   return { ...cs, ops }
 }
 
-/** The write that undoes one operation, or null when it was changed since. */
+const confirmed = (e: Entity | null | undefined) =>
+  (e as { status?: unknown } | null | undefined)?.status === 'confirmed'
+
+/**
+ * The write that undoes one operation, or null when it was changed since.
+ * Like the server, a confirmed transfer (or its confirmation) is never
+ * undone: that one is skipped as `changed_since`.
+ */
 function undoWrite(cs: StoredChangeSet, op: OpRecord, now: string, by: string): OpRecord | null {
   if (touchedLater(cs, op)) return null
   const current = find(op.collection, op.id)
+  if (op.collection === 'transfers' && (confirmed(current) || confirmed(op.before))) return null
   const restored = op.before
     ? ({
         ...op.before,
@@ -158,21 +201,37 @@ function revertOps(cs: StoredChangeSet, opIds: string[] | null, by: string) {
   return { id, results }
 }
 
-/** Apply a held set's operations on top of the current state; they become its applied operations. */
-function confirmHeld(cs: StoredChangeSet): void {
+/**
+ * Apply a held set's operations on top of the current state, each with a
+ * version check: one whose content someone changed after the AI read it is
+ * skipped (`changed_since`). Like the server, the applied ones become the
+ * set's operations (so `op_count` is how many took effect) and an AI summary
+ * is dropped when anything was skipped; when none could be applied the set
+ * ends up discarded and keeps every proposed operation.
+ */
+function confirmHeld(cs: StoredChangeSet): SkippedOp[] {
   const now = new Date().toISOString()
   const by = cs.actor.member_id
-  const applied = (db.held.get(cs.id) ?? []).map((op): OpRecord => {
+  const applied: OpRecord[] = []
+  const skipped: SkippedOp[] = []
+  ;(db.held.get(cs.id) ?? []).forEach((op, i) => {
     const current = find(op.collection, op.id)
+    const stale = op.before ? current?.version !== op.before.version : current !== null
+    if (stale) return skipped.push({ op_id: opId(cs, i), outcome: 'skipped', reason: 'changed_since' })
     const next = op.after
       ? ({ ...op.after, version: (current?.version ?? 0) + 1, updated_at: now, updated_by_member_id: by } as Entity)
       : null
     if (!next && current) moveToTrash(op.collection, current, by)
     put(op.collection, op.id, next)
-    return { ...op, before: current, after: next }
+    applied.push({ ...op, before: current, after: next })
   })
-  db.ops.set(cs.id, applied)
-  cs.status = 'applied'
+  if (applied.length > 0) {
+    db.ops.set(cs.id, applied)
+    cs.op_count = applied.length
+    if (skipped.length > 0) cs.summary = null
+  }
+  cs.status = applied.length > 0 ? 'applied' : 'discarded'
+  return skipped
 }
 
 function findSet(bookId: unknown, csId: unknown): StoredChangeSet | undefined {
@@ -241,15 +300,19 @@ const writeHandlers = [
       // Only the person whose AI made the group may decide (product design §9.5).
       if (cs.actor.member_id !== findBook(r.book.id)?.me) return apiError('forbidden')
       if (cs.status !== 'held') return apiError('rule_violation', { rule: 'not_held' })
-      if (action === 'confirm') confirmHeld(cs)
-      else cs.status = 'discarded'
-      return action === 'confirm' ? written(withOps(cs), cs.id) : HttpResponse.json(withOps(cs))
+      if (action === 'discard') {
+        cs.status = 'discarded'
+        return written(withOps(cs), cs.id)
+      }
+      // The answer is the group itself (openapi ChangeSet), with `skipped` only when something was.
+      const skipped = confirmHeld(cs)
+      return written({ ...withOps(cs), ...(skipped.length > 0 ? { skipped } : {}) }, cs.id)
     }),
   ),
 ]
 
 const trashHandlers = [
-  http.get(api('/books/:bookId/trash'), async ({ params }) => {
+  http.get(api('/books/:bookId/trash'), async ({ params, request }) => {
     await latency()
     const blocked = guardSession()
     if (blocked) return blocked
@@ -258,30 +321,47 @@ const trashHandlers = [
     const since = new Date(Date.now() - TRASH_DAYS * 86_400_000).toISOString()
     const items = db.trash
       .filter((t) => IN_TRASH.has(t.entity) && t.value.book_id === r.book.id && t.deleted_at >= since)
+      // Someone else's personal expense and private attachments stay out of my trash too.
+      .filter(
+        (t) =>
+          !hiddenFrom(
+            { collection: t.entity, id: t.value.id, action: 'delete', before: t.value, after: null },
+            r.book.me,
+          ),
+      )
       .sort((a, b) => (a.deleted_at < b.deleted_at ? 1 : -1))
       .map((t) => ({
         entity: KIND[t.entity] as TrashEntity,
-        id: t.value.id,
+        id: t.id,
+        entity_id: t.value.id,
         title: titleOf(t.value),
         deleted_at: t.deleted_at,
         expires_at: new Date(Date.parse(t.deleted_at) + TRASH_DAYS * 86_400_000).toISOString(),
         deleted_by_member_id: t.deleted_by_member_id,
       }))
-    return HttpResponse.json({ items, next_cursor: null })
+    return paginate(request, items, (t) => t.id, 'not_found')
   }),
 
-  http.post(api('/books/:bookId/trash/:entity/:id/restore'), ({ params, request }) => {
+  // `trash_id` names one deletion, so a stale page cannot restore a later deletion of the same thing.
+  http.post(api('/books/:bookId/trash/:trashId/restore'), ({ params, request }) => {
     const blocked = guardWrite(request)
     if (blocked) return blocked
     const r = guardBook(String(params.bookId), true)
     if ('error' in r) return r.error
-    const name = TRASHABLE[String(params.entity)]
-    const entry = db.trash.find((t) => t.entity === name && t.value.id === params.id && t.value.book_id === r.book.id)
-    if (!name || !entry) return apiError('not_found')
-    if (find(name, entry.value.id)) return apiError('rule_violation', { rule: 'already_exists' })
-    takeFromTrash(name, entry.value.id)
+    const entry = db.trash.find((t) => t.id === params.trashId && t.value.book_id === r.book.id)
+    if (!entry || !IN_TRASH.has(entry.entity)) return apiError('not_found')
+    const hidden = {
+      collection: entry.entity,
+      id: entry.value.id,
+      action: 'delete' as const,
+      before: entry.value,
+      after: null,
+    }
+    if (hiddenFrom(hidden, r.book.me)) return apiError('not_found')
+    if (find(entry.entity, entry.value.id)) return apiError('rule_violation', { rule: 'already_exists' })
+    db.trash = db.trash.filter((t) => t.id !== entry.id)
     const cs = commit(r.book.id, [
-      { collection: name, id: entry.value.id, action: 'create', before: null, after: entry.value },
+      { collection: entry.entity, id: entry.value.id, action: 'create', before: null, after: entry.value },
     ])
     return written(entry.value, cs)
   }),

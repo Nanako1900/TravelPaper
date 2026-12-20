@@ -5,11 +5,37 @@ import { formatMonthDay } from './time'
 
 const t = copy.attention
 
+/** A 提醒 as the page lists it: the server's, with `count` when several were merged into one line. */
+export type AttentionLine = Attention & { count?: number }
+
+/**
+ * The server sends one `inbox_pending` per file waiting in 待整理; a book
+ * shows them as one line (copy.inbox.attention), where the first one was.
+ */
+export function mergeAttention(items: Attention[]): AttentionLine[] {
+  const out: AttentionLine[] = []
+  const inbox = new Map<string, AttentionLine>()
+  for (const a of items) {
+    if (a.kind !== 'inbox_pending') {
+      out.push(a)
+      continue
+    }
+    const seen = inbox.get(a.target.book_id)
+    if (seen) seen.count = (seen.count ?? 1) + 1
+    else {
+      const line = { ...a, count: 1 }
+      inbox.set(a.target.book_id, line)
+      out.push(line)
+    }
+  }
+  return out
+}
+
 /**
  * One 提醒 in words. `nameOf` turns `actor_member_id` into a name (or 你);
  * unknown people are 有人.
  */
-export function attentionText(a: Attention, nameOf: (memberId: string) => string | null): string {
+export function attentionText(a: AttentionLine, nameOf: (memberId: string) => string | null): string {
   const subject = a.subject ?? t.untitled
   const date = a.date ? formatMonthDay(a.date) : null
   const who = (a.actor_member_id && nameOf(a.actor_member_id)) || t.someone
@@ -30,6 +56,10 @@ export function attentionText(a: Attention, nameOf: (memberId: string) => string
       return t.restored(who)
     case 'final_set':
       return t.final_set(who)
+    case 'approval_needed':
+      return a.target.type === 'member' ? t.removal_needed(who, subject) : t.deletion_needed(who)
+    case 'inbox_pending':
+      return copy.inbox.attention(a.count ?? 1)
   }
 }
 
@@ -45,8 +75,13 @@ export function attentionPath(a: Attention): string {
     case 'expense':
       return routes.ledger(book)
     case 'change_set':
-      return routes.activity(book)
+      return a.kind === 'held_change_set' ? `${routes.activity(book)}#held` : routes.activity(book)
     case 'snapshot':
       return routes.history(book)
+    case 'book':
+    case 'member':
+      return routes.settings(book)
+    case 'attachment':
+      return routes.inbox(book)
   }
 }

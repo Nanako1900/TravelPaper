@@ -15,6 +15,8 @@ export const attention = {
   held_change_set: '你的 AI 有改动等你确认',
   restored: (who: string) => `${who}恢复了一个之前的版本`,
   final_set: (who: string) => `${who}定了稿`,
+  deletion_needed: (who: string) => `${who}想删除这本书，等你同意`,
+  removal_needed: (who: string, name: string) => `${who}想把${name}移出这本书，等你同意`,
   someone: '有人',
   untitled: '一项内容',
 }

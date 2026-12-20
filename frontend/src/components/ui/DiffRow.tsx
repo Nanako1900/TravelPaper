@@ -1,12 +1,12 @@
 import type { ReactNode } from 'react'
-import type { CompareKind } from '@/api/types'
+import type { CompareEntryKind } from '@/api/history.types'
 import { copy } from '@/copy'
 import { cn } from '@/lib/cn'
 import { Button } from './Button'
 import { StatusTag, type StatusTone } from './StatusTag'
 
 /** A comparison's kinds (data-model.md Compare) plus `move` from change-set operations. */
-export type DiffKind = CompareKind | 'move'
+export type DiffKind = CompareEntryKind
 
 export interface DiffField {
   /** React key; defaults to the index. */
