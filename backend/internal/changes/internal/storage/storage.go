@@ -87,6 +87,9 @@ func checkMember(ctx context.Context, tx pgx.Tx, s state.Scope) error {
 		return diagnostic.At("storage", "check membership", err)
 	}
 	if !active {
+		if s.OpeningID != "" {
+			return checkOpening(ctx, tx, s)
+		}
 		return &core.Error{Code: core.NotFound}
 	}
 	return nil

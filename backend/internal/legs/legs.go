@@ -119,7 +119,7 @@ func upsert(ed *changes.Editor, cmd changes.Command) (changes.Result, error) {
 			return changes.Result{}, diagnostic.At("legs", "check version", err)
 		}
 		if bound && expected != current.ID || !bound && ed.AmbiguousVersion(current, "date", "from_item_id", "to_item_id") {
-			return changes.Result{}, &core.Error{Code: core.VersionConflict, Current: ed.Render(current)}
+			return changes.Result{}, ed.Conflict(current)
 		}
 		data = current.Data
 	} else if cmd.Version != nil || bound {

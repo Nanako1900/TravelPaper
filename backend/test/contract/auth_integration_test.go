@@ -112,6 +112,7 @@ func TestNanakoHTTPFlowBindsBrowserAndKeepsOnlyProfile(t *testing.T) {
 	defer upstream.Close()
 	s := newSite(t, config.Config{AuthMode: "nanako", PublicURL: public, NanakoBaseURL: upstream.URL, NanakoClientID: client, NanakoClientSecret: secret, SessionSecret: rand.Text() + rand.Text()})
 	s.call(t, browser{}, "devLogin", "", `{"name":"阿树"}`, 404)
+	wantProblem(t, s.call(t, browser{}, "login", "", "", 403, "Authorization", "Bearer "+rand.Text()), "human_only", nil)
 	begin := func() (string, string) {
 		t.Helper()
 		init := s.call(t, browser{}, "login", "?return_to=%2Fjoin%2Fsample%2Fclaim", "", 302)
@@ -131,6 +132,7 @@ func TestNanakoHTTPFlowBindsBrowserAndKeepsOnlyProfile(t *testing.T) {
 		t.Fatal("unprotected or missing login state")
 	}
 	query := "?" + url.Values{"state": {state}, "code": {code}}.Encode()
+	wantProblem(t, s.call(t, browser{}, "loginCallback", query, "", 403, "Cookie", b, "Authorization", "Bearer "+rand.Text()), "human_only", nil)
 	s.call(t, browser{}, "loginCallback", query, "", 401, "Cookie", "tp_login="+rand.Text())
 	result := s.call(t, browser{}, "loginCallback", query, "", 302, "Cookie", b)
 	assertCookie(t, result.cookie(t, "tp_login"), "/auth/callback", -1)

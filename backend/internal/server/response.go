@@ -104,6 +104,12 @@ func versionedObject(raw []byte) bool {
 		version != nil && *version >= 0 && *version <= 999999999999999
 }
 
+// PublicError returns the same sanitized fields to REST and MCP clients.
+func PublicError(err error) (int, core.Data) {
+	status, p := classify(err)
+	return status, core.Data{"code": p.Code, "message": p.Message, "details": p.Details}
+}
+
 // WriteError sends the same public error envelope as a JSON endpoint. Raw
 // handlers must call it before writing any response status or data.
 func WriteError(w http.ResponseWriter, req *http.Request, err error) {
@@ -111,7 +117,7 @@ func WriteError(w http.ResponseWriter, req *http.Request, err error) {
 	if status == http.StatusInternalServerError {
 		diagnostic.Failure(Logger(req), "handle request", err)
 	}
-	writeResult(w, req, Result{Status: status, Body: map[string]problem{"error": p}})
+	writeResult(w, req, Result{Status: status, Body: core.Data{"error": p}})
 }
 
 func writeResult(w http.ResponseWriter, req *http.Request, result Result) {

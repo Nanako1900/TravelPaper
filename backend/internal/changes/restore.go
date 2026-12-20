@@ -1,0 +1,209 @@
+package changes
+
+import (
+	"maps"
+	"reflect"
+	"strings"
+	"time"
+
+	"github.com/Nanako1900/TravelPaper/backend/internal/core"
+)
+
+// Source identifies a public, attributable operation without exposing the
+// saved data or account ID. A private group never becomes a highlight.
+type Source struct {
+	GroupID string
+	Actor   core.Data
+	Summary *string
+	At      time.Time
+}
+
+// CanReadHistory protects an old public image when a record has since
+// become private. Both sides must still pass their own visibility checks.
+func (v *View) CanReadHistory(key core.Key) bool {
+	current, exists := v.image.Records[key]
+	return !exists || v.visible(current)
+}
+
+// Revision also counts a deletion, which has no live entity to project.
+func (v *View) Revision(key core.Key) int64 {
+	if row, ok := v.image.Records[key]; ok && v.visible(row) {
+		return row.Version
+	}
+	return 0
+}
+
+// Origin looks up the version on the destination side of a difference.
+// Version zero falls back to the latest operation for a purged tombstone.
+func (v *View) Origin(key core.Key, version int64) (Source, bool) {
+	if r, ok := v.image.Records[key]; ok && !v.visible(r) {
+		return Source{}, false
+	}
+	g := v.image.Sources[key]
+	var best int64
+	var at time.Time
+	j := v.journal()
+	for _, candidate := range v.image.Groups {
+		for _, op := range candidate.Ops {
+			row := op.After
+			if row.Key == key && row.Version > best && (version == 0 || row.Version == version) && j.Visible(op) {
+				best = row.Version
+				g = candidate
+				at = row.UpdatedAt
+			}
+		}
+	}
+	if g == nil || g.BookID != v.BookID {
+		return Source{}, false
+	}
+	if at.IsZero() {
+		at = g.UpdatedAt
+	}
+	a := core.Data{"member_id": g.MemberID, "via": string(g.Via), "ai_connection_id": nil, "client_name": nil}
+	var summary *string
+	if g.Via == core.MCP {
+		a["ai_connection_id"] = g.ConnectionID
+		a["client_name"] = g.ClientName
+		summary = core.Clone(g.Summary)
+		for _, op := range g.Ops {
+			if !j.Visible(op) || op.After.PrivateTo != "" || op.Before != nil && op.Before.PrivateTo != "" {
+				summary = nil
+				break
+			}
+		}
+	}
+	return Source{GroupID: g.ID, Actor: a, Summary: summary, At: at}, true
+}
+
+// GroupID identifies the transaction's prospective group. A command with
+// no operations must not return this ID.
+func (ed *Editor) GroupID() string { return ed.group.ID }
+
+// ReverseOps applies the same guarded, conflict-aware inverse as activity.
+// A nil selection means all visible operations.
+func (ed *Editor) ReverseOps(id string, opIDs []string) (Result, error) {
+	c := Command{Name: "restoreDifference", Target: id}
+	if opIDs != nil {
+		c.Input = core.Data{"op_ids": opIDs}
+	}
+	return revert(ed, c)
+}
+
+// RestoreRecord takes data only from a visible snapshot in this book.
+// Callers select a key or a single top-level field, never a new value.
+func (ed *Editor) RestoreRecord(id string, key core.Key, field string) (bool, error) {
+	switch key.Kind {
+	case "day", "item", "leg", "booking", "expense", "rate", "transfer", "page", "journal", "attachment":
+	default:
+		return false, core.Invalid("entity")
+	}
+	if strings.HasPrefix(field, "_") {
+		return false, core.Invalid("field")
+	}
+	snap, err := ed.Snapshot(id)
+	if err != nil {
+		return false, err
+	}
+	row, exists := ed.image.Records[key]
+	old, found := snap.View.image.Records[key]
+	if exists && !ed.visible(row) || found && !ed.visible(old) {
+		return false, &core.Error{Code: core.NotFound}
+	}
+	present, want := exists && row.DeletedAt == nil, found && old.DeletedAt == nil
+	if !present && !want {
+		return false, nil
+	}
+	if field != "" && (!present || !want && key.Kind != "day") {
+		return false, core.Invalid("field")
+	}
+	if key.Kind == "transfer" && (row.Data.String("status") == "confirmed" || old.Data.String("status") == "confirmed") {
+		return false, &core.Error{Code: core.HumanOnly}
+	}
+	if key.Kind == "journal" && (present && row.Data.String("member_id") != ed.Actor.MemberID || want && old.Data.String("member_id") != ed.Actor.MemberID) {
+		return false, &core.Error{Code: core.Forbidden}
+	}
+	purged := false
+	if !exists {
+		row, exists = ed.previousDeletion(key)
+		if !exists {
+			return false, &core.Error{Code: core.NotFound}
+		}
+		purged = true
+	}
+	next := row
+	action := "update"
+	switch {
+	case !want && key.Kind == "day":
+		next.Data = core.Data{"title": nil, "photo_id": nil, "city": nil}
+		if field != "" {
+			if _, ok := next.Data[field]; !ok {
+				return false, core.Invalid("field")
+			}
+			next.Data = maps.Clone(row.Data)
+			next.Data[field] = nil
+		}
+	case !want:
+		action = "delete"
+		next.DeletedAt = &ed.Now
+	case field != "":
+		value, known := old.Data[field]
+		if !known {
+			return false, core.Invalid("field")
+		}
+		next.Data = maps.Clone(row.Data)
+		next.Data[field] = value
+	default:
+		next.Data = maps.Clone(old.Data)
+		delete(next.Data, "_restored_from")
+		if trash := row.Data.String("_restored_from"); trash != "" {
+			next.Data["_restored_from"] = trash
+		}
+		if !present {
+			action = "create"
+			next.DeletedAt = nil
+		}
+	}
+	if action == "update" {
+		if reflect.DeepEqual(row.Data, next.Data) {
+			return false, nil
+		}
+		if key.Kind == "item" && (row.Data.String("date") != next.Data.String("date") || row.Data.String("sort") != next.Data.String("sort")) {
+			action = "move"
+		}
+	}
+	if ed.retracted == nil {
+		ed.retracted = make(map[core.Key]bool)
+	}
+	ed.fromSnapshot = true
+	_, err = ed.historical(&row, next, action)
+	ed.fromSnapshot = false
+	if err != nil {
+		return false, err
+	}
+	if purged {
+		ed.recreate(row)
+	}
+	ed.retracted[key] = next.DeletedAt != nil
+	return true, nil
+}
+
+func (ed *Editor) recreate(deletion core.Record) {
+	if ed.delta.Recreate == nil {
+		ed.delta.Recreate = make(map[core.Key]int64)
+	}
+	ed.delta.Recreate[deletion.Key] = deletion.Version + 1
+}
+
+// An old manual version can outlive trash. Preserve the previous version
+// sequence so an ancient If-Match cannot edit a restored row.
+func (ed *Editor) previousDeletion(key core.Key) (core.Record, bool) {
+	var last core.Record
+	for _, g := range ed.image.Groups {
+		for _, op := range g.Ops {
+			if r := op.After; r.Key == key && r.Version > last.Version {
+				last = r
+			}
+		}
+	}
+	return last, last.Version > 0 && last.DeletedAt != nil && ed.visible(last)
+}

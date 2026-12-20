@@ -56,18 +56,24 @@ func (b *batch) execute(ctx context.Context, tx pgx.Tx) error {
 }
 
 func save(ctx context.Context, tx pgx.Tx, s state.Scope, d *state.Delta) error {
+	if err := checkGrant(ctx, tx, s, d); err != nil {
+		return err
+	}
 	var w writes
 	for _, r := range d.Records {
 		if r.BookID != s.BookID {
 			return diagnostic.At("storage", "validate entity", errors.New("wrong book"))
 		}
-		w.record(r)
+		w.record(r, d.Recreate[r.Key] == r.Version)
 	}
 	for _, g := range d.Groups {
 		if g.BookID != s.BookID {
 			return diagnostic.At("storage", "validate change set", errors.New("wrong book"))
 		}
 		w.group(g)
+	}
+	if err := w.snapshots(s.BookID, d); err != nil {
+		return diagnostic.At("storage", "validate snapshot", err)
 	}
 	for _, op := range d.Ops {
 		if op.After.BookID != s.BookID || op.Before != nil && op.Before.BookID != s.BookID {
@@ -97,8 +103,8 @@ func save(ctx context.Context, tx pgx.Tx, s state.Scope, d *state.Delta) error {
 	return w.flush(ctx, tx)
 }
 
-func (w *writes) record(r core.Record) {
-	if r.Version == 1 {
+func (w *writes) record(r core.Record, recreate bool) {
+	if r.Version == 1 || recreate {
 		w.add("insert entity", `INSERT INTO tp_entities
 			(book_id, kind, entity_key, version, data, created_at, updated_at, updated_by_member_id, private_to, deleted_at)
 			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, nullif($9, '')::uuid, $10)`,
@@ -113,15 +119,15 @@ func (w *writes) record(r core.Record) {
 
 func (w *writes) group(g *state.Group) {
 	w.add("save change set", `INSERT INTO tp_change_sets AS old
-		(id, book_id, user_id, member_id, via, ai_connection_id, client_name, summary, status, created_at, updated_at, pending)
-		VALUES ($1, $2, $3, $4, $5, nullif($6, '')::uuid, nullif($7, ''), $8, $9, $10, $11, $12)
+		(id, book_id, user_id, member_id, via, ai_connection_id, client_name, summary, status, created_at, updated_at, pending, closed)
+		VALUES ($1, $2, $3, $4, $5, nullif($6, '')::uuid, nullif($7, ''), $8, $9, $10, $11, $12, $13)
 		ON CONFLICT (id) DO UPDATE SET summary = excluded.summary, status = excluded.status,
-		updated_at = excluded.updated_at, pending = excluded.pending
+		updated_at = excluded.updated_at, pending = excluded.pending, closed = excluded.closed
 		WHERE old.book_id = excluded.book_id AND old.user_id = excluded.user_id
 		AND old.member_id = excluded.member_id AND old.via = excluded.via
 		AND old.ai_connection_id IS NOT DISTINCT FROM excluded.ai_connection_id`,
 		g.ID, g.BookID, g.UserID, g.MemberID, g.Via, g.ConnectionID, g.ClientName, g.Summary,
-		g.Status, g.CreatedAt, g.UpdatedAt, g.Pending)
+		g.Status, g.CreatedAt, g.UpdatedAt, g.Pending, g.Closed)
 }
 
 func (w *writes) operation(op state.Operation) {

@@ -34,6 +34,14 @@ func wantSQLState(t *testing.T, err error, code string) {
 	}
 }
 
+func wantConstraint(t *testing.T, err error, code, name string) {
+	t.Helper()
+	wantSQLState(t, err, code)
+	if pg, ok := errors.AsType[*pgconn.PgError](err); !ok || pg.ConstraintName != name {
+		t.Fatalf("expected constraint %s", name)
+	}
+}
+
 func wantMissing(t *testing.T, err error) {
 	t.Helper()
 	if e, ok := errors.AsType[*core.Error](err); !ok || e.Code != core.NotFound || e.Current != nil {

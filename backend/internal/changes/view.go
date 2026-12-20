@@ -24,6 +24,18 @@ func (v *View) visible(r core.Record) bool {
 	return r.BookID == v.BookID && (r.PrivateTo == "" || r.PrivateTo == v.Actor.UserID)
 }
 
+// LiveKeys returns only the keys that Get can read, in unspecified order.
+// Compare revisions first to avoid decoding unchanged snapshot data.
+func (v *View) LiveKeys() []core.Key {
+	out := make([]core.Key, 0, len(v.image.Records))
+	for key, r := range v.image.Records {
+		if r.DeletedAt == nil && v.visible(r) {
+			out = append(out, key)
+		}
+	}
+	return out
+}
+
 // List orders by key for deterministic selection. Resources apply their
 // own business ordering, such as the order of joining a book.
 func (v *View) List(kind string) []core.Record {
@@ -76,6 +88,9 @@ func (e *Engine) view(actor core.Actor, scope state.Scope, policy Policy, img *s
 	access := core.Access{BookID: v.BookID, Write: scope.Write, HumanOnly: policy.HumanOnly, Archived: book.Data.Bool("archived"), UndoArchive: policy.Unarchive, Deleted: book.DeletedAt != nil, AllowDeleted: policy.AllowDeleted, Create: policy.CreateBook || policy.Join}
 	if policy.CreateBook && exists {
 		return nil, core.Rule("already_exists")
+	}
+	if !exists && scope.OpeningID != "" {
+		return v.openingView(scope.OpeningID)
 	}
 	if !policy.CreateBook && (!exists || !v.visible(book) || book.DeletedAt != nil && !v.Now.Before(book.DeletedAt.Add(7*24*time.Hour))) {
 		return nil, &core.Error{Code: core.NotFound}

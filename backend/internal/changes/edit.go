@@ -24,9 +24,27 @@ func (ed *Editor) Check(kind, id string, expected *int64) (core.Record, error) {
 		return core.Record{}, core.Invalid("If-Match")
 	}
 	if r.Version != *expected {
-		return core.Record{}, &core.Error{Code: core.VersionConflict, Current: ed.Render(r)}
+		return core.Record{}, ed.Conflict(r)
 	}
 	return r, nil
+}
+
+// Committed projects conflicts against the book as the caller will see
+// it after rollback, including links, day counts and other derived values.
+func (ed *Editor) Committed() *View {
+	v := *ed.View
+	v.image = ed.previous
+	return &v
+}
+
+// Conflict never returns a record created inside a failed batch.
+func (ed *Editor) Conflict(row core.Record) error {
+	v := ed.Committed()
+	current, ok := v.Get(row.Kind, row.ID)
+	if !ok {
+		return &core.Error{Code: core.NotFound}
+	}
+	return &core.Error{Code: core.VersionConflict, Current: v.Render(current)}
 }
 
 // Create allocates an ID if the handler has not already reserved one.

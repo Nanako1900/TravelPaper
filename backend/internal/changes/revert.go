@@ -19,6 +19,11 @@ func revert(ed *Editor, c Command) (Result, error) {
 	default:
 		return Result{}, core.Rule("not_applied")
 	}
+	if c.Name == "undoChange" &&
+		(ed.Actor.Via != core.MCP || original.Via != core.MCP || original.ConnectionID != ed.Actor.AIConnectionID ||
+			original.MemberID != ed.Actor.MemberID || original.UserID != ed.Actor.UserID) {
+		return Result{}, &core.Error{Code: core.Forbidden}
+	}
 	ops, err := ed.selectOps(original, c.Input)
 	if err != nil {
 		return Result{}, err
@@ -67,15 +72,7 @@ func revert(ed *Editor, c Command) (Result, error) {
 		if err = ed.refreshLinks(); err != nil {
 			return Result{}, err
 		}
-		original.UpdatedAt = ed.Now
-		original.Status = "reverted"
-		for _, op := range original.Ops {
-			if ed.image.Reversed[op.ID] == "" {
-				original.Status = "partially_reverted"
-				break
-			}
-		}
-		ed.delta.Groups = append(ed.delta.Groups, original)
+		ed.markReversed(original)
 		ed.image.Groups[ed.group.ID] = ed.group
 		body["change_set"], err = ed.Change(ed.group.ID)
 		if err != nil {
@@ -83,6 +80,20 @@ func revert(ed *Editor, c Command) (Result, error) {
 		}
 	}
 	return Result{Body: body}, nil
+}
+
+func (ed *Editor) markReversed(original *state.Group) {
+	original.UpdatedAt = ed.Now
+	original.Status = "reverted"
+	for _, op := range original.Ops {
+		if ed.image.Reversed[op.ID] == "" {
+			original.Status = "partially_reverted"
+			break
+		}
+	}
+	if !slices.Contains(ed.delta.Groups, original) {
+		ed.delta.Groups = append(ed.delta.Groups, original)
+	}
 }
 
 func outcome(id string, reverted bool) core.Data {
@@ -130,6 +141,9 @@ func (ed *Editor) selectOps(g *state.Group, input core.Data) ([]state.Operation,
 
 func (ed *Editor) invert(op state.Operation, versions map[core.Key]int64) (bool, error) {
 	key := op.After.Key
+	if key.Kind == "snapshot" {
+		return ed.toggleMarker(op.After, op.ID, core.NewID())
+	}
 	current, exists := ed.image.Records[key]
 	if !exists || !ed.visible(current) {
 		return false, nil

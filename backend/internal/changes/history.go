@@ -125,12 +125,14 @@ func (ed *Editor) historical(current *core.Record, next core.Record, action stri
 	var trashID string
 	if current != nil && current.DeletedAt != nil && journal.TrashKind(current.Kind) {
 		t, valid := ed.trashFor(*current)
-		if !valid {
+		if !valid && !ed.fromSnapshot {
 			return core.Record{}, &core.Error{Code: core.NotFound}
 		}
-		trashID = t.ID
-		next.Data = core.Clone(next.Data)
-		next.Data["_restored_from"] = trashID
+		if valid {
+			trashID = t.ID
+			next.Data = core.Clone(next.Data)
+			next.Data["_restored_from"] = trashID
+		}
 	}
 	if guard != nil {
 		if err := guard(ed.View, core.Clone(current), core.Clone(next)); err != nil {

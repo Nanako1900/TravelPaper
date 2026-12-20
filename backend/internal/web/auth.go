@@ -43,6 +43,9 @@ func (a API) login(r *http.Request) (server.Result, error) {
 	if a.Development || a.Login.Store == nil {
 		return server.Result{}, &core.Error{Code: core.NotFound}
 	}
+	if len(r.Header.Values("Authorization")) != 0 {
+		return server.Result{}, &core.Error{Code: core.HumanOnly}
+	}
 	q, err := url.ParseQuery(r.URL.RawQuery)
 	if err != nil || q.Has("return_to") && (q.Get("return_to") == "" || len(q["return_to"]) != 1) {
 		return server.Result{}, core.Invalid("return_to")
@@ -57,6 +60,9 @@ func (a API) login(r *http.Request) (server.Result, error) {
 func (a API) callback(r *http.Request) (server.Result, error) {
 	if a.Development || a.Login.Store == nil {
 		return server.Result{}, &core.Error{Code: core.NotFound}
+	}
+	if len(r.Header.Values("Authorization")) != 0 {
+		return server.Result{}, &core.Error{Code: core.HumanOnly}
 	}
 	q, err := url.ParseQuery(r.URL.RawQuery)
 	if err != nil {
@@ -74,6 +80,9 @@ func (a API) callback(r *http.Request) (server.Result, error) {
 }
 
 func sessionRequest(r *http.Request) (string, error) {
+	if len(r.Header.Values("Authorization")) != 0 {
+		return "", &core.Error{Code: core.HumanOnly}
+	}
 	keys := r.Header.Values("Idempotency-Key")
 	if len(keys) > 1 || len(keys) == 1 && !keyPattern.MatchString(keys[0]) {
 		return "", core.Invalid("Idempotency-Key")

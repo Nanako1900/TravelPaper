@@ -23,6 +23,13 @@ func (a API) attention(r *http.Request) (server.Result, error) {
 		return server.Result{}, &core.Error{Code: core.HumanOnly}
 	}
 	var rows []core.Data
+	openings, err := a.Engine.Openings(r.Context(), p.Actor)
+	if err != nil {
+		return server.Result{}, err
+	}
+	for group, book := range openings {
+		rows = append(rows, alert(&changes.View{BookID: book}, "held_change_set", "change_set", group, nil, nil, nil))
+	}
 	err = a.Engine.Books(r.Context(), p.Actor, true, func(v *changes.View) error {
 		b := v.Book()
 		if b.DeletedAt != nil {
@@ -71,6 +78,13 @@ func attentionFor(v *changes.View) ([]core.Data, error) {
 	}
 	if b.Data.Bool("archived") {
 		return rows, nil
+	}
+	final, restored, by := v.RecentHistory()
+	if final.ID != "" {
+		rows = append(rows, alert(v, "final_set", "snapshot", final.ID, final.Name, nil, final.MemberID))
+	}
+	if restored != "" {
+		rows = append(rows, alert(v, "restored", "change_set", restored, nil, nil, by))
 	}
 	rows = append(rows, ledgerAttention(v)...)
 	bookings := v.List("booking")

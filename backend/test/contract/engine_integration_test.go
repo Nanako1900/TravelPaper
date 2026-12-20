@@ -207,9 +207,10 @@ func TestPostgresSessionAndCrossBookScope(t *testing.T) {
 
 func TestPostgresInternalFailureRollbackAndDiagnostics(t *testing.T) {
 	s := postgresEngine(t)
-	for _, tc := range []struct{ sql, step string }{
-		{"ALTER TABLE tp_operations RENAME TO tp_test_operations", "append operation"},
-		{"ALTER TABLE tp_sessions RENAME TO tp_test_sessions", "resolve account"},
+	for _, tc := range []struct{ sql, step, state, message string }{
+		{"ALTER TABLE tp_operations RENAME COLUMN before_version TO test_missing", "append operation", "42703", "undefined column"},
+		{"ALTER TABLE tp_operations RENAME TO tp_test_operations", "load snapshots", "42P01", "undefined table"},
+		{"ALTER TABLE tp_sessions RENAME TO tp_test_sessions", "resolve account", "42P01", "undefined table"},
 	} {
 		s.logs.Reset()
 		_, err := s.pool.Exec(t.Context(), tc.sql)
@@ -227,7 +228,7 @@ func TestPostgresInternalFailureRollbackAndDiagnostics(t *testing.T) {
 			if err = json.Unmarshal([]byte(line), &event); err != nil {
 				t.Fatal(err)
 			}
-			if event["sqlstate"] == "42P01" && event["request_id"] == w.Header().Get("X-Request-ID") && strings.Contains(line, tc.step) && event["db_message"] == "undefined table" {
+			if event["sqlstate"] == tc.state && event["request_id"] == w.Header().Get("X-Request-ID") && strings.Contains(line, tc.step) && event["db_message"] == tc.message {
 				found = true
 				t.Log(line)
 			}

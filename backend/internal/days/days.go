@@ -9,6 +9,7 @@ import (
 	"github.com/Nanako1900/TravelPaper/backend/internal/core"
 	"github.com/Nanako1900/TravelPaper/backend/internal/diagnostic"
 	"github.com/Nanako1900/TravelPaper/backend/internal/fields"
+	"github.com/Nanako1900/TravelPaper/backend/internal/history"
 	"github.com/Nanako1900/TravelPaper/backend/internal/schedule"
 )
 
@@ -16,7 +17,9 @@ import (
 func Register(e *changes.Engine) {
 	e.Register("patchDay", changes.Policy{}, patch)
 	e.Guard("day", guard)
-	e.Project("day", func(v *changes.View, r core.Record) core.Data { return summary(v, r.ID, v.List("item")) })
+	e.Project("day", func(v *changes.View, r core.Record) core.Data {
+		return summary(v, r.ID, v.List("item"), history.Drift(v, r.ID))
+	})
 }
 
 // List includes days on which nobody has saved any content.
@@ -28,9 +31,11 @@ func List(v *changes.View) ([]core.Data, error) {
 		return nil, diagnostic.At("days", "read calendar span", fs.ErrInvalid)
 	}
 	items := v.List("item")
+	drift := history.Drifts(v)
 	var rows []core.Data
 	for day := first; !day.After(last); day = day.AddDate(0, 0, 1) {
-		rows = append(rows, summary(v, day.Format(time.DateOnly), items))
+		date := day.Format(time.DateOnly)
+		rows = append(rows, summary(v, date, items, drift[date]))
 	}
 	return rows, nil
 }
@@ -40,10 +45,10 @@ func Summary(v *changes.View, date string) (core.Data, error) {
 	if !schedule.InBook(v, date) {
 		return nil, &core.Error{Code: core.NotFound}
 	}
-	return summary(v, date, v.List("item")), nil
+	return summary(v, date, v.List("item"), history.Drift(v, date)), nil
 }
 
-func summary(v *changes.View, date string, items []core.Record) core.Data {
+func summary(v *changes.View, date string, items []core.Record, drift int) core.Data {
 	day, edited := v.Get("day", date)
 	var by, stayID, stayTitle any
 	if edited {
@@ -61,7 +66,7 @@ func summary(v *changes.View, date string, items []core.Record) core.Data {
 	return core.Data{
 		"date": date, "version": int(day.Version), "updated_by_member_id": by,
 		"city": day.Data["city"], "title": day.Data["title"], "photo_id": day.Data["photo_id"],
-		"stay_item_id": stayID, "stay_title": stayTitle, "drift": 0, "item_count": count,
+		"stay_item_id": stayID, "stay_title": stayTitle, "drift": drift, "item_count": count,
 	}
 }
 
@@ -97,7 +102,8 @@ func patch(ed *changes.Editor, c changes.Command) (changes.Result, error) {
 		return changes.Result{}, core.Invalid("If-Match")
 	}
 	if *c.Version != day.Version {
-		return changes.Result{}, &core.Error{Code: core.VersionConflict, Current: summary(ed.View, c.Target, ed.List("item"))}
+		v := ed.Committed()
+		return changes.Result{}, &core.Error{Code: core.VersionConflict, Current: summary(v, c.Target, v.List("item"), history.Drift(v, c.Target))}
 	}
 	if !validFields(c.Input) {
 		return changes.Result{}, core.Invalid("body")
