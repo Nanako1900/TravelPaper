@@ -4,9 +4,37 @@ package contract_test
 
 import (
 	"net/http/httptest"
+	"reflect"
 	"sync"
 	"testing"
 )
+
+// A former member can withdraw this payment, but cannot read the book.
+// Assert the complete response, including nested fields and nullable text.
+func wantOnlyWithdrawal(t *testing.T, mark, inverse reply, originalOp object) {
+	t.Helper()
+	group := obj(t, inverse.body["change_set"])
+	op := rowsOf(t, group, "ops", 1)[0]
+	fields := []any{}
+	for _, key := range []string{"amount", "from_member_id", "status", "to_member_id"} {
+		fields = append(fields, object{"name": key, "before": mark.body[key], "after": nil})
+	}
+	want := object{
+		"results": []any{object{"op_id": originalOp["id"], "outcome": "reverted", "reason": nil}},
+		"change_set": object{
+			"id": inverse.header.Get("X-Change-Set"), "book_id": mark.body["book_id"],
+			"created_at": textField(t, group, "created_at"), "status": "applied", "summary": nil, "pre_snapshot_id": nil,
+			"actor":    object{"member_id": mark.body["from_member_id"], "via": "web", "ai_connection_id": nil, "client_name": nil},
+			"op_count": float64(1), "ops": []any{object{
+				"id": textField(t, op, "id"), "entity": "transfer", "entity_id": mark.body["id"],
+				"action": "delete", "title": nil, "reverted": false, "fields": fields,
+			}},
+		},
+	}
+	if !reflect.DeepEqual(inverse.body, want) {
+		t.Fatal("departed payer response must contain only this transfer deletion and its change metadata")
+	}
+}
 
 func TestDepartedPayerWithdrawsOnlyOwnPendingMark(t *testing.T) {
 	v := visit(t)
@@ -56,7 +84,7 @@ func TestDepartedPayerWithdrawsOnlyOwnPendingMark(t *testing.T) {
 	canceled := v.call(t, v.peer, "cancelTransfer", transfer(direct), "", 204, "If-Match", `"1"`)
 	check(direct, canceled)
 	inverse := v.call(t, v.peer, "revertChangeSet", group(revert), "", 200, "Idempotency-Key", "withdraw")
-	wantFields(t, rowsOf(t, inverse.body, "results", 1)[0], object{"outcome": "reverted", "reason": nil})
+	wantOnlyWithdrawal(t, revert, inverse, op)
 	check(revert, inverse)
 	denied("revertChangeSet", group(revert), "Idempotency-Key", "withdraw")
 	// DELETE selects just one transfer even if the creation group was larger.

@@ -59,15 +59,34 @@ func cleanName(name string) string {
 	}) >= 0 {
 		return ""
 	}
+	if !strings.ContainsFunc(name, func(r rune) bool {
+		return !unicode.IsSpace(r) && !unicode.In(r, unicode.Cf, unicode.Variation_Selector, unicode.Other_Default_Ignorable_Code_Point)
+	}) {
+		return ""
+	}
 	return strings.TrimSpace(name)
+}
+
+// Only compare these keys. Keep the display spelling, including emoji joiners.
+func nameKey(name string) string {
+	return strings.TrimSpace(strings.Map(func(r rune) rune {
+		switch r {
+		case '\u200c', '\u2060', '\ufeff', '\u034f':
+			return -1
+		}
+		if r >= '\U000e0000' && r <= '\U000e007f' {
+			return -1
+		}
+		return r
+	}, name))
 }
 
 // Available checks active names in this book, including unclaimed ones.
 // Pass an empty exceptID when adding a member.
 func Available(v *changes.View, name, exceptID string) bool {
-	name = strings.TrimSpace(name)
+	key := nameKey(name)
 	for _, r := range v.List("member") {
-		if r.ID != exceptID && r.Data.String("status") == "active" && strings.TrimSpace(r.Data.String("name")) == name {
+		if r.ID != exceptID && r.Data.String("status") == "active" && nameKey(r.Data.String("name")) == key {
 			return false
 		}
 	}

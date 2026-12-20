@@ -30,7 +30,7 @@ var toolFields = map[string]hints{
 		"local_currency":  "Default spending currency at the destination. Use a three-letter uppercase ISO 4217 code such as JPY.",
 		"settle_currency": "Currency for shared balances, exchange rates and transfers. Use a three-letter uppercase ISO 4217 code such as CNY.",
 		"member_names":    "Up to 11 unique names for unclaimed companions besides the creator. Omit or send [] to start alone. No invitations are sent.",
-		"member_names[]":  "One companion's display name, 1–20 characters. Names must remain distinct after trimming surrounding spaces.",
+		"member_names[]":  "One visible name, 1–20 characters after trimming spaces. Distinct in this book even after removing invisible separators. Emoji sequences are welcome.",
 	},
 	"get_day": {
 		"date": "Local trip date in YYYY-MM-DD format, within the book's inclusive start and end dates.",

@@ -14,6 +14,11 @@ func TestAddSelfValidatesTheFullDisplayNameBeforeTruncatingAndDisambiguating(t *
 		label, display, reserved, want string
 	}{
 		{"empty", " \u3000 ", "", "同行人"},
+		{"invisible", "\u3164\ufe0f", "", "同行人"},
+		{"invisible prefix", strings.Repeat("\u3164", 20) + "小禾", "同行人", "同行人·2"},
+		{"invisible after shortening", strings.Repeat("\u3164", 18) + "小禾", strings.Repeat("\u3164", 18) + "小禾", "同行人·2"},
+		{"reserved spelling", "团团", "团\u200c团", "团团·2"},
+		{"profile spelling", "团\u034f团", "团团", "团\u034f团·2"},
 		{"invalid encoding", "小\xff禾", "", "同行人"},
 		{"line break", "小禾\n", "同行人", "同行人·2"},
 		{"zero width", "团\u200b团", "", "同行人"},

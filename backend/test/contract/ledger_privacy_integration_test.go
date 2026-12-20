@@ -86,6 +86,23 @@ func TestLedgerCSVPreservesExactDecimalsAndSavedNameOrder(t *testing.T) {
 	t.Log("CSV preserved CNY 90071992547409.90, KWD 0.007 and effective CNY -0.01, both name columns follow saved order with formula protection")
 }
 
+func TestLedgerCSVEscapesMemberSeparatorsAndBackslashesInBothColumns(t *testing.T) {
+	s, a, book, me := newItinerary(t)
+	b, peer := itineraryPeer(t, s, a, book)
+	// An embedded separator, a literal backslash next to a separator and
+	// a trailing backslash must all survive the outer CSV quoting.
+	s.call(t, a, "patchMember", book+"/"+me, `{"name":"=阿、树\\"}`, 200, "If-Match", `"1"`)
+	s.call(t, b, "patchMember", book+"/"+peer, `{"name":"+小\\、禾"}`, 200, "If-Match", `"1"`)
+	saved := s.call(t, a, "createExpense", book, ledgerInput(t, object{
+		"date": "2026-12-01", "amount": object{"amount": 200, "currency": "CNY"},
+		"payers": []object{{"member_id": peer, "amount": 100}, {"member_id": me, "amount": 100}},
+	}), 201)
+	wantExpenseCSV(t, s, b, book, []string{
+		textField(t, saved.body, "id"), "2026-12-01", "", "other", "2.00", "CNY", "", "", "2.00", "CNY", "equal", "",
+		`'+小\\\、禾、=阿\、树\\`, `'=阿\、树\\、+小\\\、禾`,
+	})
+}
+
 func wantExpenseQueryError(t *testing.T, s *site, viewer browser, ids, field string) {
 	t.Helper()
 	w := httptest.NewRecorder()

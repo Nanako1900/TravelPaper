@@ -268,8 +268,8 @@ func createBookInput() core.Data {
 	// clients without Unicode space classes still accept padded names.
 	const spaces = " \u00A0\u1680\u2000-\u200A\u202F\u205F\u3000"
 	name := core.Data{"type": "string", "pattern": "^[" + spaces + "]*[^" + spaces + "].{0,19}[" + spaces + "]*$",
-		"not":         core.Data{"pattern": "[\\x00-\\x1F\\x7F-\\x9F\u061C\u200B\u200E\u200F\u2028-\u202E\u2066-\u2069]"},
-		"description": "1–20 Unicode code points after trimming spaces. No controls, line or paragraph separators, U+200B or bidi controls. Emoji joiners and variation selectors are allowed."}
+		"not":         core.Data{"pattern": "[\\x00-\\x1F\\x7F-\\x9F\u061C\u200B\u200E\u200F\u2028-\u202E\u2066-\u2069]|^[\\p{Zs}\\p{Cf}\u034F\u115F\u1160\u17B4\u17B5\u180B-\u180F\u2065\u3164\uFE00-\uFE0F\uFFA0\uFFF0-\uFFF8\U000E0000-\U000E0FFF]+$"},
+		"description": "1–20 Unicode code points after trimming spaces. No controls, line or paragraph separators, U+200B or bidi controls. Include visible text or emoji. Emoji sequences may contain joiners and variation selectors."}
 	zone := core.Data{"type": "string", "maxLength": 64, "pattern": "^[A-Za-z][A-Za-z0-9_+.-]*(/[A-Za-z0-9_+.-]+)*$", "description": "IANA time zone."}
 	return object(core.Data{
 		"title": nonblank(80), "start_date": date, "end_date": date, "timezone": zone,

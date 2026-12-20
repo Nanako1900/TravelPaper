@@ -51,15 +51,61 @@ func TestLedgerRefundCannotExceedIncludedAmountOnCreateOrMerge(t *testing.T) {
 			before := s.call(t, a, "listChanges", id, "", 200).body
 			if tc.patch == "" {
 				tr["refunded"] = object{"amount": 201, "currency": "JPY"}
-				wantInvalid(t, s.call(t, a, "createExpense", id, ledgerInput(t, in), 400), "tax_refund")
+				wantRule(t, s.call(t, a, "createExpense", id, ledgerInput(t, in), 422), "tax_refund_exceeds_included")
 			} else {
-				wantInvalid(t, s.call(t, a, "patchExpense", path, tc.patch, 400, "If-Match", `"1"`), "tax_refund")
+				wantRule(t, s.call(t, a, "patchExpense", path, tc.patch, 422, "If-Match", `"1"`), "tax_refund_exceeds_included")
 			}
 			wantFields(t, s.call(t, a, "listChanges", id, "", 200).body, before)
 			wantFields(t, rowsOf(t, s.call(t, a, "listExpenses", id, "", 200).body, "items", 1)[0], saved.body)
 			edited := s.call(t, a, "patchExpense", path, `{"tax_refund":{"refunded":{"amount":199}}}`, 200, "If-Match", `"1"`)
 			wantMoney(t, obj(t, edited.body["tax_refund"]), "refunded", "JPY", 199)
-			t.Log("refund equal to tax_included accepted, overage returned 400 invalid_request (tax_refund) without a write")
+			t.Log("refund equal to tax_included accepted, overage returned 422 tax_refund_exceeds_included without a write")
+		})
+	}
+}
+
+func TestLedgerLegacyExcessRefundNeedsCorrectionOnWebAndMCP(t *testing.T) {
+	v := visit(t)
+	tr := ledgerRefund(v.member, 200)
+	tr["status"], tr["refunded"] = "refunded", object{"amount": 200, "currency": "JPY"}
+	input := object{"amount": object{"amount": 2200, "currency": "JPY"}, "tax_refund": tr}
+	const rule = "tax_refund_exceeds_included"
+	for _, tc := range []struct {
+		name, fix string
+	}{
+		{"correct", `{"description":"星原","tax_refund":{"refunded":{"amount":199}}}`},
+		{"clear", `{"description":"星原","tax_refund":null}`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			saved := v.call(t, v.owner, "createExpense", v.book, ledgerInput(t, input), 201)
+			id := textField(t, saved.body, "id")
+			path := v.book + "/" + id
+			// Recreate a receipt stored before the cap was enforced.
+			tag, err := v.pool.Exec(t.Context(), `UPDATE tp_expenses SET data=jsonb_set(data,'{tax_refund,refunded,amount}','201'::jsonb)
+				WHERE book_id=$1 AND entity_key=$2`, v.book, id)
+			if err != nil || tag.RowsAffected() != 1 {
+				t.Fatal("could not prepare a legacy receipt")
+			}
+			read := v.call(t, v.peer, "getExpense", path, "", 200).body
+			wantMoney(t, obj(t, read["tax_refund"]), "refunded", "JPY", 201)
+			before := v.call(t, v.owner, "listChanges", v.book, "", 200).body
+			wantRule(t, v.call(t, v.peer, "patchExpense", path, `{"description":"星原"}`, 422, "If-Match", `"1"`), rule)
+			for _, invalid := range []string{`{"tax_refund":{"refunded":{"currency":"CNY"}}}`, `{"tax_refund":{"refunded":{"amount":"201"}}}`} {
+				wantInvalid(t, v.call(t, v.owner, "patchExpense", path, invalid, 400, "If-Match", `"1"`), "tax_refund")
+			}
+			edit := object{"book_id": v.book, "expense_id": id, "version": 1, "description": "星原"}
+			wantRule(t, reply{body: v.tool(t, "update_expense", edit, "rule_violation")}, rule)
+			refund := object{"book_id": v.book, "expense_id": id, "version": 1, "tax_refund": object{"refunded": object{"amount": 202, "currency": "JPY"}}}
+			wantRule(t, reply{body: v.tool(t, "set_tax_refund", refund, "rule_violation")}, rule)
+			wantFields(t, v.call(t, v.owner, "listChanges", v.book, "", 200).body, before)
+			wantFields(t, v.call(t, v.owner, "getExpense", path, "", 200).body, read)
+			fixed := v.call(t, v.owner, "patchExpense", path, tc.fix, 200, "If-Match", `"1"`)
+			wantFields(t, fixed.body, object{"version": 2, "description": "星原"})
+			if tc.name == "clear" {
+				wantFields(t, fixed.body, object{"tax_refund": nil})
+			} else {
+				wantMoney(t, obj(t, fixed.body["tax_refund"]), "refunded", "JPY", 199)
+			}
 		})
 	}
 }

@@ -70,7 +70,7 @@ func checkWrite(v *changes.View, current *core.Record, d core.Data) error {
 	// Older receipts must remain readable so their amounts can be corrected.
 	if tr := core.Object(d["tax_refund"]); tr["refunded"] != nil &&
 		model.Money(tr["refunded"]).Amount > model.Money(tr["tax_included"]).Amount {
-		return core.Invalid("tax_refund")
+		return core.Rule("tax_refund_exceeds_included")
 	}
 	expense := model.Expense(d)
 	if personal(d) && !mine(v.Actor, current, d, expense) {
