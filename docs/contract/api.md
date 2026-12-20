@@ -1,7 +1,8 @@
 # 接口约定与清单
 
-> **状态**：v0.3（2026-12-20）。后端已经交付，`openapi.yaml`（0.6.0）是接口的唯一权威：请求和返回的完整结构、状态码、规则名都以它为准。本文只给人看，写约定和一张接口清单，帮读者快速找到接口；和 `openapi.yaml` 有出入时，以 `openapi.yaml` 为准，并改本文。
+> **状态**：v0.4（2026-12-20）。后端已经交付，`openapi.yaml`（0.7.0）是接口的唯一权威：请求和返回的完整结构、状态码、规则名都以它为准。本文只给人看，写约定和一张接口清单，帮读者快速找到接口；和 `openapi.yaml` 有出入时，以 `openapi.yaml` 为准，并改本文。
 > v0.3 按 `openapi.yaml` 改正了 v0.2 里和后端不一致的地方：分页的默认值、两人同意的规则和返回、路段的 `leg_id`、附件与配图的上传字段、快照、对比与恢复的结构、等确认改动的确认结果、CSV 的列。
+> v0.4 跟上 0.7.0：登录失败回首页带 `login_error`；提醒可按书筛选、待整理每本书一条带 `count`；未认领的名字直接移除；最后一个已认领的人退出时删书并可由这个人恢复；名字规则；转账的代标、代确认、代撤和离书付款人自撤；汇率并发首设返回 409；到账退税不超过含税价；CSV 新格式；快照可同时定稿；对比返回 `change_sets`；本人配图可省略原址和许可；只读的 AI 连接不能开书。
 > 字段说明见 [data-model.md](data-model.md)。
 
 ## 约定
@@ -41,7 +42,7 @@
 | 409 | `book_archived` | 书已归档，只读 |
 | 413 | `payload_too_large` | 请求体超过上限 |
 | 422 | `rule_violation` | 违反业务规则。`details.rule` 是规则名，取值是 `openapi.yaml` 里 `RuleName` 的封闭列表，前端按它做中文对照 |
-| 429 | `rate_limited` | |
+| 429 | `rate_limited` | 公开分享按来源限流，有效和无效的链接分开计数。OAuth 的授权和注册限流时按 OAuth 的格式返回 `temporarily_unavailable` |
 | 500 | `internal` | |
 | 503 | `unavailable` | 服务暂时不可用，例如数据库连不上 |
 
@@ -58,35 +59,35 @@ AI 的写入被转为等确认时，返回 202，正文是 `HeldResult`：`chang
 | 方法 | 路径 | 作用 |
 |---|---|---|
 | GET | `/auth/login` | 跳去 Nanako 登录。`return_to` 指定登录后回到哪，只接受站内路径 |
-| GET | `/auth/callback` | 登录回调 |
+| GET | `/auth/callback` | 登录回调。成功时建立会话跳回站内路径；用户在 Nanako 取消（`access_denied`）时回到 `/`；其他授权错误回到 `/?login_error=server_error`、`/?login_error=temporarily_unavailable` 或 `/?login_error=authorization_failed`（其余错误），不签发会话，不带上游的错误详情，前端按这三个代码显示中文（不认识的代码显示一句通用的）后把参数从地址里去掉。回调参数无效、`state` 校验失败或身份验证失败仍返回 401。Nanako 没给显示名时保留已有名字，新账号叫"同行人" |
 | POST | `/auth/logout` | 注销会话，返回 204 并清掉 cookie。之后 `GET /me` 返回 401 |
 | POST | `/auth/dev-login` | 仅开发模式。传名字，直接登录，返回 204 |
 | GET | `/me` | 账号资料、`csrf_token` |
-| GET | `/me/attention` | 和我有关的提醒，跨所有的书，分页。近的日期在前，没有日期的在后。每个我自己的待整理文件各有一条 `inbox_pending` |
+| GET | `/me/attention` | 和我有关的提醒，跨我还在的所有书，分页。近的日期在前，没有日期的在后。可以用 `book_id` 只看一本书（在排序和分页之前筛选；只能传一次，空、重复或格式不对返回 400；书不存在、已删除或我看不到返回 404）。未归档的书里，我的待整理每本书合成一条 `inbox_pending`，`count` 是件数，`target` 指向最新的一件；没有待整理时没有这一条 |
 
 ### 旅书（里程碑 1）
 
 | 方法 | 路径 | 作用 |
 |---|---|---|
-| GET | `/books` | 我的旅书，分页。删除后 7 天内的书也在里面，带 `deleted_at`，可以从这里恢复。自己已经退出或被移除的书不在里面 |
-| POST | `/books` | 开一本。可以用 `member_names`（字符串数组）同时带上同行人的名字。返回 201 和这本书 |
+| GET | `/books` | 我的旅书，分页。删除后 7 天内的书也在里面，带 `deleted_at`，可以从这里恢复。自己已经退出或被移除的书不在里面；例外是我作为最后一个已认领的人退出、因此被删除的书，7 天内我仍能在这里看到并恢复 |
+| POST | `/books` | 开一本。可以用 `member_names`（字符串数组，名字规则同 `NameInput`，去掉首尾空格后不能重复）同时带上同行人的名字。返回 201 和这本书 |
 | GET | `/books/{book_id}` | 这本书的概览：书、**有效的**同行人、每天的摘要、几个计数、定稿信息。已经退出或被移除的同行人只在 `GET /books/{book_id}/members` 里 |
 | PATCH | `/books/{book_id}` | 改书名、日期等。日期改到放不下已有内容时返回 422 `date_outside_book` |
 | POST | `/books/{book_id}/archive`、`/unarchive` | |
 | POST | `/books/{book_id}/deletion` | 发起删除，带 `If-Match`。书上出现 `pending_deletion`，其他同行人收到一条提醒。已认领的有效账号只有一个时直接删除（还没登录的名字没法同意，不算）。已经有一个申请时返回 422 `pending_request_exists`。返回这本书；直接删除时返回删除前的最后版本，**不带** `deleted_at`，前端按"返回里没有 `pending_deletion`"判断已经删了 |
 | POST | `/books/{book_id}/deletion/approve` | 发起人以外的有效同行人同意，带 `If-Match`。发起人自己调用返回 409 `needs_second_approval`；没有待同意的申请返回 422 `no_pending_request`。成功时书已删除，返回最后版本 |
-| DELETE | `/books/{book_id}/deletion` | 还没生效时是撤销申请，带 `If-Match`，**只有发起人**能撤销，别人返回 403 `forbidden`；已经删除的 7 天内是恢复，不带 `If-Match` |
+| DELETE | `/books/{book_id}/deletion` | 还没生效时是撤销申请，带 `If-Match`，**只有发起人**能撤销，别人返回 403 `forbidden`；已经删除的 7 天内是恢复，不带 `If-Match`。因最后一个已认领的人退出而删除的书，只有这个人能恢复，同时回到书里 |
 
 ### 同行人与邀请（里程碑 1）
 
 | 方法 | 路径 | 作用 |
 |---|---|---|
 | GET | `/books/{book_id}/members` | 按加入顺序的全部同行人，包括还没登录的名字和已经退出、被移除的记录。分页 |
-| POST | `/books/{book_id}/members` | 加一个名字。有效同行人（含还没登录的名字）最多 12 人（`member_limit`），名字不能重复（`member_name_taken`） |
-| PATCH | `/books/{book_id}/members/{member_id}` | 改名字。已认领的名字只能本人改 |
+| POST | `/books/{book_id}/members` | 加一个名字。有效同行人（含还没登录的名字）最多 12 人（`member_limit`），名字不能重复（`member_name_taken`）。名字规则见 `NameInput`：去掉首尾空格后 1–20 个码点；可以有表情（含变体选择符 U+FE0F、零宽连接符 U+200D）；不能有换行、制表、控制字符、零宽空格 U+200B、行或段落分隔符和双向控制符，放在首尾也不行，否则 400 |
+| PATCH | `/books/{book_id}/members/{member_id}` | 改名字，规则同上。已认领的名字只能本人改 |
 | POST | `/books/{book_id}/members/{member_id}/unclaim` | 解除认领，只能对自己 |
-| POST | `/books/{book_id}/members/me/leave` | 退出，带 `If-Match`（自己的版本）。有没结清的余额也不阻止，提醒由前端做。返回自己（`status: "left"`）。之后这本书对自己返回 404 |
-| POST | `/books/{book_id}/members/{member_id}/removal` | 发起移除，带 `If-Match`（这位同行人的版本）。这位同行人身上出现 `pending_removal`。对自己发起返回 403 `forbidden`；已经有一个申请返回 422 `pending_request_exists`。只数已认领的有效账号，被移除的人不算，剩下的不到 2 个时返回 409 `needs_second_approval`（所以书里只有一个账号时，还没登录的名字目前也移不掉）。返回这位同行人 |
+| POST | `/books/{book_id}/members/me/leave` | 退出，带 `If-Match`（自己的版本）。有没结清的余额也不阻止，提醒由前端做。返回自己（`status: "left"`）。之后这本书对自己返回 404，只有一个例外：自己标的、还没被确认的"已转"仍可撤销（见账本）。自己是最后一个已认领的人时（还有未认领的名字也一样），同一个改动组里删除这本书，7 天内自己可以从"我的旅书"恢复 |
+| POST | `/books/{book_id}/members/{member_id}/removal` | 带 `If-Match`（这位同行人的版本）。**未认领的名字**：任何在书的同行人直接移除，不需要别人同意、不限人数，返回这个名字（`status: "removed"`、`pending_removal: null`）；改动组可以撤回，历史安排和账都留着。**已认领的人**：发起移除，这位同行人身上出现 `pending_removal`；已经有一个申请返回 422 `pending_request_exists`；只数已认领的有效账号，被移除的人不算，剩下的不到 2 个时返回 409 `needs_second_approval`。对自己发起返回 403 `forbidden`。返回这位同行人 |
 | POST | `/books/{book_id}/members/{member_id}/removal/approve` | 发起人和被移除的人以外的有效同行人同意，带 `If-Match`。发起人或被移除的人调用返回 409 `needs_second_approval`；没有待同意的申请返回 422 `no_pending_request`。返回这位同行人（`status: "removed"`）。移除已认领的人时，同一组里关掉还开着的邀请链接 |
 | DELETE | `/books/{book_id}/members/{member_id}/removal` | 撤销移除的申请，带 `If-Match`。**只有发起人**能撤销，别人返回 403 `forbidden`。成功返回 204，没有正文 |
 | GET | `/books/{book_id}/invite` | 邀请链接的状态和地址 |
@@ -127,16 +128,16 @@ AI 的写入被转为等确认时，返回 202，正文是 `HeldResult`：`chang
 |---|---|---|
 | GET POST | `/books/{book_id}/expenses` | 列表新的在前，分页（默认 20，最多 100）。可以用 `date`、`category`、`member_id`（付了钱或者分摊到的人）、`item_id`、`tax_refund`（`any` 或某个状态）筛选。别人的个人花费不出现在列表里。新建时只有 `amount` 必填，其余的默认值：`date` 是目的地的今天，`payers` 是我，`split` 是所有人均分，`category` 是 `other` |
 | GET PATCH DELETE | `/books/{book_id}/expenses/{expense_id}` | 编辑时 `split` 没改就不用带；原来分摊里已经退出的人仍然合法 |
-| GET | `/books/{book_id}/balances` | `BalanceSummary`：每个人的余额、我的应收应付、下一笔建议谁付。换算不了的账不计入 |
-| GET | `/books/{book_id}/settlement` | `Settlement`：建议的转账，加已经标记的转账 |
-| POST | `/books/{book_id}/transfers` | 标为已转。请求体：`from_member_id`、`to_member_id`、`amount`（结算货币）。付款人本人标；付款的是还没登录的名字时，任何同行人都可以替这个名字标。收款的是还没登录的名字时，直接成为 `confirmed`。付款人或收款人已经退出时目前返回 404 |
-| POST | `/books/{book_id}/transfers/{transfer_id}/confirm` | 确认收到，带 `If-Match`。只能收款人本人在网页上做：别人调用返回 403 `forbidden`，AI 调用返回 403 `human_only`。已经确认过返回 422 `not_sent` |
-| DELETE | `/books/{book_id}/transfers/{transfer_id}` | 撤销一条还没被确认的"已转"，带 `If-Match`，成功返回 204。目前只有付款人本人能撤，别人返回 403 `forbidden`；已经确认的返回 422 `already_confirmed` |
-| GET | `/books/{book_id}/rates` | `RateTable` |
-| PUT | `/books/{book_id}/rates/{currency}` | 约定或修改一种货币的汇率。请求体：`rate`。新建时不带 `If-Match`，已经有的要带；没带（例如两个人同时第一次约定）目前返回 400，`details.fields` 含 `If-Match`。改了之后全书重算 |
+| GET | `/books/{book_id}/balances` | `BalanceSummary`：每个人的余额、我的应收应付、下一笔建议谁付。换算不了的账不计入。`settled` 见下 |
+| GET | `/books/{book_id}/settlement` | `Settlement`：建议的转账，加已经标记的转账。`settled` 为 `true` 要同时满足：有共同的账、每笔共同账的 `effective` 都不为 `null`、没有因为缺汇率而没计入的到账退税、每个人的净额为零、没有在途的转账。个人花费不影响 |
+| POST | `/books/{book_id}/transfers` | 标为已转。请求体：`from_member_id`、`to_member_id`、`amount`（结算货币）。付款人本人标；付款人还没登录、已经退出或被移除时，在书的同行人都可以代标。收款人还没登录、已经退出或被移除时，只能在网页上标，标了直接成为 `confirmed`（一步结清），AI 返回 403 `human_only`；其余先为 `sent` |
+| POST | `/books/{book_id}/transfers/{transfer_id}/confirm` | 确认收到，带 `If-Match`，只能在网页上做（AI 返回 403 `human_only`）。收款人本人确认；收款人已经退出、被移除或不再被认领时，在书的同行人都可以代为确认。别的人返回 403 `forbidden`。已经确认过返回 422 `not_sent` |
+| DELETE | `/books/{book_id}/transfers/{transfer_id}` | 撤销"已转"，带 `If-Match`，只能在网页上做，成功返回 204，经改动组。还没确认的：付款人本人或标记的人能撤；付款人已经退出或被移除时，在书的同行人都能撤。一步结清的（标记时直接 `confirmed`）：只有标记的人能撤。分两步确认的不能撤，纠错另记一笔反向转账。无权的在书同行人返回 403 `forbidden`；已经确认的返回 422 `already_confirmed`。**主动退出的付款人**仍可撤销自己标的、还在途的那笔（按编号和当前版本；或者不传 `op_ids` 撤回只含这条标记的原改动组），不能借此读书或做别的；不满足条件时（版本过时、已确认、已撤销后重试、被移除、书已归档或删除）一律 404。已知现象：撤销成功后用同一个 `Idempotency-Key` 重试整组撤回也返回 404，前端当作"已经处理过了" |
+| GET | `/books/{book_id}/rates` | `RateTable`。`missing` 也列出到账或在途退税用到、还没约定汇率的币种 |
+| PUT | `/books/{book_id}/rates/{currency}` | 约定或修改一种货币的汇率。请求体：`rate`。新建时不带 `If-Match`，已经有的要带；已经有却没带（例如两个人同时第一次约定，后到的那个）或者版本过时，都返回 409 `version_conflict`，`details.current` 是现在的汇率；`If-Match` 格式不对返回 400。改了之后全书重算，实际扣款仍优先 |
 | GET | `/books/{book_id}/budget` | `Budget`：预算和实际，按天、按类别、按人 |
-| GET | `/books/{book_id}/tax-refunds` | `TaxRefundOverview`：退税清单，按护照分组，三个合计。推进一笔的状态用 `PATCH` 那笔账的 `tax_refund` |
-| GET | `/books/{book_id}/expenses.csv` | 导出明细，靠会话 cookie。`text/csv`，UTF-8，`Content-Disposition: attachment; filename="expenses.csv"`。共同的账和我自己的个人花费。列：`id`、`date`、`description`、`category`、`amount`、`currency`、`charged_amount`、`charged_currency`、`effective_amount`、`settle_currency`、`split_mode`、`tax_refund_status`；金额是最小货币单位的整数，没填的扣款和换算不了的实际花费为空；可能被表格当成公式的说明前面加一个单引号 |
+| GET | `/books/{book_id}/tax-refunds` | `TaxRefundOverview`：退税清单，按护照分组，三个合计。推进一笔的状态用 `PATCH` 那笔账的 `tax_refund`；标为已到账时 `refunded` 不能超过 `tax_included`，否则返回 400 `invalid_request`（字段 `tax_refund`），新建和合并修改都一样 |
+| GET | `/books/{book_id}/expenses.csv` | 导出明细，靠会话 cookie。`text/csv`，UTF-8 带 BOM，`Content-Disposition: attachment; filename="expenses.csv"`。共同的账和我自己的个人花费。列：`id`、`date`、`description`、`category`、`amount`、`currency`、`charged_amount`、`charged_currency`、`effective_amount`、`settle_currency`、`split_mode`、`tax_refund_status`、`payers`、`participants`；金额按各自币种的小数位输出（例如 `660.00`、`13200`），没填的扣款和换算不了的实际花费为空；`payers`、`participants` 是付款人和分摊人在书里的名字，按保存的顺序用顿号连接；可能被表格当成公式的说明和名字前面加一个单引号 |
 
 ### AI 连接与历史（里程碑 3）
 
@@ -145,12 +146,12 @@ AI 的写入被转为等确认时，返回 202，正文是 `HeldResult`：`chang
 | 方法 | 路径 | 作用 |
 |---|---|---|
 | GET | `/me/ai-connections` | 我自己的 `AIConnection` 列表，分页。只能本人 |
-| PATCH | `/me/ai-connections/{connection_id}` | 改范围和开关，带 `If-Match`。请求体是下面任意几项：`book_ids`（只能是我在的书，否则 400）、`access`、`can_create_books`、`hold_changes`。返回改好的 `AIConnection`。只能本人 |
+| PATCH | `/me/ai-connections/{connection_id}` | 改范围和开关，带 `If-Match`。请求体是下面任意几项：`book_ids`（只能是我在的书，否则 400）、`access`、`can_create_books`、`hold_changes`。只有能写的连接能开书：合并后 `access` 为 `read` 而 `can_create_books` 为 `true` 时返回 400（字段 `can_create_books`），降为只读要同时传 `"can_create_books": false`。返回改好的 `AIConnection`。只能本人 |
 | DELETE | `/me/ai-connections/{connection_id}` | 断开，带 `If-Match`。立刻生效，发出的令牌马上失效，不能撤回。返回 204。之前的改动组不受影响。只能本人 |
 | GET | `/books/{book_id}/snapshots` | 各版，新的在前，`SnapshotList`，分页 |
-| POST | `/books/{book_id}/snapshots` | 存一版。请求体只有 `name`（必填）。返回 201 和这一版（`kind` 为 `manual`）。要设为定稿，存好之后再调 `set-final` |
+| POST | `/books/{book_id}/snapshots` | 存一版。请求体：`name`（必填）、`final`（布尔，默认 `false`）。返回 201 和这一版（`kind` 为 `manual`），带 `X-Change-Set`。`final: true` 只能本人在网页上传（AI 返回 403 `human_only`）：直接存为当前定稿（`kind` 为 `final`），一个改动组完成，不另存手动版；撤回这个改动组恢复上一版定稿 |
 | POST | `/books/{book_id}/snapshots/{snapshot_id}/set-final` | 设为定稿：复制所选的那一版，新建一版 `kind` 为 `final` 的当前定稿，原来那版和旧定稿都保留。请求体可带 `name`；不带时沿用原名，原来那版没有名字（自动存的）时必须带，否则 400。返回 201 和新的定稿。只能本人 |
-| GET | `/books/{book_id}/compare` | `Compare`。参数：`from`（快照标识）、`to`（快照标识或 `now`）、`via_ai_only`。返回 `from`、`to`、`summary`、`sections`；每节是 `key`（日期，或 `bookings` `ledger` `pages`）、`label`、`entries`（`CompareEntry` 的数组） |
+| GET | `/books/{book_id}/compare` | `Compare`。参数：`from`（快照标识）、`to`（快照标识或 `now`）、`via_ai_only`。返回 `from`、`to`、`summary`、`sections`、`change_sets`；每节是 `key`（日期，或 `bookings` `ledger` `pages`）、`label`、`entries`（`CompareEntry` 的数组）。`change_sets` 是返回的条目引用到、我看得到的改动组（`CompareChangeSet`），按条目第一次引用的顺序去重，没有时为 `[]` |
 | POST | `/books/{book_id}/snapshots/{snapshot_id}/restore` | 整版恢复。请求体：`scopes`（`itinerary` `bookings` `ledger` `pages`，不写时是除账本外的三项）。先自动存一版 `auto_restore`，再改回去，作为一个改动组，已结清的账跳过。返回 `RestoreResult`。只能本人 |
 | POST | `/books/{book_id}/compare/restore` | 三种请求体选一种：恢复一处 `{from, entity, entity_id, field?}`；恢复某一天自己的字段 `{from, entity: "day", date, field?}`；按改动组恢复 `{change_set_id}`。前两种必须带 `If-Match`（这条内容现在的版本，即 `CompareEntry.version`，现在不存在时为 `"0"`），过时返回 409；按改动组恢复时逐条核对版本，跳过之后被改过的。已结清的账始终跳过。返回 `RestoreResult` |
 
@@ -171,7 +172,7 @@ MCP 服务在 `/mcp`，授权相关的端点在 `/oauth` 和 `/.well-known` 下�
 | GET DELETE | `/books/{book_id}/attachments/{attachment_id}` | `DELETE` 带 `If-Match`，进回收站，返回 204 和 `X-Change-Set` |
 | GET | `/books/{book_id}/attachments/{attachment_id}/content`、`/thumb` | 文件本身和缩略图，过权限检查，靠会话 cookie。网页不把这两个地址直接放进 `<img src>` 给别人，也没有可以猜到的公开地址 |
 | POST | `/books/{book_id}/attachments/{attachment_id}/file` | 把我的待整理归到某笔账、某个预订或某条日程。带 `If-Match`（附件的版本）。请求体 `FileAttachmentInput`：`{"target": {"type": …, "id": …}}`。归到账上 `role` 变成 `receipt`，其余变成 `voucher`。已经归档过返回 422 `attachment_already_filed` |
-| POST | `/books/{book_id}/photos` | 加配图，`multipart/form-data`，字段见 `AddPhotoInput`：`file`（必填，只能是图片）、`target`（JSON 部分：`{"type": "book" \| "item" \| "day", "id": …}`，`day` 的 `id` 是日期）、`photo`（JSON 部分，`PhotoSource`：`source_name`、`source_url`（https）、`origin`、`author`、`license`，五项都必填）、`taken_at`（可选）。**不带** `If-Match`。每个目标最多 6 张（`photo_limit`），默认显示最早的一张。AI 生成的图不能放到住宿或景点的日程项上（`photo_origin_restricted`）。返回 201 和 `Attachment` |
+| POST | `/books/{book_id}/photos` | 加配图，`multipart/form-data`，字段见 `AddPhotoInput`：`file`（必填，只能是图片）、`target`（JSON 部分：`{"type": "book" \| "item" \| "day", "id": …}`，`day` 的 `id` 是日期）、`photo`（JSON 部分，`PhotoSourceInput`：`origin` 必填；`external` 和 `ai_generated` 还必须有 `source_name`、`source_url`（https）、`author`、`license`；本人拍的 `own` 可以省略 `source_url` 和 `license`（或传 `null`），省略的 `source_name`、`author` 取上传当时自己在书里的名字）、`taken_at`（可选）。**不带** `If-Match`。每个目标最多 6 张（`photo_limit`），默认显示最早的一张。AI 生成的图不能放到住宿或景点的日程项上（`photo_origin_restricted`）。返回 201 和 `Attachment` |
 | GET | `/rules/{country}` | 规则资料：退税门槛、订票开售时间、核实日期、来源。不用登录 |
 
 ### 旅书阅读、页面、分享、导出（里程碑 5）
@@ -188,4 +189,4 @@ MCP 服务在 `/mcp`，授权相关的端点在 `/oauth` 和 `/.well-known` 下�
 | PUT | `/books/{book_id}/share` | 只能本人在网页上做。请求体 `SharePatch`（都可以不带，不带的不变）：`enabled`、`mode`、`expires_at` 或 `expires_on`（至多一个）、`include`（按键合并）、`rotate: true`。`include.journals` 只能是 `false`：手记不公开。必须带 `If-Match`（`ShareSettings.version`，从没保存过为 `"0"`）。`mode` 设为 `final` 而书没有定稿时返回 422 `no_final`。返回 `ShareSettings`。书归档后仍然可以改 |
 | GET | `/public/books/{token}` | 不用登录，不看 cookie，不要 CSRF。返回 `PublicBook`，由服务端按白名单拼出来。链接关了、换过、过期、从来不存在，一律返回同样的 404。响应禁止索引和缓存 |
 | GET | `/public/books/{token}/photos/{photo_id}` | 只读链接里的配图文件，只对此刻出现在这本 `PublicBook` 里的配图有效，其余 404 |
-| GET | `/books/{book_id}/export` | 文件下载。`format=markdown` 或 `format=archive`（ZIP：`attachments/` 下的文件、`book.json`、`history.json`）。只含本人能看到的内容。`format` 缺失、重复或不对返回 400 |
+| GET | `/books/{book_id}/export` | 文件下载。`format=markdown` 或 `format=archive`（ZIP：`attachments/` 下的文件、`book.json`、`history.json`）。只含本人能看到的内容。Markdown 里的路段写成固定的词和分钟数，例如"→ 地铁 · 20 分钟"。`format` 缺失、重复或不对返回 400 |
