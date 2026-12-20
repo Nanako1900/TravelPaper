@@ -1,9 +1,13 @@
 package contract_test
 
 import (
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/Nanako1900/TravelPaper/backend/internal/core"
+	"github.com/Nanako1900/TravelPaper/backend/internal/mcp/catalog"
 )
 
 func TestPatchNullability(t *testing.T) {
@@ -256,10 +260,12 @@ func TestBookMemberInputContractsApplyLimitsAfterTrimming(t *testing.T) {
 		d.check(t, schemas+path, object{"name": full})
 		d.check(t, schemas+path, object{"name": "小\u0301禾"})
 		d.check(t, schemas+path, object{"name": "小\U000f0000禾"})
+		d.check(t, schemas+path, object{"name": "\U000dffff"})
+		d.check(t, schemas+path, object{"name": "\U000e1000"})
 		for _, name := range []string{"小禾❤️", "团团👩‍🚀", "小\u034f禾", "小\u2060禾", "\ufeff团团", "小\U000e0001禾", "团\u180b团", "小禾\U000e0100", "团\u3164团", "团\U000e0fff团"} {
 			d.check(t, schemas+path, object{"name": name})
 		}
-		for _, invisible := range []string{"\u3164", "\ufe0f", "\u200d", "\u034f", "\u2065", "\U000e0100", "\u200c \u3000\u3164\ufe0f\U000e0061"} {
+		for _, invisible := range []string{"\u3164", "\ufe0f", "\u200d", "\u034f", "\u2065", "\U000e0000", "\U000e0100", "\U000e0fff", "\u200c \u3000\u3164\ufe0f\U000e0061"} {
 			d.reject(t, schemas+path, object{"name": invisible}, "/name", "not")
 		}
 		d.reject(t, schemas+path, object{"name": full + "树"}, "/name", "pattern")
@@ -276,4 +282,25 @@ func TestBookMemberInputContractsApplyLimitsAfterTrimming(t *testing.T) {
 		book["member_names"] = []any{invalid}
 		d.reject(t, schemas+"CreateBookInput", book, "/member_names/0", "not")
 	}
+}
+
+// Spectral validates OpenAPI regex syntax with JavaScript. Keep the MCP
+// client's equivalent in sync, including any nested Unicode constraints.
+func TestCreateBookMemberNameSchemaMatchesOpenAPI(t *testing.T) {
+	d := load(t)
+	expected := obj(t, obj(t, obj(t, d.root["components"])["schemas"])["NameInput"])
+	delete(expected, "description")
+	for _, tool := range catalog.Tools(true) {
+		if tool.Name != "create_book" {
+			continue
+		}
+		names := core.Object(core.Object(tool.Input["properties"])["member_names"])
+		actual := core.Object(names["items"])
+		delete(actual, "description")
+		if !reflect.DeepEqual(core.Clone[any](actual), core.Clone[any](expected)) {
+			t.Fatal("MCP and HTTP disagree about member name constraints")
+		}
+		return
+	}
+	t.Fatal("missing create_book")
 }

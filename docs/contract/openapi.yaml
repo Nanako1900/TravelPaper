@@ -4558,7 +4558,15 @@ components:
       type: string
       description: 去除首尾空格后须有 1 至 20 个 Unicode 码点。拒绝换行、制表、控制字符、零宽空格 U+200B 和双向控制符，即使它们位于首尾。允许表情中的变体选择符和零宽连接符。去掉空白及不可见字符后必须有内容。同书重名比较还忽略 U+200C、U+2060、U+FEFF、U+034F 和 U+E0000 至 U+E007F，保留显示原文。
       pattern: "^[ \u00A0\u1680\u2000-\u200A\u202F\u205F\u3000]*[^ \u00A0\u1680\u2000-\u200A\u202F\u205F\u3000].{0,19}[ \u00A0\u1680\u2000-\u200A\u202F\u205F\u3000]*$"
-      not: {pattern: "[\\x00-\\x1F\\x7F-\\x9F\u061C\u200B\u200E\u200F\u2028-\u202E\u2066-\u2069]|^[\\p{Zs}\\p{Cf}\u034F\u115F\u1160\u17B4\u17B5\u180B-\u180F\u2065\u3164\uFE00-\uFE0F\uFFA0\uFFF0-\uFFF8\U000E0000-\U000E0FFF]+$"}
+      not:
+        anyOf:
+          - pattern: "[\\x00-\\x1F\\x7F-\\x9F\u061C\u200B\u200E\u200F\u2028-\u202E\u2066-\u2069]"
+          # U+E0000..U+E0FFF is the intersection of the two bounds below.
+          # A literal range with two supplementary endpoints fails to
+          # compile in JS readers that validate patterns without the u flag.
+          - allOf:
+              - pattern: "^([\\p{Zs}\\p{Cf}\u034F\u115F\u1160\u17B4\u17B5\u180B-\u180F\u2065\u3164\uFE00-\uFE0F\uFFA0\uFFF0-\uFFF8]|[^\\x00-\U000DFFFF])+$"
+              - pattern: "^[\\x00-\U000E0FFF]+$"
     ConfirmationNo: {type: string, minLength: 1, maxLength: 60, pattern: '\S'}
     Amount:
       type: integer
