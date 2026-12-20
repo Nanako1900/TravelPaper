@@ -51,13 +51,13 @@ func TestPreflightUploadsDiscardsClosedAppliedAndHeldEdits(t *testing.T) {
 }
 
 // Simulate a connection revoked after the authenticated request was built.
-// The real repository does this check in save, even for an empty delta.
+// The real repository checks both saves and rejected previews.
 type revokedGrant struct{ *testkit.Fixture }
 
 func (r revokedGrant) Run(ctx context.Context, s state.Scope, fn func(*state.Image) (*state.Delta, error)) error {
 	return r.Fixture.Run(ctx, s, func(img *state.Image) (*state.Delta, error) {
 		d, err := fn(img)
-		if err == nil && s.Grant != nil && d != nil {
+		if s.Grant != nil && (err != nil || d != nil) {
 			return nil, &core.Error{Code: core.Forbidden}
 		}
 		return d, err
@@ -76,6 +76,12 @@ func TestPreflightUploadsCannotBypassRevokedGrantOrPolicy(t *testing.T) {
 		return probe(t.Context())
 	}
 	_ = expect(t, verify(check), core.Forbidden, "")
+	conflict := verify(func(*changes.Editor, changes.Command) (changes.Result, error) {
+		return changes.Result{}, &core.Error{Code: core.VersionConflict, Current: core.Data{"title": "雾川"}}
+	})
+	if p := expect(t, conflict, core.Forbidden, ""); p.Current != nil {
+		t.Fatal("revoked connection saw a rejected preview")
+	}
 	_ = expect(t, verify(nil), core.InvalidRequest, "")
 	ops[0].Name = "addPhoto"
 	_ = expect(t, verify(check), core.HumanOnly, "")

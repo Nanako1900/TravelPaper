@@ -46,16 +46,13 @@ type preflightRepository struct {
 }
 
 func (r *preflightRepository) Run(ctx context.Context, scope state.Scope, evaluate func(*state.Image) (*state.Delta, error)) error {
-	var rejected error
-	err := r.Repository.Run(ctx, scope, func(img *state.Image) (*state.Delta, error) {
+	return r.Repository.Run(ctx, scope, func(img *state.Image) (*state.Delta, error) {
 		// Use the same isolated book and history maps as an MCP proposal.
 		// No reference to the simulation escapes, even in a memory store.
 		sandbox := Editor{View: &View{Actor: core.Actor{Via: core.MCP}, image: img}}
 		sandbox.captureBefore()
-		if _, rejected = evaluate(sandbox.previous); rejected != nil {
-			// A conflict may include current book data. Validate the grant
-			// before returning even a failed preview to the client.
-			return &state.Delta{}, nil
+		if _, err := evaluate(sandbox.previous); err != nil {
+			return nil, err
 		}
 		r.scope = scope
 		r.scope.History = false
@@ -67,10 +64,6 @@ func (r *preflightRepository) Run(ctx context.Context, scope state.Scope, evalua
 		// the book lock. There are no writes, file adoptions or replays.
 		return &state.Delta{}, nil
 	})
-	if err != nil {
-		return err
-	}
-	return rejected
 }
 
 // Compare the complete set, including members, parents, targets, attachments

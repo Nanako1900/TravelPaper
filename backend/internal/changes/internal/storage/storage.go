@@ -51,10 +51,18 @@ func (r *repository) Run(ctx context.Context, scope state.Scope, fn func(*state.
 	}
 	img.AsOf = scope.Now
 	delta, err := fn(img)
-	if err != nil {
-		return diagnostic.At("storage", "evaluate changes", err)
-	}
-	if delta == nil {
+	if err != nil || delta == nil {
+		// A conflict, object retry or cached receipt can carry book data
+		// without reaching save. Check the live grant without applying any
+		// part of a failed delta, including a proposed scope extension.
+		if recheckGrant(scope, err) {
+			if denied := checkGrant(ctx, tx, scope, &state.Delta{}); denied != nil {
+				return denied
+			}
+		}
+		if err != nil {
+			return diagnostic.At("storage", "evaluate changes", err)
+		}
 		return diagnostic.At("storage", "finish read", ctx.Err())
 	}
 	if !scope.Write {
@@ -64,6 +72,26 @@ func (r *repository) Run(ctx context.Context, scope state.Scope, fn func(*state.
 		return err
 	}
 	return diagnostic.At("storage", "commit book transaction", tx.Commit(ctx))
+}
+
+func recheckGrant(s state.Scope, err error) bool {
+	if !s.Write || s.Grant == nil {
+		return false
+	}
+	if err == nil {
+		// Creation retries have a fresh random book ID and check the
+		// original membership separately. They consume no new book slot.
+		return s.Replay != nil && !s.Grant.Creating
+	}
+	// Preserve access denials from the engine, in particular a hidden
+	// book's 404 and the human-only decision on a pending book.
+	if p, ok := errors.AsType[*core.Error](err); ok && p.Current == nil {
+		switch p.Code {
+		case core.NotFound, core.Unauthenticated, core.Forbidden, core.HumanOnly:
+			return false
+		}
+	}
+	return true
 }
 
 func lockWrite(ctx context.Context, tx pgx.Tx, s state.Scope) error {
