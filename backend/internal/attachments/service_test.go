@@ -8,6 +8,8 @@ import (
 	"image/png"
 	"io"
 	"io/fs"
+	"net/http"
+	"net/http/httptest"
 	"reflect"
 	"slices"
 	"strings"
@@ -530,5 +532,55 @@ func TestDuplicateSkipsOnlyDamagedObjectsAndLogsWithoutKeys(t *testing.T) {
 		if !strings.Contains(log, `"step":"verify duplicate"`) || strings.Contains(log, old) || strings.Contains(log, id) || strings.Contains(log, in.Filename) {
 			t.Fatal("unexpected duplicate log")
 		}
+	}
+}
+
+// The source API is in memory. The fetch package separately exercises the
+// production DNS, TLS and transfer checks against its own test servers.
+func TestPhotoSourceAPIProducesSameSanitizedObjectForDirectAndBatchUploads(t *testing.T) {
+	raw := picture(t).Data
+	hits := 0
+	api := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet || r.URL.Scheme != "https" || r.Host != "example.invalid" || r.URL.Path != "/image" {
+			t.Fatal("unexpected source request")
+		}
+		hits++
+		w.Header().Set("Content-Type", "image/png")
+		if _, err := w.Write(raw); err != nil {
+			t.Fatal(err)
+		}
+	})
+	var direct []byte
+	for _, batch := range []bool{false, true} {
+		s, r := fakeService()
+		s.remote = func(ctx context.Context, address string) ([]byte, string, error) {
+			w := httptest.NewRecorder()
+			api.ServeHTTP(w, httptest.NewRequestWithContext(ctx, http.MethodGet, address, nil))
+			return w.Body.Bytes(), w.Header().Get("Content-Type"), nil
+		}
+		req := mcpWriter(r.f)
+		in := remotePhoto(t, target("book", req.BookID))
+		var result changes.Result
+		var err error
+		if batch {
+			result, err = s.ApplyWithPhotos(t.Context(), req, []changes.Command{{Name: "addPhoto"}}, "", map[int]Upload{0: in})
+		} else {
+			result, err = s.Upload(t.Context(), req, true, reader(in))
+		}
+		if err != nil || len(r.data) != 1 || len(r.f.Image.Groups) != 1 {
+			t.Fatal("did not commit exactly one photo", err)
+		}
+		row := r.f.Image.Groups[result.GroupID].Ops[0].After
+		data := r.data[row.Data.String("_object")]
+		if len(data) == 0 || bytes.Contains(data, []byte("metadata")) || core.Object(row.Data["photo"]).String("source_url") != in.Remote {
+			t.Fatal("missing source or unsanitized photo")
+		}
+		if batch && !bytes.Equal(direct, data) {
+			t.Fatal("batch changed the stored image representation")
+		}
+		direct = data
+	}
+	if hits != 2 {
+		t.Fatal("unexpected retry of remote API")
 	}
 }

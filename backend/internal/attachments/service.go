@@ -35,28 +35,22 @@ func New(e *changes.Engine, store object.Store, log *slog.Logger) *Service {
 	return &Service{engine: e, store: store, registry: e.FileRegistry(), log: log, uploads: make(chan struct{}, 3), remote: fetch.Get}
 }
 
-func (s *Service) authorize(ctx context.Context, req changes.Request, in *Upload) error {
+func (s *Service) authorize(ctx context.Context, req changes.Request) error {
 	return s.engine.Read(ctx, req.Actor, req.BookID, func(v *changes.View) error {
 		access := core.Access{BookID: v.BookID, Write: true, Archived: v.Book().Data.Bool("archived")}
 		// Both cookie and bearer retries must still have write access.
 		// Defer only the archive decision to Execute's exact replay check,
 		// never the separate check immediately before an external fetch.
-		access.UndoArchive = in == nil && req.IdempotencyKey != ""
-		if _, err := core.Authorize(v.Actor, access, v.List("member")); err != nil {
-			return err
-		}
-		if in != nil {
-			_, _, err := destination(v, in.Target, in.Photo, "")
-			return err
-		}
-		return nil
+		access.UndoArchive = req.IdempotencyKey != ""
+		_, err := core.Authorize(v.Actor, access, v.List("member"))
+		return err
 	})
 }
 
 // Upload checks membership before reading the stream. Execute repeats all
 // authoritative checks after external I/O under the book's write lock.
 func (s *Service) Upload(ctx context.Context, req changes.Request, photo bool, read func() (Upload, error)) (changes.Result, error) {
-	if err := s.authorize(ctx, req, nil); err != nil {
+	if err := s.authorize(ctx, req); err != nil {
 		return changes.Result{}, err
 	}
 	select {
@@ -69,7 +63,17 @@ func (s *Service) Upload(ctx context.Context, req changes.Request, photo bool, r
 	if err != nil {
 		return changes.Result{}, err
 	}
-	file, err := s.prepare(ctx, req, photo, in)
+	cmd, err := s.uploadCommand(req, photo, in)
+	if err != nil {
+		return changes.Result{}, err
+	}
+	if in.Remote != "" {
+		check := s.engine.UploadPreflight(req, []changes.Command{cmd}, "", previewUpload)
+		if err = check(ctx); err != nil {
+			return changes.Result{}, err
+		}
+	}
+	file, err := s.prepare(ctx, cmd, in)
 	if err != nil {
 		return changes.Result{}, err
 	}
@@ -83,33 +87,59 @@ type preparedUpload struct {
 	raw []byte
 }
 
-func (s *Service) prepare(ctx context.Context, req changes.Request, photo bool, in Upload) (preparedUpload, error) {
+func (s *Service) uploadCommand(req changes.Request, photo bool, in Upload) (changes.Command, error) {
 	cmd := changes.Command{Name: "uploadAttachment", Input: core.Data{"filename": in.Filename}}
 	if in.TakenAt != "" {
 		cmd.Input["taken_at"] = in.TakenAt
 	}
 	if err := displayInfo(cmd.Input); err != nil {
-		return preparedUpload{}, err
+		return changes.Command{}, err
 	}
 	if photo {
 		if !validCreditInput(in.Photo) {
-			return preparedUpload{}, core.Invalid("photo")
+			return changes.Command{}, core.Invalid("photo")
 		}
 		if in.Target == nil {
-			return preparedUpload{}, core.Invalid("target")
+			return changes.Command{}, core.Invalid("target")
 		}
 		cmd.Name = "addPhoto"
 		cmd.Input["photo"] = in.Photo
 	} else if in.Photo != nil {
-		return preparedUpload{}, core.Invalid("photo")
+		return changes.Command{}, core.Invalid("photo")
 	}
 	if in.Target != nil {
 		cmd.Input["target"] = in.Target
 	}
-	if s.registry == nil || s.store == nil {
-		return preparedUpload{}, diagnostic.At("attachments", "configure upload", fs.ErrInvalid)
+	if in.Remote != "" && (req.Actor.Via != core.MCP || in.Data != nil || photo && in.Remote != in.Photo.String("source_url")) {
+		return changes.Command{}, core.Invalid("source_url")
 	}
-	f, err := s.process(ctx, req, photo, in)
+	if s.registry == nil || s.store == nil {
+		return changes.Command{}, diagnostic.At("attachments", "configure upload", fs.ErrInvalid)
+	}
+	return cmd, nil
+}
+
+// Only the throwaway editor sees this reservation. Later commands must
+// see it for per-target limits, photo restrictions and target deletions.
+func previewUpload(ed *changes.Editor, cmd changes.Command) (changes.Result, error) {
+	target, photo := core.Object(cmd.Input["target"]), core.Object(cmd.Input["photo"])
+	if cmd.Name == "addPhoto" {
+		photo = creditAtUpload(ed.View, photo)
+		if !validStoredCredit(photo) {
+			return changes.Result{}, core.Invalid("photo")
+		}
+	}
+	role, owner, err := destination(ed.View, target, photo, "")
+	if err != nil {
+		return changes.Result{}, err
+	}
+	_, err = ed.Create("attachment", "", core.Data{"role": role, "target": target,
+		"visibility": visibility(owner), "photo": photo}, owner)
+	return changes.Result{}, err
+}
+
+func (s *Service) prepare(ctx context.Context, cmd changes.Command, in Upload) (preparedUpload, error) {
+	f, err := s.process(ctx, cmd.Name == "addPhoto", in)
 	if err != nil {
 		return preparedUpload{}, err
 	}
@@ -181,16 +211,8 @@ func (s *Service) matches(ctx context.Context, key string, raw []byte) (bool, er
 	return false, nil
 }
 
-func (s *Service) process(ctx context.Context, req changes.Request, photo bool, in Upload) (object.File, error) {
+func (s *Service) process(ctx context.Context, photo bool, in Upload) (object.File, error) {
 	if in.Remote != "" {
-		if req.Actor.Via != core.MCP || in.Data != nil || photo && in.Remote != in.Photo.String("source_url") {
-			return object.File{}, core.Invalid("source_url")
-		}
-		// Check the destination before making any outbound request. An MCP
-		// client cannot use an unrelated book or an invisible receipt to fetch.
-		if err := s.authorize(ctx, req, &in); err != nil {
-			return object.File{}, err
-		}
 		data, declared, err := s.remote(ctx, in.Remote)
 		if errors.Is(err, fetch.ErrTooLarge) {
 			return object.File{}, core.ErrTooLarge
