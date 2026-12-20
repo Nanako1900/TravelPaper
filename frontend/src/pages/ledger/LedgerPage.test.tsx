@@ -207,6 +207,7 @@ describe('a saved expense stays shared or personal', () => {
     const { user } = renderApp(path)
     await user.click(await screen.findByRole('button', { name: '看「市场午饭」' }))
     const shared = await screen.findByRole('dialog', { name: '改这笔账' })
+    await user.click(within(shared).getByRole('button', { name: '更多' }))
     expect(within(shared).getByRole('radio', { name: '只是我自己的' })).toBeDisabled()
     expect(within(shared).getByRole('radio', { name: '按份数' })).toBeEnabled()
     expect(within(shared).getByText(/记好之后不能在「只是我自己的」和分摊之间切换/)).toBeInTheDocument()
@@ -215,6 +216,7 @@ describe('a saved expense stays shared or personal', () => {
     await user.click(await screen.findByRole('button', { name: '看「雾川百货的外套」' }))
     const personal = await screen.findByRole('dialog', { name: '改这笔账' })
     expect(within(personal).getByRole('radio', { name: '只是我自己的' })).toBeEnabled()
-    expect(within(personal).getByRole('radio', { name: '所有人均分' })).toBeDisabled()
+    // A personal one opens with 更多 shown: it uses 只是我自己的.
+    expect(within(personal).getByRole('radio', { name: '平分' })).toBeDisabled()
   })
 })

@@ -1,10 +1,13 @@
+import { useId } from 'react'
 import { useWatch, type UseFormReturn } from 'react-hook-form'
 import type { Member } from '@/api/types'
-import { Choice, Field, FieldGroup, inputClass } from '@/components/ui'
+import { Field, FieldGroup, inputClass } from '@/components/ui'
 import { copy } from '@/copy'
+import { cn } from '@/lib/cn'
 import { formatMoney, parseMoney, type MoneyBook } from '@/lib/money'
 import { allocate } from '../engine'
-import { exactGap, SPLIT_MODES, type ExpenseFormValues } from '../expenseForm'
+import { exactGap, type ExpenseFormValues } from '../expenseForm'
+import { chipClass } from './chip'
 
 const t = copy.ledger.sheet
 
@@ -22,72 +25,64 @@ interface Props {
 
 const label = (m: Member, me: string) => (m.id === me ? t.payerYou(m.name) : m.name)
 
-/** 算谁的: the five ways to split (product design §6.2), each with a live preview. */
+/** In 更多, 平分 covers both 所有人 and 只算一部分人: who is in is picked on the avatars (谁分). */
+const MORE_MODES = ['equal', 'shares', 'exact', 'personal'] as const
+
+/** 怎么分 (in 更多): 平分, by shares, by exact amounts, or only mine (product design §6.2). */
 export function SplitFields({ form, people, me, book, visibility = null }: Props) {
-  const { register, formState } = form
+  const { formState } = form
+  const name = useId()
   const v = useWatch({ control: form.control }) as ExpenseFormValues
   const errors = formState.errors
   // A group-level error sits on `root` when the field names look like an array (member ids may start with a digit).
-  const groupError = (key: 'subset' | 'shares' | 'exact') => {
+  const groupError = (key: 'shares' | 'exact') => {
     const e = errors[key] as { message?: string; root?: { message?: string } } | undefined
     return e?.root?.message ?? e?.message
   }
   const total = v.amount.trim() ? parseMoney(v.amount, v.currency) : null
   const fmt = (amount: number) => formatMoney({ amount, currency: v.currency }, book)
+  const current = v.mode === 'subset' ? 'equal' : v.mode
+  const pick = (mode: (typeof MORE_MODES)[number]) => {
+    if (mode === current) return
+    // Back to 平分 from another way: everyone again.
+    if (mode === 'equal')
+      form.setValue(
+        'subset',
+        people.map((m) => m.id),
+        { shouldDirty: true },
+      )
+    form.setValue('mode', mode, { shouldDirty: true })
+  }
 
   return (
-    <FieldGroup legend={t.split} error={groupError('subset') ?? groupError('shares') ?? groupError('exact')}>
-      <div className="flex flex-wrap gap-2">
-        {SPLIT_MODES.map((mode) => (
-          <Choice
-            key={mode}
-            type="radio"
-            value={mode}
-            checked={v.mode === mode}
-            label={t.modes[mode]}
-            {...register('mode')}
-            disabled={visibility !== null && (mode === 'personal') !== (visibility === 'personal')}
-          />
-        ))}
+    <FieldGroup legend={t.quick.splitMode} error={groupError('shares') ?? groupError('exact')}>
+      {/* One row, no wrapping: chips without the native dot fit four on a small phone. */}
+      <div className="flex gap-1.5">
+        {MORE_MODES.map((mode) => {
+          const off = visibility !== null && (mode === 'personal') !== (visibility === 'personal')
+          return (
+            <label
+              key={mode}
+              className={cn(chipClass(current === mode), 'flex-auto px-2', off && 'cursor-not-allowed opacity-40')}
+            >
+              <input
+                type="radio"
+                name={name}
+                value={mode}
+                className="sr-only"
+                checked={current === mode}
+                onChange={() => pick(mode)}
+                disabled={off}
+              />
+              {t.modes[mode]}
+            </label>
+          )
+        })}
       </div>
       {visibility !== null && <p className="m-0 text-secondary text-ink-3">{t.visibilityFixed}</p>}
-      {v.mode === 'equal' && total ? <EqualPreview n={people.length} total={total} fmt={fmt} /> : null}
-      {v.mode === 'subset' && (
-        <div className="flex flex-col gap-2">
-          <p className="m-0 text-label text-ink-3">{t.subsetHint}</p>
-          <div className="flex flex-wrap gap-2">
-            {people.map((m) => (
-              <Choice
-                key={m.id}
-                type="checkbox"
-                value={m.id}
-                checked={v.subset.includes(m.id)}
-                label={label(m, me)}
-                {...register('subset')}
-              />
-            ))}
-          </div>
-          {total && v.subset.length > 0 ? <EqualPreview n={v.subset.length} total={total} fmt={fmt} /> : null}
-        </div>
-      )}
       {v.mode === 'shares' && <SharesFields form={form} people={people} me={me} total={total} fmt={fmt} />}
       {v.mode === 'exact' && <ExactFields form={form} people={people} me={me} fmt={fmt} />}
-      {v.mode === 'personal' && <p className="m-0 text-secondary text-ink-2">{t.personalHint}</p>}
     </FieldGroup>
-  )
-}
-
-function EqualPreview({ n, total, fmt }: { n: number; total: number; fmt: (a: number) => string }) {
-  const parts = allocate(
-    total,
-    Array.from({ length: n }, () => 1),
-  )
-  const low = Math.min(...parts)
-  const high = Math.max(...parts)
-  return (
-    <p className="m-0 text-secondary text-ink-2 tabular">
-      {low === high ? t.equalPreview(n, fmt(low)) : t.equalPreviewUneven(n, fmt(low), fmt(high))}
-    </p>
   )
 }
 

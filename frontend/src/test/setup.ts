@@ -18,6 +18,7 @@ installViewport()
 // Every test talks to the same MSW handlers as `npm run dev`.
 beforeAll(() => server.listen({ onUnhandledFrame: 'error' }))
 beforeEach(() => {
+  window.localStorage.clear()
   resetDb()
   setScenario('default')
   setCsrfToken(null)

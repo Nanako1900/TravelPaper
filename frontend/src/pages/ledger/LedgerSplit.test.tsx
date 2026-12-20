@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it } from 'vitest'
 import { routes } from '@/app/paths'
 import { SAMPLE } from '@/mocks/fixtures/sampleTrip'
 import { renderApp } from '@/test/render'
-import { emptyLedger, expectNet, expenseRow, latest, openAddSheet, saveSheet } from './testUtils'
+import { emptyLedger, expectNet, expenseRow, latest, openAddSheet, picker, saveSheet } from './testUtils'
 
 const path = routes.ledger(SAMPLE.bookId)
 const { me, he, tuan } = SAMPLE.members
@@ -15,14 +15,15 @@ describe('记一笔: every way to split, end to end with the balances', () => {
   it('records with only an amount: local currency, paid by me, everyone equally, today', async () => {
     const { user } = renderApp(path)
     const sheet = await openAddSheet(user)
-    expect(within(sheet).getByLabelText('币种')).toHaveValue('JPY')
-    expect(within(sheet).getByLabelText('谁付的')).toHaveValue(me)
-    expect(within(sheet).getByRole('radio', { name: '所有人均分' })).toBeChecked()
+    expect(within(sheet).getByLabelText('金额')).toHaveFocus()
+    expect(within(sheet).getByRole('radio', { name: 'JPY' })).toBeChecked()
+    expect(within(picker(sheet, '谁付的')).getByRole('radio', { name: '阿树（你）' })).toBeChecked()
+    for (const box of within(picker(sheet, '谁分')).getAllByRole('checkbox')) expect(box).toBeChecked()
     await user.type(within(sheet).getByLabelText('金额'), '3000')
     expect(within(sheet).getByText('3 个人，每人 JP¥1,000')).toBeInTheDocument()
     await saveSheet(user, sheet)
 
-    expect(screen.getByText('已记上')).toBeInTheDocument()
+    expect(screen.getByText('已记下')).toBeInTheDocument()
     // 3,000 JPY → CN¥145.50, CN¥48.50 each.
     await expectNet('阿树（你）', '+CN¥97.00')
     await expectNet('小禾', '-CN¥48.50')
@@ -35,15 +36,15 @@ describe('记一笔: every way to split, end to end with the balances', () => {
       description: null,
       category: 'other',
     })
-    expect(await screen.findByRole('button', { name: '看「没写说明」' })).toBeInTheDocument()
+    // No description: the list names it by its category.
+    expect(await screen.findByRole('button', { name: '看「其他」' })).toBeInTheDocument()
   })
 
   it('splits among some people only', async () => {
     const { user } = renderApp(path)
     const sheet = await openAddSheet(user)
     await user.type(within(sheet).getByLabelText('金额'), '1000')
-    await user.click(within(sheet).getByRole('radio', { name: '只算一部分人' }))
-    await user.click(within(sheet).getByRole('checkbox', { name: '团团' }))
+    await user.click(within(picker(sheet, '谁分')).getByRole('checkbox', { name: '团团' }))
     expect(within(sheet).getByText('2 个人，每人 JP¥500')).toBeInTheDocument()
     await saveSheet(user, sheet)
     await expectNet('阿树（你）', '+CN¥24.25')
@@ -56,9 +57,9 @@ describe('记一笔: every way to split, end to end with the balances', () => {
     const { user } = renderApp(path)
     const sheet = await openAddSheet(user)
     await user.type(within(sheet).getByLabelText('金额'), '1000')
-    await user.click(within(sheet).getByRole('radio', { name: '只算一部分人' }))
-    for (const name of ['阿树（你）', '小禾', '团团']) await user.click(within(sheet).getByRole('checkbox', { name }))
-    await user.click(within(sheet).getByRole('button', { name: '记上' }))
+    for (const name of ['阿树（你）', '小禾', '团团'])
+      await user.click(within(picker(sheet, '谁分')).getByRole('checkbox', { name }))
+    await user.click(within(sheet).getByRole('button', { name: '记下' }))
     expect(await within(sheet).findByText('至少选一个人')).toBeInTheDocument()
   })
 
@@ -66,6 +67,7 @@ describe('记一笔: every way to split, end to end with the balances', () => {
     const { user } = renderApp(path)
     const sheet = await openAddSheet(user)
     await user.type(within(sheet).getByLabelText('金额'), '4000')
+    await user.click(within(sheet).getByRole('button', { name: '更多' }))
     await user.click(within(sheet).getByRole('radio', { name: '按份数' }))
     const mine = within(sheet).getByLabelText('阿树（你）的份数')
     await user.clear(mine)
@@ -87,14 +89,16 @@ describe('记一笔: every way to split, end to end with the balances', () => {
     const { user } = renderApp(path)
     const sheet = await openAddSheet(user)
     await user.type(within(sheet).getByLabelText('金额'), '6000')
+    await user.click(within(sheet).getByRole('button', { name: '更多' }))
     await user.click(within(sheet).getByRole('radio', { name: '按金额' }))
     await user.type(within(sheet).getByLabelText('阿树（你）出多少'), '2000')
     expect(within(sheet).getByText('还差 JP¥4,000')).toBeInTheDocument()
     await user.type(within(sheet).getByLabelText('小禾出多少'), '2500')
     await user.type(within(sheet).getByLabelText('团团出多少'), '2000')
     expect(within(sheet).getByText('多了 JP¥500')).toBeInTheDocument()
-    await user.click(within(sheet).getByRole('button', { name: '记上' }))
+    await user.click(within(sheet).getByRole('button', { name: '记下' }))
     expect(await within(sheet).findByText('每人的数加起来要等于总额')).toBeInTheDocument()
+    expect(within(sheet).getByText('有地方要改一下，看上面标出来的。')).toBeInTheDocument()
     expect(screen.getByRole('dialog', { name: '记一笔' })).toBeInTheDocument()
 
     const tuanInput = within(sheet).getByLabelText('团团出多少')
@@ -113,8 +117,9 @@ describe('记一笔: every way to split, end to end with the balances', () => {
     const sheet = await openAddSheet(user)
     await user.type(within(sheet).getByLabelText('金额'), '2000')
     await user.type(within(sheet).getByLabelText(/说明/), '给自己买的围巾')
+    await user.click(within(sheet).getByRole('button', { name: '更多' }))
     await user.click(within(sheet).getByRole('radio', { name: '只是我自己的' }))
-    expect(within(sheet).queryByLabelText('谁付的')).not.toBeInTheDocument()
+    expect(within(sheet).queryByRole('group', { name: '谁付的' })).not.toBeInTheDocument()
     await saveSheet(user, sheet)
 
     const row = await screen.findByRole('button', { name: '看「给自己买的围巾」' })
@@ -135,7 +140,7 @@ describe('记一笔: every way to split, end to end with the balances', () => {
     const { user } = renderApp(path)
     const sheet = await openAddSheet(user)
     await user.type(within(sheet).getByLabelText('金额'), '300')
-    await user.selectOptions(within(sheet).getByLabelText('币种'), 'CNY')
+    await user.click(within(sheet).getByRole('radio', { name: 'CNY' }))
     expect(within(sheet).queryByLabelText('第二个付款人')).not.toBeInTheDocument()
     await user.click(within(sheet).getByRole('button', { name: '更多' }))
     await user.selectOptions(within(sheet).getByLabelText('第二个付款人'), he)
@@ -172,7 +177,7 @@ describe('记一笔: every way to split, end to end with the balances', () => {
     const { user } = renderApp(path)
     const sheet = await openAddSheet(user)
     await user.type(within(sheet).getByLabelText('金额'), '25')
-    await user.selectOptions(within(sheet).getByLabelText('币种'), 'USD')
+    await user.selectOptions(within(sheet).getByLabelText('其他币种'), 'USD')
     expect(within(sheet).getByText(/USD 还没有约定汇率/)).toBeInTheDocument()
     await user.type(within(sheet).getByLabelText(/说明/), '机场咖啡')
     await saveSheet(user, sheet)
