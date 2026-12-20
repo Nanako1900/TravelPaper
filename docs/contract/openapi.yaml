@@ -1659,7 +1659,7 @@ paths:
       tags: [动态与回收站]
       operationId: revertChangeSet
       summary: 撤回整组或部分操作
-      description: '组没有版本。根据每条操作生效后的版本判断能否撤回。跳过之后被修改的内容，逆操作另开新组，撤回产生的组也可撤回。撤回手动快照或定稿会隐藏该版本，撤回这个隐藏操作后可重新看到它。定稿的撤回与重做都只能本人操作。'
+      description: '组没有版本。根据每条操作生效后的版本判断能否撤回。跳过之后被修改的内容，逆操作另开新组，撤回产生的组也可撤回。撤回手动快照或定稿会隐藏该版本，撤回这个隐藏操作后可重新看到它。定稿的撤回与重做都只能本人操作。未确认的转账标记与 DELETE 撤销权限一致，付款人本人或原标记人可在网页撤回，标记时一步确认的例外只允许原标记人撤回。收款已单独确认后，标记操作的版本已变，确认操作本身也不可逆，两者均跳过并返回 skipped 和 changed_since。全部跳过时 change_set 为 null，不返回 X-Change-Set。'
       security: [{Session: [], Csrf: []}, Bearer: []]
       parameters: [$ref: '#/components/parameters/CsrfForSession', $ref: '#/components/parameters/IdempotencyKey']
       requestBody:
@@ -3392,7 +3392,7 @@ paths:
       tags: [旅书与分享]
       operationId: exportBook
       summary: 导出 Markdown 或包含附件的数据包
-      description: '下载当前成员可见的 Markdown 或 ZIP。format 缺失、重复或无效时返回 400。ZIP 依次写入 attachments/<附件标识>-<安全文件名>、book.json、history.json。文件名移除路径分隔符和控制字符，含标识与连字符最多 255 字节。文件读取失败时，中断已经开始的下载，解压前请检查 ZIP 完整性。'
+      description: '下载当前成员可见的 Markdown 或 ZIP。Markdown 路段只用固定词表和分钟数，例如「→ 地铁 · 20 分钟」。format 缺失、重复或无效时返回 400。ZIP 依次写入 attachments/<附件标识>-<安全文件名>、book.json、history.json。文件名移除路径分隔符和控制字符，含标识与连字符最多 255 字节。文件读取失败时，中断已经开始的下载，解压前请检查 ZIP 完整性。'
       x-milestone: 5
       security: [Session: [], Bearer: []]
       parameters:
@@ -6758,10 +6758,21 @@ components:
           items: {$ref: '#/components/schemas/CompareEntry'}
           readOnly: true
       description: '按当地日期或预订、账本、页面分组。key 用于定位，label 由前端本地化。附件按目标归组，日程项和日期归入相应日期，预订凭证归入 bookings，小票归入 ledger，封面配图和未归档文件放在 pages。'
+    CompareChangeSet:
+      type: object
+      required: [id, actor, via_ai, summary, created_at]
+      additionalProperties: false
+      properties:
+        id: {$ref: '#/components/schemas/Id', readOnly: true}
+        actor: {$ref: '#/components/schemas/Actor', readOnly: true}
+        via_ai: {type: boolean, readOnly: true, description: 'actor.via 为 mcp 时为 true。'}
+        summary: {$ref: '#/components/schemas/ChangeSetFields/properties/summary', readOnly: true}
+        created_at: {$ref: '#/components/schemas/Timestamp', readOnly: true}
+      description: 'created_at 是建组时间。与动态详情一致，网页操作、未填写说明或包含查看者无权读取的操作时，summary 为 null。'
     Compare:
       x-milestone: 3
       type: object
-      required: [from, to, summary, sections]
+      required: [from, to, summary, sections, change_sets]
       additionalProperties: false
       properties:
         from: {$ref: '#/components/schemas/Id', readOnly: true}
@@ -6772,7 +6783,12 @@ components:
           minItems: 0
           items: {$ref: '#/components/schemas/CompareSection'}
           readOnly: true
-      description: '按 from 到 to 的方向比较。只包含当前身份可见的数据，没有差异时 sections 为空数组。'
+        change_sets:
+          type: array
+          items: {$ref: '#/components/schemas/CompareChangeSet'}
+          readOnly: true
+          description: '只列出当前身份可见且被返回的 entries 引用的改动组。按条目首次引用顺序去重，忽略 null 和不可见的组，应用 via_ai_only 后不再补入其他组。'
+      description: '按 from 到 to 的方向比较。只包含当前身份可见的数据，没有差异时 sections 和 change_sets 均为空数组。'
 
     RestoreSnapshotInput:
       type: object
@@ -7590,7 +7606,7 @@ components:
     MarkdownExport:
       type: string
       minLength: 1
-      description: 'UTF-8 纯文本。按日期排列日程和手记，包含挂载和独立的自由页面。正文中的 HTML 和内嵌链接按文字显示，保留经过检验的结构化 HTTP(S) 链接。'
+      description: 'UTF-8 纯文本。按日期排列日程和手记，包含挂载和独立的自由页面。路段的 walk、subway、jr、shinkansen、bus、taxi、other 依次写作步行、地铁、JR、新干线、巴士、出租车、其他。时长写作数字、空格和「分钟」，未填写则省略。正文中的 HTML 和内嵌链接按文字显示，保留经过检验的结构化 HTTP(S) 链接。'
     BookArchive:
       type: string
       format: binary
@@ -9279,6 +9295,23 @@ components:
           budget:
             before: {estimate: null, actual: {amount: 3000, currency: CNY}}
             after: {estimate: null, actual: {amount: 3600, currency: CNY}}
+        change_sets:
+          - &sampleCompareAIGroup
+            id: '0195f000-0000-7000-8000-000000000508'
+            actor: {member_id: '0195f000-0000-7000-8000-000000000102', via: mcp, ai_connection_id: '0195f000-0000-7000-8000-000000000703', client_name: 示例之旅}
+            via_ai: true
+            summary: 示例之旅
+            created_at: '2026-12-29T03:40:00Z'
+          - id: '0195f000-0000-7000-8000-000000000509'
+            actor: {member_id: '0195f000-0000-7000-8000-000000000101', via: web, ai_connection_id: null, client_name: null}
+            via_ai: false
+            summary: null
+            created_at: '2026-12-29T03:41:00Z'
+          - id: '0195f000-0000-7000-8000-00000000050a'
+            actor: {member_id: '0195f000-0000-7000-8000-000000000101', via: web, ai_connection_id: null, client_name: null}
+            via_ai: false
+            summary: null
+            created_at: '2026-12-29T03:42:00Z'
         sections:
           - &sampleCompareDay
             key: '2026-12-31'
@@ -9375,6 +9408,7 @@ components:
           budget:
             before: {estimate: null, actual: {amount: 3000, currency: CNY}}
             after: {estimate: null, actual: {amount: 3600, currency: CNY}}
+        change_sets: [*sampleCompareAIGroup]
         sections:
           - *sampleCompareDay
           - *sampleComparePages

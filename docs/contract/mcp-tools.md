@@ -78,7 +78,7 @@
 ## 改账本
 
 - 到账退税 `refunded` 不能超过该笔含税额 `tax_included`，否则返回 `invalid_request`（`tax_refund`）。已有结算币实际扣款但到账退税缺汇率时，先计扣款，等有汇率后再减退税。没有可用扣款且无法换算的共同账 `effective` 为 null，不计入余额，也不能显示已结清。
-- 标记人是发起写入的账号。收款人未认领、已退出或被移除时，标记会直接确认，只有人在网页能做。工具、批量写入和 Bearer 请求均返回 `human_only`。尚未确认的转账可由付款人本人或标记人在网页撤销。标记即确认的转账只有标记人可以撤销。分两步确认的转账不能撤销。
+- 标记人是发起写入的账号。收款人未认领、已退出或被移除时，标记会直接确认，只有人在网页能做。工具、批量写入和 Bearer 请求均返回 `human_only`。尚未确认的转账可由付款人本人或标记人在网页撤销。标记即确认的转账只有标记人可以撤销。分两步确认的转账不能撤销。网页撤回标记组与直接撤销权限相同。已另行确认后，撤回标记或确认操作均返回 `skipped`，原因为 `changed_since`。`undo_change` 不授予 AI 撤销转账的权限。
 - 付款人未认领、已退出或被移除时，在书同行人可在网页代标。已有在途转账的收款人不再是已认领的在书成员时，在书同行人可在网页代为确认。
 
 | 工具 | 作用 | 主要参数 |
@@ -96,6 +96,8 @@
 |---|---|---|
 | `upsert_page` | 写、改自由页面。创建须给标题（1 到 80 字）和正文。可选类型 `page` 或 `original`，排序键 1 到 128 字 | `book_id`、`page_id?`、`version?`、`title?`、`body_md?`、`sort?`、`kind?`、`pinned_date?` |
 | `write_journal` | 写本人某一天的手记。新建可省略版本或传 0，编辑带现有版本 | `book_id`、`date`、`body_md`、`version?` |
+
+工具中的路段继续使用 `mode` 枚举和整数 `minutes`。只有网页 Markdown 导出的路段使用固定词表和「分钟」单位，例如「→ 地铁 · 20 分钟」，见 `MarkdownExport`。
 
 页面和手记正文为 Markdown 原文，允许空字符串，最多 65536 字。`upsert_page` 和 `upsert_booking` 在新建时省略标识和版本，编辑时两者都要给。
 
@@ -130,6 +132,8 @@
 | `list_snapshots` | 列出各版 | `book_id` |
 | `compare_versions` | 对比两版，或某一版和现在。默认 `to=now` | `book_id`、`from`、`to?`、`via_ai_only?` |
 | `restore_change` | 恢复一组时只传书和组两个标识。恢复一处时用对比条目的当前版本，已删除的记录用 0，按天恢复用日期替换实体标识 | `book_id` 加 `change_set_id`，或 `book_id`、`from`、`entity`、`entity_id` 或 `date`、`version`、`field?` |
+
+`compare_versions` 和网页对比都保留 `sections` 及原有条目，并返回 `change_sets`。只列筛选后条目引用且当前身份可看的组，按首次引用顺序去重，无引用时为 `[]`。每项为 `id`、`actor`、`via_ai`（`actor.via` 为 `mcp`）、`summary`、`created_at`（建组时间）。网页操作、未填写说明或组内含查看者不可见操作时，`summary` 为 `null`。
 
 `apply_changes` 的 `ops` 有 1 到 500 项，可用上面改行程、改账本、改旅书的 16 个工具。每项的 `arguments` 可省略 `book_id`，若给出则必须与外层相同。传 `summary` 会结束这一组，与 `describe_change` 一样最多 500 字。以下示例的 `book_id` 需替换成实际的书标识。
 
