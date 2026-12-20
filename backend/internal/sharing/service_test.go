@@ -75,7 +75,7 @@ func (s *site) check(t *testing.T, token string, allowed bool) {
 	called := false
 	err := s.link.Read(t.Context(), s.Engine, token, nil, func(v *changes.View, settings core.Data) error {
 		called = true
-		if !allowed || v.Actor.Via != core.Share || v.BookID != s.BookID || len(settings) != 2 || settings["mode"] == nil || len(core.Object(settings["include"])) != 5 {
+		if !allowed || v.Actor.Via != core.Share || v.BookID != s.BookID || len(settings) != 2 || settings["mode"] == nil || len(core.Object(settings["include"])) != 4 {
 			t.Fatal("unexpected anonymous projection")
 		}
 		return nil
@@ -125,7 +125,7 @@ func TestShareAdmissionRejectsBeforeLoadingBookAndSkipsInvalidTokens(t *testing.
 func TestActivationMergeAndRotationKeepOnlyCurrentTokenUsable(t *testing.T) {
 	s := setup("Asia/Tokyo")
 	initial := s.get(t)
-	none := core.Data{"stay_names": false, "external_photos": false, "tax_refunds": false, "ledger": false, "journals": false}
+	none := core.Data{"stay_names": false, "tax_refunds": false, "ledger": false, "journals": false}
 	if !reflect.DeepEqual(initial, core.Data{"enabled": false, "token": nil, "url": nil, "expires_on": nil, "expires_at": nil, "mode": "live", "include": none, "version": int64(0), "updated_by_member_id": nil, "updated_at": nil}) {
 		t.Fatal("unsafe initial sharing settings")
 	}
@@ -160,9 +160,9 @@ func TestActivationMergeAndRotationKeepOnlyCurrentTokenUsable(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	s.put(t, 1, core.Data{"include": core.Data{"ledger": true, "tax_refunds": true, "external_photos": true}})
+	s.put(t, 1, core.Data{"include": core.Data{"ledger": true, "tax_refunds": true}})
 	next := s.put(t, 2, core.Data{"include": core.Data{"stay_names": true, "ledger": false, "journals": false}})
-	if next["token"] != first || !reflect.DeepEqual(next["include"], core.Data{"ledger": false, "tax_refunds": true, "external_photos": true, "stay_names": true, "journals": false}) {
+	if next["token"] != first || !reflect.DeepEqual(next["include"], core.Data{"ledger": false, "tax_refunds": true, "stay_names": true, "journals": false}) {
 		t.Fatal("partial option edit replaced siblings or link")
 	}
 	second := s.put(t, 3, core.Data{"rotate": true}).String("token")
@@ -309,5 +309,29 @@ func TestShareKeyChangeRevokesAndAllowsFreshActivation(t *testing.T) {
 	err := s.link.Read(t.Context(), s.Engine, fresh, nil, nil)
 	if !errors.Is(err, fs.ErrPermission) {
 		t.Fatal("lookup failure hidden")
+	}
+}
+
+func TestRetiredExternalPhotoSwitchIsIgnoredOnReadAndRejectedOnWrite(t *testing.T) {
+	s := setup("UTC")
+	token := s.put(t, 0, core.Data{"enabled": true}).String("token")
+	key := core.Key{Kind: "share", ID: s.BookID}
+	core.Object(s.Image.Records[key].Data["include"])["external_photos"] = true
+	if _, ok := core.Object(s.get(t)["include"])["external_photos"]; ok {
+		t.Fatal("old opt-in appeared in share settings")
+	}
+	s.check(t, token, true)
+	version := int64(1)
+	for _, value := range []bool{false, true} {
+		_, err := s.Engine.Execute(t.Context(), s.Request(), changes.Command{
+			Name: "setShare", Version: &version, Input: core.Data{"include": core.Data{"external_photos": value}},
+		})
+		if !reflect.DeepEqual(denied(t, err, core.InvalidRequest).Fields, []string{"include"}) {
+			t.Fatal("retired switch should be invalid")
+		}
+	}
+	s.put(t, 1, core.Data{"include": core.Data{"ledger": true}})
+	if _, ok := core.Object(s.Image.Records[key].Data["include"])["external_photos"]; ok {
+		t.Fatal("old opt-in survived an edit")
 	}
 }

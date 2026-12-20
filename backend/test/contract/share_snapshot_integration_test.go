@@ -43,7 +43,7 @@ func TestB5ShareCannotPublishSnapshotFromBeforeAIBookCreation(t *testing.T) {
 
 func TestB5ShareFinalKeepsAgreedContentAndRechecksLiveFiles(t *testing.T) {
 	f := fullShareBook(t)
-	include := object{"ledger": true, "tax_refunds": true, "stay_names": true, "external_photos": true}
+	include := object{"ledger": true, "tax_refunds": true, "stay_names": true}
 	opened := saveShare(t, f.site, f.owner, f.book, 0, ledgerInput(t, object{"enabled": true, "include": include}))
 	token := textField(t, opened.body, "token")
 	r := anonymousShare(t, f.site)
@@ -73,14 +73,16 @@ func TestB5ShareFinalKeepsAgreedContentAndRechecksLiveFiles(t *testing.T) {
 	wantFields(t, agreed, expected)
 	r.read(t, token, next.id, 404)
 	r.allowed(t, token, f.cover)
-	r.allowed(t, token, f.external)
+	r.read(t, token, f.external.id, 404)
+	r.allowed(t, token, f.hotel)
 	f.call(t, f.owner, "deleteAttachment", f.book+"/"+f.cover.id, "", 204, "If-Match", `"1"`)
 	expected["cover_photo"] = nil
 	after, _ := r.read(t, token, "", 200)
 	wantFields(t, after, expected)
 	r.read(t, token, f.cover.id, 404)
 	r.read(t, token, next.id, 404)
-	r.allowed(t, token, f.external)
+	r.read(t, token, f.external.id, 404)
+	r.allowed(t, token, f.hotel)
 	snapshotUndo(t, f.site, f.owner, f.book, final, 1)
 	r.rejected(t, token, f.external.id)
 	f.cleanLogs(t)

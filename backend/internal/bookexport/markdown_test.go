@@ -79,10 +79,15 @@ func TestMarkdownLegLabelsAndDurationsPreserveStructuredData(t *testing.T) {
 		want    string
 	}{
 		{"walk", number(0), "", "步行 · 0 分钟"},
-		{"subway", number(20), "", "地铁 · 20 分钟"},
-		{"jr", nil, "", "JR"},
-		{"shinkansen", number(1440), "", "新干线 · 1440 分钟"},
+		{"metro", number(20), "", "地铁 · 20 分钟"},
+		{"train", nil, "", "火车"},
+		{"high_speed_rail", number(1440), "", "高铁 · 1440 分钟"},
 		{"bus", number(1), "星原", "巴士 · 1 分钟 · 星原"},
+		{"tram", nil, "", "有轨电车"},
+		{"car", nil, "", "汽车"},
+		{"ferry", nil, "", "渡轮"},
+		{"flight", nil, "", "飞机"},
+		{"bike", nil, "", "骑行"},
 		{"taxi", number(10), "", "出租车 · 10 分钟"},
 		{"other", nil, "subway · 20 min\n[雾川]<星原>", "其他 · subway · 20 min &#91;雾川&#93;&lt;星原&gt;"},
 	} {
@@ -196,5 +201,19 @@ func TestMarkdownDoesNotEmitAnUnknownStoredLegMode(t *testing.T) {
 	text := f.markdown(t)
 	if !strings.Contains(text, "\n- → 其他\n") || strings.Contains(text, "星原") {
 		t.Errorf("expected fallback for an unknown mode, got %q", text)
+	}
+}
+
+func TestMarkdownReadsLegacyModesAndEscapesLineBeforeDuration(t *testing.T) {
+	for old, label := range map[string]string{"subway": "地铁", "jr": "火车", "shinkansen": "高铁"} {
+		t.Run(old, func(t *testing.T) {
+			f := example()
+			item := f.create(t, "createItem", core.Data{"date": first, "title": "雾川"})
+			f.Seed("leg", "", core.Data{"date": first, "from_item_id": nil, "to_item_id": item,
+				"mode": old, "line": "[星原]<雾川>", "minutes": 20, "note": "示例之旅"})
+			if !strings.Contains(f.markdown(t), "\n- → "+label+" · &#91;星原&#93;&lt;雾川&gt; · 20 分钟 · 示例之旅\n") {
+				t.Fatal("legacy mode, escaped line or duration missing")
+			}
+		})
 	}
 }

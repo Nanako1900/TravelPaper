@@ -93,8 +93,8 @@ func (a *Archive) prepareBook(v *changes.View) error {
 		if readErr != nil {
 			return nil, readErr
 		}
-		files := selectFiles(s.View, v, current.ids)
-		meta["data"], readErr = document(s.View, v, files)
+		snapshotFiles := selectFiles(s.View, v, current.ids)
+		meta["data"], readErr = document(s.View, v, snapshotFiles)
 		return meta, readErr
 	})
 	if err != nil {

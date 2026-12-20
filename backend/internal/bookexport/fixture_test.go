@@ -95,7 +95,7 @@ func (f *trip) upload(t *testing.T, req changes.Request, dst core.Data, photo bo
 	}
 	if photo {
 		cmd.Name = "addPhoto"
-		cmd.Input["photo"] = core.Data{"origin": "own", "source_name": "雾川", "author": "阿树", "license": "CC0", "source_url": "https://example.invalid/image"}
+		cmd.Input["photo"] = core.Data{"origin": "own", "source_name": "雾川", "source_url": "https://example.invalid/image"}
 	}
 	result := f.run(t, req, cmd)
 	f.objects[key] = data

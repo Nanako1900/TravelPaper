@@ -12,6 +12,7 @@ import (
 	"github.com/Nanako1900/TravelPaper/backend/internal/days"
 	"github.com/Nanako1900/TravelPaper/backend/internal/fields"
 	"github.com/Nanako1900/TravelPaper/backend/internal/members"
+	"github.com/Nanako1900/TravelPaper/backend/internal/schedule"
 )
 
 // Markdown is a reading copy. Only generated structure and checked HTTP(S)
@@ -148,20 +149,25 @@ func timed(text, clock string) string {
 
 // Only the reading copy uses these labels. Structured exports keep LegMode.
 var legModeLabels = map[string]string{
-	"walk":       "步行",
-	"subway":     "地铁",
-	"jr":         "JR",
-	"shinkansen": "新干线",
-	"bus":        "巴士",
-	"taxi":       "出租车",
-	"other":      "其他",
+	"walk":            "步行",
+	"metro":           "地铁",
+	"train":           "火车",
+	"high_speed_rail": "高铁",
+	"tram":            "有轨电车",
+	"car":             "汽车",
+	"ferry":           "渡轮",
+	"flight":          "飞机",
+	"bike":            "骑行",
+	"bus":             "巴士",
+	"taxi":            "出租车",
+	"other":           "其他",
 }
 
 func writeLeg(out *bytes.Buffer, leg core.Data) {
 	if leg == nil {
 		return
 	}
-	mode := legModeLabels[leg.String("mode")]
+	mode := legModeLabels[schedule.LegMode(leg.String("mode"))]
 	if mode == "" {
 		mode = legModeLabels["other"]
 	}
@@ -169,7 +175,7 @@ func writeLeg(out *bytes.Buffer, leg core.Data) {
 	if minutes, ok := core.Int64(leg["minutes"]); ok {
 		duration = strconv.FormatInt(minutes, 10) + " 分钟"
 	}
-	out.WriteString("- → " + join(mode, duration, inline(leg.String("note"))) + "\n")
+	out.WriteString("- → " + join(mode, inline(leg.String("line")), duration, inline(leg.String("note"))) + "\n")
 }
 
 // Escape syntax before concatenating fields. In particular a closing bracket,

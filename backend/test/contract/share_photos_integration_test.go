@@ -35,7 +35,6 @@ func uploadSharePhoto(t *testing.T, s *site, a browser, book, kind, target, orig
 	f.file = buf.Bytes()
 	f.photo["origin"] = origin
 	f.photo["source_url"] = fmt.Sprintf("https://example.org/%d.png", index)
-	f.photo["license"] = fmt.Sprintf("sample-license-%d", index)
 	saved := f.send(t, s, a, "addPhoto", book, 201)
 	wantFields(t, saved.body, object{"role": "photo", "target": f.target, "photo": f.photo, "visibility": "book"})
 	id := textField(t, saved.body, "id")
@@ -45,7 +44,7 @@ func uploadSharePhoto(t *testing.T, s *site, a browser, book, kind, target, orig
 
 func (p sharePhoto) public(token string) object {
 	return object{"url": publicSchemaPhotos + token + "/photos/" + p.id, "source_name": p.source["source_name"],
-		"source_url": p.source["source_url"], "origin": p.source["origin"], "author": p.source["author"], "license": p.source["license"]}
+		"source_url": p.source["source_url"], "origin": p.source["origin"]}
 }
 
 func (r shareReader) allowed(t *testing.T, token string, p sharePhoto) {
@@ -151,13 +150,13 @@ func TestB5ShareHiddenStayAlsoHidesDuplicatePhotoBytes(t *testing.T) {
 	r.allowed(t, token, duplicate)
 }
 
-func TestB5ShareExternalPhotoRechecksCurrentStayEvenInFinal(t *testing.T) {
+func TestB5ShareOwnPhotoRechecksCurrentStayEvenInFinal(t *testing.T) {
 	s, a, book, _ := newItinerary(t)
 	item := textField(t, s.call(t, a, "createItem", book, itineraryItem, 201).body, "id")
-	p := uploadSharePhoto(t, s, a, book, "item", item, "external", 1)
+	p := uploadSharePhoto(t, s, a, book, "item", item, "own", 1)
 	frozen := saveSnapshot(t, s, a, book)
 	s.call(t, a, "setFinalSnapshot", book+"/"+frozen, "", 201)
-	const input = `{"enabled":true,"mode":"final","include":{"external_photos":true}}`
+	const input = `{"enabled":true,"mode":"final"}`
 	token := newShareToken(t, saveShare(t, s, a, book, 0, input))
 	r := anonymousShare(t, s)
 	check := func(status int) {
@@ -193,7 +192,7 @@ func TestB5ShareExternalPhotoRechecksCurrentStayEvenInFinal(t *testing.T) {
 	check(404)
 	saveShare(t, s, a, book, 1, `{"include":{"stay_names":true}}`)
 	check(200)
-	saveShare(t, s, a, book, 2, `{"include":{"external_photos":false}}`)
+	saveShare(t, s, a, book, 2, `{"include":{"stay_names":false}}`)
 	check(404)
 }
 
@@ -209,7 +208,7 @@ func TestB6OwnPhotoUploadPublishesBookNameAndRetainsItOnReplay(t *testing.T) {
 	}
 	saved := upload()
 	id := textField(t, saved.body, "id")
-	credit := object{"origin": "own", "source_name": "团团", "author": "团团", "source_url": nil, "license": nil}
+	credit := object{"origin": "own", "source_name": "团团", "source_url": nil}
 	wantFields(t, saved.body, object{"photo": credit, "uploaded_by_member_id": me})
 	s.call(t, owner, "patchMember", book+"/"+me, `{"name":"阿树"}`, 200, "If-Match", `"2"`)
 	wantReplay(t, saved, upload())
@@ -225,5 +224,5 @@ func TestB6OwnPhotoUploadPublishesBookNameAndRetainsItOnReplay(t *testing.T) {
 	}
 	b4Objects(t, s, 1)
 	shareLogs(t, s, token, me, book, id)
-	t.Log("own upload used the original book name. Peer and public credits kept both names and null source_url and license after rename and replay")
+	t.Log("own upload used the original book name. Peer and public credits kept source_name and null source_url after rename and replay")
 }
