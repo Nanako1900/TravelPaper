@@ -3,6 +3,7 @@
 package contract_test
 
 import (
+	"encoding/json"
 	"fmt"
 	"strings"
 	"testing"
@@ -64,17 +65,38 @@ func TestB6MemberInputsTrimBeforeLengthAndRejectControls(t *testing.T) {
 	member := s.call(t, owner, "createMember", book, fmt.Sprintf(`{"name":%q}`, padded), 201)
 	wantFields(t, member.body, object{"name": name})
 	target := book + "/" + textField(t, member.body, "id")
-	for _, raw := range []string{"团\\n团", "团团\\t", "\\u200b团团", "团\\u2060团", "团团\\ufeff",
-		"\\ufe0f", "小禾\\u180b", "团团\U000e0100", name + "树"} {
+	for _, raw := range []string{"团\\n团", "团团\\t", "\\u200b团团", "团\\u2028团", "团团\\u2029",
+		"\\u061c小禾", "小禾\\u200e", "团\\u202e团", "团团\\u2069", name + "树"} {
 		input := `{"name":"` + raw + `"}`
 		wantInvalid(t, s.call(t, owner, "patchMember", target, input, 400, "If-Match", `"1"`), "name")
 		wantInvalid(t, s.call(t, owner, "createMember", book, input, 400), "name")
 		in := strings.TrimSuffix(exampleBook, "}") + `,"member_names":["` + raw + `"]}`
 		wantInvalid(t, s.call(t, owner, "createBook", "", in, 400), "member_names")
 	}
-	renamed := s.call(t, owner, "patchMember", target, `{"name":"  团团  "}`, 200, "If-Match", `"1"`)
-	wantFields(t, renamed.body, object{"version": 2, "name": "团团"})
+	renamed := s.call(t, owner, "patchMember", target, `{"name":"  团团👩‍🚀  "}`, 200, "If-Match", `"1"`)
+	wantFields(t, renamed.body, object{"version": 2, "name": "团团👩‍🚀"})
+	created := s.call(t, owner, "createMember", book, `{"name":" 小禾❤️ "}`, 201)
+	wantFields(t, created.body, object{"name": "小禾❤️"})
 	rowsOf(t, s.call(t, owner, "listBooks", "", "", 200).body, "items", 1)
+}
+
+func TestB6MCPBookMemberNamesPreserveEmojiAndRejectControls(t *testing.T) {
+	v := visit(t)
+	v.edit(t, textField(t, v.grant(t), "id"), `{"can_create_books":true}`, 1)
+	var input object
+	if err := json.Unmarshal([]byte(exampleBook), &input); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"\t小禾", "团团\n", "小\u200b禾", "\u202e小禾"} {
+		input["member_names"] = []string{name}
+		v.tool(t, "create_book", input, "invalid_request")
+	}
+	input["member_names"] = []string{" 小禾❤️ ", "团团👩‍🚀"}
+	id := textField(t, v.tool(t, "create_book", input, ""), "id")
+	members := rowsOf(t, v.tool(t, "get_book", object{"book_id": id}, ""), "members", 3)
+	wantFields(t, members[1], object{"name": "小禾❤️", "claimed": false})
+	wantFields(t, members[2], object{"name": "团团👩‍🚀", "claimed": false})
+	rowsOf(t, v.call(t, v.owner, "listBooks", "", "", 200).body, "items", 2)
 }
 
 func TestB6LastDepartureIsRecoverableOnlyByThatAccountForSevenDays(t *testing.T) {

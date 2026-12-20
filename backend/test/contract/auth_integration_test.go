@@ -293,6 +293,51 @@ func TestNanakoHTTPOptionalNameScopeAndBearerCase(t *testing.T) {
 	}
 }
 
+func TestNanakoHTTPKeepsSavedNameOnlyWhenNameIsMissing(t *testing.T) {
+	s := newNanakoSite(t)
+	for _, tc := range []struct {
+		label, want string
+		edit        func(_, user object)
+	}{
+		{"omitted", "阿树", func(_, user object) { delete(user, "name") }},
+		{"null", "阿树", func(_, user object) { user["name"] = nil }},
+		{"empty", "阿树", func(_, user object) { user["name"] = "" }},
+		{"whitespace", "阿树", func(_, user object) { user["name"] = " \u3000 " }},
+		{"explicit fallback text", "同行人", func(_, user object) { user["name"] = "同行人" }},
+		{"updated", "小禾❤️", func(_, user object) { user["name"] = "小禾❤️" }},
+	} {
+		t.Run(tc.label, func(t *testing.T) {
+			id, _ := s.finish(t, s.begin(t, nil), "阿树")
+			if got, _ := s.finish(t, s.begin(t, tc.edit), tc.want); got != id {
+				t.Fatal("returning subject created another account")
+			}
+		})
+	}
+}
+
+func TestNanakoHTTPEmojiDisplayNameSurvivesAutomaticJoin(t *testing.T) {
+	s := newNanakoSite(t)
+	login := func(name string) browser {
+		t.Helper()
+		a := s.begin(t, func(_, user object) { user["name"], user["sub"] = name, rand.Text() })
+		_, token := s.finish(t, a, name)
+		c := browser{token: token}
+		c.csrf = textField(t, s.call(t, c, "getMe", "", "", 200).body, "csrf_token")
+		return c
+	}
+	owner, peer := login("小禾❤️"), login("团团👩‍🚀")
+	id := textField(t, s.call(t, owner, "createBook", "", exampleBook, 201).body, "id")
+	invite := s.call(t, owner, "setInvite", id, `{"enabled":true}`, 200)
+	token, ok := strings.CutPrefix(textField(t, invite.body, "url"), s.cfg.PublicURL+"/join/")
+	if !ok || token == "" {
+		t.Fatal("invalid invitation URL")
+	}
+	join := s.call(t, peer, "acceptInvite", token, "{}", 201)
+	members := rowsOf(t, s.call(t, owner, "listMembers", id, "", 200).body, "items", 2)
+	wantFields(t, members[0], object{"claimed": true, "name": "小禾❤️"})
+	wantFields(t, members[1], object{"id": join.body["member_id"], "claimed": true, "name": "团团👩‍🚀"})
+}
+
 func (s *nanakoSite) checkLoggedOut(t *testing.T) {
 	t.Helper()
 	wantProblem(t, s.call(t, browser{}, "getMe", "", "", 401), "unauthenticated", nil)

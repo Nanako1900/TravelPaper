@@ -17,7 +17,9 @@ func TestAddSelfValidatesTheFullDisplayNameBeforeTruncatingAndDisambiguating(t *
 		{"invalid encoding", "小\xff禾", "", "同行人"},
 		{"line break", "小禾\n", "同行人", "同行人·2"},
 		{"zero width", "团\u200b团", "", "同行人"},
-		{"invalid suffix", long + "\u034f", "", "同行人"},
+		{"invalid suffix", long + "\u202e", "", "同行人"},
+		{"emoji variant", " 小禾❤️ ", "", "小禾❤️"},
+		{"emoji joiner", "团团👩‍🚀", "团团👩‍🚀", "团团👩‍🚀·2"},
 		{"trim and truncate", " " + long, "", strings.Repeat("团", 20)},
 		{"shorten for suffix", long, strings.Repeat("团", 20), strings.Repeat("团", 18) + "·2"},
 	} {

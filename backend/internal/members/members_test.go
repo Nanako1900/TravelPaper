@@ -122,6 +122,17 @@ func TestUnclaimedRenameConflictIdentifiesOtherEditor(t *testing.T) {
 	reject(t, f, f.Request(), rename(r, "团团"), core.Error{Code: core.VersionConflict, Current: want})
 }
 
+func TestMemberNamesPreserveEmojiAndNonBidiFormats(t *testing.T) {
+	for _, name := range []string{
+		"小禾❤️", "团团👩‍🚀", "小\u200c禾", "团\u2060团", "\ufeff小禾", "团\u034f团",
+		"小\U000e0001禾", "团\u180b团", "小禾\U000e0100", "团\u3164团", "团\U000e0fff团",
+	} {
+		if got, err := Name("　" + name + " "); err != nil || got != name {
+			t.Errorf("Name(%q) = %q, %v", name, got, err)
+		}
+	}
+}
+
 func TestPatchRequiresExactlyOneValidName(t *testing.T) {
 	f := newBook()
 	for _, tc := range []struct {
@@ -135,12 +146,12 @@ func TestPatchRequiresExactlyOneValidName(t *testing.T) {
 		{"leading newline", "\n小禾"}, {"trailing return", "小禾\r"}, {"line break", "小\r\n禾"},
 		{"control", "小\u007f禾"}, {"next line", "\u0085小禾"}, {"line separator", "团团\u2028"},
 		{"paragraph separator", "\u2029小禾"}, {"zero width space", "小\u200b禾"},
-		{"zero width non-joiner", "小\u200c禾"}, {"zero width joiner", "团团\u200d"},
-		{"word joiner", "团\u2060团"}, {"byte order mark", "\ufeff小禾"},
-		{"grapheme joiner", "团\u034f团"}, {"supplementary format", "小\U000e0001禾"},
-		{"variation selector", "\ufe0f"}, {"Mongolian selector", "团\u180b团"},
-		{"supplementary selector", "小禾\U000e0100"}, {"invisible filler", "\u3164"},
-		{"invisible reserved", "团\U000e0fff团"},
+		{"Arabic letter mark", "\u061c小禾"}, {"left to right mark", "小\u200e禾"}, {"right to left mark", "团团\u200f"},
+		{"left to right embedding", "团\u202a团"}, {"right to left embedding", "\u202b小禾"},
+		{"pop directional formatting", "团\u202c团"}, {"left to right override", "小\u202d禾"},
+		{"right to left override", "小禾\u202e"}, {"left to right isolate", "团\u2066团"},
+		{"right to left isolate", "小禾\u2067"}, {"first strong isolate", "\u2068团团"},
+		{"pop directional isolate", "团\u2069团"},
 	} {
 		t.Run(tc.label, func(t *testing.T) {
 			reject(t, f, f.Request(), rename(self(f), tc.value), core.Error{Code: core.InvalidRequest, Fields: []string{"name"}})

@@ -81,6 +81,7 @@ func TestNanakoKeepsOpaqueSubjectsAndNormalizesAbsentPictures(t *testing.T) {
 		{"numeric string", `{"sub":"00042","name":"小禾","picture":""}`, "00042", "小禾"},
 		{"legacy number", `{"sub":9007199254740993,"name":"团团"}`, "9007199254740993", "团团"},
 		{"opaque subject", `{"sub":"sample-sub","name":" 阿树 "}`, "sample-sub", " 阿树 "},
+		{"explicit fallback text", `{"sub":"sample-sub","name":"同行人"}`, "sample-sub", "同行人"},
 		{"maximum display", `{"sub":"42","name":"` + strings.Repeat("小禾", 60) + `"}`, "42", strings.Repeat("小禾", 60)},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -103,7 +104,7 @@ func TestNanakoMissingNameUsesFixedLabelWithoutExposingSubject(t *testing.T) {
 		path, cookie, err := l.flow.Callback(t.Context(), q, browser)
 		p := l.store.profile
 		if err != nil || path != "/" || cookie != "mock-local-cookie" || l.store.issues != 1 ||
-			p.Name != "同行人" || p.Subject != "sample-sub" || p.Picture == nil || *p.Picture != "https://cdn.example.org/avatar" {
+			!p.NameIsFallback || p.Name != "同行人" || p.Subject != "sample-sub" || p.Picture == nil || *p.Picture != "https://cdn.example.org/avatar" {
 			t.Error("expected a local session with a stable fallback label, separate subject and original picture")
 		}
 	}

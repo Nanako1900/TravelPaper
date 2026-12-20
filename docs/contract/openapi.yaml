@@ -127,7 +127,7 @@ paths:
         其他授权错误回到 /?login_error=server_error、/?login_error=temporarily_unavailable 或 /?login_error=authorization_failed（其余错误）。
         302 均清除临时校验 cookie。授权错误不签发会话，不回显上游详情。回调参数无效、state 校验失败或身份验证失败仍返回 401。
         Nanako 的 token_type 按大小写不敏感的 Bearer 校验。scope 可以省略，提供时必须按空格分词包含 profile。
-        账号以 sub 标识，未设置显示名时使用固定名称「同行人」，不从账号标识推导名字。
+        账号以 sub 标识。上游缺少显示名或显示名为空时保留已有名称，新账号使用「同行人」。不从账号标识推导名字。
       security: []
       parameters:
         - name: state

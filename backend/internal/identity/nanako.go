@@ -166,12 +166,13 @@ func (user fields) profile() (account.Profile, error) {
 	if !ok && user["name"] != nil {
 		return account.Profile{}, unauthorized()
 	}
-	if strings.TrimSpace(name) == "" {
+	missing := strings.TrimSpace(name) == ""
+	if missing {
 		name = "同行人"
 	} else if !text(name, 120) {
 		return account.Profile{}, unauthorized()
 	}
-	p := account.Profile{Provider: "nanako", Subject: sub, Name: name}
+	p := account.Profile{Provider: "nanako", Subject: sub, Name: name, NameIsFallback: missing}
 	if raw, present := user["picture"]; present {
 		picture, ok := raw.(string)
 		if !ok || picture != "" && !httpURL(picture) {

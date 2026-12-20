@@ -54,13 +54,8 @@ func Name(input any) (string, error) {
 // An invalid profile name may fall back to a label, explicit input must fail.
 func cleanName(name string) string {
 	if !utf8.ValidString(name) || strings.IndexFunc(name, func(r rune) bool {
-		// The supplementary special-purpose plane is reserved for tags
-		// and selectors. Private-use characters in later planes are allowed.
-		if r >= 0xe0000 {
-			return !unicode.Is(unicode.Co, r)
-		}
-		return unicode.In(r, unicode.Cc, unicode.Cf, unicode.Zl, unicode.Zp,
-			unicode.Variation_Selector, unicode.Other_Default_Ignorable_Code_Point)
+		// Emoji may contain joiners and variation selectors.
+		return r == '\u200b' || unicode.In(r, unicode.Cc, unicode.Zl, unicode.Zp, unicode.Bidi_Control)
 	}) >= 0 {
 		return ""
 	}

@@ -174,15 +174,18 @@ func TestPublishedBookNamesAllowPaddingButRejectInvisibleControls(t *testing.T) 
 	}{
 		{"　" + strings.Repeat("树", 20) + "  ", true},
 		{"小 禾", true},
+		{"小禾❤️", true}, {"团团👩‍🚀", true},
+		{"团\u034f团", true}, {"小\U000e0001禾", true},
+		{"\ufe0f", true}, {"团\u180b团", true}, {"小禾\U000e0100", true},
+		{"\u3164", true}, {"团\U000e0fff团", true}, {"团\u0301团", true}, {"小\U000f0000禾", true},
 		{"　 ", false},
 		{strings.Repeat("树", 21), false},
 		{"阿树\t", false},
 		{"\n小禾", false},
 		{"团\u200b团", false},
-		{"团\u034f团", false},
-		{"小\U000e0001禾", false},
-		{"\ufe0f", false}, {"团\u180b团", false}, {"小禾\U000e0100", false},
-		{"\u3164", false}, {"团\U000e0fff团", false}, {"团\u0301团", true}, {"小\U000f0000禾", true},
+		{"\u0085小禾", false}, {"小禾\u2028", false}, {"\u2029小禾", false},
+		{"\u061c小禾", false}, {"团\u200e团", false}, {"小禾\u200f", false},
+		{"团\u202a团", false}, {"\u202e小禾", false}, {"小禾\u2066", false}, {"小\u2069禾", false},
 	} {
 		input := bookInput()
 		input["member_names"] = []string{tc.name}
