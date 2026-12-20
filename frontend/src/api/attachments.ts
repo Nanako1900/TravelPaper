@@ -1,43 +1,64 @@
-import { useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query'
+import {
+  useInfiniteQuery,
+  useMutation,
+  useQueries,
+  useQuery,
+  useQueryClient,
+  type QueryClient,
+} from '@tanstack/react-query'
 import { apiUrl, getJson, request } from './client'
 import { ApiError, parseErrorEnvelope } from './errors'
 import { keys } from './keys'
-import type { AttachmentTarget, FilingTargetType, InboxList } from './attachments.types'
-import type { Attachment, ListResponse } from './types'
-import { upload } from './upload'
+import type { AttachmentTarget, InboxList } from './attachments.types'
+import type { Attachment } from './types'
+import { upload, type UploadPart as Part } from './upload'
 
 const enc = encodeURIComponent
 
 const base = (bookId: string) => `/books/${enc(bookId)}/attachments`
 const one = (bookId: string, id: string) => `${base(bookId)}/${enc(id)}`
 
-/** GET /books/{id}/inbox: my unfiled attachments, newest first. Nobody else sees them. */
+/** openapi Limit: 20 by default, 100 at most. Lists ask for the most and page on. */
+export const PAGE_LIMIT = 100
+
+/**
+ * GET /books/{id}/inbox: my unfiled attachments, newest first. Nobody else
+ * sees them. Paged (`limit`, `cursor`); `fetchNextPage` reads the next 100.
+ */
 export function useInbox(bookId: string) {
-  return useQuery({
+  return useInfiniteQuery({
     queryKey: keys.inbox(bookId),
-    queryFn: ({ signal }) => getJson<InboxList>(`/books/${enc(bookId)}/inbox`, { signal }),
-  })
-}
-
-/** GET /books/{id}/attachments?target_type=&target_id= — what hangs on one expense, booking or item. */
-export function useAttachmentsOn(bookId: string, target: AttachmentTarget, enabled = true) {
-  return useQuery({
-    queryKey: keys.attachmentsOn(bookId, target.type, target.id),
-    queryFn: ({ signal }) =>
-      getJson<ListResponse<Attachment>>(base(bookId), {
+    initialPageParam: null as string | null,
+    queryFn: ({ signal, pageParam }) =>
+      getJson<InboxList>(`/books/${enc(bookId)}/inbox`, {
         signal,
-        query: { target_type: target.type, target_id: target.id },
+        query: { limit: PAGE_LIMIT, cursor: pageParam ?? undefined },
       }),
-    enabled,
+    getNextPageParam: (last) => last.next_cursor,
+    select: (data) => ({ items: data.pages.flatMap((p) => p.items), hasMore: data.pages.at(-1)?.next_cursor != null }),
   })
 }
 
-/** GET /books/{id}/attachments/{attachment_id}, e.g. a day's 配图 by `photo_id`. */
 /** One attachment by id, as a query any page can use (also with `useQueries`). */
 export const attachmentQuery = (bookId: string, id: string) => ({
   queryKey: keys.attachment(bookId, id),
   queryFn: ({ signal }: { signal: AbortSignal }) => getJson<Attachment>(one(bookId, id), { signal }),
 })
+
+/**
+ * The attachments behind an entity's `attachment_ids` (or `photo_ids`): there
+ * is no list endpoint, so each is read with GET …/attachments/{id}, in
+ * parallel and cached per id. Order follows `ids`.
+ */
+export function useAttachmentsById(bookId: string, ids: readonly string[]) {
+  return useQueries({
+    queries: ids.map((id) => attachmentQuery(bookId, id)),
+    combine: (results) => ({
+      entries: results.map((r, i) => ({ id: ids[i] ?? '', query: r })),
+      isPending: results.some((r) => r.isPending),
+    }),
+  })
+}
 
 export function useAttachment(bookId: string, id: string | null) {
   return useQuery({
@@ -104,7 +125,7 @@ export async function openAttachmentInNewTab(att: Attachment): Promise<void> {
 }
 
 export interface UploadOptions {
-  target?: { type: FilingTargetType; id: string }
+  target?: AttachmentTarget
   /** Join an existing change set (`X-Change-Set`), e.g. a batch of photos taken together. */
   changeSet?: string
   onProgress?: (loaded: number, total: number) => void
@@ -116,15 +137,25 @@ export interface AttachmentWriteResult {
   changeSetId: string | null
 }
 
-/** POST /books/{id}/attachments (multipart). No target = it goes into my 待整理. */
+/** When the file was made, if the device says: the server prefers the picture's own record. */
+export function takenAtOf(file: File): string | undefined {
+  return Number.isFinite(file.lastModified) && file.lastModified > 0
+    ? new Date(file.lastModified).toISOString()
+    : undefined
+}
+
+/**
+ * POST /books/{id}/attachments (multipart): `file`, `target` as one
+ * `application/json` part, `taken_at` as text. No target = my 待整理.
+ */
 export async function uploadAttachment(bookId: string, file: File, opts: UploadOptions = {}) {
+  const parts: Part[] = []
+  if (opts.target) parts.push({ name: 'target', json: { type: opts.target.type, id: opts.target.id } })
+  const takenAt = takenAtOf(file)
+  if (takenAt) parts.push({ name: 'taken_at', text: takenAt })
   const res = await upload<Attachment>({
     url: apiUrl(base(bookId)),
-    fields: {
-      target_type: opts.target?.type,
-      target_id: opts.target?.id,
-      taken_at: Number.isFinite(file.lastModified) ? new Date(file.lastModified).toISOString() : undefined,
-    },
+    parts,
     file,
     changeSet: opts.changeSet,
     onProgress: opts.onProgress,
@@ -137,7 +168,7 @@ export async function uploadAttachment(bookId: string, file: File, opts: UploadO
 export async function fileAttachment(
   bookId: string,
   att: Attachment,
-  target: { type: FilingTargetType; id: string },
+  target: AttachmentTarget,
   changeSet?: string,
 ): Promise<AttachmentWriteResult> {
   const res = await request<Attachment>(`${one(bookId, att.id)}/file`, {
@@ -170,7 +201,7 @@ export function refreshAttachments(qc: QueryClient, bookId: string, wide: boolea
 }
 
 export type AttachmentWrite =
-  | { kind: 'file'; attachment: Attachment; target: { type: FilingTargetType; id: string }; changeSet?: string }
+  | { kind: 'file'; attachment: Attachment; target: AttachmentTarget; changeSet?: string }
   | { kind: 'delete'; attachment: Attachment }
 
 export function useAttachmentWrite(bookId: string) {

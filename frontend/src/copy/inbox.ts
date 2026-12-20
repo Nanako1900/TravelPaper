@@ -7,6 +7,9 @@ export const inbox = {
   aiLine: '连上 AI 的话，可以直接对它说："把待整理里的小票都记了"。',
   connectAi: '连接 AI',
   count: (n: number) => `${n} 张`,
+  more: '再看更多',
+  /** 提醒 kind `inbox_pending` (GET /me/attention, target `attachment`): one per file waiting in my 待整理. */
+  attention: '待整理里有一个文件等你归档',
   item: (name: string, when: string) => `${name}，${when}`,
   sheet: {
     title: '这一张',

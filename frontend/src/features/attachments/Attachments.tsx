@@ -1,5 +1,4 @@
-import { useAttachmentsOn } from '@/api/attachments'
-import type { FilingTargetType } from '@/api/attachments.types'
+import type { AttachmentTarget } from '@/api/attachments.types'
 import { useBook } from '@/api/books'
 import type { Attachment, Member } from '@/api/types'
 import { Button, ConflictNotice, ErrorState, Skeleton } from '@/components/ui'
@@ -8,6 +7,7 @@ import { useBookId } from '@/layouts/useBookId'
 import { AttachmentTile } from './AttachmentTile'
 import { FilePickers } from './FilePickers'
 import { UploadList } from './UploadList'
+import { useAttachmentList } from './useAttachmentList'
 import { useOpenAttachment } from './useOpenAttachment'
 import { useRemoveAttachment } from './useRemoveAttachment'
 import { useUploads } from './useUploads'
@@ -15,7 +15,12 @@ import { useUploads } from './useUploads'
 const t = copy.attachments
 
 interface Props {
-  target: { type: FilingTargetType; id: string }
+  target: AttachmentTarget
+  /**
+   * The entity's `attachment_ids` as last read (Expense, Item; Booking leaves
+   * it out when there is none). The files are read one by one from these.
+   */
+  attachmentIds: readonly string[] | undefined
   /** Archived book, or a view that may not write. */
   readOnly?: boolean
   /** A personal expense: its receipt only its owner sees (product design §6.6). */
@@ -30,11 +35,11 @@ function byName(id: string, me: string, members: Member[]): string | null {
  * The files on an expense, a booking or an itinerary item (product design
  * §8.4): thumbnails, add (camera or files), view, remove with 撤回.
  */
-export function Attachments({ target, readOnly = false, personal = false }: Props) {
+export function Attachments({ target, attachmentIds, readOnly = false, personal = false }: Props) {
   const bookId = useBookId()
   const overview = useBook(bookId)
-  const list = useAttachmentsOn(bookId, target)
-  const uploads = useUploads(bookId, { target })
+  const list = useAttachmentList(bookId, attachmentIds)
+  const uploads = useUploads(bookId, { target, onUploaded: (a) => list.add(a.id) })
   const viewer = useOpenAttachment(bookId)
   const removal = useRemoveAttachment(bookId)
   const locked = readOnly || Boolean(overview.data?.book.archived)
@@ -66,21 +71,18 @@ export function Attachments({ target, readOnly = false, personal = false }: Prop
         {heading}
       </h3>
       {list.isPending && <Skeleton className="h-20 w-20" />}
-      {list.isError && <ErrorState title={t.loadFailed} error={list.error} onRetry={() => void list.refetch()} />}
-      {list.isSuccess && list.data.items.length === 0 && <p className="m-0 text-secondary text-ink-3">{t.none}</p>}
-      {list.isSuccess && list.data.items.length > 0 && (
-        <ul className="m-0 grid list-none grid-cols-3 gap-2 p-0 min-[420px]:grid-cols-4">
-          {list.data.items.map(tile)}
-        </ul>
+      {list.error && <ErrorState title={t.loadFailed} error={list.error} onRetry={list.retry} />}
+      {!list.isPending && !list.error && list.items.length === 0 && (
+        <p className="m-0 text-secondary text-ink-3">{t.none}</p>
+      )}
+      {list.items.length > 0 && (
+        <ul className="m-0 grid list-none grid-cols-3 gap-2 p-0 min-[420px]:grid-cols-4">{list.items.map(tile)}</ul>
       )}
       {removal.conflict && (
         <ConflictNotice
           by={byName(removal.conflict.updated_by_member_id, me, members)}
           theirs={removal.conflict.filename}
-          onUseTheirs={() => {
-            removal.reset()
-            void list.refetch()
-          }}
+          onUseTheirs={removal.reset}
           onUseMine={() => removal.conflict && removal.remove(removal.conflict)}
           mineLabel={t.remove}
           busy={removal.busy}

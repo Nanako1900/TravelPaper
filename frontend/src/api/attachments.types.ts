@@ -1,48 +1,54 @@
 /**
- * Milestone 4 shapes (data-model.md 附件 and 组合结构, api.md 附件、待整理、配图).
- * Kept next to the API module so the shared types.ts only grows by the
- * `Attachment.photo` credit fields.
+ * Milestone 4 shapes, taken from the generated openapi types (schema.gen.ts):
+ * 附件、待整理、配图. The `Attachment` entity itself stays in types.ts.
  */
-import type { Attachment, AttachmentTargetType, Id, ListResponse } from './types'
+import type { components } from './schema.gen'
+import type { Attachment, Id, ListResponse } from './types'
 
-/** Where an attachment hangs. For `day` the id is the date; for `book` the book id. */
-export interface AttachmentTarget {
-  type: AttachmentTargetType
-  id: Id
-}
+type S = components['schemas']
 
-/** What an inbox item can be filed onto (POST …/attachments/{id}/file). */
-export type FilingTargetType = 'expense' | 'booking' | 'item'
+/** What an inbox item or an upload can hang on (openapi AttachmentTarget). */
+export type AttachmentTarget = S['AttachmentTarget']
+export type FilingTargetType = AttachmentTarget['type']
 
-/** What can carry a 配图 (POST …/photos). */
-export type PhotoTargetType = 'item' | 'day' | 'book'
+/** What can carry a 配图 (openapi PhotoTarget). For `day` the id is the date; for `book` the book id. */
+export type PhotoTarget = S['PhotoTarget']
+export type PhotoTargetType = PhotoTarget['type']
 
-export type PhotoOrigin = NonNullable<Attachment['photo']>['origin']
+/** The credit every 配图 carries (openapi PhotoSource). */
+export type PhotoSource = S['PhotoSource']
+export type PhotoOrigin = PhotoSource['origin']
 
-/** GET /books/{id}/inbox — my own unfiled attachments, newest first. */
+/**
+ * The `photo` JSON part of POST /photos. Same as PhotoSource, except that
+ * `source_url` may be left out for a picture I took myself.
+ *
+ * PM decision (#29 follow-up): a picture of my own needs no original address.
+ * The backend (openapi 0.6.0) still requires `source_url` on every origin and
+ * answers 400 `photo` until it is relaxed; the mock already follows the decision.
+ */
+export type PhotoCredit = Omit<PhotoSource, 'source_url'> & { source_url?: string }
+
+/** GET /books/{id}/inbox — my own unfiled attachments, newest first, paged. */
 export type InboxList = ListResponse<Attachment>
 
-/** Multipart fields of POST /books/{id}/attachments, besides `file`. No target = the inbox. */
-export interface AttachmentUploadFields {
-  target_type?: FilingTargetType
-  target_id?: Id
-  /** When it was taken, if the client knows; the server prefers the picture's own record. */
+/** Body of POST /books/{id}/attachments/{attachment_id}/file. */
+export type FileAttachmentBody = S['FileAttachmentInput']
+
+/** The parts of POST /books/{id}/attachments besides `file`. No target = my 待整理. */
+export interface AttachmentUploadParts {
+  /** Sent as one `application/json` part. */
+  target?: AttachmentTarget
+  /** UTC; a plain text part. */
   taken_at?: string
 }
 
-/** Body of POST /books/{id}/attachments/{attachment_id}/file. */
-export interface FileAttachmentBody {
-  target: { type: FilingTargetType; id: Id }
+/** The parts of POST /books/{id}/photos besides `file`. Never with If-Match. */
+export interface PhotoUploadParts {
+  target: PhotoTarget
+  photo: PhotoCredit
+  taken_at?: string
 }
 
-/** Multipart fields of POST /books/{id}/photos, besides `file` (an image). */
-export interface PhotoUploadFields {
-  target_type: PhotoTargetType
-  target_id: Id
-  origin: PhotoOrigin
-  source_name: string
-  /** Required when `origin` is `external`. */
-  source_url?: string
-  author?: string
-  license?: string
-}
+/** The ids an entity lists for its files (`attachment_ids`, without 配图) or its pictures (`photo_ids`). */
+export type AttachmentIds = readonly Id[]

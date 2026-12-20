@@ -1,7 +1,7 @@
 import { useQueryClient } from '@tanstack/react-query'
 import { useEffect, useRef, useState } from 'react'
 import { refreshAttachments, uploadAttachment } from '@/api/attachments'
-import type { FilingTargetType } from '@/api/attachments.types'
+import type { AttachmentTarget } from '@/api/attachments.types'
 import { isApiError } from '@/api/errors'
 import type { Attachment } from '@/api/types'
 import { useUndoToast } from '@/components/ui'
@@ -26,17 +26,21 @@ export interface UploadEntry {
 
 export interface UploadsOptions {
   /** Where the files go; none = my 待整理. */
-  target?: { type: FilingTargetType; id: string }
+  target?: AttachmentTarget
   onUploaded?: (attachment: Attachment) => void
 }
 
 let nextKey = 0
 
+/** A refused upload in words: a rule (`details.rule`), or a file the server could not take (`details.fields`). */
 function failureText(err: unknown): string {
   if (isApiError(err) && err.code === 'rule_violation') {
     const rule = typeof err.details.rule === 'string' ? err.details.rule : ''
     return t.upload.rule[rule] ?? errorText(err)
   }
+  const fields = isApiError(err) && Array.isArray(err.details.fields) ? (err.details.fields as unknown[]) : []
+  if (isApiError(err) && err.code === 'invalid_request' && fields.some((f) => f === 'file' || f === 'mime'))
+    return t.upload.invalidFile
   return errorText(err)
 }
 

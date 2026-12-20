@@ -1,8 +1,9 @@
 import { fireEvent, screen, waitFor, within } from '@testing-library/react'
-import { http } from 'msw'
+import { HttpResponse, http } from 'msw'
 import { describe, expect, it } from 'vitest'
 import { routes } from '@/app/paths'
 import { pngFile, storedAttachment, touchAttachment, useFetchUploads } from '@/features/attachments/testUtils'
+import { inboxOf, pageOf } from '@/mocks/attachments'
 import { db } from '@/mocks/db'
 import { SAMPLE_ATTACHMENTS as A } from '@/mocks/fixtures/sampleAttachments'
 import { SAMPLE } from '@/mocks/fixtures/sampleTrip'
@@ -207,5 +208,24 @@ describe('待整理', () => {
     const { router } = renderApp(path)
     expect(await screen.findByRole('link', { name: '用 Nanako 登录' })).toBeInTheDocument()
     expect(router.state.location.pathname).toBe('/')
+  })
+
+  it('asks for 100 at a time and pages on with 再看更多', async () => {
+    const asked: (string | null)[] = []
+    server.use(
+      http.get(api('/books/:bookId/inbox'), ({ request }) => {
+        const q = new URL(request.url).searchParams
+        asked.push(q.get('limit'))
+        q.set('limit', '1')
+        const book = db.books[0]
+        return HttpResponse.json(book && pageOf(inboxOf(book), q))
+      }),
+    )
+    const { user } = await openInbox()
+    expect(grid()).toHaveAccessibleName('1 张')
+    await user.click(screen.getByRole('button', { name: '再看更多' }))
+    await waitFor(() => expect(grid()).toHaveAccessibleName('2 张'))
+    expect(screen.queryByRole('button', { name: '再看更多' })).not.toBeInTheDocument()
+    expect(asked).toEqual(['100', '100'])
   })
 })

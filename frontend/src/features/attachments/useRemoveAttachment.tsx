@@ -1,6 +1,8 @@
+import { useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
 import { useAttachmentWrite } from '@/api/attachments'
 import { isApiError } from '@/api/errors'
+import { keys } from '@/api/keys'
 import type { Attachment } from '@/api/types'
 import { useUndoToast } from '@/components/ui'
 import { copy } from '@/copy'
@@ -12,6 +14,7 @@ import { errorText, isConflict } from '@/lib/errors'
  * version conflict the latest version is kept for a <ConflictNotice>.
  */
 export function useRemoveAttachment(bookId: string, message: string = copy.attachments.toast.removed) {
+  const qc = useQueryClient()
   const toast = useUndoToast()
   const undo = useUndo(bookId)
   const write = useAttachmentWrite(bookId)
@@ -30,8 +33,11 @@ export function useRemoveAttachment(bookId: string, message: string = copy.attac
         },
         onError: (err) => {
           const current = isApiError(err) ? (err.details.current as Attachment | undefined) : undefined
-          if (isConflict(err) && current) setConflict(current)
-          else setError(errorText(err))
+          if (isConflict(err) && current) {
+            // Their version is the one to show from now on (用对方的), and to send next time (还是用我的).
+            qc.setQueryData(keys.attachment(bookId, current.id), current)
+            setConflict(current)
+          } else setError(errorText(err))
         },
       },
     )

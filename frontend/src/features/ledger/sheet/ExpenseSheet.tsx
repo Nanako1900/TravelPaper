@@ -206,6 +206,7 @@ export function ExpenseSheet({ book, members, target, actions, onClose }: Props)
         {expense && (
           <Attachments
             target={{ type: 'expense', id: expense.id }}
+            attachmentIds={expense.attachment_ids}
             readOnly={readOnly}
             personal={expense.split.mode === 'personal'}
           />

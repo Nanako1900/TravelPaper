@@ -97,6 +97,8 @@ export interface Book extends Versioned {
   pending_deletion?: PendingApproval | null
   /** Deleted, still restorable for 7 days. Only on 我的旅书 (GET /books). */
   deleted_at?: Timestamp | null
+  /** computed: every cover picture, oldest first; left out when there is none (openapi PhotoIDs). */
+  photo_ids?: Id[]
 }
 
 /** A two-person request (delete a book, remove a member) waiting for someone else's yes. */
@@ -133,7 +135,10 @@ export interface Day {
   stay_item_id: Id | null
   /** computed */
   drift: number
+  /** The main 配图: the chosen one, else the earliest (openapi Day). */
   photo_id: Id | null
+  /** computed: every 配图 of the day, oldest first; left out when there is none (openapi PhotoIDs). */
+  photo_ids?: Id[]
 }
 
 export type ItemTime =
@@ -204,6 +209,8 @@ export interface Item extends Versioned {
   booking_id: Id | null
   /** computed */
   attachment_ids: Id[]
+  /** computed: every 配图, oldest first; left out when there is none (openapi PhotoIDs). */
+  photo_ids?: Id[]
 }
 
 export type LegMode = 'walk' | 'subway' | 'jr' | 'shinkansen' | 'bus' | 'taxi' | 'other'
@@ -236,6 +243,8 @@ export interface Booking extends Versioned {
   confirmation_no: string | null
   note: string | null
   expense_id: Id | null
+  /** computed: the vouchers, oldest first; left out when there is none (openapi Booking). */
+  attachment_ids?: Id[]
 }
 
 export interface Payer {

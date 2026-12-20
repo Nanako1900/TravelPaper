@@ -141,8 +141,8 @@ function seeds(firstDay: string): Seed[] {
         source_name: '雾川观光协会',
         source_url: 'https://example.org/wuchuan',
         origin: 'external',
-        author: null,
-        license: null,
+        author: '雾川观光协会',
+        license: 'CC BY 4.0',
       },
     },
   ]

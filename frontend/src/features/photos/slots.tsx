@@ -11,7 +11,8 @@ export function BookCover({ book, className }: { book: Book; className?: string 
     <PhotoSlot
       cover
       target={{ type: 'book', id: book.id }}
-      photoId={book.cover_photo_id}
+      photoIds={book.photo_ids}
+      primaryId={book.cover_photo_id}
       targetVersion={book.version}
       alt={t.coverAlt(book.title)}
       readOnly={book.archived}
@@ -25,7 +26,8 @@ export function DayPhoto({ day, readOnly }: { day: DaySummary; readOnly: boolean
   return (
     <PhotoSlot
       target={{ type: 'day', id: day.date }}
-      photoId={day.photo_id}
+      photoIds={day.photo_ids}
+      primaryId={day.photo_id}
       targetVersion={day.version}
       alt={t.dayAlt(formatDayLabel(day.date))}
       readOnly={readOnly}
@@ -39,7 +41,8 @@ export function ItemPhoto({ item, readOnly }: { item: Item; readOnly: boolean })
     <section aria-label={t.heading} className="flex flex-col gap-1">
       <PhotoSlot
         target={{ type: 'item', id: item.id }}
-        photoId={item.cover_photo_id}
+        photoIds={item.photo_ids}
+        primaryId={item.cover_photo_id}
         targetVersion={item.version}
         alt={t.itemAlt(item.title)}
         isPlace={item.type === 'stay' || item.type === 'sight'}

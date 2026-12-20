@@ -6,15 +6,29 @@ import {
   findVisible,
   inboxOf,
   MAX_BYTES,
+  MAX_FILES_PER_TARGET,
+  MAX_PHOTOS_PER_TARGET,
+  pageOf,
+  photosOn,
   roleFor,
   targetExists,
   viewAttachment,
-  canSeeAttachment,
   type FilingType,
 } from '../attachments'
-import { bumped, commit, db, dayRecord, daySummary, findBook, moveToTrash, viewBook, type OpRecord } from '../db'
+import { bumped, commit, db, dayRecord, findBook, moveToTrash, type OpRecord } from '../db'
 import { contentUrl, PLACEHOLDER } from '../fixtures/sampleAttachments'
-import { api, apiError, guardBook, guardSession, guardVersion, guardWrite, latency, readBody, written } from '../http'
+import {
+  api,
+  apiError,
+  guardBook,
+  guardSession,
+  guardVersion,
+  guardWrite,
+  ifMatch,
+  latency,
+  readBody,
+  written,
+} from '../http'
 import { newId } from '../ids'
 
 const FILING: FilingType[] = ['expense', 'booking', 'item']
@@ -44,19 +58,61 @@ async function readForm(request: Request): Promise<FormData | null> {
   }
 }
 
-const text = (form: FormData, name: string): string | null => {
-  const v = form.get(name)
-  return typeof v === 'string' && v.trim() ? v.trim() : null
+/**
+ * The form's parts as the server reads them (openapi encoding): only the
+ * names it knows, each once; `target` and `photo` must be `application/json`
+ * parts holding one object, `taken_at` plain text. Anything else is 400.
+ */
+async function readParts(
+  form: FormData,
+  allowed: string[],
+): Promise<{ json: Record<string, Record<string, unknown>>; takenAt: string | null } | Response> {
+  const json: Record<string, Record<string, unknown>> = {}
+  let takenAt: string | null = null
+  const names = [...form.keys()]
+  for (const name of new Set(names)) {
+    if (names.filter((n) => n === name).length > 1) return apiError('invalid_request', { fields: ['body'] })
+    if (name === 'file') continue
+    if (!allowed.includes(name)) return apiError('invalid_request', { fields: ['body'] })
+    const v = form.get(name)
+    if (name === 'taken_at') {
+      const raw = typeof v === 'string' ? v : await (v as Blob).text()
+      const ok = !Number.isNaN(Date.parse(raw)) && /^\d{4}-\d{2}-\d{2}T/.test(raw)
+      if (!ok) return apiError('invalid_request', { fields: ['taken_at'] })
+      takenAt = new Date(raw).toISOString()
+      continue
+    }
+    if (typeof v === 'string' || !v || v.type.split(';')[0] !== 'application/json')
+      return apiError('invalid_request', { fields: [name] })
+    try {
+      const parsed = JSON.parse(await v.text()) as unknown
+      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Error('not an object')
+      json[name] = parsed as Record<string, unknown>
+    } catch {
+      return apiError('invalid_request', { fields: [name] })
+    }
+  }
+  return { json, takenAt }
 }
 
-/** The uploaded file, checked for type and size; or the refusal. */
+/** The uploaded file, checked for type and size; or the refusal (400 `file`, 413). */
 async function readFile(form: FormData, imagesOnly: boolean): Promise<{ file: File; bytes: Uint8Array } | Response> {
   const file = form.get('file')
-  if (!file || typeof file === 'string') return apiError('invalid_request', { fields: ['file'] })
-  if (!ALLOWED_MIME.has(file.type) || (imagesOnly && !file.type.startsWith('image/')))
-    return apiError('rule_violation', { rule: 'unsupported_file_type' })
+  if (!file || typeof file === 'string' || !file.name) return apiError('invalid_request', { fields: ['file'] })
+  const type = file.type || 'application/octet-stream'
+  if (file.size === 0 || (type !== 'application/octet-stream' && !ALLOWED_MIME.has(type)))
+    return apiError('invalid_request', { fields: ['file'] })
+  if (imagesOnly && type === 'application/pdf') return apiError('invalid_request', { fields: ['file'] })
   if (file.size > MAX_BYTES) return apiError('payload_too_large')
   return { file, bytes: new Uint8Array(await file.arrayBuffer()) }
+}
+
+/** A target object with exactly `type` and `id`, `type` one of `types`. */
+function readTarget<T extends string>(raw: Record<string, unknown> | undefined, types: readonly T[]) {
+  if (!raw) return null
+  const keys = Object.keys(raw)
+  const ok = keys.length === 2 && types.includes(raw.type as T) && typeof raw.id === 'string' && raw.id.length > 0
+  return ok ? { type: raw.type as T, id: raw.id as string } : null
 }
 
 function newAttachment(book: Book, file: File, size: number, fields: Partial<Attachment>): Attachment {
@@ -83,30 +139,15 @@ function newAttachment(book: Book, file: File, size: number, fields: Partial<Att
   }
 }
 
-const validTime = (v: string | null) => (v && !Number.isNaN(Date.parse(v)) ? new Date(v).toISOString() : null)
-
 const readHandlers = [
-  http.get(api('/books/:bookId/inbox'), async ({ params }) => {
+  // Paged like every list (openapi listInbox): 20 by default, 100 at most, 400 for a bad limit or cursor.
+  // There is no GET /books/{id}/attachments: the files of an entity are read one by one from its attachment_ids.
+  http.get(api('/books/:bookId/inbox'), async ({ params, request }) => {
     await latency()
     const r = readable(params.bookId)
     if ('error' in r) return r.error
-    return HttpResponse.json({ items: inboxOf(r.book), next_cursor: null })
-  }),
-
-  http.get(api('/books/:bookId/attachments'), async ({ params, request }) => {
-    await latency()
-    const r = readable(params.bookId)
-    if ('error' in r) return r.error
-    const q = new URL(request.url).searchParams
-    const type = q.get('target_type')
-    const id = q.get('target_id')
-    if (!type || !id) return apiError('invalid_request', { fields: ['target_type', 'target_id'] })
-    const items = db.attachments
-      .filter((a) => a.book_id === r.book.id && a.target?.type === type && a.target.id === id)
-      .filter((a) => canSeeAttachment(a, r.book.me))
-      .sort((a, b) => a.created_at.localeCompare(b.created_at))
-      .map(viewAttachment)
-    return HttpResponse.json({ items, next_cursor: null })
+    const page = pageOf(inboxOf(r.book), new URL(request.url).searchParams)
+    return page ? HttpResponse.json(page) : apiError('invalid_request', { fields: ['cursor', 'limit'] })
   }),
 
   http.get(api('/books/:bookId/attachments/:id'), async ({ params }) => {
@@ -140,18 +181,21 @@ const fileHandlers = [
     const r = writable(request, params.bookId)
     if ('error' in r) return r.error
     const form = await readForm(request)
-    if (!form) return apiError('invalid_request', { fields: ['file'] })
-    const type = text(form, 'target_type') as FilingType | null
-    const targetId = text(form, 'target_id')
-    if (type && (!FILING.includes(type) || !targetId))
-      return apiError('invalid_request', { fields: ['target_type', 'target_id'] })
-    if (type && targetId && !targetExists(r.book, type, targetId)) return apiError('not_found')
+    if (!form) return apiError('invalid_request', { fields: ['Content-Type'] })
+    const parts = await readParts(form, ['target', 'taken_at'])
+    if (parts instanceof Response) return parts
+    const target = 'target' in parts.json ? readTarget(parts.json.target, FILING) : null
+    if ('target' in parts.json && !target) return apiError('invalid_request', { fields: ['target'] })
+    if (target && !targetExists(r.book, target.type, target.id))
+      return apiError('invalid_request', { fields: ['target'] })
     const read = await readFile(form, false)
     if (read instanceof Response) return read
+    if (target && filesOn(r.book.id, target.type, target.id) >= MAX_FILES_PER_TARGET)
+      return apiError('rule_violation', { rule: 'attachment_limit' })
     const a = newAttachment(r.book, read.file, read.bytes.length, {
-      role: type ? roleFor(type) : 'inbox',
-      target: type && targetId ? { type, id: targetId } : null,
-      taken_at: validTime(text(form, 'taken_at')),
+      role: target ? roleFor(target.type) : 'inbox',
+      target,
+      taken_at: parts.takenAt,
     })
     db.files.set(a.id, { bytes: read.bytes, mime: read.file.type })
     const cs = commit(
@@ -169,13 +213,14 @@ const fileHandlers = [
     if (!a) return apiError('not_found')
     const conflict = guardVersion(request, viewAttachment(a), true)
     if (conflict) return conflict
-    if (a.role === 'photo') return apiError('rule_violation', { rule: 'not_filable' })
+    if (a.role !== 'inbox') return apiError('rule_violation', { rule: 'attachment_already_filed' })
     const body = await readBody(request)
-    const target = body.target as { type?: unknown; id?: unknown } | undefined
-    const type = target?.type as FilingType
-    const id = typeof target?.id === 'string' ? target.id : ''
-    if (!FILING.includes(type) || !id) return apiError('invalid_request', { fields: ['target'] })
-    if (!targetExists(r.book, type, id)) return apiError('not_found')
+    const target = readTarget(body.target as Record<string, unknown> | undefined, FILING)
+    if (!target || Object.keys(body).length !== 1) return apiError('invalid_request', { fields: ['target'] })
+    const { type, id } = target
+    if (!targetExists(r.book, type, id)) return apiError('invalid_request', { fields: ['target'] })
+    if (filesOn(r.book.id, type, id) >= MAX_FILES_PER_TARGET)
+      return apiError('rule_violation', { rule: 'attachment_limit' })
     const next = bumped(a, { role: roleFor(type), target: { type, id } }, r.book.me)
     const cs = commit(
       r.book.id,
@@ -220,7 +265,8 @@ function pointerOp(book: Book, photo: Attachment, next: string | null): OpRecord
   }
   if (t.type === 'day') {
     // A day's 配图 is a day operation like its city or title (entity `day`, its date), in the same group.
-    const before = { ...dayRecord(book.id, t.id), photo_id: daySummary(book.id, t.id).photo_id }
+    // Only a chosen main picture is cleared (openapi: the earliest is the default, nothing to clear).
+    const before = dayRecord(book.id, t.id)
     if (next === null && before.photo_id !== photo.id) return null
     return {
       collection: 'days',
@@ -244,83 +290,88 @@ function pointerOp(book: Book, photo: Attachment, next: string | null): OpRecord
   return null
 }
 
-interface PhotoTargetState {
-  /** The day, item or book as the API returns it: `details.current` on a conflict. */
-  entity: { version: number }
-  current: string | null
-  item?: Item
-}
-
-function photoTarget(book: Book, type: PhotoTarget, id: string): PhotoTargetState | null {
+/** Does the book cover, day or item exist; and, for an item, what kind of place it is. */
+function photoTargetOk(book: Book, type: PhotoTarget, id: string): { item?: Item } | null {
   if (type === 'item') {
     const item = db.items.find((i) => i.id === id && i.book_id === book.id)
-    return item ? { entity: item, current: item.cover_photo_id, item } : null
+    return item ? { item } : null
   }
-  if (type === 'book') {
-    const stored = findBook(book.id)
-    return stored && id === book.id ? { entity: viewBook(stored), current: stored.cover_photo_id } : null
-  }
-  if (!dateRange(book.start_date, book.end_date).includes(id)) return null
-  const day = daySummary(book.id, id)
-  return { entity: day, current: day.photo_id }
+  if (type === 'book') return id === book.id ? {} : null
+  return dateRange(book.start_date, book.end_date).includes(id) ? {} : null
 }
 
-function readCredit(form: FormData): Attachment['photo'] | Response {
-  const origin = text(form, 'origin') as (typeof ORIGINS)[number] | null
-  const sourceName = text(form, 'source_name')
-  const sourceUrl = text(form, 'source_url')
-  const fields: string[] = []
-  if (!origin || !ORIGINS.includes(origin)) fields.push('origin')
-  if (!sourceName || sourceName.length > 80) fields.push('source_name')
-  if ((origin === 'external' && !sourceUrl) || (sourceUrl && !/^https?:\/\/\S+$/i.test(sourceUrl)))
-    fields.push('source_url')
-  const author = text(form, 'author')
-  const license = text(form, 'license')
-  if ((author?.length ?? 0) > 80) fields.push('author')
-  if ((license?.length ?? 0) > 80) fields.push('license')
-  if (fields.length > 0 || !origin || !sourceName) return apiError('invalid_request', { fields })
-  return { origin, source_name: sourceName, source_url: sourceUrl, author, license }
+const CREDIT_KEYS = ['source_name', 'source_url', 'origin', 'author', 'license']
+const creditText = (v: unknown) =>
+  typeof v === 'string' && v.trim() !== '' && [...v].length <= 200 && !/\p{Cc}/u.test(v)
+
+/**
+ * The `photo` part (openapi PhotoSource): source name, author and licence
+ * always, an https original address. PM decision, ahead of the backend: a
+ * picture of my own (`own`) may leave the address out.
+ */
+function readCredit(raw: Record<string, unknown> | undefined): NonNullable<Attachment['photo']> | null {
+  if (!raw || Object.keys(raw).some((k) => !CREDIT_KEYS.includes(k))) return null
+  const origin = raw.origin as (typeof ORIGINS)[number]
+  if (!ORIGINS.includes(origin)) return null
+  if (!creditText(raw.source_name) || !creditText(raw.author) || !creditText(raw.license)) return null
+  const url = raw.source_url
+  const urlOk = typeof url === 'string' && /^https:\/\/[^\s/@]+(\/\S*)?$/i.test(url)
+  if (url === undefined ? origin !== 'own' : !urlOk) return null
+  return {
+    origin,
+    source_name: raw.source_name as string,
+    source_url: typeof url === 'string' ? url : null,
+    author: raw.author as string,
+    license: raw.license as string,
+  }
 }
 
 const photoHandlers = [
+  // Adds one 配图 (at most 6 per target); never replaces, never needs If-Match.
   http.post(api('/books/:bookId/photos'), async ({ params, request }) => {
     const r = writable(request, params.bookId)
     if ('error' in r) return r.error
+    if (ifMatch(request) !== null || request.headers.has('If-Match'))
+      return apiError('invalid_request', { fields: ['If-Match'] })
     const form = await readForm(request)
-    if (!form) return apiError('invalid_request', { fields: ['file'] })
-    const type = text(form, 'target_type') as PhotoTarget | null
-    const id = text(form, 'target_id')
-    if (!type || !PHOTO_TARGETS.includes(type) || !id)
-      return apiError('invalid_request', { fields: ['target_type', 'target_id'] })
-    const credit = readCredit(form)
-    if (credit instanceof Response) return credit
-    const target = photoTarget(r.book, type, id)
-    if (!target) return apiError('not_found')
-    const conflict = guardVersion(request, target.entity, true)
-    if (conflict) return conflict
+    if (!form) return apiError('invalid_request', { fields: ['Content-Type'] })
+    const parts = await readParts(form, ['target', 'photo', 'taken_at'])
+    if (parts instanceof Response) return parts
+    const target = readTarget(parts.json.target, PHOTO_TARGETS)
+    if (!target) return apiError('invalid_request', { fields: ['target'] })
+    const credit = readCredit(parts.json.photo)
+    if (!credit) return apiError('invalid_request', { fields: ['photo'] })
+    const found = photoTargetOk(r.book, target.type, target.id)
+    if (!found) return apiError('invalid_request', { fields: ['target'] })
     // product design §8.6: an AI picture is not passed off as the real place.
-    if (credit?.origin === 'ai_generated' && (target.item?.type === 'stay' || target.item?.type === 'sight'))
-      return apiError('rule_violation', { rule: 'ai_photo_on_place' })
+    if (credit.origin === 'ai_generated' && (found.item?.type === 'stay' || found.item?.type === 'sight'))
+      return apiError('rule_violation', { rule: 'photo_origin_restricted' })
+    if (photosOn(r.book.id, target.type, target.id).length >= MAX_PHOTOS_PER_TARGET)
+      return apiError('rule_violation', { rule: 'photo_limit' })
     const read = await readFile(form, true)
     if (read instanceof Response) return read
     const a = newAttachment(r.book, read.file, read.bytes.length, {
       role: 'photo',
       visibility: 'book',
-      target: { type, id },
+      target,
       photo: credit,
+      taken_at: parts.takenAt,
     })
     db.files.set(a.id, { bytes: read.bytes, mime: read.file.type })
-    const ops: OpRecord[] = [{ collection: 'attachments', id: a.id, action: 'create', before: null, after: a }]
-    const old = target.current ? db.attachments.find((x) => x.id === target.current) : undefined
-    if (old) {
-      moveToTrash('attachments', old, r.book.me)
-      ops.push({ collection: 'attachments', id: old.id, action: 'delete', before: old, after: null })
-    }
-    const pointer = pointerOp(r.book, a, a.id)
-    if (pointer) ops.push(pointer)
-    const cs = commit(r.book.id, ops, join(request))
+    const cs = commit(
+      r.book.id,
+      [{ collection: 'attachments', id: a.id, action: 'create', before: null, after: a }],
+      join(request),
+    )
     return written(viewAttachment(a), cs, 201)
   }),
 ]
 
 export const attachmentHandlers = [...readHandlers, ...fileHandlers, ...photoHandlers]
+
+/** Vouchers or receipts on one expense, booking or item (not 配图). */
+function filesOn(bookId: string, type: FilingType, id: string): number {
+  return db.attachments.filter(
+    (a) => a.book_id === bookId && a.role !== 'photo' && a.target?.type === type && a.target.id === id,
+  ).length
+}
