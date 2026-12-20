@@ -1,10 +1,10 @@
 import { Link } from 'react-router'
 import { useAiConnections } from '@/api/ai'
 import { routes } from '@/app/paths'
-import { copy } from '@/copy'
+import { ai as aiCopy } from '@/copy/ai'
 import { aiReach } from './aiReach'
 
-const t = copy.ai.reach
+const t = aiCopy.reach
 
 /**
  * One line inviting the viewer to connect their AI to this book, with the

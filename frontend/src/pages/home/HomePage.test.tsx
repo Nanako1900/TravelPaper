@@ -1,4 +1,4 @@
-import { screen, within } from '@testing-library/react'
+import { screen, waitFor, within } from '@testing-library/react'
 import { describe, expect, it } from 'vitest'
 import { setScenario } from '@/mocks/scenario'
 import { renderApp } from '@/test/render'
@@ -20,6 +20,29 @@ describe('HomePage', () => {
     expect(entry).toHaveAttribute('href', '/me/ai')
     await user.click(entry)
     expect(await screen.findByRole('heading', { name: '连接 AI' })).toBeInTheDocument()
+  })
+
+  it.each([
+    ['server_error', 'Nanako 那边出了点问题，没能登录。过一会儿再试。'],
+    ['temporarily_unavailable', '登录的人有点多，暂时没能登录。等一会儿再试。'],
+    ['authorization_failed', '没能登录：Nanako 没有确认这次登录。再试一次。'],
+    ['something_new', '没能登录，再试一次。'],
+    ['toString', '没能登录，再试一次。'],
+  ])('says in words why the login failed (%s), then takes the code out of the address', async (code, words) => {
+    setScenario('logged-out')
+    const { router } = renderApp(`/?login_error=${code}`)
+    expect(await screen.findByRole('alert')).toHaveTextContent(words)
+    expect(screen.getByRole('link', { name: '用 Nanako 登录' })).toBeInTheDocument()
+    await waitFor(() => expect(router.state.location.search).toBe(''))
+    expect(screen.getByRole('alert')).toHaveTextContent(words)
+    expect(screen.queryByText(code)).not.toBeInTheDocument()
+  })
+
+  it('says nothing about a login that was not asked about', async () => {
+    setScenario('logged-out')
+    renderApp('/')
+    await screen.findByRole('link', { name: '用 Nanako 登录' })
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
   })
 
   it('shows the login entry when logged out, and dev login signs in', async () => {

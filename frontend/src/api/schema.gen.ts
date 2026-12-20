@@ -73,7 +73,11 @@ export interface paths {
         };
         /**
          * 处理授权码回调
-         * @description 校验与浏览器绑定的单次 state 和授权码。用户拒绝授权时跳回登录页，其他身份校验失败返回 401。不回显授权方的错误详情。登录页为未登录时的 /。成功和拒绝时都清除临时浏览器校验 cookie。
+         * @description 先校验与浏览器绑定的单次 state。用户拒绝授权（access_denied）时回到 /。
+         *     其他授权错误回到 /?login_error=server_error、/?login_error=temporarily_unavailable 或 /?login_error=authorization_failed（其余错误）。
+         *     302 均清除临时校验 cookie。授权错误不签发会话，不回显上游详情。回调参数无效、state 校验失败或身份验证失败仍返回 401。
+         *     Nanako 的 token_type 按大小写不敏感的 Bearer 校验。scope 可以省略，提供时必须按空格分词包含 profile。
+         *     账号以 sub 标识。上游缺少显示名或显示名为空时保留已有名称，新账号使用「同行人」。不从账号标识推导名字。
          */
         get: operations["loginCallback"];
         put?: never;
@@ -153,7 +157,7 @@ export interface paths {
         };
         /**
          * 列出跨旅书的个人提醒
-         * @description 只展示本人在当前参与旅书中的提醒。近期日期在前，无日期的排在最后，同日按目标标识排序。页大小无效或游标不属于可见列表时返回 400。预订提醒面向负责人或未分配时的全员。未归档书中，待订的 due_date 或已订的 free_cancel_until 位于当地今天到三天后（含）时列入。未归档书只提醒最近 7 天内其他同行人设立的当前定稿（final_set，指向 snapshot）和最近一次仍生效、本人可见的他人整版恢复（restored，指向 change_set）。未归档书中，每份本人的待整理附件对应一条 inbox_pending，target.type 为 attachment，target.id 为附件标识，subject 为空。对于明确指派给本人的待订交通项，订票网站当地今天到三天后（含）的提前受理和普通开售都会列为 sale_opens，目标为 item，date 为网站当地日期，subject 为日程项标题。
+         * @description 只展示本人的提醒。可用 book_id 在排序与分页前筛选一本书，也可筛选本人待确认的开书请求。书不存在、已删除或无权查看时返回 404。近期日期在前，无日期的排在最后，同日按目标标识排序。页大小无效或游标不属于可见列表时返回 400。预订提醒面向负责人或未分配时的全员。未归档书中，待订的 due_date 或已订的 free_cancel_until 位于当地今天到三天后（含）时列入。未归档书只提醒最近 7 天内其他同行人设立的当前定稿（final_set，指向 snapshot）和最近一次仍生效、本人可见的他人整版恢复（restored，指向 change_set）。未归档书中，本人的待整理按书合并为一条 inbox_pending，count 为数量，target.type 为 attachment，target.id 为本人最新待整理附件的标识，subject 为空。没有待整理时省略该条。对于明确指派给本人的待订交通项，订票网站当地今天到三天后（含）的提前受理和普通开售都会列为 sale_opens，目标为 item，date 为网站当地日期，subject 为日程项标题。
          */
         get: operations["listAttention"];
         put?: never;
@@ -280,7 +284,7 @@ export interface paths {
         post: operations["requestBookDeletion"];
         /**
          * 撤销删除申请或恢复已删除的旅书
-         * @description 撤销本人未生效的申请时必传 If-Match。删除后 7 天内，删除时的有效同行人可直接恢复，不需要 If-Match。超期返回 404。
+         * @description 撤销本人未生效的申请时必传 If-Match。删除后 7 天内，删除时的有效同行人可直接恢复，不需要 If-Match。因最后一位已认领的同行人退出而删除的旅书，只能由该账号恢复，同时恢复原成员身份。超期返回 404。
          */
         delete: operations["cancelBookDeletion"];
         options?: never;
@@ -402,7 +406,7 @@ export interface paths {
         put?: never;
         /**
          * 退出旅书
-         * @description If-Match 使用本人 Member.version。余额未结清不阻止退出，名字和历史保留。
+         * @description If-Match 使用本人 Member.version。余额未结清不阻止退出，名字和历史保留。最后一位已认领的同行人退出会在同一改动组删除旅书，即使仍有未认领的名字。退出者可在书架看到已删除的书，7 天内可通过 cancelBookDeletion 恢复，过期清除。
          */
         post: operations["leaveBook"];
         delete?: never;
@@ -426,8 +430,8 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * 发起移除另一位同行人的申请
-         * @description 按目标 Member.version 发起并升版。目标不计入同意人数。只有两名同行人时不能移除对方。发起人和同意人都要是已认领名字的有效同行人。
+         * 移除未认领的名字或申请移除已认领的同行人
+         * @description 按目标 Member.version 发起并升版。未认领时，任何在书同行人可直接移除，不限人数，返回 status=removed、pending_removal=null。改动组可撤回，历史安排与账目保留。已认领时需要另一人同意，目标不计入同意人数。发起人和同意人都要是已认领名字的有效同行人。
          */
         post: operations["requestMemberRemoval"];
         /**
@@ -924,7 +928,7 @@ export interface paths {
         put?: never;
         /**
          * 撤回整组或部分操作
-         * @description 组没有版本。根据每条操作生效后的版本判断能否撤回。跳过之后被修改的内容，逆操作另开新组，撤回产生的组也可撤回。撤回手动快照或定稿会隐藏该版本，撤回这个隐藏操作后可重新看到它。定稿的撤回与重做都只能本人操作。
+         * @description 组没有版本。根据每条操作生效后的版本判断能否撤回。跳过之后被修改的内容，逆操作另开新组，撤回产生的组也可撤回。撤回手动快照或定稿会隐藏该版本，撤回这个隐藏操作后可重新看到它。定稿的撤回与重做都只能本人操作。未确认的转账标记与 DELETE 撤销权限一致，付款人本人或原标记人可在网页撤回。付款人已退出或被移除时，任一在书同行人都能撤销未确认标记。主动退出的原付款人可在网页撤销本人标记且仍在途的转账。仅可按编号和当前版本单独删除，或不传 op_ids 撤回本人只含这条标记的原组。不能借此读书、追加改动或操作他人的标记。非在书账号不满足这些条件时均返回 404 not_found，包括版本过时、已确认、已撤销后的重试、已移除、已归档及已删除的情况。标记时一步确认的例外只允许原标记人撤回。对在书同行人，收款已单独确认后，标记操作的版本已变，确认操作本身也不可逆，两者均跳过并返回 skipped 和 changed_since。全部跳过时 change_set 为 null，不返回 X-Change-Set。
          */
         post: operations["revertChangeSet"];
         delete?: never;
@@ -1075,7 +1079,7 @@ export interface paths {
         };
         /**
          * 读取一笔账
-         * @description 返回账目及当前计算的 effective 和退税提示。无法换算时 effective 为 null。其他同行人的个人花费与不存在的账目均返回 404。
+         * @description 返回账目及当前计算的 effective 和退税提示。无法换算且没有可用实际扣款时 effective 为 null。其他同行人的个人花费与不存在的账目均返回 404。
          */
         get: operations["getExpense"];
         put?: never;
@@ -1154,7 +1158,7 @@ export interface paths {
         put?: never;
         /**
          * 标记已转账
-         * @description 金额使用结算货币。付款人标记已转，付款人是未认领的名字时，任一同行人可以代标。收款人是未认领的名字时直接成为 confirmed，否则为 sent。
+         * @description 使用结算货币。付款人标记已转。付款人未认领、已退出或被移除时，在书同行人可以代标。收款人未认领、已退出或被移除时，仅网页可标，直接成为 confirmed，AI 返回 403 human_only。其他转账先为 sent。
          */
         post: operations["markTransferSent"];
         delete?: never;
@@ -1181,8 +1185,8 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * 收款人本人确认收到转账
-         * @description 只有收款人能在网页确认状态为 sent 的转账，带上转账版本。其他同行人收到 403 forbidden，AI 收到 403 human_only。
+         * 在网页上确认收到转账
+         * @description 收款人本人在网页确认 sent 转账，须带转账版本。收款人已退出、被移除或不再被认领时，在书同行人都可代为确认。其他无权者收到 403 forbidden，AI 收到 403 human_only。
          */
         post: operations["confirmTransfer"];
         delete?: never;
@@ -1210,8 +1214,8 @@ export interface paths {
         put?: never;
         post?: never;
         /**
-         * 付款人撤销尚未确认的转账
-         * @description 仅限付款人本人在网页撤销尚未确认的转账，带上转账版本。其他同行人收到 403 forbidden，AI 收到 403 human_only。
+         * 在网页上撤销转账标记
+         * @description 未确认时付款人本人或原标记人可撤销。付款人已退出或被移除时，任一在书同行人都能撤销未确认标记。主动退出的原付款人可在网页撤销本人标记且仍在途的转账。仅可按编号和当前版本单独删除，或不传 op_ids 撤回本人只含这条标记的原组。不能借此读书、追加改动或操作他人的标记。非在书账号不满足这些条件时均返回 404 not_found，包括版本过时、已确认、已撤销后的重试、已移除、已归档及已删除的情况。标记时一步确认的转账仅原标记人可撤销。撤销要带版本，经改动组。分两步确认的转账不能撤销，纠错另记反向转账。无权的在书同行人收到 403 forbidden，AI 收到 403 human_only。
          */
         delete: operations["cancelTransfer"];
         options?: never;
@@ -1260,7 +1264,7 @@ export interface paths {
         get?: never;
         /**
          * 按币种设置或修改约定汇率并重算全书
-         * @description 1 单位外币折合的结算货币数用正十进制字符串表示。新建时省略 If-Match，已有汇率必须携带已读版本。修改后整本书重新换算，实际扣款仍优先。 撤回后重新设置的版本继续递增。
+         * @description 1 单位外币折合的结算货币数用正十进制字符串表示。新建时省略 If-Match，已有汇率必须携带已读版本。并发首次设置只有一人新建成功，后到者收到 409 version_conflict 和 details.current。修改后整本书重新换算，实际扣款仍优先。撤回后重新设置的版本继续递增。
          */
         put: operations["setRate"];
         post?: never;
@@ -1328,7 +1332,7 @@ export interface paths {
         };
         /**
          * 导出 CSV 账本
-         * @description 下载 UTF-8 编码的账本，包含共同账目和调用者本人的个人花费。响应类型为 text/csv，文件名为 expenses.csv。
+         * @description 下载带 UTF-8 BOM 的账本，包含共同账目和调用者本人的个人花费。响应类型为 text/csv，文件名为 expenses.csv。
          */
         get: operations["exportExpensesCSV"];
         put?: never;
@@ -1384,7 +1388,7 @@ export interface paths {
         head?: never;
         /**
          * 修改本人 AI 连接的权限范围
-         * @description 凭连接版本修改至少一项权限。只能选择本人仍可访问的旅书。其他账号的连接返回 404。
+         * @description 凭连接版本修改至少一项权限。只能选择本人仍可访问的旅书。合并后 access 为 read 且 can_create_books 为 true 时返回 400 invalid_request，字段为 can_create_books。其他账号的连接返回 404。
          */
         patch: operations["patchAIConnection"];
         trace?: never;
@@ -1406,8 +1410,8 @@ export interface paths {
         get: operations["listSnapshots"];
         put?: never;
         /**
-         * 手动存一版快照
-         * @description 使用给定的名字保存本书当前内容。快照不可修改，创建操作记入改动组。
+         * 存一版快照，可同时设为定稿
+         * @description 使用给定的名字保存本书当前内容。final 省略或为 false 时创建手动快照。仅网页可传 final 为 true，直接保存为一版定稿，一个改动组内完成，不额外创建手动副本。撤回该组恢复上一版定稿。AI 尝试定稿返回 403 human_only。
          */
         post: operations["createSnapshot"];
         delete?: never;
@@ -1694,7 +1698,7 @@ export interface paths {
         put?: never;
         /**
          * 添加注明来源的配图
-         * @description 挂到本书封面、日程项或某一天。仅允许图片。每个目标最多 6 张，默认最早一张为主图。禁止把 ai_generated 配图挂在 stay 或 sight 日程项上。
+         * @description 挂到本书封面、日程项或某一天。仅允许图片。每个目标最多 6 张，默认最早一张为主图。本人拍摄可只传 photo.origin=own。禁止把 ai_generated 配图挂在 stay 或 sight 日程项上。
          */
         post: operations["addPhoto"];
         delete?: never;
@@ -1879,7 +1883,7 @@ export interface paths {
         };
         /**
          * 匿名读取服务端按分享设置过滤后的旅书
-         * @description 忽略登录凭证。未开启、过期、已轮换、缺少指定定稿或找不到书时统一返回 404。按直连 IPv4 地址或 IPv6 /64 前缀单独限流，每进程每秒补充 1 次，最多积累 60 次，查询令牌之前扣减。所有响应均禁止索引和缓存，禁止发送来源地址。只按白名单返回当前或定稿内容，不返回原文页、手记、订单、个人花费和未选中的配图。
+         * @description 忽略登录凭证。未开启、过期、已轮换、缺少指定定稿或找不到书时统一返回 404。按来源限流，有效和无效令牌分开计数，各每秒补充 1 次，最多积累 60 次。所有响应均禁止索引和缓存，禁止发送来源地址。只按白名单返回当前或定稿内容，不返回原文页、手记、订单、个人花费和未选中的配图。
          */
         get: operations["getPublicBook"];
         put?: never;
@@ -1907,7 +1911,7 @@ export interface paths {
         };
         /**
          * 读取当前公开旅书中的一张配图
-         * @description 忽略登录凭证。未开启、过期、已轮换、缺少指定定稿或找不到书时统一返回 404。配图按直连 IPv4 地址或 IPv6 /64 前缀单独限流，每进程每秒补充 3 次，最多积累 180 次，查询令牌之前扣减。所有响应均禁止索引和缓存，禁止发送来源地址。只允许读取当前公开视图列出的配图。原图必须仍然可见且目标相符。
+         * @description 忽略登录凭证。未开启、过期、已轮换、缺少指定定稿或找不到书时统一返回 404。配图按来源单独限流，有效和无效令牌分开计数，各每秒补充 3 次，最多积累 180 次。所有响应均禁止索引和缓存，禁止发送来源地址。只允许读取当前公开视图列出的配图。原图必须仍然可见且目标相符。
          */
         get: operations["getPublicPhoto"];
         put?: never;
@@ -1930,7 +1934,7 @@ export interface paths {
         };
         /**
          * 导出 Markdown 或包含附件的数据包
-         * @description 下载当前成员可见的 Markdown 或 ZIP。format 缺失、重复或无效时返回 400。ZIP 依次写入 attachments/<附件标识>-<安全文件名>、book.json、history.json。文件名移除路径分隔符和控制字符，含标识与连字符最多 255 字节。文件读取失败时，中断已经开始的下载，解压前请检查 ZIP 完整性。
+         * @description 下载当前成员可见的 Markdown 或 ZIP。Markdown 路段只用固定词表和分钟数，例如「→ 地铁 · 20 分钟」。format 缺失、重复或无效时返回 400。ZIP 依次写入 attachments/<附件标识>-<安全文件名>、book.json、history.json。文件名移除路径分隔符和控制字符，含标识与连字符最多 255 字节。文件读取失败时，中断已经开始的下载，解压前请检查 ZIP 完整性。
          */
         get: operations["exportBook"];
         put?: never;
@@ -1973,6 +1977,8 @@ export interface components {
         HttpUrl: string;
         Title: string;
         Name: string;
+        /** @description 去除首尾空格后须有 1 至 20 个 Unicode 码点。拒绝换行、制表、控制字符、零宽空格 U+200B 和双向控制符，即使它们位于首尾。允许表情中的变体选择符和零宽连接符。 */
+        NameInput: string;
         ConfirmationNo: string;
         /** @description 币种最小单位的整数。里程碑 1 的估价、票价和实付都不能为负。 */
         Amount: number;
@@ -2002,6 +2008,7 @@ export interface components {
         };
         User: {
             readonly id: components["schemas"]["Id"];
+            /** @description Nanako 未设置 name 或内容为空白时沿用已保存的显示名，仅新账号使用「同行人」。 */
             readonly display_name: string;
             readonly avatar_url: components["schemas"]["HttpUrl"] | null;
         };
@@ -2028,6 +2035,8 @@ export interface components {
             readonly subject: string | null;
             readonly date: components["schemas"]["DateString"] | null;
             readonly actor_member_id: components["schemas"]["Id"] | null;
+            /** @description 仅 inbox_pending 提供，表示本书中本人待整理的文件数。 */
+            readonly count?: number;
         };
         /** @description 网页操作的两个 AI 字段为 null。通过 AI 连接操作时只返回连接标识与客户端名称。 */
         Actor: {
@@ -2404,7 +2413,7 @@ export interface components {
             items: components["schemas"]["TrashEntry"][];
         } & components["schemas"]["CursorList"];
         DevLoginInput: {
-            name: components["schemas"]["Name"];
+            name: components["schemas"]["NameInput"];
         };
         /** @description 无参数的动作可以不发正文，也可以发送空对象。 */
         EmptyAction: Record<string, never>;
@@ -2417,7 +2426,7 @@ export interface components {
             local_currency: components["schemas"]["Currency"];
             settle_currency: components["schemas"]["Currency"];
             /** @default [] */
-            member_names: components["schemas"]["Name"][];
+            member_names: components["schemas"]["NameInput"][];
         };
         /** @description 有共同账目、约定汇率或转账时不能更改结算货币。 */
         BookPatch: {
@@ -2430,10 +2439,10 @@ export interface components {
             cover_photo_id?: components["schemas"]["Id"] | null;
         };
         CreateMemberInput: {
-            name: components["schemas"]["Name"];
+            name: components["schemas"]["NameInput"];
         };
         MemberPatch: {
-            name?: components["schemas"]["Name"];
+            name?: components["schemas"]["NameInput"];
         };
         /** @description enabled 控制开关，rotate 仅在开启时可设为 true。 */
         SetInviteInput: {
@@ -2889,6 +2898,7 @@ export interface components {
             readonly my_spent: components["schemas"]["Money"];
             readonly pending_refunds: components["schemas"]["NonNegativeMoney"];
             readonly suggested_payer_member_id: components["schemas"]["Id"] | null;
+            /** @description 有共同账且每笔 effective 均非 null、没有到账退税因缺汇率未计入、所有净额为零、没有在途转账时为 true。个人花费不影响结清。 */
             readonly settled: boolean;
         };
         /** @description 建议转账尚未入库，id 为 null。已转或已确认的记录具有正式标识和用于并发控制的版本。 */
@@ -2933,6 +2943,7 @@ export interface components {
          */
         Settlement: {
             readonly transfers: components["schemas"]["Transfer"][];
+            /** @description 有共同账且每笔 effective 均非 null、没有到账退税因缺汇率未计入、所有净额为零、没有在途转账时为 true。个人花费不影响结清。 */
             readonly settled: boolean;
         };
         /** @description 按本书外币代码寻址。rate 用正十进制字符串表示每单位外币对应的结算货币数。 */
@@ -3089,7 +3100,7 @@ export interface components {
             refund_method: string | null;
             readonly hints: components["schemas"]["TaxRefundHint"][];
         };
-        /** @description amount 使用原币。实际扣款 charged 和扣除已到账退税后的 effective 使用结算货币。无法换算时 effective 为 null。退税超过扣款时允许负数。不退税时 tax_refund 为 null。 */
+        /** @description amount 使用原币。实际扣款 charged 和扣除已到账退税后的 effective 使用结算货币。有可用扣款但到账退税缺汇率时，effective 先取扣款，缺的币种仍列入 missing。没有可用扣款且无法换算时 effective 为 null。退税超过扣款时允许负数。不退税时 tax_refund 为 null。 */
         Expense: components["schemas"]["Versioned"] & {
             date: components["schemas"]["DateString"];
             description: string | null;
@@ -3205,7 +3216,7 @@ export interface components {
             mode?: "equal" | "subset" | "shares" | "exact" | "personal";
             parts?: components["schemas"]["SplitPart"][];
         };
-        /** @description 所有金额同原币，省略 estimated_refund 时按含税价和税率向下取整。refunded 状态须填实际到账金额，其余状态该金额留空。 */
+        /** @description 所有金额同原币，省略 estimated_refund 时按含税价和税率向下取整。refunded 状态须填实际到账金额，不得超过 tax_included，超出时返回 400 invalid_request（tax_refund）。其余状态该金额留空。 */
         TaxRefundInput: {
             /** @enum {string} */
             status: "pending_customs" | "customs_confirmed" | "refunded" | "failed";
@@ -3219,7 +3230,7 @@ export interface components {
             refunded?: components["schemas"]["NonNegativeMoney"] | null;
             refund_method?: string | null;
         };
-        /** @description 允许从待确认到海关已确认、已到账或失败，从海关已确认到已到账或失败。同一状态仍可编辑。 */
+        /** @description 允许从待确认到海关已确认、已到账或失败，从海关已确认到已到账或失败。同一状态仍可编辑。合并后的 refunded 不得超过 tax_included。 */
         TaxRefundPatch: {
             /** @enum {string} */
             status?: "pending_customs" | "customs_confirmed" | "refunded" | "failed";
@@ -3352,7 +3363,7 @@ export interface components {
         RateConflictError: {
             readonly error: components["schemas"]["RateVersionConflict"] | components["schemas"]["BookArchivedProblem"];
         };
-        /** @description 只提交要改的权限。book_ids 整体替换，空数组撤销对现有旅书的访问。四个字段都不能设为 null。 */
+        /** @description 只提交要改的权限。book_ids 整体替换，空数组撤销对现有旅书的访问。四个字段都不能设为 null。只有写入权限可以允许开书，降为只读时一起关闭开书。 */
         AIConnectionPatch: {
             book_ids?: components["schemas"]["AIConnection"]["book_ids"];
             access?: components["schemas"]["AIConnection"]["access"];
@@ -3378,6 +3389,11 @@ export interface components {
         } & components["schemas"]["CursorList"];
         CreateSnapshotInput: {
             name: components["schemas"]["Title"];
+            /**
+             * @description 仅网页可以传 true，同时设为当前定稿。
+             * @default false
+             */
+            final: boolean;
         };
         /** @description 省略 name 时沿用源快照的名字。源快照没有名字时必须提供。 */
         SetFinalSnapshotInput: {
@@ -3439,7 +3455,7 @@ export interface components {
             readonly member_id: components["schemas"]["Id"];
             readonly delta: components["schemas"]["Money"];
         };
-        /** @description day 用 date 定位，entity_id 为 null。其余实体用 entity_id，省略 date。version 始终是查询时的当前版本，当前不存在时为 0。新增和删除列出整条内容的可见字段，修改只列变化字段。移动体现为 date 或 sort 改变。无法归因时 actor 和 change_set_id 为 null。 附件只对比 role 和 target，快照保存引用，不复制文件。 */
+        /** @description day 用 date 定位，entity_id 为 null。其余实体用 entity_id，省略 date。version 始终是查询时的当前版本，当前不存在时为 0。新增和删除列出整条内容的可见字段，修改只列变化字段。移动体现为 date 或 sort 改变。回收站清理后，按目标快照保存时的操作版本追溯删除，不能用后续恢复或修改的组替代。无法归因时（例如定稿可能复制了更早的内容）actor 和 change_set_id 为 null，不补改动组。附件只对比 role 和 target，快照保存引用，不复制文件。 */
         CompareEntry: {
             readonly entity: components["schemas"]["HistoryEntity"];
             readonly entity_id: components["schemas"]["Id"] | null;
@@ -3461,12 +3477,23 @@ export interface components {
             readonly label: string;
             readonly entries: components["schemas"]["CompareEntry"][];
         };
-        /** @description 按 from 到 to 的方向比较。只包含当前身份可见的数据，没有差异时 sections 为空数组。 */
+        /** @description created_at 是建组时间。与动态详情一致，网页操作、未填写说明或包含查看者无权读取的操作时，summary 为 null。 */
+        CompareChangeSet: {
+            readonly id: components["schemas"]["Id"];
+            readonly actor: components["schemas"]["Actor"];
+            /** @description actor.via 为 mcp 时为 true。 */
+            readonly via_ai: boolean;
+            readonly summary: components["schemas"]["ChangeSetFields"]["summary"];
+            readonly created_at: components["schemas"]["Timestamp"];
+        };
+        /** @description 按 from 到 to 的方向比较。只包含当前身份可见的数据，没有差异时 sections 和 change_sets 均为空数组。 */
         Compare: {
             readonly from: components["schemas"]["Id"];
             readonly to: components["schemas"]["CompareTarget"];
             readonly summary: components["schemas"]["CompareSummary"];
             readonly sections: components["schemas"]["CompareSection"][];
+            /** @description 只列出当前身份可见且被返回的 entries 引用的改动组。按条目首次引用顺序去重，忽略 null 和不可见的组，应用 via_ai_only 后不再补入其他组。 */
+            readonly change_sets: components["schemas"]["CompareChangeSet"][];
         };
         /** @description itinerary 含日期、日程项、路段、封面选择及这些目标上的配图和凭证。pages 含页面和手记。预订凭证随 bookings 恢复，小票随 ledger 恢复。两端分属不同范围时须同时选择两端。纯待整理文件不批量恢复。省略 scopes 时保留现有账本，显式选择 ledger 也会跳过已结清的共同账目及其小票。已过期的文件不会恢复。 */
         RestoreSnapshotInput: {
@@ -3549,18 +3576,26 @@ export interface components {
             type: "book" | "item" | "day";
             id: string;
         };
-        /** @description 所有配图必须注明来源、原始地址、类型、作者和许可，包括本人拍摄和 AI 生成的图片。 */
+        /** @description 保存时的署名。本人拍摄且未提供原址或许可时，对应字段返回 null。 */
         PhotoSource: {
             source_name: string;
             /**
              * Format: uri
              * @description 原始 HTTPS 地址，不允许内嵌账号密码。仅用于标注来源，网页上传不按此地址取图。
              */
-            source_url: string;
+            source_url: string | null;
             /** @enum {string} */
             origin: "external" | "own" | "ai_generated";
             author: string;
-            license: string;
+            license: string | null;
+        };
+        /** @description 本人拍摄（own）可以省略 source_url 和 license，也可以传 null。省略 source_name 或 author 时分别取上传当时的书内名字。外部来源和 AI 生成仍须提供全部字段，原址须为 HTTPS。 */
+        PhotoSourceInput: {
+            origin: components["schemas"]["PhotoSource"]["origin"];
+            source_name?: components["schemas"]["PhotoSource"]["source_name"];
+            source_url?: components["schemas"]["PhotoSource"]["source_url"];
+            author?: components["schemas"]["PhotoSource"]["author"];
+            license?: components["schemas"]["PhotoSource"]["license"];
         };
         /**
          * Format: binary
@@ -3577,7 +3612,7 @@ export interface components {
         AddPhotoInput: {
             file: components["schemas"]["AttachmentBinary"];
             target: components["schemas"]["PhotoTarget"];
-            photo: components["schemas"]["PhotoSource"];
+            photo: components["schemas"]["PhotoSourceInput"];
             taken_at?: components["schemas"]["Timestamp"];
         };
         FileAttachmentInput: {
@@ -3652,14 +3687,15 @@ export interface components {
             name: components["schemas"]["Name"];
             color: number;
         };
-        /** @description 只公开配图。未开启 external_photos 时外部配图为 null，隐藏住处时该住宿的配图始终为 null。 */
+        /** @description 只公开配图，展示其来源、作者和许可。未开启 external_photos 时外部配图为 null，隐藏住处时该住宿的配图始终为 null。 */
         PublicPhoto: {
             /** @description 只使用本次只读链接下的配图地址。 */
             url: string;
             source_name: components["schemas"]["PhotoSource"]["source_name"];
-            source_url: components["schemas"]["PhotoSource"]["source_url"] | null;
-            /** @enum {string} */
-            origin: "external" | "own" | "ai_generated";
+            source_url: components["schemas"]["PhotoSource"]["source_url"];
+            origin: components["schemas"]["PhotoSource"]["origin"];
+            author: components["schemas"]["PhotoSource"]["author"];
+            license: components["schemas"]["PhotoSource"]["license"];
         };
         /** @description 日程按 sort 排列。当晚有住处但未开启 stay_names 时，stay_withheld 为 true 且 stay_title 为 null。 */
         PublicDay: {
@@ -3878,7 +3914,7 @@ export interface components {
         ShareSettingsConflictError: {
             error: components["schemas"]["ShareSettingsVersionConflict"];
         };
-        /** @description UTF-8 纯文本。按日期排列日程和手记，包含挂载和独立的自由页面。正文中的 HTML 和内嵌链接按文字显示，保留经过检验的结构化 HTTP(S) 链接。 */
+        /** @description UTF-8 纯文本。按日期排列日程和手记，包含挂载和独立的自由页面。路段的 walk、subway、jr、shinkansen、bus、taxi、other 依次写作步行、地铁、JR、新干线、巴士、出租车、其他。时长写作数字、空格和「分钟」，未填写则省略。正文中的 HTML 和内嵌链接按文字显示，保留经过检验的结构化 HTTP(S) 链接。 */
         MarkdownExport: string;
         /**
          * Format: binary
@@ -4434,6 +4470,11 @@ export interface components {
          */
         InviteToken: string;
         /**
+         * @description 只查看指定一本书的提醒，同一请求只传一次。空值、重复或格式无效时返回 400 invalid_request。
+         * @example 0195f000-0000-7000-8000-000000000001
+         */
+        AttentionBook: components["schemas"]["Id"];
+        /**
          * @description 首页省略。继续请求时传入上一页的 next_cursor。
          * @example 0195f000-0000-7000-8000-000000000502
          */
@@ -4504,7 +4545,7 @@ export interface components {
          */
         RateCurrency: components["schemas"]["Currency"];
         /**
-         * @description 新建汇率时省略。已存在时必传，缺失或格式错误返回 400，版本过时返回 409。指定版本的汇率不存在时返回 404。
+         * @description 新建汇率时省略。已有汇率时省略或版本过时返回 409 version_conflict 和 details.current，格式错误返回 400。指定版本的汇率不存在时返回 404。
          * @example "1"
          */
         IfMatchExistingRate: components["schemas"]["QuotedVersion"];
@@ -4716,7 +4757,7 @@ export interface operations {
                  */
                 code?: string;
                 /**
-                 * @description 授权方拒绝时必传。
+                 * @description 授权失败时必传，不能与 code 同时出现。
                  * @example access_denied
                  */
                 error?: string;
@@ -4737,7 +4778,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description 已登录则建立本地会话并跳回站内路径，用户拒绝则回到登录页。 */
+            /** @description 成功时建立本地会话并跳回站内路径，用户拒绝时回到 /，其他授权错误回到带 login_error 的首页。 */
             302: {
                 headers: {
                     "X-Request-ID": components["headers"]["RequestID"];
@@ -4866,6 +4907,11 @@ export interface operations {
         parameters: {
             query?: {
                 /**
+                 * @description 只查看指定一本书的提醒，同一请求只传一次。空值、重复或格式无效时返回 400 invalid_request。
+                 * @example 0195f000-0000-7000-8000-000000000001
+                 */
+                book_id?: components["parameters"]["AttentionBook"];
+                /**
                  * @description 首页省略。继续请求时传入上一页的 next_cursor。
                  * @example 0195f000-0000-7000-8000-000000000502
                  */
@@ -4894,6 +4940,7 @@ export interface operations {
             };
             401: components["responses"]["Unauthenticated"];
             403: components["responses"]["WebOnly"];
+            404: components["responses"]["NotFound"];
             429: components["responses"]["RateLimited"];
             500: components["responses"]["Internal"];
         };
@@ -7639,7 +7686,7 @@ export interface operations {
             202: components["responses"]["Held"];
             400: components["responses"]["InvalidRequest"];
             401: components["responses"]["Unauthenticated"];
-            403: components["responses"]["Forbidden"];
+            403: components["responses"]["WebOnly"];
             404: components["responses"]["NotFound"];
             409: components["responses"]["BookArchived"];
             413: components["responses"]["TooLarge"];
@@ -7822,7 +7869,7 @@ export interface operations {
                  */
                 "X-TP-CSRF"?: components["parameters"]["CsrfForSession"];
                 /**
-                 * @description 新建汇率时省略。已存在时必传，缺失或格式错误返回 400，版本过时返回 409。指定版本的汇率不存在时返回 404。
+                 * @description 新建汇率时省略。已有汇率时省略或版本过时返回 409 version_conflict 和 details.current，格式错误返回 400。指定版本的汇率不存在时返回 404。
                  * @example "1"
                  */
                 "If-Match"?: components["parameters"]["IfMatchExistingRate"];
@@ -7955,7 +8002,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description UTF-8 编码的 CSV，首行为列名。金额使用最小货币单位，未填的扣款和无法换算的实际花费留空。 charged_currency 保留原扣款币种，settle_currency 是当前结算币种。可能触发表格公式的说明加单引号前缀。 */
+            /** @description UTF-8 BOM 后首行为列名。原额、扣款和实际花费按各自币种的小数位数输出，未填的扣款和无法换算的实际花费留空。charged_currency 保留原扣款币种，settle_currency 是当前结算币种。末两列 payers、participants 按保存顺序用顿号连接付款人和分摊人的书内名字。可能触发表格公式的说明及姓名列加单引号前缀。 */
             200: {
                 headers: {
                     "X-Request-ID": components["headers"]["RequestID"];
@@ -8184,7 +8231,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description 已保存手动快照。 */
+            /** @description 已保存手动快照或定稿。 */
             201: {
                 headers: {
                     "X-Request-ID": components["headers"]["RequestID"];
@@ -8198,7 +8245,7 @@ export interface operations {
             202: components["responses"]["Held"];
             400: components["responses"]["InvalidSnapshot"];
             401: components["responses"]["Unauthenticated"];
-            403: components["responses"]["Forbidden"];
+            403: components["responses"]["WebOnly"];
             404: components["responses"]["NotFound"];
             409: components["responses"]["BookArchived"];
             413: components["responses"]["TooLarge"];

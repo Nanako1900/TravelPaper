@@ -1,6 +1,7 @@
 import type { Book, Expense, Member } from '@/api/types'
 import { Field, inputClass } from '@/components/ui'
 import { copy } from '@/copy'
+import { taxRefunds as taxRefundsCopy } from '@/copy/taxRefunds'
 import { CATEGORIES } from '@/features/ledger/expenseForm'
 import { dateRange, formatDayLabel } from '@/lib/time'
 import type { ListFilters } from './filters'
@@ -69,7 +70,7 @@ export function ExpenseFiltersBar({ book, members, filters, all, onChange }: Pro
             <option value="any">{t.refundAny}</option>
             {REFUNDS.map((s) => (
               <option key={s} value={s}>
-                {copy.taxRefunds.status[s]}
+                {taxRefundsCopy.status[s]}
               </option>
             ))}
           </select>

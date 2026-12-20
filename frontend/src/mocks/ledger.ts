@@ -25,6 +25,7 @@ import {
   allocate,
   convert,
   effectiveOf,
+  fullyPriced,
   memberBalances,
   owedShares,
   pendingRefundOf,
@@ -166,14 +167,16 @@ function hasShared(book: Book): boolean {
 }
 
 /**
- * Settled: there is something shared, every net is zero, and no transfer
- * waits to be confirmed. PM decision (not in the backend yet): never while a
- * shared expense could not be converted and so is missing from the balances.
+ * Settled (backend `ledger.settled`, openapi `Settlement.settled`): there is
+ * something shared, every shared expense is fully counted (its purchase and
+ * any refund that has arrived — a refund still waiting for its rate keeps
+ * the book open), every net is zero, and no transfer waits to be confirmed.
+ * Personal expenses never matter.
  */
 export function isSettled(book: Book): boolean {
   const input = ledgerInput(book)
   if (!hasShared(book)) return false
-  if (input.expenses.some((e) => !effectiveOf(e, input.settle, input.rates))) return false
+  if (input.expenses.some((e) => !fullyPriced(e, input.settle, input.rates))) return false
   if (input.transfers.some((t) => t.status === 'sent')) return false
   return memberBalances(input).every((b) => b.net === 0)
 }
@@ -228,9 +231,16 @@ export function settlement(book: Book): Settlement {
 export function rateTable(book: Book): RateTable {
   const rates = ratesOf(book.id)
   const missing = new Set<Currency>()
+  // Like the backend (payments.Rates): a charge in the settle currency replaces only the purchase's
+  // conversion; a refund on its way or arrived still needs its own rate.
+  const need = (currency: Currency) => {
+    if (currency !== book.settle_currency && !rates.has(currency)) missing.add(currency)
+  }
   for (const e of bookExpenses(book.id).filter((x) => canSee(x, book.me))) {
-    if (e.amount.currency !== book.settle_currency && !rates.has(e.amount.currency) && !e.charged)
-      missing.add(e.amount.currency)
+    if (e.charged?.currency !== book.settle_currency) need(e.amount.currency)
+    const tr = e.tax_refund
+    if (tr?.status === 'pending_customs' || tr?.status === 'customs_confirmed') need(tr.estimated_refund.currency)
+    if (tr?.status === 'refunded' && tr.refunded) need(tr.refunded.currency)
   }
   return {
     settle_currency: book.settle_currency,

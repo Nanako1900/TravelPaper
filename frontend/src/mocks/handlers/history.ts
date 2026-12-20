@@ -73,13 +73,22 @@ const snapshotHandlers = [
     })
   }),
 
-  // CreateSnapshotInput: `name` only. `final` is not accepted (yet): 400, like the server.
+  // CreateSnapshotInput: `name`, and `final` (a boolean, default false). `final: true` saves it as the
+  // 定稿 at once, with no extra manual copy (0.7.0). The mock keeps snapshots outside change sets, so
+  // unlike the server it sends no X-Change-Set and the save cannot be undone here.
   http.post(api('/books/:bookId/snapshots'), async ({ params, request }) => {
     const r = await writable(request, params.bookId)
     if ('error' in r) return r.error
     const body = await readBody(request)
-    if (!onlyKeys(body, ['name'])) return apiError('invalid_request', { fields: ['body'] })
+    if (!onlyKeys(body, ['name', 'final'])) return apiError('invalid_request', { fields: ['body'] })
+    if ('final' in body && typeof body.final !== 'boolean') return apiError('invalid_request', { fields: ['final'] })
     if (!isTitle(body.name)) return apiError('invalid_request', { fields: ['name'] })
+    if (body.final === true) {
+      const current = createSnapshot(r.book, { kind: 'manual', name: body.name, by: r.book.me })
+      const snap = setFinal(r.book, current, body.name, r.book.me)
+      db.snapshots = db.snapshots.filter((s) => s.id !== current.id)
+      return HttpResponse.json(viewSnapshot(snap, r.book), { status: 201 })
+    }
     const snap = createSnapshot(r.book, { kind: 'manual', name: body.name, by: r.book.me })
     return HttpResponse.json(viewSnapshot(snap, r.book), { status: 201 })
   }),

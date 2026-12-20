@@ -8,13 +8,15 @@ interface FigureProps {
   /** Where the picture comes from — always shown (product design §8.6). */
   source: string | null | undefined
   sourceUrl?: string | null
+  /** More of the credit after the source, e.g. 作者 and 许可, each already worded. */
+  credits?: string[]
   className?: string
   /** Draws the picture instead of a plain `<img src>`, e.g. one read with the session. */
   image?: ReactNode
 }
 
 /** Picture with a one-line source under it. With no picture it renders nothing — no empty slot (ui.md §6 配图). */
-export function Figure({ src, alt, source, sourceUrl, className, image }: FigureProps) {
+export function Figure({ src, alt, source, sourceUrl, credits = [], className, image }: FigureProps) {
   if (!src) return null
   return (
     <figure className={cn('m-0 flex flex-col gap-1', className)}>
@@ -29,6 +31,12 @@ export function Figure({ src, alt, source, sourceUrl, className, image }: Figure
           ) : (
             source
           )}
+          {credits.map((c) => (
+            <span key={c}>
+              {copy.common.creditSeparator}
+              {c}
+            </span>
+          ))}
         </figcaption>
       )}
     </figure>

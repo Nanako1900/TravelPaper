@@ -2,3 +2,5 @@
 export { PhotoFigure } from './PhotoFigure'
 export { PhotoSlot, type PhotoSlotProps } from './PhotoSlot'
 export { BookCover, DayPhoto, ItemPhoto } from './slots'
+export { CoverImage } from './CoverImage'
+export { CoverSheet } from './CoverSheet'

@@ -13,7 +13,7 @@
  *    touched that thing, carries the thing's current `version` (0 when it is
  *    gone now), and a day is addressed by `date` with `entity_id` null.
  */
-import type { CompareEntity, CompareEntry, CompareResult, CompareSection } from '@/api/history.types'
+import type { CompareChangeSet, CompareEntity, CompareEntry, CompareResult, CompareSection } from '@/api/history.types'
 import type { Actor, Booking, Expense, FieldChange, Item, Leg, Member, Page } from '@/api/types'
 import { convertedTotal, memberBalances, rateMap } from '@/features/ledger/engine'
 import type { Collection, DayRecord, Entity, MockDb } from './db'
@@ -345,7 +345,36 @@ export function compareStates(
       budget: { before: budgetOf(d, bookId, from.content, viewer), after: budgetOf(d, bookId, to.content, viewer) },
     },
     sections,
+    change_sets: referencedSets(
+      d,
+      shown.map((x) => x.entry),
+    ),
   }
+}
+
+/**
+ * openapi Compare.change_sets: the change sets the returned entries point at,
+ * first referenced first, each once. `summary` only for an AI's set (a web
+ * save has none), like the activity feed's detail.
+ */
+function referencedSets(d: MockDb, entries: CompareEntry[]): CompareChangeSet[] {
+  const out: CompareChangeSet[] = []
+  const seen = new Set<string>()
+  for (const e of entries) {
+    if (!e.change_set_id || seen.has(e.change_set_id)) continue
+    seen.add(e.change_set_id)
+    const cs = d.changeSets.find((c) => c.id === e.change_set_id)
+    if (!cs) continue
+    const viaAi = cs.actor.via === 'mcp'
+    out.push({
+      id: cs.id,
+      actor: clone(cs.actor) as Actor,
+      via_ai: viaAi,
+      summary: viaAi ? cs.summary : null,
+      created_at: cs.created_at,
+    })
+  }
+  return out
 }
 
 /**

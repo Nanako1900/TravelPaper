@@ -4,11 +4,12 @@ import { useExpenseWrite } from '@/api/expenses'
 import type { Expense, Money, TaxRefundStatus } from '@/api/types'
 import { useUndoToast } from '@/components/ui'
 import { copy } from '@/copy'
+import { taxRefunds as taxRefundsCopy } from '@/copy/taxRefunds'
 import { useUndo } from '@/features/ledger/useUndo'
 import { errorText, isConflict } from '@/lib/errors'
 import { ReceivedSheet } from './ReceivedSheet'
 
-const t = copy.taxRefunds
+const t = taxRefundsCopy
 
 export interface RefundStep {
   status: TaxRefundStatus

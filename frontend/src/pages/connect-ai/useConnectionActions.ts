@@ -5,10 +5,10 @@ import type { AiConnection, AiConnectionPatch } from '@/api/ai.types'
 import { isApiError } from '@/api/errors'
 import { keys } from '@/api/keys'
 import { useUndoToast } from '@/components/ui'
-import { copy } from '@/copy'
+import { ai as aiCopy } from '@/copy/ai'
 import { errorText, isConflict } from '@/lib/errors'
 
-const t = copy.ai.toast
+const t = aiCopy.toast
 
 /** The connection's current values for the fields a patch touches: what "撤回" puts back. */
 function previousOf(conn: AiConnection, patch: AiConnectionPatch): AiConnectionPatch {

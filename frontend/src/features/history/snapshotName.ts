@@ -1,9 +1,9 @@
 import type { SnapshotEntry } from '@/api/history.types'
 import type { Member } from '@/api/types'
-import { copy } from '@/copy'
+import { history as historyCopy } from '@/copy/history'
 import { formatMonthDay, formatTimestamp, timestampDate } from '@/lib/time'
 
-const t = copy.history.name
+const t = historyCopy.name
 
 export interface NameContext {
   me: string

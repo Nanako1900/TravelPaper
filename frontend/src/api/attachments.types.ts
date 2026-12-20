@@ -20,14 +20,13 @@ export type PhotoSource = S['PhotoSource']
 export type PhotoOrigin = PhotoSource['origin']
 
 /**
- * The `photo` JSON part of POST /photos. Same as PhotoSource, except that
- * `source_url` may be left out for a picture I took myself.
- *
- * PM decision (#29 follow-up): a picture of my own needs no original address.
- * The backend (openapi 0.6.0) still requires `source_url` on every origin and
- * answers 400 `photo` until it is relaxed; the mock already follows the decision.
+ * The `photo` JSON part of POST /photos (openapi PhotoSourceInput, 0.7.0). A
+ * picture I took myself may leave out its original address and licence; left
+ * out, its source name and author become my name in the book. A picture from
+ * the web or an AI still carries all four. The page still sends a source name,
+ * author and licence for my own pictures (prefilled, editable).
  */
-export type PhotoCredit = Omit<PhotoSource, 'source_url'> & { source_url?: string }
+export type PhotoCredit = S['PhotoSourceInput']
 
 /** GET /books/{id}/inbox — my own unfiled attachments, newest first, paged. */
 export type InboxList = ListResponse<Attachment>

@@ -5,6 +5,7 @@ import type { Expense } from '@/api/types'
 import { routes } from '@/app/paths'
 import { db } from '@/mocks/db'
 import type { StoredTransfer } from '@/mocks/fixtures/sampleLedger'
+import { seedDepartures } from '@/mocks/fixtures/departures'
 import { SAMPLE_LEDGER } from '@/mocks/fixtures/sampleLedger'
 import { SAMPLE } from '@/mocks/fixtures/sampleTrip'
 import { server } from '@/mocks/server'
@@ -183,7 +184,7 @@ describe('怎么结清', () => {
     expect(within(section).queryByRole('button', { name: '撤回已转' })).not.toBeInTheDocument()
   })
 
-  it('says in words that only the payer can take it back when the server refuses (backend not changed yet)', async () => {
+  it('says in words who may take it back when the server refuses', async () => {
     sentTransfer({ from_member_id: tuan, to_member_id: he, updated_by_member_id: me })
     server.use(
       http.delete('*/api/v1/books/:bookId/transfers/:transferId', () =>
@@ -193,7 +194,64 @@ describe('怎么结清', () => {
     const { user } = renderApp(path)
     const section = await screen.findByRole('region', { name: '怎么结清' })
     await user.click(within(section).getByRole('button', { name: '撤回已转' }))
-    expect(await screen.findByText('现在只有付款人本人能撤回这笔已转。')).toBeInTheDocument()
+    expect(
+      await screen.findByText('只有付款人、标记的人能撤回这笔已转；付款人离开后，书里的人也可以。'),
+    ).toBeInTheDocument()
+  })
+
+  it('lets anyone still in the book take back a 已转 whose payer has left (openapi 0.7.0)', async () => {
+    sentTransfer({ from_member_id: he, to_member_id: tuan, updated_by_member_id: he })
+    const xiaohe = db.members.find((m) => m.id === he)
+    if (xiaohe) xiaohe.status = 'left'
+    const { user } = renderApp(path)
+    const section = await screen.findByRole('region', { name: '怎么结清' })
+    expect(within(section).getByText('小禾已经不在书里了。这笔要是没转成，你可以替TA撤回。')).toBeInTheDocument()
+    await user.click(within(section).getByRole('button', { name: '替小禾撤回已转' }))
+    expect(await screen.findByText('已替小禾撤回已转')).toBeInTheDocument()
+    await waitFor(() => expect(db.transfers).toHaveLength(0))
+  })
+
+  it('lets anyone still in the book confirm a 已转 to someone who has left', async () => {
+    sentTransfer({ from_member_id: tuan, to_member_id: he, updated_by_member_id: me })
+    const xiaohe = db.members.find((m) => m.id === he)
+    if (xiaohe) xiaohe.status = 'removed'
+    const { user } = renderApp(path)
+    const section = await screen.findByRole('region', { name: '怎么结清' })
+    expect(within(section).getByText('小禾已经不在书里了。确实收到了的话，你可以替TA确认。')).toBeInTheDocument()
+    await user.click(within(section).getByRole('button', { name: '替小禾确认收到' }))
+    expect(await screen.findByText('已替小禾确认收到')).toBeInTheDocument()
+    await waitFor(() => expect(db.transfers[0]?.status).toBe('confirmed'))
+  })
+
+  it('lets whoever marked a one-step confirmation take it back, and nobody else', async () => {
+    sentTransfer({ from_member_id: me, to_member_id: tuan, status: 'confirmed' })
+    db.transferMarks.set('transfer-1', { marker: me, oneStep: true })
+    const { unmount } = renderApp(path)
+    const section = await screen.findByRole('region', { name: '怎么结清' })
+    expect(await within(section).findByText('这笔是你标的，标完就算结清。标错了可以撤回。')).toBeInTheDocument()
+    unmount()
+
+    viewAsHe()
+    renderApp(path)
+    const theirs = await screen.findByRole('region', { name: '怎么结清' })
+    await within(theirs).findByText('已收到')
+    expect(within(theirs).queryByRole('button', { name: '撤回已转' })).not.toBeInTheDocument()
+    // The server agrees: only the marker.
+    const { request } = await import('@/api/client')
+    await expect(
+      request(`/books/${SAMPLE.bookId}/transfers/transfer-1`, { method: 'DELETE', ifMatch: 1 }),
+    ).rejects.toMatchObject({ code: 'forbidden' })
+    expect(db.transfers).toHaveLength(1)
+  })
+
+  it('takes back my one-step confirmation', async () => {
+    sentTransfer({ from_member_id: me, to_member_id: tuan, status: 'confirmed' })
+    db.transferMarks.set('transfer-1', { marker: me, oneStep: true })
+    const { user } = renderApp(path)
+    const section = await screen.findByRole('region', { name: '怎么结清' })
+    await user.click(await within(section).findByRole('button', { name: '撤回已转' }))
+    expect(await screen.findByText('已撤回已转')).toBeInTheDocument()
+    await waitFor(() => expect(db.transfers).toHaveLength(0))
   })
 
   it('treats someone who left like an unclaimed name: anyone marks for them, and paying them is one step', async () => {
@@ -250,6 +308,18 @@ describe('怎么结清', () => {
     renderApp(path)
     expect(await screen.findByText(/有 1 笔换算不了，没算进余额。/)).toBeInTheDocument()
     expect(screen.queryByText('已结清')).not.toBeInTheDocument()
+  })
+
+  it("offers each right of the 'departures' mock scenario on its own row", async () => {
+    seedDepartures()
+    renderApp(path)
+    const section = await screen.findByRole('region', { name: '怎么结清' })
+    expect(await within(section).findByRole('button', { name: '替小禾撤回已转' })).toBeInTheDocument()
+    // 团团's 已转 to 小禾, and mine from before 小禾 left: anyone still here may confirm them.
+    expect(within(section).getAllByRole('button', { name: '替小禾确认收到' })).toHaveLength(2)
+    // Mine to take back: my 已转 to 小禾, and my one-step payment to 小禾.
+    expect(within(section).getAllByRole('button', { name: '撤回已转' })).toHaveLength(2)
+    expect(within(section).getByText('这笔是你标的，标完就算结清。标错了可以撤回。')).toBeInTheDocument()
   })
 
   it('keeps both versions when a 已转 was confirmed meanwhile', async () => {
@@ -312,7 +382,7 @@ describe('汇率', () => {
 })
 
 describe('汇率 — two people agree a new one at once', () => {
-  it('treats the backend 400 (If-Match now required) as a conflict and shows the rate that won', async () => {
+  it('treats the 409 for a rate agreed meanwhile (no If-Match) as a conflict and shows the rate that won', async () => {
     const { user } = renderApp(path)
     await user.click(await screen.findByRole('button', { name: '加 USD 的汇率' }))
     const sheet = await screen.findByRole('dialog', { name: 'USD 的汇率' })
@@ -337,7 +407,7 @@ describe('汇率 — two people agree a new one at once', () => {
     expect(db.rates.find((r) => r.currency === 'USD')).toMatchObject({ rate: '7.2', version: 2 })
   })
 
-  it('treats a 409 with the current rate (what the PM asked the backend for) the same way', async () => {
+  it('shows the current rate from the 409 without reading the rates again', async () => {
     server.use(
       http.put('*/api/v1/books/:bookId/rates/:currency', () =>
         HttpResponse.json(

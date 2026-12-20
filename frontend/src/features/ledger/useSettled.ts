@@ -1,11 +1,11 @@
 import { useExpenses } from '@/api/expenses'
 
 /**
- * Is the ledger really 已结清? The server's `settled` only looks at what it
- * could count; a shared expense it could not convert (no agreed rate, no 实际扣款)
- * is left out of the balances. PM decision: while any such expense exists,
- * never say 已结清. Also false until the expenses have loaded.
- * (The backend has not taken this rule yet; the mock has.)
+ * Is the ledger really 已结清? Since openapi 0.7.0 the server's `settled` is
+ * false while a shared expense is not fully counted (no rate and no 实际扣款,
+ * or a refund that arrived still waiting for its rate). This keeps the same
+ * rule on the page's copy of the expenses, so a stored answer from before the
+ * last change never says 已结清 on its own. Also false until the expenses have loaded.
  */
 export function useSettled(bookId: string, serverSettled: boolean): boolean {
   const all = useExpenses(bookId)

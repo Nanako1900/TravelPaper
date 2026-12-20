@@ -23,15 +23,34 @@ export interface LedgerInput {
 /**
  * The expense's actual cost in the settle currency (data-model.md
  * `effective`): converted (or `charged`), minus a refund that has arrived,
- * converted the same way. null when either cannot be converted.
+ * converted the same way. When the refund has no rate yet but the card
+ * charge is in the settle currency, the charge stays: what is known is kept
+ * and the refund comes off once its rate is set (backend `calc.Effective`).
+ * null when the purchase cannot be converted, or the refund cannot be and
+ * there is no such charge.
  */
 export function effectiveOf(e: LedgerExpense, settle: Currency, rates: RateMap): Money | null {
+  return costOf(e, settle, rates, true)
+}
+
+/**
+ * Is everything about this expense counted: the purchase and any refund that
+ * has arrived (backend `calc.FullyPriced`)? A shared expense that is not
+ * keeps the book from being 已结清.
+ */
+export function fullyPriced(e: LedgerExpense, settle: Currency, rates: RateMap): boolean {
+  return costOf(e, settle, rates, false) !== null
+}
+
+function costOf(e: LedgerExpense, settle: Currency, rates: RateMap, allowPartial: boolean): Money | null {
   const total = convertedTotal(e, settle, rates)
   if (!total) return null
   const tr = e.tax_refund
   if (tr?.status !== 'refunded' || !tr.refunded) return total
   const back = convert(tr.refunded, settle, rates)
-  return back ? { amount: total.amount - back.amount, currency: settle } : null
+  if (back) return { amount: total.amount - back.amount, currency: settle }
+  const charged = e.charged?.currency === settle
+  return charged && allowPartial ? total : null
 }
 
 /** A refund still on its way, in the settle currency; null when there is none or it cannot be converted. */

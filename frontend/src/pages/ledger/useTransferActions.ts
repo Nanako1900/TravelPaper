@@ -6,12 +6,18 @@ import { useUndoToast } from '@/components/ui'
 import { copy } from '@/copy'
 import { useUndo } from '@/features/ledger/useUndo'
 import { errorText, isConflict } from '@/lib/errors'
+import { peopleMore } from '@/copy/peopleMore'
 
 const t = copy.ledger.settle.toast
 
-function markMessage(onBehalfOf: string | null, done: boolean): string {
-  if (done) return t.markDone
-  return onBehalfOf ? t.markFor(onBehalfOf) : t.mark
+function doneMessage(w: TransferWrite, done: boolean): string {
+  const by = w.onBehalfOf ?? null
+  if (w.kind === 'mark') {
+    if (done) return t.markDone
+    return by ? t.markFor(by) : t.mark
+  }
+  if (w.kind === 'confirm') return by ? peopleMore.settle.toastConfirmFor(by) : t.confirm
+  return by ? peopleMore.settle.toastCancelFor(by) : t.cancel
 }
 
 export interface TransferConflict {
@@ -34,7 +40,7 @@ export function useTransferActions(bookId: string) {
     mutation.mutate(w, {
       onSuccess: ({ transfer, changeSetId }) => {
         const done = transfer?.status === 'confirmed'
-        const message = w.kind === 'mark' ? markMessage(w.onBehalfOf ?? null, done) : t[w.kind]
+        const message = doneMessage(w, done)
         // A confirmed transfer is final: the server never reverts it, so there is no 撤回 to offer.
         toast.show(done ? { message } : { message, onUndo: undo(changeSetId) })
       },

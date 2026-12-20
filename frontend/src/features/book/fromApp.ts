@@ -13,6 +13,8 @@ export function photoOf(a: Attachment | null | undefined): PublicPhoto | null {
     source_name: a.photo.source_name,
     source_url: a.photo.source_url,
     origin: a.photo.origin,
+    author: a.photo.author,
+    license: a.photo.license,
   }
 }
 

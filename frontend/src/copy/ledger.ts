@@ -51,8 +51,8 @@ export const ledger = {
       markFor: (from: string) => `已替${from}标为已转`,
       confirm: '已确认收到',
       cancel: '已撤回已转',
-      /** 403 on 撤回已转: the server only lets the payer take it back for now. */
-      cancelForbidden: '现在只有付款人本人能撤回这笔已转。',
+      /** 403 on 撤回已转 (openapi cancelTransfer): who may take it back. */
+      cancelForbidden: '只有付款人、标记的人能撤回这笔已转；付款人离开后，书里的人也可以。',
     },
     cancelAnyway: '还是撤回',
     confirmAnyway: '还是确认',

@@ -15,7 +15,7 @@ import {
   viewAttachment,
   type FilingType,
 } from '../attachments'
-import { bumped, commit, db, dayRecord, findBook, moveToTrash, type OpRecord } from '../db'
+import { bookMembers, bumped, commit, db, dayRecord, findBook, moveToTrash, type OpRecord } from '../db'
 import { contentUrl, PLACEHOLDER } from '../fixtures/sampleAttachments'
 import {
   api,
@@ -281,24 +281,29 @@ const creditText = (v: unknown) =>
   typeof v === 'string' && v.trim() !== '' && [...v].length <= 200 && !/\p{Cc}/u.test(v)
 
 /**
- * The `photo` part (openapi PhotoSource): source name, author and licence
- * always, an https original address. PM decision, ahead of the backend: a
- * picture of my own (`own`) may leave the address out.
+ * The `photo` part (openapi PhotoSourceInput, 0.7.0). From the web or an AI:
+ * source name, https original address, author and licence, all required. A
+ * picture of my own (`own`) may leave out (or send null for) the address and
+ * the licence; a left-out source name or author becomes my name in the book.
+ * `source_name` and `author` are never null.
  */
-function readCredit(raw: Record<string, unknown> | undefined): NonNullable<Attachment['photo']> | null {
+function readCredit(raw: Record<string, unknown> | undefined, myName: string): NonNullable<Attachment['photo']> | null {
   if (!raw || Object.keys(raw).some((k) => !CREDIT_KEYS.includes(k))) return null
   const origin = raw.origin as (typeof ORIGINS)[number]
   if (!ORIGINS.includes(origin)) return null
-  if (!creditText(raw.source_name) || !creditText(raw.author) || !creditText(raw.license)) return null
+  const own = origin === 'own'
+  const text = (k: string) => (own && raw[k] === undefined) || creditText(raw[k])
+  const optional = (k: string) => (own && (raw[k] === undefined || raw[k] === null)) || creditText(raw[k])
+  if (!text('source_name') || !text('author') || !optional('license')) return null
   const url = raw.source_url
   const urlOk = typeof url === 'string' && /^https:\/\/[^\s/@]+(\/\S*)?$/i.test(url)
-  if (url === undefined ? origin !== 'own' : !urlOk) return null
+  if (!urlOk && !(own && (url === undefined || url === null))) return null
   return {
     origin,
-    source_name: raw.source_name as string,
+    source_name: typeof raw.source_name === 'string' ? raw.source_name : myName,
     source_url: typeof url === 'string' ? url : null,
-    author: raw.author as string,
-    license: raw.license as string,
+    author: typeof raw.author === 'string' ? raw.author : myName,
+    license: typeof raw.license === 'string' ? raw.license : null,
   }
 }
 
@@ -315,7 +320,8 @@ const photoHandlers = [
     if (parts instanceof Response) return parts
     const target = readTarget(parts.json.target, PHOTO_TARGETS)
     if (!target) return apiError('invalid_request', { fields: ['target'] })
-    const credit = readCredit(parts.json.photo)
+    const myName = bookMembers(r.book.id).find((m) => m.id === r.book.me)?.name ?? ''
+    const credit = readCredit(parts.json.photo, myName)
     if (!credit) return apiError('invalid_request', { fields: ['photo'] })
     const found = photoTargetOk(r.book, target.type, target.id)
     if (!found) return apiError('invalid_request', { fields: ['target'] })

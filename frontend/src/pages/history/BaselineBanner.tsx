@@ -1,10 +1,10 @@
 import type { Book } from '@/api/types'
 import { Button, Card, StatusTag } from '@/components/ui'
-import { copy } from '@/copy'
+import { history as historyCopy } from '@/copy/history'
 import { personName, type NameContext } from '@/features/history/snapshotName'
 import { formatMonthDay, timestampDate } from '@/lib/time'
 
-const t = copy.history.baseline
+const t = historyCopy.baseline
 
 interface Props {
   book: Book

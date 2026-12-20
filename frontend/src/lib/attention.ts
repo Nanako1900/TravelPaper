@@ -5,12 +5,14 @@ import { formatMonthDay } from './time'
 
 const t = copy.attention
 
-/** A 提醒 as the page lists it: the server's, with `count` when several were merged into one line. */
-export type AttentionLine = Attention & { count?: number }
+/** A 提醒 as the page lists it. */
+export type AttentionLine = Attention
 
 /**
- * The server sends one `inbox_pending` per file waiting in 待整理; a book
- * shows them as one line (copy.inbox.attention), where the first one was.
+ * The server sends one `inbox_pending` per book, with `count` (openapi
+ * 0.7.0). Should it ever send several for one book (an answer kept from an
+ * older version), they become one line, where the first one was, with the
+ * counts added up.
  */
 export function mergeAttention(items: Attention[]): AttentionLine[] {
   const out: AttentionLine[] = []
@@ -21,9 +23,9 @@ export function mergeAttention(items: Attention[]): AttentionLine[] {
       continue
     }
     const seen = inbox.get(a.target.book_id)
-    if (seen) seen.count = (seen.count ?? 1) + 1
+    if (seen) seen.count = (seen.count ?? 1) + (a.count ?? 1)
     else {
-      const line = { ...a, count: 1 }
+      const line = { ...a, count: a.count ?? 1 }
       inbox.set(a.target.book_id, line)
       out.push(line)
     }

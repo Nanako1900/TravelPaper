@@ -1,6 +1,7 @@
 import type { Book, Expense, Member } from '@/api/types'
 import { Money, StatusTag } from '@/components/ui'
 import { copy } from '@/copy'
+import { taxRefunds as taxRefundsCopy } from '@/copy/taxRefunds'
 import { nameOf } from '@/features/ledger/people'
 import { formatMoney } from '@/lib/money'
 import { formatMonthDay } from '@/lib/time'
@@ -45,7 +46,7 @@ export function ExpenseRow({ expense: e, book, members, member, onOpen }: Props)
               {e.split.mode === 'personal' && <StatusTag tone="neutral">{t.personal}</StatusTag>}
               {e.tax_refund && (
                 <StatusTag tone={refundTone(e.tax_refund.status)}>
-                  {copy.taxRefunds.status[e.tax_refund.status]}
+                  {taxRefundsCopy.status[e.tax_refund.status]}
                 </StatusTag>
               )}
             </span>
