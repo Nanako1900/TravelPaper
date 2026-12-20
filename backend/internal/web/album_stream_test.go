@@ -2,6 +2,8 @@ package web
 
 import (
 	"bytes"
+	"context"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -68,5 +70,15 @@ func TestAlbumRenewsIdleDeadlines(t *testing.T) {
 	b.end = start.Add(time.Second)
 	if _, e := b.Read(one[:]); e != nil || !probe.reads[2].Equal(b.end) {
 		t.Fatal("lost total upload deadline")
+	}
+	ctx, cancel := context.WithDeadline(t.Context(), b.end)
+	defer cancel()
+	z.ctx = ctx
+	if _, e := z.Write(one[:]); e != nil || !probe.writes[2].Equal(b.end) || maxZIPDuration != 6*time.Hour {
+		t.Fatal("idle renewal extended the overall ZIP deadline")
+	}
+	cancel()
+	if n, e := z.Write(one[:]); n != 0 || !errors.Is(e, context.Canceled) || len(probe.writes) != 3 {
+		t.Fatal("ZIP tried to write after cancellation")
 	}
 }

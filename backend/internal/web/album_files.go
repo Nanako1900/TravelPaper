@@ -210,7 +210,9 @@ func (g gallery) download(w http.ResponseWriter, r *http.Request) {
 	}
 	s := g.service.Album
 	started := false
-	err = s.Download(r.Context(), q, f, func(ctx context.Context, rows []album.Photo, start string) error {
+	ctx, cancel := context.WithTimeout(r.Context(), maxZIPDuration)
+	defer cancel()
+	err = s.Download(ctx, q, f, func(ctx context.Context, rows []album.Photo, start string) error {
 		albumHeaders(w.Header(), "album.zip", "application/zip")
 		started = true
 		w.WriteHeader(200)

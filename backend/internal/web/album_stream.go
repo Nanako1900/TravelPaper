@@ -12,10 +12,21 @@ import (
 	"github.com/Nanako1900/TravelPaper/backend/internal/server"
 )
 
-const transferIdle = 60 * time.Second
+const (
+	transferIdle   = 60 * time.Second
+	maxZIPDuration = 6 * time.Hour
+)
 
-// Renew the deadline immediately before each blocking operation. Uploads
-// also retain their absolute deadline. A ZIP may run for hours if it moves.
+func transferDeadline(end time.Time) time.Time {
+	deadline := time.Now().Add(transferIdle)
+	if !end.IsZero() && end.Before(deadline) {
+		return end
+	}
+	return deadline
+}
+
+// Renew the idle deadline before each blocking operation without
+// extending the absolute deadline, even on a slowly moving connection.
 type albumBody struct {
 	io.ReadCloser
 	control *http.ResponseController
@@ -23,11 +34,7 @@ type albumBody struct {
 }
 
 func (b *albumBody) Read(p []byte) (int, error) {
-	deadline := time.Now().Add(transferIdle)
-	if deadline.After(b.end) {
-		deadline = b.end
-	}
-	if e := b.control.SetReadDeadline(deadline); e != nil && !errors.Is(e, http.ErrNotSupported) {
+	if e := b.control.SetReadDeadline(transferDeadline(b.end)); e != nil && !errors.Is(e, http.ErrNotSupported) {
 		return 0, e
 	}
 	return b.ReadCloser.Read(p)
@@ -60,7 +67,8 @@ func (z zipResponse) Write(p []byte) (int, error) {
 	if e := z.ctx.Err(); e != nil {
 		return 0, e
 	}
-	if e := z.control.SetWriteDeadline(time.Now().Add(transferIdle)); e != nil && !errors.Is(e, http.ErrNotSupported) {
+	end, _ := z.ctx.Deadline()
+	if e := z.control.SetWriteDeadline(transferDeadline(end)); e != nil && !errors.Is(e, http.ErrNotSupported) {
 		return 0, e
 	}
 	return z.w.Write(p)
