@@ -132,7 +132,7 @@ func TestB7SDKPlansCompleteDayThenNamesOnlyRemovedLegAndPhotos(t *testing.T) {
 		t.Helper()
 		actual := v.tool(t, "check_book", scope, "")
 		web := v.call(t, v.peer, "getCompleteness", v.book, "", 200)
-		want := object{"days": []any{object{"date": planDate, "issues": expected}}}
+		want := object{"days": []any{object{"date": planDate, "issues": expected}}, "issue_count": float64(len(expected))}
 		if !reflect.DeepEqual(actual, want) || !reflect.DeepEqual(web.body, want) || !reflect.DeepEqual(v.tool(t, "check_book", date, ""), want) {
 			t.Fatalf("SDK and REST must both return exactly the expected %d issues", len(expected))
 		}
@@ -340,7 +340,7 @@ func TestB7SDKSevenDaysWithOvernightRoutesBecomeCompleteOnOneApproval(t *testing
 			data := obj(t, stay["arguments"])
 			data["stay"] = object{"check_in_date": date, "check_out_date": checkout, "guests": 2}
 			data["needs_booking"] = true
-			ops = append(ops, stay)
+			ops = append(ops, stay, planPhoto(t, v.book, "item", "$stay"))
 		}
 		link := func(from, to any) { ops = append(ops, planLeg(date, from, to)) }
 		if date != checkout {
@@ -363,9 +363,10 @@ func TestB7SDKSevenDaysWithOvernightRoutesBecomeCompleteOnOneApproval(t *testing
 	}
 	path := v.book + "/" + group
 	confirmed := v.call(t, v.owner, "confirmChangeSet", path, "", 200)
-	wantFields(t, confirmed.body, object{"status": "applied", "op_count": 56})
+	wantFields(t, confirmed.body, object{"status": "applied", "op_count": 57})
 	check := v.tool(t, "check_book", scope, "")
 	website := v.call(t, v.owner, "getCompleteness", v.book, "", 200).body
+	wantFields(t, check, object{"issue_count": 0})
 	if !reflect.DeepEqual(check, website) {
 		t.Fatal("approved itinerary differs from website")
 	}
@@ -385,6 +386,6 @@ func TestB7SDKSevenDaysWithOvernightRoutesBecomeCompleteOnOneApproval(t *testing
 			t.Fatal("missing overnight endpoints")
 		}
 	}
-	t.Logf("apply_changes: %d inputs, held. One approval applied 56 operations. check_book and GET /completeness: all 7 days have zero issues.", len(ops))
+	t.Logf("apply_changes: %d inputs, held. One approval applied 57 operations. check_book and GET /completeness: all 7 days have zero issues.", len(ops))
 	v.cleanLogs(t)
 }

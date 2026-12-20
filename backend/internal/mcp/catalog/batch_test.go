@@ -75,7 +75,7 @@ func TestBatchLocalItemLinksConnectLegBookingAndCreditedPhotoWithoutRewritingTex
 func TestBatchRefScopeAndPlaceholderSyntaxRejectBeforeWriting(t *testing.T) {
 	f := newTrip()
 	leg := op("set_leg", connectStops("$a", "$b"))
-	wrong := op("upsert_page", core.Data{"title": "星原", "body_md": "雾川"})
+	wrong := op("set_day", core.Data{"date": first, "city": "雾川", "version": 0})
 	wrong["ref"] = "a"
 	for name, batch := range map[string]core.Data{
 		"duplicate": ops(stop("a"), stop("a")), "forward": ops(stop("a"), leg, stop("b")),
@@ -86,13 +86,20 @@ func TestBatchRefScopeAndPlaceholderSyntaxRejectBeforeWriting(t *testing.T) {
 		"placeholder as book":     ops(stop("a"), op("set_leg", core.Data{"book_id": "$a", "to_item_id": "$a", "date": first, "mode": "walk"})),
 		"unknown booking":         ops(op("upsert_booking", core.Data{"title": "星原", "item_id": "$a"})),
 		"unknown photo":           ops(op("add_photo", routePhoto("$a"))),
-		"unsupported placeholder": ops(stop("a"), op("remove_item", core.Data{"item_id": "$a", "version": 1})),
+		"unsupported placeholder": ops(stop("a"), op("remove_expense", core.Data{"expense_id": "$a", "version": 1})),
 		"empty endpoint":          ops(stop("a"), op("set_leg", connectStops("$a", "$"))),
 	} {
 		t.Run(name, func(t *testing.T) {
 			bad := f.refused(t, f.me, "apply_changes", batch, core.InvalidRequest)
-			if !slices.Equal(bad.Fields, []string{"ops"}) {
-				t.Fatal("expected invalid ops")
+			field := "ops"
+			switch name {
+			case "duplicate", "forward", "unknown":
+				field = "ops[1]"
+			case "unknown booking", "unknown photo":
+				field = "ops[0]"
+			}
+			if !slices.Equal(bad.Fields, []string{field}) {
+				t.Fatalf("got fields %v, want %s", bad.Fields, field)
 			}
 		})
 	}
@@ -120,6 +127,10 @@ func TestBatchPhotoSchemaRestrictsTargetCountFetchAndOrigin(t *testing.T) {
 	if err := check.Validate(core.Clone[any](f.args("apply_changes", checkCount(16)))); err != nil {
 		t.Fatal(err)
 	}
+	if err := check.Validate(core.Clone[any](f.args("apply_changes", ops(op("add_photo", remote))))); err != nil {
+		t.Fatal(err)
+	}
+	delete(remote, "source_url")
 	for _, batch := range []core.Data{ops(op("add_photo", remote)), ops(stop("a"), op("add_photo", book)), ops(stop("a"), op("add_photo", day)), checkCount(17)} {
 		if check.Validate(core.Clone[any](f.args("apply_changes", batch))) == nil {
 			t.Fatal("schema accepted invalid photo")

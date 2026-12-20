@@ -27,7 +27,7 @@ func TestAttachmentSchemasRejectAmbiguousOrMissingParameters(t *testing.T) {
 		}
 	}
 	for name, required := range map[string]string{
-		"attach_file": "filename mime", "add_photo": "filename mime source_name source_url origin author license target",
+		"attach_file": "filename mime", "add_photo": "filename mime source_name source_url origin target",
 		"file_inbox_item": "attachment_id version target", "remove_photo": "attachment_id version", "get_attachment": "attachment_id",
 	} {
 		for _, key := range strings.Fields(required) {
@@ -68,9 +68,7 @@ func TestAttachmentFieldsAndDestinationsMatchDiscovery(t *testing.T) {
 		{"file_inbox_item", "target", []any{target("book", f.BookID), core.Data{"type": "expense"}, core.Data{"type": "expense", "id": core.NewID(), "extra": true}}},
 		{"add_photo", "target", []any{target("day", f.BookID), target("book", first), target("day", "2026-02-29"), target("booking", core.NewID())}},
 		{"add_photo", "source_url", []any{"http://example.invalid/", "https://a@example.invalid/", "https://example.invalid/ "}},
-		{"add_photo", "author", []any{" ", strings.Repeat("星", 201)}},
-		{"add_photo", "license", []any{nil, ""}},
-		{"add_photo", "source_name", []any{nil, " "}},
+		{"add_photo", "source_name", []any{nil, " ", strings.Repeat("星", 201)}},
 		{"add_photo", "mime", []any{"application/pdf", "image/svg+xml"}},
 		{"add_photo", "origin", []any{"other", nil}},
 	} {
@@ -107,7 +105,7 @@ func TestAttachmentDiscoveryAcceptsSupportedTypesAndTargets(t *testing.T) {
 		if mime != "application/pdf" {
 			photo := photoInput()
 			photo["mime"] = mime
-			for _, dst := range []core.Data{target("book", f.BookID), target("item", core.NewID()), target("day", first)} {
+			for _, dst := range []core.Data{target("book", f.BookID), target("item", core.NewID()), target("candidate", core.NewID()), target("day", first)} {
 				photo["target"] = dst
 				for _, origin := range []string{"own", "external", "ai_generated"} {
 					photo["origin"] = origin
@@ -276,7 +274,7 @@ func TestOwnPhotoSchemaAllowsOmittedCreditOnlyWithAFileSource(t *testing.T) {
 	own["target"] = target("day", first)
 	own["origin"] = "own"
 	inspect(own, true)
-	own["source_url"], own["license"] = nil, nil
+	own["source_url"], own["source_name"] = nil, nil
 	inspect(own, true)
 	delete(own, "data_base64")
 	inspect(own, false)
@@ -288,7 +286,7 @@ func TestOwnPhotoSchemaAllowsOmittedCreditOnlyWithAFileSource(t *testing.T) {
 		p := photoInput()
 		p["origin"] = origin
 		inspect(p, true)
-		for _, k := range []string{"source_name", "author", "source_url", "license"} {
+		for _, k := range []string{"source_name", "source_url"} {
 			without := maps.Clone(p)
 			delete(without, k)
 			inspect(without, false)

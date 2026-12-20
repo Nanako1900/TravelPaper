@@ -221,9 +221,14 @@ func TestB4SDKReadsPDFPagesInOrderAndUsesCurrentPhotoVersions(t *testing.T) {
 	wantFields(t, inline, object{"role": "inbox", "version": 1, "target": nil})
 	photo := b4Photo(t, "day", "2026-12-01")
 	args := b4SDKUpload(v.book, photo)
-	delete(args, "license")
+	delete(args, "source_name")
 	v.tool(t, "add_photo", args, "invalid_request")
-	args["license"] = photo.photo["license"]
+	args["source_name"] = photo.photo["source_name"]
+	for _, key := range []string{"author", "license"} {
+		args[key] = "星原"
+		v.tool(t, "add_photo", args, "invalid_request")
+		delete(args, key)
+	}
 	added := v.tool(t, "add_photo", args, "")
 	wantFields(t, added, object{"role": "photo", "photo": photo.photo, "target": photo.target, "version": 1})
 	photoID := textField(t, added, "id")
@@ -284,7 +289,7 @@ func TestB6SDKOwnPhotoAllowsInlineBytesWithoutSourceURL(t *testing.T) {
 	p.photo = object{"origin": "own", "source_name": "雾川"}
 	args := b4SDKUpload(v.book, p)
 	saved := v.tool(t, "add_photo", args, "")
-	expected := object{"origin": "own", "source_name": "雾川", "author": "阿树", "source_url": nil, "license": nil}
+	expected := object{"origin": "own", "source_name": "雾川", "source_url": nil}
 	wantFields(t, saved, object{"photo": expected, "role": "photo"})
 	id := textField(t, saved, "id")
 	v.readImages(t, id, object{"photo": expected}, 1)

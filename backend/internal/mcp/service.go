@@ -114,7 +114,8 @@ func service(e *changes.Engine, files attachments.Transfer, canCreate bool) *sdk
 	addPlanPrompt(s)
 	for _, tool := range catalog.Tools(canCreate) {
 		info := &sdk.Tool{Name: tool.Name, Description: tool.Description, InputSchema: tool.Input, Annotations: &sdk.ToolAnnotations{
-			ReadOnlyHint: tool.ReadOnly, DestructiveHint: new(tool.Destructive), OpenWorldHint: new(catalog.IsUpload(tool.Name)),
+			ReadOnlyHint: tool.ReadOnly, DestructiveHint: new(tool.Destructive),
+			OpenWorldHint: new(catalog.IsUpload(tool.Name) || tool.Name == "apply_changes"),
 		}}
 		s.AddTool(info, func(ctx context.Context, call *sdk.CallToolRequest) (*sdk.CallToolResult, error) {
 			req, _ := ctx.Value(authContext{}).(*request)

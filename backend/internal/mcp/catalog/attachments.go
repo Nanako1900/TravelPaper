@@ -26,6 +26,14 @@ func fileTarget() core.Data {
 	return object(core.Data{"type": enum("expense", "booking", "item"), "id": id}, "type", "id")
 }
 
+func photoTarget(link core.Data) core.Data {
+	return core.Data{"oneOf": []core.Data{
+		object(core.Data{"type": enum("item", "candidate"), "id": link}, "type", "id"),
+		object(core.Data{"type": enum("book"), "id": id}, "type", "id"),
+		object(core.Data{"type": enum("day"), "id": date}, "type", "id"),
+	}}
+}
+
 func uploadSchema(photo bool) core.Data {
 	formats := []string{"image/jpeg", "image/png", "image/gif", "image/webp", "application/octet-stream"}
 	if !photo {
@@ -47,14 +55,10 @@ func uploadSchema(photo bool) core.Data {
 		schema["oneOf"] = []core.Data{{"required": []string{"data_base64"}}, {"required": []string{"source_url"}}}
 		return schema
 	}
-	props["target"] = core.Data{"oneOf": []core.Data{
-		object(core.Data{"type": enum("item", "book"), "id": id}, "type", "id"),
-		object(core.Data{"type": enum("day"), "id": date}, "type", "id"),
-	}}
+	props["target"] = photoTarget(id)
 	props["origin"] = enum("external", "own", "ai_generated")
-	props["source_name"], props["author"] = nonblank(200), nonblank(200)
+	props["source_name"] = nullable(nonblank(200))
 	props["source_url"] = nullable(core.Object(props["source_url"]))
-	props["license"] = nullable(nonblank(200))
 	schema := scoped(props, "filename", "mime", "target", "origin")
 	schema["if"] = core.Data{"properties": core.Data{"origin": enum("own")}}
 	schema["then"] = core.Data{"anyOf": []core.Data{
@@ -62,13 +66,14 @@ func uploadSchema(photo bool) core.Data {
 		{"required": []string{"source_url"}, "properties": core.Data{"source_url": core.Data{"type": "string"}}},
 	}}
 	schema["else"] = core.Data{
-		"required":   []string{"source_name", "source_url", "author", "license"},
-		"properties": core.Data{"source_url": core.Data{"type": "string"}, "license": core.Data{"type": "string"}},
+		"required":   []string{"source_name", "source_url"},
+		"properties": core.Data{"source_url": core.Data{"type": "string"}, "source_name": core.Data{"type": "string"}},
 	}
 	return schema
 }
 
-// IsUpload identifies the only tools that accept inline files or fetch URLs.
+// IsUpload identifies standalone uploads with a larger request budget.
+// apply_changes can fetch photos but keeps the ordinary batch limit.
 func IsUpload(name string) bool { return name == "attach_file" || name == "add_photo" }
 
 func listInbox(v *changes.View, args core.Data) (core.Data, error) {
@@ -172,7 +177,7 @@ func metadata(row core.Data) core.Data {
 }
 
 func credit(data core.Data) core.Data {
-	return selectFields(data, "source_name", "source_url", "origin", "author", "license")
+	return selectFields(data, "source_name", "source_url", "origin")
 }
 
 func selectFields(row core.Data, keys ...string) core.Data {

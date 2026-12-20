@@ -63,6 +63,10 @@ func (c catalog) reads() {
 func (c catalog) content() {
 	c.write("add_item", "createItem", "", itemInput(false), false)
 	c.write("update_item", "patchItem", "item_id", itemInput(true), true)
+	c.write("add_candidate", "addCandidate", "item_id", edit("item_id", candidateFields(false), "name"), false)
+	c.write("update_candidate", "patchCandidate", "item_id", candidatePatch(), true)
+	c.write("remove_candidate", "removeCandidate", "item_id", edit("item_id", core.Data{"candidate_id": id}, "candidate_id"), true)
+	c.write("choose_candidate", "chooseCandidate", "item_id", edit("item_id", core.Data{"candidate_id": nullable(id)}, "candidate_id"), true)
 	c.write("move_item", "moveItem", "item_id", edit("item_id", core.Data{"date": date, "after_item_id": nullable(id)}, "date"), true)
 	c.write("remove_item", "deleteItem", "item_id", edit("item_id", core.Data{}), true)
 	c.write("set_place", "patchItem", "item_id", edit("item_id", placeFields(), "name"), true)

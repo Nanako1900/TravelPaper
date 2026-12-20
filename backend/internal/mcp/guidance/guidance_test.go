@@ -11,8 +11,8 @@ import (
 )
 
 func TestToolsGiveFourLinesAndUsableJSONExamples(t *testing.T) {
-	if len(descriptions) != 44 {
-		t.Fatalf("documented %d tools, want 44", len(descriptions))
+	if len(descriptions) != 48 {
+		t.Fatalf("documented %d tools, want 48", len(descriptions))
 	}
 	for name := range descriptions {
 		t.Run(name, func(t *testing.T) {
@@ -31,7 +31,11 @@ func TestToolsGiveFourLinesAndUsableJSONExamples(t *testing.T) {
 				t.Fatal("example must be a one-line JSON object")
 			}
 			switch name {
-			case "add_photo", "attach_file":
+			case "add_photo":
+				if args.String("origin") != "external" || args.String("source_name") == "" || args.String("source_url") != "https://example.org/day.png" || args["data_base64"] != nil {
+					t.Fatal("show a direct HTTPS download from a named source")
+				}
+			case "attach_file":
 				raw := base64.NewDecoder(base64.StdEncoding.Strict(), strings.NewReader(args.String("data_base64")))
 				if _, err := png.Decode(raw); err != nil || args.String("mime") != "image/png" {
 					t.Fatalf("example needs a valid inline PNG, decode error %v", err)
@@ -41,6 +45,37 @@ func TestToolsGiveFourLinesAndUsableJSONExamples(t *testing.T) {
 					if !strings.Contains(body, phrase) {
 						t.Errorf("missing batch rule %q", phrase)
 					}
+				}
+			}
+		})
+	}
+}
+
+func TestGuidanceExplainsPlanningChoicesPhotosAndReview(t *testing.T) {
+	for name, want := range map[string][]string{
+		"get_day":            {"undecided", "chosen_candidate_id", "decide_by", "subway, jr and shinkansen", "metro, train and high_speed_rail"},
+		"check_book":         {"issue_count", "days[].issues", "title_has_city", "title_has_status", "undecided_item", "too_few_candidates", "candidate_id", "estimate, link, address or photo", "explain what is missing and why", "Never claim completion with gaps", "choose for the user"},
+		"add_item":           {"Omit after", "null for first", "name-only title", "2 to 6 candidates", "best match first", "decide_by", "wait to book", "list_bookings"},
+		"update_item":        {"start a list", "update_candidate", "decide_by", "Time edits preserve order"},
+		"add_candidate":      {"stay, food, transport or sight", "item's version", "estimate for the party", "connected tools", "target.type candidate", "Never invent", "vote", "favorite", "choose for the user"},
+		"update_candidate":   {"selected option also updates the item", "no version of their own", "version_conflict"},
+		"remove_candidate":   {"unselected", "photos", "candidate_limit", "candidate_selected"},
+		"choose_candidate":   {"explicit user instruction", "Any traveler", "Shares hide", "keeping alternatives", "null", "undecided", "detaches the old booking without deleting it"},
+		"set_leg":            {"every adjacent pair", "undecided", "null at the stay end", "optional line", "maps or transit", "estimates in note"},
+		"upsert_booking":     {"item_undecided", "one booking", "detaches", "list_bookings"},
+		"upsert_page":        {"without repeating the title", "four columns", "item candidates"},
+		"add_photo":          {"every day, stay, highlight and candidate", "even after selection", "Prefer a direct public HTTPS", "connected tools", "even in apply_changes", "only for small images", "20 MiB", "external and ai_generated", "shares, public APIs and exports", "Never use AI images"},
+		"apply_changes":      {"beside tool", "candidates[]", `"$a"`, `{"ref":"b"}`, "16 photos", "Prefer source_url", "If held, stop"},
+		"get_balances":       {"just its refund", "prevents settlement"},
+		"mark_transfer_sent": {"unclaimed", "departed", "human_only"},
+		"update_expense":     {"Correct an old excessive refund", "clear tax_refund"},
+		"set_tax_refund":     {"tax_refund_exceeds_included"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			body, _ := Describe(name, core.Data{})
+			for _, phrase := range want {
+				if !strings.Contains(body, phrase) {
+					t.Errorf("missing %q", phrase)
 				}
 			}
 		})
@@ -151,20 +186,57 @@ func TestBatchHelpScopesReferencesAndPhotoRequirementsToTheSelectedWrite(t *test
 	requireHelp(t, field(core.Object(branch(t, op, "allOf", 0)["if"]), "tool"), "add_photo")
 	requireHelp(t, args(0), "add_photo")
 	requireHelp(t, field(args(0), "book_id"), "Optional", "enclosing")
-	requireHelp(t, field(args(0), "source_url"), "attribution", "never download")
-	requireHelp(t, field(args(0), "data_base64"), "Required", "2 MiB")
+	requireHelp(t, field(args(0), "source_url"), "attribution", "server fetches and saves")
+	requireHelp(t, field(args(0), "data_base64"), "Optional", "2 MiB")
 	destinations := field(args(0), "target")
 	requireHelp(t, field(branch(t, destinations, "oneOf", 0), "id"), "YYYY-MM-DD")
 	requireHelp(t, field(branch(t, destinations, "oneOf", 1), "id"), "$name", "item")
 	requireHelp(t, field(branch(t, destinations, "oneOf", 2), "id"), "book_id", "UUIDv7")
 	requireHelp(t, field(args(1), "item_id"), "$name")
-	requireHelp(t, field(args(2), "item_id"), "get_day")
-	if strings.Contains(field(args(2), "item_id").String("description"), "$name") {
-		t.Fatal("update_item cannot refer to a new item by batch label")
-	}
+	requireHelp(t, field(args(2), "item_id"), "get_day", "$name", `{"ref":"name"}`, "add_item")
 	_, single := Describe("add_photo", photo)
 	requireHelp(t, field(single, "data_base64"), "Optional", "20 MiB")
 	requireHelp(t, field(single, "source_url"), "server fetches")
+	for _, dest := range []core.Data{branch(t, destinations, "oneOf", 0), branch(t, destinations, "oneOf", 2), branch(t, field(single, "target"), "oneOf", 1)} {
+		if strings.Contains(field(dest, "id").String("description"), "$name") {
+			t.Error("day, book and standalone targets cannot use labels")
+		}
+	}
+}
+
+func TestNestedCandidatesInheritContentHelpButDeclareTheirOwnReferences(t *testing.T) {
+	candidate := properties(core.Data{
+		"name": core.Data{}, "note": core.Data{}, "ref": core.Data{},
+		"estimate":  properties(core.Data{"currency": core.Data{}, "min": core.Data{}}),
+		"stay":      properties(core.Data{"check_in_date": core.Data{}}),
+		"transport": properties(core.Data{"booking_rule": core.Data{}}),
+		"links":     core.Data{"items": properties(core.Data{"url": core.Data{}})},
+	})
+	args := properties(core.Data{
+		"decide_by":  core.Data{},
+		"candidates": core.Data{"type": "array", "items": candidate},
+	})
+	for _, name := range []string{"add_item", "update_item"} {
+		_, batch := Describe("apply_changes", properties(core.Data{
+			"ops": core.Data{"type": "array", "items": batchBranch(name, args)},
+		}))
+		op := core.Object(field(batch, "ops")["items"])
+		input := field(core.Object(op["then"]), "arguments")
+		requireHelp(t, field(input, "decide_by"), "YYYY-MM-DD", "null", "decision_due", "three days", "overdue")
+		rows := field(input, "candidates")
+		requireHelp(t, rows, "2 to 6", "best match first", "Hidden in shares")
+		option := core.Object(rows["items"])
+		requireHelp(t, option, "add_photo", "one or two")
+		requireHelp(t, field(option, "ref"), "new candidate", "1–32", "ASCII", "$name", `{"ref":"name"}`)
+		requireHelp(t, field(option, "name"), "Real name", "1–80", "status")
+		requireHelp(t, field(option, "note"), "Pros and cons")
+		requireHelp(t, field(option, "estimate"), "connected tools or ask")
+		requireHelp(t, field(field(option, "estimate"), "currency"), "ISO 4217")
+		requireHelp(t, field(field(option, "estimate"), "min"), "minor units")
+		requireHelp(t, field(field(option, "stay"), "check_in_date"), "item date")
+		requireHelp(t, field(field(option, "transport"), "booking_rule"), "get_rules")
+		requireHelp(t, field(core.Object(field(option, "links")["items"]), "url"), "HTTP", "2048")
+	}
 }
 
 func TestConditionalItemTypeAndTimeAlternativesStateOnlyLegalChoices(t *testing.T) {
@@ -224,14 +296,14 @@ func TestUploadSourcesDescribeDirectDownloadsAndCreditRules(t *testing.T) {
 		"source_url":  core.Data{"type": "string"},
 		"data_base64": core.Data{"type": "string"},
 		"origin":      core.Data{"enum": []string{"external", "own", "ai_generated"}},
-		"author":      core.Data{"type": "string"},
-		"license":     core.Data{"type": "string"},
+		"source_name": core.Data{"type": "string"},
 	})
 	_, photo := Describe("add_photo", input)
 	requireHelp(t, field(photo, "origin"), "external", "own", "ai_generated", "stay", "sight")
-	requireHelp(t, field(photo, "author"), "own photos")
-	requireHelp(t, field(photo, "license"), "every origin")
+	requireHelp(t, field(photo, "source_name"), "external", "ai_generated", "own", "null", "uploader")
 	requireHelp(t, field(photo, "source_url"), "HTTPS", "attribution", "443", "redirects")
+	requireHelp(t, field(photo, "origin"), "out of shares, public APIs and exports", "candidates")
+	requireHelp(t, field(photo, "data_base64"), "small", "Overrides download")
 	_, file := Describe("attach_file", properties(core.Data{
 		"source_url": field(input, "source_url"), "data_base64": field(input, "data_base64"),
 		"mime": core.Data{"enum": []string{"image/png", "application/pdf"}},

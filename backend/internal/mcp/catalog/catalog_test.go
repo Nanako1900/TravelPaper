@@ -154,7 +154,11 @@ func (f *trip) examples() map[string]core.Data {
 		"file_inbox_item": {"attachment_id": id, "version": 1, "target": target("expense", id)},
 		"remove_photo":    {"attachment_id": id, "version": 1},
 		"add_item":        addItem(), "set_place": {"item_id": id, "version": 1, "name": "星原"},
-		"update_item": {"item_id": id, "version": 1, "note": "星原"}, "move_item": {"item_id": id, "version": 1, "date": second},
+		"add_candidate":    {"item_id": id, "version": 1, "name": "小禾"},
+		"update_candidate": {"item_id": id, "version": 1, "candidate_id": id, "name": "小禾"},
+		"remove_candidate": {"item_id": id, "version": 1, "candidate_id": id},
+		"choose_candidate": {"item_id": id, "version": 1, "candidate_id": id},
+		"update_item":      {"item_id": id, "version": 1, "note": "星原"}, "move_item": {"item_id": id, "version": 1, "date": second},
 		"remove_item": {"item_id": id, "version": 1}, "set_leg": {"date": first, "to_item_id": id, "mode": "walk"},
 		"set_day": {"date": first, "version": 0, "city": "雾川"}, "upsert_booking": {"title": "星原"},
 		"add_expense": {"amount": cost(10)}, "update_expense": {"expense_id": id, "version": 1, "description": "星原"},
@@ -176,7 +180,7 @@ func TestDiscoveryMatchesContractAndIsDetached(t *testing.T) {
 				t.Fatalf("bad tool %s", tool.Name)
 			}
 			switch tool.Name {
-			case "remove_item", "remove_expense", "remove_photo", "file_inbox_item", "undo_change", "restore_change", "apply_changes", "reorder_day":
+			case "remove_item", "remove_expense", "remove_photo", "file_inbox_item", "undo_change", "restore_change", "apply_changes", "reorder_day", "update_candidate", "remove_candidate", "choose_candidate":
 				if !tool.Destructive {
 					t.Error("missing destructive hint", tool.Name)
 				}

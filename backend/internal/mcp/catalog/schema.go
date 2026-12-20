@@ -8,6 +8,7 @@ import (
 
 	"github.com/Nanako1900/TravelPaper/backend/internal/core"
 	"github.com/Nanako1900/TravelPaper/backend/internal/fields"
+	"github.com/Nanako1900/TravelPaper/backend/internal/schedule"
 )
 
 // Tool is a data-free description suitable for MCP discovery.
@@ -148,21 +149,39 @@ func update(target string, props core.Data) core.Data {
 	return s
 }
 
-func itemInput(patch bool) core.Data {
+func candidateFields(patch bool) core.Data {
 	link := object(core.Data{"url": httpURL, "label": nonblank(80)}, "url", "label")
 	estimate := patchable(patch, core.Data{"min": integer(0, fields.MaxAmount), "max": integer(0, fields.MaxAmount), "currency": currency}, "min", "max", "currency")
-	props := core.Data{
-		"title": nonblank(80), "type": category, "note": nullable(text(2000)),
-		"time": timeInput(patch), "links": array(link, 0, 20), "participant_ids": unique(id, 0, 12),
+	return core.Data{
+		"name": nonblank(80), "note": nullable(text(2000)), "links": array(link, 0, 20),
 		"place": nullable(patchable(patch, placeFields(), "name")), "estimate": nullable(estimate),
-		"needs_booking": boolean, "estimate_per_person": boolean, "highlight": boolean,
-		"transport": nullable(transport(patch)), "stay": nullable(stay(patch)),
+		"estimate_per_person": boolean,
+		"transport":           nullable(transport(patch)), "stay": nullable(stay(patch)),
 	}
+}
+
+func candidatePatch() core.Data {
+	props := candidateFields(true)
+	choices := anyField(props)
+	props["candidate_id"] = id
+	input := edit("item_id", props, "candidate_id")
+	input["anyOf"] = choices
+	return input
+}
+
+func itemInput(patch bool) core.Data {
+	props := candidateFields(patch)
+	props["title"], props["type"] = props["name"], category
+	delete(props, "name")
+	props["time"], props["participant_ids"] = timeInput(patch), unique(id, 0, 12)
+	props["needs_booking"], props["highlight"] = boolean, boolean
+	props["candidates"] = array(object(candidateFields(false), "name"), 2, 6)
+	props["decide_by"] = nullable(date)
 	if patch {
 		props["cover_photo_id"] = nullable(id)
 		return update("item_id", props)
 	}
-	props["date"] = date
+	props["date"], props["after"] = date, nullable(id)
 	s := scoped(props, "date", "title")
 	s["allOf"] = []core.Data{requireType("transport"), requireType("stay")}
 	return s
@@ -178,7 +197,7 @@ func requireType(name string) core.Data {
 func legInput(endpoint core.Data) core.Data {
 	s := scoped(core.Data{
 		"date": date, "from_item_id": nullable(endpoint), "to_item_id": nullable(endpoint),
-		"leg_id": id, "version": version, "mode": enum("walk", "subway", "jr", "shinkansen", "bus", "taxi", "other"),
+		"leg_id": id, "version": version, "mode": enum(schedule.LegModes()...), "line": nullable(nonblank(100)),
 		"minutes": nullable(integer(0, 1440)), "note": nullable(text(500)), "cost": nullable(money(false, 0)),
 		"cost_per_person": boolean, "maps_url": nullable(httpURL),
 	}, "date", "mode")

@@ -2,6 +2,7 @@ package catalog
 
 import (
 	"context"
+	"fmt"
 	"maps"
 	"slices"
 	"strings"
@@ -13,8 +14,18 @@ import (
 
 const refName = "[A-Za-z][A-Za-z0-9_]{0,31}"
 
-// Use the same arguments as standalone tools except for inherited book_id,
-// local item references and the stricter upload boundary for batch photos.
+func refField() core.Data { return core.Data{"type": "string", "pattern": "^" + refName + "$"} }
+
+// The same table controls which ID fields accept a typed reference in the
+// discovery schema and which values the adapter can rewrite. Text stays literal.
+var linkKind = map[string]string{
+	"item_id": "item", "after": "item", "after_item_id": "item",
+	"from_item_id": "item", "to_item_id": "item", "candidate_id": "candidate",
+	"booking_id": "booking", "page_id": "page",
+}
+
+var creates = map[string]string{"add_item": "item", "add_candidate": "candidate", "upsert_booking": "booking", "upsert_page": "page"}
+
 func (c catalog) operations() core.Data {
 	var names []string
 	for name, item := range c {
@@ -25,11 +36,16 @@ func (c catalog) operations() core.Data {
 	slices.Sort(names)
 	op := object(core.Data{
 		"tool":      enum(names...),
-		"ref":       core.Data{"type": "string", "pattern": "^" + refName + "$"},
+		"ref":       refField(),
 		"arguments": core.Data{"type": "object"},
 	}, "tool", "arguments")
 	op["if"] = core.Data{"required": []string{"ref"}}
-	op["then"] = core.Data{"properties": core.Data{"tool": core.Data{"const": "add_item"}}}
+	op["then"] = core.Data{"properties": core.Data{
+		"tool": enum(slices.Sorted(maps.Keys(creates))...),
+		"arguments": core.Data{"not": core.Data{"anyOf": []core.Data{
+			{"required": []string{"booking_id"}}, {"required": []string{"page_id"}},
+		}}},
+	}}
 	var rules []core.Data
 	for _, name := range names {
 		rules = append(rules, core.Data{
@@ -45,46 +61,101 @@ func (c catalog) operations() core.Data {
 }
 
 func (item entry) batchInput() core.Data {
-	link := core.Data{"anyOf": []core.Data{id, {"type": "string", "pattern": "^[$]" + refName + "$"}}}
+	link := core.Data{"anyOf": []core.Data{
+		id, {"type": "string", "pattern": "^[$]" + refName + "$"}, object(core.Data{"ref": refField()}, "ref"),
+	}}
 	input := maps.Clone(item.Input)
-	switch item.Name {
-	case "set_leg":
+	if item.Name == "set_leg" {
+		// The leg's constraint also requires a non-null endpoint.
 		input = legInput(link)
-	case "upsert_booking":
-		input = bookingInput(link)
+	}
+	props := maps.Clone(core.Object(input["properties"]))
+	input["properties"] = props
+	for key := range linkKind {
+		if value := core.Object(props[key]); value != nil {
+			if value["anyOf"] != nil {
+				props[key] = nullable(link)
+			} else {
+				props[key] = link
+			}
+		}
+	}
+	switch item.Name {
 	case "add_photo":
-		input = uploadSchema(true)
-		core.Object(input["properties"])["target"] = core.Data{"oneOf": []core.Data{
-			object(core.Data{"type": enum("item"), "id": link}, "type", "id"),
-			object(core.Data{"type": enum("book"), "id": id}, "type", "id"),
-			object(core.Data{"type": enum("day"), "id": date}, "type", "id"),
-		}}
+		props["target"] = photoTarget(link)
+	case "add_item", "update_item":
+		fields := candidateFields(false)
+		fields["ref"] = refField()
+		props["candidates"] = array(object(fields, "name"), 2, 6)
 	}
 	required, _ := input["required"].([]string)
-	required = slices.DeleteFunc(slices.Clone(required), func(k string) bool { return k == "book_id" })
-	if item.Name == "add_photo" {
-		required = append(required, "data_base64")
-	}
-	input["required"] = required
+	input["required"] = slices.DeleteFunc(slices.Clone(required), func(k string) bool { return k == "book_id" })
 	return input
 }
 
-// Resolve only explicitly typed item links. Titles, notes, URLs, versions
-// and book IDs are never interpreted as templates or client-selected IDs.
-type itemRefs map[string]string
+type binding struct{ kind, id string }
+type batchRefs map[string]binding
 
-func (refs itemRefs) resolve(args core.Data, field string) error {
-	if name, local := strings.CutPrefix(args.String(field), "$"); local {
-		id, ok := refs[name]
-		if !ok {
-			return core.Invalid("ops")
-		}
-		args[field] = id
+func (refs batchRefs) resolve(d core.Data, key, kind string) bool {
+	name, local := strings.CutPrefix(d.String(key), "$")
+	if obj := core.Object(d[key]); obj != nil {
+		name, local = obj.String("ref"), true
 	}
-	return nil
+	if !local {
+		return true
+	}
+	b, ok := refs[name]
+	if !ok || b.kind != kind {
+		return false
+	}
+	d[key] = b.id
+	return true
 }
 
-func (refs itemRefs) adapt(op core.Data, book string) (changes.Command, *attachments.Upload, error) {
+func (refs batchRefs) reserve(name, kind string) (string, bool) {
+	if _, exists := refs[name]; exists || kind == "" {
+		return "", false
+	}
+	id := core.NewID()
+	refs[name] = binding{kind, id}
+	return id, true
+}
+
+// Reserve IDs only after resolving all links, so forward and self references
+// are both rejected. Reservations are local to the detached request.
+func (refs batchRefs) declare(cmd *changes.Command, op core.Data) bool {
+	if name := op.String("ref"); name != "" {
+		kind := creates[op.String("tool")]
+		id, ok := refs.reserve(name, kind)
+		if !ok {
+			return false
+		}
+		if kind == "candidate" {
+			cmd.NewCandidateIDs = []string{id}
+		} else {
+			cmd.ReservedID = id
+		}
+	}
+	options, _ := cmd.Input["candidates"].([]any)
+	if len(options) == 0 {
+		return true
+	}
+	cmd.NewCandidateIDs = make([]string, len(options))
+	for i, raw := range options {
+		option := core.Object(raw)
+		if name := option.String("ref"); name != "" {
+			id, ok := refs.reserve(name, "candidate")
+			if !ok {
+				return false
+			}
+			cmd.NewCandidateIDs[i] = id
+			delete(option, "ref")
+		}
+	}
+	return true
+}
+
+func (refs batchRefs) adapt(op core.Data, book string, at int) (changes.Command, *attachments.Upload, error) {
 	item := registry[op.String("tool")]
 	args := core.Object(op["arguments"])
 	if !item.batch || args == nil {
@@ -93,38 +164,26 @@ func (refs itemRefs) adapt(op core.Data, book string) (changes.Command, *attachm
 	if id, ok := args["book_id"]; ok && id != book {
 		return changes.Command{}, nil, core.Invalid("book_id")
 	}
+	invalid := func() error { return core.Invalid(fmt.Sprintf("ops[%d]", at)) }
 	if item.Name == "add_photo" {
+		target := core.Object(args["target"])
+		if !refs.resolve(target, "id", target.String("type")) {
+			return changes.Command{}, nil, invalid()
+		}
 		in, err := upload(args, true)
 		if err != nil {
 			return changes.Command{}, nil, err
 		}
-		if in.Target.String("type") == "item" {
-			if err = refs.resolve(in.Target, "id"); err != nil {
-				return changes.Command{}, nil, err
-			}
-		}
 		return changes.Command{Name: item.command}, &in, nil
 	}
+	for key, kind := range linkKind {
+		if !refs.resolve(args, key, kind) {
+			return changes.Command{}, nil, invalid()
+		}
+	}
 	cmd := item.adapt(args)
-	switch item.Name {
-	case "add_item":
-		if name := op.String("ref"); name != "" {
-			if _, exists := refs[name]; exists {
-				return changes.Command{}, nil, core.Invalid("ops")
-			}
-			cmd.ReservedID = core.NewID()
-			refs[name] = cmd.ReservedID
-		}
-	case "set_leg":
-		for _, key := range []string{"from_item_id", "to_item_id"} {
-			if err := refs.resolve(cmd.Input, key); err != nil {
-				return changes.Command{}, nil, err
-			}
-		}
-	case "upsert_booking":
-		if err := refs.resolve(cmd.Input, "item_id"); err != nil {
-			return changes.Command{}, nil, err
-		}
+	if !refs.declare(&cmd, op) {
+		return changes.Command{}, nil, invalid()
 	}
 	return cmd, nil, nil
 }
@@ -138,9 +197,9 @@ func batch(ctx context.Context, e *changes.Engine, files attachments.Transfer, r
 	ops, _ := args["ops"].([]any)
 	commands := make([]changes.Command, len(ops))
 	photos := make(map[int]attachments.Upload)
-	refs := make(itemRefs)
+	refs := make(batchRefs)
 	for i, raw := range ops {
-		cmd, photo, err := refs.adapt(core.Object(raw), req.BookID)
+		cmd, photo, err := refs.adapt(core.Object(raw), req.BookID, i)
 		if err != nil {
 			return changes.Result{}, err
 		}

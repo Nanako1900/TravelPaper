@@ -133,7 +133,7 @@ func TestSDKInventoryIncludesSixStandaloneFileTools(t *testing.T) {
 			t.Fatal("image trust warning missing")
 		}
 		list, err := v.ListTools(t.Context(), nil)
-		count := 43
+		count := 47
 		if creator {
 			count++
 		}
@@ -143,7 +143,7 @@ func TestSDKInventoryIncludesSixStandaloneFileTools(t *testing.T) {
 		found := map[string]bool{}
 		for _, tool := range list.Tools {
 			found[tool.Name] = true
-			remote := tool.Name == "attach_file" || tool.Name == "add_photo"
+			remote := tool.Name == "attach_file" || tool.Name == "add_photo" || tool.Name == "apply_changes"
 			a := tool.Annotations
 			if a == nil || a.OpenWorldHint == nil || *a.OpenWorldHint != remote {
 				t.Fatalf("wrong external access hint for %s", tool.Name)
@@ -267,16 +267,64 @@ func TestSDKLargeUploadAndHeldPhotoUseOrdinaryReceipts(t *testing.T) {
 	}
 	args["target"] = core.Data{"type": "book", "id": v.book}
 	args["source_url"], args["origin"] = "https://example.invalid/image", "own"
-	args["source_name"], args["author"], args["license"] = "星原", "阿树", "CC0"
+	args["source_name"] = "星原"
 	v.receipt = changes.Result{Status: 202, GroupID: group, Body: core.Data{"status": "held", "change_set_id": group}}
 	res, info = v.call(t, "add_photo", args)
 	if res.IsError || len(res.Content) != 1 || len(info) != 3 || info["change_set_id"] != group || info["status"] != "held" || info["instruction"] != heldInstruction ||
 		!v.photo || v.received.Remote != "" || v.received.Photo["source_url"] != args["source_url"] || !bytes.Equal(v.received.Data, data) {
 		t.Fatal("wrong held upload receipt or missing photo credit")
 	}
-	for _, private := range []string{"雾川", "星原", "阿树", args.String("source_url"), args.String("data_base64")[:50]} {
+	for _, private := range []string{"雾川", "星原", args.String("source_url"), args.String("data_base64")[:50]} {
 		if strings.Contains(v.logs.String(), private) {
 			t.Fatal("upload content reached logs")
+		}
+	}
+}
+
+// Run the published example against the upload boundary. The test service
+// records the intended download, so this never contacts a remote host.
+func TestSDKPhotoExampleRequestsDownloadAndOmitsRetiredCredits(t *testing.T) {
+	v := visitSDK(t, false)
+	list, err := v.ListTools(t.Context(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var args core.Data
+	for _, tool := range list.Tools {
+		if tool.Name == "add_photo" {
+			lines := strings.Split(tool.Description, "\n")
+			if len(lines) != 4 || core.Decode([]byte(lines[2]), &args) != nil {
+				t.Fatal("missing photo example")
+			}
+		}
+	}
+	if args == nil {
+		t.Fatal("add_photo missing")
+	}
+	credit := core.Data{"origin": "external", "source_url": "https://example.org/day.png", "source_name": "示例之旅"}
+	old := core.Clone(credit)
+	old["author"], old["license"] = "阿树", "CC0"
+	v.receipt = changes.Result{Status: 201, GroupID: core.NewID(), Body: core.Data{
+		"id": v.id, "role": "photo", "photo": old, "version": 1,
+	}}
+	res, out := v.call(t, "add_photo", args)
+	if res.IsError || !v.photo || v.received.Remote != credit["source_url"] || len(v.received.Data) != 0 ||
+		!reflect.DeepEqual(v.received.Photo, credit) || !reflect.DeepEqual(core.Object(out["photo"]), credit) ||
+		!reflect.DeepEqual(v.received.Target, core.Data{"type": "day", "id": "2026-12-01"}) {
+		t.Fatal("the direct download, destination or three-field source metadata changed")
+	}
+	for _, key := range []string{"author", "license"} {
+		v.photo = false
+		bad := core.Clone(args)
+		bad[key] = old[key]
+		rejected, body := v.call(t, "add_photo", bad)
+		if !rejected.IsError || core.Object(body["error"]).String("code") != "invalid_request" || v.photo {
+			t.Errorf("%s must be rejected before upload", key)
+		}
+	}
+	for _, private := range []string{credit.String("source_url"), credit.String("source_name"), old.String("author")} {
+		if strings.Contains(v.logs.String(), private) {
+			t.Fatal("source details reached the log")
 		}
 	}
 }

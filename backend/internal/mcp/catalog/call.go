@@ -206,6 +206,14 @@ func (item entry) adapt(args core.Data) changes.Command {
 	delete(d, "book_id")
 	delete(d, item.target)
 	switch item.Name {
+	case "update_candidate", "remove_candidate":
+		cmd.CandidateID = d.String("candidate_id")
+		delete(d, "candidate_id")
+	case "choose_candidate":
+		if d["candidate_id"] == nil {
+			cmd.Name = "cancelChoice"
+			delete(d, "candidate_id")
+		}
 	case "upsert_page":
 		if cmd.Target != "" {
 			cmd.Name = "patchPage"

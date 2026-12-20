@@ -2,6 +2,7 @@ package mcp
 
 import (
 	"encoding/json"
+	"slices"
 	"strings"
 	"testing"
 
@@ -21,6 +22,9 @@ func checkProperties(t *testing.T, path string, value any) int {
 		}
 	case map[string]any:
 		for key, child := range node {
+			if (key == "items" || key == "contains") && len(strings.TrimSpace(core.Object(child).String("description"))) < 12 {
+				t.Errorf("%s.%s missing array element help", path, key)
+			}
 			if key == "properties" {
 				for field, raw := range core.Object(child) {
 					data := core.Object(raw)
@@ -47,8 +51,8 @@ func checkProperties(t *testing.T, path string, value any) int {
 func TestSDKToolsListDocumentsEveryFieldAndEachExampleValidates(t *testing.T) {
 	s := visitSDK(t, true)
 	list, err := s.ListTools(t.Context(), nil)
-	if err != nil || len(list.Tools) != 44 || list.NextCursor != "" {
-		t.Fatal("expected 44 tools on a connection that may open books")
+	if err != nil || len(list.Tools) != 48 || list.NextCursor != "" {
+		t.Fatal("expected 48 tools on a connection that may open books")
 	}
 	compiler := jsonschema.NewCompiler()
 	compiler.DefaultDraft(jsonschema.Draft2020)
@@ -88,6 +92,15 @@ func TestSDKToolsListDocumentsEveryFieldAndEachExampleValidates(t *testing.T) {
 			if tool.Annotations == nil || tool.Annotations.ReadOnlyHint || tool.Annotations.DestructiveHint == nil || !*tool.Annotations.DestructiveHint {
 				t.Fatal("reorder_day can move items and remove legs")
 			}
+		case "apply_changes":
+			checkBatchGuidance(t, core.Object(raw))
+		case "set_leg":
+			checkLegGuidance(t, core.Object(raw))
+		case "add_candidate", "update_candidate", "remove_candidate", "choose_candidate":
+			if tool.Annotations == nil || tool.Annotations.ReadOnlyHint {
+				t.Fatalf("%s marked read only", tool.Name)
+			}
+			checkCandidateGuidance(t, tool.Name, core.Object(raw))
 		}
 	}
 	wire, err := json.Marshal(list)
@@ -95,6 +108,139 @@ func TestSDKToolsListDocumentsEveryFieldAndEachExampleValidates(t *testing.T) {
 		t.Fatalf("tools/list size %d, error %v", len(wire), err)
 	}
 	t.Logf("tools/list: %d tools, %d described properties, %d valid examples, descriptions %d..%d bytes, %d bytes total", len(list.Tools), fields, len(list.Tools), shortest, longest, len(wire))
+}
+
+func schemaField(schema core.Data, key string) core.Data {
+	return core.Object(core.Object(schema["properties"])[key])
+}
+
+func checkCandidateGuidance(t *testing.T, name string, schema core.Data) {
+	t.Helper()
+	version := schemaField(schema, "version").String("description")
+	if !strings.Contains(version, "Parent item version") || !strings.Contains(version, "get_day") {
+		t.Errorf("%s omitted parent version", name)
+	}
+	if name != "add_candidate" {
+		id := schemaField(schema, "candidate_id").String("description")
+		if !strings.Contains(id, "UUIDv7") || strings.Contains(id, "null") != (name == "choose_candidate") {
+			t.Errorf("%s wrong candidate_id choices %s", name, id)
+		}
+	}
+}
+
+func checkLegGuidance(t *testing.T, schema core.Data) {
+	t.Helper()
+	var got []string
+	modes, _ := schemaField(schema, "mode")["enum"].([]any)
+	for _, raw := range modes {
+		value, _ := raw.(string)
+		got = append(got, value)
+	}
+	slices.Sort(got)
+	want := []string{"bike", "bus", "car", "ferry", "flight", "high_speed_rail", "metro", "other", "taxi", "train", "tram", "walk"}
+	if !slices.Equal(got, want) {
+		t.Errorf("wrong mode choices %v", got)
+	}
+	line := schemaField(schema, "line").String("description")
+	if !strings.Contains(line, "1–100 characters") || !strings.Contains(line, "Omit to preserve or use null to clear") {
+		t.Errorf("missing route line choices %s", line)
+	}
+}
+
+// Check the actual conditional branches, since the same argument name can
+// accept a batch label in one place and only a UUID or date in another.
+func checkBatchGuidance(t *testing.T, schema core.Data) {
+	t.Helper()
+	require := func(s core.Data, phrases ...string) {
+		t.Helper()
+		for _, phrase := range phrases {
+			if !strings.Contains(s.String("description"), phrase) {
+				t.Errorf("missing %q in batch field help %q", phrase, s.String("description"))
+			}
+		}
+	}
+	ops := schemaField(schema, "ops")
+	require(ops, "1–500", "2 MiB", "16 photos", "29 MiB", "30 changes", "5 or more deletions", "settled book", "held")
+	op := core.Object(ops["items"])
+	require(schemaField(op, "ref"), "add_item", "add_candidate", "new upsert_booking", "upsert_page", "1–32", "ASCII")
+	require(schemaField(core.Object(op["then"]), "arguments"), "Omit booking_id and page_id")
+	require(schemaField(op, "arguments"), "current versions", "never in text")
+
+	args := map[string]core.Data{}
+	branches, _ := op["allOf"].([]any)
+	for _, value := range branches {
+		branch := core.Object(value)
+		name := schemaField(core.Object(branch["if"]), "tool").String("const")
+		args[name] = schemaField(core.Object(branch["then"]), "arguments")
+	}
+	checkLegGuidance(t, args["set_leg"])
+	for _, name := range []string{"add_candidate", "update_candidate", "remove_candidate", "choose_candidate"} {
+		checkCandidateGuidance(t, name, args[name])
+	}
+	for _, tc := range []struct{ tool, key, from string }{
+		{"update_item", "item_id", "add_item"},
+		{"add_item", "after", "add_item"},
+		{"move_item", "after_item_id", "add_item"},
+		{"set_leg", "from_item_id", "add_item"},
+		{"set_leg", "to_item_id", "add_item"},
+		{"upsert_booking", "item_id", "add_item"},
+		{"add_expense", "booking_id", "upsert_booking"},
+		{"update_expense", "item_id", "add_item"},
+		{"upsert_page", "page_id", "upsert_page"},
+		{"add_candidate", "item_id", "add_item"},
+		{"update_candidate", "candidate_id", "add_candidate"},
+		{"remove_candidate", "candidate_id", "candidates[]"},
+		{"choose_candidate", "candidate_id", "candidates[]"},
+	} {
+		field := schemaField(args[tc.tool], tc.key)
+		require(field, tc.from, "$name", `{"ref":"name"}`)
+		require(labelField(field), tc.from, "without $")
+	}
+	for _, name := range []string{"add_item", "update_item"} {
+		candidate := core.Object(schemaField(args[name], "candidates")["items"])
+		require(schemaField(candidate, "ref"), "new candidate", "1–32")
+	}
+	photo := args["add_photo"]
+	require(schemaField(photo, "data_base64"), "Optional", "2 MiB", "small")
+	require(schemaField(photo, "source_url"), "Prefer", "fetches and saves", "HTTPS", "attribution")
+	require(schemaField(photo, "target"), "candidate", "even after selection")
+	targets, _ := schemaField(photo, "target")["oneOf"].([]any)
+	var found []string
+	for _, raw := range targets {
+		target := core.Object(raw)
+		kinds, _ := schemaField(target, "type")["enum"].([]any)
+		field := schemaField(target, "id")
+		for _, kind := range kinds {
+			name, _ := kind.(string)
+			found = append(found, name)
+			switch name {
+			case "day", "book":
+				if labelField(field) != nil || strings.Contains(field.String("description"), "$name") {
+					t.Errorf("%s photos must use an existing ID or date", name)
+				}
+			case "candidate", "item":
+				require(field, "$name", `{"ref":"name"}`, "add_candidate", "add_item")
+				require(labelField(field), "add_candidate", "candidates[]", "without $")
+			}
+		}
+	}
+	slices.Sort(found)
+	if !slices.Equal(found, []string{"book", "candidate", "day", "item"}) {
+		t.Fatalf("wrong photo destinations %v", found)
+	}
+}
+
+func labelField(schema core.Data) core.Data {
+	if label := schemaField(schema, "ref"); label != nil {
+		return label
+	}
+	alternatives, _ := schema["anyOf"].([]any)
+	for _, raw := range alternatives {
+		if label := labelField(core.Object(raw)); label != nil {
+			return label
+		}
+	}
+	return nil
 }
 
 func checkPlanningHelp(t *testing.T, name string, schema any) {
@@ -125,6 +271,22 @@ func checkPlanningHelp(t *testing.T, name string, schema any) {
 	if name == "attach_file" || name == "add_photo" || name == "apply_changes" {
 		if !strings.Contains(text, "Supply it explicitly or omit for null") || strings.Contains(text, "Embedded capture time takes priority") {
 			t.Errorf("%s misstates taken_at", name)
+		}
+	}
+	if name == "add_photo" || name == "apply_changes" {
+		for _, stale := range []string{`"author"`, `"license"`, "never download", "Required inline image"} {
+			if strings.Contains(text, stale) {
+				t.Errorf("%s still advertises %s", name, stale)
+			}
+		}
+	}
+	if name != "apply_changes" && (strings.Contains(text, `"ref"`) || strings.Contains(text, "$name")) {
+		t.Errorf("%s advertises batch references outside a batch", name)
+	}
+	switch name {
+	case "add_expense", "update_expense", "set_tax_refund", "apply_changes":
+		if !strings.Contains(text, "at most tax_included.amount (tax_refund_exceeds_included)") {
+			t.Errorf("%s omits refund ceiling", name)
 		}
 	}
 }

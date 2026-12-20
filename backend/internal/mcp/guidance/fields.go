@@ -5,20 +5,20 @@ package guidance
 type hints map[string]string
 
 var sharedFields = hints{
-	"book_id":       "Lowercase UUIDv7 of the accessible trip from list_books. Use the same book for all referenced records.",
+	"book_id":       "Lowercase trip UUIDv7 from list_books.",
 	"limit":         "Maximum results per page. Defaults to 20.",
-	"cursor":        "Opaque next_cursor from the previous page with the same filters, 1–512 characters. Omit initially and stop when next_cursor is null.",
-	"item_id":       "Itinerary item UUIDv7 from get_day for this book.",
-	"expense_id":    "Visible expense UUIDv7 from list_expenses for this book.",
-	"attachment_id": "UUIDv7 of a visible attachment from list_inbox or the target record.",
-	"summary":       "Nonblank activity summary, 1–500 characters. Describe the work in one sentence and close the current group.",
-	"filename":      "Nonblank file name, 1–200 characters without path separators or control characters. Avoid . and .. as names.",
-	"mime":          "Declared type must match the file, or use application/octet-stream for detection. Only still images are supported for image types.",
-	"taken_at":      "Capture time if known, as a UTC RFC 3339 timestamp ending in Z with up to 9 fractional digits. Supply it explicitly or omit for null.",
+	"cursor":        "Previous next_cursor, 1–512 characters. Keep filters. Stop at null.",
+	"item_id":       "Item UUIDv7 from get_day.",
+	"expense_id":    "Expense UUIDv7 from list_expenses.",
+	"attachment_id": "Attachment UUIDv7 from list_inbox or its parent.",
+	"summary":       "Nonblank summary, 1–500 characters. Closes the group.",
+	"filename":      "File name, 1–200 characters. No path separators, controls, . or ..",
+	"mime":          "Match file type or use application/octet-stream for detection. Images must be still.",
+	"taken_at":      "UTC RFC 3339 with Z, up to 9 fractional digits. Supply it explicitly or omit for null.",
 	"data_base64":   "Standard padded base64 of a file up to 20 MiB. Omit any data URI prefix or line breaks. Use exactly one of data_base64 and source_url.",
 	"target.type":   "Destination record. An expense gets a receipt and a booking or item gets a voucher. Up to 100 files per target.",
 	"target.id":     "UUIDv7 of the visible record matching target.type in this book.",
-	"tax_refund":    "Refund details in the purchase currency. Use null to clear tracking or leave the purchase outside the refund list.",
+	"tax_refund":    "Refund in purchase currency. Null clears it.",
 }
 
 var toolFields = map[string]hints{
@@ -30,13 +30,13 @@ var toolFields = map[string]hints{
 		"local_currency":  "Default spending currency at the destination. Use a three-letter uppercase ISO 4217 code such as JPY.",
 		"settle_currency": "Currency for shared balances, exchange rates and transfers. Use a three-letter uppercase ISO 4217 code such as CNY.",
 		"member_names":    "Up to 11 unique names for unclaimed companions besides the creator. Omit or send [] to start alone. No invitations are sent.",
-		"member_names[]":  "One visible name, 1–20 characters after trimming spaces. Distinct in this book even after removing invisible separators. Emoji sequences are welcome.",
+		"member_names[]":  "Visible name, 1–20 characters after trimming spaces. No controls, line or paragraph separators, U+200B or bidi controls. Distinct even after removing invisible separators. Emoji sequences are welcome.",
 	},
 	"get_day": {
 		"date": "Local trip date in YYYY-MM-DD format, within the book's inclusive start and end dates.",
 	},
 	"check_book": {
-		"date": "Local trip date in YYYY-MM-DD format. Omit to check every day, including empty days.",
+		"date": "Local trip date in YYYY-MM-DD format. Omit to check every day, including empty days. issue_count sums issues only for the requested dates.",
 	},
 	"list_bookings": {
 		"status": "Optional booking status filter. Omit for all reservation tasks, including dropped ones.",
@@ -139,11 +139,11 @@ var toolFields = map[string]hints{
 		"version":       "Current photo attachment version from get_attachment.",
 	},
 	"apply_changes": {
-		"ops":             "Ordered array of 1–500 writes in a single book. Add all stops before legs. Keep the request within 2 MiB and 16 inline photos. Groups with over 30 changes, 5 or more deletions or edits to a settled ledger need review.",
-		"ops[]":           "One tool call with arguments. Add items before linking them to legs, bookings or photos.",
+		"ops":             "1–500 ordered writes in one book. Limit the request to 2 MiB and 16 photos (29 MiB processed including previews and packaging). Review applies for groups over 30 changes, 5 or more deletions or shared spending changes in a settled book. If held, stop for website review.",
+		"ops[]":           "One write. Use only earlier labels. Invalid references reject the batch. Check details.fields for the step.",
 		"ops[].tool":      "Batch write tool.",
-		"ops[].arguments": "Inputs for the selected tool. Omit book_id or repeat the enclosing book_id. Include current versions for edits.",
-		"ops[].ref":       "Unique label on add_item only. Start with an ASCII letter, then letters, digits or underscores, 1–32 characters total. Use $name only in later supported fields.",
+		"ops[].arguments": "Match the enclosing book_id or omit it. Edits need current versions. References work only in matching ID fields, never in text.",
+		"ops[].ref":       "Optional on add_item, add_candidate and new upsert_booking or upsert_page only. " + defineRef,
 	},
 	"undo_change": {
 		"change_set_id": "UUIDv7 of an applied change set made by this connection in this book.",
@@ -170,20 +170,11 @@ var toolFields = map[string]hints{
 }
 
 var photoFields = hints{
-	"target":      "Destination for the illustration, with type and id. Up to six photos per target. The first is selected automatically.",
+	"target":      "Up to six per target. First is primary. Use candidate for items with options, even after selection.",
 	"target.type": "Part of the book to illustrate.",
-	"target.id":   "Use this book's UUIDv7 for a cover or an existing itinerary item's UUIDv7 for its illustration.",
-	"origin":      "How the image was made. Never use ai_generated for a stay or sight item.",
-	"source_name": "Nonblank source credit, 1–200 characters, including for personal and generated images.",
-	"source_url":  "Original HTTPS URL, 9–2048 characters without credentials. With data_base64 it is attribution only. Otherwise the server fetches a direct public URL on port 443 without fragments or redirects.",
-	"author":      "Nonblank photographer or creator credit, 1–200 characters. Required even for own photos.",
-	"license":     "Nonblank license or usage terms, 1–200 characters. Required for every origin. Never guess permissions.",
-	"data_base64": "Optional standard padded base64 image up to 20 MiB without line breaks or a data URI prefix. Omit for a download from source_url.",
-}
-
-var batchFields = hints{
-	"add_photo.data_base64":  "Required inline image in standard padded base64 without line breaks or a data URI prefix. The entire batch must fit within 2 MiB.",
-	"add_photo.source_url":   "Required HTTPS attribution URL, 9–2048 characters without credentials. Batch photos use data_base64 and never download from this URL.",
-	"add_photo.target.id":    "For an item photo use its UUIDv7 or $name referring to an earlier add_item ref.",
-	"upsert_booking.item_id": "Item UUIDv7 or $name from an earlier add_item. Use null for a standalone task. Avoid creating a second booking after needs_booking=true.",
+	"target.id":   "Item or candidate UUIDv7 from get_day matching target.type. Use the chosen candidate ID after selection.",
+	"origin":      "Reserve own for the uploader's photos. External and AI images stay in the book, out of shares, public APIs and exports. Never use ai_generated for a stay, sight or any real place, including candidates.",
+	"source_name": "Real source, 1–200 characters. Required for external and ai_generated. For own, omit or use null for uploader name.",
+	"source_url":  "Prefer a public HTTPS image, 9–2048 characters, port 443, no credentials, fragments or redirects. The server fetches and saves it. With bytes, use HTTPS for attribution. Optional only for own with bytes.",
+	"data_base64": "Optional padded base64, still image up to 20 MiB, no prefix or line breaks. Use only for small files without a public image URL. Overrides download.",
 }

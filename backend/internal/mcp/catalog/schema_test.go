@@ -38,6 +38,7 @@ func TestPublishedSchemasRequireMatchingSingleAndBatchArguments(t *testing.T) {
 	f := newTrip()
 	check := published(t)
 	content := strings.Fields(`add_item update_item move_item remove_item set_place set_leg set_day upsert_booking add_photo
+		add_candidate update_candidate remove_candidate choose_candidate
 		add_expense update_expense remove_expense set_tax_refund set_rate mark_transfer_sent upsert_page write_journal`)
 	for name, args := range f.examples() {
 		t.Run(name, func(t *testing.T) {
@@ -69,6 +70,8 @@ func TestEmptyEditsAndMalformedNestedDocumentsAreRejected(t *testing.T) {
 	f := newTrip()
 	for name, args := range map[string]core.Data{
 		"update_item":        {"item_id": core.NewID(), "version": 1},
+		"update_candidate":   {"item_id": core.NewID(), "candidate_id": core.NewID(), "version": 1},
+		"choose_candidate":   {"item_id": core.NewID(), "version": 1},
 		"update_expense":     {"expense_id": core.NewID(), "version": 1},
 		"upsert_booking":     {"booking_id": core.NewID(), "version": 1},
 		"upsert_page":        {"page_id": core.NewID(), "version": 1},
@@ -106,8 +109,9 @@ func TestStrictActorAndOperationBoundaries(t *testing.T) {
 		}
 		args := f.examples()[tool]
 		if tool == "add_photo" {
-			// URL fetches still require a standalone upload.
+			// A batch still needs a source, just like a standalone photo.
 			delete(args, "data_base64")
+			delete(args, "source_url")
 		}
 		f.refused(t, f.me, "apply_changes", ops(op(tool, args)), core.InvalidRequest)
 	}
