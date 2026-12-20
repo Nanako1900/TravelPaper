@@ -19,6 +19,9 @@ info:
     越权追加返回 403，状态不允许追加返回 422 change_set_not_appendable。普通 AI 写入立即可见。只有待确认操作返回 202 和 HeldResult，确认前不改变业务实体。
     所有响应带 X-Request-ID。未知路径返回 404 not_found，消息为 not found。方法不支持时返回 405 method_not_allowed，
     消息为 method not allowed，并带 Allow 头。这两类路由错误的 details 都是空对象。
+    公开分享、OAuth 授权和注册按来源 IPv4 或 IPv6 /64 在单进程限流。仅直连地址在 TRUSTED_PROXIES 时，自右向左跳过 X-Forwarded-For 中的可信代理，取首个非代理地址。未配置或无法识别时使用直连地址。
+    OAuth 授权页与同意提交合用每秒补充 1 次、容量 60 的额度。未登录的待续请求另存，每个来源上限 16，全站单进程上限 1024，保留 10 分钟。动态注册每 6 秒补充 1 次、容量 12。无授权码及连接的注册满 4096 时暂停注册，创建满 24 小时后可清理。超限返回 429 temporarily_unavailable。
+    同意页不接受只读并允许开书。重复使用已兑换的授权码且绑定校验通过时，返回 invalid_grant 并撤销由该码签发的整组令牌，包括已轮换的令牌。
     请求体默认上限 1 MiB。上传附件与添加配图时，完整请求体上限为 20 MiB + 64 KiB。超过上限返回 413 payload_too_large。就绪检查无法连接数据库时返回 503 unavailable。
 
 servers:
@@ -2381,7 +2384,7 @@ paths:
       tags: [AI 连接]
       operationId: patchAIConnection
       summary: 修改本人 AI 连接的权限范围
-      description: '凭连接版本修改至少一项权限。只能选择本人仍可访问的旅书。其他账号的连接返回 404。'
+      description: '凭连接版本修改至少一项权限。只能选择本人仍可访问的旅书。合并后 access 为 read 且 can_create_books 为 true 时返回 400 invalid_request，字段为 can_create_books。其他账号的连接返回 404。'
       x-milestone: 3
       security: [{Session: [], Csrf: []}]
       parameters: [$ref: '#/components/parameters/Csrf', $ref: '#/components/parameters/IfMatch']
@@ -3323,7 +3326,7 @@ paths:
       tags: [旅书与分享]
       operationId: getPublicBook
       summary: 匿名读取服务端按分享设置过滤后的旅书
-      description: '忽略登录凭证。未开启、过期、已轮换、缺少指定定稿或找不到书时统一返回 404。按直连 IPv4 地址或 IPv6 /64 前缀单独限流，每进程每秒补充 1 次，最多积累 60 次，查询令牌之前扣减。所有响应均禁止索引和缓存，禁止发送来源地址。只按白名单返回当前或定稿内容，不返回原文页、手记、订单、个人花费和未选中的配图。'
+      description: '忽略登录凭证。未开启、过期、已轮换、缺少指定定稿或找不到书时统一返回 404。按来源限流，有效和无效令牌分开计数，各每秒补充 1 次，最多积累 60 次。所有响应均禁止索引和缓存，禁止发送来源地址。只按白名单返回当前或定稿内容，不返回原文页、手记、订单、个人花费和未选中的配图。'
       x-milestone: 5
       security: []
       responses:
@@ -3350,7 +3353,7 @@ paths:
       tags: [旅书与分享]
       operationId: getPublicPhoto
       summary: 读取当前公开旅书中的一张配图
-      description: '忽略登录凭证。未开启、过期、已轮换、缺少指定定稿或找不到书时统一返回 404。配图按直连 IPv4 地址或 IPv6 /64 前缀单独限流，每进程每秒补充 3 次，最多积累 180 次，查询令牌之前扣减。所有响应均禁止索引和缓存，禁止发送来源地址。只允许读取当前公开视图列出的配图。原图必须仍然可见且目标相符。'
+      description: '忽略登录凭证。未开启、过期、已轮换、缺少指定定稿或找不到书时统一返回 404。配图按来源单独限流，有效和无效令牌分开计数，各每秒补充 3 次，最多积累 180 次。所有响应均禁止索引和缓存，禁止发送来源地址。只允许读取当前公开视图列出的配图。原图必须仍然可见且目标相符。'
       x-milestone: 5
       security: []
       responses:
@@ -6511,6 +6514,9 @@ components:
     # AI 连接、快照、对比与恢复
     AIConnectionPatch:
       type: object
+      not:
+        required: [access, can_create_books]
+        properties: {access: {const: read}, can_create_books: {const: true}}
       minProperties: 1
       additionalProperties: false
       properties:
@@ -6518,10 +6524,13 @@ components:
         access: {$ref: '#/components/schemas/AIConnection/properties/access'}
         can_create_books: {$ref: '#/components/schemas/AIConnection/properties/can_create_books'}
         hold_changes: {$ref: '#/components/schemas/AIConnection/properties/hold_changes'}
-      description: '只提交要改的权限。book_ids 整体替换，空数组撤销对现有旅书的访问。四个字段都不能设为 null。'
+      description: '只提交要改的权限。book_ids 整体替换，空数组撤销对现有旅书的访问。四个字段都不能设为 null。只有写入权限可以允许开书，降为只读时一起关闭开书。'
     AIConnection:
       x-milestone: 3
       type: object
+      not:
+        required: [access, can_create_books]
+        properties: {access: {const: read}, can_create_books: {const: true}}
       required: [id, client_name, book_ids, access, can_create_books, hold_changes, last_used_at, version, created_at, updated_at]
       additionalProperties: false
       properties:

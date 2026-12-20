@@ -112,7 +112,7 @@ go build -o bin/travelpaper ./cmd/travelpaper
 - 自由页面和每人每天一篇的手记都经改动组写入。正文 `body_md` 是文本，允许包含 Markdown 源码。显示时禁用原始 HTML，按文本转义。读当天手记能看到全员内容，写入由会话或 AI 授权确定本人。网页清空本人已有的手记时带当前版本，传 `null` 或空串。
 - 同行人通过网页会话管理 `/api/v1/books/{book_id}/share`。第一次写用 `If-Match: "0"`，后续用设置本身的版本。`live` 跟随现在，`final` 跟随当前定稿。`expires_on` 包含指定的目的地日期，保存时换算成固定截止时刻，也可改用 `expires_at`。换链接或关闭后旧地址立即失效，不能通过撤回恢复凭证。
 - 持有链接的人无需登录。默认能看到公开的行程字段、同行人显示名和自由页面等。外部配图、住宿名、共同花费汇总、退税汇总分别选择公开。手记、账号、订单和确认号字段、凭证、个人账、待整理、明细和动态不会随链接发布。**先检查自由文本和配图**，例如写在标题或页面正文里的个人信息也会随文字公开。已被复制的内容无法收回。
-- 公开接口按直接连接的 IP 限流，IPv6 按 `/64` 合计，书和图片分别计数。反向代理后的用户可能共用同一额度。应用不信任客户端转发的地址。`/s/` 和 `/api/v1/public/` 响应禁止索引、缓存和发送来源信息。代理与 CDN 也要禁用缓存和含路径、查询、Cookie、认证头或请求体的日志，避免记录邀请、分享和授权凭证。
+- 公开接口按来源 IP 限流，IPv6 按 `/64` 合计，书和图片、有效和无效链接各自计数。默认只用直连地址。`/s/` 和 `/api/v1/public/` 响应禁止索引、缓存和发送来源信息。代理与 CDN 也要禁用缓存和含路径、查询、Cookie、认证头或请求体的日志，避免记录邀请、分享和授权凭证。
 - 用 `GET /api/v1/books/{book_id}/export?format=markdown` 下载可读文本。`format=archive` 下载私有 ZIP，`book.json` 含导出版本、当前数据和本人可见的快照，`history.json` 含可见动态与回收站，`attachments/` 含当前可见文件。快照只保留附件引用。JSON 元数据先在读取事务内准备，文件逐个流出。中途断流请重新下载，收到 HTTP 200 仍应检查 ZIP 能完整解压。包里可能有个人账和凭证，妥善保管。
 
 ## 部署到 Coolify
@@ -140,6 +140,7 @@ go build -o bin/travelpaper ./cmd/travelpaper
 | `DATABASE_URL` | 是 | `postgresql://<账号>:<编码后的密码>@<内部主机>:5432/<库名>` | 应用、清理和迁移使用的 PostgreSQL 连接。 |
 | `NANAKO_BASE_URL` | 否 | `https://api.nanako.org` | 提供方根地址。正式部署保留默认。 |
 | `LISTEN_ADDR` | 否 | `0.0.0.0:8080` | 镜像内保留 `0.0.0.0`，只调整端口并与 Coolify 同步。探针通过回环地址连接。 |
+| `TRUSTED_PROXIES` | 否 | 留空 | 逗号分隔的代理 IP 或 CIDR。仅在已确认反向代理及其转发规则后设置。 |
 | `STATIC_DIR` | 否 | `/site` | 镜像内静态目录，保留默认，不要挂卷覆盖。 |
 | `LOG_LEVEL` | 否 | `info` | 访问日志使用 `info`。也可选 `debug`、`warn`、`error`。 |
 | `ATTACHMENT_STORAGE` | 否 | `local` | 本地卷或 `s3`。 |
@@ -149,6 +150,14 @@ go build -o bin/travelpaper ./cmd/travelpaper
 | `S3_BUCKET` | 仅 S3 必填 | `<私有桶名>` | 已创建的专用存储桶。 |
 | `S3_ACCESS_KEY` | 仅 S3 必填 | `<访问标识>` | 仅访问该桶的账号。 |
 | `S3_SECRET_KEY` | 仅 S3 必填 | `<存储密钥>` | 该账号的签名密钥。 |
+
+### 反向代理与来源限流
+
+公开分享、MCP 授权页和动态注册使用同一种来源判断。应用直接对外时让 `TRUSTED_PROXIES` 保持空值。通过 Coolify 的代理部署时，未配置会让该代理后的所有访客共用额度。
+
+1. 在部署主机上查看应用所在 Docker 网络，确认连接应用端口的是哪个代理容器。只允许该代理访问应用端口。把**代理在这条网络上的地址**填入 Coolify 的运行时变量 `TRUSTED_PROXIES`，例如 `192.0.2.10,2001:db8::a`。示例地址需要换成实际值。代理地址会变时，可声明仅供受信任代理使用的网络前缀。不要填整个共享容器网络、任意客户端网段或默认路由。新增或更换代理后重新核对并部署。
+2. 边缘代理必须覆盖外部提供的 `X-Forwarded-For`，或在右端追加实际直连来源。若前面还有 CDN，请核对每一跳。使用 Traefik 时仅将已核实的上游代理加入 [forwardedHeaders.trustedIPs](https://doc.traefik.io/traefik/reference/install-configuration/entrypoints/#forwarded-headers)，保持 `forwardedHeaders.insecure` 关闭。
+3. 应用仅在直连来源可信时从右向左跳过可信代理，取第一个非代理地址。找不到或遇到无效地址则退回直连地址。忽略 `X-Real-IP` 和 `Forwarded`。在测试部署用两个来源访问同一分享，确认一方触发 429 时另一方仍可打开，同一来源换用无效链接也不消耗正常访问的额度。
 
 ### 存储、迁移和上线检查
 

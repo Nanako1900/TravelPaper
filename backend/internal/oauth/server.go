@@ -15,6 +15,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/Nanako1900/TravelPaper/backend/internal/changes"
+	"github.com/Nanako1900/TravelPaper/backend/internal/clientip"
 	"github.com/Nanako1900/TravelPaper/backend/internal/core"
 	"github.com/Nanako1900/TravelPaper/backend/internal/diagnostic"
 	"github.com/Nanako1900/TravelPaper/backend/internal/server"
@@ -25,11 +26,12 @@ import (
 // PublicURL is the validated origin, never inferred from request headers.
 // Session resolves the site cookie and its session-specific CSRF proof.
 type Server struct {
-	Store       Store
-	Engine      *changes.Engine
-	PublicURL   string
-	Development bool
-	Session     func(*http.Request) (core.Actor, string, error)
+	Store          Store
+	Engine         *changes.Engine
+	PublicURL      string
+	Development    bool
+	TrustedProxies *clientip.Proxies
+	Session        func(*http.Request) (core.Actor, string, error)
 }
 
 const (
