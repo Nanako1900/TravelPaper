@@ -17,12 +17,10 @@ CREATE UNIQUE INDEX tp_ai_connections_source_code ON tp_ai_connections (source_c
 CREATE INDEX tp_ai_connections_client ON tp_ai_connections (client_id);
 CREATE INDEX tp_oauth_codes_client ON tp_oauth_codes (client_id);
 
--- Creating a book already requires write access. Clear only the redundant
--- flag, never upgrade the access level of an existing grant.
-UPDATE tp_ai_connections SET can_create_books = false, version = version + 1, updated_at = now()
-    WHERE access = 'read' AND can_create_books;
-UPDATE tp_oauth_codes SET can_create_books = false WHERE access = 'read' AND can_create_books;
+-- The session layer masks legacy contradictory grants and clears the
+-- ineffective flag on use. Enforce the check for inserts and updates
+-- immediately without rewriting or invalidating pre-upgrade grants.
 ALTER TABLE tp_ai_connections ADD CONSTRAINT tp_ai_connections_create_access
-    CHECK (access = 'write' OR NOT can_create_books);
+    CHECK (access = 'write' OR NOT can_create_books) NOT VALID;
 ALTER TABLE tp_oauth_codes ADD CONSTRAINT tp_oauth_codes_create_access
-    CHECK (access = 'write' OR NOT can_create_books);
+    CHECK (access = 'write' OR NOT can_create_books) NOT VALID;

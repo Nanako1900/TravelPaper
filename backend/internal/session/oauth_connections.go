@@ -11,7 +11,7 @@ import (
 )
 
 const connectionColumns = `c.id::text, p.client_name, c.book_ids::text[], c.access,
-	c.can_create_books, c.hold_changes, c.last_used_at, c.version, c.created_at, c.updated_at`
+	(c.access = 'write' AND c.can_create_books), c.hold_changes, c.last_used_at, c.version, c.created_at, c.updated_at`
 
 const ownerConnections = `SELECT ` + connectionColumns + ` FROM tp_ai_connections c
 	JOIN tp_oauth_clients p ON p.id = c.client_id

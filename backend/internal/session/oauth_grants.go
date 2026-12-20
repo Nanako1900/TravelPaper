@@ -121,7 +121,7 @@ func (s Reader) Exchange(ctx context.Context, code oauth.Code, pair oauth.Pair) 
 	)
 	INSERT INTO tp_ai_connections(id, user_id, client_id, scope, book_ids, access,
 		can_create_books, hold_changes, source_code_hash, source_challenge, source_redirect_hash, expires_at)
-	SELECT $5, user_id, client_id, scope, book_ids, access, can_create_books, hold_changes,
+	SELECT $5, user_id, client_id, scope, book_ids, access, (access = 'write' AND can_create_books), hold_changes,
 		code_hash, challenge, sha256(convert_to(redirect_uri, 'UTF8')),
 		now() + (CASE WHEN scope = 'mcp' THEN $6::bigint ELSE $7::bigint END) * interval '1 second'
 	FROM consent RETURNING scope`, code.Hash[:], code.ClientID, code.RedirectURI, code.Challenge,

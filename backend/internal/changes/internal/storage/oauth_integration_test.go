@@ -10,7 +10,7 @@ import (
 	"github.com/Nanako1900/TravelPaper/backend/internal/testdb"
 )
 
-func TestOAuthHardeningMigrationPreservesLegacyFamiliesAndNarrowsReadAccess(t *testing.T) {
+func TestOAuthHardeningMigrationPreservesLegacyFamiliesAndChecksSubsequentWrites(t *testing.T) {
 	p := testdb.New(t)
 	ctx := t.Context()
 	downgradeTo(t, p, 11)
@@ -31,22 +31,22 @@ func TestOAuthHardeningMigrationPreservesLegacyFamiliesAndNarrowsReadAccess(t *t
 	testdb.Require(t, store.Migrate(ctx, p, "up"))
 	countRows(t, p, "SELECT count(*) FROM tp_ai_connections WHERE source_code_hash IS NULL AND source_challenge IS NULL AND source_redirect_hash IS NULL", 2)
 	countRows(t, p, "SELECT count(*) FROM tp_ai_connections WHERE access='write' AND can_create_books AND version=1", 1)
-	countRows(t, p, "SELECT count(*) FROM tp_ai_connections WHERE access='read' AND NOT can_create_books AND version=2", 1)
-	countRows(t, p, "SELECT count(*) FROM tp_oauth_codes WHERE can_create_books=(access='write')", 2)
+	countRows(t, p, "SELECT count(*) FROM tp_ai_connections WHERE access='read' AND can_create_books AND version=1", 1)
+	countRows(t, p, "SELECT count(*) FROM tp_oauth_codes WHERE can_create_books", 2)
 	for _, table := range []string{"tp_ai_connections", "tp_oauth_codes"} {
 		_, err := p.Exec(ctx, "UPDATE "+table+" SET can_create_books=true WHERE access='read'")
 		wantConstraint(t, err, "23514", table+"_create_access")
 	}
-	_, err := p.Exec(ctx, "UPDATE tp_ai_connections SET source_code_hash=sha256('sample')")
+	_, err := p.Exec(ctx, "UPDATE tp_ai_connections SET source_code_hash=sha256('sample') WHERE access='write'")
 	wantConstraint(t, err, "23514", "tp_ai_connections_redemption")
 	const proof = `UPDATE tp_ai_connections SET source_code_hash=sha256('sample'), source_challenge='challenge', source_redirect_hash=sha256('https://example.invalid/callback')`
-	exec(proof + " WHERE access='read'")
-	_, err = p.Exec(ctx, proof+" WHERE access='write'")
+	exec(proof + ", can_create_books=false WHERE access='write'")
+	_, err = p.Exec(ctx, proof+", can_create_books=false WHERE access='read'")
 	wantConstraint(t, err, "23505", "tp_ai_connections_source_code")
 	downgradeTo(t, p, 11)
 	countRows(t, p, "SELECT count(*) FROM tp_ai_connections", 2)
 	countRows(t, p, "SELECT count(*) FROM tp_oauth_codes", 2)
 	countRows(t, p, "SELECT count(*) FROM pg_attribute WHERE attrelid='tp_ai_connections'::regclass AND attname LIKE 'source_%' AND NOT attisdropped", 0)
 	testdb.Require(t, store.Migrate(ctx, p, "up"))
-	countRows(t, p, "SELECT count(*) FROM tp_ai_connections WHERE access='read' AND NOT can_create_books AND version=2", 1)
+	countRows(t, p, "SELECT count(*) FROM tp_ai_connections WHERE access='read' AND can_create_books AND version=1", 1)
 }
