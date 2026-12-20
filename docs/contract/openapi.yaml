@@ -3531,8 +3531,8 @@ paths:
       operationId: registerAlbumPhoto
       summary: 登记原件并预留容量
       description: 同书同账号同摘要返回原记录和 200，不覆盖归属或自动恢复。新记录返回 201。未完成登记 24
-        小时后清理。按书加锁后检查容量计数器并预留字节。needs_client_preview 为真时建议代传 JPEG。可传 declared_mime，视频声明或常见视频扩展名返回 422
-        video_not_supported。每人每书未完成的登记最多 50 条，默认最多预留 2 GB。可成对提供 width 和 height 占位。先算整份文件的 SHA-256，大文件建议分块增量计算。
+        小时后清理。按书加锁后检查容量计数器并预留字节。所有能在本地解码的照片都应在 complete 前传 JPEG 预览，即使 needs_client_preview 为 false。服务端能解码时仍以原件为准。可传 declared_mime，视频声明或常见视频扩展名返回 422
+        video_not_supported。每人每书未完成的登记最多 50 条，默认最多预留 2 GB。请随上传进度逐批登记，避免一次登记整批照片。可成对提供 width 和 height 占位。先算整份文件的 SHA-256，大文件建议分块增量计算。
       x-milestone: 8
       security:
         - Session: []
@@ -3585,7 +3585,7 @@ paths:
       summary: 上传原件字节
       description: 仅上传者，其他同行人 404。以 application/octet-stream 传完整原件。核验大小和 SHA-256 后返回
         204，重试不会替换已收齐的原件。内容识别为视频返回 422 video_not_supported，内容未知时仅接受图片或 RAW 扩展名，其他返回 422 unsupported_album_file。
-        忽略大小写，允许 jpg、jpeg、jpe、png、gif、webp、tif、tiff、heic、heif、avif、jxl、bmp、dng、raw、cr2、cr3、nef、nrw、arw、orf、raf、rw2、pef、srw。
+        忽略大小写，允许 jpg、jpeg、jpe、png、gif、webp、tif、tiff、heic、heif、avif、jxl、bmp、dng、raw、cr2、cr3、nef、nrw、arw、orf、raf、rw2、pef、srw、crw、3fr、iiq、erf、mrw、x3f、sr2、kdc。
       x-milestone: 8
       security:
         - Session: []
@@ -3622,7 +3622,7 @@ paths:
         - 共享图册
       operationId: uploadAlbumPreview
       summary: 可选的客户端预览
-      description: 仅上传者，其他同行人 404。完成前可传，完成后只要 preview 尚未 ready 也可补传。preview=none 时可用此操作重新排队。只接受长边不超过 2048 的 JPEG，最多 8 MiB。服务端重新编码，优先使用可解码的原件，已发布预览不变。
+      description: 仅上传者，其他同行人 404。完成前可传，完成后只要 preview 尚未 ready 也可补传。preview=none 时可用此操作重新排队。只接受长边不超过 2048 像素、长短边之比不超过 20 的 JPEG，最多 8 MiB。服务端重新编码，优先使用可解码的原件，已发布预览不变。
       x-milestone: 8
       security:
         - Session: []
@@ -4298,7 +4298,7 @@ paths:
         MM-DD/景点名/上传人/原文件名，无景点省略景点层，未归类为 未归类/上传人/原文件名。各段按 NFC
         规范化，控制符、双向格式符、斜杠、反斜杠及系统保留符替换为下划线，去除首尾空格和点，空段及 .. 用下划线，保留名加下划线前缀。每段最多 225 个
         UTF-8 字节，重名在扩展名前另加 (2)、(3) 等序号。修改时间按书时区取拍摄时间，缺失时用登记时间。存储中明确缺失的文件跳过，在包末 missing.txt 逐行列出对应照片编号。参数格式错误或混用返回 400。每账号同时限一包，冲突返回 409
-        download_in_progress。
+        download_in_progress。ZIP 最长 6 小时，连续 60 秒未能写入则断开。
       x-milestone: 8
       security:
         - Session: []
@@ -8711,7 +8711,7 @@ components:
             uploaded_by_member_id: {$ref: '#/components/schemas/Id'}
             needs_client_preview:
               type: boolean
-              description: 登记时为预估提示。服务端无法安全解码或预览失败时也为真，可由上传者补传 JPEG。不能用来判断原件类型。
+              description: 登记时按文件名、声明类型、字节数和可选尺寸估算普通 8 位图片的解码预算。格式不支持或超预算时为真。为假仍可能因实际编码、色深等原因失败。预览失败时也为真，可由上传者补传 JPEG。
             filename:
               type: string
               minLength: 1
@@ -8961,12 +8961,12 @@ components:
           minLength: 1
           maxLength: 127
           pattern: ^[a-zA-Z0-9.+_-]+/[a-zA-Z0-9.+_-]+$
-        width: {type: integer, minimum: 1, maximum: 2147483647}
-        height: {type: integer, minimum: 1, maximum: 2147483647}
+        width: {type: integer, minimum: 1, maximum: 16384}
+        height: {type: integer, minimum: 1, maximum: 16384}
       dependentRequired:
         width: [height]
         height: [width]
-      description: 文件名保留原文，不接受路径、控制字符、Unicode 格式字符、单点或双点。width、height 成对提供，用作预览前的宽高提示，以服务端实际解码为准。size 为字节，sha256 为原件小写十六进制摘要。item_id
+      description: 文件名保留原文，不接受路径、控制字符、Unicode 格式字符、单点或双点。width、height 成对提供，长短边之比不得超过 20，超出时可省略两项。只用于占位，生成预览后以摆正的原件尺寸为准，采用客户端预览时改用摆正的 JPEG 实测尺寸。size 为字节，sha256 为原件小写十六进制摘要。item_id
         决定日期，显式日期必须一致。缺省按拍摄时间和书时区归类。
     AlbumDestination:
       type: object

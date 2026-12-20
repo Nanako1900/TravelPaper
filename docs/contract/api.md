@@ -200,9 +200,9 @@ MCP 服务在 `/mcp`，授权相关的端点在 `/oauth` 和 `/.well-known` 下�
 | GET | `/books/{book_id}/album` | 查看图册概况。按天、景点、上传人统计，返回未归类张数、已用容量和两个上限。 |
 | GET | `/books/{book_id}/album/activity` | 分页查看上传动态。同一上传人同一归属相邻上传间隔不超过十分钟合并，按最后上传时间倒序。前端按时间并入动态，不可撤回。 |
 | GET | `/books/{book_id}/album/photos` | 分页列出照片。默认只列 ready。date、item_id、member_id、unsorted、without_item 取交集。state=uploading 只看自己未完成的登记，state=deleted 只看自己可恢复的照片。原 deleted=true 仍可用，不能与 state 同传。按日期、拍摄时间、登记时间、编号升序，空值排最后。 |
-| POST | `/books/{book_id}/album/photos` | 登记原件并预留容量。同书同账号同摘要返回原记录和 200，不覆盖归属或自动恢复。新记录返回 201。未完成登记 24 小时后清理。按书加锁后检查容量计数器并预留字节。needs_client_preview 为真时建议客户端代传预览。可成对传 width、height，用于显示预览前的宽高比。可传 declared_mime，视频声明或常见视频扩展名返回 422 video_not_supported。 |
+| POST | `/books/{book_id}/album/photos` | 登记原件并预留容量。同书同账号同摘要返回原记录和 200，不覆盖归属或自动恢复。新记录返回 201。未完成登记 24 小时后清理。按书加锁后检查容量计数器并预留字节。可成对传 width、height 供预览前占位，各为 1 至 16384 的整数，长短边之比不超过 20。超过时省略两项。可传 declared_mime，视频声明或常见视频扩展名返回 422 video_not_supported。 |
 | PUT | `/books/{book_id}/album/photos/{id}/content` | 上传原件字节。仅上传者，其他同行人 404。以 application/octet-stream 传完整原件。核验大小和 SHA-256 后返回 204，重试不会替换已收齐的原件。内容识别为视频返回 422 video_not_supported，未知格式仅允许下列图片或 RAW 扩展名。 |
-| PUT | `/books/{book_id}/album/photos/{id}/preview` | 可选的客户端预览。仅上传者，其他同行人 404。完成前或完成后 preview 尚未 ready 时可传长边不超过 2048 的 JPEG，最多 8 MiB。preview=none 时补传会重新排队。服务端重编码，仅在原件无法生成预览时采用。生成中重复传输不覆盖已接收的预览。已就绪时直接返回 204，预览不再改变。 |
+| PUT | `/books/{book_id}/album/photos/{id}/preview` | 客户端预览。仅上传者，其他同行人 404。完成前或完成后 preview 尚未 ready 时可传长边不超过 2048 像素、长短边之比不超过 20 的 JPEG，最多 8 MiB。preview=none 时补传会重新排队。服务端重编码，仅在原件无法生成预览时采用。生成中重复传输不覆盖已接收的预览。已就绪时直接返回 204，预览不再改变。 |
 | POST | `/books/{book_id}/album/photos/{id}/complete` | 完成上传。仅上传者，其他同行人 404。校验通过转 ready，预览异步生成。缺少完整原件返回 422。重复完成返回当前记录，不重复记动态。 |
 | GET | `/books/{book_id}/album/photos/{id}` | 读取元数据。上传中和保留期内已删除的记录仅上传者可见。 |
 | GET | `/books/{book_id}/album/photos/{id}/thumb` | 读取长边至多 400 像素的预览。仅 ready 且预览就绪时可取，其他情况返回 404。JPEG 已按方向摆正且不带拍摄信息。 |
@@ -221,10 +221,10 @@ MCP 服务在 `/mcp`，授权相关的端点在 `/oauth` 和 `/.well-known` 下�
 #### 续传准备、浏览和整理
 
 - 登记前先计算整份文件的 SHA-256，按小写十六进制提交。[SubtleCrypto.digest](https://developer.mozilla.org/en-US/docs/Web/API/SubtleCrypto/digest) 需要一次提供全部字节，浏览器处理 100 MB 文件时建议分块输入增量哈希实现，不能把各块的摘要拼接起来。原件仍用一个完整 PUT 发送。刷新后以 `state=uploading` 找到未完成登记，核对摘要后重传或逐张取消。
-- 服务端需要占位尺寸时可使用客户端登记的宽高。成功解码后以服务端测得的尺寸为准。完成后若 `preview=none`，上传者可补传预览再轮询。补传只更新预览，原图和动态不变。
+- 前端对所有能在本地解码的照片都应在 `complete` 前上传 JPEG 预览。`needs_client_preview` 按文件名、声明类型、字节数和可选尺寸估算普通 8 位图片的解码预算。格式不支持或超预算时为真，为假也不能保证解码成功。能从原件生成预览时以原件为准，宽高取摆正后的原件尺寸。采用客户端 JPEG 时以其摆正后的实测尺寸替换登记值。完成后若 `preview=none`，上传者可补传预览再轮询。补传只更新预览，原图和动态不变。
 - `date` 配合 `without_item=true` 只取该日还没有景点的照片，可加上传人筛选。此时必须提供日期，不能加 `item_id` 或 `unsorted=true`。列表和 ZIP 都支持。分页时原样带回 `next_cursor` 和相同筛选。照片与动态游标记录排序值，即使上一页末项被删除、被移走或合并，仍可继续。分页期间内容可变化。
 - 已退出上传人的显示名用 `uploaded_by_member_id` 在 `GET /books/{book_id}/members` 的成员列表中逐页查找。批量删除与恢复都只接收 `photos` 数组，每项给出 `id` 和 `version`，编号不重复。任一照片不可操作或版本冲突则整个批次回滚。
-- 原名不允许路径、控制字符或 Unicode Cf 格式字符。按内容识别不了的文件仅接受以下扩展名，不区分大小写。`jpg jpeg jpe png gif webp tif tiff heic heif avif jxl bmp dng raw cr2 cr3 nef nrw arw orf raf rw2 pef srw`。允许的未知文件仍用 `application/octet-stream`，文件名和内容始终当作不可信输入。
+- 原名不允许路径、控制字符或 Unicode Cf 格式字符。按内容识别不了的文件仅接受以下扩展名，不区分大小写。`jpg jpeg jpe png gif webp tif tiff heic heif avif jxl bmp dng raw cr2 cr3 nef nrw arw orf raf rw2 pef srw crw 3fr iiq erf mrw x3f sr2 kdc`。允许的未知文件仍用 `application/octet-stream`，文件名和内容始终当作不可信输入。
 
 #### 图册错误码补充
 
@@ -234,6 +234,6 @@ MCP 服务在 `/mcp`，授权相关的端点在 `/oauth` 和 `/.well-known` 下�
 - 416 无正文，`Content-Range` 给出原件总长度。
 - 409 `version_conflict` 的 `details.current` 在整理和删除时为照片，设为配图时为目标日期或日程项。
 - 400 `invalid_request` 包括批量下载的参数格式错误、混用编号与筛选、冲突的列表筛选和游标无效。
-- 409 `upload_reservation_limit` 表示本人在本书尚未完成的登记达到 50 条或预留总量超限。默认上限 2 GB。若管理员提高单件上限到 2 GB 以上，至少允许登记一件。完成或取消后再登记。
+- 409 `upload_reservation_limit` 表示本人在本书尚未完成的登记达到 50 条或预留总量超限。默认上限 2 GB。若管理员提高单件上限到 2 GB 以上，至少允许登记一件。前端应边传边登记，完成或取消后再登记下一批，避免一次登记数百张照片。
 - 422 `unsupported_album_file` 表示内容未识别且扩展名不在上述清单中。登记仍在，需更正文件名时先取消原登记。
-- 429 传输限流附 `Retry-After` 秒数。`upload_in_progress` 表示同一照片正在传输或此账号已有两个并行 PUT，`album_busy` 表示服务器的同类名额已满，`download_limit` 表示此账号待用的勾选下载编号已满。上传和 ZIP 各有独立的名额，读写无进展 60 秒时断开。客户端应重用已登记的编号。
+- 429 传输限流附 `Retry-After` 秒数。`upload_in_progress` 表示同一照片正在传输或此账号已有两个并行 PUT，`album_busy` 表示服务器的同类名额已满，`download_limit` 表示此账号待用的勾选下载编号已满。上传和 ZIP 各有独立的名额，读写无进展 60 秒时断开。单次 PUT 最长 15 分钟，单次 ZIP 下载最长 6 小时。客户端应重用已登记的编号。

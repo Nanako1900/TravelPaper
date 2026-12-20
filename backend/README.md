@@ -277,6 +277,7 @@ B1 起的模块按[分工](../docs/prompts/backend/subagents.md)落在 `internal
 
 - 通过 Cloudflare 的单次请求受套餐及站点 Network 设置限制。按 [Cloudflare 的 413 说明](https://developers.cloudflare.com/support/troubleshooting/http-status-codes/4xx-client-error/error-413/)，Free 和 Pro 标称上限为 100 MB，站点可设得更低。先核对当前站点，再检查 [cloudflared 回源配置](https://developers.cloudflare.com/cloudflare-one/networks/connectors/cloudflare-tunnel/configure-tunnels/origin-parameters/) 和连接超时。
 - 在 Coolify 的 Traefik 路由上检查 [入口读写超时](https://doc.traefik.io/traefik/reference/install-configuration/entrypoints/) 和 [Buffering 中间件](https://doc.traefik.io/traefik/reference/routing-configuration/http/middlewares/buffering/)。如有限制，`maxRequestBodyBytes` 要能容纳整件原图。避免代理缓存整包 ZIP 或记录完整查询串、请求体、Cookie 和认证头。预览仅允许浏览器私有缓存，原件和 ZIP 不缓存。
+- 检查图册域名的 Cookie。预览使用 `Vary: Cookie, Authorization`，频繁轮换的 Cookie 会使整批预览失去浏览器缓存命中。检查 Cloudflare Bot Fight 等功能是否对该域名设置此类 Cookie。
 - 图册的原件 PUT 只传原始字节，无 multipart 开销，应用读取超时 15 分钟。单个请求实际能通过的大小取决于链路中最小的限制、网速和超时。调大应用上限前先逐层放行。第一版没有分片续传。
 - 验收使用隔离的示例之旅和生成的测试文件。分别从回环地址与对外域名登记、上传、完成、下载 99,999,999 和 100,000,000 字节，逐个比对摘要。默认配置下登记 100,000,001 字节应由应用返回 413 和实际大小、上限。判断代理边界需在测试环境先把应用上限调高，再经域名实际 PUT 边界两侧的文件，对照应用请求标识与各层状态码。测试后清理数据并还原配置。
 
@@ -284,6 +285,7 @@ B1 起的模块按[分工](../docs/prompts/backend/subagents.md)落在 `internal
 
 - 生产镜像用 `CGO_ENABLED=0 go build -tags noasm -trimpath -o /out/travelpaper ./cmd/travelpaper`，固定纯 Go 的 HEIC 解码器版本，禁用其手写汇编。手动构建服务也请加 `-tags noasm`。
 - 建议先给应用容器 **1 GiB** 内存上限，并将 Go 运行时自带的 `GOMEMLIMIT` 设为 `768MiB`，观察实际常驻内存和 GC 开销后再调。这是[运行时软限制](https://go.dev/doc/gc-guide#Memory_limit)，进程总用量可能更高。不要把数据库、代理的内存算在这 1 GiB 里。部署文件没有新增运行时参数。
-- 每个应用实例只让一个图册任务读取拍摄信息或解码。按色深和解码中间副本估算每张原件的开销，预算 192 MiB，单边至多 16384 像素，最多 5000 万像素。TIFF 另限 400 万像素，超过 8 位的 HEIC 使用更小的帧上限。超过预算会立即停止尝试原件，原件仍可下载。上传人可以在 `preview=none` 后补传一张长边至多 2048 像素、文件至多 8 MiB 的 JPEG，服务端重新编码。
-- 每实例分别有 8 个上传名额和 8 个 ZIP 名额。每账号在同一实例最多并行上传 2 份，跨实例同时只能打一个包。原件和预览 PUT 总时长 15 分钟，PUT 读取及 ZIP 写入连续 60 秒无进展会断开。打包用跨实例的短租约，异常退出后最长约两分钟自动释放。
+- 每个应用实例同时只解码一张图册照片。`complete` 单独读取限量的拍摄信息，无需等待解码。按编码、色深及中间副本估算每张原件的开销，预算 192 MiB，单边至多 16384 像素，最多 5000 万像素。JPEG 与 HEIC/HEIF 另限 3200 万像素，普通 8 位照片可处理 2400 万像素。渐进式 JPEG、隔行 PNG 和高位深 HEIC 按较高开销估算，TIFF 另限 400 万像素。超过预算的原件仍可下载。
+- 前端对所有能在本地解码的图片都应在 `complete` 前上传 JPEG 预览，长边至多 2048 像素，长短边之比不超过 20，文件至多 8 MiB。服务端重新编码，优先采用原件生成的预览。上传人可在 `preview=none` 后补传。
+- 每实例分别有 8 个上传名额和 8 个 ZIP 名额。每账号在同一实例最多并行上传 2 份，跨实例同时只能打一个包。原件和预览 PUT 每次最长 15 分钟，ZIP 最长 6 小时，PUT 读取及 ZIP 写入连续 60 秒无进展会断开。打包用跨实例的短租约，异常退出后最长约两分钟自动释放。
 - 每账号在同一本书最多保留 50 条未完成登记，合计上限取 2 GB 和单文件上限中的较大值。每账号最多持有 10 个尚未使用且未过期的勾选下载编号。限流时按 `Retry-After` 等待，再用原登记重试。
