@@ -4,10 +4,10 @@ import { useForm } from 'react-hook-form'
 import { z } from 'zod'
 import type { Expense, Money } from '@/api/types'
 import { BottomSheet, Button, Field, inputClass } from '@/components/ui'
-import { copy } from '@/copy'
+import { taxRefunds as taxRefundsCopy } from '@/copy/taxRefunds'
 import { minorToDecimalString, parseMoney } from '@/lib/money'
 
-const t = copy.taxRefunds.received
+const t = taxRefundsCopy.received
 
 interface Props {
   expense: Expense

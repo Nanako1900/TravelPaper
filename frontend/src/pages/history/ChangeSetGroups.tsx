@@ -1,11 +1,11 @@
 import type { CompareChangeSet, CompareEntry } from '@/api/history.types'
 import { Button, StatusTag } from '@/components/ui'
-import { copy } from '@/copy'
+import { history as historyCopy } from '@/copy/history'
 import { actorLabel, type People } from '@/features/changes/describe'
 import { formatTimestamp } from '@/lib/time'
 import { groupBySet } from './compareView'
 
-const t = copy.history.compare.groups
+const t = historyCopy.compare.groups
 
 interface Props {
   changeSets: CompareChangeSet[]

@@ -9,12 +9,12 @@ import {
 } from '@/api/history'
 import type { CompareEntry, RestoreScope, SnapshotEntry } from '@/api/history.types'
 import { useUndoToast } from '@/components/ui'
-import { copy } from '@/copy'
+import { history as historyCopy } from '@/copy/history'
 import { useUndo } from '@/features/ledger/useUndo'
 import { errorText, isConflict } from '@/lib/errors'
 import { entryKey, entryTitle } from './compareView'
 
-const t = copy.history.toast
+const t = historyCopy.toast
 
 /** The last restore: what the server answered, which kind it was, and the titles of what it was asked to restore. */
 export interface RestoreOutcome extends RestoreDone {

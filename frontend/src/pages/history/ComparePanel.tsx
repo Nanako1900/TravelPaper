@@ -3,7 +3,7 @@ import { useCompare } from '@/api/history'
 import type { SnapshotEntry } from '@/api/history.types'
 import type { Book, DaySummary } from '@/api/types'
 import { Button, EmptyState, ErrorState, Field, inputClass, Skeleton, Switch } from '@/components/ui'
-import { copy } from '@/copy'
+import { history as historyCopy } from '@/copy/history'
 import type { People } from '@/features/changes/describe'
 import { snapshotName, type NameContext } from '@/features/history/snapshotName'
 import { formatDayLabel } from '@/lib/time'
@@ -14,7 +14,7 @@ import { RestoreOutcomeNote } from './RestoreOutcomeNote'
 import type { CompareParams } from './useCompareParams'
 import type { useHistoryActions } from './useHistoryActions'
 
-const t = copy.history.compare
+const t = historyCopy.compare
 
 interface Props {
   book: Book
@@ -36,7 +36,7 @@ function Pickers({
 }: Pick<Props, 'snapshots' | 'names' | 'params' | 'setParams'> & { from: string }) {
   // A 定稿 keeps the name of the version it was set from; say which is which.
   const label = (s: SnapshotEntry) =>
-    s.kind === 'final' && s.name ? copy.history.name.finalCopy(s.name) : snapshotName(s, names)
+    s.kind === 'final' && s.name ? historyCopy.name.finalCopy(s.name) : snapshotName(s, names)
   return (
     <div className="grid grid-cols-1 gap-3 min-[420px]:grid-cols-2">
       <Field label={t.from}>

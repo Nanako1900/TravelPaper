@@ -3,7 +3,7 @@ import { useTaxRefunds } from '@/api/ledger'
 import type { Book, Member, TaxRefundOverview } from '@/api/types'
 import { routes } from '@/app/paths'
 import { EmptyState, ErrorState, LoadingRegion, PageHeader, Skeleton } from '@/components/ui'
-import { copy } from '@/copy'
+import { taxRefunds as taxRefundsCopy } from '@/copy/taxRefunds'
 import { useExpenseSheet } from '@/features/ledger/sheet/useExpenseSheet'
 import { DepartureBlock } from '@/features/ledger/taxRefund/DepartureBlock'
 import { useBookId } from '@/layouts/useBookId'
@@ -13,7 +13,7 @@ import { RulesSection } from './RulesSection'
 import { Totals } from './Totals'
 import { useRefundActions } from './useRefundActions'
 
-const t = copy.taxRefunds
+const t = taxRefundsCopy
 
 /** /b/:bookId/ledger/tax-refunds 退税 (product design §6.8). */
 export function TaxRefundsPage() {

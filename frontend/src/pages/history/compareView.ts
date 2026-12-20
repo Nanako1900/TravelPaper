@@ -9,11 +9,11 @@ import type {
 } from '@/api/history.types'
 import type { Actor } from '@/api/types'
 import type { DiffField } from '@/components/ui'
-import { copy } from '@/copy'
+import { history as historyCopy } from '@/copy/history'
 import { fieldLabel, formatValue, opTitle, type People } from '@/features/changes/describe'
 
-const t = copy.history.compare
-const o = copy.history.outcome
+const t = historyCopy.compare
+const o = historyCopy.outcome
 
 /** Stable for the same thing in any comparison: `<entity>:<entity_id>`, or `day:<date>`. */
 export function entryKey(e: Pick<CompareEntry, 'entity' | 'entity_id' | 'date'> | RestoreSkipped): string {

@@ -1,13 +1,14 @@
 import type { Book, Expense, Member, TaxRefundGroup } from '@/api/types'
 import { Button, ConflictNotice, SectionHeading, StatusTag } from '@/components/ui'
 import { copy } from '@/copy'
+import { taxRefunds as taxRefundsCopy } from '@/copy/taxRefunds'
 import { nameOf } from '@/features/ledger/people'
 import { formatMoney } from '@/lib/money'
 import { formatMonthDay } from '@/lib/time'
 import { hintText } from './hints'
 import type { RefundActions } from './useRefundActions'
 
-const t = copy.taxRefunds
+const t = taxRefundsCopy
 
 interface Props {
   book: Book

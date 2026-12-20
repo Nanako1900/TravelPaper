@@ -1,9 +1,9 @@
 import { useId, useState } from 'react'
 import type { RestoreScope } from '@/api/history.types'
 import { BottomSheet, Button, Choice, FieldGroup } from '@/components/ui'
-import { copy } from '@/copy'
+import { history as historyCopy } from '@/copy/history'
 
-const t = copy.history.restoreSheet
+const t = historyCopy.restoreSheet
 
 /** Product design §14: 行程、路段、预订和页面 by default; the ledger only when ticked. */
 const SCOPES: RestoreScope[] = ['itinerary', 'bookings', 'pages', 'ledger']

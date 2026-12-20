@@ -2,13 +2,14 @@ import type { CompareChangeSet, CompareEntry, CompareSection } from '@/api/histo
 import type { DaySummary } from '@/api/types'
 import { DiffList, DiffRow } from '@/components/ui'
 import { copy } from '@/copy'
+import { history as historyCopy } from '@/copy/history'
 import { actorLabel, entityWord, opTitle, type People } from '@/features/changes/describe'
 import { cn } from '@/lib/cn'
 import { formatMoney } from '@/lib/money'
 import { formatDayLabel, formatTimestamp } from '@/lib/time'
 import { displayKind, entryFields, entryKey, namedSection, reordered } from './compareView'
 
-const t = copy.history.compare
+const t = historyCopy.compare
 
 interface Props {
   sections: CompareSection[]
