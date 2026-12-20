@@ -1,11 +1,46 @@
+import { lazy, Suspense, useEffect, useState } from 'react'
+import { useSearchParams } from 'react-router'
 import { useMe } from '@/api/me'
 import { ErrorState, LoadingRegion, Skeleton } from '@/components/ui'
 import { BookList } from './BookList'
 import { LoggedOut } from './LoggedOut'
 
+const LoginErrorNote = lazy(() => import('./LoginErrorNote').then((m) => ({ default: m.LoginErrorNote })))
+
+/** The query parameter the login callback adds to `/` after a failed Nanako login (openapi loginCallback). */
+const LOGIN_ERROR = 'login_error'
+
+/**
+ * A failed login lands on `/?login_error=<code>`: keep the code to say what
+ * happened, once, and take it out of the address so a reload or a shared link
+ * does not say it again.
+ */
+function useLoginError(): string | null {
+  const [params, setParams] = useSearchParams()
+  const code = params.get(LOGIN_ERROR)
+  const [kept] = useState(code)
+  useEffect(() => {
+    if (code === null) return
+    setParams(
+      (p) => {
+        p.delete(LOGIN_ERROR)
+        return p
+      },
+      { replace: true },
+    )
+  }, [code, setParams])
+  return kept
+}
+
 /** `/` 我的旅书: the login entry when logged out, the list of books when in. */
 export function HomePage() {
   const me = useMe()
+  const loginError = useLoginError()
+  const note = loginError !== null && (
+    <Suspense fallback={null}>
+      <LoginErrorNote code={loginError} />
+    </Suspense>
+  )
 
   if (me.isPending) {
     return (
@@ -32,5 +67,10 @@ export function HomePage() {
       </div>
     )
   }
-  return me.data ? <BookList me={me.data} /> : <LoggedOut />
+  return (
+    <>
+      {note}
+      {me.data ? <BookList me={me.data} /> : <LoggedOut />}
+    </>
+  )
 }

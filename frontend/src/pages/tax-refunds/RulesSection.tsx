@@ -1,10 +1,10 @@
 import type { MoneyBook } from '@/lib/money'
 import { formatMoney } from '@/lib/money'
 import { SectionHeading } from '@/components/ui'
-import { copy } from '@/copy'
+import { taxRefunds as taxRefundsCopy } from '@/copy/taxRefunds'
 import { JP_THRESHOLD, RULES_CHECKED_ON } from './rules'
 
-const t = copy.taxRefunds.rules
+const t = taxRefundsCopy.rules
 
 /** Japan's rules in plain words, as product design §6.8 states them, with the date they were checked. */
 export function RulesSection({ book }: { book: MoneyBook }) {

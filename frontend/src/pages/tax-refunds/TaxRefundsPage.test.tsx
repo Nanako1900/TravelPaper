@@ -76,6 +76,11 @@ describe('退税', () => {
     await user.clear(input)
     await user.click(within(sheet).getByRole('button', { name: '已到账' }))
     expect(await within(sheet).findByText('写一下到账多少')).toBeInTheDocument()
+    // More than the tax-included price is refused, as the server does (400 tax_refund).
+    await user.type(input, '16501')
+    await user.click(within(sheet).getByRole('button', { name: '已到账' }))
+    expect(await within(sheet).findByText('到账的不会比含税价 16500 JPY 还多，核对一下。')).toBeInTheDocument()
+    await user.clear(input)
     await user.type(input, '1400')
     await user.click(within(sheet).getByRole('button', { name: '已到账' }))
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())

@@ -1,11 +1,12 @@
 import type { Book, Member, TaxRefundOverview } from '@/api/types'
 import { Money } from '@/components/ui'
 import { copy } from '@/copy'
+import { taxRefunds as taxRefundsCopy } from '@/copy/taxRefunds'
 import { nameOf } from '@/features/ledger/people'
 import { formatDayLabel } from '@/lib/time'
 import { departureCountdown, whoBrings } from './departure'
 
-const t = copy.taxRefunds.departure
+const t = taxRefundsCopy.departure
 
 export interface DepartureBlockProps {
   book: Book

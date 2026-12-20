@@ -1,6 +1,6 @@
 import { HttpResponse, http } from 'msw'
 import type { Book, Member } from '@/api/types'
-import { bookMembers, bumped, commit, db, findBook, viewBook } from '../db'
+import { bookMembers, bumped, commit, db, findBook, viewBook, type OpRecord } from '../db'
 import {
   api,
   apiError,
@@ -14,6 +14,7 @@ import {
   written,
 } from '../http'
 import { newId } from '../ids'
+import { nameProblem, trimName } from '@/lib/names'
 
 /**
  * 这本书的设置 (api.md 旅书, 同行人与邀请): rename a member, leave, the
@@ -47,6 +48,21 @@ function updateBook(book: Book, patch: Partial<Book>) {
   return written(shown, cs)
 }
 
+/** Deleted because its last claimed member left: only that account restores it, and is back in the book. */
+function restoreAfterDeparture(book: Book, departed: string) {
+  const m = db.members.find((x) => x.id === departed)
+  if (!m || book.me !== departed) return apiError('not_found')
+  db.lastDeparture.delete(book.id)
+  const back = bumped(m, { status: 'active' as const }, departed)
+  const next = bumped(book, { deleted_at: null }, departed)
+  const cs = commit(book.id, [
+    { collection: 'books', id: book.id, action: 'update', before: book, after: next },
+    { collection: 'members', id: m.id, action: 'update', before: m, after: back },
+  ])
+  const { deleted_at: _deletedAt, ...shown } = viewBook(next)
+  return written(shown, cs)
+}
+
 function writable(request: Request, bookId: unknown): { book: Book } | { error: Response } {
   const blocked = guardWrite(request)
   if (blocked) return { error: blocked }
@@ -76,12 +92,15 @@ const memberHandlers = [
     const conflict = guardVersion(request, m, true)
     if (conflict) return conflict
     const body = await readBody(request)
-    const name = typeof body.name === 'string' ? body.name.trim() : ''
-    if (!name || name.length > 20) return apiError('invalid_request', { fields: ['name'] })
+    // openapi NameInput: trimmed 1–20 code points, no controls, U+200B or bidi controls (lib/names).
+    if (typeof body.name !== 'string' || nameProblem(body.name))
+      return apiError('invalid_request', { fields: ['name'] })
+    const name = trimName(body.name)
     return updateMember(r.book, m, { name }, request.headers.get('X-Change-Set'))
   }),
 
   // Leaving is never blocked; unsettled balances are only a warning on the page (product design §4.1).
+  // The last claimed member leaving deletes the book in the same change set; only they restore it (0.7.0).
   http.post(api('/books/:bookId/members/me/leave'), ({ params, request }) => {
     const blocked = guardWrite(request)
     if (blocked) return blocked
@@ -91,12 +110,19 @@ const memberHandlers = [
     if (!m) return apiError('not_found')
     const conflict = guardVersion(request, m, true)
     if (conflict) return conflict
-    return updateMember(r.book, m, { status: 'left', pending_removal: null })
+    const next = bumped(m, { status: 'left' as const, pending_removal: null }, r.book.me)
+    const ops: OpRecord[] = [{ collection: 'members', id: m.id, action: 'update', before: m, after: next }]
+    if (voters(r.book.id) === 1) {
+      const deleted = bumped(r.book, { deleted_at: new Date().toISOString(), pending_deletion: null }, r.book.me)
+      ops.push({ collection: 'books', id: r.book.id, action: 'update', before: r.book, after: deleted })
+      db.lastDeparture.set(r.book.id, m.id)
+    }
+    return written(next, commit(r.book.id, ops))
   }),
 
-  // Backend rules today (companions.go): not yourself (403); one request at a time (422); only
-  // claimed accounts count, the target not counted, and at least 2 must remain (409). PM asked for
-  // unclaimed names to be removable without a yes; the backend has not changed that yet.
+  // Backend rules (companions.go): not yourself (403); a name nobody has claimed goes at once, with
+  // no floor (0.7.0); for a claimed one, one request at a time (422), only claimed accounts count,
+  // the target not counted, and at least 2 must remain (409).
   http.post(api('/books/:bookId/members/:memberId/removal'), ({ params, request }) => {
     const r = writable(request, params.bookId)
     if ('error' in r) return r.error
@@ -105,6 +131,7 @@ const memberHandlers = [
     if (m.id === r.book.me) return apiError('forbidden')
     const conflict = guardVersion(request, m, true)
     if (conflict) return conflict
+    if (!m.claimed) return updateMember(r.book, m, { status: 'removed', pending_removal: null })
     if (m.pending_removal) return apiError('rule_violation', { rule: 'pending_request_exists' })
     if (voters(r.book.id) - (m.claimed ? 1 : 0) < 2) return apiError('needs_second_approval')
     const pending = { requested_by_member_id: r.book.me, requested_at: new Date().toISOString() }
@@ -173,6 +200,8 @@ const deletionHandlers = [
     if (book.deleted_at) {
       const until = Date.parse(book.deleted_at) + RESTORE_DAYS * 86_400_000
       if (until < Date.now()) return apiError('not_found')
+      const departed = db.lastDeparture.get(book.id)
+      if (departed) return restoreAfterDeparture(book, departed)
       return updateBook(book, { deleted_at: null })
     }
     const r = guardBook(book.id, true)

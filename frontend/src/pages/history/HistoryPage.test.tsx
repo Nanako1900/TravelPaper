@@ -40,12 +40,13 @@ describe('HistoryPage — reading', () => {
     const day1 = within(compareRegion()).getByRole('region', { name: `${formatDayLabel(tripDay(1))} · 雾川一日` })
     expect(within(day1).getByText('竹林步道')).toBeInTheDocument()
     expect(within(day1).getByText('时间：14:00 → 14:30')).toBeInTheDocument()
-    expect(within(day1).getByText('你')).toBeInTheDocument()
+    // Who and when, from the change set behind it (openapi Compare.change_sets).
+    expect(within(day1).getByText(/^你 · \d+\/\d+ \d{2}:\d{2}$/)).toBeInTheDocument()
 
     const day2 = within(compareRegion()).getByRole('region', { name: `${formatDayLabel(tripDay(2))} · 去星原` })
     expect(within(day2).getAllByText('+ 新增')).toHaveLength(2)
     expect(within(day2).getAllByText('~ 修改')).toHaveLength(3)
-    expect(within(day2).getAllByText('小禾的 AI（Claude） · 经 AI')).toHaveLength(5)
+    expect(within(day2).getAllByText(/^小禾的 AI（Claude） · \d+\/\d+ \d{2}:\d{2} · 经 AI$/)).toHaveLength(5)
     expect(within(diffRow('退房，寄存行李')).getByText('时间：10:30 → 10:00')).toBeInTheDocument()
   })
 
@@ -58,6 +59,11 @@ describe('HistoryPage — reading', () => {
     expect(within(groups).getByText('经 AI · 5 处')).toBeInTheDocument()
     expect(within(groups).getByText('1 处')).toBeInTheDocument()
     expect(within(groups).getAllByRole('button', { name: '恢复这一组改动' })).toHaveLength(2)
+    // When each was made, and the AI's own note (openapi CompareChangeSet).
+    expect(
+      within(groups).getByRole('listitem', { name: /^小禾的 AI（Claude） \d+\/\d+ \d{2}:\d{2} 的改动$/ }),
+    ).toBeInTheDocument()
+    expect(within(groups).getByText('说明：给第 3 天写了每段怎么走')).toBeInTheDocument()
   })
 
   it('filters to what AI changed, keeping the full count in the summary', async () => {

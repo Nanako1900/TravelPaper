@@ -9,8 +9,12 @@ type S = components['schemas']
 /** A snapshot as GET /snapshots lists it. A 定稿 that is no longer current keeps kind `final`. */
 export type SnapshotEntry = S['Snapshot']
 
-/** POST /snapshots. The server takes only a name (1–80 characters). */
-export type CreateSnapshotBody = S['CreateSnapshotInput']
+/**
+ * POST /snapshots: a name (1–80 characters) and, on the web only, `final: true`
+ * to save it as the 定稿 at once, in one change set (0.7.0). openapi-typescript
+ * marks the defaulted `final` as required; the server takes it left out as false.
+ */
+export type CreateSnapshotBody = Omit<S['CreateSnapshotInput'], 'final'> & { final?: boolean }
 
 /** POST /snapshots/{id}/set-final. `name` is required when the source has none (automatic snapshots). */
 export type SetFinalBody = S['SetFinalSnapshotInput']
@@ -24,8 +28,15 @@ export type CompareEntry = S['CompareEntry']
 /** Days by date, then `bookings`, `ledger`, `pages`. The server's `label` is not shown: the page words `key`. */
 export type CompareSection = S['CompareSection']
 
-/** GET /compare. There is no list of change sets: group entries by `change_set_id` and `actor`. */
+/**
+ * GET /compare. `change_sets` lists the change sets the returned entries point
+ * at (visible ones only, first referenced first); an entry's `change_set_id`
+ * may be null when the server cannot tell which change made it.
+ */
 export type CompareResult = S['Compare']
+
+/** One change set behind a comparison: who, via AI or not, its note (null when not to be shown) and when. */
+export type CompareChangeSet = S['CompareChangeSet']
 
 /**
  * How a difference is shown. The server says add / remove / modify; the page

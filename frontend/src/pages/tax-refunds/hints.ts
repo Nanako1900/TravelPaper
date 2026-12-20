@@ -1,9 +1,9 @@
 import type { TaxRefundHint } from '@/api/types'
-import { copy } from '@/copy'
+import { taxRefunds as taxRefundsCopy } from '@/copy/taxRefunds'
 import { formatMoney, type MoneyBook } from '@/lib/money'
 import { formatMonthDay } from '@/lib/time'
 
-const t = copy.taxRefunds.hints
+const t = taxRefundsCopy.hints
 
 /** `tax_refund.hints` are codes with data (data-model.md); the words live in copy/taxRefunds. */
 export function hintText(h: TaxRefundHint, book: MoneyBook): string {

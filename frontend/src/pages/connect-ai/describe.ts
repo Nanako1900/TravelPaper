@@ -1,8 +1,8 @@
 import type { AiConnection } from '@/api/ai.types'
 import type { BookListEntry } from '@/api/types'
-import { copy } from '@/copy'
+import { ai as aiCopy } from '@/copy/ai'
 
-const t = copy.ai.card
+const t = aiCopy.card
 
 /** "能碰：示例之旅、周末小旅行", or that it can reach no book yet. */
 export function booksLine(conn: Pick<AiConnection, 'book_ids'>, books: BookListEntry[] | undefined): string {

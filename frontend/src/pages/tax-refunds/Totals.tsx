@@ -1,8 +1,8 @@
 import type { Book, TaxRefundOverview } from '@/api/types'
 import { Money } from '@/components/ui'
-import { copy } from '@/copy'
+import { taxRefunds as taxRefundsCopy } from '@/copy/taxRefunds'
 
-const t = copy.taxRefunds.totals
+const t = taxRefundsCopy.totals
 const KEYS = ['pending_customs', 'customs_confirmed', 'refunded'] as const
 
 /** Three totals: waiting for customs, waiting for the money, arrived. */

@@ -16,6 +16,7 @@ import {
 } from '../http'
 import { newId } from '../ids'
 import { scenario } from '../scenario'
+import { nameProblem, pointCount, trimName } from '@/lib/names'
 
 const DATE = /^\d{4}-\d{2}-\d{2}$/
 
@@ -28,7 +29,9 @@ export const bookHandlers = [
     // Deleted books stay listed for 7 days (restorable); books I left are gone.
     const since = new Date(Date.now() - 7 * 86_400_000).toISOString()
     const mine = (b: Book) => (db.members.find((m) => m.id === b.me)?.status ?? 'active') === 'active'
-    const listed = db.books.filter((b) => mine(b) && (!b.deleted_at || b.deleted_at >= since))
+    // The last claimed member who left (and so deleted it) still sees it, to restore it (0.7.0).
+    const restorable = (b: Book) => db.lastDeparture.get(b.id) === b.me && Boolean(b.deleted_at)
+    const listed = db.books.filter((b) => (mine(b) || restorable(b)) && (!b.deleted_at || b.deleted_at >= since))
     const items = scenario() === 'empty' ? [] : listed.map(listEntry)
     return paginate(request, items, (b) => b.id)
   }),
@@ -40,7 +43,7 @@ export const bookHandlers = [
     const title = typeof body.title === 'string' ? body.title.trim() : ''
     const start = String(body.start_date ?? '')
     const end = String(body.end_date ?? '')
-    if (!title || title.length > 80 || !DATE.test(start) || !DATE.test(end) || end < start) {
+    if (!title || pointCount(title) > 80 || !DATE.test(start) || !DATE.test(end) || end < start) {
       return apiError('invalid_request', { fields: ['title', 'start_date', 'end_date'] })
     }
     const names = memberNames(body.member_names)
@@ -159,8 +162,10 @@ export const bookHandlers = [
     const r = guardBook(String(params.bookId), true)
     if ('error' in r) return r.error
     const body = await readBody(request)
-    const name = typeof body.name === 'string' ? body.name.trim() : ''
-    if (!name || name.length > 20) return apiError('invalid_request', { fields: ['name'] })
+    // openapi NameInput: trimmed 1–20 code points, no controls, U+200B or bidi controls (lib/names).
+    if (typeof body.name !== 'string' || nameProblem(body.name))
+      return apiError('invalid_request', { fields: ['name'] })
+    const name = trimName(body.name)
     const now = new Date().toISOString()
     const order = bookMembers(r.book.id).length + 1
     const m: Member = {
@@ -200,8 +205,9 @@ function pick(body: Record<string, unknown>, keys: string[]): Partial<Book> {
 function memberNames(raw: unknown): string[] | null {
   if (raw === undefined) return []
   if (!Array.isArray(raw)) return null
-  const names = raw.map((n) => (typeof n === 'string' ? n.trim() : ''))
-  if (names.some((n) => !n || n.length > 20) || new Set(names).size !== names.length) return null
+  if (raw.some((n) => typeof n !== 'string' || nameProblem(n))) return null
+  const names = raw.map((n) => trimName(String(n)))
+  if (new Set(names).size !== names.length) return null
   return names
 }
 

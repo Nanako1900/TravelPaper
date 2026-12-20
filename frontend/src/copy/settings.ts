@@ -12,7 +12,7 @@ export const settings = {
   },
   members: {
     heading: '同行人',
-    intro: '书里没有管理员，谁都可以加名字、改名字。移出别人要另一位同行人同意。',
+    intro: '书里没有管理员，谁都可以加名字、改名字。还没登录的名字可以直接移出；移出登录过的人要另一位同行人同意。',
     you: '你',
     unclaimed: '还没登录',
     left: '已退出',
@@ -31,7 +31,8 @@ export const settings = {
     added: '已加上',
     remove: '移出',
     removeFor: (name: string) => `把「${name}」移出`,
-    onlyTwo: '移出要另一位已登录的同行人同意：除了被移出的人，至少还要有两个已登录的账号。还没登录的名字不算。',
+    onlyTwo:
+      '移出登录过的人要另一位同行人同意：除了被移出的人，至少还要有两个已登录的账号。还没登录的名字不算，它们可以直接移出。',
     removeTitle: (name: string) => `把${name}移出这本书？`,
     removeBody: '要另一位同行人同意才生效，被移出的人不算。在那之前随时可以撤销。',
     removeConfirm: '发起移出',

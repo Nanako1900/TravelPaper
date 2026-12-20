@@ -18,7 +18,9 @@ export function freshnessOf(queries: Query[], sessionStart = SESSION_START): Fre
   let offline = false
   for (const q of queries) {
     const { status, dataUpdatedAt, fetchStatus, error, fetchFailureCount } = q.state
-    if (q.getObserversCount() === 0 || status === 'pending' || dataUpdatedAt >= sessionStart) continue
+    // A query that never had an answer (e.g. a 404 for a book I left) shows nothing old: its error page is all there is.
+    if (q.getObserversCount() === 0 || status === 'pending' || dataUpdatedAt === 0 || dataUpdatedAt >= sessionStart)
+      continue
     since = Math.min(since, dataUpdatedAt)
     // Still fetching after a try got no answer: waiting to try again (app/queryClient `retry`).
     if (fetchStatus === 'fetching' && fetchFailureCount === 0) refreshing = true

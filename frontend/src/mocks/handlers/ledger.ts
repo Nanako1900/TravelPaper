@@ -1,7 +1,7 @@
 import { HttpResponse, http } from 'msw'
 import type { Book, Expense } from '@/api/types'
 import { isPositiveDecimal } from '@/features/ledger/engine'
-import { bookMembers, bumped, commit, db, moveToTrash, viewBook } from '../db'
+import { bookMembers, bumped, commit, db, findBook, moveToTrash, viewBook } from '../db'
 import {
   EXPENSE_FIELDS,
   isMoney,
@@ -19,6 +19,7 @@ import {
   guardSession,
   guardVersion,
   guardWrite,
+  ifMatch,
   latency,
   paginate,
   readBody,
@@ -198,22 +199,57 @@ function findTransfer(book: Book, id: unknown): StoredTransfer | undefined {
   return db.transfers.find((t) => t.id === id && t.book_id === book.id)
 }
 
-/**
- * The payer themself, or anyone when the payer is a name nobody has claimed
- * (PM decision 2026-12-19) or someone who has left (PM decision 2026-12-20:
- * treated like an unclaimed name; the backend still answers 404 for a payer
- * or recipient who is not active).
- */
+/** No account here any more, or never had one: someone else may act for them (backend `payments.claimed`). */
+const away = (m: { claimed: boolean; status: string }) => !m.claimed || m.status !== 'active'
+
+/** The payer themself, or anyone when the payer has no account, left or was removed (openapi markTransferSent). */
 function mayMarkFor(book: Book, payer: string): boolean {
   const m = bookMembers(book.id).find((x) => x.id === payer)
-  return payer === book.me || (m !== undefined && (!m.claimed || m.status !== 'active'))
+  return payer === book.me || (m !== undefined && away(m))
 }
 
-/** Nobody can confirm for this recipient, so a mark is the whole thing: unclaimed, or left. */
-const confirmsAlone = (m: { claimed: boolean; status: string }) => !m.claimed || m.status !== 'active'
+/**
+ * Who may take a mark back (backend `payments.cancelStatus`): a one-step confirmation only its marker;
+ * an unconfirmed 已转 the marker, the payer, or anyone active once the payer left or was removed.
+ * Answers the status the transfer must have, or null for 403.
+ */
+function cancelStatus(book: Book, t: StoredTransfer): StoredTransfer['status'] | null {
+  const mark = db.transferMarks.get(t.id)
+  const marker = (mark?.marker ?? t.updated_by_member_id) === book.me
+  if (mark?.oneStep) return marker ? 'confirmed' : null
+  const payer = bookMembers(book.id).find((m) => m.id === t.from_member_id)
+  const payerGone = payer !== undefined && payer.status !== 'active' && t.status === 'sent'
+  return marker || t.from_member_id === book.me || payerGone ? 'sent' : null
+}
+
+/**
+ * A payer who left (not one who was removed) may still take back their own mark nobody has confirmed,
+ * by id and current version; for them everything else, including every refusal, is 404 (openapi cancelTransfer).
+ */
+function departedWithdrawal(request: Request, bookId: unknown, transferId: unknown): Response {
+  const blocked = guardWrite(request)
+  if (blocked) return blocked
+  const book = findBook(String(bookId))
+  const me = book && db.members.find((m) => m.id === book.me)
+  const t = book && db.transfers.find((x) => x.id === transferId && x.book_id === book.id)
+  const ok =
+    book &&
+    !book.deleted_at &&
+    !book.archived &&
+    me?.status === 'left' &&
+    t &&
+    t.status === 'sent' &&
+    t.from_member_id === me.id &&
+    db.transferMarks.get(t.id)?.marker === me.id &&
+    ifMatch(request) === t.version
+  if (!ok) return apiError('not_found')
+  const cs = commit(book.id, [{ collection: 'transfers', id: t.id, action: 'delete', before: t, after: null }])
+  return new HttpResponse(null, { status: 204, headers: { 'X-Change-Set': cs } })
+}
 
 const transferHandlers = [
-  // 标为已转: the payer, or anyone on behalf of an unclaimed payer. To an unclaimed name: confirmed in one step (§6.4).
+  // 标为已转: the payer, or anyone for a payer with no account or gone. To such a recipient: confirmed in one
+  // step, web only (§6.4, openapi 0.7.0).
   http.post(api('/books/:bookId/transfers'), async ({ params, request }) => {
     const r = writable(request, params.bookId)
     if ('error' in r) return r.error
@@ -224,9 +260,9 @@ const transferHandlers = [
     if (!from || !to || to.id === body.from_member_id || !isMoney(body.amount))
       return apiError('invalid_request', { fields: ['from_member_id', 'to_member_id', 'amount'] })
     if (body.amount.currency !== r.book.settle_currency) return apiError('invalid_request', { fields: ['amount'] })
-    // The payer marks it; for a name nobody has claimed, anyone may mark it on their behalf.
     if (!mayMarkFor(r.book, from.id)) return apiError('forbidden')
     const now = new Date().toISOString()
+    const oneStep = away(to)
     const t: StoredTransfer = {
       id: newId(),
       book_id: r.book.id,
@@ -237,8 +273,9 @@ const transferHandlers = [
       from_member_id: from.id,
       to_member_id: to.id,
       amount: body.amount,
-      status: confirmsAlone(to) ? 'confirmed' : 'sent',
+      status: oneStep ? 'confirmed' : 'sent',
     }
+    db.transferMarks.set(t.id, { marker: r.book.me, oneStep })
     const cs = commit(
       r.book.id,
       [{ collection: 'transfers', id: t.id, action: 'create', before: null, after: t }],
@@ -247,13 +284,14 @@ const transferHandlers = [
     return written(viewTransfer(t), cs, 201)
   }),
 
-  // 确认收到: only the recipient, with If-Match.
+  // 确认收到, with If-Match: the recipient; anyone when the recipient has no account any more or is gone.
   http.post(api('/books/:bookId/transfers/:transferId/confirm'), async ({ params, request }) => {
     const r = writable(request, params.bookId)
     if ('error' in r) return r.error
     const t = findTransfer(r.book, params.transferId)
     if (!t) return apiError('not_found')
-    if (t.to_member_id !== r.book.me) return apiError('forbidden')
+    const to = bookMembers(r.book.id).find((m) => m.id === t.to_member_id)
+    if (t.to_member_id !== r.book.me && !(to && away(to))) return apiError('forbidden')
     const conflict = guardVersion(request, t, true)
     if (conflict) return conflict
     if (t.status !== 'sent') return apiError('rule_violation', { rule: 'not_sent' })
@@ -266,17 +304,20 @@ const transferHandlers = [
     return written(viewTransfer(next), cs)
   }),
 
-  // Take back a 已转 nobody has confirmed: the payer or whoever marked it (PM decision 2026-12-20).
-  // The backend still allows the payer only, so a marker who is not the payer gets 403 there.
+  // Take a mark back (see cancelStatus); a payer who left goes through departedWithdrawal.
   http.delete(api('/books/:bookId/transfers/:transferId'), ({ params, request }) => {
+    const book = findBook(String(params.bookId))
+    if (book && db.members.find((m) => m.id === book.me)?.status === 'left')
+      return departedWithdrawal(request, params.bookId, params.transferId)
     const r = writable(request, params.bookId)
     if ('error' in r) return r.error
     const t = findTransfer(r.book, params.transferId)
     if (!t) return apiError('not_found')
-    if (t.from_member_id !== r.book.me && t.updated_by_member_id !== r.book.me) return apiError('forbidden')
+    const status = cancelStatus(r.book, t)
+    if (!status) return apiError('forbidden')
     const conflict = guardVersion(request, t, true)
     if (conflict) return conflict
-    if (t.status !== 'sent') return apiError('rule_violation', { rule: 'already_confirmed' })
+    if (t.status !== status) return apiError('rule_violation', { rule: 'already_confirmed' })
     const cs = commit(
       r.book.id,
       [{ collection: 'transfers', id: t.id, action: 'delete', before: t, after: null }],
@@ -300,11 +341,17 @@ const rateHandlers = [
       return apiError('invalid_request', { fields: ['currency'] })
     if (!RATE.test(rate) || !isPositiveDecimal(rate)) return apiError('invalid_request', { fields: ['rate'] })
     const old = db.rates.find((x) => x.book_id === r.book.id && x.currency === currency)
-    // Like the backend today: an existing rate needs If-Match (400 without, also when two agree it at
-    // once; PM asked for 409 there, not done yet); If-Match on a rate that does not exist is a 404.
+    // openapi IfMatchExistingRate (0.7.0): on an existing rate, no If-Match (two people agreeing it at once)
+    // or an old one is 409 version_conflict with `current`; If-Match on a rate that does not exist is a 404.
     if (old) {
-      const conflict = guardVersion(request, old, true)
-      if (conflict) return conflict
+      const v = ifMatch(request)
+      if (v === null && request.headers.get('If-Match')) return apiError('invalid_request', { fields: ['If-Match'] })
+      if (v !== old.version) {
+        const { currency: c, rate: cur, version, updated_at, updated_by_member_id } = old
+        return apiError('version_conflict', {
+          current: { currency: c, rate: cur, version, updated_at, updated_by_member_id },
+        })
+      }
     } else if (request.headers.get('If-Match')) return apiError('not_found')
     const now = new Date().toISOString()
     const next: StoredRate = old

@@ -18,7 +18,7 @@ The dev server proxies `/api`, `/auth`, `/mcp`, `/oauth`, `/.well-known` to `htt
 Mock scenarios (to look at each page state in the browser), set in the devtools console and reload:
 
 ```js
-localStorage.setItem('tp:mock-scenario', 'logged-out') // or 'empty' | 'error' | 'slow' | 'default'
+localStorage.setItem('tp:mock-scenario', 'logged-out') // or 'empty' | 'error' | 'slow' | 'departures' | 'default'
 ```
 
 To see 今天 on the road or after the trip, pin the day of the trip (0 = the first day; the mock and the pages share the clock):
@@ -27,10 +27,16 @@ To see 今天 on the road or after the trip, pin the day of the trip (0 = the fi
 localStorage.setItem('tp:mock-trip-day', '1 16:00') // or '-1' (the day before) | '4' (going home) | '5' (back); remove to unpin
 ```
 
-The home-screen app has its own storage and no console. There, set both on the dev server instead; they win over what is stored:
+To see 今天's cover, give the book a drawn one (a very bright, a very dark or a busy picture, generated in `mocks/fixtures/sampleCovers.ts`, never a real photo); the tests use the default, no cover:
+
+```js
+localStorage.setItem('tp:mock-cover', 'bright') // or 'dark' | 'busy'; remove for no cover
+```
+
+The home-screen app has its own storage and no console. There, set them on the dev server instead; they win over what is stored:
 
 ```sh
-VITE_MOCK_SCENARIO=slow VITE_MOCK_TRIP_DAY='1 16:00' npx vite --host 127.0.0.1 --port 5211
+VITE_MOCK_SCENARIO=slow VITE_MOCK_TRIP_DAY='1 16:00' VITE_MOCK_COVER=busy npx vite --host 127.0.0.1 --port 5211
 ```
 
 In the 示例之旅, claiming **星原手作工坊** always races with 小禾 once, so you can see the version-conflict state.
@@ -136,6 +142,8 @@ The owner opens the app from the home screen, often on a slow connection. Four t
 
 **Page transitions** (`app/router.ts`, `app/pageTransitions.ts`, `app/pagePlaces.ts`, CSS in `styles/index.css`). Where the browser has View Transitions (Safari 18+), a navigation runs inside `document.startViewTransition` and `html[data-nav]` says which kind: `forward` (into a subpage: slides in from the right), `back` (out of it, by the back link, 返回 or history), `tab` (between tabs or books: a 150 ms cross-fade). Elsewhere pages just switch. The animations last at most 220 ms, never take input (`::view-transition { pointer-events: none }`) and are off under reduced motion. After an iOS edge swipe back the system has already animated, so ours is skipped. Fixed things that must not slide with the page carry their own `view-transition-name` (the bottom nav: `tp-bottom-nav`, the 记一笔 · 拍一张 buttons: `tp-on-the-road`); give one to any new fixed bar. To change how a kind looks, edit the `html[data-nav='…']` rules; to make a new route count as a tab root or a subpage, edit `placeOf` in `pagePlaces.ts` (tested in `pagePlaces.test.ts`).
 
+**今天's cover** (`pages/today/TodayFrame.tsx`, `todayHero.css`). A book with a cover gets it as the header's background: full width of the column, `clamp(264px, 40svh, 340px)` tall, sharp under the header, then three masked `backdrop-filter` blurs (3, 8, 18 px) and a fade into the ground, so the headline starts on the faded part. CSS only; the box is drawn from the overview at once (also by `TodaySkeleton` when the overview is known), with a tint until the small preview and then the full picture fade in (`features/photos/CoverImage`, lazy). Header text is white over a dark scrim, its actions are frosted pills. The credit and every cover action sit in a sheet behind 换封面 (`CoverSheet`: the same `PhotoSlot`). No blur without `backdrop-filter` or with reduced transparency; not printed. It has no `view-transition-name`: it slides and fades with the page.
+
 **Coming back.** The last book is remembered (`lib/lastBook.ts`); opening the home-screen app at `/` goes straight to its 今天, and to 我的旅书 when the book is gone or I left it. 今天's header has 我的旅书 to go back. Scroll positions are restored on back (each tab's first screen keeps one position); tapping the current tab again scrolls to the top.
 
 ## Offline
@@ -159,12 +167,12 @@ The home-screen app works with no network at all: it opens, shows what was loade
 
 - _Never twice:_ every try of an item uses its key and the exact same body; the server returns the first result for 24 hours (api.md 幂等, `backend/internal/changes/execute.go`). A try that may have arrived more than 23 hours ago is not repeated on its own: the item becomes 请核对 and the person decides.
 - _Never lost:_ only a success removes an item. A refusal keeps it as 没记上 with the reason (改一改 opens 记一笔 on it, 丢掉这笔); a 401 keeps everything and waits for the same person to log in again; no answer waits and tries again (5 s … 5 min). Items go in order. Web Locks keep two tabs from sending at once (the key would make it harmless anyway).
-- _Whose:_ an item belongs to the person who recorded it and the book. Only the person logged in sees and sends theirs; another person's stay on the phone untouched (the login page says only that some wait). Logging out with unsent items warns 「还有 N 笔账没同步，退出后会丢失。」 and discards them only on 仍然退出. Nothing drops the outbox automatically: not a new build, not a 401.
+- _Whose:_ an item belongs to the person who recorded it and the book. Only the person logged in sees and sends theirs; another person's stay on the phone untouched (the login page says only that some wait). Items of a book I can no longer open (I left, was removed, or it was deleted) are refused for good: 我的旅书 lists them under 发不出去的账, each with 丢掉这笔 (`pages/home/UnreachableOutbox.tsx`, its own chunk, loaded only while some of mine wait and the book list is from this launch). Logging out with unsent items warns 「还有 N 笔账没同步，退出后会丢失。」 and discards them only on 仍然退出. Nothing drops the outbox automatically: not a new build, not a 401.
 - After the expense is in, its receipt is uploaded in the expense's change set (key `<key>-r`; on `change_set_not_appendable` on its own, key `<key>-r2`).
 
 **Trying it.** `npm run build && npm run preview` serves the real build with its worker (the preview server proxies the API to the backend on :8080 like `npm run dev`). Without a backend: `npm run build:mock && npm run preview:mock` — a production build with the mocks inside the page (`dist-mock/`, never deployed; set `VITE_MOCK_TRIP_DAY` at build time), on http://127.0.0.1:5211. There, a request made while the browser says it is offline fails like a lost connection, and every API request is logged on `window.__tpMockLog` (method, path, `Idempotency-Key`). The mock data lives in memory: a reload starts the 示例之旅 again. In Chromium DevTools, Application → Service workers shows the worker; Network → Offline (also sets `navigator.onLine`). The mocks honour `Idempotency-Key` on POST expenses and attachments like the backend (`mocks/idempotency.ts`).
 
-**Bundle.** The entry chunk is close to Vite's 500 kB warning: everything offline is lazy (`OfflineShell` and `NavStatus` are their own chunks; `boot.ts` too). The words only lazy chunks show are in `copy/offlineMore.ts`, deliberately outside `copy` (whatever `copy` holds is in the entry); the 退税 departure block and 回来后 load on their own, asked for as soon as their module loads.
+**Bundle.** The entry chunk is close to Vite's 500 kB warning: everything offline is lazy (`OfflineShell` and `NavStatus` are their own chunks; `boot.ts` too). The words only lazy chunks show are in `copy/offlineMore.ts`, deliberately outside `copy` (whatever `copy` holds is in the entry); so are the words of the pages that are always lazy — 历史 (`copy/history.ts`), 退税 (`copy/taxRefunds.ts`) and 连接 AI (`copy/ai.ts`) —, which their files import directly (`import { history as historyCopy } from '@/copy/history'`); the 退税 departure block and 回来后 load on their own, asked for as soon as their module loads.
 
 ## Design tokens
 
@@ -224,5 +232,7 @@ Milestone 4 adds attachments (`handlers/attachments.ts`, `attachments.ts`, `fixt
 Milestone 5 adds the 旅书 (`handlers/bookReader.ts`, `handlers/bookPages.ts`, `publicBook.ts`, `exportBook.ts`, `fixtures/sampleBook.ts`): pages (CRUD, move, trash), journals (each person writes only their own), share settings and `GET /public/books/{token}`, built field by field from a whitelist (`publicBook.test.ts` plants confirmation numbers, a personal expense and attachment ids and checks none come out), and the Markdown / zip export. In the 示例之旅 the read-only link is on at `/s/sample-share-token`. `features/book/` holds the reading view shared by the in-app 旅书 and the public page, and the Markdown subset renderer (`Markdown`, never HTML).
 
 After the merge of milestones 3–5: the link serves 配图 under its token (`/public/books/{token}/photos/{id}`, only those the payload shows; external ones only with `include.external_photos`, never a withheld stay's); the zip carries `attachments/` with what the viewer may see; the in-app 旅书 reads its pictures with the session (`ReaderImageContext` gives `ReaderFigure` an `AuthImage`). A day's 配图 is a `day` operation; compare and restore cover days' own fields and pages. Someone else's personal expense and its receipts stay out of the trash too, even after the expense is deleted. `mocks/crossPrivacy.test.ts` and `mocks/compareDaysPages.test.ts` hold these cross-feature cases; `app/crossLinks.test.tsx` the links between features.
+
+OpenAPI 0.7.0 (backend B6): transfers follow the server's rights (`handlers/ledger.ts`: proxy mark / confirm / take back when the other person has no account or is gone, a one-step confirmation only by its marker — the mock keeps who marked each transfer in `db.transferMarks` —, and a payer who left may still take back their own 已转, 404 for anything else); unclaimed names are removed at once; the last claimed member leaving deletes the book, restorable only by them (`db.lastDeparture`); `/me/attention` has one `inbox_pending` per book with `count` and takes `book_id`; a refund that arrived without a rate keeps the card charge (`features/ledger/engine` `effectiveOf` / `fullyPriced`, same as the backend's `calc.Effective` / `FullyPriced`; the `frontend-parity` CI job checks it); `POST /snapshots` takes `final: true` (the mock keeps snapshots outside change sets, so it sends no `X-Change-Set` for it); comparisons carry `change_sets`; the CSV has a BOM, decimal amounts and `payers` / `participants`; an own 配图 may leave out its address and licence. Names are checked with `lib/names.ts`, which follows openapi `NameInput` exactly. Words only lazy pages show for these are in `copy/peopleMore.ts` and `copy/loginError.ts` (outside `copy`, like `copy/offlineMore.ts`).
 
 Milestone 3 adds history and AI connections (`handlers/history.ts`, `handlers/ai.ts`, `compare.ts`, `history.ts`, `fixtures/sampleHistory.ts`): snapshots keep real content (the fixture's are rebuilt by undoing the change history after them), comparisons are computed by entity id with the change set behind each difference, and restoring one difference, a group or a whole version is a new change set that can be reverted. `Book.baseline` and `Day.drift` are computed against the 定稿. Confirming a held group checks each operation's version and reports the skipped ones. In the 示例之旅, the 定稿 is 2 days old and 6 differences behind (5 by 小禾's AI); 阿树 has two AI connections (Claude, which can write, and a read-only 灯塔笔记).

@@ -8,7 +8,7 @@ import { keys } from '@/api/keys'
 import type { BookOverview } from '@/api/types'
 import { routes } from '@/app/paths'
 import { Button, ErrorState, LoadingRegion, PageHeader, Skeleton } from '@/components/ui'
-import { copy } from '@/copy'
+import { history as historyCopy } from '@/copy/history'
 import type { People } from '@/features/changes/describe'
 import { snapshotName, type NameContext } from '@/features/history/snapshotName'
 import { useBookId } from '@/layouts/useBookId'
@@ -22,7 +22,7 @@ import { useCompareParams } from './useCompareParams'
 import { useHistoryActions } from './useHistoryActions'
 import { VersionList } from './VersionList'
 
-const t = copy.history
+const t = historyCopy
 
 /** The real header and intro at once; the 定稿 banner and the comparison as blocks. */
 function HistorySkeleton({ bookId }: { bookId: string }) {

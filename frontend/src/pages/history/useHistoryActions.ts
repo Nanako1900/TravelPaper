@@ -9,12 +9,12 @@ import {
 } from '@/api/history'
 import type { CompareEntry, RestoreScope, SnapshotEntry } from '@/api/history.types'
 import { useUndoToast } from '@/components/ui'
-import { copy } from '@/copy'
+import { history as historyCopy } from '@/copy/history'
 import { useUndo } from '@/features/ledger/useUndo'
 import { errorText, isConflict } from '@/lib/errors'
 import { entryKey, entryTitle } from './compareView'
 
-const t = copy.history.toast
+const t = historyCopy.toast
 
 /** The last restore: what the server answered, which kind it was, and the titles of what it was asked to restore. */
 export interface RestoreOutcome extends RestoreDone {
@@ -85,21 +85,18 @@ export function useHistoryActions(bookId: string) {
           onUndo: previous ? () => makeFinal(previous.id, undefined, () => undefined) : undefined,
         }),
       ),
+    /**
+     * 存一版, and with `final` the 定稿 at once: one request, one change set (openapi createSnapshot
+     * `final: true`, 0.7.0). Undoing that set brings the previous 定稿 back.
+     */
     save: (name: string, final: boolean, onDone: () => void) =>
       create.mutate(
-        { name },
+        { name, final },
         {
-          onSuccess: (snap) => {
+          onSuccess: ({ snapshot, changeSetId }) => {
             onDone()
-            if (!final) return toast.show({ message: t.saved(snap.name ?? name) })
-            // The server does not take `final` on POST /snapshots yet, so 存为定稿 is two steps:
-            // save, then set-final on the new snapshot. Once it accepts `final: true`, send that instead.
-            makeFinal(
-              snap.id,
-              undefined,
-              () => toast.show({ message: t.savedFinal }),
-              () => toast.show({ message: t.savedNotFinal(snap.name ?? name) }),
-            )
+            if (!final) return toast.show({ message: t.saved(snapshot.name ?? name) })
+            toast.show({ message: t.savedFinal, onUndo: undo(changeSetId) })
           },
           onError: fail,
         },

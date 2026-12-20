@@ -169,7 +169,11 @@ describe('配图', () => {
       expect(within(s).queryByLabelText('来源网址')).not.toBeInTheDocument()
     })
     await waitFor(() => expect(sheet).not.toBeInTheDocument())
-    const img = await screen.findByRole('img', { name: '示例之旅的封面' })
+    // The cover becomes the header's background; its credit and controls sit behind 换封面.
+    await screen.findByRole('img', { name: '示例之旅的封面' })
+    await user.click(screen.getByRole('button', { name: '换封面' }))
+    const manage = await screen.findByRole('dialog', { name: '封面' })
+    const img = await within(manage).findByRole('img', { name: '示例之旅的封面' })
     const figure = img.closest('figure') as HTMLElement
     expect(within(figure).getByText('自己拍的')).toBeInTheDocument()
     expect(within(figure).getByText('来源：阿树拍的')).toBeInTheDocument()

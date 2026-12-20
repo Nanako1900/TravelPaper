@@ -2,11 +2,11 @@ import { useAiConnections } from '@/api/ai'
 import { useBooks } from '@/api/books'
 import { routes } from '@/app/paths'
 import { EmptyState, ErrorState, LoadingRegion, PageHeader, SectionHeading, Skeleton, StatusTag } from '@/components/ui'
-import { copy } from '@/copy'
+import { ai as aiCopy } from '@/copy/ai'
 import { ConnectionCard } from './ConnectionCard'
 import { ConnectSteps } from './ConnectSteps'
 
-const t = copy.ai
+const t = aiCopy
 
 /** /me/ai 连接 AI (product design §9.2, ui.md §1): the MCP address, three steps, and my connections. */
 export function ConnectAiPage() {
