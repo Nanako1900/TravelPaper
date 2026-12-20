@@ -33,6 +33,32 @@ func (v *View) Revision(key core.Key) int64 {
 	return 0
 }
 
+// DeletionBefore resolves a missing row in a saved image whose tombstone
+// expired. Find the final revision first, including private edits and restores.
+// An automatic snapshot is the before-image of the write at the same instant.
+func (v *View) DeletionBefore(key core.Key, cutoff time.Time) Source {
+	var version int64
+	var deleted bool
+	for _, g := range v.image.Groups {
+		if g.BookID != v.BookID {
+			continue
+		}
+		for _, op := range g.Ops {
+			r := op.After
+			if r.Key == key && r.Version > version && r.UpdatedAt.Before(cutoff) {
+				version = r.Version
+				deleted = op.Action == "delete" && r.DeletedAt != nil
+			}
+		}
+	}
+	if !deleted {
+		return Source{}
+	}
+	// Origin checks both images and the current owner of this exact version.
+	src, _ := v.Origin(key, version)
+	return src
+}
+
 // Origin looks up the version on the destination side of a difference.
 // Version zero falls back to the latest operation for a purged tombstone.
 func (v *View) Origin(key core.Key, version int64) (Source, bool) {

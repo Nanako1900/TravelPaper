@@ -6740,7 +6740,7 @@ components:
                     name: {type: string, enum: [role, target]}
                   additionalProperties: true
             additionalProperties: true
-      description: 'day 用 date 定位，entity_id 为 null。其余实体用 entity_id，省略 date。version 始终是查询时的当前版本，当前不存在时为 0。新增和删除列出整条内容的可见字段，修改只列变化字段。移动体现为 date 或 sort 改变。无法归因时 actor 和 change_set_id 为 null。 附件只对比 role 和 target，快照保存引用，不复制文件。'
+      description: 'day 用 date 定位，entity_id 为 null。其余实体用 entity_id，省略 date。version 始终是查询时的当前版本，当前不存在时为 0。新增和删除列出整条内容的可见字段，修改只列变化字段。移动体现为 date 或 sort 改变。回收站清理后，按目标快照保存时的操作版本追溯删除，不能用后续恢复或修改的组替代。无法归因时（例如定稿可能复制了更早的内容）actor 和 change_set_id 为 null，不补改动组。附件只对比 role 和 target，快照保存引用，不复制文件。'
     CompareSection:
       type: object
       required: [key, label, entries]

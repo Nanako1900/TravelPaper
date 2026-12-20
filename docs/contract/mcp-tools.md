@@ -133,7 +133,7 @@
 | `compare_versions` | 对比两版，或某一版和现在。默认 `to=now` | `book_id`、`from`、`to?`、`via_ai_only?` |
 | `restore_change` | 恢复一组时只传书和组两个标识。恢复一处时用对比条目的当前版本，已删除的记录用 0，按天恢复用日期替换实体标识 | `book_id` 加 `change_set_id`，或 `book_id`、`from`、`entity`、`entity_id` 或 `date`、`version`、`field?` |
 
-`compare_versions` 和网页对比都保留 `sections` 及原有条目，并返回 `change_sets`。只列筛选后条目引用且当前身份可看的组，按首次引用顺序去重，无引用时为 `[]`。每项为 `id`、`actor`、`via_ai`（`actor.via` 为 `mcp`）、`summary`、`created_at`（建组时间）。网页操作、未填写说明或组内含查看者不可见操作时，`summary` 为 `null`。
+`compare_versions` 和网页对比都保留 `sections` 及原有条目，并返回 `change_sets`。只列筛选后条目引用且当前身份可看的组，按首次引用顺序去重，无引用时为 `[]`。每项为 `id`、`actor`、`via_ai`（`actor.via` 为 `mcp`）、`summary`、`created_at`（建组时间）。回收站清理后只追溯到目标快照当时能确认的删除操作，归因不明确的条目不补组。网页操作、未填写说明或组内含查看者不可见操作时，`summary` 为 `null`。
 
 `apply_changes` 的 `ops` 有 1 到 500 项，可用上面改行程、改账本、改旅书的 16 个工具。每项的 `arguments` 可省略 `book_id`，若给出则必须与外层相同。传 `summary` 会结束这一组，与 `describe_change` 一样最多 500 字。以下示例的 `book_id` 需替换成实际的书标识。
 

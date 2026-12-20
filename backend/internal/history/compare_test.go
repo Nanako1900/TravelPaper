@@ -312,3 +312,74 @@ func TestComparingBackwardsDoesNotAttributeToAFutureEdit(t *testing.T) {
 		t.Fatalf("unrelated future edit affected reverse comparison %v", reversed)
 	}
 }
+
+func TestComparePurgedDeletionUsesTheTargetRevision(t *testing.T) {
+	f := setup()
+	empty := f.save(t)
+	created := f.run(t, f.ai, changes.Command{Name: "createItem", Input: core.Data{"date": first, "title": "雾川"}})
+	key := core.Key{Kind: "item", ID: id(created)}
+	start := f.save(t)
+	beforeCreate := f.Image.Groups[created.GroupID].PreSnapshotID
+	backToEmpty := f.diff(t, f.Actor, start, beforeCreate, true)
+	same(t, entry(t, backToEmpty, first, key.ID)["change_set_id"], created.GroupID)
+	removed := f.run(t, f.peer, changes.Command{Name: "deleteItem", Target: key.ID, Version: number(1)})
+	withTombstone := f.save(t)
+	delete(f.Image.Records, key)
+	clear(f.Image.Trash)
+	afterPurge := f.save(t)
+	check := func(to string, version int64) {
+		t.Helper()
+		report := f.diff(t, f.Actor, start, to, false)
+		row := entry(t, report, first, key.ID)
+		same(t, row["kind"], "remove")
+		same(t, row["version"], version)
+		same(t, row["change_set_id"], removed.GroupID)
+		headers := array(t, report, "change_sets")
+		if len(headers) != 1 || headers[0]["id"] != removed.GroupID || headers[0]["via_ai"] != false {
+			t.Fatalf("expected only the web deletion group, got %v", headers)
+		}
+		filtered := f.diff(t, f.Actor, start, to, true)
+		same(t, filtered["sections"], []core.Data{})
+		same(t, filtered["change_sets"], []core.Data{})
+	}
+	check(withTombstone, 0)
+	check("now", 0)
+	check(afterPurge, 0)
+	// A copy agreed after deletion may predate the first edit. Its marker
+	// time is insufficient evidence to point to the deletion.
+	copied := f.run(t, f.Request(), changes.Command{Name: "setFinalSnapshot", Target: empty})
+	ambiguous := f.diff(t, f.Actor, start, id(copied), false)
+	unknown := entry(t, ambiguous, first, key.ID)
+	same(t, unknown["actor"], nil)
+	same(t, unknown["change_set_id"], nil)
+	same(t, ambiguous["change_sets"], []core.Data{})
+	restored := f.run(t, f.Request(), changes.Command{Name: "restoreSnapshot", Target: start})
+	checkRestore(t, restored, 1)
+	check(f.Image.Groups[restored.GroupID].PreSnapshotID, 3)
+	f.run(t, f.Request(), changes.Command{Name: "patchItem", Target: key.ID, Version: number(3), Input: core.Data{"title": "星原"}})
+	check(afterPurge, 4)
+	back := f.diff(t, f.Actor, afterPurge, start, true)
+	same(t, entry(t, back, first, key.ID)["change_set_id"], created.GroupID)
+	// A later deletion is also outside the compared interval.
+	f.run(t, f.Request(), changes.Command{Name: "deleteItem", Target: key.ID, Version: number(4)})
+	check(afterPurge, 0)
+}
+
+func TestComparePurgedInaccessibleDeletionNeverUsesEarlierPublicEdit(t *testing.T) {
+	f := setup()
+	key := f.item(t, first, "雾川")
+	start := f.save(t)
+	remove := f.run(t, f.peer, changes.Command{Name: "deleteItem", Target: key, Version: number(1)})
+	op := &f.Image.Groups[remove.GroupID].Ops[0]
+	op.Before.PrivateTo = f.peer.Actor.UserID
+	delete(f.Image.Records, op.After.Key)
+	clear(f.Image.Trash)
+	end := f.save(t)
+	report := f.diff(t, f.Actor, start, end, false)
+	row := entry(t, report, first, key)
+	same(t, row["actor"], nil)
+	same(t, row["change_set_id"], nil)
+	same(t, report["change_sets"], []core.Data{})
+	peer := f.diff(t, f.peer.Actor, start, end, false)
+	same(t, entry(t, peer, first, key)["change_set_id"], remove.GroupID)
+}

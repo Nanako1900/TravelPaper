@@ -145,3 +145,50 @@ func TestSnapshotCompareTwoVersionsAndNowWithAIFilter(t *testing.T) {
 	wantFields(t, snapshotEntry(t, back[1], "2026-12-03"), object{"entity_id": create["id"], "kind": "remove"})
 	wantFields(t, snapshotEntry(t, back[2], "bookings"), object{"entity_id": booking, "kind": "add"})
 }
+
+func TestSnapshotComparisonKeepsDeletionAfterTrashExpires(t *testing.T) {
+	v := visit(t)
+	created := v.tool(t, "add_item", object{"book_id": v.book, "date": "2026-12-01", "title": "雾川"}, "")
+	item := textField(t, created, "id")
+	start := saveSnapshot(t, v.site, v.owner, v.book)
+	path := v.book + "/" + item
+	removed := v.call(t, v.peer, "deleteItem", path, "", 204, "If-Match", `"1"`)
+	wanted := itineraryChange(t, v.site, v.peer, v.book, removed)
+	// Expire this deletion and its matching trash record in the isolated
+	// database, keeping the original operation and snapshot intact.
+	tag, err := v.pool.Exec(t.Context(), `WITH aged AS (
+	    UPDATE tp_items SET deleted_at=now()-interval '31 days'
+	    WHERE book_id=$1 AND entity_key=$2 AND deleted_at IS NOT NULL
+	    RETURNING book_id,entity_key,version,deleted_at
+	) UPDATE tp_trash t SET deleted_at=a.deleted_at, expires_at=a.deleted_at+interval '720 hours'
+	FROM aged a WHERE t.kind='item' AND t.book_id=a.book_id AND t.entity_key=a.entity_key AND t.deleted_version=a.version`, v.book, item)
+	if err != nil || tag.RowsAffected() != 1 {
+		t.Fatalf("expected a matching expired trash entry, got %d: %v", tag.RowsAffected(), err)
+	}
+	if count, err := v.engine.Purge(t.Context()); err != nil || count != 1 {
+		t.Fatalf("expected one expired entity (trash cascades), got %d: %v", count, err)
+	}
+	rowsOf(t, v.call(t, v.owner, "listTrash", v.book, "", 200).body, "items", 0)
+	end := saveSnapshot(t, v.site, v.peer, v.book)
+	check := func(to string, version int) {
+		t.Helper()
+		report := snapshotReport(t, v.site, v.owner, v.book, start, to, false)
+		wantFields(t, snapshotEntry(t, rowsOf(t, report, "sections", 1)[0], "2026-12-01"), object{
+			"kind": "remove", "entity_id": item, "version": version, "change_set_id": wanted["id"], "actor": wanted["actor"],
+		})
+		wantFields(t, rowsOf(t, report, "change_sets", 1)[0], object{
+			"id": wanted["id"], "actor": wanted["actor"], "via_ai": false, "summary": nil, "created_at": wanted["created_at"],
+		})
+		ai := snapshotReport(t, v.site, v.owner, v.book, start, to, true)
+		rowsOf(t, ai, "change_sets", 0)
+		rowsOf(t, ai, "sections", 0)
+	}
+	check("now", 0)
+	check(end, 0)
+	wantFields(t, v.tool(t, "restore_change", object{"book_id": v.book, "from": start, "entity": "item", "entity_id": item, "version": 0}, ""), object{"restored": 1})
+	v.call(t, v.peer, "patchItem", path, `{"title":"星原"}`, 200, "If-Match", `"3"`)
+	check(end, 4)
+	rev := v.tool(t, "compare_versions", object{"book_id": v.book, "from": end, "to": start, "via_ai_only": true}, "")
+	wantFields(t, rowsOf(t, rev, "change_sets", 1)[0], object{"id": created["change_set_id"], "via_ai": true})
+	t.Log("web deletion still attributed after cleanup and later restore, reverse comparison used the original AI group")
+}

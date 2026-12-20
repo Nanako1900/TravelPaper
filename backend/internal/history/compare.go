@@ -34,7 +34,7 @@ func Compare(v *changes.View, from, to string, viaAIOnly bool) (core.Data, error
 	if err != nil {
 		return nil, err
 	}
-	end := v
+	end := changes.Snapshot{View: v}
 	if to == "" {
 		to = "now"
 	}
@@ -43,9 +43,9 @@ func Compare(v *changes.View, from, to string, viaAIOnly bool) (core.Data, error
 		if lookupErr != nil {
 			return nil, lookupErr
 		}
-		end = target.View
+		end = target
 	}
-	before, after := document(start.View), document(end)
+	before, after := document(start.View), document(end.View)
 	diff := differences(v, before, after)
 	ledger, err := compareLedger(before, after, v.Book().Data.String("settle_currency"))
 	if err != nil {
@@ -82,7 +82,7 @@ func referencedGroups(v *changes.View, sections []core.Data) []core.Data {
 	return out
 }
 
-func group(v, end *changes.View, ledger accounts, diff []difference, aiOnly bool) (core.Data, []core.Data, error) {
+func group(v *changes.View, end changes.Snapshot, ledger accounts, diff []difference, aiOnly bool) (core.Data, []core.Data, error) {
 	totals := newSummary()
 	sections := []core.Data{}
 	var entries []core.Data
