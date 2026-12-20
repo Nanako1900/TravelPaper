@@ -24,7 +24,9 @@ interface Props {
  */
 export function LeaveSheet({ book, last, busy, onLeave, onClose }: Props) {
   const settlement = useSettlement(book.id)
-  const marks = myOpenMarks(settlement.data, book.me)
+  // When my leaving deletes the book there is nothing left to take back from (a deleted book is 404 too):
+  // the book itself is restored instead.
+  const marks = last ? [] : myOpenMarks(settlement.data, book.me)
   // Expenses kept on this phone to send later can no longer go in once I have left (every answer is 404).
   const unsent = useOutboxItems(book.id).items.length
   return (

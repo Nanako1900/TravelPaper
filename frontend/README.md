@@ -18,7 +18,7 @@ The dev server proxies `/api`, `/auth`, `/mcp`, `/oauth`, `/.well-known` to `htt
 Mock scenarios (to look at each page state in the browser), set in the devtools console and reload:
 
 ```js
-localStorage.setItem('tp:mock-scenario', 'logged-out') // or 'empty' | 'error' | 'slow' | 'default'
+localStorage.setItem('tp:mock-scenario', 'logged-out') // or 'empty' | 'error' | 'slow' | 'departures' | 'default'
 ```
 
 To see 今天 on the road or after the trip, pin the day of the trip (0 = the first day; the mock and the pages share the clock):

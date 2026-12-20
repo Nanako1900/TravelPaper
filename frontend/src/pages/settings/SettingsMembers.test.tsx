@@ -137,12 +137,27 @@ describe('这本书 — 同行人', () => {
   it('warns the last one with an account that leaving deletes the book, which they can restore', async () => {
     const xiaohe = member(SAMPLE.members.he)
     if (xiaohe) xiaohe.status = 'left'
+    const at = new Date().toISOString()
+    db.transfers.push({
+      id: 't-mine',
+      book_id: SAMPLE.bookId,
+      version: 1,
+      created_at: at,
+      updated_at: at,
+      updated_by_member_id: SAMPLE.members.me,
+      from_member_id: SAMPLE.members.me,
+      to_member_id: SAMPLE.members.he,
+      amount: { amount: 100, currency: 'CNY' },
+      status: 'sent',
+    })
     const { user, router } = renderApp(path)
     await user.click(
       await within(await screen.findByRole('region', { name: '同行人' })).findByRole('button', { name: '退出这本书' }),
     )
     const sheet = await screen.findByRole('dialog', { name: '退出这本书？' })
     expect(within(sheet).getByText(/你是书里最后一个登录过的人。退出后这本书会被删除/)).toBeInTheDocument()
+    // Nothing to take back from a deleted book: no promise of it.
+    expect(within(sheet).queryByText(/你标了已转/)).not.toBeInTheDocument()
     await user.click(within(sheet).getByRole('button', { name: '退出' }))
     await waitFor(() => expect(router.state.location.pathname).toBe('/'))
     expect(await screen.findByText('你已经退出，这本书已删除，7 天内可以恢复')).toBeInTheDocument()

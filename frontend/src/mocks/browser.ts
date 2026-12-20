@@ -4,6 +4,7 @@ import { http, HttpResponse, type RequestHandler } from 'msw'
 import { setupWorker } from 'msw/browser'
 import { defineNetwork, InterceptorSource } from 'msw/experimental'
 import { applyDevTripDay, TRIP_DAY_STORAGE_KEY } from './devClock'
+import { seedDepartures } from './fixtures/departures'
 import { handlers } from './handlers'
 import { SCENARIO_STORAGE_KEY, setScenario, type Scenario } from './scenario'
 
@@ -19,6 +20,7 @@ function applyStoredSettings(): void {
   const saved = (import.meta.env.VITE_MOCK_SCENARIO ??
     window.localStorage.getItem(SCENARIO_STORAGE_KEY)) as Scenario | null
   if (saved) setScenario(saved)
+  if (saved === 'departures') seedDepartures()
   applyDevTripDay(import.meta.env.VITE_MOCK_TRIP_DAY ?? window.localStorage.getItem(TRIP_DAY_STORAGE_KEY))
 }
 

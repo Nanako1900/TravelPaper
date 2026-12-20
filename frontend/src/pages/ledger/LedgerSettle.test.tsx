@@ -5,6 +5,7 @@ import type { Expense } from '@/api/types'
 import { routes } from '@/app/paths'
 import { db } from '@/mocks/db'
 import type { StoredTransfer } from '@/mocks/fixtures/sampleLedger'
+import { seedDepartures } from '@/mocks/fixtures/departures'
 import { SAMPLE_LEDGER } from '@/mocks/fixtures/sampleLedger'
 import { SAMPLE } from '@/mocks/fixtures/sampleTrip'
 import { server } from '@/mocks/server'
@@ -307,6 +308,18 @@ describe('怎么结清', () => {
     renderApp(path)
     expect(await screen.findByText(/有 1 笔换算不了，没算进余额。/)).toBeInTheDocument()
     expect(screen.queryByText('已结清')).not.toBeInTheDocument()
+  })
+
+  it("offers each right of the 'departures' mock scenario on its own row", async () => {
+    seedDepartures()
+    renderApp(path)
+    const section = await screen.findByRole('region', { name: '怎么结清' })
+    expect(await within(section).findByRole('button', { name: '替小禾撤回已转' })).toBeInTheDocument()
+    // 团团's 已转 to 小禾, and mine from before 小禾 left: anyone still here may confirm them.
+    expect(within(section).getAllByRole('button', { name: '替小禾确认收到' })).toHaveLength(2)
+    // Mine to take back: my 已转 to 小禾, and my one-step payment to 小禾.
+    expect(within(section).getAllByRole('button', { name: '撤回已转' })).toHaveLength(2)
+    expect(within(section).getByText('这笔是你标的，标完就算结清。标错了可以撤回。')).toBeInTheDocument()
   })
 
   it('keeps both versions when a 已转 was confirmed meanwhile', async () => {
