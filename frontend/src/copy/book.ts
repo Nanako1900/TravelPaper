@@ -56,6 +56,7 @@ export const book = {
     empty: '这本书还空着。让你的 AI 建好行程，或者自己加几项，这里就会排成一本书。',
     emptyAdd: '去行程里加',
     untitledMember: '同行人',
+    tableScroll: '表格较宽，左右滑动看全',
   },
   pages: {
     title: '自由页面',

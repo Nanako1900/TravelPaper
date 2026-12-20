@@ -49,6 +49,8 @@ export function useBookingRowActions(bookId: string) {
   const revert = useRevertChangeSet(bookId)
   const [conflict, setConflict] = useState<Conflict | null>(null)
   const [touched, setTouched] = useState<ReadonlySet<string>>(new Set())
+  /** Every row with a write on the way (not just the latest: tapping row B must not re-enable row A). */
+  const [pending, setPending] = useState<ReadonlyMap<string, BookingWriteKind>>(new Map())
 
   const undo = (changeSetId: string | null) =>
     changeSetId
@@ -63,23 +65,31 @@ export function useBookingRowActions(bookId: string) {
     const write = asWrite(w)
     setConflict(null)
     setTouched((s) => new Set(s).add(booking.id))
-    mutation.mutate(
-      { booking, write },
-      {
-        onSuccess: ({ booking: saved, changeSetId }) => {
+    setPending((m) => new Map(m).set(booking.id, write.kind))
+    // mutateAsync, not mutate: mutate's per-call callbacks only run for the latest call.
+    mutation
+      .mutateAsync({ booking, write })
+      .then(
+        ({ booking: saved, changeSetId }) => {
           toast.show({ message: opts.message ?? t[write.kind], onUndo: undo(changeSetId) })
           opts.onSettled?.()
           opts.onSuccess?.(saved)
         },
-        onError: (err) => {
+        (err: unknown) => {
           const current = isApiError(err) ? (err.details.current as Booking | undefined) : undefined
           if (isConflict(err) && current) {
             setConflict({ bookingId: booking.id, action: write.kind, write, theirs: current })
             opts.onSettled?.()
           } else toast.show({ message: errorText(err) })
         },
-      },
-    )
+      )
+      .finally(() =>
+        setPending((m) => {
+          const next = new Map(m)
+          next.delete(booking.id)
+          return next
+        }),
+      )
   }
 
   const useTheirs = () => {
@@ -98,7 +108,8 @@ export function useBookingRowActions(bookId: string) {
     useTheirs,
     useMine,
     touched,
-    pendingId: mutation.isPending ? mutation.variables?.booking.id : undefined,
+    /** Row id → the kind of write on the way for it. */
+    pending,
     /** Undo for writes made elsewhere on the page (e.g. adding a booking). */
     undo,
   }

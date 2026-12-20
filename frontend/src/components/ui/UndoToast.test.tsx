@@ -30,6 +30,10 @@ describe('UndoToast', () => {
     expect(screen.getByRole('status')).toHaveTextContent('已保存')
     await user.click(screen.getByRole('button', { name: '撤回' }))
     expect(onUndo).toHaveBeenCalledOnce()
+    // Until the result toast replaces it, it says the undo is on the way, with no second 撤回.
+    expect(screen.getByRole('status')).toHaveTextContent('正在撤回…')
+    expect(screen.queryByRole('button', { name: '撤回' })).not.toBeInTheDocument()
+    act(() => vi.advanceTimersByTime(20_000))
     expect(screen.getByRole('status')).toBeEmptyDOMElement()
   })
 

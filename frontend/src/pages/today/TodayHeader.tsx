@@ -38,7 +38,7 @@ function InviteBody({ bookId }: { bookId: string }) {
   const invite = useInvite(bookId, true)
   const [copied, setCopied] = useState(false)
   if (invite.isPending) return <Skeleton className="h-20" />
-  if (invite.isError) return <ErrorState error={invite.error} onRetry={() => void invite.refetch()} />
+  if (invite.isError) return <ErrorState error={invite.error} onRetry={() => invite.refetch()} />
   const url = invite.data.url
   if (!invite.data.enabled || !url) return <p className="m-0 text-body text-ink-2">{t.inviteSheet.closed}</p>
   return (

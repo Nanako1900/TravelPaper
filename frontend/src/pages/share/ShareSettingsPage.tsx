@@ -54,7 +54,7 @@ function LinkBox({ share, busy, onRotate }: { share: ShareSettings; busy: boolea
         {copied === 'ok' ? s.copied : copied === 'failed' ? s.copyFailed : ''}
       </p>
       <div className="flex flex-col gap-1 border-t border-divider pt-3">
-        <Button className="self-start" disabled={busy} onClick={onRotate}>
+        <Button className="self-start" busy={busy} onClick={onRotate}>
           {s.rotate}
         </Button>
         <p className="m-0 text-label text-ink-3">{s.rotateHint}</p>
@@ -170,7 +170,7 @@ export function ShareSettingsPage() {
       <p className="m-0 px-page text-secondary text-ink-2">{s.intro}</p>
       {error ? (
         <div className="px-page">
-          <ErrorState error={error} onRetry={() => void share.refetch()} />
+          <ErrorState error={error} onRetry={() => Promise.all([share.refetch(), overview.refetch()])} />
         </div>
       ) : !share.data || !overview.data ? (
         <LoadingRegion>

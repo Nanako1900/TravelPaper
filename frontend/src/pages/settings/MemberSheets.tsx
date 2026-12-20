@@ -31,7 +31,7 @@ export function RenameSheet({
       onClose={onClose}
       title={t.renameTitle}
       footer={
-        <Button type="submit" form={formId} variant="primary" block disabled={busy}>
+        <Button type="submit" form={formId} variant="primary" block busy={busy}>
           {copy.common.save}
         </Button>
       }
@@ -73,7 +73,7 @@ export function ConfirmSheet({
           <Button block onClick={onClose}>
             {copy.common.cancel}
           </Button>
-          <Button block variant="primary" disabled={busy} onClick={onConfirm}>
+          <Button block variant="primary" busy={busy} onClick={onConfirm}>
             {confirm}
           </Button>
         </div>

@@ -1,5 +1,9 @@
 /** Words inside shared UI components (src/components/ui). */
 export const ui = {
+  note: { more: '展开全文', less: '收起' },
+  /** The toast while an undo is on the way; the result toast replaces it. */
+  undoing: '正在撤回…',
+  retrying: '正在重试…',
   sheetClose: '关闭面板',
   dateStripLabel: '选择日期',
   diff: {

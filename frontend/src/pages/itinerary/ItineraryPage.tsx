@@ -26,7 +26,7 @@ export function ItineraryPage() {
   if (overview.isError) {
     return (
       <div className="px-page pt-8">
-        <ErrorState error={overview.error} onRetry={() => void overview.refetch()} />
+        <ErrorState error={overview.error} onRetry={() => overview.refetch()} />
       </div>
     )
   }

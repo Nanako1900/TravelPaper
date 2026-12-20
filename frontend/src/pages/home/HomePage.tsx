@@ -21,7 +21,7 @@ export function HomePage() {
   if (me.isError) {
     return (
       <div className="px-page pt-8">
-        <ErrorState error={me.error} onRetry={() => void me.refetch()} />
+        <ErrorState error={me.error} onRetry={() => me.refetch()} />
       </div>
     )
   }

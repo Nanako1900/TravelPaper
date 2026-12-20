@@ -27,7 +27,7 @@ export function AfterTrip({ book, members, today }: { book: Book; members: Membe
       </section>
       {failed && (
         <div className="px-page pt-5">
-          <ErrorState error={failed.error} onRetry={() => void failed.refetch()} />
+          <ErrorState error={failed.error} onRetry={() => failed.refetch()} />
         </div>
       )}
       {!failed && (!balances.data || !settlement.data) && (

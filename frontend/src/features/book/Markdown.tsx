@@ -1,6 +1,7 @@
 import { createElement, useMemo, type ReactNode } from 'react'
 import { cn } from '@/lib/cn'
-import { parseMarkdown, type Block, type Inline } from './markdownParse'
+import { parseMarkdown, stripLeadingTitle, type Block, type Inline } from './markdownParse'
+import { MarkdownTable } from './MarkdownTable'
 
 /**
  * Renders a page body or a journal entry. Every piece of user text becomes a
@@ -63,32 +64,7 @@ function BlockView({ block, headingLevel }: { block: Block; headingLevel: number
       )
     }
     case 'table':
-      return (
-        <div className="overflow-x-auto">
-          <table className="w-full border-collapse text-[14px] leading-6">
-            <thead>
-              <tr>
-                {block.head.map((c, i) => (
-                  <th key={i} scope="col" className="border-b border-line-strong px-2 py-1 text-left font-semibold">
-                    {inlines(c)}
-                  </th>
-                ))}
-              </tr>
-            </thead>
-            <tbody>
-              {block.rows.map((row, r) => (
-                <tr key={r}>
-                  {row.map((c, i) => (
-                    <td key={i} className="border-b border-divider px-2 py-1 align-top">
-                      {inlines(c)}
-                    </td>
-                  ))}
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      )
+      return <MarkdownTable head={block.head} rows={block.rows} render={inlines} />
   }
 }
 
@@ -97,10 +73,12 @@ interface MarkdownProps {
   /** The HTML level a `#` heading becomes (default 3: inside a page that has an h2 title). */
   headingLevel?: number
   className?: string
+  /** The page's title: a first heading that only repeats it is not shown again. */
+  title?: string
 }
 
-export function Markdown({ source, headingLevel = 3, className }: MarkdownProps) {
-  const blocks = useMemo(() => parseMarkdown(source), [source])
+export function Markdown({ source, headingLevel = 3, className, title }: MarkdownProps) {
+  const blocks = useMemo(() => parseMarkdown(title ? stripLeadingTitle(source, title) : source), [source, title])
   return (
     <div className={cn('flex flex-col gap-3 break-words', className)}>
       {blocks.map((b, i) => (

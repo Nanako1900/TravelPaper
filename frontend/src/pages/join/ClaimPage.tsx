@@ -28,13 +28,13 @@ export function ClaimPage() {
   if (me.isError) {
     return (
       <div className="px-page pt-16">
-        <ErrorState error={me.error} onRetry={() => void me.refetch()} />
+        <ErrorState error={me.error} onRetry={() => me.refetch()} />
       </div>
     )
   }
   if (!me.data) return <Navigate to={routes.join(token)} replace />
   if (cover.isPending) return <CoverSkeleton />
-  if (cover.isError) return <InviteLoadError error={cover.error} onRetry={() => void cover.refetch()} />
+  if (cover.isError) return <InviteLoadError error={cover.error} onRetry={() => cover.refetch()} />
 
   const data = cover.data
   if (data.my_book_id) return <Navigate to={routes.today(data.my_book_id)} replace />

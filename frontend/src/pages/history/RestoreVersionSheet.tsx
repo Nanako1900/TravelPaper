@@ -33,7 +33,7 @@ export function RestoreVersionSheet({ name, busy, onRestore, onClose }: Props) {
       onClose={onClose}
       title={t.title(name)}
       footer={
-        <Button type="submit" form={formId} variant="primary" block disabled={busy || none}>
+        <Button type="submit" form={formId} variant="primary" block disabled={none} busy={busy}>
           {t.submit}
         </Button>
       }

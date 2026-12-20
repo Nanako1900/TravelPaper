@@ -48,7 +48,7 @@ export function BookList({ me }: { me: Me }) {
             </div>
           </LoadingRegion>
         )}
-        {books.isError && <ErrorState error={books.error} onRetry={() => void books.refetch()} />}
+        {books.isError && <ErrorState error={books.error} onRetry={() => books.refetch()} />}
         {books.data && live.length === 0 && <EmptyState message={t.empty} />}
         {live.length > 0 && (
           <ul className="m-0 flex list-none flex-col gap-gap p-0">

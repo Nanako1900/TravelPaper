@@ -99,17 +99,30 @@ export function ItemEditor(props: ItemEditorProps) {
           dayItems={dayItems}
           dates={dates}
           busy={actions.busy}
+          moving={actions.moving}
           onMove={(target) => actions.moveTo(item, target)}
           onMoveToDay={(d) => void actions.moveToDay(item, d)}
         />
       )}
       {!readOnly && (
         <div className="sticky bottom-0 flex gap-2 border-t border-divider bg-surface py-3">
-          <Button type="submit" form={formId} variant="primary" className="flex-1" disabled={actions.busy}>
+          <Button
+            type="submit"
+            form={formId}
+            variant="primary"
+            className="flex-1"
+            disabled={actions.busy}
+            busy={actions.saving}
+          >
             {item ? t.save : t.add}
           </Button>
           {item && (
-            <Button className="text-removed" disabled={actions.busy} onClick={() => actions.remove(item)}>
+            <Button
+              className="text-removed"
+              disabled={actions.busy}
+              busy={actions.removing}
+              onClick={() => actions.remove(item)}
+            >
               {t.delete}
             </Button>
           )}

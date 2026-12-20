@@ -87,7 +87,9 @@ export function useLegActions(bookId: string, onDone: () => void) {
     clearConflict: () => setConflict(null),
     useTheirs,
     useMine,
-    busy: upsert.isPending || del.isPending,
+    busy: upsert.isPending || del.isPending || revert.isPending,
+    saving: upsert.isPending,
+    removing: del.isPending,
   }
 }
 

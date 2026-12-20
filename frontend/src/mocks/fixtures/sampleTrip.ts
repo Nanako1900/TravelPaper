@@ -103,7 +103,22 @@ const ITEM_SEEDS: ItemSeed[] = [
   },
   { n: 6, day: 1, time: range('12:00', '13:00'), title: '市场午饭', type: 'food', place: '雾川早市' },
   { n: 7, day: 1, time: exact('14:30'), title: '竹林步道', type: 'sight', note: '穿好走的鞋', place: '竹林步道入口' },
-  { n: 8, day: 1, time: exact('18:00'), title: '泡温泉', type: 'other', place: '雾川汤屋' },
+  {
+    n: 8,
+    day: 1,
+    time: exact('18:00'),
+    title: '泡温泉',
+    type: 'other',
+    place: '雾川汤屋',
+    note: [
+      '汤屋 17:00 以后人少，先去前台换手环。',
+      '毛巾要另外买，一条 300 円，带自己的也可以。',
+      '露天池在二楼，男女每天交换，今天女汤是露天的那边。',
+      '泡完别马上出门，休息室有免费的麦茶，坐十分钟再走。',
+      '回旅舍的末班巴士 21:10，错过就叫车，大约 15 分钟。',
+    ].join('\n\n'),
+  },
+  { n: 21, day: 1, time: period('中午'), title: '雾川拉面', type: 'food', place: '早市拉面摊' },
   { n: 9, day: 2, time: exact('10:00'), title: '退房，寄存行李', type: 'stay' },
   { n: 10, day: 2, time: exact('11:12'), title: '雾川 → 星原 特急', type: 'transport', booking: true },
   {

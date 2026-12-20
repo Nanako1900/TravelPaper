@@ -24,8 +24,9 @@ describe('TodayPage (before departure)', () => {
     expect(
       await screen.findByRole('heading', { level: 1, name: `还有 ${DAYS_UNTIL_START} 天出发` }),
     ).toBeInTheDocument()
-    expect(screen.getByText('雾川')).toBeInTheDocument()
-    expect(screen.getByText('2 晚 · 河畔旅舍')).toBeInTheDocument()
+    const wuchuan = screen.getByText('雾川').closest('li')
+    expect(wuchuan).toHaveTextContent('2 晚')
+    expect(wuchuan).toHaveTextContent('河畔旅舍') // the stay on a line of its own, so a long name wraps there
     expect(screen.getByRole('heading', { name: '待整理 2 张' })).toBeInTheDocument()
     expect(screen.getByText('改了 6 处，其中 5 处经 AI')).toBeInTheDocument()
     expect(screen.getByRole('navigation', { name: '主导航' })).toBeInTheDocument()

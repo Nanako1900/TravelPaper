@@ -32,7 +32,7 @@ function DisconnectSheet({
       title={d.title(conn.client_name)}
       footer={
         <div className="flex flex-col gap-2">
-          <Button variant="primary" block disabled={busy} onClick={onConfirm}>
+          <Button variant="primary" block busy={busy} onClick={onConfirm}>
             {d.confirm}
           </Button>
           <Button block onClick={onClose}>

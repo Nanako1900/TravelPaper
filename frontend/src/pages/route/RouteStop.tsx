@@ -1,5 +1,5 @@
 import type { Book, Booking, Item, Member, Transport } from '@/api/types'
-import { Card } from '@/components/ui'
+import { Card, NoteText } from '@/components/ui'
 import { copy } from '@/copy'
 import { navigateUrl } from '@/lib/maps'
 import { formatClock, formatItemTime, formatMonthDay } from '@/lib/time'
@@ -10,7 +10,8 @@ const t = copy.route
 interface Props {
   book: Book
   item: Item
-  booking: Booking | undefined
+  /** null while the bookings load. */
+  booking: Booking | undefined | null
   members: Member[]
   readOnly: boolean
 }
@@ -49,7 +50,7 @@ export function RouteStop({ book, item, booking, members, readOnly }: Props) {
           {time && <span className="tabular text-secondary text-ink-3">{time}</span>}
           <h3 className="m-0 text-body font-semibold">{item.title}</h3>
           {item.place && <span className="text-secondary text-ink-2">{item.place.name}</span>}
-          {item.note && <span className="text-secondary text-ink-3">{item.note}</span>}
+          {item.note && <NoteText text={item.note} className="text-secondary text-ink-3" />}
         </div>
         {item.place && nav && (
           <a

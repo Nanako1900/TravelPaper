@@ -52,7 +52,7 @@ export function PublicBookPage() {
           </div>
         ) : (
           <div className="px-page pt-10">
-            <ErrorState error={q.error} onRetry={() => void q.refetch()} />
+            <ErrorState error={q.error} onRetry={() => q.refetch()} />
           </div>
         )}
       </main>
