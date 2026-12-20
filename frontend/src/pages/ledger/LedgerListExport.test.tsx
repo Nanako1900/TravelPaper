@@ -91,9 +91,9 @@ describe('明细 — 导出 CSV', () => {
     const csv = await file.text()
     // (Blob.text() decodes UTF-8 and drops the BOM the file starts with.)
     expect(csv.split('\r\n')[0]).toBe(
-      'date,description,category,amount,currency,paid_by,split,shared_with,effective,settle_currency,tax_refund',
+      'id,date,description,category,amount,currency,charged_amount,charged_currency,effective_amount,settle_currency,split_mode,tax_refund_status,paid_by,shared_with',
     )
-    expect(csv).toContain(',市场午饭,food,3300,JPY,阿树,equal,')
+    expect(csv).toContain(',市场午饭,food,3300,JPY,,,160.05,CNY,equal,,阿树,阿树 小禾 团团')
     expect(csv).not.toContain('小禾自己的耳机')
   })
 

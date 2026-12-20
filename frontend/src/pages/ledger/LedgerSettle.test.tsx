@@ -305,6 +305,58 @@ describe('汇率', () => {
   })
 })
 
+describe('汇率 — two people agree a new one at once', () => {
+  it('treats the backend 400 (If-Match now required) as a conflict and shows the rate that won', async () => {
+    const { user } = renderApp(path)
+    await user.click(await screen.findByRole('button', { name: '加 USD 的汇率' }))
+    const sheet = await screen.findByRole('dialog', { name: 'USD 的汇率' })
+    const at = new Date().toISOString()
+    db.rates.push({
+      id: 'rate-usd',
+      book_id: SAMPLE.bookId,
+      version: 1,
+      created_at: at,
+      updated_at: at,
+      updated_by_member_id: he,
+      currency: 'USD',
+      rate: '7.1',
+    })
+    await user.type(within(sheet).getByLabelText('1 USD 折合多少 CNY'), '7.2')
+    await user.click(within(sheet).getByRole('button', { name: '保存' }))
+    const alert = await within(sheet).findByRole('alert')
+    expect(alert).toHaveTextContent('小禾刚改过这条')
+    expect(alert).toHaveTextContent('1 USD = 7.1 CNY')
+    await user.click(within(alert).getByRole('button', { name: '还是用我的' }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+    expect(db.rates.find((r) => r.currency === 'USD')).toMatchObject({ rate: '7.2', version: 2 })
+  })
+
+  it('treats a 409 with the current rate (what the PM asked the backend for) the same way', async () => {
+    server.use(
+      http.put('*/api/v1/books/:bookId/rates/:currency', () =>
+        HttpResponse.json(
+          {
+            error: {
+              code: 'version_conflict',
+              message: 'version conflict',
+              details: {
+                current: { currency: 'USD', rate: '7.1', version: 1, updated_by_member_id: he, updated_at: '' },
+              },
+            },
+          },
+          { status: 409 },
+        ),
+      ),
+    )
+    const { user } = renderApp(path)
+    await user.click(await screen.findByRole('button', { name: '加 USD 的汇率' }))
+    const sheet = await screen.findByRole('dialog', { name: 'USD 的汇率' })
+    await user.type(within(sheet).getByLabelText('1 USD 折合多少 CNY'), '7.2')
+    await user.click(within(sheet).getByRole('button', { name: '保存' }))
+    expect(await within(sheet).findByRole('alert')).toHaveTextContent('1 USD = 7.1 CNY')
+  })
+})
+
 describe('预算和实际', () => {
   it('keeps estimates as ranges and links each actual to the expenses behind it', async () => {
     const { user, router } = renderApp(path)

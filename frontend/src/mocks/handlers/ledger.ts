@@ -320,10 +320,12 @@ const rateHandlers = [
       return apiError('invalid_request', { fields: ['currency'] })
     if (!RATE.test(rate) || !isPositiveDecimal(rate)) return apiError('invalid_request', { fields: ['rate'] })
     const old = db.rates.find((x) => x.book_id === r.book.id && x.currency === currency)
+    // Like the backend today: an existing rate needs If-Match (400 without, also when two agree it at
+    // once; PM asked for 409 there, not done yet); If-Match on a rate that does not exist is a 404.
     if (old) {
       const conflict = guardVersion(request, old, true)
       if (conflict) return conflict
-    }
+    } else if (request.headers.get('If-Match')) return apiError('not_found')
     const now = new Date().toISOString()
     const next: StoredRate = old
       ? bumped(old, { rate }, r.book.me)

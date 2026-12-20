@@ -3,46 +3,65 @@ import { minorToDecimalString } from '@/lib/money'
 import { bookExpenses, canSee, viewExpense } from './ledger'
 
 /**
- * GET /books/{id}/expenses.csv as the mock serves it (api.md 账本). One row per
- * expense the viewer may see, oldest first; someone else's personal expenses
- * are left out like everywhere else. Column names are stable English keys (a
- * file format, not UI text); amounts are decimals in their currency; names
- * are the members' own names in this book. UTF-8 with a BOM so spreadsheet
- * apps read the Chinese correctly.
+ * GET /books/{id}/expenses.csv in the format the PM asked for (2026-12-20):
+ * the backend's 12 columns, then who paid and who shares it; amounts as
+ * decimals in their currency; UTF-8 with a BOM so spreadsheet apps read the
+ * Chinese correctly. The backend still serves 12 columns, no BOM and amounts
+ * in minor units — the page only links to the file, so it works with both.
+ * Shared expenses plus the viewer's own personal ones, oldest first. A
+ * description that a spreadsheet would read as a formula gets a `'` prefix,
+ * like the backend's.
  */
 export const CSV_COLUMNS = [
+  'id',
   'date',
   'description',
   'category',
   'amount',
   'currency',
-  'paid_by',
-  'split',
-  'shared_with',
-  'effective',
+  'charged_amount',
+  'charged_currency',
+  'effective_amount',
   'settle_currency',
-  'tax_refund',
+  'split_mode',
+  'tax_refund_status',
+  'paid_by',
+  'shared_with',
 ] as const
 
-function cell(value: string): string {
+function quoted(value: string): string {
   return /[",\r\n]/.test(value) ? `"${value.replace(/"/g, '""')}"` : value
 }
 
-function row(e: Expense, book: Book, nameOf: (id: string) => string): string[] {
+/** Text a person wrote stays text when opened in a spreadsheet. */
+function text(value: string): string {
+  const first = value.trimStart()[0]
+  return first && '=+-@＝＋－＠'.includes(first) ? `'${value}` : value
+}
+
+const decimal = (m: { amount: number; currency: string } | null | undefined) =>
+  m ? minorToDecimalString(m.amount, m.currency) : ''
+
+function row(e: Expense, book: Book, members: Member[], nameOf: (id: string) => string): string[] {
   const v = viewExpense(e, book)
-  const shared = e.split.parts.map((p) => nameOf(p.member_id))
+  const everyone = members.filter((m) => m.status === 'active').map((m) => m.id)
+  const sharers =
+    e.split.mode === 'equal' && e.split.parts.length === 0 ? everyone : e.split.parts.map((p) => p.member_id)
   return [
+    e.id,
     e.date,
-    e.description ?? '',
+    text(e.description ?? ''),
     e.category,
-    minorToDecimalString(e.amount.amount, e.amount.currency),
+    decimal(e.amount),
     e.amount.currency,
-    e.payers.map((p) => nameOf(p.member_id)).join(' '),
-    e.split.mode,
-    shared.join(' '),
-    v.effective ? minorToDecimalString(v.effective.amount, v.effective.currency) : '',
+    decimal(e.charged),
+    e.charged?.currency ?? '',
+    decimal(v.effective),
     book.settle_currency,
+    e.split.mode,
     e.tax_refund?.status ?? '',
+    e.payers.map((p) => text(nameOf(p.member_id))).join(' '),
+    sharers.map((id) => text(nameOf(id))).join(' '),
   ]
 }
 
@@ -51,6 +70,6 @@ export function expensesCsv(book: Book, members: Member[]): string {
   const rows = bookExpenses(book.id)
     .filter((e) => canSee(e, book.me))
     .sort((a, b) => a.date.localeCompare(b.date) || a.created_at.localeCompare(b.created_at))
-    .map((e) => row(e, book, nameOf).map(cell).join(','))
+    .map((e) => row(e, book, members, nameOf).map(quoted).join(','))
   return `\uFEFF${[CSV_COLUMNS.join(','), ...rows].join('\r\n')}\r\n`
 }
