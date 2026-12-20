@@ -50,7 +50,7 @@ export function TodayPage() {
       {phase === 'before' && (
         <>
           <Countdown book={book} days={days} people={people} />
-          <AttentionCard book={book} members={members} />
+          <AttentionCard book={book} members={members} withoutInbox />
           <InboxCard bookId={book.id} count={counts.inbox} />
           <CompareCard book={book} />
           <MyBookings book={book} members={members} total={counts.bookings_total} />
@@ -66,7 +66,7 @@ export function TodayPage() {
             top={
               <>
                 <TaxRefundPin book={book} members={members} today={today} />
-                <AttentionCard book={book} members={members} />
+                <AttentionCard book={book} members={members} withoutInbox />
                 <InboxCard bookId={book.id} count={counts.inbox} />
               </>
             }

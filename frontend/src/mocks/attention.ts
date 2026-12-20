@@ -61,14 +61,36 @@ function forBook(book: Book): Attention[] {
       actor_member_id: removal.requested_by_member_id,
     })
   }
+  // One per file of mine waiting in 待整理, in a book that is not archived (no subject, no date).
+  if (!book.archived)
+    for (const a of db.attachments) {
+      if (a.book_id !== book.id || a.role !== 'inbox' || a.uploaded_by_member_id !== me) continue
+      out.push({
+        kind: 'inbox_pending',
+        target: target('attachment', a.id),
+        subject: null,
+        date: null,
+        actor_member_id: null,
+      })
+    }
   return out
+}
+
+/** Like the backend: nearest date first, undated last; then by target id. */
+function byDate(a: Attention, b: Attention): number {
+  if (a.date !== b.date) return a.date === null ? 1 : b.date === null ? -1 : a.date.localeCompare(b.date)
+  return a.target.id.localeCompare(b.target.id)
 }
 
 /**
  * GET /me/attention, computed from the mock db: my bookings that are due
- * soon, transfers waiting for me to confirm, my AI's held changes, and
- * two-person requests waiting for my yes (not my own, not about me).
+ * soon, transfers waiting for me to confirm, my AI's held changes,
+ * two-person requests waiting for my yes (not my own, not about me), and
+ * each file of mine waiting in 待整理.
  */
 export function attentionFor(): Attention[] {
-  return db.books.filter((b) => !b.deleted_at).flatMap(forBook)
+  return db.books
+    .filter((b) => !b.deleted_at)
+    .flatMap(forBook)
+    .sort(byDate)
 }

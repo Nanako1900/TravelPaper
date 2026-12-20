@@ -17,6 +17,7 @@ export const attention = {
   final_set: (who: string) => `${who}定了稿`,
   deletion_needed: (who: string) => `${who}想删除这本书，等你同意`,
   removal_needed: (who: string, name: string) => `${who}想把${name}移出这本书，等你同意`,
+  inbox_pending: (n: number) => `有 ${n} 个文件待整理`,
   someone: '有人',
   untitled: '一项内容',
 }

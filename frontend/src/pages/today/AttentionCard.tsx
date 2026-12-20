@@ -4,17 +4,30 @@ import type { Book, Member } from '@/api/types'
 import { SectionHeading } from '@/components/ui'
 import { copy } from '@/copy'
 import { nameOf } from '@/features/ledger/people'
-import { attentionPath, attentionText } from '@/lib/attention'
+import { attentionPath, attentionText, mergeAttention } from '@/lib/attention'
 
 const t = copy.today.attention
 
 /**
- * 和你有关 (product design §4.4): this book's reminders from GET /me/attention,
- * worded by lib/attention, each leading to its page. Nothing when there are none.
+ * 和你有关 (product design §4.4): this book's reminders only, from GET
+ * /me/attention (every page of it), worded by lib/attention, each leading to
+ * its page; the files waiting in 待整理 as one line. Nothing when there are none.
  */
-export function AttentionCard({ book, members }: { book: Book; members: Member[] }) {
+export function AttentionCard({
+  book,
+  members,
+  withoutInbox = false,
+}: {
+  book: Book
+  members: Member[]
+  /** The page shows 待整理 in its own card already. */
+  withoutInbox?: boolean
+}) {
   const attention = useAttention()
-  const items = (attention.data?.items ?? []).filter((a) => a.target.book_id === book.id)
+  const mine = (attention.data?.items ?? []).filter(
+    (a) => a.target.book_id === book.id && !(withoutInbox && a.kind === 'inbox_pending'),
+  )
+  const items = mergeAttention(mine)
   if (attention.isError) {
     return (
       <p role="status" className="mx-page mt-5 mb-0 text-secondary text-ink-3">

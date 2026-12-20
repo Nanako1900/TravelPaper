@@ -498,9 +498,11 @@ export type AttentionKind =
   | 'restored'
   | 'final_set'
   | 'approval_needed'
+  /** One per file of mine waiting in 待整理; target type `attachment`, no subject. */
+  | 'inbox_pending'
 
 export type AttentionTargetType =
-  'booking' | 'item' | 'transfer' | 'expense' | 'change_set' | 'snapshot' | 'book' | 'member'
+  'booking' | 'item' | 'transfer' | 'expense' | 'change_set' | 'snapshot' | 'book' | 'member' | 'attachment'
 
 /**
  * computed. No ready-made sentence: the page phrases it from `kind`

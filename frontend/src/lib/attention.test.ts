@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { Attention } from '@/api/types'
-import { attentionPath, attentionText } from './attention'
+import { attentionPath, attentionText, mergeAttention } from './attention'
 
 const base: Attention = {
   kind: 'booking_due',
@@ -49,5 +49,25 @@ describe('attentionPath', () => {
     expect(attentionPath({ ...base, target: { book_id: 'b1', type: 'change_set', id: 'c' } })).toBe('/b/b1/activity')
     expect(attentionPath({ ...base, target: { book_id: 'b1', type: 'transfer', id: 't' } })).toBe('/b/b1/ledger')
     expect(attentionPath({ ...base, target: { book_id: 'b1', type: 'member', id: 'm' } })).toBe('/b/b1/settings')
+  })
+})
+
+describe('mergeAttention', () => {
+  it('folds the files waiting in 待整理 into one line per book, where the first one was', () => {
+    const file = (book: string, id: string): Attention => ({
+      kind: 'inbox_pending',
+      target: { book_id: book, type: 'attachment', id },
+      subject: null,
+      date: null,
+      actor_member_id: null,
+    })
+    const lines = mergeAttention([base, file('b1', 'a1'), file('b2', 'a9'), file('b1', 'a2'), file('b1', 'a3')])
+    expect(lines.map((l) => [l.kind, l.target.book_id, l.count])).toEqual([
+      ['booking_due', 'b1', undefined],
+      ['inbox_pending', 'b1', 3],
+      ['inbox_pending', 'b2', 1],
+    ])
+    expect(attentionText(lines[1] as Attention, names)).toBe('有 3 个文件待整理')
+    expect(attentionPath(lines[1] as Attention)).toBe('/b/b1/inbox')
   })
 })
