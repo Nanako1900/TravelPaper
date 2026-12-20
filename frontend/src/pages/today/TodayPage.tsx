@@ -1,4 +1,3 @@
-import { lazy, Suspense } from 'react'
 import { useAttention } from '@/api/attention'
 import { useBook, useNamedMembers } from '@/api/books'
 import { ErrorState } from '@/components/ui'
@@ -14,11 +13,8 @@ import { InboxCard } from './InboxCard'
 import { MyBookings } from './MyBookings'
 import { OnTheRoad } from './OnTheRoad'
 import { TaxRefundPin } from './TaxRefundPin'
-import { TodayHeader } from './TodayHeader'
-import { CoverPlaceholder, TodaySkeleton } from './TodaySkeleton'
-
-// The cover and its upload sheet load after the page itself (they pull in the attachment code).
-const BookCover = lazy(() => import('@/features/photos').then((m) => ({ default: m.BookCover })))
+import { TodayFrame } from './TodayFrame'
+import { TodaySkeleton } from './TodaySkeleton'
 
 /**
  * /b/:bookId 今天. What it shows follows the three phases of a trip (product
@@ -33,7 +29,7 @@ export function TodayPage() {
   // 和你有关 sits near the top: wait for it with the page (BookLayout asks for it as early as the overview).
   const attention = useAttention()
 
-  if (overview.isPending || firstLoad(attention)) return <TodaySkeleton />
+  if (overview.isPending || firstLoad(attention)) return <TodaySkeleton book={overview.data?.book} />
   if (overview.isError) {
     return (
       <div className="px-page pt-8">
@@ -47,11 +43,7 @@ export function TodayPage() {
   const { today, phase } = bookToday(book)
 
   return (
-    <>
-      <TodayHeader book={book} members={members} />
-      <Suspense fallback={<CoverPlaceholder book={book} />}>
-        <BookCover book={book} className="px-page pt-3" />
-      </Suspense>
+    <TodayFrame book={book} members={members}>
       {phase === 'before' && (
         <>
           <Countdown book={book} days={days} people={people} />
@@ -84,6 +76,6 @@ export function TodayPage() {
           <AttentionCard book={book} members={members} />
         </>
       )}
-    </>
+    </TodayFrame>
   )
 }

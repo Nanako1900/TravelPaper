@@ -4,6 +4,7 @@ import { http, HttpResponse, type RequestHandler } from 'msw'
 import { setupWorker } from 'msw/browser'
 import { defineNetwork, InterceptorSource } from 'msw/experimental'
 import { applyDevTripDay, TRIP_DAY_STORAGE_KEY } from './devClock'
+import { applyDevCover, COVER_STORAGE_KEY } from './devCover'
 import { seedDepartures } from './fixtures/departures'
 import { handlers } from './handlers'
 import { SCENARIO_STORAGE_KEY, setScenario, type Scenario } from './scenario'
@@ -15,13 +16,14 @@ import { SCENARIO_STORAGE_KEY, setScenario, type Scenario } from './scenario'
  * `fetch` in the page instead so dev still works without a backend.
  */
 function applyStoredSettings(): void {
-  // The home-screen app has its own storage and no console: VITE_MOCK_SCENARIO / VITE_MOCK_TRIP_DAY
+  // The home-screen app has its own storage and no console: VITE_MOCK_SCENARIO / VITE_MOCK_TRIP_DAY / VITE_MOCK_COVER
   // on the dev server (e.g. `VITE_MOCK_SCENARIO=slow npm run dev`) win over what is stored.
   const saved = (import.meta.env.VITE_MOCK_SCENARIO ??
     window.localStorage.getItem(SCENARIO_STORAGE_KEY)) as Scenario | null
   if (saved) setScenario(saved)
   if (saved === 'departures') seedDepartures()
   applyDevTripDay(import.meta.env.VITE_MOCK_TRIP_DAY ?? window.localStorage.getItem(TRIP_DAY_STORAGE_KEY))
+  applyDevCover(import.meta.env.VITE_MOCK_COVER ?? window.localStorage.getItem(COVER_STORAGE_KEY))
 }
 
 async function inPage(list: RequestHandler[]): Promise<void> {

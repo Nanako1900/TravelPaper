@@ -7,6 +7,8 @@ interface ImportMetaEnv {
   readonly VITE_MOCK_SCENARIO?: string
   /** Dev only: pin the day of the trip, over the stored one, e.g. `1 16:00`. */
   readonly VITE_MOCK_TRIP_DAY?: string
+  /** Dev only: give the sample book a drawn cover (`bright`, `dark`, `busy`), over the stored one. */
+  readonly VITE_MOCK_COVER?: string
 }
 
 /**
