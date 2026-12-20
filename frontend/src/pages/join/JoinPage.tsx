@@ -2,9 +2,10 @@ import { useInviteCover } from '@/api/invites'
 import type { InviteCover } from '@/api/types'
 import { loginUrl, useMe } from '@/api/me'
 import { routes } from '@/app/paths'
-import { buttonClass, ButtonLink, ErrorState, LoadingRegion, Skeleton } from '@/components/ui'
+import { BackLink, buttonClass, ButtonLink, ErrorState, LoadingRegion, Skeleton } from '@/components/ui'
 import { copy } from '@/copy'
 import { DevLoginForm } from '@/features/auth/DevLoginForm'
+import { cn } from '@/lib/cn'
 import { InviteCoverCard } from './InviteCoverCard'
 import { CoverSkeleton, InviteLoadError } from './InviteStates'
 import { useInviteToken } from './useInviteToken'
@@ -15,13 +16,18 @@ const t = copy.join
 export function JoinPage() {
   const token = useInviteToken()
   const cover = useInviteCover(token)
+  const me = useMe()
 
   if (cover.isPending) return <CoverSkeleton />
   if (cover.isError) return <InviteLoadError error={cover.error} onRetry={() => cover.refetch()} />
 
   return (
-    <main className="flex flex-1 flex-col justify-between gap-10 px-page pb-10 pt-16">
-      <InviteCoverCard cover={cover.data} />
+    <main className={cn('flex flex-1 flex-col justify-between gap-10 px-page pb-10', me.data ? 'pt-4' : 'pt-16')}>
+      <div className="flex flex-col gap-8">
+        {/* Signed in, 我的旅书 is one level up; a visitor who is not has nowhere else here. */}
+        {me.data && <BackLink to={routes.home()}>{t.backHome}</BackLink>}
+        <InviteCoverCard cover={cover.data} />
+      </div>
       <JoinAction token={token} cover={cover.data} />
     </main>
   )

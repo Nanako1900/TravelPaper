@@ -33,7 +33,7 @@ describe('ShareSettingsPage', () => {
     }
     expect(screen.getByRole('switch', { name: '住处的名字和地址' })).toHaveAttribute('aria-checked', 'false')
     await user.click(screen.getByRole('button', { name: '复制链接' }))
-    expect(await screen.findByText('已复制')).toBeInTheDocument()
+    expect(await screen.findByText('链接已复制。')).toBeInTheDocument()
     expect(await navigator.clipboard.readText()).toContain(`/s/${SAMPLE_BOOK.shareToken}`)
   })
 
