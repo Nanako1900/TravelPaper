@@ -13,9 +13,12 @@ import { SCENARIO_STORAGE_KEY, setScenario, type Scenario } from './scenario'
  * `fetch` in the page instead so dev still works without a backend.
  */
 export async function startMockWorker(): Promise<void> {
-  const saved = window.localStorage.getItem(SCENARIO_STORAGE_KEY) as Scenario | null
+  // The home-screen app has its own storage and no console: VITE_MOCK_SCENARIO / VITE_MOCK_TRIP_DAY
+  // on the dev server (e.g. `VITE_MOCK_SCENARIO=slow npm run dev`) win over what is stored.
+  const saved = (import.meta.env.VITE_MOCK_SCENARIO ??
+    window.localStorage.getItem(SCENARIO_STORAGE_KEY)) as Scenario | null
   if (saved) setScenario(saved)
-  applyDevTripDay(window.localStorage.getItem(TRIP_DAY_STORAGE_KEY))
+  applyDevTripDay(import.meta.env.VITE_MOCK_TRIP_DAY ?? window.localStorage.getItem(TRIP_DAY_STORAGE_KEY))
   try {
     await setupWorker(...handlers).start({ onUnhandledFrame: 'bypass', quiet: true })
   } catch {
