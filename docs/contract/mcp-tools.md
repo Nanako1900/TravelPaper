@@ -62,7 +62,7 @@
 - `missing_time`、`missing_address`、`missing_item_photo`、`missing_booking` 带 `item_id`。缺地点或地址为空都报缺地址，重点项按 `highlight` 判断，住宿也检查配图。自动选中的配图也算。明确要求过预订或有抢票规则却没有有效关联时，报缺预订。传 `needs_booking: false` 清除显式要求。旧数据只记录了关联时不推断过去的意图。
 - `title_has_city` 和 `title_has_status` 带 `item_id`。前者查用空白或标点隔开的当日城市标签，后者查首选、备选、待定、已订等状态标记。未定的占位标题可含城市。
 - `undecided_item` 带 `item_id` 和 `decide_by`（可为 null），候选不足两个另报 `too_few_candidates`。未定时只检查占位的时间、顺序、路段、状态字样与候选。候选缺估价、链接、地址或图片，分别报 `missing_candidate_estimate`、`missing_candidate_link`、`missing_candidate_address`、`missing_candidate_photo`，带 `item_id` 和 `candidate_id`。定下后按选定的内容检查。
-- `missing_leg` 带 `from_item_id` 和 `to_item_id`，可直接拿来补路段。`null` 对应当晚住处。
+- `missing_leg` 带 `from_item_id` 和 `to_item_id`，可直接拿来补路段。`null` 对应路段日期的当晚住处。换酒店或退房后若从别处出发，须在 `note` 写明实际出发地，用地图工具核实并传入这段的 `maps_url`。自动导航只看当晚，退房日没有当晚住处时不会自动生成链接。
 - `time_order_conflict` 带 `previous_item_id` 和 `item_id`，后一项早于排在它前面、参考时刻最晚的那一项。跳过未知时段和无时间项，同刻不报冲突。
 
 日程响应的 `needs_booking` 表示当前是否关联了预订。动态与版本对比用 `booking_requested` 表示显式预订要求，值为 `true` 或 `null`。恢复行程或单独恢复这个字段会还原当时的要求。实际预订及关联随预订项恢复。

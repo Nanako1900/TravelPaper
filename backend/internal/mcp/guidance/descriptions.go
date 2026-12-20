@@ -190,8 +190,8 @@ var descriptions = map[string]description{
 		"A nested place object fails here. Clear a stale manual maps_url with null when changing the destination.",
 	},
 	"set_leg": {
-		"Connect every adjacent pair in saved order, including undecided slots. Also link the stay to the first stop and the last stop back, using null at the stay end.",
-		"Pass date, from_item_id, to_item_id, mode and optional line. Check maps or transit tools for minutes, cost in integer minor units and cost_per_person. Flag estimates in note.",
+		"Connect every adjacent pair in saved order, including undecided slots. Also link the stay to the first stop and the last stop back, using null at the stay end (that night's stay).",
+		"Pass date, from_item_id, to_item_id, mode and optional line. Check maps or transit tools for minutes, cost in integer minor units and cost_per_person. Flag estimates in note. If departing from a different hotel after checkout, give its name in note and a verified maps_url.",
 		inBook(`"date":"2026-12-01","from_item_id":` + itemID + `,"to_item_id":` + nextItemID + `,"mode":"metro","line":"星原","minutes":15,"cost":{"amount":200,"currency":"JPY"},"cost_per_person":true`),
 		"Skip self-trips. If the last item is check-in, link the previous item to its ID and stop there. Two null or nonadjacent endpoints fail. Omit leg_id and version on creation. To edit, include the current leg version and preferably leg_id. Supply mode even on updates.",
 	},

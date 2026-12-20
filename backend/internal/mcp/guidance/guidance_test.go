@@ -61,7 +61,7 @@ func TestGuidanceExplainsPlanningChoicesPhotosAndReview(t *testing.T) {
 		"update_candidate":   {"selected option also updates the item", "no version of their own", "version_conflict"},
 		"remove_candidate":   {"unselected", "photos", "candidate_limit", "candidate_selected"},
 		"choose_candidate":   {"explicit user instruction", "Any traveler", "Shares hide", "keeping alternatives", "null", "undecided", "does not create a booking", "upsert_booking", "detaches the old booking without deleting it"},
-		"set_leg":            {"every adjacent pair", "undecided", "null at the stay end", "optional line", "maps or transit", "estimates in note", "last item is check-in", "link the previous item to its ID"},
+		"set_leg":            {"every adjacent pair", "undecided", "null at the stay end", "that night's stay", "optional line", "maps or transit", "estimates in note", "different hotel after checkout", "verified maps_url", "last item is check-in", "link the previous item to its ID"},
 		"upsert_booking":     {"item_undecided", "one booking", "detaches", "list_bookings"},
 		"upsert_page":        {"without repeating the title", "four columns", "item candidates"},
 		"add_photo":          {"every day, stay, highlight and candidate", "even after selection", "Prefer a direct public HTTPS", "connected tools", "even in apply_changes", "only for small images", "20 MiB", "external and ai_generated", "shares, public APIs and exports", "Never use AI images"},
@@ -263,7 +263,7 @@ func TestLegEndpointsExplainStayOnlyOnNullableBranches(t *testing.T) {
 	id := core.Data{"type": "string", "format": "uuid"}
 	leg := func(endpoint core.Data) core.Data {
 		nullable := core.Data{"anyOf": []core.Data{endpoint, {"type": "null"}}}
-		input := properties(core.Data{"from_item_id": nullable, "to_item_id": nullable})
+		input := properties(core.Data{"from_item_id": nullable, "to_item_id": nullable, "maps_url": core.Data{}})
 		input["anyOf"] = []core.Data{
 			{"properties": core.Data{"from_item_id": endpoint}, "required": []string{"from_item_id"}},
 			{"properties": core.Data{"to_item_id": endpoint}, "required": []string{"to_item_id"}},
@@ -278,8 +278,9 @@ func TestLegEndpointsExplainStayOnlyOnNullableBranches(t *testing.T) {
 	op := core.Object(field(batch, "ops")["items"])
 	nested := field(core.Object(op["then"]), "arguments")
 	for mode, out := range map[string]core.Data{"single": single, "batch": nested} {
-		requireHelp(t, field(out, "from_item_id"), "null", "first item")
-		requireHelp(t, field(out, "to_item_id"), "null", "last item")
+		requireHelp(t, field(out, "from_item_id"), "null", "that night's stay", "first item")
+		requireHelp(t, field(out, "to_item_id"), "null", "last item", "that night's stay")
+		requireHelp(t, field(out, "maps_url"), "verified route after checkout")
 		for i, name := range []string{"from_item_id", "to_item_id"} {
 			required := field(branch(t, out, "anyOf", i), name)
 			requireHelp(t, required, "UUIDv7")

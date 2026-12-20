@@ -5271,7 +5271,7 @@ components:
             note: {type: [string, 'null'], minLength: 1, maxLength: 500}
             maps_url: {anyOf: [$ref: '#/components/schemas/HttpUrl', type: 'null']}
       unevaluatedProperties: false
-      description: '路段连接相邻日程项，一端为 null 表示住处。cost_per_person 表示每人费用。没有地图链接时，服务端按起终点生成。'
+      description: '路段连接相邻日程项，一端为 null 表示该日期的当晚住处。cost_per_person 表示每人费用。没有地图链接时，服务端按起终点生成。换酒店或退房时若从别处出发，用 note 说明起点、maps_url 指定实际路线。'
     BookingStatus: {type: string, enum: [todo, booked, dropped]}
     Booking:
       type: object

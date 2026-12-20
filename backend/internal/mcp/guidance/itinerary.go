@@ -95,7 +95,7 @@ var legFields = hints{
 	"cost.amount":     "Minor units. Use 0 for free travel.",
 	"cost.currency":   "Uppercase ISO 4217 fare currency.",
 	"cost_per_person": "True per person. False for group (default). Omit to preserve.",
-	"maps_url":        "HTTP(S) route URL, max 2048 characters, no credentials. Null enables routing between known places.",
+	"maps_url":        "HTTP(S) route URL, max 2048 characters, no credentials. Null routes via known places for this date. If leaving another hotel, supply its verified route after checkout.",
 }
 
 var bookingFields = hints{

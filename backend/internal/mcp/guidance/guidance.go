@@ -218,9 +218,9 @@ func (l location) batchHelp(hint string) string {
 // Each endpoint may represent the overnight stay. The anyOf branches also
 // describe the non-null item required at the opposite end of that leg.
 func (l location) endpoint(schema core.Data) string {
-	hint, stay := "Starting item UUIDv7 from get_day", "from the overnight stay to the first item"
+	hint, stay := "Starting item UUIDv7 from get_day", "from that night's stay to the first item"
 	if l.path == "to_item_id" {
-		hint, stay = "Next item UUIDv7 from get_day", "from the last item to the overnight stay"
+		hint, stay = "Next item UUIDv7 from get_day", "from the last item to that night's stay"
 	}
 	hint += ". Follow timeline order."
 	variants, _ := schema["anyOf"].([]any)

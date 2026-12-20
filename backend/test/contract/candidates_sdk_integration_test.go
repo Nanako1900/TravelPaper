@@ -188,6 +188,50 @@ func TestB7SDKThreeDaysOneBatchThreeStaysChooseSecondThenUndo(t *testing.T) {
 	t.Log("one apply_changes, 3 days, 25 inputs, 6 legs, 8 HTTPS photos, 3 stay candidates. SDK and REST issue_count 1 -> 0 -> 1 after choice and undo. Public candidate lists 0.")
 	v.cleanLogs(t)
 }
+func TestB7SDKCheckoutRoutesUseVerifiedMapsAcrossHotelChanges(t *testing.T) {
+	v := visit(t)
+	stay := func(date, next, label, name string) object {
+		item := planItem(date, label, "stay", name, object{"kind": "exact", "start": "18:00"})
+		obj(t, item["arguments"])["stay"] = object{"check_in_date": date, "check_out_date": next}
+		return item
+	}
+	morning := object{"kind": "period", "label": "morning"}
+	v.tool(t, "apply_changes", object{"book_id": v.book, "summary": "示例之旅", "ops": []any{
+		stay(planDate, secondDay, "first", "小禾"),
+		planItem(secondDay, "food", "food", "星原", morning),
+		stay(secondDay, lastDay, "second", "团团"),
+		planLeg(secondDay, nil, "$food"),
+		planItem(lastDay, "view", "sight", "雾川", morning),
+		planLeg(lastDay, nil, "$view"),
+	}}, "")
+	for _, trip := range []struct{ date, origin, link string }{
+		{secondDay, "小禾", "https://example.org/route/1"},
+		{lastDay, "团团", "https://example.org/route/2"},
+	} {
+		read := func() object {
+			day := v.tool(t, "get_day", object{"book_id": v.book, "date": trip.date}, "")
+			return rowsOf(t, day, "legs", 1)[0]
+		}
+		leg := read()
+		if trip.date == secondDay {
+			// A null endpoint uses the stay on this date, even on a hotel change.
+			wantDirections(t, leg, "团团 雾川 1 号", "星原 雾川 1 号", "walking")
+		} else {
+			wantFields(t, leg, object{"maps_url": nil})
+		}
+		v.tool(t, "set_leg", object{
+			"book_id": v.book, "date": trip.date, "leg_id": leg["id"], "version": leg["version"],
+			"from_item_id": nil, "to_item_id": leg["to_item_id"], "mode": "walk",
+			"maps_url": trip.link, "note": trip.origin,
+		}, "")
+		wantFields(t, read(), object{
+			"id": leg["id"], "version": 2, "maps_url": trip.link, "note": trip.origin,
+			"from_item_id": nil, "to_item_id": leg["to_item_id"],
+		})
+	}
+	v.cleanLogs(t)
+}
+
 func TestB7SDKRemoteUploadFailureAndBadReferenceLeaveNoTrip(t *testing.T) {
 	v := visit(t)
 	seen := tripPhotoSource(t, v)
