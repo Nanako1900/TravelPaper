@@ -163,7 +163,7 @@ var descriptions = map[string]description{
 		"Only on explicit user instruction, choose, switch or clear one option. Any traveler can decide. Shares hide the candidate list.",
 		"Send item_id, its current version from get_day and candidate_id. The item takes the selected name, place, price, links, note, photos and details while keeping alternatives. Pass null to restore the undecided slot.",
 		inBook(`"item_id":` + itemID + `,"version":1,"candidate_id":` + candidateID),
-		"Switching or clearing detaches the old booking without deleting it. Check list_bookings before relinking. An undecided slot can have legs but cannot have a booking.",
+		"Choosing does not create a booking. Use upsert_booking if needed. Switching or clearing detaches the old booking without deleting it. Check list_bookings before relinking. An undecided slot can have legs but cannot have a booking.",
 	},
 	"move_item": {
 		"Move one activity to a different day or position without sorting the rest of the timeline.",
@@ -193,7 +193,7 @@ var descriptions = map[string]description{
 		"Connect every adjacent pair in saved order, including undecided slots. Also link the stay to the first stop and the last stop back, using null at the stay end.",
 		"Pass date, from_item_id, to_item_id, mode and optional line. Check maps or transit tools for minutes, cost in integer minor units and cost_per_person. Flag estimates in note.",
 		inBook(`"date":"2026-12-01","from_item_id":` + itemID + `,"to_item_id":` + nextItemID + `,"mode":"metro","line":"星原","minutes":15,"cost":{"amount":200,"currency":"JPY"},"cost_per_person":true`),
-		"Skip self-trips. Two null or nonadjacent endpoints fail. Omit leg_id and version on creation. To edit, include the current leg version and preferably leg_id. Supply mode even on updates.",
+		"Skip self-trips. If the last item is check-in, link the previous item to its ID and stop there. Two null or nonadjacent endpoints fail. Omit leg_id and version on creation. To edit, include the current leg version and preferably leg_id. Supply mode even on updates.",
 	},
 	"set_day": {
 		"Label a trip day with its city and a short title, or select its main photo. Dates already exist within the trip.",
@@ -280,7 +280,7 @@ var descriptions = map[string]description{
 		"Only role photo is eligible. Never substitute an item's ID or version. Receipts and vouchers cannot be removed here. Recheck the target's main image afterward.",
 	},
 	"apply_changes": {
-		"Submit an entire itinerary or day atomically. One invalid step rejects all. A summary closes the group.",
+		"Send the entire itinerary atomically. Split only for size limits, never to avoid review. One bad step rejects all. A summary closes the group.",
 		"Put ref beside tool on new items, candidates, bookings or pages, or inside candidates[]. Use $a or {\"ref\":\"a\"} in later matching IDs. Forward references fail. Add stops before legs, bookings and photos.",
 		inBook(`"ops":[{"tool":"add_item","ref":"a","arguments":{"date":"2026-12-01","type":"food","title":"小禾","time":{"kind":"period","label":"noon"}}},{"tool":"add_item","ref":"b","arguments":{"date":"2026-12-01","type":"sight","title":"星原","time":{"kind":"exact","start":"14:00"}}},{"tool":"set_leg","arguments":{"date":"2026-12-01","from_item_id":"$a","to_item_id":{"ref":"b"},"mode":"walk","minutes":20}}]`),
 		"Limit requests to 2 MiB and 16 photos. Prefer source_url over data_base64. Each result reflects that step. If held, stop for website review. Once applied, run check_book and reread get_day before further edits.",

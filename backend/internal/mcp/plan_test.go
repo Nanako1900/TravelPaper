@@ -59,7 +59,8 @@ func TestSDKFiveStepsStopOnHeldAndRecheckAfterApproval(t *testing.T) {
 	text := visitSDK(t, true).InitializeResult().Instructions
 	requirePlanOrder(t, text, "How to work", "\n\n1. Ask", "travelers", "list_books", "get_book", "get_day", "create_book only if requested and available",
 		"\n\n2. Gather", "ticket prices", "photos", "connected tools", "Ask for missing facts",
-		"\n\n3. Send", "one apply_changes", "items first", "legs, bookings and photos", "unique ref beside tool and arguments", `"$lunch"`, `{"ref":"lunch"}`,
+		"\n\n3. Send the whole trip", "one apply_changes", "summary", "Split by day only for size limits", "Never split to avoid review",
+		"items first", "legs, bookings and photos", "unique ref beside tool and arguments", `"$lunch"`, `{"ref":"lunch"}`,
 		"only after defining", "If held, skip to step 5",
 		"\n\n4. Once applied, run check_book", "Fix gaps by ID and check again", "issue_count", "what is missing and why", "Never claim completion with gaps",
 		"\n\n5. If any write returns held", "including create_book", "stop immediately", "not taken effect", "website review", "Wait for approval", "reread", "Filling in the fields")
@@ -74,7 +75,7 @@ func TestSDKPlanExplainsItemFieldsAndNeutralCandidatePhotoReferences(t *testing.
 		"transport.from", "transport.to", "service", "number", "pax", "depart_time", "arrive_time", "get_rules", "transport.booking_rule",
 		"upsert_booking", "item_id", "due_date", "needs_booking", "linked task", "list_bookings", "id as booking_id", "version", "duplicate",
 		"set_leg", "from_item_id", "to_item_id", "mode", "metro", "line", "minutes", "cost", "cost_per_person",
-		"stay to the first stop", "last stop back", "null at the stay end", "skip self-trips",
+		"stay to the first stop", "last stop back", "null at the stay end", "skip self-trips", "final check-in by item ID",
 		"upsert_page", "guides", "alternatives", "precautions", "Markdown", "four columns",
 		"When a choice is open", "one add_item", "stay, food, transport or sight", "2 to 6 candidates", "best match first",
 		"Do not pick for the user, mark a favorite or count votes", "decide_by", "address", "estimate for the party", "links", "pros and cons", "photos",
