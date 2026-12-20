@@ -264,7 +264,11 @@ func expenseInput(patch bool) core.Data {
 }
 
 func createBookInput() core.Data {
-	name := core.Data{"type": "string", "pattern": "^[ \u00A0\u1680\u2000-\u200A\u202F\u205F\u3000]*[^ \u00A0\u1680\u2000-\u200A\u202F\u205F\u3000\\x00-\\x1F\\x7F-\\x9F\u00AD\u034F\u0600-\u0605\u06DD\u070F\u0890-\u0891\u08E2\u180E\u200B-\u200F\u2028-\u202E\u2060-\u2064\u2066-\u206F\uFEFF\uFFF9-\uFFFB][^\\x00-\\x1F\\x7F-\\x9F\u00AD\u034F\u0600-\u0605\u06DD\u070F\u0890-\u0891\u08E2\u180E\u200B-\u200F\u2028-\u202E\u2060-\u2064\u2066-\u206F\uFEFF\uFFF9-\uFFFB]{0,19}[ \u00A0\u1680\u2000-\u200A\u202F\u205F\u3000]*$",
+	// Use explicit space separators in the trim rule, so that JSON Schema
+	// clients without Unicode space classes still accept padded names.
+	const spaces = " \u00A0\u1680\u2000-\u200A\u202F\u205F\u3000"
+	name := core.Data{"type": "string", "pattern": "^[" + spaces + "]*[^" + spaces + "].{0,19}[" + spaces + "]*$",
+		"not":         core.Data{"pattern": "[\\x00-\\x1F\\x7F-\\x9F\u00AD\u034F\u061C\u180E\u200B-\u200F\u2028-\u202E\u2060-\u2064\u2066-\u206F\uFEFF\uFFF9-\uFFFB]|\\p{Cf}"},
 		"description": "1–20 Unicode code points after trimming spaces. No control, format or line separator characters."}
 	zone := core.Data{"type": "string", "maxLength": 64, "pattern": "^[A-Za-z][A-Za-z0-9_+.-]*(/[A-Za-z0-9_+.-]+)*$", "description": "IANA time zone."}
 	return object(core.Data{

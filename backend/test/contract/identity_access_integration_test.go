@@ -128,10 +128,14 @@ func TestIdentitySessionCSRFAndCrossBookIsolation(t *testing.T) {
 	}
 	identityRequest{"acceptInvite", token, "", ""}.checkAccess(t, s, b, outside)
 	s.call(t, b, "acceptInvite", token, "", 201)
-	added := s.call(t, a, "createMember", id, `{"name":"团团"}`, 201)
-	target := id + "/" + textField(t, added.body, "id")
+	// Exercise the approval routes with a claimed target and two voters.
+	third := s.login(t, "星原")
+	joined := s.call(t, third, "acceptInvite", token, "", 201)
+	target := id + "/" + textField(t, joined.body, "member_id")
 	identityRequest{"requestMemberRemoval", target, "", `"1"`}.checkAccess(t, s, a, outside)
-	s.call(t, a, "requestMemberRemoval", target, "", 200, "If-Match", `"1"`)
+	requested := s.call(t, a, "requestMemberRemoval", target, "", 200, "If-Match", `"1"`)
+	wantFields(t, requested.body, object{"version": 2, "claimed": true, "status": "active"})
+	wantFields(t, obj(t, requested.body["pending_removal"]), object{"requested_by_member_id": book.body["me"]})
 	s.call(t, a, "requestBookDeletion", id, "", 200, "If-Match", `"1"`)
 	identityRequest{"cancelMemberRemoval", target, "", `"2"`}.checkAccess(t, s, a, outside)
 	identityRequest{"approveMemberRemoval", target, "", `"2"`}.checkAccess(t, s, b, outside)

@@ -248,3 +248,20 @@ func TestSessionRetriesHaveNoChangeSetOrCredentialBody(t *testing.T) {
 		}
 	}
 }
+
+func TestBookMemberInputContractsApplyLimitsAfterTrimming(t *testing.T) {
+	d := load(t)
+	full := "\u3000" + strings.Repeat("小禾", 10) + "  "
+	for _, path := range []string{"DevLoginInput", "MemberPatch", "CreateMemberInput"} {
+		d.check(t, schemas+path, object{"name": full})
+		d.reject(t, schemas+path, object{"name": full + "树"}, "/name", "pattern")
+		d.reject(t, schemas+path, object{"name": "　 "}, "/name", "pattern")
+		for _, control := range []string{"\t", "\n", "\u200b", "\u200d", "\u2028", "\u034f", "\u2060", "\ufeff", "\U000e0001"} {
+			d.reject(t, schemas+path, object{"name": "小禾" + control}, "/name", "not")
+		}
+	}
+	book := object{"title": "示例之旅", "start_date": "2026-12-01", "end_date": "2026-12-05", "timezone": "Asia/Tokyo", "local_currency": "JPY", "settle_currency": "CNY", "member_names": []any{full}}
+	d.check(t, schemas+"CreateBookInput", book)
+	book["member_names"] = []any{"小\U000e0001禾"}
+	d.reject(t, schemas+"CreateBookInput", book, "/member_names/0", "not")
+}

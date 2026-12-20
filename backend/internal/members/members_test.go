@@ -61,7 +61,7 @@ func TestRenameSelfPreservesFullImagesButReturnsOnlyContractFields(t *testing.T)
 		"requested_by_member_id": other.ID, "requested_at": "2026-12-19T02:00:00Z", "_user_id": other.Data["_user_id"],
 	}
 	before := core.Clone(r)
-	cmd := rename(r, " \u3000团团\t")
+	cmd := rename(r, " \u3000团团\u00a0")
 	res, err := f.Engine.Execute(t.Context(), f.Request(), cmd)
 	if err != nil {
 		t.Fatal(err)
@@ -105,7 +105,7 @@ func TestUnclaimedRenameConflictIdentifiesOtherEditor(t *testing.T) {
 	})
 	req := f.Request()
 	req.Actor.UserID = other.Data.String("_user_id")
-	cmd := rename(r, strings.Repeat("团", 20))
+	cmd := rename(r, " \u3000"+strings.Repeat("团", 20)+"\u00a0 ")
 	res, err := f.Engine.Execute(t.Context(), req, cmd)
 	if err != nil {
 		t.Fatal(err)
@@ -130,7 +130,14 @@ func TestPatchRequiresExactlyOneValidName(t *testing.T) {
 	}{
 		{"null", nil}, {"number", 1}, {"object", core.Data{}}, {"empty", ""}, {"blank", " \t\n\u3000"},
 		{"invalid UTF-8", "\xff"}, {"nul", "小\x00禾"}, {"too long", strings.Repeat("团", 21)},
-		{"too long before trim", " " + strings.Repeat("团", 20)},
+		{"too long after trim", " " + strings.Repeat("团", 21) + " "},
+		{"leading tab", "\t团团"}, {"trailing tab", "小禾\t"}, {"interior tab", "小\t禾"},
+		{"leading newline", "\n小禾"}, {"trailing return", "小禾\r"}, {"line break", "小\r\n禾"},
+		{"control", "小\u007f禾"}, {"next line", "\u0085小禾"}, {"line separator", "团团\u2028"},
+		{"paragraph separator", "\u2029小禾"}, {"zero width space", "小\u200b禾"},
+		{"zero width non-joiner", "小\u200c禾"}, {"zero width joiner", "团团\u200d"},
+		{"word joiner", "团\u2060团"}, {"byte order mark", "\ufeff小禾"},
+		{"grapheme joiner", "团\u034f团"}, {"supplementary format", "小\U000e0001禾"},
 	} {
 		t.Run(tc.label, func(t *testing.T) {
 			reject(t, f, f.Request(), rename(self(f), tc.value), core.Error{Code: core.InvalidRequest, Fields: []string{"name"}})

@@ -12,14 +12,22 @@ import (
 // guard applies today's permissions to historical images. A rename must leave
 // the binding, approvals and every other field exactly as they are now.
 func guard(v *changes.View, before *core.Record, after core.Record) error {
-	if after.PrivateTo != "" || before != nil && before.PrivateTo != "" || after.Data.String("status") != "active" {
+	if after.PrivateTo != "" || before != nil && before.PrivateTo != "" {
 		return &core.Error{Code: core.Forbidden}
 	}
-	if before == nil || before.DeletedAt != nil || after.DeletedAt != nil {
+	liveUpdate := before != nil && before.DeletedAt == nil && after.DeletedAt == nil
+	switch {
+	case liveUpdate && before.Data.String("status") != after.Data.String("status"):
+		if err := guardRemoval(v, *before, after); err != nil || after.Data.String("status") == "removed" {
+			return err
+		}
+	case after.Data.String("status") != "active":
+		return &core.Error{Code: core.Forbidden}
+	case !liveUpdate:
 		if err := guardPresence(v, before, after); err != nil || after.DeletedAt != nil {
 			return err
 		}
-	} else {
+	default:
 		if err := canRename(v, *before); err != nil {
 			return err
 		}
@@ -39,8 +47,32 @@ func guard(v *changes.View, before *core.Record, after core.Record) error {
 	return nil
 }
 
-// Only adding an unclaimed name may be undone or redone. Removing a person
-// or changing account access requires the dedicated identity workflow.
+// Replaying removal keeps the member row and every historical reference.
+// Neither direction may bind an account, change a vote or revive a leaver.
+func guardRemoval(v *changes.View, before, after core.Record) error {
+	if v.Actor.Via != core.Web {
+		return &core.Error{Code: core.HumanOnly}
+	}
+	from, to := before.Data.String("status"), after.Data.String("status")
+	remove := from == "active" && to == "removed"
+	restore := from == "removed" && to == "active"
+	if !remove && !restore ||
+		before.Data["_user_id"] != nil || before.Data["pending_removal"] != nil || before.Data["avatar_url"] != nil {
+		return &core.Error{Code: core.Forbidden}
+	}
+	want := maps.Clone(before.Data)
+	want["status"] = to
+	if !reflect.DeepEqual(want, after.Data) {
+		return &core.Error{Code: core.Forbidden}
+	}
+	if restore && len(Ordered(v, true)) >= maxMembers {
+		return core.Rule("member_limit")
+	}
+	return nil
+}
+
+// Undoing an addition can actually hide the member row. References must
+// continue to block that operation even though they allow a status change.
 func guardPresence(v *changes.View, before *core.Record, after core.Record) error {
 	if v.Actor.Via != core.Web {
 		return &core.Error{Code: core.HumanOnly}
@@ -56,13 +88,7 @@ func guardPresence(v *changes.View, before *core.Record, after core.Record) erro
 		}
 		return nil
 	}
-	active := 0
-	for _, r := range v.List("member") {
-		if r.Data.String("status") == "active" {
-			active++
-		}
-	}
-	if active >= 12 {
+	if len(Ordered(v, true)) >= maxMembers {
 		return core.Rule("member_limit")
 	}
 	// A fresh proposal may have lost its reserved position to another

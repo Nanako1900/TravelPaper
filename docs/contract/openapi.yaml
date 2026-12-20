@@ -4327,7 +4327,8 @@ components:
     NameInput:
       type: string
       description: 去除首尾空格后须有 1 至 20 个 Unicode 码点。拒绝换行、制表、控制符、格式符和零宽连接字符，即使它们位于首尾。
-      pattern: "^[ \u00A0\u1680\u2000-\u200A\u202F\u205F\u3000]*[^ \u00A0\u1680\u2000-\u200A\u202F\u205F\u3000\\x00-\\x1F\\x7F-\\x9F\u00AD\u034F\u0600-\u0605\u06DD\u070F\u0890-\u0891\u08E2\u180E\u200B-\u200F\u2028-\u202E\u2060-\u2064\u2066-\u206F\uFEFF\uFFF9-\uFFFB][^\\x00-\\x1F\\x7F-\\x9F\u00AD\u034F\u0600-\u0605\u06DD\u070F\u0890-\u0891\u08E2\u180E\u200B-\u200F\u2028-\u202E\u2060-\u2064\u2066-\u206F\uFEFF\uFFF9-\uFFFB]{0,19}[ \u00A0\u1680\u2000-\u200A\u202F\u205F\u3000]*$"
+      pattern: "^[ \u00A0\u1680\u2000-\u200A\u202F\u205F\u3000]*[^ \u00A0\u1680\u2000-\u200A\u202F\u205F\u3000].{0,19}[ \u00A0\u1680\u2000-\u200A\u202F\u205F\u3000]*$"
+      not: {pattern: "[\\x00-\\x1F\\x7F-\\x9F\u00AD\u034F\u061C\u180E\u200B-\u200F\u2028-\u202E\u2060-\u2064\u2066-\u206F\uFEFF\uFFF9-\uFFFB]|\\p{Cf}"}
     ConfirmationNo: {type: string, minLength: 1, maxLength: 60, pattern: '\S'}
     Amount:
       type: integer
