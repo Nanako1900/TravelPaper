@@ -24,6 +24,10 @@ func TestInboxAttentionOnlyForMyUnfiledFilesOfActiveBooks(t *testing.T) {
 		f.Image.Records[r.Key] = r
 		return r.ID
 	}
+	older := core.Key{Kind: "attachment", ID: add(f.Actor.UserID, "inbox", false)}
+	row := f.Image.Records[older]
+	row.CreatedAt = row.CreatedAt.Add(-time.Hour)
+	f.Image.Records[older] = row
 	id := add(f.Actor.UserID, "inbox", false)
 	add(core.NewID(), "inbox", false)
 	add(f.Actor.UserID, "receipt", false)
@@ -34,6 +38,7 @@ func TestInboxAttentionOnlyForMyUnfiledFilesOfActiveBooks(t *testing.T) {
 		if err := f.Engine.ReadHistory(t.Context(), f.Actor, f.BookID, func(v *changes.View) error {
 			rows, err := attentionFor(v)
 			want := []core.Data{alert(v, "inbox_pending", "attachment", id, nil, nil, nil)}
+			want[0]["count"] = 2
 			if archived {
 				want = nil
 			}

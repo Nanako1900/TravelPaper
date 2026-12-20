@@ -264,9 +264,9 @@ paths:
       tags: [登录与我]
       operationId: listAttention
       summary: 列出跨旅书的个人提醒
-      description: '只展示本人在当前参与旅书中的提醒。近期日期在前，无日期的排在最后，同日按目标标识排序。页大小无效或游标不属于可见列表时返回 400。预订提醒面向负责人或未分配时的全员。未归档书中，待订的 due_date 或已订的 free_cancel_until 位于当地今天到三天后（含）时列入。未归档书只提醒最近 7 天内其他同行人设立的当前定稿（final_set，指向 snapshot）和最近一次仍生效、本人可见的他人整版恢复（restored，指向 change_set）。未归档书中，每份本人的待整理附件对应一条 inbox_pending，target.type 为 attachment，target.id 为附件标识，subject 为空。对于明确指派给本人的待订交通项，订票网站当地今天到三天后（含）的提前受理和普通开售都会列为 sale_opens，目标为 item，date 为网站当地日期，subject 为日程项标题。'
+      description: '只展示本人的提醒。可用 book_id 在排序与分页前筛选一本书，也可筛选本人待确认的开书请求。书不存在、已删除或无权查看时返回 404。近期日期在前，无日期的排在最后，同日按目标标识排序。页大小无效或游标不属于可见列表时返回 400。预订提醒面向负责人或未分配时的全员。未归档书中，待订的 due_date 或已订的 free_cancel_until 位于当地今天到三天后（含）时列入。未归档书只提醒最近 7 天内其他同行人设立的当前定稿（final_set，指向 snapshot）和最近一次仍生效、本人可见的他人整版恢复（restored，指向 change_set）。未归档书中，本人的待整理按书合并为一条 inbox_pending，count 为数量，target.type 为 attachment，target.id 为本人最新待整理附件的标识，subject 为空。没有待整理时省略该条。对于明确指派给本人的待订交通项，订票网站当地今天到三天后（含）的提前受理和普通开售都会列为 sale_opens，目标为 item，date 为网站当地日期，subject 为日程项标题。'
       security: [Session: []]
-      parameters: [$ref: '#/components/parameters/Cursor', $ref: '#/components/parameters/Limit']
+      parameters: [$ref: '#/components/parameters/AttentionBook', $ref: '#/components/parameters/Cursor', $ref: '#/components/parameters/Limit']
       responses:
         '200':
           description: '查询成功。'
@@ -277,6 +277,7 @@ paths:
               examples: {default: {$ref: '#/components/examples/ListAttention200'}}
         '401': {$ref: '#/components/responses/Unauthenticated'}
         '403': {$ref: '#/components/responses/WebOnly'}
+        '404': {$ref: '#/components/responses/NotFound'}
         '429': {$ref: '#/components/responses/RateLimited'}
         '500': {$ref: '#/components/responses/Internal'}
 
@@ -3499,6 +3500,13 @@ components:
       description: '有效邀请链接中的值。不能记录到日志。'
       schema: {type: string, minLength: 1, maxLength: 256, pattern: '^[A-Za-z0-9._~-]+$'}
       example: sample-invite-token
+    AttentionBook:
+      name: book_id
+      in: query
+      required: false
+      description: '只查看指定一本书的提醒，同一请求只传一次。空值、重复或格式无效时返回 400 invalid_request。'
+      schema: {$ref: '#/components/schemas/Id'}
+      example: '0195f000-0000-7000-8000-000000000001'
     Cursor:
       name: cursor
       in: query
@@ -4421,11 +4429,22 @@ components:
         subject: {type: [string, 'null'], minLength: 1, maxLength: 200, readOnly: true}
         date: {anyOf: [$ref: '#/components/schemas/DateString', type: 'null'], readOnly: true}
         actor_member_id: {anyOf: [$ref: '#/components/schemas/Id', type: 'null'], readOnly: true}
+        count: {type: integer, minimum: 1, maximum: 2147483647, readOnly: true, description: '仅 inbox_pending 提供，表示本书中本人待整理的文件数。'}
       description: '提醒中的 subject 只含用户写的相关标题。前端按 kind 和 target 拼提示并决定跳转地址。'
-
       if: {properties: {kind: {const: inbox_pending}}, additionalProperties: true}
-      then: {properties: {target: {properties: {type: {const: attachment}}, additionalProperties: true}}, additionalProperties: true}
-      else: {properties: {target: {properties: {type: {not: {const: attachment}}}, additionalProperties: true}}, additionalProperties: true}
+      then:
+        required: [count]
+        properties:
+          target: {properties: {type: {const: attachment}}, additionalProperties: true}
+          subject: {type: 'null'}
+          date: {type: 'null'}
+          actor_member_id: {type: 'null'}
+        additionalProperties: true
+      else:
+        properties:
+          target: {properties: {type: {not: {const: attachment}}}, additionalProperties: true}
+          count: {not: {}}
+        additionalProperties: true
 
     # 旅书、同行人、定稿与邀请
     Actor:
@@ -7815,6 +7834,7 @@ components:
             date: '2026-12-25'
             actor_member_id: null
           - kind: inbox_pending
+            count: 2
             target: {book_id: '0195f000-0000-7000-8000-000000000001', type: attachment, id: '0195f000-0000-7000-8000-000000000a05'}
             subject: null
             date: null

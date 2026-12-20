@@ -25,7 +25,7 @@ func TestRequiredResponseFields(t *testing.T) {
 		"Member":          versioned + "name claimed status color avatar_url order pending_removal",
 		"Day":             day, "DaySummary": day + " stay_title item_count", "DayDetail": "day items legs checks",
 		"DayCheck": "kind item_id minutes", "AttentionTarget": "book_id type id",
-		"Attention":          "kind target subject date actor_member_id",
+		"Attention":          "kind target subject date actor_member_id count?",
 		"Baseline":           "snapshot_id set_at set_by_member_id changes_since ai_changes_since highlights",
 		"BaselineHighlight":  "change_set_id actor summary op_count",
 		"InviteCover":        "title start_date end_date invited_by members unclaimed my_book_id",

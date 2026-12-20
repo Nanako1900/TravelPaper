@@ -101,6 +101,8 @@
 
 ## 附件与配图
 
+网页 `GET /me/attention` 可用 `book_id` 筛选。未归档旅书中，本人的待整理按书合并为一条 `inbox_pending`，`count` 是总数，目标指向最新一份待整理附件。工具 `list_inbox` 仍按文件列出本人的待整理。
+
 | 工具 | 作用 | 主要参数 |
 |---|---|---|
 | `attach_file` | 上传一张图或一份 PDF。可以直接传内容，也可以给一个 `https` 地址让服务端去取。不带 `target` 就进待整理 | `book_id`、`filename`、`mime`、`data_base64?` 或 `source_url?`、`target?` |
