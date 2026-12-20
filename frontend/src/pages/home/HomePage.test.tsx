@@ -14,6 +14,14 @@ describe('HomePage', () => {
     expect(screen.getByRole('link', { name: '开一本' })).toHaveAttribute('href', '/new')
   })
 
+  it('offers the way to connect an AI, with or without books', async () => {
+    const { user } = renderApp('/')
+    const entry = await screen.findByRole('link', { name: /连接 AI/ })
+    expect(entry).toHaveAttribute('href', '/me/ai')
+    await user.click(entry)
+    expect(await screen.findByRole('heading', { name: '连接 AI' })).toBeInTheDocument()
+  })
+
   it('shows the login entry when logged out, and dev login signs in', async () => {
     setScenario('logged-out')
     const { user } = renderApp('/')
