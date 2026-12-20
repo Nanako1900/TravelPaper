@@ -201,3 +201,20 @@ describe('明细: edit, delete, conflicts', () => {
     expect(await within(sheet).findByText('这本书已归档，只能看，不能改。')).toBeInTheDocument()
   })
 })
+
+describe('a saved expense stays shared or personal', () => {
+  it('offers no switch between 只是我自己的 and a split once it is saved', async () => {
+    const { user } = renderApp(path)
+    await user.click(await screen.findByRole('button', { name: '看「市场午饭」' }))
+    const shared = await screen.findByRole('dialog', { name: '改这笔账' })
+    expect(within(shared).getByRole('radio', { name: '只是我自己的' })).toBeDisabled()
+    expect(within(shared).getByRole('radio', { name: '按份数' })).toBeEnabled()
+    expect(within(shared).getByText(/记好之后不能在「只是我自己的」和分摊之间切换/)).toBeInTheDocument()
+    await user.click(within(shared).getByRole('button', { name: '关闭面板' }))
+
+    await user.click(await screen.findByRole('button', { name: '看「雾川百货的外套」' }))
+    const personal = await screen.findByRole('dialog', { name: '改这笔账' })
+    expect(within(personal).getByRole('radio', { name: '只是我自己的' })).toBeEnabled()
+    expect(within(personal).getByRole('radio', { name: '所有人均分' })).toBeDisabled()
+  })
+})

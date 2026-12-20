@@ -154,10 +154,18 @@ export function withOps(cs: StoredChangeSet, limit = Infinity): ChangeSet {
   return { ...cs, ops }
 }
 
-/** The write that undoes one operation, or null when it was changed since. */
+const confirmed = (e: Entity | null | undefined) =>
+  (e as { status?: unknown } | null | undefined)?.status === 'confirmed'
+
+/**
+ * The write that undoes one operation, or null when it was changed since.
+ * Like the server, a confirmed transfer (or its confirmation) is never
+ * undone: that one is skipped as `changed_since`.
+ */
 function undoWrite(cs: StoredChangeSet, op: OpRecord, now: string, by: string): OpRecord | null {
   if (touchedLater(cs, op)) return null
   const current = find(op.collection, op.id)
+  if (op.collection === 'transfers' && (confirmed(current) || confirmed(op.before))) return null
   const restored = op.before
     ? ({
         ...op.before,

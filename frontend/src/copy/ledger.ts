@@ -168,6 +168,7 @@ export const ledger = {
     exactEven: '正好等于总额',
     exactMismatch: '每人的数加起来要等于总额',
     personalHint: '只有你能看到，不参与分摊，计入"你这趟一共花了多少"。',
+    visibilityFixed: '记好之后不能在「只是我自己的」和分摊之间切换，要换就删掉重记一笔。',
     date: '日期',
     dateRequired: '选一个日期',
     category: '类别',

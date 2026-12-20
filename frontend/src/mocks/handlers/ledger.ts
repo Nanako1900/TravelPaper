@@ -165,6 +165,9 @@ const expenseHandlers = [
     const members = bookMembers(r.book.id)
     const res = validateExpense(mergeExpense(e, await readBody(request)), r.book, members)
     if (!('ok' in res)) return refused(res)
+    // Like the server: a saved expense stays personal or shared.
+    if ((res.ok.split.mode === 'personal') !== (e.split.mode === 'personal'))
+      return apiError('rule_violation', { rule: 'expense_visibility_fixed' })
     const next = bumped(e, stored(res.ok), r.book.me)
     const cs = commit(
       r.book.id,

@@ -34,7 +34,9 @@ function Pickers({
   params,
   setParams,
 }: Pick<Props, 'snapshots' | 'names' | 'params' | 'setParams'> & { from: string }) {
-  const label = (s: SnapshotEntry) => snapshotName(s, names)
+  // A 定稿 keeps the name of the version it was set from; say which is which.
+  const label = (s: SnapshotEntry) =>
+    s.kind === 'final' && s.name ? copy.history.name.finalCopy(s.name) : snapshotName(s, names)
   return (
     <div className="grid grid-cols-1 gap-3 min-[420px]:grid-cols-2">
       <Field label={t.from}>

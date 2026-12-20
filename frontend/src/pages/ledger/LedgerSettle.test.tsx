@@ -74,6 +74,12 @@ describe('怎么结清', () => {
     await user.click(within(section).getByRole('button', { name: '确认收到' }))
     expect(await within(settleSection()).findByText('已收到')).toBeInTheDocument()
     expect(screen.getByText('已确认收到')).toBeInTheDocument()
+    // The server never reverts a confirmation, so the toast offers no 撤回.
+    expect(
+      within(screen.getByText('已确认收到').closest('[role=status]') as HTMLElement).queryByRole('button', {
+        name: '撤回',
+      }),
+    ).not.toBeInTheDocument()
     expect(db.transfers[0]?.status).toBe('confirmed')
     await expectNet('阿树', '两清')
     await expectNet('小禾（你）', '+CN¥800.56')

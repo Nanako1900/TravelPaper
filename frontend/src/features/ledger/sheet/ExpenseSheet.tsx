@@ -197,7 +197,13 @@ export function ExpenseSheet({ book, members, target, actions, onClose }: Props)
         <form id={formId} noValidate onSubmit={(e) => void submit(e)}>
           <fieldset disabled={readOnly} className="m-0 flex min-w-0 flex-col gap-4 border-0 p-0">
             <MainFields form={form} people={people} book={book} />
-            <SplitFields form={form} people={people} me={book.me} book={book} />
+            <SplitFields
+              form={form}
+              people={people}
+              me={book.me}
+              book={book}
+              visibility={expense ? (expense.split.mode === 'personal' ? 'personal' : 'shared') : null}
+            />
             <DateAndCategory form={form} />
             <TaxRefundToggle form={form} />
             {taxRefundOn && (

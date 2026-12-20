@@ -10,6 +10,8 @@ export const history = {
     auto_restore: (when: string) => `恢复前 · ${when}`,
     auto_import: (when: string) => `导入前 · ${when}`,
     final: (date: string) => `定稿 · ${date}`,
+    /** In a picker: a named 定稿 shares its name with the version it was set from. */
+    finalCopy: (name: string) => `${name}（定稿）`,
     you: '你',
     someone: '有人',
   },

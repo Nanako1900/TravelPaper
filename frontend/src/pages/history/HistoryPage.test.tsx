@@ -33,7 +33,7 @@ describe('HistoryPage — reading', () => {
     renderApp(path)
     expect(await screen.findByText('一共 6 处，其中 5 处经 AI')).toBeInTheDocument()
     expect(screen.getByText('行程 新增 2 · 修改 4')).toBeInTheDocument()
-    expect(screen.getByLabelText('从这一版')).toHaveDisplayValue('出发前定稿')
+    expect(screen.getByLabelText('从这一版')).toHaveDisplayValue('出发前定稿（定稿）')
     expect(screen.getByLabelText('到')).toHaveDisplayValue('现在')
 
     const day1 = within(compareRegion()).getByRole('region', { name: `${formatDayLabel(tripDay(1))} · 雾川一日` })
@@ -129,6 +129,13 @@ describe('HistoryPage — reading', () => {
     expect(version(/^\d+\/\d+ 当天第一次改动前$/)).toBeInTheDocument()
     expect(within(version('订完酒店')).getByRole('button', { name: '设为定稿' })).toBeInTheDocument()
     expect(within(version('订完酒店')).getByRole('button', { name: '整版恢复' })).toBeInTheDocument()
+  })
+
+  it('marks a 定稿 in the pickers, since it keeps the name of the version it was set from', async () => {
+    renderApp(path)
+    const from = await screen.findByRole('combobox', { name: '从这一版' })
+    expect(within(from).getByRole('option', { name: '出发前定稿（定稿）' })).toBeInTheDocument()
+    expect(within(from).getByRole('option', { name: '订完酒店' })).toBeInTheDocument()
   })
 
   it('compares a version with now from the list', async () => {
