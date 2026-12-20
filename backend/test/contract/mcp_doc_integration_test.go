@@ -28,7 +28,7 @@ func TestMCPDocumentationMatchesDiscoveryAndBatchExample(t *testing.T) {
 	slices.Sort(documented)
 	listed := v.tools(t, true)
 	slices.Sort(listed)
-	if len(listed) != 42 || !slices.Equal(documented, listed) {
+	if len(listed) != 44 || !slices.Equal(documented, listed) {
 		t.Fatalf("documentation lists %v, discovery lists %v", documented, listed)
 	}
 	_, example, _ := strings.Cut(string(md), "\x60\x60\x60json\n")

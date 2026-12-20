@@ -25,6 +25,7 @@ const (
 // Register installs the same commands and projections for HTTP and MCP.
 func Register(e *changes.Engine) {
 	e.Register("uploadAttachment", changes.Policy{History: true}, create)
+	e.Register("useAlbumPhoto", changes.Policy{History: true}, useAlbumPhoto)
 	e.Register("addPhoto", changes.Policy{History: true}, create)
 	e.Register("fileAttachment", changes.Policy{}, file)
 	e.Register("deleteAttachment", changes.Policy{}, remove)

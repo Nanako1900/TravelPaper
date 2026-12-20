@@ -18,6 +18,7 @@ type Scope struct {
 	History   bool
 	Snapshots bool
 	OpeningID string
+	AlbumID   string
 	Grant     *Grant
 	Now       time.Time
 	// Clock is sampled once after waiting for locks. Tests may instead

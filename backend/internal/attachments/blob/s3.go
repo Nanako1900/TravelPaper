@@ -146,6 +146,9 @@ func (c *s3Transport) RoundTrip(r *http.Request) (*http.Response, error) {
 	if err != nil {
 		return nil, err
 	}
+	if r.Method == http.MethodGet && r.Header.Get("Range") != "" && resp.StatusCode == http.StatusPartialContent {
+		return resp, nil
+	}
 	if r.Method == http.MethodGet && resp.StatusCode/100 == 2 && resp.StatusCode != http.StatusOK {
 		_ = resp.Body.Close()
 		return nil, errRemote

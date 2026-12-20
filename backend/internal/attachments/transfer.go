@@ -18,6 +18,9 @@ type Upload struct {
 	Target   core.Data
 	Photo    core.Data
 	TakenAt  string
+
+	albumID      string
+	coverVersion *int64
 }
 
 // Transfer is shared by the website and the MCP tools. Upload calls read

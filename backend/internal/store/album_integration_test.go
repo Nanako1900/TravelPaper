@@ -50,6 +50,14 @@ func TestAlbumSQLRoundTrip(t *testing.T) {
 	check(false)
 	apply(up)
 	check(true)
+	assertRollbackProtected := func() {
+		t.Helper()
+		sql, readErr := migrations.Files.ReadFile(strings.TrimSuffix(up, ".up.sql") + ".down.sql")
+		requireDBSuccess(t, readErr)
+		_, downErr := pool.Exec(ctx, string(sql))
+		requireSQLState(t, downErr, "23514")
+		check(true)
+	}
 	const seed = `INSERT INTO tp_books (book_id, kind, entity_key, version, data, created_at, updated_at, updated_by_member_id)
 		VALUES ($1::uuid, 'book', $1::uuid::text, 1, '{}', now(), now(), $1)`
 	const book = "0195f000-0000-7000-8000-000000000001"
@@ -66,6 +74,7 @@ func TestAlbumSQLRoundTrip(t *testing.T) {
 	requireSQLState(t, err, "23505")
 	_, err = pool.Exec(ctx, insert, book, "0195f000-0000-7000-8000-000000000002", "星原.jpg")
 	requireDBSuccess(t, err)
+	assertRollbackProtected()
 	var used int64
 	requireDBSuccess(t, pool.QueryRow(ctx, "SELECT used_bytes FROM album_usage WHERE book_id=$1", book).Scan(&used))
 	if used != 2 {
@@ -81,6 +90,7 @@ func TestAlbumSQLRoundTrip(t *testing.T) {
 	requireDBSuccess(t, err)
 	var queued int
 	requireDBSuccess(t, pool.QueryRow(ctx, "SELECT count(*) FROM album_cleanup WHERE book_id=$1", book).Scan(&queued))
+	assertRollbackProtected()
 	if queued != 2 {
 		t.Fatalf("queued %d objects after book purge, want 2", queued)
 	}

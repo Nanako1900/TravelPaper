@@ -79,6 +79,7 @@ func separateRoots(a, b string) error {
 }
 
 type maintenanceJob struct {
+	album    func(context.Context) error
 	purge    func(context.Context) (int64, error)
 	registry object.Registry
 	files    object.Store
@@ -95,6 +96,11 @@ func (j maintenanceJob) run(ctx context.Context) (int64, error) {
 	removed, err := j.registry.Sweep(ctx, time.Now().UTC(), j.files.Delete)
 	if err != nil {
 		return rows, diagnostic.At("attachments", "reclaim unused files", err)
+	}
+	if j.album != nil {
+		if err = j.album(ctx); err != nil {
+			return rows, diagnostic.At("album", "remove expired files", err)
+		}
 	}
 	j.logger.Info("cleanup complete", "rows", rows, "objects", removed)
 	return rows, nil

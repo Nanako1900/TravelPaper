@@ -1,10 +1,17 @@
 package contract_test
 
 import (
+	"archive/zip"
+	"bytes"
+	"net/http"
+	"net/http/httptest"
+
 	"maps"
 	"reflect"
 	"strings"
 	"testing"
+
+	"github.com/Nanako1900/TravelPaper/backend/internal/album"
 )
 
 func TestAlbumSessionBoundary(t *testing.T) {
@@ -135,5 +142,31 @@ func TestAlbumRevisedContract(t *testing.T) {
 				t.Errorf("%s %s must be privately cacheable", part, status)
 			}
 		}
+	}
+}
+
+func checkAlbumBinary(t *testing.T, w *httptest.ResponseRecorder, media string) {
+	t.Helper()
+	switch media {
+	case "application/zip":
+		r, err := zip.NewReader(bytes.NewReader(w.Body.Bytes()), int64(w.Body.Len()))
+		if err != nil {
+			t.Fatal("invalid album archive")
+		}
+		for _, entry := range r.File {
+			if entry.Method != zip.Store {
+				t.Fatal("compressed album file")
+			}
+		}
+	case "image/jpeg":
+		if http.DetectContentType(w.Body.Bytes()) != media || w.Body.Len() > album.PreviewLimit {
+			t.Fatal("invalid preview")
+		}
+	case "application/octet-stream":
+		if w.Body.Len() == 0 || !strings.HasPrefix(w.Header().Get("Content-Disposition"), "attachment; ") {
+			t.Fatal("original must download as an attachment")
+		}
+	default:
+		t.Fatal("unexpected binary media")
 	}
 }

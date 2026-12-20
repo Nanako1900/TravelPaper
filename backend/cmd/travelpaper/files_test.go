@@ -134,7 +134,7 @@ func TestMaintenanceCommitsPurgeBeforeReclaimAndReportsErrors(t *testing.T) {
 	for _, failure := range []string{"purge", "delete", ""} {
 		probe := &jobProbe{t: t, key: core.NewID(), fail: failure}
 		var log bytes.Buffer
-		job := maintenanceJob{probe.purge, probe, probe, diagnostic.New(&log, slog.LevelInfo, "", "")}
+		job := maintenanceJob{purge: probe.purge, registry: probe, files: probe, logger: diagnostic.New(&log, slog.LevelInfo, "", "")}
 		n, err := job.run(t.Context())
 		calls := strings.Join(probe.calls, " ")
 		if failure == "purge" {

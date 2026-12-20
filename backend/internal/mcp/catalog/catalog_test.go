@@ -137,6 +137,7 @@ func (f *trip) refused(t *testing.T, actor core.Actor, name string, args core.Da
 }
 
 var readTools = map[string]bool{
+	"get_album": true,
 	"get_rules": true, "list_books": true, "get_book": true, "get_day": true, "list_bookings": true, "list_expenses": true,
 	"get_balances": true, "list_tax_refunds": true, "list_pages": true, "get_page": true, "get_activity": true,
 	"search": true, "list_snapshots": true, "compare_versions": true, "get_attachment": true, "list_inbox": true,
@@ -145,6 +146,7 @@ var readTools = map[string]bool{
 func (f *trip) examples() map[string]core.Data {
 	id := core.NewID()
 	return map[string]core.Data{
+		"get_album": {}, "use_album_photo": {"photo_id": id, "target": target("item", id), "version": 1},
 		"list_books": {}, "get_book": {}, "get_day": {"date": first}, "get_balances": {}, "get_rules": {"country": "jp"},
 		"list_bookings": {}, "list_expenses": {}, "list_tax_refunds": {}, "list_pages": {}, "get_page": {"page_id": id},
 		"get_activity": {}, "search": {"query": "雾川"}, "list_snapshots": {}, "compare_versions": {"from": id},

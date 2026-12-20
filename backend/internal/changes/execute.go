@@ -67,6 +67,9 @@ func (e *Engine) run(ctx context.Context, req Request, cmd Command, b binding) (
 	scope := state.Scope{BookID: req.BookID, UserID: req.Actor.UserID, Clock: e.timeNow,
 		History:   req.GroupID != "" || b.policy.History || req.Actor.Via == core.MCP || b.policy.Snapshots,
 		Snapshots: b.policy.Snapshots, Write: true, Replay: fp}
+	if cmd.Name == "useAlbumPhoto" {
+		scope.AlbumID = cmd.Target
+	}
 	if b.policy.CreateBook || b.policy.Join {
 		scope.UserID = ""
 	}

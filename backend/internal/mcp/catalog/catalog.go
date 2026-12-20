@@ -121,6 +121,7 @@ func newCatalog() catalog {
 	c.reads()
 	c.content()
 	c.attachments()
+	c.album()
 	c.controls()
 	compiler := jsonschema.NewCompiler()
 	compiler.DefaultDraft(jsonschema.Draft2020)

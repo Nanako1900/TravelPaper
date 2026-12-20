@@ -242,3 +242,27 @@ B1 起的模块按[分工](../docs/prompts/backend/subagents.md)落在 `internal
 普通 JSON 路由用 `Routes.Handle`。需要按方法调整策略时用 `HandleWithLimits`。下载或流式响应通过 `HandleRaw` 交给 `http.Handler`。两种入口均可用 `Limits` 设请求体大小与读写超时。默认请求体 1 MiB，写超时 30 秒。负的写超时清除写截止时间，负的请求体限制在注册时拒绝。HEAD 默认沿用 GET 策略。已知长度的请求流式读取，未知长度默认按路由上限缓冲。网页上传与 MCP POST 设置 `StreamBody`，先鉴权再按上限读取未知长度的流，写入前检查完整请求体。两者读超时 2 分钟，写超时 4 分钟。反向代理要给上传和处理留出相应的大小与时间。
 
 业务内部错误用 `diagnostic.At("itinerary", "load day", err)` 标注，两个名字均使用固定英文常量。原始处理器在写出响应前可调用 `server.WriteError`。已经发出部分内容时若处理器 panic，连接会中断，避免客户端把残缺文件当作完整下载。用响应的请求标识关联 `module`、`steps`、`error_type` 或 SQLSTATE。访问日志只用路由模板。改动组接入见 [写入设计](docs/changes.md)。
+
+## 共享图册（B8）
+
+### 存储、容量与备份
+
+图册和附件共用存储配置。小规模试用可以沿用默认的 `ATTACHMENT_STORAGE=local`，五个 S3 变量都留空。Coolify 使用 `attachments` 卷，图册位于 `/data/.local/attachments/album/`。照片多、磁盘紧张或需要独立于应用主机备份时，建议使用 S3 兼容存储。
+
+在 Coolify 把 `ATTACHMENT_STORAGE` 设成 `s3`，设置 `S3_ENDPOINT`（HTTPS 服务根地址）、`S3_REGION` 和 `S3_BUCKET`，通过密钥管理填写 `S3_ACCESS_KEY`、`S3_SECRET_KEY`。沿用[附件存储与清理](#附件存储与清理)的私有桶要求，存储还需支持单次 PUT、按字节范围 GET 和 DELETE。切换存储不会搬运旧对象。已有数据时先暂停写入和清理，保持对象键不变复制全部附件与图册，校验后再切换，确认新旧文件均可下载。
+
+| 变量 | 默认值 | 用途 |
+|---|---|---|
+| `ALBUM_MAX_FILE_MB` | `100` | 单件原图上限。1 MB = 1,000,000 字节。配置范围 1 至 5000 的整数，仍受整条上传链路和对象存储限制。 |
+| `ALBUM_BOOK_QUOTA_GB` | `20` | 每本书的原件总额。1 GB = 1,000,000,000 字节。登记时按书加锁并预留容量。 |
+
+未完成登记和删除后 30 天内可恢复的照片仍计入容量。取消未完成的登记立即释放预留。后台每小时清理过期记录和对象，未完成的登记保留 24 小时。也可运行已有的 `/travelpaper cleanup`。预览、临时对象和备份需另外预留存储空间。
+
+数据库备份只包含照片记录。备份时暂停写入与清理，保存同一时间点的 PostgreSQL 逻辑备份和整个附件卷，或用存储服务的独立备份复制整个私有桶。备份要限制读取权限并设置保留期，原件可能含 GPS。恢复到隔离环境后，抽查同一照片的原件 SHA-256 和两档预览，再开放访问。便携导出 `format=archive` 不包含图册。
+
+### 上线前核对上传和下载链路
+
+- 通过 Cloudflare 的单次请求受套餐及站点 Network 设置限制。按 [Cloudflare 的 413 说明](https://developers.cloudflare.com/support/troubleshooting/http-status-codes/4xx-client-error/error-413/)，Free 和 Pro 标称上限为 100 MB，站点可设得更低。先核对当前站点，再检查 [cloudflared 回源配置](https://developers.cloudflare.com/cloudflare-one/networks/connectors/cloudflare-tunnel/configure-tunnels/origin-parameters/) 和连接超时。
+- 在 Coolify 的 Traefik 路由上检查 [入口读写超时](https://doc.traefik.io/traefik/reference/install-configuration/entrypoints/) 和 [Buffering 中间件](https://doc.traefik.io/traefik/reference/routing-configuration/http/middlewares/buffering/)。如有限制，`maxRequestBodyBytes` 要能容纳整件原图。避免代理缓存整包 ZIP 或记录完整查询串、请求体、Cookie 和认证头。预览仅允许浏览器私有缓存，原件和 ZIP 不缓存。
+- 图册的原件 PUT 只传原始字节，无 multipart 开销，应用读取超时 15 分钟。单个请求实际能通过的大小取决于链路中最小的限制、网速和超时。调大应用上限前先逐层放行。第一版没有分片续传。
+- 验收使用隔离的示例之旅和生成的测试文件。分别从回环地址与对外域名登记、上传、完成、下载 99,999,999 和 100,000,000 字节，逐个比对摘要。默认配置下登记 100,000,001 字节应由应用返回 413 和实际大小、上限。判断代理边界需在测试环境先把应用上限调高，再经域名实际 PUT 边界两侧的文件，对照应用请求标识与各层状态码。测试后清理数据并还原配置。
