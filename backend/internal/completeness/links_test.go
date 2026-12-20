@@ -20,11 +20,11 @@ func TestCheckBookingIntentRequiresARealLinkAndIgnoresStaleBookingIDs(t *testing
 		patch   core.Data
 		missing bool
 	}{
-		{"explicit", core.Data{"_booking_requested": true}, true},
+		{"explicit", core.Data{"booking_requested": true}, true},
 		{"legacy", core.Data{"needs_booking": true}, true},
 		{"legacy false", core.Data{"needs_booking": false}, false},
 		{"old link only", core.Data{"booking_id": core.NewID()}, false},
-		{"stale link", core.Data{"booking_id": core.NewID(), "_booking_requested": true}, true},
+		{"stale link", core.Data{"booking_id": core.NewID(), "booking_requested": true}, true},
 		{"ticket rule", ticket("jp.smartex"), true},
 		{"ticket without rule", ticket(nil), false},
 		{"blank rule", ticket("　"), false},
@@ -84,7 +84,7 @@ func TestCheckIgnoresDeletedPrivateAndForeignRowsOfEveryRelevantKind(t *testing.
 	for _, scope := range []string{"deleted", "other book", "other member", "own private"} {
 		t.Run(scope, func(t *testing.T) {
 			f := fixture(first, second)
-			a := item(f, first, "a", core.Data{"_booking_requested": true, "highlight": true})
+			a := item(f, first, "a", core.Data{"booking_requested": true, "highlight": true})
 			b := item(f, first, "b", nil)
 			hidden := []core.Record{
 				f.Seed("day", first, core.Data{"city": "雾川", "title": "示例之旅"}),

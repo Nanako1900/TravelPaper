@@ -9,8 +9,8 @@ import (
 	"github.com/Nanako1900/TravelPaper/backend/internal/schedule"
 )
 
-// Only these fields belong to the stored business document, in addition to
-// date and sort. needs_booking is an instruction affecting a booking row.
+// These editable item fields are also rendered on reads. The separate
+// booking_requested flag belongs to history, not to the public item shape.
 var properties = []string{
 	"title", "type", "time", "note", "links", "place", "estimate", "estimate_per_person",
 	"participant_ids", "highlight", "transport", "stay", "cover_photo_id",
@@ -49,9 +49,9 @@ func document(v *changes.View, old, input core.Data) (core.Data, error) {
 	// for the planner even if that booking is later deleted or reassigned.
 	if need, supplied := input["needs_booking"].(bool); supplied {
 		if need {
-			d["_booking_requested"] = true
+			d["booking_requested"] = true
 		} else {
-			delete(d, "_booking_requested")
+			delete(d, "booking_requested")
 		}
 	}
 	delete(d, "needs_booking")

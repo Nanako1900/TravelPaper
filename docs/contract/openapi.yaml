@@ -4967,6 +4967,9 @@ components:
           additionalProperties: {$ref: '#/components/schemas/ChangeValue'}
     FieldChange:
       type: object
+      description: |-
+        日程的 booking_requested 记录显式预订要求。true 表示标记过要订，null 表示没有显式要求。
+        它随行程恢复，独立于预订项的增删和关联。日程响应 needs_booking 只反映当前关联。
       required: [name, before, after]
       additionalProperties: false
       properties:
@@ -6837,7 +6840,7 @@ components:
       minLength: 1
       maxLength: 128
       pattern: '^[a-z][a-z0-9_]*$'
-      description: '取对比中的可恢复字段名。只恢复这个顶层字段，省略时恢复整条。 附件只兼容 role，按整体恢复。'
+      description: '取对比中的可恢复字段名。只恢复这个顶层字段，省略时恢复整条。日程的 booking_requested 只恢复预订要求，不增删或改挂预订。附件只兼容 role，按整体恢复。'
     RestoreDifferenceInput:
       oneOf:
         - type: object

@@ -177,6 +177,10 @@ func (ed *Editor) restoreRecord(id string, key core.Key, field string, withoutPh
 	case !want:
 		action = "delete"
 		next.DeletedAt = &ed.Now
+	case key.Kind == "item" && field == "booking_requested" && old.Data[field] == nil:
+		// No entry means no explicit request, including pre-guidance versions.
+		next.Data = maps.Clone(row.Data)
+		delete(next.Data, field)
 	case field != "":
 		value, known := old.Data[field]
 		if !known {

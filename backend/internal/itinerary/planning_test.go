@@ -14,10 +14,10 @@ func TestPreserveExplicitBookingIntentSeparateFromCurrentLink(t *testing.T) {
 	check := func(want bool) {
 		t.Helper()
 		r := itemRow(f, id)
-		if r.Data.Bool("_booking_requested") != want {
+		if r.Data.Bool("booking_requested") != want {
 			t.Fatalf("wrong intent after version %d", r.Version)
 		}
-		if _, leaked := get(t, f, id)["_booking_requested"]; leaked {
+		if _, leaked := get(t, f, id)["booking_requested"]; leaked {
 			t.Fatal("planning hint leaked into the item response")
 		}
 	}
@@ -28,10 +28,10 @@ func TestPreserveExplicitBookingIntentSeparateFromCurrentLink(t *testing.T) {
 	check(false)
 	revert(t, f, cleared.GroupID, "reverted", "reverted")
 	check(true)
-	reject(t, f, createInput(core.Data{"_booking_requested": true}), core.Invalid("body"))
+	reject(t, f, createInput(core.Data{"booking_requested": true}), core.Invalid("body"))
 	read(t, f, func(v *changes.View) {
 		row := itemRow(f, id)
-		row.Data["_booking_requested"] = "true"
+		row.Data["booking_requested"] = "true"
 		assertProblem(t, guard(v, nil, row), &core.Error{Code: core.Forbidden})
 	})
 }

@@ -151,7 +151,7 @@ func TestCheckReportsOnlyCodesAndIDsForBlankFieldsAndMissingPlace(t *testing.T) 
 	f.Seed("day", first, core.Data{"city": "　", "title": " \t", "photo_id": core.NewID()})
 	a := item(f, first, "a", core.Data{
 		"time": core.Data{"kind": "none"}, "place": nil, "note": "小禾", "highlight": true,
-		"cover_photo_id": core.NewID(), "_booking_requested": true,
+		"cover_photo_id": core.NewID(), "booking_requested": true,
 	})
 	b := item(f, first, "b", core.Data{"place": core.Data{"name": "星原", "address": " \t　"}})
 	checkDays(t, f, "", result(first,

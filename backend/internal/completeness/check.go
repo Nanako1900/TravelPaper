@@ -174,7 +174,7 @@ func (p plan) itemIssues(issues []core.Data, item core.Record) []core.Data {
 		issues = append(issues, core.Data{"code": "missing_item_photo", "item_id": item.ID})
 	}
 	rule := core.Object(d["transport"]).String("booking_rule")
-	if (d.Bool("_booking_requested") || d.Bool("needs_booking") || strings.TrimSpace(rule) != "") && !p.booked[item.ID] {
+	if (d.Bool("booking_requested") || d.Bool("needs_booking") || strings.TrimSpace(rule) != "") && !p.booked[item.ID] {
 		issues = append(issues, core.Data{"code": "missing_booking", "item_id": item.ID})
 	}
 	return issues
