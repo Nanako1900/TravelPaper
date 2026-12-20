@@ -3,9 +3,9 @@ import { useId } from 'react'
 import { Controller, useForm } from 'react-hook-form'
 import { z } from 'zod'
 import { BottomSheet, Button, Field, inputClass, Switch } from '@/components/ui'
-import { copy } from '@/copy'
+import { history as historyCopy } from '@/copy/history'
 
-const t = copy.history.saveSheet
+const t = historyCopy.saveSheet
 
 const schema = z.object({
   name: z.string().trim().min(1, t.nameRequired).max(40, t.nameTooLong),

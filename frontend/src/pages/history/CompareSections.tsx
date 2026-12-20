@@ -1,17 +1,21 @@
-import type { CompareEntry, CompareSection } from '@/api/history.types'
+import type { CompareChangeSet, CompareEntry, CompareSection } from '@/api/history.types'
 import type { DaySummary } from '@/api/types'
 import { DiffList, DiffRow } from '@/components/ui'
 import { copy } from '@/copy'
+import { history as historyCopy } from '@/copy/history'
 import { actorLabel, entityWord, opTitle, type People } from '@/features/changes/describe'
 import { cn } from '@/lib/cn'
 import { formatMoney } from '@/lib/money'
-import { formatDayLabel } from '@/lib/time'
+import { formatDayLabel, formatTimestamp } from '@/lib/time'
 import { displayKind, entryFields, entryKey, namedSection, reordered } from './compareView'
 
-const t = copy.history.compare
+const t = historyCopy.compare
 
 interface Props {
   sections: CompareSection[]
+  /** The change sets the entries point at, for who and when (openapi Compare.change_sets). */
+  changeSets: CompareChangeSet[]
+  timeZone: string
   people: People
   days: DaySummary[]
   /** Restore one difference; undefined when restoring is not possible here. */
@@ -63,12 +67,26 @@ function BalanceEffects({ section, people }: { section: CompareSection; people: 
   )
 }
 
+/** "小禾的 AI · 12/29 11:40" from the entry's change set; who alone when the set is not listed; or that nobody can tell. */
+function byLine(entry: CompareEntry, sets: ReadonlyMap<string, CompareChangeSet>, people: People, timeZone: string) {
+  const cs = entry.change_set_id ? sets.get(entry.change_set_id) : undefined
+  const actor = cs?.actor ?? entry.actor
+  if (!actor) return t.unattributed
+  const who = actorLabel(actor, people)
+  return cs ? t.byAt(who, formatTimestamp(cs.created_at, timeZone)) : who
+}
+
 function Entry({
   entry,
+  sets,
+  timeZone,
   people,
   onRestore,
   busy,
-}: { entry: CompareEntry } & Pick<Props, 'people' | 'onRestore' | 'busy'>) {
+}: { entry: CompareEntry; sets: ReadonlyMap<string, CompareChangeSet> } & Pick<
+  Props,
+  'people' | 'onRestore' | 'busy' | 'timeZone'
+>) {
   const title = opTitle({ entity: entry.entity, title: entry.title, date: entry.date ?? null })
   return (
     <DiffRow
@@ -76,7 +94,7 @@ function Entry({
       title={title}
       context={entry.title ? entityWord(entry.entity) : undefined}
       fields={entryFields(entry, people)}
-      by={entry.actor ? actorLabel(entry.actor, people) : undefined}
+      by={byLine(entry, sets, people, timeZone)}
       viaAi={entry.actor?.via === 'mcp'}
       note={reordered(entry) && <span className="text-secondary text-ink-2">{t.reordered}</span>}
       onRestore={onRestore ? () => !busy && onRestore(entry) : undefined}
@@ -87,7 +105,8 @@ function Entry({
 }
 
 /** The differences, by day and then 预订, 账本, 页面 (product design §10.4). */
-export function CompareSections({ sections, people, days, onRestore, busy }: Props) {
+export function CompareSections({ sections, changeSets, timeZone, people, days, onRestore, busy }: Props) {
+  const sets = new Map(changeSets.map((cs) => [cs.id, cs]))
   return (
     <div className="flex flex-col gap-4">
       {sections.map((s) => (
@@ -96,7 +115,15 @@ export function CompareSections({ sections, people, days, onRestore, busy }: Pro
           {s.key === 'ledger' && <BalanceEffects section={s} people={people} />}
           <DiffList>
             {s.entries.map((e) => (
-              <Entry key={entryKey(e)} entry={e} people={people} onRestore={onRestore} busy={busy} />
+              <Entry
+                key={entryKey(e)}
+                entry={e}
+                sets={sets}
+                timeZone={timeZone}
+                people={people}
+                onRestore={onRestore}
+                busy={busy}
+              />
             ))}
           </DiffList>
         </section>

@@ -1,10 +1,10 @@
 import type { RestoreSkipped } from '@/api/history.types'
-import { copy } from '@/copy'
+import { history as historyCopy } from '@/copy/history'
 import { opTitle } from '@/features/changes/describe'
 import { entryKey, skippedLine } from './compareView'
 import type { RestoreOutcome } from './useHistoryActions'
 
-const t = copy.history.outcome
+const t = historyCopy.outcome
 
 interface Props {
   outcome: RestoreOutcome

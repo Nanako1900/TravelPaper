@@ -2,13 +2,13 @@ import { useId, useState } from 'react'
 import type { AiConnection } from '@/api/ai.types'
 import type { BookListEntry } from '@/api/types'
 import { BottomSheet, Button, Card, ConflictNotice, StatusTag, Switch } from '@/components/ui'
-import { copy } from '@/copy'
+import { ai as aiCopy } from '@/copy/ai'
 import { formatTimestamp } from '@/lib/time'
 import { booksLine } from './describe'
 import { ScopeSheet } from './ScopeSheet'
 import { useConnectionActions } from './useConnectionActions'
 
-const t = copy.ai.card
+const t = aiCopy.card
 
 /** Timestamps on this page are not about a book, so they are shown in the viewer's own zone. */
 const viewerZone = () => Intl.DateTimeFormat().resolvedOptions().timeZone
@@ -24,7 +24,7 @@ function DisconnectSheet({
   onConfirm: () => void
   onClose: () => void
 }) {
-  const d = copy.ai.disconnectSheet
+  const d = aiCopy.disconnectSheet
   return (
     <BottomSheet
       open

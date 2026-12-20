@@ -2,9 +2,9 @@ import { useId, useState } from 'react'
 import type { AiConnection, AiConnectionPatch } from '@/api/ai.types'
 import { useBooks } from '@/api/books'
 import { BottomSheet, Button, Choice, ErrorState, FieldGroup, Skeleton } from '@/components/ui'
-import { copy } from '@/copy'
+import { ai as aiCopy } from '@/copy/ai'
 
-const t = copy.ai.scope
+const t = aiCopy.scope
 
 interface ScopeSheetProps {
   conn: AiConnection

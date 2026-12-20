@@ -61,18 +61,23 @@ function forBook(book: Book): Attention[] {
       actor_member_id: removal.requested_by_member_id,
     })
   }
-  // One per file of mine waiting in 待整理, in a book that is not archived (no subject, no date).
-  if (!book.archived)
-    for (const a of db.attachments) {
-      if (a.book_id !== book.id || a.role !== 'inbox' || a.uploaded_by_member_id !== me) continue
-      out.push({
-        kind: 'inbox_pending',
-        target: target('attachment', a.id),
-        subject: null,
-        date: null,
-        actor_member_id: null,
-      })
-    }
+  // One per book for my files waiting in 待整理, with how many, pointing at the newest (openapi 0.7.0);
+  // none when there are none or the book is archived (no subject, no date).
+  const pending = book.archived
+    ? []
+    : db.attachments
+        .filter((a) => a.book_id === book.id && a.role === 'inbox' && a.uploaded_by_member_id === me)
+        .sort((a, b) => (b.created_at ?? '').localeCompare(a.created_at ?? '') || b.id.localeCompare(a.id))
+  const newest = pending[0]
+  if (newest)
+    out.push({
+      kind: 'inbox_pending',
+      count: pending.length,
+      target: target('attachment', newest.id),
+      subject: null,
+      date: null,
+      actor_member_id: null,
+    })
   return out
 }
 
@@ -86,11 +91,15 @@ function byDate(a: Attention, b: Attention): number {
  * GET /me/attention, computed from the mock db: my bookings that are due
  * soon, transfers waiting for me to confirm, my AI's held changes,
  * two-person requests waiting for my yes (not my own, not about me), and
- * each file of mine waiting in 待整理.
+ * how many files of mine wait in 待整理 in each book. Only books I am still
+ * in; `bookId` keeps one book (openapi AttentionBook), before paging.
  */
-export function attentionFor(): Attention[] {
+export function attentionFor(bookId?: string): Attention[] {
+  const mine = (b: { me: string }) =>
+    db.members.find((m) => m.id === b.me)?.status !== 'left' &&
+    db.members.find((m) => m.id === b.me)?.status !== 'removed'
   return db.books
-    .filter((b) => !b.deleted_at)
+    .filter((b) => !b.deleted_at && mine(b) && (bookId === undefined || b.id === bookId))
     .flatMap(forBook)
     .sort(byDate)
 }

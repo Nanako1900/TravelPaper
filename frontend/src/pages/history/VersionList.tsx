@@ -1,11 +1,11 @@
 import type { SnapshotEntry } from '@/api/history.types'
 import { Button, EmptyState, StatusTag } from '@/components/ui'
-import { copy } from '@/copy'
+import { history as historyCopy } from '@/copy/history'
 import { personName, snapshotName, type NameContext } from '@/features/history/snapshotName'
 import { formatTimestamp } from '@/lib/time'
 import { pastFinal } from './compareView'
 
-const t = copy.history.versions
+const t = historyCopy.versions
 
 interface Props {
   snapshots: SnapshotEntry[]

@@ -6,6 +6,7 @@
 export { allocate } from './allocate'
 export {
   effectiveOf,
+  fullyPriced,
   memberBalances,
   pendingRefundOf,
   suggestedPayer,

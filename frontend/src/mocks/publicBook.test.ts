@@ -20,7 +20,7 @@ const ALLOWED = new Set([
   ...['title', 'start_date', 'end_date', 'timezone', 'local_currency', 'settle_currency', 'mode', 'final_set_at'],
   ...['members', 'cover_photo', 'days', 'pages', 'spending', 'tax_refunds'],
   ...['id', 'name', 'color'],
-  ...['url', 'source_name', 'source_url', 'origin'],
+  ...['url', 'source_name', 'source_url', 'origin', 'author', 'license'],
   ...['date', 'city', 'stay_title', 'stay_withheld', 'photo', 'items', 'legs', 'journals'],
   ...['time', 'kind', 'start', 'end', 'label', 'type', 'note', 'place', 'address', 'maps_url', 'links'],
   ...['highlight', 'transport', 'stay', 'withheld', 'from', 'to', 'service', 'number', 'depart_time', 'arrive_time'],

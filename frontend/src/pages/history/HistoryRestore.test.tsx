@@ -7,7 +7,6 @@ import { db, put } from '@/mocks/db'
 import { SAMPLE_HISTORY } from '@/mocks/fixtures/sampleHistory'
 import { SAMPLE } from '@/mocks/fixtures/sampleTrip'
 import { uuid } from '@/mocks/ids'
-import { apiError } from '@/mocks/http'
 import { server } from '@/mocks/server'
 import { renderApp } from '@/test/render'
 import { diffRow, sampleItem, version } from './testUtils'
@@ -173,7 +172,15 @@ describe('HistoryPage — versions and the 定稿', () => {
     expect(db.snapshots.find((s) => s.name === '出发前')?.kind).toBe('manual')
   })
 
-  it('saves now as the 定稿: saves a version, then makes a 定稿 copy of it', async () => {
+  it('saves now as the 定稿 in one request, with no extra manual copy (openapi 0.7.0 final: true)', async () => {
+    const calls: { url: string; body: unknown }[] = []
+    server.events.on('request:start', ({ request }) => {
+      if (request.method === 'POST' && /\/snapshots(\/[^/]+\/set-final)?$/.test(request.url))
+        void request
+          .clone()
+          .json()
+          .then((body: unknown) => calls.push({ url: request.url, body }))
+    })
     const { user } = renderApp(path)
     await user.click(await screen.findByRole('button', { name: '存一版' }))
     const sheet = await screen.findByRole('dialog', { name: '存一版' })
@@ -182,24 +189,35 @@ describe('HistoryPage — versions and the 定稿', () => {
     await user.click(within(sheet).getByRole('button', { name: '存下来' }))
     expect(await screen.findByText('已存为定稿')).toBeInTheDocument()
     expect(await within(banner()).findByText('和定稿一样，没有改动。')).toBeInTheDocument()
-    const saved = db.snapshots.filter((s) => s.name === '大家都同意了')
-    expect(saved.map((s) => [s.kind, s.is_current_final]).sort()).toEqual([
-      ['final', true],
-      ['manual', false],
+    expect(calls).toEqual([
+      { url: expect.stringMatching(/\/snapshots$/) as unknown, body: { name: '大家都同意了', final: true } },
     ])
+    const saved = db.snapshots.filter((s) => s.name === '大家都同意了')
+    expect(saved.map((s) => [s.kind, s.is_current_final])).toEqual([['final', true]])
     const rows = within(screen.getByRole('region', { name: '各版' })).getAllByRole('listitem', { name: '大家都同意了' })
     expect(rows.filter((r) => within(r).queryByText('定稿'))).toHaveLength(1)
   })
 
-  it('says when the version was saved but could not be made the 定稿', async () => {
-    server.use(http.post('*/api/v1/books/:bookId/snapshots/:id/set-final', () => apiError('internal')))
+  it('saves an ordinary version with final: false', async () => {
+    const bodies: unknown[] = []
+    server.events.on('request:start', ({ request }) => {
+      if (request.method === 'POST' && request.url.endsWith('/snapshots'))
+        void request
+          .clone()
+          .json()
+          .then((b: unknown) => bodies.push(b))
+    })
     const { user } = renderApp(path)
     await user.click(await screen.findByRole('button', { name: '存一版' }))
     const sheet = await screen.findByRole('dialog', { name: '存一版' })
-    await user.type(within(sheet).getByLabelText('起个名字'), '大家都同意了')
-    await user.click(within(sheet).getByRole('switch', { name: '同时设为定稿' }))
+    await user.type(within(sheet).getByLabelText('起个名字'), '订完酒店之后')
     await user.click(within(sheet).getByRole('button', { name: '存下来' }))
-    expect(await screen.findByText('已存一版「大家都同意了」，但没能设为定稿')).toBeInTheDocument()
+    expect(await screen.findByText(/已存一版/)).toBeInTheDocument()
+    expect(bodies).toEqual([{ name: '订完酒店之后', final: false }])
+    expect(db.snapshots.find((s) => s.name === '订完酒店之后')).toMatchObject({
+      kind: 'manual',
+      is_current_final: false,
+    })
   })
 
   it('sets another version as the 定稿, and undoes it', async () => {

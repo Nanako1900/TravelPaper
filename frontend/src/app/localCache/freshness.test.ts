@@ -41,6 +41,14 @@ describe('freshness of what is on screen', () => {
     expect(freshnessOf(client.getQueryCache().getAll(), START)?.kind).toBe('offline')
   })
 
+  it('ignores a query that failed without ever having an answer', () => {
+    const client = new QueryClient()
+    const q = watched(client, ['a'], 1, START - 60_000)
+    // As after a 404: no data was ever kept, only the error.
+    q.setState({ data: undefined, dataUpdatedAt: 0, status: 'error', error: new Error('not found') })
+    expect(freshnessOf(client.getQueryCache().getAll(), START)).toBeNull()
+  })
+
   it('ignores answers no page is showing', () => {
     const client = new QueryClient()
     client.setQueryData(['a'], 1, { updatedAt: START - 60_000 })

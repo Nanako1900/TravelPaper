@@ -1,4 +1,5 @@
 import type {
+  CompareChangeSet,
   CompareEntry,
   CompareEntryKind,
   CompareResult,
@@ -8,11 +9,11 @@ import type {
 } from '@/api/history.types'
 import type { Actor } from '@/api/types'
 import type { DiffField } from '@/components/ui'
-import { copy } from '@/copy'
+import { history as historyCopy } from '@/copy/history'
 import { fieldLabel, formatValue, opTitle, type People } from '@/features/changes/describe'
 
-const t = copy.history.compare
-const o = copy.history.outcome
+const t = historyCopy.compare
+const o = historyCopy.outcome
 
 /** Stable for the same thing in any comparison: `<entity>:<entity_id>`, or `day:<date>`. */
 export function entryKey(e: Pick<CompareEntry, 'entity' | 'entity_id' | 'date'> | RestoreSkipped): string {
@@ -81,23 +82,34 @@ export function breakdown(entries: CompareEntry[]): string {
   return parts.join(b.separator)
 }
 
-/** The differences one change set made, with who made it, for "恢复这一组". */
+/** The differences one change set made, with who made it, when and why, for "恢复这一组". */
 export interface EntryGroup {
   changeSetId: string
-  actor: Actor | null
+  actor: Actor
+  /** When the change set was started (openapi CompareChangeSet.created_at). */
+  createdAt: string
+  /** The AI's note on what it did; null for web changes, none written, or when part of it is not mine to see. */
+  summary: string | null
   entries: CompareEntry[]
 }
 
-/** Group the differences on screen by the change set behind each (the comparison has no list of sets). */
-export function groupBySet(entries: CompareEntry[]): EntryGroup[] {
-  const map = new Map<string, EntryGroup>()
-  for (const e of entries) {
-    if (!e.change_set_id) continue
-    const group: EntryGroup = map.get(e.change_set_id) ?? { changeSetId: e.change_set_id, actor: e.actor, entries: [] }
-    group.entries.push(e)
-    map.set(e.change_set_id, group)
-  }
-  return [...map.values()]
+/**
+ * The change sets behind the differences on screen, in the server's order
+ * (first referenced first, openapi Compare.change_sets), each with its
+ * differences. A set none of whose differences is on screen (another day
+ * picked) is left out; a difference without a set (`change_set_id` null:
+ * the server could not tell) belongs to none.
+ */
+export function groupBySet(changeSets: CompareChangeSet[], entries: CompareEntry[]): EntryGroup[] {
+  return changeSets
+    .map((cs) => ({
+      changeSetId: cs.id,
+      actor: cs.actor,
+      createdAt: cs.created_at,
+      summary: cs.summary,
+      entries: entries.filter((e) => e.change_set_id === cs.id),
+    }))
+    .filter((g) => g.entries.length > 0)
 }
 
 /** How a difference is named in an outcome line: its title, its day, or "一条日程". */

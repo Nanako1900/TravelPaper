@@ -123,6 +123,9 @@ function checkTaxRefund(v: unknown, ids: Set<Id>): RuleResult<TaxRefund | null> 
   if (v.refunded !== null && v.refunded !== undefined && !isMoney(v.refunded, true)) return bad
   if (!optText(v.refund_method ?? null, 80)) return bad
   if (v.status === 'refunded' && !v.refunded) return { rule: 'refunded_amount_required' }
+  // 0.7.0: what arrived can never be more than the tax-included price (400 tax_refund).
+  if (isObj(v.refunded) && isObj(v.tax_included) && Number(v.refunded.amount) > Number(v.tax_included.amount))
+    return bad
   const tr = v as unknown as TaxRefund
   return {
     ok: {

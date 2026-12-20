@@ -1,7 +1,8 @@
 # 数据模型
 
-> **状态**：v0.3（2026-12-20）。后端已经交付，`openapi.yaml`（0.6.0）是字段和结构的唯一权威。本文只给人看，说明各个实体是什么、字段什么意思；和 `openapi.yaml` 有出入时以 `openapi.yaml` 为准，并改本文。结构名和 `openapi.yaml` 的 `components.schemas` 一致。
+> **状态**：v0.4（2026-12-20）。后端已经交付，`openapi.yaml`（0.7.0）是字段和结构的唯一权威。本文只给人看，说明各个实体是什么、字段什么意思；和 `openapi.yaml` 有出入时以 `openapi.yaml` 为准，并改本文。结构名和 `openapi.yaml` 的 `components.schemas` 一致。
 > v0.3 按 `openapi.yaml` 改正了：转账的存储字段、附件与配图的上传结构（`UploadAttachmentInput`、`FileAttachmentInput`、`AddPhotoInput`）、快照、对比（`Compare`）和恢复（`RestoreResult`）的结构、确认等确认改动的返回（`ChangeSet` 加 `skipped`）、手记不公开、提醒的 `inbox_pending`。
+> v0.4 跟上 0.7.0：名字规则（`NameInput`）、缺汇率的到账退税和 `effective`、结清的条件、转账的权限、配图署名（`PhotoSource`、`PhotoSourceInput`、`PublicPhoto` 加 `author` `license`）、对比的 `change_sets`（`CompareChangeSet`）、提醒的 `count`、只读的 AI 连接不能开书。字符串长度一律按 Unicode 码点算。
 > 字段名用 `snake_case`。标 `计算` 的字段由服务端算出，只读。
 
 ## 通用约定
@@ -23,14 +24,14 @@
 | 字段 | 类型 | 说明 |
 |---|---|---|
 | `id` | 标识 | |
-| `display_name` | 字符串 | 来自 Nanako |
+| `display_name` | 字符串 | 来自 Nanako。Nanako 没给名字或名字是空白时沿用已经存的名字，新账号叫"同行人" |
 | `avatar_url` | 字符串，可空 | |
 
 ## 旅书 `Book`
 
 | 字段 | 类型 | 说明 |
 |---|---|---|
-| `title` | 字符串，1–80 字 | |
+| `title` | 字符串，1–80 个码点 | |
 | `start_date` `end_date` | 日期 | 含首尾 |
 | `timezone` | 字符串 | IANA 名称，例如 `Asia/Tokyo` |
 | `local_currency` | 币种 | 记账时的默认币种 |
@@ -47,7 +48,7 @@
 
 | 字段 | 类型 | 说明 |
 |---|---|---|
-| `name` | 字符串，1–20 字 | 在这本书里显示的名字 |
+| `name` | 字符串，1–20 个码点 | 在这本书里显示的名字。写入时按 `NameInput`：去掉首尾空格后 1–20 个码点；可以有表情（含变体选择符 U+FE0F、零宽连接符 U+200D）；不能有换行、制表、控制字符、零宽空格 U+200B、行或段落分隔符（U+2028、U+2029）和双向控制符，放在首尾也不行。开书时的 `member_names` 和开发登录的名字也按这条 |
 | `claimed` | 布尔 | 有没有连着账号 |
 | `status` | `active` `left` `removed` | |
 | `color` | 整数 | 头像底色的序号，服务端按加入顺序分配 |
@@ -56,6 +57,8 @@
 | `pending_removal` | 可空 | 有人发起了移除这位同行人、还在等另一个人同意时：`requested_by_member_id`、`requested_at` |
 
 书的概览（`BookOverview.members`）只有 `status` 为 `active` 的同行人；要看已经退出或被移除的人（例如给旧账里的名字），用 `GET /books/{book_id}/members`。
+
+未认领的名字（`claimed` 为 `false`）任何在书的同行人都能直接移除（`status` 变成 `removed`，改动组可以撤回）；移除已认领的人要另一位同行人同意。最后一个已认领的人退出时，同一个改动组里删除这本书（`deleted_at`），7 天内只有这个人能恢复，恢复时也回到书里。
 
 ## 某一天 `Day`
 
@@ -166,7 +169,7 @@
 | `split` | 对象 | `mode`：`equal`、`subset`、`shares`、`exact`、`personal`；`parts`：`{member_id, shares?, amount?}` |
 | `item_id` `booking_id` | 标识，可空 | |
 | `tax_refund` | 对象，可空 | 见下 |
-| `effective` | 计算，`Money`，可空 | 换算并减去已到账退税之后的实际花费，结算货币。用到的币种还没有约定汇率、又没填实际扣款时为 `null`，这笔账不计入余额 |
+| `effective` | 计算，`Money`，可空 | 换算并减去已到账退税之后的实际花费，结算货币。原币和到账退税各自换算。有结算货币的实际扣款、而到账退税的币种还没有约定汇率时，先取实际扣款，缺的币种列进 `RateTable.missing`，有了汇率再减退税；这样没计入的到账退税也让 `settled` 为 `false`。用到的币种还没有约定汇率、又没填实际扣款时为 `null`，这笔账不计入余额 |
 | `attachment_ids` | 计算 | 小票 |
 
 `split.mode` 为 `personal` 时，这笔账只有付款人自己能看到。`split.parts` 里可以有已经退出的人：编辑时 `split` 没改就不用带，原来的分摊保持不变。
@@ -181,7 +184,7 @@
 | `tax_rate` | 十进制字符串，`"0.10"` 或 `"0.08"` |
 | `tax_included` | `Money`，含税金额 |
 | `estimated_refund` | `Money` |
-| `refunded` | `Money`，可空，实际到账 |
+| `refunded` | `Money`，可空，实际到账。不能超过 `tax_included`，否则 400 `invalid_request`（字段 `tax_refund`） |
 | `refund_method` | 字符串，可空 |
 | `hints` | 计算，数组。按规则资料给出的提示，不带句子。每项有 `kind`：`below_threshold`（同店同日没到门槛，带 `store_day_total`、`shortfall`，都是不含税的 `Money`）、`leave_by`（最晚哪天出境，带 `date`）、`consumable`（吃掉用掉的不能退） |
 
@@ -204,6 +207,8 @@
 | `paid` `owed` `net` | `Money`，结算货币。`net` 为正表示应收 |
 | `pending_refunds` | `Money`，还在路上的退税 |
 
+`BalanceSummary.settled` 和 `Settlement.settled` 为 `true` 要同时满足：有共同的账、每笔共同账的 `effective` 都不为 `null`、没有因为缺汇率而没计入的到账退税、每个人的净额为零、没有在途（`sent`）的转账。个人花费不影响。
+
 ## 转账 `Transfer`
 
 建议的转账是算出来的，不存。有人点了"标为已转"才生成一条记录。
@@ -214,7 +219,9 @@
 | `amount` | `Money`，结算货币 |
 | `status` | `suggested`（未存）、`sent`、`confirmed` |
 | `id` | `suggested` 时为 `null` |
-| `version` | `suggested` 时为 `null`。存下来的转账（`StoredTransfer`）有公共字段（`id`、`book_id`、`version`、`created_at`、`updated_at`、`updated_by_member_id`），确认和撤销时带上 `version`。`sent` 状态下 `updated_by_member_id` 就是标记的人 |
+| `version` | `suggested` 时为 `null`。存下来的转账（`StoredTransfer`）有公共字段（`id`、`book_id`、`version`、`created_at`、`updated_at`、`updated_by_member_id`），确认和撤销时带上 `version`。`updated_by_member_id` 是最后动它的人：没撤回重做过时就是标记的人；撤回后重做可能变成重做的人，服务端按原来标记的账号判断权限 |
+
+谁能做什么：付款人标"已转"，付款人还没登录、已经退出或被移除时在书的人都能代标；收款人还没登录、已经退出或被移除时，网页上一标就是 `confirmed`（一步结清，只有标记的人能撤）。`sent` 由收款人确认，收款人不在书里或不再被认领时在书的人都能代为确认；`sent` 由付款人或标记的人撤销，付款人离开后在书的人都能撤。主动退出的付款人还能撤销自己标的、还在途的那笔，其余一律 404。分两步确认的转账不能撤。
 
 ## 附件 `Attachment`
 
@@ -227,7 +234,7 @@
 | `uploaded_by_member_id` | 标识 | |
 | `visibility` | 计算：`book` `private` | 待整理和个人花费的小票是 `private`。按现在挂在哪里算：一笔账改成个人花费，它的小票随之变成 `private` |
 | `target` | 对象，可空 | 凭证和小票是 `AttachmentTarget`：`{type, id}`，`type` 为 `expense` `booking` `item`；配图是 `PhotoTarget`：`type` 为 `book` `item` `day`，`day` 的 `id` 是日期 `YYYY-MM-DD`。待整理为 `null` |
-| `photo` | 对象，仅配图 | `PhotoSource`，五项都必填：`source_name`（1–200 字）、`source_url`（原始的 `https` 地址，只用来标注来源）、`origin`（`external` `own` `ai_generated`）、`author`、`license`（各 1–200 字）。自己拍的和 AI 生成的也要填。一个目标最多 6 张配图，默认显示最早的一张 |
+| `photo` | 对象，仅配图 | `PhotoSource`：`source_name`（1–200 个码点）、`source_url`（原始的 `https` 地址，只用来标注来源，可空）、`origin`（`external` `own` `ai_generated`）、`author`（1–200 个码点）、`license`（1–200 个码点，可空）。`external` 和 `ai_generated` 五项都有；本人拍的（`own`）上传时没给原址或许可，对应字段为 `null`，没给来源名或作者时是上传当时上传者在书里的名字。上传用的是 `PhotoSourceInput`（见组合结构）。一个目标最多 6 张配图，默认显示最早的一张 |
 | `urls` | 计算 | `content`、`thumb`：`/api/v1/books/{book_id}/attachments/{id}/content` 和 `/thumb`，读取都过权限检查 |
 
 谁能看到：待整理里的只有上传的人；挂在个人花费上的只有那笔账的主人（那笔账进了回收站也一样）；其余同行人都能看到。看不到的，对这个人来说不存在（404，列表、动态、回收站、对比、导出、只读链接里都没有）。
@@ -267,7 +274,7 @@
 |---|---|
 | `id` `book_id` `created_at` | 快照不可修改，没有 `version` |
 | `kind` | `auto_ai` `auto_daily` `auto_restore` `auto_import` `manual` `final`。设为定稿时复制那一版、新建一版 `final`，原来那版保留 |
-| `name` | `manual` 和 `final` 有名字（1–40 字）；自动存的为 `null`，由前端按 `kind`、时间和人拼出名字 |
+| `name` | `manual` 和 `final` 有名字（1–80 个码点，openapi `Title`；网页限 40 字）；自动存的为 `null`，由前端按 `kind`、时间和人拼出名字。网页"存一版"可以传 `final: true` 直接存成当前定稿（`kind` 为 `final`），一个改动组完成，撤回它恢复上一版定稿 |
 | `created_by_member_id` | 可空。`auto_ai`：是谁的 AI 改的；`auto_restore`：谁点的整版恢复；`manual` `final`：谁存的；`auto_daily` `auto_import`：`null` |
 | `change_set_id` | 可空。`auto_ai` 时紧接着的那个改动组；`auto_restore` 时那次整版恢复的改动组 |
 | `is_current_final` | 计算。是不是当前的定稿，一本书同一时间只有一个；为 `true` 时 `kind` 一定是 `final`。`kind` 为 `final` 而这里为 `false` 的，是以前的定稿 |
@@ -284,8 +291,19 @@
 | `to` | 快照标识，或 `now` |
 | `summary` | `total`（全部差别的条数）、`via_ai`（其中经 AI 的条数）、`by_category`（`items` `legs` `bookings` `ledger` `attachments` `pages` 各有几条）、`by_kind`（`add` `remove` `modify` 各有几条）、`budget`（两端的预算和实际：`before`、`after`） |
 | `sections` | 数组，先按日期从早到晚，再是 `bookings` `ledger` `pages`。没有差别时为空数组。每节：`key`（日期，或 `bookings` `ledger` `pages`）、`label`、`entries`（`CompareEntry` 的数组，至少一条） |
+| `change_sets` | 数组，必有。返回的条目引用到、当前身份看得到的改动组，按条目第一次引用的顺序去重，`via_ai_only` 筛过之后不再补别的组；没有时为 `[]`。每项是 `CompareChangeSet` |
 
-没有 `change_sets` 字段：要"按改动组看"，前端按 `entries[].change_set_id` 和 `actor` 自己分组；恢复一组时传 `change_set_id`。
+**一个改动组 `CompareChangeSet`**
+
+| 字段 | 说明 |
+|---|---|
+| `id` | 改动组标识，恢复一组时传它（`change_set_id`） |
+| `actor` | 同 `ChangeSet.actor` |
+| `via_ai` | `actor.via` 为 `mcp` 时为 `true` |
+| `summary` | AI 写的说明；网页的操作、没写说明、或组里有我看不到的操作时为 `null` |
+| `created_at` | 建组的时间 |
+
+前端按 `entries[].change_set_id` 找到对应的组，显示是谁、什么时候、为什么改的；恢复一组时传 `change_set_id`。
 
 **一处差别 `CompareEntry`**
 
@@ -298,7 +316,7 @@
 | `title` | 那条内容自己的标题，用户写的原文；没有标题的为 `null` |
 | `fields` | `{name, before, after}`。新增和删除列出整条的可见字段，修改只列变了的 |
 | `count` | 这一处合并了几次改动 |
-| `change_set_id` `actor` | 最后一个动过这条内容的改动组和它的行动者；不知道时都为 `null` |
+| `change_set_id` `actor` | 最后一个动过这条内容的改动组和它的行动者；不知道时都为 `null`（例如定稿可能复制了更早的内容，服务端不猜）。回收站清理之后，删除仍按目标快照当时的操作追溯 |
 | `version` | 查询时这条内容**现在**的版本，现在不存在为 0。单处恢复时作为 `If-Match` 传回 |
 | `paragraphs` | 只有 `page` `journal` 可能有：段落的增删（`kind`、`index`、`text`） |
 | `balance_effects` | 只有 `expense` `transfer` `rate` 可能有：每个人的净额变了多少（`member_id`、`delta`） |
@@ -317,7 +335,7 @@
 | `created_at` | 里程碑 3 新增。什么时候连上的（同意授权的时间） |
 | `book_ids` | 能碰哪几本书。只能是本人在的书 |
 | `access` | `read` `write` |
-| `can_create_books` | 布尔 |
+| `can_create_books` | 布尔。只有 `access` 为 `write` 时能为 `true`：只读又能开书的组合会被拒绝（400，字段 `can_create_books`），降为只读时要同时关掉 |
 | `hold_changes` | 布尔，改动先等本人确认。默认 `false` |
 | `last_used_at` | 时间戳，可空。从没用过为 `null` |
 
@@ -336,13 +354,14 @@
 
 | 字段 | 说明 |
 |---|---|
-| `kind` | `booking_due`、`free_cancel_due`、`sale_opens`、`transfer_to_confirm`、`expense_changed`、`held_change_set`、`approval_needed`（有一个删除旅书或移除同行人的请求等我同意）、`restored`、`final_set`、`inbox_pending`（我有一个文件在待整理：每个文件一条，`target.type` 为 `attachment`，`subject` 为 `null`；网页把同一本书的合并成一句） |
+| `kind` | `booking_due`、`free_cancel_due`、`sale_opens`、`transfer_to_confirm`、`expense_changed`、`held_change_set`、`approval_needed`（有一个删除旅书或移除同行人的请求等我同意）、`restored`、`final_set`、`inbox_pending`（我在一本未归档的书里有文件在待整理：每本书一条，带 `count`，`target.type` 为 `attachment`、指向最新的一件，`subject`、`date`、`actor_member_id` 为 `null`；没有待整理时没有这一条） |
+| `count` | 只有 `inbox_pending` 有：这本书里我待整理的文件数，至少 1 |
 | `target` | `{book_id, type, id}`。`type`：`booking` `item` `transfer` `expense` `change_set` `snapshot` `book` `member` `attachment`。`approval_needed` 的目标是要删除的书（`book`，`subject` 是书名）或要移除的同行人（`member`，`subject` 是这个人在书里的名字），`actor_member_id` 是发起的人。跳到哪个页面由前端决定 |
 | `subject` | 相关那条内容的标题，用户写的原文，可空 |
 | `date` | 相关的日期，例如最晚哪天订，可空 |
 | `actor_member_id` | 是谁引起的，可空 |
 
-提醒不带现成的句子，句子由前端按 `kind` 拼。
+提醒不带现成的句子，句子由前端按 `kind` 拼。只列我还在的书；`GET /me/attention?book_id=…` 只看一本。
 
 ## 组合结构
 
@@ -370,12 +389,13 @@
 | `InboxList` | `GET /books/{book_id}/inbox` | 列表格式，`Attachment` 的数组，分页。只有我自己的、还没归档的（`role` 为 `inbox`），新的在前。`BookOverview.counts.inbox` 是它的总数 |
 | `UploadAttachmentInput` | `POST /books/{book_id}/attachments` 的 `multipart/form-data` 字段 | `file`（必填，只一个，文件名取自它）；`target`（可选，一个 `application/json` 部分，`{"type": "expense" \| "booking" \| "item", "id": "…"}`）；`taken_at`（可选，RFC 3339）。不带 `target` 进待整理，`role` 为 `inbox`；带了直接挂上去，账上是 `receipt`，其余是 `voucher`。没有别的字段 |
 | `FileAttachmentInput` | `POST …/attachments/{attachment_id}/file` 的请求体 | `{"target": {"type": "expense" \| "booking" \| "item", "id": "…"}}`。返回归档后的 `Attachment` |
-| `AddPhotoInput` | `POST /books/{book_id}/photos` 的 `multipart/form-data` 字段 | `file`（必填，只能是图片）；`target`（JSON 部分，`PhotoTarget`：`type` 为 `book` `item` `day`，`day` 的 `id` 是日期）；`photo`（JSON 部分，`PhotoSource`，五项都必填）；`taken_at`（可选）。不带 `If-Match`。一个目标最多 6 张，默认显示最早的一张 |
+| `AddPhotoInput` | `POST /books/{book_id}/photos` 的 `multipart/form-data` 字段 | `file`（必填，只能是图片）；`target`（JSON 部分，`PhotoTarget`：`type` 为 `book` `item` `day`，`day` 的 `id` 是日期）；`photo`（JSON 部分，`PhotoSourceInput`）；`taken_at`（可选）。不带 `If-Match`。一个目标最多 6 张，默认显示最早的一张 |
+| `PhotoSourceInput` | `AddPhotoInput.photo` | `origin` 必填。`external` 和 `ai_generated` 还必须有 `source_name`、`source_url`（https）、`author`、`license`。`own` 可以省略 `source_url` 和 `license` 或传 `null`；省略的 `source_name`、`author` 取上传当时自己在书里的名字（这两项不能传 `null`） |
 | `DayJournal` | `GET`、`PUT /books/{book_id}/journal/{date}` | `date`、`entries`（`Journal` 的数组，每个写过的同行人一项，按加入顺序） |
 | `ShareSettings` | `GET`、`PUT /books/{book_id}/share` | `enabled`；`token`（关闭时为 `null`）；`url`（完整的公开地址 `https://<站点>/s/<token>`，关闭时为 `null`）；`expires_at`（时刻，可空）、`expires_on`（日期，可空）；`mode`（`live` `final`）；`include`（`stay_names` `external_photos` `ledger` `tax_refunds`，布尔；`journals` 固定为 `false`）；`version`（从没保存过为 0）；`updated_at`、`updated_by_member_id`（从没保存过为 `null`）。关掉后 `token` 作废；再打开发一个新的 `token`，不会恢复旧的 |
 | `PublicBook` | `GET /public/books/{token}` | **白名单，只有下面列出的字段**：`title`、`start_date`、`end_date`、`timezone`、`local_currency`、`settle_currency`、`mode`、`final_set_at`（`mode` 为 `final` 时定稿的时间，否则 `null`）、`members`（`PublicMember` 的数组，只有 `status` 为 `active` 的，按加入顺序）、`cover_photo`（`PublicPhoto`，可空）、`days`（`PublicDay` 的数组，每天一项）、`pages`（`PublicPage` 的数组，只有 `kind` 为 `page` 的，按 `sort`）、`spending`（`PublicSpending`，`include.ledger` 关时为 `null`）、`tax_refunds`（`PublicTaxRefunds`，`include.tax_refunds` 关时为 `null`） |
 | `PublicMember` | `PublicBook.members` | `id`、`name`、`color`。没有 `avatar_url`、`claimed`、账号 |
-| `PublicPhoto` | 只读链接里的配图 | `url`（`/api/v1/public/books/{token}/photos/{photo_id}`，跟着 token 走）、`source_name`、`source_url`（可空）、`origin`。`origin` 为 `external` 的只在 `include.external_photos` 打开时出现，否则为 `null`；名字不公开的住宿（`PublicItem.withheld`）的配图也为 `null`；只有 `role` 为 `photo` 的附件能出现，凭证、小票、待整理永远不出现 |
+| `PublicPhoto` | 只读链接里的配图 | `url`（`/api/v1/public/books/{token}/photos/{photo_id}`，跟着 token 走）、`source_name`、`source_url`（可空）、`origin`、`author`、`license`（可空）。外部和 AI 的图原址和许可都有，本人拍的可能为 `null`。`origin` 为 `external` 的只在 `include.external_photos` 打开时出现，否则为 `null`；名字不公开的住宿（`PublicItem.withheld`）的配图也为 `null`；只有 `role` 为 `photo` 的附件能出现，凭证、小票、待整理永远不出现 |
 | `PublicDay` | `PublicBook.days` | `date`、`city`、`title`、`stay_title`（`include.stay_names` 关时为 `null`）、`stay_withheld`（当晚有住处但名字不公开时为 `true`）、`photo`（`PublicPhoto`，可空）、`items`（`PublicItem` 的数组，按 `sort`）、`legs`（`PublicLeg` 的数组）、`journals`（手记不公开，始终是空数组） |
 | `PublicItem` | `PublicDay.items` | `id`、`time`、`type`、`title`、`note`、`place`（`name`、`address`、`maps_url`）、`links`、`highlight`、`transport`（只有 `from`、`to`、`service`、`number`、`depart_time`、`arrive_time`）、`stay`（只有 `check_in_date`、`check_out_date`）、`withheld`、`photo`。`type` 为 `stay` 且 `include.stay_names` 关时：`withheld` 为 `true`，`title`、`note`、`place` 为 `null`，`links` 为空。没有估价、参与人、`booking_id`、`attachment_ids`、确认号、预约号、座位、取票方式、票价 |
 | `PublicLeg` | `PublicDay.legs` | `from_item_id`、`to_item_id`、`mode`、`minutes`、`note`。没有 `cost` 和 `maps_url`（两端是住处时地图链接会暴露地址） |

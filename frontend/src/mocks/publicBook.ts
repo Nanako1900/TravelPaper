@@ -61,6 +61,8 @@ function publicPhoto(book: Book, share: StoredShare, id: Id | null): PublicPhoto
     source_name: a.photo.source_name,
     source_url: a.photo.source_url,
     origin: a.photo.origin,
+    author: a.photo.author,
+    license: a.photo.license,
   }
 }
 

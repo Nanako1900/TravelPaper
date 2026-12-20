@@ -74,11 +74,22 @@ describe('compareView', () => {
     expect(breakdown([])).toBe('')
   })
 
-  it('groups differences by the change set behind each, with who made it', () => {
+  it("groups differences by the comparison's change sets, in its order, with who, when and the note", () => {
+    const ai = { member_id: 'm3', via: 'mcp', ai_connection_id: 'c1', client_name: 'Claude' } as const
     const a = entry({ entity_id: '1', change_set_id: 'cs1', actor: web })
     const b = entry({ entity: 'leg', entity_id: '2', change_set_id: 'cs1', actor: web })
     const c = entry({ entity_id: '3', change_set_id: null })
-    expect(groupBySet([a, b, c])).toEqual([{ changeSetId: 'cs1', actor: web, entries: [a, b] }])
+    const d = entry({ entity_id: '4', change_set_id: 'cs2', actor: ai })
+    const sets = [
+      { id: 'cs2', actor: ai, via_ai: true, summary: '排了第二天', created_at: '2026-12-29T03:40:00Z' },
+      { id: 'cs1', actor: web, via_ai: false, summary: null, created_at: '2026-12-29T03:41:00Z' },
+      // Referenced by nothing on screen (another day is picked): left out.
+      { id: 'cs3', actor: web, via_ai: false, summary: null, created_at: '2026-12-29T03:42:00Z' },
+    ]
+    expect(groupBySet(sets, [a, b, c, d])).toEqual([
+      { changeSetId: 'cs2', actor: ai, createdAt: '2026-12-29T03:40:00Z', summary: '排了第二天', entries: [d] },
+      { changeSetId: 'cs1', actor: web, createdAt: '2026-12-29T03:41:00Z', summary: null, entries: [a, b] },
+    ])
   })
 
   it('says why each skipped restore was skipped', () => {

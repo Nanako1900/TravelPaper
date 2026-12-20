@@ -45,12 +45,14 @@ export function useCompare(bookId: string, q: CompareQuery, enabled = true) {
 const invalidateBook = (qc: ReturnType<typeof useQueryClient>, bookId: string) =>
   qc.invalidateQueries({ queryKey: keys.book(bookId) })
 
-/** POST /books/{id}/snapshots — 存一版 with a name. */
+/** POST /books/{id}/snapshots — 存一版 with a name; `final: true` makes it the 定稿 in the same change set. */
 export function useCreateSnapshot(bookId: string) {
   const qc = useQueryClient()
   return useMutation({
-    mutationFn: async (body: CreateSnapshotBody) =>
-      (await request<SnapshotEntry>(`${book(bookId)}/snapshots`, { method: 'POST', body })).data,
+    mutationFn: async (body: CreateSnapshotBody) => {
+      const res = await request<SnapshotEntry>(`${book(bookId)}/snapshots`, { method: 'POST', body })
+      return { snapshot: res.data, changeSetId: res.changeSetId }
+    },
     onSuccess: () => invalidateBook(qc, bookId),
   })
 }

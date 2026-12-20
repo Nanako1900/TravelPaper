@@ -72,7 +72,12 @@ export const history = {
       restore: '恢复这一组改动',
       count: (n: number) => `${n} 处`,
       viaAi: (n: number) => `经 AI · ${n} 处`,
+      label: (who: string, when: string) => `${who} ${when} 的改动`,
+      summary: (text: string) => `说明：${text}`,
     },
+    /** Who made a difference and when, from its change set. */
+    byAt: (who: string, when: string) => `${who} · ${when}`,
+    unattributed: '说不清是哪一次改的',
   },
   versions: {
     heading: '各版',
@@ -96,7 +101,7 @@ export const history = {
     nameRequired: '写个名字，之后好找。',
     nameTooLong: '名字太长了，最多 40 个字。',
     final: '同时设为定稿',
-    finalHint: '定稿是大家商量好的版本，之后的对比默认拿它当基准。会先存这一版，再另存一份定稿。',
+    finalHint: '定稿是大家商量好的版本，之后的对比默认拿它当基准。存下来的这一版直接就是定稿。',
     submit: '存下来',
   },
   restoreSheet: {
@@ -126,7 +131,6 @@ export const history = {
     nothing: '没能恢复：都跳过了',
     saved: (name: string) => `已存一版「${name}」`,
     savedFinal: '已存为定稿',
-    savedNotFinal: (name: string) => `已存一版「${name}」，但没能设为定稿`,
     conflict: '这一处刚被改过，对比已经更新，再看一眼。',
     finalSet: '已设为定稿',
   },

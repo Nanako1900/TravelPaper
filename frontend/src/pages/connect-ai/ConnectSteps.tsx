@@ -1,9 +1,9 @@
 import { useId, useState } from 'react'
 import { mcpAddress } from '@/api/ai'
 import { Button, Card, SectionHeading } from '@/components/ui'
-import { copy } from '@/copy'
+import { ai as aiCopy } from '@/copy/ai'
 
-const t = copy.ai.steps
+const t = aiCopy.steps
 
 type CopyState = 'idle' | 'copied' | 'failed'
 

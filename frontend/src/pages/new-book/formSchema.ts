@@ -1,7 +1,9 @@
 import { z } from 'zod'
 import type { CreateBookInput } from '@/api/books'
 import { copy } from '@/copy'
+import { nameField, pointCount, trimName } from '@/lib/names'
 import { daysBetween } from '@/lib/time'
+import { peopleMore } from '@/copy/peopleMore'
 
 const t = copy.newBook.errors
 
@@ -12,21 +14,29 @@ export type TimezoneName = keyof typeof copy.newBook.timezones
 export const CURRENCIES = Object.keys(copy.newBook.currencies) as [CurrencyCode, ...CurrencyCode[]]
 export const TIMEZONES = Object.keys(copy.newBook.timezones) as [TimezoneName, ...TimezoneName[]]
 
-/** Book.title 1–80, Member.name 1–20. A book holds at most 12 people (product design §14); one is the creator. */
+/** Book.title 1–80, Member.name 1–20 code points (lib/names). A book holds at most 12 people (product design §14); one is the creator. */
 export const MAX_COMPANIONS = 11
 
 const DATE = /^\d{4}-\d{2}-\d{2}$/
 
 export const newBookSchema = z
   .object({
-    title: z.string().trim().min(1, t.titleRequired).max(80, t.titleTooLong),
+    title: z
+      .string()
+      .trim()
+      .min(1, t.titleRequired)
+      .refine((s) => pointCount(s) <= 80, t.titleTooLong),
     start_date: z.string().regex(DATE, t.startRequired),
     end_date: z.string().regex(DATE, t.endRequired),
     settle_currency: z.enum(CURRENCIES),
     local_currency: z.enum(CURRENCIES),
     timezone: z.enum(TIMEZONES),
     companions: z
-      .array(z.object({ name: z.string().trim().min(1, t.nameRequired).max(20, t.nameTooLong) }))
+      .array(
+        z.object({
+          name: nameField({ required: t.nameRequired, tooLong: t.nameTooLong, invalid: peopleMore.nameInvalid }),
+        }),
+      )
       .max(MAX_COMPANIONS, t.tooMany),
   })
   .superRefine((v, ctx) => {
@@ -55,7 +65,7 @@ export function duplicateIndexes(names: string[]): number[] {
   const seen = new Set<string>()
   const out: number[] = []
   names.forEach((raw, i) => {
-    const name = raw.trim()
+    const name = trimName(raw)
     if (!name) return
     if (seen.has(name)) out.push(i)
     else seen.add(name)
@@ -72,7 +82,7 @@ export function toCreateBookInput(v: NewBookValues): CreateBookInput {
     timezone: v.timezone,
     local_currency: v.local_currency,
     settle_currency: v.settle_currency,
-    member_names: v.companions.map((c) => c.name.trim()),
+    member_names: v.companions.map((c) => trimName(c.name)),
   }
 }
 

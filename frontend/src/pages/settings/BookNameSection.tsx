@@ -7,11 +7,19 @@ import { copy } from '@/copy'
 import { nameOf } from '@/features/ledger/people'
 import type { Member } from '@/api/types'
 import type { SettingsActions } from './useSettingsActions'
+import { pointCount } from '@/lib/names'
 
 const t = copy.settings.name
 const KEY = 'book-name'
 
-const schema = z.object({ title: z.string().trim().min(1, t.required).max(80, t.tooLong) })
+// openapi Title: 1–80 code points.
+const schema = z.object({
+  title: z
+    .string()
+    .trim()
+    .min(1, t.required)
+    .refine((s) => pointCount(s) <= 80, t.tooLong),
+})
 type Values = z.infer<typeof schema>
 
 /** 书名: rename the book (PATCH with If-Match), with undo and the conflict notice. */

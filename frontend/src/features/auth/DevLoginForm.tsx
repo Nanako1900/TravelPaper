@@ -6,6 +6,8 @@ import { useDevLogin } from '@/api/me'
 import { Button, Card, inputClass } from '@/components/ui'
 import { copy } from '@/copy'
 import { errorText } from '@/lib/errors'
+import { nameField } from '@/lib/names'
+import { peopleMore } from '@/copy/peopleMore'
 
 /**
  * The reference form: zod schema → react-hook-form → labelled inputs with linked errors.
@@ -15,7 +17,9 @@ import { errorText } from '@/lib/errors'
  */
 function devLoginSchema() {
   const t = copy.home.devLogin
-  return z.object({ name: z.string().trim().min(1, t.nameRequired).max(20, t.nameTooLong) })
+  return z.object({
+    name: nameField({ required: t.nameRequired, tooLong: t.nameTooLong, invalid: peopleMore.nameInvalid }),
+  })
 }
 type Values = z.infer<ReturnType<typeof devLoginSchema>>
 
