@@ -326,7 +326,7 @@ const trashHandlers = [
         expires_at: new Date(Date.parse(t.deleted_at) + TRASH_DAYS * 86_400_000).toISOString(),
         deleted_by_member_id: t.deleted_by_member_id,
       }))
-    return paginate(request, items, (t) => t.id)
+    return paginate(request, items, (t) => t.id, 'not_found')
   }),
 
   // `trash_id` names one deletion, so a stale page cannot restore a later deletion of the same thing.

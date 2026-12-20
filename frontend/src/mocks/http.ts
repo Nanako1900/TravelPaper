@@ -96,9 +96,15 @@ export const LIST_MAX = 100
 /**
  * One page of a cursor list, as the backend serves it: `limit` defaults to
  * 20 and must be 1–100; the cursor is the last id of the previous page. A
- * bad `limit` or a cursor not in the list is a 400, like the backend's.
+ * bad `limit` is a 400; a cursor not in the list is a 400 too, except where
+ * openapi says 404 (trash, changes).
  */
-export function paginate<T>(request: Request, all: T[], idOf: (x: T) => string): Response {
+export function paginate<T>(
+  request: Request,
+  all: T[],
+  idOf: (x: T) => string,
+  badCursor: 'invalid_request' | 'not_found' = 'invalid_request',
+): Response {
   const q = new URL(request.url).searchParams
   const rawLimit = q.get('limit')
   const limit = rawLimit === null ? LIST_DEFAULT : Number(rawLimit)
@@ -106,7 +112,8 @@ export function paginate<T>(request: Request, all: T[], idOf: (x: T) => string):
     return apiError('invalid_request', { fields: ['limit'] })
   const cursor = q.get('cursor')
   const start = cursor ? all.findIndex((x) => idOf(x) === cursor) + 1 : 0
-  if (cursor && start === 0) return apiError('invalid_request', { fields: ['cursor'] })
+  if (cursor && start === 0)
+    return badCursor === 'not_found' ? apiError('not_found') : apiError('invalid_request', { fields: ['cursor'] })
   const page = all.slice(start, start + limit)
   const more = start + limit < all.length
   const last = page.at(-1)
