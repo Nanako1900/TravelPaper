@@ -7015,7 +7015,7 @@ components:
         target: {$ref: '#/components/schemas/AttachmentTarget'}
         taken_at: {$ref: '#/components/schemas/Timestamp'}
       additionalProperties: false
-      description: '只上传一个 file。省略 target 进入本人的待整理，传入时使用一个 application/json 对象。taken_at 是可选的 UTC 拍摄时间。'
+      description: '只上传一个 file。省略 target 进入本人的待整理，传入时使用一个 application/json 对象。taken_at 是可选的 UTC 拍摄时间。省略时保存为 null，不从图片元数据推断。'
     AddPhotoInput:
       type: object
       required: [file, target, photo]
@@ -7025,7 +7025,7 @@ components:
         photo: {$ref: '#/components/schemas/PhotoSource'}
         taken_at: {$ref: '#/components/schemas/Timestamp'}
       additionalProperties: false
-      description: '只上传一个图片文件。target 和 photo 分别是一个 application/json 对象。taken_at 是可选的 UTC 拍摄时间。'
+      description: '只上传一个图片文件。target 和 photo 分别是一个 application/json 对象。taken_at 是可选的 UTC 拍摄时间。省略时保存为 null，不从图片元数据推断。'
     FileAttachmentInput:
       type: object
       required: [target]

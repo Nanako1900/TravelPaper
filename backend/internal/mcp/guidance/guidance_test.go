@@ -26,9 +26,8 @@ func TestToolsGiveFourLinesAndUsableJSONExamples(t *testing.T) {
 					t.Errorf("line %d has too little guidance", i+1)
 				}
 			}
-			example, ok := strings.CutPrefix(lines[2], "Example: ")
 			var args core.Data
-			if !ok || core.Decode([]byte(example), &args) != nil || args == nil {
+			if core.Decode([]byte(lines[2]), &args) != nil || args == nil {
 				t.Fatal("example must be a one-line JSON object")
 			}
 			switch name {
@@ -38,7 +37,7 @@ func TestToolsGiveFourLinesAndUsableJSONExamples(t *testing.T) {
 					t.Fatalf("example needs a valid inline PNG, decode error %v", err)
 				}
 			case "apply_changes":
-				for _, phrase := range []string{"entire itinerary", "held", "data_base64", "check_book"} {
+				for _, phrase := range []string{"entire itinerary", "held", "data_base64", "check_book", "Each result reflects that step", "reread get_day", "Forward references fail"} {
 					if !strings.Contains(body, phrase) {
 						t.Errorf("missing batch rule %q", phrase)
 					}

@@ -14,7 +14,7 @@ var sharedFields = hints{
 	"summary":       "Nonblank activity summary, 1–500 characters. Describe the work in one sentence and close the current group.",
 	"filename":      "Nonblank file name, 1–200 characters without path separators or control characters. Avoid . and .. as names.",
 	"mime":          "Declared type must match the file, or use application/octet-stream for detection. Only still images are supported for image types.",
-	"taken_at":      "Capture time if known, as a UTC RFC 3339 timestamp ending in Z with up to 9 fractional digits. Embedded capture time takes priority.",
+	"taken_at":      "Capture time if known, as a UTC RFC 3339 timestamp ending in Z with up to 9 fractional digits. Supply it explicitly or omit for null.",
 	"data_base64":   "Standard padded base64 of a file up to 20 MiB. Omit any data URI prefix or line breaks. Use exactly one of data_base64 and source_url.",
 	"target.type":   "Destination record. An expense gets a receipt and a booking or item gets a voucher. Up to 100 files per target.",
 	"target.id":     "UUIDv7 of the visible record matching target.type in this book.",
@@ -139,7 +139,7 @@ var toolFields = map[string]hints{
 		"version":       "Current photo attachment version from get_attachment.",
 	},
 	"apply_changes": {
-		"ops":             "Ordered array of 1–500 writes in a single book. Include up to 16 inline photos and keep the full request within 2 MiB.",
+		"ops":             "Ordered array of 1–500 writes in a single book. Add all stops before legs. Keep the request within 2 MiB and 16 inline photos. Groups with over 30 changes, 5 or more deletions or edits to a settled ledger need review.",
 		"ops[]":           "One tool call with arguments. Add items before linking them to legs, bookings or photos.",
 		"ops[].tool":      "Batch write tool.",
 		"ops[].arguments": "Inputs for the selected tool. Omit book_id or repeat the enclosing book_id. Include current versions for edits.",

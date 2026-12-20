@@ -51,6 +51,11 @@ func TestBatchLocalItemLinksConnectLegBookingAndCreditedPhotoWithoutRewritingTex
 	day := core.Data{"date": first}
 	viewed := body(f.call(t, f.peer, "get_day", day, 200))
 	items := rows(t, viewed, "items", 2)
+	number(t, data[1], "version", 1)
+	number(t, items[1], "version", 2)
+	if data[1]["booking_id"] != nil || data[0]["cover_photo_id"] != nil {
+		t.Fatal("a step's receipt included the effect of a later operation")
+	}
 	if items[0]["cover_photo_id"] != data[4]["id"] || items[1]["booking_id"] != data[3]["id"] || rows(t, viewed, "legs", 1)[0]["id"] != data[2]["id"] {
 		t.Fatal("member cannot see committed links")
 	}

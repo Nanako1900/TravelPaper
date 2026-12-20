@@ -7,7 +7,7 @@ type description struct {
 }
 
 func (d description) text() string {
-	return d.use + "\n" + d.inputs + "\nExample: " + d.example + "\n" + d.caution
+	return d.use + "\n" + d.inputs + "\n" + d.example + "\n" + d.caution
 }
 
 const (
@@ -131,7 +131,7 @@ var descriptions = map[string]description{
 	"add_item": {
 		"Add one agreed activity after reading get_day. Use apply_changes for an entire itinerary.",
 		"Give date, type and a name-only title. Use local time.kind exact or range for known times, period with label for approximate times, or none if unknown. Fill place.name and place.address, short paragraphs in note, and an estimate in integer minor units when known.",
-		inBook(`"date":"2026-12-01","title":"星原","type":"sight","time":{"kind":"period","label":"morning"},"place":{"name":"星原","address":"星原"}`),
+		inBook(`"date":"2026-12-01","title":"星原","type":"sight","time":{"kind":"period","label":"morning"},"place":{"name":"星原","address":"星原 2 号"}`),
 		"Match stay or transport details to type. For transport include from, to, service, pax and any known number. Look up booking_rule in get_rules. needs_booking=true creates a todo booking, so use list_bookings to find it before adding details.",
 	},
 	"update_item": {
@@ -161,7 +161,7 @@ var descriptions = map[string]description{
 	"set_place": {
 		"Set a location for an existing itinerary item when the user supplies a place or map link.",
 		"Pass item_id, its version, name and any known address or maps_url directly. A name alone supports a generated map search.",
-		inBook(`"item_id":` + itemID + `,"version":1,"name":"星原","address":"星原"`),
+		inBook(`"item_id":` + itemID + `,"version":1,"name":"星原","address":"星原 2 号"`),
 		"A nested place object fails here. Clear a stale manual maps_url with null when changing the destination.",
 	},
 	"set_leg": {
@@ -255,10 +255,10 @@ var descriptions = map[string]description{
 		"Only role photo is eligible. Never substitute an item's ID or version. Receipts and vouchers cannot be removed here. Recheck the target's main image afterward.",
 	},
 	"apply_changes": {
-		"Build an entire itinerary or submit many edits atomically for one book. An invalid operation rejects the whole batch.",
-		"Pass book_id and 1–500 ops with tool and arguments. Define a unique add_item ref before using $name in set_leg endpoints, upsert_booking.item_id or add_photo item target.id. Add items before legs. A summary closes the group.",
-		inBook(`"ops":[{"tool":"add_item","ref":"a","arguments":{"date":"2026-12-01","title":"示例之旅"}},{"tool":"add_item","ref":"b","arguments":{"date":"2026-12-01","title":"星原"}},{"tool":"set_leg","arguments":{"date":"2026-12-01","from_item_id":"$a","to_item_id":"$b","mode":"walk"}}]`),
-		"Forward references fail. Limit the request to 2 MiB and 16 add_photo calls with data_base64. Groups with over 30 changes, 5 or more deletions or settled ledger edits need review. If held, nothing has applied. Ask the user to confirm on the website. Run check_book after the changes apply.",
+		"Submit an entire itinerary for one book atomically. One invalid operation rejects the batch.",
+		"Use book_id and 1–500 ops. Set a unique ref on add_item when linking it. Forward references fail. Use $name later in set_leg endpoints, upsert_booking.item_id or add_photo item target.id. A summary closes the group.",
+		inBook(`"ops":[{"tool":"add_item","ref":"a","arguments":{"date":"2026-12-01","type":"food","title":"小禾","time":{"kind":"period","label":"noon"}}},{"tool":"add_item","ref":"b","arguments":{"date":"2026-12-01","type":"sight","title":"星原","time":{"kind":"exact","start":"14:00"}}},{"tool":"set_leg","arguments":{"date":"2026-12-01","from_item_id":"$a","to_item_id":"$b","mode":"walk","minutes":20}}]`),
+		"Limit requests to 2 MiB and 16 inline photos with data_base64. If held, ask for website review. Each result reflects that step. After approval or immediate success, run check_book and reread get_day before further edits.",
 	},
 	"describe_change": {
 		"Label and close this connection's current group of consecutive edits so the activity feed explains the work.",
