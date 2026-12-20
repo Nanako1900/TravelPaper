@@ -15,7 +15,7 @@ const RESTORE_TIMEOUT_MS = 600
  * storage answers quickly) and start keeping them.
  */
 export async function prepareLocalCache(client: QueryClient): Promise<void> {
-  const cache = createLocalCache({ client, store: idbStore(), buster: __APP_BUILD__, onForget: forgetLastBook })
+  const cache = createLocalCache({ client, store: idbStore(), buster: __CACHE_FORMAT__, onForget: forgetLastBook })
   await cache.restore(RESTORE_TIMEOUT_MS)
   cache.start()
 }

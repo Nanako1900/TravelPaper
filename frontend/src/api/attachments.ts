@@ -18,6 +18,37 @@ const enc = encodeURIComponent
 const base = (bookId: string) => `/books/${enc(bookId)}/attachments`
 const one = (bookId: string, id: string) => `${base(bookId)}/${enc(id)}`
 
+/**
+ * Files and descriptions kept on this phone (features/vouchers: booking
+ * vouchers, for the person logged in). Set once the app runs; asked before
+ * the network for a file (its bytes never change) and after it for a
+ * description (which may), so a voucher opens without a signal.
+ */
+export interface LocalAttachments {
+  file(url: string): Promise<Blob | null>
+  meta(bookId: string, id: string): Promise<Attachment | null>
+}
+
+let local: LocalAttachments | null = null
+
+export function setLocalAttachments(next: LocalAttachments | null): void {
+  local = next
+}
+
+const localFile = (url: string) => (local ? local.file(url).catch(() => null) : Promise.resolve(null))
+
+/** The network first; without an answer, the copy kept on this phone if there is one. */
+async function readAttachment(bookId: string, id: string, signal?: AbortSignal): Promise<Attachment> {
+  try {
+    return await getJson<Attachment>(one(bookId, id), { signal })
+  } catch (err) {
+    const kept =
+      err instanceof ApiError && err.code === 'network' ? await local?.meta(bookId, id).catch(() => null) : null
+    if (kept) return kept
+    throw err
+  }
+}
+
 /** openapi Limit: 20 by default, 100 at most. Lists ask for the most and page on. */
 export const PAGE_LIMIT = 100
 
@@ -42,7 +73,9 @@ export function useInbox(bookId: string) {
 /** One attachment by id, as a query any page can use (also with `useQueries`). */
 export const attachmentQuery = (bookId: string, id: string) => ({
   queryKey: keys.attachment(bookId, id),
-  queryFn: ({ signal }: { signal: AbortSignal }) => getJson<Attachment>(one(bookId, id), { signal }),
+  queryFn: ({ signal }: { signal: AbortSignal }) => readAttachment(bookId, id, signal),
+  // Tried even when the browser says it is offline: the kept copy answers then.
+  networkMode: 'offlineFirst' as const,
 })
 
 /**
@@ -61,11 +94,7 @@ export function useAttachmentsById(bookId: string, ids: readonly string[]) {
 }
 
 export function useAttachment(bookId: string, id: string | null) {
-  return useQuery({
-    queryKey: keys.attachment(bookId, id ?? ''),
-    queryFn: ({ signal }) => getJson<Attachment>(one(bookId, id ?? ''), { signal }),
-    enabled: Boolean(id),
-  })
+  return useQuery({ ...attachmentQuery(bookId, id ?? ''), enabled: Boolean(id) })
 }
 
 /**
@@ -100,7 +129,8 @@ export async function fetchAttachmentFile(url: string, signal?: AbortSignal): Pr
 export function useAttachmentFile(bookId: string, url: string | null) {
   return useQuery({
     queryKey: keys.attachmentFile(bookId, url ?? ''),
-    queryFn: ({ signal }) => fetchAttachmentFile(url ?? '', signal),
+    queryFn: async ({ signal }) => (await localFile(url ?? '')) ?? fetchAttachmentFile(url ?? '', signal),
+    networkMode: 'offlineFirst',
     enabled: Boolean(url),
     staleTime: Infinity,
     gcTime: 5 * 60_000,
@@ -114,7 +144,7 @@ export function useAttachmentFile(bookId: string, url: string | null) {
 export async function openAttachmentInNewTab(att: Attachment): Promise<void> {
   const tab = window.open('', '_blank')
   try {
-    const blob = await fetchAttachmentFile(att.urls.content)
+    const blob = (await localFile(att.urls.content)) ?? (await fetchAttachmentFile(att.urls.content))
     const href = URL.createObjectURL(blob)
     if (tab) tab.location.href = href
     else window.location.assign(href)
@@ -128,6 +158,7 @@ export interface UploadOptions {
   target?: AttachmentTarget
   /** Join an existing change set (`X-Change-Set`), e.g. a batch of photos taken together. */
   changeSet?: string
+  idempotencyKey?: string
   onProgress?: (loaded: number, total: number) => void
   signal?: AbortSignal
 }
@@ -158,6 +189,7 @@ export async function uploadAttachment(bookId: string, file: File, opts: UploadO
     parts,
     file,
     changeSet: opts.changeSet,
+    idempotencyKey: opts.idempotencyKey,
     onProgress: opts.onProgress,
     signal: opts.signal,
   })

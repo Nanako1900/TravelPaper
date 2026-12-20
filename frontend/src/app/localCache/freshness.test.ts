@@ -34,6 +34,13 @@ describe('freshness of what is on screen', () => {
     expect(freshnessOf(client.getQueryCache().getAll(), START)?.kind).toBe('offline')
   })
 
+  it('says "offline" while a fetch that got no answer waits to try again', () => {
+    const client = new QueryClient()
+    const q = watched(client, ['a'], 1, START - 60_000)
+    q.setState({ fetchStatus: 'fetching', fetchFailureCount: 2 })
+    expect(freshnessOf(client.getQueryCache().getAll(), START)?.kind).toBe('offline')
+  })
+
   it('ignores answers no page is showing', () => {
     const client = new QueryClient()
     client.setQueryData(['a'], 1, { updatedAt: START - 60_000 })

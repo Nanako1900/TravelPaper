@@ -1,3 +1,4 @@
+import { noteNetwork } from '@/lib/network'
 import { ApiError, parseErrorEnvelope } from './errors'
 import type { Me } from './types'
 
@@ -111,8 +112,10 @@ async function send<T>(path: string, opts: RequestOptions, base: string): Promis
     })
   } catch (err) {
     if (err instanceof DOMException && err.name === 'AbortError') throw err
+    noteNetwork(true)
     throw new ApiError(0, 'network', 'network error')
   }
+  noteNetwork(false)
 
   const body = await readJson(res)
   if (!res.ok) {
