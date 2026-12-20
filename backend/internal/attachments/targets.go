@@ -17,7 +17,7 @@ func destination(v *changes.View, target, photo core.Data, exclude string) (stri
 		return "", "", core.Invalid("target")
 	}
 	if photo != nil {
-		if err := photoTarget(v, kind, id, photo.String("origin")); err != nil {
+		if err := checkPhotoTarget(v, kind, id, photo.String("origin"), exclude == ""); err != nil {
 			return "", "", err
 		}
 		if reached(v, target, exclude, true) {
@@ -58,6 +58,10 @@ func reached(v *changes.View, target core.Data, exclude string, photo bool) bool
 }
 
 func photoTarget(v *changes.View, kind, id, origin string) error {
+	return checkPhotoTarget(v, kind, id, origin, false)
+}
+
+func checkPhotoTarget(v *changes.View, kind, id, origin string, uploading bool) error {
 	if kind == "day" {
 		if !fields.Date(id) {
 			return core.Invalid("target")
@@ -77,6 +81,11 @@ func photoTarget(v *changes.View, kind, id, origin string) error {
 	}
 	if !ok || row.PrivateTo != "" {
 		return missing()
+	}
+	// Existing slot photos can still be read and restored on cancellation.
+	// New photos belong to a specific candidate, even after a choice is made.
+	if uploading && kind == "item" && row.Data["candidates"] != nil {
+		return core.Invalid("target")
 	}
 	if row.Kind == "item" && restricted(row.Data.String("type"), origin) {
 		return core.Rule("photo_origin_restricted")
