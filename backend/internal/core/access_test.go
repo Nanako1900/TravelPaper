@@ -96,3 +96,30 @@ func TestExactDocumentsAndCanonicalIDs(t *testing.T) {
 		t.Fatal("second value accepted")
 	}
 }
+
+func TestDepartureRecoveryBindsOnlyTheLastAccountInTheDeletedWebView(t *testing.T) {
+	web := Actor{UserID: NewID(), MemberID: NewID(), Via: Web}
+	a := Access{BookID: NewID(), Deleted: true, AllowDeleted: true, RecoveryMemberID: NewID()}
+	m := Record{Key: Key{Kind: "member", ID: a.RecoveryMemberID}, BookID: a.BookID, Data: Data{"status": "left", "_user_id": web.UserID}}
+	got, err := Authorize(web, a, []Record{m})
+	if err != nil || got.MemberID != m.ID {
+		t.Fatalf("recovery binding = %v, %v", got, err)
+	}
+	other := web
+	other.UserID = NewID()
+	other.MemberID = m.ID
+	expectGate(t, other, a, m, NotFound)
+	ai := Actor{Via: MCP, UserID: web.UserID, AIConnectionID: NewID(), Connection: &Connection{BookIDs: []string{a.BookID}, Write: true}}
+	expectGate(t, ai, a, m, NotFound)
+	for _, mut := range []func(*Access){
+		func(v *Access) { v.Deleted = false },
+		func(v *Access) { v.AllowDeleted = false },
+		func(v *Access) { v.RecoveryMemberID = NewID() },
+	} {
+		b := a
+		mut(&b)
+		expectGate(t, web, b, m, NotFound)
+	}
+	m.Data["status"] = "removed"
+	expectGate(t, web, a, m, NotFound)
+}

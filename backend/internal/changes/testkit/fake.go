@@ -105,11 +105,16 @@ func (f *Fixture) Run(ctx context.Context, scope state.Scope, fn func(*state.Ima
 	return nil
 }
 
-// BookIDs returns books bound to an active account.
+// BookIDs also lists recoverable books for the last departing account.
 func (f *Fixture) BookIDs(_ context.Context, user string) ([]string, error) {
 	var books []string
 	for _, r := range f.Image.Records {
-		if r.Kind == "member" && r.DeletedAt == nil && r.Data.String("status") == "active" && r.Data.String("_user_id") == user {
+		if r.Kind != "member" || r.DeletedAt != nil || r.Data.String("_user_id") != user {
+			continue
+		}
+		book := f.Image.Records[core.Key{Kind: "book", ID: r.BookID}]
+		status := r.Data.String("status")
+		if status == "active" || status == "left" && book.DeletedAt != nil && book.By == r.ID && book.Data.String("_recover_member_id") == r.ID {
 			books = append(books, r.BookID)
 		}
 	}

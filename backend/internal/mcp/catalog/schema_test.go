@@ -165,3 +165,26 @@ func TestInvalidArgumentsReportDeclaredNamesWithoutEchoingUserData(t *testing.T)
 		}
 	}
 }
+
+func TestPublishedBookNamesAllowPaddingButRejectInvisibleControls(t *testing.T) {
+	schema := published(t)["create_book"]
+	for _, tc := range []struct {
+		name  string
+		valid bool
+	}{
+		{"　" + strings.Repeat("树", 20) + "  ", true},
+		{"小 禾", true},
+		{"　 ", false},
+		{strings.Repeat("树", 21), false},
+		{"阿树\t", false},
+		{"\n小禾", false},
+		{"团\u200b团", false},
+		{"团\u034f团", false},
+	} {
+		input := bookInput()
+		input["member_names"] = []string{tc.name}
+		if err := schema.Validate(core.Clone[any](input)); (err == nil) != tc.valid {
+			t.Fatalf("create_book name %q expected valid=%v: %v", tc.name, tc.valid, err)
+		}
+	}
+}

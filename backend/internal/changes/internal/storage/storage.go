@@ -84,6 +84,12 @@ func lockBook(ctx context.Context, tx pgx.Tx, bookID string) error {
 	return diagnostic.At("storage", "lock book", err)
 }
 
+// The book and member must agree on who left last. The transaction's
+// sampled time determines whether a recovery can still be attempted.
+const lastDeparture = `(m.data->>'status' = 'left' AND b.deleted_at IS NOT NULL
+	AND m.entity_key = b.data->>'_recover_member_id'
+	AND m.entity_key = b.updated_by_member_id::text)`
+
 func checkMember(ctx context.Context, tx pgx.Tx, s state.Scope) error {
 	var active bool
 	err := tx.QueryRow(ctx, `SELECT EXISTS (
@@ -92,6 +98,16 @@ func checkMember(ctx context.Context, tx pgx.Tx, s state.Scope) error {
 	)`, s.BookID, s.UserID).Scan(&active)
 	if err != nil {
 		return diagnostic.At("storage", "check membership", err)
+	}
+	if !active && s.Recovery {
+		err = tx.QueryRow(ctx, `SELECT EXISTS (
+			SELECT 1 FROM tp_members m JOIN tp_books b USING (book_id)
+			WHERE m.book_id = $1 AND m.deleted_at IS NULL AND m.data->>'_user_id' = $2
+			AND b.deleted_at > $3::timestamptz - interval '168 hours' AND `+lastDeparture+`
+		)`, s.BookID, s.UserID, s.Now).Scan(&active)
+		if err != nil {
+			return diagnostic.At("storage", "check departure recovery", err)
+		}
 	}
 	if !active {
 		if s.OpeningID != "" {
@@ -106,7 +122,7 @@ func (r *repository) BookIDs(ctx context.Context, user string) ([]string, error)
 	rows, err := r.pool.Query(ctx, `SELECT b.book_id::text
 		FROM tp_members m JOIN tp_books b USING (book_id)
 		WHERE m.data->>'_user_id' = $1 AND m.data->>'_user_id' <> ''
-		AND m.data->>'status' = 'active' AND m.deleted_at IS NULL
+		AND (m.data->>'status' = 'active' OR `+lastDeparture+`) AND m.deleted_at IS NULL
 		AND (b.deleted_at IS NULL OR b.deleted_at > now() - interval '168 hours')
 		ORDER BY b.updated_at DESC, b.book_id DESC`, user)
 	if err != nil {

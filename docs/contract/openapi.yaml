@@ -522,7 +522,7 @@ paths:
       tags: [旅书]
       operationId: cancelBookDeletion
       summary: 撤销删除申请或恢复已删除的旅书
-      description: '撤销本人未生效的申请时必传 If-Match。删除后 7 天内，删除时的有效同行人可直接恢复，不需要 If-Match。超期返回 404。'
+      description: '撤销本人未生效的申请时必传 If-Match。删除后 7 天内，删除时的有效同行人可直接恢复，不需要 If-Match。因最后一位已认领的同行人退出而删除的旅书，只能由该账号恢复，同时恢复原成员身份。超期返回 404。'
       security: [{Session: [], Csrf: []}]
       parameters:
         - {$ref: '#/components/parameters/Csrf'}
@@ -734,7 +734,7 @@ paths:
       tags: [同行人与邀请]
       operationId: leaveBook
       summary: 退出旅书
-      description: 'If-Match 使用本人 Member.version。余额未结清不阻止退出，名字和历史保留。'
+      description: 'If-Match 使用本人 Member.version。余额未结清不阻止退出，名字和历史保留。最后一位已认领的同行人退出会在同一改动组删除旅书，即使仍有未认领的名字。退出者可在书架看到已删除的书，7 天内可通过 cancelBookDeletion 恢复，过期清除。'
       security: [{Session: [], Csrf: []}]
       parameters:
         - {$ref: '#/components/parameters/Csrf'}
@@ -772,8 +772,8 @@ paths:
     post:
       tags: [同行人与邀请]
       operationId: requestMemberRemoval
-      summary: 发起移除另一位同行人的申请
-      description: '按目标 Member.version 发起并升版。目标不计入同意人数。只有两名同行人时不能移除对方。发起人和同意人都要是已认领名字的有效同行人。'
+      summary: 移除未认领的名字或申请移除已认领的同行人
+      description: '按目标 Member.version 发起并升版。未认领时，任何在书同行人可直接移除，不限人数，返回 status=removed、pending_removal=null。改动组可撤回，历史安排与账目保留。已认领时需要另一人同意，目标不计入同意人数。发起人和同意人都要是已认领名字的有效同行人。'
       security: [{Session: [], Csrf: []}]
       parameters:
         - {$ref: '#/components/parameters/Csrf'}
@@ -795,7 +795,9 @@ paths:
           content:
             application/json:
               schema: {$ref: '#/components/schemas/Member'}
-              examples: {default: {$ref: '#/components/examples/RequestMemberRemoval200'}}
+              examples:
+                default: {$ref: '#/components/examples/RequestMemberRemoval200'}
+                unclaimed: {$ref: '#/components/examples/RemoveUnclaimed200'}
         '400': {$ref: '#/components/responses/InvalidRequest'}
         '401': {$ref: '#/components/responses/Unauthenticated'}
         '403': {$ref: '#/components/responses/WebOnly'}
@@ -4313,6 +4315,10 @@ components:
       description: '绝对 HTTP 或 HTTPS 地址，按不可信数据处理。 不接受内嵌账号密码。'
     Title: {type: string, minLength: 1, maxLength: 80, pattern: '\S'}
     Name: {type: string, minLength: 1, maxLength: 20, pattern: '\S'}
+    NameInput:
+      type: string
+      description: 去除首尾空格后须有 1 至 20 个 Unicode 码点。拒绝换行、制表、控制符、格式符和零宽连接字符，即使它们位于首尾。
+      pattern: "^[ \u00A0\u1680\u2000-\u200A\u202F\u205F\u3000]*[^ \u00A0\u1680\u2000-\u200A\u202F\u205F\u3000\\x00-\\x1F\\x7F-\\x9F\u00AD\u034F\u0600-\u0605\u06DD\u070F\u0890-\u0891\u08E2\u180E\u200B-\u200F\u2028-\u202E\u2060-\u2064\u2066-\u206F\uFEFF\uFFF9-\uFFFB][^\\x00-\\x1F\\x7F-\\x9F\u00AD\u034F\u0600-\u0605\u06DD\u070F\u0890-\u0891\u08E2\u180E\u200B-\u200F\u2028-\u202E\u2060-\u2064\u2066-\u206F\uFEFF\uFFF9-\uFFFB]{0,19}[ \u00A0\u1680\u2000-\u200A\u202F\u205F\u3000]*$"
     ConfirmationNo: {type: string, minLength: 1, maxLength: 60, pattern: '\S'}
     Amount:
       type: integer
@@ -5128,7 +5134,7 @@ components:
       required: [name]
       additionalProperties: false
       properties:
-        name: {$ref: '#/components/schemas/Name'}
+        name: {$ref: '#/components/schemas/NameInput'}
     EmptyAction:
       type: object
       additionalProperties: false
@@ -5148,7 +5154,7 @@ components:
           type: array
           minItems: 0
           maxItems: 11
-          items: {$ref: '#/components/schemas/Name'}
+          items: {$ref: '#/components/schemas/NameInput'}
           uniqueItems: true
           default: []
       description: '开书者自动加入。额外名字去掉首尾空白后不得重复，连同本人至多 12 位。'
@@ -5170,12 +5176,12 @@ components:
       required: [name]
       additionalProperties: false
       properties:
-        name: {$ref: '#/components/schemas/Name'}
+        name: {$ref: '#/components/schemas/NameInput'}
     MemberPatch:
       type: object
       additionalProperties: false
       properties:
-        name: {$ref: '#/components/schemas/Name'}
+        name: {$ref: '#/components/schemas/NameInput'}
       minProperties: 1
     SetInviteInput:
       type: object
@@ -8073,7 +8079,7 @@ components:
         avatar_url: null
         order: 1
         pending_removal: null
-    RequestMemberRemoval200:
+    RemoveUnclaimed200:
       value:
         id: '0195f000-0000-7000-8000-000000000103'
         book_id: '0195f000-0000-7000-8000-000000000001'
@@ -8083,6 +8089,21 @@ components:
         updated_by_member_id: '0195f000-0000-7000-8000-000000000101'
         name: 团团
         claimed: false
+        status: removed
+        color: 2
+        avatar_url: null
+        order: 3
+        pending_removal: null
+    RequestMemberRemoval200:
+      value:
+        id: '0195f000-0000-7000-8000-000000000103'
+        book_id: '0195f000-0000-7000-8000-000000000001'
+        version: 2
+        created_at: '2026-12-13T01:00:00Z'
+        updated_at: '2026-12-19T03:00:00Z'
+        updated_by_member_id: '0195f000-0000-7000-8000-000000000101'
+        name: 团团
+        claimed: true
         status: active
         color: 2
         avatar_url: null
@@ -8097,7 +8118,7 @@ components:
         updated_at: '2026-12-19T03:00:00Z'
         updated_by_member_id: '0195f000-0000-7000-8000-000000000102'
         name: 团团
-        claimed: false
+        claimed: true
         status: removed
         color: 2
         avatar_url: null

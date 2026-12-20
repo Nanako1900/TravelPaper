@@ -140,3 +140,80 @@ func purgeCount(t *testing.T, repo state.Repository, now time.Time, expected int
 		t.Fatalf("purged %d rows, want %d", n, expected)
 	}
 }
+
+func TestDeparturePreflightRequiresOriginalBindingFlagAndGracePeriod(t *testing.T) {
+	repo := New(testdb.New(t))
+	ctx := t.Context()
+	f := newBook(t, repo)
+	img := read(t, repo, f.Scope)
+	book := img.Records[core.Key{Kind: "book", ID: f.BookID}]
+	m := img.Records[core.Key{Kind: "member", ID: f.member}]
+	previous := f.record("member", "", core.Data{"status": "left", "name": "小禾", "order": 2, "color": 1, "_user_id": core.NewID()})
+	m.Version, m.Data["status"] = 2, "left"
+	book.Version, book.DeletedAt, book.Data["_recover_member_id"] = 2, &f.Now, f.member
+	testdb.Require(t, write(t, repo, f.Scope, &state.Delta{Records: []core.Record{m, previous, book}}))
+	for _, id := range []string{f.UserID, previous.Data.String("_user_id")} {
+		ids, err := repo.BookIDs(ctx, id)
+		testdb.Require(t, err)
+		if slices.Contains(ids, f.BookID) != (id == f.UserID) {
+			t.Fatal("wrong account can see deletion")
+		}
+	}
+	deny := func(scope state.Scope) {
+		t.Helper()
+		err := repo.Run(ctx, scope, func(*state.Image) (*state.Delta, error) {
+			t.Fatal("received book without recovery rights")
+			return nil, nil
+		})
+		wantMissing(t, err)
+	}
+	s := f.Scope
+	deny(s)
+	s.Recovery = true
+	s.UserID = previous.Data.String("_user_id")
+	deny(s)
+	s.UserID = f.UserID
+	s.Now = f.Now.Add(168 * time.Hour)
+	deny(s)
+	s.Now = s.Now.Add(-time.Microsecond)
+	if read(t, repo, s).Records[book.Key].DeletedAt == nil {
+		t.Fatal("missing recoverable tombstone")
+	}
+	n, err := repo.Purge(ctx, f.Now.Add(168*time.Hour))
+	testdb.Require(t, err)
+	if n != 1 {
+		t.Fatalf("purged %d books, want 1", n)
+	}
+	deny(s)
+}
+
+func TestRecoveryIndexRequiresBothDeletionMarkerAndMatchingWriter(t *testing.T) {
+	repo := New(testdb.New(t))
+	for _, name := range []string{"ordinary deletion", "different writer", "live book"} {
+		t.Run(name, func(t *testing.T) {
+			f := newBook(t, repo)
+			img := read(t, repo, f.Scope)
+			b := img.Records[core.Key{Kind: "book", ID: f.BookID}]
+			m := img.Records[core.Key{Kind: "member", ID: f.member}]
+			m.Version, m.Data["status"] = 2, "left"
+			b.Version, b.DeletedAt, b.Data["_recover_member_id"] = 2, &f.Now, m.ID
+			switch name {
+			case "ordinary deletion":
+				delete(b.Data, "_recover_member_id")
+			case "different writer":
+				b.By = core.NewID()
+			case "live book":
+				b.DeletedAt = nil
+			}
+			testdb.Require(t, write(t, repo, f.Scope, &state.Delta{Records: []core.Record{m, b}}))
+			ids, err := repo.BookIDs(t.Context(), f.UserID)
+			testdb.Require(t, err)
+			if len(ids) > 0 {
+				t.Fatal("unexpected recovery listing")
+			}
+			f.Recovery = true
+			err = repo.Run(t.Context(), f.Scope, func(*state.Image) (*state.Delta, error) { t.Fatal("read without matching marker"); return nil, nil })
+			wantMissing(t, err)
+		})
+	}
+}

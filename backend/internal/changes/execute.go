@@ -65,6 +65,7 @@ func (e *Engine) run(ctx context.Context, req Request, cmd Command, b binding) (
 		return Result{}, core.Invalid("X-Change-Set")
 	}
 	scope := state.Scope{BookID: req.BookID, UserID: req.Actor.UserID, Clock: e.timeNow,
+		Recovery:  req.Actor.Via == core.Web && (b.policy.AllowDeleted || cmd.Name == "leaveBook" && fp != nil),
 		History:   req.GroupID != "" || b.policy.History || req.Actor.Via == core.MCP || b.policy.Snapshots,
 		Snapshots: b.policy.Snapshots, Write: true, Replay: fp}
 	if b.policy.CreateBook || b.policy.Join {
@@ -87,7 +88,7 @@ func (e *Engine) run(ctx context.Context, req Request, cmd Command, b binding) (
 		if fp != nil && img.Replay != nil && fp.Request == img.Replay.Request {
 			// A retry of an archive is a read, even when the archive succeeded.
 			policy.Unarchive = true
-			if cmd.Name == "requestBookDeletion" || cmd.Name == "approveBookDeletion" {
+			if cmd.Name == "requestBookDeletion" || cmd.Name == "approveBookDeletion" || cmd.Name == "leaveBook" {
 				policy.AllowDeleted = true
 			}
 		}

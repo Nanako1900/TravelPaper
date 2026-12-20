@@ -18,8 +18,11 @@ type Scope struct {
 	History   bool
 	Snapshots bool
 	OpeningID string
-	Grant     *Grant
-	Now       time.Time
+	// Recovery permits a last-departure check before loading the book.
+	// The engine still verifies web identity, operation and expiry.
+	Recovery bool
+	Grant    *Grant
+	Now      time.Time
 	// Clock is sampled once after waiting for locks. Tests may instead
 	// supply a fixed Now to exercise a specific boundary.
 	Clock  func() time.Time

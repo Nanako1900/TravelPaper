@@ -21,6 +21,8 @@ type Access struct {
 	UndoArchive  bool
 	Deleted      bool
 	AllowDeleted bool
+	// RecoveryMemberID names the last departing member of a deleted book.
+	RecoveryMemberID string
 }
 
 // Authorize resolves membership from stored rows. Caller-supplied MemberID
@@ -38,7 +40,13 @@ func Authorize(actor Actor, access Access, members []Record) (Actor, error) {
 	}
 	if !access.Create {
 		for _, m := range members {
-			if m.Kind == "member" && m.BookID == access.BookID && m.DeletedAt == nil && m.Data.String("status") == "active" && m.Data.String("_user_id") == actor.UserID {
+			if m.Kind != "member" || m.BookID != access.BookID || m.DeletedAt != nil || m.Data.String("_user_id") != actor.UserID {
+				continue
+			}
+			status := m.Data.String("status")
+			recovering := actor.Via == Web && access.AllowDeleted && access.Deleted &&
+				status == "left" && access.RecoveryMemberID == m.ID
+			if status == "active" || recovering {
 				actor.MemberID = m.ID
 				break
 			}

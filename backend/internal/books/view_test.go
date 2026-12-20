@@ -183,3 +183,20 @@ func TestCorruptCalendarFailsClosedWithSafeDiagnostic(t *testing.T) {
 		t.Fatalf("attempted to archive an invalid book: %v", err)
 	}
 }
+
+func TestDeletedLibraryCardIncludesOnlyLastDepartingMemberAndActiveNames(t *testing.T) {
+	f := fixture()
+	f.Seed("member", "", core.Data{"status": "left", "order": 2, "_user_id": core.NewID()})
+	f.Seed("member", "", core.Data{"name": "团团", "status": "active", "order": 3, "color": 2})
+	f.Image.Records[core.Key{Kind: "member", ID: f.Actor.MemberID}].Data["status"] = "left"
+	b := book(f)
+	now := time.Now().UTC()
+	b.DeletedAt = &now
+	b.Data["_recover_member_id"] = f.Actor.MemberID
+	f.Image.Records[b.Key] = b
+	entry := libraryEntry(t, f)
+	cards, ok := entry["members"].([]core.Data)
+	if !ok || len(cards) != 2 || cards[0].String("id") != f.Actor.MemberID || !cards[0].Bool("claimed") || cards[1].String("name") != "团团" || entry["deleted_at"] == nil || entry["_recover_member_id"] != nil {
+		t.Fatalf("wrong recovery card: %+v", entry)
+	}
+}

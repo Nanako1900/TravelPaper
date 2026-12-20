@@ -46,7 +46,7 @@ func render(v *changes.View, book core.Record, dates calendar) core.Data {
 }
 
 // Entry returns one library entry. Only the library includes the deletion
-// timestamp and a compact card for each active member.
+// timestamp and a compact card for each active member and the recovery owner.
 func Entry(v *changes.View) (core.Data, error) {
 	book := v.Book()
 	dates, err := validate(book.Data)
@@ -58,9 +58,12 @@ func Entry(v *changes.View) (core.Data, error) {
 	if book.DeletedAt != nil {
 		out["deleted_at"] = book.DeletedAt.UTC().Format(time.RFC3339Nano)
 	}
-	rows := members.Ordered(v, true)
+	rows := members.Ordered(v, false)
 	cards := make([]core.Data, 0, len(rows))
 	for _, row := range rows {
+		if row.Data.String("status") != "active" && row.ID != v.Actor.MemberID {
+			continue
+		}
 		m := v.Render(row)
 		cards = append(cards, core.Data{
 			"id": m["id"], "name": m["name"], "color": m["color"],
