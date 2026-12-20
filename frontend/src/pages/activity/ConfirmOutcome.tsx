@@ -7,12 +7,12 @@ const t = copy.activity
 
 /** After confirming a held group: what took effect, and what was skipped because someone changed it meanwhile. */
 export function ConfirmOutcome({ done }: { done: Confirmed }) {
-  const applied = done.result.results.filter((r) => r.outcome === 'applied').length
-  const skipped = done.result.results.filter((r) => r.outcome === 'skipped')
-  const titles = skipped
-    .map((s) => done.ops.find((o) => o.id === s.op_id))
-    .filter((o): o is ChangeOp => Boolean(o))
-    .map(opTitle)
+  const { applied, skipped } = done
+  const titles = skipped.flatMap((s) => {
+    const op = done.ops.find((o: ChangeOp) => o.id === s.op_id)
+    if (!op) return []
+    return [s.reason === 'settled' ? t.held.outcome.settled(opTitle(op)) : opTitle(op)]
+  })
   return (
     <div
       role="status"

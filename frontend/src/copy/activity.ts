@@ -24,6 +24,8 @@ export const activity = {
       applied: (n: number) => `生效了 ${n} 处。`,
       skipped: (n: number) => `跳过了 ${n} 处，因为这期间有人改过：`,
       none: '一处都没生效，因为这期间都有人改过：',
+      /** A restore the AI proposed that touches a ledger settled meanwhile. */
+      settled: (title: string) => `${title}（账已经结清）`,
     },
   },
   compareFinal: '和定稿比一比',
@@ -73,6 +75,7 @@ export const activity = {
     attachment: '附件',
     day: '这一天',
     journal: '手记',
+    snapshot: '版本',
     other: '内容',
   } as Record<string, string>,
   /** A manual change, phrased by the page from its operations (the server writes no sentence). */

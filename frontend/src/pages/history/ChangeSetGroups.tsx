@@ -1,30 +1,28 @@
-import type { CompareChangeSet, CompareEntryView } from '@/api/history.types'
+import type { CompareEntry } from '@/api/history.types'
 import { Button, StatusTag } from '@/components/ui'
 import { copy } from '@/copy'
 import { actorLabel, type People } from '@/features/changes/describe'
-import { formatTimestamp } from '@/lib/time'
-import { entriesBySet } from './compareView'
+import { groupBySet } from './compareView'
 
 const t = copy.history.compare.groups
 
 interface Props {
-  sets: CompareChangeSet[]
-  entries: CompareEntryView[]
+  entries: CompareEntry[]
   people: People
-  timeZone: string
-  onRestore?: (entries: CompareEntryView[]) => void
+  onRestore?: (changeSetId: string, entries: CompareEntry[]) => void
   busy: boolean
 }
 
 /**
- * The change sets behind the differences on screen. An AI's own sentence is
- * shown as written and marked 经 AI; "恢复这一组" puts back what that group
- * changed (product design §10.5).
+ * The change sets behind the differences on screen, grouped from each
+ * difference's `change_set_id` and `actor` (the comparison carries no list of
+ * sets). "恢复这一组改动" restores by change set: the server puts back
+ * everything that group changed and skips what was changed since
+ * (product design §10.5).
  */
-export function ChangeSetGroups({ sets, entries, people, timeZone, onRestore, busy }: Props) {
-  const bySet = entriesBySet(entries)
-  const shown = sets.filter((s) => (bySet.get(s.id)?.length ?? 0) > 0)
-  if (shown.length === 0) return null
+export function ChangeSetGroups({ entries, people, onRestore, busy }: Props) {
+  const groups = groupBySet(entries)
+  if (groups.length === 0) return null
   return (
     <section aria-labelledby="cmp-groups-h" className="flex flex-col gap-2">
       <h3 id="cmp-groups-h" className="m-0 text-[15px] font-bold">
@@ -32,23 +30,21 @@ export function ChangeSetGroups({ sets, entries, people, timeZone, onRestore, bu
       </h3>
       <p className="m-0 text-secondary text-ink-3">{t.body}</p>
       <ul className="m-0 flex list-none flex-col rounded-card border border-line bg-surface p-0">
-        {shown.map((s) => {
-          const mine = bySet.get(s.id) ?? []
-          const ai = s.actor.via === 'mcp'
+        {groups.map((g) => {
+          const ai = g.actor?.via === 'mcp'
           return (
-            <li key={s.id} className="flex flex-col gap-1.5 border-b border-divider px-4 py-3 last:border-b-0">
+            <li key={g.changeSetId} className="flex flex-col gap-1.5 border-b border-divider px-4 py-3 last:border-b-0">
               <div className="flex flex-wrap items-center gap-2">
                 <span className="text-label font-semibold text-ink-2">
-                  {actorLabel(s.actor, people)} · {formatTimestamp(s.created_at, timeZone)}
+                  {g.actor ? actorLabel(g.actor, people) : copy.activity.who.unknown}
                 </span>
                 <StatusTag tone="neutral" className="py-0.5">
-                  {ai ? t.viaAi(mine.length) : t.count(mine.length)}
+                  {ai ? t.viaAi(g.entries.length) : t.count(g.entries.length)}
                 </StatusTag>
               </div>
-              {ai && s.summary && <p className="m-0 text-body">{s.summary}</p>}
               {onRestore && (
-                <Button className="self-start" disabled={busy} onClick={() => onRestore(mine)}>
-                  {t.restore(mine.length)}
+                <Button className="self-start" disabled={busy} onClick={() => onRestore(g.changeSetId, g.entries)}>
+                  {t.restore}
                 </Button>
               )}
             </li>

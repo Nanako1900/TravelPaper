@@ -1,6 +1,6 @@
 import { useId } from 'react'
 import { useCompare } from '@/api/history'
-import type { CompareEntryView, SnapshotEntry } from '@/api/history.types'
+import type { SnapshotEntry } from '@/api/history.types'
 import type { Book, DaySummary } from '@/api/types'
 import { Button, EmptyState, ErrorState, Field, inputClass, Skeleton, Switch } from '@/components/ui'
 import { copy } from '@/copy'
@@ -9,7 +9,7 @@ import { snapshotName, type NameContext } from '@/features/history/snapshotName'
 import { formatDayLabel } from '@/lib/time'
 import { ChangeSetGroups } from './ChangeSetGroups'
 import { CompareSections } from './CompareSections'
-import { allEntries, breakdown, defaultFrom } from './compareView'
+import { allEntries, breakdown, defaultFrom, entryKey, entryTitle, preRestoreSnapshot } from './compareView'
 import { RestoreOutcomeNote } from './RestoreOutcomeNote'
 import type { CompareParams } from './useCompareParams'
 import type { useHistoryActions } from './useHistoryActions'
@@ -72,9 +72,10 @@ export function ComparePanel({ book, people, names, days, snapshots, params, set
   const canRestore = params.to === 'now' && !book.archived
   const sections = (compare.data?.sections ?? []).filter((s) => !params.day || s.key === params.day)
   const entries = allEntries({ sections })
-  const restore = canRestore ? (list: CompareEntryView[]) => actions.restore(from, list) : undefined
-  const pre = actions.outcome?.pre_snapshot_id
-  const preSnapshot = pre ? snapshots.find((s) => s.id === pre) : undefined
+  const outcome = actions.outcome
+  // Only a whole-version restore saves a snapshot first; find it by the restore's change set.
+  const preSnapshot = outcome?.kind === 'version' ? preRestoreSnapshot(snapshots, outcome.changeSetId) : undefined
+  const onScreen = new Map(entries.map((e) => [entryKey(e), entryTitle(e)]))
 
   return (
     <section id="compare" aria-labelledby={headingId} className="flex scroll-mt-4 flex-col gap-3 px-page pt-6">
@@ -91,9 +92,10 @@ export function ComparePanel({ book, people, names, days, snapshots, params, set
           </Button>
         </div>
       )}
-      {actions.outcome && (
+      {outcome && (
         <RestoreOutcomeNote
-          outcome={actions.outcome}
+          outcome={outcome}
+          onScreen={onScreen}
           preSnapshotName={preSnapshot ? snapshotName(preSnapshot, names) : null}
         />
       )}
@@ -112,18 +114,16 @@ export function ComparePanel({ book, people, names, days, snapshots, params, set
           </div>
           {entries.length === 0 && <EmptyState message={params.day ? t.dayEmpty : params.ai ? t.sameAi : t.same} />}
           <ChangeSetGroups
-            sets={compare.data.change_sets}
             entries={entries}
             people={people}
-            timeZone={book.timezone}
-            onRestore={restore}
+            onRestore={canRestore ? actions.restoreGroup : undefined}
             busy={actions.busy}
           />
           <CompareSections
             sections={sections}
             people={people}
             days={days}
-            onRestore={restore ? (e) => restore([e]) : undefined}
+            onRestore={canRestore ? (e) => actions.restoreOne(from, e) : undefined}
             busy={actions.busy}
           />
         </>

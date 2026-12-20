@@ -1,7 +1,7 @@
 import { useId, useState } from 'react'
-import { useChangeSet, useConfirmHeld, useDecideHeld, useRevertChangeSet } from '@/api/changes'
+import { appliedCount, useChangeSet, useConfirmHeld, useDecideHeld, useRevertChangeSet } from '@/api/changes'
 import { isApiError } from '@/api/errors'
-import type { ConfirmResult } from '@/api/history.types'
+import type { SkippedOp } from '@/api/history.types'
 import type { ChangeOp, ChangeSet } from '@/api/types'
 import { Button, ErrorState, Skeleton, StatusTag, useUndoToast } from '@/components/ui'
 import { copy } from '@/copy'
@@ -18,7 +18,9 @@ const t = copy.activity
 export interface Confirmed {
   text: string
   ops: ChangeOp[]
-  result: ConfirmResult
+  /** How many operations took effect. */
+  applied: number
+  skipped: SkippedOp[]
 }
 
 interface Props {
@@ -70,12 +72,16 @@ export function HeldGroup({ cs, ctx, onConfirmed }: Props) {
   const onConfirm = () =>
     confirm.mutate(cs.id, {
       onSuccess: (res) => {
-        const applied = res.results.filter((r) => r.outcome === 'applied').length
-        const skipped = res.results.length - applied
+        const applied = appliedCount(res)
+        const skipped = res.skipped ?? []
         const message =
-          skipped === 0 ? t.held.confirmed : applied === 0 ? t.held.noneApplied : t.held.confirmedSome(applied, skipped)
-        toast.show({ message, onUndo: undo(res.changeSetId) })
-        if (skipped > 0) onConfirmed({ text, ops, result: res })
+          skipped.length === 0
+            ? t.held.confirmed
+            : applied === 0
+              ? t.held.noneApplied
+              : t.held.confirmedSome(applied, skipped.length)
+        toast.show({ message, onUndo: applied > 0 ? undo(res.id) : undefined })
+        if (skipped.length > 0) onConfirmed({ text, ops, applied, skipped })
       },
       onError: failed,
     })

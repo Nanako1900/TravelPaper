@@ -8,7 +8,7 @@ import { compareWithNow } from './compare'
 import { bumped, commit, dayRecord, daySummary, db } from './db'
 import { SAMPLE_HISTORY } from './fixtures/sampleHistory'
 import { SAMPLE } from './fixtures/sampleTrip'
-import { findSnapshot, restoreEntries, restoreSnapshot } from './history'
+import { findSnapshot, restoreOne, restoreSnapshot } from './history'
 
 const me = SAMPLE.members.me
 const book = () => db.books.find((b) => b.id === SAMPLE.bookId)!
@@ -39,10 +39,10 @@ describe('comparing and restoring days and pages', () => {
     const page = retitlePage('改过的标题')
     const now = entries()
     expect(now).toHaveLength(total + 2)
-    const day = now.find((e) => e.id === `day:${date}`)
+    const day = now.find((e) => e.entity === 'day' && e.date === date)
     expect(day).toMatchObject({ entity: 'day', entity_id: null, date, kind: 'modify' })
     expect(day?.fields).toEqual([{ name: 'city', before: was, after: '星原' }])
-    expect(now.find((e) => e.id === `page:${page.id}`)).toMatchObject({
+    expect(now.find((e) => e.entity === 'page' && e.entity_id === page.id)).toMatchObject({
       entity: 'page',
       kind: 'modify',
       title: '改过的标题',
@@ -56,12 +56,11 @@ describe('comparing and restoring days and pages', () => {
     renameDay(date, '星原')
     const page = retitlePage('改过的标题')
     const old = structuredClone(final())
-    const wanted = entries()
-      .filter((e) => e.id === `day:${date}` || e.id === `page:${page.id}`)
-      .map((e) => ({ id: e.id, version: e.now_version }))
-    const { changeSetId, results } = restoreEntries(book(), old, wanted, me)
-    expect(results.map((r) => r.outcome)).toEqual(['restored', 'restored'])
-    expect(changeSetId).not.toBeNull()
+    const day = restoreOne(book(), old, { entity: 'day', id: date }, me)
+    const pageBack = restoreOne(book(), old, { entity: 'page', id: page.id }, me)
+    expect([day.restored, pageBack.restored]).toEqual([1, 1])
+    expect(day.change_set_id).not.toBeNull()
+    expect(pageBack.skipped).toEqual([])
     expect(daySummary(SAMPLE.bookId, date).city).toBe(was)
     expect(db.pages.find((p) => p.id === page.id)?.title).not.toBe('改过的标题')
   })

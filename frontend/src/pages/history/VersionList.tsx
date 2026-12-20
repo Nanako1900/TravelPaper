@@ -3,6 +3,7 @@ import { Button, EmptyState, StatusTag } from '@/components/ui'
 import { copy } from '@/copy'
 import { personName, snapshotName, type NameContext } from '@/features/history/snapshotName'
 import { formatTimestamp } from '@/lib/time'
+import { pastFinal } from './compareView'
 
 const t = copy.history.versions
 
@@ -20,7 +21,7 @@ function Tags({ s }: { s: SnapshotEntry }) {
   return (
     <>
       {s.is_current_final && <StatusTag tone="accent">{t.current}</StatusTag>}
-      {!s.is_current_final && s.final_set_at && <StatusTag tone="neutral">{t.pastFinal}</StatusTag>}
+      {pastFinal(s) && <StatusTag tone="neutral">{t.pastFinal}</StatusTag>}
       {s.kind.startsWith('auto_') && <StatusTag tone="neutral">{t.auto}</StatusTag>}
     </>
   )

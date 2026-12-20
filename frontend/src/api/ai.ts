@@ -1,8 +1,8 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import type { AiConnection, AiConnectionPatch } from './ai.types'
-import { getJson, request } from './client'
+import { allPages } from './allPages'
+import { request } from './client'
 import { keys } from './keys'
-import type { ListResponse } from './types'
 
 const enc = encodeURIComponent
 const path = '/me/ai-connections'
@@ -12,11 +12,11 @@ export function mcpAddress(origin: string = globalThis.location?.origin ?? ''): 
   return `${origin}/mcp`
 }
 
-/** GET /me/ai-connections — the viewer's own connections. */
+/** GET /me/ai-connections — the viewer's own connections, every page. */
 export function useAiConnections() {
   return useQuery({
     queryKey: keys.aiConnections,
-    queryFn: ({ signal }) => getJson<ListResponse<AiConnection>>(path, { signal }),
+    queryFn: ({ signal }) => allPages<AiConnection>(path, signal),
   })
 }
 

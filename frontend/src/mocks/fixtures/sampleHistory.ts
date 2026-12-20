@@ -10,9 +10,11 @@
  * Snapshots, newest first (their content is not written here: the mock db
  * rebuilds each one from the change history, see mocks/compare.ts):
  *  - beforeDayThree  auto_ai before 小禾's AI wrote day 3's routes
- *  - final           the current 定稿 (set by 小禾)
+ *  - final           the current 定稿 "出发前定稿" (set by 小禾)
  *  - daily           auto_daily, before the first change that day
- *  - hotelsBooked    manual "订完酒店", an earlier 定稿
+ *  - pastFinal       an earlier 定稿 "第一版定稿": set-final copies a version
+ *                    into a new `final` snapshot, here of hotelsBooked
+ *  - hotelsBooked    manual "订完酒店"
  *  - beforeHotel     auto_ai before hotelAi
  */
 import type { AiConnection } from '@/api/ai.types'
@@ -30,13 +32,14 @@ export const SAMPLE_HISTORY = {
     hotelsBooked: uuid(0x603),
     beforeHotel: uuid(0x604),
     daily: uuid(0x605),
+    pastFinal: uuid(0x606),
   },
   /** The AI connection ids the fixture change sets carry. */
   connections: { mine: uuid(0x702), his: uuid(0x701), myReader: uuid(0x703) },
 } as const
 
-/** A snapshot as the mock stores it: `diff_to_now` is computed on every read. */
-export type StoredSnapshot = Omit<SnapshotEntry, 'diff_to_now'>
+/** A snapshot as the mock stores it (mutable): `diff_to_now` is computed on every read. */
+export type StoredSnapshot = { -readonly [K in Exclude<keyof SnapshotEntry, 'diff_to_now'>]: SnapshotEntry[K] }
 
 /** Like ChangeOpSeed, but for any collection (here: the ledger too). */
 export type HistoryOpSeed = Omit<ChangeOpSeed, 'collection'> & { collection: Collection }
@@ -81,7 +84,7 @@ export function historyChangeSets(bookId: string, now: Date): StoredChangeSet[] 
 
 export function sampleSnapshots(bookId: string, now: Date, m: { me: string; he: string }): StoredSnapshot[] {
   const s = SAMPLE_HISTORY.snapshots
-  const base = { book_id: bookId, final_set_at: null, final_set_by_member_id: null, is_current_final: false }
+  const base = { book_id: bookId, is_current_final: false }
   return [
     {
       ...base,
@@ -97,12 +100,10 @@ export function sampleSnapshots(bookId: string, now: Date, m: { me: string; he: 
       id: s.final,
       created_at: stamp(now, 2880),
       kind: 'final',
-      name: null,
+      name: '出发前定稿',
       created_by_member_id: m.he,
       change_set_id: null,
       is_current_final: true,
-      final_set_at: stamp(now, 2880),
-      final_set_by_member_id: m.he,
     },
     {
       ...base,
@@ -121,8 +122,15 @@ export function sampleSnapshots(bookId: string, now: Date, m: { me: string; he: 
       name: '订完酒店',
       created_by_member_id: m.me,
       change_set_id: null,
-      final_set_at: stamp(now, 5290),
-      final_set_by_member_id: m.me,
+    },
+    {
+      ...base,
+      id: s.pastFinal,
+      created_at: stamp(now, 5290),
+      kind: 'final',
+      name: '第一版定稿',
+      created_by_member_id: m.me,
+      change_set_id: null,
     },
     {
       ...base,
@@ -148,6 +156,7 @@ export function sampleAiConnections(bookId: string, now: Date): AiConnection[] {
       can_create_books: true,
       hold_changes: false,
       created_at: stamp(now, 8000),
+      updated_at: stamp(now, 8000),
       last_used_at: stamp(now, 30),
     },
     {
@@ -159,6 +168,7 @@ export function sampleAiConnections(bookId: string, now: Date): AiConnection[] {
       can_create_books: false,
       hold_changes: false,
       created_at: stamp(now, 1500),
+      updated_at: stamp(now, 1500),
       last_used_at: null,
     },
   ]

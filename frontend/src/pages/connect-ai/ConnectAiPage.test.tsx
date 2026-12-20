@@ -114,6 +114,42 @@ describe('ConnectAiPage', () => {
     expect(reader).toMatchObject({ book_ids: [SAMPLE.bookId], access: 'write', version: 2 })
   })
 
+  it('never saves read-only together with opening new books', async () => {
+    const { user } = renderApp(path)
+    await screen.findByRole('heading', { level: 3, name: 'Claude' })
+    await user.click(within(card('Claude')).getByRole('button', { name: '改范围' }))
+
+    const sheet = await screen.findByRole('dialog', { name: 'Claude 能碰什么' })
+    expect(within(sheet).getByRole('checkbox', { name: '能替我开新书' })).toBeChecked()
+    await user.click(within(sheet).getByRole('radio', { name: '只读' }))
+    expect(within(sheet).getByRole('checkbox', { name: '能替我开新书' })).not.toBeChecked()
+    expect(within(sheet).getByRole('checkbox', { name: '能替我开新书' })).toBeDisabled()
+    expect(within(sheet).getByText('开新书要先选"可以改"。')).toBeInTheDocument()
+    await user.click(within(sheet).getByRole('button', { name: '保存' }))
+
+    expect(await screen.findByText('范围已保存')).toBeInTheDocument()
+    expect(mine()).toMatchObject({ access: 'read', can_create_books: false })
+  })
+
+  it('reads every page of connections', async () => {
+    const seen: string[] = []
+    server.events.on('request:start', ({ request }) => {
+      if (request.url.includes('/me/ai-connections')) seen.push(new URL(request.url).search)
+    })
+    db.aiConnections = Array.from({ length: 101 }, (_, i) => ({
+      ...(mine() as NonNullable<ReturnType<typeof mine>>),
+      id: `0195f000-0000-7000-8000-${String(i).padStart(12, '0')}`,
+      client_name: `客户端 ${i}`,
+      created_at: new Date(Date.UTC(2026, 0, 1, 0, i)).toISOString(),
+    }))
+    renderApp(path)
+    expect(await screen.findByRole('heading', { level: 3, name: '客户端 0' })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { level: 3, name: '客户端 100' })).toBeInTheDocument()
+    expect(seen).toHaveLength(2)
+    expect(seen[0]).toContain('limit=100')
+    server.events.removeAllListeners()
+  })
+
   it('shows a version conflict and lets me keep mine', async () => {
     const { user } = renderApp(path)
     await screen.findByRole('heading', { level: 3, name: 'Claude' })

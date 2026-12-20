@@ -39,7 +39,7 @@ describe('mock snapshots and comparisons', () => {
     expect(ai.sections.flatMap((s) => s.entries)).toHaveLength(5)
   })
 
-  it('calls a change of date or order alone a move', () => {
+  it('reports a change of date or order alone as a modify of those fields (the page calls it a move)', () => {
     const now = captureState(db, SAMPLE.bookId)
     const moved = structuredClone(now)
     const lunch = moved.items.find((i) => i.id === uuid(0x206))!
@@ -55,7 +55,10 @@ describe('mock snapshots and comparisons', () => {
       },
     )
     const entry = diff.sections.flatMap((s) => s.entries)[0]
-    expect(entry).toMatchObject({ kind: 'move', date: book().end_date, title: '市场午饭' })
+    expect(entry).toMatchObject({ kind: 'modify', entity: 'item', title: '市场午饭' })
+    expect(entry && 'date' in entry).toBe(false)
+    expect(entry?.fields.map((f) => f.name).sort()).toEqual(['date', 'sort'])
+    expect(diff.sections[0]?.key).toBe(book().end_date)
   })
 
   it('never shows someone else’s personal expense', () => {

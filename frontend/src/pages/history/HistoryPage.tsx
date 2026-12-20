@@ -122,7 +122,13 @@ function HistoryView({ overview, snapshots }: { overview: BookOverview; snapshot
         readOnly={readOnly}
         busy={actions.busy}
         onCompare={(s) => showCompare({ from: s.id, to: 'now', day: undefined })}
-        onSetFinal={(s) => actions.setFinal(s.id, snapshots.find((x) => x.is_current_final) ?? undefined)}
+        onSetFinal={(s) =>
+          actions.setFinal(
+            s,
+            snapshotName(s, names),
+            snapshots.find((x) => x.is_current_final),
+          )
+        }
         onRestore={(s) => setSheet({ kind: 'restore', snapshot: s })}
       />
       {sheet?.kind === 'save' && (

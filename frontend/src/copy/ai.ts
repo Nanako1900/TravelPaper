@@ -49,6 +49,7 @@ export const ai = {
     read: '只读',
     write: '可以改',
     canCreate: '能替我开新书',
+    canCreateNeedsWrite: '开新书要先选"可以改"。',
     save: '保存',
     saving: '正在保存',
     booksLoadFailed: '书的列表没能加载出来。',
