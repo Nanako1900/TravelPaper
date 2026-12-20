@@ -719,3 +719,50 @@ func TestB4AttachmentListsCannotBePatched(t *testing.T) {
 		d.reject(t, schemas+tc.model, input, "", "additionalProperties")
 	}
 }
+
+func TestB6OwnPhotoOmitsCreditsOnInputAndRetainsAttributionOnOutput(t *testing.T) {
+	d := load(t)
+	own := object{"origin": "own"}
+	input := object{"file": "x", "target": object{"type": "book", "id": b4ID}, "photo": own}
+	d.check(t, schemas+"AddPhotoInput", input)
+	for _, kind := range []string{"ai_generated", "external"} {
+		own["origin"] = kind
+		d.reject(t, schemas+"AddPhotoInput", input, "/photo", "required")
+	}
+	own["origin"] = "own"
+	own["license"], own["source_url"] = nil, nil
+	d.check(t, schemas+"AddPhotoInput", input)
+	for _, k := range []string{"source_name", "author"} {
+		own[k] = " "
+		d.reject(t, schemas+"AddPhotoInput", input, "/photo/"+k, "pattern")
+		own[k] = "阿树"
+	}
+	d.check(t, schemas+"PhotoSource", own)
+	public := maps.Clone(own)
+	public["url"] = "/api/v1/public/books/" + strings.Repeat("A", 43) + "/photos/" + b4ID
+	d.check(t, schemas+"PublicPhoto", public)
+	for _, key := range []string{"source_name", "author", "source_url", "license"} {
+		incomplete := maps.Clone(own)
+		delete(incomplete, key)
+		d.reject(t, schemas+"PhotoSource", incomplete, "", "required")
+		publicMissing := maps.Clone(public)
+		delete(publicMissing, key)
+		d.reject(t, schemas+"PublicPhoto", publicMissing, "", "required")
+	}
+	for _, origin := range []string{"external", "ai_generated"} {
+		own["origin"], public["origin"] = origin, origin
+		for _, row := range []object{own, public} {
+			row["source_url"], row["license"] = "https://example.org/photo.png", "CC0"
+		}
+		d.check(t, schemas+"PhotoSourceInput", own)
+		d.check(t, schemas+"PhotoSource", own)
+		d.check(t, schemas+"PublicPhoto", public)
+		for _, k := range []string{"source_url", "license"} {
+			invalid, visible := maps.Clone(own), maps.Clone(public)
+			invalid[k], visible[k] = nil, nil
+			d.reject(t, schemas+"PhotoSourceInput", invalid, "/"+k, "type")
+			d.reject(t, schemas+"PhotoSource", invalid, "/"+k, "type")
+			d.reject(t, schemas+"PublicPhoto", visible, "/"+k, "type")
+		}
+	}
+}

@@ -104,9 +104,12 @@
 | 工具 | 作用 | 主要参数 |
 |---|---|---|
 | `attach_file` | 上传一张图或一份 PDF。可以直接传内容，也可以给一个 `https` 地址让服务端去取。不带 `target` 就进待整理 | `book_id`、`filename`、`mime`、`data_base64?` 或 `source_url?`、`target?` |
-| `file_inbox_item` | 把待整理里的一张图归档到某笔账、某个预订或某条日程 | `book_id`、`attachment_id`、`target` |
-| `add_photo` | 给住处、日程项、某一天或封面加配图。来源和类型必填，缺了就拒绝 | `book_id`、`target`、图片、`source_name`、`source_url`、`origin` |
-| `remove_photo` | 删配图 | `book_id`、`attachment_id` |
+| `file_inbox_item` | 把待整理里的一张图归档到某笔账、某个预订或某条日程 | `book_id`、`attachment_id`、`version`、`target` |
+| `add_photo` | 给日程项、某一天或封面加配图。外部来源和 AI 生成必须完整署名 | `book_id`、`target`、`filename`、`mime`、`origin`、`data_base64?`、`source_name?`、`source_url?`、`author?`、`license?`、`taken_at?` |
+| `remove_photo` | 删配图 | `book_id`、`attachment_id`、`version` |
+
+- `add_photo` 至少要提供 Base64 字节或可下载的 HTTPS 原址。提供 `data_base64` 时，原址仅作署名。本人拍摄的配图（`origin: own`）可以省略原址和许可，未传的 `source_name` 和 `author` 各自取上传者当时的书内名字。外部来源与 AI 生成仍须提供来源名、HTTPS 原址、作者和许可。公开页的可见配图会展示作者和许可，缺少的原址和许可为 null。
+- `set_day.photo_id` 和 `update_item.cover_photo_id` 可选同一目标下的配图，传 null 清除选择。恢复对比中的 `attachment` 时，`restore_change` 按整条附件记录恢复，省略 `field`。
 
 ## 开书
 

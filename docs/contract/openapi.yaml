@@ -2909,7 +2909,7 @@ paths:
       tags: [附件与配图]
       operationId: addPhoto
       summary: '添加注明来源的配图'
-      description: '挂到本书封面、日程项或某一天。仅允许图片。每个目标最多 6 张，默认最早一张为主图。禁止把 ai_generated 配图挂在 stay 或 sight 日程项上。'
+      description: '挂到本书封面、日程项或某一天。仅允许图片。每个目标最多 6 张，默认最早一张为主图。本人拍摄可只传 photo.origin=own。禁止把 ai_generated 配图挂在 stay 或 sight 日程项上。'
       x-milestone: 4
       security: [{Session: [], Csrf: []}, Bearer: []]
       parameters:
@@ -2929,6 +2929,7 @@ paths:
             schema: {$ref: '#/components/schemas/AddPhotoInput'}
             examples:
               default: {$ref: '#/components/examples/AddPhoto'}
+              own: {$ref: '#/components/examples/AddOwnPhoto'}
             encoding:
               file: {contentType: 'image/jpeg, image/png, image/gif, image/webp, application/octet-stream'}
               target: {contentType: application/json}
@@ -6919,7 +6920,7 @@ components:
       properties:
         source_name: {type: string, minLength: 1, maxLength: 200, pattern: '\S'}
         source_url:
-          type: string
+          type: [string, 'null']
           minLength: 9
           maxLength: 2048
           format: uri
@@ -6927,9 +6928,34 @@ components:
           description: '原始 HTTPS 地址，不允许内嵌账号密码。仅用于标注来源，网页上传不按此地址取图。'
         origin: {type: string, enum: [external, own, ai_generated]}
         author: {type: string, minLength: 1, maxLength: 200, pattern: '\S'}
-        license: {type: string, minLength: 1, maxLength: 200, pattern: '\S'}
+        license: {type: [string, 'null'], minLength: 1, maxLength: 200, pattern: '\S'}
       additionalProperties: false
-      description: '所有配图必须注明来源、原始地址、类型、作者和许可，包括本人拍摄和 AI 生成的图片。'
+      if: {properties: {origin: {enum: [external, ai_generated]}}, additionalProperties: true}
+      then:
+        required: [source_name, source_url, author, license]
+        properties:
+          source_url: {type: string}
+          license: {type: string}
+        additionalProperties: true
+      description: '保存时的署名。本人拍摄且未提供原址或许可时，对应字段返回 null。'
+    PhotoSourceInput:
+      type: object
+      required: [origin]
+      additionalProperties: false
+      properties:
+        origin: {$ref: '#/components/schemas/PhotoSource/properties/origin'}
+        source_name: {$ref: '#/components/schemas/PhotoSource/properties/source_name'}
+        source_url: {$ref: '#/components/schemas/PhotoSource/properties/source_url'}
+        author: {$ref: '#/components/schemas/PhotoSource/properties/author'}
+        license: {$ref: '#/components/schemas/PhotoSource/properties/license'}
+      if: {properties: {origin: {enum: [external, ai_generated]}}, additionalProperties: true}
+      then:
+        required: [source_name, source_url, author, license]
+        properties:
+          source_url: {type: string}
+          license: {type: string}
+        additionalProperties: true
+      description: '本人拍摄（own）可以省略 source_url 和 license，也可以传 null。省略 source_name 或 author 时分别取上传当时的书内名字。外部来源和 AI 生成仍须提供全部字段，原址须为 HTTPS。'
     AttachmentBinary:
       type: string
       format: binary
@@ -6951,7 +6977,7 @@ components:
       properties:
         file: {$ref: '#/components/schemas/AttachmentBinary'}
         target: {$ref: '#/components/schemas/PhotoTarget'}
-        photo: {$ref: '#/components/schemas/PhotoSource'}
+        photo: {$ref: '#/components/schemas/PhotoSourceInput'}
         taken_at: {$ref: '#/components/schemas/Timestamp'}
       additionalProperties: false
       description: '只上传一个图片文件。target 和 photo 分别是一个 application/json 对象。taken_at 是可选的 UTC 拍摄时间。'
@@ -7131,7 +7157,7 @@ components:
       description: '仅含按加入顺序排列的 active 同行人，省略头像和账号信息。'
     PublicPhoto:
       type: object
-      required: [url, source_name, source_url, origin]
+      required: [url, source_name, source_url, origin, author, license]
       additionalProperties: false
       properties:
         url:
@@ -7141,9 +7167,18 @@ components:
           pattern: '^/api/v1/public/books/[A-Za-z0-9_-]{42}[AEIMQUYcgkosw048]/photos/[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$'
           description: '只使用本次只读链接下的配图地址。'
         source_name: {$ref: '#/components/schemas/PhotoSource/properties/source_name'}
-        source_url: {anyOf: [$ref: '#/components/schemas/PhotoSource/properties/source_url', type: 'null']}
-        origin: {type: string, enum: [external, own, ai_generated]}
-      description: '只公开配图。未开启 external_photos 时外部配图为 null，隐藏住处时该住宿的配图始终为 null。'
+        source_url: {$ref: '#/components/schemas/PhotoSource/properties/source_url'}
+        origin: {$ref: '#/components/schemas/PhotoSource/properties/origin'}
+        author: {$ref: '#/components/schemas/PhotoSource/properties/author'}
+        license: {$ref: '#/components/schemas/PhotoSource/properties/license'}
+      if: {properties: {origin: {enum: [external, ai_generated]}}, additionalProperties: true}
+      then:
+        required: [source_name, source_url, author, license]
+        properties:
+          source_url: {type: string}
+          license: {type: string}
+        additionalProperties: true
+      description: '只公开配图，展示其来源、作者和许可。未开启 external_photos 时外部配图为 null，隐藏住处时该住宿的配图始终为 null。'
     PublicDay:
       type: object
       required: [date, city, title, stay_title, stay_withheld, photo, items, legs, journals]
@@ -9373,6 +9408,12 @@ components:
       value:
         file: JVBERi0xLjQKMSAwIG9iago8PCAvVHlwZSAvQ2F0YWxvZyAvUGFnZXMgMiAwIFIgPj4KZW5kb2JqCjIgMCBvYmoKPDwgL1R5cGUgL1BhZ2VzIC9LaWRzIFszIDAgUl0gL0NvdW50IDEgPj4KZW5kb2JqCjMgMCBvYmoKPDwgL1R5cGUgL1BhZ2UgL1BhcmVudCAyIDAgUiAvUmVzb3VyY2VzIDw8ID4+IC9NZWRpYUJveCBbMCAwIDcyIDcyXSA+PgplbmRvYmoKeHJlZgowIDQKMDAwMDAwMDAwMCA2NTUzNSBmIAowMDAwMDAwMDA5IDAwMDAwIG4gCjAwMDAwMDAwNTggMDAwMDAgbiAKMDAwMDAwMDExNSAwMDAwMCBuIAp0cmFpbGVyCjw8IC9TaXplIDQgL1Jvb3QgMSAwIFIgPj4Kc3RhcnR4cmVmCjIwMQolJUVPRgo=
         target: {type: booking, id: '0195f000-0000-7000-8000-000000000403'}
+    AddOwnPhoto:
+      summary: '本人拍摄的配图可只传来源类型。'
+      value:
+        file: iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAAEElEQVR4nGJSNPcFBAAA//8BKgComugPjwAAAABJRU5ErkJggg==
+        target: {type: day, id: '2026-12-30'}
+        photo: {origin: own}
     AddPhoto:
       summary: '示例以 Base64 展示 file，实际表单中发送原始二进制字节。'
       value:
