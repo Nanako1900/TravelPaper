@@ -83,6 +83,30 @@ func TestTrustForwardedSourcesOnlyFromConfiguredProxies(t *testing.T) {
 	}
 }
 
+func TestTunnelSourceNeedsBothTraefikAndCloudflared(t *testing.T) {
+	req := httptest.NewRequestWithContext(t.Context(), "GET", "/", nil)
+	req.RemoteAddr = "192.0.2.4:9000"
+	// The visitor supplied a forged leftmost entry. Cloudflare appended
+	// the visitor, then Traefik appended its direct peer (cloudflared).
+	req.Header.Set("X-Forwarded-For", "203.0.113.99, 203.0.113.3, 198.51.100.9")
+	for list, want := range map[string]string{
+		"":                             "192.0.2.4",
+		"198.51.100.8/29":              "192.0.2.4",
+		"192.0.2.0/29":                 "198.51.100.9",
+		"192.0.2.0/29,198.51.100.8/29": "203.0.113.3",
+	} {
+		env := validEnv()
+		env["TRUSTED_PROXIES"] = list
+		c, err := load(env)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := c.TrustedProxies.Source(req).String(); got != want {
+			t.Errorf("proxy list %q yielded %s, want %s", list, got, want)
+		}
+	}
+}
+
 func TestAllowedSettings(t *testing.T) {
 	for _, tt := range []struct{ env, auth, addr, want string }{
 		{"development", "dev", "", "127.0.0.1:8080"},
