@@ -119,8 +119,9 @@ describe('配图', () => {
   it('refuses an AI picture as a stay’s photo', async () => {
     const { user } = renderApp(routes.day(SAMPLE.bookId, tripDay(0)))
     await user.click(await screen.findByRole('button', { name: /入住河畔旅舍/ }))
+    await user.click(await screen.findByRole('button', { name: '编辑' }))
     const editor = await screen.findByRole('dialog', { name: '改这一条' })
-    await user.click(within(editor).getByRole('button', { name: '加配图' }))
+    await user.click(within(editor).getByRole('button', { name: '再加一张配图' }))
     const sheet = await screen.findByRole('dialog', { name: '加配图' })
     await user.upload(within(sheet).getByLabelText('图片'), pngFile('新图.png'))
     await user.click(within(sheet).getByRole('radio', { name: 'AI 生成' }))
@@ -131,14 +132,16 @@ describe('配图', () => {
   it('adds item photos; choosing the main one on a changed item says who changed it and can keep mine', async () => {
     const { user } = renderApp(routes.day(SAMPLE.bookId, tripDay(0)))
     await user.click(await screen.findByRole('button', { name: /入住河畔旅舍/ }))
+    await user.click(await screen.findByRole('button', { name: '编辑' }))
     const editor = await screen.findByRole('dialog', { name: '改这一条' })
-    await user.click(within(editor).getByRole('button', { name: '加配图' }))
+    // The 示例之旅's inn already has two pictures (the item detail's).
+    await user.click(within(editor).getByRole('button', { name: '再加一张配图' }))
     await user.upload(
       within(await screen.findByRole('dialog', { name: '加配图' })).getByLabelText('图片'),
       pngFile('a.png'),
     )
     await user.click(within(screen.getByRole('dialog', { name: '加配图' })).getByRole('button', { name: '保存' }))
-    await waitFor(() => expect(dbItem('入住河畔旅舍').photo_ids).toHaveLength(1))
+    await waitFor(() => expect(dbItem('入住河畔旅舍').photo_ids).toHaveLength(3))
     expect(dbItem('入住河畔旅舍').cover_photo_id).toBe(dbItem('入住河畔旅舍').photo_ids?.[0])
 
     const editor2 = screen.getByRole('dialog', { name: '改这一条' })
@@ -148,7 +151,7 @@ describe('配图', () => {
       pngFile('b.png'),
     )
     await user.click(within(screen.getByRole('dialog', { name: '加配图' })).getByRole('button', { name: '保存' }))
-    await waitFor(() => expect(dbItem('入住河畔旅舍').photo_ids).toHaveLength(2))
+    await waitFor(() => expect(dbItem('入住河畔旅舍').photo_ids).toHaveLength(4))
 
     const block = screen.getByRole('dialog', { name: '改这一条' })
     editedByOther('入住河畔旅舍', { note: '前台 22 点关门' })

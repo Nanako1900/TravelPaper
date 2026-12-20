@@ -66,6 +66,10 @@ interface ItemSeed {
   booking?: boolean
   highlight?: boolean
   stayNights?: number
+  /** For the item detail: a fictional address, links and the stay's confirmation number. */
+  address?: string
+  links?: Item['links']
+  confirmation?: string
 }
 
 const ITEM_SEEDS: ItemSeed[] = [
@@ -79,6 +83,10 @@ const ITEM_SEEDS: ItemSeed[] = [
     place: '河畔旅舍',
     booking: true,
     stayNights: 2,
+    note: '前台在二楼，到了按铃。\n\n晚上 22:00 以后大门要用房卡开。',
+    address: '雾川市河畔町 2-8',
+    links: [{ label: '旅舍主页', url: 'https://example.org/riverside-inn' }],
+    confirmation: 'RS-2048',
   },
   { n: 3, day: 0, time: exact('17:00'), title: '老街散步', type: 'sight', place: '雾川老街' },
   {
@@ -100,6 +108,8 @@ const ITEM_SEEDS: ItemSeed[] = [
     place: '雾川博物馆',
     booking: true,
     highlight: true,
+    note: '门票扫码入场，二楼的雾川古地图值得慢慢看。',
+    address: '雾川市本町 1-1',
   },
   { n: 6, day: 1, time: range('12:00', '13:00'), title: '市场午饭', type: 'food', place: '雾川早市' },
   { n: 7, day: 1, time: exact('14:30'), title: '竹林步道', type: 'sight', note: '穿好走的鞋', place: '竹林步道入口' },
@@ -175,11 +185,11 @@ function buildItem(seed: ItemSeed, start: string, bookId: string, now: Date): It
     title: seed.title,
     type: seed.type,
     note: seed.note ?? null,
-    links: [],
+    links: seed.links ?? [],
     place: seed.place
       ? {
           name: seed.place,
-          address: null,
+          address: seed.address ?? null,
           maps_url: `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(seed.place)}`,
         }
       : null,
@@ -213,7 +223,7 @@ function buildItem(seed: ItemSeed, start: string, bookId: string, now: Date): It
           check_out_time: '11:00',
           room: '三人间',
           guests: 3,
-          confirmation_no: null,
+          confirmation_no: seed.confirmation ?? null,
         }
       : null,
     cover_photo_id: null,

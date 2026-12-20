@@ -12,9 +12,20 @@ import { timelineTitles } from './testUtils'
 
 const dayPath = (n: number) => routes.day(SAMPLE.bookId, tripDay(n))
 
+/** A row opens the item's detail (a page of its own on a phone); 编辑 opens the editor over it. */
 async function openItem(user: ReturnType<typeof renderApp>['user'], title: string) {
   await user.click(await screen.findByRole('button', { name: new RegExp(title) }))
+  await screen.findByRole('heading', { level: 1, name: title })
+  await user.click(screen.getByRole('button', { name: '编辑' }))
   return screen.findByRole('dialog', { name: '改这一条' })
+}
+
+/** The day's titles in their stored order (the timeline is behind the detail on a phone). */
+function storedTitles(date: string): string[] {
+  return db.items
+    .filter((i) => i.date === date)
+    .sort((a, b) => a.sort.localeCompare(b.sort))
+    .map((i) => i.title)
 }
 
 describe('ItineraryPage — editing an item', () => {
@@ -31,14 +42,15 @@ describe('ItineraryPage — editing an item', () => {
     await user.type(title, '老街夜游')
     await user.click(within(sheet).getByRole('button', { name: '保存' }))
 
-    expect(await screen.findByRole('button', { name: /老街夜游/ })).toBeInTheDocument()
+    // Back on the detail, which shows the new title.
+    expect(await screen.findByRole('heading', { level: 1, name: '老街夜游' })).toBeInTheDocument()
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
     expect(screen.getByText('已保存')).toBeInTheDocument()
     expect(seen).toEqual(['"1"'])
     expect(dbItem('老街夜游').version).toBe(2)
 
     await user.click(screen.getByRole('button', { name: '撤回' }))
-    expect(await screen.findByRole('button', { name: /老街散步/ })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { level: 1, name: '老街散步' })).toBeInTheDocument()
     server.events.removeAllListeners()
   })
 
@@ -53,7 +65,9 @@ describe('ItineraryPage — editing an item', () => {
     await user.click(within(sheet).getByRole('switch', { name: '重点' }))
     await user.click(within(sheet).getByRole('button', { name: '保存' }))
 
+    // The detail says who goes and when.
     expect(await screen.findByText('只有 阿树、小禾 去')).toBeInTheDocument()
+    expect(screen.getByText(/17:00–18:30/)).toBeInTheDocument()
     const item = dbItem('老街散步')
     expect(item.time).toEqual({ kind: 'range', start: '17:00', end: '18:30' })
     expect(item.place?.address).toBe('雾川 1-2')
@@ -90,7 +104,7 @@ describe('ItineraryPage — editing an item', () => {
     expect(alert).toHaveTextContent('小禾刚改过这条')
     expect(alert).toHaveTextContent('17:30 老街和码头')
     await user.click(within(alert).getByRole('button', { name: '还是用我的' }))
-    expect(await screen.findByRole('button', { name: /老街夜游/ })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { level: 1, name: '老街夜游' })).toBeInTheDocument()
     // Only my changed field is sent; their time stays.
     expect(dbItem('老街夜游').time).toEqual({ kind: 'exact', start: '17:30' })
   })
@@ -158,16 +172,22 @@ describe('ItineraryPage — add, delete, move', () => {
   it('moves an item down and up with buttons, and undoes a move', async () => {
     const { user } = renderApp(dayPath(0))
     const sheet = await openItem(user, '到雾川站')
+    const day = tripDay(0)
     expect(within(sheet).getByRole('button', { name: '上移' })).toBeDisabled()
     await user.click(within(sheet).getByRole('button', { name: '下移' }))
-    await waitFor(() => expect(timelineTitles()[1]).toContain('到雾川站'))
-    expect(timelineTitles()[0]).toContain('入住河畔旅舍')
+    await waitFor(() => expect(storedTitles(day)[1]).toBe('到雾川站'))
+    expect(storedTitles(day)[0]).toBe('入住河畔旅舍')
 
+    await waitFor(() => expect(within(sheet).getByRole('button', { name: '上移' })).toBeEnabled())
     await user.click(within(sheet).getByRole('button', { name: '上移' }))
-    await waitFor(() => expect(timelineTitles()[0]).toContain('到雾川站'))
+    await waitFor(() => expect(storedTitles(day)[0]).toBe('到雾川站'))
+    await waitFor(() => expect(within(sheet).getByRole('button', { name: '下移' })).toBeEnabled())
     await user.click(within(sheet).getByRole('button', { name: '下移' }))
-    await waitFor(() => expect(timelineTitles()[1]).toContain('到雾川站'))
+    await waitFor(() => expect(storedTitles(day)[1]).toBe('到雾川站'))
     await user.click(screen.getByRole('button', { name: '撤回' }))
+    await waitFor(() => expect(storedTitles(day)[0]).toBe('到雾川站'))
+    // Back on the day, the timeline agrees.
+    await user.click(screen.getByRole('link', { name: '返回这一天' }))
     await waitFor(() => expect(timelineTitles()[0]).toContain('到雾川站'))
   })
 
@@ -207,13 +227,19 @@ describe('ItineraryPage — wide screens', () => {
     expect(await screen.findByText('点左边的一条，在这里看详情和修改。')).toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: /老街散步/ }))
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
-    const panel = screen.getByRole('complementary')
-    expect(within(panel).getByRole('heading', { name: '老街散步' })).toBeInTheDocument()
-    const title = within(panel).getByRole('textbox', { name: '做什么' })
+    // The detail first, beside the day (the timeline stays, with the row marked).
+    const panel = await screen.findByRole('complementary', { name: '老街散步' })
+    expect(within(panel).getByRole('article', { name: '老街散步 的详情' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /老街散步/, current: true })).toBeInTheDocument()
+    await user.click(within(panel).getByRole('button', { name: '编辑 老街散步' }))
+    const editor = await screen.findByRole('complementary', { name: '改这一条' })
+    const title = within(editor).getByRole('textbox', { name: '做什么' })
     await user.clear(title)
     await user.type(title, '老街夜游')
-    await user.click(within(panel).getByRole('button', { name: '保存' }))
-    // Saved; the panel stays open on the same item.
-    expect(await within(panel).findByRole('heading', { name: '老街夜游' })).toBeInTheDocument()
+    await user.click(within(editor).getByRole('button', { name: '保存' }))
+    // Saved; the panel goes back to the same item's detail.
+    const after = await screen.findByRole('complementary', { name: '老街夜游' })
+    expect(within(after).getByRole('heading', { name: '老街夜游' })).toBeInTheDocument()
+    expect(within(after).queryByRole('textbox', { name: '做什么' })).not.toBeInTheDocument()
   })
 })

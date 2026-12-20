@@ -127,10 +127,11 @@ describe('ItineraryPage — reading a day', () => {
     expect(screen.queryByRole('button', { name: '加一项' })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '改这一天' })).not.toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: /老街散步/ }))
-    const sheet = await screen.findByRole('dialog')
-    expect(within(sheet).getByRole('textbox', { name: '做什么' })).toBeDisabled()
-    expect(within(sheet).queryByRole('button', { name: '保存' })).not.toBeInTheDocument()
-    expect(within(sheet).queryByRole('button', { name: '删掉这一条' })).not.toBeInTheDocument()
+    // The detail reads as usual, with no way to edit, add a voucher or record an expense.
+    expect(await screen.findByRole('heading', { level: 1, name: '老街散步' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '编辑' })).not.toBeInTheDocument()
+    expect(screen.queryByLabelText('选文件')).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '记这一项的花费' })).not.toBeInTheDocument()
   })
 })
 

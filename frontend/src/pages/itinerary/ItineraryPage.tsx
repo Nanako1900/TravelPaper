@@ -1,18 +1,21 @@
-import { Navigate, useNavigate, useParams } from 'react-router'
+import { Navigate, useMatch, useNavigate, useParams } from 'react-router'
 import { useBook, useNamedMembers } from '@/api/books'
-import { routes } from '@/app/paths'
+import { patterns, routes } from '@/app/paths'
 import { Button, ErrorState, PageHeader } from '@/components/ui'
 import { copy } from '@/copy'
 import { useBookId } from '@/layouts/useBookId'
 import { DayView } from './DayView'
+import { ItemDetailPage } from './ItemDetailPage'
 import { ItinerarySkeleton } from '@/features/itinerary/ItinerarySkeleton'
 import { useWideScreen } from './useWideScreen'
 
 /**
- * /b/:bookId/days/:date 行程 (ui.md §1, product design §5.1, §5.8).
- * Phones: one column, items open a bottom sheet. ≥ 1024px: two columns, the
- * selected item's editor on the right (ui.md §2); the route's `layout: 'wide'`
- * handle widens the shell for it.
+ * /b/:bookId/days/:date 行程 (ui.md §1, product design §5.1, §5.8) and
+ * /b/:bookId/days/:date/items/:itemId, one item's detail (README "Item detail").
+ * Phones: one column; an item's detail is a page of its own, its editor a
+ * bottom sheet over it. ≥ 1024px: two columns, the open item's detail (or
+ * editor) on the right (ui.md §2); the route's `layout: 'wide'` handle widens
+ * the shell for it.
  */
 export function ItineraryPage() {
   const bookId = useBookId()
@@ -21,6 +24,7 @@ export function ItineraryPage() {
   const overview = useBook(bookId)
   const members = useNamedMembers(bookId, overview.data?.members)
   const wide = useWideScreen()
+  const itemId = useMatch(patterns.item)?.params.itemId ?? null
 
   if (overview.isPending) return <ItinerarySkeleton withHeader />
   if (overview.isError) {
@@ -35,6 +39,8 @@ export function ItineraryPage() {
   const dates = days.map((d) => d.date)
   // A date outside the trip: go to the default day.
   if (!dates.includes(date)) return <Navigate to={routes.itinerary(bookId)} replace />
+  if (itemId && !wide)
+    return <ItemDetailPage key={itemId} book={book} members={members} dates={dates} date={date} itemId={itemId} />
 
   return (
     <div className="flex flex-col">
@@ -57,6 +63,7 @@ export function ItineraryPage() {
         date={date}
         summary={days.find((d) => d.date === date)}
         wide={wide}
+        itemId={itemId}
       />
     </div>
   )

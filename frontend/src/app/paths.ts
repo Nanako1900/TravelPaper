@@ -12,6 +12,8 @@ export const patterns = {
   book: '/b/:bookId',
   day: '/b/:bookId/days/:date',
   route: '/b/:bookId/days/:date/route',
+  /** One item of the itinerary, read (README "Item detail"); `?edit=1` opens its editor. */
+  item: '/b/:bookId/days/:date/items/:itemId',
   bookings: '/b/:bookId/bookings',
   activity: '/b/:bookId/activity',
   ledger: '/b/:bookId/ledger',
@@ -39,6 +41,9 @@ export const routes = {
   itinerary: (bookId: string) => `${b(bookId)}/days`,
   day: (bookId: string, date: string) => `${b(bookId)}/days/${date}`,
   route: (bookId: string, date: string) => `${b(bookId)}/days/${date}/route`,
+  /** An item's detail; `edit` opens its editor over it. */
+  item: (bookId: string, date: string, itemId: string, q: { edit?: boolean } = {}) =>
+    `${b(bookId)}/days/${date}/items/${encodeURIComponent(itemId)}${q.edit ? '?edit=1' : ''}`,
   bookings: (bookId: string) => `${b(bookId)}/bookings`,
   activity: (bookId: string) => `${b(bookId)}/activity`,
   ledger: (bookId: string) => `${b(bookId)}/ledger`,

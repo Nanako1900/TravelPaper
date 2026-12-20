@@ -37,6 +37,8 @@ export function createTransitionDriver(router: DataRouter): TransitionDriver | n
   if (typeof doc.startViewTransition !== 'function') return null
   const start = doc.startViewTransition.bind(doc)
   const reduced = window.matchMedia?.('(prefers-reduced-motion: reduce)')
+  // The itinerary's two columns (pages/itinerary/useWideScreen.ts): an item opens beside its day.
+  const wide = window.matchMedia?.('(min-width: 1024px)')
 
   let edgeTouch: { active: boolean; at: number } = { active: false, at: 0 }
   let uaAnimatedPop = false
@@ -83,6 +85,7 @@ export function createTransitionDriver(router: DataRouter): TransitionDriver | n
       shown.pathname,
       state.location.pathname,
       pop && idx !== null && shownIdx !== null ? idx < shownIdx : null,
+      { wide: wide?.matches ?? false },
     )
     const skip = !kind || reduced?.matches || (pop && uaAnimatedPop)
     shown = state.location

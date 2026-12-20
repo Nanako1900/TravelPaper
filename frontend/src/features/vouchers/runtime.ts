@@ -3,7 +3,7 @@ import { fetchAttachmentFile, setLocalAttachments } from '@/api/attachments'
 import { getJson } from '@/api/client'
 import { isApiError } from '@/api/errors'
 import { keys } from '@/api/keys'
-import type { Attachment, Booking, Me } from '@/api/types'
+import type { Attachment, Booking, DayDetail, Me } from '@/api/types'
 import { cacheVoucherStore, emptyIndex, type VoucherIndex, type VoucherStore } from './store'
 import { keepVouchers, keptFile, keptMeta, parseFileUrl } from './vouchers'
 
@@ -39,16 +39,25 @@ function publish(next: VoucherIndex): void {
 
 const ownerIn = (client: QueryClient) => client.getQueryData<Me | null>(keys.me)?.id ?? null
 
+/** The items of every day of the book already in the cache (the warm-up reads them all first). */
+function cachedItems(client: QueryClient, bookId: string): Pick<Booking, 'attachment_ids'>[] {
+  return client
+    .getQueriesData<DayDetail>({ queryKey: [...keys.book(bookId), 'day'] })
+    .flatMap(([, day]) => day?.items ?? [])
+}
+
 /**
- * Keep the vouchers of one book's bookings on this phone (called by the
- * book warm-up, app/warmBook.ts, when online). Failures are silent: the
- * next warm-up continues where this one stopped.
+ * Keep the vouchers of one book's bookings and itinerary items (a ticket
+ * screenshot filed on the item itself) on this phone (called by the book
+ * warm-up, app/warmBook.ts, when online). Failures are silent: the next
+ * warm-up continues where this one stopped.
  */
 export async function keepBookVouchers(client: QueryClient, bookId: string): Promise<void> {
   const store = voucherStore()
   const owner = ownerIn(client)
-  const bookings = client.getQueryData<{ items: Booking[] }>(keys.bookings(bookId))?.items
-  if (!store || !owner || !bookings) return
+  const booked = client.getQueryData<{ items: Booking[] }>(keys.bookings(bookId))?.items
+  if (!store || !owner || !booked) return
+  const bookings = [...booked, ...cachedItems(client, bookId)]
   const meta = async (id: string) => {
     try {
       return await getJson<Attachment>(`/books/${encodeURIComponent(bookId)}/attachments/${encodeURIComponent(id)}`)

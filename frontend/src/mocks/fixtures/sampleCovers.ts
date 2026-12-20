@@ -133,3 +133,75 @@ const draw: Record<CoverKind, () => string> = { bright, dark, busy }
 export function coverSvg(kind: CoverKind): Uint8Array {
   return new TextEncoder().encode(draw[kind]())
 }
+
+/**
+ * 配图 for items of the 示例之旅 (the item detail's pictures): a riverside inn
+ * by day, its room, and a museum hall. Drawn from shapes like the covers —
+ * never a real photo. 800×600 SVG.
+ */
+export type PlacePictureKind = 'inn' | 'room' | 'museum'
+
+const PW = 800
+const PH = 600
+
+function placeSvgText(defs: string, body: string): string {
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${PW}" height="${PH}" viewBox="0 0 ${PW} ${PH}"><defs>${defs}</defs>${body}</svg>`
+}
+
+function inn(): string {
+  const r = seeded(31)
+  const defs =
+    '<linearGradient id="s" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#9cc7e8"/><stop offset="1" stop-color="#e8f2f8"/></linearGradient>' +
+    '<linearGradient id="w" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#5f8fa8"/><stop offset="1" stop-color="#2f566b"/></linearGradient>'
+  let ripples = ''
+  for (let i = 0; i < 18; i++)
+    ripples += `<rect x="${Math.round(r() * PW)}" y="${Math.round(470 + r() * 120)}" width="${Math.round(30 + r() * 60)}" height="3" fill="#cfe3ee" opacity="0.6"/>`
+  let windows = ''
+  for (let x = 250; x < 540; x += 58) windows += `<rect x="${x}" y="300" width="34" height="40" fill="#f6d68f"/>`
+  return placeSvgText(
+    defs,
+    `<rect width="${PW}" height="${PH}" fill="url(#s)"/>` +
+      `<path d="M0 360 L120 250 L260 330 L420 220 L600 320 L800 240 L800 460 L0 460 Z" fill="#7ea27a"/>` +
+      `<rect x="220" y="270" width="360" height="190" fill="#8b5e3c"/>` +
+      `<path d="M200 275 L400 180 L600 275 Z" fill="#3d3a36"/>${windows}` +
+      `<rect x="380" y="380" width="40" height="80" fill="#3d2a1c"/>` +
+      `<rect y="450" width="${PW}" height="150" fill="url(#w)"/>${ripples}`,
+  )
+}
+
+function room(): string {
+  const defs =
+    '<linearGradient id="l" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#f5ead4"/><stop offset="1" stop-color="#e2d3b4"/></linearGradient>'
+  return placeSvgText(
+    defs,
+    `<rect width="${PW}" height="${PH}" fill="url(#l)"/>` +
+      `<rect x="470" y="70" width="250" height="200" fill="#bcd9ea" stroke="#8b6a45" stroke-width="10"/>` +
+      `<rect y="420" width="${PW}" height="180" fill="#c9b37f"/>` +
+      `<rect x="70" y="380" width="300" height="90" rx="8" fill="#ffffff"/><rect x="70" y="360" width="300" height="30" rx="8" fill="#e9eef2"/>` +
+      `<rect x="400" y="380" width="300" height="90" rx="8" fill="#ffffff"/><rect x="400" y="360" width="300" height="30" rx="8" fill="#e9eef2"/>` +
+      `<rect x="330" y="300" width="140" height="60" fill="#8b6a45"/>`,
+  )
+}
+
+function museum(): string {
+  const defs =
+    '<linearGradient id="h" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#efeae2"/><stop offset="1" stop-color="#d8d0c2"/></linearGradient>'
+  let frames = ''
+  const colors = ['#5b7c99', '#a2674a', '#6e8a5c', '#8a6f9e']
+  colors.forEach((c, i) => {
+    const x = 70 + i * 175
+    frames += `<rect x="${x}" y="150" width="130" height="170" fill="#4a3b2a"/><rect x="${x + 10}" y="160" width="110" height="150" fill="${c}"/>`
+  })
+  return placeSvgText(
+    defs,
+    `<rect width="${PW}" height="${PH}" fill="url(#h)"/>${frames}` +
+      `<rect y="440" width="${PW}" height="160" fill="#b8a98f"/>` +
+      `<rect x="300" y="380" width="200" height="40" fill="#6b5a45"/><rect x="320" y="420" width="10" height="40" fill="#6b5a45"/><rect x="470" y="420" width="10" height="40" fill="#6b5a45"/>`,
+  )
+}
+
+const drawPlace: Record<PlacePictureKind, () => string> = { inn, room, museum }
+
+export function placeSvg(kind: PlacePictureKind): Uint8Array {
+  return new TextEncoder().encode(drawPlace[kind]())
+}

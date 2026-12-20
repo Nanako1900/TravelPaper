@@ -10,20 +10,24 @@ const t = copy.itinerary.day
 
 interface Props {
   book: Book
-  dates: string[]
   day: DaySummary
   readOnly: boolean
-  onSelectDate: (date: string) => void
   onEditDay: () => void
 }
 
-/** The date strip and the chosen day's head: title, city, where we sleep, and how far it is from the final version. */
-export function DayHeader({ book, dates, day, readOnly, onSelectDate, onEditDay }: Props) {
+/** The row of days. It stays put while the day under it changes (README "Page transitions"). */
+export function DayStrip(props: { dates: string[]; date: string; onSelectDate: (date: string) => void }) {
+  return (
+    <div className="px-page pt-3">
+      <DateStrip dates={props.dates} selected={props.date} onSelect={props.onSelectDate} />
+    </div>
+  )
+}
+
+/** The chosen day's head: title, city, where we sleep, and how far it is from the final version. */
+export function DayHeader({ book, day, readOnly, onEditDay }: Props) {
   return (
     <>
-      <div className="px-page pt-3">
-        <DateStrip dates={dates} selected={day.date} onSelect={onSelectDate} />
-      </div>
       <section aria-labelledby="day-h" className="flex flex-col gap-1 px-page pt-4">
         <DayPhoto day={day} readOnly={readOnly} />
         <h2 id="day-h" className="m-0 text-section font-bold">

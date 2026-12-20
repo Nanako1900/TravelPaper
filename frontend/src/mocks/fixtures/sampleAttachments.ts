@@ -5,6 +5,7 @@
  */
 import type { Attachment, AttachmentRole, Id } from '@/api/types'
 import { uuid } from '../ids'
+import { placeSvg } from './sampleCovers'
 import { SAMPLE } from './sampleTrip'
 
 export interface StoredFile {
@@ -30,6 +31,10 @@ export const PLACEHOLDER = {
   photo: fromBase64(
     'iVBORw0KGgoAAAANSUhEUgAAAAgAAAAGCAIAAABxZ0isAAAANUlEQVR42mOYtu8ZVsSw4PAzrIhh1YlnWBFDQE9UVE9USk9UXk9URU9UU09UT0/UtJ4o0iUArp5XMReS5XIAAAAASUVORK5CYII=',
   ),
+  /** Drawn 配图 for the item detail (sampleCovers.ts), never real photos. */
+  inn: placeSvg('inn'),
+  room: placeSvg('room'),
+  museum: placeSvg('museum'),
   /** A blank one-page PDF. */
   pdf: new TextEncoder().encode(
     '%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj\n' +
@@ -48,6 +53,11 @@ export const SAMPLE_ATTACHMENTS = {
   hotelVoucher: uuid(0x706),
   trainPdf: uuid(0x707),
   day1Photo: uuid(0x708),
+  /** The item detail: two 配图 of 河畔旅舍, one of the museum, and its ticket screenshot. */
+  innPhoto: uuid(0x709),
+  innRoomPhoto: uuid(0x70a),
+  museumPhoto: uuid(0x70b),
+  museumTicket: uuid(0x70c),
 } as const
 
 const item = (n: number) => uuid(0x200 + n)
@@ -145,6 +155,66 @@ function seeds(firstDay: string): Seed[] {
         license: 'CC BY 4.0',
       },
     },
+    ...detailSeeds(),
+  ]
+}
+
+/** What the item detail shows in the 示例之旅: pictures of the inn and the museum, the museum ticket. */
+function detailSeeds(): Seed[] {
+  const { me, he } = SAMPLE.members
+  const own = (author: string): Attachment['photo'] => ({
+    source_name: author,
+    source_url: null,
+    origin: 'own',
+    author,
+    license: null,
+  })
+  return [
+    {
+      id: SAMPLE_ATTACHMENTS.innPhoto,
+      role: 'photo',
+      file: 'inn',
+      filename: 'riverside-inn.svg',
+      by: he,
+      minutesAgo: 4800,
+      target: { type: 'item', id: item(2) },
+      photo: {
+        source_name: '河畔旅舍',
+        source_url: 'https://example.org/riverside-inn',
+        origin: 'external',
+        author: '河畔旅舍',
+        license: 'CC BY 4.0',
+      },
+    },
+    {
+      id: SAMPLE_ATTACHMENTS.innRoomPhoto,
+      role: 'photo',
+      file: 'room',
+      filename: 'riverside-room.svg',
+      by: he,
+      minutesAgo: 4700,
+      target: { type: 'item', id: item(2) },
+      photo: own('小禾'),
+    },
+    {
+      id: SAMPLE_ATTACHMENTS.museumPhoto,
+      role: 'photo',
+      file: 'museum',
+      filename: 'museum-hall.svg',
+      by: me,
+      minutesAgo: 4600,
+      target: { type: 'item', id: item(5) },
+      photo: own('阿树'),
+    },
+    {
+      id: SAMPLE_ATTACHMENTS.museumTicket,
+      role: 'voucher',
+      file: 'screen',
+      filename: '博物馆门票.png',
+      by: he,
+      minutesAgo: 2500,
+      target: { type: 'item', id: item(5) },
+    },
   ]
 }
 
@@ -152,6 +222,9 @@ const MIME: Record<keyof typeof PLACEHOLDER, string> = {
   receipt: 'image/png',
   screen: 'image/png',
   photo: 'image/png',
+  inn: 'image/svg+xml',
+  room: 'image/svg+xml',
+  museum: 'image/svg+xml',
   pdf: 'application/pdf',
 }
 
