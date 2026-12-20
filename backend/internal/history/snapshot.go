@@ -24,16 +24,29 @@ func save(ed *changes.Editor, c changes.Command) (changes.Result, error) {
 	if c.Version != nil {
 		return changes.Result{}, core.Invalid("If-Match")
 	}
-	if c.Name == "createSnapshot" && c.Target != "" || len(c.Input) > 0 && !fields.Only(c.Input, "name") {
-		return changes.Result{}, core.Invalid("body")
-	}
-	if c.Name == "setFinalSnapshot" && !core.ValidID(c.Target) {
-		return changes.Result{}, &core.Error{Code: core.NotFound}
+	var final bool
+	if c.Name == "createSnapshot" {
+		if c.Target != "" || len(c.Input) != 0 && !fields.Only(c.Input, "name", "final") {
+			return changes.Result{}, core.Invalid("body")
+		}
+		if value, present := c.Input["final"]; present {
+			var ok bool
+			if final, ok = value.(bool); !ok {
+				return changes.Result{}, core.Invalid("final")
+			}
+		}
+	} else {
+		if len(c.Input) > 0 && !fields.Only(c.Input, "name") {
+			return changes.Result{}, core.Invalid("body")
+		}
+		if !core.ValidID(c.Target) {
+			return changes.Result{}, &core.Error{Code: core.NotFound}
+		}
 	}
 	if name, supplied := c.Input["name"]; (supplied || c.Name == "createSnapshot") && !fields.Text(name, 80) {
 		return changes.Result{}, core.Invalid("name")
 	}
-	s, err := ed.SaveSnapshot(c.Input.String("name"), c.Target)
+	s, err := ed.SaveSnapshot(c.Input.String("name"), c.Target, final)
 	if err != nil {
 		return changes.Result{}, err
 	}

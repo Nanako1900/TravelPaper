@@ -119,7 +119,7 @@
 | `apply_changes` | 一次提交多条改动，整体判断：超过阈值就整组等确认，一条都不生效；否则全部生效，任何一条不合法就全部不生效。要建一整本行程或一次改很多处时用它，不要逐条调用 | `book_id`、`ops`（每条是一个写入工具的名字加它的参数）、`summary?` |
 | `describe_change` | 给当前这组改动写一句说明，并结束这一组 | `book_id`、`summary` |
 | `undo_change` | 撤回本连接自己的一组改动，或其中几条 | `book_id`、`change_set_id`、`op_ids?` |
-| `create_snapshot` | 存一版 | `book_id`、`name` |
+| `create_snapshot` | 存一版手动快照。网页 `POST /snapshots` 可用 `final: true` 一次存为定稿，AI 定稿返回 `human_only` | `book_id`、`name` |
 | `list_snapshots` | 列出各版 | `book_id` |
 | `compare_versions` | 对比两版，或某一版和现在。默认 `to=now` | `book_id`、`from`、`to?`、`via_ai_only?` |
 | `restore_change` | 恢复一组时只传书和组两个标识。恢复一处时用对比条目的当前版本，已删除的记录用 0，按天恢复用日期替换实体标识 | `book_id` 加 `change_set_id`，或 `book_id`、`from`、`entity`、`entity_id` 或 `date`、`version`、`field?` |

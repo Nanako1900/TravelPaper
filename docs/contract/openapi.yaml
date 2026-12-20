@@ -2472,8 +2472,8 @@ paths:
     post:
       tags: [快照与对比]
       operationId: createSnapshot
-      summary: 手动存一版快照
-      description: '使用给定的名字保存本书当前内容。快照不可修改，创建操作记入改动组。'
+      summary: 存一版快照，可同时设为定稿
+      description: '使用给定的名字保存本书当前内容。final 省略或为 false 时创建手动快照。仅网页可传 final 为 true，直接保存为一版定稿，一个改动组内完成，不额外创建手动副本。撤回该组恢复上一版定稿。AI 尝试定稿返回 403 human_only。'
       x-milestone: 3
       security: [{Session: [], Csrf: []}, Bearer: []]
       parameters: [$ref: '#/components/parameters/CsrfForSession', $ref: '#/components/parameters/IdempotencyKey']
@@ -2482,21 +2482,25 @@ paths:
         content:
           application/json:
             schema: {$ref: '#/components/schemas/CreateSnapshotInput'}
-            examples: {default: {$ref: '#/components/examples/CreateSnapshotInput'}}
+            examples:
+              default: {$ref: '#/components/examples/CreateSnapshotInput'}
+              publish: {$ref: '#/components/examples/CreateFinalSnapshotInput'}
       responses:
         '201':
-          description: '已保存手动快照。'
+          description: '已保存手动快照或定稿。'
           headers:
             X-Request-ID: {$ref: '#/components/headers/RequestID'}
             X-Change-Set: {$ref: '#/components/headers/ChangeSetID'}
           content:
             application/json:
               schema: {$ref: '#/components/schemas/Snapshot'}
-              examples: {default: {$ref: '#/components/examples/CreateSnapshot201'}}
+              examples:
+                default: {$ref: '#/components/examples/CreateSnapshot201'}
+                publish: {$ref: '#/components/examples/SetFinalSnapshot201'}
         '202': {$ref: '#/components/responses/Held'}
         '400': {$ref: '#/components/responses/InvalidSnapshot'}
         '401': {$ref: '#/components/responses/Unauthenticated'}
-        '403': {$ref: '#/components/responses/Forbidden'}
+        '403': {$ref: '#/components/responses/WebOnly'}
         '404': {$ref: '#/components/responses/NotFound'}
         '409': {$ref: '#/components/responses/BookArchived'}
         '413': {$ref: '#/components/responses/TooLarge'}
@@ -6561,6 +6565,7 @@ components:
       additionalProperties: false
       properties:
         name: {$ref: '#/components/schemas/Title'}
+        final: {type: boolean, default: false, description: '仅网页可以传 true，同时设为当前定稿。'}
     SetFinalSnapshotInput:
       type: object
       additionalProperties: false
@@ -9170,6 +9175,8 @@ components:
         diff_to_now: 0
     CreateSnapshotInput:
       value: {name: 示例之旅}
+    CreateFinalSnapshotInput:
+      value: {name: 示例之旅, final: true}
     SetFinalSnapshot201:
       value:
         id: '0195f000-0000-7000-8000-000000000606'
