@@ -43,7 +43,10 @@ func (ed *Editor) ClearPrimary(key core.Key) (bool, error) {
 
 // NeedObject aborts the transaction before a write. The upload service can
 // then verify a duplicate or store new bytes without holding the book lock.
-type NeedObject struct{ Key string }
+type NeedObject struct {
+	Key       string // object to check, possibly a duplicate
+	UploadKey string // identifies the upload within an atomic batch
+}
 
 func (*NeedObject) Error() string { return "file object needs verification" }
 
@@ -56,7 +59,7 @@ func (ed *Editor) CreateAttachment(data core.Data, upload Command, privateTo str
 	}
 	key := ed.objectKey(digest, upload)
 	if !upload.ObjectChecks[key] {
-		return core.Record{}, &NeedObject{Key: key}
+		return core.Record{}, &NeedObject{Key: key, UploadKey: upload.ObjectKey}
 	}
 	d := maps.Clone(data)
 	d["_object"] = key

@@ -69,48 +69,75 @@ func (s *Service) Upload(ctx context.Context, req changes.Request, photo bool, r
 	if err != nil {
 		return changes.Result{}, err
 	}
+	file, err := s.prepare(ctx, req, photo, in)
+	if err != nil {
+		return changes.Result{}, err
+	}
+	return s.commitUploads(ctx, req, map[string]preparedUpload{file.cmd.ObjectKey: file}, func() (changes.Result, error) {
+		return s.engine.Execute(ctx, req, file.cmd)
+	})
+}
+
+type preparedUpload struct {
+	cmd changes.Command
+	raw []byte
+}
+
+func (s *Service) prepare(ctx context.Context, req changes.Request, photo bool, in Upload) (preparedUpload, error) {
 	cmd := changes.Command{Name: "uploadAttachment", Input: core.Data{"filename": in.Filename}}
 	if in.TakenAt != "" {
 		cmd.Input["taken_at"] = in.TakenAt
 	}
-	if err = displayInfo(cmd.Input); err != nil {
-		return changes.Result{}, err
+	if err := displayInfo(cmd.Input); err != nil {
+		return preparedUpload{}, err
 	}
 	if photo {
 		if !validCredit(in.Photo) {
-			return changes.Result{}, core.Invalid("photo")
+			return preparedUpload{}, core.Invalid("photo")
 		}
 		if in.Target == nil {
-			return changes.Result{}, core.Invalid("target")
+			return preparedUpload{}, core.Invalid("target")
 		}
 		cmd.Name = "addPhoto"
 		cmd.Input["photo"] = in.Photo
 	} else if in.Photo != nil {
-		return changes.Result{}, core.Invalid("photo")
+		return preparedUpload{}, core.Invalid("photo")
 	}
 	if in.Target != nil {
 		cmd.Input["target"] = in.Target
 	}
 	if s.registry == nil || s.store == nil {
-		return changes.Result{}, diagnostic.At("attachments", "configure upload", fs.ErrInvalid)
+		return preparedUpload{}, diagnostic.At("attachments", "configure upload", fs.ErrInvalid)
 	}
 	f, err := s.process(ctx, req, photo, in)
 	if err != nil {
-		return changes.Result{}, err
+		return preparedUpload{}, err
 	}
 	raw, digest, err := object.Pack(f)
 	if err != nil {
-		return changes.Result{}, diagnostic.At("attachments", "pack upload", err)
+		return preparedUpload{}, diagnostic.At("attachments", "pack upload", err)
 	}
 	cmd.ObjectKey = core.NewID()
 	cmd.Input["mime"], cmd.Input["size"], cmd.Input["_digest"] = f.MIME, len(f.Content), digest
 	cmd.ObjectChecks = make(map[string]bool)
+	return preparedUpload{cmd: cmd, raw: raw}, nil
+}
+
+// The engine requests one object at a time, after checking its target.
+// A retry replays every command against a fresh, authorized book image.
+// Any unadopted reservation is released, including on late batch failure.
+func (s *Service) commitUploads(ctx context.Context, req changes.Request, uploads map[string]preparedUpload, apply func() (changes.Result, error)) (changes.Result, error) {
 	for {
-		result, err := s.engine.Execute(ctx, req, cmd)
+		result, err := apply()
 		var need *changes.NeedObject
 		if !errors.As(err, &need) {
 			return result, diagnostic.At("attachments", "commit upload", err)
 		}
+		file, ok := uploads[need.UploadKey]
+		if !ok {
+			return changes.Result{}, diagnostic.At("attachments", "resolve upload", fs.ErrInvalid)
+		}
+		cmd, raw := file.cmd, file.raw
 		if need.Key != cmd.ObjectKey {
 			ok, verifyErr := s.matches(ctx, need.Key, raw)
 			if verifyErr != nil {
@@ -119,7 +146,7 @@ func (s *Service) Upload(ctx context.Context, req changes.Request, photo bool, r
 			cmd.ObjectChecks[need.Key] = ok
 			continue
 		}
-		if err = s.registry.Stage(ctx, req.BookID, cmd.ObjectKey, digest, time.Now().UTC()); err != nil {
+		if err = s.registry.Stage(ctx, req.BookID, cmd.ObjectKey, cmd.Input.String("_digest"), time.Now().UTC()); err != nil {
 			return changes.Result{}, diagnostic.At("attachments", "reserve upload", err)
 		}
 		defer s.finish(ctx, cmd.ObjectKey)
