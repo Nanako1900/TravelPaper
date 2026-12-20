@@ -83,6 +83,8 @@ Milestone 3 adds to `features/`: `changes/describe` (how a change, its fields an
 | `Button`, `ButtonLink`, `buttonClass`                   | ui.md §6 buttons: `primary`, `accent`, `secondary`, `accent-outline`, `link`; `pill`, `block`; `busy` while its request is on the way (disabled, `aria-busy`, three dots) — give it to every button that writes |
 | `Card`, `CardRow`                                       | white card with border; `as`, `padding`                                                                                                                                                                         |
 | `PageHeader`, `SectionHeading`                          | page title with back link / eyebrow / action; section title with an aside                                                                                                                                       |
+| `BackLink`                                              | the 返回 link `PageHeader` uses, for pages without one: always a fixed place one level up, never `history.back()`                                                                                               |
+| `ShareLink`                                             | 分享… (system share sheet, where there is one) and 复制链接 with the outcome in words — every link meant for someone else                                                                                       |
 | `StatusTag`                                             | small label; tones `attention` `done` `accent` `removed` `neutral` (text always carries the meaning)                                                                                                            |
 | `Banner`                                                | the archived banner                                                                                                                                                                                             |
 | `BottomNav`                                             | 今天 / 行程 / 账本 / 旅书. 今天 also lights for 动态, 历史, 待整理; 行程 for every day, 这一天怎么走 and 预订清单                                                                                               |
@@ -102,6 +104,16 @@ Milestone 3 adds to `features/`: `changes/describe` (how a change, its fields an
 | `LegConnector`                                          | a leg between two items; marks per-person costs (`perPerson` slot) and takes an `action`                                                                                                                        |
 | `DiffRow`, `DiffList`                                   | one line of a comparison or change set: `add` `remove` `modify` `move`, fields old → new, optional `by`, `select`, `onRestore`                                                                                  |
 | `MemberAvatar`, `AvatarStack`, `Figure`, icons          | people, images with source, the SVG icons                                                                                                                                                                       |
+
+## Home-screen app (iOS 添加到主屏幕)
+
+The owner mostly opens 旅书 from the iPhone home screen: full screen, no Safari bars, so no back, reload, address bar, share or print menu. `public/manifest.json`, the icons in `public/icons/` and the `apple-*` meta in `index.html` make it installable; the status bar style is `default` (the page starts below it; `black-translucent` would force white status-bar text on our light ground). Every page must therefore:
+
+- keep fixed and sticky things clear of the home indicator with `env(safe-area-inset-bottom)` (the bottom nav, floating buttons, the undo toast and sheets already do); heights in `dvh`, never `vh`;
+- have a visible way back (`PageHeader backTo` or `BackLink`) to a fixed parent, which also works when the page was opened straight from a link;
+- give links for others a `ShareLink`, printable pages a print button, and open outside links with `target="_blank"` (they then open over the app, not instead of it).
+
+Only in the home-screen app (`lib/standalone.ts`, CSS `@media (display-mode: standalone)` in `styles/index.css`): no rubber-band past the page ends, no tap flash / text selection / callout menu on controls, and pull down at the top to fetch everything again (`app/PullToRefresh.tsx`). Returning to the app refetches stale data (TanStack Query's `refetchOnWindowFocus`). A page that fails to draw shows `app/AppErrorPage.tsx` with 重新加载.
 
 ## Design tokens
 

@@ -1,5 +1,10 @@
+import { lazy, Suspense, useState } from 'react'
 import { Outlet, ScrollRestoration, useMatches } from 'react-router'
 import { cn } from '@/lib/cn'
+import { isStandalone } from '@/lib/standalone'
+
+// Only in the home-screen app (a browser tab has its own reload): its own chunk.
+const PullToRefresh = lazy(() => import('@/app/PullToRefresh').then((m) => ({ default: m.PullToRefresh })))
 
 /** What a route may ask of the shell, via its `handle`. */
 export interface RouteHandle {
@@ -13,6 +18,7 @@ export interface RouteHandle {
  * from 1024px on, keeping 24px either side.
  */
 export function RootLayout() {
+  const [standalone] = useState(isStandalone)
   const wide = useMatches().some((m) => (m.handle as RouteHandle | undefined)?.layout === 'wide')
   return (
     <div
@@ -23,6 +29,11 @@ export function RootLayout() {
     >
       <Outlet />
       <ScrollRestoration />
+      {standalone && (
+        <Suspense fallback={null}>
+          <PullToRefresh />
+        </Suspense>
+      )}
     </div>
   )
 }

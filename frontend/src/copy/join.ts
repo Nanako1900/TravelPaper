@@ -9,6 +9,7 @@ export const join = {
   join: '加入这本书',
   joinedNote: '你已经在这本书里了。',
   enter: '进入旅书',
+  backHome: '我的旅书',
   closed: {
     title: '这个邀请链接用不了了',
     body: '它可能已经被同行人关掉，或者地址不完整。请同行人再发一次。',

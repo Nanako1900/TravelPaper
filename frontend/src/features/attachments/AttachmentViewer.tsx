@@ -42,7 +42,12 @@ export function AttachmentViewer({ bookId, attachment, onClose }: Props) {
   }, [])
   const i = ZOOMS.indexOf(zoom)
   return createPortal(
-    <div role="dialog" aria-modal="true" aria-label={t.title} className="fixed inset-0 z-50 flex flex-col bg-ink">
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-label={t.title}
+      className="fixed inset-0 z-50 flex flex-col bg-ink pt-[env(safe-area-inset-top)] pr-[env(safe-area-inset-right)] pb-[env(safe-area-inset-bottom)] pl-[env(safe-area-inset-left)]"
+    >
       <div className="flex items-center justify-between gap-2 px-3 py-2 text-white">
         <span className="min-w-0 truncate text-secondary">{attachment.filename}</span>
         <button

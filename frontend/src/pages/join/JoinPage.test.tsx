@@ -77,4 +77,16 @@ describe('JoinPage (/join/:token)', () => {
     await user.click(within(alert).getByRole('button', { name: '重试' }))
     expect(await screen.findByRole('heading', { level: 1, name: '示例之旅' })).toBeInTheDocument()
   })
+
+  it('when signed in, has a way back to 我的旅书', async () => {
+    renderApp(path)
+    expect(await screen.findByRole('link', { name: '我的旅书' })).toHaveAttribute('href', '/')
+  })
+
+  it('shows no way back to a visitor who is not signed in', async () => {
+    db.loggedIn = false
+    renderApp(path)
+    await screen.findByRole('link', { name: '用 Nanako 登录并加入' })
+    expect(screen.queryByRole('link', { name: '我的旅书' })).not.toBeInTheDocument()
+  })
 })

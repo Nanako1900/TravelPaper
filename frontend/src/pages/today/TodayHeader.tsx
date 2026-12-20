@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { useInvite } from '@/api/books'
 import type { Book, Member } from '@/api/types'
 import { routes } from '@/app/paths'
-import { AvatarStack, BottomSheet, Button, ButtonLink, ErrorState, Skeleton } from '@/components/ui'
+import { AvatarStack, BottomSheet, Button, ButtonLink, ErrorState, ShareLink, Skeleton } from '@/components/ui'
 import { copy } from '@/copy'
 
 const t = copy.today
@@ -36,7 +36,6 @@ export function TodayHeader({ book, members }: { book: Book; members: Member[] }
 
 function InviteBody({ bookId }: { bookId: string }) {
   const invite = useInvite(bookId, true)
-  const [copied, setCopied] = useState(false)
   if (invite.isPending) return <Skeleton className="h-20" />
   if (invite.isError) return <ErrorState error={invite.error} onRetry={() => invite.refetch()} />
   const url = invite.data.url
@@ -51,15 +50,8 @@ function InviteBody({ bookId }: { bookId: string }) {
           aria-label={t.inviteSheet.title}
           className="min-h-target min-w-0 flex-1 rounded-control border border-line-strong bg-ground px-3 text-secondary"
         />
-        <Button
-          variant="primary"
-          onClick={() => {
-            void navigator.clipboard?.writeText(url).then(() => setCopied(true))
-          }}
-        >
-          {copied ? copy.common.copied : copy.common.copy}
-        </Button>
       </div>
+      <ShareLink url={url} title={t.inviteSheet.title} primary />
     </div>
   )
 }

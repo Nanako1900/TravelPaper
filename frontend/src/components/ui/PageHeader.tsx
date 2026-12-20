@@ -13,16 +13,24 @@ interface PageHeaderProps {
   action?: ReactNode
 }
 
+/**
+ * 返回 to a fixed place one level up: it works the same when the page was
+ * opened straight from a link, and in the home-screen app, which has no back button.
+ */
+export function BackLink({ to, children }: { to: string; children?: ReactNode }) {
+  return (
+    <Link to={to} className="-ml-1 inline-flex min-h-target w-fit items-center gap-0.5 text-[14px] font-medium">
+      <ChevronLeftIcon width={18} height={18} />
+      {children ?? copy.common.back}
+    </Link>
+  )
+}
+
 export function PageHeader({ title, eyebrow, backTo, action }: PageHeaderProps) {
   return (
     <header className="flex items-start justify-between gap-3 px-page pt-4">
       <div className="flex min-w-0 flex-col gap-0.5">
-        {backTo && (
-          <Link to={backTo} className="-ml-1 inline-flex min-h-target items-center gap-0.5 text-[14px] font-medium">
-            <ChevronLeftIcon width={18} height={18} />
-            {copy.common.back}
-          </Link>
-        )}
+        {backTo && <BackLink to={backTo} />}
         {eyebrow && <div className="text-label text-ink-3">{eyebrow}</div>}
         <h1 className="m-0 text-title font-bold">{title}</h1>
       </div>
