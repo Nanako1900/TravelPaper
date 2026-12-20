@@ -38,7 +38,14 @@ export const appRoutes: RouteObject[] = [
         children: [
           { index: true, element: <TodayPage /> },
           { path: 'days', element: <DaysIndexRedirect /> },
-          { path: 'days/:date', lazy: lazy('itinerary'), handle: { layout: 'wide' } satisfies RouteHandle },
+          {
+            path: 'days/:date',
+            lazy: lazy('itinerary'),
+            handle: { layout: 'wide' } satisfies RouteHandle,
+            // The item detail: the same page (ItineraryPage reads it with useMatch), so on a wide
+            // screen the day stays mounted beside it; on a phone it is a page of its own.
+            children: [{ path: 'items/:itemId', element: null }],
+          },
           { path: 'days/:date/route', lazy: lazy('route') },
           { path: 'bookings', lazy: lazy('bookings') },
           { path: 'activity', lazy: lazy('activity') },

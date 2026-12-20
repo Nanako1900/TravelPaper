@@ -275,6 +275,69 @@ html[data-nav='tab']::view-transition-old(root) {
 html[data-nav='tab']::view-transition-new(root) {
   animation: 150ms ease-out both tp-fade-in;
 }
+/*
+ * Inside the itinerary (pagePlaces.ts): another day moves only the day's
+ * content (.tp-day-content: its head and timeline), by date — a later day
+ * comes in from the right, an earlier one from the left — while the date
+ * strip, the header and the bottom bar stay put. On a wide screen, another
+ * item only cross-fades the right column (.tp-item-panel). The names exist
+ * only for the length of those transitions, so the elements never move
+ * separately from their page in any other one.
+ */
+html[data-nav^='day-'] .tp-day-content {
+  view-transition-name: tp-day-content;
+}
+html[data-nav='panel'] .tp-item-panel {
+  view-transition-name: tp-item-panel;
+}
+html[data-nav^='day-']::view-transition-old(root),
+html[data-nav^='day-']::view-transition-new(root),
+html[data-nav='panel']::view-transition-old(root),
+html[data-nav='panel']::view-transition-new(root) {
+  animation: none;
+}
+html[data-nav='day-forward']::view-transition-old(tp-day-content) {
+  animation: 200ms cubic-bezier(0.2, 0.8, 0.2, 1) both tp-day-out-left;
+}
+html[data-nav='day-forward']::view-transition-new(tp-day-content) {
+  animation: 220ms cubic-bezier(0.2, 0.8, 0.2, 1) both tp-day-in-right;
+}
+html[data-nav='day-back']::view-transition-old(tp-day-content) {
+  animation: 200ms cubic-bezier(0.2, 0.8, 0.2, 1) both tp-day-out-right;
+}
+html[data-nav='day-back']::view-transition-new(tp-day-content) {
+  animation: 220ms cubic-bezier(0.2, 0.8, 0.2, 1) both tp-day-in-left;
+}
+html[data-nav='panel']::view-transition-old(tp-item-panel) {
+  animation: 90ms ease-out both tp-fade-out;
+}
+html[data-nav='panel']::view-transition-new(tp-item-panel) {
+  animation: 150ms ease-out both tp-fade-in;
+}
+@keyframes tp-day-in-right {
+  from {
+    transform: translateX(36%);
+    opacity: 0;
+  }
+}
+@keyframes tp-day-out-left {
+  to {
+    transform: translateX(-36%);
+    opacity: 0;
+  }
+}
+@keyframes tp-day-in-left {
+  from {
+    transform: translateX(-36%);
+    opacity: 0;
+  }
+}
+@keyframes tp-day-out-right {
+  to {
+    transform: translateX(36%);
+    opacity: 0;
+  }
+}
 @keyframes tp-page-in-right {
   from {
     transform: translateX(100%);

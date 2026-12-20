@@ -12,11 +12,10 @@ describe('记这一项的花费', () => {
     const before = db.expenses.length
     const { user } = renderApp(routes.day(SAMPLE.bookId, tripDay(3)))
     await user.click(await screen.findByRole('button', { name: /手作工坊/ }))
-    const editor = await screen.findByRole('dialog', { name: '改这一条' })
-    await user.click(within(editor).getByRole('button', { name: '记这一项的花费' }))
+    // On the item's detail.
+    await user.click(await screen.findByRole('button', { name: '记这一项的花费' }))
 
     const sheet = await screen.findByRole('dialog', { name: '记一笔' })
-    expect(screen.queryByRole('dialog', { name: '改这一条' })).not.toBeInTheDocument()
     expect(within(sheet).getByLabelText(/说明/)).toHaveValue('手作工坊')
     const sharers = within(sheet).getByRole('group', { name: '谁分' })
     expect(within(sharers).getByRole('checkbox', { name: '阿树（你）' })).toBeChecked()
@@ -52,7 +51,7 @@ describe('记这一项的花费', () => {
     if (book) book.archived = true
     const { user } = renderApp(routes.day(SAMPLE.bookId, tripDay(3)))
     await user.click(await screen.findByRole('button', { name: /手作工坊/ }))
-    await screen.findByRole('dialog', { name: '改这一条' })
+    await screen.findByRole('heading', { level: 1, name: '手作工坊' })
     expect(screen.queryByRole('button', { name: '记这一项的花费' })).not.toBeInTheDocument()
   })
 })

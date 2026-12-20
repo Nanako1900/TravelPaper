@@ -29,7 +29,7 @@ export const itinerary = {
   /** Under a period-only item listed after a later clock time (features/itinerary/timeOrder.ts). */
   periodEarlier: (label: string, clock: string) => `${label}的安排，实际在 ${clock} 之前`,
   empty: '这一天还空着。让你的 AI 按行程填好，或者自己加一项。',
-  hint: '点任意一条可以改时间、加备注，或者只勾选要去的人。',
+  hint: '点任意一条看详情：地址、配图、门票和订单都在里面。要改，点详情右上角的"编辑"。',
   widePick: '点左边的一条，在这里看详情和修改。',
   tags: {
     todo: '待订',
