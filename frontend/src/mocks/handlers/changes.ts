@@ -1,5 +1,5 @@
 import { HttpResponse, http } from 'msw'
-import type { ConfirmOpOutcome } from '@/api/history.types'
+import type { SkippedOp } from '@/api/history.types'
 import type {
   ChangeAction,
   ChangeEntity,
@@ -196,29 +196,34 @@ function revertOps(cs: StoredChangeSet, opIds: string[] | null, by: string) {
 /**
  * Apply a held set's operations on top of the current state, each with a
  * version check: one whose content someone changed after the AI read it is
- * skipped (milestone 3 ConfirmResult). The applied ones become the set's
- * operations; when none could be applied the set ends up discarded.
+ * skipped (`changed_since`). Like the server, the applied ones become the
+ * set's operations (so `op_count` is how many took effect) and an AI summary
+ * is dropped when anything was skipped; when none could be applied the set
+ * ends up discarded and keeps every proposed operation.
  */
-function confirmHeld(cs: StoredChangeSet): ConfirmOpOutcome[] {
+function confirmHeld(cs: StoredChangeSet): SkippedOp[] {
   const now = new Date().toISOString()
   const by = cs.actor.member_id
   const applied: OpRecord[] = []
-  const results = (db.held.get(cs.id) ?? []).map((op, i): ConfirmOpOutcome => {
+  const skipped: SkippedOp[] = []
+  ;(db.held.get(cs.id) ?? []).forEach((op, i) => {
     const current = find(op.collection, op.id)
     const stale = op.before ? current?.version !== op.before.version : current !== null
-    if (stale) return { op_id: opId(cs, i), outcome: 'skipped', reason: 'changed_since' }
+    if (stale) return skipped.push({ op_id: opId(cs, i), outcome: 'skipped', reason: 'changed_since' })
     const next = op.after
       ? ({ ...op.after, version: (current?.version ?? 0) + 1, updated_at: now, updated_by_member_id: by } as Entity)
       : null
     if (!next && current) moveToTrash(op.collection, current, by)
     put(op.collection, op.id, next)
     applied.push({ ...op, before: current, after: next })
-    return { op_id: opId(cs, i), outcome: 'applied', reason: null }
   })
-  db.ops.set(cs.id, applied)
-  cs.op_count = applied.length || cs.op_count
+  if (applied.length > 0) {
+    db.ops.set(cs.id, applied)
+    cs.op_count = applied.length
+    if (skipped.length > 0) cs.summary = null
+  }
   cs.status = applied.length > 0 ? 'applied' : 'discarded'
-  return results
+  return skipped
 }
 
 function findSet(bookId: unknown, csId: unknown): StoredChangeSet | undefined {
@@ -289,11 +294,11 @@ const writeHandlers = [
       if (cs.status !== 'held') return apiError('rule_violation', { rule: 'not_held' })
       if (action === 'discard') {
         cs.status = 'discarded'
-        return HttpResponse.json(withOps(cs))
+        return written(withOps(cs), cs.id)
       }
-      const results = confirmHeld(cs)
-      const body = { change_set: withOps(cs), results }
-      return results.some((x) => x.outcome === 'applied') ? written(body, cs.id) : HttpResponse.json(body)
+      // The answer is the group itself (openapi ChangeSet), with `skipped` only when something was.
+      const skipped = confirmHeld(cs)
+      return written({ ...withOps(cs), ...(skipped.length > 0 ? { skipped } : {}) }, cs.id)
     }),
   ),
 ]

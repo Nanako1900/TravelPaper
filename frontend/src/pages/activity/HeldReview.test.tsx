@@ -1,5 +1,5 @@
 import { screen, waitFor, within } from '@testing-library/react'
-import { http } from 'msw'
+import { HttpResponse, http } from 'msw'
 import { describe, expect, it } from 'vitest'
 import type { Item } from '@/api/types'
 import { routes } from '@/app/paths'
@@ -8,6 +8,7 @@ import { db, put, type OpRecord } from '@/mocks/db'
 import { SAMPLE_CHANGES } from '@/mocks/fixtures/sampleChanges'
 import { SAMPLE_HISTORY } from '@/mocks/fixtures/sampleHistory'
 import { SAMPLE } from '@/mocks/fixtures/sampleTrip'
+import { withOps } from '@/mocks/handlers/changes'
 import { apiError } from '@/mocks/http'
 import { uuid } from '@/mocks/ids'
 import { server } from '@/mocks/server'
@@ -59,6 +60,32 @@ describe('ActivityPage — reviewing a held group', () => {
     const toast = (await screen.findByText('生效了 1 处，跳过了 1 处')).closest('[role="status"]') as HTMLElement
     await user.click(within(toast).getByRole('button', { name: '撤回' }))
     await waitFor(() => expect(item(19)).toBeDefined())
+  })
+
+  it('reads the confirmed group itself: nothing took effect, one skipped because the ledger is settled', async () => {
+    server.use(
+      http.post('*/api/v1/books/:bookId/changes/:csId/confirm', ({ params }) => {
+        const cs = db.changeSets.find((c) => c.id === params.csId)
+        if (!cs) return apiError('not_found')
+        const body = {
+          ...withOps(cs),
+          status: 'discarded',
+          skipped: [
+            { op_id: `${cs.id}-0`, outcome: 'skipped', reason: 'settled' },
+            { op_id: `${cs.id}-1`, outcome: 'skipped', reason: 'changed_since' },
+          ],
+        }
+        return HttpResponse.json(body, { headers: { 'X-Change-Set': cs.id } })
+      }),
+    )
+    const { user } = renderApp(path)
+    await screen.findByText(MINE)
+    await user.click(within(entry(MINE)).getByRole('button', { name: '生效' }))
+    expect(await screen.findByText('一处都没生效：这期间都有人改过')).toBeInTheDocument()
+    const toast = screen.getByText('一处都没生效：这期间都有人改过').closest('[role="status"]') as HTMLElement
+    expect(within(toast).queryByRole('button', { name: '撤回' })).not.toBeInTheDocument()
+    const held = screen.getByRole('region', { name: '等确认' })
+    expect(within(held).getByText(/早市（账已经结清）/)).toBeInTheDocument()
   })
 
   it('keeps 生效 off until every operation of a big group is loaded', async () => {

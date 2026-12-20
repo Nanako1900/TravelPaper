@@ -6,20 +6,16 @@
  *    days' own fields (city, title, 配图) and pages at that moment. Snapshots made at runtime copy the current state; the
  *    fixture's are rebuilt by undoing, newest first, every change set made
  *    after them (`stateAt`).
- *  - A comparison matches the two sides by entity id: only in the newer side
- *    is `add`, only in the older is `remove`, in both but different is
- *    `modify` (or `move` when only the date or the order changed). Each
- *    difference names the latest change set that touched that thing.
+ *  - A comparison matches the two sides by entity id, as the server does
+ *    (openapi Compare): only in the newer side is `add`, only in the older
+ *    is `remove`, in both but different is `modify` (a move is a modify of
+ *    `date` or `sort`). Each difference names the latest change set that
+ *    touched that thing, carries the thing's current `version` (0 when it is
+ *    gone now), and a day is addressed by `date` with `entity_id` null.
  */
-import type {
-  CompareChangeSet,
-  CompareEntity,
-  CompareEntryView,
-  CompareResult,
-  CompareSectionView,
-} from '@/api/history.types'
+import type { CompareEntity, CompareEntry, CompareResult, CompareSection } from '@/api/history.types'
 import type { Actor, Booking, Expense, FieldChange, Item, Leg, Member, Page } from '@/api/types'
-import { memberBalances, rateMap } from '@/features/ledger/engine'
+import { convertedTotal, memberBalances, rateMap } from '@/features/ledger/engine'
 import type { Collection, DayRecord, Entity, MockDb } from './db'
 import type { StoredChangeSet } from './fixtures/sampleChanges'
 
@@ -57,7 +53,6 @@ const SKIP = new Set([
   'attachment_ids',
   'effective',
 ])
-const MOVE_FIELDS = new Set(['date', 'sort'])
 
 const clone = <T>(v: T): T => JSON.parse(JSON.stringify(v)) as T
 
@@ -148,6 +143,14 @@ function fieldsBetween(before: Entity, after: Entity): FieldChange[] {
     .map((name) => ({ name, before: b[name] ?? null, after: a[name] ?? null }))
 }
 
+/** Add and remove list every visible field of the whole thing (openapi CompareEntry). */
+function allFields(e: Entity, side: 'before' | 'after'): FieldChange[] {
+  const r = e as unknown as Record<string, unknown>
+  return Object.keys(r)
+    .filter((k) => !SKIP.has(k) && k !== 'date' && r[k] !== null && r[k] !== undefined)
+    .map((name) => ({ name, before: side === 'before' ? r[name] : null, after: side === 'after' ? r[name] : null }))
+}
+
 function titleOf(e: Entity): string | null {
   if ('title' in e && typeof e.title === 'string') return e.title
   if ('description' in e) return e.description
@@ -179,16 +182,32 @@ function attribution(d: MockDb, bookId: string, from: Side, to: Side) {
   return latest
 }
 
-function entriesOf(
-  key: ContentKey,
-  from: Side,
-  to: Side,
-  viewer: string,
-): Omit<CompareEntryView, 'change_set_id' | 'actor'>[] {
+/** A difference before attribution, with the section it goes in (the wire entry has no date except for a day). */
+interface Raw {
+  key: ContentKey
+  /** The mock's own id (a day's is `book_id:date`). */
+  id: string
+  section: string
+  /** For sorting within the section. */
+  sort: string
+  older: Entity | null
+  newer: Entity | null
+  entry: Omit<CompareEntry, 'change_set_id' | 'actor'>
+}
+
+function sectionOf(key: ContentKey, thing: Entity): string {
+  if (key === 'bookings') return 'bookings'
+  if (key === 'expenses') return 'ledger'
+  if (key === 'pages') return 'pages'
+  return (thing as Item | Leg | DayRecord).date
+}
+
+function rawEntries(key: ContentKey, from: Side, to: Side, now: SnapshotContent, viewer: string): Raw[] {
   const older = new Map((from.content[key] as Entity[]).filter((e) => visible(e, key, viewer)).map((e) => [e.id, e]))
   const newer = new Map((to.content[key] as Entity[]).filter((e) => visible(e, key, viewer)).map((e) => [e.id, e]))
+  const current = new Map((now[key] as Entity[]).map((e) => [e.id, e]))
   const ids = [...new Set([...older.keys(), ...newer.keys()])]
-  return ids.flatMap((id) => {
+  return ids.flatMap((id): Raw[] => {
     // A day is always there: a missing record is a day with empty fields.
     const blank = () => {
       const day = (older.get(id) ?? newer.get(id)) as DayRecord
@@ -196,31 +215,24 @@ function entriesOf(
     }
     const b = older.get(id) ?? (key === 'days' ? blank() : null)
     const a = newer.get(id) ?? (key === 'days' ? blank() : null)
-    const fields = b && a ? fieldsBetween(b, a) : []
+    const fields = b && a ? fieldsBetween(b, a) : b ? allFields(b, 'before') : a ? allFields(a, 'after') : []
     if (b && a && fields.length === 0) return []
-    const kind = !b ? 'add' : !a ? 'remove' : fields.every((f) => MOVE_FIELDS.has(f.name)) ? 'move' : 'modify'
+    const kind = !b ? 'add' : !a ? 'remove' : 'modify'
     const thing = (a ?? b) as Entity
-    const date = key === 'items' || key === 'legs' || key === 'days' ? (thing as Item | Leg | DayRecord).date : null
-    return [
-      {
-        id: key === 'days' ? `day:${date}` : `${ENTITY[key]}:${id}`,
-        entity: ENTITY[key],
-        entity_id: key === 'days' ? null : id,
-        date,
-        kind,
-        title: titleOf(thing),
-        fields,
-        now_version: to.at === null && a ? a.version : null,
-      } as const,
-    ]
+    const day = key === 'days' ? (thing as DayRecord).date : null
+    const entry = {
+      entity: ENTITY[key],
+      entity_id: day ? null : id,
+      ...(day ? { date: day } : {}),
+      kind,
+      title: day ? null : titleOf(thing),
+      fields: fields as CompareEntry['fields'],
+      count: 1,
+      version: current.get(id)?.version ?? 0,
+    } as const
+    const sort = key === 'items' ? (thing as Item).sort : (titleOf(thing) ?? '')
+    return [{ key, id, section: sectionOf(key, thing), sort, older: b, newer: a, entry }]
   })
-}
-
-function sectionKey(e: Pick<CompareEntryView, 'entity' | 'date'>): string {
-  if (e.entity === 'booking') return 'bookings'
-  if (e.entity === 'expense') return 'ledger'
-  if (e.entity === 'page') return 'pages'
-  return e.date ?? 'bookings'
 }
 
 const SECTION_ORDER = ['bookings', 'ledger', 'pages']
@@ -230,7 +242,16 @@ function sectionRank(key: string): string {
   return i < 0 ? `0${key}` : `1${i}`
 }
 
-function balanceEffects(d: MockDb, bookId: string, from: Side, to: Side, viewer: string) {
+const ENTITY_ORDER: CompareEntity[] = ['day', 'item', 'leg', 'booking', 'expense', 'page']
+
+function sortRaw(a: Raw, b: Raw): number {
+  if (a.entry.entity !== b.entry.entity)
+    return ENTITY_ORDER.indexOf(a.entry.entity) - ENTITY_ORDER.indexOf(b.entry.entity)
+  return a.sort.localeCompare(b.sort)
+}
+
+/** One expense's own effect on each person's net, settle currency: its newer side minus its older side. */
+function balanceEffects(d: MockDb, bookId: string, raw: Raw, viewer: string) {
   const book = d.books.find((b) => b.id === bookId)
   if (!book) return []
   const members: Member[] = d.members.filter((m) => m.book_id === bookId)
@@ -238,12 +259,14 @@ function balanceEffects(d: MockDb, bookId: string, from: Side, to: Side, viewer:
     members,
     settle: book.settle_currency,
     rates: rateMap(d.rates.filter((r) => r.book_id === bookId)),
-    transfers: d.transfers.filter((t) => t.book_id === bookId),
+    transfers: [],
   }
-  const shared = (c: SnapshotContent) =>
-    c.expenses.filter((e) => e.split.mode !== 'personal' && visible(e, 'expenses', viewer))
-  const before = memberBalances({ ...common, expenses: shared(from.content) })
-  const after = memberBalances({ ...common, expenses: shared(to.content) })
+  const shared = (e: Entity | null) => {
+    const x = e as Expense | null
+    return x && x.split.mode !== 'personal' && visible(x, 'expenses', viewer) ? [x] : []
+  }
+  const before = memberBalances({ ...common, expenses: shared(raw.older) })
+  const after = memberBalances({ ...common, expenses: shared(raw.newer) })
   return after
     .map((a) => ({
       member_id: a.member_id,
@@ -253,14 +276,24 @@ function balanceEffects(d: MockDb, bookId: string, from: Side, to: Side, viewer:
     .map((x) => ({ member_id: x.member_id, delta: { amount: x.delta, currency: book.settle_currency } }))
 }
 
-function sortEntries(a: CompareEntryView, b: CompareEntryView, from: Side, to: Side): number {
-  const order: CompareEntity[] = ['day', 'item', 'leg', 'booking', 'expense', 'page']
-  if (a.entity !== b.entity) return order.indexOf(a.entity) - order.indexOf(b.entity)
-  const sortOf = (e: CompareEntryView) => {
-    const all = [...to.content.items, ...from.content.items]
-    return all.find((i) => i.id === e.entity_id)?.sort ?? e.title ?? ''
-  }
-  return sortOf(a).localeCompare(sortOf(b))
+/** What the visible shared expenses of one side cost, settle currency (CompareSummary.budget, without estimates). */
+function budgetOf(d: MockDb, bookId: string, content: SnapshotContent, viewer: string) {
+  const book = d.books.find((b) => b.id === bookId)
+  const settle = book?.settle_currency ?? 'CNY'
+  const rates = rateMap(d.rates.filter((r) => r.book_id === bookId))
+  const amount = content.expenses
+    .filter((e) => e.split.mode !== 'personal' && visible(e, 'expenses', viewer))
+    .reduce((sum, e) => sum + (convertedTotal(e, settle, rates)?.amount ?? 0), 0)
+  return { estimate: null, actual: { amount, currency: settle } }
+}
+
+const CATEGORY: Record<ContentKey, keyof CompareResult['summary']['by_category']> = {
+  items: 'items',
+  days: 'items',
+  legs: 'legs',
+  bookings: 'bookings',
+  expenses: 'ledger',
+  pages: 'pages',
 }
 
 export interface CompareOptions {
@@ -277,57 +310,57 @@ export function compareStates(
   { viewer, viaAiOnly = false }: CompareOptions,
 ): Omit<CompareResult, 'from' | 'to'> {
   const who = attribution(d, bookId, from, to)
-  const all: CompareEntryView[] = CONTENT_KEYS.flatMap((key) =>
-    entriesOf(key, from, to, viewer).map((e) => {
-      const cs = who.get(`${key}:${e.entity_id ?? `${bookId}:${e.date}`}`)
-      return { ...e, change_set_id: cs?.id ?? null, actor: cs ? (clone(cs.actor) as Actor) : null }
-    }),
-  )
-  const count = (entity: CompareEntity) => all.filter((e) => e.entity === entity).length
-  const shown = viaAiOnly ? all.filter((e) => e.actor?.via === 'mcp') : all
-  const keys = [...new Set(shown.map(sectionKey))].sort((a, b) => sectionRank(a).localeCompare(sectionRank(b)))
-  const sections: CompareSectionView[] = keys.map((key) => {
-    const kind = SECTION_ORDER.includes(key) ? (key as CompareSectionView['kind']) : 'day'
-    return {
-      key,
-      kind,
-      entries: shown.filter((e) => sectionKey(e) === key).sort((a, b) => sortEntries(a, b, from, to)),
-      balance_effects: kind === 'ledger' ? balanceEffects(d, bookId, from, to, viewer) : null,
+  const now = captureState(d, bookId)
+  const all = CONTENT_KEYS.flatMap((key) => rawEntries(key, from, to, now, viewer)).map((raw) => {
+    const cs = who.get(`${raw.key}:${raw.id}`)
+    const entry: CompareEntry = {
+      ...raw.entry,
+      change_set_id: cs?.id ?? null,
+      actor: cs ? (clone(cs.actor) as Actor) : null,
+      ...(raw.key === 'expenses' ? { balance_effects: balanceEffects(d, bookId, raw, viewer) } : {}),
     }
+    return { raw, entry }
   })
-  const setIds = new Set(shown.map((e) => e.change_set_id).filter((x): x is string => Boolean(x)))
-  const change_sets: CompareChangeSet[] = d.changeSets
-    .filter((c) => setIds.has(c.id))
-    .sort((a, b) => b.created_at.localeCompare(a.created_at))
-    .map((c) => ({ id: c.id, actor: clone(c.actor), summary: c.summary, created_at: c.created_at }))
+  const shown = viaAiOnly ? all.filter((x) => x.entry.actor?.via === 'mcp') : all
+  const keys = [...new Set(shown.map((x) => x.raw.section))].sort((a, b) =>
+    sectionRank(a).localeCompare(sectionRank(b)),
+  )
+  const sections: CompareSection[] = keys.map((key) => ({
+    key,
+    label: key,
+    entries: shown
+      .filter((x) => x.raw.section === key)
+      .sort((a, b) => sortRaw(a.raw, b.raw))
+      .map((x) => x.entry),
+  }))
+  const byCategory = { items: 0, legs: 0, bookings: 0, ledger: 0, attachments: 0, pages: 0 }
+  for (const x of all) byCategory[CATEGORY[x.raw.key]]++
+  const kindCount = (k: CompareEntry['kind']) => all.filter((x) => x.entry.kind === k).length
   return {
     summary: {
       total: all.length,
-      via_ai: all.filter((e) => e.actor?.via === 'mcp').length,
-      by_category: {
-        items: count('item'),
-        legs: count('leg'),
-        days: count('day'),
-        bookings: count('booking'),
-        ledger: count('expense'),
-        pages: count('page'),
-      },
+      via_ai: all.filter((x) => x.entry.actor?.via === 'mcp').length,
+      by_category: byCategory,
+      by_kind: { add: kindCount('add'), remove: kindCount('remove'), modify: kindCount('modify') },
+      budget: { before: budgetOf(d, bookId, from.content, viewer), after: budgetOf(d, bookId, to.content, viewer) },
     },
     sections,
-    change_sets,
   }
 }
+
+/**
+ * A 定稿 copy (set-final) holds its source's content; changes are attributed
+ * from the source's time, not from when the copy was made. Snapshot id → that time.
+ */
+export const snapshotAsOf = new Map<string, string>()
+
+/** The time a snapshot's content stands for. */
+export const asOf = (s: { id: string; created_at: string }): string => snapshotAsOf.get(s.id) ?? s.created_at
 
 /** A snapshot of the book against now. */
 export function compareWithNow(d: MockDb, bookId: string, snapshotId: string, options: CompareOptions) {
   const snap = d.snapshots.find((s) => s.id === snapshotId)
   const content = d.snapshotContents.get(snapshotId)
   if (!snap || !content) return null
-  return compareStates(
-    d,
-    bookId,
-    { content, at: snap.created_at },
-    { content: captureState(d, bookId), at: null },
-    options,
-  )
+  return compareStates(d, bookId, { content, at: asOf(snap) }, { content: captureState(d, bookId), at: null }, options)
 }

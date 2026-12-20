@@ -308,8 +308,8 @@ function baselineOf(book: Book): Book['baseline'] {
     .map((c) => ({ change_set_id: c.id, actor: c.actor, summary: c.summary, op_count: c.op_count }))
   return {
     snapshot_id: final.id,
-    set_at: final.final_set_at ?? final.created_at,
-    set_by_member_id: final.final_set_by_member_id ?? final.created_by_member_id,
+    set_at: final.created_at,
+    set_by_member_id: final.created_by_member_id,
     changes_since: diff?.summary.total ?? 0,
     ai_changes_since: diff?.summary.via_ai ?? 0,
     highlights,

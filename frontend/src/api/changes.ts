@@ -1,7 +1,7 @@
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { getJson, request } from './client'
 import { keys } from './keys'
-import type { ConfirmResult } from './history.types'
+import type { SkippedOp } from './history.types'
 import type { ChangeSet, ListResponse, RevertResult, TrashEntry } from './types'
 
 const enc = encodeURIComponent
@@ -126,16 +126,28 @@ export function useRestoreFromTrash(bookId: string) {
 }
 
 /**
+ * POST …/confirm's answer: the same group with its new status. `skipped` is
+ * there only when some operations could not take effect (`changed_since`:
+ * someone changed that content after the AI read it; `settled`: a restore
+ * that touches a settled ledger). The group then holds only the applied
+ * operations, so `op_count` is how many took effect; when none did, it is
+ * `discarded` and keeps every proposed operation.
+ */
+export type ConfirmedChangeSet = ChangeSet & { skipped?: SkippedOp[] }
+
+/** How many operations of a confirmed group took effect. */
+export const appliedCount = (cs: ConfirmedChangeSet): number => (cs.status === 'discarded' ? 0 : cs.op_count)
+
+/**
  * POST …/confirm (milestone 3): the held group takes effect operation by
- * operation, each with a version check. The answer says which ones were
- * skipped because someone changed that content meanwhile. Only the person
- * whose AI made the group, on the web; anyone else gets 403 `forbidden`.
+ * operation, each with a version check. Only the person whose AI made the
+ * group, on the web; anyone else gets 403 `forbidden`.
  */
 export function useConfirmHeld(bookId: string) {
   const qc = useQueryClient()
   return useMutation({
     mutationFn: async (changeSetId: string) => {
-      const res = await request<ConfirmResult>(`${changesPath(bookId)}/${enc(changeSetId)}/confirm`, {
+      const res = await request<ConfirmedChangeSet>(`${changesPath(bookId)}/${enc(changeSetId)}/confirm`, {
         method: 'POST',
         body: {},
       })

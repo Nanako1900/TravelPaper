@@ -1,32 +1,37 @@
-import type { RestoreDone } from '@/api/history'
+import type { RestoreSkipped } from '@/api/history.types'
 import { copy } from '@/copy'
 import { opTitle } from '@/features/changes/describe'
-import { skippedLine } from './compareView'
+import { entryKey, skippedLine } from './compareView'
+import type { RestoreOutcome } from './useHistoryActions'
 
 const t = copy.history.outcome
 
-/** What the last restore did, and what it skipped and why (product design §10.5). */
-export function RestoreOutcomeNote({
-  outcome,
-  preSnapshotName,
-}: {
-  outcome: RestoreDone
+interface Props {
+  outcome: RestoreOutcome
+  /** Titles of the differences on screen now, by `entryKey`. */
+  onScreen: ReadonlyMap<string, string>
+  /** The snapshot a whole-version restore saved first, worded; null when there is none. */
   preSnapshotName: string | null
-}) {
-  const restored = outcome.results.filter((r) => r.outcome === 'restored').length
-  const skipped = outcome.results.length - restored
-  const untitled = (entity: string) => opTitle({ entity, title: null })
+}
+
+/** What the last restore did, and what it skipped and why (product design §10.5). */
+export function RestoreOutcomeNote({ outcome, onScreen, preSnapshotName }: Props) {
+  const skipped = outcome.skipped
+  const titleOf = (s: RestoreSkipped) => {
+    const key = entryKey(s)
+    return outcome.titles.get(key) ?? onScreen.get(key) ?? opTitle({ entity: s.entity, title: null, date: s.date })
+  }
   return (
     <div
       role="status"
       className="flex flex-col gap-1 rounded-control bg-attention-faint px-3 py-2.5 text-secondary text-attention"
     >
       <p className="m-0">
-        {t.restored(restored)}
-        {skipped > 0 && (
+        {t.restored(outcome.restored)}
+        {skipped.length > 0 && (
           <>
-            {t.skipped(skipped)}
-            {skippedLine(outcome.results, untitled)}
+            {t.skipped(skipped.length)}
+            {skippedLine(skipped, titleOf)}
           </>
         )}
       </p>

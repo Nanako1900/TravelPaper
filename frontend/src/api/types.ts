@@ -411,6 +411,8 @@ export type ChangeEntity =
   | 'attachment'
   /** Milestone 5: a 手记 entry (data-model.md ChangeSet.ops). */
   | 'journal'
+  /** 存一版 / 设为定稿 are change sets too (openapi ChangeOp.entity). */
+  | 'snapshot'
 
 export interface ChangeOp {
   id: Id

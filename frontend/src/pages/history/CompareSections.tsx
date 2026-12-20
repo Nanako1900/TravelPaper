@@ -1,4 +1,4 @@
-import type { CompareEntryView, CompareSectionView } from '@/api/history.types'
+import type { CompareEntry, CompareSection } from '@/api/history.types'
 import type { DaySummary } from '@/api/types'
 import { DiffList, DiffRow } from '@/components/ui'
 import { copy } from '@/copy'
@@ -6,26 +6,40 @@ import { actorLabel, entityWord, opTitle, type People } from '@/features/changes
 import { cn } from '@/lib/cn'
 import { formatMoney } from '@/lib/money'
 import { formatDayLabel } from '@/lib/time'
-import { entryFields, reordered } from './compareView'
+import { displayKind, entryFields, entryKey, namedSection, reordered } from './compareView'
 
 const t = copy.history.compare
 
 interface Props {
-  sections: CompareSectionView[]
+  sections: CompareSection[]
   people: People
   days: DaySummary[]
   /** Restore one difference; undefined when restoring is not possible here. */
-  onRestore?: (entry: CompareEntryView) => void
+  onRestore?: (entry: CompareEntry) => void
   busy: boolean
 }
 
-function sectionTitle(s: CompareSectionView, days: DaySummary[]): string {
-  if (s.kind !== 'day') return t.sections[s.kind]
+/** The server's `label` is not shown: a day's date and title, or 预订 / 账本 / 页面. */
+function sectionTitle(s: CompareSection, days: DaySummary[]): string {
+  const named = namedSection(s)
+  if (named) return t.sections[named]
   return t.sections.day(formatDayLabel(s.key), days.find((d) => d.date === s.key)?.title ?? null)
 }
 
-function BalanceEffects({ section, people }: { section: CompareSectionView; people: People }) {
-  const effects = section.balance_effects ?? []
+/** Each person's net change over the ledger's differences, summed from every entry's `balance_effects`. */
+function sumEffects(entries: CompareEntry[]) {
+  const sums = new Map<string, { amount: number; currency: string }>()
+  for (const e of entries) {
+    for (const b of e.balance_effects ?? []) {
+      const cur = sums.get(b.member_id)
+      sums.set(b.member_id, { amount: (cur?.amount ?? 0) + b.delta.amount, currency: b.delta.currency })
+    }
+  }
+  return [...sums.entries()].map(([member_id, delta]) => ({ member_id, delta })).filter((x) => x.delta.amount !== 0)
+}
+
+function BalanceEffects({ section, people }: { section: CompareSection; people: People }) {
+  const effects = sumEffects(section.entries)
   if (effects.length === 0) return null
   const name = (id: string) =>
     id === people.me
@@ -54,11 +68,11 @@ function Entry({
   people,
   onRestore,
   busy,
-}: { entry: CompareEntryView } & Pick<Props, 'people' | 'onRestore' | 'busy'>) {
-  const title = opTitle(entry)
+}: { entry: CompareEntry } & Pick<Props, 'people' | 'onRestore' | 'busy'>) {
+  const title = opTitle({ entity: entry.entity, title: entry.title, date: entry.date ?? null })
   return (
     <DiffRow
-      kind={entry.kind}
+      kind={displayKind(entry)}
       title={title}
       context={entry.title ? entityWord(entry.entity) : undefined}
       fields={entryFields(entry, people)}
@@ -78,10 +92,10 @@ export function CompareSections({ sections, people, days, onRestore, busy }: Pro
       {sections.map((s) => (
         <section key={s.key} aria-label={sectionTitle(s, days)} className="flex flex-col gap-1">
           <h3 className="m-0 text-[15px] font-bold">{sectionTitle(s, days)}</h3>
-          {s.kind === 'ledger' && <BalanceEffects section={s} people={people} />}
+          {s.key === 'ledger' && <BalanceEffects section={s} people={people} />}
           <DiffList>
             {s.entries.map((e) => (
-              <Entry key={e.id} entry={e} people={people} onRestore={onRestore} busy={busy} />
+              <Entry key={entryKey(e)} entry={e} people={people} onRestore={onRestore} busy={busy} />
             ))}
           </DiffList>
         </section>
