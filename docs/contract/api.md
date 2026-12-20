@@ -192,7 +192,7 @@ MCP 服务在 `/mcp`，授权相关的端点在 `/oauth` 和 `/.well-known` 下�
 
 ### 共享图册（里程碑 8）
 
-仅限已认领名字的同行人的网页会话。非同行人统一返回 404，分享链接和 Bearer 无权读取。非 GET 请求仍须带 X-TP-CSRF。只有设为配图使用改动组和可选的 Idempotency-Key。便携导出（`format=archive`）不含图册。原件和 ZIP 均为 private, no-store。两档预览均为 private, max-age=31536000, immutable，带 ETag，匹配 If-None-Match 时仍先鉴权再返回 304。
+仅限已认领名字的同行人的网页会话。非同行人统一返回 404，分享链接和 Bearer 无权读取。非 GET 请求仍须带 X-TP-CSRF。只有设为配图使用改动组和可选的 Idempotency-Key。便携导出（`format=archive`）不含图册。原件和 ZIP 均为 private, no-store。两档预览均为 private, max-age=31536000, immutable，带 ETag，匹配 If-None-Match 时仍先鉴权再返回 304。两档预览的 200 和 304 都带 `Vary: Cookie, Authorization`，按会话和认证头隔离浏览器缓存。
 
 | 方法 | 路径 | 作用 |
 |---|---|---|

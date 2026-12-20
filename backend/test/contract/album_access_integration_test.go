@@ -53,6 +53,31 @@ func TestB8EveryRouteHidesOtherBooksAndRejectsBearer(t *testing.T) {
 	}
 }
 
+func TestB8PreviewCacheSeparatesSessionsAndRechecksConditionalAccess(t *testing.T) {
+	s := b8Book(t)
+	path := s.upload(t, b4CameraJPEG(t), "雾川.jpg", nil)
+	s.process(t)
+	peer, member := itineraryPeer(t, s.site, s.who, s.book)
+	b := &b8Site{s.site, peer, s.book, member}
+	tags := make(map[string]string)
+	for _, op := range []string{"getAlbumPreview", "getAlbumThumb"} {
+		h := b.get(t, op, path, 200).Header()
+		tag := h.Get("ETag")
+		check := b.get(t, op, path, 304, "If-None-Match", tag).Header()
+		if tag == "" || check.Get("ETag") != tag || h.Get("Vary") != "Cookie, Authorization" || check.Get("Vary") != h.Get("Vary") {
+			t.Fatal("cached JPEG and validation must use the same session boundary")
+		}
+		tags[op] = tag
+	}
+	s.call(t, peer, "leaveBook", s.book, "", 200, "If-Match", `"1"`)
+	for op, tag := range tags {
+		w := b.get(t, op, path, 404, "If-None-Match", tag)
+		if w.Header().Get("ETag") != "" || w.Header().Get("Cache-Control") != "no-store" {
+			t.Fatal("a stale validator must not reveal the preview to a former member")
+		}
+	}
+}
+
 func TestB8OwnerOnlyTransfersAndLifecycle(t *testing.T) {
 	s := b8Book(t)
 	peer, member := itineraryPeer(t, s.site, s.who, s.book)

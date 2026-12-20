@@ -116,6 +116,9 @@ func (g gallery) file(w http.ResponseWriter, r *http.Request) {
 func previewHeaders(h http.Header, etag string) {
 	albumHeaders(h, "", "image/jpeg")
 	h.Set("Cache-Control", "private, max-age=31536000, immutable")
+	// Keep a fresh private response from being reused after a browser
+	// changes accounts or sends a Bearer token for the same URL.
+	h.Set("Vary", "Cookie, Authorization")
 	h.Set("ETag", etag)
 }
 

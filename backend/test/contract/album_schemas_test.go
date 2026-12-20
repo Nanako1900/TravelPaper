@@ -138,6 +138,10 @@ func TestAlbumRevisedContract(t *testing.T) {
 		rs := obj(t, operation(t, d, "/album/photos/{id}/"+part, "get")["responses"])
 		for _, status := range []string{"200", "304"} {
 			h := obj(t, obj(t, rs[status])["headers"])
+			vary, _ := d.resolve(t, obj(t, h["Vary"]), "")
+			if vary["required"] != true || vary["example"] != "Cookie, Authorization" {
+				t.Errorf("%s %s must vary by credentials", part, status)
+			}
 			if obj(t, h["ETag"])["required"] != true || obj(t, obj(t, h["Cache-Control"])["schema"])["const"] != "private, max-age=31536000, immutable" {
 				t.Errorf("%s %s must be privately cacheable", part, status)
 			}
