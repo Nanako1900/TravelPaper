@@ -65,6 +65,7 @@ func (f *Fixture) Run(ctx context.Context, scope state.Scope, fn func(*state.Ima
 	}
 	img.Groups = core.Clone(f.Image.Groups)
 	img.Trash = maps.Clone(f.Image.Trash)
+	img.Avatars = core.Clone(f.Image.Avatars)
 	img.Reversed = maps.Clone(f.Image.Reversed)
 	var key [2][32]byte
 	if scope.Replay != nil {

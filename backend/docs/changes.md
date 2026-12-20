@@ -1,6 +1,6 @@
 # 改动组的写入与撤回
 
-依据 [API 契约](../../docs/contract/api.md)、[数据模型](../../docs/contract/data-model.md) 和 [PM 的裁定](https://github.com/Nanako1900/TravelPaper/issues/10#issuecomment-7868195024)。下面是各模块共同遵守的实现约定。B1 先交引擎与改名，再接登录、旅书和行程。B1 不运行 AI 服务。
+依据 [API 契约](../../docs/contract/api.md)、[数据模型](../../docs/contract/data-model.md) 和 [PM 的裁定](https://github.com/Nanako1900/TravelPaper/issues/10#issuecomment-7868195024)。下面是各模块共同遵守的实现约定。B1 不运行 AI 服务。
 
 ## 1. 接入一种写操作
 
@@ -18,7 +18,7 @@ type Command struct {
 1. 在领域包中写一个接收 `*changes.Editor` 和 `changes.Command` 的处理函数。用 `Register` 将名字、权限策略、函数绑定。重名或没有处理函数时在启动期失败。一个名字只绑定一种操作。按实体注册对外投影，正常响应和版本冲突共用投影。
 2. 例如 `patchMember` 的目标是路径上的同行人。先查本书当前记录，带原版本，检查名字长度、非空、重名，再构造编辑。`createItem` 同时建立关联预订时，每条记录各写一个操作，归到同一组。修改不得让客户端重写所属书、作者、版本或账户绑定。
 3. 业务函数只能从编辑器取副本、提交新增、更新、删除、移动意图。编辑器保存第一份镜像，生成新版本、时间及作者，再让当前事务内的后续操作看到新结果。返回错误会放弃本次全部意图。数据库错误在产生处用 `diagnostic.At` 补固定模块和步骤名。不要把参数或正文放入步骤名。
-4. 网页、MCP、导入和示例脚本调用同一引擎。业务表的 DML 只在 `internal/changes/internal/storage`。Go 的内层 `internal` 限制导入范围，业务处理函数拿不到 pgx 事务、连接池或可提交的存储接口。仓库边界测试核查依赖和写 SQL。`internal/store` 管连接池和迁移，身份基础设施只写账号、会话与登录状态。系统清理仅能清理过期数据。使用一个 `DATABASE_URL`，应用内的包边界无法阻止有数据库管理权限的人直接改库。
+4. 网页、MCP、导入和示例脚本调用同一引擎。业务表的 DML 只在 `internal/changes/internal/storage`。Go 的内层 `internal` 限制导入范围，业务处理函数拿不到 pgx 事务、连接池或可提交的存储接口。仓库边界测试核查依赖和写 SQL。`internal/store` 管连接池和迁移，身份基础设施只写账号、会话、登录状态和会话操作的重试凭据摘要。系统清理仅能清理过期数据。使用一个 `DATABASE_URL`，应用内的包边界无法阻止有数据库管理权限的人直接改库。
 
 ## 2. 一次请求如何落库
 
@@ -29,20 +29,29 @@ type Command struct {
 - 先写实体与组，再按序追加操作、撤回关系与回收记录，在同一事务写入成功响应对应的幂等记录，最后提交。任一步失败都回滚。正常写入提交后立即对所有有权查看的人可见。
 - POST 的 `Idempotency-Key` 可选。将账号、入口、连接组成作用域，分别保存其摘要、键摘要、请求摘要。请求摘要覆盖操作、目标、书、版本、组标识及规范化输入。按作用域和键排队。24 小时内重试先重新核验权限，再返回原状态、正文和组标识。同键不同请求为 422 `idempotency_key_reused`。过期可复用，失败不占键。会话动作没有业务操作，也不保存可重放的 cookie。
 
+### 身份和邀请的事务边界
+
+开书先保留首位同行人的标识，显式填写的名字优先占用。接受邀请只从链接摘要解析旅书，在锁内重查邀请、绑定和可认领状态。重复接受返回当前身份，不另建组。认领和解除认领在公开动态中用 `claimed` 布尔值表示账号绑定变化，不写入账号标识。头像等公开字段照常记录。重试直接核对幂等记录中的同行人，包含不产生改动组的操作。退出后以新身份加入，旧身份的幂等响应不可取回。
+
+删除和移除按已认领的有效账号计票。移除时目标不参与投票。成员离开时撤销该成员发起的待同意请求。批准移除已认领成员时同组关闭有效邀请。历史回放检查授权、当前归档状态和实体规则，无法通过撤回来替代审批或恢复邀请。
+
+登录只向 Nanako 请求 `profile`。回跳路径可能含邀请，`tp_login_states` 中的路径和 PKCE 校验值使用标准库 AES-GCM 加密，密钥由站点的 `SESSION_SECRET` 和本次登录及浏览器摘要派生。状态十分钟失效，回调以单条删除语句领取，先消费再换码。会话只存摘要。书内名字保持独立，活动成员头像取读取时的账号资料。
+
 ## 3. 持久化布局
 
-[0001](../migrations/0001_infrastructure.up.sql) 已提供幂等表。B1 的列与约束以下表及同一分支的迁移为准。时间为 UTC，业务日期用旅书当地日期。新标识为 UUID v7。JSONB 内的金额使用整数，读取时保留 JSON 数字精度。
+[0001](../migrations/0001_infrastructure.up.sql) 提供幂等表，[0002](../migrations/0002_core.up.sql) 定义核心数据，[0003](../migrations/0003_session_replay.up.sql) 处理会话重试，[0004](../migrations/0004_replay_member.up.sql) 保存业务重试的原成员。旧记录读取时沿用原组作者，无组且缺失原成员时拒绝重试。时间为 UTC，业务日期用旅书当地日期。新标识为 UUID v7。JSONB 内的金额使用整数，读取时保留 JSON 数字精度。
 
 | 表 | 列、键与约束 |
 | --- | --- |
 | `tp_entities` | 按 `kind text` 分区。主键 `book_id uuid, kind text, entity_key text`。`version bigint` 从 1 递增，`data jsonb` 只存对象，`created_at, updated_at timestamptz`，`updated_by_member_id uuid`，可空 `private_to uuid` 表示仅此账号可见，可空 `deleted_at timestamptz` 表示墓碑。 |
 | `tp_books, tp_members, tp_days, tp_items, tp_legs, tp_bookings, tp_invites` | 以上表的分区。书键等于书标识，日期键为当地日期，其他一般用 UUID 文本。同行人通过 `_user_id` 绑定账号，按书限定有效绑定、姓名和加入次序。路段按书、日期和端点对唯一。邀请只保存随机版本与不可反查的查找摘要。带下划线的内部字段禁止出现在 API、字段变化或冲突投影。 |
 | `tp_users, tp_sessions, tp_login_states` | 账号用 `id uuid`，`provider, subject, display_name, avatar_url text`，提供方和 subject 唯一。会话用 `token_hash bytea`、`user_id uuid`。登录状态用 `state_hash, browser_hash bytea` 和 `verifier, return_to text`。三表均有 `created_at timestamptz`，账号另有 `updated_at timestamptz`，会话和登录状态有 `expires_at timestamptz`。不存 Nanako 令牌。 |
+| `tp_session_replays` | `scope_hash, key_hash` 联合主键，与 `request_hash, token_hash` 都是 32 字节的 `bytea`。`expires_at timestamptz` 限定 24 小时。开发登录的重试校验原会话是否仍有效，退出重试校验原会话摘要和防跨站请求头。 |
 | `tp_change_sets` | `id, book_id, user_id, member_id uuid`，`via text` 取 web 或 mcp，可空 `ai_connection_id uuid, client_name text, summary text`，`status text`，`created_at, updated_at timestamptz`。可空的 `pending jsonb` 只在 held 或 discarded 时保留提议。按书、创建时间和标识倒序读。 |
 | `tp_operations` | `id, change_set_id uuid`，`seq integer` 组内唯一，`kind, entity_key, action text`。`before_data, after_data jsonb` 包含完整行镜像及位置，`before_version, after_version bigint`，`fields jsonb` 为对外字段变化。新建前镜像为空、版本为 0。记录只追加。 |
 | `tp_reversals` | `original_op_id uuid` 主键，`inverse_op_id uuid` 唯一，二者引用原操作和成功生效的逆操作。跳过时不插入。 |
 | `tp_trash` | `id, book_id uuid`，`kind, entity_key text`，`deleted_version bigint`，`deleted_by_member_id uuid`，`deleted_at, expires_at timestamptz`。每次删除有独立标识，恢复或清理后移去对应记录。 |
-| `tp_idempotency_keys` | 主键 `actor_scope, key_hash bytea`，`request_hash bytea`，`response_status smallint`，`response_body bytea` 和 `change_set_id uuid` 可空，`created_at, expires_at timestamptz`。三个摘要都是 32 字节。 |
+| `tp_idempotency_keys` | 主键 `actor_scope, key_hash bytea`，`request_hash bytea`，`response_status smallint`，`response_body bytea` 、`change_set_id uuid` 和 `member_id uuid` 可空，`created_at, expires_at timestamptz`。三个摘要都是 32 字节。 |
 
 ## 4. 组状态、动态与待确认
 

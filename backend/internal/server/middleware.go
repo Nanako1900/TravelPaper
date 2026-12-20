@@ -25,6 +25,16 @@ const (
 
 type loggerKey struct{}
 
+type cookieKey struct{}
+
+// SetCookie lets the authentication adapter renew a cookie even when the
+// following command returns a domain error. Never expose the response writer.
+func SetCookie(r *http.Request, c *http.Cookie) {
+	if header, ok := r.Context().Value(cookieKey{}).(http.Header); ok {
+		header.Add("Set-Cookie", c.String())
+	}
+}
+
 // Logger returns the request-scoped logger for a registered endpoint.
 func Logger(r *http.Request) *slog.Logger {
 	logger, ok := r.Context().Value(loggerKey{}).(*slog.Logger)
@@ -102,6 +112,7 @@ func serve(logger *slog.Logger, mux *http.ServeMux) http.HandlerFunc {
 		pattern, limits := policy(mux, r)
 		log := logger.With("request_id", requestID, "route", pattern)
 		r = r.WithContext(context.WithValue(r.Context(), loggerKey{}, log))
+		r = r.WithContext(context.WithValue(r.Context(), cookieKey{}, w.Header()))
 		sw := &statusWriter{ResponseWriter: w, requestID: requestID}
 
 		defer func() {

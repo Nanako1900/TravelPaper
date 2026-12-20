@@ -13,7 +13,7 @@ info:
     时间按旅书所在地解释，时间戳使用 UTC。字符串长度按 Unicode 码点计，没有值时用 null。只读属性标记 readOnly，写入以请求模型为准。
     开书和无 member_id 加入使用相同的自动命名规则。取去掉两端空白的账号显示名前 20 个码点。与当前同行人或待认领名字重复时，追加从 ·2 起最小的可用数字后缀，必要时缩短前缀以保持 20 个码点以内。账号名不变，重名不会自动认领。
     PATCH 的两种媒体类型都按 JSON Merge Patch 处理。省略属性保留原值，null 只清空可空属性，数组整体替换，合并结果重新校验。
-    列表使用 cursor 和 limit。下一页用原筛选条件和返回的 next_cursor 请求，null 表示结束。
+    GET 查询参数校验失败时使用 x-routing-errors 中的 400 invalid_request 结构。列表使用 cursor 和 limit。下一页用原筛选条件和返回的 next_cursor 请求，null 表示结束。
 
     每次业务写入都经过改动组。网页单次保存默认开新组，传 X-Change-Set 可追加到本人在本书同一入口已生效且未撤回的组。
     越权追加返回 403，状态不允许追加返回 422 change_set_not_appendable。普通 AI 写入立即可见。只有待确认操作返回 202 和 HeldResult，确认前不改变业务实体。
@@ -74,7 +74,7 @@ paths:
       tags: [登录与我]
       operationId: login
       summary: 前往 Nanako 登录
-      description: '浏览器通过顶层导航发起登录。仅接受同源站内返回路径，校验失败时拒绝跳转。'
+      description: '浏览器通过顶层导航发起登录。仅接受同源站内返回路径，校验失败时拒绝跳转。非法 return_to 返回 400。发起授权时设置只在回调路径发送、十分钟有效的浏览器校验 cookie。'
       security: []
       parameters:
         - name: return_to
@@ -98,6 +98,11 @@ paths:
               required: true
               schema: {$ref: '#/components/schemas/HttpUrl'}
               example: 'https://accounts.example.org/authorize'
+            Set-Cookie:
+              description: 设置仅发送给登录回调路径的临时浏览器校验 cookie，有效期 600 秒。
+              required: true
+              schema: {type: string, minLength: 1, maxLength: 4096}
+              example: tp_login=example; Path=/auth/callback; Max-Age=600; HttpOnly; Secure; SameSite=Lax
         '404': {$ref: '#/components/responses/NotFound'}
         '429': {$ref: '#/components/responses/RateLimited'}
         '500': {$ref: '#/components/responses/Internal'}
@@ -107,7 +112,7 @@ paths:
       tags: [登录与我]
       operationId: loginCallback
       summary: 处理授权码回调
-      description: '校验与浏览器绑定的单次 state 和授权码。用户拒绝授权时跳回登录页，其他身份校验失败返回 401。不回显授权方的错误详情。'
+      description: '校验与浏览器绑定的单次 state 和授权码。用户拒绝授权时跳回登录页，其他身份校验失败返回 401。不回显授权方的错误详情。登录页为未登录时的 /。成功和拒绝时都清除临时浏览器校验 cookie。'
       security: []
       parameters:
         - name: state
@@ -153,7 +158,11 @@ paths:
                 pattern: '^/([^/\\\s\x00-\x1f\x7f][^\\\s\x00-\x1f\x7f]*)?$'
                 description: '站内绝对路径。服务端解码后核验同源，拒绝协议相对地址、反斜杠和控制字符。'
               example: /
-            Set-Cookie: {$ref: '#/components/headers/SessionCookie'}
+            Set-Cookie:
+              required: true
+              description: 清除临时浏览器校验 cookie。成功登录时还会设置本地会话 cookie。
+              schema: {type: string, minLength: 1, maxLength: 4096}
+              example: tp_login=; Path=/auth/callback; Max-Age=0; HttpOnly; Secure; SameSite=Lax
         '401': {$ref: '#/components/responses/Unauthenticated'}
         '404': {$ref: '#/components/responses/NotFound'}
         '429': {$ref: '#/components/responses/RateLimited'}
@@ -238,7 +247,7 @@ paths:
       tags: [登录与我]
       operationId: listAttention
       summary: 列出跨旅书的个人提醒
-      description: '只展示本人在当前参与旅书中的提醒。近期日期在前，无日期的排在最后，同日按目标标识排序。'
+      description: '只展示本人在当前参与旅书中的提醒。近期日期在前，无日期的排在最后，同日按目标标识排序。页大小无效或游标不属于可见列表时返回 400。'
       security: [Session: []]
       parameters: [$ref: '#/components/parameters/Cursor', $ref: '#/components/parameters/Limit']
       responses:
@@ -259,7 +268,7 @@ paths:
       tags: [旅书]
       operationId: listBooks
       summary: 列出我的旅书
-      description: '按更新时间倒序，同一时刻按标识倒序。只列本人加入且当前连接可以访问的旅书。删除后 7 天内仍显示，deleted_at 为删除时刻。'
+      description: '按更新时间倒序，同一时刻按标识倒序。只列本人加入且当前连接可以访问的旅书。删除后 7 天内仍显示，deleted_at 为删除时刻。页大小无效或游标不属于可见列表时返回 400。'
       security: [Session: [], Bearer: []]
       parameters: [$ref: '#/components/parameters/Cursor', $ref: '#/components/parameters/Limit']
       responses:
@@ -278,7 +287,7 @@ paths:
       tags: [旅书]
       operationId: createBook
       summary: 开一本旅书
-      description: '开书者没有额外权限。AI 连接须有开书许可，不能替本人邀请同行人。首次写入单独开组。'
+      description: '开书者没有额外权限。AI 连接须有开书许可，不能替本人邀请同行人。首次写入单独开组。AI 开书时不能同时添加同行人名字。账号显示名过长时先截到 20 字，自动加入时重名用 ·2、·3 依次区分。重试开书时仍需有原同行人身份，否则返回 404。'
       security: [{Session: [], Csrf: []}, Bearer: []]
       parameters: [$ref: '#/components/parameters/CsrfForSession', $ref: '#/components/parameters/IdempotencyKey']
       requestBody:
@@ -300,10 +309,11 @@ paths:
         '202': {$ref: '#/components/responses/Held'}
         '400': {$ref: '#/components/responses/InvalidRequest'}
         '401': {$ref: '#/components/responses/Unauthenticated'}
-        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '403': {$ref: '#/components/responses/WebOnly'}
         '413': {$ref: '#/components/responses/TooLarge'}
         '422':
-          description: '结束日期早于开始日期，或跨度超过 366 天。'
+          description: '结束日期早于开始日期、跨度超过 366 天、显式名字去掉两端空白后重复或幂等键用于不同的请求。'
           headers: {X-Request-ID: {$ref: '#/components/headers/RequestID'}}
           content:
             application/json:
@@ -337,7 +347,7 @@ paths:
       tags: [旅书]
       operationId: patchBook
       summary: 修改旅书
-      description: '缩短日期范围时，若会使现有日程项落在范围外则返回 422。'
+      description: '缩短日期范围时，若现有日程、住宿、路段或有内容的某一天将落在范围外则返回 422。'
       security: [{Session: [], Csrf: []}, Bearer: []]
       parameters:
         - {$ref: '#/components/parameters/CsrfForSession'}
@@ -459,7 +469,7 @@ paths:
       tags: [旅书]
       operationId: requestBookDeletion
       summary: 发起整本删除
-      description: '发起申请并提高旅书版本。仅一位有效同行人时直接删除，否则需要另一人同意。'
+      description: '发起申请并提高旅书版本。只有一个已认领的有效账号时直接删除，否则需要另一位已认领的有效同行人同意。'
       security: [{Session: [], Csrf: []}]
       parameters:
         - {$ref: '#/components/parameters/Csrf'}
@@ -474,7 +484,7 @@ paths:
             examples: {default: {$ref: '#/components/examples/EmptyAction'}}
       responses:
         '200':
-          description: '删除申请待另一位同行人同意。'
+          description: '提出申请后的旅书，或单人旅书删除后的最后版本。'
           headers:
             X-Request-ID: {$ref: '#/components/headers/RequestID'}
             X-Change-Set: {$ref: '#/components/headers/ChangeSetID'}
@@ -556,7 +566,7 @@ paths:
       tags: [同行人与邀请]
       operationId: listMembers
       summary: 列出同行人
-      description: '按加入次序排列，包括未认领的名字和已经退出或被移除的记录。'
+      description: '按加入次序排列，包括未认领的名字和已经退出或被移除的记录。页大小无效或游标不属于可见列表时返回 400。'
       security: [Session: [], Bearer: []]
       parameters: [$ref: '#/components/parameters/Cursor', $ref: '#/components/parameters/Limit']
       responses:
@@ -605,7 +615,7 @@ paths:
         '409': {$ref: '#/components/responses/BookArchived'}
         '413': {$ref: '#/components/responses/TooLarge'}
         '422':
-          description: '有效同行人含未认领的名字，合计不能超过 12 人。'
+          description: '有效同行人含未认领的名字，合计不能超过 12 人。名字不得与现有有效名字重复。幂等键不能用于不同的请求。'
           headers: {X-Request-ID: {$ref: '#/components/headers/RequestID'}}
           content:
             application/json:
@@ -746,7 +756,7 @@ paths:
       tags: [同行人与邀请]
       operationId: requestMemberRemoval
       summary: 发起移除另一位同行人的申请
-      description: '按目标 Member.version 发起并升版。目标不计入同意人数。只有两名同行人时不能移除对方。'
+      description: '按目标 Member.version 发起并升版。目标不计入同意人数。只有两名同行人时不能移除对方。发起人和同意人都要是已认领名字的有效同行人。'
       security: [{Session: [], Csrf: []}]
       parameters:
         - {$ref: '#/components/parameters/Csrf'}
@@ -783,7 +793,7 @@ paths:
       tags: [同行人与邀请]
       operationId: cancelMemberRemoval
       summary: 撤销移除同行人的申请
-      description: '使用目标同行人的当前版本撤销待处理的申请，保留同行人。'
+      description: '仅发起人可以使用目标同行人的当前版本撤销待处理的申请。'
       security: [{Session: [], Csrf: []}]
       parameters:
         - {$ref: '#/components/parameters/Csrf'}
@@ -811,7 +821,7 @@ paths:
       tags: [同行人与邀请]
       operationId: approveMemberRemoval
       summary: 同意移除另一位同行人
-      description: '按申请后的目标 Member.version 校验。批准人必须是发起人和目标以外的有效同行人。'
+      description: '按申请后的目标 Member.version 校验。批准人必须是发起人和目标以外的有效同行人。移除已认领的成员时，在同一改动组中关闭仍启用的邀请链接，以免用旧链接重新加入。'
       security: [{Session: [], Csrf: []}]
       parameters:
         - {$ref: '#/components/parameters/Csrf'}
@@ -875,7 +885,7 @@ paths:
       tags: [同行人与邀请]
       operationId: setInvite
       summary: '开启、关闭或轮换邀请链接'
-      description: '邀请开关不修改旅书版本。重复开启保留原链接，rotate 为 true 时换新链接并使旧链接失效。'
+      description: '邀请开关不修改旅书版本。重复开启保留原链接，rotate 为 true 时换新链接并使旧链接失效。关闭后重新开启会换新链接。'
       security: [{Session: [], Csrf: []}]
       parameters: [$ref: '#/components/parameters/Csrf', $ref: '#/components/parameters/ChangeSet']
       requestBody:
@@ -2488,7 +2498,7 @@ components:
           schema: {$ref: '#/components/schemas/Booking'}
           examples: {default: {$ref: '#/components/examples/BookingChanged'}}
     InviteStateChanged:
-      description: '新的邀请状态。重新读取概览获取新版本。'
+      description: '新的邀请状态。设置邀请链接不改变旅书的版本。'
       headers:
         X-Request-ID: {$ref: '#/components/headers/RequestID'}
         X-Change-Set: {$ref: '#/components/headers/ChangeSetID'}

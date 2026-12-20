@@ -161,7 +161,7 @@ func sqlViolations(dir, s string) []string {
 		if dir == store && table == "tp_schema_migrations" {
 			continue
 		}
-		if dir == session && (table == "tp_users" || table == "tp_sessions" || table == "tp_login_states") {
+		if dir == session && (table == "tp_users" || table == "tp_sessions" || table == "tp_login_states" || table == "tp_session_replays") {
 			continue
 		}
 		problems = append(problems, "forbidden SQL target "+table)

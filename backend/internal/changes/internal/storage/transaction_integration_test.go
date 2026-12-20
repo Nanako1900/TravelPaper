@@ -85,7 +85,7 @@ func TestReplayMaintainsOriginalFingerprintAndExpiresAt24Hours(t *testing.T) {
 	f := newBook(t, repo)
 	f.Replay = fingerprint()
 	g := f.group()
-	memo := &state.Memo{Request: f.Replay.Request, Status: 201, Body: []byte(`{"title":"示例之旅"}`), GroupID: g.ID}
+	memo := &state.Memo{Request: f.Replay.Request, Status: 201, Body: []byte(`{"title":"示例之旅"}`), GroupID: g.ID, MemberID: g.MemberID}
 	testdb.Require(t, write(t, repo, f.Scope, &state.Delta{Groups: []*state.Group{g}, Memo: memo}))
 	for _, changed := range []*[32]byte{&f.Replay.Actor, &f.Replay.Key} {
 		changed[0]++
@@ -109,6 +109,20 @@ func TestReplayMaintainsOriginalFingerprintAndExpiresAt24Hours(t *testing.T) {
 	testdb.Require(t, write(t, repo, f.Scope, &state.Delta{Memo: again}))
 	if !reflect.DeepEqual(read(t, repo, f.Scope).Replay, again) {
 		t.Fatal("expired key could not be reused with a null body and no group")
+	}
+}
+
+func TestLegacyReplayResolvesMemberFromOriginalGroup(t *testing.T) {
+	repo := New(testdb.New(t))
+	f := newBook(t, repo)
+	f.Replay = fingerprint()
+	g := f.group()
+	// A pre-0004 response has no member column value.
+	m := &state.Memo{Request: f.Replay.Request, Status: 201, GroupID: g.ID}
+	testdb.Require(t, write(t, repo, f.Scope, &state.Delta{Groups: []*state.Group{g}, Memo: m}))
+	got := read(t, repo, f.Scope).Replay
+	if got == nil || got.MemberID != g.MemberID || got.MemberID == "" {
+		t.Fatal("missing original group author")
 	}
 }
 

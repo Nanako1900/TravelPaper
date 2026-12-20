@@ -30,10 +30,11 @@ type Fingerprint struct {
 
 // Memo is a previously completed command committed atomically with the group.
 type Memo struct {
-	Request [32]byte
-	Status  int
-	Body    []byte
-	GroupID string
+	MemberID string
+	Request  [32]byte
+	Status   int
+	Body     []byte
+	GroupID  string
 }
 
 // Group belongs to a single actor. Held proposals never change live records.
@@ -76,11 +77,13 @@ type Image struct {
 	Reversed map[string]string
 	Trash    map[string]Trash
 	Replay   *Memo
+	// Derived from account rows and excluded from history snapshots.
+	Avatars map[string]*string
 }
 
 // NewImage returns an initialized empty image for a new book.
 func NewImage() *Image {
-	return &Image{Records: make(map[core.Key]core.Record), Groups: make(map[string]*Group), Reversed: make(map[string]string), Trash: make(map[string]Trash)}
+	return &Image{Records: make(map[core.Key]core.Record), Groups: make(map[string]*Group), Reversed: make(map[string]string), Trash: make(map[string]Trash), Avatars: make(map[string]*string)}
 }
 
 // Delta lists only touched rows. Operations are inserted once. Group updates

@@ -1,9 +1,9 @@
 # TravelPaper 后端
 
-B1 第一步在 HTTP 探针、静态站点与迁移上接入[改动组引擎](docs/changes.md)。已挂载同行人改名、撤回、确认、丢弃。它们需要有效的本地会话和防跨站请求头。当前分支没有签发会话、建书或生成待确认组的入口。在隔离数据库用下面的集成测试验证这四个接口。[OpenAPI](../docs/contract/openapi.yaml) 还描述了后续接口。
+B1 已接入[改动组引擎](docs/changes.md)、网页登录、我的旅书、同行人、邀请、移除与删书审批、撤回、确认和丢弃。行程、动态和回收站的读接口在下一步接入。[OpenAPI](../docs/contract/openapi.yaml) 还描述了后续接口。
 
 ```sh
-go test -tags=integration -race -count=1 -v ./test/contract -run '^TestPostgres'
+go test -tags=integration -race -count=1 -v ./test/contract
 ```
 
 ## 从新克隆启动
@@ -34,9 +34,11 @@ curl -i http://127.0.0.1:8080/api/v1/readyz
 
 按 Ctrl+C 停止前台进程。编译后的服务收到 SIGTERM 或中断时最多等 10 秒让请求完成。在 `backend/` 执行 `docker compose down` 停止容器，保留本地数据库卷。保留对应的 `.env`，已有数据卷不会随新密码重新初始化。
 
-### 只用容器
+### 登录与容器
 
-在 `backend/` 生成 `.env` 后，也可以在没有启动宿主机服务时执行下面的命令。两个发布端口都只绑定宿主机的 `127.0.0.1`，容器内通过服务名 `db` 连接。
+默认开发方式只在容器中运行数据库，宿主机用 `make run` 启动服务。以 JSON 请求 `POST /auth/dev-login`，正文可用 `{"name":"阿树"}`。同一名字对应同一个开发账号。浏览器保留返回的 HttpOnly、Secure、SameSite=Lax 会话 cookie。用 `GET /api/v1/me` 读取 `csrf_token`，后续网页写请求带 `X-TP-CSRF`。会话使用后顺延 30 天，退出调用 `POST /auth/logout`。只能在受信任的本机上使用开发登录，避免把回环服务通过代理公开。
+
+容器内的后端监听所有网卡，会拒绝开发登录。使用下面的命令前，先在部署环境中配置 `AUTH_MODE=nanako`、站点根地址及两个客户端参数，并将 `PUBLIC_URL` 加 `/auth/callback` 的完整地址在 [Nanako](https://docs.nanako.org/nanako/oauth2/) 登记。生产环境使用 HTTPS，设置 `ENVIRONMENT=production`。不要把真实凭据写入仓库。两个发布端口都只绑定宿主机的 `127.0.0.1`，容器内通过服务名 `db` 连接。
 
 ```sh
 docker compose up -d --wait db
@@ -45,6 +47,8 @@ docker compose run --rm backend migrate up
 docker compose up -d backend
 docker compose logs -f backend
 ```
+
+前端使用 `VITE_MOCK=off` 时，将后端 `PUBLIC_URL` 设为浏览器访问的前端源，例如 `http://localhost:5173`，以便邀请链接和登录回跳能打开前端页面。若后端直接托管构建产物，则配置 `STATIC_DIR` 并使用该站点的实际源。
 
 ### 二进制与迁移
 
@@ -57,14 +61,17 @@ go build -o bin/travelpaper ./cmd/travelpaper
 
 迁移命令只需 `DATABASE_URL`。迁移文件按 `NNNN_name.up.sql`、`NNNN_name.down.sql` 成对连续编号，随二进制编译。新增迁移后重新构建。迁移在事务内串行执行，要求数据库历史与已嵌入的版本及名称相符。`make migrate` 应用所有待执行的版本，`make migrate-down` 回退最后一个版本，可能删除数据。不要用共享库试回退。成功时日志的 `versions` 按实际执行顺序列出迁移编号，空跑时为 `[]`。同一事务无法使用 `CREATE INDEX CONCURRENTLY`，不要在迁移文件中使用该语句。0001 只创建幂等表，运行器维护独立的版本表。
 
-0002 建账号、会话、登录状态、旅书和改动记录的表。过期数据在启动时和此后每小时清理一次。书删除后保留 7 天，其他回收站内容保留 30 天，期限届满即无法恢复。清理不改写存活旅书的操作历史。
+0002 建账号、会话、登录状态、旅书和改动记录的表。0003 新增登录和退出的幂等校验表，0004 让业务重试同时核对原成员标识。过期数据在启动时和此后每小时清理一次。书删除后保留 7 天，其他回收站内容保留 30 天，期限届满即无法恢复。清理不改写存活旅书的操作历史。
 
 ## 配置
 
 | 变量 | 含义和限制 |
 |---|---|
 | `ENVIRONMENT` | 必填，`development`、`test`、`production` 三选一。 |
-| `AUTH_MODE` | 必填，`oidc` 或 `dev`。B0 只校验模式。`dev` 禁用于生产且只能监听回环 IP。容器内部监听所有网卡，使用示例的 `oidc`。 |
+| `AUTH_MODE` | 必填，`nanako` 或 `dev`。`dev` 禁用于生产且只能监听回环 IP。 |
+| `PUBLIC_URL` | 对外站点根地址，不带末尾斜杠、路径或查询参数。用于回调和邀请链接。`nanako` 必填。`dev` 默认取本地监听地址。 |
+| `NANAKO_CLIENT_ID`、`NANAKO_CLIENT_SECRET` | `nanako` 必填，部署时注入。授权码流程只请求 `profile`，换取身份后不保存提供方令牌。 |
+| `NANAKO_BASE_URL` | 默认 `https://api.nanako.org`。测试只用本机假的 OAuth 2.0 服务。 |
 | `SESSION_SECRET` | 必填，去掉两端空白后的长度为 32–1024 字节。用随机值，勿提交。 |
 | `DATABASE_URL` | 必填，完整的 PostgreSQL URL，须有主机和库名。示例的明文连接仅用于本机开发。 |
 | `LISTEN_ADDR` | 默认为 `127.0.0.1:8080`，端口范围 1–65535。 |

@@ -55,6 +55,8 @@ func TestSQLExamples(t *testing.T) {
 		{"internal/store/migrate.go", `"INSERT INTO tp_schema_migrations VALUES ($1)"`, ""},
 		{"internal/store/migrate.go", `"insert into tp_change_sets values ($1)"`, "tp_change_sets"},
 		{"internal/session/login.go", `"UPDATE tp_users SET display_name=$1"`, ""},
+		{"internal/session/login.go", `"DELETE FROM tp_session_replays WHERE expires_at <= now()"`, ""},
+		{"internal/session/login.go", `"DELETE FROM tp_idempotency_keys WHERE expires_at <= now()"`, "tp_idempotency_keys"},
 		{"internal/session/login.go", `"SELECT * FROM tp_users JOIN tp_members USING (id)"`, "tp_members"},
 		{"internal/session/login.go", "`DELETE FROM tp_sessions; DELETE FROM ONLY public.\"tp_books\"`", "tp_books"},
 		{"internal/session/login.go", "`WITH x AS (DELETE /* expired */ FROM\n tp_trash RETURNING id) SELECT * FROM x`", "tp_trash"},
