@@ -5,6 +5,7 @@ import (
 	"io/fs"
 	"time"
 
+	"github.com/Nanako1900/TravelPaper/backend/internal/attachments"
 	"github.com/Nanako1900/TravelPaper/backend/internal/changes"
 	"github.com/Nanako1900/TravelPaper/backend/internal/core"
 	"github.com/Nanako1900/TravelPaper/backend/internal/diagnostic"
@@ -63,18 +64,20 @@ func summary(v *changes.View, date string, items []core.Record, drift int) core.
 			count++
 		}
 	}
-	return core.Data{
+	data := core.Data{
 		"date": date, "version": int(day.Version), "updated_by_member_id": by,
 		"city": day.Data["city"], "title": day.Data["title"], "photo_id": day.Data["photo_id"],
 		"stay_item_id": stayID, "stay_title": stayTitle, "drift": drift, "item_count": count,
 	}
+	attachments.Include(v, "day", date, data)
+	return data
 }
 
 func validFields(d core.Data) bool {
 	return len(d) > 0 && fields.Only(d, "title", "city", "photo_id")
 }
 
-func validate(v *changes.View, d core.Data) error {
+func validate(v *changes.View, date string, d core.Data) error {
 	if d["title"] != nil && !fields.Text(d["title"], 80) {
 		return core.Invalid("title")
 	}
@@ -86,9 +89,7 @@ func validate(v *changes.View, d core.Data) error {
 		if !core.ValidID(id) {
 			return core.Invalid("photo_id")
 		}
-		if !schedule.Photo(v, id) {
-			return &core.Error{Code: core.NotFound}
-		}
+		return attachments.CheckPrimary(v, "day", date, id, "")
 	}
 	return nil
 }
@@ -110,7 +111,7 @@ func patch(ed *changes.Editor, c changes.Command) (changes.Result, error) {
 	}
 	data := fields.Merge(core.Data{"title": nil, "city": nil, "photo_id": nil}, day.Data)
 	data = fields.Merge(data, c.Input)
-	if err := validate(ed.View, data); err != nil {
+	if err := validate(ed.View, c.Target, data); err != nil {
 		return changes.Result{}, err
 	}
 	var err error
@@ -127,7 +128,7 @@ func patch(ed *changes.Editor, c changes.Command) (changes.Result, error) {
 
 func guard(v *changes.View, _ *core.Record, r core.Record) error {
 	if r.DeletedAt != nil || r.PrivateTo != "" || !schedule.InBook(v, r.ID) ||
-		!validFields(r.Data) || validate(v, r.Data) != nil {
+		!validFields(r.Data) || validate(v, r.ID, r.Data) != nil {
 		return &core.Error{Code: core.NotFound}
 	}
 	return nil

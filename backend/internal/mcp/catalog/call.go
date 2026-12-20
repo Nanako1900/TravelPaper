@@ -8,34 +8,52 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/Nanako1900/TravelPaper/backend/internal/attachments"
 	"github.com/Nanako1900/TravelPaper/backend/internal/changes"
 	"github.com/Nanako1900/TravelPaper/backend/internal/core"
 	"github.com/santhosh-tekuri/jsonschema/v6"
 	"github.com/santhosh-tekuri/jsonschema/v6/kind"
 )
 
+// Result keeps JPEG previews separate from the structured tool response.
+type Result struct {
+	changes.Result
+	Pages [][]byte `json:"-"`
+}
+
 // Call accepts only the authenticated MCP principal. Authorization for each
 // book and each record remains inside the engine's read or write transaction.
-func Call(ctx context.Context, e *changes.Engine, actor core.Actor, name string, args core.Data) (changes.Result, error) {
+func Call(ctx context.Context, e *changes.Engine, files attachments.Transfer, actor core.Actor, name string, args core.Data) (Result, error) {
 	if actor.Via != core.MCP || actor.Connection == nil || !core.ValidID(actor.UserID) || !core.ValidID(actor.AIConnectionID) {
-		return changes.Result{}, &core.Error{Code: core.Unauthenticated}
+		return Result{}, &core.Error{Code: core.Unauthenticated}
 	}
 	if HumanOnly(name) {
-		return changes.Result{}, &core.Error{Code: core.HumanOnly}
+		return Result{}, &core.Error{Code: core.HumanOnly}
 	}
 	item, ok := registry[name]
 	if !ok {
-		return changes.Result{}, core.Invalid("tool")
+		return Result{}, core.Invalid("tool")
 	}
 	args, err := item.arguments(args)
 	if err != nil {
-		return changes.Result{}, err
-	}
-	if item.ReadOnly {
-		return read(ctx, e, actor, name, args)
+		return Result{}, err
 	}
 	req := changes.Request{Actor: actor, BookID: args.String("book_id")}
-	if name == "apply_changes" {
+	if IsUpload(name) || name == "get_attachment" {
+		return transfer(ctx, files, req, name, args)
+	}
+	res, err := item.run(ctx, e, req, args)
+	if name == "file_inbox_item" || name == "remove_photo" {
+		return fileResult(res, err)
+	}
+	return Result{Result: res}, err
+}
+
+func (item entry) run(ctx context.Context, e *changes.Engine, req changes.Request, args core.Data) (changes.Result, error) {
+	if item.ReadOnly {
+		return read(ctx, e, req.Actor, item.Name, args)
+	}
+	if item.Name == "apply_changes" {
 		return batch(ctx, e, req, args)
 	}
 	cmd := item.adapt(args)
@@ -43,7 +61,7 @@ func Call(ctx context.Context, e *changes.Engine, actor core.Actor, name string,
 	if err != nil {
 		return changes.Result{}, toolError(err)
 	}
-	if res.Status == 204 {
+	if res.Status == 204 && res.Body == nil {
 		res.Body = deletion(cmd)
 	}
 	return res, nil
@@ -237,15 +255,15 @@ func batch(ctx context.Context, e *changes.Engine, req changes.Request, args cor
 	// Held groups deliberately contain no projected or provisional results.
 	results, _ := core.Object(res.Body)["results"].([]any)
 	for i, cmd := range commands {
-		if i < len(results) && (cmd.Name == "deleteItem" || cmd.Name == "deleteExpense") {
+		if i < len(results) && results[i] == nil && (cmd.Name == "deleteItem" || cmd.Name == "deleteExpense") {
 			results[i] = deletion(cmd)
 		}
 	}
 	return res, nil
 }
 
-// A successful delete has already checked the exact previous version and
-// appended one tombstone. Avoid a second read that could see a later undo.
+// A delete without its own receipt appends just one tombstone. A command
+// that also clears a cover supplies the actual version in its own receipt.
 func deletion(cmd changes.Command) core.Data {
 	return core.Data{"id": cmd.Target, "version": *cmd.Version + 1, "deleted": true}
 }

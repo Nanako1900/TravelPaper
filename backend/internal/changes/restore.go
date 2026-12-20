@@ -46,8 +46,12 @@ func (v *View) Origin(key core.Key, version int64) (Source, bool) {
 	for _, candidate := range v.image.Groups {
 		for _, op := range candidate.Ops {
 			row := op.After
-			if row.Key == key && row.Version > best && (version == 0 || row.Version == version) && j.Visible(op) {
+			if row.Key == key && row.Version > best && (version == 0 || row.Version == version) {
 				best = row.Version
+				if !j.Visible(op) {
+					g = nil
+					continue
+				}
 				g = candidate
 				at = row.UpdatedAt
 			}
@@ -92,8 +96,28 @@ func (ed *Editor) ReverseOps(id string, opIDs []string) (Result, error) {
 // RestoreRecord takes data only from a visible snapshot in this book.
 // Callers select a key or a single top-level field, never a new value.
 func (ed *Editor) RestoreRecord(id string, key core.Key, field string) (bool, error) {
+	return ed.restoreRecord(id, key, field, false)
+}
+
+// RestoreWithoutPhoto breaks the cycle between a restored parent and its
+// selected photo. Keep a live parent's current choice until the old file
+// is available. Never carry a deleted parent's stale forward reference.
+func (ed *Editor) RestoreWithoutPhoto(id string, key core.Key) (bool, error) {
+	if (key.Kind != "item" && key.Kind != "day") || !ed.CanRestoreFiles() || ed.engine.guards[key.Kind] == nil {
+		return false, &core.Error{Code: core.Forbidden}
+	}
+	return ed.restoreRecord(id, key, "", true)
+}
+
+func (ed *Editor) restoreRecord(id string, key core.Key, field string, withoutPhoto bool) (bool, error) {
 	switch key.Kind {
 	case "day", "item", "leg", "booking", "expense", "rate", "transfer", "page", "journal", "attachment":
+	case "book":
+		// An itinerary restore may select this book's cover only. Settings,
+		// consent and archive state are never copied from a snapshot.
+		if key.ID != ed.BookID || field != "cover_photo_id" || !ed.CanRestoreFiles() {
+			return false, core.Invalid("entity")
+		}
 	default:
 		return false, core.Invalid("entity")
 	}
@@ -108,6 +132,14 @@ func (ed *Editor) RestoreRecord(id string, key core.Key, field string) (bool, er
 	old, found := snap.View.image.Records[key]
 	if exists && !ed.visible(row) || found && !ed.visible(old) {
 		return false, &core.Error{Code: core.NotFound}
+	}
+	if key.Kind == "attachment" {
+		// Restoring a filing also restores its ownership. Never splice a
+		// private role into a public document or the other way around.
+		if field != "" && field != "role" {
+			return false, core.Invalid("field")
+		}
+		field = ""
 	}
 	present, want := exists && row.DeletedAt == nil, found && old.DeletedAt == nil
 	if !present && !want {
@@ -154,6 +186,16 @@ func (ed *Editor) RestoreRecord(id string, key core.Key, field string) (bool, er
 		next.Data[field] = value
 	default:
 		next.Data = maps.Clone(old.Data)
+		if withoutPhoto {
+			name := primaryField(key.Kind)
+			next.Data[name] = nil
+			if present {
+				next.Data[name] = row.Data[name]
+			}
+		}
+		if key.Kind == "attachment" {
+			next.PrivateTo = old.PrivateTo
+		}
 		delete(next.Data, "_restored_from")
 		if trash := row.Data.String("_restored_from"); trash != "" {
 			next.Data["_restored_from"] = trash
@@ -197,6 +239,11 @@ func (ed *Editor) recreate(deletion core.Record) {
 // An old manual version can outlive trash. Preserve the previous version
 // sequence so an ancient If-Match cannot edit a restored row.
 func (ed *Editor) previousDeletion(key core.Key) (core.Record, bool) {
+	// Snapshots contain references only. Cleanup releases the object
+	// after the trash deadline, even if a named snapshot survives.
+	if key.Kind == "attachment" {
+		return core.Record{}, false
+	}
 	var last core.Record
 	for _, g := range ed.image.Groups {
 		for _, op := range g.Ops {

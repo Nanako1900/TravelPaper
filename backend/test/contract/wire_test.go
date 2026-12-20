@@ -54,6 +54,15 @@ func (d document) actual(t *testing.T, method, path string, w *httptest.Response
 		d.check(t, ref+"/content/"+pointer(media)+"/schema", w.Body.String())
 		return nil
 	}
+	if media == "image/jpeg" || media == "image/png" || media == "application/pdf" {
+		schema, _ := d.resolve(t, obj(t, obj(t, obj(t, resp["content"])[media])["schema"]), "")
+		maximum, _ := schema["maxLength"].(float64)
+		if schema["format"] != "binary" || http.DetectContentType(w.Body.Bytes()) != media || w.Body.Len() > int(maximum) {
+			t.Fatalf("%s %s invalid %s file (%d bytes)", method, path, media, w.Body.Len())
+		}
+		d.check(t, ref+"/content/"+pointer(media)+"/schema", w.Body.String())
+		return nil
+	}
 	var data object
 	if err := json.Unmarshal(w.Body.Bytes(), &data); err != nil {
 		t.Fatal(err)

@@ -4,6 +4,7 @@ import (
 	"io/fs"
 	"time"
 
+	"github.com/Nanako1900/TravelPaper/backend/internal/attachments"
 	"github.com/Nanako1900/TravelPaper/backend/internal/changes"
 	"github.com/Nanako1900/TravelPaper/backend/internal/core"
 	"github.com/Nanako1900/TravelPaper/backend/internal/days"
@@ -40,6 +41,7 @@ func render(v *changes.View, book core.Record, dates calendar) core.Data {
 			"requested_by_member_id": p["requested_by_member_id"], "requested_at": p["requested_at"],
 		}
 	}
+	attachments.Include(v, "book", book.ID, book.Data)
 	return book.Public()
 }
 
@@ -103,6 +105,6 @@ func Overview(v *changes.View) (core.Data, error) {
 	}
 	return core.Data{
 		"book": render(v, book, dates), "members": people, "days": summaries,
-		"counts": core.Data{"inbox": 0, "bookings_todo": todo, "bookings_total": total},
+		"counts": core.Data{"inbox": len(attachments.Inbox(v)), "bookings_todo": todo, "bookings_total": total},
 	}, nil
 }

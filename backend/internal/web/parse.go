@@ -34,6 +34,15 @@ var (
 )
 
 func command(r *http.Request, actor core.Actor, name, target string, match matchPolicy, body bodyPolicy) (changes.Request, changes.Command, error) {
+	req, c, err := commandHeaders(r, actor, name, target, match)
+	if err != nil {
+		return req, c, err
+	}
+	c.Input, err = readObject(r, body)
+	return req, c, err
+}
+
+func commandHeaders(r *http.Request, actor core.Actor, name, target string, match matchPolicy) (changes.Request, changes.Command, error) {
 	req := changes.Request{Actor: actor, BookID: r.PathValue("book_id")}
 	c := changes.Command{Name: name, Target: r.PathValue(target)}
 	if values := r.Header.Values("X-Change-Set"); len(values) > 0 {
@@ -50,10 +59,6 @@ func command(r *http.Request, actor core.Actor, name, target string, match match
 	}
 	var err error
 	c.Version, err = parseVersion(r.Header.Values("If-Match"), match)
-	if err != nil {
-		return req, c, err
-	}
-	c.Input, err = readObject(r, body)
 	return req, c, err
 }
 

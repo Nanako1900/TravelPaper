@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"log/slog"
 	"net/url"
@@ -116,6 +117,10 @@ func TestFailureClassifiesFilesystemCauses(t *testing.T) {
 		{fs.ErrNotExist, "file not found"},
 		{fs.ErrInvalid, "invalid argument"},
 		{syscall.ENOENT, "file not found"},
+		{fs.ErrPermission, "permission denied"},
+		{syscall.EACCES, "permission denied"},
+		{fs.ErrExist, "file already exists"},
+		{io.ErrUnexpectedEOF, "unexpected end of file"},
 	} {
 		t.Run(fmt.Sprintf("%s/%T", tc.want, tc.cause), func(t *testing.T) {
 			wrapped := fmt.Errorf("%s: %w", private, &fs.PathError{Path: private, Err: tc.cause})

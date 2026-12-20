@@ -188,8 +188,31 @@ func deletions(ops []state.Operation) int {
 }
 
 func affectsLedger(op state.Operation) bool {
+	sharedReceipt := func(r core.Record) bool {
+		return r.Kind == "attachment" && r.PrivateTo == "" && r.Data.String("role") == "receipt"
+	}
+	if sharedReceipt(op.After) || op.Before != nil && sharedReceipt(*op.Before) {
+		return true
+	}
 	r := op.After
 	return r.PrivateTo == "" && (r.Kind == "expense" || r.Kind == "transfer" || r.Kind == "rate")
+}
+
+// LedgerChanges identifies active operations that touch shared ledger data.
+// Evaluate both sides from the journal without exposing old private fields.
+func (v *View) LedgerChanges(groupID string) map[string]bool {
+	group := v.image.Groups[groupID]
+	j := v.journal()
+	out := make(map[string]bool)
+	if group == nil || group.BookID != v.BookID || group.Status != "applied" && group.Status != "partially_reverted" {
+		return out
+	}
+	for _, op := range group.Ops {
+		if v.image.Reversed[op.ID] == "" && j.Visible(op) && affectsLedger(op) {
+			out[op.ID] = true
+		}
+	}
+	return out
 }
 
 // Settled reuses the ledger calculation on this exact version of the book.

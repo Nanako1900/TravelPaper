@@ -29,11 +29,15 @@ type Result struct {
 // Endpoint returns core errors directly. Path variables use Request.PathValue.
 type Endpoint func(*http.Request) (Result, error)
 
-// Limits overrides the 1 MiB request body and 30s write timeout for one method
-// on one path. Zero keeps each default. A negative WriteTimeout clears the
-// deadline for long-lived streams. MaxBody must be non-negative.
+// Limits overrides the 1 MiB request body, 15s read and 30s write timeouts
+// for one method on one path. Zero keeps each default. A negative WriteTimeout
+// clears the deadline for long-lived streams. StreamBody defers reading an
+// unknown-length body to an authenticated handler. Such handlers must consume
+// the bounded stream through EOF before committing any business change.
 type Limits struct {
 	MaxBody      int64
+	StreamBody   bool
+	ReadTimeout  time.Duration
 	WriteTimeout time.Duration
 }
 
@@ -73,7 +77,7 @@ func (r *Routes) HandleWithLimits(method, pattern string, endpoint Endpoint, lim
 // HandleRaw registers a file or streaming handler. It can use ResponseController
 // and call WriteError before committing its response.
 func (r *Routes) HandleRaw(method, pattern string, handler http.Handler, limits Limits) {
-	if _, exists := r.methods[pattern][method]; exists || handler == nil || limits.MaxBody < 0 {
+	if _, exists := r.methods[pattern][method]; exists || handler == nil || limits.MaxBody < 0 || limits.ReadTimeout < 0 {
 		panic("invalid or duplicate route")
 	}
 	if r.methods[pattern] == nil {

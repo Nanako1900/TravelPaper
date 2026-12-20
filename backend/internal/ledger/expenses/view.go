@@ -6,6 +6,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/Nanako1900/TravelPaper/backend/internal/attachments"
 	"github.com/Nanako1900/TravelPaper/backend/internal/changes"
 	"github.com/Nanako1900/TravelPaper/backend/internal/core"
 	"github.com/Nanako1900/TravelPaper/backend/internal/diagnostic"
@@ -101,13 +102,14 @@ func keyFor(tr core.Data) storeDay {
 }
 
 type projection struct {
+	view   *changes.View
 	settle string
 	rates  calc.Rates
 	totals map[storeDay]int64
 }
 
 func newProjection(v *changes.View, rows []core.Record) projection {
-	p := projection{v.Book().Data.String("settle_currency"), model.Rates(v), map[storeDay]int64{}}
+	p := projection{view: v, settle: v.Book().Data.String("settle_currency"), rates: model.Rates(v), totals: map[storeDay]int64{}}
 	for _, r := range rows {
 		tr := core.Object(r.Data["tax_refund"])
 		if tr == nil || tr.String("status") == "failed" || personal(r.Data) != (r.PrivateTo != "") {
@@ -148,7 +150,8 @@ func (p projection) expense(r core.Record) core.Data {
 	}
 	r.Data = public
 	d := r.Public()
-	d["attachment_ids"], d["effective"] = []any{}, nil
+	d["effective"] = nil
+	attachments.Include(p.view, "expense", r.ID, d)
 	if cost, err := calc.Effective(model.Expense(d), p.settle, p.rates); err == nil && cost != nil {
 		d["effective"] = money(*cost)
 	}

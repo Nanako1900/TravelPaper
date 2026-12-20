@@ -19,15 +19,7 @@ func TestMCPDocumentationMatchesDiscoveryAndBatchExample(t *testing.T) {
 	md, err := os.ReadFile("../../../docs/contract/mcp-tools.md")
 	testdb.Require(t, err)
 	var documented []string
-	var section string
 	for line := range strings.SplitSeq(string(md), "\n") {
-		if title, ok := strings.CutPrefix(line, "## "); ok {
-			section = title
-		}
-		// These two tool families are delivered in B4.
-		if section == "读图片" || section == "附件与配图" {
-			continue
-		}
 		if row, ok := strings.CutPrefix(line, "| \x60"); ok {
 			name, _, _ := strings.Cut(row, "\x60")
 			documented = append(documented, name)
@@ -36,7 +28,7 @@ func TestMCPDocumentationMatchesDiscoveryAndBatchExample(t *testing.T) {
 	slices.Sort(documented)
 	listed := v.tools(t, true)
 	slices.Sort(listed)
-	if !slices.Equal(documented, listed) {
+	if len(listed) != 42 || !slices.Equal(documented, listed) {
 		t.Fatalf("documentation lists %v, discovery lists %v", documented, listed)
 	}
 	_, example, _ := strings.Cut(string(md), "\x60\x60\x60json\n")

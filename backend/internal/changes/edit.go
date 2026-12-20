@@ -90,6 +90,12 @@ func (ed *Editor) Delete(r core.Record, expected *int64) error {
 	if err != nil {
 		return err
 	}
+	if isFileTarget(current.Kind) {
+		current, err = ed.deleteFiles(current)
+		if err != nil {
+			return err
+		}
+	}
 	next := current
 	next.DeletedAt = &ed.Now
 	_, err = ed.record(&current, next, "delete")

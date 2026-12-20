@@ -49,6 +49,8 @@ func read(ctx context.Context, e *changes.Engine, actor core.Actor, name string,
 
 func query(v *changes.View, name string, args core.Data) (core.Data, error) {
 	switch name {
+	case "list_inbox":
+		return listInbox(v, args)
 	case "get_book":
 		return books.Overview(v)
 	case "get_day":

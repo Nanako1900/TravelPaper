@@ -7,10 +7,12 @@ import (
 	"slices"
 	"time"
 
+	"github.com/Nanako1900/TravelPaper/backend/internal/attachments"
 	"github.com/Nanako1900/TravelPaper/backend/internal/changes"
 	"github.com/Nanako1900/TravelPaper/backend/internal/core"
 	"github.com/Nanako1900/TravelPaper/backend/internal/diagnostic"
 	"github.com/Nanako1900/TravelPaper/backend/internal/members"
+	"github.com/Nanako1900/TravelPaper/backend/internal/rules"
 	"github.com/Nanako1900/TravelPaper/backend/internal/server"
 )
 
@@ -87,6 +89,9 @@ func attentionFor(v *changes.View) ([]core.Data, error) {
 		rows = append(rows, alert(v, "restored", "change_set", restored, nil, nil, by))
 	}
 	rows = append(rows, ledgerAttention(v)...)
+	for _, file := range attachments.Inbox(v) {
+		rows = append(rows, alert(v, "inbox_pending", "attachment", file.String("id"), nil, nil, nil))
+	}
 	bookings := v.List("booking")
 	if len(bookings) == 0 {
 		return rows, nil
@@ -108,6 +113,11 @@ func attentionFor(v *changes.View) ([]core.Data, error) {
 		case "booked":
 			kind, date = "free_cancel_due", d.String("free_cancel_until")
 		case "todo":
+			if d.String("assignee_member_id") == me {
+				if sale := saleAlert(v, d.String("item_id")); sale != nil {
+					rows = append(rows, sale)
+				}
+			}
 		default:
 			continue
 		}
@@ -116,4 +126,22 @@ func attentionFor(v *changes.View) ([]core.Data, error) {
 		}
 	}
 	return rows, nil
+}
+
+// The ticket site defines the calendar day, even when the trip spans zones.
+// The advance and regular windows are more than three days apart.
+func saleAlert(v *changes.View, id string) core.Data {
+	item, ok := v.Get("item", id)
+	if !ok || item.Data.String("type") != "transport" {
+		return nil
+	}
+	key := core.Object(item.Data["transport"]).String("booking_rule")
+	for _, opening := range rules.SaleOpenings(key, item.Data.String("date")) {
+		local := v.Now.In(opening.Location())
+		date := opening.Format(time.DateOnly)
+		if date >= local.Format(time.DateOnly) && date <= local.AddDate(0, 0, 3).Format(time.DateOnly) {
+			return alert(v, "sale_opens", "item", item.ID, item.Data["title"], date, nil)
+		}
+	}
+	return nil
 }

@@ -23,10 +23,11 @@ type TaxRefund struct {
 
 // Country identifies the verification date and sources for country rules.
 type Country struct {
-	Country    string    `json:"country"`
-	VerifiedAt string    `json:"verified_at"`
-	TaxRefund  TaxRefund `json:"tax_refund"`
-	Sources    []string  `json:"sources"`
+	Country    string        `json:"country"`
+	VerifiedAt string        `json:"verified_at"`
+	TaxRefund  TaxRefund     `json:"tax_refund"`
+	Booking    []BookingRule `json:"booking"`
+	Sources    []string      `json:"sources"`
 }
 
 // Japan decodes a fresh copy so callers cannot edit the shared source.

@@ -11,9 +11,14 @@ import (
 )
 
 func (a API) aiRoutes(r *server.Routes) {
-	transport := mcp.Handler(a.Engine, a.Access, a.OAuth.PublicURL)
+	transport := mcp.Handler(a.Engine, a.Access, a.OAuth.PublicURL, a.Files)
 	for _, method := range []string{"GET", "POST", "DELETE"} {
-		r.HandleRaw(method, "/mcp", transport, server.Limits{MaxBody: mcp.BodyLimit, WriteTimeout: 2 * time.Minute})
+		limits := server.Limits{MaxBody: mcp.BodyLimit, WriteTimeout: 2 * time.Minute}
+		if method == http.MethodPost {
+			limits.MaxBody, limits.StreamBody = mcp.UploadBodyLimit, true
+			limits.ReadTimeout, limits.WriteTimeout = 2*time.Minute, 4*time.Minute
+		}
+		r.HandleRaw(method, "/mcp", transport, limits)
 	}
 	auth := a.OAuth.Handler()
 	for _, path := range []string{"/.well-known/oauth-protected-resource", "/.well-known/oauth-protected-resource/mcp", "/.well-known/oauth-authorization-server", "/oauth/authorize"} {

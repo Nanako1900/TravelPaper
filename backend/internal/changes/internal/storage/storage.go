@@ -8,6 +8,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/Nanako1900/TravelPaper/backend/internal/attachments/object"
 	"github.com/Nanako1900/TravelPaper/backend/internal/changes/internal/state"
 	"github.com/Nanako1900/TravelPaper/backend/internal/core"
 	"github.com/Nanako1900/TravelPaper/backend/internal/diagnostic"
@@ -15,8 +16,14 @@ import (
 
 type repository struct{ pool *pgxpool.Pool }
 
+// Repository reserves file objects in the same database used by book writes.
+type Repository interface {
+	state.Repository
+	object.Registry
+}
+
 // New binds the engine to PostgreSQL without exposing the transaction to handlers.
-func New(pool *pgxpool.Pool) state.Repository { return &repository{pool: pool} }
+func New(pool *pgxpool.Pool) Repository { return &repository{pool: pool} }
 
 func (r *repository) Run(ctx context.Context, scope state.Scope, fn func(*state.Image) (*state.Delta, error)) error {
 	opts := pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly}

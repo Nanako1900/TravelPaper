@@ -180,6 +180,13 @@ func (v *sdkVisit) tool(t *testing.T, name string, args object, code string) obj
 	if err != nil || result == nil || len(result.Content) != 1 {
 		t.Fatalf("SDK %s protocol error (%T)", name, err)
 	}
+	return toolData(t, name, result, code)
+}
+
+// Treat the SDK's structured payload and the text block as independent
+// JSON encodings. Compare decoded values using the same number representation.
+func toolData(t *testing.T, name string, result *sdk.CallToolResult, code string) object {
+	t.Helper()
 	raw, err := json.Marshal(result.StructuredContent)
 	var data object
 	if err != nil || json.Unmarshal(raw, &data) != nil || data == nil {
@@ -215,7 +222,7 @@ func (v *sdkVisit) tools(t *testing.T, creator bool) []string {
 		}
 		names = append(names, tool.Name)
 	}
-	if slices.Contains(names, "create_book") != creator || !slices.Contains(names, "apply_changes") || !slices.Contains(names, "get_book") || !slices.Contains(names, "add_item") {
+	if len(names) != map[bool]int{false: 41, true: 42}[creator] || slices.Contains(names, "create_book") != creator || !slices.Contains(names, "apply_changes") || !slices.Contains(names, "get_book") || !slices.Contains(names, "add_item") {
 		t.Fatal("unexpected tool inventory")
 	}
 	return names

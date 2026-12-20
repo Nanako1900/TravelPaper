@@ -30,9 +30,19 @@ services:
       SESSION_SECRET: ${SESSION_SECRET:-}
       LOG_LEVEL: ${LOG_LEVEL:-info}
       LISTEN_ADDR: "0.0.0.0:8080"
+      ATTACHMENT_STORAGE: ${ATTACHMENT_STORAGE:-local}
+      ATTACHMENT_DIR: ${ATTACHMENT_DIR:-}
+      S3_ENDPOINT: ${S3_ENDPOINT:-}
+      S3_REGION: ${S3_REGION:-}
+      S3_BUCKET: ${S3_BUCKET:-}
+      S3_ACCESS_KEY: ${S3_ACCESS_KEY:-}
+      S3_SECRET_KEY: ${S3_SECRET_KEY:-}
       DATABASE_URL: "postgres://travelpaper:${POSTGRES_PASSWORD}@db:5432/travelpaper?sslmode=disable"
+    volumes:
+      - attachments:/data
     ports:
       - "127.0.0.1:${HTTP_PORT:-8080}:8080"
 
 volumes:
   pgdata:
+  attachments:

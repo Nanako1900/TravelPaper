@@ -38,11 +38,24 @@ func scopes(body core.Data) (map[string]bool, error) {
 
 func scope(kind string) string {
 	switch kind {
-	case "day", "item", "leg":
+	case "book", "day", "item", "leg":
 		return "itinerary"
 	default:
 		return category[kind]
 	}
+}
+
+// A filing can change scope after it is returned to the inbox and filed
+// again. Moving it back requires both destinations to be selected. A file
+// that was only ever in the inbox has no bulk restore scope.
+func (d difference) selected(scopes map[string]bool) bool {
+	if d.key.Kind != "attachment" {
+		return scopes[scope(d.key.Kind)]
+	}
+	before, after := fileTarget(d.before), fileTarget(d.after)
+	return (before.Kind != "" || after.Kind != "") &&
+		(before.Kind == "" || scopes[scope(before.Kind)]) &&
+		(after.Kind == "" || scopes[scope(after.Kind)])
 }
 
 func restoreSnapshot(ed *changes.Editor, c changes.Command) (changes.Result, error) {
@@ -58,16 +71,21 @@ func restoreSnapshot(ed *changes.Editor, c changes.Command) (changes.Result, err
 		return changes.Result{}, err
 	}
 	diff := differences(ed.View, document(s.View), document(ed.View))
-	diff = slices.DeleteFunc(diff, func(d difference) bool { return !selected[scope(d.key.Kind)] })
+	diff = slices.DeleteFunc(diff, func(d difference) bool { return !d.selected(selected) })
 	slices.SortStableFunc(diff, func(a, b difference) int {
 		return cmp.Compare(order(a), order(b))
 	})
-	r, err := newRestoration(ed, s.ID, selected["ledger"] && len(diff) > 0)
+	r, err := newRestoration(ed, s.ID, slices.ContainsFunc(diff, difference.sharedLedger))
 	if err != nil {
 		return changes.Result{}, err
 	}
 	if err = r.restore(diff); err != nil {
 		return changes.Result{}, err
+	}
+	if selected["itinerary"] && ed.CanRestoreFiles() {
+		if err = r.selectPhotos(s.View); err != nil {
+			return changes.Result{}, err
+		}
 	}
 	return r.result(), nil
 }
@@ -76,6 +94,12 @@ func restoreSnapshot(ed *changes.Editor, c changes.Command) (changes.Result, err
 // restore items first, followed by bookings, legs and purchases. The inverse
 // journal will naturally traverse those dependencies in the opposite order.
 func order(d difference) int {
+	if d.key.Kind == "attachment" {
+		if fileTarget(d.before).Kind == "" {
+			return -1
+		}
+		return 7
+	}
 	if d.before.ID == "" {
 		switch d.key.Kind {
 		case "leg", "expense":
@@ -104,10 +128,10 @@ func order(d difference) int {
 // Retry only dependencies and stop as soon as a pass makes no progress.
 func (r *restoration) restore(pending []difference) error {
 	for len(pending) > 0 {
-		start := r.restored
+		start := r.operations
 		blocked := pending[:0]
 		for _, d := range pending {
-			reason, err := r.apply(d, "")
+			reason, err := r.applySnapshot(d)
 			if err != nil {
 				return err
 			}
@@ -119,7 +143,7 @@ func (r *restoration) restore(pending []difference) error {
 				r.skip(d.key, reason)
 			}
 		}
-		if start == r.restored {
+		if start == r.operations {
 			for _, d := range blocked {
 				r.skip(d.key, "referenced")
 			}

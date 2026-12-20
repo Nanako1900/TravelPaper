@@ -14,6 +14,8 @@ func title(r core.Record) any {
 		return nullable(r.Data.String("name"))
 	case "expense":
 		return nullable(r.Data.String("description"))
+	case "attachment":
+		return nullable(r.Data.String("filename"))
 	default:
 		return nullable(r.Data.String("title"))
 	}

@@ -13,6 +13,30 @@ func saveVersion(ed *changes.Editor, c changes.Command) (changes.Result, error) 
 	s, err := ed.SaveSnapshot(c.Input.String("name"), c.Target)
 	return changes.Result{Status: 201, Body: core.Data{"id": s.ID}}, err
 }
+
+func TestPurgedPrivateRevisionNeverUsesAnOlderPublicAttribution(t *testing.T) {
+	f, ai := aiFixture()
+	item, move := moving(f)
+	first := success(t, f, ai, move)
+	current := f.Image.Records[item.Key]
+	last := success(t, f, f.Request(), changes.Command{Name: "erase", Target: item.ID, Version: &current.Version})
+	op := &f.Image.Groups[last.GroupID].Ops[0]
+	op.Before.PrivateTo = core.NewID()
+	op.After.PrivateTo = op.Before.PrivateTo
+	delete(f.Image.Records, item.Key)
+	err := f.Engine.ReadSnapshots(t.Context(), f.Actor, f.BookID, func(v *changes.View) error {
+		if src, ok := v.Origin(item.Key, 0); ok || src.GroupID != "" {
+			t.Fatal("purged private operation was attributed to another group")
+		}
+		if src, ok := v.Origin(item.Key, current.Version); !ok || src.GroupID != first.GroupID {
+			t.Fatal("the explicitly requested public version lost attribution")
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+}
 func fixtureVersions(f *testkit.Fixture) {
 	f.Engine.Register("createSnapshot", changes.Policy{Snapshots: true, NoAppend: true}, saveVersion)
 	f.Engine.Register("setFinalSnapshot", changes.Policy{Snapshots: true, NoAppend: true, HumanOnly: true}, saveVersion)

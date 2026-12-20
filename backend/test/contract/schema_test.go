@@ -237,7 +237,9 @@ func TestMediaExamplesReferenceUniqueComponents(t *testing.T) {
 	used := map[string]bool{}
 	walk(d.root, "#", func(m object, path string) {
 		content, ok := m["content"].(object)
-		if !ok {
+		// AttachmentUrls has a field named content. Its definition is a
+		// schema property, not a media type map.
+		if !ok || strings.HasSuffix(path, "/properties") {
 			return
 		}
 		for mime, raw := range content {

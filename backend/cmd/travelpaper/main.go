@@ -1,4 +1,4 @@
-// Command travelpaper serves HTTP or runs embedded PostgreSQL migrations.
+// Command travelpaper serves HTTP and runs migrations, seeding and cleanup.
 package main
 
 import (
@@ -13,6 +13,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/Nanako1900/TravelPaper/backend/internal/attachments"
 	"github.com/Nanako1900/TravelPaper/backend/internal/changes"
 	"github.com/Nanako1900/TravelPaper/backend/internal/config"
 	"github.com/Nanako1900/TravelPaper/backend/internal/diagnostic"
@@ -30,17 +31,27 @@ func main() {
 	os.Exit(code)
 }
 
+func processLogger(out io.Writer, level slog.Level, get func(string) string) *slog.Logger {
+	return diagnostic.New(out, level, get("DATABASE_URL"), get("SESSION_SECRET"),
+		get("NANAKO_CLIENT_ID"), get("NANAKO_CLIENT_SECRET"), get("S3_ACCESS_KEY"), get("S3_SECRET_KEY"))
+}
+
 func run(ctx context.Context, args []string, get func(string) string, out io.Writer) int {
-	logger := diagnostic.New(out, slog.LevelInfo, get("DATABASE_URL"), get("SESSION_SECRET"), get("NANAKO_CLIENT_ID"), get("NANAKO_CLIENT_SECRET"))
+	logger := processLogger(out, slog.LevelInfo, get)
 	seed := len(args) == 1 && args[0] == "seed"
-	if len(args) != 0 && !seed {
+	manual := len(args) == 1 && args[0] == "cleanup"
+	if len(args) != 0 && !seed && !manual {
 		if len(args) != 2 || args[0] != "migrate" || (args[1] != "up" && args[1] != "down") {
-			logger.Error("usage: travelpaper [migrate up|down|seed]")
+			logger.Error("usage: travelpaper [migrate up|down|seed|cleanup]")
 			return 2
 		}
 		return migrate(ctx, get("DATABASE_URL"), args[1], logger)
 	}
-	cfg, err := config.Load(get)
+	load := config.Load
+	if manual {
+		load = config.LoadCleanup
+	}
+	cfg, err := load(get)
 	if err != nil {
 		logger.Error("invalid configuration", "reason", err.Error())
 		return 1
@@ -49,7 +60,7 @@ func run(ctx context.Context, args []string, get func(string) string, out io.Wri
 		logger.Error("seed requires AUTH_MODE=dev")
 		return 1
 	}
-	logger = diagnostic.New(out, cfg.LogLevel, cfg.DatabaseURL, cfg.SessionSecret, cfg.NanakoClientID, cfg.NanakoClientSecret)
+	logger = processLogger(out, cfg.LogLevel, get)
 	pool, err := store.Open(ctx, cfg.DatabaseURL)
 	if err != nil {
 		diagnostic.Failure(logger, "open database", err)
@@ -57,9 +68,10 @@ func run(ctx context.Context, args []string, get func(string) string, out io.Wri
 	}
 	defer pool.Close()
 	engine := changes.New(pool)
-	sessions := session.New(pool, cfg.SessionSecret)
-	api := web.New(engine, sessions, cfg)
 	if seed {
+		sessions := session.New(pool, cfg.SessionSecret)
+		// Register real commands and replay guards without opening file storage.
+		web.New(engine, sessions, cfg)
 		created, seedErr := sample.Seed(ctx, engine, sessions, time.Now())
 		if seedErr != nil {
 			diagnostic.Failure(logger, "seed example", seedErr)
@@ -68,6 +80,21 @@ func run(ctx context.Context, args []string, get func(string) string, out io.Wri
 		logger.Info("seed complete", "created", created)
 		return 0
 	}
+	files, err := fileStore(cfg)
+	if err != nil {
+		diagnostic.Failure(logger, "configure attachments", err)
+		return 1
+	}
+	job := maintenanceJob{purge: engine.Purge, registry: engine.FileRegistry(), files: files, logger: logger}
+	if manual {
+		if _, err = job.run(ctx); err != nil {
+			diagnostic.Failure(logger, "expire data", diagnostic.At("changes", "purge expired data", err))
+			return 1
+		}
+		return 0
+	}
+	api := web.New(engine, session.New(pool, cfg.SessionSecret), cfg)
+	api.Files = attachments.New(engine, files, logger)
 	srv, err := server.New(cfg.ListenAddr, cfg.StaticDir, logger, pool, api.Register)
 	if err != nil {
 		diagnostic.Failure(logger, "configure HTTP server", err)
@@ -81,7 +108,7 @@ func run(ctx context.Context, args []string, get func(string) string, out io.Wri
 	}
 	maintenance, stopMaintenance := context.WithCancel(ctx)
 	done := make(chan struct{})
-	go func() { defer close(done); cleanup(maintenance, logger, engine.Purge, time.Hour) }()
+	go func() { defer close(done); cleanup(maintenance, logger, job.run, time.Hour) }()
 	defer func() { stopMaintenance(); <-done }()
 	if err := serve(ctx, srv, listener, logger); err != nil {
 		diagnostic.Failure(logger, "serve HTTP", err)

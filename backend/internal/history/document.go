@@ -23,7 +23,7 @@ var columns = map[string][]string{
 	"rate":       {"currency", "rate"},
 	"page":       {"body_md", "kind", "pinned_date", "sort", "title"},
 	"journal":    {"body_md", "date", "member_id"},
-	"attachment": {"role"},
+	"attachment": {"role", "target"},
 }
 
 var category = map[string]string{
@@ -58,14 +58,18 @@ func (d image) record(key core.Key) core.Record {
 	}
 	if row == nil {
 		r, _ := d.view.Get(key.Kind, key.ID)
-		projected := project(r)
+		projected := project(d.view, r)
 		row = &projected
 		d.rows[key] = row
 	}
 	return *row
 }
 
-func project(r core.Record) core.Record {
+func project(v *changes.View, r core.Record) core.Record {
+	if r.Kind == "attachment" {
+		r.Data = fileReference(v, r)
+		return r
+	}
 	data := core.Data{}
 	for _, name := range columns[r.Kind] {
 		if value := r.Data[name]; value != nil {
@@ -79,6 +83,7 @@ func project(r core.Record) core.Record {
 type difference struct {
 	key           core.Key
 	before, after core.Record
+	fileSection   string
 }
 
 func (d difference) kind() string {
@@ -117,10 +122,7 @@ func (d difference) section() string {
 	case "item", "leg":
 		return d.content().Data.String("date")
 	case "attachment":
-		if d.content().Data.String("role") == "receipt" {
-			return "ledger"
-		}
-		return "pages"
+		return d.fileSection
 	default:
 		return category[d.key.Kind]
 	}
@@ -138,16 +140,19 @@ func (d difference) changed() bool {
 func differences(now *changes.View, before, after image) []difference {
 	out := []difference{}
 	add := func(key core.Key) {
-		if !now.CanReadHistory(key) || !before.view.CanReadHistory(key) || !after.view.CanReadHistory(key) {
-			return
-		}
 		_, had := before.rows[key]
 		_, has := after.rows[key]
 		if had && has && before.view.Revision(key) == after.view.Revision(key) {
 			return
 		}
-		d := difference{key, before.record(key), after.record(key)}
+		if !readable(now, key) || !readable(before.view, key) || !readable(after.view, key) {
+			return
+		}
+		d := difference{key: key, before: before.record(key), after: after.record(key)}
 		if d.changed() {
+			if key.Kind == "attachment" {
+				d.fileSection = d.attachmentSection(before, after)
+			}
 			out = append(out, d)
 		}
 	}

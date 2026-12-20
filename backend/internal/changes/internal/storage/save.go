@@ -72,6 +72,9 @@ func save(ctx context.Context, tx pgx.Tx, s state.Scope, d *state.Delta) error {
 		}
 		w.group(g)
 	}
+	if err := w.files(s.BookID, d); err != nil {
+		return diagnostic.At("storage", "validate attachment", err)
+	}
 	if err := w.snapshots(s.BookID, d); err != nil {
 		return diagnostic.At("storage", "validate snapshot", err)
 	}

@@ -59,12 +59,12 @@ func (c catalog) reads() {
 
 func (c catalog) content() {
 	c.write("add_item", "createItem", "", "Add one itinerary item. For a complete itinerary use apply_changes.", itemInput(false), false)
-	c.write("update_item", "patchItem", "item_id", "Edit the supplied item fields at the current version. Use move_item to change its position.", itemInput(true), true)
+	c.write("update_item", "patchItem", "item_id", "Edit the supplied item fields at the current version. Set cover_photo_id to one of this item's photo_ids or null for the first photo. Use move_item to change its position.", itemInput(true), true)
 	c.write("move_item", "moveItem", "item_id", "Move an item to a date after another item. Omit after_item_id to place it first.", edit("item_id", core.Data{"date": date, "after_item_id": nullable(id)}, "date"), true)
 	c.write("remove_item", "deleteItem", "item_id", "Move an item to the trash.", edit("item_id", core.Data{}), true)
 	c.write("set_place", "patchItem", "item_id", "Set the item's place and optional address or map link.", edit("item_id", placeFields(), "name"), true)
 	c.write("set_leg", "upsertLeg", "", "Connect adjacent items. A missing or null endpoint represents the overnight stay. Include the version when updating.", legInput(), true)
-	c.write("set_day", "patchDay", "date", "Edit a day's city or title. Use version zero for an unedited day.", dayInput(), true)
+	c.write("set_day", "patchDay", "date", "Edit a day's city, title or primary photo. Set photo_id to one of this day's photo_ids or null for the first photo. Use version zero for an unedited day.", dayInput(), true)
 	c.write("upsert_booking", "createBooking", "booking_id", "Create a booking with a title or edit one by booking_id and version. Use status booked to record a reservation.", bookingInput(), true)
 	c.write("add_expense", "createExpense", "", "Add an expense in integer minor units. Defaults to today, paid by you and shared equally.", expenseInput(false), false)
 	c.write("update_expense", "patchExpense", "expense_id", "Edit supplied expense fields at the current version. Amounts use integer minor units.", expenseInput(true), true)
@@ -82,7 +82,7 @@ func (c catalog) controls() {
 	c.single("describe_change", "describeChange", "", "Summarize and close this connection's current change set.", scoped(core.Data{"summary": nonblank(500)}, "summary"), false)
 	c.single("undo_change", "undoChange", "change_set_id", "Undo this connection's own change set, or just the listed operations. Later edits are skipped.", scoped(core.Data{"change_set_id": id, "op_ids": unique(id, 1, 10000)}, "change_set_id"), true)
 	c.single("create_snapshot", "createSnapshot", "", "Save a named, immutable snapshot.", scoped(core.Data{"name": nonblank(80)}, "name"), false)
-	c.single("restore_change", "restoreDifference", "", "Restore a comparison entry using from, entity, its ID or date, and version. Specify field for one field. To restore a group use only book_id and change_set_id.", restoreInput(), true)
+	c.single("restore_change", "restoreDifference", "", "Restore a comparison entry using from, entity, its ID or date, and version. Use version zero for deleted records. Specify field for one field. Attachments always restore as a whole. To restore a group use only book_id and change_set_id.", restoreInput(), true)
 	c.single("apply_changes", "", "", "Use this for an entire itinerary or many edits. Submit all operations for one book atomically. Any invalid operation rejects the batch. If review is required the entire batch is held.", scoped(core.Data{
 		"ops": array(c.operation(), 1, 500), "summary": nonblank(500),
 	}, "ops"), true)
@@ -120,6 +120,7 @@ func newCatalog() catalog {
 	c := catalog{}
 	c.reads()
 	c.content()
+	c.attachments()
 	c.controls()
 	compiler := jsonschema.NewCompiler()
 	compiler.DefaultDraft(jsonschema.Draft2020)

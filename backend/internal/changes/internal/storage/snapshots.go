@@ -48,7 +48,7 @@ func loadSnapshots(ctx context.Context, tx pgx.Tx, s state.Scope, img *state.Ima
 	if !s.History {
 		for _, snapshot := range img.Snapshots {
 			if snapshot.Kind == "final" {
-				err := loadRows(ctx, tx, s.BookID, img, sourcesSQL, readSource)
+				err := loadRows(ctx, tx, s.BookID, img, sourcesSQL, readSource, s.UserID)
 				return diagnostic.At("storage", "load change sources", err)
 			}
 		}
@@ -88,8 +88,12 @@ func readSnapshot(row pgx.Row, img *state.Image) error {
 // same record. Order by entity version, never by the group's creation time.
 // Only project attribution. Even a public operation must not expose a
 // summary from a group that also changed private content.
+// Apply visibility *after* choosing the newest revision. Otherwise a
+// private write may be attributed to an older public operation. Origin
+// checks current ownership, just as the full journal checks all three.
 const sourcesSQL = `WITH latest AS (
-	SELECT DISTINCT ON (o.kind, o.entity_key) o.kind, o.entity_key, o.change_set_id
+	SELECT DISTINCT ON (o.kind, o.entity_key) o.kind, o.entity_key, o.change_set_id,
+		o.before_data->>'private_to' AS old_owner, o.after_data->>'private_to' AS new_owner
 	FROM tp_operations o JOIN tp_change_sets g ON g.id = o.change_set_id
 	WHERE g.book_id = $1 AND g.status NOT IN ('held', 'discarded')
 	ORDER BY o.kind, o.entity_key, o.after_version DESC, o.id DESC
@@ -97,7 +101,9 @@ const sourcesSQL = `WITH latest AS (
 	CASE WHEN NOT EXISTS (SELECT 1 FROM tp_operations p WHERE p.change_set_id = g.id
 		AND (p.before_data ? 'private_to' OR p.after_data ? 'private_to')) THEN g.summary END,
 	latest.kind, latest.entity_key` + groupTables + `
-	JOIN latest ON latest.change_set_id = g.id WHERE g.book_id = $1`
+	JOIN latest ON latest.change_set_id = g.id WHERE g.book_id = $1
+	AND coalesce(latest.old_owner, '') IN ('', $2::text)
+	AND coalesce(latest.new_owner, '') IN ('', $2::text)`
 
 func readSource(row pgx.Row, img *state.Image) error {
 	var key core.Key
