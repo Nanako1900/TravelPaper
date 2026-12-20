@@ -5,8 +5,8 @@ import { api, apiError, guardBook, guardSession, guardVersion, guardWrite, laten
 import { newId } from '../ids'
 import { sortBetween } from './itinerary'
 
-/** data-model.md Page: title 1–80, body up to 20000 characters of Markdown. */
-export const PAGE_LIMITS = { title: 80, body: 20000 }
+/** openapi Page: title 1–80, body up to 65536 characters of Markdown (the web form keeps 20000). */
+export const PAGE_LIMITS = { title: 80, body: 65536 }
 const DATE = /^\d{4}-\d{2}-\d{2}$/
 
 export function pagesOf(bookId: string): Page[] {
@@ -17,8 +17,8 @@ const findPage = (bookId: string, id: unknown) => db.pages.find((p) => p.id === 
 
 type Fields = Partial<Pick<Page, 'title' | 'body_md' | 'pinned_date'>>
 
-/** Validated fields from a body, or the names of the bad ones. */
-function readFields(book: Book, body: Record<string, unknown>, creating: boolean): Fields | string[] {
+/** Validated fields from a body, the names of the bad ones, or a rule refusal (date outside the book: 422). */
+function readFields(book: Book, body: Record<string, unknown>, creating: boolean): Fields | string[] | Response {
   const out: Fields = {}
   const bad: string[] = []
   if ('title' in body || creating) {
@@ -34,8 +34,9 @@ function readFields(book: Book, body: Record<string, unknown>, creating: boolean
   if ('pinned_date' in body) {
     const d = body.pinned_date
     if (d === null) out.pinned_date = null
-    else if (typeof d === 'string' && DATE.test(d) && d >= book.start_date && d <= book.end_date) out.pinned_date = d
-    else bad.push('pinned_date')
+    else if (typeof d !== 'string' || !DATE.test(d)) bad.push('pinned_date')
+    else if (d < book.start_date || d > book.end_date) return apiError('rule_violation', { rule: 'date_outside_book' })
+    else out.pinned_date = d
   }
   return bad.length ? bad : out
 }
@@ -67,6 +68,7 @@ export const pageHandlers = [
     const r = guardBook(String(params.bookId), true)
     if ('error' in r) return r.error
     const fields = readFields(r.book, await readBody(request), true)
+    if (fields instanceof Response) return fields
     if (Array.isArray(fields)) return apiError('invalid_request', { fields })
     const now = new Date().toISOString()
     const page: Page = {
@@ -100,6 +102,7 @@ export const pageHandlers = [
     const conflict = guardVersion(request, page, true)
     if (conflict) return conflict
     const fields = readFields(r.book, await readBody(request), false)
+    if (fields instanceof Response) return fields
     if (Array.isArray(fields)) return apiError('invalid_request', { fields })
     const next = bumped(page, fields, r.book.me)
     const cs = commit(r.book.id, [{ collection: 'pages', id: page.id, action: 'update', before: page, after: next }], {
@@ -120,9 +123,16 @@ export const pageHandlers = [
     if (conflict) return conflict
     const body = await readBody(request)
     const others = pagesOf(r.book.id).filter((p) => p.id !== page.id)
-    const afterId = body.after_page_id ?? null
+    const afterId = body.after_page_id
+    // openapi MovePageInput: after_page_id is required (null = first); a page not in the list (or itself) is 422.
+    if (
+      !('after_page_id' in body) ||
+      (afterId !== null && typeof afterId !== 'string') ||
+      Object.keys(body).length !== 1
+    )
+      return apiError('invalid_request', { fields: ['after_page_id'] })
     const at = afterId === null ? -1 : others.findIndex((p) => p.id === afterId)
-    if (afterId !== null && at < 0) return apiError('invalid_request', { fields: ['after_page_id'] })
+    if (afterId !== null && at < 0) return apiError('rule_violation', { rule: 'invalid_move_target' })
     const sort = sortBetween(others[at]?.sort ?? '', others[at + 1]?.sort ?? null)
     const next = bumped(page, { sort }, r.book.me)
     const cs = commit(r.book.id, [{ collection: 'pages', id: page.id, action: 'move', before: page, after: next }], {

@@ -1,7 +1,8 @@
 import { HttpResponse, http } from 'msw'
-import type { DayJournal, ShareInclude, ShareSettings } from '@/api/book.types'
+import type { DayJournal, ShareIncludeKey, ShareSettings } from '@/api/book.types'
 import type { Book, Journal } from '@/api/types'
 import { bookMembers, bumped, commit, db, type OpRecord } from '../db'
+import { timestampDate } from '@/lib/time'
 import { bookArchive, bookMarkdown } from '../exportBook'
 import type { StoredShare } from '../fixtures/sampleBook'
 import {
@@ -17,14 +18,15 @@ import {
   written,
 } from '../http'
 import { newId } from '../ids'
-import { buildPublicBook, publicPhotoIds, shareByToken } from '../publicBook'
+import { buildPublicBook, publicPhotoIds, shareByToken, shareExpired } from '../publicBook'
 import { scenario } from '../scenario'
 import { pageHandlers } from './bookPages'
 
 const DATE = /^\d{4}-\d{2}-\d{2}$/
-/** data-model.md Journal: up to 5000 characters. */
-export const JOURNAL_LIMIT = 5000
-const INCLUDE_KEYS: (keyof ShareInclude)[] = ['stay_names', 'external_photos', 'journals', 'ledger', 'tax_refunds']
+/** openapi Journal body: up to 65536 characters (the web form keeps its own, shorter limit). */
+export const JOURNAL_LIMIT = 65536
+const INCLUDE_KEYS: ShareIncludeKey[] = ['stay_names', 'external_photos', 'ledger', 'tax_refunds']
+const SHARE_KEYS = ['enabled', 'mode', 'rotate', 'include', 'expires_at', 'expires_on']
 
 function inTrip(book: Book, date: string): boolean {
   return DATE.test(date) && date >= book.start_date && date <= book.end_date
@@ -90,11 +92,15 @@ const journalHandlers = [
     if (!inTrip(r.book, date)) return apiError('not_found')
     const body = await readBody(request)
     const raw = body.body_md
-    const text = typeof raw === 'string' && raw.trim() ? raw : raw === null || raw === '' ? null : undefined
-    if (text === undefined || (text !== null && [...text].length > JOURNAL_LIMIT)) {
+    // null and "" remove; any other text (even blank) is kept as written.
+    const text = typeof raw === 'string' && raw !== '' ? raw : raw === null || raw === '' ? null : undefined
+    if (text === undefined || Object.keys(body).length !== 1 || (text !== null && [...text].length > JOURNAL_LIMIT)) {
       return apiError('invalid_request', { fields: ['body_md'] })
     }
     const mine = db.journals.find((j) => j.book_id === r.book.id && j.date === date && j.member_id === r.book.me)
+    // No entry yet: If-Match may be left out or "0"; any other version names an entry that is not there.
+    const sent = ifMatch(request)
+    if (!mine && sent !== null && sent !== 0) return apiError('not_found')
     if (mine) {
       // Written meanwhile (another tab, or my AI) while this page thought there was nothing yet.
       if (ifMatch(request) === null) return apiError('version_conflict', { current: mine })
@@ -111,60 +117,85 @@ const journalHandlers = [
 const newToken = () => `share-${newId().slice(-8)}${Math.random().toString(36).slice(2, 10)}`
 
 function shareOf(bookId: string): StoredShare {
-  let s = db.shares.get(bookId)
-  if (!s) {
-    s = {
-      enabled: false,
-      token: null,
-      expires_on: null,
-      mode: 'live',
-      include: { stay_names: false, external_photos: false, journals: false, ledger: false, tax_refunds: false },
-      version: 0,
-      updated_at: null,
-      updated_by_member_id: null,
-    }
-    db.shares.set(bookId, s)
+  const found = db.shares.get(bookId)
+  if (found) return found
+  const fresh: StoredShare = {
+    enabled: false,
+    token: null,
+    expires_on: null,
+    expires_at: null,
+    mode: 'live',
+    include: { stay_names: false, external_photos: false, journals: false, ledger: false, tax_refunds: false },
+    version: 0,
+    updated_at: null,
+    updated_by_member_id: null,
   }
-  return s
+  db.shares.set(bookId, fresh)
+  return fresh
 }
 
+/** Like the backend: an expired link still shows as on, with its address, until it is renewed or turned off. */
 function viewShare(s: StoredShare, origin: string): ShareSettings {
-  return { ...s, include: { ...s.include }, url: s.enabled && s.token ? `${origin}/s/${s.token}` : null }
+  const on = s.enabled && s.token
+  return { ...s, include: { ...s.include }, token: on ? s.token : null, url: on ? `${origin}/s/${s.token}` : null }
 }
 
-/** The settings after a PUT body, or the names of the bad fields. */
+/** The first instant after `date` in `timeZone` (the backend's endOfDay): the link stops then. */
+export function endOfDayIn(date: string, timeZone: string): string {
+  let lo = Date.parse(`${date}T00:00:00Z`) - 86_400_000
+  let hi = lo + 3 * 86_400_000
+  while (hi - lo > 1000) {
+    const mid = lo + Math.floor((hi - lo) / 2000) * 1000
+    if (timestampDate(new Date(mid).toISOString(), timeZone) > date) hi = mid
+    else lo = mid
+  }
+  return new Date(hi).toISOString().replace('.000Z', 'Z')
+}
+
+const isBool = (v: unknown): v is boolean => typeof v === 'boolean'
+
+/**
+ * The settings after a PUT body (openapi SharePatch, backend sharing.update),
+ * or the names of the bad fields: only known keys; `include` merges key by
+ * key and `journals` may only be false; at most one of `expires_at` /
+ * `expires_on`; `rotate` only when the result is on.
+ */
 function applySharePatch(book: Book, s: StoredShare, body: Record<string, unknown>): StoredShare | string[] {
-  const bad: string[] = []
+  if (Object.keys(body).some((k) => !SHARE_KEYS.includes(k))) return ['body']
   const next: StoredShare = { ...s, include: { ...s.include } }
-  if ('enabled' in body) {
-    if (typeof body.enabled !== 'boolean') bad.push('enabled')
-    else if (body.enabled !== s.enabled) {
-      next.enabled = body.enabled
-      // Off: the link stops working. On again: a new link, never the old one.
-      next.token = body.enabled ? newToken() : null
-    }
-  }
-  if (body.rotate === true && next.enabled) next.token = newToken()
+  if ('enabled' in body && !isBool(body.enabled)) return ['enabled']
+  if ('rotate' in body && !isBool(body.rotate)) return ['rotate']
+  if (isBool(body.enabled)) next.enabled = body.enabled
+  if (body.rotate === true && !next.enabled) return ['rotate']
   if ('mode' in body) {
-    if (body.mode !== 'live' && body.mode !== 'final') bad.push('mode')
-    else next.mode = body.mode
-  }
-  if ('expires_on' in body) {
-    const d = body.expires_on
-    if (d === null) next.expires_on = null
-    else if (typeof d === 'string' && DATE.test(d)) next.expires_on = d
-    else bad.push('expires_on')
+    if (body.mode !== 'live' && body.mode !== 'final') return ['mode']
+    next.mode = body.mode
   }
   if ('include' in body) {
     const inc = body.include
-    if (!inc || typeof inc !== 'object') bad.push('include')
-    else
-      for (const [k, v] of Object.entries(inc)) {
-        if (!INCLUDE_KEYS.includes(k as keyof ShareInclude) || typeof v !== 'boolean') bad.push(`include.${k}`)
-        else next.include[k as keyof ShareInclude] = v
-      }
+    if (!inc || typeof inc !== 'object' || Array.isArray(inc)) return ['include']
+    for (const [k, v] of Object.entries(inc)) {
+      if (k === 'journals' && v === false) continue
+      if (!INCLUDE_KEYS.includes(k as ShareIncludeKey) || !isBool(v)) return ['include']
+      next.include[k as ShareIncludeKey] = v
+    }
   }
-  if (bad.length) return bad
+  if ('expires_at' in body && 'expires_on' in body) return ['expires_at', 'expires_on']
+  if ('expires_on' in body) {
+    const d = body.expires_on
+    if (d !== null && (typeof d !== 'string' || !DATE.test(d))) return ['expires_on']
+    next.expires_on = d
+    next.expires_at = d === null ? null : endOfDayIn(d, book.timezone)
+  }
+  if ('expires_at' in body) {
+    const t = body.expires_at
+    if (t !== null && (typeof t !== 'string' || Number.isNaN(Date.parse(t)))) return ['expires_at']
+    next.expires_at = t === null ? null : new Date(t).toISOString()
+    next.expires_on = t === null ? null : timestampDate(new Date(Date.parse(t) - 1).toISOString(), book.timezone)
+  }
+  // A new link when it is turned on, turned on again after it ran out, or rotated; none while off.
+  if (!next.enabled) next.token = null
+  else if (!s.enabled || !s.token || body.rotate === true || shareExpired(s)) next.token = newToken()
   return { ...next, version: s.version + 1, updated_at: new Date().toISOString(), updated_by_member_id: book.me }
 }
 
@@ -189,12 +220,16 @@ const shareHandlers = [
     const current = shareOf(r.book.id)
     const conflict = guardVersion(request, viewShare(current, origin), true)
     if (conflict) return conflict
-    const next = applySharePatch(r.book, current, await readBody(request))
+    const body = await readBody(request)
+    const next = applySharePatch(r.book, current, body)
     if (Array.isArray(next)) return apiError('invalid_request', { fields: next })
+    // A final-mode link needs a 定稿 when it is on, or when final is being chosen now.
     const hasFinal = db.snapshots.some((s) => s.book_id === r.book.id && s.is_current_final)
-    if (next.mode === 'final' && !hasFinal) return apiError('rule_violation', { rule: 'no_final' })
+    if (next.mode === 'final' && (next.enabled || body.mode === 'final') && !hasFinal)
+      return apiError('rule_violation', { rule: 'no_final' })
     db.shares.set(r.book.id, next)
-    return HttpResponse.json(viewShare(next, origin))
+    // The change feed records only whether the link is on (openapi setShare).
+    return HttpResponse.json(viewShare(next, origin), { headers: { 'Cache-Control': 'no-store' } })
   }),
 ]
 

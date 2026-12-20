@@ -120,6 +120,7 @@ export function buildSampleShare(now: Date): StoredShare {
     enabled: true,
     token: SAMPLE_BOOK.shareToken,
     expires_on: null,
+    expires_at: null,
     mode: 'live',
     include: { stay_names: false, external_photos: false, journals: false, ledger: false, tax_refunds: false },
     version: 1,

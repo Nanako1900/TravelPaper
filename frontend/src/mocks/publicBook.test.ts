@@ -91,7 +91,7 @@ describe('GET /public/books/{token} (mock)', () => {
     const share = db.shares.get(SAMPLE.bookId)
     if (!share) throw new Error('fixture share')
     if (allOn) {
-      share.include = { stay_names: true, external_photos: true, journals: true, ledger: true, tax_refunds: true }
+      share.include = { stay_names: true, external_photos: true, journals: false, ledger: true, tax_refunds: true }
     }
     const { status, body } = await fetchPublic()
     expect(status).toBe(200)
@@ -126,9 +126,10 @@ describe('GET /public/books/{token} (mock)', () => {
     const unknown = await fetch('http://localhost/api/v1/public/books/no-such-token')
     const share = db.shares.get(SAMPLE.bookId)
     if (!share) throw new Error('fixture share')
-    share.expires_on = '2000-01-01'
+    // The link stops at the stored instant (openapi ShareSettings.expires_at).
+    Object.assign(share, { expires_on: '2000-01-01', expires_at: '2000-01-01T15:00:00Z' })
     const expired = await fetchPublic()
-    share.expires_on = null
+    Object.assign(share, { expires_on: null, expires_at: null })
     share.enabled = false
     const off = await fetchPublic()
     expect(unknown.status).toBe(404)

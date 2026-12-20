@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react'
-import type { PublicBook, PublicDay } from '@/api/book.types'
+import type { ReaderBook, ReaderDay as DayData } from '@/api/book.types'
 import { MemberAvatar } from '@/components/ui'
 import { copy } from '@/copy'
 import { formatMoney } from '@/lib/money'
@@ -11,7 +11,7 @@ import './print.css'
 
 const r = copy.book.reader
 
-function Cover({ book, children }: { book: PublicBook; children?: ReactNode }) {
+function Cover({ book, children }: { book: ReaderBook; children?: ReactNode }) {
   const cities = routeOf(book.days)
   const days = dateRange(book.start_date, book.end_date).length
   return (
@@ -36,7 +36,7 @@ function Cover({ book, children }: { book: PublicBook; children?: ReactNode }) {
   )
 }
 
-function Toc({ book, freePages }: { book: PublicBook; freePages: { id: string; title: string }[] }) {
+function Toc({ book, freePages }: { book: ReaderBook; freePages: { id: string; title: string }[] }) {
   return (
     <nav aria-label={r.toc} className="rounded-card border border-line bg-surface p-card print:hidden">
       <h2 className="m-0 mb-2 font-serif text-[18px] font-bold">{r.toc}</h2>
@@ -75,7 +75,7 @@ function Toc({ book, freePages }: { book: PublicBook; freePages: { id: string; t
   )
 }
 
-function Overview({ book }: { book: PublicBook }) {
+function Overview({ book }: { book: ReaderBook }) {
   const stays = staysByNight(book.days)
   return (
     <section id={anchor.overview} aria-labelledby={`${anchor.overview}-t`} className="flex flex-col gap-3">
@@ -104,7 +104,7 @@ function Overview({ book }: { book: PublicBook }) {
   )
 }
 
-function Spending({ book }: { book: PublicBook }) {
+function Spending({ book }: { book: ReaderBook }) {
   const s = book.spending
   const t = book.tax_refunds
   if (!s && !t) return null
@@ -149,13 +149,13 @@ function Spending({ book }: { book: PublicBook }) {
 }
 
 export interface ReadingViewProps {
-  book: PublicBook
+  book: ReaderBook
   /** Under the cover: the version line, the actions (in-app) or the 定稿 note (public). */
   coverExtra?: ReactNode
   /** In-app: "改" for a day. */
-  dayEditLink?: (day: PublicDay, n: number) => ReactNode
+  dayEditLink?: (day: DayData, n: number) => ReactNode
   /** In-app: "写我的手记" for a day. */
-  journalAction?: (day: PublicDay) => ReactNode
+  journalAction?: (day: DayData) => ReactNode
   /** In-app: "改页面" next to the free pages heading. */
   pagesAction?: ReactNode
 }

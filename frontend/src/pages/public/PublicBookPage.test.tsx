@@ -1,9 +1,12 @@
 import { screen, within } from '@testing-library/react'
+import { http } from 'msw'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { routes } from '@/app/paths'
 import { db } from '@/mocks/db'
+import { SAMPLE_ATTACHMENTS as A } from '@/mocks/fixtures/sampleAttachments'
 import { SAMPLE_BOOK } from '@/mocks/fixtures/sampleBook'
 import { SAMPLE } from '@/mocks/fixtures/sampleTrip'
+import { api, apiError } from '@/mocks/http'
 import { setScenario } from '@/mocks/scenario'
 import { server } from '@/mocks/server'
 import { renderApp } from '@/test/render'
@@ -59,12 +62,13 @@ describe('PublicBookPage', () => {
   })
 
   it('shows what the travellers chose to share', async () => {
-    share().include = { stay_names: true, external_photos: false, journals: true, ledger: true, tax_refunds: false }
+    share().include = { stay_names: true, external_photos: false, journals: false, ledger: true, tax_refunds: false }
     setViewport(1280)
     renderApp(path)
     const day1 = await screen.findByRole('region', { name: /^第 1 天/ })
     expect(within(day1).getByRole('heading', { name: /^入住河畔旅舍/ })).toBeInTheDocument()
-    expect(within(day1).getByRole('article', { name: '小禾的手记' })).toBeInTheDocument()
+    // 手记 never go out (openapi PublicDay.journals is always empty).
+    expect(within(day1).queryByRole('article', { name: '小禾的手记' })).not.toBeInTheDocument()
     expect(screen.getByRole('region', { name: '花了多少' })).toHaveTextContent('人均')
   })
 
@@ -89,5 +93,20 @@ describe('PublicBookPage', () => {
     const alert = await screen.findByRole('alert')
     expect(within(alert).getByRole('button', { name: '重试' })).toBeInTheDocument()
     onlyPublic(SAMPLE_BOOK.shareToken)
+  })
+
+  it('says in plain words when the link was opened too often (429)', async () => {
+    server.use(http.get(api('/public/books/:token'), () => apiError('rate_limited')))
+    renderApp(path)
+    expect(await screen.findByRole('alert')).toHaveTextContent('打开得太频繁了，等一分钟再刷新。')
+    expect(screen.queryByRole('button', { name: '重试' })).not.toBeInTheDocument()
+  })
+
+  it('shows the 配图 straight from the address the server gives', async () => {
+    share().include.external_photos = true
+    const { container } = renderApp(path)
+    await screen.findByRole('region', { name: /^第 1 天/ })
+    const srcs = [...container.querySelectorAll('img')].map((i) => i.getAttribute('src'))
+    expect(srcs).toContain(`/api/v1/public/books/${SAMPLE_BOOK.shareToken}/photos/${A.day1Photo}`)
   })
 })

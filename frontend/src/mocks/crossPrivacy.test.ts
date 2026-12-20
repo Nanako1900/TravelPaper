@@ -50,7 +50,7 @@ describe('the read-only link and pictures', () => {
   })
 
   it('never serves a receipt, a voucher or anything in 待整理, whoever owns it', async () => {
-    share().include = { stay_names: true, external_photos: true, journals: true, ledger: true, tax_refunds: true }
+    share().include = { stay_names: true, external_photos: true, journals: false, ledger: true, tax_refunds: true }
     for (const id of [A.coatReceipt, A.lunchReceipt, A.hotelVoucher, A.trainPdf, A.inboxReceipt, A.heInbox]) {
       expect((await publicPhoto(id)).status).toBe(404)
     }

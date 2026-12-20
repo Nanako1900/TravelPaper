@@ -1,9 +1,10 @@
-import { screen, waitFor, within } from '@testing-library/react'
+import { fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { describe, expect, it } from 'vitest'
 import { routes } from '@/app/paths'
 import { db } from '@/mocks/db'
 import { SAMPLE_BOOK } from '@/mocks/fixtures/sampleBook'
 import { SAMPLE } from '@/mocks/fixtures/sampleTrip'
+import { server } from '@/mocks/server'
 import { renderApp } from '@/test/render'
 
 const path = routes.shareSettings(SAMPLE.bookId)
@@ -82,11 +83,53 @@ describe('ShareSettingsPage', () => {
     const { user } = renderApp(path)
     await screen.findByLabelText('链接')
     Object.assign(share(), { version: 2, updated_by_member_id: SAMPLE.members.he, mode: 'final' })
-    await user.click(screen.getByRole('switch', { name: '手记' }))
+    await user.click(screen.getByRole('switch', { name: '退税合计' }))
     const alert = await screen.findByRole('alert')
     expect(alert).toHaveTextContent('小禾刚改过这条')
     await user.click(within(alert).getByRole('button', { name: '还是用我的' }))
-    await waitFor(() => expect(share().include.journals).toBe(true))
+    await waitFor(() => expect(share().include.tax_refunds).toBe(true))
     expect(share().mode).toBe('final')
+  })
+
+  it('has no switch for 手记: they are never shared', async () => {
+    renderApp(path)
+    await screen.findByLabelText('链接')
+    expect(screen.queryByRole('switch', { name: '手记' })).not.toBeInTheDocument()
+    expect(screen.getByText('手记')).toBeInTheDocument()
+  })
+
+  it('saves the first time with If-Match "0", merging include key by key', async () => {
+    db.shares.delete(SAMPLE.bookId)
+    const sent: { ifMatch: string | null; body: unknown }[] = []
+    server.events.on('request:start', ({ request }) => {
+      if (request.method === 'PUT' && request.url.endsWith('/share'))
+        void request
+          .clone()
+          .json()
+          .then((body: unknown) => sent.push({ ifMatch: request.headers.get('If-Match'), body }))
+    })
+    const { user } = renderApp(path)
+    await user.click(await screen.findByRole('switch', { name: '住处的名字和地址' }))
+    await waitFor(() => expect(share().include.stay_names).toBe(true))
+    expect(sent[0]).toEqual({ ifMatch: '"0"', body: { include: { stay_names: true } } })
+    expect(share()).toMatchObject({ version: 1, enabled: false, include: { ledger: false, journals: false } })
+    server.events.removeAllListeners()
+  })
+
+  it('cannot stop at the 定稿 while there is none', async () => {
+    db.snapshots = db.snapshots.map((s) => ({ ...s, is_current_final: false }))
+    renderApp(path)
+    expect(await screen.findByRole('radio', { name: '停在定稿' })).toBeDisabled()
+    expect(screen.getByText('还没有定稿，先在历史里定一版。')).toBeInTheDocument()
+  })
+
+  it('sets a last day: the link stops at the end of that day in the book’s timezone', async () => {
+    const { user } = renderApp(path)
+    const input = await screen.findByLabelText('到哪天为止')
+    fireEvent.change(input, { target: { value: '2099-12-31' } })
+    await waitFor(() => expect(share().expires_on).toBe('2099-12-31'))
+    expect(share().expires_at).toBe('2099-12-31T15:00:00Z')
+    await user.click(screen.getByRole('button', { name: '不设到期' }))
+    await waitFor(() => expect(share()).toMatchObject({ expires_on: null, expires_at: null }))
   })
 })

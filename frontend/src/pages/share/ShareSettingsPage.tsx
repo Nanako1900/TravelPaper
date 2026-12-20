@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import type { ShareInclude, ShareSettings } from '@/api/book.types'
+import type { ShareIncludeKey, ShareSettings } from '@/api/book.types'
 import { useBook } from '@/api/books'
 import { useShare } from '@/api/share'
 import type { BookOverview } from '@/api/types'
@@ -23,7 +23,8 @@ import { useBookId } from '@/layouts/useBookId'
 import { useShareActions } from './useShareActions'
 
 const s = copy.book.share
-const INCLUDE_ORDER: (keyof ShareInclude)[] = ['stay_names', 'external_photos', 'journals', 'ledger', 'tax_refunds']
+/** 手记 is never shared (openapi ShareInclude.journals is always false), so it has no switch. */
+const INCLUDE_ORDER: ShareIncludeKey[] = ['stay_names', 'external_photos', 'ledger', 'tax_refunds']
 
 function LinkBox({ share, busy, onRotate }: { share: ShareSettings; busy: boolean; onRotate: () => void }) {
   const [copied, setCopied] = useState<'ok' | 'failed' | null>(null)
@@ -106,7 +107,7 @@ function Options({ share, overview, busy, run }: OptionsProps) {
           />
         )}
       </Field>
-      {share.expires_on && (
+      {(share.expires_on ?? share.expires_at) && (
         <Button className="self-start" disabled={busy} onClick={() => run(share, { expires_on: null })}>
           {s.expiresClear}
         </Button>

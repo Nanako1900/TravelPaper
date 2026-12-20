@@ -33,13 +33,19 @@ export function usePutShare(bookId: string) {
 
 /**
  * GET /public/books/{token} — no login. The only request the public page
- * makes: a GET, so the client never asks /me for a CSRF token here.
+ * makes: a GET, so the client never asks /me for a CSRF token here. Never
+ * kept: the server says no-store, and a link that was turned off must not
+ * show from memory. No retry: 404 and 429 (rate limit per address) are final
+ * for this visit.
  */
 export function usePublicBook(token: string) {
   return useQuery({
     queryKey: keys.publicBook(token),
     queryFn: ({ signal }) => getJson<PublicBook>(`/public/books/${enc(token)}`, { signal }),
     retry: false,
+    staleTime: 0,
+    gcTime: 0,
+    refetchOnWindowFocus: false,
   })
 }
 
