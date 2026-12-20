@@ -101,6 +101,9 @@ func (e *Engine) view(actor core.Actor, scope state.Scope, policy Policy, img *s
 	if scope.Recovery && book.By == book.Data.String("_recover_member_id") {
 		access.RecoveryMemberID = book.By
 	}
+	if scope.Withdrawal != nil {
+		access.WithdrawalMemberID = v.withdrawalMember(*scope.Withdrawal)
+	}
 	bound, err := core.Authorize(actor, access, v.List("member"))
 	if err != nil {
 		return nil, err

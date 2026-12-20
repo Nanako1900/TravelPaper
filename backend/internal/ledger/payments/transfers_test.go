@@ -399,3 +399,61 @@ func TestMissingMarkHistoryCannotGrantOneStepCancellation(t *testing.T) {
 	row := f.Seed("transfer", "", d)
 	f.reject(t, f.Actor, action("cancelTransfer", row), core.Error{Code: core.RuleViolation, Rule: "already_confirmed"})
 }
+
+// Exercise the change engine independently of the PostgreSQL prefilter.
+func TestWithdrawalChecksOriginalAndCurrentMarkBeforeCallingPayments(t *testing.T) {
+	for _, test := range []string{"marker", "member", "original payer", "original status", "current payer", "current status", "stale", "mixed", "reversed", "closed", "deleted", "ai", "body", "version", "valid"} {
+		t.Run(test, func(t *testing.T) {
+			f := example()
+			saved := f.write(t, f.Actor, f.mark(), 201)
+			g := f.Image.Groups[saved.GroupID]
+			op := &g.Ops[0]
+			row := core.Clone(f.Image.Records[op.After.Key])
+			f.Seed("member", f.Actor.MemberID, core.Data{"name": "阿树", "status": "left", "_user_id": f.Actor.UserID})
+			caller := f.Actor
+			cmd := action("cancelTransfer", row)
+			group := changes.Command{Name: "revertChangeSet", Target: g.ID}
+			switch test {
+			case "marker":
+				g.UserID = core.NewID()
+			case "member":
+				g.MemberID = core.NewID()
+			case "original payer":
+				op.After.Data["from_member_id"] = f.guest
+			case "original status":
+				op.After.Data["status"] = "confirmed"
+			case "current payer":
+				row.Data["from_member_id"] = f.guest
+			case "current status":
+				row.Data["status"] = "confirmed"
+			case "stale":
+				row.Version++
+				cmd.Version = &op.After.Version
+			case "mixed":
+				g.Ops = append(g.Ops, *op)
+				cmd = group
+			case "reversed":
+				f.Image.Reversed[op.ID] = core.NewID()
+				cmd = group
+			case "closed":
+				g.Status = "reverted"
+				cmd = group
+			case "deleted":
+				row.DeletedAt = &row.UpdatedAt
+				cmd = group
+			case "ai":
+				caller = f.ai(caller)
+				cmd = group
+			case "body":
+				cmd.Input = core.Data{"status": "confirmed"}
+			case "version":
+				cmd.Version = nil
+			case "valid":
+				f.write(t, caller, cmd, 204)
+				return
+			}
+			f.Image.Records[row.Key] = row
+			f.reject(t, caller, cmd, core.Error{Code: core.NotFound})
+		})
+	}
+}

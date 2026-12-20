@@ -109,6 +109,25 @@ func checkMember(ctx context.Context, tx pgx.Tx, s state.Scope) error {
 			return diagnostic.At("storage", "check departure recovery", err)
 		}
 	}
+	if w := s.Withdrawal; !active && w != nil && s.Write {
+		// Do not load a book merely because someone was once a member.
+		// The engine checks the full operation and its current version.
+		err = tx.QueryRow(ctx, `SELECT EXISTS (
+			SELECT 1 FROM tp_members m JOIN tp_books b USING (book_id)
+			JOIN tp_transfers t ON t.book_id = m.book_id AND t.data->>'from_member_id' = m.entity_key
+			JOIN tp_change_sets g ON g.book_id = m.book_id AND g.member_id::text = m.entity_key
+			JOIN tp_operations o ON o.change_set_id = g.id AND o.entity_key = t.entity_key
+			WHERE m.book_id = $1 AND m.data->>'_user_id' = $2 AND g.user_id::text = $2
+			AND m.deleted_at IS NULL AND m.data->>'status' = 'left' AND b.deleted_at IS NULL
+			AND b.data->>'archived' IS DISTINCT FROM 'true'
+			AND t.deleted_at IS NULL AND t.private_to IS NULL AND t.data->>'status' = 'sent'
+			AND o.kind = 'transfer' AND o.action = 'create' AND o.after_version = 1
+			AND ((t.entity_key = $3 AND t.version = $4) OR g.id::text = $5)
+		)`, s.BookID, s.UserID, w.TransferID, w.Version, w.GroupID).Scan(&active)
+		if err != nil {
+			return diagnostic.At("storage", "check departing payer", err)
+		}
+	}
 	if !active {
 		if s.OpeningID != "" {
 			return checkOpening(ctx, tx, s)

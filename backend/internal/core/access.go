@@ -23,6 +23,8 @@ type Access struct {
 	AllowDeleted bool
 	// RecoveryMemberID names the last departing member of a deleted book.
 	RecoveryMemberID string
+	// WithdrawalMemberID is proved from the original, still pending mark.
+	WithdrawalMemberID string
 }
 
 // Authorize resolves membership from stored rows. Caller-supplied MemberID
@@ -49,6 +51,11 @@ func Authorize(actor Actor, access Access, members []Record) (Actor, error) {
 			if status == "active" || recovering {
 				actor.MemberID = m.ID
 				break
+			}
+			if actor.Via == Web && access.Write && !access.Deleted && !access.Archived &&
+				status == "left" && m.ID == access.WithdrawalMemberID {
+				// If the account rejoined, prefer its active membership.
+				actor.MemberID = m.ID
 			}
 		}
 		if actor.MemberID == "" || access.Deleted && !access.AllowDeleted {

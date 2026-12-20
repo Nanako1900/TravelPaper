@@ -21,12 +21,22 @@ type Scope struct {
 	// Recovery permits a last-departure check before loading the book.
 	// The engine still verifies web identity, operation and expiry.
 	Recovery bool
-	Grant    *Grant
-	Now      time.Time
+	// Withdrawal is set only for a standalone web cancellation. It never
+	// applies to reads, appended writes, or general change-set access.
+	Withdrawal *Withdrawal
+	Grant      *Grant
+	Now        time.Time
 	// Clock is sampled once after waiting for locks. Tests may instead
 	// supply a fixed Now to exercise a specific boundary.
 	Clock  func() time.Time
 	Replay *Fingerprint
+}
+
+// Withdrawal identifies either a specific payment version or its entire
+// original one-operation group. Both proofs are checked under the book lock.
+type Withdrawal struct {
+	TransferID, GroupID string
+	Version             int64
 }
 
 // Grant binds a writer to the connection resolved by the HTTP layer.

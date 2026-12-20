@@ -71,6 +71,16 @@ func (e *Engine) run(ctx context.Context, req Request, cmd Command, b binding) (
 	if b.policy.CreateBook || b.policy.Join {
 		scope.UserID = ""
 	}
+	if req.Actor.Via == core.Web && req.GroupID == "" && len(cmd.Input) == 0 && core.ValidID(cmd.Target) {
+		switch cmd.Name {
+		case "cancelTransfer":
+			if cmd.Version != nil {
+				scope.Withdrawal = &state.Withdrawal{TransferID: cmd.Target, Version: *cmd.Version}
+			}
+		case "revertChangeSet":
+			scope.Withdrawal = &state.Withdrawal{GroupID: cmd.Target}
+		}
+	}
 	if req.Actor.Via == core.MCP && req.Actor.Connection != nil {
 		scope.Grant = &state.Grant{ID: req.Actor.AIConnectionID, UserID: req.Actor.UserID,
 			Creating: b.policy.CreateBook, Hold: req.Actor.Connection.HoldChanges}
