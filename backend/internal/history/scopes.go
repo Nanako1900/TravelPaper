@@ -144,12 +144,48 @@ func (r *restoration) restore(pending []difference) error {
 			}
 		}
 		if start == r.operations {
+			if err := r.restoreOrders(blocked); err != nil {
+				return err
+			}
+		}
+		if start == r.operations {
 			for _, d := range blocked {
 				r.skip(d.key, "referenced")
 			}
 			break
 		}
 		pending = blocked
+	}
+	return nil
+}
+
+// Two adjacent pairs may trade places without losing either internal
+// leg. Neither pair can move one item at a time. Retry those dependencies
+// by date once ordinary restores have made all the progress they can.
+func (r *restoration) restoreOrders(blocked []difference) error {
+	byDate := make(map[string][]string)
+	var dates []string
+	for _, d := range blocked {
+		date := d.before.Data.String("date")
+		if d.key.Kind != "item" || date == "" || date != d.after.Data.String("date") ||
+			d.before.Data.String("sort") == d.after.Data.String("sort") {
+			continue
+		}
+		if byDate[date] == nil {
+			dates = append(dates, date)
+		}
+		byDate[date] = append(byDate[date], d.key.ID)
+	}
+	for _, date := range dates {
+		applied, err := r.ed.RestoreItemOrder(r.source, date, byDate[date])
+		if err != nil {
+			return err
+		}
+		if applied {
+			for _, id := range byDate[date] {
+				r.count(core.Key{Kind: "item", ID: id})
+			}
+		}
 	}
 	return nil
 }

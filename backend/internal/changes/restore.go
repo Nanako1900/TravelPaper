@@ -189,7 +189,7 @@ func (ed *Editor) restoreRecord(id string, key core.Key, field string, withoutPh
 		next.Data = maps.Clone(row.Data)
 		next.Data[field] = value
 	default:
-		next.Data = maps.Clone(old.Data)
+		next.Data = restoredData(row, old)
 		if withoutPhoto {
 			name := primaryField(key.Kind)
 			next.Data[name] = nil
@@ -199,10 +199,6 @@ func (ed *Editor) restoreRecord(id string, key core.Key, field string, withoutPh
 		}
 		if key.Kind == "attachment" {
 			next.PrivateTo = old.PrivateTo
-		}
-		delete(next.Data, "_restored_from")
-		if trash := row.Data.String("_restored_from"); trash != "" {
-			next.Data["_restored_from"] = trash
 		}
 		if !present {
 			action = "create"
@@ -231,6 +227,15 @@ func (ed *Editor) restoreRecord(id string, key core.Key, field string, withoutPh
 	}
 	ed.retracted[key] = next.DeletedAt != nil
 	return true, nil
+}
+
+func restoredData(row, old core.Record) core.Data {
+	data := maps.Clone(old.Data)
+	delete(data, "_restored_from")
+	if trash := row.Data.String("_restored_from"); trash != "" {
+		data["_restored_from"] = trash
+	}
+	return data
 }
 
 func (ed *Editor) recreate(deletion core.Record) {

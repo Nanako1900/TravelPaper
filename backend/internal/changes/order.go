@@ -15,11 +15,7 @@ func (ed *Editor) noteReorder(date string) {
 	if len(ops) == 0 {
 		return
 	}
-	for _, op := range ops {
-		if sortMove(op) {
-			op.Fields[0]["_reorder"] = ops[0].ID
-		}
-	}
+	markOrder(ops)
 	// Only pending operations need the original read set. An item left
 	// in place can still invalidate the proposed order while it waits.
 	ops[0].Day = date
@@ -36,23 +32,35 @@ func (ed *Editor) dayVersions(img *state.Image, date string) map[string]int64 {
 	return versions
 }
 
-func sortMove(op state.Operation) bool {
-	return op.Action == "move" && op.After.Kind == "item" && op.Before != nil &&
-		op.Before.Key == op.After.Key && op.Before.Data.String("date") == op.After.Data.String("date") &&
-		len(op.Fields) == 1 && op.Fields[0].String("name") == "sort"
+func orderField(op state.Operation) core.Data {
+	if op.Action != "move" || op.After.Kind != "item" || op.Before == nil ||
+		op.Before.Key != op.After.Key || op.Before.Data.String("date") != op.After.Data.String("date") {
+		return nil
+	}
+	for _, field := range op.Fields {
+		if field.String("name") == "sort" {
+			return field
+		}
+	}
+	return nil
+}
+
+func markOrder(ops []state.Operation) {
+	for _, op := range ops {
+		if field := orderField(op); field != nil {
+			field["_reorder"] = ops[0].ID
+		}
+	}
 }
 
 func reorderID(op state.Operation) string {
-	if sortMove(op) {
-		return op.Fields[0].String("_reorder")
-	}
-	return ""
+	return orderField(op).String("_reorder")
 }
 
 func (ed *Editor) copyReorder(op state.Operation) {
 	if id := reorderID(op); id != "" {
-		if last := ed.delta.Ops[len(ed.delta.Ops)-1]; sortMove(last) {
-			last.Fields[0]["_reorder"] = id
+		if field := orderField(ed.delta.Ops[len(ed.delta.Ops)-1]); field != nil {
+			field["_reorder"] = id
 		}
 	}
 }
@@ -62,8 +70,57 @@ func (ed *Editor) copyReorder(op state.Operation) {
 // Any stale or ineligible step falls back to normal per-operation checks.
 // The actual writes always go through historicalAt, in journal order.
 type orderReplay struct {
-	id    string
-	final *View
+	id      string
+	final   *View
+	inverse string
+}
+
+// Retrying an undo can append another set of inverse operations to the
+// same held group. Give each run its own identity for approval and redo.
+func (p *orderReplay) markInverse(op state.Operation) {
+	if p.inverse == "" {
+		p.inverse = op.ID
+	}
+	if field := orderField(op); field != nil {
+		field["_reorder"] = p.inverse
+	}
+}
+
+// RestoreItemOrder retries moves blocked by one another during a whole
+// snapshot restore. Only live items from the same day can enter this pass.
+// A missing or ineligible peer leaves the entire run to ordinary skips.
+func (ed *Editor) RestoreItemOrder(source, date string, ids []string) (bool, error) {
+	if len(ids) < 2 {
+		return false, nil
+	}
+	s, err := ed.Snapshot(source)
+	if err != nil {
+		return false, err
+	}
+	run := make([]state.Operation, 0, len(ids))
+	for _, id := range ids {
+		row, live := ed.Get("item", id)
+		old, found := s.View.Get("item", id)
+		if !live || !found || row.Data.String("date") != date || old.Data.String("date") != date ||
+			old.Data.String("sort") == row.Data.String("sort") {
+			return false, nil
+		}
+		next := row
+		next.Data = restoredData(row, old)
+		run = append(run, state.Operation{Action: "move", Before: &row, After: next})
+	}
+	final := ed.projectOrder(run, nil, nil)
+	if final == ed.View {
+		return false, nil
+	}
+	start := len(ed.delta.Ops)
+	for _, op := range run {
+		if _, err = ed.historicalAt(final, op.Before, op.After, op.Action); err != nil {
+			return false, err
+		}
+	}
+	markOrder(ed.delta.Ops[start:])
+	return true, nil
 }
 
 func (p *orderReplay) view(ed *Editor, ops []state.Operation, i int, versions map[core.Key]int64, blocked map[core.Key]bool) *View {
@@ -83,7 +140,7 @@ func (p *orderReplay) view(ed *Editor, ops []state.Operation, i int, versions ma
 				end++
 			}
 		}
-		p.id, p.final = id, ed.projectOrder(ops[start:end], versions, blocked)
+		*p = orderReplay{id: id, final: ed.projectOrder(ops[start:end], versions, blocked)}
 	}
 	return p.final
 }

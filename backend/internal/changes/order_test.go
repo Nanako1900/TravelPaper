@@ -110,3 +110,52 @@ func TestStaleReorderPeerCannotAuthorizeBreakingALegDuringUndo(t *testing.T) {
 		t.Fatal("guard relied on a move that was stale")
 	}
 }
+
+func TestReorderCountsConsecutiveEditsTowardApprovalThreshold(t *testing.T) {
+	for _, prior := range []int{28, 29, 30} {
+		f, ai, rows, cmd := orderFixture()
+		prev, err := f.Engine.ApplyChanges(t.Context(), ai, addItems(prior), "")
+		if err != nil || prev.Status != 200 || len(f.Image.Groups[prev.GroupID].Ops) != prior {
+			t.Fatal("bad applied group", err)
+		}
+		step := success(t, f, ai, cmd)
+		if prior == 28 {
+			if step.Status != 200 || step.GroupID != prev.GroupID || len(f.Image.Groups[prev.GroupID].Ops) != 30 {
+				t.Fatal("the 29th and 30th changes must join the active group")
+			}
+			continue
+		}
+		group := heldResult(t, step)
+		if group == prev.GroupID || len(f.Image.Groups[group].Pending) != 2 || len(f.Image.Groups[prev.GroupID].Ops) != prior || f.Image.Records[rows[0].Key].Version != 1 {
+			t.Fatal("threshold must hold only the reorder")
+		}
+	}
+}
+
+func TestRetriedHeldUndoDoesNotInvalidateFirstSetOfRelatedMoves(t *testing.T) {
+	f, ai, rows, cmd := orderFixture()
+	original := success(t, f, ai, cmd).GroupID
+	ai.Actor.Connection.HoldChanges = true
+	undoCmd := changes.Command{Name: "undoChange", Target: original}
+	g := heldResult(t, success(t, f, ai, undoCmd))
+	if heldResult(t, success(t, f, ai, undoCmd)) != g || len(f.Image.Groups[g].Pending) != 4 {
+		t.Fatal("expected both requests to wait in the same group")
+	}
+	pending := f.Image.Groups[g].Pending
+	res := success(t, f, f.Request(), changes.Command{Name: "confirmChangeSet", Target: g})
+	body := core.Object(res.Body)
+	skipped, ok := body["skipped"].([]core.Data)
+	if body["status"] != "applied" || len(f.Image.Groups[g].Ops) != 2 || !ok || len(skipped) != 2 {
+		t.Fatal("confirmation should only skip the duplicate request")
+	}
+	for i := range skipped {
+		if skipped[i]["op_id"] != pending[i+2].ID || skipped[i]["reason"] != "changed_since" || f.Image.Records[rows[i].Key].Data.String("sort") != rows[i].Data.String("sort") {
+			t.Fatal("invalidated the original request")
+		}
+	}
+	for _, op := range outcomes(t, undo(t, f, g)) {
+		if op["outcome"] != "reverted" {
+			t.Fatal("undo did not preserve the move relationship")
+		}
+	}
+}

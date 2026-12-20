@@ -44,6 +44,9 @@ func revert(ed *Editor, c Command) (Result, error) {
 		if invertErr != nil {
 			return invertErr
 		}
+		if ok && order.id != "" {
+			order.markInverse(ed.delta.Ops[len(ed.delta.Ops)-1])
+		}
 		results[i] = outcome(op.ID, ok)
 		applied[op.ID] = ok
 		return nil
@@ -187,7 +190,6 @@ func (ed *Editor) invert(op state.Operation, versions map[core.Key]int64, check 
 		}
 		return false, err
 	}
-	ed.copyReorder(op)
 	if op.Before != nil {
 		versions[key] = op.Before.Version
 	} else {
