@@ -1,3 +1,4 @@
+import { sameValue } from '@/lib/equal'
 import { z } from 'zod'
 import type { BookingPatch, MarkBookedBody } from '@/api/bookings'
 import type { Booking } from '@/api/types'
@@ -85,7 +86,7 @@ export function editPatch(b: Booking, v: EditValues): BookingPatch {
   }
   const patch: BookingPatch = {}
   for (const [key, value] of Object.entries(next) as [keyof BookingPatch, unknown][]) {
-    if (JSON.stringify(value) !== JSON.stringify(b[key] ?? null)) Object.assign(patch, { [key]: value })
+    if (!sameValue(value, b[key] ?? null)) Object.assign(patch, { [key]: value })
   }
   return patch
 }

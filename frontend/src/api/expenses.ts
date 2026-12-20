@@ -1,5 +1,6 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { getJson, request } from './client'
+import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { API_BASE, getAllPages, getJson, request } from './client'
+import { ApiError, parseErrorEnvelope } from './errors'
 import { keys } from './keys'
 import type { Expense, ListResponse, TaxRefundStatus } from './types'
 
@@ -44,13 +45,61 @@ function clean(filters: ExpenseFilters): Record<string, string> {
   >
 }
 
-/** GET /books/{id}/expenses — newest first; someone else's personal expenses never come back. */
+/**
+ * GET /books/{id}/expenses — newest first, every page (`limit=100`, following
+ * `next_cursor`); someone else's personal expenses never come back.
+ */
 export function useExpenses(bookId: string, filters: ExpenseFilters = {}) {
   const query = clean(filters)
   return useQuery({
     queryKey: keys.expenses(bookId, query),
-    queryFn: ({ signal }) => getJson<ListResponse<Expense>>(listPath(bookId), { signal, query }),
+    queryFn: ({ signal }): Promise<ListResponse<Expense>> => getAllPages<Expense>(listPath(bookId), { signal, query }),
   })
+}
+
+/** How many expenses the 明细 list loads at a time ("再看更多" loads the next page). */
+export const EXPENSE_PAGE_SIZE = 30
+
+/** GET /books/{id}/expenses page by page, following `next_cursor`. */
+export function useExpensePages(bookId: string, filters: ExpenseFilters = {}) {
+  const query = clean(filters)
+  return useInfiniteQuery({
+    queryKey: [...keys.expenses(bookId, query), 'pages'] as const,
+    initialPageParam: undefined as string | undefined,
+    queryFn: ({ pageParam, signal }) =>
+      getJson<ListResponse<Expense>>(listPath(bookId), {
+        signal,
+        query: { ...query, cursor: pageParam, limit: EXPENSE_PAGE_SIZE },
+      }),
+    getNextPageParam: (last) => last.next_cursor ?? undefined,
+  })
+}
+
+/** Where GET /books/{id}/expenses.csv lives; the link's href. */
+export function expensesCsvUrl(bookId: string): string {
+  return `${API_BASE}${listPath(bookId)}.csv`
+}
+
+/** GET /books/{id}/expenses.csv as a Blob (the client is JSON-only, so this one is fetched here). */
+export async function fetchExpensesCsv(bookId: string): Promise<Blob> {
+  let res: Response
+  try {
+    const url = new URL(expensesCsvUrl(bookId), globalThis.location?.origin ?? 'http://localhost')
+    res = await fetch(url.toString(), { credentials: 'same-origin', headers: { Accept: 'text/csv' } })
+  } catch {
+    throw new ApiError(0, 'network', 'network error')
+  }
+  if (!res.ok) {
+    const text = await res.text()
+    let body: unknown = null
+    try {
+      body = JSON.parse(text) as unknown
+    } catch {
+      body = null
+    }
+    throw parseErrorEnvelope(res.status, body)
+  }
+  return res.blob()
 }
 
 export function fetchExpense(bookId: string, id: string): Promise<Expense> {

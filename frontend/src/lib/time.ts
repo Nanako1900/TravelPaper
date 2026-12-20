@@ -1,4 +1,5 @@
 import type { DateString, ItemTime, Timestamp } from '@/api/types'
+import { now as clockNow } from './clock'
 
 /**
  * Dates and times are always read in the BOOK's timezone (architecture.md §4.8),
@@ -23,10 +24,22 @@ function fromUtcMs(ms: number): DateString {
   return new Date(ms).toISOString().slice(0, 10)
 }
 
-/** Today's calendar date in `timeZone`. */
-export function todayIn(timeZone: string, now: Date = new Date()): DateString {
+/** Today's calendar date in `timeZone`. "Now" comes from lib/clock, so tests can pin it. */
+export function todayIn(timeZone: string, now: Date = clockNow()): DateString {
   // en-CA formats as YYYY-MM-DD.
   return new Intl.DateTimeFormat('en-CA', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(now)
+}
+
+/** The wall-clock time in `timeZone`, `HH:MM` (24h). */
+export function clockIn(timeZone: string, now: Date = clockNow()): string {
+  const parts = new Intl.DateTimeFormat('en-US', {
+    timeZone,
+    hour: '2-digit',
+    minute: '2-digit',
+    hourCycle: 'h23',
+  }).formatToParts(now)
+  const get = (t: Intl.DateTimeFormatPartTypes) => parts.find((p) => p.type === t)?.value ?? '00'
+  return `${get('hour')}:${get('minute')}`
 }
 
 /** Whole days from `from` to `to` (positive when `to` is later). */

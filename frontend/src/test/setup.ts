@@ -2,6 +2,7 @@ import '@testing-library/jest-dom/vitest'
 import { cleanup } from '@testing-library/react'
 import { afterAll, afterEach, beforeAll, beforeEach } from 'vitest'
 import { setCsrfToken } from '@/api/client'
+import { setNow } from '@/lib/clock'
 import { resetDb } from '@/mocks/db'
 import { setScenario } from '@/mocks/scenario'
 import { server } from '@/mocks/server'
@@ -24,6 +25,7 @@ beforeEach(() => {
 })
 afterEach(() => {
   cleanup()
+  setNow(null)
   server.resetHandlers()
 })
 afterAll(() => server.close())

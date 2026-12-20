@@ -124,6 +124,20 @@ describe('明细: edit, delete, conflicts', () => {
     expect(stored(E.lunch).amount.amount).toBe(3300)
   })
 
+  it('keeps the part of someone who left when the split was not touched, and shows them in it', async () => {
+    const tuan = db.members.find((m) => m.id === SAMPLE.members.tuan)
+    if (tuan) tuan.status = 'left'
+    const before = structuredClone(stored(E.dinner).split)
+    const { user } = renderApp(path)
+    await user.click(await screen.findByRole('button', { name: '看「河边晚饭」' }))
+    const sheet = await screen.findByRole('dialog', { name: '改这笔账' })
+    expect(await within(sheet).findByRole('checkbox', { name: '团团' })).toBeChecked()
+    await user.type(within(sheet).getByLabelText('说明'), '（补）')
+    await saveSheet(user, sheet, '保存')
+    expect(stored(E.dinner)).toMatchObject({ version: 2, description: '河边晚饭（补）' })
+    expect(stored(E.dinner).split).toEqual(before)
+  })
+
   it('says there is nothing to save when nothing changed', async () => {
     const { user } = renderApp(path)
     await user.click(await screen.findByRole('button', { name: '看「市场午饭」' }))
@@ -185,5 +199,22 @@ describe('明细: edit, delete, conflicts', () => {
     await user.type(within(sheet).getByLabelText(/说明/), '！')
     await user.click(within(sheet).getByRole('button', { name: '保存' }))
     expect(await within(sheet).findByText('这本书已归档，只能看，不能改。')).toBeInTheDocument()
+  })
+})
+
+describe('a saved expense stays shared or personal', () => {
+  it('offers no switch between 只是我自己的 and a split once it is saved', async () => {
+    const { user } = renderApp(path)
+    await user.click(await screen.findByRole('button', { name: '看「市场午饭」' }))
+    const shared = await screen.findByRole('dialog', { name: '改这笔账' })
+    expect(within(shared).getByRole('radio', { name: '只是我自己的' })).toBeDisabled()
+    expect(within(shared).getByRole('radio', { name: '按份数' })).toBeEnabled()
+    expect(within(shared).getByText(/记好之后不能在「只是我自己的」和分摊之间切换/)).toBeInTheDocument()
+    await user.click(within(shared).getByRole('button', { name: '关闭面板' }))
+
+    await user.click(await screen.findByRole('button', { name: '看「雾川百货的外套」' }))
+    const personal = await screen.findByRole('dialog', { name: '改这笔账' })
+    expect(within(personal).getByRole('radio', { name: '只是我自己的' })).toBeEnabled()
+    expect(within(personal).getByRole('radio', { name: '所有人均分' })).toBeDisabled()
   })
 })

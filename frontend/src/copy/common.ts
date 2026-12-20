@@ -23,6 +23,9 @@ export const common = {
     done: '已撤回',
     none: '这期间有人又改过，没能撤回。',
     some: '有几处这期间被人改过，没有撤回。',
+    /** Skipped because the money involved has been settled since (reason `settled`). */
+    noneSettled: '账已经结清，没能撤回。',
+    someSettled: '有几处涉及的账已经结清，没有撤回。',
   },
 }
 

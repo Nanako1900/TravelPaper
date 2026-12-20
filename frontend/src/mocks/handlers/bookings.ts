@@ -3,7 +3,18 @@ import type { Book, Booking, Expense } from '@/api/types'
 import { bookMembers, bumped, commit, db, moveToTrash, viewBook, type OpRecord } from '../db'
 import { newExpenseDefaults } from '../expenseRules'
 import { SAMPLE } from '../fixtures/sampleTrip'
-import { api, apiError, guardBook, guardSession, guardVersion, guardWrite, latency, readBody, written } from '../http'
+import {
+  api,
+  apiError,
+  guardBook,
+  guardSession,
+  guardVersion,
+  guardWrite,
+  latency,
+  paginate,
+  readBody,
+  written,
+} from '../http'
 import { newId } from '../ids'
 
 const FIELDS = [
@@ -51,7 +62,7 @@ type Action = 'claim' | 'unclaim' | 'mark-booked'
  * ASSUMPTION: without a paid amount there is nothing to record → 422.
  */
 function recordExpense(book: Book, booking: Booking): Expense | Response {
-  if (!booking.paid || booking.paid.amount <= 0) return apiError('rule_violation', { rule: 'paid_required' })
+  if (!booking.paid || booking.paid.amount <= 0) return apiError('rule_violation', { rule: 'booking_payment_required' })
   const item = db.items.find((i) => i.id === booking.item_id)
   const fields = newExpenseDefaults(book, bookMembers(book.id), booking.paid)
   const now = new Date().toISOString()
@@ -92,13 +103,17 @@ function applyAction(
 }
 
 export const bookingHandlers = [
-  http.get(api('/books/:bookId/bookings'), async ({ params }) => {
+  http.get(api('/books/:bookId/bookings'), async ({ params, request }) => {
     await latency()
     const blocked = guardSession()
     if (blocked) return blocked
     const r = guardBook(String(params.bookId))
     if ('error' in r) return r.error
-    return HttpResponse.json({ items: db.bookings.filter((b) => b.book_id === r.book.id), next_cursor: null })
+    return paginate(
+      request,
+      db.bookings.filter((b) => b.book_id === r.book.id),
+      (b) => b.id,
+    )
   }),
 
   http.post(api('/books/:bookId/bookings'), async ({ params, request }) => {

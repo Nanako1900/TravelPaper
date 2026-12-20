@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { getJson, request } from './client'
+import { useMemo } from 'react'
+import { getAllPages, getJson, request } from './client'
 import { keys } from './keys'
 import type {
   Book,
@@ -10,15 +11,16 @@ import type {
   DayDetail,
   InviteState,
   ListResponse,
+  Member,
 } from './types'
 
 const enc = encodeURIComponent
 
-/** GET /books */
+/** GET /books — every page (`limit=100`, following `next_cursor`). */
 export function useBooks(enabled = true) {
   return useQuery({
     queryKey: keys.books,
-    queryFn: ({ signal }) => getJson<ListResponse<BookListEntry>>('/books', { signal }),
+    queryFn: ({ signal }): Promise<ListResponse<BookListEntry>> => getAllPages<BookListEntry>('/books', { signal }),
     enabled,
   })
 }
@@ -29,6 +31,37 @@ export function useBook(bookId: string) {
     queryKey: keys.book(bookId),
     queryFn: ({ signal }) => getJson<BookOverview>(`/books/${enc(bookId)}`, { signal }),
   })
+}
+
+/**
+ * GET /books/{id}/members — every member in join order, including those who
+ * left or were removed. The overview (`useBook`) lists active members only,
+ * so pages that name a past member (a split, a transfer, 已退出) read this.
+ */
+export function useMembers(bookId: string) {
+  return useQuery({
+    queryKey: keys.members(bookId),
+    queryFn: ({ signal }): Promise<ListResponse<Member>> =>
+      getAllPages<Member>(`/books/${enc(bookId)}/members`, { signal }),
+  })
+}
+
+/** Active members from the overview plus the past ones from GET /members, for naming people. */
+export function withPastMembers(active: Member[], all: Member[] | undefined): Member[] {
+  if (!all) return active
+  const known = new Set(active.map((m) => m.id))
+  return [...active, ...all.filter((m) => !known.has(m.id))]
+}
+
+/**
+ * Everyone a page may have to name: the overview's active members plus the
+ * past ones from GET /members (the overview drops whoever left or was
+ * removed). Pass the overview's `members`; until GET /members answers this is
+ * just those. Lists that offer a choice still filter `status === 'active'`.
+ */
+export function useNamedMembers(bookId: string, active: Member[] | undefined): Member[] {
+  const all = useMembers(bookId).data?.items
+  return useMemo(() => withPastMembers(active ?? [], all), [active, all])
 }
 
 /** GET /books/{id}/days/{date} */

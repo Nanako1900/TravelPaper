@@ -29,8 +29,8 @@ export function BottomNav({ bookId, pathname }: { bookId: string; pathname: stri
       label: copy.nav.today,
       Icon: TodayIcon,
       end: true,
-      // 动态, 历史 and 待整理 are reached from 今天.
-      alsoActive: /\/(activity|history|inbox)(\/|$)/,
+      // 动态, 历史, 待整理 and the book's 设置 are reached from 今天.
+      alsoActive: /\/(activity|history|inbox|settings)(\/|$)/,
     },
     {
       to: routes.itinerary(bookId),
@@ -45,7 +45,7 @@ export function BottomNav({ bookId, pathname }: { bookId: string; pathname: stri
   return (
     <nav
       aria-label={copy.nav.label}
-      className="sticky bottom-0 z-30 flex border-t border-line bg-surface px-2 pb-[max(10px,env(safe-area-inset-bottom))] pt-1.5"
+      className="sticky bottom-0 z-30 flex border-t border-line bg-surface px-2 pb-[max(10px,env(safe-area-inset-bottom))] pt-1.5 print:hidden"
     >
       {tabs.map(({ to, label, Icon, end, alsoActive }) => {
         const active = isActive(pathname, to, end) || (alsoActive?.test(pathname) ?? false)

@@ -4,6 +4,7 @@ import {
   blankValues,
   computedRefund,
   editPatch,
+  splitTouched,
   exactGap,
   expenseValues,
   formIssues,
@@ -133,5 +134,37 @@ describe('expense form', () => {
       amount: { amount: 13000, currency: 'JPY' },
       payers: [{ member_id: 'c', amount: 13000 }],
     })
+    // The server's key order is not a change.
+    const reordered: Expense = { ...e, amount: { currency: 'JPY', amount: 12600 } as Expense['amount'] }
+    expect(editPatch(reordered, toFields(v, ctx, { item_id: 'i4', booking_id: null }, e))).toEqual({})
+  })
+
+  it('keeps the stored split when 算谁的 was not touched (someone in it has left)', () => {
+    const e: Expense = {
+      id: 'e2',
+      book_id: 'b',
+      version: 1,
+      created_at: '',
+      updated_at: '',
+      updated_by_member_id: 'a',
+      date: '2026-12-28',
+      description: '晚饭',
+      category: 'food',
+      amount: { amount: 9000, currency: 'JPY' },
+      charged: null,
+      payers: [{ member_id: 'a', amount: 9000 }],
+      split: { mode: 'subset', parts: [{ member_id: 'a' }, { member_id: 'gone' }] },
+      item_id: null,
+      booking_id: null,
+      tax_refund: null,
+      effective: null,
+      attachment_ids: [],
+    }
+    const initial = expenseValues(e, ctx)
+    const now = { ...initial, description: '河边晚饭' }
+    expect(splitTouched(initial, now)).toBe(false)
+    const fields = toFields(now, ctx, { item_id: null, booking_id: null }, e)
+    expect(editPatch(e, fields, true)).toEqual({ description: '河边晚饭' })
+    expect(splitTouched(initial, { ...now, subset: ['a'] })).toBe(true)
   })
 })

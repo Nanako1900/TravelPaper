@@ -2,7 +2,10 @@ import { screen, waitFor, within } from '@testing-library/react'
 import { describe, expect, it } from 'vitest'
 import type { Item } from '@/api/types'
 import { routes } from '@/app/paths'
-import { db } from '@/mocks/db'
+import { patchDay } from '@/api/days'
+import { db, daySummary } from '@/mocks/db'
+import { formatMonthDay } from '@/lib/time'
+import { startDate } from '@/test/sampleData'
 import { SAMPLE_CHANGES } from '@/mocks/fixtures/sampleChanges'
 import { SAMPLE } from '@/mocks/fixtures/sampleTrip'
 import { uuid } from '@/mocks/ids'
@@ -82,12 +85,27 @@ describe('ActivityPage undo', () => {
   })
 })
 
+describe('ActivityPage — day edits', () => {
+  it('words a day edit by its date and undoes it through the same revert', async () => {
+    const date = startDate()
+    await patchDay(SAMPLE.bookId, daySummary(SAMPLE.bookId, date), { city: '星原' })
+    const { user } = renderApp(path)
+    const line = await screen.findByText(new RegExp(`改了 ${formatMonthDay(date)} 的城市$`))
+    const group = line.closest('li') as HTMLElement
+    expect(within(group).queryByText(/改了 0 处/)).not.toBeInTheDocument()
+    await user.click(within(group).getByRole('button', { name: '撤回' }))
+    expect(await screen.findByText('已撤回 1 处')).toBeInTheDocument()
+    await waitFor(() => expect(daySummary(SAMPLE.bookId, date).city).toBe('雾川'))
+  })
+})
+
 describe('ActivityPage trash', () => {
   it('lists what was deleted and restores it', async () => {
     const i = db.bookings.findIndex((b) => b.id === SAMPLE.bookings.sim)
     const [sim] = db.bookings.splice(i, 1)
     if (!sim) throw new Error('fixture')
     db.trash.push({
+      id: 'trash-sim-1',
       entity: 'bookings',
       value: sim,
       deleted_at: new Date().toISOString(),
@@ -104,6 +122,34 @@ describe('ActivityPage trash', () => {
     await waitFor(() => expect(within(trash).getByText('回收站是空的。')).toBeInTheDocument())
     expect(db.bookings.some((b) => b.id === SAMPLE.bookings.sim)).toBe(true)
     expect(await screen.findByText(/加了预订「办电话卡」$/)).toBeInTheDocument()
+  })
+
+  it('restores only the deletion it shows, never a later deletion of the same thing', async () => {
+    const i = db.bookings.findIndex((b) => b.id === SAMPLE.bookings.sim)
+    const [sim] = db.bookings.splice(i, 1)
+    if (!sim) throw new Error('fixture')
+    const older = new Date(Date.now() - 3_600_000).toISOString()
+    db.trash.push({ id: 'trash-old', entity: 'bookings', value: sim, deleted_at: older, deleted_by_member_id: null })
+
+    const { user } = renderApp(path)
+    const trash = (await screen.findByRole('heading', { name: '回收站' })).closest('section') as HTMLElement
+    const restore = await within(trash).findByRole('button', { name: '恢复「预订 · 办电话卡」' })
+
+    // Meanwhile someone restored it, renamed it, and deleted it again: a newer deletion.
+    db.trash = db.trash.filter((t) => t.id !== 'trash-old')
+    const renamed = { ...sim, title: '办两张电话卡', version: sim.version + 1 }
+    db.trash.push({
+      id: 'trash-new',
+      entity: 'bookings',
+      value: renamed,
+      deleted_at: new Date().toISOString(),
+      deleted_by_member_id: SAMPLE.members.he,
+    })
+
+    await user.click(restore)
+    expect(await screen.findByText('找不到这条内容，可能已经被删掉了。')).toBeInTheDocument()
+    expect(db.bookings.some((b) => b.id === SAMPLE.bookings.sim)).toBe(false)
+    expect(db.trash.map((t) => t.id)).toEqual(['trash-new'])
   })
 
   it('names whoever deleted it, as recorded when it was deleted', async () => {

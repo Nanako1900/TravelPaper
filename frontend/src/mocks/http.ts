@@ -1,5 +1,6 @@
 import { delay, HttpResponse } from 'msw'
 import type { ServerErrorCode } from '@/api/errors'
+import type { components } from '@/api/schema.gen'
 import { db, findBook } from './db'
 import { SAMPLE } from './fixtures/sampleTrip'
 import { scenario } from './scenario'
@@ -17,13 +18,24 @@ const STATUS: Record<ServerErrorCode, number> = {
   version_conflict: 409,
   needs_second_approval: 409,
   book_archived: 409,
+  method_not_allowed: 405,
   rule_violation: 422,
   rate_limited: 429,
+  payload_too_large: 413,
   internal: 500,
+  unavailable: 503,
 }
 
-/** The error envelope from api.md "错误". */
-export function apiError(code: ServerErrorCode, details: Record<string, unknown> = {}) {
+/** openapi's closed set of 422 `rule_violation` rule names. */
+export type RuleName = components['schemas']['RuleName']
+
+/**
+ * The error envelope from api.md "错误". A `rule_violation` must name a rule
+ * from openapi's closed set, as the backend does.
+ */
+export function apiError(code: 'rule_violation', details: { rule: RuleName }): Response
+export function apiError(code: Exclude<ServerErrorCode, 'rule_violation'>, details?: Record<string, unknown>): Response
+export function apiError(code: ServerErrorCode, details: Record<string, unknown> = {}): Response {
   return HttpResponse.json({ error: { code, message: code.replace(/_/g, ' '), details } }, { status: STATUS[code] })
 }
 
@@ -66,7 +78,9 @@ export function guardBook(
 ): { book: NonNullable<ReturnType<typeof findBook>> } | { error: Response } {
   if (scenario() === 'error') return { error: apiError('internal') }
   const book = findBook(String(bookId))
-  if (!book) return { error: apiError('not_found') }
+  // A deleted book (restorable from 我的旅书 only) and a book I left or was removed from are not there for me.
+  const mine = book && db.members.find((m) => m.id === book.me)
+  if (!book || book.deleted_at || (mine && mine.status !== 'active')) return { error: apiError('not_found') }
   if (forWrite && book.archived) return { error: apiError('book_archived') }
   return { book }
 }
@@ -82,4 +96,35 @@ export async function readBody(request: Request): Promise<Record<string, unknown
   } catch {
     return {}
   }
+}
+
+/** openapi `Limit`: 20 when absent, 1–100 otherwise. */
+export const LIST_DEFAULT = 20
+export const LIST_MAX = 100
+
+/**
+ * One page of a cursor list, as the backend serves it: `limit` defaults to
+ * 20 and must be 1–100; the cursor is the last id of the previous page. A
+ * bad `limit` is a 400; a cursor not in the list is a 400 too, except where
+ * openapi says 404 (trash, changes).
+ */
+export function paginate<T>(
+  request: Request,
+  all: T[],
+  idOf: (x: T) => string,
+  badCursor: 'invalid_request' | 'not_found' = 'invalid_request',
+): Response {
+  const q = new URL(request.url).searchParams
+  const rawLimit = q.get('limit')
+  const limit = rawLimit === null ? LIST_DEFAULT : Number(rawLimit)
+  if (!Number.isInteger(limit) || limit < 1 || limit > LIST_MAX || (rawLimit !== null && !/^\d+$/.test(rawLimit)))
+    return apiError('invalid_request', { fields: ['limit'] })
+  const cursor = q.get('cursor')
+  const start = cursor ? all.findIndex((x) => idOf(x) === cursor) + 1 : 0
+  if (cursor && start === 0)
+    return badCursor === 'not_found' ? apiError('not_found') : apiError('invalid_request', { fields: ['cursor'] })
+  const page = all.slice(start, start + limit)
+  const more = start + limit < all.length
+  const last = page.at(-1)
+  return HttpResponse.json({ items: page, next_cursor: more && last ? idOf(last) : null })
 }

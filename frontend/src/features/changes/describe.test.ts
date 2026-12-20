@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { Actor, ChangeOp, Member } from '@/api/types'
-import { actorLabel, aiSummary, fieldLabel, formatValue, opTitle, phraseOp, phraseOps } from './describe'
+import { actorLabel, aiSummary, entityWord, fieldLabel, formatValue, opTitle, phraseOp, phraseOps } from './describe'
 
 const member = (id: string, name: string): Member => ({
   id,
@@ -83,6 +83,31 @@ describe('phrasing a change without an AI sentence', () => {
     expect(phraseOp(op({ entity: 'booking', action: 'delete', title: '办电话卡' }))).toBe('删了预订「办电话卡」')
     expect(phraseOp(op({ entity: 'leg', action: 'create', title: null }))).toBe('加了一条路段')
     expect(phraseOp(op({ action: 'move' }))).toBe('挪了日程「竹林步道」')
+    const day = op({ entity: 'day', entity_id: null, date: '2030-12-29', title: '到雾川' })
+    expect(phraseOp({ ...day, fields: [{ name: 'city', before: '雾川', after: '星原' }] })).toBe('改了 12/29 的城市')
+    expect(phraseOp({ ...day, fields: [] })).toBe('改了 12/29 这一天')
+    expect(opTitle(day)).toBe('12/29 这一天')
+    const journal = op({ entity: 'journal', date: '2030-12-30', title: null, fields: [] })
+    expect(phraseOp({ ...journal, action: 'update' })).toBe('改了 12/30 的手记')
+    expect(phraseOp({ ...journal, action: 'create' })).toBe('加了 12/30 的手记')
+    expect(opTitle(journal)).toBe('12/30 的手记')
+  })
+
+  it('has a proper word for every entity and for the fields of pages, journals, attachments and transfers', () => {
+    for (const entity of ['page', 'journal', 'attachment', 'transfer', 'rate', 'day']) {
+      expect(entityWord(entity)).not.toBe('内容')
+    }
+    for (const field of [
+      'body_md',
+      'pinned_date',
+      'filename',
+      'target',
+      'visibility',
+      'from_member_id',
+      'to_member_id',
+    ]) {
+      expect(fieldLabel(field)).not.toBe('其他内容')
+    }
   })
 
   it('phrases several operations as a count with a few titles', () => {

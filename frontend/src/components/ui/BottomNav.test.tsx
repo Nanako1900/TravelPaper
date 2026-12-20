@@ -1,6 +1,7 @@
 import { render, screen } from '@testing-library/react'
 import { createMemoryRouter, RouterProvider } from 'react-router'
 import { describe, expect, it } from 'vitest'
+import { routes } from '@/app/paths'
 import { BottomNav } from './BottomNav'
 
 const BOOK = 'b1'
@@ -30,6 +31,11 @@ describe('BottomNav', () => {
     [`/b/${BOOK}/ledger`, '账本'],
     [`/b/${BOOK}/ledger/tax-refunds`, '账本'],
     [`/b/${BOOK}/book`, '旅书'],
+    [`/b/${BOOK}/settings`, '今天'],
+    [routes.compare(BOOK, { from: 's1', day: '2030-03-04' }).split(/[?#]/)[0] ?? '', '今天'],
+    [routes.bookPages(BOOK), '旅书'],
+    [routes.journal(BOOK, '2030-03-04'), '旅书'],
+    [routes.shareSettings(BOOK), '旅书'],
   ])('%s lights only %s', (path, tab) => {
     renderAt(path)
     expect(current()).toEqual([tab])

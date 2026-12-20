@@ -1,4 +1,5 @@
 import { screen, waitFor, within } from '@testing-library/react'
+import { http, HttpResponse } from 'msw'
 import { describe, expect, it } from 'vitest'
 import type { Expense } from '@/api/types'
 import { routes } from '@/app/paths'
@@ -6,6 +7,7 @@ import { db } from '@/mocks/db'
 import type { StoredTransfer } from '@/mocks/fixtures/sampleLedger'
 import { SAMPLE_LEDGER } from '@/mocks/fixtures/sampleLedger'
 import { SAMPLE } from '@/mocks/fixtures/sampleTrip'
+import { server } from '@/mocks/server'
 import { renderApp } from '@/test/render'
 import { expectNet, viewAsHe } from './testUtils'
 
@@ -72,6 +74,12 @@ describe('怎么结清', () => {
     await user.click(within(section).getByRole('button', { name: '确认收到' }))
     expect(await within(settleSection()).findByText('已收到')).toBeInTheDocument()
     expect(screen.getByText('已确认收到')).toBeInTheDocument()
+    // The server never reverts a confirmation, so the toast offers no 撤回.
+    expect(
+      within(screen.getByText('已确认收到').closest('[role=status]') as HTMLElement).queryByRole('button', {
+        name: '撤回',
+      }),
+    ).not.toBeInTheDocument()
     expect(db.transfers[0]?.status).toBe('confirmed')
     await expectNet('阿树', '两清')
     await expectNet('小禾（你）', '+CN¥800.56')
@@ -158,6 +166,92 @@ describe('怎么结清', () => {
     expect(await screen.findByText('大家的账都清了。之后再记账，账本会重新打开。')).toBeInTheDocument()
   })
 
+  it('lets whoever marked it take back a 已转 for someone else, but not a bystander', async () => {
+    sentTransfer({ from_member_id: tuan, to_member_id: he, updated_by_member_id: me })
+    const { user } = renderApp(path)
+    const section = await screen.findByRole('region', { name: '怎么结清' })
+    await user.click(within(section).getByRole('button', { name: '撤回已转' }))
+    expect(await screen.findByText('已撤回已转')).toBeInTheDocument()
+    await waitFor(() => expect(db.transfers).toHaveLength(0))
+  })
+
+  it('shows no 撤回已转 to someone who neither paid nor marked it', async () => {
+    sentTransfer({ from_member_id: tuan, to_member_id: me, updated_by_member_id: he })
+    renderApp(path)
+    const section = await screen.findByRole('region', { name: '怎么结清' })
+    expect(await within(section).findByRole('button', { name: '确认收到' })).toBeInTheDocument()
+    expect(within(section).queryByRole('button', { name: '撤回已转' })).not.toBeInTheDocument()
+  })
+
+  it('says in words that only the payer can take it back when the server refuses (backend not changed yet)', async () => {
+    sentTransfer({ from_member_id: tuan, to_member_id: he, updated_by_member_id: me })
+    server.use(
+      http.delete('*/api/v1/books/:bookId/transfers/:transferId', () =>
+        HttpResponse.json({ error: { code: 'forbidden', message: 'forbidden', details: {} } }, { status: 403 }),
+      ),
+    )
+    const { user } = renderApp(path)
+    const section = await screen.findByRole('region', { name: '怎么结清' })
+    await user.click(within(section).getByRole('button', { name: '撤回已转' }))
+    expect(await screen.findByText('现在只有付款人本人能撤回这笔已转。')).toBeInTheDocument()
+  })
+
+  it('treats someone who left like an unclaimed name: anyone marks for them, and paying them is one step', async () => {
+    const lunch = db.expenses.find((e) => e.id === SAMPLE_LEDGER.expenses.lunch) as Expense
+    const xiaohe = db.members.find((m) => m.id === he)
+    if (xiaohe) xiaohe.status = 'left'
+    db.expenses = [
+      {
+        ...lunch,
+        amount: { amount: 4000, currency: 'JPY' },
+        payers: [{ member_id: he, amount: 4000 }],
+        split: { mode: 'subset', parts: [{ member_id: tuan }] },
+      },
+    ]
+    const { user } = renderApp(path)
+    const section = await screen.findByRole('region', { name: '怎么结清' })
+    expect(await within(section).findByText('小禾已经退出了，标为已转就算结清。')).toBeInTheDocument()
+    await user.click(within(section).getByRole('button', { name: '替团团标为已转' }))
+    await waitFor(() => expect(db.transfers[0]).toMatchObject({ from_member_id: tuan, to_member_id: he }))
+    expect(db.transfers[0]?.status).toBe('confirmed')
+  })
+
+  it('never says 已结清 while a shared expense could not be converted', async () => {
+    db.expenses = db.expenses.filter((e) => e.id === SAMPLE_LEDGER.expenses.lunch)
+    const lunch = db.expenses[0] as Expense
+    db.expenses.push({
+      ...lunch,
+      id: 'no-rate',
+      amount: { amount: 1000, currency: 'USD' },
+      charged: null,
+      payers: [{ member_id: me, amount: 1000 }],
+      split: { mode: 'subset', parts: [{ member_id: me }] },
+    })
+    const at = new Date().toISOString()
+    const base = { book_id: SAMPLE.bookId, version: 1, created_at: at, updated_at: at, status: 'confirmed' as const }
+    db.transfers = [
+      {
+        ...base,
+        id: 't1',
+        updated_by_member_id: he,
+        from_member_id: he,
+        to_member_id: me,
+        amount: { amount: 5335, currency: 'CNY' },
+      },
+      {
+        ...base,
+        id: 't2',
+        updated_by_member_id: me,
+        from_member_id: tuan,
+        to_member_id: me,
+        amount: { amount: 5335, currency: 'CNY' },
+      },
+    ]
+    renderApp(path)
+    expect(await screen.findByText(/有 1 笔换算不了，没算进余额。/)).toBeInTheDocument()
+    expect(screen.queryByText('已结清')).not.toBeInTheDocument()
+  })
+
   it('keeps both versions when a 已转 was confirmed meanwhile', async () => {
     const t = sentTransfer()
     const { user } = renderApp(path)
@@ -214,6 +308,58 @@ describe('汇率', () => {
     await user.click(within(alert).getByRole('button', { name: '还是用我的' }))
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
     expect(db.rates[0]).toMatchObject({ rate: '0.049', version: 3 })
+  })
+})
+
+describe('汇率 — two people agree a new one at once', () => {
+  it('treats the backend 400 (If-Match now required) as a conflict and shows the rate that won', async () => {
+    const { user } = renderApp(path)
+    await user.click(await screen.findByRole('button', { name: '加 USD 的汇率' }))
+    const sheet = await screen.findByRole('dialog', { name: 'USD 的汇率' })
+    const at = new Date().toISOString()
+    db.rates.push({
+      id: 'rate-usd',
+      book_id: SAMPLE.bookId,
+      version: 1,
+      created_at: at,
+      updated_at: at,
+      updated_by_member_id: he,
+      currency: 'USD',
+      rate: '7.1',
+    })
+    await user.type(within(sheet).getByLabelText('1 USD 折合多少 CNY'), '7.2')
+    await user.click(within(sheet).getByRole('button', { name: '保存' }))
+    const alert = await within(sheet).findByRole('alert')
+    expect(alert).toHaveTextContent('小禾刚改过这条')
+    expect(alert).toHaveTextContent('1 USD = 7.1 CNY')
+    await user.click(within(alert).getByRole('button', { name: '还是用我的' }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+    expect(db.rates.find((r) => r.currency === 'USD')).toMatchObject({ rate: '7.2', version: 2 })
+  })
+
+  it('treats a 409 with the current rate (what the PM asked the backend for) the same way', async () => {
+    server.use(
+      http.put('*/api/v1/books/:bookId/rates/:currency', () =>
+        HttpResponse.json(
+          {
+            error: {
+              code: 'version_conflict',
+              message: 'version conflict',
+              details: {
+                current: { currency: 'USD', rate: '7.1', version: 1, updated_by_member_id: he, updated_at: '' },
+              },
+            },
+          },
+          { status: 409 },
+        ),
+      ),
+    )
+    const { user } = renderApp(path)
+    await user.click(await screen.findByRole('button', { name: '加 USD 的汇率' }))
+    const sheet = await screen.findByRole('dialog', { name: 'USD 的汇率' })
+    await user.type(within(sheet).getByLabelText('1 USD 折合多少 CNY'), '7.2')
+    await user.click(within(sheet).getByRole('button', { name: '保存' }))
+    expect(await within(sheet).findByRole('alert')).toHaveTextContent('1 USD = 7.1 CNY')
   })
 })
 

@@ -1,13 +1,13 @@
-import { useBook } from '@/api/books'
+import { useBook, useNamedMembers } from '@/api/books'
 import { useTaxRefunds } from '@/api/ledger'
 import type { Book, Member, TaxRefundOverview } from '@/api/types'
 import { routes } from '@/app/paths'
 import { EmptyState, ErrorState, LoadingRegion, PageHeader, Skeleton } from '@/components/ui'
 import { copy } from '@/copy'
 import { useExpenseSheet } from '@/features/ledger/sheet/useExpenseSheet'
+import { DepartureBlock } from '@/features/ledger/taxRefund/DepartureBlock'
 import { useBookId } from '@/layouts/useBookId'
 import { todayIn } from '@/lib/time'
-import { DepartureBlock } from './DepartureBlock'
 import { PassportGroup } from './PassportGroup'
 import { RulesSection } from './RulesSection'
 import { Totals } from './Totals'
@@ -19,6 +19,7 @@ const t = copy.taxRefunds
 export function TaxRefundsPage() {
   const bookId = useBookId()
   const overview = useBook(bookId)
+  const members = useNamedMembers(bookId, overview.data?.members)
   const refunds = useTaxRefunds(bookId)
   const failed = overview.isError ? overview : refunds.isError ? refunds : null
   if (failed)
@@ -40,7 +41,7 @@ export function TaxRefundsPage() {
         </div>
       </LoadingRegion>
     )
-  return <TaxRefundsView book={overview.data.book} members={overview.data.members} data={refunds.data} />
+  return <TaxRefundsView book={overview.data.book} members={members} data={refunds.data} />
 }
 
 function TaxRefundsView({ book, members, data }: { book: Book; members: Member[]; data: TaxRefundOverview }) {

@@ -18,4 +18,12 @@ export const home = {
   },
   logout: '退出登录',
   greeting: (name: string) => `${name}，你好`,
+  deleted: {
+    heading: '最近删除',
+    until: (date: string) => `${date} 前可以恢复`,
+    restore: '恢复',
+    restoreFor: (title: string) => `恢复《${title}》`,
+    restored: '已恢复',
+  },
+  pendingDeletion: '等同意删除',
 }

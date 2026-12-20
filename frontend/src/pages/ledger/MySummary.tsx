@@ -4,6 +4,7 @@ import type { BalanceSummary, Book } from '@/api/types'
 import { routes } from '@/app/paths'
 import { Card, Money, StatusTag } from '@/components/ui'
 import { copy } from '@/copy'
+import { useSettled } from '@/features/ledger/useSettled'
 import { formatMoney } from '@/lib/money'
 
 const t = copy.ledger.summary
@@ -17,6 +18,7 @@ export function MySummary({ book, summary }: { book: Book; summary: BalanceSumma
   const hasRefunds = expenses.some((e) => e.tax_refund)
   const net = summary.my_net
   const abs = { ...net, amount: Math.abs(net.amount) }
+  const settled = useSettled(book.id, summary.settled)
 
   return (
     <section aria-labelledby="ledger-me" className="px-page pt-4">
@@ -24,7 +26,7 @@ export function MySummary({ book, summary }: { book: Book; summary: BalanceSumma
         {t.label}
       </h2>
       <Card className="flex flex-col gap-2">
-        {summary.settled ? (
+        {settled ? (
           <div className="flex flex-col gap-1">
             <StatusTag tone="done" className="self-start">
               {t.settled}

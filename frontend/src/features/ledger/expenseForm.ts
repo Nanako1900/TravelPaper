@@ -2,6 +2,7 @@ import { z } from 'zod'
 import type { ExpenseFields, ExpensePatch } from '@/api/expenses'
 import type { Expense, Id, ItemType, Money, SplitMode } from '@/api/types'
 import { copy } from '@/copy'
+import { sameValue } from '@/lib/equal'
 import { currencyDecimals, minorToDecimalString, parseMoney } from '@/lib/money'
 import { estimateRefund } from './engine'
 
@@ -14,7 +15,10 @@ export const TAX_RATES = ['0.10', '0.08'] as const
 /** What the 记一笔 sheet needs to know about the book and the viewer. */
 export interface FormContext {
   me: Id
-  /** Active members in join order. */
+  /**
+   * Active members in join order. When editing, also anyone who has left but
+   * is still in this expense's split or payers: their part stays (B10).
+   */
   people: Id[]
   localCurrency: string
   settleCurrency: string
@@ -328,15 +332,28 @@ function storedFields(e: Expense): ExpenseFields {
   }
 }
 
-/** Only what changed (JSON Merge Patch), so "还是用我的" re-applies just my edits over theirs. */
-export function editPatch(e: Expense, next: ExpenseFields): ExpensePatch {
+const SPLIT_KEYS = ['mode', 'subset', 'shares', 'exact'] as const
+
+/** Did the person touch 算谁的 at all? Compared with the values the expense opened with. */
+export function splitTouched(initial: ExpenseFormValues, now: ExpenseFormValues): boolean {
+  return SPLIT_KEYS.some((k) => !sameValue(initial[k], now[k]))
+}
+
+/**
+ * Only what changed (JSON Merge Patch), so "还是用我的" re-applies just my
+ * edits over theirs. Compared by value, never by key order. When the split
+ * was not touched, the stored split is kept as it is and not sent (a member
+ * who has left keeps their part).
+ */
+export function editPatch(e: Expense, next: ExpenseFields, keepSplit = false): ExpensePatch {
   const old = storedFields(e) as unknown as Record<string, unknown>
+  const fields: ExpenseFields = keepSplit ? { ...next, split: e.split } : next
   const patch: Record<string, unknown> = {}
-  for (const [key, value] of Object.entries(next)) {
-    if (JSON.stringify(value) !== JSON.stringify(old[key] ?? null)) patch[key] = value
+  for (const [key, value] of Object.entries(fields)) {
+    if (!sameValue(value, old[key] ?? null)) patch[key] = value
   }
   // Payers follow the amount: send both together so the server checks them as one.
   if ('amount' in patch || 'payers' in patch) Object.assign(patch, { amount: next.amount, payers: next.payers })
-  if ('amount' in patch && next.split.mode === 'exact') patch.split = next.split
+  if ('amount' in patch && fields.split.mode === 'exact') patch.split = fields.split
   return patch as ExpensePatch
 }

@@ -1,8 +1,7 @@
 import { HttpResponse, http } from 'msw'
-import type { Attention } from '@/api/types'
+import { attentionFor } from '../attention'
 import { db } from '../db'
-import { SAMPLE } from '../fixtures/sampleTrip'
-import { api, apiError, auth, guardSession, guardWrite, latency, readBody } from '../http'
+import { api, apiError, auth, guardSession, guardWrite, latency, paginate, readBody } from '../http'
 import { scenario } from '../scenario'
 
 export const authHandlers = [
@@ -11,23 +10,11 @@ export const authHandlers = [
     return guardSession() ?? HttpResponse.json(db.user)
   }),
 
-  http.get(api('/me/attention'), async () => {
+  http.get(api('/me/attention'), async ({ request }) => {
     await latency()
     const blocked = guardSession()
     if (blocked) return blocked
-    const train = db.bookings.find((b) => b.id === SAMPLE.bookings.train)
-    const items: Attention[] = train
-      ? [
-          {
-            kind: 'booking_due',
-            target: { book_id: SAMPLE.bookId, type: 'booking', id: train.id },
-            subject: train.title,
-            date: train.due_date,
-            actor_member_id: null,
-          },
-        ]
-      : []
-    return HttpResponse.json({ items, next_cursor: null })
+    return paginate(request, attentionFor(), (a) => `${a.kind}:${a.target.type}:${a.target.id}`)
   }),
 
   // Dev login: no session yet, so no CSRF token to check.

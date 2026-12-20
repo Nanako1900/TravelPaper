@@ -8,6 +8,8 @@ export const keys = {
   book: (bookId: string) => ['book', bookId] as const,
   day: (bookId: string, date: string) => ['book', bookId, 'day', date] as const,
   bookings: (bookId: string) => ['book', bookId, 'bookings'] as const,
+  /** GET /books/{id}/members: everyone, including those who left or were removed. */
+  members: (bookId: string) => ['book', bookId, 'members'] as const,
   invite: (bookId: string) => ['book', bookId, 'invite'] as const,
   changes: (bookId: string) => ['book', bookId, 'changes'] as const,
   changeFeed: (bookId: string) => ['book', bookId, 'changes', 'feed'] as const,
@@ -25,4 +27,22 @@ export const keys = {
   rates: (bookId: string) => ['book', bookId, 'ledger', 'rates'] as const,
   budget: (bookId: string) => ['book', bookId, 'ledger', 'budget'] as const,
   taxRefunds: (bookId: string) => ['book', bookId, 'ledger', 'tax-refunds'] as const,
+  /** GET /me/attention: across every book. */
+  attention: ['me', 'attention'] as const,
+  /** Milestone 4. Every attachment read starts with this. */
+  attachments: (bookId: string) => ['book', bookId, 'attachments'] as const,
+  inbox: (bookId: string) => ['book', bookId, 'attachments', 'inbox'] as const,
+  attachmentsOn: (bookId: string, type: string, id: string) => ['book', bookId, 'attachments', 'on', type, id] as const,
+  attachment: (bookId: string, id: string) => ['book', bookId, 'attachments', 'one', id] as const,
+  /** The bytes behind an authenticated `/content` or `/thumb` URL. */
+  attachmentFile: (bookId: string, url: string) => ['book', bookId, 'attachments', 'file', url] as const,
+  /** Milestone 5: 旅书阅读, 页面, 手记, 只读链接. */
+  pages: (bookId: string) => ['book', bookId, 'pages'] as const,
+  journal: (bookId: string, date: string) => ['book', bookId, 'journal', date] as const,
+  share: (bookId: string) => ['book', bookId, 'share'] as const,
+  publicBook: (token: string) => ['public-book', token] as const,
+  /** Milestone 3. Snapshots and comparisons live under the book, so every write refreshes them. */
+  snapshots: (bookId: string) => ['book', bookId, 'snapshots'] as const,
+  compare: (bookId: string, params: Record<string, string>) => ['book', bookId, 'compare', params] as const,
+  aiConnections: ['me', 'ai-connections'] as const,
 }

@@ -11,7 +11,12 @@ export type ItemFields = Pick<
   'time' | 'title' | 'type' | 'note' | 'place' | 'participant_ids' | 'needs_booking' | 'highlight'
 >
 
-export type ItemPatch = Partial<ItemFields>
+/**
+ * A merge patch of the hand-edited fields. `transport` / `stay` are only ever
+ * sent as `null`, to clear details that no longer match a new type (the
+ * backend refuses a type whose details do not match: `item_type_details_mismatch`).
+ */
+export type ItemPatch = Partial<ItemFields> & { transport?: null; stay?: null }
 
 /** POST body: `date` plus the item's fields. The server places it by its time, untimed ones last (data-model.md Item.sort). */
 export type ItemCreate = ItemFields & { date: DateString }

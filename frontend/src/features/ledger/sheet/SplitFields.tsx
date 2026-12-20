@@ -13,12 +13,17 @@ interface Props {
   people: Member[]
   me: string
   book: MoneyBook
+  /**
+   * A saved expense stays personal or shared: the server refuses a switch
+   * (`expense_visibility_fixed`), so the other side's choices are disabled.
+   */
+  visibility?: 'personal' | 'shared' | null
 }
 
 const label = (m: Member, me: string) => (m.id === me ? t.payerYou(m.name) : m.name)
 
 /** 算谁的: the five ways to split (product design §6.2), each with a live preview. */
-export function SplitFields({ form, people, me, book }: Props) {
+export function SplitFields({ form, people, me, book, visibility = null }: Props) {
   const { register, formState } = form
   const v = useWatch({ control: form.control }) as ExpenseFormValues
   const errors = formState.errors
@@ -41,9 +46,11 @@ export function SplitFields({ form, people, me, book }: Props) {
             checked={v.mode === mode}
             label={t.modes[mode]}
             {...register('mode')}
+            disabled={visibility !== null && (mode === 'personal') !== (visibility === 'personal')}
           />
         ))}
       </div>
+      {visibility !== null && <p className="m-0 text-secondary text-ink-3">{t.visibilityFixed}</p>}
       {v.mode === 'equal' && total ? <EqualPreview n={people.length} total={total} fmt={fmt} /> : null}
       {v.mode === 'subset' && (
         <div className="flex flex-col gap-2">

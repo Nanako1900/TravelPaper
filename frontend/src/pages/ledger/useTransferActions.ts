@@ -20,7 +20,7 @@ export interface TransferConflict {
   theirs: Transfer
 }
 
-/** 标为已转 / 确认收到 / 撤回已转, each with an undo toast; conflicts kept on the row. */
+/** 标为已转 / 确认收到 / 撤回已转, with an undo toast unless it ends confirmed; conflicts kept on the row. */
 export function useTransferActions(bookId: string) {
   const toast = useUndoToast()
   const mutation = useTransferWrite(bookId)
@@ -33,13 +33,16 @@ export function useTransferActions(bookId: string) {
     setPendingKey(key)
     mutation.mutate(w, {
       onSuccess: ({ transfer, changeSetId }) => {
-        const message =
-          w.kind === 'mark' ? markMessage(w.onBehalfOf ?? null, transfer?.status === 'confirmed') : t[w.kind]
-        toast.show({ message, onUndo: undo(changeSetId) })
+        const done = transfer?.status === 'confirmed'
+        const message = w.kind === 'mark' ? markMessage(w.onBehalfOf ?? null, done) : t[w.kind]
+        // A confirmed transfer is final: the server never reverts it, so there is no 撤回 to offer.
+        toast.show(done ? { message } : { message, onUndo: undo(changeSetId) })
       },
       onError: (err) => {
         const theirs = isApiError(err) ? (err.details.current as Transfer | undefined) : undefined
         if (isConflict(err) && theirs && w.kind !== 'mark') setConflict({ key, write: w, theirs })
+        else if (w.kind === 'cancel' && isApiError(err) && err.code === 'forbidden')
+          toast.show({ message: t.cancelForbidden })
         else toast.show({ message: errorText(err) })
       },
       onSettled: () => setPendingKey(null),

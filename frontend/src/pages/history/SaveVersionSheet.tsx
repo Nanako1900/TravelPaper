@@ -1,0 +1,60 @@
+import { zodResolver } from '@hookform/resolvers/zod'
+import { useId } from 'react'
+import { Controller, useForm } from 'react-hook-form'
+import { z } from 'zod'
+import { BottomSheet, Button, Field, inputClass, Switch } from '@/components/ui'
+import { copy } from '@/copy'
+
+const t = copy.history.saveSheet
+
+const schema = z.object({
+  name: z.string().trim().min(1, t.nameRequired).max(40, t.nameTooLong),
+  final: z.boolean(),
+})
+
+type Values = z.infer<typeof schema>
+
+interface Props {
+  busy: boolean
+  onSave: (name: string, final: boolean) => void
+  onClose: () => void
+}
+
+/** 存一版: a name, and optionally make it the 定稿 at once. */
+export function SaveVersionSheet({ busy, onSave, onClose }: Props) {
+  const formId = useId()
+  const { register, handleSubmit, formState, control } = useForm<Values>({
+    resolver: zodResolver(schema),
+    defaultValues: { name: '', final: false },
+  })
+  return (
+    <BottomSheet
+      open
+      onClose={onClose}
+      title={t.title}
+      footer={
+        <Button type="submit" form={formId} variant="primary" block disabled={busy}>
+          {t.submit}
+        </Button>
+      }
+    >
+      <form
+        id={formId}
+        noValidate
+        className="flex flex-col gap-4"
+        onSubmit={handleSubmit((v) => onSave(v.name.trim(), v.final))}
+      >
+        <Field label={t.name} hint={t.nameHint} error={formState.errors.name?.message}>
+          {(f) => <input {...f} className={inputClass} placeholder={t.namePlaceholder} {...register('name')} />}
+        </Field>
+        <Controller
+          control={control}
+          name="final"
+          render={({ field }) => (
+            <Switch checked={field.value} onChange={field.onChange} label={t.final} description={t.finalHint} />
+          )}
+        />
+      </form>
+    </BottomSheet>
+  )
+}

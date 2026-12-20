@@ -1,7 +1,8 @@
 import { useState } from 'react'
 import { useInvite } from '@/api/books'
 import type { Book, Member } from '@/api/types'
-import { AvatarStack, BottomSheet, Button, ErrorState, Skeleton } from '@/components/ui'
+import { routes } from '@/app/paths'
+import { AvatarStack, BottomSheet, Button, ButtonLink, ErrorState, Skeleton } from '@/components/ui'
 import { copy } from '@/copy'
 
 const t = copy.today
@@ -17,6 +18,9 @@ export function TodayHeader({ book, members }: { book: Book; members: Member[] }
       </div>
       <div className="flex flex-none items-center gap-2.5">
         <AvatarStack members={active} />
+        <ButtonLink to={routes.settings(book.id)} variant="link" aria-label={t.settingsLabel} className="px-1">
+          {t.settings}
+        </ButtonLink>
         {!book.archived && (
           <Button pill onClick={() => setInviteOpen(true)} className="font-medium">
             {t.invite}

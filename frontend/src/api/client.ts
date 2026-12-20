@@ -12,6 +12,11 @@ export interface RequestOptions {
   body?: unknown
   /** Entity version for `If-Match`. Required for PATCH and DELETE (api.md "并发"). */
   ifMatch?: number
+  /**
+   * The one DELETE the contract sends without `If-Match`: restoring a deleted
+   * book within 7 days (DELETE /books/{id}/deletion, api.md). Say so explicitly.
+   */
+  withoutIfMatch?: true
   /** Group this write into an existing change set (`X-Change-Set`). */
   changeSet?: string
   idempotencyKey?: string
@@ -66,7 +71,7 @@ function buildUrl(path: string, query: RequestOptions['query'], base: string): s
 }
 
 async function buildHeaders(method: Method, opts: RequestOptions): Promise<Headers> {
-  if ((method === 'PATCH' || method === 'DELETE') && opts.ifMatch === undefined) {
+  if ((method === 'PATCH' || method === 'DELETE') && opts.ifMatch === undefined && !opts.withoutIfMatch) {
     throw new Error(`${method} requires ifMatch (api.md concurrency rule)`)
   }
   const headers = new Headers({ Accept: 'application/json' })
@@ -132,4 +137,44 @@ export function authRequest<T>(path: string, opts: RequestOptions = {}): Promise
 /** Shorthand for reads where only the body matters. */
 export async function getJson<T>(path: string, opts: Omit<RequestOptions, 'method' | 'body'> = {}): Promise<T> {
   return (await request<T>(path, opts)).data
+}
+
+// --- For transports that cannot use `request` --------------------------------
+// Milestone 4: multipart uploads (with progress) and file bytes.
+
+/** The session's CSRF token for a non-GET request made outside `request`. */
+export function sessionCsrfToken(): Promise<string | null> {
+  return ensureCsrfToken()
+}
+
+/** Absolute URL of `/api/v1{path}`. */
+export function apiUrl(path: string, query?: RequestOptions['query']): string {
+  return buildUrl(path, query, API_BASE)
+}
+
+// --- Lists ------------------------------------------------------------------
+
+/** The largest page the API serves (openapi `Limit`); the default is 20. */
+export const PAGE_LIMIT = 100
+
+/**
+ * Every page of a cursor list (`{ items, next_cursor }`), `limit=100` at a
+ * time, merged into one list. Stops after `maxPages` so a runaway cursor
+ * cannot loop forever; `next_cursor` is then the one to continue from.
+ */
+export async function getAllPages<T>(
+  path: string,
+  opts: Omit<RequestOptions, 'method' | 'body'> = {},
+  maxPages = 50,
+): Promise<{ items: T[]; next_cursor: string | null }> {
+  const items: T[] = []
+  let cursor: string | null = null
+  for (let page = 0; page < maxPages; page++) {
+    const query: RequestOptions['query'] = { ...opts.query, limit: PAGE_LIMIT, cursor: cursor ?? undefined }
+    const data: { items: T[]; next_cursor: string | null } = await getJson(path, { ...opts, query })
+    items.push(...data.items)
+    cursor = data.next_cursor
+    if (!cursor) break
+  }
+  return { items, next_cursor: cursor }
 }

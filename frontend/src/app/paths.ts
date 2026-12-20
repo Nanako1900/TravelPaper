@@ -19,6 +19,11 @@ export const patterns = {
   history: '/b/:bookId/history',
   inbox: '/b/:bookId/inbox',
   reader: '/b/:bookId/book',
+  settings: '/b/:bookId/settings',
+  /** Milestone 5. Under the 旅书 so its tab stays lit; the read-only link is per book. */
+  bookPages: '/b/:bookId/book/pages',
+  journal: '/b/:bookId/book/journal/:date',
+  shareSettings: '/b/:bookId/book/share',
 } as const
 
 const b = (bookId: string) => `/b/${encodeURIComponent(bookId)}`
@@ -41,4 +46,21 @@ export const routes = {
   history: (bookId: string) => `${b(bookId)}/history`,
   inbox: (bookId: string) => `${b(bookId)}/inbox`,
   book: (bookId: string) => `${b(bookId)}/book`,
+  /** 这本书的设置: name, members, invite link, archive, delete. */
+  settings: (bookId: string) => `${b(bookId)}/settings`,
+  /** Milestone 5. */
+  bookPages: (bookId: string) => `${b(bookId)}/book/pages`,
+  journal: (bookId: string, date: string) => `${b(bookId)}/book/journal/${date}`,
+  shareSettings: (bookId: string) => `${b(bookId)}/book/share`,
+  /** The public read-only page (`patterns.share`), opened without login. */
+  publicBook: (token: string) => `/s/${encodeURIComponent(token)}`,
+  /** 历史 opened on a comparison: `from` a snapshot (default: the 定稿) to now, maybe one day, maybe only AI's. */
+  compare: (bookId: string, q: { from?: string; day?: string; ai?: boolean } = {}) => {
+    const params = new URLSearchParams()
+    if (q.from) params.set('from', q.from)
+    if (q.day) params.set('day', q.day)
+    if (q.ai) params.set('ai', '1')
+    const qs = params.toString()
+    return `${b(bookId)}/history${qs ? `?${qs}` : ''}#compare`
+  },
 }

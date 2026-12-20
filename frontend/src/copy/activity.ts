@@ -14,7 +14,21 @@ export const activity = {
     waitingFor: (name: string) => `等${name}本人确认`,
     confirmed: '已生效',
     discarded: '已丢弃',
+    loadAll: (n: number) => `加载全部 ${n} 处`,
+    loadingAll: '正在加载全部',
+    notAllLoaded: (shown: number, total: number) => `先看完全部 ${total} 处才能生效，现在只显示了 ${shown} 处。`,
+    forbidden: (name: string) => `只有${name}本人能让这组生效或丢弃。`,
+    confirmedSome: (applied: number, skipped: number) => `生效了 ${applied} 处，跳过了 ${skipped} 处`,
+    noneApplied: '一处都没生效：这期间都有人改过',
+    outcome: {
+      applied: (n: number) => `生效了 ${n} 处。`,
+      skipped: (n: number) => `跳过了 ${n} 处，因为这期间有人改过：`,
+      none: '一处都没生效，因为这期间都有人改过：',
+      /** A restore the AI proposed that touches a ledger settled meanwhile. */
+      settled: (title: string) => `${title}（账已经结清）`,
+    },
   },
+  compareFinal: '和定稿比一比',
   who: {
     you: '你',
     unknown: '有人',
@@ -59,6 +73,9 @@ export const activity = {
     rate: '汇率',
     page: '页面',
     attachment: '附件',
+    day: '这一天',
+    journal: '手记',
+    snapshot: '版本',
     other: '内容',
   } as Record<string, string>,
   /** A manual change, phrased by the page from its operations (the server writes no sentence). */
@@ -72,7 +89,15 @@ export const activity = {
       list ? `改了 ${n} 处：${list}${more ? '等' : ''}` : `改了 ${n} 处`,
     listSeparator: '、',
     quoted: (title: string) => `「${title}」`,
+    /** A day has no title of its own in a change: it is named by its date. "改了 12/29 的城市" */
+    /** "改了 12/29 的手记" */
+    journal: (verb: string, date: string) => `${verb} ${date} 的手记`,
+    day: (verb: string, date: string, labels: string | null) =>
+      labels ? `${verb} ${date} 的${labels}` : `${verb} ${date} 这一天`,
   },
+  dayTitle: (date: string) => `${date} 这一天`,
+  /** A 手记 has no title: it is named by its day. "12/29 的手记" */
+  journalTitle: (date: string) => `${date} 的手记`,
   untitled: (entity: string) => `一条${entity}`,
   fields: {
     title: '标题',
@@ -110,6 +135,24 @@ export const activity = {
     split: '怎么分',
     tax_refund: '退税',
     rate: '数值',
+    city: '城市',
+    photo_id: '配图',
+    archived: '归档',
+    pending_deletion: '删除请求',
+    pending_removal: '移除请求',
+    body_md: '正文',
+    pinned_date: '挂在哪天',
+    kind: '种类',
+    filename: '文件名',
+    target: '挂在哪',
+    role: '用途',
+    visibility: '谁能看',
+    taken_at: '拍摄时间',
+    photo: '来源',
+    cover_photo_id: '配图',
+    member_id: '是谁',
+    from_member_id: '谁转',
+    to_member_id: '转给谁',
   } as Record<string, string>,
   otherField: '其他内容',
   value: {
