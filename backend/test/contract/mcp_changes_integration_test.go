@@ -131,6 +131,10 @@ func TestMCPHeldOpeningNotifiesOnlyOwnerAndGrantsScopeAfterApproval(t *testing.T
 	if !core.ValidID(book) || book == v.book {
 		t.Fatal("opening needs its own book id")
 	}
+	filtered := v.call(t, v.owner, "listAttention", "?book_id="+book, "", 200)
+	wantFields(t, rowsOf(t, filtered.body, "items", 1)[0], notice)
+	rowsOf(t, v.call(t, v.owner, "listAttention", "?book_id="+v.book, "", 200).body, "items", 0)
+	wantProblem(t, v.call(t, v.peer, "listAttention", "?book_id="+book, "", 404), "not_found", nil)
 	path := book + "/" + group
 	wantFields(t, v.call(t, v.owner, "getChangeSet", path, "", 200).body, object{"op_count": 3, "status": "held"})
 	wantProblem(t, v.call(t, v.owner, "getBook", book, "", 404), "not_found", nil)

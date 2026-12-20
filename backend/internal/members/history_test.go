@@ -146,6 +146,44 @@ func TestGuardReplaysOnlyUnreferencedUnclaimedNamesOnWeb(t *testing.T) {
 	checkGuard(t, f, &member, tombstone, &core.Error{Code: core.HumanOnly})
 }
 
+func TestGuardAllowsOnlyTheUnclaimedStatusTransitionOnWeb(t *testing.T) {
+	f := newBook()
+	active := companion(f, nil)
+	removed := core.Clone(active)
+	removed.Data["status"] = "removed"
+	checkGuard(t, f, &active, removed, nil)
+	checkGuard(t, f, &removed, active, nil)
+	forbid := &core.Error{Code: core.Forbidden}
+	for _, change := range []func(*core.Record){
+		func(r *core.Record) { r.Data["name"] = "团团" },
+		func(r *core.Record) { r.Data["status"] = "left" },
+		func(r *core.Record) { r.Data["order"] = 3 },
+		func(r *core.Record) { r.Data["_user_id"] = core.NewID() },
+		func(r *core.Record) {
+			r.Data["pending_removal"] = core.Data{"requested_by_member_id": f.Actor.MemberID}
+		},
+		func(r *core.Record) { r.PrivateTo = f.Actor.UserID },
+		func(r *core.Record) { r.DeletedAt = &r.UpdatedAt },
+	} {
+		invalid := core.Clone(active)
+		change(&invalid)
+		checkGuard(t, f, &removed, invalid, forbid)
+		checkGuard(t, f, &invalid, removed, forbid)
+	}
+	for key, value := range (core.Data{
+		"_user_id": core.NewID(), "avatar_url": "https://example.org/avatar", "pending_removal": core.Data{"requested_by_member_id": f.Actor.MemberID},
+	}) {
+		before, after := core.Clone(active), core.Clone(removed)
+		before.Data[key], after.Data[key] = value, value
+		checkGuard(t, f, &before, after, forbid)
+		checkGuard(t, f, &after, before, forbid)
+	}
+	f.Actor.Via, f.Actor.AIConnectionID = core.MCP, core.NewID()
+	f.Actor.Connection = &core.Connection{BookIDs: []string{f.BookID}, Write: true}
+	checkGuard(t, f, &removed, active, &core.Error{Code: core.HumanOnly})
+	checkGuard(t, f, &active, removed, &core.Error{Code: core.HumanOnly})
+}
+
 func TestGuardCountsOnlyActiveMembersAtTheLimit(t *testing.T) {
 	f := newBook()
 	member := companion(f, nil)

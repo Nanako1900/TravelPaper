@@ -264,10 +264,16 @@ func expenseInput(patch bool) core.Data {
 }
 
 func createBookInput() core.Data {
+	// Use explicit space separators in the trim rule, so that JSON Schema
+	// clients without Unicode space classes still accept padded names.
+	const spaces = " \u00A0\u1680\u2000-\u200A\u202F\u205F\u3000"
+	name := core.Data{"type": "string", "pattern": "^[" + spaces + "]*[^" + spaces + "].{0,19}[" + spaces + "]*$",
+		"not":         core.Data{"pattern": "[\\x00-\\x1F\\x7F-\\x9F\u061C\u200B\u200E\u200F\u2028-\u202E\u2066-\u2069]"},
+		"description": "1–20 Unicode code points after trimming spaces. No controls, line or paragraph separators, U+200B or bidi controls. Emoji joiners and variation selectors are allowed."}
 	zone := core.Data{"type": "string", "maxLength": 64, "pattern": "^[A-Za-z][A-Za-z0-9_+.-]*(/[A-Za-z0-9_+.-]+)*$", "description": "IANA time zone."}
 	return object(core.Data{
 		"title": nonblank(80), "start_date": date, "end_date": date, "timezone": zone,
-		"local_currency": currency, "settle_currency": currency, "member_names": unique(nonblank(20), 0, 11),
+		"local_currency": currency, "settle_currency": currency, "member_names": unique(name, 0, 11),
 	}, "title", "start_date", "end_date", "timezone", "local_currency", "settle_currency")
 }
 

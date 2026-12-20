@@ -4,6 +4,7 @@ package members
 import (
 	"io/fs"
 	"strings"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/Nanako1900/TravelPaper/backend/internal/changes"
@@ -39,18 +40,26 @@ func Project(v *changes.View, r core.Record) core.Data {
 	return r.Public()
 }
 
-// Name enforces the wire limit before trimming. PostgreSQL JSONB cannot store
-// a NUL code point, even when escaped in a JSON string.
+// Name counts code points after trimming ordinary spaces.
 func Name(input any) (string, error) {
 	name, ok := input.(string)
-	if !ok || !utf8.ValidString(name) || strings.ContainsRune(name, 0) || utf8.RuneCountInString(name) > 20 {
-		return "", core.Invalid("name")
-	}
-	name = strings.TrimSpace(name)
-	if name == "" {
+	name = cleanName(name)
+	if !ok || name == "" || utf8.RuneCountInString(name) > 20 {
 		return "", core.Invalid("name")
 	}
 	return name, nil
+}
+
+// Check the original string so trimming cannot hide a tab or a line break.
+// An invalid profile name may fall back to a label, explicit input must fail.
+func cleanName(name string) string {
+	if !utf8.ValidString(name) || strings.IndexFunc(name, func(r rune) bool {
+		// Emoji may contain joiners and variation selectors.
+		return r == '\u200b' || unicode.In(r, unicode.Cc, unicode.Zl, unicode.Zp, unicode.Bidi_Control)
+	}) >= 0 {
+		return ""
+	}
+	return strings.TrimSpace(name)
 }
 
 // Available checks active names in this book, including unclaimed ones.

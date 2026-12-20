@@ -137,7 +137,7 @@ func (f *shareExample) filesAndPhotos(t *testing.T) {
 	f.external = uploadSharePhoto(t, f.site, f.owner, f.book, "day", "2026-12-01", "external", 2)
 	f.hotel = uploadSharePhoto(t, f.site, f.owner, f.book, "item", f.stay, "own", 3)
 	f.private = append(f.private, f.hiddenFiles...)
-	f.private = append(f.private, "雾川.png", "sample-license")
+	f.private = append(f.private, "雾川.png")
 }
 
 func (f *shareExample) publicDays(token string, include object) []any {
@@ -209,6 +209,11 @@ func (f *shareExample) check(t *testing.T, r shareReader, token string, include 
 		if include[option] == true {
 			r.allowed(t, token, p)
 		} else {
+			for _, field := range []string{"license", "source_url"} {
+				if bytes.Contains(raw, []byte(textField(t, p.source, field))) {
+					t.Fatalf("hidden photo exposed %s", field)
+				}
+			}
 			r.read(t, token, p.id, 404)
 		}
 	}
@@ -245,5 +250,5 @@ func TestB5ShareFullBookAndEachOptIn(t *testing.T) {
 		f.check(t, r, token, include)
 	}
 	f.cleanLogs(t)
-	shareLogs(t, f.site, append(f.private, token, f.member, f.peerID, f.train, f.stay, f.cover.id, f.hotel.id, f.external.id)...)
+	shareLogs(t, f.site, append(f.private, "sample-license", token, f.member, f.peerID, f.train, f.stay, f.cover.id, f.hotel.id, f.external.id)...)
 }

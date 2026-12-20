@@ -14,10 +14,21 @@ function pick(n) {
 
 function example(input) {
   const rates = new Map(Object.entries(input.rates))
-  const balances = engine.memberBalances({ ...input, rates })
+  // B6 counts the known card charge even when a received refund has no
+  // rate. Older frontend engines drop both. Omit only that unpriced refund
+  // from their calculation and send the original, complete input to Go.
+  const expenses = input.expenses.map(e => {
+    const refund = e.tax_refund?.status === 'refunded' && e.tax_refund.refunded
+    if (e.charged?.currency === input.settle && refund && refund.currency !== input.settle &&
+        !rates.has(refund.currency) && engine.effectiveOf(e, input.settle, rates) === null) {
+      return { ...e, tax_refund: null }
+    }
+    return e
+  })
+  const balances = engine.memberBalances({ ...input, expenses, rates })
   const nets = balances.map((b, i) => ({ ...b, order: input.members[i].order }))
   const active = input.members.filter(m => m.status === 'active').map(m => m.id)
-  const detail = input.expenses.map(e => {
+  const detail = expenses.map(e => {
     const effective = engine.effectiveOf(e, input.settle, rates)
     const amount = effective?.amount ?? 0
     return {

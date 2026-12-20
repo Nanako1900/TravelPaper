@@ -1,4 +1,3 @@
-import { lazy, Suspense, type ComponentType, type LazyExoticComponent } from 'react'
 import type { RouteObject } from 'react-router'
 import { BookLayout } from '@/layouts/BookLayout'
 import { DaysIndexRedirect } from '@/layouts/DaysIndexRedirect'
@@ -9,77 +8,49 @@ import { NotFoundPage } from '@/pages/placeholder/NotFoundPage'
 import { TodayPage } from '@/pages/today/TodayPage'
 import { AppErrorPage } from './AppErrorPage'
 import { PageLoading } from './PageLoading'
+import { pageModules, type PageName } from './pageModules'
 import { patterns } from './paths'
 
-/** Every other page is its own chunk, fetched the first time it is opened. */
-function page<K extends string>(
-  load: () => Promise<Record<K, ComponentType>>,
-  name: K,
-): LazyExoticComponent<ComponentType> {
-  return lazy(() => load().then((m) => ({ default: m[name] })))
-}
-
-const ActivityPage = page(() => import('@/pages/activity/ActivityPage'), 'ActivityPage')
-const BookingsPage = page(() => import('@/pages/bookings/BookingsPage'), 'BookingsPage')
-const ItineraryPage = page(() => import('@/pages/itinerary/ItineraryPage'), 'ItineraryPage')
-const LedgerPage = page(() => import('@/pages/ledger/LedgerPage'), 'LedgerPage')
-const TaxRefundsPage = page(() => import('@/pages/tax-refunds/TaxRefundsPage'), 'TaxRefundsPage')
-const ClaimPage = page(() => import('@/pages/join/ClaimPage'), 'ClaimPage')
-const JoinPage = page(() => import('@/pages/join/JoinPage'), 'JoinPage')
-const NewBookPage = page(() => import('@/pages/new-book/NewBookPage'), 'NewBookPage')
-const RoutePage = page(() => import('@/pages/route/RoutePage'), 'RoutePage')
-const SettingsPage = page(() => import('@/pages/settings/SettingsPage'), 'SettingsPage')
-const InboxPage = page(() => import('@/pages/inbox/InboxPage'), 'InboxPage')
-// Milestone 5: 旅书阅读, 页面, 手记, 只读链接.
-const ReaderPage = page(() => import('@/pages/book/ReaderPage'), 'ReaderPage')
-const PagesPage = page(() => import('@/pages/book/PagesPage'), 'PagesPage')
-const JournalPage = page(() => import('@/pages/book/JournalPage'), 'JournalPage')
-const ShareSettingsPage = page(() => import('@/pages/share/ShareSettingsPage'), 'ShareSettingsPage')
-const PublicBookPage = page(() => import('@/pages/public/PublicBookPage'), 'PublicBookPage')
-const ConnectAiPage = page(() => import('@/pages/connect-ai/ConnectAiPage'), 'ConnectAiPage')
-const HistoryPage = page(() => import('@/pages/history/HistoryPage'), 'HistoryPage')
-
-const lazyPage = (Page: LazyExoticComponent<ComponentType>) => (
-  <Suspense fallback={<PageLoading />}>
-    <Page />
-  </Suspense>
-)
+/**
+ * Every other page is its own chunk, loaded by the router before it switches:
+ * the current page stays on screen (with the progress line in RootLayout)
+ * until the next one can draw, instead of a generic "loading" page in between.
+ */
+const lazy = (name: PageName) => async () => ({ Component: await pageModules[name]() })
 
 /** Every route in ui.md §1; anything else is 找不到这一页. */
 export const appRoutes: RouteObject[] = [
   {
     element: <RootLayout />,
     errorElement: <AppErrorPage />,
+    // Only when the app is opened straight on a page whose code is not here yet.
+    hydrateFallbackElement: <PageLoading />,
     children: [
       { path: patterns.home, element: <HomePage /> },
-      { path: patterns.newBook, element: lazyPage(NewBookPage) },
-      { path: patterns.join, element: lazyPage(JoinPage) },
-      { path: patterns.claim, element: lazyPage(ClaimPage) },
-      { path: patterns.connectAi, element: lazyPage(ConnectAiPage) },
-      { path: patterns.share, element: lazyPage(PublicBookPage) },
+      { path: patterns.newBook, lazy: lazy('newBook') },
+      { path: patterns.join, lazy: lazy('join') },
+      { path: patterns.claim, lazy: lazy('claim') },
+      { path: patterns.connectAi, lazy: lazy('connectAi') },
+      { path: patterns.share, lazy: lazy('publicBook') },
       {
         path: patterns.book,
         element: <BookLayout notFound={<NotFoundPage />} />,
         children: [
           { index: true, element: <TodayPage /> },
           { path: 'days', element: <DaysIndexRedirect /> },
-          {
-            path: 'days/:date',
-            element: lazyPage(ItineraryPage),
-            handle: { layout: 'wide' } satisfies RouteHandle,
-          },
-          { path: 'days/:date/route', element: lazyPage(RoutePage) },
-          { path: 'bookings', element: lazyPage(BookingsPage) },
-          { path: 'activity', element: lazyPage(ActivityPage) },
-          { path: 'ledger', element: lazyPage(LedgerPage) },
-          { path: 'ledger/tax-refunds', element: lazyPage(TaxRefundsPage) },
-          { path: 'history', element: lazyPage(HistoryPage) },
-          { path: 'inbox', element: lazyPage(InboxPage) },
-          { path: 'book', element: lazyPage(ReaderPage) },
-          { path: 'book/pages', element: lazyPage(PagesPage) },
-          { path: 'book/journal/:date', element: lazyPage(JournalPage) },
-          { path: 'book/share', element: lazyPage(ShareSettingsPage) },
-          { path: 'settings', element: lazyPage(SettingsPage) },
+          { path: 'days/:date', lazy: lazy('itinerary'), handle: { layout: 'wide' } satisfies RouteHandle },
+          { path: 'days/:date/route', lazy: lazy('route') },
+          { path: 'bookings', lazy: lazy('bookings') },
+          { path: 'activity', lazy: lazy('activity') },
+          { path: 'ledger', lazy: lazy('ledger') },
+          { path: 'ledger/tax-refunds', lazy: lazy('taxRefunds') },
+          { path: 'history', lazy: lazy('history') },
+          { path: 'inbox', lazy: lazy('inbox') },
+          { path: 'book', lazy: lazy('reader') },
+          { path: 'book/pages', lazy: lazy('bookPages') },
+          { path: 'book/journal/:date', lazy: lazy('journal') },
+          { path: 'book/share', lazy: lazy('shareSettings') },
+          { path: 'settings', lazy: lazy('settings') },
         ],
       },
       { path: '*', element: <NotFoundPage /> },

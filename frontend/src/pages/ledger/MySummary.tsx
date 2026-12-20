@@ -5,6 +5,7 @@ import { routes } from '@/app/paths'
 import { Card, Money, StatusTag } from '@/components/ui'
 import { copy } from '@/copy'
 import { useSettled } from '@/features/ledger/useSettled'
+import { PendingBalanceNote } from '@/features/outbox/PendingBalanceNote'
 import { formatMoney } from '@/lib/money'
 
 const t = copy.ledger.summary
@@ -43,6 +44,7 @@ export function MySummary({ book, summary }: { book: Book; summary: BalanceSumma
             summary={summary}
           />
         )}
+        <PendingBalanceNote book={book} summary={summary} />
         {summary.pending_refunds.amount > 0 && (
           <p className="m-0 text-secondary text-ink-2">{t.pending(formatMoney(summary.pending_refunds, book))}</p>
         )}

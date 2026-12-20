@@ -159,6 +159,8 @@ func acceptInvite(ed *changes.Editor, cmd changes.Command) (changes.Result, erro
 			return changes.Result{}, diagnostic.At("companions", "read account profile", fs.ErrInvalid)
 		}
 		m.Data["_user_id"], m.Data["avatar_url"] = profile.ID, profile.AvatarURL
+		// A legacy vote about a placeholder cannot target the new account.
+		m.Data["pending_removal"] = nil
 		if _, err := ed.Update(m, &m.Version, m.Data); err != nil {
 			return changes.Result{}, diagnostic.At("companions", "claim name", err)
 		}

@@ -10,13 +10,14 @@ import { SAMPLE } from '@/mocks/fixtures/sampleTrip'
 import { api, apiError } from '@/mocks/http'
 import { setScenario } from '@/mocks/scenario'
 import { server } from '@/mocks/server'
-import { renderApp } from '@/test/render'
+import { renderApp, waitForPage } from '@/test/render'
 
 const path = routes.inbox(SAMPLE.bookId)
 
 async function openInbox() {
   const app = renderApp(path)
   await screen.findByRole('heading', { level: 1, name: '待整理' })
+  await waitForPage()
   return app
 }
 
@@ -30,6 +31,7 @@ describe('待整理', () => {
     renderApp(path)
     expect(screen.getAllByText('正在加载').length).toBeGreaterThan(0)
     await screen.findByRole('heading', { level: 1, name: '待整理' })
+    await waitForPage()
     expect(screen.getByText('只有你能看到')).toBeInTheDocument()
     expect(grid()).toHaveAccessibleName('2 张')
     const names = tiles().map((b) => b.getAttribute('aria-label'))

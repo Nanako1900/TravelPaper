@@ -10,7 +10,7 @@ import (
 )
 
 func saveVersion(ed *changes.Editor, c changes.Command) (changes.Result, error) {
-	s, err := ed.SaveSnapshot(c.Input.String("name"), c.Target)
+	s, err := ed.SaveSnapshot(c.Input.String("name"), c.Target, false)
 	return changes.Result{Status: 201, Body: core.Data{"id": s.ID}}, err
 }
 

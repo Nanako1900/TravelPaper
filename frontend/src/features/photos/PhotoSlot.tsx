@@ -132,7 +132,7 @@ export function PhotoSlot(props: PhotoSlotProps) {
   if (ids.length === 0 && locked) return null
   return (
     <div className={cn('flex flex-col gap-2', props.className)}>
-      {list.pending && <Skeleton className="h-40 w-full" />}
+      {list.pending && <Skeleton className="aspect-[3/2] max-h-56 w-full rounded-control" />}
       {list.error !== null && <ErrorState title={t.loadFailed} error={list.error} onRetry={list.retry} />}
       {main && <PhotoFigure bookId={bookId} photo={main} alt={alt} />}
       {list.photos.length > 1 || (!locked && list.photos.length > 0) ? (

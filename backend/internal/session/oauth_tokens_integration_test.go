@@ -55,12 +55,32 @@ func raceIssuance(t *testing.T, issue func(oauth.Pair) (string, error)) oauth.Pa
 	return issued
 }
 
+func (f grantFixture) requireRevoked(t *testing.T, pairs ...oauth.Pair) {
+	t.Helper()
+	ctx := t.Context()
+	for _, pair := range pairs {
+		var count int
+		testdb.Require(t, f.db.QueryRow(ctx, `SELECT count(*) FROM tp_oauth_tokens
+			WHERE token_hash IN ($1, $2)`, pair.Access[:], pair.Refresh[:]).Scan(&count))
+		if count != 0 {
+			t.Fatal("revocation retained token digests")
+		}
+		_, err := f.ResolveToken(ctx, pair.Access)
+		reject(t, err, core.Unauthenticated)
+		_, err = f.Rotate(ctx, f.client.ID, pair.Refresh, newPair())
+		reject(t, err, core.Unauthenticated)
+	}
+}
+
 func TestOAuthConcurrentExchangeAndRefreshRevokeOnlyReplayedFamily(t *testing.T) {
 	f := newGrant(t)
 	ctx := t.Context()
 	other := f.issue(t)
 	code := f.authorize(t)
-	pair := raceIssuance(t, func(p oauth.Pair) (string, error) { return f.Exchange(ctx, code, p) })
+	winner := raceIssuance(t, func(p oauth.Pair) (string, error) { return f.Exchange(ctx, code, p) })
+	f.connections(t, 1)
+	f.requireRevoked(t, winner)
+	pair := f.issue(t)
 	f.connections(t, 2)
 	_, err := f.ResolveToken(ctx, pair.Access)
 	testdb.Require(t, err)
@@ -68,12 +88,7 @@ func TestOAuthConcurrentExchangeAndRefreshRevokeOnlyReplayedFamily(t *testing.T)
 		return f.Rotate(ctx, f.client.ID, pair.Refresh, p)
 	})
 	f.connections(t, 1)
-	for _, revoked := range []oauth.Pair{pair, next} {
-		_, err = f.ResolveToken(ctx, revoked.Access)
-		reject(t, err, core.Unauthenticated)
-		_, err = f.Rotate(ctx, f.client.ID, revoked.Refresh, newPair())
-		reject(t, err, core.Unauthenticated)
-	}
+	f.requireRevoked(t, pair, next)
 	_, err = f.ResolveToken(ctx, other.Access)
 	testdb.Require(t, err)
 	_, err = f.Rotate(ctx, f.client.ID, other.Refresh, newPair())
@@ -208,7 +223,7 @@ func TestUnusedRegistrationsExpireWithoutRevokingActiveClient(t *testing.T) {
 	if n != 0 {
 		t.Fatal("recent client prematurely expired")
 	}
-	_, err = f.db.Exec(ctx, "UPDATE tp_oauth_clients SET created_at=now()-interval '2160 hours'")
+	_, err = f.db.Exec(ctx, "UPDATE tp_oauth_clients SET created_at=now()-interval '24 hours'")
 	testdb.Require(t, err)
 	n, err = changes.New(f.db).Purge(ctx)
 	testdb.Require(t, err)

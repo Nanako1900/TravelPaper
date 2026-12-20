@@ -100,7 +100,7 @@ func checkLedgerAccess(t *testing.T, d document, op object, method string) {
 			t.Errorf("missing HTTP %s", status)
 		}
 	}
-	if human {
+	if human || op["operationId"] == "markTransferSent" {
 		forbidden, _ := d.resolve(t, obj(t, responses["403"]), "")
 		forbiddenCodes := map[string]string{}
 		d.checkErrors(t, "403", mediaType(t, forbidden), forbiddenCodes)
@@ -247,15 +247,15 @@ func TestLedgerCSVIsAnAttachmentWithStableColumns(t *testing.T) {
 		t.Fatal("expected a text response")
 	}
 	sample, ok := d.exampleValue(t, obj(t, media["examples"])["default"]).(string)
-	if !ok || !utf8.ValidString(sample) {
+	if !ok || !utf8.ValidString(sample) || !strings.HasPrefix(sample, "\ufeff") {
 		t.Fatal("expected a UTF-8 CSV sample")
 	}
-	rows, err := csv.NewReader(strings.NewReader(sample)).ReadAll()
+	rows, err := csv.NewReader(strings.NewReader(strings.TrimPrefix(sample, "\ufeff"))).ReadAll()
 	if err != nil {
 		t.Fatal(err)
 	}
-	columns := strings.Fields("id date description category amount currency charged_amount charged_currency effective_amount settle_currency split_mode tax_refund_status")
-	if len(rows) < 2 || !slices.Equal(rows[0], columns) {
+	columns := strings.Fields("id date description category amount currency charged_amount charged_currency effective_amount settle_currency split_mode tax_refund_status payers participants")
+	if len(rows) < 2 || !slices.Equal(rows[0], columns) || rows[1][4] != "13200" || rows[1][8] != "660.00" || rows[1][12] != "阿树" || rows[1][13] != "阿树、小禾" {
 		t.Fatalf("expected header and a complete data row, got %v", rows)
 	}
 }

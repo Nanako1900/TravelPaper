@@ -18,7 +18,7 @@ export function Figure({ src, alt, source, sourceUrl, className, image }: Figure
   if (!src) return null
   return (
     <figure className={cn('m-0 flex flex-col gap-1', className)}>
-      {image ?? <img src={src} alt={alt} loading="lazy" className="w-full rounded-control object-cover" />}
+      {image ?? <img src={src} alt={alt} loading="lazy" className="aspect-[3/2] w-full rounded-control object-cover" />}
       {source && (
         <figcaption className="text-label text-ink-3">
           {copy.common.sourcePrefix}

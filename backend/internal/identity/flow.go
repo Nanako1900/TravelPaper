@@ -88,9 +88,8 @@ func (f Flow) Callback(ctx context.Context, query url.Values, browser string) (l
 	if !validCallback(query) || !localPath(attempt.ReturnTo) || attempt.Verifier == "" {
 		return "", "", unauthorized()
 	}
-	if query.Get("error") == "access_denied" {
-		// The home page is the sign-in screen for a logged-out visitor.
-		return "/", "", nil
+	if providerError := query.Get("error"); providerError != "" {
+		return loginFailurePath(providerError), "", nil
 	}
 	profile, err := f.Provider.Identify(ctx, query.Get("code"), attempt.Verifier)
 	if err != nil {
@@ -101,6 +100,19 @@ func (f Flow) Callback(ctx context.Context, query url.Values, browser string) (l
 		return "", "", diagnostic.At("identity", "issue session", err)
 	}
 	return attempt.ReturnTo, token, nil
+}
+
+// Only fixed codes may reach the browser's address bar. In particular do not
+// copy the provider's description, arbitrary error text or the stored return path.
+func loginFailurePath(code string) string {
+	switch code {
+	case "access_denied":
+		return "/"
+	case "server_error", "temporarily_unavailable":
+		return "/?login_error=" + code
+	default:
+		return "/?login_error=authorization_failed"
+	}
 }
 
 func unauthorized() error {

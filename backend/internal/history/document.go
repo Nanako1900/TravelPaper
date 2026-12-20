@@ -173,12 +173,20 @@ func differences(now *changes.View, before, after image) []difference {
 
 // A snapshot can outlive its trash entry. Revision preserves the deletion's
 // attribution while the public version for a missing record remains zero.
-func (d difference) source(now, to *changes.View) changes.Source {
-	rev := to.Revision(d.key)
-	if rev == 0 && to != now {
-		// Comparing backwards to a version before creation must not pick
-		// up a later edit made after both snapshots.
-		rev = d.before.Version
+func (d difference) source(now *changes.View, to changes.Snapshot) changes.Source {
+	rev := to.View.Revision(d.key)
+	if rev == 0 && to.View != now {
+		switch {
+		case !to.CreatedAt.After(d.before.CreatedAt):
+			// Going back before creation, including its automatic before-image.
+			rev = d.before.Version
+		case to.Kind == "final":
+			// A final can copy an earlier snapshot. Its publication time
+			// alone does not prove which deletion, if any, it captured.
+			return changes.Source{}
+		default:
+			return now.DeletionBefore(d.key, to.CreatedAt)
+		}
 	}
 	src, _ := now.Origin(d.key, rev)
 	return src

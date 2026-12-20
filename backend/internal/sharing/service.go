@@ -57,7 +57,7 @@ func (s Service) current(bookID string, data core.Data) string {
 
 // Read enters the anonymous gate without consulting any website or AI
 // credentials. Only public policy choices reach the projection.
-func (s Service) Read(ctx context.Context, e *changes.Engine, token string, project func(*changes.View, core.Data) error) error {
+func (s Service) Read(ctx context.Context, e *changes.Engine, token string, admit func() error, project func(*changes.View, core.Data) error) error {
 	invalid := &core.Error{Code: core.NotFound}
 	if len(token) != 43 {
 		return invalid
@@ -65,7 +65,16 @@ func (s Service) Read(ctx context.Context, e *changes.Engine, token string, proj
 	if _, err := base64.RawURLEncoding.Strict().DecodeString(token); err != nil {
 		return invalid
 	}
-	return e.ReadShared(ctx, digest(token), func(v *changes.View, grant core.Data) error {
+	check := func(id string, grant core.Data) error {
+		if !hmac.Equal([]byte(token), []byte(s.current(id, grant))) {
+			return invalid
+		}
+		if admit != nil {
+			return admit()
+		}
+		return nil
+	}
+	return e.ReadShared(ctx, digest(token), check, func(v *changes.View, grant core.Data) error {
 		if !hmac.Equal([]byte(token), []byte(s.current(v.BookID, grant))) {
 			return invalid
 		}

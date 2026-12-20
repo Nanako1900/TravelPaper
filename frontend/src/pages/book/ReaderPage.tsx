@@ -108,13 +108,7 @@ export function ReaderPage() {
 
   const { overview, book } = data
   const renderImage = (url: string, alt: string) => (
-    <AuthImage
-      bookId={bookId}
-      url={url}
-      alt={alt}
-      className="w-full rounded-control object-cover"
-      skeletonClassName="h-48"
-    />
+    <AuthImage bookId={bookId} url={url} alt={alt} className="aspect-[3/2] w-full rounded-control object-cover" />
   )
   const archived = overview.book.archived
   const me = overview.book.me

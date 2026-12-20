@@ -92,7 +92,7 @@ func (s *Service) prepare(ctx context.Context, req changes.Request, photo bool, 
 		return preparedUpload{}, err
 	}
 	if photo {
-		if !validCredit(in.Photo) {
+		if !validCreditInput(in.Photo) {
 			return preparedUpload{}, core.Invalid("photo")
 		}
 		if in.Target == nil {

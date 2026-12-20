@@ -52,8 +52,20 @@ func uploadSchema(photo bool) core.Data {
 		object(core.Data{"type": enum("day"), "id": date}, "type", "id"),
 	}}
 	props["origin"] = enum("external", "own", "ai_generated")
-	props["source_name"], props["author"], props["license"] = nonblank(200), nonblank(200), nonblank(200)
-	return scoped(props, "filename", "mime", "target", "source_name", "source_url", "origin", "author", "license")
+	props["source_name"], props["author"] = nonblank(200), nonblank(200)
+	props["source_url"] = nullable(core.Object(props["source_url"]))
+	props["license"] = nullable(nonblank(200))
+	schema := scoped(props, "filename", "mime", "target", "origin")
+	schema["if"] = core.Data{"properties": core.Data{"origin": enum("own")}}
+	schema["then"] = core.Data{"anyOf": []core.Data{
+		{"required": []string{"data_base64"}},
+		{"required": []string{"source_url"}, "properties": core.Data{"source_url": core.Data{"type": "string"}}},
+	}}
+	schema["else"] = core.Data{
+		"required":   []string{"source_name", "source_url", "author", "license"},
+		"properties": core.Data{"source_url": core.Data{"type": "string"}, "license": core.Data{"type": "string"}},
+	}
+	return schema
 }
 
 // IsUpload identifies the only tools that accept inline files or fetch URLs.

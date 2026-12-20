@@ -87,6 +87,77 @@ func checkDay(t *testing.T, f *trip, day core.Data, group string) {
 		"count": 1, "fields": []core.Data{{"name": "city", "before": nil, "after": "星原"}}})
 }
 
+func TestCompareChangeSetsFollowFirstReferenceAfterFiltering(t *testing.T) {
+	f := setup()
+	start := f.save(t)
+	booking := f.run(t, f.peer, changes.Command{Name: "createBooking", Input: core.Data{"title": "雾川"}})
+	web := core.Data{"id": booking.GroupID, "created_at": f.Now, "via_ai": false, "summary": nil,
+		"actor": core.Data{"member_id": f.peer.Actor.MemberID, "via": "web", "ai_connection_id": nil, "client_name": nil}}
+	day := f.run(t, f.ai, changes.Command{Name: "patchDay", Target: first, Version: number(0), Input: core.Data{"city": "星原"}})
+	ai := core.Data{"id": day.GroupID, "created_at": f.Now, "via_ai": true, "summary": "示例之旅",
+		"actor": core.Data{"member_id": f.Actor.MemberID, "via": "mcp", "ai_connection_id": f.ai.Actor.AIConnectionID, "client_name": "团团"}}
+	page := f.run(t, f.ai, changes.Command{Name: "createPage", Input: core.Data{"title": "星原", "body_md": "雾川"}})
+	f.run(t, f.ai, changes.Command{Name: "describeChange", Input: core.Data{"summary": "示例之旅"}})
+	end := f.save(t)
+	edit := f.run(t, f.Request(), changes.Command{Name: "patchDay", Target: first, Version: number(1), Input: core.Data{"city": "雾川"}})
+	latest := core.Data{"id": edit.GroupID, "created_at": f.Now, "via_ai": false, "summary": nil,
+		"actor": core.Data{"member_id": f.Actor.MemberID, "via": "web", "ai_connection_id": nil, "client_name": nil}}
+
+	report := f.diff(t, f.Actor, start, end, false)
+	same(t, entry(t, report, first, "")["change_set_id"], day.GroupID)
+	same(t, entry(t, report, "bookings", id(booking))["change_set_id"], booking.GroupID)
+	same(t, entry(t, report, "pages", id(page))["change_set_id"], day.GroupID)
+	same(t, report["change_sets"], []core.Data{ai, web})
+	same(t, f.diff(t, f.Actor, start, end, true)["change_sets"], []core.Data{ai})
+	same(t, f.diff(t, f.ai.Actor, start, "", false)["change_sets"], []core.Data{latest, web, ai})
+	same(t, f.diff(t, f.ai.Actor, start, "now", true)["change_sets"], []core.Data{ai})
+}
+
+func TestCompareChangeSetsSkipMissingAttributionAndEmptyDifferences(t *testing.T) {
+	f := setup()
+	start := f.save(t)
+	same(t, f.diff(t, f.Actor, start, "now", false)["change_sets"], []core.Data{})
+	created := f.run(t, f.Request(), changes.Command{Name: "createItem", Input: core.Data{"date": first, "title": "星原"}})
+	same(t, f.diff(t, f.Actor, start, "now", true)["change_sets"], []core.Data{})
+	delete(f.Image.Groups, created.GroupID)
+	report := f.diff(t, f.Actor, start, "now", false)
+	row := entry(t, report, first, id(created))
+	same(t, row["actor"], nil)
+	same(t, row["change_set_id"], nil)
+	same(t, report["change_sets"], []core.Data{})
+}
+
+func TestCompareChangeSetsHidePrivateGroupsAndRedactMixedSummaries(t *testing.T) {
+	f := setup()
+	start := f.save(t)
+	private := f.run(t, f.ai, personal(100))
+	f.run(t, f.ai, changes.Command{Name: "describeChange", Input: core.Data{"summary": "小禾"}})
+	day := f.run(t, f.ai, changes.Command{Name: "patchDay", Target: first, Version: number(0), Input: core.Data{"city": "星原"}})
+	stamp := f.Now
+	expense := f.run(t, f.ai, personal(200))
+	f.run(t, f.ai, changes.Command{Name: "describeChange", Input: core.Data{"summary": "雾川"}})
+	if day.GroupID != expense.GroupID || day.GroupID == private.GroupID {
+		t.Fatal("expected one private and one mixed group")
+	}
+	end := f.save(t)
+	owner := array(t, f.diff(t, f.Actor, start, end, false), "change_sets")
+	if len(owner) != 2 || owner[0]["id"] != day.GroupID || owner[0]["summary"] != "雾川" ||
+		owner[1]["id"] != private.GroupID || owner[1]["summary"] != "小禾" {
+		t.Fatal("owner lost a visible summary")
+	}
+	redacted := core.Data{"id": day.GroupID, "created_at": stamp, "via_ai": true, "summary": nil,
+		"actor": core.Data{"member_id": f.Actor.MemberID, "via": "mcp", "ai_connection_id": f.ai.Actor.AIConnectionID, "client_name": "团团"}}
+	peerAI := f.peer.Actor
+	peerAI.Via, peerAI.AIConnectionID, peerAI.Connection = core.MCP, core.NewID(), f.ai.Actor.Connection
+	for _, reader := range []core.Actor{f.peer.Actor, peerAI} {
+		for _, to := range []string{end, "now"} {
+			report := f.diff(t, reader, start, to, true)
+			same(t, core.Object(report["summary"])["total"], 1)
+			same(t, report["change_sets"], []core.Data{redacted})
+		}
+	}
+}
+
 func TestBaselineCountsMovementOnceHighlightsThreeVisibleGroups(t *testing.T) {
 	f := setup()
 	moved := f.item(t, first, "星原")
@@ -240,4 +311,75 @@ func TestComparingBackwardsDoesNotAttributeToAFutureEdit(t *testing.T) {
 	if reversed["change_set_id"] != created.GroupID || reversed["title"] != "雾川" || reversed["kind"] != "remove" || reversed["version"] != int64(2) {
 		t.Fatalf("unrelated future edit affected reverse comparison %v", reversed)
 	}
+}
+
+func TestComparePurgedDeletionUsesTheTargetRevision(t *testing.T) {
+	f := setup()
+	empty := f.save(t)
+	created := f.run(t, f.ai, changes.Command{Name: "createItem", Input: core.Data{"date": first, "title": "雾川"}})
+	key := core.Key{Kind: "item", ID: id(created)}
+	start := f.save(t)
+	beforeCreate := f.Image.Groups[created.GroupID].PreSnapshotID
+	backToEmpty := f.diff(t, f.Actor, start, beforeCreate, true)
+	same(t, entry(t, backToEmpty, first, key.ID)["change_set_id"], created.GroupID)
+	removed := f.run(t, f.peer, changes.Command{Name: "deleteItem", Target: key.ID, Version: number(1)})
+	withTombstone := f.save(t)
+	delete(f.Image.Records, key)
+	clear(f.Image.Trash)
+	afterPurge := f.save(t)
+	check := func(to string, version int64) {
+		t.Helper()
+		report := f.diff(t, f.Actor, start, to, false)
+		row := entry(t, report, first, key.ID)
+		same(t, row["kind"], "remove")
+		same(t, row["version"], version)
+		same(t, row["change_set_id"], removed.GroupID)
+		headers := array(t, report, "change_sets")
+		if len(headers) != 1 || headers[0]["id"] != removed.GroupID || headers[0]["via_ai"] != false {
+			t.Fatalf("expected only the web deletion group, got %v", headers)
+		}
+		filtered := f.diff(t, f.Actor, start, to, true)
+		same(t, filtered["sections"], []core.Data{})
+		same(t, filtered["change_sets"], []core.Data{})
+	}
+	check(withTombstone, 0)
+	check("now", 0)
+	check(afterPurge, 0)
+	// A copy agreed after deletion may predate the first edit. Its marker
+	// time is insufficient evidence to point to the deletion.
+	copied := f.run(t, f.Request(), changes.Command{Name: "setFinalSnapshot", Target: empty})
+	ambiguous := f.diff(t, f.Actor, start, id(copied), false)
+	unknown := entry(t, ambiguous, first, key.ID)
+	same(t, unknown["actor"], nil)
+	same(t, unknown["change_set_id"], nil)
+	same(t, ambiguous["change_sets"], []core.Data{})
+	restored := f.run(t, f.Request(), changes.Command{Name: "restoreSnapshot", Target: start})
+	checkRestore(t, restored, 1)
+	check(f.Image.Groups[restored.GroupID].PreSnapshotID, 3)
+	f.run(t, f.Request(), changes.Command{Name: "patchItem", Target: key.ID, Version: number(3), Input: core.Data{"title": "星原"}})
+	check(afterPurge, 4)
+	back := f.diff(t, f.Actor, afterPurge, start, true)
+	same(t, entry(t, back, first, key.ID)["change_set_id"], created.GroupID)
+	// A later deletion is also outside the compared interval.
+	f.run(t, f.Request(), changes.Command{Name: "deleteItem", Target: key.ID, Version: number(4)})
+	check(afterPurge, 0)
+}
+
+func TestComparePurgedInaccessibleDeletionNeverUsesEarlierPublicEdit(t *testing.T) {
+	f := setup()
+	key := f.item(t, first, "雾川")
+	start := f.save(t)
+	remove := f.run(t, f.peer, changes.Command{Name: "deleteItem", Target: key, Version: number(1)})
+	op := &f.Image.Groups[remove.GroupID].Ops[0]
+	op.Before.PrivateTo = f.peer.Actor.UserID
+	delete(f.Image.Records, op.After.Key)
+	clear(f.Image.Trash)
+	end := f.save(t)
+	report := f.diff(t, f.Actor, start, end, false)
+	row := entry(t, report, first, key)
+	same(t, row["actor"], nil)
+	same(t, row["change_set_id"], nil)
+	same(t, report["change_sets"], []core.Data{})
+	peer := f.diff(t, f.peer.Actor, start, end, false)
+	same(t, entry(t, peer, first, key)["change_set_id"], remove.GroupID)
 }

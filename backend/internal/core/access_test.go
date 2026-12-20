@@ -96,3 +96,62 @@ func TestExactDocumentsAndCanonicalIDs(t *testing.T) {
 		t.Fatal("second value accepted")
 	}
 }
+
+func TestDepartureRecoveryBindsOnlyTheLastAccountInTheDeletedWebView(t *testing.T) {
+	web := Actor{UserID: NewID(), MemberID: NewID(), Via: Web}
+	a := Access{BookID: NewID(), Deleted: true, AllowDeleted: true, RecoveryMemberID: NewID()}
+	m := Record{Key: Key{Kind: "member", ID: a.RecoveryMemberID}, BookID: a.BookID, Data: Data{"status": "left", "_user_id": web.UserID}}
+	got, err := Authorize(web, a, []Record{m})
+	if err != nil || got.MemberID != m.ID {
+		t.Fatalf("recovery binding = %v, %v", got, err)
+	}
+	other := web
+	other.UserID = NewID()
+	other.MemberID = m.ID
+	expectGate(t, other, a, m, NotFound)
+	ai := Actor{Via: MCP, UserID: web.UserID, AIConnectionID: NewID(), Connection: &Connection{BookIDs: []string{a.BookID}, Write: true}}
+	expectGate(t, ai, a, m, NotFound)
+	for _, mut := range []func(*Access){
+		func(v *Access) { v.Deleted = false },
+		func(v *Access) { v.AllowDeleted = false },
+		func(v *Access) { v.RecoveryMemberID = NewID() },
+	} {
+		b := a
+		mut(&b)
+		expectGate(t, web, b, m, NotFound)
+	}
+	m.Data["status"] = "removed"
+	expectGate(t, web, a, m, NotFound)
+}
+func TestDepartureWithdrawalRequiresExactWebWriteAndPrefersActiveMembership(t *testing.T) {
+	web := Actor{UserID: NewID(), MemberID: NewID(), Via: Web}
+	a := Access{BookID: NewID(), Write: true, WithdrawalMemberID: NewID()}
+	m := Record{Key: Key{Kind: "member", ID: a.WithdrawalMemberID}, BookID: a.BookID, Data: Data{"status": "left", "_user_id": web.UserID}}
+	check := func(rows []Record, id string) {
+		t.Helper()
+		got, err := Authorize(web, a, rows)
+		if err != nil || got.MemberID != id {
+			t.Fatalf("binding = %v, %v, want %s", got, err, id)
+		}
+	}
+	check([]Record{m}, m.ID)
+	active := Clone(m)
+	active.ID = NewID()
+	active.Data["status"] = "active"
+	check([]Record{m, active}, active.ID)
+	check([]Record{active, m}, active.ID)
+	ai := Actor{UserID: web.UserID, Via: MCP, AIConnectionID: NewID(), Connection: &Connection{BookIDs: []string{a.BookID}, Write: true}}
+	expectGate(t, ai, a, m, NotFound)
+	for _, mut := range []func(*Access){
+		func(x *Access) { x.Write = false },
+		func(x *Access) { x.Deleted = true; x.AllowDeleted = true },
+		func(x *Access) { x.Archived = true; x.UndoArchive = true },
+		func(x *Access) { x.WithdrawalMemberID = NewID() },
+	} {
+		b := a
+		mut(&b)
+		expectGate(t, web, b, m, NotFound)
+	}
+	m.Data["status"] = "removed"
+	expectGate(t, web, a, m, NotFound)
+}

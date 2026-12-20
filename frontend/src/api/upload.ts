@@ -10,6 +10,8 @@ export interface UploadRequest {
   parts: UploadPart[]
   file: File
   changeSet?: string
+  /** Sending the same file again with this key returns the first result (api.md 幂等). */
+  idempotencyKey?: string
   onProgress?: (loaded: number, total: number) => void
   signal?: AbortSignal
 }
@@ -80,6 +82,7 @@ export async function upload<T>(req: UploadRequest): Promise<{ data: T; changeSe
   const token = await sessionCsrfToken()
   if (token) headers['X-TP-CSRF'] = token
   if (req.changeSet) headers['X-Change-Set'] = req.changeSet
+  if (req.idempotencyKey) headers['Idempotency-Key'] = req.idempotencyKey
   const res = await transport(req, headers)
   const body = parse(res.body)
   if (res.status < 200 || res.status >= 300) throw parseErrorEnvelope(res.status, body)

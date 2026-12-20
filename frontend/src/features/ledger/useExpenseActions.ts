@@ -1,9 +1,19 @@
-import { useState } from 'react'
+import { useQueryClient } from '@tanstack/react-query'
+import { useRef, useState } from 'react'
 import { isApiError } from '@/api/errors'
-import { useExpenseWrite, type ExpensePatch, type ExpenseWrite, type ExpenseWriteResult } from '@/api/expenses'
-import type { Expense } from '@/api/types'
+import {
+  useExpenseWrite,
+  writeExpense,
+  type ExpenseFields,
+  type ExpensePatch,
+  type ExpenseWrite,
+  type ExpenseWriteResult,
+} from '@/api/expenses'
+import { keys } from '@/api/keys'
+import type { Expense, Me } from '@/api/types'
 import { useUndoToast } from '@/components/ui'
 import { copy } from '@/copy'
+import { createOrQueue } from '@/features/outbox/queue'
 import { errorText, isConflict } from '@/lib/errors'
 import { useUndo } from './useUndo'
 
@@ -20,6 +30,14 @@ export interface RunOptions {
   onDone?: (res: ExpenseWriteResult) => void
   /** No toast: the caller says it itself (the 记一笔 sheet's 已记下 view). */
   quiet?: boolean
+  /**
+   * 记一笔 only: without a network the new expense is kept in the outbox
+   * (features/outbox) instead of failing; called with its key. Without this
+   * option a create is sent once, as any other write.
+   */
+  onQueued?: (key: string) => void
+  /** The receipt picked with it, kept with the expense if it is queued. */
+  receipt?: File | null
 }
 
 /**
@@ -30,7 +48,15 @@ export interface RunOptions {
  */
 export function useExpenseActions(bookId: string) {
   const toast = useUndoToast()
-  const mutation = useExpenseWrite(bookId)
+  const qc = useQueryClient()
+  // What the next create may keep for later (set by `run` right before it sends).
+  const queueing = useRef<{ receipt: File | null } | null>(null)
+  const mutation = useExpenseWrite(bookId, (id, w) => {
+    const q = queueing.current
+    if (w.kind !== 'create' || !q) return writeExpense(id, w)
+    const owner = qc.getQueryData<Me | null>(keys.me)?.id
+    return createOrQueue({ bookId: id, body: w.body as ExpenseFields, owner, receipt: q.receipt })
+  })
   const undo = useUndo(bookId)
   const [conflict, setConflict] = useState<ExpenseConflict | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -38,8 +64,10 @@ export function useExpenseActions(bookId: string) {
   const run = (w: ExpenseWrite, opts: RunOptions = {}) => {
     setConflict(null)
     setError(null)
+    queueing.current = opts.onQueued ? { receipt: opts.receipt ?? null } : null
     mutation.mutate(w, {
       onSuccess: (res) => {
+        if (res.queued) return opts.onQueued?.(res.queued)
         if (!opts.quiet) toast.show({ message: t[w.kind], onUndo: undo(res.changeSetId) })
         opts.onDone?.(res)
       },

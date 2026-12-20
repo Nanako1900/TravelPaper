@@ -105,6 +105,42 @@ func checkOwnerConflict(t *testing.T, err error, want oauth.Connection) {
 	}
 }
 
+func TestOAuthConnectionValidatesMergedAccessAfterOwnerAndVersion(t *testing.T) {
+	f := newGrant(t)
+	ctx := t.Context()
+	f.issue(t)
+	c := f.connections(t, 1)[0]
+	invalid := core.Data{"access": "read", "can_create_books": true}
+	_, err := f.PatchConnection(ctx, f.other, c.ID, c.Version, invalid)
+	reject(t, err, core.NotFound)
+	_, err = f.PatchConnection(ctx, f.grant.UserID, c.ID, c.Version+1, invalid)
+	checkOwnerConflict(t, err, c)
+
+	checkRejected := func(patch core.Data) {
+		t.Helper()
+		_, patchErr := f.PatchConnection(ctx, f.grant.UserID, c.ID, c.Version, patch)
+		d, ok := errors.AsType[*core.Error](patchErr)
+		if !ok || d.Code != core.InvalidRequest || !slices.Equal(d.Fields, []string{"can_create_books"}) {
+			t.Fatal("expected invalid_request on can_create_books")
+		}
+		if !reflect.DeepEqual(c, f.connections(t, 1)[0]) {
+			t.Fatal("rejected patch changed the grant or version")
+		}
+	}
+	checkRejected(invalid)
+	checkRejected(core.Data{"access": "read"})
+	c, err = f.PatchConnection(ctx, f.grant.UserID, c.ID, c.Version,
+		core.Data{"access": "read", "can_create_books": false})
+	testdb.Require(t, err)
+	checkRejected(core.Data{"can_create_books": true})
+	c, err = f.PatchConnection(ctx, f.grant.UserID, c.ID, c.Version,
+		core.Data{"access": "write", "can_create_books": true})
+	testdb.Require(t, err)
+	if c.Version != 3 || c.Access != "write" || !c.CanCreateBooks {
+		t.Fatal("changing both permissions together should succeed")
+	}
+}
+
 func TestOAuthForeignConnectionHiddenEvenOnVersionConflict(t *testing.T) {
 	f := newGrant(t)
 	ctx := t.Context()
@@ -140,7 +176,7 @@ func TestOAuthConcurrentEditsRequireCurrentVersion(t *testing.T) {
 	}
 	out := make(chan outcome, 2)
 	var wg sync.WaitGroup
-	for _, patch := range []core.Data{{"hold_changes": true}, {"access": "read"}} {
+	for _, patch := range []core.Data{{"hold_changes": true}, {"access": "read", "can_create_books": false}} {
 		wg.Go(func() {
 			value, err := f.PatchConnection(ctx, f.grant.UserID, c.ID, c.Version, patch)
 			out <- outcome{value, err}
@@ -154,7 +190,7 @@ func TestOAuthConcurrentEditsRequireCurrentVersion(t *testing.T) {
 	testdb.Require(t, first.err)
 	current := f.connections(t, 1)[0]
 	if current.Version != 2 || !reflect.DeepEqual(current, first.conn) ||
-		(current.Access == "read") == current.HoldChanges {
+		(current.Access == "read") == current.HoldChanges || current.CanCreateBooks != current.HoldChanges {
 		t.Fatal("concurrent edits lost or combined a change")
 	}
 	checkOwnerConflict(t, second.err, current)

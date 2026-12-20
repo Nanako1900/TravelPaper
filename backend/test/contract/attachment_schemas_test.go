@@ -543,11 +543,18 @@ func TestB4AttachmentInboxPaginationAndAttention(t *testing.T) {
 	d.reject(t, schemas+"InboxList", page, "/items/0/role", "const")
 	target := object{"book_id": historyBook, "id": b4ID, "type": "attachment"}
 	alert := object{"kind": "inbox_pending", "target": target, "subject": nil, "date": nil, "actor_member_id": nil}
+	d.reject(t, schemas+"Attention", alert, "", "required")
+	alert["count"] = 0
+	d.reject(t, schemas+"Attention", alert, "/count", "minimum")
+	alert["count"] = 2
 	d.check(t, schemas+"Attention", alert)
 	target["type"] = "expense"
 	d.reject(t, schemas+"Attention", alert, "/target/type", "const")
-	target["type"] = "attachment"
 	alert["kind"] = "expense_changed"
+	d.reject(t, schemas+"Attention", alert, "/count", "not")
+	delete(alert, "count")
+	d.check(t, schemas+"Attention", alert)
+	target["type"] = "attachment"
 	d.reject(t, schemas+"Attention", alert, "/target/type", "not")
 }
 
@@ -718,4 +725,71 @@ func TestB4AttachmentListsCannotBePatched(t *testing.T) {
 		input[tc.key] = []any{b4ID}
 		d.reject(t, schemas+tc.model, input, "", "additionalProperties")
 	}
+}
+
+func TestB6OwnPhotoOmitsCreditsOnInputAndRetainsAttributionOnOutput(t *testing.T) {
+	d := load(t)
+	own := object{"origin": "own"}
+	input := object{"file": "x", "target": object{"type": "book", "id": b4ID}, "photo": own}
+	d.check(t, schemas+"AddPhotoInput", input)
+	for _, kind := range []string{"ai_generated", "external"} {
+		own["origin"] = kind
+		d.reject(t, schemas+"AddPhotoInput", input, "/photo", "required")
+	}
+	own["origin"] = "own"
+	own["license"], own["source_url"] = nil, nil
+	d.check(t, schemas+"AddPhotoInput", input)
+	for _, k := range []string{"source_name", "author"} {
+		own[k] = " "
+		d.reject(t, schemas+"AddPhotoInput", input, "/photo/"+k, "pattern")
+		own[k] = "阿树"
+	}
+	d.check(t, schemas+"PhotoSource", own)
+	public := maps.Clone(own)
+	public["url"] = "/api/v1/public/books/" + strings.Repeat("A", 43) + "/photos/" + b4ID
+	d.check(t, schemas+"PublicPhoto", public)
+	for _, key := range []string{"source_name", "author", "source_url", "license"} {
+		incomplete := maps.Clone(own)
+		delete(incomplete, key)
+		d.reject(t, schemas+"PhotoSource", incomplete, "", "required")
+		publicMissing := maps.Clone(public)
+		delete(publicMissing, key)
+		d.reject(t, schemas+"PublicPhoto", publicMissing, "", "required")
+	}
+	for _, origin := range []string{"external", "ai_generated"} {
+		own["origin"], public["origin"] = origin, origin
+		for _, row := range []object{own, public} {
+			row["source_url"], row["license"] = "https://example.org/photo.png", "CC0"
+		}
+		d.check(t, schemas+"PhotoSourceInput", own)
+		d.check(t, schemas+"PhotoSource", own)
+		d.check(t, schemas+"PublicPhoto", public)
+		for _, k := range []string{"source_url", "license"} {
+			invalid, visible := maps.Clone(own), maps.Clone(public)
+			invalid[k], visible[k] = nil, nil
+			d.reject(t, schemas+"PhotoSourceInput", invalid, "/"+k, "type")
+			d.reject(t, schemas+"PhotoSource", invalid, "/"+k, "type")
+			d.reject(t, schemas+"PublicPhoto", visible, "/"+k, "type")
+		}
+	}
+}
+
+func TestB6AttentionBookFilterUsesTheBookIDSchema(t *testing.T) {
+	d := load(t)
+	route := obj(t, obj(t, d.root["paths"])["/api/v1/me/attention"])
+	op := obj(t, route["get"])
+	query, _ := op["parameters"].([]any)
+	for _, raw := range query {
+		param, ref := d.resolve(t, obj(t, raw), "")
+		if param["name"] != "book_id" {
+			continue
+		}
+		if param["in"] != "query" || param["required"] != false || obj(t, param["schema"])["$ref"] != schemas+"Id" {
+			t.Fatal("book_id must be an optional query parameter using Id")
+		}
+		d.check(t, ref+"/schema", historyBook)
+		d.reject(t, ref+"/schema", "invalid", "", "format")
+		return
+	}
+	t.Fatal("missing book_id filter")
 }

@@ -48,10 +48,6 @@ func (r *repository) Purge(ctx context.Context, now time.Time) (int64, error) {
 	for _, q := range []struct{ step, sql string }{
 		{"purge replays", `DELETE FROM tp_idempotency_keys WHERE expires_at <= $1`},
 		{"purge sessions", `DELETE FROM tp_sessions WHERE expires_at <= $1`},
-		{"purge unused public clients", `DELETE FROM tp_oauth_clients c
-			WHERE created_at <= $1::timestamptz - interval '2160 hours'
-			 AND NOT EXISTS (SELECT FROM tp_ai_connections a WHERE a.client_id=c.id)
-			 AND NOT EXISTS (SELECT FROM tp_oauth_codes o WHERE o.client_id=c.id)`},
 		{"purge discarded openings", `DELETE FROM tp_change_sets
 			WHERE live_book_id IS NULL AND status='discarded' AND updated_at <= $1::timestamptz - interval '720 hours'`},
 		{"purge login states", `DELETE FROM tp_login_states WHERE expires_at <= $1`},
@@ -66,10 +62,35 @@ func (r *repository) Purge(ctx context.Context, now time.Time) (int64, error) {
 		}
 		total += tag.RowsAffected()
 	}
+	clients, err := purgeClients(ctx, tx, now)
+	if err != nil {
+		return 0, diagnostic.At("storage", "purge unused public clients", err)
+	}
+	total += clients
 	if err = tx.Commit(ctx); err != nil {
 		return 0, diagnostic.At("storage", "commit cleanup", err)
 	}
 	return total, nil
+}
+
+// The foreign keys cascade on delete. Skip registrations in the middle of
+// issuing a grant. Once locked, use a fresh READ COMMITTED snapshot in case
+// a code or connection was committed between candidate selection and locking.
+func purgeClients(ctx context.Context, tx pgx.Tx, now time.Time) (int64, error) {
+	const unused = `NOT EXISTS (SELECT FROM tp_ai_connections a WHERE a.client_id=c.id)
+ AND NOT EXISTS (SELECT FROM tp_oauth_codes o WHERE o.client_id=c.id)`
+	rows, err := tx.Query(ctx, `SELECT c.id::text FROM tp_oauth_clients c
+ WHERE c.created_at <= $1::timestamptz - interval '24 hours' AND `+unused+`
+ FOR UPDATE OF c SKIP LOCKED`, now)
+	if err != nil {
+		return 0, err
+	}
+	ids, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil || len(ids) == 0 {
+		return 0, err
+	}
+	deleted, err := tx.Exec(ctx, `DELETE FROM tp_oauth_clients c WHERE c.id=ANY($1::text[]::uuid[]) AND `+unused, ids)
+	return deleted.RowsAffected(), err
 }
 
 // Keep one version counter per currency until the book itself expires.

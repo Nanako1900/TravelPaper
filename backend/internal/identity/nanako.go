@@ -8,6 +8,7 @@ import (
 	"io/fs"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -95,8 +96,16 @@ func (n *Nanako) exchange(ctx context.Context, code, verifier string) (string, e
 		return "", err
 	}
 	access, _ := token["access_token"].(string)
-	if !opaque(access, 4096) || token["token_type"] != "Bearer" || token["scope"] != profileScope {
+	kind, _ := token["token_type"].(string)
+	if !opaque(access, 4096) || !strings.EqualFold(kind, "Bearer") {
 		return "", unauthorized()
+	}
+	// RFC 6749 §5.1 allows omission when the grant matches our request.
+	if raw, present := token["scope"]; present {
+		scope, ok := raw.(string)
+		if !ok || !slices.Contains(strings.Split(scope, " "), profileScope) {
+			return "", unauthorized()
+		}
 	}
 	return access, nil
 }
@@ -149,11 +158,21 @@ func (user fields) profile() (account.Profile, error) {
 	if n, ok := user["sub"].(json.Number); ok && !strings.ContainsAny(string(n), "-+.eE") {
 		sub = string(n)
 	}
-	name, _ := user["name"].(string)
-	if !opaque(sub, 512) || strings.ContainsRune(sub, utf8.RuneError) || !text(name, 120) {
+	if !opaque(sub, 512) || strings.ContainsRune(sub, utf8.RuneError) {
 		return account.Profile{}, unauthorized()
 	}
-	p := account.Profile{Provider: "nanako", Subject: sub, Name: name}
+	// Display names are optional. Never expose the upstream subject as a name.
+	name, ok := user["name"].(string)
+	if !ok && user["name"] != nil {
+		return account.Profile{}, unauthorized()
+	}
+	missing := strings.TrimSpace(name) == ""
+	if missing {
+		name = "同行人"
+	} else if !text(name, 120) {
+		return account.Profile{}, unauthorized()
+	}
+	p := account.Profile{Provider: "nanako", Subject: sub, Name: name, NameIsFallback: missing}
 	if raw, present := user["picture"]; present {
 		picture, ok := raw.(string)
 		if !ok || picture != "" && !httpURL(picture) {

@@ -137,3 +137,56 @@ func TestAIManualSnapshotRemainsHeldUntilConfirmation(t *testing.T) {
 		}
 	})
 }
+
+func TestCreateSnapshotCanSaveTheCurrentBookAsOneFinalOperation(t *testing.T) {
+	f := setup()
+	command := changes.Command{Name: "createSnapshot", Input: core.Data{"name": "示例之旅", "final": true}}
+	firstFinal := f.run(t, f.Request(), command)
+	if len(f.Delta.AddSnapshots) != 1 || len(f.Delta.Ops) != 1 || len(f.Delta.Groups) != 1 || f.Delta.Ops[0].After.ID != id(firstFinal) || f.Delta.Ops[0].GroupID != firstFinal.GroupID || f.Delta.Ops[0].After.Data["kind"] != "final" {
+		t.Fatal("current content was not saved as exactly one final marker and group")
+	}
+	same(t, firstFinal.Body, core.Data{"id": id(firstFinal), "book_id": f.BookID, "kind": "final", "created_at": f.Now, "name": "示例之旅",
+		"created_by_member_id": f.Actor.MemberID, "is_current_final": true, "change_set_id": nil, "diff_to_now": 0})
+	f.item(t, first, "星原")
+	command.Input["final"] = false
+	manual := f.run(t, f.peer, command)
+	if core.Object(manual.Body).String("kind") != "manual" || core.Object(manual.Body).Bool("is_current_final") {
+		t.Fatal("false changed the baseline")
+	}
+	command.Input["final"] = true
+	latest := f.run(t, f.peer, command)
+	if len(f.Delta.AddSnapshots) != 1 || len(f.Delta.Ops) != 1 || id(latest) == id(manual) {
+		t.Fatal("final save created a duplicate snapshot")
+	}
+	check := func(want string, n int) {
+		t.Helper()
+		f.read(t, f.Actor, func(v *changes.View) {
+			s, ok := v.Final()
+			if !ok || s.ID != want || len(s.View.List("item")) != n {
+				t.Fatal("baseline does not match the saved image")
+			}
+		})
+	}
+	check(id(latest), 1)
+	undo := f.run(t, f.Request(), changes.Command{Name: "revertChangeSet", Target: latest.GroupID})
+	check(id(firstFinal), 0)
+	f.run(t, f.Request(), changes.Command{Name: "revertChangeSet", Target: undo.GroupID})
+	check(id(latest), 1)
+}
+
+func TestNewFinalRequiresBooleanAndHumanBeforeAnyWrite(t *testing.T) {
+	f := setup()
+	cmd := changes.Command{Name: "createSnapshot", Input: core.Data{"name": "示例之旅", "final": true}}
+	for _, hold := range []bool{false, true} {
+		f.ai.Actor.Connection.HoldChanges = hold
+		f.reject(t, f.ai, cmd, core.HumanOnly, "")
+	}
+	for _, value := range []any{nil, 1, "true"} {
+		cmd.Input["final"] = value
+		f.reject(t, f.Request(), cmd, core.InvalidRequest, "final")
+	}
+	if len(f.Image.Groups) != 0 || len(f.Image.Snapshots) != 0 {
+		t.Fatal("a rejected save left history or a pending group")
+	}
+	f.reject(t, f.Request(), changes.Command{Name: "setFinalSnapshot", Target: f.save(t), Input: core.Data{"final": true}}, core.InvalidRequest, "body")
+}

@@ -25,7 +25,14 @@ export function RoutePage() {
   const { date = '' } = useParams<{ date: string }>()
   const overview = useBook(bookId)
 
-  if (overview.isPending) return <ItinerarySkeleton withStrip={false} />
+  if (overview.isPending) {
+    return (
+      <>
+        <PageHeader backTo={routes.day(bookId, date)} eyebrow={t.title} title={formatDayLabel(date)} />
+        <ItinerarySkeleton withStrip={false} />
+      </>
+    )
+  }
   if (overview.isError) {
     return (
       <div className="px-page pt-8">

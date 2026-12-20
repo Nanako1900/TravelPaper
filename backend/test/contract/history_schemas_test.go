@@ -53,6 +53,14 @@ func TestB3NamedSnapshotKindsAndFinal(t *testing.T) {
 	d := load(t)
 	create := schemas + "CreateSnapshotInput"
 	d.reject(t, create, object{}, "", "required")
+	d.reject(t, create, object{"final": true}, "", "required")
+	for _, final := range []bool{false, true} {
+		d.check(t, create, object{"name": "雾川", "final": final})
+	}
+	for _, invalid := range []any{nil, "true", 1} {
+		d.reject(t, create, object{"name": "雾川", "final": invalid}, "/final", "type")
+	}
+	d.reject(t, schemas+"SetFinalSnapshotInput", object{"final": true}, "", "additionalProperties")
 	d.check(t, schemas+"SetFinalSnapshotInput", object{})
 	for _, schema := range []string{create, schemas + "SetFinalSnapshotInput"} {
 		d.check(t, schema, object{"name": strings.Repeat("雾", 80)})
@@ -193,4 +201,35 @@ func TestB3RestoreConflictsAndNoOps(t *testing.T) {
 	d.check(t, result, res)
 	res["restored"] = 0
 	d.reject(t, result, res, "/change_set_id", "type")
+}
+
+func TestCompareIncludesOnlyCompactChangeSets(t *testing.T) {
+	d := load(t)
+	const route = "/api/v1/books/{book_id}/compare"
+	responses := obj(t, obj(t, obj(t, obj(t, d.root["paths"])[route])["get"])["responses"])
+	for example, size := range map[string]int{"default": 3, "aiOnly": 1} {
+		actual := d.example(t, responses["200"], example)
+		d.check(t, schemas+"Compare", actual)
+		groups, ok := actual["change_sets"].([]any)
+		if !ok || len(groups) != size {
+			t.Fatalf("%s change_sets = %v, want %d referenced groups", example, groups, size)
+		}
+		for _, raw := range groups {
+			g := obj(t, raw)
+			if viaAI := obj(t, g["actor"])["via"] == "mcp"; g["via_ai"] != viaAI || example == "aiOnly" && !viaAI {
+				t.Fatalf("%s wrong AI attribution %v", example, g)
+			}
+			for _, field := range []string{"id", "actor", "via_ai", "summary", "created_at"} {
+				missing := maps.Clone(g)
+				delete(missing, field)
+				d.reject(t, schemas+"CompareChangeSet", missing, "", "required")
+			}
+			extra := maps.Clone(g)
+			extra["ops"] = []any{}
+			d.reject(t, schemas+"CompareChangeSet", extra, "", "additionalProperties")
+		}
+		missing := maps.Clone(actual)
+		delete(missing, "change_sets")
+		d.reject(t, schemas+"Compare", missing, "", "required")
+	}
 }

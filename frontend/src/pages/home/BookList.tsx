@@ -1,3 +1,4 @@
+import { lazy, Suspense, useState } from 'react'
 import { Link, useNavigate } from 'react-router'
 import { useBooks } from '@/api/books'
 import { useLogout } from '@/api/me'
@@ -16,7 +17,9 @@ import {
 } from '@/components/ui'
 import { copy } from '@/copy'
 import { daysBetween, formatDateSpan } from '@/lib/time'
-import { DeletedBooks } from './DeletedBooks'
+
+// Rare (only within 7 days of deleting a book), and it brings the settings API: its own chunk.
+const DeletedBooks = lazy(() => import('./DeletedBooks').then((m) => ({ default: m.DeletedBooks })))
 
 const t = copy.home
 
@@ -24,8 +27,23 @@ export function BookList({ me }: { me: Me }) {
   const books = useBooks()
   const logout = useLogout()
   const navigate = useNavigate()
-  const signOut = () => logout.mutate(undefined, { onSuccess: () => void navigate(routes.home(), { replace: true }) })
+  // Unsent expenses (features/outbox) are lost on logout: say how many and ask first.
+  const [unsent, setUnsent] = useState(0)
+  const outbox = () => import('@/features/outbox/ops')
+  const leave = () =>
+    logout.mutate(undefined, {
+      onSuccess: () => {
+        void outbox().then((m) => m.discardOwner(me.id))
+        void navigate(routes.home(), { replace: true })
+      },
+    })
+  const signOut = () =>
+    void outbox()
+      .then((m) => m.countOwner(me.id))
+      .catch(() => 0)
+      .then((n) => (n > 0 ? setUnsent(n) : leave()))
   const all = books.data?.items ?? []
+  const deleted = all.filter((b) => b.deleted_at)
   const live = all.filter((b) => !b.deleted_at)
 
   return (
@@ -42,10 +60,8 @@ export function BookList({ me }: { me: Me }) {
       <div className="flex flex-col gap-gap px-page">
         {books.isPending && (
           <LoadingRegion>
-            <div className="flex flex-col gap-gap">
-              <Skeleton className="h-[104px]" />
-              <Skeleton className="h-[104px]" />
-            </div>
+            {/* One card of a book's height: most people have one trip going. */}
+            <Skeleton className="h-[123px] rounded-card" />
           </LoadingRegion>
         )}
         {books.isError && <ErrorState error={books.error} onRetry={() => books.refetch()} />}
@@ -69,11 +85,27 @@ export function BookList({ me }: { me: Me }) {
           <span className="text-secondary text-ink-3">{t.connectAi.hint}</span>
         </Link>
       </div>
-      <DeletedBooks books={all.filter((b) => b.deleted_at)} />
+      {deleted.length > 0 && (
+        <Suspense fallback={null}>
+          <DeletedBooks books={deleted} />
+        </Suspense>
+      )}
       <div className="mt-auto px-page">
-        <Button variant="link" onClick={signOut} disabled={logout.isPending}>
-          {t.logout}
-        </Button>
+        {unsent > 0 ? (
+          <div role="alert" className="flex flex-col gap-2 rounded-card border border-line bg-surface p-card">
+            <p className="m-0 text-body text-payable">{copy.offline.logout.warn(unsent)}</p>
+            <div className="flex gap-2">
+              <Button onClick={() => setUnsent(0)}>{copy.offline.logout.cancel}</Button>
+              <Button variant="link" className="text-removed" onClick={leave} disabled={logout.isPending}>
+                {copy.offline.logout.confirm}
+              </Button>
+            </div>
+          </div>
+        ) : (
+          <Button variant="link" onClick={signOut} disabled={logout.isPending}>
+            {t.logout}
+          </Button>
+        )}
       </div>
     </main>
   )

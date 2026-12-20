@@ -188,3 +188,38 @@ func TestOnlyVisibleOperationsCountBeforePreview(t *testing.T) {
 		t.Fatalf("owner summary %v, count %v", owner["summary"], owner["op_count"])
 	}
 }
+
+func TestComparisonProjectsOnlyAuthorizedGroupMetadata(t *testing.T) {
+	v := newView()
+	private := operation(v, 2)
+	private.After.PrivateTo = id(4)
+	public := operation(v, 1)
+	g := addGroup(v, 1, public, private)
+	g.UpdatedAt = g.CreatedAt.Add(time.Hour)
+	label := "星原"
+	g.Summary = &label
+	want := core.Data{"id": g.ID, "actor": detail(t, v, g.ID)["actor"], "via_ai": false, "summary": nil, "created_at": v.Now.UTC()}
+	checkJSON(t, v.Comparison(g.ID), want)
+	g.Via, g.ConnectionID, g.ClientName = core.MCP, id(21), "示例之旅"
+	want["actor"], want["via_ai"] = detail(t, v, g.ID)["actor"], true
+	checkJSON(t, v.Comparison(g.ID), want)
+	owner := v
+	owner.Actor.UserID = private.After.PrivateTo
+	want["summary"] = label
+	checkJSON(t, owner.Comparison(g.ID), want)
+
+	// A later privacy change can make the entire group invisible.
+	current := public.After
+	current.PrivateTo = owner.Actor.UserID
+	v.Image.Records[current.Key] = current
+	checkJSON(t, v.Comparison(g.ID), nil)
+	checkJSON(t, owner.Comparison(g.ID), want)
+	checkJSON(t, owner.Comparison(id(999)), nil)
+	for _, status := range []string{"held", "discarded"} {
+		g.Status = status
+		checkJSON(t, owner.Comparison(g.ID), nil)
+	}
+	g.Status = "applied"
+	g.BookID = id(6)
+	checkJSON(t, owner.Comparison(g.ID), nil)
+}

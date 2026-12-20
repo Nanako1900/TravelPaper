@@ -35,7 +35,7 @@ func TestLedgerMatchesFrontendEngineAndExample(t *testing.T) {
 		t.Fatalf("TypeScript reference: %v %s", err, &stderr)
 	}
 	stream := json.NewDecoder(bytes.NewReader(result))
-	count, lines := 0, 0
+	count, lines, unpriced := 0, 0, 0
 	for {
 		var ref reference
 		err = stream.Decode(&ref)
@@ -46,13 +46,25 @@ func TestLedgerMatchesFrontendEngineAndExample(t *testing.T) {
 			t.Fatal(err)
 		}
 		checkLedger(t, count, ref)
+		for i, e := range ref.Input.Expenses {
+			tr := e.TaxRefund
+			if e.Charged == nil || e.Charged.Currency != ref.Input.Settle || tr == nil || tr.Status != "refunded" || tr.Refunded == nil {
+				continue
+			}
+			if cur := tr.Refunded.Currency; cur != ref.Input.Settle && ref.Input.Rates[cur] == "" {
+				unpriced++
+				if !reflect.DeepEqual(ref.Detail[i].Effective, e.Charged) {
+					t.Fatalf("ledger %d expense %d lost its known charge", count, i)
+				}
+			}
+		}
 		count++
 		lines += len(ref.Detail)
 	}
-	if count != 513 || lines != 4619 {
-		t.Fatalf("%d ledgers, %d expenses", count, lines)
+	if count != 513 || lines != 4619 || unpriced != 18 {
+		t.Fatalf("%d ledgers, %d expenses, %d charged with unpriced refunds", count, lines, unpriced)
 	}
-	t.Logf("matched %d ledgers (%d expenses), including sampleLedger.ts", count, lines)
+	t.Logf("matched %d ledgers (%d expenses), including sampleLedger.ts and %d charges with unpriced refunds", count, lines, unpriced)
 }
 func checkLedger(t *testing.T, index int, ref reference) {
 	t.Helper()

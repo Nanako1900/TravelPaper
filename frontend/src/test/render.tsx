@@ -1,4 +1,4 @@
-import { render, type RenderResult } from '@testing-library/react'
+import { render, waitFor, type RenderResult } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import type { ReactElement } from 'react'
 import { createMemoryRouter } from 'react-router'
@@ -12,7 +12,11 @@ export function renderApp(
   path: string,
 ): RenderResult & { user: ReturnType<typeof userEvent.setup>; router: ReturnType<typeof createMemoryRouter> } {
   const client = createQueryClient()
-  client.setDefaultOptions({ queries: { retry: false, staleTime: 30_000 }, mutations: { retry: false } })
+  // Like the app (app/queryClient): writes never wait for the network, they fail at once.
+  client.setDefaultOptions({
+    queries: { retry: false, staleTime: 30_000 },
+    mutations: { retry: false, networkMode: 'always' },
+  })
   const router = createMemoryRouter(appRoutes, { initialEntries: [path] })
   const user = userEvent.setup()
   const result = render(
@@ -28,4 +32,15 @@ export function renderWithProviders(ui: ReactElement): RenderResult & { user: Re
   const client = createQueryClient()
   const user = userEvent.setup()
   return { ...render(<AppProviders client={client}>{ui}</AppProviders>), user }
+}
+
+/**
+ * Wait until nothing on the page is loading any more. Pages draw their real
+ * header at once and their content after it, so a heading alone does not
+ * mean the page has its data.
+ */
+export async function waitForPage(): Promise<void> {
+  await waitFor(() => {
+    if (document.querySelector('[aria-busy="true"]')) throw new Error('still loading')
+  })
 }

@@ -1,4 +1,11 @@
-import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import {
+  infiniteQueryOptions,
+  queryOptions,
+  useInfiniteQuery,
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from '@tanstack/react-query'
 import { API_BASE, getAllPages, getJson, request } from './client'
 import { ApiError, parseErrorEnvelope } from './errors'
 import { keys } from './keys'
@@ -30,9 +37,11 @@ export type ExpensePatch = Partial<Omit<ExpenseFields, 'tax_refund'>> & {
 }
 
 export interface ExpenseWriteResult {
-  /** null after a delete */
+  /** null after a delete, and when the new expense was kept for later (`queued`) */
   expense: Expense | null
   changeSetId: string | null
+  /** 记一笔 without a network: the key of the expense waiting in the outbox (features/outbox). */
+  queued?: string
 }
 
 const listPath = (bookId: string) => `/books/${enc(bookId)}/expenses`
@@ -49,21 +58,25 @@ function clean(filters: ExpenseFilters): Record<string, string> {
  * GET /books/{id}/expenses — newest first, every page (`limit=100`, following
  * `next_cursor`); someone else's personal expenses never come back.
  */
-export function useExpenses(bookId: string, filters: ExpenseFilters = {}) {
+export function expensesQuery(bookId: string, filters: ExpenseFilters = {}) {
   const query = clean(filters)
-  return useQuery({
+  return queryOptions({
     queryKey: keys.expenses(bookId, query),
     queryFn: ({ signal }): Promise<ListResponse<Expense>> => getAllPages<Expense>(listPath(bookId), { signal, query }),
   })
+}
+
+export function useExpenses(bookId: string, filters: ExpenseFilters = {}) {
+  return useQuery(expensesQuery(bookId, filters))
 }
 
 /** How many expenses the 明细 list loads at a time ("再看更多" loads the next page). */
 export const EXPENSE_PAGE_SIZE = 30
 
 /** GET /books/{id}/expenses page by page, following `next_cursor`. */
-export function useExpensePages(bookId: string, filters: ExpenseFilters = {}) {
+export function expensePagesQuery(bookId: string, filters: ExpenseFilters = {}) {
   const query = clean(filters)
-  return useInfiniteQuery({
+  return infiniteQueryOptions({
     queryKey: [...keys.expenses(bookId, query), 'pages'] as const,
     initialPageParam: undefined as string | undefined,
     queryFn: ({ pageParam, signal }) =>
@@ -73,6 +86,10 @@ export function useExpensePages(bookId: string, filters: ExpenseFilters = {}) {
       }),
     getNextPageParam: (last) => last.next_cursor ?? undefined,
   })
+}
+
+export function useExpensePages(bookId: string, filters: ExpenseFilters = {}) {
+  return useInfiniteQuery(expensePagesQuery(bookId, filters))
 }
 
 /** Where GET /books/{id}/expenses.csv lives; the link's href. */
@@ -116,13 +133,18 @@ export function useExpense(bookId: string, id: string | null) {
 }
 
 export type ExpenseWrite =
-  | { kind: 'create'; body: ExpenseCreate }
+  /** `idempotencyKey`: the same key on a retry returns the first result (api.md 幂等). */
+  | { kind: 'create'; body: ExpenseCreate; idempotencyKey?: string }
   | { kind: 'edit'; expense: Expense; patch: ExpensePatch }
   | { kind: 'delete'; expense: Expense }
 
 export async function writeExpense(bookId: string, w: ExpenseWrite): Promise<ExpenseWriteResult> {
   if (w.kind === 'create') {
-    const res = await request<Expense>(listPath(bookId), { method: 'POST', body: w.body })
+    const res = await request<Expense>(listPath(bookId), {
+      method: 'POST',
+      body: w.body,
+      idempotencyKey: w.idempotencyKey,
+    })
     return { expense: res.data, changeSetId: res.changeSetId }
   }
   const path = onePath(bookId, w.expense.id)
@@ -139,10 +161,14 @@ export async function writeExpense(bookId: string, w: ExpenseWrite): Promise<Exp
  * all depend on expenses, so the whole ledger is refetched; the book overview
  * too (a linked booking may show the expense).
  */
-export function useExpenseWrite(bookId: string) {
+export function useExpenseWrite(
+  bookId: string,
+  /** Another way to send, e.g. one that keeps a new expense for later without a network (features/outbox). */
+  send: (bookId: string, w: ExpenseWrite) => Promise<ExpenseWriteResult> = writeExpense,
+) {
   const qc = useQueryClient()
   return useMutation({
-    mutationFn: (w: ExpenseWrite) => writeExpense(bookId, w),
+    mutationFn: (w: ExpenseWrite) => send(bookId, w),
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: keys.ledger(bookId) })
       void qc.invalidateQueries({ queryKey: keys.bookings(bookId) })

@@ -35,7 +35,7 @@ func uploadSharePhoto(t *testing.T, s *site, a browser, book, kind, target, orig
 	f.file = buf.Bytes()
 	f.photo["origin"] = origin
 	f.photo["source_url"] = fmt.Sprintf("https://example.org/%d.png", index)
-	f.photo["license"] = "sample-license"
+	f.photo["license"] = fmt.Sprintf("sample-license-%d", index)
 	saved := f.send(t, s, a, "addPhoto", book, 201)
 	wantFields(t, saved.body, object{"role": "photo", "target": f.target, "photo": f.photo, "visibility": "book"})
 	id := textField(t, saved.body, "id")
@@ -45,7 +45,7 @@ func uploadSharePhoto(t *testing.T, s *site, a browser, book, kind, target, orig
 
 func (p sharePhoto) public(token string) object {
 	return object{"url": publicSchemaPhotos + token + "/photos/" + p.id, "source_name": p.source["source_name"],
-		"source_url": p.source["source_url"], "origin": p.source["origin"]}
+		"source_url": p.source["source_url"], "origin": p.source["origin"], "author": p.source["author"], "license": p.source["license"]}
 }
 
 func (r shareReader) allowed(t *testing.T, token string, p sharePhoto) {
@@ -195,4 +195,35 @@ func TestB5ShareExternalPhotoRechecksCurrentStayEvenInFinal(t *testing.T) {
 	check(200)
 	saveShare(t, s, a, book, 2, `{"include":{"external_photos":false}}`)
 	check(404)
+}
+
+func TestB6OwnPhotoUploadPublishesBookNameAndRetainsItOnReplay(t *testing.T) {
+	s, owner, book, me := newItinerary(t)
+	peer, _ := itineraryPeer(t, s, owner, book)
+	s.call(t, owner, "patchMember", book+"/"+me, `{"name":"团团"}`, 200, "If-Match", `"1"`)
+	form := b4Photo(t, "book", book)
+	form.photo = object{"origin": "own"}
+	upload := func() reply {
+		t.Helper()
+		return form.send(t, s, owner, "addPhoto", book, 201, "Idempotency-Key", "own-photo")
+	}
+	saved := upload()
+	id := textField(t, saved.body, "id")
+	credit := object{"origin": "own", "source_name": "团团", "author": "团团", "source_url": nil, "license": nil}
+	wantFields(t, saved.body, object{"photo": credit, "uploaded_by_member_id": me})
+	s.call(t, owner, "patchMember", book+"/"+me, `{"name":"阿树"}`, 200, "If-Match", `"2"`)
+	wantReplay(t, saved, upload())
+	wantFields(t, s.call(t, peer, "getAttachment", book+"/"+id, "", 200).body, object{"photo": credit})
+	public := anonymousShare(t, s)
+	token := newShareToken(t, saveShare(t, s, owner, book, 0, openShare))
+	view, _ := public.read(t, token, "", 200)
+	wantFields(t, view, object{"cover_photo": sharePhoto{id: id, source: credit}.public(token)})
+	public.read(t, token, id, 200)
+	for _, origin := range []string{"external", "ai_generated"} {
+		form.photo = object{"origin": origin}
+		wantInvalid(t, form.send(t, s, owner, "addPhoto", book, 400), "photo")
+	}
+	b4Objects(t, s, 1)
+	shareLogs(t, s, token, me, book, id)
+	t.Log("own upload used the original book name. Peer and public credits kept both names and null source_url and license after rename and replay")
 }

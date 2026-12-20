@@ -1,11 +1,14 @@
 import { zodResolver } from '@hookform/resolvers/zod'
 import { useEffect, useId, useRef, useState } from 'react'
 import { useForm, type FieldErrors } from 'react-hook-form'
-import type { ExpenseWriteResult } from '@/api/expenses'
+import type { ExpenseFields, ExpenseWriteResult } from '@/api/expenses'
 import type { Attachment, Book, Expense, Member } from '@/api/types'
 import { BottomSheet, ConflictNotice, useUndoToast } from '@/components/ui'
 import { copy } from '@/copy'
 import { Attachments, AuthImage } from '@/features/attachments'
+import { discardQueued } from '@/features/outbox/ops'
+import { receiptFits } from '@/features/outbox/queue'
+import { QueuedView } from '@/features/outbox/QueuedView'
 import { formatMoney, minorToDecimalString } from '@/lib/money'
 import { todayIn } from '@/lib/time'
 import {
@@ -42,6 +45,8 @@ export type SheetTarget =
       fromAttachment?: Attachment
       /** Milestone 4: after the expense is created, e.g. to file that picture onto it. */
       onCreated?: (res: ExpenseWriteResult) => void
+      /** 改一改 on an unsent expense (features/outbox): starts from it, and replaces it once recorded. */
+      fromQueued?: { key: string; body: ExpenseFields }
     }
   | { kind: 'edit'; expense: Expense }
 
@@ -70,8 +75,26 @@ function contextOf(book: Book, members: Member[], expense: Expense | null): Form
   }
 }
 
+/** An unsent expense, shaped like a stored one so the form can start from it. */
+function asExpense(key: string, body: ExpenseFields, bookId: string): Expense {
+  const tr = body.tax_refund
+  return {
+    ...body,
+    id: key,
+    book_id: bookId,
+    version: 0,
+    created_at: '',
+    updated_at: '',
+    updated_by_member_id: '',
+    tax_refund: tr ? { ...tr, hints: [] } : null,
+    effective: null,
+    attachment_ids: [],
+  } as Expense
+}
+
 function initialValues(target: SheetTarget, ctx: FormContext, bookId: string): ExpenseFormValues {
   if (target.kind === 'edit') return expenseValues(target.expense, ctx)
+  if (target.fromQueued) return expenseValues(asExpense(target.fromQueued.key, target.fromQueued.body, bookId), ctx)
   const category = target.prefill?.category ?? readLastCategory(bookId)
   return blankValues(ctx, { ...target.prefill, category })
 }
@@ -93,7 +116,14 @@ function nextValues(v: ExpenseFormValues, ctx: FormContext): ExpenseFormValues {
 
 /** A plain 记一笔 stays open after saving (已记下, 撤回, 再记一笔); one started from somewhere else closes. */
 function staysOpen(target: SheetTarget): boolean {
-  return target.kind === 'create' && !target.prefill && !target.fromAttachment && !target.onCreated
+  return (
+    target.kind === 'create' && !target.prefill && !target.fromAttachment && !target.onCreated && !target.fromQueued
+  )
+}
+
+/** After 改一改 on an unsent expense was recorded (sent or queued again): the old one goes. */
+function replaceQueued(target: SheetTarget): void {
+  if (target.kind === 'create' && target.fromQueued) void discardQueued(target.fromQueued.key)
 }
 
 /**
@@ -132,14 +162,22 @@ export function ExpenseSheet({ book, members, target, actions, onClose }: Props)
   const [saved, setSaved] = useState<{ res: ExpenseWriteResult; values: ExpenseFormValues; file: File | null } | null>(
     null,
   )
+  // Kept in the outbox for later (no network): what was recorded, to show and to take back.
+  const [queued, setQueued] = useState<{
+    key: string
+    body: ExpenseFields
+    values: ExpenseFormValues
+    file: File | null
+  } | null>(null)
 
   // A new expense starts on the amount (also after 再记一笔 and 撤回); then the
   // stand-in that held the keyboard up can go.
   const creating = target.kind === 'create' && !readOnly
+  const done = Boolean(saved || queued)
   useEffect(() => {
-    if (!saved && creating) amountRef.current?.focus()
+    if (!done && creating) amountRef.current?.focus()
     releaseKeyboard()
-  }, [saved, creating])
+  }, [done, creating])
 
   const link = {
     item_id: expense?.item_id ?? (target.kind === 'create' ? (target.prefill?.item_id ?? null) : null),
@@ -151,6 +189,7 @@ export function ExpenseSheet({ book, members, target, actions, onClose }: Props)
 
   const afterCreate = async (res: ExpenseWriteResult, values: ExpenseFormValues, file: File | null) => {
     rememberCategory(book.id, values.category)
+    replaceQueued(target)
     const receiptOk = file && res.expense ? await upload.run(file, res.expense.id, res.changeSetId) : true
     if (staysOpen(target) || !receiptOk) return setSaved({ res, values, file })
     toastCreated(res)
@@ -172,7 +211,17 @@ export function ExpenseSheet({ book, members, target, actions, onClose }: Props)
       const file = receipt
       return actions.run(
         { kind: 'create', body: fields },
-        { quiet: true, onDone: (res) => void afterCreate(res, values, file) },
+        {
+          quiet: true,
+          receipt: file,
+          onDone: (res) => void afterCreate(res, values, file),
+          onQueued: (key) => {
+            rememberCategory(book.id, values.category)
+            replaceQueued(target)
+            if (staysOpen(target)) return setQueued({ key, body: fields, values, file })
+            onClose()
+          },
+        },
       )
     }
     // 算谁的 not touched: keep the stored split and do not send it (B10).
@@ -191,13 +240,25 @@ export function ExpenseSheet({ book, members, target, actions, onClose }: Props)
   }
 
   const again = () => {
-    if (!saved) return
+    const last = saved ?? queued
+    if (!last) return
     holdKeyboard()
-    form.reset(nextValues(saved.values, ctx))
+    form.reset(nextValues(last.values, ctx))
     setReceipt(null)
     setReceiptProblem(null)
     upload.reset()
     setSaved(null)
+    setQueued(null)
+  }
+  const undoQueued = () => {
+    if (!queued) return
+    void discardQueued(queued.key).then((gone) => {
+      if (!gone) return
+      holdKeyboard()
+      form.reset(queued.values)
+      setReceipt(queued.file)
+      setQueued(null)
+    })
   }
   const undo = () => {
     if (!saved) return
@@ -218,9 +279,9 @@ export function ExpenseSheet({ book, members, target, actions, onClose }: Props)
     <SheetFooter
       formId={formId}
       editing={expense}
-      saved={Boolean(saved)}
+      saved={done}
       busy={actions.busy || upload.state === 'uploading'}
-      error={saved ? null : (actions.error ?? (invalid ? t.quick.fixErrors : null))}
+      error={done ? null : (actions.error ?? (invalid ? t.quick.fixErrors : null))}
       onAgain={again}
       onFinish={finish}
       onDelete={() => expense && actions.run({ kind: 'delete', expense }, { onDone: onClose })}
@@ -243,6 +304,19 @@ export function ExpenseSheet({ book, members, target, actions, onClose }: Props)
     )
   }
 
+  if (queued) {
+    return (
+      <BottomSheet open onClose={finish} title={title} footer={footer}>
+        <QueuedView
+          body={queued.body}
+          book={book}
+          receipt={!queued.file ? 'none' : receiptFits(queued.file) ? 'kept' : 'too-big'}
+          onUndo={undoQueued}
+        />
+      </BottomSheet>
+    )
+  }
+
   return (
     <BottomSheet open onClose={onClose} title={title} footer={footer} initialFocus={creating ? amountRef : undefined}>
       <div className="flex flex-col gap-4">
@@ -252,7 +326,7 @@ export function ExpenseSheet({ book, members, target, actions, onClose }: Props)
             bookId={book.id}
             url={target.fromAttachment.urls.content}
             alt={target.fromAttachment.filename}
-            className="max-h-48 w-full rounded-control bg-muted object-contain"
+            className="h-48 w-full rounded-control bg-muted object-contain"
             skeletonClassName="h-32"
           />
         )}

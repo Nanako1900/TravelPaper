@@ -15,13 +15,14 @@ import { BookingsSkeleton } from './BookingsSkeleton'
 import { EditBookingSheet } from './EditBookingSheet'
 import { GROUP_ORDER, groupBookings, groupOf, type GroupKey } from './grouping'
 import { MarkBookedSheet } from './MarkBookedSheet'
+import { VoucherSheet } from './VoucherSheet'
 import { useBookingRowActions, type RunOptions } from '@/features/bookings/useBookingRowActions'
 import { fetchExpense } from '@/api/expenses'
 import { useExpenseSheet } from '@/features/ledger/sheet/useExpenseSheet'
 
 const t = copy.bookings
 
-type Sheet = { kind: 'edit' | 'mark'; id: string } | { kind: 'add' } | null
+type Sheet = { kind: 'edit' | 'mark' | 'voucher'; id: string } | { kind: 'add' } | null
 
 /** /b/:bookId/bookings 预订清单 (product design §5.2, prototype Main.dc.html). */
 export function BookingsPage() {
@@ -30,7 +31,7 @@ export function BookingsPage() {
   const members = useNamedMembers(bookId, overview.data?.members)
   const list = useBookings(bookId)
 
-  if (overview.isPending || list.isPending) return <BookingsSkeleton />
+  if (overview.isPending || list.isPending) return <BookingsSkeleton bookId={bookId} />
   if (overview.isSuccess && list.isSuccess)
     return <BookingsView book={overview.data.book} members={members} bookings={list.data.items} />
   const failed = overview.isError ? overview : list
@@ -130,6 +131,7 @@ function BookingsView({ book, members, bookings }: { book: Book; members: Member
                 onClaim={() => write(b, { kind: 'claim' })}
                 onMarkBooked={() => setSheet({ kind: 'mark', id: b.id })}
                 onEdit={() => setSheet({ kind: 'edit', id: b.id })}
+                onVoucher={() => setSheet({ kind: 'voucher', id: b.id })}
                 onUseTheirs={actions.useTheirs}
                 onUseMine={actions.useMine}
               />
@@ -165,6 +167,7 @@ function BookingsView({ book, members, bookings }: { book: Book; members: Member
           onClose={close}
         />
       )}
+      {sheet?.kind === 'voucher' && open && <VoucherSheet booking={open} onClose={close} />}
       {expenseSheet.element}
     </div>
   )
