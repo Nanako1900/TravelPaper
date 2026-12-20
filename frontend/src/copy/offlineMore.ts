@@ -44,4 +44,15 @@ export const offlineMore = {
     summaryEstimate: (text: string) => `算上它们估计${text}，同步后以账本为准。`,
   },
   voucher: { saved: '已存到手机', notSaved: '没存到手机里' },
+  /** 我的旅书: my unsent expenses of a book I can no longer open (left, removed or deleted). */
+  unreachable: {
+    heading: '发不出去的账',
+    body: '这些账记在你现在打不开的书里（已经退出，或者书删了），服务器不会收。书恢复了会接着发；不要了就丢掉。',
+    line: (date: string, book: string) => `${date} · 记在${book}`,
+    someBook: '一本打不开的书',
+    discard: '丢掉这笔',
+    discardOf: (what: string) => `丢掉「${what}」`,
+    discarded: '已丢掉这笔',
+    busy: '这笔正在发，等一下再丢。',
+  },
 }

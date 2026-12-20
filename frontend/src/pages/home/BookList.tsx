@@ -2,6 +2,7 @@ import { lazy, Suspense, useState } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router'
 import { useBooks } from '@/api/books'
 import { useLogout } from '@/api/me'
+import { SESSION_START } from '@/app/localCache/freshness'
 import type { BookListEntry, Me } from '@/api/types'
 import { routes } from '@/app/paths'
 import {
@@ -17,10 +18,13 @@ import {
 } from '@/components/ui'
 import { copy } from '@/copy'
 import { readLeftBook } from '@/features/ledger/leftBook'
+import { useOutboxSummary } from '@/lib/outboxSummary'
 import { daysBetween, formatDateSpan } from '@/lib/time'
 
 // Rare (only within 7 days of deleting a book), and it brings the settings API: its own chunk.
 const DeletedBooks = lazy(() => import('./DeletedBooks').then((m) => ({ default: m.DeletedBooks })))
+// Only when some of my unsent expenses belong to a book I can no longer open: its own chunk.
+const UnreachableOutbox = lazy(() => import('./UnreachableOutbox').then((m) => ({ default: m.UnreachableOutbox })))
 // Only right after leaving a book with a 已转 in flight: its own chunk too.
 const LeftMarks = lazy(() => import('./LeftMarks').then((m) => ({ default: m.LeftMarks })))
 
@@ -49,6 +53,9 @@ export function BookList({ me }: { me: Me }) {
   const all = books.data?.items ?? []
   const deleted = all.filter((b) => b.deleted_at)
   const live = all.filter((b) => !b.deleted_at)
+  // Only from an answer of this launch: a copy kept on the phone may miss a book I joined since.
+  const known = books.isSuccess && books.dataUpdatedAt >= SESSION_START
+  const unsentAnywhere = useOutboxSummary().count > 0
 
   return (
     <main className="flex flex-1 flex-col gap-4 pb-10">
@@ -97,6 +104,15 @@ export function BookList({ me }: { me: Me }) {
       {deleted.length > 0 && (
         <Suspense fallback={null}>
           <DeletedBooks books={deleted} />
+        </Suspense>
+      )}
+      {known && unsentAnywhere && (
+        // Last before 退出登录 (which sits at the bottom), so nothing above moves when it comes in.
+        <Suspense fallback={null}>
+          <UnreachableOutbox
+            openable={live.map((b) => b.id)}
+            titles={Object.fromEntries(all.map((b) => [b.id, b.title]))}
+          />
         </Suspense>
       )}
       <div className="mt-auto px-page">

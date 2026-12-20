@@ -16,7 +16,8 @@ export const peopleMore = {
       '你是书里最后一个登录过的人。退出后这本书会被删除，7 天内你可以在"我的旅书"里恢复，恢复后你也回到书里。',
     leaveOpenMarks: (n: number) =>
       `你标了已转、对方还没确认的有 ${n} 笔。退出后你还可以在"我的旅书"里撤回，书里的同行人也能替你撤回。`,
-    leaveUnsent: (n: number) => `手机里还有 ${n} 笔账没同步。退出后就记不进这本书了，先联网同步再退出。`,
+    leaveUnsent: (n: number) =>
+      `手机里还有 ${n} 笔账没同步。退出后就记不进这本书了，先联网同步再退出；没同步的会留在"我的旅书"里，可以丢掉。`,
     leftDeletedToast: '你已经退出，这本书已删除，7 天内可以恢复',
     removeUnclaimedBody: '还没登录的名字可以直接移出，不用别人同意。记过的账和安排都留着，移出后可以撤回。',
     removeUnclaimedConfirm: '移出',
