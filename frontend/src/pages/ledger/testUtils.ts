@@ -40,10 +40,24 @@ export async function openAddSheet(user: User): Promise<HTMLElement> {
   return screen.findByRole('dialog', { name: '记一笔' })
 }
 
-/** Save the open sheet and wait for it to close. */
-export async function saveSheet(user: User, sheet: HTMLElement, label = '记上'): Promise<void> {
+/**
+ * Save the open sheet and wait for it to close. A plain 记一笔 stays open on
+ * 已记下 (with 再记一笔): this taps 完成 there.
+ */
+export async function saveSheet(user: User, sheet: HTMLElement, label = '记下'): Promise<void> {
   await user.click(within(sheet).getByRole('button', { name: label }))
+  await waitFor(() => {
+    const open = screen.queryByRole('dialog')
+    expect(!open || within(open).queryByRole('button', { name: '完成' })).toBeTruthy()
+  })
+  const done = screen.queryByRole('dialog') && within(sheet).queryByRole('button', { name: '完成' })
+  if (done) await user.click(done)
   await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+}
+
+/** The avatar picker 谁付的 / 谁分 inside the sheet. */
+export function picker(sheet: HTMLElement, legend: '谁付的' | '谁分'): HTMLElement {
+  return within(sheet).getByRole('group', { name: legend })
 }
 
 export function stored(id: string): Expense {

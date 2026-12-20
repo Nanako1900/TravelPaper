@@ -5,6 +5,9 @@ export const ui = {
   undoing: '正在撤回…',
   retrying: '正在重试…',
   sheetClose: '关闭面板',
+  /** A date field's text, the same whatever the phone's language: "2026年12月20日 周日". */
+  dateFull: (y: number, m: number, d: number, weekday: string) => `${y}年${m}月${d}日 ${weekday}`,
+  dateEmpty: '选日期',
   dateStripLabel: '选择日期',
   diff: {
     add: '+ 新增',

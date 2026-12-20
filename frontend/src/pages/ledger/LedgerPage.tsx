@@ -4,10 +4,12 @@ import { useBook, useNamedMembers } from '@/api/books'
 import { useBalances, useBudget, useRates, useSettlement } from '@/api/ledger'
 import type { Book, Member } from '@/api/types'
 import { routes } from '@/app/paths'
-import { Button, ErrorState, PageHeader } from '@/components/ui'
+import { ErrorState, PageHeader } from '@/components/ui'
 import { copy } from '@/copy'
 import { useExpenseSheet } from '@/features/ledger/sheet/useExpenseSheet'
 import { useBookId } from '@/layouts/useBookId'
+import { bookToday } from '@/lib/phase'
+import { AddExpenseButton } from './AddExpenseButton'
 import { BudgetSection } from './BudgetSection'
 import { ExpenseList } from './ExpenseList'
 import { filtersFrom, type ListFilters } from './filters'
@@ -52,6 +54,8 @@ function LedgerView({ book, members }: { book: Book; members: Member[] }) {
   const rates = useRates(book.id)
   const budget = useBudget(book.id)
   const readOnly = book.archived
+  // During the trip the 路上 buttons (BookLayout) carry 记一笔 on every page, this one included.
+  const onTheRoad = bookToday(book).phase === 'during'
   const add = () => sheet.open({ kind: 'create' })
 
   const setFilters = (next: ListFilters, scroll = false) => {
@@ -67,18 +71,8 @@ function LedgerView({ book, members }: { book: Book; members: Member[] }) {
   if (!balances.data || !settlement.data || !rates.data || !budget.data) return <LedgerSkeleton />
 
   return (
-    <div className="flex flex-col gap-1 pb-4">
-      <PageHeader
-        title={t.title}
-        eyebrow={book.title}
-        action={
-          !readOnly && (
-            <Button variant="primary" pill onClick={add}>
-              {t.add}
-            </Button>
-          )
-        }
-      />
+    <div className={readOnly ? 'flex flex-col gap-1 pb-4' : 'flex flex-col gap-1 pb-20'}>
+      <PageHeader title={t.title} eyebrow={book.title} />
       <MySummary book={book} summary={balances.data} />
       <MembersSection book={book} members={members} summary={balances.data} />
       <SettleSection book={book} members={members} settlement={settlement.data} />
@@ -94,6 +88,7 @@ function LedgerView({ book, members }: { book: Book; members: Member[] }) {
         onAdd={readOnly ? undefined : add}
         onAskAi={readOnly ? undefined : () => void navigate(routes.connectAi())}
       />
+      {!readOnly && !onTheRoad && <AddExpenseButton onClick={add} />}
       {sheet.element}
     </div>
   )
