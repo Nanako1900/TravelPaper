@@ -16,7 +16,8 @@ const t = copy.route.ticket
 interface Props {
   book: Book
   item: Item & { transport: Transport }
-  booking: Booking | undefined
+  /** null while the bookings load: no 待订 or 去订票 until we know. */
+  booking: Booking | undefined | null
   members: Member[]
   readOnly: boolean
 }
@@ -46,7 +47,9 @@ function ownerLine(booking: Booking | undefined, me: string, members: Member[]):
 }
 
 /** 长途票 (product design §5.6): route, service, times, people, fare, status, "去订票", "标为已订". */
-export function TransportCard({ book, item, booking, members, readOnly }: Props) {
+export function TransportCard({ book, item, booking: known, members, readOnly }: Props) {
+  const loading = known === null
+  const booking = known ?? undefined
   const { id: bookId, me } = book
   const qc = useQueryClient()
   const tr = item.transport
@@ -91,7 +94,7 @@ export function TransportCard({ book, item, booking, members, readOnly }: Props)
           <span className="text-body font-semibold">{t.route(tr.from, tr.to)}</span>
           <span className="text-secondary text-ink-2">{t.service(tr.service, tr.number)}</span>
         </div>
-        {statusTag(booking, item)}
+        {!loading && statusTag(booking, item)}
       </div>
       <p className="m-0 flex flex-wrap gap-x-2 text-secondary text-ink-2">
         {times && <span className="tabular">{times}</span>}
@@ -106,12 +109,12 @@ export function TransportCard({ book, item, booking, members, readOnly }: Props)
       {owner && <p className="m-0 text-label text-ink-3">{owner}</p>}
       {tr.reservation_no && <p className="m-0 text-label text-ink-3">{t.reservation(tr.reservation_no)}</p>}
       {tr.seats && <p className="m-0 text-label text-ink-3">{t.seats(tr.seats)}</p>}
-      {site && booking?.status !== 'booked' && (
+      {!loading && site && booking?.status !== 'booked' && (
         <p className="m-0 text-label text-ink-3">
           {t.fillIn(formatMonthDay(item.date), tr.from, tr.to, tr.pax, tr.seat_class)}
         </p>
       )}
-      {!readOnly && (site || booking?.status === 'todo') && (
+      {!readOnly && !loading && (site || booking?.status === 'todo') && (
         <div className="flex flex-wrap gap-2">
           {site && booking?.status !== 'booked' && (
             <a
@@ -124,7 +127,7 @@ export function TransportCard({ book, item, booking, members, readOnly }: Props)
             </a>
           )}
           {booking?.status === 'todo' && !theirs && (
-            <Button disabled={action.isPending} onClick={() => markBooked(booking)}>
+            <Button busy={action.isPending} onClick={() => markBooked(booking)}>
               {t.markBooked}
             </Button>
           )}

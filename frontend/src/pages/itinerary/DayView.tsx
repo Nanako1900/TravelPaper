@@ -55,7 +55,7 @@ export function DayView({ book, members, dates, date, wide }: Props) {
   if (day.isError) {
     return (
       <div className="px-page pt-4">
-        <ErrorState error={day.error} onRetry={() => void day.refetch()} />
+        <ErrorState error={day.error} onRetry={() => day.refetch()} />
       </div>
     )
   }
@@ -105,7 +105,7 @@ export function DayView({ book, members, dates, date, wide }: Props) {
           date={date}
           items={items}
           checks={checks}
-          bookings={bookings.data?.items ?? []}
+          bookings={bookings.data?.items ?? (bookings.isError ? [] : null)}
           me={book.me}
           members={members}
           selectedId={wide ? (selected?.id ?? null) : null}

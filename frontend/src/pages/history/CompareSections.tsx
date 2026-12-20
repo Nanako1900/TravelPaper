@@ -80,6 +80,7 @@ function Entry({
       viaAi={entry.actor?.via === 'mcp'}
       note={reordered(entry) && <span className="text-secondary text-ink-2">{t.reordered}</span>}
       onRestore={onRestore ? () => !busy && onRestore(entry) : undefined}
+      restoreDisabled={busy}
       restoreLabel={t.restore}
     />
   )

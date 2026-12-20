@@ -16,7 +16,7 @@ import {
   StatusTag,
 } from '@/components/ui'
 import { copy } from '@/copy'
-import { plainText } from '@/features/book/markdownParse'
+import { plainText, stripLeadingTitle } from '@/features/book/markdownParse'
 import { useBookId } from '@/layouts/useBookId'
 import { formatDayLabel, formatTimestamp } from '@/lib/time'
 import { moveTarget, newPageInput, pagePatch, type PageValues } from './pageForm'
@@ -41,7 +41,9 @@ function PageRow({ page, pages, members, timezone, canWrite, busy, conflict, act
   const who = members.find((m) => m.id === page.updated_by_member_id)?.name ?? copy.book.reader.untitledMember
   const up = moveTarget(pages, page.id, 'up')
   const down = moveTarget(pages, page.id, 'down')
-  const excerpt = plainText(page.body_md).slice(0, 80)
+  const pending =
+    actions.pending && 'page' in actions.pending && actions.pending.page.id === page.id ? actions.pending : null
+  const excerpt = plainText(stripLeadingTitle(page.body_md, page.title)).slice(0, 80)
   return (
     <li className="flex flex-col gap-2 border-b border-divider px-4 py-3.5 last:border-b-0">
       <div className="flex flex-wrap items-baseline gap-2">
@@ -68,6 +70,7 @@ function PageRow({ page, pages, members, timezone, canWrite, busy, conflict, act
           <Button
             aria-label={t.moveUp(page.title)}
             disabled={busy || up === undefined}
+            busy={pending?.kind === 'move' && pending.afterPageId === up}
             onClick={() => up !== undefined && actions.run({ kind: 'move', page, afterPageId: up })}
           >
             {t.up}
@@ -75,6 +78,7 @@ function PageRow({ page, pages, members, timezone, canWrite, busy, conflict, act
           <Button
             aria-label={t.moveDown(page.title)}
             disabled={busy || down === undefined}
+            busy={pending?.kind === 'move' && pending.afterPageId === down}
             onClick={() => down !== undefined && actions.run({ kind: 'move', page, afterPageId: down })}
           >
             {t.down}
@@ -82,6 +86,7 @@ function PageRow({ page, pages, members, timezone, canWrite, busy, conflict, act
           <Button
             aria-label={t.remove(page.title)}
             disabled={busy}
+            busy={pending?.kind === 'delete'}
             onClick={() => actions.run({ kind: 'delete', page })}
           >
             {t.removeShort}
@@ -142,10 +147,7 @@ export function PagesPage() {
         <div className="px-page">
           <ErrorState
             error={pages.error ?? overview.error}
-            onRetry={() => {
-              void pages.refetch()
-              void overview.refetch()
-            }}
+            onRetry={() => Promise.all([pages.refetch(), overview.refetch()])}
           />
         </div>
       ) : !pages.data || !overview.data ? (

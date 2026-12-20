@@ -112,7 +112,7 @@ export function JournalPage() {
       <p className="m-0 px-page text-secondary text-ink-2">{j.intro}</p>
       {error ? (
         <div className="px-page">
-          <ErrorState error={error} onRetry={() => void journal.refetch()} />
+          <ErrorState error={error} onRetry={() => Promise.all([journal.refetch(), overview.refetch()])} />
         </div>
       ) : loading || !book ? (
         <LoadingRegion>
@@ -136,7 +136,11 @@ export function JournalPage() {
               )}
               {book.archived ? (
                 mine ? (
-                  <Markdown source={mine.body_md} headingLevel={3} className="text-[15px] leading-7" />
+                  <Markdown
+                    source={mine.body_md}
+                    headingLevel={3}
+                    className="text-[15px] leading-7 [--tp-md-bg:var(--color-surface)]"
+                  />
                 ) : (
                   <p className="m-0 text-ink-3">{j.nothingYet}</p>
                 )
@@ -169,7 +173,11 @@ export function JournalPage() {
                     {m && <MemberAvatar member={m} size="sm" />}
                     {nameOf(e.member_id)}
                   </div>
-                  <Markdown source={e.body_md} headingLevel={3} className="text-[15px] leading-7" />
+                  <Markdown
+                    source={e.body_md}
+                    headingLevel={3}
+                    className="text-[15px] leading-7 [--tp-md-bg:var(--color-surface)]"
+                  />
                 </Card>
               )
             })}

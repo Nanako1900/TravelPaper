@@ -121,7 +121,7 @@ export function HeldGroup({ cs, ctx, onConfirmed }: Props) {
       {!allLoaded && (expanded || canDecide) && (
         <div className="flex flex-col gap-2">
           {detail.isError && (
-            <ErrorState title={t.opsLoadFailed} error={detail.error} onRetry={() => void detail.refetch()} />
+            <ErrorState title={t.opsLoadFailed} error={detail.error} onRetry={() => detail.refetch()} />
           )}
           {detail.isFetching && <Skeleton className="h-16" />}
           {!detail.isFetching && !detail.isError && (

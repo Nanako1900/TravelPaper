@@ -160,3 +160,26 @@ export function plainText(src: string): string {
     )
     .join(' ')
 }
+
+const normTitle = (s: string) =>
+  s
+    .replace(/[*_`#]/g, '')
+    .replace(/[\s\p{P}\p{S}]+/gu, '')
+    .toLowerCase()
+
+/**
+ * A page body without its first line when that line is a heading that only
+ * repeats the page's title (an AI tends to open the body with it): equal, or
+ * one a prefix of the other. Display only; the stored body is unchanged.
+ */
+export function stripLeadingTitle(src: string, title: string): string {
+  const lines = src.replace(/\r\n?/g, '\n').split('\n')
+  const first = lines.findIndex((l) => l.trim() !== '')
+  if (first < 0) return src
+  const h = HEADING.exec(lines[first] ?? '')
+  if (!h) return src
+  const a = normTitle(h[2] ?? '')
+  const b = normTitle(title)
+  if (!a || !b || !(a.startsWith(b) || b.startsWith(a))) return src
+  return lines.slice(first + 1).join('\n')
+}

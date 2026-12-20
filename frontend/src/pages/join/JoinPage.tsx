@@ -17,7 +17,7 @@ export function JoinPage() {
   const cover = useInviteCover(token)
 
   if (cover.isPending) return <CoverSkeleton />
-  if (cover.isError) return <InviteLoadError error={cover.error} onRetry={() => void cover.refetch()} />
+  if (cover.isError) return <InviteLoadError error={cover.error} onRetry={() => cover.refetch()} />
 
   return (
     <main className="flex flex-1 flex-col justify-between gap-10 px-page pb-10 pt-16">
@@ -37,7 +37,7 @@ function JoinAction({ token, cover }: { token: string; cover: InviteCover }) {
       </LoadingRegion>
     )
   }
-  if (me.isError) return <ErrorState error={me.error} onRetry={() => void me.refetch()} />
+  if (me.isError) return <ErrorState error={me.error} onRetry={() => me.refetch()} />
 
   if (!me.data) {
     return (

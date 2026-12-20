@@ -60,7 +60,7 @@ export default function PhotoSheet(props: PhotoSheetProps) {
     onSubmit(file, toPhotoParts(values, target))
   })
   const footer = (
-    <Button type="submit" form={formId} variant="primary" block disabled={busy}>
+    <Button type="submit" form={formId} variant="primary" block busy={busy}>
       {t.save}
     </Button>
   )

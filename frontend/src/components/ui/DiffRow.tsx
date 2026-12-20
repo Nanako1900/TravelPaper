@@ -34,6 +34,8 @@ interface DiffRowProps {
   select?: { checked: boolean; onChange: () => void; label: string }
   onRestore?: () => void
   restoreLabel?: string
+  /** A restore is on the way: 恢复 is disabled. */
+  restoreDisabled?: boolean
 }
 
 const kindTag: Record<DiffKind, { tone: StatusTone; text: string }> = {
@@ -60,6 +62,7 @@ export function DiffRow({
   select,
   onRestore,
   restoreLabel = copy.ui.diff.restore,
+  restoreDisabled = false,
 }: DiffRowProps) {
   const tag = kindTag[kind]
   return (
@@ -103,7 +106,7 @@ export function DiffRow({
         {note}
       </div>
       {onRestore && (
-        <Button className="text-secondary font-medium" onClick={onRestore}>
+        <Button className="text-secondary font-medium" disabled={restoreDisabled} onClick={onRestore}>
           {restoreLabel}
         </Button>
       )}

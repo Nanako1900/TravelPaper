@@ -16,6 +16,13 @@ const dayPath = (n: number) => routes.day(SAMPLE.bookId, tripDay(n))
 const dayOf = (n: number) => daySummary(SAMPLE.bookId, tripDay(n))
 
 describe('ItineraryPage — reading a day', () => {
+  it('marks a period-only item listed after a later clock time, without reordering it', async () => {
+    renderApp(dayPath(1))
+    expect(await screen.findByText('中午的安排，实际在 18:00 之前')).toBeInTheDocument()
+    expect(timelineTitles().at(-1)).toEqual(expect.stringContaining('雾川拉面'))
+    expect(screen.getByRole('button', { name: '展开全文' })).toBeInTheDocument() // 泡温泉's five-paragraph note
+  })
+
   it('shows a skeleton, then the day head, timeline, tags and check hints', async () => {
     renderApp(dayPath(0))
     expect(screen.getByText('正在加载').closest('[aria-busy]')).toHaveAttribute('aria-busy', 'true')

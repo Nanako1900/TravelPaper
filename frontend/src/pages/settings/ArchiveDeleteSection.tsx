@@ -27,7 +27,7 @@ export function ArchiveSection({ book, members, actions }: Props) {
       <p className="m-0 text-secondary text-ink-3">{t.archive.body}</p>
       <Button
         className="self-start"
-        disabled={actions.pendingKey === KEY}
+        busy={actions.pendingKey === KEY}
         onClick={() =>
           actions.run(
             { kind, book },
@@ -108,7 +108,7 @@ export function DeleteSection({ book, members, actions }: Props) {
             {!mine && (
               <Button
                 variant="accent"
-                disabled={busy}
+                busy={busy}
                 onClick={() =>
                   actions.run(
                     { kind: 'approve-deletion', book },
@@ -121,7 +121,7 @@ export function DeleteSection({ book, members, actions }: Props) {
             )}
             {mine && (
               <Button
-                disabled={busy}
+                busy={busy}
                 onClick={() =>
                   actions.run({ kind: 'cancel-deletion', book }, { key: 'deletion', done: t.deletion.cancelled })
                 }

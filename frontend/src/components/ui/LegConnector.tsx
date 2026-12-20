@@ -3,6 +3,7 @@ import type { Leg } from '@/api/types'
 import { copy } from '@/copy'
 import type { MoneyBook } from '@/lib/money'
 import { Money } from './Money'
+import { NoteText } from './NoteText'
 
 interface LegConnectorProps {
   leg: Pick<Leg, 'mode' | 'minutes' | 'cost' | 'cost_per_person' | 'note' | 'maps_url'>
@@ -37,7 +38,7 @@ export function LegConnector({ leg, book, action, perPerson = copy.ui.leg.perPer
             </>
           )}
         </span>
-        {leg.note && <span className="text-label text-ink-3">{leg.note}</span>}
+        {leg.note && <NoteText text={leg.note} className="text-label text-ink-3" />}
         {(marker || action) && (
           <span className="flex items-center gap-3">
             {marker && <span className="text-label text-ink-3">{marker}</span>}

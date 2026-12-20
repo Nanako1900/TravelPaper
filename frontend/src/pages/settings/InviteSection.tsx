@@ -22,7 +22,7 @@ export function InviteSection({ book, actions }: { book: Book; actions: Settings
     <section aria-labelledby="invite-h" className="flex flex-col gap-3 px-page pt-7">
       <SectionHeading id="invite-h">{t.heading}</SectionHeading>
       {invite.isPending && <Skeleton className="h-[88px]" />}
-      {invite.isError && <ErrorState error={invite.error} onRetry={() => void invite.refetch()} />}
+      {invite.isError && <ErrorState error={invite.error} onRetry={() => invite.refetch()} />}
       {invite.data && (
         <div className="flex flex-col gap-3 rounded-card border border-line bg-surface p-card">
           <Switch
@@ -52,7 +52,7 @@ export function InviteSection({ book, actions }: { book: Book; actions: Settings
               </div>
               {!book.archived && (
                 <div className="flex flex-wrap items-center gap-2">
-                  <Button disabled={busy} onClick={() => set(true, true)}>
+                  <Button busy={busy} onClick={() => set(true, true)}>
                     {t.rotate}
                   </Button>
                   <span className="text-label text-ink-3">{t.rotateHint}</span>

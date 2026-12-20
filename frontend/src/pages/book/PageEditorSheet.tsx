@@ -35,7 +35,7 @@ export function PageEditorSheet({ page, dates, busy, onSave, onClose }: PageEdit
       onClose={onClose}
       title={page ? e.editTitle : e.newTitle}
       footer={
-        <Button type="submit" form={formId} variant="primary" block disabled={busy}>
+        <Button type="submit" form={formId} variant="primary" block busy={busy}>
           {page ? e.save : e.add}
         </Button>
       }

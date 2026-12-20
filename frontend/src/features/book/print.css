@@ -30,4 +30,16 @@
   .tp-reader h3 {
     break-after: avoid;
   }
+  /* Wide tables: full width on paper, no sideways scrolling, nothing cut off. */
+  .tp-md-table table {
+    width: 100% !important;
+    font-size: 9pt;
+    line-height: 1.45;
+  }
+  .tp-md-table .tp-md-cell {
+    min-width: 0 !important;
+  }
+  .tp-md-table tr {
+    break-inside: avoid;
+  }
 }

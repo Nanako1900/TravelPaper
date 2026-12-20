@@ -52,7 +52,7 @@ export function EditBookingSheet({ booking, me, members, currencies, busy, onWri
       onClose={onClose}
       title={f.editTitle}
       footer={
-        <Button type="submit" form={formId} variant="primary" block disabled={busy}>
+        <Button type="submit" form={formId} variant="primary" block busy={busy}>
           {f.save}
         </Button>
       }

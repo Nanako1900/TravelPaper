@@ -1,6 +1,13 @@
 /** Words inside shared UI components (src/components/ui). */
 export const ui = {
+  note: { more: '展开全文', less: '收起' },
+  /** The toast while an undo is on the way; the result toast replaces it. */
+  undoing: '正在撤回…',
+  retrying: '正在重试…',
   sheetClose: '关闭面板',
+  /** A date field's text, the same whatever the phone's language: "2026年12月20日 周日". */
+  dateFull: (y: number, m: number, d: number, weekday: string) => `${y}年${m}月${d}日 ${weekday}`,
+  dateEmpty: '选日期',
   dateStripLabel: '选择日期',
   diff: {
     add: '+ 新增',

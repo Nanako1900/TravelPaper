@@ -55,7 +55,7 @@ export function DevLoginForm() {
             {message}
           </p>
         )}
-        <Button type="submit" disabled={login.isPending}>
+        <Button type="submit" busy={login.isPending}>
           {t.submit}
         </Button>
       </form>

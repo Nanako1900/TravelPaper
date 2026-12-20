@@ -42,7 +42,7 @@ export function JournalEditor({ mine, savedLabel, saving, onSave }: JournalEdito
         <p role="status" className={cn('m-0 text-secondary', formState.isDirty ? 'text-attention' : 'text-ink-3')}>
           {status}
         </p>
-        <Button type="submit" variant="primary" disabled={saving || !formState.isDirty}>
+        <Button type="submit" variant="primary" disabled={!formState.isDirty} busy={saving}>
           {j.save}
         </Button>
       </div>
