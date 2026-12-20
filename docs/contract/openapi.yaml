@@ -1,7 +1,7 @@
 openapi: '3.1.2'
 info:
   title: TravelPaper
-  version: '0.6.0'
+  version: '0.7.0'
   contact: {url: 'https://github.com/Nanako1900/TravelPaper'}
   license: {name: All rights reserved, url: 'https://github.com/Nanako1900/TravelPaper/blob/main/README.md'}
   description: |-
@@ -119,7 +119,12 @@ paths:
       tags: [登录与我]
       operationId: loginCallback
       summary: 处理授权码回调
-      description: '校验与浏览器绑定的单次 state 和授权码。用户拒绝授权时跳回登录页，其他身份校验失败返回 401。不回显授权方的错误详情。登录页为未登录时的 /。成功和拒绝时都清除临时浏览器校验 cookie。'
+      description: |-
+        先校验与浏览器绑定的单次 state。用户拒绝授权（access_denied）时回到 /。
+        其他授权错误回到 /?login_error=server_error、/?login_error=temporarily_unavailable 或 /?login_error=authorization_failed（其余错误）。
+        302 均清除临时校验 cookie。授权错误不签发会话，不回显上游详情。回调参数无效、state 校验失败或身份验证失败仍返回 401。
+        Nanako 的 token_type 按大小写不敏感的 Bearer 校验。scope 可以省略，提供时必须按空格分词包含 profile。
+        账号以 sub 标识，未设置显示名时使用固定名称「同行人」，不从账号标识推导名字。
       security: []
       parameters:
         - name: state
@@ -136,7 +141,7 @@ paths:
         - name: error
           in: query
           required: false
-          description: '授权方拒绝时必传。'
+          description: '授权失败时必传，不能与 code 同时出现。'
           schema: {type: string, minLength: 1, maxLength: 128}
           example: access_denied
         - name: error_description
@@ -153,7 +158,7 @@ paths:
           example: 'https://accounts.example.org/errors'
       responses:
         '302':
-          description: '已登录则建立本地会话并跳回站内路径，用户拒绝则回到登录页。'
+          description: '成功时建立本地会话并跳回站内路径，用户拒绝时回到 /，其他授权错误回到带 login_error 的首页。'
           headers:
             X-Request-ID: {$ref: '#/components/headers/RequestID'}
             Location:
@@ -4351,7 +4356,7 @@ components:
       required: [id, display_name, avatar_url]
       properties:
         id: {$ref: '#/components/schemas/Id', readOnly: true}
-        display_name: {type: string, minLength: 1, maxLength: 120, pattern: '\S', readOnly: true}
+        display_name: {type: string, minLength: 1, maxLength: 120, pattern: '\S', readOnly: true, description: 'Nanako 未设置 name 或内容为空白时使用「同行人」。'}
         avatar_url: {anyOf: [$ref: '#/components/schemas/HttpUrl', type: 'null'], readOnly: true}
       additionalProperties: false
     CsrfToken:

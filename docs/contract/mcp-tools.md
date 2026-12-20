@@ -1,6 +1,6 @@
 # MCP 工具
 
-> **状态**：v0.2（2026-12-19）。B3 实现了 36 个工具。下文的读图片、附件与配图在 B4 接入。改动走契约变更流程（见 [协作方式](../process.md)）。
+> **状态**：v0.3（2026-12-20）。B3 实现了 36 个工具。读图片、附件与配图已在 B4 接入。改动走契约变更流程（见 [协作方式](../process.md)）。
 > 产品上的依据是 [产品设计 §9](../design/2026-12-19-product-design.md)。
 
 ## 总的规则
@@ -21,6 +21,8 @@
 ### 接入
 
 连接站点同源的 `/mcp`（Streamable HTTP）。未登录时按 `WWW-Authenticate` 的 `resource_metadata` 发现授权服务器。公共客户端使用动态注册、授权码和 PKCE S256，授权和换令牌（含刷新）都带 `resource`，值为本站 `/mcp` 的完整 URL。需要刷新时请求 `mcp offline_access`，刷新成功后替换旧令牌。网页同意页处理书目、读写、开书和等确认的选择。网页上的断开会同时撤销访问和刷新令牌。
+
+授权时若需先登录，网页会打开 Nanako 的 OAuth 2.0 登录页。账号只按 `sub` 识别，缺显示名时显示「同行人」。用户拒绝登录时回首页，其他授权错误在首页用 `login_error` 区分 `server_error`、`temporarily_unavailable` 和 `authorization_failed`。这些情况均不会给 AI 签发授权码。
 
 ## 只能本人做的事
 
