@@ -37,6 +37,9 @@ func TestSourceHonorsOnlyForwardingChainFromConfiguredHops(t *testing.T) {
 		{"invalid hop", p, "192.0.2.10:90", []string{"198.51.100.5, unknown, 192.0.2.128"}, "192.0.2.10"},
 		{"empty hop", p, "192.0.2.10:90", []string{"198.51.100.5, "}, "192.0.2.10"},
 		{"zone", p, "192.0.2.10:90", []string{"fe80::9%zone"}, "192.0.2.10"},
+		{"mapped unspecified", p, "192.0.2.10:90", []string{"198.51.100.5, ::ffff:0.0.0.0, 192.0.2.128"}, "192.0.2.10"},
+		{"mapped multicast", p, "192.0.2.10:90", []string{"::ffff:224.0.0.1"}, "192.0.2.10"},
+		{"mapped zone", p, "192.0.2.10:90", []string{"::ffff:198.51.100.4%zone"}, "192.0.2.10"},
 		{"mapped", p, "[::ffff:192.0.2.10]:80", []string{"::ffff:198.51.100.4"}, "198.51.100.4"},
 		{"ipv6 client prefix", p, "192.0.2.10:90", []string{"2001:db8:9::f"}, "2001:db8:9::"},
 		{"ipv6 exact trust", p, "[2001:db8:1::b]:90", []string{"198.51.100.5"}, "2001:db8:1::"},
@@ -81,5 +84,21 @@ func TestQuotaBoundsPeerStateAndReclaimsIdleEntries(t *testing.T) {
 	}
 	if !q.Allow(a, now.Add(2*time.Minute)) || len(q.peers) != 2 {
 		t.Fatal("expected only the recently active and new peers")
+	}
+}
+
+func TestQuotaCannotRefillTwiceWhenLookupsFinishOutOfOrder(t *testing.T) {
+	q := NewQuota(1, 2)
+	client := netip.MustParseAddr("192.0.2.1")
+	start := time.Unix(42, 0)
+	later := start.Add(time.Second)
+	if !q.Allow(client, later) || !q.Allow(client, start) {
+		t.Fatal("requests within the initial burst should be admitted")
+	}
+	if q.Allow(client, later) {
+		t.Fatal("a delayed lookup rewound the refill clock")
+	}
+	if q.Allow(client, later.Add(time.Second-time.Millisecond)) || !q.Allow(client, later.Add(time.Second)) {
+		t.Fatal("refill must start from the newest request")
 	}
 }

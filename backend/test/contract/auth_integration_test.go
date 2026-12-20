@@ -221,6 +221,7 @@ func (s *nanakoSite) finish(t *testing.T, a *nanakoAttempt, name string) (id, to
 	a.checkCalls(t, 1, 1)
 	s.checkPrivate(t, a, fmt.Sprint(result, me, replay), fmt.Sprint(a.user["sub"]))
 	s.checkPrivate(t, a, "", cookie.Value, csrf)
+	t.Logf("fake Nanako callback 302 %s, GET /api/v1/me 200 display_name=%s, code replay 401", result.header.Get("Location"), me.body["display_name"])
 	return id, cookie.Value
 }
 
@@ -358,6 +359,7 @@ func TestNanakoHTTPAuthorizationErrorsRedirectOnce(t *testing.T) {
 			s.checkLoggedOut(t)
 			a.checkCalls(t, 0, 0)
 			s.checkPrivate(t, a, fmt.Sprint(wrong, mismatch, result, replay, reuse), detail, uri)
+			t.Logf("fake Nanako error=%s, callback 302 %s, GET /api/v1/me 401, token and userinfo calls 0, replay 401", tc.code, result.header.Get("Location"))
 		})
 	}
 }

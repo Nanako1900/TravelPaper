@@ -200,6 +200,9 @@ func TestDevLoginUsesWebsiteLoginAndReloadsBeforeConsent(t *testing.T) {
 		strings.Contains(html, f.BookID) || strings.Contains(html, "request_id") || strings.Contains(html, f.csrf) {
 		t.Fatal("logged-out development screen bypassed website login or displayed consent data")
 	}
+	if strings.Contains(html, "maxlength=") {
+		t.Fatal("the browser must not truncate padded or non-BMP names before server validation")
+	}
 	r.AddCookie(f.cookie)
 	formFor(t, f.run(r))
 }

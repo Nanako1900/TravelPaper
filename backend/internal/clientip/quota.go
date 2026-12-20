@@ -50,6 +50,11 @@ func (q *Quota) Allow(addr netip.Addr, now time.Time) bool {
 		p = &peer{limiter: rate.NewLimiter(q.limit, q.burst)}
 		q.peers[addr] = p
 	}
+	// Share-token lookups can finish in a different order from arrival.
+	// Never credit an interval twice or move the eviction clock backward.
+	if now.Before(p.seen) {
+		now = p.seen
+	}
 	p.seen = now
 	return p.limiter.AllowN(now, 1)
 }

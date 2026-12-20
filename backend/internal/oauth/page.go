@@ -59,7 +59,7 @@ small { color:#3f5e57 }
 <h1>登录旅书</h1>
 <p>当前为本地开发模式。输入名字后，再选择要授权的旅书和权限。</p>
 <form method="post">
-<label>名字<input name="name" type="text" required maxlength="20" autocomplete="off"></label>
+<label>名字<input name="name" type="text" required autocomplete="off"></label>
 <footer><button type="submit">登录并继续</button></footer>
 </form>
 <p role="alert" hidden>登录未成功，请检查名字后再试。</p>

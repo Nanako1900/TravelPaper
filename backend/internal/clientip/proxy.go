@@ -66,10 +66,13 @@ func (p *Proxies) Source(r *http.Request) netip.Addr {
 			for {
 				pos := strings.LastIndexByte(line, ',')
 				addr, e := netip.ParseAddr(strings.Trim(line[pos+1:], " \t"))
-				if e != nil || addr.Zone() != "" || addr.IsUnspecified() || addr.IsMulticast() {
+				if e != nil || addr.Zone() != "" {
 					return sourceKey(direct)
 				}
 				addr = addr.Unmap()
+				if addr.IsUnspecified() || addr.IsMulticast() {
+					return sourceKey(direct)
+				}
 				if !p.trusts(addr) {
 					return sourceKey(addr)
 				}

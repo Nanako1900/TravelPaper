@@ -20,14 +20,14 @@ func TestDevelopmentLogin(t *testing.T) {
 	var dev account.Provider = identity.Dev{}
 	ctx := t.Context()
 	limit := strings.Repeat("小禾", 10)
-	for _, name := range []string{" 阿树 ", limit} {
+	for _, name := range []string{" 阿树 ", limit, limit + " ", "　" + limit + " "} {
 		got, err := dev.Identify(ctx, name, "")
 		want := strings.TrimSpace(name)
 		if err != nil || got != (account.Profile{Provider: "dev", Subject: want, Name: want}) {
 			t.Fatal("development login did not use the validated name")
 		}
 	}
-	for _, name := range []string{"", "  ", limit + "禾", limit + " ", "阿\x00树", "\xff"} {
+	for _, name := range []string{"", "  ", limit + "禾", " " + limit + "禾 ", "阿\x00树", "阿树\t", "\n小禾", "团\u200b团", "\xff"} {
 		got, err := dev.Identify(ctx, name, "")
 		wantError(t, err, core.Error{Code: core.InvalidRequest, Fields: []string{"name"}})
 		if got != (account.Profile{}) {
