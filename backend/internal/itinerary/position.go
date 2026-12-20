@@ -103,22 +103,21 @@ func insertionIndex(others []core.Record, next core.Record, after string) int {
 		}
 		return -1
 	}
-	if start := core.Object(next.Data["time"]).String("start"); start != "" {
-		// Explicit moves and time edits can leave a later clock before a
-		// matching one. The last tie takes precedence over the first gap.
-		for i, r := range slices.Backward(others) {
-			if core.Object(r.Data["time"]).String("start") == start {
-				return i + 1
-			}
+	// A manual move can put a later clock before a matching one. The
+	// last tie takes precedence over the first gap. Custom periods follow
+	// even manually displaced clocks, and a new untimed item always appends.
+	untimed := schedule.Start(next) == ""
+	at := len(others)
+	for i, r := range slices.Backward(others) {
+		order := schedule.TimeOrder(r, next)
+		if order == 0 || untimed && order < 0 {
+			return i + 1
 		}
-		for i, r := range others {
-			other := core.Object(r.Data["time"]).String("start")
-			if other == "" || other > start {
-				return i
-			}
+		if order > 0 {
+			at = i
 		}
 	}
-	return len(others)
+	return at
 }
 
 func gap(rows []core.Record, at int) string {
@@ -180,8 +179,7 @@ func respace(ed *changes.Editor, rows []core.Record) error {
 			if old == key || (key < old) != forward {
 				continue
 			}
-			r.Data["sort"] = key
-			updated, err := ed.Move(r, &r.Version, r.Data)
+			updated, err := ed.Move(r, &r.Version, fields.Merge(r.Data, core.Data{"sort": key}))
 			if err != nil {
 				return diagnostic.At("itinerary", "space timeline keys", err)
 			}

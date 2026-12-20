@@ -19,6 +19,7 @@ func Register(e *changes.Engine) {
 	e.Register("createItem", changes.Policy{}, create)
 	e.Register("patchItem", changes.Policy{}, edit)
 	e.Register("moveItem", changes.Policy{}, edit)
+	e.Register("reorderDay", changes.Policy{NoAppend: true}, reorderDay)
 	e.Register("deleteItem", changes.Policy{}, edit)
 	e.Project("item", project)
 	e.Guard("item", guard)
