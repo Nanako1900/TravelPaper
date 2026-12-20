@@ -14,6 +14,23 @@ describe('item form mapping', () => {
     expect(diffItem(item, fields)).toEqual({})
   })
 
+  it('compares by value, not by the key order the server used', () => {
+    const item = dbItem('河边晚饭')
+    const fields = toItemFields(toFormValues(item, ids), ids)
+    const reordered = item.place
+      ? { ...item, place: { maps_url: item.place.maps_url, address: item.place.address, name: item.place.name } }
+      : item
+    expect(diffItem(reordered, fields)).toEqual({})
+  })
+
+  it('clears transport or stay details that no longer match a new type', () => {
+    const train = db.items.find((i) => i.transport)
+    if (!train) throw new Error('no train in the sample')
+    const fields = toItemFields({ ...toFormValues(train, ids), type: 'sight' }, ids)
+    expect(diffItem(train, fields)).toMatchObject({ type: 'sight', transport: null })
+    expect(diffItem(train, fields)).not.toHaveProperty('stay')
+  })
+
   it('maps "everyone ticked" to [] and a subset to ids in member order', () => {
     const v = toFormValues(null, ids)
     expect(toItemFields(v, ids).participant_ids).toEqual([])
@@ -75,5 +92,23 @@ describe('mock sortBetween', () => {
       expect(s > a).toBe(true)
       if (b !== null) expect(s < b).toBe(true)
     }
+  })
+})
+
+describe('mock PATCH /items type and details', () => {
+  it('refuses a type its details do not fit, and takes it with the details cleared', async () => {
+    const { request } = await import('@/api/client')
+    const train = db.items.find((i) => i.transport)
+    if (!train) throw new Error('no train in the sample')
+    const path = `/books/${train.book_id}/items/${train.id}`
+    await expect(
+      request(path, { method: 'PATCH', body: { type: 'sight' }, ifMatch: train.version }),
+    ).rejects.toMatchObject({ code: 'rule_violation', details: { rule: 'item_type_details_mismatch' } })
+    const ok = await request<{ type: string; transport: unknown }>(path, {
+      method: 'PATCH',
+      body: { type: 'sight', transport: null },
+      ifMatch: train.version,
+    })
+    expect(ok.data).toMatchObject({ type: 'sight', transport: null })
   })
 })

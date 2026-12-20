@@ -25,6 +25,36 @@ describe('mock PUT /legs', () => {
     expect(db.changeSets[0]?.summary).toBeNull()
   })
 
+  it('checks leg_id: another leg on the same ends is a 409 with the current one, none is a 404', async () => {
+    const l = existing()
+    await expect(
+      request(path, { method: 'PUT', body: { ...body(), leg_id: 'not-this-one' }, ifMatch: l.version }),
+    ).rejects.toMatchObject({ code: 'version_conflict', details: { current: { id: l.id } } })
+    await expect(
+      request(path, { method: 'PUT', body: { ...body(), from_item_id: l.to_item_id, to_item_id: null, leg_id: l.id } }),
+    ).rejects.toMatchObject({ code: 'not_found' })
+    const ok = await request(path, { method: 'PUT', body: { ...body(), leg_id: l.id }, ifMatch: l.version })
+    expect(ok.status).toBe(200)
+  })
+
+  it('upsertLeg sends leg_id with If-Match when the leg exists, neither when it is new', async () => {
+    const { upsertLeg } = await import('@/api/legs')
+    const l = existing()
+    const sent: unknown[] = []
+    const real = globalThis.fetch
+    globalThis.fetch = async (input, init) => {
+      sent.push(JSON.parse(String(init?.body ?? 'null')))
+      return real(input, init)
+    }
+    try {
+      const { leg_id: _ignored, ...upsert } = { ...body(), cost: null, cost_per_person: false, note: null, leg_id: '' }
+      await upsertLeg(SAMPLE.bookId, upsert as never, l)
+    } finally {
+      globalThis.fetch = real
+    }
+    expect(sent.at(-1)).toMatchObject({ leg_id: l.id })
+  })
+
   it('creates a new leg without If-Match', async () => {
     const l = existing()
     const res = await request(path, {

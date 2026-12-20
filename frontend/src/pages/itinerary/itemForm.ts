@@ -2,6 +2,7 @@ import { z } from 'zod'
 import type { ItemFields, ItemPatch } from '@/api/items'
 import type { Item, ItemTime, ItemType } from '@/api/types'
 import { copy } from '@/copy'
+import { sameValue } from '@/lib/equal'
 import { isGoogleMapsUrl } from '@/lib/maps'
 
 const t = copy.itinerary.editor
@@ -96,11 +97,19 @@ export function toItemFields(v: ItemFormValues, activeMemberIds: string[]): Item
   }
 }
 
-/** Only the fields that changed — a merge patch, so the change record stays small. */
+/**
+ * Only the fields that changed — a merge patch, so the change record stays
+ * small. Compared by value: the server's key order is not a change. A new
+ * type clears transport or stay details that only the old type could have.
+ */
 export function diffItem(item: Item, fields: ItemFields): ItemPatch {
   const patch: Record<string, unknown> = {}
   for (const [k, value] of Object.entries(fields)) {
-    if (JSON.stringify(item[k as keyof Item]) !== JSON.stringify(value)) patch[k] = value
+    if (!sameValue(item[k as keyof Item] ?? null, value)) patch[k] = value
+  }
+  if (patch.type !== undefined) {
+    if (fields.type !== 'transport' && item.transport) patch.transport = null
+    if (fields.type !== 'stay' && item.stay) patch.stay = null
   }
   return patch as ItemPatch
 }

@@ -200,6 +200,9 @@ export const itineraryHandlers = [
     if ('title' in patch && (typeof patch.title !== 'string' || !patch.title.trim() || patch.title.length > 80))
       return apiError('invalid_request', { fields: ['title'] })
     const next = bumped(item, patch, r.book.me)
+    // Like the backend (itinerary/details.go): transport details only on a transport, stay only on a stay.
+    if ((next.transport && next.type !== 'transport') || (next.stay && next.type !== 'stay'))
+      return apiError('rule_violation', { rule: 'item_type_details_mismatch' })
     const cs = commit(r.book.id, [{ collection: 'items', id: item.id, action: 'update', before: item, after: next }], {
       join: request.headers.get('X-Change-Set'),
     })
@@ -256,14 +259,20 @@ export const itineraryHandlers = [
     const to = (body.to_item_id as string | null | undefined) ?? null
     const date = String(body.date ?? '')
     if (!DATE.test(date)) return apiError('invalid_request', { fields: ['date'] })
-    if (body.mode !== undefined && !LEG_MODES.includes(String(body.mode)))
-      return apiError('invalid_request', { fields: ['mode'] })
+    // PUT needs `mode` even on updates (backend legs.go).
+    if (!LEG_MODES.includes(String(body.mode))) return apiError('invalid_request', { fields: ['mode'] })
+    const legId = body.leg_id
+    if (legId !== undefined && typeof legId !== 'string') return apiError('invalid_request', { fields: ['leg_id'] })
     const existing = db.legs.find(
       (l) => l.book_id === r.book.id && l.from_item_id === from && l.to_item_id === to && l.date === date,
     )
-    // PUT is an upsert: If-Match is required when the leg already exists.
+    // PUT is an upsert: If-Match is required when the leg already exists. `leg_id` names the leg
+    // the person saw: another one on the same ends is a 409 with the current leg; none is a 404.
     const conflict = existing ? guardVersion(request, existing, true) : null
     if (conflict) return conflict
+    if (existing && legId !== undefined && legId !== existing.id)
+      return apiError('version_conflict', { current: existing })
+    if (!existing && (legId !== undefined || request.headers.get('If-Match'))) return apiError('not_found')
     const now = new Date().toISOString()
     const next: Leg = existing
       ? bumped(existing, pick<Leg>(body, LEG_FIELDS), r.book.me)
