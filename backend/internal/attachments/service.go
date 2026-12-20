@@ -157,7 +157,12 @@ func (s *Service) prepare(ctx context.Context, cmd changes.Command, in Upload) (
 // A retry replays every command against a fresh, authorized book image.
 // Any unadopted reservation is released, including on late batch failure.
 func (s *Service) commitUploads(ctx context.Context, req changes.Request, uploads map[string]preparedUpload, apply func() (changes.Result, error)) (changes.Result, error) {
+	var staged []string
+	defer func() { s.finish(ctx, staged) }()
 	for {
+		if err := ctx.Err(); err != nil {
+			return changes.Result{}, diagnostic.At("attachments", "commit upload", err)
+		}
 		result, err := apply()
 		var need *changes.NeedObject
 		if !errors.As(err, &need) {
@@ -179,7 +184,7 @@ func (s *Service) commitUploads(ctx context.Context, req changes.Request, upload
 		if err = s.registry.Stage(ctx, req.BookID, cmd.ObjectKey, cmd.Input.String("_digest"), time.Now().UTC()); err != nil {
 			return changes.Result{}, diagnostic.At("attachments", "reserve upload", err)
 		}
-		defer s.finish(ctx, cmd.ObjectKey)
+		staged = append(staged, cmd.ObjectKey)
 		put, cancel := context.WithTimeout(ctx, 30*time.Second)
 		err = s.store.Put(put, cmd.ObjectKey, raw)
 		cancel()
@@ -232,13 +237,18 @@ func (s *Service) process(ctx context.Context, photo bool, in Upload) (object.Fi
 	return f, diagnostic.At("attachments", "process upload", err)
 }
 
-func (s *Service) finish(parent context.Context, key string) {
-	// Client disconnects must not cancel cleanup. On a committed upload a
-	// failed cleanup only needs a retry by Sweep, never a second business write.
-	ctx, cancel := context.WithTimeout(context.WithoutCancel(parent), 30*time.Second)
+func (s *Service) finish(parent context.Context, keys []string) {
+	if len(keys) == 0 {
+		return
+	}
+	// One budget for the whole request, even after a disconnect. Sweep
+	// retries leftover reservations without replaying the business write.
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(parent), 20*time.Second)
 	defer cancel()
-	if err := s.registry.Finish(ctx, key, s.store.Delete); err != nil {
-		diagnostic.Failure(s.log, "finish upload", diagnostic.At("attachments", "release upload", err))
+	for _, key := range keys {
+		if err := s.registry.Finish(ctx, key, s.store.Delete); err != nil {
+			diagnostic.Failure(s.log, "finish upload", diagnostic.At("attachments", "release upload", err))
+		}
 	}
 }
 

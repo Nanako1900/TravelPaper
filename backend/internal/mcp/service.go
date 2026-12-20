@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"runtime/debug"
 	"sync/atomic"
+	"time"
 
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 
@@ -23,14 +24,20 @@ import (
 )
 
 const outputLimit = 1 << 20
+
+// PostWriteTimeout covers reading the request, processing uploads, releasing
+// staging reservations and returning the result over Streamable HTTP.
+const PostWriteTimeout = 4 * time.Minute
+
 const heldInstruction = "Tell the user to review this change set on the TravelPaper website. It has not taken effect."
 
 type authContext struct{}
 type request struct {
-	actor  core.Actor
-	log    *slog.Logger
-	access *Access
-	calls  atomic.Int64
+	uploadDeadline time.Time
+	actor          core.Actor
+	log            *slog.Logger
+	access         *Access
+	calls          atomic.Int64
 }
 
 // The transport sets no-cache just before starting each SSE event stream.
@@ -81,6 +88,7 @@ func Handler(engine *changes.Engine, access *Access, origin string, files attach
 		Logger: slog.New(slog.DiscardHandler),
 	}))
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		deadline := time.Now().Add(PostWriteTimeout - 30*time.Second)
 		if origins := r.Header.Values("Origin"); len(origins) > 0 && (len(origins) != 1 || origins[0] != origin || origins[0] == "") {
 			server.WriteError(w, r, &core.Error{Code: core.Forbidden})
 			return
@@ -101,7 +109,7 @@ func Handler(engine *changes.Engine, access *Access, origin string, files attach
 			server.WriteError(w, r, diagnostic.At("mcp", "authenticate request", err))
 			return
 		}
-		state := &request{actor: actor, access: access, log: server.Logger(r)}
+		state := &request{actor: actor, access: access, log: server.Logger(r), uploadDeadline: deadline}
 		stream.ServeHTTP(&privateStream{ResponseWriter: w}, r.WithContext(context.WithValue(r.Context(), authContext{}, state)))
 	})
 }
@@ -130,8 +138,18 @@ func service(e *changes.Engine, files attachments.Transfer, canCreate bool) *sdk
 					return failure(req.log, err), nil
 				}
 			}
+			// Limit the work, not the SDK's reply. All calls in one request
+			// share the same deadline, including the time spent on its body.
+			if catalog.IsUpload(tool.Name) || tool.Name == "apply_changes" {
+				var cancel context.CancelFunc
+				ctx, cancel = context.WithDeadline(ctx, req.uploadDeadline)
+				defer cancel()
+			}
 			result, err := catalog.Call(ctx, e, files, req.actor, tool.Name, args)
 			if err != nil {
+				if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+					err = errors.Join(server.ErrUnavailable, err)
+				}
 				return failure(req.log, diagnostic.At("mcp", "call "+tool.Name, err)), nil
 			}
 			reply := success(req.log, result.Result)

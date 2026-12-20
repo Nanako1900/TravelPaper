@@ -153,7 +153,7 @@ func readiness(db Pinger) Endpoint {
 		defer cancel()
 		if err := db.Ping(ctx); err != nil {
 			diagnostic.Failure(Logger(req), "ping database", diagnostic.At("server", "ping database", err))
-			return Result{}, errUnavailable
+			return Result{}, ErrUnavailable
 		}
 		return healthy(req)
 	}

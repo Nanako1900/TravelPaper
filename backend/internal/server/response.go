@@ -12,8 +12,9 @@ import (
 )
 
 var (
-	errMethod      = errors.New("method not allowed")
-	errUnavailable = errors.New("service unavailable")
+	errMethod = errors.New("method not allowed")
+	// ErrUnavailable also maps temporary MCP processing timeouts to the public error.
+	ErrUnavailable = errors.New("service unavailable")
 	errTooLarge    = core.ErrTooLarge
 )
 
@@ -42,8 +43,8 @@ func classify(err error) (int, problem) {
 	switch {
 	case errors.Is(err, errMethod):
 		return http.StatusMethodNotAllowed, problem{"method_not_allowed", errMethod.Error(), details}
-	case errors.Is(err, errUnavailable):
-		return http.StatusServiceUnavailable, problem{"unavailable", errUnavailable.Error(), details}
+	case errors.Is(err, ErrUnavailable):
+		return http.StatusServiceUnavailable, problem{"unavailable", ErrUnavailable.Error(), details}
 	case errors.Is(err, errTooLarge), errors.As(err, &large):
 		details["fields"] = []string{"body"}
 		return http.StatusRequestEntityTooLarge, problem{"payload_too_large", errTooLarge.Error(), details}
