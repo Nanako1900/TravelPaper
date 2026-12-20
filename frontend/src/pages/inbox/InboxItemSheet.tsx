@@ -52,7 +52,7 @@ export function InboxItemSheet(props: Props) {
               bookId={book.id}
               url={att.urls.content}
               alt={att.filename}
-              className="max-h-[50vh] w-full rounded-control bg-muted object-contain"
+              className="h-[50vh] w-full rounded-control bg-muted object-contain"
               skeletonClassName="h-64"
             />
           </button>

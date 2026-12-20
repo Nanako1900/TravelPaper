@@ -1,4 +1,4 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { queryOptions, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useMemo } from 'react'
 import { getAllPages, getJson, request } from './client'
 import { keys } from './keys'
@@ -17,20 +17,25 @@ import type {
 const enc = encodeURIComponent
 
 /** GET /books — every page (`limit=100`, following `next_cursor`). */
-export function useBooks(enabled = true) {
-  return useQuery({
+export const booksQuery = () =>
+  queryOptions({
     queryKey: keys.books,
     queryFn: ({ signal }): Promise<ListResponse<BookListEntry>> => getAllPages<BookListEntry>('/books', { signal }),
-    enabled,
   })
+
+export function useBooks(enabled = true) {
+  return useQuery({ ...booksQuery(), enabled })
 }
 
 /** GET /books/{id} — the overview every in-book page shares. */
-export function useBook(bookId: string) {
-  return useQuery({
+export const bookQuery = (bookId: string) =>
+  queryOptions({
     queryKey: keys.book(bookId),
     queryFn: ({ signal }) => getJson<BookOverview>(`/books/${enc(bookId)}`, { signal }),
   })
+
+export function useBook(bookId: string) {
+  return useQuery(bookQuery(bookId))
 }
 
 /**
@@ -38,12 +43,15 @@ export function useBook(bookId: string) {
  * left or were removed. The overview (`useBook`) lists active members only,
  * so pages that name a past member (a split, a transfer, 已退出) read this.
  */
-export function useMembers(bookId: string) {
-  return useQuery({
+export const membersQuery = (bookId: string) =>
+  queryOptions({
     queryKey: keys.members(bookId),
     queryFn: ({ signal }): Promise<ListResponse<Member>> =>
       getAllPages<Member>(`/books/${enc(bookId)}/members`, { signal }),
   })
+
+export function useMembers(bookId: string) {
+  return useQuery(membersQuery(bookId))
 }
 
 /** Active members from the overview plus the past ones from GET /members, for naming people. */

@@ -10,6 +10,8 @@ const backend = 'http://localhost:8080'
 const proxied = ['/api', '/auth', '/mcp', '/oauth', '/.well-known']
 
 export default defineConfig({
+  // Each build (and each dev-server start) has its own id; the local cache keeps answers per build.
+  define: { __APP_BUILD__: JSON.stringify(new Date().toISOString()) },
   plugins: [
     react(),
     tailwindcss(),

@@ -25,8 +25,7 @@ export function PhotoFigure({
         bookId={bookId}
         url={photo.urls.content}
         alt={alt}
-        className="max-h-56 w-full rounded-control object-cover"
-        skeletonClassName="h-40"
+        className="aspect-[3/2] max-h-56 w-full rounded-control object-cover"
       />
       {credit && (
         <figcaption className="flex flex-wrap gap-x-2 text-label text-ink-3">
