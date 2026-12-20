@@ -7,6 +7,7 @@ import { RootLayout, type RouteHandle } from '@/layouts/RootLayout'
 import { HomePage } from '@/pages/home/HomePage'
 import { NotFoundPage } from '@/pages/placeholder/NotFoundPage'
 import { TodayPage } from '@/pages/today/TodayPage'
+import { AppErrorPage } from './AppErrorPage'
 import { PageLoading } from './PageLoading'
 import { patterns } from './paths'
 
@@ -48,6 +49,7 @@ const lazyPage = (Page: LazyExoticComponent<ComponentType>) => (
 export const appRoutes: RouteObject[] = [
   {
     element: <RootLayout />,
+    errorElement: <AppErrorPage />,
     children: [
       { path: patterns.home, element: <HomePage /> },
       { path: patterns.newBook, element: lazyPage(NewBookPage) },

@@ -192,6 +192,45 @@
   }
 }
 
+/*
+ * Opened from the home screen (no Safari bars): behave like an app, not a page.
+ * In a browser tab none of this applies, so plain Safari keeps its own behaviour.
+ *  - The page does not rubber-band past its ends: the light ground would show
+ *    under the white bottom navigation. Pull-to-refresh is drawn by the app
+ *    (app/PullToRefresh.tsx) and does not need the bounce.
+ *  - Controls: no grey tap flash, no text selection or callout menu on a long
+ *    press; a short dim while pressed instead. Text in the page and in fields
+ *    stays selectable, and zoom is untouched.
+ */
+@media (display-mode: standalone) {
+  html,
+  body {
+    overscroll-behavior-y: none;
+  }
+  html {
+    -webkit-tap-highlight-color: transparent;
+  }
+  a,
+  button,
+  nav,
+  [role='button'],
+  [role='tab'] {
+    -webkit-user-select: none;
+    user-select: none;
+    -webkit-touch-callout: none;
+  }
+  input,
+  textarea,
+  [contenteditable='true'] {
+    -webkit-user-select: text;
+    user-select: text;
+  }
+  a:active,
+  button:not(:disabled):active {
+    opacity: 0.7;
+  }
+}
+
 @utility tabular {
   font-variant-numeric: tabular-nums;
 }

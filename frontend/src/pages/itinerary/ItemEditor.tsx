@@ -105,7 +105,7 @@ export function ItemEditor(props: ItemEditorProps) {
         />
       )}
       {!readOnly && (
-        <div className="sticky bottom-0 flex gap-2 border-t border-divider bg-surface py-3">
+        <div className="sticky bottom-[calc(0px-var(--sheet-pad-b,0px))] mb-[calc(0px-var(--sheet-pad-b,0px))] flex gap-2 border-t border-divider bg-surface pt-3 pb-[calc(12px+var(--sheet-pad-b,0px))]">
           <Button
             type="submit"
             form={formId}

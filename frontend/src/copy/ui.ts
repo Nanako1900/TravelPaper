@@ -35,6 +35,22 @@ export const ui = {
     perPerson: '每人',
   },
   emptyDefault: '这里还空着。',
+  /** Pull down at the top of a page (home-screen app only). */
+  pull: { pull: '下拉刷新', release: '松开刷新', refreshing: '正在刷新…' },
+  /** A link someone else should get: the system share sheet where there is one, and copy. */
+  shareLink: {
+    share: '分享…',
+    copy: '复制链接',
+    copied: '链接已复制。',
+    failed: '没能复制。长按上面的链接，选「全选」再拷贝。',
+  },
+  /** Anything that broke while drawing a page (e.g. a new version replaced the old files). */
+  appError: {
+    title: '这一页没能打开',
+    body: '可能是刚更新过，或者网络断了一下。重新加载通常就好。',
+    reload: '重新加载',
+    home: '回到我的旅书',
+  },
   avatarLabel: (name: string, claimed: boolean) => (claimed ? name : `${name}（还没登录）`),
   moreMembers: (n: number) => `还有 ${n} 位`,
 }

@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState, type ReactNode, type RefObject } from 'react'
+import { useEffect, useId, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from 'react'
 import { createPortal } from 'react-dom'
 import { copy } from '@/copy'
 import { cn } from '@/lib/cn'
@@ -147,7 +147,9 @@ export function BottomSheet({ open, onClose, title, children, footer, initialFoc
       <div
         aria-hidden="true"
         data-testid="sheet-backdrop"
-        className="absolute inset-0 touch-none bg-ink/40"
+        // Fixed, not absolute: it also dims what shows through the keyboard's
+        // translucent bar, below the visible area the sheet sits in.
+        className="fixed inset-0 touch-none bg-ink/40"
         onClick={onClose}
       />
       <div
@@ -174,7 +176,14 @@ export function BottomSheet({ open, onClose, title, children, footer, initialFoc
         <div
           ref={bodyRef}
           onFocus={() => requestAnimationFrame(() => revealFocused(bodyRef.current))}
-          className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-page py-4"
+          // With no footer the body is the last thing: keep it clear of the home indicator.
+          // A sticky footer inside the body reads --sheet-pad-b to reach the sheet's bottom edge.
+          style={
+            {
+              '--sheet-pad-b': footer || area?.keyboard ? '16px' : 'max(16px, env(safe-area-inset-bottom))',
+            } as CSSProperties
+          }
+          className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-page pt-4 pb-[var(--sheet-pad-b)]"
         >
           {children}
         </div>

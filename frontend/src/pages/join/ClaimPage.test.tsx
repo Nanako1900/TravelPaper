@@ -133,4 +133,11 @@ describe('ClaimPage (/join/:token/claim)', () => {
     renderApp(claimPath)
     expect(await screen.findByRole('heading', { level: 1, name: '这个邀请链接用不了了' })).toBeInTheDocument()
   })
+
+  it('has a way back to the invite, for the home-screen app with no back button', async () => {
+    asStranger()
+    renderApp(claimPath)
+    await screen.findByRole('heading', { level: 1, name: '你是哪一位？' })
+    expect(screen.getByRole('link', { name: '返回' })).toHaveAttribute('href', routes.join(token))
+  })
 })
