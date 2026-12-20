@@ -138,6 +138,9 @@ func TestPatchRequiresExactlyOneValidName(t *testing.T) {
 		{"zero width non-joiner", "小\u200c禾"}, {"zero width joiner", "团团\u200d"},
 		{"word joiner", "团\u2060团"}, {"byte order mark", "\ufeff小禾"},
 		{"grapheme joiner", "团\u034f团"}, {"supplementary format", "小\U000e0001禾"},
+		{"variation selector", "\ufe0f"}, {"Mongolian selector", "团\u180b团"},
+		{"supplementary selector", "小禾\U000e0100"}, {"invisible filler", "\u3164"},
+		{"invisible reserved", "团\U000e0fff团"},
 	} {
 		t.Run(tc.label, func(t *testing.T) {
 			reject(t, f, f.Request(), rename(self(f), tc.value), core.Error{Code: core.InvalidRequest, Fields: []string{"name"}})

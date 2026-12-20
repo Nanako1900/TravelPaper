@@ -18,9 +18,7 @@ func guard(v *changes.View, before *core.Record, after core.Record) error {
 	liveUpdate := before != nil && before.DeletedAt == nil && after.DeletedAt == nil
 	switch {
 	case liveUpdate && before.Data.String("status") != after.Data.String("status"):
-		if err := guardRemoval(v, *before, after); err != nil || after.Data.String("status") == "removed" {
-			return err
-		}
+		return guardRemoval(v, *before, after)
 	case after.Data.String("status") != "active":
 		return &core.Error{Code: core.Forbidden}
 	case !liveUpdate:
@@ -65,8 +63,15 @@ func guardRemoval(v *changes.View, before, after core.Record) error {
 	if !reflect.DeepEqual(want, after.Data) {
 		return &core.Error{Code: core.Forbidden}
 	}
-	if restore && len(Ordered(v, true)) >= maxMembers {
-		return core.Rule("member_limit")
+	if restore {
+		// Only status changed. Recheck current constraints without treating
+		// an existing legacy label as a new name or a rename.
+		if len(Ordered(v, true)) >= maxMembers {
+			return core.Rule("member_limit")
+		}
+		if !Available(v, after.Data.String("name"), after.ID) {
+			return core.Rule("member_name_taken")
+		}
 	}
 	return nil
 }

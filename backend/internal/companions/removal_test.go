@@ -127,3 +127,30 @@ func TestUndoRestoresUnclaimedNameWithoutRevivingLegacyVote(t *testing.T) {
 		})
 	}
 }
+
+func TestLegacyPlaceholderRemovalOnlyReplaysStatus(t *testing.T) {
+	for _, label := range []string{"小\t禾", "小\u200b禾", "小禾\ufe0f"} {
+		b := newBook()
+		name := b.Seed("member", "", core.Data{
+			"name": label, "status": "active", "order": 2, "color": 1, "_user_id": nil, "avatar_url": nil, "pending_removal": nil,
+		})
+		item := b.Seed("item", "", core.Data{"title": "雾川", "participant_ids": []string{name.ID}})
+		expense := b.Seed("expense", "", core.Data{"amount": core.Data{"currency": "JPY", "amount": 100},
+			"payers": []core.Data{{"member_id": name.ID, "amount": 100}},
+			"split":  core.Data{"mode": "equal", "parts": []core.Data{{"member_id": b.Actor.MemberID}, {"member_id": name.ID}}},
+		})
+		removed := b.write(t, b.Request(), action("requestMemberRemoval", name.ID, name.Version), 200)
+		group := removed.GroupID
+		for i, status := range []string{"active", "removed"} {
+			change := b.write(t, b.Request(), changes.Command{Name: "revertChangeSet", Target: group}, 200)
+			record := b.record("member", name.ID)
+			want := core.Clone(name.Data)
+			want["status"] = status
+			if change.GroupID == "" || record.Version != 3+int64(i) || !reflect.DeepEqual(record.Data, want) ||
+				!reflect.DeepEqual(b.record("item", item.ID), item) || !reflect.DeepEqual(b.record("expense", expense.ID), expense) {
+				t.Fatalf("expected status %s and unchanged references for legacy %q, got %v", status, label, change.Body)
+			}
+			group = change.GroupID
+		}
+	}
+}

@@ -266,10 +266,12 @@ func expenseInput(patch bool) core.Data {
 func createBookInput() core.Data {
 	// Use explicit space separators in the trim rule, so that JSON Schema
 	// clients without Unicode space classes still accept padded names.
+	// The final alternative excludes supplementary tags and selectors
+	// without a range between two surrogate pairs in older JS validators.
 	const spaces = " \u00A0\u1680\u2000-\u200A\u202F\u205F\u3000"
 	name := core.Data{"type": "string", "pattern": "^[" + spaces + "]*[^" + spaces + "].{0,19}[" + spaces + "]*$",
-		"not":         core.Data{"pattern": "[\\x00-\\x1F\\x7F-\\x9F\u00AD\u034F\u061C\u180E\u200B-\u200F\u2028-\u202E\u2060-\u2064\u2066-\u206F\uFEFF\uFFF9-\uFFFB]|\\p{Cf}"},
-		"description": "1–20 Unicode code points after trimming spaces. No control, format or line separator characters."}
+		"not":         core.Data{"pattern": "[\\x00-\\x1F\\x7F-\\x9F\u00AD\u034F\u061C\u115F\u1160\u17B4\u17B5\u180B-\u180F\u200B-\u200F\u2028-\u202E\u2060-\u206F\u3164\uFE00-\uFE0F\uFEFF\uFFA0\uFFF0-\uFFFB]|\\p{Cf}|[^\\x00-\U000DFFFF\\p{Co}]"},
+		"description": "1–20 Unicode code points after trimming spaces. No controls, format characters, line separators, variation selectors or other default-ignorable code points."}
 	zone := core.Data{"type": "string", "maxLength": 64, "pattern": "^[A-Za-z][A-Za-z0-9_+.-]*(/[A-Za-z0-9_+.-]+)*$", "description": "IANA time zone."}
 	return object(core.Data{
 		"title": nonblank(80), "start_date": date, "end_date": date, "timezone": zone,

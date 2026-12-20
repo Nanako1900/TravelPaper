@@ -64,7 +64,8 @@ func TestB6MemberInputsTrimBeforeLengthAndRejectControls(t *testing.T) {
 	member := s.call(t, owner, "createMember", book, fmt.Sprintf(`{"name":%q}`, padded), 201)
 	wantFields(t, member.body, object{"name": name})
 	target := book + "/" + textField(t, member.body, "id")
-	for _, raw := range []string{"团\\n团", "团团\\t", "\\u200b团团", "团\\u2060团", "团团\\ufeff", name + "树"} {
+	for _, raw := range []string{"团\\n团", "团团\\t", "\\u200b团团", "团\\u2060团", "团团\\ufeff",
+		"\\ufe0f", "小禾\\u180b", "团团\U000e0100", name + "树"} {
 		input := `{"name":"` + raw + `"}`
 		wantInvalid(t, s.call(t, owner, "patchMember", target, input, 400, "If-Match", `"1"`), "name")
 		wantInvalid(t, s.call(t, owner, "createMember", book, input, 400), "name")

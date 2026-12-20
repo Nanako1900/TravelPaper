@@ -254,9 +254,12 @@ func TestBookMemberInputContractsApplyLimitsAfterTrimming(t *testing.T) {
 	full := "\u3000" + strings.Repeat("小禾", 10) + "  "
 	for _, path := range []string{"DevLoginInput", "MemberPatch", "CreateMemberInput"} {
 		d.check(t, schemas+path, object{"name": full})
+		d.check(t, schemas+path, object{"name": "小\u0301禾"})
+		d.check(t, schemas+path, object{"name": "小\U000f0000禾"})
+		d.reject(t, schemas+path, object{"name": "\ufe0f"}, "/name", "not")
 		d.reject(t, schemas+path, object{"name": full + "树"}, "/name", "pattern")
 		d.reject(t, schemas+path, object{"name": "　 "}, "/name", "pattern")
-		for _, control := range []string{"\t", "\n", "\u200b", "\u200d", "\u2028", "\u034f", "\u2060", "\ufeff", "\U000e0001"} {
+		for _, control := range []string{"\t", "\n", "\u200b", "\u200d", "\u2028", "\u034f", "\u2060", "\ufeff", "\U000e0001", "\ufe0f", "\u180b", "\U000e0100", "\u3164", "\U000e0fff"} {
 			d.reject(t, schemas+path, object{"name": "小禾" + control}, "/name", "not")
 		}
 	}

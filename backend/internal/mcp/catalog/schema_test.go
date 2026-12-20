@@ -181,6 +181,8 @@ func TestPublishedBookNamesAllowPaddingButRejectInvisibleControls(t *testing.T) 
 		{"团\u200b团", false},
 		{"团\u034f团", false},
 		{"小\U000e0001禾", false},
+		{"\ufe0f", false}, {"团\u180b团", false}, {"小禾\U000e0100", false},
+		{"\u3164", false}, {"团\U000e0fff团", false}, {"团\u0301团", true}, {"小\U000f0000禾", true},
 	} {
 		input := bookInput()
 		input["member_names"] = []string{tc.name}

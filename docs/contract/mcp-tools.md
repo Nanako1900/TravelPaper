@@ -119,7 +119,7 @@
 
 | 工具 | 作用 | 主要参数 |
 |---|---|---|
-| `create_book` | 替本人开一本书。可写且允许开书才有这个工具。最多附带 11 个未认领的名字，不会发出邀请。名字去除首尾空格后须有 1 至 20 个 Unicode 码点，不能重复，拒绝换行、制表、控制符和零宽格式符 | `title`、`start_date`、`end_date`、`timezone`、`local_currency`、`settle_currency`、`member_names?` |
+| `create_book` | 替本人开一本书。可写且允许开书才有这个工具。最多附带 11 个未认领的名字，不会发出邀请。名字去除首尾空格后须有 1 至 20 个 Unicode 码点，不能重复，拒绝换行、制表、控制符、零宽格式符和变体选择符 | `title`、`start_date`、`end_date`、`timezone`、`local_currency`、`settle_currency`、`member_names?` |
 
 ## 成组与历史
 
