@@ -83,16 +83,17 @@ export function pageLimit(raw: string | null): number | null {
 /**
  * One page of a list, the way the server pages (openapi Cursor): the cursor
  * is opaque (here, the last id of the previous page); an unknown cursor or a
- * bad limit is null, which the handler answers with 400.
+ * bad limit names the field, which the handler answers with 400.
  */
 export function pageOf<T extends { id: string }>(
   all: T[],
   q: URLSearchParams,
-): { items: T[]; next_cursor: string | null } | null {
+): { items: T[]; next_cursor: string | null } | { bad: 'limit' | 'cursor' } {
   const limit = pageLimit(q.get('limit'))
   const cursor = q.get('cursor')
   const start = cursor === null ? 0 : all.findIndex((x) => x.id === cursor) + 1
-  if (limit === null || (cursor !== null && start === 0)) return null
+  if (limit === null) return { bad: 'limit' }
+  if (cursor !== null && start === 0) return { bad: 'cursor' }
   const items = all.slice(start, start + limit)
   const more = start + limit < all.length
   return { items, next_cursor: more ? (items.at(-1)?.id ?? null) : null }

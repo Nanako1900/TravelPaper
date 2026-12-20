@@ -218,7 +218,8 @@ describe('待整理', () => {
         asked.push(q.get('limit'))
         q.set('limit', '1')
         const book = db.books[0]
-        return HttpResponse.json(book && pageOf(inboxOf(book), q))
+        const page = book ? pageOf(inboxOf(book), q) : null
+        return HttpResponse.json(page && 'items' in page ? page : null)
       }),
     )
     const { user } = await openInbox()

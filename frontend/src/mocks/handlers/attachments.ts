@@ -147,7 +147,7 @@ const readHandlers = [
     const r = readable(params.bookId)
     if ('error' in r) return r.error
     const page = pageOf(inboxOf(r.book), new URL(request.url).searchParams)
-    return page ? HttpResponse.json(page) : apiError('invalid_request', { fields: ['cursor', 'limit'] })
+    return 'bad' in page ? apiError('invalid_request', { fields: [page.bad] }) : HttpResponse.json(page)
   }),
 
   http.get(api('/books/:bookId/attachments/:id'), async ({ params }) => {

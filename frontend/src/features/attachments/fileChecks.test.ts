@@ -16,6 +16,7 @@ describe('checkFile', () => {
   it('says plainly why a file cannot go up', () => {
     expect(checkFile(file('c.docx', 'application/msword'))).toBe('c.docx 不是图片或 PDF，传不了。')
     expect(checkFile(file('d.svg', 'image/svg+xml'))).toBe('d.svg 不是图片或 PDF，传不了。')
+    expect(checkFile(file('h.heic', 'image/heic'))).toBe('h.heic 不是图片或 PDF，传不了。')
     expect(checkFile(file('e.png', 'image/png', MAX_FILE_BYTES + 1))).toBe('e.png 超过 20 MB，传不了。')
     expect(checkFile(file('f.png', 'image/png', 0))).toBe('f.png 是空文件。')
   })
