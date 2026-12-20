@@ -1,0 +1,154 @@
+// Package itinerary manages versioned items and their position in a day's timeline.
+package itinerary
+
+import (
+	"errors"
+	"io/fs"
+	"net/url"
+
+	"github.com/Nanako1900/TravelPaper/backend/internal/changes"
+	"github.com/Nanako1900/TravelPaper/backend/internal/core"
+	"github.com/Nanako1900/TravelPaper/backend/internal/diagnostic"
+	"github.com/Nanako1900/TravelPaper/backend/internal/fields"
+	"github.com/Nanako1900/TravelPaper/backend/internal/schedule"
+)
+
+// Register binds item commands, conflict projections and history checks.
+func Register(e *changes.Engine) {
+	e.Register("createItem", changes.Policy{}, create)
+	e.Register("patchItem", changes.Policy{}, edit)
+	e.Register("moveItem", changes.Policy{}, edit)
+	e.Register("deleteItem", changes.Policy{}, edit)
+	e.Project("item", project)
+	e.Guard("item", guard)
+	e.TrackLink("booking", "item_id", "item", "booking_id")
+}
+
+// Get returns the same representation used for day views and conflicts.
+func Get(v *changes.View, id string) (core.Data, error) {
+	r, ok := v.Get("item", id)
+	if !ok {
+		return nil, &core.Error{Code: core.NotFound}
+	}
+	return render(v, r)
+}
+
+func render(v *changes.View, r core.Record) (core.Data, error) {
+	if !fields.String(r.Data["sort"], maxKeyLength) {
+		return nil, diagnostic.At("itinerary", "read item position", fs.ErrInvalid)
+	}
+	d := v.Render(r)
+	if d == nil {
+		return nil, diagnostic.At("itinerary", "read item", fs.ErrInvalid)
+	}
+	return d, nil
+}
+
+func project(v *changes.View, r core.Record) core.Data {
+	if !fields.String(r.Data["sort"], maxKeyLength) || validate(v, r.Data, false) != nil {
+		return nil
+	}
+	public := core.Data{"date": r.Data["date"], "sort": r.Data["sort"]}
+	for _, key := range properties {
+		public[key] = r.Data[key]
+	}
+	completeDetails(public)
+	r.Data = public
+	d := r.Public()
+	booking, linked := schedule.Linked(v, r.ID)
+	d["needs_booking"], d["booking_id"] = linked, nil
+	if linked {
+		d["booking_id"] = booking.ID
+	}
+	d["attachment_ids"] = []any{}
+	// Keep an automatic search out of storage so renaming the place always
+	// updates the query. A manual URL survives a rename until explicitly cleared.
+	if place := core.Object(d["place"]); place != nil && place["maps_url"] == nil {
+		place["maps_url"] = "https://www.google.com/maps/search/?api=1&query=" + url.QueryEscape(place.String("name"))
+	}
+	return d
+}
+
+func create(ed *changes.Editor, c changes.Command) (changes.Result, error) {
+	if c.Target != "" {
+		return changes.Result{}, core.Invalid("item_id")
+	}
+	if c.Version != nil {
+		return changes.Result{}, core.Invalid("If-Match")
+	}
+	data, err := document(ed.View, nil, c.Input)
+	if err != nil {
+		return changes.Result{}, err
+	}
+	next := core.Record{Key: core.Key{Kind: "item", ID: core.NewID()}, BookID: ed.BookID, Data: data}
+	if err = position(ed, &next, ""); err != nil {
+		return changes.Result{}, err
+	}
+	item, err := ed.Create("item", next.ID, next.Data, "")
+	if err != nil {
+		return changes.Result{}, diagnostic.At("itinerary", "create item", err)
+	}
+	return saved(ed, item, c.Input, 201)
+}
+
+func edit(ed *changes.Editor, c changes.Command) (changes.Result, error) {
+	item, err := ed.Check("item", c.Target, c.Version)
+	if err != nil {
+		if problem, ok := errors.AsType[*core.Error](err); ok && problem.Code == core.VersionConflict && core.Object(problem.Current) == nil {
+			return changes.Result{}, diagnostic.At("itinerary", "read item", fs.ErrInvalid)
+		}
+		return changes.Result{}, diagnostic.At("itinerary", "check version", err)
+	}
+	switch c.Name {
+	case "deleteItem":
+		return remove(ed, item, c)
+	case "moveItem":
+		return move(ed, item, c.Input)
+	}
+	data, err := document(ed.View, item.Data, c.Input)
+	if err != nil {
+		return changes.Result{}, err
+	}
+	next, err := ed.Update(item, c.Version, data)
+	if err != nil {
+		return changes.Result{}, diagnostic.At("itinerary", "update item", err)
+	}
+	return saved(ed, next, c.Input, 200)
+}
+
+func saved(ed *changes.Editor, item core.Record, input core.Data, status int) (changes.Result, error) {
+	if need, ok := input["needs_booking"].(bool); ok {
+		if err := schedule.SyncBooking(ed, item, need); err != nil {
+			return changes.Result{}, diagnostic.At("itinerary", "sync booking", err)
+		}
+	}
+	body, err := render(ed.View, item)
+	return changes.Result{Status: status, Body: body}, err
+}
+
+func remove(ed *changes.Editor, item core.Record, c changes.Command) (changes.Result, error) {
+	if len(c.Input) != 0 {
+		return changes.Result{}, core.Invalid("body")
+	}
+	item.DeletedAt = &ed.Now
+	if err := clearDisplaced(ed, item); err != nil {
+		return changes.Result{}, err
+	}
+	if err := schedule.SyncBooking(ed, item, false); err != nil {
+		return changes.Result{}, diagnostic.At("itinerary", "detach booking", err)
+	}
+	if err := ed.Delete(item, c.Version); err != nil {
+		return changes.Result{}, diagnostic.At("itinerary", "delete item", err)
+	}
+	return changes.Result{Status: 204}, nil
+}
+
+// Undo restores the previous timeline before it tries to restore these legs.
+func clearDisplaced(ed *changes.Editor, next core.Record) error {
+	for _, leg := range schedule.Displaced(ed.View, next) {
+		if err := ed.Delete(leg, &leg.Version); err != nil {
+			return diagnostic.At("itinerary", "remove displaced leg", err)
+		}
+	}
+	return nil
+}

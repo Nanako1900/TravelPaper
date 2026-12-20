@@ -36,6 +36,7 @@ func New(e *changes.Engine, sessions session.Reader, cfg config.Config) API {
 	members.Register(e)
 	books.Register(e)
 	i.Register(e)
+	registerItinerary(e)
 	return API{Engine: e, Resolve: sessions.Resolve, Login: identity.Flow{Store: sessions, Provider: provider}, Development: cfg.AuthMode == "dev", Invites: i}
 }
 
@@ -45,11 +46,8 @@ const bookPath = "/api/v1/books/{book_id}"
 func (a API) Register(r *server.Routes) {
 	a.identityRoutes(r)
 	r.Handle("PATCH", bookPath+"/members/{member_id}", a.write("patchMember", "member_id", matchRequired, requiredObject))
-	for _, op := range []struct{ suffix, name string }{
-		{"revert", "revertChangeSet"}, {"confirm", "confirmChangeSet"}, {"discard", "discardChangeSet"},
-	} {
-		r.Handle("POST", bookPath+"/changes/{change_set_id}/"+op.suffix, a.write(op.name, "change_set_id", noMatch, optionalObject))
-	}
+	a.historyRoutes(r)
+	a.itineraryRoutes(r)
 }
 
 func (a API) principal(req *http.Request) (session.Principal, error) {

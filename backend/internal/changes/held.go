@@ -51,6 +51,9 @@ func decide(ed *Editor, c Command) (Result, error) {
 	} else {
 		g.Status = "applied"
 		g.Pending = nil
+		if err := ed.refreshLinks(); err != nil {
+			return Result{}, err
+		}
 		// A summary may mention a skipped, private proposal. The resulting
 		// public group must not retain that text after dropping its proposal.
 		if len(skipped) != 0 {

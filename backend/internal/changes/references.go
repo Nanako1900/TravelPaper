@@ -26,7 +26,7 @@ func (v *View) MemberReferenced(id string) bool {
 		return false
 	}
 	for _, r := range v.image.Records {
-		if r.BookID == v.BookID && references("", r.Data, id) {
+		if r.BookID == v.BookID && !v.retracted[r.Key] && references("", r.Data, id) {
 			return true
 		}
 	}

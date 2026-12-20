@@ -1,4 +1,4 @@
-.PHONY: init-env tools run db-up migrate migrate-down vet lint vuln test test-integration openapi-lint
+.PHONY: init-env tools run db-up migrate migrate-down seed vet lint vuln test test-integration openapi-lint
 
 export PATH := $(CURDIR)/bin:$(PATH)
 
@@ -20,6 +20,9 @@ migrate:
 
 migrate-down:
 	go run ./cmd/travelpaper migrate down
+
+seed:
+	go run ./cmd/travelpaper seed
 
 vet:
 	go vet -tags=integration ./...

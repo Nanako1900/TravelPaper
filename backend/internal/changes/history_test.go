@@ -156,6 +156,12 @@ func TestUndoCreateAndDeleteUseFreshTrashAndExpiredIDsCannotRestore(t *testing.T
 	_, err = f.Engine.Execute(t.Context(), f.Request(), cmd)
 	_ = expect(t, err, core.NotFound, "")
 	cmd.Target = entry.ID
+	withContent := cmd
+	withContent.Input = core.Data{"entity_id": id}
+	_, err = f.Engine.Execute(t.Context(), f.Request(), withContent)
+	if invalid := expect(t, err, core.InvalidRequest, ""); !slices.Equal(invalid.Fields, []string{"body"}) {
+		t.Fatalf("unexpected recovery input fields %v", invalid.Fields)
+	}
 	// A stale index entry must not select the newer valid tombstone, even
 	// when both deletion IDs are present in the same snapshot.
 	f.Image.Trash[trash.ID] = trash

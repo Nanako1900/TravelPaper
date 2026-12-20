@@ -247,7 +247,7 @@ paths:
       tags: [登录与我]
       operationId: listAttention
       summary: 列出跨旅书的个人提醒
-      description: '只展示本人在当前参与旅书中的提醒。近期日期在前，无日期的排在最后，同日按目标标识排序。页大小无效或游标不属于可见列表时返回 400。'
+      description: '只展示本人在当前参与旅书中的提醒。近期日期在前，无日期的排在最后，同日按目标标识排序。页大小无效或游标不属于可见列表时返回 400。 预订提醒面向负责人或未分配时的全员。未归档书中，待订的 due_date 或已订的 free_cancel_until 位于当地今天到三天后（含）时列入。'
       security: [Session: []]
       parameters: [$ref: '#/components/parameters/Cursor', $ref: '#/components/parameters/Limit']
       responses:
@@ -1003,7 +1003,7 @@ paths:
       tags: [行程]
       operationId: getDay
       summary: 读取一天的时间线与路段
-      description: '只返回同一本书、同一当地日期的内容。日期不在行程范围内时返回 404。'
+      description: '只返回同一本书、同一当地日期的内容。日期不在行程范围内时返回 404。 当晚入住至退房前一晚纳入住处。重叠时取最近入住，同日取时间线靠前者。衔接过紧指前项结束加路段分钟超过下项开始，路上合计超过 180 分钟提示，最后一段回住处达到 23 点提示晚归。'
       security: [Session: [], Bearer: []]
       responses:
         '200':
@@ -1064,7 +1064,7 @@ paths:
       tags: [行程]
       operationId: createItem
       summary: 添加日程项
-      description: '新建时按起始时刻插入当天序列，无精确时刻的放在末尾。时间线最终由服务端 sort 决定。'
+      description: '新建时按起始时刻插入当天序列，无精确时刻的放在末尾。时间线最终由服务端 sort 决定。 每天至多 300 条，超过返回 422 day_item_limit。需要预订时同组创建待订项。插入、移动或删除造成不再相邻的路段同组移入回收站。 时刻相同时按加入顺序排在已有同刻项之后。'
       security: [{Session: [], Csrf: []}, Bearer: []]
       parameters:
         - {$ref: '#/components/parameters/CsrfForSession'}
@@ -1122,7 +1122,7 @@ paths:
       tags: [行程]
       operationId: patchItem
       summary: 修改日程项
-      description: '修改时刻不自动改变位置。日程项只能关联本书的同行人、预订和配图。切换类型前如有不兼容的交通或住宿详情，须由用户确认并在同一补丁里将原详情显式设为 null。否则返回 422 item_type_details_mismatch，保留原内容。'
+      description: '修改时刻不自动改变位置。日程项只能关联本书的同行人、预订和配图。切换类型前如有不兼容的交通或住宿详情，须由用户确认并在同一补丁里将原详情显式设为 null。否则返回 422 item_type_details_mismatch，保留原内容。 关闭 needs_booking 保留已有预订并解除关联。'
       security: [{Session: [], Csrf: []}, Bearer: []]
       parameters:
         - {$ref: '#/components/parameters/CsrfForSession'}
@@ -1167,7 +1167,7 @@ paths:
       tags: [行程]
       operationId: deleteItem
       summary: 删除日程项
-      description: '按当前日程项版本软删除，原标识保留在回收站。'
+      description: '按当前日程项版本软删除，原标识保留在回收站。 关联预订保留为独立记录。'
       security: [{Session: [], Csrf: []}, Bearer: []]
       parameters:
         - {$ref: '#/components/parameters/CsrfForSession'}
@@ -1192,7 +1192,7 @@ paths:
       tags: [行程]
       operationId: moveItem
       summary: 移动日程项
-      description: '带上移动前的 Item.version。前一项须属于同一本书的目标日期，且不能是自身。'
+      description: '带上移动前的 Item.version。前一项须属于同一本书的目标日期，且不能是自身。 住宿随入住日等距移动，退房日须在书内。'
       security: [{Session: [], Csrf: []}, Bearer: []]
       parameters:
         - {$ref: '#/components/parameters/CsrfForSession'}
@@ -1232,7 +1232,7 @@ paths:
       tags: [行程]
       operationId: upsertLeg
       summary: 按日期和两端日程项写入路段
-      description: '原子判断路段是否存在。更新时必须带 If-Match，新建时省略。若路段已被人创建，未带版本的请求不能覆盖它。更新时保留所有省略的可选字段，包括手填的 maps_url。显式传 null 才清除覆盖，恢复自动生成。'
+      description: '原子判断路段是否存在。更新时必须带 If-Match，新建时省略。若路段已被人创建，未带版本的请求不能覆盖它。更新时保留所有省略的可选字段，包括手填的 maps_url。显式传 null 才清除覆盖，恢复自动生成。 两端须按时间线顺序相邻，null 只可出现在第一条之前或最后一条之后。'
       security: [{Session: [], Csrf: []}, Bearer: []]
       parameters:
         - {$ref: '#/components/parameters/CsrfForSession'}
@@ -1374,7 +1374,7 @@ paths:
       tags: [预订]
       operationId: createBooking
       summary: 添加预订项
-      description: '可关联本书日程项，也可单独创建。默认待订且未认领。'
+      description: '可关联本书日程项，也可单独创建。默认待订且未认领。 同一日程限一条关联，重复返回 422 already_exists。有关联时日程的 needs_booking 为 true，解除关联或删除预订后为 false。'
       security: [{Session: [], Csrf: []}, Bearer: []]
       parameters:
         - {$ref: '#/components/parameters/CsrfForSession'}
@@ -1469,7 +1469,7 @@ paths:
       tags: [预订]
       operationId: claimBooking
       summary: 认领预订项
-      description: '将本人设为负责人。若他人已先修改这条预订，返回 409 和最新预订项。'
+      description: '将本人设为负责人。若他人已先修改这条预订，返回 409 和最新预订项。 版本正确但已有其他负责人时返回 422 booking_already_claimed。'
       security: [{Session: [], Csrf: []}, Bearer: []]
       parameters:
         - {$ref: '#/components/parameters/CsrfForSession'}
@@ -1589,7 +1589,7 @@ paths:
       tags: [动态与回收站]
       operationId: listChanges
       summary: 列出改动组
-      description: '默认返回全部可见状态，按创建时间和标识倒序。status=held 只列待确认组。ops 展示前 20 条，op_count 为总数。'
+      description: '默认返回全部可见状态，按创建时间和标识倒序。status=held 只列待确认组。ops 展示前 20 条，op_count 为总数。 无效状态或不存在、不可见的游标返回 404。'
       security: [Session: [], Bearer: []]
       parameters:
         - {$ref: '#/components/parameters/ChangeStatus'}
@@ -1781,7 +1781,7 @@ paths:
       tags: [动态与回收站]
       operationId: listTrash
       summary: 列出回收站内容
-      description: '列出最近 30 天内删除且本人有权查看的内容。按删除时间和标识倒序。'
+      description: '列出最近 30 天内删除且本人有权查看的内容。按删除时间和标识倒序。 不存在或不可见的游标返回 404。'
       security: [Session: [], Bearer: []]
       parameters: [$ref: '#/components/parameters/Cursor', $ref: '#/components/parameters/Limit']
       responses:
@@ -2396,7 +2396,7 @@ components:
       name: If-Match
       in: header
       required: false
-      description: '按日期和两端标识定位。已有路段必传，遗漏返回 400，版本不符返回 409。创建时省略，传入版本但路段已不存在时返回 404。'
+      description: '按日期和两端标识定位。已有路段必传，遗漏返回 400，版本不符返回 409。创建时省略，传入版本但路段已不存在时返回 404。同一对端点删除重建后，若旧路段用过这个版本，更新还需带 leg_id，避免覆盖重建的路段。'
       schema: {$ref: '#/components/schemas/QuotedVersion'}
       example: '"1"'
 
@@ -2740,7 +2740,7 @@ components:
       maxLength: 2048
       format: uri
       pattern: '^https?://[^/\s?#]+[^\s]*$'
-      description: '绝对 HTTP 或 HTTPS 地址，按不可信数据处理。'
+      description: '绝对 HTTP 或 HTTPS 地址，按不可信数据处理。 不接受内嵌账号密码。'
     Title: {type: string, minLength: 1, maxLength: 80, pattern: '\S'}
     Name: {type: string, minLength: 1, maxLength: 20, pattern: '\S'}
     ConfirmationNo: {type: string, minLength: 1, maxLength: 60, pattern: '\S'}
@@ -2979,7 +2979,7 @@ components:
         inbox: {type: integer, minimum: 0, maximum: 2147483647, readOnly: true}
         bookings_todo: {type: integer, minimum: 0, maximum: 2147483647, readOnly: true}
         bookings_total: {type: integer, minimum: 0, maximum: 2147483647, readOnly: true}
-      description: 'inbox 只统计当前账号自己的待整理图片。'
+      description: 'inbox 只统计当前账号自己的待整理图片。 bookings_total 不含 dropped。'
     BookOverview:
       type: object
       required: [book, members, days, counts]
@@ -3220,7 +3220,7 @@ components:
               items: {$ref: '#/components/schemas/Id'}
               uniqueItems: true
               description: '空数组表示全员，包括之后加入的同行人。'
-            needs_booking: {type: boolean}
+            needs_booking: {type: boolean, description: '由当前预订关联决定。单独新建、改挂、删除、恢复或撤回预订导致关联变化时，涉及的日程版本也递增。写预订后请刷新相关日程。'}
             highlight: {type: boolean}
             transport: {anyOf: [$ref: '#/components/schemas/Transport', type: 'null']}
             stay: {anyOf: [$ref: '#/components/schemas/Stay', type: 'null']}
@@ -3811,6 +3811,7 @@ components:
       required: [date, from_item_id, to_item_id, mode]
       additionalProperties: false
       properties:
+        leg_id: {$ref: '#/components/schemas/Id', description: '新建时省略。更新时可带原路段标识。标识不符，或省略时版本能指向本日同端点的多个历史路段，返回 409 version_conflict 和当前路段。核对后带当前标识和版本，或按标识 PATCH。'}
         date: {$ref: '#/components/schemas/DateString'}
         from_item_id: {anyOf: [$ref: '#/components/schemas/Id', type: 'null']}
         to_item_id: {anyOf: [$ref: '#/components/schemas/Id', type: 'null']}
@@ -4532,6 +4533,7 @@ components:
         - booking_already_claimed
         - change_set_not_appendable
         - date_outside_book
+        - day_item_limit
         - idempotency_key_reused
         - invalid_date_range
         - invalid_leg_endpoints

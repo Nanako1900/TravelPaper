@@ -6,6 +6,7 @@ import (
 
 	"github.com/Nanako1900/TravelPaper/backend/internal/changes"
 	"github.com/Nanako1900/TravelPaper/backend/internal/core"
+	"github.com/Nanako1900/TravelPaper/backend/internal/days"
 	"github.com/Nanako1900/TravelPaper/backend/internal/diagnostic"
 	"github.com/Nanako1900/TravelPaper/backend/internal/members"
 )
@@ -82,21 +83,25 @@ func Overview(v *changes.View) (core.Data, error) {
 	for _, row := range rows {
 		people = append(people, v.Render(row))
 	}
-	return core.Data{
-		"book": render(v, book, dates), "members": people, "days": dates.days(),
-		"counts": core.Data{"inbox": 0, "bookings_todo": 0, "bookings_total": 0},
-	}, nil
-}
-
-// Untouched days are derived from the book; reading them creates no records.
-func (c calendar) days() []core.Data {
-	days := []core.Data{}
-	for day := c.first; !day.After(c.last); day = day.AddDate(0, 0, 1) {
-		days = append(days, core.Data{
-			"date": day.Format(time.DateOnly), "version": 0, "updated_by_member_id": nil,
-			"city": nil, "title": nil, "photo_id": nil, "stay_item_id": nil,
-			"stay_title": nil, "drift": 0, "item_count": 0,
-		})
+	summaries, err := days.List(v)
+	if err != nil {
+		return nil, err
 	}
-	return days
+	todo, total := 0, 0
+	for _, r := range v.List("booking") {
+		switch r.Data.String("status") {
+		case "todo":
+			todo++
+			total++
+		case "booked":
+			total++
+		case "dropped":
+		default:
+			return nil, diagnostic.At("books", "count bookings", fs.ErrInvalid)
+		}
+	}
+	return core.Data{
+		"book": render(v, book, dates), "members": people, "days": summaries,
+		"counts": core.Data{"inbox": 0, "bookings_todo": todo, "bookings_total": total},
+	}, nil
 }

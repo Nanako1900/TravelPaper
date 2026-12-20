@@ -2,11 +2,14 @@ package web
 
 import (
 	"cmp"
+	"io/fs"
 	"net/http"
 	"slices"
+	"time"
 
 	"github.com/Nanako1900/TravelPaper/backend/internal/changes"
 	"github.com/Nanako1900/TravelPaper/backend/internal/core"
+	"github.com/Nanako1900/TravelPaper/backend/internal/diagnostic"
 	"github.com/Nanako1900/TravelPaper/backend/internal/members"
 	"github.com/Nanako1900/TravelPaper/backend/internal/server"
 )
@@ -25,7 +28,11 @@ func (a API) attention(r *http.Request) (server.Result, error) {
 		if b.DeletedAt != nil {
 			return nil
 		}
-		rows = append(rows, attentionFor(v)...)
+		alerts, alertErr := attentionFor(v)
+		if alertErr != nil {
+			return alertErr
+		}
+		rows = append(rows, alerts...)
 		return nil
 	})
 	if err != nil {
@@ -47,7 +54,7 @@ func alert(v *changes.View, kind, target, id string, subject, date, actor any) c
 	return core.Data{"kind": kind, "target": core.Data{"book_id": v.BookID, "type": target, "id": id}, "subject": subject, "date": date, "actor_member_id": actor}
 }
 
-func attentionFor(v *changes.View) []core.Data {
+func attentionFor(v *changes.View) ([]core.Data, error) {
 	var rows []core.Data
 	me := v.Actor.MemberID
 	for _, id := range v.MyHeld() {
@@ -62,5 +69,33 @@ func attentionFor(v *changes.View) []core.Data {
 			rows = append(rows, alert(v, "approval_needed", "member", m.ID, m.Data["name"], nil, person))
 		}
 	}
-	return rows
+	bookings := v.List("booking")
+	if b.Data.Bool("archived") || len(bookings) == 0 {
+		return rows, nil
+	}
+	zone := b.Data.String("timezone")
+	loc, err := time.LoadLocation(zone)
+	if zone == "" || err != nil {
+		return nil, diagnostic.At("web", "read reminder timezone", fs.ErrInvalid)
+	}
+	today := v.Now.In(loc)
+	first, last := today.Format(time.DateOnly), today.AddDate(0, 0, 3).Format(time.DateOnly)
+	for _, booking := range bookings {
+		d := booking.Data
+		if assignee := d.String("assignee_member_id"); assignee != "" && assignee != me {
+			continue
+		}
+		kind, date := "booking_due", d.String("due_date")
+		switch d.String("status") {
+		case "booked":
+			kind, date = "free_cancel_due", d.String("free_cancel_until")
+		case "todo":
+		default:
+			continue
+		}
+		if date >= first && date <= last {
+			rows = append(rows, alert(v, kind, "booking", booking.ID, d["title"], date, nil))
+		}
+	}
+	return rows, nil
 }

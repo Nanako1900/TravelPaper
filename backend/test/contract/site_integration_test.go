@@ -133,8 +133,12 @@ func (s *site) request(t *testing.T, c browser, op, ids, body string, headers ..
 	if c.csrf != "" && method != "GET" {
 		r.Header.Set("X-TP-CSRF", c.csrf)
 	}
-	for i := 0; i < len(headers); i += 2 {
-		r.Header.Add(headers[i], headers[i+1])
+	for len(headers) >= 2 {
+		r.Header.Add(headers[0], headers[1])
+		headers = headers[2:]
+	}
+	if len(headers) != 0 {
+		t.Fatal("missing test header value")
 	}
 	return r
 }

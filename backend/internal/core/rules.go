@@ -9,6 +9,7 @@ var rules = []string{
 	"booking_already_claimed",
 	"change_set_not_appendable",
 	"date_outside_book",
+	"day_item_limit",
 	"idempotency_key_reused",
 	"invalid_date_range",
 	"invalid_leg_endpoints",

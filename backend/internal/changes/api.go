@@ -52,13 +52,17 @@ type View struct {
 	Now    time.Time
 	image  *state.Image
 	engine *Engine
+	// Only tombstones produced by this very revert may be ignored when
+	// undoing an earlier creation in the same set.
+	retracted map[core.Key]bool
 }
 
 // Editor can submit versioned intents but cannot execute SQL or commit.
 type Editor struct {
 	*View
-	group *state.Group
-	delta *state.Delta
+	group         *state.Group
+	delta         *state.Delta
+	linkedThrough int
 }
 
 // Handler is installed by a domain module at startup.
@@ -83,6 +87,7 @@ type Engine struct {
 	commands    map[string]binding
 	projections map[string]Projection
 	guards      map[string]Guard
+	links       []link
 }
 
 // NewWithRepository accepts only repositories inside this package tree.

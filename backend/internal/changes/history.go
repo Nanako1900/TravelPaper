@@ -29,6 +29,24 @@ func (v *View) Changes(cursor string, limit int, status string) (core.Data, erro
 // Change returns a complete group, after per-operation visibility checks.
 func (v *View) Change(id string) (core.Data, error) { j := v.journal(); return j.Detail(id) }
 
+// AmbiguousVersion reports whether a different live entity previously
+// occupied the same natural key with this exact version. History outlives
+// the trash deadline. Used by PUT handlers registered with Policy.History.
+func (v *View) AmbiguousVersion(row core.Record, fields ...string) bool {
+	for _, g := range v.image.Groups {
+		for _, op := range g.Ops {
+			r := op.After
+			if r.Kind != row.Kind || r.ID == row.ID || r.Version != row.Version || r.DeletedAt != nil || !v.visible(r) {
+				continue
+			}
+			if !slices.ContainsFunc(fields, func(k string) bool { return r.Data.String(k) != row.Data.String(k) }) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 // Trash returns the visible unexpired deletion records.
 func (v *View) Trash(cursor string, limit int) (core.Data, error) {
 	j := v.journal()
@@ -58,6 +76,9 @@ func (ed *Editor) removeTrash(id string) {
 }
 
 func recoverTrash(ed *Editor, cmd Command) (Result, error) {
+	if len(cmd.Input) != 0 {
+		return Result{}, core.Invalid("body")
+	}
 	t, ok := ed.image.Trash[cmd.Target]
 	if !ok {
 		for _, r := range ed.image.Records {
