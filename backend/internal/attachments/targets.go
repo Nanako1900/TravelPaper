@@ -68,14 +68,17 @@ func photoTarget(v *changes.View, kind, id, origin string) error {
 		}
 		return nil
 	}
-	if !core.ValidID(id) || kind != "book" && kind != "item" {
+	if !core.ValidID(id) || kind != "book" && kind != "item" && kind != "candidate" {
 		return core.Invalid("target")
 	}
 	row, ok := v.Get(kind, id)
+	if kind == "candidate" {
+		row, ok = v.CandidateParent(id)
+	}
 	if !ok || row.PrivateTo != "" {
 		return missing()
 	}
-	if kind == "item" && restricted(row.Data.String("type"), origin) {
+	if row.Kind == "item" && restricted(row.Data.String("type"), origin) {
 		return core.Rule("photo_origin_restricted")
 	}
 	return nil
@@ -99,7 +102,7 @@ func CheckPrimary(v *changes.View, kind, id, selected, itemType string) error {
 			return missing()
 		}
 	}
-	if kind == "item" && restricted(itemType, "ai_generated") {
+	if (kind == "item" || kind == "candidate") && restricted(itemType, "ai_generated") {
 		for _, r := range v.Attached(core.Key{Kind: kind, ID: id}) {
 			if core.Object(r.Data["photo"]).String("origin") == "ai_generated" {
 				return core.Rule("photo_origin_restricted")

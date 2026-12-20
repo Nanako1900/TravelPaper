@@ -118,6 +118,9 @@ func Linked(v *changes.View, id string) (core.Record, bool) {
 // SyncBooking translates an explicit needs_booking edit into a second
 // operation in the same group. Detaching must never erase booking details.
 func SyncBooking(ed *changes.Editor, item core.Record, need bool) error {
+	if need && core.Undecided(item.Data) {
+		return core.Rule("item_undecided")
+	}
 	b, ok := Linked(ed.View, item.ID)
 	if ok == need {
 		return nil

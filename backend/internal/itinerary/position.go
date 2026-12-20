@@ -32,6 +32,9 @@ func move(ed *changes.Editor, item core.Record, input core.Data) (changes.Result
 			return changes.Result{}, err
 		}
 	}
+	if err := moveOptions(ed.View, item.Data, date); err != nil {
+		return changes.Result{}, err
+	}
 	item.Data["date"] = date
 	if err := position(ed, &item, &after); err != nil {
 		return changes.Result{}, err

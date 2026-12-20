@@ -84,6 +84,9 @@ func references(v *changes.View, id string, d core.Data) error {
 		if !ok || item.PrivateTo != "" {
 			return &core.Error{Code: core.NotFound}
 		}
+		if core.Undecided(item.Data) {
+			return core.Rule("item_undecided")
+		}
 		if linked, found := schedule.Linked(v, itemID); found && linked.ID != id {
 			return core.Rule("already_exists")
 		}

@@ -18,6 +18,14 @@ func guard(v *changes.View, current *core.Record, next core.Record) error {
 		current != nil && (current.BookID != v.BookID || current.PrivateTo != "" || current.Key != next.Key) {
 		return &core.Error{Code: core.Forbidden}
 	}
+	if err := protectOptions(v, current, next); err != nil {
+		// Reject partial replays whose selected option no longer matches
+		// the projected item, just like any other inconsistent item image.
+		if p, ok := errors.AsType[*core.Error](err); ok && p.Code == core.InvalidRequest {
+			return &core.Error{Code: core.Forbidden}
+		}
+		return err
+	}
 	if next.DeletedAt != nil {
 		_, linked := schedule.Linked(v, next.ID)
 		if linked || current == nil || current.DeletedAt != nil || !reflect.DeepEqual(current.Data, next.Data) {
@@ -45,7 +53,7 @@ func replayDocument(v *changes.View, current *core.Record, next core.Record) err
 		}
 		delete(d, "_restored_from") // Guard receives a detached record.
 	}
-	keys := append(slices.Clone(properties), "date", "sort")
+	keys := optionKeysForHistory(d, append(slices.Clone(properties), "date", "sort"))
 	if requested, ok := d["booking_requested"]; ok {
 		if requested != true {
 			return &core.Error{Code: core.Forbidden}

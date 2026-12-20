@@ -173,6 +173,12 @@ func (v *View) Attached(key core.Key) []core.Record {
 // first. A selected cover is a forward reference and is restored last.
 func (ed *Editor) deleteFiles(row core.Record) (core.Record, error) {
 	files := ed.Attached(row.Key)
+	if row.Kind == "item" {
+		candidates, _ := row.Data["candidates"].([]any)
+		for _, raw := range candidates {
+			files = append(files, ed.Attached(core.Key{Kind: "candidate", ID: core.Object(raw).String("id")})...)
+		}
+	}
 	if len(files) > 0 && row.Kind == "item" && row.Data["cover_photo_id"] != nil {
 		data := maps.Clone(row.Data)
 		data["cover_photo_id"] = nil
@@ -188,4 +194,31 @@ func (ed *Editor) deleteFiles(row core.Record) (core.Record, error) {
 		}
 	}
 	return row, nil
+}
+
+// CandidateParent resolves a nested photo target only within this book.
+// A duplicate identifier would make its ownership ambiguous, so fail closed.
+func (v *View) CandidateParent(id string) (core.Record, bool) {
+	var found core.Record
+	if !core.ValidID(id) {
+		return found, false
+	}
+	for _, r := range v.image.Records {
+		if r.Kind != "item" || r.DeletedAt != nil || r.PrivateTo != "" || !v.visible(r) {
+			continue
+		}
+		rows, _ := r.Data["candidates"].([]any)
+		for _, raw := range rows {
+			if core.Object(raw).String("id") == id {
+				if found.ID != "" {
+					return core.Record{}, false
+				}
+				found = r
+			}
+		}
+	}
+	if found.ID == "" {
+		return core.Record{}, false
+	}
+	return core.Clone(found), true
 }

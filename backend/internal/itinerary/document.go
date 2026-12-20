@@ -16,13 +16,16 @@ var properties = []string{
 	"participant_ids", "highlight", "transport", "stay", "cover_photo_id",
 }
 
-func document(v *changes.View, old, input core.Data) (core.Data, error) {
+func document(v *changes.View, old, input core.Data, ids ...string) (core.Data, error) {
 	creating := old == nil
 	if len(input) == 0 {
 		return nil, core.Invalid("body")
 	}
 	for key := range input {
-		if key != "needs_booking" && (!creating || key != "date") && !slices.Contains(properties, key) {
+		if key == "needs_booking" || key == "candidates" || key == "decide_by" || creating && key == "date" {
+			continue
+		}
+		if !slices.Contains(properties, key) {
 			return nil, core.Invalid("body")
 		}
 	}
@@ -63,6 +66,9 @@ func document(v *changes.View, old, input core.Data) (core.Data, error) {
 		return nil, err
 	}
 	completeDetails(d)
+	if err := prepareOptions(v, d, old, input, ids); err != nil {
+		return nil, err
+	}
 	return d, nil
 }
 
@@ -90,27 +96,13 @@ func validate(v *changes.View, d core.Data, assigned bool) error {
 	default:
 		return core.Invalid("type")
 	}
-	if d["note"] != nil && !fields.String(d["note"], 2000) {
-		return core.Invalid("note")
-	}
-	for _, key := range []string{"highlight", "estimate_per_person"} {
-		if _, ok := d[key].(bool); !ok {
-			return core.Invalid(key)
-		}
+	if _, ok := d["highlight"].(bool); !ok {
+		return core.Invalid("highlight")
 	}
 	if err := checkTime(core.Object(d["time"])); err != nil {
 		return err
 	}
-	if !validLinks(d["links"]) {
-		return core.Invalid("links")
-	}
-	if d["estimate"] != nil && !validEstimate(core.Object(d["estimate"])) {
-		return core.Invalid("estimate")
-	}
-	if d["place"] != nil && !validPlace(core.Object(d["place"])) {
-		return core.Invalid("place")
-	}
-	if err := details(v, d); err != nil {
+	if err := validateContent(v, d, d); err != nil {
 		return err
 	}
 	return references(v, d, assigned)

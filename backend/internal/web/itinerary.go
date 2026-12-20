@@ -36,6 +36,13 @@ func (a API) itineraryRoutes(r *server.Routes) {
 	r.Handle("PATCH", item, a.write("patchItem", "item_id", matchRequired, requiredObject))
 	r.Handle("DELETE", item, a.write("deleteItem", "item_id", matchRequired, optionalObject))
 	r.Handle("POST", item+"/move", a.write("moveItem", "item_id", matchRequired, requiredObject))
+	const options = item + "/candidates"
+	r.Handle("POST", options, a.write("addCandidate", "item_id", matchRequired, requiredObject))
+	r.Handle("PATCH", options+"/{candidate_id}", a.write("patchCandidate", "item_id", matchRequired, requiredObject))
+	r.Handle("DELETE", options+"/{candidate_id}", a.write("removeCandidate", "item_id", matchRequired, optionalObject))
+	r.Handle("PUT", options+"/order", a.write("orderCandidates", "item_id", matchRequired, requiredObject))
+	r.Handle("PUT", item+"/choice", a.write("chooseCandidate", "item_id", matchRequired, requiredObject))
+	r.Handle("DELETE", item+"/choice", a.write("cancelChoice", "item_id", matchRequired, optionalObject))
 	const leg = bookPath + "/legs/{leg_id}"
 	r.Handle("PUT", bookPath+"/legs", a.write("upsertLeg", "", matchOptional, requiredObject))
 	r.Handle("PATCH", leg, a.write("patchLeg", "leg_id", matchRequired, requiredObject))

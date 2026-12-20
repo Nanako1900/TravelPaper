@@ -38,7 +38,7 @@ func scopes(body core.Data) (map[string]bool, error) {
 
 func scope(kind string) string {
 	switch kind {
-	case "book", "day", "item", "leg":
+	case "book", "day", "item", "candidate", "leg":
 		return "itinerary"
 	default:
 		return category[kind]

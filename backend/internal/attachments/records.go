@@ -158,6 +158,9 @@ func selected(v *changes.View, r core.Record) (core.Record, string, bool) {
 		return core.Record{}, "", false
 	}
 	parent, ok := v.Get(target.String("type"), target.String("id"))
+	if target.String("type") == "candidate" {
+		parent, ok = v.CandidateParent(target.String("id"))
+	}
 	field := "cover_photo_id"
 	if parent.Kind == "day" {
 		field = "photo_id"

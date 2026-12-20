@@ -22,6 +22,9 @@ func Register(e *changes.Engine) {
 	e.Register("moveItem", changes.Policy{}, edit)
 	e.Register("reorderDay", changes.Policy{NoAppend: true}, reorderDay)
 	e.Register("deleteItem", changes.Policy{}, edit)
+	for _, name := range []string{"addCandidate", "patchCandidate", "removeCandidate", "orderCandidates", "chooseCandidate", "cancelChoice"} {
+		e.Register(name, changes.Policy{}, editCandidate)
+	}
 	e.Project("item", project)
 	e.Guard("item", guard)
 	e.PositionNewItem(approvedPosition)
@@ -56,6 +59,11 @@ func project(v *changes.View, r core.Record) core.Data {
 	for _, key := range properties {
 		public[key] = r.Data[key]
 	}
+	if r.Data["candidates"] != nil {
+		for _, key := range []string{"candidates", "chosen_candidate_id", "decide_by"} {
+			public[key] = r.Data[key]
+		}
+	}
 	completeDetails(public)
 	r.Data = public
 	d := r.Public()
@@ -65,12 +73,20 @@ func project(v *changes.View, r core.Record) core.Data {
 		d["booking_id"] = booking.ID
 	}
 	attachments.Include(v, "item", r.ID, d)
+	if d["chosen_candidate_id"] != nil {
+		d["cover_photo_id"] = public["cover_photo_id"]
+	}
+	projectOptions(v, d)
+	mapLink(d)
+	return d
+}
+
+func mapLink(d core.Data) {
 	// Keep an automatic search out of storage so renaming the place always
 	// updates the query. A manual URL survives a rename until explicitly cleared.
 	if place := core.Object(d["place"]); place != nil && place["maps_url"] == nil {
 		place["maps_url"] = "https://www.google.com/maps/search/?api=1&query=" + url.QueryEscape(place.String("name"))
 	}
-	return d
 }
 
 func create(ed *changes.Editor, c changes.Command) (changes.Result, error) {
@@ -82,7 +98,7 @@ func create(ed *changes.Editor, c changes.Command) (changes.Result, error) {
 	}
 	input := maps.Clone(c.Input)
 	delete(input, "after")
-	data, err := document(ed.View, nil, input)
+	data, err := document(ed.View, nil, input, c.NewCandidateIDs...)
 	if err != nil {
 		return changes.Result{}, err
 	}
@@ -118,9 +134,14 @@ func edit(ed *changes.Editor, c changes.Command) (changes.Result, error) {
 	case "moveItem":
 		return move(ed, item, c.Input)
 	}
-	data, err := document(ed.View, item.Data, c.Input)
+	data, err := document(ed.View, item.Data, c.Input, c.NewCandidateIDs...)
 	if err != nil {
 		return changes.Result{}, err
+	}
+	if core.Undecided(data) {
+		if _, linked := schedule.Linked(ed.View, item.ID); linked {
+			return changes.Result{}, core.Rule("item_undecided")
+		}
 	}
 	if err = checkPhotos(ed.View, item.ID, data); err != nil {
 		return changes.Result{}, err
@@ -133,7 +154,18 @@ func edit(ed *changes.Editor, c changes.Command) (changes.Result, error) {
 }
 
 func checkPhotos(v *changes.View, id string, d core.Data) error {
-	return attachments.CheckPrimary(v, "item", id, d.String("cover_photo_id"), d.String("type"))
+	cover, chosen := d.String("cover_photo_id"), d.String("chosen_candidate_id")
+	for _, raw := range candidateList(d) {
+		option := core.Object(raw).String("id")
+		selected := ""
+		if chosen == option {
+			selected, cover = cover, ""
+		}
+		if err := attachments.CheckPrimary(v, "candidate", option, selected, d.String("type")); err != nil {
+			return err
+		}
+	}
+	return attachments.CheckPrimary(v, "item", id, cover, d.String("type"))
 }
 
 func saved(ed *changes.Editor, item core.Record, input core.Data, status int) (changes.Result, error) {

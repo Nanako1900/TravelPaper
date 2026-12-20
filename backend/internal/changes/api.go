@@ -17,7 +17,10 @@ type Command struct {
 	Input   core.Data `json:"input"`
 	// NewItemID is reserved by the batch adapter so later operations can
 	// address a new item. Never accept a client-selected ID on creation.
-	NewItemID string `json:"-"`
+	NewItemID       string   `json:"-"`
+	NewCandidateIDs []string `json:"-"`
+	// CandidateID comes from a path parameter or the typed MCP adapter.
+	CandidateID string `json:"candidate_id,omitempty"`
 	// ObjectKey identifies a one-use upload. Only the stable content
 	// digest in Input participates in idempotency, never the random key.
 	ObjectKey string `json:"-"`
