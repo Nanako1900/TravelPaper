@@ -96,13 +96,14 @@ type binding struct {
 
 // Engine is shared across transports. Registrations finish before serving.
 type Engine struct {
-	db          state.Repository
-	now         func() time.Time
-	commands    map[string]binding
-	projections map[string]Projection
-	guards      map[string]Guard
-	links       []link
-	settled     func(*View) (bool, error)
+	db           state.Repository
+	now          func() time.Time
+	commands     map[string]binding
+	projections  map[string]Projection
+	guards       map[string]Guard
+	itemPosition func(*View, core.Record) string
+	links        []link
+	settled      func(*View) (bool, error)
 }
 
 // NewWithRepository accepts only repositories inside this package tree.
@@ -131,6 +132,15 @@ func (e *Engine) Guard(kind string, fn Guard) {
 		panic("invalid guard registration")
 	}
 	e.guards[kind] = fn
+}
+
+// PositionNewItem supplies the initial sort key when approving a creation
+// against the live timeline. An empty gap cannot be filled without edits.
+func (e *Engine) PositionNewItem(fn func(*View, core.Record) string) {
+	if fn == nil || e.itemPosition != nil {
+		panic("invalid item position registration")
+	}
+	e.itemPosition = fn
 }
 
 // Register associates one trusted policy with an operation.

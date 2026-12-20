@@ -158,9 +158,19 @@ func (ed *Editor) applyLinkedCommand(ops []state.Operation, blocked map[core.Key
 	view.image = &image
 	trial.View, trial.group, trial.delta = &view, &group, &delta
 	var order orderReplay
+	removedLeg := false
 	for i, op := range ops {
 		if applied, err := trial.applyProposed(op, order.view(&trial, ops, i, nil, blocked)); err != nil || !applied {
 			return false, err
+		}
+		// A different insertion gap can make the proposed route deletion
+		// unnecessary. Reject the linked edits together in that case.
+		if op.After.Kind == "leg" && op.Action == "delete" {
+			removedLeg = true
+		}
+		if removedLeg && op.After.Kind == "item" && op.Before == nil &&
+			image.Records[op.After.Key].Data.String("sort") != op.After.Data.String("sort") {
+			return false, nil
 		}
 	}
 	if err := trial.refreshLinks(); err != nil {
@@ -211,6 +221,13 @@ func (ed *Editor) applyProposed(op state.Operation, check *View) (bool, error) {
 		}
 		next.Version = 0
 		next.CreatedAt = ed.Now
+		if next.Kind == "item" && !fromSnapshot && original == nil && ed.engine.itemPosition != nil {
+			// Separate held calls may have planned the same gap. Only a
+			// fresh creation should be placed again. The ordinary guard
+			// still rejects any newly displaced leg or exhausted gap.
+			next.Data = maps.Clone(next.Data)
+			next.Data["sort"] = ed.engine.itemPosition(ed.View, next)
+		}
 	} else {
 		if !exists || op.Before.Key != current.Key || op.Before.Version != current.Version || !ed.visible(current) || (current.DeletedAt != nil) != (op.Before.DeletedAt != nil) {
 			return false, nil
@@ -218,6 +235,12 @@ func (ed *Editor) applyProposed(op state.Operation, check *View) (bool, error) {
 		before = &current
 		next.Version = current.Version
 		next.CreatedAt = current.CreatedAt
+		if next.Kind == "item" && op.Action == "update" && current.Data.String("sort") != next.Data.String("sort") &&
+			op.Before.Data.String("sort") == next.Data.String("sort") {
+			// A later booking projection must not restore the provisional key.
+			next.Data = maps.Clone(next.Data)
+			next.Data["sort"] = current.Data["sort"]
+		}
 	}
 	next.DeletedAt = nil
 	if op.Action == "delete" {

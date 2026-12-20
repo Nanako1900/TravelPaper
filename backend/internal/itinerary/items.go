@@ -23,6 +23,10 @@ func Register(e *changes.Engine) {
 	e.Register("deleteItem", changes.Policy{}, edit)
 	e.Project("item", project)
 	e.Guard("item", guard)
+	e.PositionNewItem(func(v *changes.View, next core.Record) string {
+		rows := schedule.Items(v, next.Data.String("date"))
+		return gap(rows, insertionIndex(rows, next, ""))
+	})
 	e.TrackLink("booking", "item_id", "item", "booking_id")
 }
 
