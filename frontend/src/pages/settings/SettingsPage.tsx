@@ -23,7 +23,7 @@ export function SettingsPage() {
       <div className="flex flex-col gap-4">
         <PageHeader title={t.title} backTo={routes.today(bookId)} />
         <div className="px-page">
-          <ErrorState error={overview.error} onRetry={() => void overview.refetch()} />
+          <ErrorState error={overview.error} onRetry={() => overview.refetch()} />
         </div>
       </div>
     )

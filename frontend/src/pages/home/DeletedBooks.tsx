@@ -37,7 +37,7 @@ function DeletedRow({ book }: { book: BookListEntry }) {
       </div>
       <Button
         aria-label={t.restoreFor(book.title)}
-        disabled={restore.isPending}
+        busy={restore.isPending}
         onClick={() =>
           restore.mutate(
             { kind: 'restore-book', bookId: book.id },

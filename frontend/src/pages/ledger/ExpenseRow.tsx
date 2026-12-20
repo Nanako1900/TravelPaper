@@ -23,7 +23,8 @@ function paidBy(e: Expense, book: Book, members: Member[]): string {
 }
 
 export function ExpenseRow({ expense: e, book, members, member, onOpen }: Props) {
-  const title = e.description ?? t.noDescription
+  // No description: the category says what it was (吃, 交通…), still shown quieter than a written one.
+  const title = e.description ?? copy.ledger.categories[e.category] ?? t.noDescription
   const share = member ? shareOf(e, member, members) : null
   const converted = e.amount.currency !== book.settle_currency || e.charged
   return (

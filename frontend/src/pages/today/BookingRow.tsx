@@ -1,3 +1,4 @@
+import type { BookingWriteKind } from '@/api/bookings'
 import type { Booking, Member } from '@/api/types'
 import { Button, ConflictNotice, StatusTag } from '@/components/ui'
 import { copy } from '@/copy'
@@ -12,6 +13,8 @@ interface BookingRowProps {
   members: Member[]
   readOnly: boolean
   busy: boolean
+  /** Which write is on the way for this row, to mark its button. */
+  pendingKind?: BookingWriteKind
   conflict: Conflict | null
   onAction: (b: Booking, action: 'claim' | 'mark-booked') => void
   onUseTheirs: () => void
@@ -38,6 +41,7 @@ export function BookingRow({
   members,
   readOnly,
   busy,
+  pendingKind,
   conflict,
   onAction,
   onUseTheirs,
@@ -54,12 +58,17 @@ export function BookingRow({
         </div>
         {b.status === 'booked' && <StatusTag tone="done">{t.booked}</StatusTag>}
         {!readOnly && b.status === 'todo' && b.assignee_member_id === null && (
-          <Button variant="accent-outline" disabled={busy} onClick={() => onAction(b, 'claim')}>
+          <Button
+            variant="accent-outline"
+            disabled={busy}
+            busy={pendingKind === 'claim'}
+            onClick={() => onAction(b, 'claim')}
+          >
             {t.claim}
           </Button>
         )}
         {!readOnly && b.status === 'todo' && mine && (
-          <Button disabled={busy} onClick={() => onAction(b, 'mark-booked')}>
+          <Button disabled={busy} busy={pendingKind === 'mark-booked'} onClick={() => onAction(b, 'mark-booked')}>
             {t.markBooked}
           </Button>
         )}

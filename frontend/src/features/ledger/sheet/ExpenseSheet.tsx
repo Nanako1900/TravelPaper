@@ -1,17 +1,15 @@
 import { zodResolver } from '@hookform/resolvers/zod'
-import { useId, useState } from 'react'
-import { useWatch, useForm, type UseFormReturn } from 'react-hook-form'
-import { useRates } from '@/api/ledger'
+import { useEffect, useId, useRef, useState } from 'react'
+import { useForm, type FieldErrors } from 'react-hook-form'
 import type { ExpenseWriteResult } from '@/api/expenses'
 import type { Attachment, Book, Expense, Member } from '@/api/types'
-import { BottomSheet, Button, ConflictNotice, Field, inputClass, Switch } from '@/components/ui'
+import { BottomSheet, ConflictNotice, useUndoToast } from '@/components/ui'
 import { copy } from '@/copy'
 import { Attachments, AuthImage } from '@/features/attachments'
 import { formatMoney, minorToDecimalString } from '@/lib/money'
 import { todayIn } from '@/lib/time'
 import {
   blankValues,
-  CATEGORIES,
   computedRefund,
   editPatch,
   expenseSchema,
@@ -24,18 +22,17 @@ import {
 } from '../expenseForm'
 import { activeInOrder, nameOf } from '../people'
 import type { ExpenseActions } from '../useExpenseActions'
-import { MoreFields } from './MoreFields'
-import { SplitFields } from './SplitFields'
-import { TaxRefundFields } from './TaxRefundFields'
+import { holdKeyboard, releaseKeyboard } from './keyboard'
+import { readLastCategory, rememberCategory } from './lastCategory'
+import { MORE_FIELDS, usesMore } from './more'
+import { MoreSection } from './MoreSection'
+import { AmountField, CategoryChips, DescriptionField, PayerRow, SharersRow } from './QuickFields'
+import { ReceiptPicker } from './ReceiptPicker'
+import { SavedView } from './SavedView'
+import { SheetFooter } from './SheetFooter'
+import { useReceiptUpload } from './useReceiptUpload'
 
 const t = copy.ledger.sheet
-
-/**
- * ASSUMPTION: besides the book's two currencies and those with a rate, a few
- * common ones to pick from; an expense in one without a rate is recorded and
- * shown as not convertible until someone agrees a rate.
- */
-const OTHER_CURRENCIES = ['USD', 'EUR', 'GBP', 'HKD', 'KRW', 'TWD', 'SGD', 'THB']
 
 export type SheetTarget =
   | {
@@ -73,63 +70,116 @@ function contextOf(book: Book, members: Member[], expense: Expense | null): Form
   }
 }
 
-function initialValues(target: SheetTarget, ctx: FormContext): ExpenseFormValues {
-  return target.kind === 'edit' ? expenseValues(target.expense, ctx) : blankValues(ctx, target.prefill)
+function initialValues(target: SheetTarget, ctx: FormContext, bookId: string): ExpenseFormValues {
+  if (target.kind === 'edit') return expenseValues(target.expense, ctx)
+  const category = target.prefill?.category ?? readLastCategory(bookId)
+  return blankValues(ctx, { ...target.prefill, category })
+}
+
+/** 再记一笔: amount and description go; who paid, who shares, the category, currency and day stay. */
+function nextValues(v: ExpenseFormValues, ctx: FormContext): ExpenseFormValues {
+  const blank = blankValues(ctx)
+  return {
+    ...blank,
+    currency: v.currency,
+    payer: v.payer,
+    date: v.date,
+    category: v.category,
+    mode: v.mode,
+    subset: v.subset,
+    shares: v.shares,
+  }
+}
+
+/** A plain 记一笔 stays open after saving (已记下, 撤回, 再记一笔); one started from somewhere else closes. */
+function staysOpen(target: SheetTarget): boolean {
+  return target.kind === 'create' && !target.prefill && !target.fromAttachment && !target.onCreated
 }
 
 /**
- * 记一笔 / 改这笔账: only the amount is required (product design §6.1). The
- * same sheet serves the 账本, 退税, an itinerary item and a booking.
+ * 记一笔 / 改这笔账, built for one hand at the till (product design §6.1):
+ * the amount has the focus and the biggest type, the defaults (paid by me,
+ * everyone 平分, today, the last category) need no taps, and the rest waits
+ * under 更多. The same sheet serves the 账本, 退税, an itinerary item and a booking.
  */
 export function ExpenseSheet({ book, members, target, actions, onClose }: Props) {
   const formId = useId()
+  const toast = useUndoToast()
+  const amountRef = useRef<HTMLInputElement>(null)
   const editing = target.kind === 'edit' ? target.expense : null
   const ctx = contextOf(book, members, editing)
   const people = [...activeInOrder(members), ...pastIn(editing, members)]
   const readOnly = book.archived
-  const [expense, setExpense] = useState<Expense | null>(target.kind === 'edit' ? target.expense : null)
-  const [initial, setInitial] = useState(() => initialValues(target, ctx))
-  const form = useForm<ExpenseFormValues>({
-    resolver: zodResolver(expenseSchema),
-    defaultValues: initial,
-  })
-  const [more, setMore] = useState(() => {
-    const v = form.getValues()
-    return Boolean(v.secondPayer || v.charged)
-  })
+  const [expense, setExpense] = useState<Expense | null>(editing)
+  const [initial, setInitial] = useState(() => initialValues(target, ctx, book.id))
+  const form = useForm<ExpenseFormValues>({ resolver: zodResolver(expenseSchema), defaultValues: initial })
+  const [more, setMore] = useState(
+    () => usesMore(initial) || (target.kind === 'create' && Boolean(target.prefill?.taxRefund)),
+  )
   const [estimateTouched, setEstimateTouched] = useState(() => {
-    const v = form.getValues()
-    const c = computedRefund(v)
+    const c = computedRefund(initial)
     return (
       target.kind === 'edit' &&
-      Boolean(v.trEstimate) &&
-      (!c || v.trEstimate !== minorToDecimalString(c.amount, c.currency))
+      Boolean(initial.trEstimate) &&
+      (!c || initial.trEstimate !== minorToDecimalString(c.amount, c.currency))
     )
   })
   const [noChange, setNoChange] = useState(false)
-  const taxRefundOn = useWatch({ control: form.control, name: 'taxRefund' })
+  const [invalid, setInvalid] = useState(false)
+  const [receipt, setReceipt] = useState<File | null>(null)
+  const [receiptProblem, setReceiptProblem] = useState<string | null>(null)
+  const upload = useReceiptUpload(book.id)
+  const [saved, setSaved] = useState<{ res: ExpenseWriteResult; values: ExpenseFormValues; file: File | null } | null>(
+    null,
+  )
+
+  // A new expense starts on the amount (also after 再记一笔 and 撤回); then the
+  // stand-in that held the keyboard up can go.
+  const creating = target.kind === 'create' && !readOnly
+  useEffect(() => {
+    if (!saved && creating) amountRef.current?.focus()
+    releaseKeyboard()
+  }, [saved, creating])
 
   const link = {
     item_id: expense?.item_id ?? (target.kind === 'create' ? (target.prefill?.item_id ?? null) : null),
     booking_id: expense?.booking_id ?? (target.kind === 'create' ? (target.prefill?.booking_id ?? null) : null),
   }
 
+  const toastCreated = (res: ExpenseWriteResult) =>
+    toast.show({ message: t.toast.create, onUndo: actions.undo(res.changeSetId) })
+
+  const afterCreate = async (res: ExpenseWriteResult, values: ExpenseFormValues, file: File | null) => {
+    rememberCategory(book.id, values.category)
+    const receiptOk = file && res.expense ? await upload.run(file, res.expense.id, res.changeSetId) : true
+    if (staysOpen(target) || !receiptOk) return setSaved({ res, values, file })
+    toastCreated(res)
+    if (target.kind === 'create') target.onCreated?.(res)
+    onClose()
+  }
+
+  const onInvalid = (errors: FieldErrors<ExpenseFormValues>) => {
+    setInvalid(true)
+    if (MORE_FIELDS.some((k) => k in errors)) setMore(true)
+  }
+
   const submit = form.handleSubmit((values) => {
     setNoChange(false)
+    setInvalid(false)
+    if (actions.busy || upload.state === 'uploading') return
     const fields = toFields(values, ctx, link, expense)
     if (!expense) {
-      const onCreated = target.kind === 'create' ? target.onCreated : undefined
-      const onDone = (res: ExpenseWriteResult) => {
-        onCreated?.(res)
-        onClose()
-      }
-      return actions.run({ kind: 'create', body: fields }, { onDone })
+      const file = receipt
+      return actions.run(
+        { kind: 'create', body: fields },
+        { quiet: true, onDone: (res) => void afterCreate(res, values, file) },
+      )
     }
     // 算谁的 not touched: keep the stored split and do not send it (B10).
     const patch = editPatch(expense, fields, !splitTouched(initial, values))
     if (Object.keys(patch).length === 0) return setNoChange(true)
     actions.run({ kind: 'edit', expense, patch }, { onDone: onClose })
-  })
+  }, onInvalid)
 
   const pickTheirs = () => {
     const theirs = actions.useTheirs()
@@ -140,26 +190,61 @@ export function ExpenseSheet({ book, members, target, actions, onClose }: Props)
     form.reset(values)
   }
 
+  const again = () => {
+    if (!saved) return
+    holdKeyboard()
+    form.reset(nextValues(saved.values, ctx))
+    setReceipt(null)
+    setReceiptProblem(null)
+    upload.reset()
+    setSaved(null)
+  }
+  const undo = () => {
+    if (!saved) return
+    holdKeyboard()
+    actions.undo(saved.res.changeSetId)?.()
+    form.reset(saved.values)
+    setReceipt(saved.file)
+    upload.reset()
+    setSaved(null)
+  }
+  const finish = () => {
+    if (saved) toastCreated(saved.res)
+    onClose()
+  }
+
   const title = readOnly ? t.viewTitle : expense ? t.editTitle : t.addTitle
   const footer = readOnly ? undefined : (
-    <div className="flex gap-2">
-      <Button type="submit" form={formId} variant="primary" className="flex-1" disabled={actions.busy}>
-        {expense ? t.save : t.add}
-      </Button>
-      {expense && (
-        <Button
-          className="text-removed"
-          disabled={actions.busy}
-          onClick={() => actions.run({ kind: 'delete', expense }, { onDone: onClose })}
-        >
-          {t.delete}
-        </Button>
-      )}
-    </div>
+    <SheetFooter
+      formId={formId}
+      editing={expense}
+      saved={Boolean(saved)}
+      busy={actions.busy || upload.state === 'uploading'}
+      error={saved ? null : (actions.error ?? (invalid ? t.quick.fixErrors : null))}
+      onAgain={again}
+      onFinish={finish}
+      onDelete={() => expense && actions.run({ kind: 'delete', expense }, { onDone: onClose })}
+    />
   )
 
+  if (saved?.res.expense) {
+    return (
+      <BottomSheet open onClose={finish} title={title} footer={footer}>
+        <SavedView
+          expense={saved.res.expense}
+          book={book}
+          receipt={upload.state}
+          onUndo={undo}
+          onRetryReceipt={() =>
+            saved.file && saved.res.expense && void upload.run(saved.file, saved.res.expense.id, saved.res.changeSetId)
+          }
+        />
+      </BottomSheet>
+    )
+  }
+
   return (
-    <BottomSheet open onClose={onClose} title={title} footer={footer}>
+    <BottomSheet open onClose={onClose} title={title} footer={footer} initialFocus={creating ? amountRef : undefined}>
       <div className="flex flex-col gap-4">
         {readOnly && <p className="m-0 text-secondary text-ink-3">{t.readOnly}</p>}
         {target.kind === 'create' && target.fromAttachment && (
@@ -167,8 +252,8 @@ export function ExpenseSheet({ book, members, target, actions, onClose }: Props)
             bookId={book.id}
             url={target.fromAttachment.urls.content}
             alt={target.fromAttachment.filename}
-            className="max-h-72 w-full rounded-control bg-muted object-contain"
-            skeletonClassName="h-48"
+            className="max-h-48 w-full rounded-control bg-muted object-contain"
+            skeletonClassName="h-32"
           />
         )}
         {actions.conflict && (
@@ -176,18 +261,13 @@ export function ExpenseSheet({ book, members, target, actions, onClose }: Props)
             by={nameOf(actions.conflict.theirs.updated_by_member_id, book.me, members)}
             theirs={t.theirs(
               formatMoney(actions.conflict.theirs.amount, book),
-              actions.conflict.theirs.description ?? copy.ledger.list.noDescription,
+              actions.conflict.theirs.description ?? copy.ledger.categories[actions.conflict.theirs.category] ?? '',
             )}
             onUseTheirs={pickTheirs}
             onUseMine={() => actions.useMine({ onDone: onClose })}
             mineLabel={actions.conflict.kind === 'delete' ? t.deleteAnyway : copy.error.useMine}
             busy={actions.busy}
           />
-        )}
-        {actions.error && (
-          <p role="alert" className="m-0 text-secondary text-payable">
-            {actions.error}
-          </p>
         )}
         {noChange && (
           <p role="status" className="m-0 text-secondary text-ink-2">
@@ -196,30 +276,33 @@ export function ExpenseSheet({ book, members, target, actions, onClose }: Props)
         )}
         <form id={formId} noValidate onSubmit={(e) => void submit(e)}>
           <fieldset disabled={readOnly} className="m-0 flex min-w-0 flex-col gap-4 border-0 p-0">
-            <MainFields form={form} people={people} book={book} />
-            <SplitFields
+            <AmountField form={form} book={book} amountRef={amountRef} />
+            <PayerRow form={form} people={people} me={book.me} />
+            <SharersRow form={form} people={people} me={book.me} book={book} />
+            <CategoryChips form={form} />
+            <DescriptionField
+              form={form}
+              note={receiptProblem}
+              aside={
+                !expense &&
+                !readOnly &&
+                !(target.kind === 'create' && target.fromAttachment) && (
+                  <ReceiptPicker file={receipt} onFile={setReceipt} onProblem={setReceiptProblem} />
+                )
+              }
+            />
+            <MoreSection
               form={form}
               people={people}
-              me={book.me}
               book={book}
+              open={more}
+              onToggle={() => setMore((x) => !x)}
+              today={ctx.today}
+              linked={Boolean(link.item_id || link.booking_id)}
               visibility={expense ? (expense.split.mode === 'personal' ? 'personal' : 'shared') : null}
+              estimateTouched={estimateTouched}
+              onEstimateTouched={setEstimateTouched}
             />
-            <DateAndCategory form={form} />
-            <TaxRefundToggle form={form} />
-            {taxRefundOn && (
-              <TaxRefundFields
-                form={form}
-                people={people}
-                me={book.me}
-                book={book}
-                estimateTouched={estimateTouched}
-                onEstimateTouched={setEstimateTouched}
-              />
-            )}
-            <Button variant="link" aria-expanded={more} onClick={() => setMore((x) => !x)} className="self-start">
-              {more ? t.less : t.more}
-            </Button>
-            {more && <MoreFields form={form} people={people} me={book.me} book={book} />}
           </fieldset>
         </form>
         {expense && (
@@ -233,109 +316,4 @@ export function ExpenseSheet({ book, members, target, actions, onClose }: Props)
       </div>
     </BottomSheet>
   )
-}
-
-interface PartProps {
-  form: UseFormReturn<ExpenseFormValues>
-}
-
-function MainFields({ form, people, book }: PartProps & { people: Member[]; book: Book }) {
-  const { register, formState } = form
-  const errors = formState.errors
-  const v = useWatch({ control: form.control }) as ExpenseFormValues
-  const rates = useRates(book.id)
-  const currencies = [
-    ...new Set([
-      book.local_currency,
-      book.settle_currency,
-      ...(rates.data?.rates.map((r) => r.currency) ?? []),
-      v.currency,
-      ...OTHER_CURRENCIES,
-    ]),
-  ]
-  const noRate =
-    rates.isSuccess &&
-    v.currency !== book.settle_currency &&
-    !rates.data.rates.some((r) => r.currency === v.currency) &&
-    !v.charged.trim()
-  return (
-    <>
-      <div className="flex gap-2">
-        <Field className="flex-1" label={t.amount} error={errors.amount?.message}>
-          {(f) => (
-            <input {...f} inputMode="decimal" autoComplete="off" className={inputClass} {...register('amount')} />
-          )}
-        </Field>
-        <Field className="w-28" label={t.currency}>
-          {(f) => (
-            <select {...f} className={inputClass} {...register('currency')}>
-              {currencies.map((c) => (
-                <option key={c} value={c}>
-                  {c}
-                </option>
-              ))}
-            </select>
-          )}
-        </Field>
-      </div>
-      {noRate && <p className="m-0 text-secondary text-attention">{t.noRate(v.currency)}</p>}
-      <Field label={t.description} hint={t.descriptionHint} error={errors.description?.message}>
-        {(f) => <input {...f} autoComplete="off" className={inputClass} {...register('description')} />}
-      </Field>
-      {v.mode === 'personal' ? (
-        <p className="m-0 text-secondary text-ink-2">{t.personalPayer}</p>
-      ) : (
-        <Field label={t.payer}>
-          {(f) => (
-            <select {...f} className={inputClass} {...register('payer')}>
-              {people.map((m) => (
-                <option key={m.id} value={m.id}>
-                  {m.id === book.me ? t.payerYou(m.name) : m.name}
-                </option>
-              ))}
-            </select>
-          )}
-        </Field>
-      )}
-    </>
-  )
-}
-
-function DateAndCategory({ form }: PartProps) {
-  const { register, formState } = form
-  return (
-    <div className="flex gap-2">
-      <Field className="flex-1" label={t.date} error={formState.errors.date?.message}>
-        {(f) => <input {...f} type="date" className={inputClass} {...register('date')} />}
-      </Field>
-      <Field className="flex-1" label={t.category}>
-        {(f) => (
-          <select {...f} className={inputClass} {...register('category')}>
-            <option value="">{t.categoryNone}</option>
-            {CATEGORIES.map((c) => (
-              <option key={c} value={c}>
-                {copy.ledger.categories[c]}
-              </option>
-            ))}
-          </select>
-        )}
-      </Field>
-    </div>
-  )
-}
-
-/** Turning 退税 on starts from what is already typed: the price, the day, the payer's passport. */
-function TaxRefundToggle({ form }: PartProps) {
-  const on = useWatch({ control: form.control, name: 'taxRefund' })
-  const toggle = (next: boolean) => {
-    const v = form.getValues()
-    form.setValue('taxRefund', next)
-    if (!next || v.trIncluded.trim()) return
-    form.setValue('trIncluded', v.amount)
-    form.setValue('trDate', v.date)
-    form.setValue('trPassport', v.mode === 'personal' ? form.getValues('payer') : v.payer)
-    const est = computedRefund({ ...v, trIncluded: v.amount })
-    if (est) form.setValue('trEstimate', minorToDecimalString(est.amount, est.currency))
-  }
-  return <Switch checked={on} onChange={toggle} label={t.taxRefund} description={t.taxRefundHint} />
 }

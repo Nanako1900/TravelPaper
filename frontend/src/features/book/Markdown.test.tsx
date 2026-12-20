@@ -43,4 +43,23 @@ describe('<Markdown>', () => {
     expect(screen.queryByRole('link')).not.toBeInTheDocument()
     expect(screen.getByText(/点我/)).toBeInTheDocument()
   })
+
+  it('does not repeat the page title when the body opens with it', () => {
+    renderWithProviders(<Markdown source={'# 带什么\n\n## 证件\n\n- 护照'} title="带什么" headingLevel={3} />)
+    expect(screen.queryByRole('heading', { name: '带什么' })).not.toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: '证件' })).toBeInTheDocument()
+  })
+
+  it('gives each column of a wide table a readable floor and pins its first column', () => {
+    const head = '| 天 | 城市 | 上午 | 午饭 | 下午 | 晚饭 |'
+    const rule = '|---|---|---|---|---|---|'
+    const row = '| 第 1 天 | 雾川 | 坐车过来 | 车上吃便当 | 老街散步 | 河边食堂 |'
+    renderWithProviders(<Markdown source={[head, rule, row].join('\n')} />)
+    const first = screen.getByRole('cell', { name: '第 1 天' })
+    expect(first).toHaveClass('sticky')
+    expect((first.firstElementChild as HTMLElement).style.minWidth).toBe('4em')
+    expect((screen.getByRole('cell', { name: '车上吃便当' }).firstElementChild as HTMLElement).style.minWidth).toBe(
+      '5em',
+    )
+  })
 })

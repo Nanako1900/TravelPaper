@@ -2,6 +2,8 @@ import type { ReactNode } from 'react'
 import type { ReaderDay as DayData, PublicItem, PublicLeg, PublicMember, PublicPage } from '@/api/book.types'
 import { MemberAvatar } from '@/components/ui'
 import { copy } from '@/copy'
+import { periodsOutOfOrder } from '@/features/itinerary/timeOrder'
+import { cn } from '@/lib/cn'
 import { safeHttpUrl } from '@/lib/maps'
 import { daysBetween, formatClock, formatDayLabel, formatItemTime } from '@/lib/time'
 import { Markdown } from './Markdown'
@@ -9,6 +11,8 @@ import { ReaderFigure } from './ReaderFigure'
 import { anchor, daySequence } from './readerLogic'
 
 const r = copy.book.reader
+
+const clockOf = (t: string | undefined) => (t ? formatClock(t) : undefined)
 
 function ItemTimeCell({ item }: { item: PublicItem }) {
   const t = formatItemTime(item.time)
@@ -43,7 +47,8 @@ function ItemDetails({ item }: { item: PublicItem }) {
       {stayNights > 0 && <p className="m-0 text-[14px] text-ink-2">{r.stayNights(stayNights)}</p>}
       {item.place && (
         <p className="m-0 text-[14px] text-ink-2">
-          {item.place.name}
+          {/* An AI often names the place exactly as the item; saying it twice reads as noise. */}
+          {item.place.name !== item.title && item.place.name}
           {item.place.address && <span className="block text-ink-3">{item.place.address}</span>}
           {maps && (
             <a href={maps} target="_blank" rel="noopener noreferrer" className="block w-fit print:hidden">
@@ -52,7 +57,15 @@ function ItemDetails({ item }: { item: PublicItem }) {
           )}
         </p>
       )}
-      {item.note && <p className="m-0 whitespace-pre-line text-[15px] leading-7">{item.note}</p>}
+      {item.note && (
+        <div className="flex flex-col gap-2 text-[15px] leading-7">
+          {item.note.split(/\n\s*\n/).map((para, i) => (
+            <p key={i} className="m-0 whitespace-pre-line">
+              {para.trim()}
+            </p>
+          ))}
+        </div>
+      )}
       {links.length > 0 && (
         <ul className="m-0 flex list-none flex-wrap gap-x-3 p-0 text-[14px]">
           {links.map((l) => (
@@ -69,18 +82,21 @@ function ItemDetails({ item }: { item: PublicItem }) {
   )
 }
 
-function ItemEntry({ item }: { item: PublicItem }) {
+const TAG = 'ml-1.5 inline-block rounded-tag px-1.5 align-[2px] text-label font-medium whitespace-nowrap'
+
+function ItemEntry({ item, earlierThan }: { item: PublicItem; earlierThan?: string }) {
   return (
     <li className="flex gap-3 break-inside-avoid">
       <ItemTimeCell item={item} />
       <div className="flex min-w-0 flex-1 flex-col gap-1">
         <h3 className="m-0 text-[16px] leading-6 font-semibold">
           {item.withheld ? r.stayWithheld : item.title}
-          <span className="ml-2 text-label font-normal text-ink-3">
-            {copy.itinerary.types[item.type]}
-            {item.highlight && ` · ${r.highlight}`}
-          </span>
+          <span className={cn(TAG, 'bg-muted text-ink-2')}>{copy.itinerary.types[item.type]}</span>
+          {item.highlight && <span className={cn(TAG, 'bg-accent-soft text-accent')}>{r.highlight}</span>}
         </h3>
+        {earlierThan && item.time.kind === 'period' && (
+          <p className="m-0 text-label text-ink-3">{copy.itinerary.periodEarlier(item.time.label, earlierThan)}</p>
+        )}
         {!item.withheld && <ItemDetails item={item} />}
       </div>
     </li>
@@ -113,7 +129,12 @@ export function PageBody({ page, level }: { page: PublicPage; level: 2 | 3 }) {
       >
         {page.title}
       </Heading>
-      <Markdown source={page.body_md} headingLevel={level + 1} className="text-[16px] leading-[1.85]" />
+      <Markdown
+        source={page.body_md}
+        title={page.title}
+        headingLevel={level + 1}
+        className="text-[16px] leading-[1.85]"
+      />
     </section>
   )
 }
@@ -165,6 +186,7 @@ interface ReaderDayProps {
 export function ReaderDay({ day, n, members, pages, editLink, journalAction }: ReaderDayProps) {
   const id = anchor.day(day.date)
   const seq = daySequence(day)
+  const earlier = periodsOutOfOrder(day.items)
   return (
     <section
       id={id}
@@ -185,10 +207,10 @@ export function ReaderDay({ day, n, members, pages, editLink, journalAction }: R
       {day.items.length === 0 ? (
         <p className="m-0 text-ink-3">{r.dayEmpty}</p>
       ) : (
-        <ol className="m-0 flex list-none flex-col gap-3 p-0">
+        <ol className="m-0 flex list-none flex-col gap-4 p-0">
           {seq.map((e) =>
             e.kind === 'item' ? (
-              <ItemEntry key={e.item.id} item={e.item} />
+              <ItemEntry key={e.item.id} item={e.item} earlierThan={clockOf(earlier.get(e.item.id))} />
             ) : (
               <LegLine key={`${e.leg.from_item_id}-${e.leg.to_item_id}`} leg={e.leg} from={e.from} to={e.to} />
             ),
@@ -196,7 +218,7 @@ export function ReaderDay({ day, n, members, pages, editLink, journalAction }: R
         </ol>
       )}
       {pages.length > 0 && (
-        <div className="flex flex-col gap-4 rounded-card bg-surface p-card print:border print:border-line">
+        <div className="flex flex-col gap-4 rounded-card bg-surface p-card [--tp-md-bg:var(--color-surface)] print:border print:border-line">
           {pages.map((p) => (
             <PageBody key={p.id} page={p} level={3} />
           ))}

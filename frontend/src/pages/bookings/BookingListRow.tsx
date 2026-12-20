@@ -1,5 +1,6 @@
+import type { BookingWriteKind } from '@/api/bookings'
 import type { Booking, DateString, Member } from '@/api/types'
-import { Button, ConflictNotice, StatusTag, type StatusTone } from '@/components/ui'
+import { Button, ConflictNotice, NoteText, StatusTag, type StatusTone } from '@/components/ui'
 import { copy } from '@/copy'
 import { cn } from '@/lib/cn'
 import type { MoneyBook } from '@/lib/money'
@@ -20,6 +21,8 @@ interface BookingListRowProps {
   today: DateString
   readOnly: boolean
   busy: boolean
+  /** Which write is on the way for this row, to mark its button. */
+  pendingKind?: BookingWriteKind
   conflict: Conflict | null
   onClaim: () => void
   onMarkBooked: () => void
@@ -37,6 +40,7 @@ export function BookingListRow({
   today,
   readOnly,
   busy,
+  pendingKind,
   conflict,
   onClaim,
   onMarkBooked,
@@ -61,19 +65,19 @@ export function BookingListRow({
             </span>
           ))}
           {paid && <span className="tabular text-label text-ink-3">{paid}</span>}
-          {b.note && <span className="text-label text-ink-3">{b.note}</span>}
+          {b.note && <NoteText text={b.note} className="text-label text-ink-3" />}
         </div>
         <StatusTag tone={statusTone[b.status]}>{t.status[b.status]}</StatusTag>
       </div>
       {!readOnly && (
         <div className="flex flex-wrap items-center gap-2">
           {b.status === 'todo' && b.assignee_member_id === null && (
-            <Button variant="accent-outline" disabled={busy} onClick={onClaim}>
+            <Button variant="accent-outline" disabled={busy} busy={pendingKind === 'claim'} onClick={onClaim}>
               {t.actions.claim}
             </Button>
           )}
           {b.status === 'todo' && b.assignee_member_id === me && (
-            <Button disabled={busy} onClick={onMarkBooked}>
+            <Button disabled={busy} busy={pendingKind === 'mark-booked'} onClick={onMarkBooked}>
               {t.actions.markBooked}
             </Button>
           )}

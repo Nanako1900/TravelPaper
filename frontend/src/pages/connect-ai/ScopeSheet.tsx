@@ -46,7 +46,7 @@ export function ScopeSheet({ conn, busy, onSave, onClose }: ScopeSheetProps) {
       onClose={onClose}
       title={t.title(conn.client_name)}
       footer={
-        <Button type="submit" form={formId} variant="primary" block disabled={busy}>
+        <Button type="submit" form={formId} variant="primary" block busy={busy}>
           {busy ? t.saving : t.save}
         </Button>
       }
@@ -63,7 +63,7 @@ export function ScopeSheet({ conn, busy, onSave, onClose }: ScopeSheetProps) {
         <FieldGroup legend={t.books} hint={t.booksHint}>
           {books.isPending && <Skeleton className="h-11" />}
           {books.isError && (
-            <ErrorState title={t.booksLoadFailed} error={books.error} onRetry={() => void books.refetch()} />
+            <ErrorState title={t.booksLoadFailed} error={books.error} onRetry={() => books.refetch()} />
           )}
           {books.isSuccess && mine.length === 0 && <p className="m-0 text-secondary text-ink-3">{t.noBooksYet}</p>}
           <div className="flex flex-wrap gap-2">

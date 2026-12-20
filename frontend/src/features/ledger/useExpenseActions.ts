@@ -18,6 +18,8 @@ export interface ExpenseConflict {
 export interface RunOptions {
   /** After a successful write (the toast is already shown). */
   onDone?: (res: ExpenseWriteResult) => void
+  /** No toast: the caller says it itself (the 记一笔 sheet's 已记下 view). */
+  quiet?: boolean
 }
 
 /**
@@ -38,7 +40,7 @@ export function useExpenseActions(bookId: string) {
     setError(null)
     mutation.mutate(w, {
       onSuccess: (res) => {
-        toast.show({ message: t[w.kind], onUndo: undo(res.changeSetId) })
+        if (!opts.quiet) toast.show({ message: t[w.kind], onUndo: undo(res.changeSetId) })
         opts.onDone?.(res)
       },
       onError: (err) => {

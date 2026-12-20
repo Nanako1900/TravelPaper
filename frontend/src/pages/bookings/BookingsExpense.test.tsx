@@ -29,13 +29,15 @@ describe('记到账本 when marking a booking as booked', () => {
     expect(screen.getByText('已标为已订，也记到账本了')).toBeInTheDocument()
     expect(within(expenseSheet).getByLabelText('金额')).toHaveValue('45000')
     expect(within(expenseSheet).getByLabelText(/说明/)).toHaveValue('星原山庄 2 晚')
-    expect(within(expenseSheet).getByRole('radio', { name: '所有人均分' })).toBeChecked()
+    for (const box of within(within(expenseSheet).getByRole('group', { name: '谁分' })).getAllByRole('checkbox'))
+      expect(box).toBeChecked()
 
     const booking = stored(SAMPLE.bookings.hotelB)
     expect(booking.status).toBe('booked')
     const expense = db.expenses.find((e) => e.id === booking.expense_id)
     expect(expense).toMatchObject({ booking_id: SAMPLE.bookings.hotelB, amount: { amount: 45000, currency: 'JPY' } })
 
+    await user.click(within(expenseSheet).getByRole('button', { name: '更多' }))
     await user.click(within(expenseSheet).getByRole('radio', { name: '按份数' }))
     const tuan = within(expenseSheet).getByLabelText('团团的份数')
     await user.clear(tuan)

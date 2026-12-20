@@ -60,5 +60,7 @@ export function usePageActions(bookId: string) {
     if (conflict) run(rebase(conflict.write, conflict.theirs))
   }
 
-  return { run, conflict, useTheirs, useMine, busy: mutation.isPending }
+  /** The write on the way, to mark its button. */
+  const pending = mutation.isPending ? mutation.variables : undefined
+  return { run, conflict, useTheirs, useMine, busy: mutation.isPending, pending }
 }

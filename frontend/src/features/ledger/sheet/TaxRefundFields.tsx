@@ -1,6 +1,6 @@
 import { useWatch, type UseFormReturn } from 'react-hook-form'
 import type { Member } from '@/api/types'
-import { Button, Choice, Field, FieldGroup, inputClass } from '@/components/ui'
+import { Button, Choice, DateInput, Field, FieldGroup, inputClass } from '@/components/ui'
 import { copy } from '@/copy'
 import { formatMoney, minorToDecimalString, type MoneyBook } from '@/lib/money'
 import { computedRefund, TAX_RATES, type ExpenseFormValues } from '../expenseForm'
@@ -47,14 +47,12 @@ export function TaxRefundFields({ form, people, me, book, estimateTouched, onEst
           </select>
         )}
       </Field>
-      <div className="flex gap-2">
-        <Field className="flex-1" label={t.store} error={errors.trStore?.message}>
-          {(f) => <input {...f} autoComplete="off" className={inputClass} {...register('trStore')} />}
-        </Field>
-        <Field className="w-40" label={t.purchaseDate} error={errors.trDate?.message}>
-          {(f) => <input {...f} type="date" className={inputClass} {...register('trDate')} />}
-        </Field>
-      </div>
+      <Field label={t.store} error={errors.trStore?.message}>
+        {(f) => <input {...f} autoComplete="off" className={inputClass} {...register('trStore')} />}
+      </Field>
+      <Field label={t.purchaseDate} error={errors.trDate?.message}>
+        {(f) => <DateInput {...f} value={v.trDate} {...register('trDate')} />}
+      </Field>
       <FieldGroup legend={t.taxRate}>
         <div className="flex gap-2">
           {TAX_RATES.map((r) => (

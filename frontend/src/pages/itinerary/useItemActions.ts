@@ -54,6 +54,8 @@ export function useItemActions(bookId: string, cb: Callbacks) {
   const del = useDeleteItem(bookId)
   const move = useMoveItem(bookId)
   const [conflict, setConflict] = useState<ItemConflict | null>(null)
+  /** While "挪到另一天" fetches the target day, before the move itself is sent. */
+  const [locating, setLocating] = useState(false)
 
   const done = (message: string, changeSetId: string | null) =>
     toast.show({
@@ -132,12 +134,16 @@ export function useItemActions(bookId: string, cb: Callbacks) {
 
   /** To another day: after that day's last item (the day is fetched once if not cached). */
   const moveToDay = async (item: Item, date: string) => {
+    if (locating || move.isPending) return
+    setLocating(true)
     try {
       const target = await fetchItineraryDay(qc, bookId, date)
       const last = target.items.filter((i) => i.id !== item.id).at(-1)
       moveTo(item, { date, after_item_id: last?.id ?? null })
     } catch (err) {
       toast.show({ message: errorText(err) })
+    } finally {
+      setLocating(false)
     }
   }
 
@@ -165,7 +171,10 @@ export function useItemActions(bookId: string, cb: Callbacks) {
     clearConflict: () => setConflict(null),
     useTheirs,
     useMine,
-    busy: create.isPending || patch.isPending || del.isPending || move.isPending,
+    busy: create.isPending || patch.isPending || del.isPending || move.isPending || locating || revert.isPending,
+    saving: create.isPending || patch.isPending,
+    removing: del.isPending,
+    moving: move.isPending || locating,
   }
 }
 

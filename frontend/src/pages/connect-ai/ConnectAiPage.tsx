@@ -29,7 +29,7 @@ export function ConnectAiPage() {
         </LoadingRegion>
       )}
       {connections.isError && (
-        <ErrorState title={t.list.loadFailed} error={connections.error} onRetry={() => void connections.refetch()} />
+        <ErrorState title={t.list.loadFailed} error={connections.error} onRetry={() => connections.refetch()} />
       )}
       {connections.isSuccess && !has && <EmptyState message={t.list.empty} />}
       {has && (

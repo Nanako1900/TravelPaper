@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { parseInline, parseMarkdown, plainText } from './markdownParse'
+import { parseInline, parseMarkdown, plainText, stripLeadingTitle } from './markdownParse'
 
 describe('parseMarkdown', () => {
   it('reads headings, lists, bold, links and tables', () => {
@@ -42,5 +42,19 @@ describe('parseMarkdown', () => {
 
   it('gives a plain-text preview', () => {
     expect(plainText('## 题\n\n- **粗** [链](https://example.com)')).toBe('题 粗 链')
+  })
+})
+
+describe('stripLeadingTitle', () => {
+  it('drops a first heading that repeats the page title, or one that is a prefix of the other', () => {
+    expect(stripLeadingTitle('# 带什么\n\n1. 护照', '带什么')).toBe('\n1. 护照')
+    expect(stripLeadingTitle('\n## 留意事项\n正文', '留意')).toBe('正文')
+    expect(stripLeadingTitle('# 下雨\n正文', '下雨怎么办？')).toBe('正文')
+  })
+
+  it('keeps a different heading, a first line that is not a heading, and an empty title', () => {
+    expect(stripLeadingTitle('# 路上\n正文', '带什么')).toBe('# 路上\n正文')
+    expect(stripLeadingTitle('带什么\n# 带什么', '带什么')).toBe('带什么\n# 带什么')
+    expect(stripLeadingTitle('# 带什么', '')).toBe('# 带什么')
   })
 })

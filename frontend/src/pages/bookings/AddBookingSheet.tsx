@@ -31,7 +31,7 @@ export function AddBookingSheet({ busy, error, onSubmit, onClose }: AddBookingSh
       onClose={onClose}
       title={f.addTitle}
       footer={
-        <Button type="submit" form={formId} variant="primary" block disabled={busy}>
+        <Button type="submit" form={formId} variant="primary" block busy={busy}>
           {f.add}
         </Button>
       }

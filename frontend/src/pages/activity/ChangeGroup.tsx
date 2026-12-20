@@ -119,7 +119,7 @@ function GroupCard({ cs, ctx }: ChangeGroupProps) {
       {g.outcome && <Outcome result={g.outcome} ops={what.ops} />}
       {expanded && detail?.isPending && <Skeleton className="h-16" />}
       {expanded && detail?.isError && (
-        <ErrorState title={t.opsLoadFailed} error={detail.error} onRetry={() => void detail.refetch()} />
+        <ErrorState title={t.opsLoadFailed} error={detail.error} onRetry={() => detail.refetch()} />
       )}
       {expanded && what.ops && (
         <OpRows

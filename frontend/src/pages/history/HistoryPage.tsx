@@ -47,10 +47,7 @@ export function HistoryPage() {
         <div className="px-page">
           <ErrorState
             error={overview.error ?? snapshots.error}
-            onRetry={() => {
-              void overview.refetch()
-              void snapshots.refetch()
-            }}
+            onRetry={() => Promise.all([overview.refetch(), snapshots.refetch()])}
           />
         </div>
       </div>

@@ -138,7 +138,7 @@ describe('待整理', () => {
     expect(await within(sheet).findByRole('img', { name: 'IMG_0412.png' })).toBeInTheDocument()
     await user.type(within(sheet).getByLabelText('金额'), '1280')
     await user.type(within(sheet).getByLabelText(/说明/), '便利店')
-    await user.click(within(sheet).getByRole('button', { name: '记上' }))
+    await user.click(within(sheet).getByRole('button', { name: '记下' }))
 
     expect(await screen.findByText('已记一笔，小票也挂上了')).toBeInTheDocument()
     const expense = db.expenses.find((e) => e.description === '便利店')

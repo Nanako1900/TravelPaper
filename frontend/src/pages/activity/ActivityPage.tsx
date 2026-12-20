@@ -40,7 +40,7 @@ export function ActivityPage() {
       <div className="flex flex-col gap-4">
         <PageHeader title={t.title} backTo={routes.today(bookId)} />
         <div className="px-page">
-          <ErrorState error={overview.error} onRetry={() => void overview.refetch()} />
+          <ErrorState error={overview.error} onRetry={() => overview.refetch()} />
         </div>
       </div>
     )
@@ -60,7 +60,7 @@ function HeldSection({ ctx }: { ctx: GroupContext }) {
   if (held.isError) {
     return (
       <div className="px-page pt-5">
-        <ErrorState error={held.error} onRetry={() => void held.refetch()} />
+        <ErrorState error={held.error} onRetry={() => held.refetch()} />
       </div>
     )
   }
@@ -109,7 +109,7 @@ function ActivityView({ book, members }: { book: Book; members: Member[] }) {
       <HeldSection ctx={ctx} />
       <section aria-label={t.title} className="flex flex-col gap-3 px-page pt-6">
         {feed.isPending && <Skeleton className="h-[200px]" />}
-        {feed.isError && <ErrorState error={feed.error} onRetry={() => void feed.refetch()} />}
+        {feed.isError && <ErrorState error={feed.error} onRetry={() => feed.refetch()} />}
         {empty && <EmptyState message={t.empty} />}
         {items.length > 0 && (
           <ul className="m-0 flex list-none flex-col rounded-card border border-line bg-surface p-0">
@@ -119,7 +119,7 @@ function ActivityView({ book, members }: { book: Book; members: Member[] }) {
           </ul>
         )}
         {feed.hasNextPage && (
-          <Button className="self-start" disabled={feed.isFetchingNextPage} onClick={() => void feed.fetchNextPage()}>
+          <Button className="self-start" busy={feed.isFetchingNextPage} onClick={() => void feed.fetchNextPage()}>
             {feed.isFetchingNextPage ? t.loadingMore : t.loadMore}
           </Button>
         )}

@@ -38,7 +38,7 @@ export function BookingsPage() {
     <div className="flex flex-col gap-4">
       <PageHeader title={t.title} backTo={routes.today(bookId)} />
       <div className="px-page">
-        <ErrorState error={failed.error} onRetry={() => void failed.refetch()} />
+        <ErrorState error={failed.error} onRetry={() => failed.refetch()} />
       </div>
     </div>
   )
@@ -124,7 +124,8 @@ function BookingsView({ book, members, bookings }: { book: Book; members: Member
                 members={members}
                 today={today}
                 readOnly={readOnly}
-                busy={actions.pendingId === b.id}
+                busy={actions.pending.has(b.id)}
+                pendingKind={actions.pending.get(b.id)}
                 conflict={actions.conflict?.bookingId === b.id ? actions.conflict : null}
                 onClaim={() => write(b, { kind: 'claim' })}
                 onMarkBooked={() => setSheet({ kind: 'mark', id: b.id })}
@@ -148,7 +149,7 @@ function BookingsView({ book, members, bookings }: { book: Book; members: Member
         <MarkBookedSheet
           booking={open}
           currencies={currencies}
-          busy={actions.pendingId === open.id}
+          busy={actions.pending.has(open.id)}
           onSubmit={(body) => markBooked(open, body)}
           onClose={close}
         />
@@ -159,7 +160,7 @@ function BookingsView({ book, members, bookings }: { book: Book; members: Member
           me={book.me}
           members={members}
           currencies={currencies}
-          busy={actions.pendingId === open.id}
+          busy={actions.pending.has(open.id)}
           onWrite={(w) => write(open, w, true)}
           onClose={close}
         />

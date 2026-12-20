@@ -79,7 +79,7 @@ export function ClaimForm({ token, cover, me, onTaken }: ClaimFormProps) {
             {failure}
           </p>
         )}
-        <Button type="submit" variant="primary" block disabled={!pick || accept.isPending}>
+        <Button type="submit" variant="primary" block disabled={!pick} busy={accept.isPending}>
           {accept.isPending ? t.entering : picked ? t.enterAs(picked.name) : t.enterNew(me.display_name)}
         </Button>
       </form>

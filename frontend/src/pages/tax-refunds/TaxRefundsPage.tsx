@@ -27,7 +27,7 @@ export function TaxRefundsPage() {
       <div className="flex flex-col gap-4">
         <PageHeader title={t.title} backTo={routes.ledger(bookId)} />
         <div className="px-page">
-          <ErrorState error={failed.error} onRetry={() => void failed.refetch()} />
+          <ErrorState error={failed.error} onRetry={() => failed.refetch()} />
         </div>
       </div>
     )

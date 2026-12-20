@@ -6,9 +6,147 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <meta name="theme-color" content="#F5F6F8" />
     <title>旅书</title>
+    <!--
+      First screen before any script arrives (the entry bundle is large on a weak
+      network). React replaces #root's contents when it mounts, which removes it.
+      Colors match the theme-color and the tokens in src/styles/index.css.
+    -->
+    <style>
+      html,
+      body {
+        margin: 0;
+        background: #f5f6f8;
+      }
+      #tp-boot {
+        box-sizing: border-box;
+        min-height: 100vh;
+        min-height: 100dvh;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 16px;
+        padding: 24px 20px 18vh;
+        color: #14181f;
+        font-family:
+          -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC',
+          'Microsoft YaHei', system-ui, sans-serif;
+        text-align: center;
+        animation: tp-boot-in 240ms ease-out 120ms both;
+      }
+      #tp-boot .tp-boot-name {
+        margin: 0;
+        font-family: 'Noto Serif SC', 'Source Han Serif SC', 'Songti SC', 'STSong', serif;
+        font-size: 30px;
+        font-weight: 700;
+        letter-spacing: 0.2em;
+        text-indent: 0.2em;
+      }
+      #tp-boot .tp-boot-bar {
+        position: relative;
+        width: 64px;
+        height: 2px;
+        overflow: hidden;
+        border-radius: 2px;
+        background: #e1e5ea;
+      }
+      #tp-boot .tp-boot-bar::after {
+        content: '';
+        position: absolute;
+        inset: 0;
+        width: 40%;
+        border-radius: 2px;
+        background: #3d4552;
+        animation: tp-boot-slide 1.4s ease-in-out infinite;
+      }
+      #tp-boot .tp-boot-msg {
+        margin: 0;
+        max-width: 280px;
+        font-size: 14px;
+        line-height: 21px;
+        color: #3d4552;
+      }
+      #tp-boot button {
+        min-height: 44px;
+        padding: 0 18px;
+        border: 0;
+        border-radius: 10px;
+        background: #14181f;
+        color: #fff;
+        font: inherit;
+        font-size: 14px;
+        font-weight: 600;
+      }
+      #tp-boot [hidden] {
+        display: none;
+      }
+      #tp-boot.tp-boot-failed .tp-boot-bar {
+        display: none;
+      }
+      @keyframes tp-boot-in {
+        from {
+          opacity: 0;
+        }
+      }
+      @keyframes tp-boot-slide {
+        from {
+          transform: translateX(-100%);
+        }
+        to {
+          transform: translateX(250%);
+        }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        #tp-boot,
+        #tp-boot .tp-boot-bar::after {
+          animation: none;
+        }
+        #tp-boot .tp-boot-bar::after {
+          left: 30%;
+        }
+      }
+    </style>
+    <script>
+      // Says so when the app's scripts fail to arrive or take very long. Once
+      // React has mounted, #tp-boot is gone and none of this does anything.
+      ;(function () {
+        function show(failed) {
+          var boot = document.getElementById('tp-boot')
+          if (!boot) return
+          var msg = document.getElementById('tp-boot-msg')
+          if (failed) {
+            boot.className = 'tp-boot-failed'
+            msg.textContent = '没能加载出来，可能是网络不好。'
+          }
+          msg.hidden = false
+          document.getElementById('tp-boot-reload').hidden = false
+        }
+        window.addEventListener(
+          'error',
+          function (e) {
+            var t = e.target
+            if (t && (t.tagName === 'SCRIPT' || t.tagName === 'LINK')) show(true)
+          },
+          true,
+        )
+        setTimeout(function () {
+          show(false)
+        }, 12000)
+        setTimeout(function () {
+          show(true)
+        }, 45000)
+      })()
+    </script>
   </head>
   <body>
-    <div id="root"></div>
+    <div id="root">
+      <div id="tp-boot" role="status" aria-label="正在加载旅书">
+        <p class="tp-boot-name">旅书</p>
+        <div class="tp-boot-bar" aria-hidden="true"></div>
+        <p id="tp-boot-msg" class="tp-boot-msg" hidden>网络有点慢，还在加载。</p>
+        <button id="tp-boot-reload" type="button" onclick="location.reload()" hidden>重新加载</button>
+      </div>
+    </div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>
