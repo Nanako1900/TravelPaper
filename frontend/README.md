@@ -27,10 +27,16 @@ To see 今天 on the road or after the trip, pin the day of the trip (0 = the fi
 localStorage.setItem('tp:mock-trip-day', '1 16:00') // or '-1' (the day before) | '4' (going home) | '5' (back); remove to unpin
 ```
 
-The home-screen app has its own storage and no console. There, set both on the dev server instead; they win over what is stored:
+To see 今天's cover, give the book a drawn one (a very bright, a very dark or a busy picture, generated in `mocks/fixtures/sampleCovers.ts`, never a real photo); the tests use the default, no cover:
+
+```js
+localStorage.setItem('tp:mock-cover', 'bright') // or 'dark' | 'busy'; remove for no cover
+```
+
+The home-screen app has its own storage and no console. There, set them on the dev server instead; they win over what is stored:
 
 ```sh
-VITE_MOCK_SCENARIO=slow VITE_MOCK_TRIP_DAY='1 16:00' npx vite --host 127.0.0.1 --port 5211
+VITE_MOCK_SCENARIO=slow VITE_MOCK_TRIP_DAY='1 16:00' VITE_MOCK_COVER=busy npx vite --host 127.0.0.1 --port 5211
 ```
 
 In the 示例之旅, claiming **星原手作工坊** always races with 小禾 once, so you can see the version-conflict state.
@@ -135,6 +141,8 @@ The owner opens the app from the home screen, often on a slow connection. Four t
 **Prefetch** (`app/prefetch.ts`, `app/prefetchData.ts`, `app/usePressPrefetch.ts`). Inside a book, when the browser is idle, the 4 tabs' code and first-screen data are fetched; 和你有关 and the bookings are asked for together with the overview. Pressing any in-app link (`pointerdown`, or focus) fetches its page's code and data before the tap ends. With Save-Data or a 2g connection only code is fetched on press, and the idle prefetch is skipped (iOS Safari does not report either, so there it always prefetches). A tab whose first screen needs data must list it in `prefetchData.ts` (`prefetch.test.ts` checks the patterns line up).
 
 **Page transitions** (`app/router.ts`, `app/pageTransitions.ts`, `app/pagePlaces.ts`, CSS in `styles/index.css`). Where the browser has View Transitions (Safari 18+), a navigation runs inside `document.startViewTransition` and `html[data-nav]` says which kind: `forward` (into a subpage: slides in from the right), `back` (out of it, by the back link, 返回 or history), `tab` (between tabs or books: a 150 ms cross-fade). Elsewhere pages just switch. The animations last at most 220 ms, never take input (`::view-transition { pointer-events: none }`) and are off under reduced motion. After an iOS edge swipe back the system has already animated, so ours is skipped. Fixed things that must not slide with the page carry their own `view-transition-name` (the bottom nav: `tp-bottom-nav`, the 记一笔 · 拍一张 buttons: `tp-on-the-road`); give one to any new fixed bar. To change how a kind looks, edit the `html[data-nav='…']` rules; to make a new route count as a tab root or a subpage, edit `placeOf` in `pagePlaces.ts` (tested in `pagePlaces.test.ts`).
+
+**今天's cover** (`pages/today/TodayFrame.tsx`, `todayHero.css`). A book with a cover gets it as the header's background: full width of the column, `clamp(264px, 40svh, 340px)` tall, sharp under the header, then three masked `backdrop-filter` blurs (3, 8, 18 px) and a fade into the ground, so the headline starts on the faded part. CSS only; the box is drawn from the overview at once (also by `TodaySkeleton` when the overview is known), with a tint until the small preview and then the full picture fade in (`features/photos/CoverImage`, lazy). Header text is white over a dark scrim, its actions are frosted pills. The credit and every cover action sit in a sheet behind 换封面 (`CoverSheet`: the same `PhotoSlot`). No blur without `backdrop-filter` or with reduced transparency; not printed. It has no `view-transition-name`: it slides and fades with the page.
 
 **Coming back.** The last book is remembered (`lib/lastBook.ts`); opening the home-screen app at `/` goes straight to its 今天, and to 我的旅书 when the book is gone or I left it. 今天's header has 我的旅书 to go back. Scroll positions are restored on back (each tab's first screen keeps one position); tapping the current tab again scrolls to the top.
 

@@ -3,6 +3,9 @@ export const photos = {
   photoWords: { add: '加配图', addMore: '再加一张配图', remove: '删配图' },
   coverWords: { add: '加封面', addMore: '再加一张封面图', remove: '删封面图' },
   coverAlt: (title: string) => `${title}的封面`,
+  /** The one control on 今天's cover; read-only books only see where it comes from. */
+  coverManage: '换封面',
+  coverAbout: '封面来源',
   dayAlt: (label: string) => `${label}的配图`,
   itemAlt: (title: string) => `${title}的配图`,
   nth: (alt: string, n: number) => `${alt}（第 ${n} 张）`,
