@@ -32,13 +32,13 @@ func TestSeededBookLoginClaimEditUndoAndRedo(t *testing.T) {
 	companion := rowsOf(t, s.call(t, b, "listBooks", "", "", 200).body, "items", 1)[0]
 	wantFields(t, companion, object{"id": id})
 	overview := s.call(t, a, "getBook", id, "", 200)
-	wantFields(t, obj(t, overview.body["counts"]), object{"bookings_total": 5, "bookings_todo": 4, "inbox": 0})
+	wantFields(t, obj(t, overview.body["counts"]), object{"bookings_total": 5, "bookings_todo": 3, "inbox": 0})
 	people := rowsOf(t, overview.body, "members", 3)
-	for i, name := range []string{"阿树", "团团", "小禾"} {
-		wantFields(t, people[i], object{"name": name, "claimed": i != 1})
+	for i, name := range []string{"阿树", "小禾", "团团"} {
+		wantFields(t, people[i], object{"name": name, "claimed": i != 2})
 	}
 	wantFields(t, s.call(t, b, "getInvite", id, "", 200).body, object{"enabled": false, "url": nil})
-	guest := textField(t, people[1], "id")
+	guest := textField(t, people[2], "id")
 	first := checkSeedDays(t, s, a, id, guest, overview.body)
 	c := s.login(t, "团团")
 	rowsOf(t, s.call(t, c, "listBooks", "", "", 200).body, "items", 0)
@@ -76,7 +76,14 @@ func checkSeedDays(t *testing.T, s *site, a browser, id, guest string, overview 
 		}
 		items := rowsOf(t, r.body, "items", 4)
 		leg := rowsOf(t, r.body, "legs", 1)[0]
-		wantFields(t, leg, object{"from_item_id": items[0]["id"], "to_item_id": items[1]["id"], "mode": "walk", "minutes": 15})
+		wantFields(t, leg, object{"from_item_id": items[0]["id"], "to_item_id": items[1]["id"]})
+		if i == 2 {
+			wantFields(t, leg, object{"mode": "bus", "minutes": 35, "cost_per_person": true})
+			wantMoney(t, leg, "cost", "JPY", 600)
+			wantFields(t, obj(t, items[3]["estimate"]), object{"min": 42000, "max": 48000, "currency": "JPY"})
+		} else {
+			wantFields(t, leg, object{"mode": "walk", "minutes": 15, "cost": nil})
+		}
 		if textField(t, leg, "maps_url") == "" {
 			t.Fatal("directions missing")
 		}

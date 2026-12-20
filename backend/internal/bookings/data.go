@@ -15,11 +15,17 @@ var editable = []string{
 	"paid", "free_cancel_until", "confirmation_no", "note",
 }
 
-func project(_ *changes.View, r core.Record) core.Data {
+func project(v *changes.View, r core.Record) core.Data {
 	if validate(r.Data) != nil {
 		return nil
 	}
 	r.Data = document(r.Data)
+	for _, expense := range v.List("expense") {
+		if expense.PrivateTo == "" && expense.Data.String("booking_id") == r.ID {
+			r.Data["expense_id"] = expense.ID
+			break
+		}
+	}
 	return r.Public()
 }
 

@@ -5,15 +5,20 @@ import "slices"
 // A rule name is part of the public API. Keep this list sorted, and update
 // RuleName in the API document and clients in the same change.
 var rules = []string{
+	"already_confirmed",
 	"already_exists",
+	"amount_out_of_range",
 	"booking_already_claimed",
+	"booking_payment_required",
 	"change_set_not_appendable",
 	"date_outside_book",
 	"day_item_limit",
+	"expense_visibility_fixed",
 	"idempotency_key_reused",
 	"invalid_date_range",
 	"invalid_leg_endpoints",
 	"invalid_move_target",
+	"invalid_refund_transition",
 	"invalid_time_range",
 	"item_type_details_mismatch",
 	"member_already_claimed",
@@ -22,7 +27,13 @@ var rules = []string{
 	"no_pending_request",
 	"not_applied",
 	"not_held",
+	"not_sent",
+	"payers_total",
 	"pending_request_exists",
+	"personal_is_mine",
+	"refunded_amount_required",
+	"settle_currency_locked",
+	"split_total",
 }
 
 // RuleNames returns a copy of the closed vocabulary.

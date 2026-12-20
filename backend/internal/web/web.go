@@ -37,6 +37,7 @@ func New(e *changes.Engine, sessions session.Reader, cfg config.Config) API {
 	books.Register(e)
 	i.Register(e)
 	registerItinerary(e)
+	registerLedger(e)
 	return API{Engine: e, Resolve: sessions.Resolve, Login: identity.Flow{Store: sessions, Provider: provider}, Development: cfg.AuthMode == "dev", Invites: i}
 }
 
@@ -48,6 +49,7 @@ func (a API) Register(r *server.Routes) {
 	r.Handle("PATCH", bookPath+"/members/{member_id}", a.write("patchMember", "member_id", matchRequired, requiredObject))
 	a.historyRoutes(r)
 	a.itineraryRoutes(r)
+	a.ledgerRoutes(r)
 }
 
 func (a API) principal(req *http.Request) (session.Principal, error) {

@@ -292,18 +292,21 @@ func TestMigrateUsesAdvisoryLockForUpAndDown(t *testing.T) {
 		requireSQLState(t, err, "55P03")
 		requireTables(t, pool)
 	}
-	requireDBSuccess(t, holder.Rollback(ctx))
+	// The short timeout above tests a deliberately held lock. Once we
+	// release it, other test schemas can still be queued for this database's
+	// migration lock. Both successful runners must use normal pool settings.
 	type result struct {
 		versions []int64
 		err      error
 	}
 	results := make(chan result, 2)
-	for _, runner := range []*pgxpool.Pool{pool, contender} {
+	for range 2 {
 		go func() {
-			versions, runErr := runMigrations(ctx, runner, "up", testMigrations())
+			versions, runErr := runMigrations(ctx, pool, "up", testMigrations())
 			results <- result{versions, runErr}
 		}()
 	}
+	requireDBSuccess(t, holder.Rollback(ctx))
 	a, b := <-results, <-results
 	requireDBSuccess(t, a.err)
 	requireDBSuccess(t, b.err)

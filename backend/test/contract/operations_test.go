@@ -18,9 +18,11 @@ var versioned = map[string]string{
 	"upsertLeg": "Leg", "patchLeg": "Leg", "deleteLeg": "Leg",
 	"patchBooking": "Booking", "deleteBooking": "Booking", "claimBooking": "Booking",
 	"unclaimBooking": "Booking", "markBookingBooked": "Booking",
+	"patchExpense": "Expense", "deleteExpense": "Expense", "setRate": "Rate",
+	"confirmTransfer": "StoredTransfer", "cancelTransfer": "StoredTransfer",
 }
 
-func TestMilestoneOneOperations(t *testing.T) {
+func TestReleasedBusinessOperations(t *testing.T) {
 	d := load(t)
 	found := map[string]bool{}
 	for path, entry := range obj(t, d.root["paths"]) {
@@ -34,7 +36,7 @@ func TestMilestoneOneOperations(t *testing.T) {
 			if !ok || id == "" {
 				t.Fatalf("%s %s needs operationId", method, path)
 			}
-			if op["x-milestone"] != nil || id == "healthz" || id == "readyz" {
+			if obj(t, op["responses"])["501"] != nil || id == "healthz" || id == "readyz" {
 				continue // Independently checked by the inventory and probe tests.
 			}
 			found[id] = true
@@ -191,8 +193,8 @@ func checkVersionPolicy(t *testing.T, op object, id string, match object, curren
 	if match == nil {
 		return
 	}
-	if match["required"] != (id != "upsertLeg" && id != "cancelBookDeletion") {
-		t.Error("If-Match may be omitted only when creating a leg or restoring a deleted book")
+	if match["required"] != (id != "upsertLeg" && id != "setRate" && id != "cancelBookDeletion") {
+		t.Error("If-Match may be omitted only when creating a leg or rate, or restoring a deleted book")
 	}
 	quoted := obj(t, match["schema"])
 	if quoted["$ref"] != schemas+"QuotedVersion" {
@@ -239,7 +241,7 @@ func checkWritePolicy(t *testing.T, op object, id string, headers map[string]obj
 	switch id {
 	case "logout", "requestBookDeletion", "cancelBookDeletion", "approveBookDeletion",
 		"requestMemberRemoval", "approveMemberRemoval", "cancelMemberRemoval", "setInvite", "acceptInvite",
-		"confirmChangeSet", "discardChangeSet":
+		"confirmChangeSet", "discardChangeSet", "confirmTransfer", "cancelTransfer":
 		if bearer {
 			t.Error("a web-only action allows Bearer")
 		}
@@ -300,7 +302,11 @@ func (d document) checkResponses(t *testing.T, op object, method, path string) m
 			d.checkExample(t, header)
 			continue
 		}
-		media := obj(t, obj(t, resp["content"])["application/json"])
+		typ := "application/json"
+		if status == "200" && op["operationId"] == "exportExpensesCSV" {
+			typ = "text/csv"
+		}
+		media := obj(t, obj(t, resp["content"])[typ])
 		d.checkExample(t, media)
 		if strings.HasPrefix(status, "4") || strings.HasPrefix(status, "5") {
 			d.checkErrors(t, status, media, found)

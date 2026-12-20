@@ -32,7 +32,7 @@ func TestSeedCLIReusesAccountsCreatesNoCookiesAndRecordsEveryVersion(t *testing.
 			}
 		}
 	}
-	for table, n := range map[string]int{"tp_users": 2, "tp_sessions": 0, "tp_books": 1, "tp_members": 3, "tp_days": 5, "tp_items": 20, "tp_bookings": 5, "tp_legs": 5} {
+	for table, n := range map[string]int{"tp_users": 2, "tp_sessions": 0, "tp_books": 1, "tp_members": 3, "tp_days": 5, "tp_items": 20, "tp_bookings": 5, "tp_legs": 5, "tp_expenses": 11, "tp_rates": 1, "tp_transfers": 1} {
 		var got int
 		testdb.Require(t, pool.QueryRow(t.Context(), "SELECT count(*) FROM "+table).Scan(&got))
 		if got != n {

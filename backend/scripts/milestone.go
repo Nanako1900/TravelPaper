@@ -1,4 +1,4 @@
-// Command milestone emits the B0 and B1 operations for Spectral. The whole
+// Command milestone emits all implemented operations for Spectral. The whole
 // source, including later milestones, is validated separately.
 package main
 
@@ -23,7 +23,6 @@ func main() {
 			delete(paths, path)
 		}
 	}
-	removeLater(asObject(asObject(spec["components"])["schemas"]))
 	check(json.NewEncoder(os.Stdout).Encode(spec))
 }
 
@@ -34,7 +33,7 @@ func removeLater(items object) int {
 		if !ok {
 			continue // Path-level parameters are arrays.
 		}
-		if _, later := v["x-milestone"]; later {
+		if _, later := asObject(v["responses"])["501"]; later {
 			delete(items, key)
 		} else {
 			kept++

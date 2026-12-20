@@ -34,13 +34,21 @@ func TestCoreMigrationDownUpPreservesInfrastructure(t *testing.T) {
 		t.Fatalf("unexpected schema after reverting core: %v", tables)
 	}
 	testdb.Require(t, store.Migrate(ctx, pool, "up"))
-	var partitions []string
-	testdb.Require(t, pool.QueryRow(ctx, `SELECT ARRAY(SELECT relid::text FROM pg_partition_tree('tp_entities')
-		WHERE isleaf ORDER BY relid::text)`).Scan(&partitions))
-	if !slices.Equal(partitions, []string{"tp_bookings", "tp_books", "tp_days", "tp_invites", "tp_items", "tp_legs", "tp_members"}) {
-		t.Fatalf("wrong core partitions: %v", partitions)
-	}
+	requirePartitions(t, pool, []string{
+		"tp_bookings", "tp_books", "tp_days", "tp_expenses", "tp_invites", "tp_items",
+		"tp_legs", "tp_members", "tp_rates", "tp_transfers",
+	})
 	newBook(t, New(pool))
+}
+
+func requirePartitions(t *testing.T, pool *pgxpool.Pool, want []string) {
+	t.Helper()
+	var partitions []string
+	testdb.Require(t, pool.QueryRow(t.Context(), `SELECT ARRAY(SELECT relid::text FROM pg_partition_tree('tp_entities')
+		WHERE isleaf ORDER BY relid::text)`).Scan(&partitions))
+	if !slices.Equal(partitions, want) {
+		t.Fatalf("wrong core partitions: %v, want %v", partitions, want)
+	}
 }
 
 func TestAccountAndDigestConstraints(t *testing.T) {

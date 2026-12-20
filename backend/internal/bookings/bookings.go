@@ -12,6 +12,7 @@ import (
 	"github.com/Nanako1900/TravelPaper/backend/internal/core"
 	"github.com/Nanako1900/TravelPaper/backend/internal/diagnostic"
 	"github.com/Nanako1900/TravelPaper/backend/internal/fields"
+	"github.com/Nanako1900/TravelPaper/backend/internal/ledger/expenses"
 )
 
 // Register installs the booking commands, public projection and replay rules.
@@ -109,7 +110,25 @@ func edit(ed *changes.Editor, cmd changes.Command) (changes.Result, error) {
 	if err != nil {
 		return changes.Result{}, diagnostic.At("bookings", "update booking", err)
 	}
+	if cmd.Name == "markBookingBooked" && cmd.Input.Bool("record_expense") {
+		if err = recordPayment(ed, next); err != nil {
+			return changes.Result{}, diagnostic.At("bookings", "record payment", err)
+		}
+	}
 	return changes.Result{Body: ed.Render(next)}, nil
+}
+
+func recordPayment(ed *changes.Editor, booking core.Record) error {
+	d := booking.Data
+	if !fields.Integer(core.Object(d["paid"])["amount"], 1, fields.MaxAmount) {
+		return core.Rule("booking_payment_required")
+	}
+	input := core.Data{"booking_id": booking.ID, "item_id": d["item_id"], "amount": d["paid"], "description": d["title"]}
+	if item, ok := ed.Get("item", d.String("item_id")); ok {
+		input["category"] = item.Data["type"]
+	}
+	_, err := expenses.Create(ed, input)
+	return err
 }
 
 // Only PATCH merges a partial money object. Marking as booked takes a
@@ -142,10 +161,17 @@ func apply(d core.Data, member string, cmd changes.Command) (core.Data, error) {
 			d["assignee_member_id"] = nil
 		}
 	case "markBookingBooked":
-		if in != nil && !fields.Only(in, "paid", "confirmation_no") {
+		if in != nil && !fields.Only(in, "paid", "confirmation_no", "record_expense") {
 			return nil, core.Invalid("body")
 		}
-		maps.Copy(d, in)
+		if raw, present := in["record_expense"]; present {
+			if _, ok := raw.(bool); !ok {
+				return nil, core.Invalid("record_expense")
+			}
+		}
+		values := maps.Clone(in)
+		delete(values, "record_expense")
+		maps.Copy(d, values)
 		d["status"] = "booked"
 		if d["assignee_member_id"] == nil {
 			d["assignee_member_id"] = member

@@ -56,8 +56,10 @@ func (r *repository) Purge(ctx context.Context, now time.Time) (int64, error) {
 	return total, nil
 }
 
+// Keep one version counter per currency until the book itself expires.
+// A later PUT still has to reject edits of a rate that was undone months ago.
 const expired = `((kind = 'book' AND deleted_at <= $1::timestamptz - interval '168 hours')
-	OR (kind <> 'book' AND deleted_at <= $1::timestamptz - interval '720 hours'))`
+	OR (kind NOT IN ('book', 'rate') AND deleted_at <= $1::timestamptz - interval '720 hours'))`
 
 func expiredBooks(ctx context.Context, tx pgx.Tx, now time.Time) ([]string, error) {
 	// All cleanup jobs acquire multiple book locks in the same order.

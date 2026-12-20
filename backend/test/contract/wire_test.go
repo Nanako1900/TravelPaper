@@ -2,6 +2,7 @@ package contract_test
 
 import (
 	"encoding/json"
+	"mime"
 	"net/http"
 	"net/http/httptest"
 	"strconv"
@@ -42,9 +43,16 @@ func (d document) actual(t *testing.T, method, path string, w *httptest.Response
 		}
 		return nil
 	}
-	media := w.Header().Get("Content-Type")
+	media, _, err := mime.ParseMediaType(w.Header().Get("Content-Type"))
+	if err != nil {
+		t.Fatal(err)
+	}
 	if obj(t, resp["content"])[media] == nil {
 		t.Fatalf("%s %s undocumented media type %q", method, path, media)
+	}
+	if media == "text/csv" {
+		d.check(t, ref+"/content/"+pointer(media)+"/schema", w.Body.String())
+		return nil
 	}
 	var data object
 	if err := json.Unmarshal(w.Body.Bytes(), &data); err != nil {
