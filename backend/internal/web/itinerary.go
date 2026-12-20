@@ -2,9 +2,11 @@ package web
 
 import (
 	"net/http"
+	"net/url"
 
 	"github.com/Nanako1900/TravelPaper/backend/internal/bookings"
 	"github.com/Nanako1900/TravelPaper/backend/internal/changes"
+	"github.com/Nanako1900/TravelPaper/backend/internal/completeness"
 	"github.com/Nanako1900/TravelPaper/backend/internal/core"
 	"github.com/Nanako1900/TravelPaper/backend/internal/days"
 	"github.com/Nanako1900/TravelPaper/backend/internal/itinerary"
@@ -20,6 +22,7 @@ func registerItinerary(e *changes.Engine) {
 }
 
 func (a API) itineraryRoutes(r *server.Routes) {
+	r.Handle("GET", bookPath+"/completeness", a.read(checkBook))
 	r.Handle("GET", bookPath+"/days", a.read(listDays))
 	r.Handle("GET", bookPath+"/days/{date}", a.read(func(v *changes.View, r *http.Request) (core.Data, error) {
 		return itinerary.Day(v, r.PathValue("date"))
@@ -47,6 +50,17 @@ func (a API) itineraryRoutes(r *server.Routes) {
 	} {
 		r.Handle("POST", booking+op.path, a.write(op.name, "booking_id", matchRequired, optionalObject))
 	}
+}
+
+func checkBook(v *changes.View, r *http.Request) (core.Data, error) {
+	q, err := url.ParseQuery(r.URL.RawQuery)
+	if err != nil {
+		return nil, core.Invalid("query")
+	}
+	if q.Has("date") && (len(q["date"]) != 1 || q.Get("date") == "") {
+		return nil, core.Invalid("date")
+	}
+	return completeness.Check(v, q.Get("date"))
 }
 
 func listBookings(v *changes.View, r *http.Request) (core.Data, error) {

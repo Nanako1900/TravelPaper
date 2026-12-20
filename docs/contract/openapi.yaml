@@ -5,7 +5,7 @@ info:
   contact: {url: 'https://github.com/Nanako1900/TravelPaper'}
   license: {name: All rights reserved, url: 'https://github.com/Nanako1900/TravelPaper/blob/main/README.md'}
   description: |-
-    B0 实现健康检查和就绪检查。里程碑 1 至 5 的接口均已定义，x-milestone 标明后续里程碑。
+    B0 实现健康检查和就绪检查。里程碑 1 至 5 的接口均已定义。B7 增加行程自查，用 x-milestone 标明新增接口的里程碑。
 
     网页请求使用会话 cookie。除开发登录外，网页写请求必须带 X-TP-CSRF。Bearer 令牌绑定 AI 连接，不能执行仅限本人的动作。
     涉及旅书的请求先验证当前同行人和连接范围，再校验关联对象属于同一本书。邀请封面和接受邀请按有效邀请校验。只返回调用者可见的内容。
@@ -988,6 +988,7 @@ paths:
     get:
       tags: [行程]
       operationId: getCompleteness
+      x-milestone: 7
       summary: 逐日检查已生效的行程
       description: |-
         与 MCP check_book 共用同一份只读结果。按当地日期升序，包含空白日。只列缺项代码和相关标识，不改数据。
@@ -4703,9 +4704,7 @@ components:
             code: {type: string, const: missing_leg}
             from_item_id: {anyOf: [$ref: '#/components/schemas/Id', type: 'null']}
             to_item_id: {anyOf: [$ref: '#/components/schemas/Id', type: 'null']}
-          anyOf:
-            - properties: {from_item_id: {$ref: '#/components/schemas/Id'}}
-            - properties: {to_item_id: {$ref: '#/components/schemas/Id'}}
+          not: {properties: {from_item_id: {type: 'null'}, to_item_id: {type: 'null'}}, additionalProperties: true}
         - type: object
           additionalProperties: false
           required: [code, previous_item_id, item_id]

@@ -108,7 +108,7 @@ func documentedOperations(t *testing.T) map[string]map[string]string {
 		"/api/v1/healthz": {"get": "0"},
 		"/api/v1/readyz":  {"get": "0"},
 	}
-	milestone := regexp.MustCompile(`里程碑\s*([1-5])\b`)
+	milestone := regexp.MustCompile(`里程碑\s*([1-7])\b`)
 	for _, row := range tableRows(t, "api.md", "接口清单") {
 		match := milestone.FindStringSubmatch(row.heading)
 		if match == nil || row.first == "" {
@@ -155,6 +155,17 @@ func documentedOperations(t *testing.T) map[string]map[string]string {
 		} else if want[route][method] != "5" {
 			t.Errorf("B5 method differs in api.md for %s", route)
 		}
+	}
+	// B7 publishes the same report over MCP and REST. Keep both contracts
+	// in the inventory until api.md also lists the route.
+	const check = "/api/v1/books/{book_id}/completeness"
+	if !strings.Contains(string(readDoc(t, "mcp-tools.md")), "`GET "+check+"`") {
+		t.Error("missing REST counterpart of check_book in mcp-tools.md")
+	}
+	if want[check] == nil {
+		want[check] = map[string]string{"get": "7"}
+	} else if want[check]["get"] != "7" {
+		t.Error("B7 completeness method differs in api.md")
 	}
 	return want
 }
