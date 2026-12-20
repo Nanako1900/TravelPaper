@@ -10,6 +10,7 @@ import type {
   DayDetail,
   InviteState,
   ListResponse,
+  Member,
 } from './types'
 
 const enc = encodeURIComponent
@@ -29,6 +30,26 @@ export function useBook(bookId: string) {
     queryKey: keys.book(bookId),
     queryFn: ({ signal }) => getJson<BookOverview>(`/books/${enc(bookId)}`, { signal }),
   })
+}
+
+/**
+ * GET /books/{id}/members — every member in join order, including those who
+ * left or were removed. The overview (`useBook`) lists active members only,
+ * so pages that name a past member (a split, a transfer, 已退出) read this.
+ */
+export function useMembers(bookId: string) {
+  return useQuery({
+    queryKey: keys.members(bookId),
+    queryFn: ({ signal }): Promise<ListResponse<Member>> =>
+      getAllPages<Member>(`/books/${enc(bookId)}/members`, { signal }),
+  })
+}
+
+/** Active members from the overview plus the past ones from GET /members, for naming people. */
+export function withPastMembers(active: Member[], all: Member[] | undefined): Member[] {
+  if (!all) return active
+  const known = new Set(active.map((m) => m.id))
+  return [...active, ...all.filter((m) => !known.has(m.id))]
 }
 
 /** GET /books/{id}/days/{date} */

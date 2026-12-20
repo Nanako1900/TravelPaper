@@ -8,6 +8,8 @@ export const keys = {
   book: (bookId: string) => ['book', bookId] as const,
   day: (bookId: string, date: string) => ['book', bookId, 'day', date] as const,
   bookings: (bookId: string) => ['book', bookId, 'bookings'] as const,
+  /** GET /books/{id}/members: everyone, including those who left or were removed. */
+  members: (bookId: string) => ['book', bookId, 'members'] as const,
   invite: (bookId: string) => ['book', bookId, 'invite'] as const,
   changes: (bookId: string) => ['book', bookId, 'changes'] as const,
   changeFeed: (bookId: string) => ['book', bookId, 'changes', 'feed'] as const,

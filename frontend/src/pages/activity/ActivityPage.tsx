@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Link, useLocation } from 'react-router'
-import { useBook } from '@/api/books'
+import { useBook, useMembers, withPastMembers } from '@/api/books'
 import { useChangeFeed, useHeldChanges } from '@/api/changes'
 import type { Book, Member } from '@/api/types'
 import { routes } from '@/app/paths'
@@ -33,6 +33,7 @@ function ActivitySkeleton() {
 export function ActivityPage() {
   const bookId = useBookId()
   const overview = useBook(bookId)
+  const past = useMembers(bookId)
   if (overview.isPending) return <ActivitySkeleton />
   if (overview.isError) {
     return (
@@ -44,7 +45,7 @@ export function ActivityPage() {
       </div>
     )
   }
-  return <ActivityView book={overview.data.book} members={overview.data.members} />
+  return <ActivityView book={overview.data.book} members={withPastMembers(overview.data.members, past.data?.items)} />
 }
 
 function HeldSection({ ctx }: { ctx: GroupContext }) {

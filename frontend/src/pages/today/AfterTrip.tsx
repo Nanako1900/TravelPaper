@@ -5,6 +5,7 @@ import { routes } from '@/app/paths'
 import { ButtonLink, Card, ErrorState, LoadingRegion, SectionHeading, Skeleton } from '@/components/ui'
 import { copy } from '@/copy'
 import { nameOf } from '@/features/ledger/people'
+import { useSettled } from '@/features/ledger/useSettled'
 import { formatMoney } from '@/lib/money'
 import { formatDayLabel } from '@/lib/time'
 
@@ -66,7 +67,8 @@ function LeftToSettle({ book, members, summary, settlement }: SettleProps) {
   const refunds = mine?.pending_refunds.amount ? mine.pending_refunds : null
   const net = summary.my_net.amount
   const money = (m: Parameters<typeof formatMoney>[0]) => formatMoney(m, book)
-  const clear = summary.settled && waiting.length === 0 && summary.pending_refunds.amount === 0
+  const settled = useSettled(book.id, summary.settled)
+  const clear = settled && waiting.length === 0 && summary.pending_refunds.amount === 0
   if (clear) return <p className="m-0 px-page pt-4 text-body text-done">{t.allClear}</p>
   return (
     <>
@@ -74,7 +76,7 @@ function LeftToSettle({ book, members, summary, settlement }: SettleProps) {
         <SectionHeading id="after-settle-h">{t.settleHeading}</SectionHeading>
         <Card className="flex flex-col gap-2">
           <p className="m-0 text-[16px] font-semibold">
-            {summary.settled
+            {settled
               ? s.settled
               : net > 0
                 ? s.othersOweMe(money(summary.my_net))

@@ -16,6 +16,7 @@ import {
   editPatch,
   expenseSchema,
   expenseValues,
+  splitTouched,
   toFields,
   type ExpenseFormValues,
   type ExpensePrefill,
@@ -55,10 +56,17 @@ interface Props {
   onClose: () => void
 }
 
-function contextOf(book: Book, members: Member[]): FormContext {
+/** Who left but is still in this expense (split or payers): kept in the form so their part stays. */
+function pastIn(expense: Expense | null, members: Member[]): Member[] {
+  if (!expense) return []
+  const ids = new Set([...expense.split.parts.map((p) => p.member_id), ...expense.payers.map((p) => p.member_id)])
+  return members.filter((m) => m.status !== 'active' && ids.has(m.id)).sort((a, b) => a.order - b.order)
+}
+
+function contextOf(book: Book, members: Member[], expense: Expense | null): FormContext {
   return {
     me: book.me,
-    people: activeInOrder(members).map((m) => m.id),
+    people: [...activeInOrder(members), ...pastIn(expense, members)].map((m) => m.id),
     localCurrency: book.local_currency,
     settleCurrency: book.settle_currency,
     today: todayIn(book.timezone),
@@ -75,13 +83,15 @@ function initialValues(target: SheetTarget, ctx: FormContext): ExpenseFormValues
  */
 export function ExpenseSheet({ book, members, target, actions, onClose }: Props) {
   const formId = useId()
-  const ctx = contextOf(book, members)
-  const people = activeInOrder(members)
+  const editing = target.kind === 'edit' ? target.expense : null
+  const ctx = contextOf(book, members, editing)
+  const people = [...activeInOrder(members), ...pastIn(editing, members)]
   const readOnly = book.archived
   const [expense, setExpense] = useState<Expense | null>(target.kind === 'edit' ? target.expense : null)
+  const [initial, setInitial] = useState(() => initialValues(target, ctx))
   const form = useForm<ExpenseFormValues>({
     resolver: zodResolver(expenseSchema),
-    defaultValues: initialValues(target, ctx),
+    defaultValues: initial,
   })
   const [more, setMore] = useState(() => {
     const v = form.getValues()
@@ -115,7 +125,8 @@ export function ExpenseSheet({ book, members, target, actions, onClose }: Props)
       }
       return actions.run({ kind: 'create', body: fields }, { onDone })
     }
-    const patch = editPatch(expense, fields)
+    // 算谁的 not touched: keep the stored split and do not send it (B10).
+    const patch = editPatch(expense, fields, !splitTouched(initial, values))
     if (Object.keys(patch).length === 0) return setNoChange(true)
     actions.run({ kind: 'edit', expense, patch }, { onDone: onClose })
   })
@@ -124,7 +135,9 @@ export function ExpenseSheet({ book, members, target, actions, onClose }: Props)
     const theirs = actions.useTheirs()
     if (!theirs) return
     setExpense(theirs)
-    form.reset(expenseValues(theirs, ctx))
+    const values = expenseValues(theirs, contextOf(book, members, theirs))
+    setInitial(values)
+    form.reset(values)
   }
 
   const title = readOnly ? t.viewTitle : expense ? t.editTitle : t.addTitle

@@ -1,7 +1,18 @@
 import { HttpResponse, http } from 'msw'
 import type { Book, Member } from '@/api/types'
 import { bookMembers, bumped, commit, db, findBook, viewBook } from '../db'
-import { api, apiError, guardBook, guardVersion, guardWrite, readBody, written } from '../http'
+import {
+  api,
+  apiError,
+  guardBook,
+  guardSession,
+  guardVersion,
+  guardWrite,
+  latency,
+  paginate,
+  readBody,
+  written,
+} from '../http'
 import { newId } from '../ids'
 
 /**
@@ -43,6 +54,20 @@ function writable(request: Request, bookId: unknown): { book: Book } | { error: 
 }
 
 const memberHandlers = [
+  // Everyone in join order, including names that left or were removed (the overview lists active ones only).
+  http.get(api('/books/:bookId/members'), async ({ params, request }) => {
+    await latency()
+    const blocked = guardSession()
+    if (blocked) return blocked
+    const r = guardBook(String(params.bookId))
+    if ('error' in r) return r.error
+    return paginate(
+      request,
+      [...bookMembers(r.book.id)].sort((a, b) => a.order - b.order),
+      (m) => m.id,
+    )
+  }),
+
   http.patch(api('/books/:bookId/members/:memberId'), async ({ params, request }) => {
     const r = writable(request, params.bookId)
     if ('error' in r) return r.error

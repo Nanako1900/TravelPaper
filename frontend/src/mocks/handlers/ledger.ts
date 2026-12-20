@@ -218,11 +218,19 @@ function findTransfer(book: Book, id: unknown): StoredTransfer | undefined {
   return db.transfers.find((t) => t.id === id && t.book_id === book.id)
 }
 
-/** The payer themself, or anyone when the payer is a name nobody has claimed (PM decision 2026-12-19). */
+/**
+ * The payer themself, or anyone when the payer is a name nobody has claimed
+ * (PM decision 2026-12-19) or someone who has left (PM decision 2026-12-20:
+ * treated like an unclaimed name; the backend still answers 404 for a payer
+ * or recipient who is not active).
+ */
 function mayMarkFor(book: Book, payer: string): boolean {
   const m = bookMembers(book.id).find((x) => x.id === payer)
-  return payer === book.me || (m !== undefined && !m.claimed)
+  return payer === book.me || (m !== undefined && (!m.claimed || m.status !== 'active'))
 }
+
+/** Nobody can confirm for this recipient, so a mark is the whole thing: unclaimed, or left. */
+const confirmsAlone = (m: { claimed: boolean; status: string }) => !m.claimed || m.status !== 'active'
 
 const transferHandlers = [
   // 标为已转: the payer, or anyone on behalf of an unclaimed payer. To an unclaimed name: confirmed in one step (§6.4).
@@ -249,7 +257,7 @@ const transferHandlers = [
       from_member_id: from.id,
       to_member_id: to.id,
       amount: body.amount,
-      status: to.claimed ? 'sent' : 'confirmed',
+      status: confirmsAlone(to) ? 'confirmed' : 'sent',
     }
     const cs = commit(
       r.book.id,
@@ -278,13 +286,14 @@ const transferHandlers = [
     return written(viewTransfer(next), cs)
   }),
 
-  // Take back a 已转 nobody has confirmed: the payer, or anyone for an unclaimed payer.
+  // Take back a 已转 nobody has confirmed: the payer or whoever marked it (PM decision 2026-12-20).
+  // The backend still allows the payer only, so a marker who is not the payer gets 403 there.
   http.delete(api('/books/:bookId/transfers/:transferId'), ({ params, request }) => {
     const r = writable(request, params.bookId)
     if ('error' in r) return r.error
     const t = findTransfer(r.book, params.transferId)
     if (!t) return apiError('not_found')
-    if (!mayMarkFor(r.book, t.from_member_id)) return apiError('forbidden')
+    if (t.from_member_id !== r.book.me && t.updated_by_member_id !== r.book.me) return apiError('forbidden')
     const conflict = guardVersion(request, t, true)
     if (conflict) return conflict
     if (t.status !== 'sent') return apiError('rule_violation', { rule: 'already_confirmed' })

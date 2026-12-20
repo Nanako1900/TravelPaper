@@ -40,6 +40,8 @@ export function useTransferActions(bookId: string) {
       onError: (err) => {
         const theirs = isApiError(err) ? (err.details.current as Transfer | undefined) : undefined
         if (isConflict(err) && theirs && w.kind !== 'mark') setConflict({ key, write: w, theirs })
+        else if (w.kind === 'cancel' && isApiError(err) && err.code === 'forbidden')
+          toast.show({ message: t.cancelForbidden })
         else toast.show({ message: errorText(err) })
       },
       onSettled: () => setPendingKey(null),

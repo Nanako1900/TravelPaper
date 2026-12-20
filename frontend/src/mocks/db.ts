@@ -376,7 +376,8 @@ export function overview(book: Book): BookOverview {
   const bookings = db.bookings.filter((b) => b.book_id === book.id && b.status !== 'dropped')
   return {
     book: viewBook(book),
-    members: bookMembers(book.id),
+    // Like the backend: the overview lists active members only; GET /members has everyone.
+    members: bookMembers(book.id).filter((m) => m.status === 'active'),
     days: dateRange(book.start_date, book.end_date).map((d) => daySummary(book.id, d)),
     counts: {
       inbox: db.attachments.filter(

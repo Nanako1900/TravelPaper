@@ -1,4 +1,4 @@
-import { useBook } from '@/api/books'
+import { useBook, useMembers, withPastMembers } from '@/api/books'
 import { routes } from '@/app/paths'
 import { ErrorState, LoadingRegion, PageHeader, Skeleton } from '@/components/ui'
 import { copy } from '@/copy'
@@ -15,6 +15,7 @@ const t = copy.settings
 export function SettingsPage() {
   const bookId = useBookId()
   const overview = useBook(bookId)
+  const past = useMembers(bookId)
   const actions = useSettingsActions(bookId)
 
   if (overview.isError) {
@@ -38,7 +39,8 @@ export function SettingsPage() {
       </LoadingRegion>
     )
   }
-  const { book, members } = overview.data
+  const { book } = overview.data
+  const members = withPastMembers(overview.data.members, past.data?.items)
   return (
     <div className="flex flex-col pb-6">
       <PageHeader title={t.title} eyebrow={book.title} backTo={routes.today(book.id)} />

@@ -124,6 +124,20 @@ describe('明细: edit, delete, conflicts', () => {
     expect(stored(E.lunch).amount.amount).toBe(3300)
   })
 
+  it('keeps the part of someone who left when the split was not touched, and shows them in it', async () => {
+    const tuan = db.members.find((m) => m.id === SAMPLE.members.tuan)
+    if (tuan) tuan.status = 'left'
+    const before = structuredClone(stored(E.dinner).split)
+    const { user } = renderApp(path)
+    await user.click(await screen.findByRole('button', { name: '看「河边晚饭」' }))
+    const sheet = await screen.findByRole('dialog', { name: '改这笔账' })
+    expect(await within(sheet).findByRole('checkbox', { name: '团团' })).toBeChecked()
+    await user.type(within(sheet).getByLabelText('说明'), '（补）')
+    await saveSheet(user, sheet, '保存')
+    expect(stored(E.dinner)).toMatchObject({ version: 2, description: '河边晚饭（补）' })
+    expect(stored(E.dinner).split).toEqual(before)
+  })
+
   it('says there is nothing to save when nothing changed', async () => {
     const { user } = renderApp(path)
     await user.click(await screen.findByRole('button', { name: '看「市场午饭」' }))

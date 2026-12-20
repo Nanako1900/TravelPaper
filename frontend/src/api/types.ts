@@ -339,6 +339,14 @@ export interface Transfer {
   to_member_id: Id
   amount: Money
   status: TransferStatus
+  /**
+   * openapi `StoredTransfer` (`Versioned`): present once marked, absent while
+   * suggested. While `sent`, `updated_by_member_id` is who marked it.
+   */
+  book_id?: Id
+  created_at?: Timestamp
+  updated_at?: Timestamp
+  updated_by_member_id?: Id
 }
 
 export type AttachmentRole = 'inbox' | 'voucher' | 'receipt' | 'photo'
