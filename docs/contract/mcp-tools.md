@@ -145,7 +145,7 @@
 | `set_day` | 设某一天的城市和标题。未编辑过的日期用版本 0 | `book_id`、`date`、`version`、`city?`、`title?`、`photo_id?` |
 | `upsert_booking` | 增改预订项，可以标为已订并填实付、确认号、取消期限 | `book_id`、`booking_id?`、`version?`、字段 |
 
-新建占位项或首次为普通项设置候选时，一次给出完整列表。候选有 `id`、`name`、`place`、`estimate`、`estimate_per_person`、`links`、`note`、`photo_ids`、`stay`、`transport`。标识由服务端生成，图片通过 `add_photo` 单独绑定 `target.type=candidate`。其余字段与日程相同。用 `get_day` 读取列表、`undecided`、`chosen_candidate_id` 和 `decide_by`。候选操作校验所属日程的 `version`，返回完整日程。网页可另用 `PUT /books/{book_id}/items/{item_id}/candidates/order` 按完整编号列表重排。
+新建占位项或首次为普通项设置候选时，一次给出完整列表。候选有 `id`、`name`、`place`、`estimate`、`estimate_per_person`、`links`、`note`、`photo_ids`、`stay`、`transport`。标识由服务端生成，图片通过 `add_photo` 单独绑定 `target.type=candidate`。有候选的日程即使已经定下也须指定候选编号，直接传日程目标会返回 `invalid_request`。其余字段与日程相同。用 `get_day` 读取列表、`undecided`、`chosen_candidate_id` 和 `decide_by`。候选操作校验所属日程的 `version`，返回完整日程。网页可另用 `PUT /books/{book_id}/items/{item_id}/candidates/order` 按完整编号列表重排。
 
 未定项可以连路段，不能建预订（`item_undecided`）。任一同行人可以定下或改选，名称、地点、估价、链接、说明、图片和专属详情随选择更新，保留未选列表。修改已选内容会同步。取消选择恢复原占位。改选或取消时原预订解除关联并保留。以上操作都可撤回。不得少于两个或多于六个（`candidate_limit`），不能删已选候选（`candidate_selected`），只允许 `stay`、`food`、`transport` 和 `sight`（`candidate_type`）。只读分享不显示候选，未定时显示占位和 `undecided: true`。旅书当地距 `decide_by` 三天内或已过期且未定时，关注列表返回 `decision_due`。
 
