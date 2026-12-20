@@ -256,7 +256,7 @@ func TestOnlyAuthorizedMembersCanExport(t *testing.T) {
 	}
 	digest := core.NewID()
 	f.Seed("share", f.BookID, core.Data{"enabled": true, "_digest": digest})
-	if err := f.Engine.ReadShared(t.Context(), digest, func(v *changes.View, _ core.Data) error {
+	if err := f.Engine.ReadShared(t.Context(), digest, nil, func(v *changes.View, _ core.Data) error {
 		md, mdErr := bookexport.Markdown(v)
 		a, aErr := bookexport.Prepare(v)
 		for _, err := range []error{mdErr, aErr} {

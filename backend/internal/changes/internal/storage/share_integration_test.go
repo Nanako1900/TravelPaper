@@ -35,7 +35,7 @@ func wantShareLookup(t *testing.T, repo state.Repository, digest, want string) {
 	} else {
 		testdb.Require(t, err)
 	}
-	if got != want {
+	if got.BookID != want {
 		t.Fatal("share returned an unexpected book identifier")
 	}
 }
@@ -129,7 +129,7 @@ func TestShareBookRejectsMalformedDigestsBeforeQueryAndReportsSQLStep(t *testing
 	id, err := repo.ShareBook(t.Context(), strings.Repeat("f", 64))
 	wantStep(t, err, "resolve share")
 	wantSQLState(t, err, "42P01")
-	if id != "" {
+	if id.BookID != "" {
 		t.Fatal("SQL failure returned a book identifier")
 	}
 }

@@ -136,6 +136,14 @@ type Delta struct {
 	Memo                       *Memo
 }
 
+// ShareLink is the indexed candidate for anonymous admission, not an
+// authorization to return content. The reader rechecks it with the book.
+type ShareLink struct {
+	BookID string
+	Grant  core.Data
+	AsOf   time.Time
+}
+
 // Repository controls transaction lifetime. A nil delta means no writes,
 // even for a write transaction. Never pass a live image to client code.
 type Repository interface {
@@ -143,6 +151,6 @@ type Repository interface {
 	BookIDs(context.Context, string) ([]string, error)
 	Openings(context.Context, string) (map[string]string, error)
 	InviteBook(context.Context, string) (string, error)
-	ShareBook(context.Context, string) (string, error)
+	ShareBook(context.Context, string) (ShareLink, error)
 	Purge(context.Context, time.Time) (int64, error)
 }
