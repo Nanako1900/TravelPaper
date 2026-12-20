@@ -2,7 +2,7 @@
 set -eu
 spec=../docs/contract/openapi.yaml
 dir=$(mktemp -d)
-trap 'rm -f "$dir/b1.json" "$dir/api.ts"; rmdir "$dir"' EXIT
+trap 'rm -f "$dir/b1.json" "$dir/api.ts" "$dir/consumer.ts"; rmdir "$dir"' EXIT
 
 # Check references, structure and examples on the complete document, including stubs.
 npx --yes @redocly/cli@2.97.0 lint "$spec" --config .redocly.yaml
@@ -14,4 +14,5 @@ npx --yes @stoplight/spectral-cli@6.17.1 lint --ruleset .spectral.yaml --fail-se
 
 # Match the frontend's TypeScript compiler and type-check the generated source.
 npx --yes openapi-typescript@7.13.0 "$spec" --default-non-nullable false -o "$dir/api.ts"
-npx --yes --package=typescript@6.0.3 tsc --strict --noEmit --lib es2023 "$dir/api.ts"
+cp scripts/contract-consumer.ts "$dir/consumer.ts"
+npx --yes --package=typescript@6.0.3 tsc --strict --noEmit --lib es2023 "$dir/api.ts" "$dir/consumer.ts"

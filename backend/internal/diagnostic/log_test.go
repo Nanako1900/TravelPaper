@@ -220,6 +220,21 @@ func TestJoinedBusinessFailureDoesNotInheritMigrationContext(t *testing.T) {
 	}
 }
 
+func TestModuleDatabaseFailureOmitsCustomMessageAndMalformedSQLState(t *testing.T) {
+	private := rand.Text()
+	for _, tt := range []struct{ code, want string }{
+		{"P0001", "P0001"},
+		{private, "unknown"},
+	} {
+		pg := &pgconn.PgError{Code: tt.code, Message: private}
+		got := failureFields(t, "handle request", At("changes", "save", pg), private)
+		if got["module"] != "changes" || got["step"] != "save" ||
+			got["sqlstate"] != tt.want || got["db_message"] != "database error" {
+			t.Error("missing safe fallback for custom PostgreSQL failure")
+		}
+	}
+}
+
 func TestMigrationIdentifiersStillRedactConfiguredCredentials(t *testing.T) {
 	password, session := fmt.Sprintf("%x", rand.Text()), fmt.Sprintf("%x", rand.Text())
 	dsn := "postgres://" + url.UserPassword("example", password).String() + "@localhost/travelpaper"

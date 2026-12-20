@@ -20,20 +20,14 @@ func mediaType(t *testing.T, response any) object {
 func dayDetail(t *testing.T, d document) object {
 	t.Helper()
 	responses := obj(t, operation(t, d, "/days/{date}", "get")["responses"])
-	return obj(t, mediaType(t, responses["200"])["example"])
-}
-
-func namedExample(t *testing.T, message any, name string) object {
-	t.Helper()
-	examples := obj(t, mediaType(t, message)["examples"])
-	return obj(t, obj(t, examples[name])["value"])
+	return d.example(t, responses["200"], "default")
 }
 
 func TestLegUpdateExampleKeepsOmittedMap(t *testing.T) {
 	d := load(t)
 	op := operation(t, d, "/legs", "put")
-	input := namedExample(t, op["requestBody"], "minutesOnly")
-	after := namedExample(t, obj(t, op["responses"])["200"], "minutesOnly")
+	input := d.example(t, op["requestBody"], "minutesOnly")
+	after := d.example(t, obj(t, op["responses"])["200"], "minutesOnly")
 	if _, sent := input["maps_url"]; sent {
 		t.Fatal("the route editor omits maps_url")
 	}
@@ -63,8 +57,8 @@ func TestLegUpdateExampleKeepsOmittedMap(t *testing.T) {
 func TestLegExplicitNullClearsOverrideWhenOriginHasNoPlace(t *testing.T) {
 	d := load(t)
 	op := operation(t, d, "/legs", "put")
-	input := namedExample(t, op["requestBody"], "clearOverride")
-	after := namedExample(t, obj(t, op["responses"])["200"], "clearOverride")
+	input := d.example(t, op["requestBody"], "clearOverride")
+	after := d.example(t, obj(t, op["responses"])["200"], "clearOverride")
 	for _, leg := range []object{input, after} {
 		if link, present := leg["maps_url"]; !present || link != nil {
 			t.Error("clearing the manual link without an origin place must give null")
@@ -84,7 +78,7 @@ func TestLegExplicitNullClearsOverrideWhenOriginHasNoPlace(t *testing.T) {
 func TestLegMustHaveAtLeastOneItineraryEndpoint(t *testing.T) {
 	d := load(t)
 	op := operation(t, d, "/legs", "put")
-	leg := obj(t, mediaType(t, obj(t, op["responses"])["201"])["example"])
+	leg := d.example(t, obj(t, op["responses"])["201"], "default")
 	for _, key := range []string{"Leg", "LegUpsert"} {
 		if key == "LegUpsert" {
 			for _, field := range []string{"version", "id", "book_id", "created_at", "updated_at", "updated_by_member_id"} {
@@ -107,7 +101,7 @@ func TestDirectionsExamplesHaveBothEndpoints(t *testing.T) {
 		if m["schema"] == nil {
 			return
 		}
-		for _, sample := range samples(t, m) {
+		for _, sample := range d.samples(t, m) {
 			walk(sample, path, func(item object, where string) {
 				s, ok := item["maps_url"].(string)
 				if !ok || !strings.Contains(s, "/maps/dir/") {
@@ -155,8 +149,7 @@ func TestItemTypeSwitchRequiresClearingIncompatibleDetails(t *testing.T) {
 		t.Error("need complete stay and transport examples")
 	}
 	responses := obj(t, operation(t, d, "/items/{item_id}", "patch")["responses"])
-	r, _ := d.resolve(t, obj(t, responses["422"]), "")
-	example := obj(t, mediaType(t, r)["example"])
+	example := d.example(t, responses["422"], "default")
 	if obj(t, obj(t, example["error"])["details"])["rule"] != "item_type_details_mismatch" {
 		t.Error("expected item_type_details_mismatch for a stale subobject")
 	}

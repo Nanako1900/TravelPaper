@@ -156,7 +156,7 @@ func TestSampleTripAndFullEntityExamples(t *testing.T) {
 		}
 		ref, _ := schema["$ref"].(string)
 		name := strings.TrimPrefix(ref, schemas)
-		for _, value := range samples(t, m) {
+		for _, value := range d.samples(t, m) {
 			if _, required := want[name]; required {
 				d.check(t, schemas+name, value)
 				want[name] = true
@@ -227,8 +227,7 @@ func TestSessionRetriesHaveNoChangeSetOrCredentialBody(t *testing.T) {
 			t.Errorf("%s must set or clear the cookie without a response body or change set", path)
 		}
 		for status, code := range map[string]string{"401": "unauthenticated", "422": "rule_violation"} {
-			r, _ := d.resolve(t, obj(t, resp[status]), "")
-			example := obj(t, mediaType(t, r)["example"])
+			example := d.example(t, resp[status], "default")
 			problem := obj(t, example["error"])
 			if problem["code"] != code {
 				t.Errorf("%s %s code = %v, want %s", path, status, problem["code"], code)

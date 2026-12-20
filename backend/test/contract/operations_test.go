@@ -9,7 +9,7 @@ import (
 // Map each mutation of an existing entity to its concurrency boundary.
 // Removing both the parameter and the conflict response must still fail.
 var versioned = map[string]string{
-	"patchBook": "Book", "archiveBook": "Book", "unarchiveBook": "Book", "setInvite": "Book",
+	"patchBook": "Book", "archiveBook": "Book", "unarchiveBook": "Book",
 	"requestBookDeletion": "Book", "approveBookDeletion": "Book", "cancelBookDeletion": "Book",
 	"patchMember": "Member", "unclaimMember": "Member", "leaveBook": "Member",
 	"requestMemberRemoval": "Member", "approveMemberRemoval": "Member", "cancelMemberRemoval": "Member",
@@ -24,7 +24,8 @@ func TestMilestoneOneOperations(t *testing.T) {
 	d := load(t)
 	found := map[string]bool{}
 	for path, entry := range obj(t, d.root["paths"]) {
-		for method, v := range obj(t, entry) {
+		item := obj(t, entry)
+		for method, v := range item {
 			if method == "parameters" {
 				continue
 			}
@@ -38,14 +39,30 @@ func TestMilestoneOneOperations(t *testing.T) {
 			}
 			found[id] = true
 			t.Run(id, func(t *testing.T) {
-				refs := d.checkResponses(t, op, method != "get" && !strings.HasPrefix(path, "/auth/"))
-				d.checkParameters(t, op, method, id, refs)
+				refs := d.checkResponses(t, op, method, path)
+				d.checkParameters(t, item, op, method, id, refs)
 			})
 		}
 	}
 	for id := range versioned {
 		if !found[id] {
 			t.Errorf("missing versioned operation %s", id)
+		}
+	}
+}
+
+func TestGETOperationsOmitRequestBodyErrors(t *testing.T) {
+	d := load(t)
+	for path, entry := range obj(t, d.root["paths"]) {
+		get, ok := obj(t, entry)["get"].(object)
+		if !ok {
+			continue
+		}
+		responses := obj(t, get["responses"])
+		for _, status := range []string{"400", "413"} {
+			if _, ok := responses[status]; ok {
+				t.Errorf("GET %s declares a routing error %s", path, status)
+			}
 		}
 	}
 }
@@ -70,7 +87,7 @@ func TestChangeListDocumentsDefaultAndHeldFilter(t *testing.T) {
 	}
 	response := obj(t, op["responses"])["200"]
 	for _, name := range []string{"recent", "held"} {
-		items, ok := namedExample(t, response, name)["items"].([]any)
+		items, ok := d.example(t, response, name)["items"].([]any)
 		if !ok || len(items) == 0 {
 			t.Fatalf("empty change list example %s", name)
 		}
@@ -88,16 +105,18 @@ func TestChangeListDocumentsDefaultAndHeldFilter(t *testing.T) {
 	}
 }
 
-func TestHeldDecisionsRejectOpenGroups(t *testing.T) {
+func TestHeldDecisionsReturnNewStatusAndRejectNonHeldGroups(t *testing.T) {
 	d := load(t)
-	for _, action := range []string{"confirm", "discard"} {
+	for action, status := range map[string]string{"confirm": "applied", "discard": "discarded"} {
 		t.Run(action, func(t *testing.T) {
-			path := "/api/v1/books/{book_id}/changes/{change_set_id}/" + action
-			op := obj(t, obj(t, obj(t, d.root["paths"])[path])["post"])
-			r := obj(t, obj(t, op["responses"])["422"])
-			media := obj(t, obj(t, r["content"])["application/json"])
-			rules := map[string]bool{}
-			for _, example := range samples(t, media) {
+			op := operation(t, d, "/changes/{change_set_id}/"+action, "post")
+			responses := obj(t, op["responses"])
+			if got := d.example(t, responses["200"], "default")["status"]; got != status {
+				t.Errorf("status = %v, want %s", got, status)
+			}
+			r, _ := d.resolve(t, obj(t, responses["422"]), "")
+			var notHeld bool
+			for _, example := range d.samples(t, mediaType(t, r)) {
 				p := obj(t, obj(t, example)["error"])
 				if p["code"] != "rule_violation" {
 					t.Fatalf("422 code = %v, want rule_violation", p["code"])
@@ -106,24 +125,25 @@ func TestHeldDecisionsRejectOpenGroups(t *testing.T) {
 				if !ok {
 					t.Fatal("missing 422 rule name")
 				}
-				rules[rule] = true
-			}
-			for _, rule := range []string{"change_set_open", "not_held"} {
-				if !rules[rule] {
-					t.Errorf("missing 422 rule %s", rule)
+				switch rule {
+				case "not_held":
+					notHeld = true
+				case "change_set_open", "held_target_changed":
+					t.Errorf("obsolete 422 rule %s", rule)
 				}
 			}
-			if rules["held_target_changed"] != (action == "confirm") {
-				t.Error("only confirmation checks the held target versions")
+			if !notHeld {
+				t.Error("missing 422 rule not_held")
 			}
 		})
 	}
 }
 
-func (d document) checkParameters(t *testing.T, op object, method, id string, refs map[string]string) {
+func (d document) checkParameters(t *testing.T, item, op object, method, id string, refs map[string]string) {
 	t.Helper()
 	headers := map[string]object{}
-	if params, ok := op["parameters"].([]any); ok {
+	for _, owner := range []object{item, op} {
+		params, _ := owner["parameters"].([]any)
 		for _, p := range params {
 			param, _ := d.resolve(t, obj(t, p), "")
 			if param["in"] == "header" {
@@ -138,32 +158,54 @@ func (d document) checkParameters(t *testing.T, op object, method, id string, re
 	if (headers["Idempotency-Key"] != nil) != (method == "post") {
 		t.Error("unexpected POST idempotency policy")
 	}
-	match := headers["If-Match"]
-	want := versioned[id]
-	if (match != nil) != (want != "") || refs["version_conflict"] != want {
-		t.Errorf("If-Match present=%v, details.current=%q, expected entity %q", match != nil, refs["version_conflict"], want)
-	}
-	if match != nil {
-		if match["required"] != (id != "upsertLeg") {
-			t.Error("only PUT legs may omit If-Match on creation")
-		}
-		quoted := obj(t, match["schema"])
-		if quoted["$ref"] != schemas+"QuotedVersion" {
-			t.Errorf("unrecognized version parameter: %v", quoted)
-		}
-	}
+	checkVersionPolicy(t, op, id, headers["If-Match"], refs["version_conflict"])
 	if method != "get" {
 		checkWritePolicy(t, op, id, headers)
-		if _, ok := refs["book_archived"]; !ok {
-			t.Error("missing book_archived")
+		archivable := id != "devLogin" && id != "logout" && id != "createBook"
+		if _, ok := refs["book_archived"]; ok != archivable {
+			t.Errorf("book_archived declared = %v, want %v", ok, archivable)
+		}
+		if id == "confirmChangeSet" || id == "discardChangeSet" {
+			for _, code := range []string{"forbidden", "human_only"} {
+				if _, ok := refs[code]; !ok {
+					t.Errorf("missing 403 %s", code)
+				}
+			}
 		}
 	}
 	if method == "patch" || method == "put" || (method == "post" && id != "logout") {
 		content := obj(t, obj(t, op["requestBody"])["content"])
-		checkExample(t, obj(t, content["application/json"]))
+		d.checkExample(t, obj(t, content["application/json"]))
 		if method == "patch" {
-			checkExample(t, obj(t, content["application/merge-patch+json"]))
+			d.checkExample(t, obj(t, content["application/merge-patch+json"]))
 		}
+	}
+}
+
+func checkVersionPolicy(t *testing.T, op object, id string, match object, current string) {
+	t.Helper()
+	want := versioned[id]
+	if (match != nil) != (want != "") || current != want {
+		t.Errorf("If-Match present=%v, details.current=%q, expected entity %q", match != nil, current, want)
+	}
+	if match == nil {
+		return
+	}
+	if match["required"] != (id != "upsertLeg" && id != "cancelBookDeletion") {
+		t.Error("If-Match may be omitted only when creating a leg or restoring a deleted book")
+	}
+	quoted := obj(t, match["schema"])
+	if quoted["$ref"] != schemas+"QuotedVersion" {
+		t.Errorf("unrecognized version parameter: %v", quoted)
+	}
+	name := strings.TrimSuffix(want, "Summary")
+	switch id {
+	case "requestBookDeletion", "approveBookDeletion", "requestMemberRemoval", "approveMemberRemoval":
+		name += "Approval"
+	}
+	conflict := obj(t, obj(t, op["responses"])["409"])
+	if conflict["$ref"] != "#/components/responses/"+name+"Conflict" {
+		t.Errorf("%s must use the shared %sConflict response", id, name)
 	}
 }
 
@@ -214,17 +256,22 @@ func checkWritePolicy(t *testing.T, op object, id string, headers map[string]obj
 	}
 }
 
-func checkExample(t *testing.T, media object) {
+func (d document) checkExample(t *testing.T, media object) {
 	t.Helper()
-	if media["schema"] == nil || len(samples(t, media)) == 0 {
+	if media["schema"] == nil || len(d.samples(t, media)) == 0 {
 		t.Fatal("every JSON media type needs a schema and an example")
 	}
 }
 
-func (d document) checkResponses(t *testing.T, op object, businessWrite bool) map[string]string {
+func (d document) checkResponses(t *testing.T, op object, method, path string) map[string]string {
 	t.Helper()
+	businessWrite := method != "get" && !strings.HasPrefix(path, "/auth/")
 	responses := obj(t, op["responses"])
-	for _, status := range []string{"400", "413", "429", "500"} {
+	required := []string{"429", "500"}
+	if method != "get" {
+		required = append(required, "400", "413")
+	}
+	for _, status := range required {
 		if responses[status] == nil {
 			t.Errorf("missing %s response", status)
 		}
@@ -250,11 +297,11 @@ func (d document) checkResponses(t *testing.T, op object, businessWrite bool) ma
 				name = "Set-Cookie"
 			}
 			header, _ := d.resolve(t, obj(t, headers[name]), "")
-			checkExample(t, header)
+			d.checkExample(t, header)
 			continue
 		}
 		media := obj(t, obj(t, resp["content"])["application/json"])
-		checkExample(t, media)
+		d.checkExample(t, media)
 		if strings.HasPrefix(status, "4") || strings.HasPrefix(status, "5") {
 			d.checkErrors(t, status, media, found)
 		}
@@ -279,20 +326,26 @@ func (d document) checkErrors(t *testing.T, status string, media object, found m
 	}
 	for _, v := range branches {
 		branch, _ := d.resolve(t, obj(t, v), "")
+		var target string
+		if _, composed := branch["allOf"]; composed {
+			base, specific := d.specialization(t, branch, "VersionConflict")
+			details := obj(t, obj(t, specific["properties"])["details"])
+			current := obj(t, obj(t, details["properties"])["current"])
+			ref, _ := current["$ref"].(string)
+			var local bool
+			if target, local = strings.CutPrefix(ref, schemas); !local {
+				t.Fatalf("version conflict must name a current entity, got %q", ref)
+			}
+			branch = base
+		}
 		props := obj(t, branch["properties"])
 		code, _ := obj(t, props["code"])["const"].(string)
 		if !slices.Contains(codes[status], code) {
 			t.Errorf("HTTP %s cannot return %q", status, code)
 		}
-		found[code] = ""
-		if code == "version_conflict" {
-			details := obj(t, props["details"])
-			current := obj(t, obj(t, details["properties"])["current"])
-			ref, _ := current["$ref"].(string)
-			if ref == "" {
-				t.Fatal("version conflict must name a current entity")
-			}
-			found[code] = strings.TrimPrefix(ref, schemas)
+		if (code == "version_conflict") != (target != "") {
+			t.Fatalf("version conflicts must specialize details.current, got %s and %q", code, target)
 		}
+		found[code] = target
 	}
 }

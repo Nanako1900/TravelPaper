@@ -13,10 +13,14 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/Nanako1900/TravelPaper/backend/internal/changes"
 	"github.com/Nanako1900/TravelPaper/backend/internal/config"
 	"github.com/Nanako1900/TravelPaper/backend/internal/diagnostic"
+	"github.com/Nanako1900/TravelPaper/backend/internal/members"
 	"github.com/Nanako1900/TravelPaper/backend/internal/server"
+	"github.com/Nanako1900/TravelPaper/backend/internal/session"
 	"github.com/Nanako1900/TravelPaper/backend/internal/store"
+	"github.com/Nanako1900/TravelPaper/backend/internal/web"
 )
 
 func main() {
@@ -47,7 +51,11 @@ func run(ctx context.Context, args []string, get func(string) string, out io.Wri
 		return 1
 	}
 	defer pool.Close()
-	srv, err := server.New(cfg.ListenAddr, cfg.StaticDir, logger, pool)
+	engine := changes.New(pool)
+	members.Register(engine)
+	sessions := session.New(pool, cfg.SessionSecret)
+	api := web.API{Engine: engine, Resolve: sessions.Resolve}
+	srv, err := server.New(cfg.ListenAddr, cfg.StaticDir, logger, pool, api.Register)
 	if err != nil {
 		diagnostic.Failure(logger, "configure HTTP server", err)
 		return 1
@@ -58,8 +66,11 @@ func run(ctx context.Context, args []string, get func(string) string, out io.Wri
 		diagnostic.Failure(logger, "listen", err)
 		return 1
 	}
-	logger.Info("listening")
-	if err := serve(ctx, srv, listener); err != nil {
+	maintenance, stopMaintenance := context.WithCancel(ctx)
+	done := make(chan struct{})
+	go func() { defer close(done); cleanup(maintenance, logger, engine.Purge, time.Hour) }()
+	defer func() { stopMaintenance(); <-done }()
+	if err := serve(ctx, srv, listener, logger); err != nil {
 		diagnostic.Failure(logger, "serve HTTP", err)
 		return 1
 	}
@@ -67,7 +78,26 @@ func run(ctx context.Context, args []string, get func(string) string, out io.Wri
 	return 0
 }
 
-func serve(ctx context.Context, srv *http.Server, listener net.Listener) error {
+func cleanup(ctx context.Context, logger *slog.Logger, purge func(context.Context) (int64, error), interval time.Duration) {
+	ticker := time.NewTicker(interval)
+	defer ticker.Stop()
+	for ctx.Err() == nil {
+		attempt, cancel := context.WithTimeout(ctx, time.Minute)
+		_, err := purge(attempt)
+		cancel()
+		if err != nil && ctx.Err() == nil {
+			diagnostic.Failure(logger, "expire data", diagnostic.At("changes", "purge expired data", err))
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+		}
+	}
+}
+
+func serve(ctx context.Context, srv *http.Server, listener net.Listener, logger *slog.Logger) error {
+	logger.Info("listening", "address", listener.Addr().String())
 	done := make(chan error, 1)
 	go func() { done <- srv.Serve(listener) }()
 	select {
@@ -99,10 +129,11 @@ func migrate(ctx context.Context, dsn, direction string, logger *slog.Logger) in
 		return 1
 	}
 	defer pool.Close()
-	if err := store.Migrate(ctx, pool, direction); err != nil {
+	versions, err := store.MigrateVersions(ctx, pool, direction)
+	if err != nil {
 		diagnostic.Failure(logger, "migrate "+direction, err)
 		return 1
 	}
-	logger.Info("migration complete", "direction", direction)
+	logger.Info("migration complete", "direction", direction, "versions", versions)
 	return 0
 }

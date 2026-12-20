@@ -1,6 +1,10 @@
 # TravelPaper 后端
 
-B0 提供一个 Go 二进制、两个 HTTP 探针、静态站点托管和数据库迁移。[OpenAPI](../docs/contract/openapi.yaml) 也描述了后续接口，当前尚未提供登录或旅书业务。
+B1 第一步在 HTTP 探针、静态站点与迁移上接入[改动组引擎](docs/changes.md)。已挂载同行人改名、撤回、确认、丢弃。它们需要有效的本地会话和防跨站请求头。当前分支没有签发会话、建书或生成待确认组的入口。在隔离数据库用下面的集成测试验证这四个接口。[OpenAPI](../docs/contract/openapi.yaml) 还描述了后续接口。
+
+```sh
+go test -tags=integration -race -count=1 -v ./test/contract -run '^TestPostgres'
+```
 
 ## 从新克隆启动
 
@@ -51,7 +55,9 @@ go build -o bin/travelpaper ./cmd/travelpaper
 ./bin/travelpaper
 ```
 
-迁移命令只需 `DATABASE_URL`。迁移文件按 `NNNN_name.up.sql`、`NNNN_name.down.sql` 成对连续编号，随二进制编译。新增迁移后重新构建。迁移在事务内串行执行，要求数据库历史与已嵌入的版本及名称相符。`make migrate` 应用所有待执行的版本，`make migrate-down` 回退最后一个版本，可能删除数据。不要用共享库试回退。0001 只创建幂等表，运行器维护独立的版本表。
+迁移命令只需 `DATABASE_URL`。迁移文件按 `NNNN_name.up.sql`、`NNNN_name.down.sql` 成对连续编号，随二进制编译。新增迁移后重新构建。迁移在事务内串行执行，要求数据库历史与已嵌入的版本及名称相符。`make migrate` 应用所有待执行的版本，`make migrate-down` 回退最后一个版本，可能删除数据。不要用共享库试回退。成功时日志的 `versions` 按实际执行顺序列出迁移编号，空跑时为 `[]`。同一事务无法使用 `CREATE INDEX CONCURRENTLY`，不要在迁移文件中使用该语句。0001 只创建幂等表，运行器维护独立的版本表。
+
+0002 建账号、会话、登录状态、旅书和改动记录的表。过期数据在启动时和此后每小时清理一次。书删除后保留 7 天，其他回收站内容保留 30 天，期限届满即无法恢复。清理不改写存活旅书的操作历史。
 
 ## 配置
 
@@ -67,7 +73,7 @@ go build -o bin/travelpaper ./cmd/travelpaper
 | `POSTGRES_PASSWORD`、`POSTGRES_PORT`、`HTTP_PORT` | 本地 Compose 与示例配置使用，密码由初始化脚本生成，默认端口分别为 5432、8080。 |
 | `TEST_DATABASE_URL` | 集成测试必填，示例使用本地开发库，账号需有创建 schema 的权限。仅使用测试或开发数据库。 |
 
-SPA 仅在 GET 或 HEAD 找不到无扩展名的路径时回退到首页。静态服务保留 `/api`、`/auth`、`/oauth`、`/mcp`、`/.well-known` 及其子路径。B0 请求体上限 1 MiB。
+SPA 仅在 GET 或 HEAD 找不到无扩展名的路径时回退到首页。静态服务保留 `/api`、`/auth`、`/oauth`、`/mcp`、`/.well-known` 及其子路径。默认请求体上限 1 MiB，写超时 30 秒。`Routes.HandleWithLimits` 和挂载原生处理器的 `Routes.HandleRaw` 可逐路由覆盖这两项。
 
 ## 检查
 
@@ -95,6 +101,10 @@ internal/config     启动配置校验
 internal/diagnostic 结构化日志和可脱敏的步骤错误
 internal/server     HTTP 路由、请求标识、统一错误、探针、静态文件
 internal/core       三个入口共用的 Actor、Via 和领域错误
+internal/web        HTTP 命令和版本、JSON、CSRF 校验
+internal/session    从本地会话摘要读取账号
+internal/members    同行人姓名、投影与历史写入校验
+internal/changes    权限、命令调度、幂等、记录、撤回、确认、回收站
 internal/store      pgx 连接池与迁移运行器
 migrations          嵌入的 SQL
 test                跨模块契约和接口清单测试
@@ -106,3 +116,9 @@ scripts             环境初始化与契约检查
 HTTP 模块在装配时向 `server.New` 传注册函数，用 `Routes.Handle` 声明方法与路径。处理函数返回 `server.Result` 和错误，领域失败返回 `*core.Error`，由 HTTP 入口统一映射。处理请求时用 `server.Logger(req)`。冲突的 `Current` 必须是当前身份有权查看的投影。
 
 B1 起的模块按[分工](../docs/prompts/backend/subagents.md)落在 `internal/` 下，身份用 `identity`，行程用 `itinerary`，账本用 `ledger`，历史用 `history`，授权用 `oauth`，附件用 `attachments`，旅书页面用 `book`。这些业务包随对应里程碑创建。
+
+### 接入 HTTP 路由与诊断
+
+普通 JSON 路由用 `Routes.Handle`。需要按方法调整策略时用 `HandleWithLimits`。下载或流式响应通过 `HandleRaw` 交给 `http.Handler`。两种入口都接收 `Limits{MaxBody, WriteTimeout}`，零值沿用 1 MiB 和 30 秒。负的写超时清除写截止时间，负的请求体限制在注册时拒绝。HEAD 默认沿用 GET 策略。已知长度的请求流式读取，未知长度按路由上限缓冲，业务写入前拒绝超限。
+
+业务内部错误用 `diagnostic.At("itinerary", "load day", err)` 标注，两个名字均使用固定英文常量。原始处理器在写出响应前可调用 `server.WriteError`。已经发出部分内容时若处理器 panic，连接会中断，避免客户端把残缺文件当作完整下载。用响应的请求标识关联 `module`、`steps`、`error_type` 或 SQLSTATE。访问日志只用路由模板。改动组接入见 [写入设计](docs/changes.md)。

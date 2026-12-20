@@ -35,7 +35,7 @@ test:
 
 test-integration:
 	@test -n "$$TEST_DATABASE_URL" || (echo 'TEST_DATABASE_URL is required' >&2 && exit 1)
-	go test -tags=integration -race -count=1 ./internal/store
+	go test -tags=integration -race -count=1 ./...
 
 openapi-lint:
 	./scripts/lint-openapi.sh

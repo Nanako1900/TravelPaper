@@ -1,0 +1,163 @@
+package storage
+
+import (
+	"context"
+	"errors"
+
+	"github.com/jackc/pgx/v5"
+
+	"github.com/Nanako1900/TravelPaper/backend/internal/changes/internal/state"
+	"github.com/Nanako1900/TravelPaper/backend/internal/core"
+	"github.com/Nanako1900/TravelPaper/backend/internal/diagnostic"
+)
+
+func load(ctx context.Context, tx pgx.Tx, s state.Scope) (*state.Image, error) {
+	if s.UserID != "" {
+		if err := checkMember(ctx, tx, s); err != nil {
+			return nil, err
+		}
+	}
+	img := state.NewImage()
+	if err := loadRows(ctx, tx, s.BookID, img, recordsSQL, readRecord); err != nil {
+		return nil, diagnostic.At("storage", "load entities", err)
+	}
+	if s.History {
+		if err := loadRows(ctx, tx, s.BookID, img, groupsSQL, readGroup); err != nil {
+			return nil, diagnostic.At("storage", "load change sets", err)
+		}
+		if err := loadRows(ctx, tx, s.BookID, img, operationsSQL, readOperation); err != nil {
+			return nil, diagnostic.At("storage", "load operations", err)
+		}
+		if err := loadRows(ctx, tx, s.BookID, img, trashSQL, readTrash); err != nil {
+			return nil, diagnostic.At("storage", "load trash", err)
+		}
+	}
+	if s.Replay != nil {
+		if err := loadMemo(ctx, tx, s, img); err != nil {
+			return nil, diagnostic.At("storage", "load replay", err)
+		}
+	}
+	return img, nil
+}
+
+func loadRows(ctx context.Context, tx pgx.Tx, bookID string, img *state.Image, sql string,
+	read func(pgx.Row, *state.Image) error) error {
+	rows, err := tx.Query(ctx, sql, bookID)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		if err := read(rows, img); err != nil {
+			return err
+		}
+	}
+	return rows.Err()
+}
+
+const recordsSQL = `SELECT book_id::text, kind, entity_key, version, data, created_at,
+	updated_at, updated_by_member_id::text, coalesce(private_to::text, ''), deleted_at
+	FROM tp_entities WHERE book_id = $1`
+
+func readRecord(row pgx.Row, img *state.Image) error {
+	var r core.Record
+	var data []byte
+	if err := row.Scan(&r.BookID, &r.Kind, &r.ID, &r.Version, &data, &r.CreatedAt,
+		&r.UpdatedAt, &r.By, &r.PrivateTo, &r.DeletedAt); err != nil {
+		return err
+	}
+	if err := core.Decode(data, &r.Data); err != nil {
+		return err
+	}
+	r.CreatedAt, r.UpdatedAt = r.CreatedAt.UTC(), r.UpdatedAt.UTC()
+	if r.DeletedAt != nil {
+		*r.DeletedAt = r.DeletedAt.UTC()
+	}
+	img.Records[r.Key] = r
+	return nil
+}
+
+const groupsSQL = `SELECT id::text, book_id::text, user_id::text, member_id::text, via,
+	coalesce(ai_connection_id::text, ''), coalesce(client_name, ''), summary, status,
+	created_at, updated_at, pending FROM tp_change_sets WHERE book_id = $1`
+
+func readGroup(row pgx.Row, img *state.Image) error {
+	var g state.Group
+	var pending []byte
+	if err := row.Scan(&g.ID, &g.BookID, &g.UserID, &g.MemberID, &g.Via,
+		&g.ConnectionID, &g.ClientName, &g.Summary, &g.Status,
+		&g.CreatedAt, &g.UpdatedAt, &pending); err != nil {
+		return err
+	}
+	if pending != nil {
+		if err := core.Decode(pending, &g.Pending); err != nil {
+			return err
+		}
+	}
+	g.CreatedAt, g.UpdatedAt = g.CreatedAt.UTC(), g.UpdatedAt.UTC()
+	img.Groups[g.ID] = &g
+	return nil
+}
+
+const operationsSQL = `SELECT o.id::text, o.change_set_id::text, o.seq, o.action,
+	o.before_data, o.after_data, o.fields, coalesce(r.inverse_op_id::text, '')
+	FROM tp_operations o JOIN tp_change_sets g ON g.id = o.change_set_id
+	LEFT JOIN tp_reversals r ON r.original_op_id = o.id
+	WHERE g.book_id = $1 ORDER BY o.change_set_id, o.seq`
+
+func readOperation(row pgx.Row, img *state.Image) error {
+	var op state.Operation
+	var before, after, fields []byte
+	var inverse string
+	if err := row.Scan(&op.ID, &op.GroupID, &op.Seq, &op.Action, &before, &after, &fields, &inverse); err != nil {
+		return err
+	}
+	if before != nil {
+		if err := core.Decode(before, &op.Before); err != nil {
+			return err
+		}
+	}
+	if err := core.Decode(after, &op.After); err != nil {
+		return err
+	}
+	if err := core.Decode(fields, &op.Fields); err != nil {
+		return err
+	}
+	g := img.Groups[op.GroupID]
+	g.Ops = append(g.Ops, op)
+	if inverse != "" {
+		img.Reversed[op.ID] = inverse
+	}
+	return nil
+}
+
+const trashSQL = `SELECT id::text, book_id::text, kind, entity_key, deleted_version,
+	deleted_by_member_id::text, deleted_at, expires_at FROM tp_trash WHERE book_id = $1`
+
+func readTrash(row pgx.Row, img *state.Image) error {
+	var t state.Trash
+	if err := row.Scan(&t.ID, &t.BookID, &t.Key.Kind, &t.Key.ID, &t.Version,
+		&t.MemberID, &t.DeletedAt, &t.ExpiresAt); err != nil {
+		return err
+	}
+	t.DeletedAt, t.ExpiresAt = t.DeletedAt.UTC(), t.ExpiresAt.UTC()
+	img.Trash[t.ID] = t
+	return nil
+}
+
+func loadMemo(ctx context.Context, tx pgx.Tx, s state.Scope, img *state.Image) error {
+	var m state.Memo
+	var digest []byte
+	err := tx.QueryRow(ctx, `SELECT request_hash, response_status, response_body, coalesce(change_set_id::text, '')
+		FROM tp_idempotency_keys WHERE actor_scope = $1 AND key_hash = $2 AND expires_at > $3`,
+		s.Replay.Actor[:], s.Replay.Key[:], s.Now).Scan(&digest, &m.Status, &m.Body, &m.GroupID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	copy(m.Request[:], digest)
+	img.Replay = &m
+	return nil
+}

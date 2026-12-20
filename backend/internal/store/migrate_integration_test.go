@@ -7,6 +7,7 @@ import (
 	"context"
 	"crypto/rand"
 	"errors"
+	"io/fs"
 	"os"
 	"slices"
 	"strings"
@@ -103,6 +104,15 @@ func requireVersions(t *testing.T, pool *pgxpool.Pool, want ...int64) {
 	}
 }
 
+func requireMigration(t *testing.T, pool *pgxpool.Pool, files fs.FS, direction string, want ...int64) {
+	t.Helper()
+	got, err := runMigrations(t.Context(), pool, direction, files)
+	requireDBSuccess(t, err)
+	if got == nil || !slices.Equal(got, want) {
+		t.Fatalf("%s returned %#v, want committed versions %v (non-nil)", direction, got, want)
+	}
+}
+
 func TestEmbeddedMigrateUpDownUp(t *testing.T) {
 	pool := testPool(t)
 	t.Chdir(t.TempDir())
@@ -164,16 +174,19 @@ func TestIdempotencyScopeAndReplayFields(t *testing.T) {
 func TestDownRevertsOnlyLatestAndNoPendingWorkIsSafe(t *testing.T) {
 	pool := testPool(t)
 	files := testMigrations()
-	for range 2 {
-		requireDBSuccess(t, runMigrations(t.Context(), pool, "up", files))
+	for _, versions := range [][]int64{{1, 2}, {}} {
+		requireMigration(t, pool, files, "up", versions...)
 		requireVersions(t, pool, 1, 2)
 		requireTables(t, pool, "tp_first", "tp_schema_migrations", "tp_second")
 	}
-	requireDBSuccess(t, runMigrations(t.Context(), pool, "down", files))
+	requireMigration(t, pool, files, "down", 2)
 	requireVersions(t, pool, 1)
 	requireTables(t, pool, "tp_first", "tp_schema_migrations")
-	for range 2 {
-		requireDBSuccess(t, runMigrations(t.Context(), pool, "down", files))
+	requireMigration(t, pool, files, "up", 2)
+	requireVersions(t, pool, 1, 2)
+	requireMigration(t, pool, files, "down", 2)
+	for _, versions := range [][]int64{{1}, {}} {
+		requireMigration(t, pool, files, "down", versions...)
 		requireVersions(t, pool)
 		requireTables(t, pool, "tp_schema_migrations")
 	}
@@ -195,11 +208,11 @@ func TestMigrateRejectsUnknownVersionGapAndRenamedFile(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			pool := testPool(t)
 			files := testMigrations()
-			requireDBSuccess(t, runMigrations(t.Context(), pool, "up", files))
+			requireMigration(t, pool, files, "up", 1, 2)
 			_, err := pool.Exec(t.Context(), tc.sql)
 			requireDBSuccess(t, err)
 			for _, direction := range []string{"up", "down"} {
-				err = runMigrations(t.Context(), pool, direction, files)
+				_, err = runMigrations(t.Context(), pool, direction, files)
 				requireStep(t, err, tc.step, "", tc.version)
 				requireVersions(t, pool, tc.versions...)
 				requireTables(t, pool, "tp_first", "tp_schema_migrations", "tp_second")
@@ -214,11 +227,14 @@ func TestMigrationFailureRollsBackDDLAndHistoryAndPreservesCause(t *testing.T) {
 			pool := testPool(t)
 			files := testMigrations()
 			if direction == "down" {
-				requireDBSuccess(t, runMigrations(t.Context(), pool, "up", files))
+				requireMigration(t, pool, files, "up", 1, 2)
 			}
 			filename := "0002_second." + direction + ".sql"
 			files[filename].Data = append(files[filename].Data, "; SELECT 1/0"...)
-			err := runMigrations(t.Context(), pool, direction, files)
+			versions, err := runMigrations(t.Context(), pool, direction, files)
+			if versions != nil {
+				t.Fatalf("reported rolled-back versions %v", versions)
+			}
 			requireStep(t, err, "execute migration", filename, 2)
 			requireSQLState(t, err, "22012")
 			if direction == "down" {
@@ -235,10 +251,10 @@ func TestHistoryWriteFailureRollsBackSuccessfulDDL(t *testing.T) {
 	pool := testPool(t)
 	ctx := t.Context()
 	files := testMigrations()
-	requireDBSuccess(t, runMigrations(ctx, pool, "down", files))
+	requireMigration(t, pool, files, "down")
 	_, err := pool.Exec(ctx, "ALTER TABLE tp_schema_migrations ADD CONSTRAINT tp_guard CHECK (version < 2)")
 	requireDBSuccess(t, err)
-	err = runMigrations(ctx, pool, "up", files)
+	_, err = runMigrations(ctx, pool, "up", files)
 	requireStep(t, err, "update migration history", "0002_second.up.sql", 2)
 	requireSQLState(t, err, "23514")
 	requireTables(t, pool, "tp_schema_migrations")
@@ -246,11 +262,11 @@ func TestHistoryWriteFailureRollsBackSuccessfulDDL(t *testing.T) {
 
 	_, err = pool.Exec(ctx, "ALTER TABLE tp_schema_migrations DROP CONSTRAINT tp_guard")
 	requireDBSuccess(t, err)
-	requireDBSuccess(t, runMigrations(ctx, pool, "up", files))
+	requireMigration(t, pool, files, "up", 1, 2)
 	_, err = pool.Exec(ctx, `CREATE TABLE tp_guard (version bigint REFERENCES tp_schema_migrations);
 		INSERT INTO tp_guard VALUES (2)`)
 	requireDBSuccess(t, err)
-	err = runMigrations(ctx, pool, "down", files)
+	_, err = runMigrations(ctx, pool, "down", files)
 	requireStep(t, err, "update migration history", "0002_second.down.sql", 2)
 	requireSQLState(t, err, "23503")
 	requireTables(t, pool, "tp_first", "tp_guard", "tp_schema_migrations", "tp_second")
@@ -277,12 +293,25 @@ func TestMigrateUsesAdvisoryLockForUpAndDown(t *testing.T) {
 		requireTables(t, pool)
 	}
 	requireDBSuccess(t, holder.Rollback(ctx))
-	results := make(chan error, 2)
-	for _, runner := range []*pgxpool.Pool{pool, contender} {
-		go func() { results <- runMigrations(ctx, runner, "up", testMigrations()) }()
+	type result struct {
+		versions []int64
+		err      error
 	}
-	for range 2 {
-		requireDBSuccess(t, <-results)
+	results := make(chan result, 2)
+	for _, runner := range []*pgxpool.Pool{pool, contender} {
+		go func() {
+			versions, runErr := runMigrations(ctx, runner, "up", testMigrations())
+			results <- result{versions, runErr}
+		}()
+	}
+	a, b := <-results, <-results
+	requireDBSuccess(t, a.err)
+	requireDBSuccess(t, b.err)
+	if len(a.versions) == 0 {
+		a, b = b, a
+	}
+	if !slices.Equal(a.versions, []int64{1, 2}) || b.versions == nil || len(b.versions) != 0 {
+		t.Fatalf("concurrent runs reported %#v and %#v, want [1 2] and []", a.versions, b.versions)
 	}
 	requireVersions(t, pool, 1, 2)
 	requireTables(t, pool, "tp_first", "tp_schema_migrations", "tp_second")

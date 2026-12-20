@@ -19,6 +19,7 @@ type Actor struct {
 	MemberID       string
 	Via            Via
 	AIConnectionID string
+	Connection     *Connection
 }
 
 // Code identifies a domain error independently of transport status codes.
