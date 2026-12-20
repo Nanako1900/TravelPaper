@@ -37,12 +37,16 @@ func processLogger(out io.Writer, level slog.Level, get func(string) string) *sl
 }
 
 func run(ctx context.Context, args []string, get func(string) string, out io.Writer) int {
+	if len(args) == 1 && args[0] == "healthcheck" {
+		return healthcheck(ctx, get("LISTEN_ADDR"))
+	}
 	logger := processLogger(out, slog.LevelInfo, get)
 	seed := len(args) == 1 && args[0] == "seed"
 	manual := len(args) == 1 && args[0] == "cleanup"
-	if len(args) != 0 && !seed && !manual {
+	deploy := len(args) == 1 && args[0] == "deploy"
+	if len(args) != 0 && !seed && !manual && !deploy {
 		if len(args) != 2 || args[0] != "migrate" || (args[1] != "up" && args[1] != "down") {
-			logger.Error("usage: travelpaper [migrate up|down|seed|cleanup]")
+			logger.Error("usage: travelpaper [migrate up|down|seed|cleanup|deploy|healthcheck]")
 			return 2
 		}
 		return migrate(ctx, get("DATABASE_URL"), args[1], logger)
@@ -99,6 +103,16 @@ func run(ctx context.Context, args []string, get func(string) string, out io.Wri
 	if err != nil {
 		diagnostic.Failure(logger, "configure HTTP server", err)
 		return 1
+	}
+	// The image opts in explicitly. Validate the entire runtime environment
+	// first, then commit the schema before serving traffic or starting cleanup.
+	if deploy {
+		attempt, cancel := context.WithTimeout(ctx, time.Minute)
+		versions, migrationErr := store.MigrateVersions(attempt, pool, "up")
+		cancel()
+		if code := reportMigration(logger, "up", versions, migrationErr); code != 0 {
+			return code
+		}
 	}
 	var lc net.ListenConfig
 	listener, err := lc.Listen(ctx, "tcp", srv.Addr)
@@ -170,6 +184,10 @@ func migrate(ctx context.Context, dsn, direction string, logger *slog.Logger) in
 	}
 	defer pool.Close()
 	versions, err := store.MigrateVersions(ctx, pool, direction)
+	return reportMigration(logger, direction, versions, err)
+}
+
+func reportMigration(logger *slog.Logger, direction string, versions []int64, err error) int {
 	if err != nil {
 		diagnostic.Failure(logger, "migrate "+direction, err)
 		return 1

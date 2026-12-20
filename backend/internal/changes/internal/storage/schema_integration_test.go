@@ -36,7 +36,7 @@ func TestCoreMigrationDownUpPreservesInfrastructure(t *testing.T) {
 	testdb.Require(t, store.Migrate(ctx, pool, "up"))
 	requirePartitions(t, pool, []string{
 		"tp_attachments", "tp_bookings", "tp_books", "tp_days", "tp_expenses", "tp_invites", "tp_items",
-		"tp_journals", "tp_legs", "tp_members", "tp_pages", "tp_rates", "tp_transfers",
+		"tp_journals", "tp_legs", "tp_members", "tp_pages", "tp_rates", "tp_shares", "tp_transfers",
 	})
 	newBook(t, New(pool))
 }

@@ -28,15 +28,15 @@ func (v View) operation(op state.Operation) core.Data {
 		"id": op.ID, "entity": r.Kind, "entity_id": r.ID, "action": op.Action,
 		"title": title(r), "reverted": reversed,
 	}
-	if r.Kind == "invite" {
-		// A rotation changes only the book's invite setting on the wire.
-		// Neither the invite's identifier nor its stored fields are public.
+	if r.Kind == "invite" || r.Kind == "share" {
+		// Project only the switch, including on rotation. Never expose
+		// credential material, URLs or link settings in a change set.
 		var before any
 		if op.Before != nil {
 			before = op.Before.Data.Bool("enabled")
 		}
 		out["entity"], out["entity_id"], out["action"], out["title"] = "book", v.BookID, "update", nil
-		out["fields"] = []core.Data{{"name": "invite_enabled", "before": before, "after": r.Data.Bool("enabled")}}
+		out["fields"] = []core.Data{{"name": r.Kind + "_enabled", "before": before, "after": r.Data.Bool("enabled")}}
 		return out
 	}
 	if r.Kind == "day" {

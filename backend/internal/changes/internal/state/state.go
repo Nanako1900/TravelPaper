@@ -143,5 +143,6 @@ type Repository interface {
 	BookIDs(context.Context, string) ([]string, error)
 	Openings(context.Context, string) (map[string]string, error)
 	InviteBook(context.Context, string) (string, error)
+	ShareBook(context.Context, string) (string, error)
 	Purge(context.Context, time.Time) (int64, error)
 }

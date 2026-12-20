@@ -124,7 +124,8 @@ func (ed *Editor) historical(current *core.Record, next core.Record, action stri
 		return core.Record{}, &core.Error{Code: core.NotFound}
 	}
 	guard := ed.engine.guards[next.Kind]
-	if next.Kind == "invite" || guard == nil && (next.Kind == "book" || next.Kind == "member") {
+	// Replaying a previous credential could reactivate a revoked link.
+	if next.Kind == "invite" || next.Kind == "share" || guard == nil && (next.Kind == "book" || next.Kind == "member") {
 		return core.Record{}, &core.Error{Code: core.Forbidden}
 	}
 	var trashID string

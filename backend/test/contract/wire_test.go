@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"unicode/utf8"
 )
 
 // Verify the response against the operation and status actually used,
@@ -43,14 +44,22 @@ func (d document) actual(t *testing.T, method, path string, w *httptest.Response
 		}
 		return nil
 	}
-	media, _, err := mime.ParseMediaType(w.Header().Get("Content-Type"))
+	media, params, err := mime.ParseMediaType(w.Header().Get("Content-Type"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	if obj(t, resp["content"])[media] == nil {
 		t.Fatalf("%s %s undocumented media type %q", method, path, media)
 	}
-	if media == "text/csv" {
+	if media == "application/zip" {
+		d.checkArchive(t, w.Body.Bytes())
+		d.check(t, ref+"/content/"+pointer(media)+"/schema", w.Body.String())
+		return nil
+	}
+	if media == "text/markdown" && (!utf8.Valid(w.Body.Bytes()) || params["charset"] != "utf-8") {
+		t.Fatal("expected UTF-8 Markdown")
+	}
+	if media == "text/csv" || media == "text/markdown" {
 		d.check(t, ref+"/content/"+pointer(media)+"/schema", w.Body.String())
 		return nil
 	}

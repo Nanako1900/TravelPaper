@@ -58,3 +58,17 @@ const rateConflict: S["RateVersionConflict"] = conflict(rate)
 const refundPatch: S["ExpensePatch"] = {tax_refund: {status: "customs_confirmed"}}
 // @ts-expect-error - an unrecorded suggestion has no concurrency version
 const suggestion: S["StoredTransfer"] = { ...transfer, id: null, status: "suggested" }
+
+declare const page: S["Page"]
+declare const journal: S["Journal"]
+declare const link: S["ShareSettings"]
+declare const shared: S["PublicBook"]
+const pageConflict: S["PageVersionConflict"] = conflict(page)
+const journalConflict: S["JournalVersionConflict"] = conflict(journal)
+const linkConflict: S["ShareSettingsVersionConflict"] = conflict(link)
+const published: string[] = shared.pages.map(p => p.body_md)
+const itinerary: (string | null)[][] = shared.days.map(d => d.items.map(i => i.title))
+// @ts-expect-error - a public page has no edit history
+const lastWriter = shared.pages[0].updated_by_member_id
+// @ts-expect-error - the public response never contains individual expenses
+const individualExpenses = shared.expenses

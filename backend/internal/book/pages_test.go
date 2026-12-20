@@ -19,7 +19,7 @@ func trip() (*testkit.Fixture, changes.Request) {
 	f.Seed("book", f.BookID, core.Data{"title": "示例之旅", "start_date": "2026-12-01", "end_date": "2026-12-03"})
 	book.Register(f.Engine)
 	peer := changes.Request{BookID: f.BookID, Actor: core.Actor{Via: core.Web, UserID: core.NewID()}}
-	m := f.Seed("member", "", core.Data{"name": "小禾", "_user_id": peer.Actor.UserID, "status": "active"})
+	m := f.Seed("member", "", core.Data{"name": "小禾", "_user_id": peer.Actor.UserID, "status": "active", "order": 2, "color": 1})
 	peer.Actor.MemberID = m.ID
 	return f, peer
 }
@@ -31,7 +31,7 @@ func run(t *testing.T, f *testkit.Fixture, a changes.Request, c changes.Command,
 	}
 	return out
 }
-func rejects(t *testing.T, f *testkit.Fixture, a changes.Request, c changes.Command, want core.Code, detail string) {
+func rejects(t *testing.T, f *testkit.Fixture, a changes.Request, c changes.Command, want core.Code, detail string) core.Data {
 	t.Helper()
 	unchanged := f.Image
 	_, err := f.Engine.Execute(t.Context(), a, c)
@@ -53,6 +53,7 @@ func rejects(t *testing.T, f *testkit.Fixture, a changes.Request, c changes.Comm
 			t.Fatalf("wrong conflict projection %#v", d.Current)
 		}
 	}
+	return core.Object(d.Current)
 }
 func pageInput() core.Data {
 	return core.Data{"title": "示例之旅", "body_md": "# 星原", "pinned_date": date}

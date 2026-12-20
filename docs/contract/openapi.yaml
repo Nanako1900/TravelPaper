@@ -1,11 +1,11 @@
 openapi: '3.1.2'
 info:
   title: TravelPaper
-  version: '0.5.0'
+  version: '0.6.0'
   contact: {url: 'https://github.com/Nanako1900/TravelPaper'}
   license: {name: All rights reserved, url: 'https://github.com/Nanako1900/TravelPaper/blob/main/README.md'}
   description: |-
-    B0 实现健康检查和就绪检查。里程碑 1 至 4 已有完整的接口定义。x-milestone 保留对应的契约里程碑，响应只有 501 的操作尚未实现。
+    B0 实现健康检查和就绪检查。里程碑 1 至 5 的接口均已定义，x-milestone 标明后续里程碑。
 
     网页请求使用会话 cookie。除开发登录外，网页写请求必须带 X-TP-CSRF。Bearer 令牌绑定 AI 连接，不能执行仅限本人的动作。
     涉及旅书的请求先验证当前同行人和连接范围，再校验关联对象属于同一本书。邀请封面和接受邀请按有效邀请校验。只返回调用者可见的内容。
@@ -43,6 +43,8 @@ tags:
   - {name: AI 连接, description: 本人授权的客户端和访问范围。}
   - {name: 快照与对比, description: 存档、定稿、对比和恢复。}
   - {name: 附件与配图, description: 本人待整理、凭证、小票和有来源的配图。每次访问都校验旅书和目标的可见性。}
+  - name: 旅书与分享
+    description: 页面、手记、只读链接和便携导出。
 security: [Session: [], Bearer: []]
 
 # A rejected method has no matching operation under paths.
@@ -1837,8 +1839,12 @@ paths:
                   - {$ref: '#/components/schemas/Leg'}
                   - {$ref: '#/components/schemas/Booking'}
                   - {$ref: '#/components/schemas/Expense'}
+                  - {$ref: '#/components/schemas/Page'}
                   - {$ref: '#/components/schemas/Attachment'}
-              examples: {default: {$ref: '#/components/examples/RestoreTrashEntry200'}, attachment: {$ref: '#/components/examples/RestoreAttachment200'}}
+              examples:
+                default: {$ref: '#/components/examples/RestoreTrashEntry200'}
+                attachment: {$ref: '#/components/examples/RestoreAttachment200'}
+                page: {$ref: '#/components/examples/MovePage200'}
         '202': {$ref: '#/components/responses/Held'}
         '400': {$ref: '#/components/responses/InvalidRequest'}
         '401': {$ref: '#/components/responses/Unauthenticated'}
@@ -2496,7 +2502,7 @@ paths:
       tags: [快照与对比]
       operationId: setFinalSnapshot
       summary: 本人将此快照设为定稿
-      description: '仅本人在网页上操作。复制所选快照的内容并创建新的定稿，保留源快照和旧定稿。省略 name 时继承原名，源快照无名时须提供 name，否则返回 400。'
+      description: '仅本人在网页上操作。复制所选快照的内容并创建新的定稿，保留源快照和旧定稿。省略 name 时继承原名，源快照无名时须提供 name，否则返回 400。AI 开书前的空快照可用于对比，不能设为定稿，返回 400，fields 包含 snapshot_id。'
       x-milestone: 3
       security: [{Session: [], Csrf: []}]
       parameters: [$ref: '#/components/parameters/Csrf', $ref: '#/components/parameters/IdempotencyKey']
@@ -2978,89 +2984,432 @@ paths:
   '/api/v1/books/{book_id}/pages':
     parameters: [$ref: '#/components/parameters/BookID']
     get:
+      tags: [旅书与分享]
       operationId: listPages
       summary: 列出自由页面
+      description: '一次返回全部页面，包括 original。按 sort 升序，同值按标识排序。next_cursor 固定为 null。'
       x-milestone: 5
-      responses: {'501': {description: '里程碑 5 占位，尚未实现。'}}
+      security: [Session: [], Bearer: []]
+      responses:
+        '200':
+          description: 读取成功。
+          headers:
+            X-Request-ID: {$ref: '#/components/headers/RequestID'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/PageList'}
+              examples:
+                default: {$ref: '#/components/examples/ListPages200'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '500': {$ref: '#/components/responses/Internal'}
     post:
+      tags: [旅书与分享]
       operationId: createPage
       summary: 添加自由页面
+      description: '标题必填，挂载的日期须在书内。新建时省略排序键可追加到末尾。'
       x-milestone: 5
-      responses: {'501': {description: '里程碑 5 占位，尚未实现。'}}
+      security: [{Session: [], Csrf: []}, Bearer: []]
+      parameters:
+        - {$ref: '#/components/parameters/CsrfForSession'}
+        - {$ref: '#/components/parameters/ChangeSet'}
+        - {$ref: '#/components/parameters/IdempotencyKey'}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/NewPageInput'}
+            examples:
+              default: {$ref: '#/components/examples/CreatePageInput'}
+      responses:
+        '201':
+          description: 已保存。
+          headers:
+            X-Request-ID: {$ref: '#/components/headers/RequestID'}
+            X-Change-Set: {$ref: '#/components/headers/ChangeSetID'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Page'}
+              examples:
+                default: {$ref: '#/components/examples/CreatePage201'}
+        '202': {$ref: '#/components/responses/Held'}
+        '400': {$ref: '#/components/responses/InvalidRequest'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/BookArchived'}
+        '413': {$ref: '#/components/responses/TooLarge'}
+        '422': {$ref: '#/components/responses/PageRuleViolation'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '500': {$ref: '#/components/responses/Internal'}
 
   '/api/v1/books/{book_id}/pages/{page_id}':
     parameters:
       - {$ref: '#/components/parameters/BookID'}
-      - name: page_id
-        in: path
-        required: true
-        schema: {$ref: '#/components/schemas/Id'}
-        example: '0195f000-0000-7000-8000-000000000a06'
+      - {$ref: '#/components/parameters/PageID'}
     get:
+      tags: [旅书与分享]
       operationId: getPage
       summary: 读取自由页面
+      description: '读取未删除的页面。正文和手记均按不可信文本返回，不渲染 HTML。'
       x-milestone: 5
-      responses: {'501': {description: '里程碑 5 占位，尚未实现。'}}
+      security: [Session: [], Bearer: []]
+      responses:
+        '200':
+          description: 读取成功。
+          headers:
+            X-Request-ID: {$ref: '#/components/headers/RequestID'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Page'}
+              examples:
+                default: {$ref: '#/components/examples/CreatePage201'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '500': {$ref: '#/components/responses/Internal'}
     patch:
+      tags: [旅书与分享]
       operationId: patchPage
       summary: 修改自由页面
+      description: '省略的属性保持原值。pinned_date 为 null 时取消日期挂载。'
       x-milestone: 5
-      responses: {'501': {description: '里程碑 5 占位，尚未实现。'}}
+      security: [{Session: [], Csrf: []}, Bearer: []]
+      parameters:
+        - {$ref: '#/components/parameters/CsrfForSession'}
+        - {$ref: '#/components/parameters/IfMatch'}
+        - {$ref: '#/components/parameters/ChangeSet'}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/PagePatch'}
+            examples:
+              default: {$ref: '#/components/examples/PatchPageInput'}
+          application/merge-patch+json:
+            schema: {$ref: '#/components/schemas/PagePatch'}
+            examples:
+              default: {$ref: '#/components/examples/PatchPageInput'}
+      responses:
+        '200':
+          description: 已保存。
+          headers:
+            X-Request-ID: {$ref: '#/components/headers/RequestID'}
+            X-Change-Set: {$ref: '#/components/headers/ChangeSetID'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Page'}
+              examples:
+                default: {$ref: '#/components/examples/PatchPage200'}
+        '202': {$ref: '#/components/responses/Held'}
+        '400': {$ref: '#/components/responses/InvalidRequest'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/PageConflict'}
+        '413': {$ref: '#/components/responses/TooLarge'}
+        '422': {$ref: '#/components/responses/PageRuleViolation'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '500': {$ref: '#/components/responses/Internal'}
     delete:
+      tags: [旅书与分享]
       operationId: deletePage
       summary: 删除自由页面
+      description: '按页面版本移入回收站，在保留期内可恢复。'
       x-milestone: 5
-      responses: {'501': {description: '里程碑 5 占位，尚未实现。'}}
+      security: [{Session: [], Csrf: []}, Bearer: []]
+      parameters:
+        - {$ref: '#/components/parameters/CsrfForSession'}
+        - {$ref: '#/components/parameters/IfMatch'}
+        - {$ref: '#/components/parameters/ChangeSet'}
+      responses:
+        '202': {$ref: '#/components/responses/Held'}
+        '204': {$ref: '#/components/responses/Deleted'}
+        '400': {$ref: '#/components/responses/InvalidRequest'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/PageConflict'}
+        '413': {$ref: '#/components/responses/TooLarge'}
+        '422': {$ref: '#/components/responses/HistoryRuleViolation'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '500': {$ref: '#/components/responses/Internal'}
+  '/api/v1/books/{book_id}/pages/{page_id}/move':
+    parameters:
+      - {$ref: '#/components/parameters/BookID'}
+      - {$ref: '#/components/parameters/PageID'}
+    post:
+      tags: [旅书与分享]
+      operationId: movePage
+      summary: 调整自由页面的顺序
+      description: '移动到给定页面之后或开头。使用移动前的 Page.version，返回移动后的页面。'
+      x-milestone: 5
+      security: [{Session: [], Csrf: []}, Bearer: []]
+      parameters:
+        - {$ref: '#/components/parameters/CsrfForSession'}
+        - {$ref: '#/components/parameters/IfMatch'}
+        - {$ref: '#/components/parameters/ChangeSet'}
+        - {$ref: '#/components/parameters/IdempotencyKey'}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/MovePageInput'}
+            examples:
+              default: {$ref: '#/components/examples/MovePageInput'}
+      responses:
+        '200':
+          description: 已保存。
+          headers:
+            X-Request-ID: {$ref: '#/components/headers/RequestID'}
+            X-Change-Set: {$ref: '#/components/headers/ChangeSetID'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Page'}
+              examples:
+                default: {$ref: '#/components/examples/MovePage200'}
+        '202': {$ref: '#/components/responses/Held'}
+        '400': {$ref: '#/components/responses/InvalidRequest'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/PageConflict'}
+        '413': {$ref: '#/components/responses/TooLarge'}
+        '422': {$ref: '#/components/responses/PageRuleViolation'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '500': {$ref: '#/components/responses/Internal'}
 
   '/api/v1/books/{book_id}/journal/{date}':
     parameters: [$ref: '#/components/parameters/BookID', $ref: '#/components/parameters/Date']
     get:
+      tags: [旅书与分享]
       operationId: listJournals
       summary: 查看当天所有人的手记
+      description: '按同行人加入顺序返回当天所有手记。日期超出旅行范围返回 404。'
       x-milestone: 5
-      responses: {'501': {description: '里程碑 5 占位，尚未实现。'}}
+      security: [Session: [], Bearer: []]
+      responses:
+        '200':
+          description: 读取成功。
+          headers:
+            X-Request-ID: {$ref: '#/components/headers/RequestID'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/DayJournal'}
+              examples:
+                default: {$ref: '#/components/examples/ListJournals200'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '500': {$ref: '#/components/responses/Internal'}
     put:
+      tags: [旅书与分享]
       operationId: writeJournal
       summary: 写本人的当天手记
+      description: '只写本人的手记。重新认领同一名字不会继承原作者的写权限，改写或清空原作者仍在的手记返回 403。更新或删除自己的手记缺少 If-Match 返回 409，details.current 是本人当前的手记。清空不存在的手记不创建改动组。'
       x-milestone: 5
-      responses: {'501': {description: '里程碑 5 占位，尚未实现。'}}
+      security: [{Session: [], Csrf: []}, Bearer: []]
+      parameters:
+        - {$ref: '#/components/parameters/CsrfForSession'}
+        - {$ref: '#/components/parameters/IfMatchJournal'}
+        - {$ref: '#/components/parameters/ChangeSet'}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/WriteJournalInput'}
+            examples:
+              default: {$ref: '#/components/examples/WriteJournalInput'}
+      responses:
+        '200':
+          description: 已保存。
+          headers:
+            X-Request-ID: {$ref: '#/components/headers/RequestID'}
+            X-Change-Set: {$ref: '#/components/headers/ChangeSetIDIfWritten'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/DayJournal'}
+              examples:
+                default: {$ref: '#/components/examples/ListJournals200'}
+        '202': {$ref: '#/components/responses/Held'}
+        '400': {$ref: '#/components/responses/InvalidRequest'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/JournalConflict'}
+        '413': {$ref: '#/components/responses/TooLarge'}
+        '422': {$ref: '#/components/responses/HistoryRuleViolation'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '500': {$ref: '#/components/responses/Internal'}
 
   '/api/v1/books/{book_id}/share':
     parameters: [$ref: '#/components/parameters/BookID']
     get:
+      tags: [旅书与分享]
       operationId: getShare
       summary: 读取只读链接设置
+      description: '仅网页同行人可读取当前设置。归档后仍可管理访问权限。'
       x-milestone: 5
       security: [Session: []]
-      responses: {'501': {description: '里程碑 5 占位，尚未实现。'}}
+      responses:
+        '200':
+          description: 读取成功。
+          headers:
+            X-Request-ID: {$ref: '#/components/headers/RequestID'}
+            Cache-Control: {$ref: '#/components/headers/NoStore'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ShareSettings'}
+              examples:
+                default: {$ref: '#/components/examples/GetShare200'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/WebOnly'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '500': {$ref: '#/components/responses/Internal'}
     put:
+      tags: [旅书与分享]
       operationId: setShare
       summary: 修改只读链接设置
+      description: '使用设置自己的版本。仅网页本人可修改，归档后也可操作。新开、重新开启、过期续期或轮换时签发新链接。设置 final 模式需有包含旅书的定稿，否则返回 422 no_final。动态只记录 share_enabled，撤回不能恢复旧凭证。'
       x-milestone: 5
-      security: [Session: []]
-      responses: {'501': {description: '里程碑 5 占位，尚未实现。'}}
+      security: [{Session: [], Csrf: []}]
+      parameters:
+        - {$ref: '#/components/parameters/Csrf'}
+        - {$ref: '#/components/parameters/IfMatchShare'}
+        - {$ref: '#/components/parameters/ChangeSet'}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/SharePatch'}
+            examples:
+              default: {$ref: '#/components/examples/SetShareInput'}
+      responses:
+        '200':
+          description: 已保存。
+          headers:
+            X-Request-ID: {$ref: '#/components/headers/RequestID'}
+            X-Change-Set: {$ref: '#/components/headers/ChangeSetID'}
+            Cache-Control: {$ref: '#/components/headers/NoStore'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ShareSettings'}
+              examples:
+                default: {$ref: '#/components/examples/SetShare200'}
+        '400': {$ref: '#/components/responses/InvalidRequest'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/WebOnly'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/ShareSettingsConflict'}
+        '413': {$ref: '#/components/responses/TooLarge'}
+        '422': {$ref: '#/components/responses/ShareRuleViolation'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '500': {$ref: '#/components/responses/Internal'}
 
   '/api/v1/public/books/{token}':
     parameters:
-      - name: token
-        in: path
-        required: true
-        schema: {type: string, minLength: 1, maxLength: 256, pattern: '^[A-Za-z0-9._~-]+$'}
-        example: sample-share
+      - {$ref: '#/components/parameters/ShareToken'}
     get:
+      tags: [旅书与分享]
       operationId: getPublicBook
       summary: 匿名读取服务端按分享设置过滤后的旅书
+      description: '忽略登录凭证。未开启、过期、已轮换、缺少指定定稿或找不到书时统一返回 404。按直连 IPv4 地址或 IPv6 /64 前缀单独限流，每进程每秒补充 1 次，最多积累 60 次，查询令牌之前扣减。所有响应均禁止索引和缓存，禁止发送来源地址。只按白名单返回当前或定稿内容，不返回原文页、手记、订单、个人花费和未选中的配图。'
       x-milestone: 5
       security: []
-      responses: {'501': {description: '里程碑 5 占位，尚未实现。'}}
+      responses:
+        '200':
+          description: 读取成功。
+          headers:
+            X-Request-ID: {$ref: '#/components/headers/RequestID'}
+            X-Robots-Tag: {$ref: '#/components/headers/NoIndex'}
+            Cache-Control: {$ref: '#/components/headers/NoStore'}
+            Referrer-Policy: {$ref: '#/components/headers/NoReferrer'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/PublicBook'}
+              examples:
+                default: {$ref: '#/components/examples/GetPublicBook200'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '500': {$ref: '#/components/responses/Internal'}
+  '/api/v1/public/books/{token}/photos/{photo_id}':
+    parameters:
+      - {$ref: '#/components/parameters/ShareToken'}
+      - {$ref: '#/components/parameters/PublicPhotoID'}
+    get:
+      tags: [旅书与分享]
+      operationId: getPublicPhoto
+      summary: 读取当前公开旅书中的一张配图
+      description: '忽略登录凭证。未开启、过期、已轮换、缺少指定定稿或找不到书时统一返回 404。配图按直连 IPv4 地址或 IPv6 /64 前缀单独限流，每进程每秒补充 3 次，最多积累 180 次，查询令牌之前扣减。所有响应均禁止索引和缓存，禁止发送来源地址。只允许读取当前公开视图列出的配图。原图必须仍然可见且目标相符。'
+      x-milestone: 5
+      security: []
+      responses:
+        '200':
+          description: 读取成功。
+          headers:
+            X-Request-ID: {$ref: '#/components/headers/RequestID'}
+            X-Robots-Tag: {$ref: '#/components/headers/NoIndex'}
+            Cache-Control: {$ref: '#/components/headers/NoStore'}
+            Referrer-Policy: {$ref: '#/components/headers/NoReferrer'}
+            X-Content-Type-Options: {$ref: '#/components/headers/NoSniff'}
+          content:
+            image/jpeg:
+              schema: {$ref: '#/components/schemas/AttachmentBinary'}
+              examples:
+                default: {$ref: '#/components/examples/JPEGFile'}
+            image/png:
+              schema: {$ref: '#/components/schemas/AttachmentBinary'}
+              examples:
+                default: {$ref: '#/components/examples/PNGFile'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '500': {$ref: '#/components/responses/Internal'}
 
   '/api/v1/books/{book_id}/export':
     parameters: [$ref: '#/components/parameters/BookID']
     get:
+      tags: [旅书与分享]
       operationId: exportBook
       summary: 导出 Markdown 或包含附件的数据包
+      description: '下载当前成员可见的 Markdown 或 ZIP。format 缺失、重复或无效时返回 400。ZIP 依次写入 attachments/<附件标识>-<安全文件名>、book.json、history.json。文件名移除路径分隔符和控制字符，含标识与连字符最多 255 字节。文件读取失败时，中断已经开始的下载，解压前请检查 ZIP 完整性。'
       x-milestone: 5
-      responses: {'501': {description: '里程碑 5 占位，尚未实现。'}}
+      security: [Session: [], Bearer: []]
+      parameters:
+        - name: format
+          in: query
+          required: true
+          schema: {type: string, enum: [markdown, archive]}
+          example: markdown
+      responses:
+        '200':
+          description: 读取成功。
+          headers:
+            X-Request-ID: {$ref: '#/components/headers/RequestID'}
+            Content-Disposition:
+              required: true
+              schema: {type: string, pattern: '^attachment; .*filename\*=UTF-8''''[^\r\n]+\.(md|zip)$'}
+              example: attachment; filename="travelpaper.md"; filename*=UTF-8''%E7%A4%BA%E4%BE%8B%E4%B9%8B%E6%97%85.md
+            X-Content-Type-Options: {$ref: '#/components/headers/NoSniff'}
+            Cache-Control: {$ref: '#/components/headers/PrivateNoStore'}
+          content:
+            text/markdown:
+              schema: {$ref: '#/components/schemas/MarkdownExport'}
+              examples:
+                default: {$ref: '#/components/examples/MarkdownBook'}
+            application/zip:
+              schema: {$ref: '#/components/schemas/BookArchive'}
+              examples:
+                default: {$ref: '#/components/examples/ArchivedBook'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '500': {$ref: '#/components/responses/Internal'}
 
 components:
   securitySchemes:
@@ -3329,6 +3678,39 @@ components:
       description: '本书中对当前身份可见的附件标识。'
       schema: {$ref: '#/components/schemas/Id'}
       example: '0195f000-0000-7000-8000-000000000a05'
+    PageID:
+      name: page_id
+      in: path
+      required: true
+      schema: {$ref: '#/components/schemas/Id'}
+      example: '0195f000-0000-7000-8000-000000000a06'
+    ShareToken:
+      name: token
+      in: path
+      required: true
+      schema: {type: string, minLength: 43, maxLength: 43, pattern: '^[A-Za-z0-9_-]{42}[AEIMQUYcgkosw048]$'}
+      example: example-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaA
+    PublicPhotoID:
+      name: photo_id
+      in: path
+      required: true
+      description: '本书中对当前身份可见的附件标识。'
+      schema: {$ref: '#/components/schemas/Id'}
+      example: '0195f000-0000-7000-8000-000000000a05'
+    IfMatchShare:
+      name: If-Match
+      in: header
+      required: true
+      description: '填写当前 ShareSettings.version，从未保存时传 "0"。'
+      schema: {$ref: '#/components/schemas/QuotedVersion'}
+      example: '"0"'
+    IfMatchJournal:
+      name: If-Match
+      in: header
+      required: false
+      description: '新建时省略或传 "0"。更新和删除时必须提供本人手记的版本，缺少版本或版本过时均为 409。不存在时提供非零版本返回 404。'
+      schema: {$ref: '#/components/schemas/QuotedVersion'}
+      example: '"1"'
   headers:
     RequestID:
       description: '服务端生成，与本次请求的日志标识一致。'
@@ -3341,12 +3723,12 @@ components:
       schema: {$ref: '#/components/schemas/Id'}
       example: '0195f000-0000-7000-8000-000000000502'
     ChangeSetIDIfWritten:
-      description: '只有实际写入时才有。已加入的同行人重复接受邀请、撤回全被跳过时省略。'
+      description: '只有实际写入时才有。重复加入、撤回全被跳过或删除不存在的手记时省略。'
       required: false
       schema: {$ref: '#/components/schemas/Id'}
       example: '0195f000-0000-7000-8000-000000000506'
     SessionCookie:
-      description: '设置会话 cookie。已验证的开发登录重试沿用当前会话。示例值仅作占位。'
+      description: '设置会话 cookie。已验证的开发登录重试沿用当前会话。示例值仅用于展示格式。'
       required: true
       schema: {type: string, minLength: 1, maxLength: 4096}
       example: 'tp_session=example; Path=/; HttpOnly; Secure; SameSite=Lax'
@@ -3385,6 +3767,18 @@ components:
       required: true
       schema: {type: string, const: 'inline; filename="thumb.jpg"'}
       example: 'inline; filename="thumb.jpg"'
+    NoIndex:
+      required: true
+      schema: {type: string, const: noindex}
+      example: noindex
+    NoStore:
+      required: true
+      schema: {type: string, const: no-store}
+      example: no-store
+    NoReferrer:
+      required: true
+      schema: {type: string, const: no-referrer}
+      example: no-referrer
   responses:
 
     # 探针与登录
@@ -3725,7 +4119,7 @@ components:
             amountOutOfRange: {$ref: '#/components/examples/AmountOutOfRange'}
             notAppendable: {$ref: '#/components/examples/ChangeSetNotAppendable'}
     InvalidSnapshot:
-      description: '请求格式无效、手动存档没有有效的名字，或无名快照设为定稿时遗漏了 name。'
+      description: '请求格式无效、手动存档没有有效的名字、无名快照设为定稿时遗漏了 name，或所选快照在旅书创建之前。'
       headers: {X-Request-ID: {$ref: '#/components/headers/RequestID'}}
       content:
         application/json:
@@ -3804,6 +4198,57 @@ components:
           schema: {$ref: '#/components/schemas/RuleViolationError'}
           examples:
             default: {$ref: '#/components/examples/ChangeSetNotAppendable'}
+    PageRuleViolation:
+      description: '页面挂载日期越界、移动位置无效、幂等键冲突或改动组不能追加。'
+      headers:
+        X-Request-ID: {$ref: '#/components/headers/RequestID'}
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/RuleViolationError'}
+          examples:
+            default: {$ref: '#/components/examples/ChangeSetNotAppendable'}
+            dateOutsideBook: {$ref: '#/components/examples/DateOutsideBook'}
+            invalidMoveTarget: {$ref: '#/components/examples/InvalidMoveTarget'}
+            idempotencyKeyReused: {$ref: '#/components/examples/IdempotencyKeyReused'}
+    ShareRuleViolation:
+      description: '没有可用的定稿，或不能追加到指定的改动组。'
+      headers:
+        X-Request-ID: {$ref: '#/components/headers/RequestID'}
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/RuleViolationError'}
+          examples:
+            default: {$ref: '#/components/examples/ChangeSetNotAppendable'}
+            noFinal: {$ref: '#/components/examples/NoFinal'}
+    PageConflict:
+      description: '版本已更新或旅书已归档。'
+      headers:
+        X-Request-ID: {$ref: '#/components/headers/RequestID'}
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/PageConflictError'}
+          examples:
+            versionConflict: {$ref: '#/components/examples/PageConflictVersionConflict'}
+            bookArchived: {$ref: '#/components/examples/BookArchived'}
+    JournalConflict:
+      description: '版本已更新或旅书已归档。'
+      headers:
+        X-Request-ID: {$ref: '#/components/headers/RequestID'}
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/JournalConflictError'}
+          examples:
+            versionConflict: {$ref: '#/components/examples/JournalConflictVersionConflict'}
+            bookArchived: {$ref: '#/components/examples/BookArchived'}
+    ShareSettingsConflict:
+      description: '分享设置已更新。'
+      headers:
+        X-Request-ID: {$ref: '#/components/headers/RequestID'}
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/ShareSettingsConflictError'}
+          examples:
+            versionConflict: {$ref: '#/components/examples/ShareSettingsConflictVersionConflict'}
 
   schemas:
 
@@ -5657,6 +6102,7 @@ components:
         - member_already_claimed
         - member_limit
         - member_name_taken
+        - no_final
         - no_pending_request
         - not_applied
         - not_held
@@ -6626,6 +7072,455 @@ components:
       uniqueItems: true
       readOnly: true
       description: '只含当前身份可见的凭证，不含配图。按 created_at、id 升序排列。'
+    PublicBook:
+      type: object
+      required: [title, start_date, end_date, timezone, local_currency, settle_currency, mode, final_set_at, members, cover_photo, days, pages, spending, tax_refunds]
+      additionalProperties: false
+      properties:
+        title: {$ref: '#/components/schemas/Title'}
+        start_date: {$ref: '#/components/schemas/DateString'}
+        end_date: {$ref: '#/components/schemas/DateString'}
+        timezone: {$ref: '#/components/schemas/Timezone'}
+        local_currency: {$ref: '#/components/schemas/Currency'}
+        settle_currency: {$ref: '#/components/schemas/Currency'}
+        mode: {type: string, enum: [live, final]}
+        final_set_at: {anyOf: [$ref: '#/components/schemas/Timestamp', type: 'null']}
+        members: {type: array, minItems: 0, maxItems: 12, items: {$ref: '#/components/schemas/PublicMember'}}
+        cover_photo: {anyOf: [$ref: '#/components/schemas/PublicPhoto', type: 'null']}
+        days: {type: array, minItems: 1, maxItems: 366, items: {$ref: '#/components/schemas/PublicDay'}}
+        pages: {type: array, minItems: 0, items: {$ref: '#/components/schemas/PublicPage'}}
+        spending: {anyOf: [$ref: '#/components/schemas/PublicSpending', type: 'null']}
+        tax_refunds: {anyOf: [$ref: '#/components/schemas/PublicTaxRefunds', type: 'null']}
+      if: {properties: {mode: {const: final}}, additionalProperties: true}
+      then: {properties: {final_set_at: {type: string}}, additionalProperties: true}
+      else: {properties: {final_set_at: {type: 'null'}}, additionalProperties: true}
+      description: '匿名阅读白名单。live 返回当前内容，final 返回定稿内容和定稿时间。日期升序，页面按 sort 排列。未分别开启 ledger 和 tax_refunds 时，对应汇总为 null。'
+    PublicMember:
+      type: object
+      required: [id, name, color]
+      additionalProperties: false
+      properties:
+        id: {$ref: '#/components/schemas/Id'}
+        name: {$ref: '#/components/schemas/Name'}
+        color: {type: integer, minimum: 0, maximum: 2147483647}
+      description: '仅含按加入顺序排列的 active 同行人，省略头像和账号信息。'
+    PublicPhoto:
+      type: object
+      required: [url, source_name, source_url, origin]
+      additionalProperties: false
+      properties:
+        url:
+          type: string
+          minLength: 108
+          maxLength: 108
+          pattern: '^/api/v1/public/books/[A-Za-z0-9_-]{42}[AEIMQUYcgkosw048]/photos/[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$'
+          description: '只使用本次只读链接下的配图地址。'
+        source_name: {$ref: '#/components/schemas/PhotoSource/properties/source_name'}
+        source_url: {anyOf: [$ref: '#/components/schemas/PhotoSource/properties/source_url', type: 'null']}
+        origin: {type: string, enum: [external, own, ai_generated]}
+      description: '只公开配图。未开启 external_photos 时外部配图为 null，隐藏住处时该住宿的配图始终为 null。'
+    PublicDay:
+      type: object
+      required: [date, city, title, stay_title, stay_withheld, photo, items, legs, journals]
+      additionalProperties: false
+      properties:
+        date: {$ref: '#/components/schemas/DateString'}
+        city: {type: [string, 'null'], minLength: 1, maxLength: 40}
+        title: {anyOf: [$ref: '#/components/schemas/Title', type: 'null']}
+        stay_title: {anyOf: [$ref: '#/components/schemas/Title', type: 'null']}
+        stay_withheld: {type: boolean}
+        photo: {anyOf: [$ref: '#/components/schemas/PublicPhoto', type: 'null']}
+        items: {type: array, minItems: 0, maxItems: 300, items: {$ref: '#/components/schemas/PublicItem'}}
+        legs: {type: array, minItems: 0, maxItems: 301, items: {$ref: '#/components/schemas/PublicLeg'}}
+        journals: {type: array, minItems: 0, maxItems: 0, const: [], items: {not: {}}, description: '手记不公开，始终返回空数组。'}
+      if: {properties: {stay_withheld: {const: true}}, additionalProperties: true}
+      then: {properties: {stay_title: {type: 'null'}}, additionalProperties: true}
+      description: '日程按 sort 排列。当晚有住处但未开启 stay_names 时，stay_withheld 为 true 且 stay_title 为 null。'
+    PublicItem:
+      type: object
+      required: [id, time, type, title, note, place, links, highlight, transport, stay, withheld, photo]
+      additionalProperties: false
+      properties:
+        id: {$ref: '#/components/schemas/Id'}
+        time: {$ref: '#/components/schemas/PublicItemTime'}
+        type: {$ref: '#/components/schemas/ItemType'}
+        title: {anyOf: [$ref: '#/components/schemas/Title', type: 'null']}
+        note: {type: [string, 'null'], minLength: 1, maxLength: 2000}
+        place: {anyOf: [$ref: '#/components/schemas/PublicPlace', type: 'null']}
+        links: {type: array, minItems: 0, maxItems: 20, items: {$ref: '#/components/schemas/PublicLink'}}
+        highlight: {type: boolean}
+        transport: {anyOf: [$ref: '#/components/schemas/PublicTransport', type: 'null']}
+        stay: {anyOf: [$ref: '#/components/schemas/PublicStay', type: 'null']}
+        withheld: {type: boolean}
+        photo: {anyOf: [$ref: '#/components/schemas/PublicPhoto', type: 'null']}
+      if: {properties: {withheld: {const: true}}, additionalProperties: true}
+      then:
+        properties:
+          type: {const: stay}
+          title: {type: 'null'}
+          note: {type: 'null'}
+          place: {type: 'null'}
+          links: {maxItems: 0}
+          photo: {type: 'null'}
+        additionalProperties: true
+      else: {properties: {title: {type: string}}, additionalProperties: true}
+      dependentSchemas:
+        transport:
+          not: {properties: {transport: {type: object}, type: {not: {const: transport}}}, additionalProperties: true}
+        stay:
+          not: {properties: {stay: {type: object}, type: {not: {const: stay}}}, additionalProperties: true}
+      description: '未开启 stay_names 时，所有住宿项 withheld 为 true。隐藏标题、备注、地点、链接和配图，住宿详情只保留日期。'
+    PublicItemTime:
+      oneOf:
+        - type: object
+          required: [kind, start]
+          additionalProperties: false
+          properties:
+            kind: {type: string, const: exact}
+            start: {$ref: '#/components/schemas/TimeString'}
+        - type: object
+          required: [kind, start, end]
+          additionalProperties: false
+          properties:
+            kind: {type: string, const: range}
+            start: {$ref: '#/components/schemas/TimeString'}
+            end: {$ref: '#/components/schemas/TimeString'}
+        - type: object
+          required: [kind, label]
+          additionalProperties: false
+          properties:
+            kind: {type: string, const: period}
+            label: {type: string, minLength: 1, maxLength: 10, pattern: '\S'}
+        - type: object
+          required: [kind]
+          additionalProperties: false
+          properties:
+            kind: {type: string, const: 'none'}
+    PublicLink:
+      type: object
+      required: [label, url]
+      additionalProperties: false
+      properties:
+        label: {type: string, minLength: 1, maxLength: 80, pattern: '\S'}
+        url: {$ref: '#/components/schemas/HttpUrl'}
+    PublicPlace:
+      type: object
+      required: [name, address, maps_url]
+      additionalProperties: false
+      properties:
+        name: {type: string, minLength: 1, maxLength: 120, pattern: '\S'}
+        address: {type: [string, 'null'], minLength: 1, maxLength: 500}
+        maps_url: {anyOf: [$ref: '#/components/schemas/HttpUrl', type: 'null']}
+    PublicTransport:
+      type: object
+      required: [from, to, service, number, depart_time, arrive_time]
+      additionalProperties: false
+      properties:
+        from: {type: string, minLength: 1, maxLength: 120, pattern: '\S'}
+        to: {type: string, minLength: 1, maxLength: 120, pattern: '\S'}
+        service: {type: string, minLength: 1, maxLength: 80, pattern: '\S'}
+        number: {type: [string, 'null'], minLength: 1, maxLength: 60}
+        depart_time: {anyOf: [$ref: '#/components/schemas/TimeString', type: 'null']}
+        arrive_time: {anyOf: [$ref: '#/components/schemas/TimeString', type: 'null']}
+    PublicStay:
+      type: object
+      required: [check_in_date, check_out_date]
+      additionalProperties: false
+      properties:
+        check_in_date: {$ref: '#/components/schemas/DateString'}
+        check_out_date: {$ref: '#/components/schemas/DateString'}
+    PublicLeg:
+      type: object
+      required: [from_item_id, to_item_id, mode, minutes, note]
+      additionalProperties: false
+      properties:
+        from_item_id: {anyOf: [$ref: '#/components/schemas/Id', type: 'null']}
+        to_item_id: {anyOf: [$ref: '#/components/schemas/Id', type: 'null']}
+        mode: {$ref: '#/components/schemas/LegMode'}
+        minutes: {type: [integer, 'null'], minimum: 0, maximum: 1440}
+        note: {type: [string, 'null'], minLength: 1, maxLength: 500}
+      not: {properties: {from_item_id: {type: 'null'}, to_item_id: {type: 'null'}}, additionalProperties: true}
+      description: '一端为 null 表示住处。始终省略费用和路线地图地址。'
+    PublicPage:
+      type: object
+      required: [id, title, body_md, pinned_date]
+      additionalProperties: false
+      properties:
+        id: {$ref: '#/components/schemas/Id'}
+        title: {$ref: '#/components/schemas/Title'}
+        body_md: {type: string, minLength: 0, maxLength: 65536}
+        pinned_date: {anyOf: [$ref: '#/components/schemas/DateString', type: 'null']}
+      description: '仅公开 kind 为 page 的自由页面。正文为不可信 Markdown 文本，原文页不公开。'
+    PublicSpending:
+      type: object
+      required: [total, per_person, by_category]
+      additionalProperties: false
+      properties:
+        total: {$ref: '#/components/schemas/Money'}
+        per_person: {$ref: '#/components/schemas/Money'}
+        by_category: {type: array, minItems: 0, maxItems: 6, items: {$ref: '#/components/schemas/PublicSpendingCategory'}}
+      description: '共同花费汇总，按结算货币计。人均金额按活跃同行人人数向下取整，不公开单笔账目。没有活跃同行人、实际花费或已到账退税缺少换算汇率、汇总金额超出安全整数范围时，spending 为 null。'
+    PublicSpendingCategory:
+      type: object
+      required: [category, actual]
+      additionalProperties: false
+      properties:
+        category: {$ref: '#/components/schemas/ItemType'}
+        actual: {$ref: '#/components/schemas/Money'}
+    PublicTaxRefunds:
+      type: object
+      required: [pending_customs, customs_confirmed, refunded]
+      additionalProperties: false
+      properties:
+        pending_customs: {$ref: '#/components/schemas/Money'}
+        customs_confirmed: {$ref: '#/components/schemas/Money'}
+        refunded: {$ref: '#/components/schemas/Money'}
+      description: '仅汇总当地货币的共同退税，未到账计预计金额，到账计实际金额，失败不计。不依赖结算汇率或人数，不公开护照分组和账目明细。'
+    Page:
+      allOf:
+        - {$ref: '#/components/schemas/Versioned'}
+        - type: object
+          required: [title, body_md, sort, kind, pinned_date]
+          properties:
+            title: {$ref: '#/components/schemas/Title'}
+            body_md: {type: string, minLength: 0, maxLength: 65536}
+            sort: {type: string, minLength: 1, maxLength: 128, pattern: '\S'}
+            kind: {type: string, enum: [page, original]}
+            pinned_date: {anyOf: [$ref: '#/components/schemas/DateString', type: 'null']}
+      unevaluatedProperties: false
+      description: '正文为不可信的 Markdown 原文。HTML 和脚本片段按字面值存取，使用者须按文本处理。'
+    NewPageInput:
+      type: object
+      required: [title]
+      properties:
+        title: {$ref: '#/components/schemas/Title'}
+        body_md: {type: string, minLength: 0, maxLength: 65536, default: ''}
+        sort: {type: string, minLength: 1, maxLength: 128, pattern: '\S'}
+        kind: {type: string, enum: [page, original], default: page}
+        pinned_date: {anyOf: [$ref: '#/components/schemas/DateString', type: 'null'], default: null}
+      additionalProperties: false
+      description: '正文默认空字符串，kind 默认 page，pinned_date 默认 null。省略 sort 时追加到末尾。'
+    PagePatch:
+      type: object
+      properties:
+        title: {$ref: '#/components/schemas/Title'}
+        body_md: {type: string, minLength: 0, maxLength: 65536}
+        sort: {type: string, minLength: 1, maxLength: 128, pattern: '\S'}
+        kind: {type: string, enum: [page, original]}
+        pinned_date: {anyOf: [$ref: '#/components/schemas/DateString', type: 'null']}
+      additionalProperties: false
+      minProperties: 1
+    MovePageInput:
+      type: object
+      required: [after_page_id]
+      properties:
+        after_page_id: {anyOf: [$ref: '#/components/schemas/Id', type: 'null']}
+      additionalProperties: false
+      description: '指定同一本书内的前一页，不能是自己。null 表示置顶。'
+    PageList:
+      type: object
+      required: [items, next_cursor]
+      properties:
+        items: {type: array, items: {$ref: '#/components/schemas/Page'}}
+        next_cursor: {type: 'null'}
+      additionalProperties: false
+    Journal:
+      allOf:
+        - {$ref: '#/components/schemas/Versioned'}
+        - type: object
+          required: [member_id, date, body_md]
+          properties:
+            member_id: {$ref: '#/components/schemas/Id'}
+            date: {$ref: '#/components/schemas/DateString'}
+            body_md: {type: string, minLength: 0, maxLength: 65536}
+      unevaluatedProperties: false
+      description: '每位同行人在一天内只有一篇手记。作者由行动者确定。'
+    DayJournal:
+      type: object
+      required: [date, entries]
+      properties:
+        date: {$ref: '#/components/schemas/DateString'}
+        entries: {type: array, items: {$ref: '#/components/schemas/Journal'}}
+      additionalProperties: false
+    WriteJournalInput:
+      type: object
+      required: [body_md]
+      properties:
+        body_md: {type: [string, 'null'], minLength: 0, maxLength: 65536}
+      additionalProperties: false
+      description: '仅操作本人的手记。null 和空字符串均表示删除。'
+    ShareInclude:
+      type: object
+      required: [stay_names, external_photos, ledger, tax_refunds, journals]
+      properties:
+        stay_names: {type: boolean}
+        external_photos: {type: boolean}
+        ledger: {type: boolean}
+        tax_refunds: {type: boolean}
+        journals: {type: boolean, const: false}
+      additionalProperties: false
+      description: '各项初始均关闭。ledger 只公开共同花费的汇总，tax_refunds 只公开共同退税汇总。手记始终不公开。'
+    ShareSettings:
+      type: object
+      required: [enabled, mode, expires_at, expires_on, include, token, url, version, updated_at, updated_by_member_id]
+      properties:
+        enabled: {type: boolean}
+        mode: {type: string, enum: [live, final]}
+        expires_at: {anyOf: [$ref: '#/components/schemas/Timestamp', type: 'null']}
+        expires_on: {anyOf: [$ref: '#/components/schemas/DateString', type: 'null']}
+        include: {$ref: '#/components/schemas/ShareInclude'}
+        token: {anyOf: [{type: string, minLength: 43, maxLength: 43, pattern: '^[A-Za-z0-9_-]{42}[AEIMQUYcgkosw048]$'}, type: 'null']}
+        url: {anyOf: [$ref: '#/components/schemas/HttpUrl', type: 'null']}
+        version: {type: integer, minimum: 0, maximum: 999999999999999}
+        updated_at: {anyOf: [$ref: '#/components/schemas/Timestamp', type: 'null']}
+        updated_by_member_id: {anyOf: [$ref: '#/components/schemas/Id', type: 'null']}
+      additionalProperties: false
+      description: '关闭时 token 和 url 为 null。expires_at 是失效瞬间，expires_on 是按书的时区换算的最后可见日期。修改时区后本地年份超出四位时，仅返回 expires_at，expires_on 为 null。二者都为 null 表示不限期。首次保存前版本为 0。'
+      if:
+        properties:
+          enabled:
+            const: true
+        additionalProperties: true
+      then:
+        properties:
+          token:
+            type: 'string'
+          url:
+            type: 'string'
+        additionalProperties: true
+      else:
+        properties:
+          token:
+            type: 'null'
+          url:
+            type: 'null'
+        additionalProperties: true
+      dependentSchemas:
+        version:
+          if:
+            properties:
+              version:
+                const: 0
+            additionalProperties: true
+          then:
+            properties:
+              enabled:
+                const: false
+              updated_at:
+                type: 'null'
+              updated_by_member_id:
+                type: 'null'
+            additionalProperties: true
+          else:
+            properties:
+              updated_at:
+                type: string
+              updated_by_member_id:
+                type: string
+            additionalProperties: true
+    SharePatch:
+      type: object
+      properties:
+        enabled: {type: boolean}
+        mode: {type: string, enum: [live, final]}
+        expires_at: {anyOf: [$ref: '#/components/schemas/Timestamp', type: 'null']}
+        expires_on: {anyOf: [$ref: '#/components/schemas/DateString', type: 'null']}
+        include:
+          type: object
+          properties:
+            stay_names: {type: boolean}
+            external_photos: {type: boolean}
+            ledger: {type: boolean}
+            tax_refunds: {type: boolean}
+            journals: {type: boolean, const: false}
+          additionalProperties: false
+        rotate: {type: boolean}
+      additionalProperties: false
+      description: '仅修改传入的键，include 也按键更新。expires_at 与 expires_on 至多传一个，传 null 清除到期限制。日期以保存时的旅书时区计算，之后按固定的 UTC 时刻失效。rotate 为 true 时结果须为开启。'
+      not:
+        required: [expires_at, expires_on]
+      allOf:
+        - not:
+            required: [enabled, rotate]
+            properties:
+              enabled:
+                const: false
+              rotate:
+                const: true
+            additionalProperties: true
+    PageVersionConflict:
+      allOf:
+        - type: object
+          required: [details]
+          properties:
+            details:
+              type: object
+              required: [current]
+              properties:
+                current: {$ref: '#/components/schemas/Page', readOnly: true}
+        - {$ref: '#/components/schemas/VersionConflict'}
+    PageConflictError:
+      type: object
+      required: [error]
+      properties:
+        error:
+          oneOf:
+            - {$ref: '#/components/schemas/PageVersionConflict'}
+            - {$ref: '#/components/schemas/BookArchivedProblem'}
+          readOnly: true
+      additionalProperties: false
+    JournalVersionConflict:
+      allOf:
+        - type: object
+          required: [details]
+          properties:
+            details:
+              type: object
+              required: [current]
+              properties:
+                current: {$ref: '#/components/schemas/Journal', readOnly: true}
+        - {$ref: '#/components/schemas/VersionConflict'}
+    JournalConflictError:
+      type: object
+      required: [error]
+      properties:
+        error:
+          oneOf:
+            - {$ref: '#/components/schemas/JournalVersionConflict'}
+            - {$ref: '#/components/schemas/BookArchivedProblem'}
+          readOnly: true
+      additionalProperties: false
+    ShareSettingsVersionConflict:
+      allOf:
+        - type: object
+          required: [details]
+          properties:
+            details:
+              type: object
+              required: [current]
+              properties:
+                current: {$ref: '#/components/schemas/ShareSettings', readOnly: true}
+        - {$ref: '#/components/schemas/VersionConflict'}
+    ShareSettingsConflictError:
+      type: object
+      required: [error]
+      properties:
+        error: {$ref: '#/components/schemas/ShareSettingsVersionConflict'}
+      additionalProperties: false
+    MarkdownExport:
+      type: string
+      minLength: 1
+      description: 'UTF-8 纯文本。按日期排列日程和手记，包含挂载和独立的自由页面。正文中的 HTML 和内嵌链接按文字显示，保留经过检验的结构化 HTTP(S) 链接。'
+    BookArchive:
+      type: string
+      format: binary
+      minLength: 1
+      description: |-
+        ZIP 字节流，样例使用 Base64 表示。book.json 的 export_version 固定为 1，exported_at 为 UTC 时间。
+        当前数据包含 book、members、days、items、legs、bookings、expenses、rates、transfers、pages、journals、attachments。
+        除 book 为 Book 对象以外均为数组，对应 Member、DaySummary、Item、Leg、Booking、Expense、Rate、StoredTransfer、Page、Journal、Attachment。
+        snapshots 为可见 Snapshot 数组，每项另含 data，其结构与当前数据相同。创建旅书之前的快照中 book 为 null。
+        快照中的附件只保留 id、role、target，且要求现在仍可读。history.json 包含可见的 changes（ChangeSet 数组）和 trash（TrashEntry 数组）。
   examples:
     Healthy: {value: {status: ok}}
     Held: {value: {change_set_id: '0195f000-0000-7000-8000-000000000504', status: held}}
@@ -8602,3 +9497,260 @@ components:
               urls:
                 content: /api/v1/books/0195f000-0000-7000-8000-000000000001/attachments/0195f000-0000-7000-8000-000000000a05/content
                 thumb: /api/v1/books/0195f000-0000-7000-8000-000000000001/attachments/0195f000-0000-7000-8000-000000000a05/thumb
+    DateOutsideBook:
+      value:
+        error:
+          code: rule_violation
+          message: rule violation
+          details:
+            rule: date_outside_book
+    InvalidMoveTarget:
+      value:
+        error:
+          code: rule_violation
+          message: rule violation
+          details:
+            rule: invalid_move_target
+    NoFinal:
+      value:
+        error:
+          code: rule_violation
+          message: rule violation
+          details:
+            rule: no_final
+    PageConflictVersionConflict:
+      value:
+        error:
+          code: version_conflict
+          message: version conflict
+          details:
+            current:
+              id: 0195f000-0000-7000-8000-000000000a06
+              book_id: 0195f000-0000-7000-8000-000000000001
+              version: 2
+              created_at: '2026-12-30T01:00:00Z'
+              updated_at: '2026-12-30T01:01:00Z'
+              updated_by_member_id: 0195f000-0000-7000-8000-000000000101
+              title: 星原
+              body_md: '# 雾川'
+              pinned_date: '2026-12-30'
+              kind: page
+              sort: A
+    JournalConflictVersionConflict:
+      value:
+        error:
+          code: version_conflict
+          message: version conflict
+          details:
+            current:
+              id: 0195f000-0000-7000-8000-000000000a07
+              book_id: 0195f000-0000-7000-8000-000000000001
+              version: 1
+              created_at: '2026-12-30T01:00:00Z'
+              updated_at: '2026-12-30T01:00:00Z'
+              updated_by_member_id: 0195f000-0000-7000-8000-000000000101
+              member_id: 0195f000-0000-7000-8000-000000000101
+              date: '2026-12-30'
+              body_md: '**星原**'
+    ShareSettingsConflictVersionConflict:
+      value:
+        error:
+          code: version_conflict
+          message: version conflict
+          details:
+            current:
+              enabled: true
+              mode: live
+              token: example-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaA
+              url: https://example.org/s/example-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaA
+              expires_at: '2026-12-31T15:00:00Z'
+              expires_on: '2026-12-31'
+              include:
+                stay_names: false
+                external_photos: false
+                ledger: false
+                tax_refunds: false
+                journals: false
+              version: 1
+              updated_at: '2026-12-30T01:00:00Z'
+              updated_by_member_id: 0195f000-0000-7000-8000-000000000101
+    ListPages200:
+      value:
+        items:
+          - id: 0195f000-0000-7000-8000-000000000a06
+            book_id: 0195f000-0000-7000-8000-000000000001
+            version: 1
+            created_at: '2026-12-30T01:00:00Z'
+            updated_at: '2026-12-30T01:00:00Z'
+            updated_by_member_id: 0195f000-0000-7000-8000-000000000101
+            title: 雾川
+            body_md: '# 雾川'
+            pinned_date: '2026-12-30'
+            kind: page
+            sort: A
+        next_cursor: null
+    CreatePageInput:
+      value:
+        title: 雾川
+        body_md: '# 雾川'
+        pinned_date: '2026-12-30'
+    CreatePage201:
+      value:
+        id: 0195f000-0000-7000-8000-000000000a06
+        book_id: 0195f000-0000-7000-8000-000000000001
+        version: 1
+        created_at: '2026-12-30T01:00:00Z'
+        updated_at: '2026-12-30T01:00:00Z'
+        updated_by_member_id: 0195f000-0000-7000-8000-000000000101
+        title: 雾川
+        body_md: '# 雾川'
+        pinned_date: '2026-12-30'
+        kind: page
+        sort: A
+    PatchPageInput:
+      value:
+        title: 星原
+    PatchPage200:
+      value:
+        id: 0195f000-0000-7000-8000-000000000a06
+        book_id: 0195f000-0000-7000-8000-000000000001
+        version: 2
+        created_at: '2026-12-30T01:00:00Z'
+        updated_at: '2026-12-30T01:01:00Z'
+        updated_by_member_id: 0195f000-0000-7000-8000-000000000101
+        title: 星原
+        body_md: '# 雾川'
+        pinned_date: '2026-12-30'
+        kind: page
+        sort: A
+    MovePageInput:
+      value:
+        after_page_id: null
+    MovePage200:
+      value:
+        id: 0195f000-0000-7000-8000-000000000a06
+        book_id: 0195f000-0000-7000-8000-000000000001
+        version: 3
+        created_at: '2026-12-30T01:00:00Z'
+        updated_at: '2026-12-30T01:02:00Z'
+        updated_by_member_id: 0195f000-0000-7000-8000-000000000101
+        title: 星原
+        body_md: '# 雾川'
+        pinned_date: '2026-12-30'
+        kind: page
+        sort: '5'
+    ListJournals200:
+      value:
+        date: '2026-12-30'
+        entries:
+          - id: 0195f000-0000-7000-8000-000000000a07
+            book_id: 0195f000-0000-7000-8000-000000000001
+            version: 1
+            created_at: '2026-12-30T01:00:00Z'
+            updated_at: '2026-12-30T01:00:00Z'
+            updated_by_member_id: 0195f000-0000-7000-8000-000000000101
+            member_id: 0195f000-0000-7000-8000-000000000101
+            date: '2026-12-30'
+            body_md: '**星原**'
+    WriteJournalInput:
+      value:
+        body_md: '**星原**'
+    GetShare200:
+      value:
+        enabled: false
+        mode: live
+        token: null
+        url: null
+        expires_at: null
+        expires_on: null
+        include:
+          stay_names: false
+          external_photos: false
+          ledger: false
+          tax_refunds: false
+          journals: false
+        version: 0
+        updated_at: null
+        updated_by_member_id: null
+    SetShareInput:
+      value:
+        enabled: true
+        expires_on: '2026-12-31'
+    SetShare200:
+      value:
+        enabled: true
+        mode: live
+        token: example-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaA
+        url: https://example.org/s/example-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaA
+        expires_at: '2026-12-31T15:00:00Z'
+        expires_on: '2026-12-31'
+        include:
+          stay_names: false
+          external_photos: false
+          ledger: false
+          tax_refunds: false
+          journals: false
+        version: 1
+        updated_at: '2026-12-30T01:00:00Z'
+        updated_by_member_id: 0195f000-0000-7000-8000-000000000101
+    GetPublicBook200:
+      value:
+        title: 示例之旅
+        start_date: '2026-12-30'
+        end_date: '2026-12-30'
+        timezone: Asia/Tokyo
+        local_currency: JPY
+        settle_currency: CNY
+        members:
+          - {id: 0195f000-0000-7000-8000-000000000101, name: 阿树, color: 0}
+        mode: live
+        final_set_at: null
+        cover_photo: null
+        days:
+          - date: '2026-12-30'
+            city: 雾川
+            title: 星原
+            stay_title: null
+            stay_withheld: false
+            photo: null
+            items:
+              - id: 0195f000-0000-7000-8000-000000000201
+                time: {kind: none}
+                type: sight
+                title: 雾川
+                note: null
+                place: null
+                links: []
+                highlight: false
+                transport: null
+                stay: null
+                withheld: false
+                photo: null
+            legs: []
+            journals: []
+        pages:
+          - id: 0195f000-0000-7000-8000-000000000a06
+            title: 雾川
+            body_md: '# 雾川'
+            pinned_date: '2026-12-30'
+        spending: null
+        tax_refunds: null
+    MarkdownBook:
+      value: |
+        # 示例之旅
+
+        2026-12-30 — 2026-12-31 · 阿树 · 小禾
+
+        ## 2026-12-30
+
+        ### 雾川
+
+        星原
+
+        ### 阿树
+
+        **星原**
+
+        ## 2026-12-31
+    ArchivedBook:
+      value: UEsDBBQACAAIAAAAAAAAAAAAAAAAAAAAAAAJAAAAYm9vay5qc29uzFbNbtNAEH6XOUZrae00TeMb6o0D4lAOgCJr7J0kS9e71nodNVQ9cqoE4kQlhMoBceaG4FBepj/qW6C1YxraQH9QS3OIspPxzHzfzHzebUDnMJvkpF0J8fMhg9SYTYi3AW02kVMSEI9QlcQgxZKU1ASxrpRqHBMpIAYeYjTg3SgYdXka9DnnwRp2s2DQ6xOlFK7xLAUGmZmSTYqJcaZ+rgmTWUJHIkEHMUQ8Wg3CKOjyDR7GnMecPwMGpEUi0NGiRwgMrpNdmQxVklXWks5mEMPDx0+BQU7LQqwEaS/tBiKKein2KQr7PkRBWkg9TgQpctLoFkIxwdKHEZWVegwMSnJO0WKy9Uc+WenQugtIODBwMqeXxpMLTzbWa4NT/nTy6fvhwe7ht93jd6+AQVWIS9lqfdJZklOekv1Dl5aDnJIta2zhTtNjqcfz0RA487+2IZNu1oJfhkZYOXIQcwbSUZ5kptLN8XzzS4ezpPY5Z5vDbyy/HZaja/77VTvfYX+vMrwfVQ4Z0FZBuqQ5xbRVGOuSsya0pkt67qubh3hhKqtRNZ1KjZgluW9/p3O8t3/0er/TgZvs7hW2dNkkzHMMeiMfmfuvJkd7rD/I+/UqXntY73QdhgwUtbvQhGpIxik6tEll1c21UaHMvdg6W5GXSmVsPYtXIf46eDTWine69+P441tgYKwgW89Zq26WcjNFtTDoriohBsycnNJdk85ukd7wH+jFlWDQp34QZt2styLSsCsGZ/QefXlz8vngjN7ovtI7ZFDgmM6LRSMVtyUUVxWFVWCwKbX39kX6N7DUmi7eBbzSlMb6lA8W3p2n7w+Ovn74D5RadK2gO4u6HDVKMWRQaizKiWkuWzs/AwAA//9QSwcId9HDDZACAAB/CQAAUEsDBBQACAAIAAAAAAAAAAAAAAAAAAAAAAAMAAAAaGlzdG9yeS5qc29uqlZKzkjMS08tVrKKjtVRKilKLM4AMWsBAQAA//9QSwcIigoNbh0AAAAZAAAAUEsBAhQAFAAIAAgAAAAAAHfRww2QAgAAfwkAAAkAAAAAAAAAAAAAAAAAAAAAAGJvb2suanNvblBLAQIUABQACAAIAAAAAACKCg1uHQAAABkAAAAMAAAAAAAAAAAAAAAAAMcCAABoaXN0b3J5Lmpzb25QSwUGAAAAAAIAAgBxAAAAHgMAAAAA

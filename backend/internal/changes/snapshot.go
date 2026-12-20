@@ -24,6 +24,13 @@ type Snapshot struct {
 	View                        *View
 }
 
+// HasBook excludes the empty before-image saved when an AI opens a book.
+// That version can be compared and exported but cannot be published.
+func (s Snapshot) HasBook() bool {
+	_, ok := s.View.Get("book", s.View.BookID)
+	return ok
+}
+
 // ReadSnapshots loads history and snapshots under a single read transaction.
 func (e *Engine) ReadSnapshots(ctx context.Context, a core.Actor, id string, fn func(*View) error) error {
 	if err := checkRequest(a, id); err != nil {
@@ -153,8 +160,12 @@ func (ed *Editor) SaveSnapshot(name, source string) (Snapshot, error) {
 		if ed.Actor.Via != core.Web {
 			return Snapshot{}, &core.Error{Code: core.HumanOnly}
 		}
-		if _, err := ed.Snapshot(source); err != nil {
+		selected, err := ed.Snapshot(source)
+		if err != nil {
 			return Snapshot{}, err
+		}
+		if !selected.HasBook() {
+			return Snapshot{}, core.Invalid("snapshot_id")
 		}
 		s := ed.image.Snapshots[source]
 		if name == "" && s.Name != nil {

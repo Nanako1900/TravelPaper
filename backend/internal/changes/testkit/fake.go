@@ -126,6 +126,20 @@ func (f *Fixture) InviteBook(_ context.Context, digest string) (string, error) {
 	return "", &core.Error{Code: core.NotFound}
 }
 
+// ShareBook resolves only the current enabled share of a live book.
+func (f *Fixture) ShareBook(_ context.Context, digest string) (string, error) {
+	if f.Failure != nil {
+		return "", f.Failure
+	}
+	for _, r := range f.Image.Records {
+		b, ok := f.Image.Records[core.Key{Kind: "book", ID: r.BookID}]
+		if r.Kind == "share" && r.DeletedAt == nil && r.Data.Bool("enabled") && r.Data.String("_digest") == digest && ok && b.DeletedAt == nil {
+			return r.BookID, nil
+		}
+	}
+	return "", &core.Error{Code: core.NotFound}
+}
+
 // Purge has no clock-driven fake. Exercise expiry using PostgreSQL.
 func (f *Fixture) Purge(context.Context, time.Time) (int64, error) {
 	return 0, errors.New("purge requires integration test")

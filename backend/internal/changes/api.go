@@ -62,6 +62,8 @@ type View struct {
 	// Only tombstones produced by this very revert may be ignored when
 	// undoing an earlier creation in the same set.
 	retracted map[core.Key]bool
+	// Built only for journal edits and replay, never exposed by projections.
+	authoredJournals map[string]bool
 }
 
 // Editor can submit versioned intents but cannot execute SQL or commit.

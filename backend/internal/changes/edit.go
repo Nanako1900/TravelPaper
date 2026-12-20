@@ -114,6 +114,10 @@ func (ed *Editor) record(before *core.Record, next core.Record, action string) (
 	ed.group.Ops = append(ed.group.Ops, op)
 	ed.delta.Ops = append(ed.delta.Ops, op)
 	ed.image.Records[next.Key] = next
+	if next.Kind == "journal" && before == nil {
+		// Later commands in one batch may already edit this new entry.
+		ed.ownJournals()[next.ID] = true
+	}
 	ed.delta.Records = append(ed.delta.Records, next)
 	if next.DeletedAt != nil && journal.TrashKind(next.Kind) {
 		t := state.Trash{ID: core.NewID(), Key: next.Key, BookID: ed.BookID, Version: next.Version, MemberID: next.By, DeletedAt: ed.Now, ExpiresAt: ed.Now.Add(30 * 24 * time.Hour)}

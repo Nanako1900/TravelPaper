@@ -26,6 +26,7 @@ var rules = []string{
 	"member_already_claimed",
 	"member_limit",
 	"member_name_taken",
+	"no_final",
 	"no_pending_request",
 	"not_applied",
 	"not_held",
