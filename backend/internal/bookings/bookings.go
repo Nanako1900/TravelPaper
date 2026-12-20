@@ -69,7 +69,7 @@ func create(ed *changes.Editor, cmd changes.Command) (changes.Result, error) {
 	if err := references(ed.View, "", d); err != nil {
 		return changes.Result{}, err
 	}
-	r, err := ed.Create("booking", "", d, "")
+	r, err := ed.Create("booking", cmd.ReservedID, d, "")
 	if err != nil {
 		return changes.Result{}, diagnostic.At("bookings", "create booking", err)
 	}

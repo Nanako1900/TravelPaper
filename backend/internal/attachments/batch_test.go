@@ -139,10 +139,10 @@ func remotePhoto(t *testing.T, dst core.Data) Upload {
 
 func newPhotoTarget(s *Service, kind string) changes.Command {
 	s.engine.Register("newStop", changes.Policy{}, func(ed *changes.Editor, c changes.Command) (changes.Result, error) {
-		item, err := ed.Create("item", c.NewItemID, c.Input, "")
+		item, err := ed.Create("item", c.ReservedID, c.Input, "")
 		return changes.Result{Body: ed.Render(item)}, err
 	})
-	return changes.Command{Name: "newStop", NewItemID: core.NewID(), Input: core.Data{"type": kind, "title": "雾川", "date": firstDay}}
+	return changes.Command{Name: "newStop", ReservedID: core.NewID(), Input: core.Data{"type": kind, "title": "雾川", "date": firstDay}}
 }
 
 func TestRemoteBatchTargetsANewItemWithoutHoldingBookLockOrPublishingEarly(t *testing.T) {
@@ -152,7 +152,7 @@ func TestRemoteBatchTargetsANewItemWithoutHoldingBookLockOrPublishingEarly(t *te
 		req.Actor.Connection.HoldChanges = held
 		item := newPhotoTarget(s, "sight")
 		ops := []changes.Command{item, {Name: "addPhoto"}, {Name: "addPhoto"}}
-		photos := map[int]Upload{1: remotePhoto(t, target("item", item.NewItemID)), 2: inlinePhoto(t, firstDay)}
+		photos := map[int]Upload{1: remotePhoto(t, target("item", item.ReservedID)), 2: inlinePhoto(t, firstDay)}
 		fetches := 0
 		s.remote = func(ctx context.Context, raw string) ([]byte, string, error) {
 			fetches++
@@ -163,7 +163,7 @@ func TestRemoteBatchTargetsANewItemWithoutHoldingBookLockOrPublishingEarly(t *te
 			done := make(chan error, 1)
 			go func() {
 				done <- s.engine.Read(ctx, req.Actor, req.BookID, func(v *changes.View) error {
-					if _, found := v.Get("item", item.NewItemID); found || len(v.List("attachment")) != 0 {
+					if _, found := v.Get("item", item.ReservedID); found || len(v.List("attachment")) != 0 {
 						return fs.ErrInvalid
 					}
 					return nil
@@ -193,7 +193,7 @@ func TestRemoteBatchTargetsANewItemWithoutHoldingBookLockOrPublishingEarly(t *te
 		} else if res.Status != 200 {
 			t.Fatal("unexpected batch status")
 		}
-		if len(g.Ops) != 3 || g.Ops[0].After.ID != item.NewItemID || !g.Closed || len(r.f.Image.Records) != 5 {
+		if len(g.Ops) != 3 || g.Ops[0].After.ID != item.ReservedID || !g.Closed || len(r.f.Image.Records) != 5 {
 			t.Fatal("mixed batch lost item, order or group boundary")
 		}
 		for i, op := range g.Ops[1:] {
@@ -234,13 +234,13 @@ func TestRemoteBatchPreflightsEveryTargetAndPolicyBeforeFetching(t *testing.T) {
 				second.Target = target("item", core.NewID())
 			case "late":
 				later := newPhotoTarget(s, "sight")
-				second.Target = target("item", later.NewItemID)
+				second.Target = target("item", later.ReservedID)
 				ops = append(ops, later)
 			case "origin":
 				early := newPhotoTarget(s, "stay")
 				ops = []changes.Command{early, ops[1]}
 				delete(photos, 0)
-				second.Target = target("item", early.NewItemID)
+				second.Target = target("item", early.ReservedID)
 				second.Photo["origin"] = "ai_generated"
 				want = core.Rule("photo_origin_restricted")
 			case "limit":

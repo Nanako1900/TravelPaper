@@ -102,7 +102,7 @@ func create(ed *changes.Editor, c changes.Command) (changes.Result, error) {
 	if err != nil {
 		return changes.Result{}, err
 	}
-	id := c.NewItemID
+	id := c.ReservedID
 	if id == "" {
 		id = core.NewID()
 	}

@@ -11,7 +11,7 @@ import (
 
 func proposedPeriod(label string) changes.Command {
 	input := createInput(core.Data{"time": core.Data{"kind": "period", "label": label}})
-	input.NewItemID = core.NewID()
+	input.ReservedID = core.NewID()
 	return input
 }
 
@@ -25,13 +25,13 @@ func TestHeldPeriodInsertsAtApprovalWithoutMovingOtherItems(t *testing.T) {
 			evening, morning := proposedPeriod("晚上"), proposedPeriod("上午")
 			batch := []changes.Command{evening}
 			if mode == "linked booking" {
-				batch = append(batch, changes.Command{Name: "createBooking", Input: core.Data{"item_id": evening.NewItemID, "title": "雾川"}})
+				batch = append(batch, changes.Command{Name: "createBooking", Input: core.Data{"item_id": evening.ReservedID, "title": "雾川"}})
 			}
 			proposal, err := f.Engine.ApplyChanges(t.Context(), req, batch, "")
 			if err != nil || proposal.Status != 202 {
 				t.Fatal("proposal was not held", err)
 			}
-			want := []string{a, morning.NewItemID, evening.NewItemID, b}
+			want := []string{a, morning.ReservedID, evening.ReservedID, b}
 			switch mode {
 			case "separate":
 				next, callErr := f.Engine.Execute(t.Context(), req, morning)
@@ -41,7 +41,7 @@ func TestHeldPeriodInsertsAtApprovalWithoutMovingOtherItems(t *testing.T) {
 				expectOrder(t, f, first, a, b)
 			case "peer move":
 				run(t, f, command("moveItem", b, 1, core.Data{"date": first}))
-				want = []string{evening.NewItemID, b, a}
+				want = []string{evening.ReservedID, b, a}
 			default:
 				run(t, f, morning)
 			}
@@ -50,7 +50,7 @@ func TestHeldPeriodInsertsAtApprovalWithoutMovingOtherItems(t *testing.T) {
 				t.Fatal("skipped an eligible insertion")
 			}
 			expectOrder(t, f, first, want...)
-			if mode == "linked booking" && !get(t, f, evening.NewItemID).Bool("needs_booking") {
+			if mode == "linked booking" && !get(t, f, evening.ReservedID).Bool("needs_booking") {
 				t.Fatal("lost linked booking while refreshing the item's position")
 			}
 		})
@@ -125,7 +125,7 @@ func TestHeldInsertionRechecksLegEndpointsEvenWhenSortKeysCollide(t *testing.T) 
 			}
 			key := core.Key{Kind: "leg", ID: idOf(route)}
 			add := createInput(core.Data{"time": core.Data{"kind": "exact", "start": "08:30"}})
-			add.NewItemID = core.NewID()
+			add.ReservedID = core.NewID()
 			held, err := f.Engine.Execute(t.Context(), orderRequest(f, true), add)
 			if err != nil || held.Status != 202 || len(f.Image.Groups[held.GroupID].Pending) != 2 {
 				t.Fatal("expected a pending leg deletion and insertion", err)
@@ -155,7 +155,7 @@ func TestHeldInsertionRechecksLegEndpointsEvenWhenSortKeysCollide(t *testing.T) 
 				if out["skipped"] != nil || f.Image.Records[key].DeletedAt == nil {
 					t.Fatal("same B to C gap rejected after sort keys changed")
 				}
-				expectOrder(t, f, first, d, e, b, add.NewItemID, c, a)
+				expectOrder(t, f, first, d, e, b, add.ReservedID, c, a)
 				revert(t, f, held.GroupID, "reverted", "reverted")
 			} else {
 				skipped, ok := out["skipped"].([]core.Data)

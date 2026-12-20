@@ -15,9 +15,9 @@ type Command struct {
 	Target  string    `json:"target"`
 	Version *int64    `json:"version"`
 	Input   core.Data `json:"input"`
-	// NewItemID is reserved by the batch adapter so later operations can
-	// address a new item. Never accept a client-selected ID on creation.
-	NewItemID       string   `json:"-"`
+	// ReservedID is reserved by the batch adapter so later operations can
+	// address a new item, booking or page. Creation never accepts a client ID.
+	ReservedID      string   `json:"-"`
 	NewCandidateIDs []string `json:"-"`
 	// CandidateID comes from a path parameter or the typed MCP adapter.
 	CandidateID string `json:"candidate_id,omitempty"`

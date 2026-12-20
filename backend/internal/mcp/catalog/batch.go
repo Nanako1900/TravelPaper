@@ -112,8 +112,8 @@ func (refs itemRefs) adapt(op core.Data, book string) (changes.Command, *attachm
 			if _, exists := refs[name]; exists {
 				return changes.Command{}, nil, core.Invalid("ops")
 			}
-			cmd.NewItemID = core.NewID()
-			refs[name] = cmd.NewItemID
+			cmd.ReservedID = core.NewID()
+			refs[name] = cmd.ReservedID
 		}
 	case "set_leg":
 		for _, key := range []string{"from_item_id", "to_item_id"} {

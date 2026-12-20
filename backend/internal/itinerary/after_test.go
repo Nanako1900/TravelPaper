@@ -12,7 +12,7 @@ import (
 
 func afterInput(after any) changes.Command {
 	cmd := createInput(core.Data{"after": after, "time": core.Data{"kind": "exact", "start": "23:59"}})
-	cmd.NewItemID = core.NewID()
+	cmd.ReservedID = core.NewID()
 	return cmd
 }
 
@@ -29,14 +29,14 @@ func TestCreateAfterDistinguishesFirstNamedAndAutomaticWithoutPersistingIntent(t
 	for _, c := range []changes.Command{start, middle, end} {
 		input := core.Clone(c.Input)
 		result := run(t, f, c)
-		if idOf(result) != c.NewItemID || !reflect.DeepEqual(core.Clone(c.Input), input) {
+		if idOf(result) != c.ReservedID || !reflect.DeepEqual(core.Clone(c.Input), input) {
 			t.Fatal("reserved ID or command input changed")
 		}
 		ops := f.Image.Groups[result.GroupID].Ops
 		if len(ops) != 1 || ops[0].Action != "create" || ops[0].After.Version != 1 {
 			t.Fatal("extra movement recorded")
 		}
-		for _, d := range []core.Data{core.Object(result.Body), itemRow(f, c.NewItemID).Data, ops[0].After.Data} {
+		for _, d := range []core.Data{core.Object(result.Body), itemRow(f, c.ReservedID).Data, ops[0].After.Data} {
 			if _, exists := d["after"]; exists {
 				t.Fatal("insertion hint leaked into stored or rendered item")
 			}
@@ -47,7 +47,7 @@ func TestCreateAfterDistinguishesFirstNamedAndAutomaticWithoutPersistingIntent(t
 			}
 		}
 	}
-	expectOrder(t, f, first, start.NewItemID, a, middle.NewItemID, auto, b, end.NewItemID)
+	expectOrder(t, f, first, start.ReservedID, a, middle.ReservedID, auto, b, end.ReservedID)
 	for _, row := range before {
 		if !reflect.DeepEqual(row, itemRow(f, row.ID)) {
 			t.Fatal("explicit insertion edited an existing item")
@@ -71,7 +71,7 @@ func TestCreateAfterRejectsUnavailableAnchorsAndMalformedIDsAtomically(t *testin
 		reject(t, f, afterInput(id), core.Rule("invalid_move_target"))
 	}
 	self := afterInput(nil)
-	self.Input["after"] = self.NewItemID
+	self.Input["after"] = self.ReservedID
 	reject(t, f, self, core.Rule("invalid_move_target"))
 	expectOrder(t, f, first)
 	expectOrder(t, f, second, crossDay)

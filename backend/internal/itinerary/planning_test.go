@@ -39,8 +39,8 @@ func TestPreserveExplicitBookingIntentSeparateFromCurrentLink(t *testing.T) {
 func TestBatchReservedItemIDIsInternal(t *testing.T) {
 	f := fixture()
 	c := createInput(nil)
-	c.NewItemID = core.NewID()
-	if id := idOf(run(t, f, c)); id != c.NewItemID {
+	c.ReservedID = core.NewID()
+	if id := idOf(run(t, f, c)); id != c.ReservedID {
 		t.Fatal("did not use the ID reserved for batch links")
 	}
 	reject(t, f, createInput(core.Data{"id": core.NewID()}), core.Invalid("body"))

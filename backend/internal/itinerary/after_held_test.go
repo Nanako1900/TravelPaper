@@ -25,7 +25,7 @@ func TestHeldCreateAfterSupportsFirstAndSameBatchAnchorAtApproval(t *testing.T) 
 	f := fixture()
 	early := at(t, f, first, "08:00")
 	start := afterInput(nil)
-	next := afterInput(start.NewItemID)
+	next := afterInput(start.ReservedID)
 	held, err := f.Engine.ApplyChanges(t.Context(), orderRequest(f, true), []changes.Command{start, next}, "")
 	if err != nil || held.Status != 202 {
 		t.Fatal("propose pair", err)
@@ -35,7 +35,7 @@ func TestHeldCreateAfterSupportsFirstAndSameBatchAnchorAtApproval(t *testing.T) 
 	if len(proposals) != 2 {
 		t.Fatal("expected exactly the two proposed creations")
 	}
-	for i, want := range []string{"", start.NewItemID} {
+	for i, want := range []string{"", start.ReservedID} {
 		op := proposals[i]
 		if op.InsertAfter == nil || *op.InsertAfter != want {
 			t.Fatal("pending insertion intent missing")
@@ -49,7 +49,7 @@ func TestHeldCreateAfterSupportsFirstAndSameBatchAnchorAtApproval(t *testing.T) 
 	if core.Object(confirmed.Body)["skipped"] != nil {
 		t.Fatal("eligible insertion skipped")
 	}
-	expectOrder(t, f, first, start.NewItemID, next.NewItemID, peer, early)
+	expectOrder(t, f, first, start.ReservedID, next.ReservedID, peer, early)
 	for _, op := range f.Image.Groups[held.GroupID].Ops {
 		if op.InsertAfter != nil || op.After.Version != 1 {
 			t.Fatal("temporary proposal metadata or version leaked into applied operations")
@@ -70,7 +70,7 @@ func TestHeldCreateAfterFollowsCurrentAnchorInsteadOfOldGapOrTime(t *testing.T) 
 	if core.Object(confirmed.Body)["skipped"] != nil {
 		t.Fatal("same-day anchor did not survive a move")
 	}
-	expectOrder(t, f, first, b, a, add.NewItemID, c)
+	expectOrder(t, f, first, b, a, add.ReservedID, c)
 }
 
 func TestHeldCreateAfterMissingAnchorOrConcurrentLegSkipsBookingAndInsertionTogether(t *testing.T) {
@@ -139,7 +139,7 @@ func TestHeldCreateAfterMayRemoveOriginalLegDespiteConflictingClock(t *testing.T
 	if core.Object(confirmed.Body)["skipped"] != nil || f.Image.Records[route.Key].DeletedAt == nil {
 		t.Fatal("wrong gap at approval")
 	}
-	expectOrder(t, f, first, a, add.NewItemID, b)
+	expectOrder(t, f, first, a, add.ReservedID, b)
 	revert(t, f, group, "reverted", "reverted")
 	expectOrder(t, f, first, a, b)
 	if f.Image.Records[route.Key].DeletedAt != nil {
@@ -166,7 +166,7 @@ func TestCreateAfterKeepsIntentWhenWholeBatchCrossesApprovalThreshold(t *testing
 	if core.Object(result.Body)["skipped"] != nil {
 		t.Fatal("unexpected skip")
 	}
-	expectOrder(t, f, first, a, cmd.NewItemID, peer, b)
+	expectOrder(t, f, first, a, cmd.ReservedID, peer, b)
 	if len(f.Image.Groups[proposed.GroupID].Ops) != len(batch) {
 		t.Fatal("incomplete batch")
 	}
