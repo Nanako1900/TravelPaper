@@ -2,7 +2,7 @@ import type { QueryClient } from '@tanstack/react-query'
 import { bookingsQuery } from '@/api/bookings'
 import { bookQuery, booksQuery, membersQuery } from '@/api/books'
 import { dayQuery } from '@/api/days'
-import { expensePagesQuery } from '@/api/expenses'
+import { expensePagesQuery, expensesQuery } from '@/api/expenses'
 import { journalQuery } from '@/api/journal'
 import { balancesQuery, budgetQuery, ratesQuery, settlementQuery, taxRefundsQuery } from '@/api/ledger'
 import { pagesQuery } from '@/api/pages'
@@ -35,6 +35,7 @@ export const DATA: Record<string, Warm> = {
     void c.prefetchQuery(ratesQuery(id))
     void c.prefetchQuery(budgetQuery(id))
     void c.prefetchQuery(membersQuery(id))
+    void c.prefetchQuery(expensesQuery(id))
     void c.prefetchInfiniteQuery(expensePagesQuery(id))
   },
   [patterns.taxRefunds]: (c, p) => void c.prefetchQuery(taxRefundsQuery(p.bookId!)),

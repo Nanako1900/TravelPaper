@@ -46,10 +46,8 @@ export function BookList({ me }: { me: Me }) {
       <div className="flex flex-col gap-gap px-page">
         {books.isPending && (
           <LoadingRegion>
-            <div className="flex flex-col gap-gap">
-              <Skeleton className="h-[104px]" />
-              <Skeleton className="h-[104px]" />
-            </div>
+            {/* One card of a book's height: most people have one trip going. */}
+            <Skeleton className="h-[123px] rounded-card" />
           </LoadingRegion>
         )}
         {books.isError && <ErrorState error={books.error} onRetry={() => books.refetch()} />}

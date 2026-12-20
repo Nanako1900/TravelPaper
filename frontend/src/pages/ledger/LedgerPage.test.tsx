@@ -66,7 +66,8 @@ describe('账本 at a glance', () => {
     emptyLedger()
     const { user } = renderApp(path)
     expect(await screen.findByText('还没有记账。')).toBeInTheDocument()
-    expect(screen.getByText(/还没有记账。手动记一笔/)).toBeInTheDocument()
+    // The list below loads its own pages after the summary.
+    expect(await screen.findByText(/还没有记账。手动记一笔/)).toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: '加一项' }))
     expect(await screen.findByRole('dialog', { name: '记一笔' })).toBeInTheDocument()
   })

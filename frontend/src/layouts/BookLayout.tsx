@@ -1,6 +1,8 @@
 import { useQueryClient } from '@tanstack/react-query'
 import { lazy, Suspense, useEffect, type ReactNode } from 'react'
 import { Navigate, Outlet, useLocation, useNavigation } from 'react-router'
+import { attentionQuery } from '@/api/attention'
+import { bookingsQuery } from '@/api/bookings'
 import { useBook, useNamedMembers } from '@/api/books'
 import { keys } from '@/api/keys'
 import type { BookOverview } from '@/api/types'
@@ -38,6 +40,11 @@ export function BookLayout({ notFound }: { notFound?: ReactNode }) {
   useEffect(() => {
     if (loaded) rememberLastBook(bookId)
   }, [bookId, loaded])
+  // Asked for together with the overview, not after it: 今天 shows both, and the bookings list.
+  useEffect(() => {
+    void client.prefetchQuery(attentionQuery())
+    void client.prefetchQuery(bookingsQuery(bookId))
+  }, [bookId, client])
   useEffect(() => {
     const overview = client.getQueryData<BookOverview>(keys.book(bookId))
     if (!loaded || !overview) return

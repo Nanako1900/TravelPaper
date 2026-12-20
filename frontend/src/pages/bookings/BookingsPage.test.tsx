@@ -6,7 +6,7 @@ import { db } from '@/mocks/db'
 import { SAMPLE } from '@/mocks/fixtures/sampleTrip'
 import { apiError } from '@/mocks/http'
 import { server } from '@/mocks/server'
-import { renderApp } from '@/test/render'
+import { renderApp, waitForPage } from '@/test/render'
 import { row, stored } from './testUtils'
 
 const path = routes.bookings(SAMPLE.bookId)
@@ -22,6 +22,7 @@ describe('BookingsPage', () => {
     renderApp(path)
     expect(screen.getByText('正在加载').closest('[aria-busy]')).toHaveAttribute('aria-busy', 'true')
     expect(await screen.findByRole('heading', { level: 1, name: '预订清单' })).toBeInTheDocument()
+    await waitForPage()
 
     const headings = screen.getAllByRole('heading', { level: 2 }).map((h) => h.textContent)
     expect(headings).toEqual(['轮到你', '别人在订', '订好了和不用了'])

@@ -15,7 +15,12 @@ interface Props {
   skeletonClassName?: string
 }
 
-/** A picture read through the authenticated `/thumb` or `/content` endpoint and shown from a blob. */
+/**
+ * A picture read through the authenticated `/thumb` or `/content` endpoint and
+ * shown from a blob. Give it a box that does not depend on the picture (a fixed
+ * height or aspect ratio): the grey block while loading takes the same box,
+ * and the picture fades in over it, so nothing around it moves.
+ */
 export function AuthImage({ bookId, url, alt, className, skeletonClassName }: Props) {
   const file = useAttachmentFile(bookId, url)
   const blob = file.data
@@ -27,5 +32,11 @@ export function AuthImage({ bookId, url, alt, className, skeletonClassName }: Pr
         {copy.attachments.thumbFailed}
       </span>
     )
-  return <img src={objectUrlFor(blob)} alt={alt} className={className} />
+  return (
+    <img
+      src={objectUrlFor(blob)}
+      alt={alt}
+      className={cn('motion-safe:animate-[tp-fade-in_200ms_ease-out]', className)}
+    />
+  )
 }

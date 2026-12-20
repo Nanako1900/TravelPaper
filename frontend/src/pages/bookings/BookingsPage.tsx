@@ -31,7 +31,7 @@ export function BookingsPage() {
   const members = useNamedMembers(bookId, overview.data?.members)
   const list = useBookings(bookId)
 
-  if (overview.isPending || list.isPending) return <BookingsSkeleton />
+  if (overview.isPending || list.isPending) return <BookingsSkeleton bookId={bookId} />
   if (overview.isSuccess && list.isSuccess)
     return <BookingsView book={overview.data.book} members={members} bookings={list.data.items} />
   const failed = overview.isError ? overview : list

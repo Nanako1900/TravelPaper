@@ -62,7 +62,7 @@ export function PublicBookPage() {
     return (
       <main className="flex flex-1 flex-col">
         <HeadTags title={copy.common.appName} />
-        <ReaderSkeleton />
+        <ReaderSkeleton withActions={false} />
       </main>
     )
   }

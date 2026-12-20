@@ -2,9 +2,9 @@ import { useState } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router'
 import { useBookings } from '@/api/bookings'
 import { useItineraryDay } from '@/api/days'
-import type { Book, Item, Member } from '@/api/types'
+import type { Book, DaySummary, Item, Member } from '@/api/types'
 import { routes } from '@/app/paths'
-import { BottomSheet, Card, EmptyState, ErrorState } from '@/components/ui'
+import { BottomSheet, Card, EmptyState, ErrorState, LoadingRegion } from '@/components/ui'
 import { copy } from '@/copy'
 import { cn } from '@/lib/cn'
 import { formatDayLabel } from '@/lib/time'
@@ -13,7 +13,7 @@ import { DayEditor } from './DayEditor'
 import { DayHeader } from './DayHeader'
 import { DayTimeline } from './DayTimeline'
 import { ItemEditor, type ItemEditorProps } from './ItemEditor'
-import { ItinerarySkeleton } from '@/features/itinerary/ItinerarySkeleton'
+import { ItinerarySkeleton, TimelineSkeleton } from '@/features/itinerary/ItinerarySkeleton'
 import { useItemActions } from './useItemActions'
 import { useExpenseSheet } from '@/features/ledger/sheet/useExpenseSheet'
 
@@ -24,11 +24,13 @@ interface Props {
   members: Member[]
   dates: string[]
   date: string
+  /** The day from the overview: its head is drawn from it while the items load. */
+  summary?: DaySummary
   wide: boolean
 }
 
 /** One day: head, timeline, and the item editor (sheet or right column). Selection lives in `?item=`. */
-export function DayView({ book, members, dates, date, wide }: Props) {
+export function DayView({ book, members, dates, date, summary, wide }: Props) {
   const navigate = useNavigate()
   const [params, setParams] = useSearchParams()
   const day = useItineraryDay(book.id, date)
@@ -51,7 +53,30 @@ export function DayView({ book, members, dates, date, wide }: Props) {
   })
   const selectedParam = params.get('item')
 
-  if (day.isPending) return <ItinerarySkeleton />
+  if (day.isPending) {
+    // The strip and the day's head are known already: only the timeline waits.
+    if (!summary) return <ItinerarySkeleton />
+    // The same tree as below up to the head, so the date strip stays mounted when the items arrive.
+    return (
+      <>
+        <div className={cn(wide && 'grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)] items-start gap-6')}>
+          <div className="flex min-w-0 flex-col">
+            <DayHeader
+              book={book}
+              dates={dates}
+              day={summary}
+              readOnly={readOnly}
+              onSelectDate={(d) => navigate(routes.day(book.id, d))}
+              onEditDay={() => undefined}
+            />
+            <LoadingRegion>
+              <TimelineSkeleton />
+            </LoadingRegion>
+          </div>
+        </div>
+      </>
+    )
+  }
   if (day.isError) {
     return (
       <div className="px-page pt-4">

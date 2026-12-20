@@ -1,5 +1,6 @@
 import { useTaxRefunds } from '@/api/ledger'
 import type { Book, Member } from '@/api/types'
+import { Reveal } from '@/components/ui'
 import { DepartureBlock } from '@/features/ledger/taxRefund/DepartureBlock'
 import { departureCountdown } from '@/features/ledger/taxRefund/departure'
 
@@ -14,6 +15,10 @@ export function TaxRefundPin({ book, members, today }: { book: Book; members: Me
 
 function Pin({ book, members, today }: { book: Book; members: Member[]; today: string }) {
   const refunds = useTaxRefunds(book.id)
-  if (!refunds.data) return null
-  return <DepartureBlock book={book} members={members} data={refunds.data} today={today} />
+  // Pinned at the top: when its answer comes after the page's, it opens instead of jumping in.
+  return (
+    <Reveal show={refunds.data !== undefined}>
+      {refunds.data && <DepartureBlock book={book} members={members} data={refunds.data} today={today} />}
+    </Reveal>
+  )
 }
