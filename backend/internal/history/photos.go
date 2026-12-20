@@ -25,10 +25,8 @@ func (r *restoration) applySnapshot(d difference) (string, error) {
 				return r.removePhoto(d)
 			}
 		case "item", "day":
-			if id := d.before.Data.String(primary(d.key.Kind)); id != "" {
-				if _, live := r.ed.Get("attachment", id); !live {
-					return r.deferPhoto(d)
-				}
+			if r.ed.MissingPrimary(d.before) {
+				return r.deferPhoto(d)
 			}
 		}
 	}

@@ -105,7 +105,7 @@ func (ed *Editor) RestoreItemOrder(source, date string, ids []string) (bool, err
 			return false, nil
 		}
 		next := row
-		next.Data = restoredData(row, old)
+		next.Data = restoredData(row, old, ed.MissingPrimary(old))
 		run = append(run, state.Operation{Action: "move", Before: &row, After: next})
 	}
 	final := ed.projectOrder(run, nil, nil)

@@ -130,7 +130,16 @@ func (r *restoration) restore(pending []difference) error {
 	for len(pending) > 0 {
 		start := r.operations
 		blocked := pending[:0]
+		triedMoves := false
 		for _, d := range pending {
+			// A photo can depend on its parent's restored item type. Try
+			// connected moves before applying any saved file destinations.
+			if !triedMoves && d.key.Kind == "attachment" && fileTarget(d.before).Kind != "" {
+				if err := r.restoreOrders(blocked); err != nil {
+					return err
+				}
+				triedMoves = true
+			}
 			reason, err := r.applySnapshot(d)
 			if err != nil {
 				return err
@@ -143,7 +152,7 @@ func (r *restoration) restore(pending []difference) error {
 				r.skip(d.key, reason)
 			}
 		}
-		if start == r.operations {
+		if !triedMoves && start == r.operations {
 			if err := r.restoreOrders(blocked); err != nil {
 				return err
 			}
@@ -161,7 +170,8 @@ func (r *restoration) restore(pending []difference) error {
 
 // Two adjacent pairs may trade places without losing either internal
 // leg. Neither pair can move one item at a time. Retry those dependencies
-// by date once ordinary restores have made all the progress they can.
+// by date. On success their next ordinary pass finishes any deferred
+// cover selections, leaving the live cover alone if the file expired.
 func (r *restoration) restoreOrders(blocked []difference) error {
 	byDate := make(map[string][]string)
 	var dates []string

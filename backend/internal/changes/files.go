@@ -19,6 +19,17 @@ func primaryField(kind string) string {
 	return "cover_photo_id"
 }
 
+// MissingPrimary identifies a saved selection that must wait for its
+// attachment. Single restores and moves of connected items share this rule.
+func (v *View) MissingPrimary(parent core.Record) bool {
+	id := parent.Data.String(primaryField(parent.Kind))
+	if id == "" || !v.CanRestoreFiles() {
+		return false
+	}
+	_, live := v.Get("attachment", id)
+	return !live
+}
+
 // ClearPrimary releases an explicit selection via the parent's own replay
 // guard before replacing files during a snapshot restore.
 func (ed *Editor) ClearPrimary(key core.Key) (bool, error) {
