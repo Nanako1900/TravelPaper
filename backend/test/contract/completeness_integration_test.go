@@ -25,13 +25,15 @@ func TestB7CompletenessWholeBookAndDateHaveOnlyAppliedIssueIdentifiers(t *testin
 		}
 		return r.body
 	}
-	days := rowsOf(t, get(""), "days", 5)
+	all := get("")
+	wantFields(t, all, object{"issue_count": 23})
+	days := rowsOf(t, all, "days", 5)
 	want := object{"date": day, "issues": []any{
 		object{"code": "missing_day_city"}, object{"code": "missing_day_title"}, object{"code": "missing_day_photo"},
 		object{"code": "missing_time", "item_id": item["id"]}, object{"code": "missing_address", "item_id": item["id"]},
 		object{"code": "missing_item_photo", "item_id": item["id"]}, object{"code": "missing_booking", "item_id": item["id"]},
 	}}
-	if !reflect.DeepEqual(days[0], want) || !reflect.DeepEqual(get("?date="+day), object{"days": []any{want}}) {
+	if !reflect.DeepEqual(days[0], want) || !reflect.DeepEqual(get("?date="+day), object{"days": []any{want}, "issue_count": float64(7)}) {
 		t.Fatal("missing issue, wrong order, or unexpected user content")
 	}
 	wantFields(t, days[4], object{"date": "2026-12-05", "issues": []any{object{"code": "missing_day_city"}, object{"code": "missing_day_title"}, object{"code": "empty_day"}, object{"code": "missing_day_photo"}}})
@@ -46,6 +48,43 @@ func TestB7CompletenessWholeBookAndDateHaveOnlyAppliedIssueIdentifiers(t *testin
 	if !reflect.DeepEqual(before, s.call(t, owner, "listChanges", id, "", 200).body) {
 		t.Fatal("checks added activity")
 	}
+}
+
+func TestCandidateCompletenessOnWebAndSDKAfterChoiceAndPhotoRemoval(t *testing.T) {
+	v := visit(t)
+	const date = "2026-12-01"
+	v.call(t, v.owner, "patchDay", v.book+"/"+date, `{"city":"雾川","title":"示例之旅"}`, 200, "If-Match", `"0"`)
+	uploadSharePhoto(t, v.site, v.owner, v.book, "day", date, "external", 1)
+	slot := v.call(t, v.owner, "createItem", v.book, `{
+		"date":"2026-12-01","type":"food","title":"雾川·备选","highlight":true,"time":{"kind":"exact","start":"12:00"},
+		"candidates":[{"name":"团团"},{"name":"星原","place":{"name":"星原","address":"雾川"},
+		"estimate":{"min":0,"max":0,"currency":"JPY"},"links":[{"label":"星原","url":"https://example.org/"}]}]
+	}`, 201).body
+	id := textField(t, slot, "id")
+	candidates := rowsOf(t, slot, "candidates", 2)
+	a, b := textField(t, candidates[0], "id"), textField(t, candidates[1], "id")
+	photo := uploadSharePhoto(t, v.site, v.owner, v.book, "candidate", b, "external", 2)
+	check := func(expected []any) {
+		t.Helper()
+		want := object{"issue_count": float64(len(expected)), "days": []any{object{"date": date, "issues": expected}}}
+		web := v.call(t, v.peer, "getCompleteness", v.book+"?date="+date, "", 200).body
+		sdk := v.tool(t, "check_book", object{"book_id": v.book, "date": date}, "")
+		if !reflect.DeepEqual(web, want) || !reflect.DeepEqual(sdk, want) {
+			t.Fatal("web and SDK must only report the currently applicable candidate issues")
+		}
+	}
+	open := []any{
+		object{"code": "title_has_status", "item_id": id},
+		object{"code": "undecided_item", "item_id": id, "decide_by": nil},
+	}
+	for _, code := range []string{"missing_candidate_estimate", "missing_candidate_link", "missing_candidate_address", "missing_candidate_photo"} {
+		open = append(open, object{"code": code, "item_id": id, "candidate_id": a})
+	}
+	check(open)
+	v.call(t, v.peer, "chooseCandidate", v.book+"/"+id, ledgerInput(t, object{"candidate_id": b}), 200, "If-Match", `"1"`)
+	check([]any{})
+	v.call(t, v.owner, "deleteAttachment", v.book+"/"+photo.id, "", 204, "If-Match", `"1"`)
+	check([]any{object{"code": "missing_item_photo", "item_id": id}})
 }
 
 func TestB7PeriodLunchPrecedesDinnerWithoutTouchingManualOrder(t *testing.T) {

@@ -21,9 +21,11 @@ func route(f *testkit.Fixture, date string, from, to any) core.Record {
 }
 
 func stay(f *testkit.Fixture, start, end, sort string) core.Record {
-	return item(f, start, sort, core.Data{
+	s := item(f, start, sort, core.Data{
 		"type": "stay", "stay": core.Data{"check_in_date": start, "check_out_date": end},
 	})
+	photo(f, "item", s.ID)
+	return s
 }
 
 func TestCheckOvernightLegsOnCheckInFollowingNightAndCheckOut(t *testing.T) {

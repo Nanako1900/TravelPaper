@@ -14,8 +14,8 @@ import (
 	"github.com/Nanako1900/TravelPaper/backend/internal/schedule"
 )
 
-// Check reports only dates, stable issue codes and the item IDs needed to
-// fix them. An empty date selects the book's entire local calendar.
+// Check reports dates, stable issue codes and the affected IDs. An empty
+// date selects the book's entire local calendar.
 func Check(v *changes.View, date string) (core.Data, error) {
 	dates, err := calendar(v.Book().Data, date)
 	if err != nil {
@@ -23,6 +23,7 @@ func Check(v *changes.View, date string) (core.Data, error) {
 	}
 	p := collect(v, dates)
 	days := make([]core.Data, 0, len(dates))
+	count := 0
 	var checkout string
 	for _, date := range dates {
 		d := p.days[date]
@@ -30,13 +31,14 @@ func Check(v *changes.View, date string) (core.Data, error) {
 		slices.SortFunc(d.items, schedule.Order)
 		issues := p.dayIssues(date)
 		for _, item := range d.items {
-			issues = p.itemIssues(issues, item)
+			issues = p.itemIssues(issues, item, d.meta.String("city"))
 		}
 		issues = d.missingLegs(issues, date, date < checkout)
 		issues = conflicts(issues, d.items)
+		count += len(issues)
 		days = append(days, core.Data{"date": date, "issues": issues})
 	}
-	return core.Data{"days": days}, nil
+	return core.Data{"days": days, "issue_count": count}, nil
 }
 
 func calendar(book core.Data, date string) ([]string, error) {
@@ -161,21 +163,79 @@ func (p plan) dayIssues(date string) []core.Data {
 	return issues
 }
 
-func (p plan) itemIssues(issues []core.Data, item core.Record) []core.Data {
+func (p plan) itemIssues(issues []core.Data, item core.Record, city string) []core.Data {
 	d := item.Data
 	kind := strings.TrimSpace(core.Object(d["time"]).String("kind"))
 	if kind == "" || kind == "none" {
 		issues = append(issues, core.Data{"code": "missing_time", "item_id": item.ID})
 	}
-	if strings.TrimSpace(core.Object(d["place"]).String("address")) == "" {
+	title := strings.TrimSpace(d.String("title"))
+	undecided := core.Undecided(d)
+	if !undecided {
+		issues = p.detailIssues(issues, item)
+		if cityLabel(title, strings.TrimSpace(city)) {
+			issues = append(issues, core.Data{"code": "title_has_city", "item_id": item.ID})
+		}
+	}
+	if statusLabel(title) {
+		issues = append(issues, core.Data{"code": "title_has_status", "item_id": item.ID})
+	}
+	if undecided {
+		return p.candidateIssues(issues, item)
+	}
+	return issues
+}
+
+func (p plan) detailIssues(issues []core.Data, item core.Record) []core.Data {
+	d := item.Data
+	if missingAddress(d) {
 		issues = append(issues, core.Data{"code": "missing_address", "item_id": item.ID})
 	}
-	if d.Bool("highlight") && !p.photos[item.Key] {
+	// Choosing a candidate copies its fields onto the item. The pictures
+	// stay attached to their original target so a later choice can reuse them.
+	target := item.Key
+	if chosen := d.String("chosen_candidate_id"); chosen != "" {
+		target = core.Key{Kind: "candidate", ID: chosen}
+	}
+	if (d.Bool("highlight") || d.String("type") == "stay") && !p.photos[target] {
 		issues = append(issues, core.Data{"code": "missing_item_photo", "item_id": item.ID})
 	}
 	rule := core.Object(d["transport"]).String("booking_rule")
 	if (d.Bool("booking_requested") || d.Bool("needs_booking") || strings.TrimSpace(rule) != "") && !p.booked[item.ID] {
 		issues = append(issues, core.Data{"code": "missing_booking", "item_id": item.ID})
+	}
+	return issues
+}
+
+func missingAddress(d core.Data) bool {
+	return strings.TrimSpace(core.Object(d["place"]).String("address")) == ""
+}
+
+func (p plan) candidateIssues(issues []core.Data, item core.Record) []core.Data {
+	issues = append(issues, core.Data{"code": "undecided_item", "item_id": item.ID, "decide_by": item.Data["decide_by"]})
+	choices, _ := item.Data["candidates"].([]any)
+	if len(choices) < 2 {
+		issues = append(issues, core.Data{"code": "too_few_candidates", "item_id": item.ID})
+	}
+	for _, raw := range choices {
+		c := core.Object(raw)
+		id := c.String("id")
+		missing := func(code string) {
+			issues = append(issues, core.Data{"code": code, "item_id": item.ID, "candidate_id": id})
+		}
+		if core.Object(c["estimate"]) == nil {
+			missing("missing_candidate_estimate")
+		}
+		links, _ := c["links"].([]any)
+		if !slices.ContainsFunc(links, func(link any) bool { return fields.URL(core.Object(link).String("url")) }) {
+			missing("missing_candidate_link")
+		}
+		if missingAddress(c) {
+			missing("missing_candidate_address")
+		}
+		if !p.photos[core.Key{Kind: "candidate", ID: id}] {
+			missing("missing_candidate_photo")
+		}
 	}
 	return issues
 }

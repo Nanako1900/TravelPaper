@@ -31,7 +31,7 @@ func fixture(start, end string) *testkit.Fixture {
 func photo(f *testkit.Fixture, kind, id string) core.Record {
 	return f.Seed("attachment", "", core.Data{
 		"role": "photo", "visibility": "book", "target": core.Data{"type": kind, "id": id},
-		"photo": core.Data{"origin": "own", "source_name": "示例之旅", "source_url": "https://example.org/", "author": "阿树", "license": "阿树"},
+		"photo": core.Data{"origin": "own", "source_name": "示例之旅", "source_url": "https://example.org/"},
 	})
 }
 
@@ -75,7 +75,15 @@ func checkDays(t *testing.T, f *testkit.Fixture, date string, want ...core.Data)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !reflect.DeepEqual(got, core.Data{"days": want}) {
+	count := 0
+	for _, d := range want {
+		issues, ok := d["issues"].([]core.Data)
+		if !ok {
+			t.Fatal("expected day must list issues")
+		}
+		count += len(issues)
+	}
+	if !reflect.DeepEqual(got, core.Data{"days": want, "issue_count": count}) {
 		t.Fatalf("Check(%q) = %v, want days %v", date, got, want)
 	}
 }
@@ -105,8 +113,8 @@ func TestCheckIncludesAll366DatesAndLeapDay(t *testing.T) {
 		t.Fatal(err)
 	}
 	days, ok := got["days"].([]core.Data)
-	if !ok || len(days) != 366 {
-		t.Fatalf("days: %d", len(days))
+	if !ok || len(days) != 366 || got["issue_count"] != 1464 {
+		t.Fatalf("days: %d, issues: %v", len(days), got["issue_count"])
 	}
 	for i, d := range days {
 		want := time.Date(2028, time.January, i+1, 0, 0, 0, 0, time.UTC).Format(time.DateOnly)
@@ -193,7 +201,7 @@ func TestCheckIgnoresHeldEditsJournalsAndPrivateFilesEvenForOwner(t *testing.T) 
 	actor.Via, actor.AIConnectionID = core.MCP, core.NewID()
 	actor.Connection = &core.Connection{BookIDs: []string{f.BookID}}
 	got, err := read(t, f, actor, first)
-	if err != nil || !reflect.DeepEqual(got, core.Data{"days": []core.Data{want}}) {
+	if err != nil || !reflect.DeepEqual(got, core.Data{"days": []core.Data{want}, "issue_count": 2}) {
 		t.Fatalf("read-only MCP: %v, %v", got, err)
 	}
 	if len(f.Image.Groups) != 1 || f.Delta != nil || f.Last.Write {
