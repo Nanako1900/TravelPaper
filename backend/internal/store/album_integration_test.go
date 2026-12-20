@@ -37,7 +37,7 @@ func TestAlbumSQLRoundTrip(t *testing.T) {
 	}
 	check := func(want bool) {
 		t.Helper()
-		for _, name := range []string{"album_photos", "album_activity", "album_cleanup", "album_usage", "album_downloads"} {
+		for _, name := range []string{"album_photos", "album_activity", "album_cleanup", "album_usage", "album_downloads", "album_leases"} {
 			var present bool
 			requireDBSuccess(t, pool.QueryRow(ctx, "SELECT to_regclass($1) IS NOT NULL", name).Scan(&present))
 			if present != want {
@@ -66,8 +66,10 @@ func TestAlbumSQLRoundTrip(t *testing.T) {
 	const insert = `INSERT INTO album_photos (id, book_id, uploaded_by_member_id, uploaded_by_user_id,
 		updated_by_member_id, filename, size, sha256)
 		VALUES (gen_random_uuid(), $1, $2, $2, $2, $3, 1, repeat('a', 64))`
-	_, err = pool.Exec(ctx, insert, book, book, "../雾川.jpg")
-	requireSQLState(t, err, "23514")
+	for _, name := range []string{"../雾川.jpg", "雾川\u202E.jpg", "星原\U000E0001.png", "雾川\u200B.raw"} {
+		_, err = pool.Exec(ctx, insert, book, book, name)
+		requireSQLState(t, err, "23514")
+	}
 	_, err = pool.Exec(ctx, insert, book, book, "雾川.jpg")
 	requireDBSuccess(t, err)
 	_, err = pool.Exec(ctx, insert, book, book, "星原.jpg")

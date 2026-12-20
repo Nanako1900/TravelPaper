@@ -48,7 +48,7 @@ func TestB8EveryRouteHidesOtherBooksAndRejectsBearer(t *testing.T) {
 			})
 		}
 	}
-	if count != 18 {
+	if count != 20 {
 		t.Fatalf("checked %d operations", count)
 	}
 }
@@ -108,6 +108,8 @@ func TestB8OwnerOnlyTransfersAndLifecycle(t *testing.T) {
 	s.call(t, peer, "leaveBook", s.book, "", 200, "If-Match", `"1"`)
 	b.call(t, peer, "downloadAlbumOriginal", other, "", 404)
 	wantFields(t, s.call(t, s.who, "getAlbumPhoto", other, "", 200).body, object{"uploaded_by_member_id": member})
+	former := rowsOf(t, s.call(t, s.who, "listMembers", s.book, "", 200).body, "items", 2)[1]
+	wantFields(t, former, object{"id": member, "status": "left", "name": "小禾"})
 	s.call(t, s.who, "deleteAlbumPhoto", other, "", 404, "If-Match", `"2"`)
 }
 

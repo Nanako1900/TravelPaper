@@ -212,3 +212,59 @@ func TestB8CleanupRetainsWorkAcrossObjectStoreFailure(t *testing.T) {
 		t.Fatal("successful retry was not acknowledged")
 	}
 }
+
+func TestB8CompetingUploadAndConcurrentCompletion(t *testing.T) {
+	s := b8Book(t)
+	data := b4PNG(t).file
+	path := s.register(t, data, "雾川.png", nil)
+	err := s.files.Album.DB.AlbumLock(t.Context(), b8ID(path), func(context.Context) error {
+		r := s.put(t, path, data, false, 429)
+		wantProblem(t, r, "upload_in_progress", nil)
+		if r.header.Get("Retry-After") != "5" {
+			t.Fatal("missing upload retry guidance")
+		}
+		return nil
+	})
+	testdb.Require(t, err)
+	s.put(t, path, data, false, 204)
+	var wg sync.WaitGroup
+	start := make(chan struct{})
+	var responses [2]*httptest.ResponseRecorder
+	for i := range responses {
+		req := s.request(t, s.who, "completeAlbumPhoto", path, "")
+		responses[i] = httptest.NewRecorder()
+		wg.Go(func() { <-start; s.handler.ServeHTTP(responses[i], req) })
+	}
+	close(start)
+	wg.Wait()
+	for _, w := range responses {
+		wantFields(t, s.check(t, "completeAlbumPhoto", w, 200).body, object{"id": b8ID(path), "state": "ready", "version": 2})
+	}
+	var n int
+	testdb.Require(t, s.pool.QueryRow(t.Context(), "SELECT sum(count) FROM album_activity WHERE book_id=$1", s.book).Scan(&n))
+	if n != 1 {
+		t.Fatal("double publication")
+	}
+}
+
+func TestB8CleanupAdvancesAcrossExpiredBatches(t *testing.T) {
+	s := b8Book(t)
+	const count = 203
+	_, err := s.pool.Exec(t.Context(), `INSERT INTO album_photos(id,book_id,uploaded_by_member_id,uploaded_by_user_id,updated_by_member_id,filename,size,sha256,created_at)
+ SELECT gen_random_uuid(),book_id,entity_key::uuid,(data->>'_user_id')::uuid,entity_key::uuid,'雾川.raw',100,lpad(to_hex(i),64,'0'),now()-interval '25 hours'
+ FROM tp_members CROSS JOIN generate_series(1,$3::integer) AS i WHERE book_id=$1 AND entity_key=$2`, s.book, s.member, count)
+	testdb.Require(t, err)
+	removed := 0
+	testdb.Require(t, s.files.Album.DB.AlbumClean(t.Context(), func(_ context.Context, p album.Photo) error {
+		if p.Book != s.book {
+			t.Fatal("wrong cleanup scope")
+		}
+		removed++
+		return nil
+	}))
+	var n int
+	testdb.Require(t, s.pool.QueryRow(t.Context(), "SELECT used_bytes FROM album_usage WHERE book_id=$1", s.book).Scan(&n))
+	if n != 0 || removed != count {
+		t.Fatalf("usage %d and %d removals", n, removed)
+	}
+}

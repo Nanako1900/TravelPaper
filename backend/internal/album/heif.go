@@ -21,6 +21,7 @@ type heifLayout struct {
 	total     uint64
 	exif      []uint64
 	transform bool
+	deep      bool
 }
 
 func heifHeader(r *io.SectionReader) (heifLayout, bool) {
@@ -131,6 +132,30 @@ func (h *heifLayout) parseMeta(b []byte, fileSize int64) bool {
 		case "iprp":
 			// Apply container transforms once. Without them, use TIFF orientation.
 			h.transform = h.transform || bytes.Contains(data, []byte("irot")) || bytes.Contains(data, []byte("imir"))
+			// A grid's primary item may lack hvcC even when each tile is
+			// 10-bit. Include all tile and auxiliary depth declarations.
+			return heifBoxes(data, func(k string, props []byte) bool {
+				if k != "ipco" {
+					return true
+				}
+				return heifBoxes(props, func(prop string, v []byte) bool {
+					switch prop {
+					case "hvcC":
+						if len(v) < 19 {
+							return false
+						}
+						h.deep = h.deep || v[17]&7 > 0 || v[18]&7 > 0
+					case "pixi":
+						if len(v) < 5 || len(v)-5 < int(v[4]) {
+							return false
+						}
+						for _, bits := range v[5:] {
+							h.deep = h.deep || bits > 8
+						}
+					}
+					return true
+				})
+			})
 		}
 		return true
 	})

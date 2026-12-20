@@ -140,13 +140,13 @@ func TestAlbumZIPPathsStaySafeAndUnique(t *testing.T) {
 // Force saturation and simulate an account with an open ZIP on another node.
 type accountBusy struct{ Repository }
 
-func (accountBusy) AlbumLock(context.Context, string, func() error) error {
+func (accountBusy) AlbumLock(context.Context, string, func(context.Context) error) error {
 	return &core.Error{Code: DownloadInProgress}
 }
 func TestDownloadReportsExistingAccountStreamBeforeGlobalLimit(t *testing.T) {
 	s := New(accountBusy{}, nil)
-	for range cap(s.slots) {
-		s.slots <- struct{}{}
+	for range cap(s.downloads) {
+		s.downloads <- struct{}{}
 	}
 	err := s.Download(t.Context(), Scope{}, Filter{}, nil)
 	if p, ok := errors.AsType[*core.Error](err); !ok || p.Code != DownloadInProgress {

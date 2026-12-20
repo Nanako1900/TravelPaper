@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"sync"
 	"time"
 
 	"github.com/Nanako1900/TravelPaper/backend/internal/core"
@@ -25,6 +26,9 @@ const (
 	VideoNotSupported  core.Code = "video_not_supported"
 	PreviewNotReady    core.Code = "preview_not_ready"
 	DownloadInProgress core.Code = "download_in_progress"
+	UploadInProgress   core.Code = "upload_in_progress"
+	ServerBusy         core.Code = "album_busy"
+	DownloadLimit      core.Code = "download_limit"
 )
 
 // ErrMismatch denotes a missing or unverified original.
@@ -62,6 +66,7 @@ type Photo struct {
 	Updated            time.Time  `json:"updated_at"`
 	By                 string     `json:"updated_by_member_id"`
 	Auto               bool       `json:"-"`
+	ClientOnly         bool       `json:"-"`
 	Received           bool       `json:"-"`
 	NeedsClientPreview bool       `json:"needs_client_preview"`
 	Name               string     `json:"-"`
@@ -77,12 +82,12 @@ type Scope struct {
 
 // Filter selects a list page or the contents of an archive.
 type Filter struct {
-	Date, Item, Member, Cursor string
-	Deleted, Unsorted          bool
-	Limit                      int
-	IDs                        []string
-	Selection                  string
-	Head                       bool
+	Date, Item, Member, Cursor                string
+	Deleted, Unsorted, Uploading, WithoutItem bool
+	Limit                                     int
+	IDs                                       []string
+	Selection                                 string
+	Head                                      bool
 }
 
 // Key identifies one private object independently of its display name.
@@ -111,9 +116,11 @@ type Tx interface {
 	Photo(string) (Photo, error)
 	Duplicate(string) (Photo, bool, error)
 	Used() (int64, error)
+	Reservations() (int64, int64, error)
 	Insert(Photo) (Photo, error)
 	Update(Photo) (Photo, error)
 	Cancel(string) error
+	QueuePreview(string) error
 	Issue([32]byte, [32]byte, []string) (time.Time, error)
 	Redeem([32]byte, [32]byte, bool) ([]string, error)
 	RecordUpload(Photo) error
@@ -137,9 +144,9 @@ const (
 // transfer lock is per object or account, never a book lock during file I/O.
 type Repository interface {
 	Album(context.Context, Scope, Access, func(Session) error) error
-	AlbumLock(context.Context, string, func() error) error
-	AlbumPreview(context.Context, func(Photo) (int, int, string, error)) (bool, error)
-	AlbumClean(context.Context, func(Photo) error) error
+	AlbumLock(context.Context, string, func(context.Context) error) error
+	AlbumPreview(context.Context, func(context.Context, Photo) (int, int, string, error)) (bool, error)
+	AlbumClean(context.Context, func(context.Context, Photo) error) error
 }
 
 // Service coordinates the book repository, object store and bounded transfer slots.
@@ -147,16 +154,24 @@ type Service struct {
 	DB         Repository
 	Files      Files
 	Max, Quota int64
-	Origin     string
-	slots      chan struct{}
+	downloads  chan struct{}
+	uploads    chan struct{}
+	mu         sync.Mutex
+	uploading  map[string]int
+	decoder    chan struct{}
 }
 
 // New connects a private album to its existing attachment storage backend.
 func New(db Repository, files Files) *Service {
-	return &Service{DB: db, Files: files, Max: DefaultMax, Quota: DefaultQuota, slots: make(chan struct{}, 3)}
+	return &Service{
+		DB: db, Files: files, Max: DefaultMax, Quota: DefaultQuota,
+		downloads: make(chan struct{}, 8), uploads: make(chan struct{}, 8),
+		uploading: make(map[string]int), decoder: make(chan struct{}, 1),
+	}
 }
+
 func missing() error { return &core.Error{Code: core.NotFound} }
-func busy() error    { return &core.Error{Code: core.RateLimited} }
+func busy() error    { return &core.Error{Code: ServerBusy} }
 func (s *Service) access(ctx context.Context, q Scope, mode Access, fn func(Session) error) error {
 	if !core.ValidID(q.Book) {
 		return missing()
@@ -213,7 +228,7 @@ func (s *Service) Overview(ctx context.Context, q Scope) (data core.Data, err er
 // List returns a page plus a possible lookahead row in capture order.
 func (s *Service) List(ctx context.Context, q Scope, f Filter) (rows []Photo, err error) {
 	err = s.access(ctx, q, Read, func(v Session) error {
-		if f.Deleted && v.Actor.Via != core.Web {
+		if (f.Deleted || f.Uploading) && v.Actor.Via != core.Web {
 			return missing()
 		}
 		if e := f.Validate(); e != nil {
@@ -229,9 +244,6 @@ func (s *Service) List(ctx context.Context, q Scope, f Filter) (rows []Photo, er
 // Activity lists upload windows separately from reversible changes.
 func (s *Service) Activity(ctx context.Context, q Scope, cursor string, limit int) (rows []core.Data, err error) {
 	err = s.access(ctx, q, Read, func(v Session) error {
-		if cursor != "" && !core.ValidID(cursor) {
-			return core.Invalid("cursor")
-		}
 		var e error
 		rows, e = v.Tx.Activity(cursor, limit)
 		return e
@@ -244,7 +256,7 @@ func Page(rows []Photo, limit int, ai bool) core.Data {
 	var next any
 	if len(rows) > limit {
 		rows = rows[:limit]
-		next = rows[limit-1].ID
+		next = photoCursor(rows[limit-1])
 	}
 	items := make([]any, 0, len(rows))
 	for _, p := range rows {

@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"io/fs"
 	"log/slog"
 	"os"
@@ -90,17 +91,18 @@ type maintenanceJob struct {
 // reference under the book lock and retries any interrupted file deletions.
 func (j maintenanceJob) run(ctx context.Context) (int64, error) {
 	rows, err := j.purge(ctx)
-	if err != nil {
-		return 0, err
+	var removed int64
+	if err == nil {
+		removed, err = j.registry.Sweep(ctx, time.Now().UTC(), j.files.Delete)
+		err = diagnostic.At("attachments", "reclaim unused files", err)
 	}
-	removed, err := j.registry.Sweep(ctx, time.Now().UTC(), j.files.Delete)
-	if err != nil {
-		return rows, diagnostic.At("attachments", "reclaim unused files", err)
-	}
+	// The album owns its own reservations and durable deletion queue.
+	// A broken attachment must not keep uploads above quota indefinitely.
 	if j.album != nil {
-		if err = j.album(ctx); err != nil {
-			return rows, diagnostic.At("album", "remove expired files", err)
-		}
+		err = errors.Join(err, diagnostic.At("album", "remove expired files", j.album(ctx)))
+	}
+	if err != nil {
+		return rows, err
 	}
 	j.logger.Info("cleanup complete", "rows", rows, "objects", removed)
 	return rows, nil

@@ -4,6 +4,7 @@ package contract_test
 
 import (
 	"bytes"
+	"context"
 	"encoding/binary"
 	"encoding/json"
 	"errors"
@@ -115,9 +116,19 @@ func TestB8DimensionBombAndMalformedImagesKeepOriginalsAfterBoundedRetries(t *te
 	binary.BigEndian.PutUint32(bomb[16:], 15000)
 	binary.BigEndian.PutUint32(bomb[20:], 15000)
 	binary.BigEndian.PutUint32(bomb[29:], crc32.ChecksumIEEE(bomb[12:29]))
-	for _, data := range [][]byte{bomb, {255, 216, 255, 225, 255, 255}, []byte("II*\x00\xff\xff\xff\xff"), []byte("\x00\x00\x00\x10ftypheic\x00\x00\x00\x00")} {
+	deep := bytes.Clone(bomb)
+	// Below the pixel cap but much too large for a decoded 16-bit raster.
+	binary.BigEndian.PutUint32(deep[16:], 7000)
+	binary.BigEndian.PutUint32(deep[20:], 7000)
+	deep[24], deep[25] = 16, 6
+	binary.BigEndian.PutUint32(deep[29:], crc32.ChecksumIEEE(deep[12:29]))
+	for idx, data := range [][]byte{bomb, deep, {255, 216, 255, 225, 255, 255}, []byte("II*\x00\xff\xff\xff\xff"), []byte("\x00\x00\x00\x10ftypheic\x00\x00\x00\x00")} {
 		path := s.upload(t, data, "星原.jpg", nil)
-		for i := range 3 {
+		tries := 3
+		if idx < 2 {
+			tries = 1
+		}
+		for i := range tries {
 			_, err := s.pool.Exec(t.Context(), "UPDATE album_photos SET preview_after=now() WHERE id=$1", b8ID(path))
 			testdb.Require(t, err)
 			worked, err := s.files.Album.Process(t.Context())
@@ -125,10 +136,13 @@ func TestB8DimensionBombAndMalformedImagesKeepOriginalsAfterBoundedRetries(t *te
 				t.Fatal("expected failed decode without fallback")
 			}
 			want := "pending"
-			if i == 2 {
+			if errors.Is(err, album.ErrDecodeBudget) != (idx < 2) {
+				t.Fatal("budget must be checked before decoding the payload")
+			}
+			if i == tries-1 {
 				want = "none"
 			}
-			wantFields(t, s.call(t, s.who, "getAlbumPhoto", path, "", 200).body, object{"state": "ready", "preview": want})
+			wantFields(t, s.call(t, s.who, "getAlbumPhoto", path, "", 200).body, object{"state": "ready", "preview": want, "needs_client_preview": want == "none"})
 		}
 		if more, err := s.files.Album.Process(t.Context()); more || err != nil {
 			t.Fatal("unbounded retries")
@@ -168,5 +182,63 @@ func TestB8HEICWithExifOnlyRotation(t *testing.T) {
 	cfg, err := jpeg.DecodeConfig(bytes.NewReader(s.get(t, "getAlbumPreview", path, 200).Body.Bytes()))
 	if err != nil || cfg.Width != 320 || cfg.Height != 640 {
 		t.Fatalf("EXIF only HEIC orientation %dx%d", cfg.Width, cfg.Height)
+	}
+}
+
+func TestB8LateHEICPreviewIsPrivateSanitizedAndRecoverable(t *testing.T) {
+	s := b8Book(t)
+	peer, member := itineraryPeer(t, s.site, s.who, s.book)
+	other := &b8Site{s.site, peer, s.book, member}
+	for _, terminal := range []bool{false, true} {
+		// A HEIC brand without a decodable item, generated for this test.
+		data := []byte("\x00\x00\x00\x10ftypheic\x00\x00\x00\x00")
+		if terminal {
+			data[15] = 1
+		}
+		path := s.upload(t, data, "星原.heic", object{"width": 4032, "height": 3024})
+		// An active transfer may be waiting on a slow client. The worker
+		// must not spend a retry while the user is submitting a fallback.
+		err := s.files.Album.DB.AlbumLock(t.Context(), b8ID(path), func(ctx context.Context) error {
+			worked, e := s.files.Album.Process(ctx)
+			if worked || e != nil {
+				t.Fatal("claimed a photo whose transfer is still active")
+			}
+			return nil
+		})
+		testdb.Require(t, err)
+		if terminal {
+			_, err := s.pool.Exec(t.Context(), "UPDATE album_photos SET preview_attempts=2 WHERE id=$1", b8ID(path))
+			testdb.Require(t, err)
+			worked, err := s.files.Album.Process(t.Context())
+			if !worked || !errors.Is(err, fs.ErrNotExist) {
+				t.Fatal("expected failed HEIC decode")
+			}
+			wantFields(t, s.call(t, s.who, "getAlbumPhoto", path, "", 200).body, object{"preview": "none", "needs_client_preview": true})
+		}
+		raw := append(b4CameraJPEG(t), "untrusted"...)
+		other.put(t, path, raw, true, 404)
+		s.put(t, path, []byte("invalid"), true, 400)
+		s.put(t, path, raw, true, 204)
+		s.get(t, "getAlbumPreview", path, 404)
+		var clientOnly bool
+		testdb.Require(t, s.pool.QueryRow(t.Context(), "SELECT client_only FROM album_photos WHERE id=$1", b8ID(path)).Scan(&clientOnly))
+		if clientOnly != terminal {
+			t.Fatal("the terminal decoder should not be retried")
+		}
+		s.process(t)
+		wantFields(t, s.call(t, s.who, "getAlbumPhoto", path, "", 200).body, object{"preview": "ready", "needs_client_preview": false, "width": 4032, "height": 3024, "version": 2})
+		for _, op := range []string{"getAlbumThumb", "getAlbumPreview"} {
+			b := other.get(t, op, path, 200).Body.Bytes()
+			if bytes.Contains(b, []byte("Exif")) || bytes.Contains(b, []byte("untrusted")) {
+				t.Fatal("private metadata in client fallback")
+			}
+			if _, err := jpeg.Decode(bytes.NewReader(b)); err != nil {
+				t.Fatal(err)
+			}
+		}
+		s.put(t, path, []byte("invalid"), true, 204)
+		if !bytes.Equal(data, s.get(t, "downloadAlbumOriginal", path, 200).Body.Bytes()) {
+			t.Fatal("changed original")
+		}
 	}
 }

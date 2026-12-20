@@ -3,7 +3,7 @@ package storage
 import (
 	"context"
 	"errors"
-	"strconv"
+	"strings"
 	"time"
 
 	"github.com/Nanako1900/TravelPaper/backend/internal/album"
@@ -72,7 +72,7 @@ func albumErr(err error) error {
 const photoCols = `p.id::text,p.book_id::text,p.version,p.uploaded_by_member_id::text,p.uploaded_by_user_id::text,
  p.filename,p.mime,p.size,p.sha256,p.taken_at,p.taken_at_source,to_char(p.date,'YYYY-MM-DD'),p.item_id::text,
  p.width,p.height,p.preview,p.state,p.deleted_at,p.created_at,p.updated_at,p.updated_by_member_id::text,
- p.auto_date,p.received_at IS NOT NULL,p.needs_client_preview`
+ p.auto_date,p.received_at IS NOT NULL,p.needs_client_preview,p.client_only`
 const photoFrom = `SELECT ` + photoCols + `,coalesce(m.data->>'name',''),coalesce(i.data->>'title','')
  FROM album_photos p LEFT JOIN tp_members m ON m.book_id=p.book_id AND m.entity_key=p.uploaded_by_member_id::text
  LEFT JOIN tp_items i ON i.book_id=p.book_id AND i.entity_key=p.item_id::text AND i.deleted_at IS NULL
@@ -82,7 +82,7 @@ const photoFrom = `SELECT ` + photoCols + `,coalesce(m.data->>'name',''),coalesc
 func scanPhoto(row pgx.Row) (album.Photo, error) {
 	var p album.Photo
 	err := row.Scan(&p.ID, &p.Book, &p.Version, &p.Member, &p.User, &p.Filename, &p.MIME, &p.Size, &p.Hash, &p.Taken, &p.Source, &p.Date, &p.Item,
-		&p.Width, &p.Height, &p.Preview, &p.State, &p.Deleted, &p.Created, &p.Updated, &p.By, &p.Auto, &p.Received, &p.NeedsClientPreview, &p.Name, &p.Title)
+		&p.Width, &p.Height, &p.Preview, &p.State, &p.Deleted, &p.Created, &p.Updated, &p.By, &p.Auto, &p.Received, &p.NeedsClientPreview, &p.ClientOnly, &p.Name, &p.Title)
 	p.Created = p.Created.UTC()
 	p.Updated = p.Updated.UTC()
 	if p.Taken != nil {
@@ -115,11 +115,17 @@ func (t *albumTx) Used() (int64, error) {
 	err := t.tx.QueryRow(t.ctx, "SELECT coalesce((SELECT used_bytes FROM album_usage WHERE book_id=$1),0)", t.book).Scan(&n)
 	return n, err
 }
+func (t *albumTx) Reservations() (int64, int64, error) {
+	var count, bytes int64
+	err := t.tx.QueryRow(t.ctx, `SELECT count(*),coalesce(sum(size),0) FROM album_photos
+ WHERE book_id=$1 AND uploaded_by_user_id=$2 AND state='uploading' AND created_at>now()-interval '24 hours'`, t.book, t.user).Scan(&count, &bytes)
+	return count, bytes, err
+}
 func (t *albumTx) Insert(p album.Photo) (album.Photo, error) {
 	id := core.NewID()
 	_, err := t.tx.Exec(t.ctx, `INSERT INTO album_photos(id,book_id,uploaded_by_member_id,uploaded_by_user_id,
- updated_by_member_id,filename,size,sha256,taken_at,taken_at_source,date,item_id,auto_date,needs_client_preview)
- VALUES($1,$2,$3,$4,$3,$5,$6,$7,$8,$9,$10,$11,$12,$13)`, id, t.book, t.member, t.user, p.Filename, p.Size, p.Hash, p.Taken, p.Source, p.Date, p.Item, p.Auto, p.NeedsClientPreview)
+ updated_by_member_id,filename,size,sha256,taken_at,taken_at_source,date,item_id,auto_date,needs_client_preview,width,height)
+ VALUES($1,$2,$3,$4,$3,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15)`, id, t.book, t.member, t.user, p.Filename, p.Size, p.Hash, p.Taken, p.Source, p.Date, p.Item, p.Auto, p.NeedsClientPreview, p.Width, p.Height)
 	if err != nil {
 		return p, err
 	}
@@ -144,6 +150,15 @@ func (t *albumTx) Cancel(id string) error {
 	if err == nil && tag.RowsAffected() != 1 {
 		return albumErr(pgx.ErrNoRows)
 	}
+	return err
+}
+
+// After terminal failure, let the worker consume the sanitized JPEG
+// directly, without trying a timed-out or over-budget original again.
+func (t *albumTx) QueuePreview(id string) error {
+	_, err := t.tx.Exec(t.ctx, `UPDATE album_photos SET client_only=(preview='none'),
+ preview='pending',preview_attempts=0,preview_after=now(),needs_client_preview=false
+ WHERE book_id=$1 AND id=$2 AND uploaded_by_user_id=$3 AND state='ready' AND preview!='ready'`, t.book, id, t.user)
 	return err
 }
 
@@ -205,57 +220,79 @@ func (t *albumTx) Summary() (core.Data, error) {
 	return core.Data{"used_bytes": used, "total": total, "unsorted": unsorted, "by_date": dates, "by_item": items, "by_member": members}, rows.Err()
 }
 
+// Keep both the row comparison and ORDER BY identical to the index keys.
+// Filter clauses are fixed SQL fragments. Only parameter values vary.
+const albumDayKey = "coalesce(p.date,'infinity'::date)"
+const albumSortKey = albumDayKey + ",coalesce(p.taken_at,'infinity'::timestamptz),p.created_at,p.id"
+
 func (t *albumTx) List(f album.Filter) ([]album.Photo, error) {
-	const filters = ` AND (($2 AND p.state='deleted' AND p.uploaded_by_user_id=$3) OR (NOT $2 AND p.state='ready'))
- AND ($4::date IS NULL OR p.date=$4) AND ($5::uuid IS NULL OR p.item_id=$5)
- AND ($6::uuid IS NULL OR p.uploaded_by_member_id=$6) AND (NOT $7 OR p.date IS NULL)
- AND ($8::uuid[] IS NULL OR p.id=ANY($8))`
-	args := []any{t.book, f.Deleted, t.user, nullable(f.Date), nullable(f.Item), nullable(f.Member), f.Unsorted, f.IDs}
-	next := ""
+	args := pgx.NamedArgs{"book": t.book}
+	query := strings.Replace(photoFrom, "$1", "@book", 1)
+	switch {
+	case f.Deleted:
+		query += " AND p.state='deleted' AND p.uploaded_by_user_id=@owner"
+		args["owner"] = t.user
+	case f.Uploading:
+		query += " AND p.state='uploading' AND p.uploaded_by_user_id=@owner"
+		args["owner"] = t.user
+	default:
+		query += " AND p.state='ready'"
+	}
+	if f.Date != "" {
+		query += " AND " + albumDayKey + "=@day::date"
+		args["day"] = f.Date
+	}
+	if f.Item != "" {
+		query += " AND p.item_id=@item"
+		args["item"] = f.Item
+	}
+	if f.Member != "" {
+		query += " AND p.uploaded_by_member_id=@member"
+		args["member"] = f.Member
+	}
+	if f.Unsorted {
+		query += " AND " + albumDayKey + "='infinity'::date"
+	}
+	if f.WithoutItem {
+		query += " AND p.item_id IS NULL"
+	}
+	if f.IDs != nil {
+		query += " AND p.id=ANY(@ids::uuid[])"
+		args["ids"] = f.IDs
+	}
 	if f.Cursor != "" {
-		p, err := scanPhoto(t.tx.QueryRow(t.ctx, photoFrom+filters+" AND p.id=$9", append(args, f.Cursor)...))
-		if errors.Is(err, pgx.ErrNoRows) {
-			return nil, core.Invalid("cursor")
+		pos, e := album.ParseCursor(f.Cursor, false)
+		if e != nil {
+			return nil, e
 		}
-		if err != nil {
-			return nil, err
-		}
-		next = ` AND (coalesce(p.date,'infinity'),coalesce(p.taken_at,'infinity'),p.created_at,p.id)>
- (coalesce($9::date,'infinity'),coalesce($10::timestamptz,'infinity'),$11,$12)`
-		args = append(args, p.Date, p.Taken, p.Created, p.ID)
+		query += " AND (" + albumSortKey + ")>(coalesce(@date::date,'infinity'),coalesce(@taken::timestamptz,'infinity'),@at::timestamptz,@id::uuid)"
+		args["date"], args["taken"], args["at"], args["id"] = pos.Date, pos.Taken, pos.At, pos.ID
 	}
-	order := " ORDER BY p.date,p.taken_at,p.created_at,p.id"
+	query += " ORDER BY " + albumSortKey
 	if f.Limit > 0 {
-		order += " LIMIT " + strconv.Itoa(f.Limit+1)
+		query += " LIMIT @limit"
+		args["limit"] = f.Limit + 1
 	}
-	rows, err := t.tx.Query(t.ctx, photoFrom+filters+next+order, args...)
+	rows, err := t.tx.Query(t.ctx, query, args)
 	if err != nil {
 		return nil, err
 	}
 	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (album.Photo, error) { return scanPhoto(r) })
 }
 
-func nullable(s string) any {
-	if s == "" {
-		return nil
-	}
-	return s
-}
-
 func (t *albumTx) Activity(cursor string, limit int) ([]core.Data, error) {
-	var stamp *time.Time
+	args := pgx.NamedArgs{"book": t.book, "limit": limit + 1}
+	query := `SELECT id::text,member_id::text,to_char(date,'YYYY-MM-DD'),item_id::text,count,last_uploaded_at
+ FROM album_activity WHERE book_id=@book`
 	if cursor != "" {
-		err := t.tx.QueryRow(t.ctx, "SELECT last_uploaded_at FROM album_activity WHERE book_id=$1 AND id=$2", t.book, cursor).Scan(&stamp)
-		if errors.Is(err, pgx.ErrNoRows) {
-			return nil, core.Invalid("cursor")
+		pos, e := album.ParseCursor(cursor, true)
+		if e != nil {
+			return nil, e
 		}
-		if err != nil {
-			return nil, err
-		}
+		query += " AND (last_uploaded_at,id)<(@at::timestamptz,@id::uuid)"
+		args["at"], args["id"] = pos.At, pos.ID
 	}
-	rows, err := t.tx.Query(t.ctx, `SELECT id::text,member_id::text,to_char(date,'YYYY-MM-DD'),item_id::text,count,last_uploaded_at
- FROM album_activity WHERE book_id=$1 AND ($2::timestamptz IS NULL OR (last_uploaded_at,id)<($2,$3))
- ORDER BY last_uploaded_at DESC,id DESC LIMIT $4`, t.book, stamp, nullable(cursor), limit+1)
+	rows, err := t.tx.Query(t.ctx, query+" ORDER BY last_uploaded_at DESC,id DESC LIMIT @limit", args)
 	if err != nil {
 		return nil, err
 	}

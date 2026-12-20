@@ -14,6 +14,18 @@ import (
 
 var mimePattern = regexp.MustCompile(`^[a-zA-Z0-9.+_-]+/[a-zA-Z0-9.+_-]+$`)
 
+// An image suffix is a fallback for unrecognized content, never a MIME
+// override. Keep the upload allowlist and preview hints in one place.
+func imageSuffix(filename string) (allowed, needsPreview bool) {
+	switch strings.ToLower(path.Ext(filename)) {
+	case ".jpg", ".jpeg", ".jpe", ".heic", ".heif", ".gif", ".png", ".webp", ".tiff", ".tif":
+		return true, false
+	case ".avif", ".jxl", ".bmp", ".dng", ".raw", ".cr2", ".cr3", ".nef", ".nrw", ".arw", ".orf", ".raf", ".rw2", ".pef", ".srw":
+		return true, true
+	}
+	return false, false
+}
+
 func previewHint(filename, declared string) (bool, error) {
 	declared = strings.ToLower(declared)
 	if strings.HasPrefix(declared, "video/") || declared == "application/mp4" {
@@ -22,10 +34,9 @@ func previewHint(filename, declared string) (bool, error) {
 	switch strings.ToLower(path.Ext(strings.TrimRight(filename, " ."))) {
 	case ".mp4", ".mov", ".avi", ".webm", ".m4v", ".mkv", ".mpg", ".mpeg", ".3gp", ".wmv", ".flv", ".mts", ".m2ts", ".ogv":
 		return false, &core.Error{Code: VideoNotSupported}
-	case ".jpg", ".jpeg", ".jpe", ".heic", ".heif", ".gif", ".png", ".webp", ".tiff", ".tif":
-		return false, nil
-	case ".dng", ".raw", ".cr2", ".cr3", ".nef", ".arw", ".orf", ".raf", ".rw2":
-		return true, nil
+	}
+	if allowed, needsPreview := imageSuffix(filename); allowed {
+		return needsPreview, nil
 	}
 	switch declared {
 	case "image/jpeg", "image/heic", "image/heif", "image/png", "image/gif", "image/webp", "image/tiff":
@@ -47,8 +58,8 @@ func (f Filter) Validate() error {
 	if f.Member != "" && !core.ValidID(f.Member) {
 		return core.Invalid("member_id")
 	}
-	if f.Cursor != "" && !core.ValidID(f.Cursor) {
-		return core.Invalid("cursor")
+	if f.WithoutItem && (f.Date == "" || f.Item != "") || f.Uploading && f.Deleted {
+		return core.Invalid("query")
 	}
 	if f.Limit < 0 || f.Limit > 100 {
 		return core.Invalid("limit")
@@ -58,11 +69,21 @@ func (f Filter) Validate() error {
 
 func registration(in core.Data) (Photo, error) {
 	p := Photo{Filename: in.String("filename"), Hash: in.String("sha256"), Source: "none", Auto: true}
-	if !fields.Only(in, "filename", "sha256", "size", "taken_at", "date", "item_id", "declared_mime") {
+	if !fields.Only(in, "filename", "sha256", "size", "taken_at", "date", "item_id", "declared_mime", "width", "height") {
 		return p, core.Invalid("body")
 	}
-	if !fields.String(p.Filename, 255) || p.Filename == "." || p.Filename == ".." || strings.ContainsAny(p.Filename, "/\\") || strings.IndexFunc(p.Filename, unicode.IsControl) >= 0 {
+	if !fields.String(p.Filename, 255) || p.Filename == "." || p.Filename == ".." || strings.ContainsAny(p.Filename, "/\\") || strings.IndexFunc(p.Filename, func(r rune) bool { return unicode.IsControl(r) || unicode.Is(unicode.Cf, r) }) >= 0 {
 		return p, core.Invalid("filename")
+	}
+	_, w := in["width"]
+	_, h := in["height"]
+	if w || h {
+		if !fields.Integer(in["width"], 1, 2147483647) || !fields.Integer(in["height"], 1, 2147483647) {
+			return p, core.Invalid("width", "height")
+		}
+		width, _ := core.Int64(in["width"])
+		height, _ := core.Int64(in["height"])
+		p.Width, p.Height = new(int(width)), new(int(height))
 	}
 	declared := in.String("declared_mime")
 	if _, ok := in["declared_mime"]; ok && (len(declared) > 127 || !mimePattern.MatchString(declared)) {
@@ -116,6 +137,13 @@ func (s *Service) Register(ctx context.Context, q Scope, in core.Data) (out Phot
 		}
 		if p.Size > s.Quota-used {
 			return &Capacity{used, s.Quota, false}
+		}
+		count, reserved, e := v.Tx.Reservations()
+		if e != nil {
+			return e
+		}
+		if count >= 50 || p.Size > max(s.Max, 2_000_000_000)-reserved {
+			return &core.Error{Code: "upload_reservation_limit"}
 		}
 		dest := core.Data{}
 		for _, key := range []string{"date", "item_id"} {
@@ -198,7 +226,7 @@ func (s *Service) Edit(ctx context.Context, q Scope, edits []Edit, dest core.Dat
 			if action != "move" && p.User != v.Actor.UserID {
 				return missing()
 			}
-			cancel := action == "delete" && p.State == "uploading"
+			cancel := action == "deleteOne" && p.State == "uploading"
 			if action == "restore" && p.State != "deleted" || action != "restore" && p.State != "ready" && !cancel {
 				return missing()
 			}
@@ -212,7 +240,7 @@ func (s *Service) Edit(ctx context.Context, q Scope, edits []Edit, dest core.Dat
 				continue
 			}
 			switch action {
-			case "delete":
+			case "delete", "deleteOne":
 				p.State = "deleted"
 			case "restore":
 				p.State = "ready"

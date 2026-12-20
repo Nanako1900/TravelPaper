@@ -30,19 +30,19 @@ func (a API) albumRoutes(routes *server.Routes) {
 	for _, path := range []string{albumPath, albumPath + "/activity", albumPath + "/photos", albumPhoto} {
 		routes.Handle("GET", path, g.json(g.read))
 	}
-	for _, sub := range []string{"/photos", "/photos/move", "/photos/{id}/complete", "/photos/{id}/restore", "/photos/{id}/use-as-cover"} {
+	for _, sub := range []string{"/photos", "/photos/move", "/photos/delete", "/photos/restore", "/photos/{id}/complete", "/photos/{id}/restore", "/photos/{id}/use-as-cover"} {
 		routes.Handle("POST", albumPath+sub, g.json(g.edit))
 	}
 	routes.Handle("PATCH", albumPhoto, g.json(g.edit))
 	routes.Handle("DELETE", albumPhoto, g.json(g.edit))
-	stream := server.Limits{StreamBody: true, MaxBody: 1 << 60, ReadTimeout: 15 * time.Minute, WriteTimeout: 16 * time.Minute}
-	routes.HandleWithLimits("PUT", albumPhoto+"/content", g.json(g.put), stream)
-	routes.HandleWithLimits("PUT", albumPhoto+"/preview", g.json(g.put), stream)
+	stream := server.Limits{StreamBody: true, MaxBody: 1 << 60, ReadTimeout: transferIdle, WriteTimeout: 16 * time.Minute}
+	routes.HandleRaw("PUT", albumPhoto+"/content", http.HandlerFunc(g.transfer), stream)
+	routes.HandleRaw("PUT", albumPhoto+"/preview", http.HandlerFunc(g.transfer), stream)
 	for _, part := range []string{album.Thumb, album.Preview, album.Original} {
 		routes.HandleRaw("GET", albumPhoto+"/"+part, http.HandlerFunc(g.file), server.Limits{WriteTimeout: 15 * time.Minute})
 	}
 	routes.Handle("POST", albumPath+"/downloads", g.json(g.createDownload))
-	routes.HandleRaw("GET", albumPath+"/download", http.HandlerFunc(g.download), server.Limits{WriteTimeout: -1})
+	routes.HandleRaw("GET", albumPath+"/download", http.HandlerFunc(g.download), server.Limits{WriteTimeout: transferIdle})
 }
 
 func (g gallery) scope(r *http.Request) (album.Scope, error) {
@@ -111,14 +111,31 @@ func albumFilter(r *http.Request, list bool) (album.Filter, error) {
 			if !list {
 				return f, core.Invalid("query")
 			}
-		case "unsorted", "deleted":
+		case "state":
+			if !list || q.Has("deleted") {
+				return f, core.Invalid("state")
+			}
+			switch values[0] {
+			case "ready":
+			case "uploading":
+				f.Uploading = true
+			case "deleted":
+				f.Deleted = true
+			default:
+				return f, core.Invalid("state")
+			}
+		case "unsorted", "deleted", "without_item":
 			if k == "deleted" && !list || values[0] != "true" && values[0] != "false" {
 				return f, core.Invalid("query")
 			}
-			if k == "deleted" {
-				f.Deleted = values[0] == "true"
-			} else {
-				f.Unsorted = values[0] == "true"
+			on := values[0] == "true"
+			switch k {
+			case "without_item":
+				f.WithoutItem = on
+			case "deleted":
+				f.Deleted = on
+			default:
+				f.Unsorted = on
 			}
 		default:
 			return f, core.Invalid("query")
@@ -149,7 +166,7 @@ func (g gallery) read(r *http.Request, q album.Scope) (res server.Result, err er
 		var next any
 		if len(rows) > limit {
 			rows = rows[:limit]
-			next = rows[limit-1].String("id")
+			next = album.ActivityCursor(rows[limit-1])
 		}
 		res.Body = core.Data{"items": rows, "next_cursor": next}
 	default:
@@ -206,7 +223,11 @@ func (g gallery) edit(r *http.Request, q album.Scope) (res server.Result, err er
 	case albumPhoto + "/complete":
 		res.Body, err = s.Complete(r.Context(), q, id)
 	case albumPath + "/photos/move":
-		return g.move(r, q, in)
+		return g.batch(r, q, in, "move")
+	case albumPath + "/photos/delete":
+		return g.batch(r, q, in, "delete")
+	case albumPath + "/photos/restore":
+		return g.batch(r, q, in, "restore")
 	case albumPhoto + "/use-as-cover":
 		req, c, e := commandHeaders(r, q.Actor, "useAlbumPhoto", "id", matchRequired)
 		if e != nil {
@@ -223,7 +244,7 @@ func (g gallery) edit(r *http.Request, q album.Scope) (res server.Result, err er
 		if e != nil {
 			return res, e
 		}
-		action := map[string]string{"POST": "restore", "DELETE": "delete", "PATCH": "move"}[r.Method]
+		action := map[string]string{"POST": "restore", "DELETE": "deleteOne", "PATCH": "move"}[r.Method]
 		result, e := s.Edit(r.Context(), q, []album.Edit{{ID: id, Version: *v}}, in, action)
 		if e != nil {
 			return res, e
@@ -236,9 +257,10 @@ func (g gallery) edit(r *http.Request, q album.Scope) (res server.Result, err er
 	return
 }
 
-func (g gallery) move(r *http.Request, q album.Scope, in core.Data) (server.Result, error) {
+func (g gallery) batch(r *http.Request, q album.Scope, in core.Data, action string) (server.Result, error) {
 	list, _ := in["photos"].([]any)
-	if !fields.Only(in, "photos", "destination") || len(list) < 1 || len(list) > 200 {
+	_, hasDestination := in["destination"]
+	if hasDestination != (action == "move") || !fields.Only(in, "photos", "destination") || len(list) < 1 || len(list) > 200 {
 		return server.Result{}, core.Invalid("photos")
 	}
 	edits := make([]album.Edit, len(list))
@@ -250,6 +272,6 @@ func (g gallery) move(r *http.Request, q album.Scope, in core.Data) (server.Resu
 		}
 		edits[i] = album.Edit{ID: row.String("id"), Version: n}
 	}
-	result, err := g.service.Album.Edit(r.Context(), q, edits, core.Object(in["destination"]), "move")
+	result, err := g.service.Album.Edit(r.Context(), q, edits, core.Object(in["destination"]), action)
 	return server.Result{Body: core.Data{"items": result}}, err
 }

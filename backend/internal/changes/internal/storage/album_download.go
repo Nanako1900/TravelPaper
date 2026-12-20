@@ -1,10 +1,27 @@
 package storage
 
-import "time"
+import (
+	"time"
+
+	"github.com/Nanako1900/TravelPaper/backend/internal/album"
+	"github.com/Nanako1900/TravelPaper/backend/internal/core"
+)
 
 // The same statement validates every selected photo and issues a ticket.
 // All reads use the current book, never an embedded object key or URL.
 func (t *albumTx) Issue(ticket, session [32]byte, ids []string) (time.Time, error) {
+	// A short per-account lock keeps simultaneous issuances in different
+	// books from exceeding the same ten outstanding tickets.
+	if _, err := t.tx.Exec(t.ctx, "SELECT pg_advisory_xact_lock(hashtextextended('album-ticket:'||$1::text,0))", t.user); err != nil {
+		return time.Time{}, err
+	}
+	var n int
+	if err := t.tx.QueryRow(t.ctx, "SELECT count(*) FROM album_downloads WHERE user_id=$1 AND expires_at>clock_timestamp()", t.user).Scan(&n); err != nil {
+		return time.Time{}, err
+	}
+	if n >= 10 {
+		return time.Time{}, &core.Error{Code: album.DownloadLimit}
+	}
 	var expires time.Time
 	err := t.tx.QueryRow(t.ctx, `INSERT INTO album_downloads(ticket_hash, book_id, user_id, session_hash, photo_ids)
     SELECT $1,$2,$3,$4,$5::uuid[] WHERE

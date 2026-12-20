@@ -19,11 +19,12 @@ func (c catalog) album() {
 	}
 	book := described(id, "Book ID from list_books. The connection must include this book.")
 	filters := paged(core.Data{
-		"book_id":   book,
-		"date":      described(date, "Local album date in YYYY-MM-DD form. Omit when requesting unsorted photos."),
-		"item_id":   described(id, "Itinerary item ID from get_day. Omit when requesting unsorted photos."),
-		"member_id": described(id, "Member ID of the uploader, as shown in get_book."),
-		"unsorted":  described(boolean, "Set true to return only photos with no assigned day."),
+		"book_id":      book,
+		"date":         described(date, "Local album date in YYYY-MM-DD form. Omit when requesting unsorted photos."),
+		"item_id":      described(id, "Itinerary item ID from get_day. Omit when requesting unsorted photos."),
+		"member_id":    described(id, "Member ID of the uploader, as shown in get_book."),
+		"without_item": described(boolean, "With date, return only photos that have no itinerary item. Omit item_id and unsorted."),
+		"unsorted":     described(boolean, "Set true to return only photos with no assigned day."),
 	})
 	filters["limit"] = described(core.Object(filters["limit"]), "Photos per page, from 1 through 100. Defaults to 20.")
 	c.read("get_album", `Find photos for a journal or a cover. Returns whole-book counts and a page of photo metadata in capture order.
@@ -60,7 +61,7 @@ func albumTool(ctx context.Context, e *changes.Engine, files attachments.Transfe
 	}
 	if name == "get_album" {
 		scope := album.Scope{Actor: req.Actor, Book: req.BookID}
-		f := album.Filter{Date: args.String("date"), Item: args.String("item_id"), Member: args.String("member_id"), Unsorted: args.Bool("unsorted"), Limit: limit(args), Cursor: args.String("cursor")}
+		f := album.Filter{Date: args.String("date"), Item: args.String("item_id"), Member: args.String("member_id"), Unsorted: args.Bool("unsorted"), WithoutItem: args.Bool("without_item"), Limit: limit(args), Cursor: args.String("cursor")}
 		summary, err := svc.Album.Overview(ctx, scope)
 		if err != nil {
 			return Result{}, err

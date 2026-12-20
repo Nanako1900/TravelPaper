@@ -178,3 +178,19 @@ func TestCleanupRejectsExtraArgumentsAndReportsFailedPurge(t *testing.T) {
 		t.Fatalf("exit=%d log=%s", code, &out)
 	}
 }
+
+func TestAlbumCleanupIndependentFromAttachmentReclamation(t *testing.T) {
+	for _, failure := range []string{"purge", "delete", ""} {
+		probe := &jobProbe{t: t, key: core.NewID(), fail: failure}
+		albumErr := errors.New("album cleanup")
+		job := maintenanceJob{purge: probe.purge, registry: probe, files: probe, album: func(context.Context) error {
+			probe.calls = append(probe.calls, "album")
+			return albumErr
+		}}
+		_, err := job.run(t.Context())
+		if !errors.Is(err, albumErr) || probe.calls[len(probe.calls)-1] != "album" ||
+			failure == "delete" && !errors.Is(err, fs.ErrPermission) || failure == "purge" && !errors.Is(err, fs.ErrInvalid) {
+			t.Fatal("maintenance did not attempt both cleanup paths or lost an error")
+		}
+	}
+}

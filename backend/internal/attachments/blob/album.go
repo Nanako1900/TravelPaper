@@ -32,7 +32,7 @@ func albumKey(k album.Key) (string, error) {
 	return "", fs.ErrInvalid
 }
 
-// The album transaction holds the object lock. Replacing an interrupted
+// The caller holds the renewable photo lease. Replacing an interrupted
 // upload never changes a published original, which cannot enter this path.
 func (s store) PutAlbum(ctx context.Context, k album.Key, r io.Reader, n int64) error {
 	key, err := albumKey(k)

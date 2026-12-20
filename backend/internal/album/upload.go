@@ -13,40 +13,70 @@ import (
 	"github.com/Nanako1900/TravelPaper/backend/internal/core"
 )
 
-func (s *Service) transfer(ctx context.Context, q Scope, id string, fn func(Photo) error) error {
+func (s *Service) owned(ctx context.Context, q Scope, id string) (p Photo, err error) {
 	if !core.ValidID(id) {
-		return missing()
+		return p, missing()
+	}
+	err = s.access(ctx, q, Write, func(v Session) error {
+		var e error
+		p, e = v.Tx.Photo(id)
+		if e != nil {
+			return e
+		}
+		if p.User != v.Actor.UserID || p.State == "deleted" {
+			return missing()
+		}
+		return nil
+	})
+	return p, err
+}
+
+func (s *Service) startUpload(user string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.uploading[user] >= 2 {
+		return &core.Error{Code: UploadInProgress}
 	}
 	select {
-	case s.slots <- struct{}{}:
-		defer func() { <-s.slots }()
+	case s.uploads <- struct{}{}:
+		s.uploading[user]++
+		return nil
 	default:
 		return busy()
 	}
-	return s.DB.AlbumLock(ctx, id, func() error {
-		var p Photo
-		err := s.access(ctx, q, Write, func(v Session) error {
-			var e error
-			p, e = v.Tx.Photo(id)
-			if e != nil {
-				return e
-			}
-			if p.User != v.Actor.UserID || p.State == "deleted" {
-				return missing()
-			}
-			return nil
-		})
+}
+func (s *Service) endUpload(user string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	<-s.uploads
+	s.uploading[user]--
+	if s.uploading[user] == 0 {
+		delete(s.uploading, user)
+	}
+}
+
+func (s *Service) transfer(ctx context.Context, q Scope, id string, fn func(context.Context, Photo) error) error {
+	// Check ownership before exposing whether the object has a live lease.
+	if _, err := s.owned(ctx, q, id); err != nil {
+		return err
+	}
+	if err := s.startUpload(q.Actor.UserID); err != nil {
+		return err
+	}
+	defer s.endUpload(q.Actor.UserID)
+	return s.DB.AlbumLock(ctx, id, func(ctx context.Context) error {
+		p, err := s.owned(ctx, q, id)
 		if err != nil {
 			return err
 		}
-		return fn(p)
+		return fn(ctx, p)
 	})
 }
 
 // Upload streams a single original. Only a verified, committed receipt allows completion.
 // If the client loses the response, a retry cannot replace a previously accepted original.
 func (s *Service) Upload(ctx context.Context, q Scope, id string, r io.Reader) error {
-	return s.transfer(ctx, q, id, func(p Photo) error {
+	return s.transfer(ctx, q, id, func(ctx context.Context, p Photo) error {
 		if p.Received {
 			return nil
 		}
@@ -100,6 +130,9 @@ func (s *Service) storeOriginal(ctx context.Context, p Photo, r io.Reader) (stri
 	if video {
 		return "", &core.Error{Code: VideoNotSupported}
 	}
+	if allowed, _ := imageSuffix(p.Filename); typ == "application/octet-stream" && !allowed {
+		return "", &core.Error{Code: "unsupported_album_file"}
+	}
 	hash := sha256.New()
 	stream := &digestReader{ctx: ctx, r: io.TeeReader(io.MultiReader(bytes.NewReader(header[:n]), r), hash)}
 	key := p.Key(Original)
@@ -123,8 +156,8 @@ func (s *Service) storeOriginal(ctx context.Context, p Photo, r io.Reader) (stri
 
 // ClientPreview accepts a bounded JPEG and stores only a fresh encoding.
 func (s *Service) ClientPreview(ctx context.Context, q Scope, id string, r io.Reader) error {
-	return s.transfer(ctx, q, id, func(p Photo) error {
-		if p.State == "ready" {
+	return s.transfer(ctx, q, id, func(ctx context.Context, p Photo) error {
+		if p.Preview == "ready" {
 			return nil
 		}
 		// The sanitized JPEG occupies the private preview slot. It remains
@@ -133,9 +166,10 @@ func (s *Service) ClientPreview(ctx context.Context, q Scope, id string, r io.Re
 		old, err := s.Files.OpenAlbum(ctx, key, 0, -1)
 		if err == nil {
 			_ = old.Close()
-			return nil
-		}
-		if !errors.Is(err, fs.ErrNotExist) {
+			if p.Preview != "none" {
+				return nil
+			}
+		} else if !errors.Is(err, fs.ErrNotExist) {
 			return err
 		}
 		raw, err := io.ReadAll(io.LimitReader(r, PreviewLimit+1))
@@ -145,64 +179,109 @@ func (s *Service) ClientPreview(ctx context.Context, q Scope, id string, r io.Re
 		if len(raw) > PreviewLimit {
 			return core.ErrTooLarge
 		}
-		img, err := clientImage(raw)
+		img, err := s.sanitizedClientJPEG(ctx, raw)
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
 		if err != nil {
 			return core.Invalid("file")
 		}
-		clean, err := encode(img, 2048, 1)
-		if err != nil {
-			return core.Invalid("file")
+		if err = s.Files.PutAlbum(ctx, key, bytes.NewReader(img), int64(len(img))); err != nil {
+			return err
 		}
-		return s.Files.PutAlbum(ctx, key, bytes.NewReader(clean), int64(len(clean)))
-	})
-}
-
-// Complete publishes a verified original and records a single upload event.
-func (s *Service) Complete(ctx context.Context, q Scope, id string) (out Photo, err error) {
-	err = s.transfer(ctx, q, id, func(p Photo) error {
-		if p.State == "ready" {
-			out = p
-			return nil
-		}
-		if !p.Received {
-			return ErrMismatch
-		}
-		src := source{ctx: ctx, files: s.Files, p: p}
-		defer src.Close()
-		meta := inspect(src.Reader(), p.MIME)
 		return s.access(ctx, q, Write, func(v Session) error {
 			current, e := v.Tx.Photo(id)
 			if e != nil {
 				return e
 			}
-			if current.User != v.Actor.UserID || current.State != "uploading" || !current.Received {
+			if current.User != v.Actor.UserID || current.State == "deleted" {
 				return missing()
 			}
-			loc, e := time.LoadLocation(v.Zone)
-			if e != nil {
-				return e
+			if current.State == "ready" {
+				return v.Tx.QueuePreview(id)
 			}
-			if taken := meta.taken(loc); taken != nil {
-				current.Taken = taken
-				current.Source = "embedded"
-			}
-			if meta.dng {
-				current.MIME = "image/x-adobe-dng"
-			}
-			if current.Auto && current.Taken != nil {
-				date := current.Taken.In(loc).Format(time.DateOnly)
-				if date >= v.Start && date <= v.End {
-					current.Date = &date
-				}
-			}
-			current.State = "ready"
-			current.NeedsClientPreview = false
-			out, e = v.Tx.Update(current)
-			if e != nil {
-				return e
-			}
-			return v.Tx.RecordUpload(out)
+			return nil
 		})
+	})
+}
+
+func (s *Service) sanitizedClientJPEG(ctx context.Context, raw []byte) ([]byte, error) {
+	if err := s.enterDecoder(ctx); err != nil {
+		return nil, err
+	}
+	defer s.leaveDecoder()
+	img, err := clientImage(raw)
+	if err != nil {
+		return nil, err
+	}
+	return encode(img, 2048, 1)
+}
+
+// Complete publishes a verified original and records a single upload event.
+func (s *Service) Complete(ctx context.Context, q Scope, id string) (out Photo, err error) {
+	// Completion reads an immutable, verified original. Only the short
+	// publication transaction is exclusive. Retries return the first result.
+	p, err := s.owned(ctx, q, id)
+	if err != nil {
+		return out, err
+	}
+	if p.State == "ready" {
+		return p, nil
+	}
+	if !p.Received {
+		return out, ErrMismatch
+	}
+	if err = s.enterDecoder(ctx); err != nil {
+		return out, err
+	}
+	defer s.leaveDecoder()
+	// The previous completion may have finished while we were queued.
+	p, err = s.owned(ctx, q, id)
+	if err != nil {
+		return out, err
+	}
+	if p.State == "ready" {
+		return p, nil
+	}
+	src := source{ctx: ctx, files: s.Files, p: p}
+	defer src.Close()
+	meta := inspect(src.Reader(), p.MIME)
+	err = s.access(ctx, q, Write, func(v Session) error {
+		current, e := v.Tx.Photo(id)
+		if e != nil {
+			return e
+		}
+		if current.User != v.Actor.UserID || current.State == "deleted" || !current.Received {
+			return missing()
+		}
+		if current.State == "ready" {
+			out = current
+			return nil
+		}
+		loc, e := time.LoadLocation(v.Zone)
+		if e != nil {
+			return e
+		}
+		if taken := meta.taken(loc); taken != nil {
+			current.Taken = taken
+			current.Source = "embedded"
+		}
+		if meta.dng {
+			current.MIME = "image/x-adobe-dng"
+		}
+		if current.Auto && current.Taken != nil {
+			date := current.Taken.In(loc).Format(time.DateOnly)
+			if date >= v.Start && date <= v.End {
+				current.Date = &date
+			}
+		}
+		current.State = "ready"
+		current.NeedsClientPreview = false
+		out, e = v.Tx.Update(current)
+		if e != nil {
+			return e
+		}
+		return v.Tx.RecordUpload(out)
 	})
 	return
 }

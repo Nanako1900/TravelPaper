@@ -5,12 +5,15 @@ package contract_test
 import (
 	"archive/zip"
 	"bytes"
+	"context"
+	"encoding/base64"
 	"io"
 	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/Nanako1900/TravelPaper/backend/internal/album"
 	"github.com/Nanako1900/TravelPaper/backend/internal/core"
 	"github.com/Nanako1900/TravelPaper/backend/internal/testdb"
 )
@@ -116,7 +119,7 @@ func TestB8FilteredZIPAndAccountLock(t *testing.T) {
 	s.register(t, []byte{4}, "星原.jpg", nil)
 	all := s.download(t, s.book, 4)
 	for i, want := range []string{"第2天 01-02/星原_雾川/阿树/星原.jpg", "第2天 01-02/星原_雾川/阿树/星原 (2).jpg", "第2天 01-02/小禾/星原.jpg", "未归类/小禾/雾川.jpg"} {
-		if all[i].Name != want || i < 2 && all[i].Modified.UTC().Format(time.RFC3339) != stamp {
+		if all[i].Name != want || i < 2 && (all[i].Modified.UTC().Format(time.RFC3339) != stamp || all[i].Modified.Hour() != 11) {
 			t.Errorf("unexpected ZIP name or time at index %d", i)
 		}
 	}
@@ -127,7 +130,11 @@ func TestB8FilteredZIPAndAccountLock(t *testing.T) {
 	var uid string
 	testdb.Require(t, s.pool.QueryRow(t.Context(), `SELECT data->>'_user_id' FROM tp_members WHERE book_id=$1 AND entity_key=$2`, s.book, s.member).Scan(&uid))
 	// Simulate another live request in another replica sharing this database.
-	err := s.files.Album.DB.AlbumLock(t.Context(), "zip:"+uid, func() error {
+	before := s.pool.Stat().AcquiredConns()
+	err := s.files.Album.DB.AlbumLock(t.Context(), "zip:"+uid, func(context.Context) error {
+		if s.pool.Stat().AcquiredConns() > before {
+			t.Fatal("idle ZIP held a database connection")
+		}
 		wantProblem(t, s.call(t, s.who, "downloadAlbum", ticket, "", 409), "download_in_progress", nil)
 		other.download(t, s.book, 4)
 		return nil
@@ -138,5 +145,66 @@ func TestB8FilteredZIPAndAccountLock(t *testing.T) {
 	testdb.Require(t, s.pool.QueryRow(t.Context(), "SELECT count(*) FROM album_downloads").Scan(&n))
 	if n != 0 {
 		t.Fatalf("unexpected live tickets: %d", n)
+	}
+}
+
+func TestB8SelectionLimitPerAccountAndRecovery(t *testing.T) {
+	s := b8Book(t)
+	p := s.upload(t, []byte{1}, "星原.jpg", nil)
+	var ticket string
+	tickets := map[string]bool{}
+	for range 10 {
+		ticket = s.selectFiles(t, 201, p)
+		_, code, _ := strings.Cut(ticket, "=")
+		raw, err := base64.RawURLEncoding.Strict().DecodeString(code)
+		if err != nil || len(raw) != 32 || tickets[code] {
+			t.Fatal("invalid selection nonce")
+		}
+		tickets[code] = true
+	}
+	same := s.login(t, "阿树")
+	second := s.call(t, same, "createBook", "", b8Trip, 201)
+	other := &b8Site{s.site, same, textField(t, second.body, "id"), textField(t, second.body, "me")}
+	o := other.upload(t, []byte{2}, "雾川.jpg", nil)
+	denied := s.call(t, same, "createAlbumDownload", other.book, ledgerInput(t, object{"ids": []string{b8ID(o)}}), 429)
+	wantProblem(t, denied, "download_limit", nil)
+	if denied.header.Get("Retry-After") != "30" {
+		t.Fatal("missing ticket retry guidance")
+	}
+	s.download(t, ticket, 1)
+	other.selectFiles(t, 201, o)
+}
+
+func TestB8ZIPIncludesIDsOfMissingObjectsOnly(t *testing.T) {
+	for _, store := range []string{"local", "s3"} {
+		t.Run(store, func(t *testing.T) {
+			s := b8Book(t)
+			if store == "s3" {
+				s.files.Album.Files = b8S3(t)
+			}
+			lost := s.upload(t, []byte{1}, "星原.raw", nil)
+			data := b4PNG(t).file
+			s.upload(t, data, "雾川.png", nil)
+			err := s.files.Album.Files.DeleteAlbum(t.Context(), album.Key{Book: s.book, ID: b8ID(lost), Part: album.Original})
+			testdb.Require(t, err)
+			files := s.download(t, s.book, 2)
+			for i, want := range []struct {
+				name string
+				b    []byte
+			}{{"未归类/阿树/雾川.png", data}, {"missing.txt", []byte(b8ID(lost) + "\n")}} {
+				f := files[i]
+				if f.Name != want.name || f.Method != zip.Store {
+					t.Fatal("wrong archive entry")
+				}
+				r, e := f.Open()
+				if e != nil {
+					t.Fatal(e)
+				}
+				got, e := io.ReadAll(r)
+				if closeErr := r.Close(); e != nil || closeErr != nil || !bytes.Equal(got, want.b) {
+					t.Fatal("wrong surviving file or missing manifest")
+				}
+			}
+		})
 	}
 }

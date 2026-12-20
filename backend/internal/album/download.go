@@ -3,7 +3,10 @@ package album
 import (
 	"archive/zip"
 	"context"
+	"crypto/rand"
 	"crypto/sha256"
+	"encoding/base64"
+	"errors"
 	"fmt"
 	"io"
 	"io/fs"
@@ -36,7 +39,11 @@ func (s *Service) CreateDownload(ctx context.Context, q Scope, ids []string) (re
 			}
 			seen[id] = true
 		}
-		ticket := core.NewID()
+		var raw [32]byte
+		if _, e := rand.Read(raw[:]); e != nil {
+			return e
+		}
+		ticket := base64.RawURLEncoding.EncodeToString(raw[:])
 		expires, e := v.Tx.Issue(sha256.Sum256([]byte(ticket)), q.SessionHash, ids)
 		if e != nil {
 			return e
@@ -48,22 +55,22 @@ func (s *Service) CreateDownload(ctx context.Context, q Scope, ids []string) (re
 }
 
 // Download holds the account lock until the entire response has been sent.
-func (s *Service) Download(ctx context.Context, q Scope, f Filter, send func([]Photo, string) error) error {
-	if f.Deleted || f.Limit != 0 || f.Cursor != "" {
+func (s *Service) Download(ctx context.Context, q Scope, f Filter, send func(context.Context, []Photo, string) error) error {
+	if f.Uploading || f.Deleted || f.Limit != 0 || f.Cursor != "" {
 		return core.Invalid("query")
 	}
 	if err := f.Validate(); err != nil {
 		return err
 	}
-	return s.DB.AlbumLock(ctx, "zip:"+q.Actor.UserID, func() error {
+	return s.DB.AlbumLock(ctx, "zip:"+q.Actor.UserID, func(ctx context.Context) error {
 		select {
-		case s.slots <- struct{}{}:
-			defer func() { <-s.slots }()
+		case s.downloads <- struct{}{}:
+			defer func() { <-s.downloads }()
 		default:
 			return busy()
 		}
 		var rows []Photo
-		var start string
+		var start, zone string
 		mode := Read
 		if f.Selection != "" && !f.Head {
 			mode = Ticket
@@ -74,7 +81,8 @@ func (s *Service) Download(ctx context.Context, q Scope, f Filter, send func([]P
 			}
 			var e error
 			if f.Selection != "" {
-				if !core.ValidID(f.Selection) || q.SessionHash == ([32]byte{}) {
+				raw, invalid := base64.RawURLEncoding.Strict().DecodeString(f.Selection)
+				if len(f.Selection) != 43 || invalid != nil || len(raw) != 32 || q.SessionHash == ([32]byte{}) {
 					return missing()
 				}
 				f.IDs, e = v.Tx.Redeem(sha256.Sum256([]byte(f.Selection)), q.SessionHash, f.Head)
@@ -83,7 +91,7 @@ func (s *Service) Download(ctx context.Context, q Scope, f Filter, send func([]P
 				}
 			}
 			rows, e = v.Tx.List(f)
-			start = v.Start
+			start, zone = v.Start, v.Zone
 			if e == nil && f.IDs != nil && len(rows) != len(f.IDs) {
 				return missing()
 			}
@@ -92,7 +100,18 @@ func (s *Service) Download(ctx context.Context, q Scope, f Filter, send func([]P
 		if err != nil {
 			return err
 		}
-		return send(rows, start)
+		loc, err := time.LoadLocation(zone)
+		if err != nil {
+			return err
+		}
+		for i := range rows {
+			p := &rows[i]
+			p.Created = p.Created.In(loc)
+			if p.Taken != nil {
+				p.Taken = new(p.Taken.In(loc))
+			}
+		}
+		return send(ctx, rows, start)
 	})
 }
 
@@ -211,6 +230,7 @@ func (s *Service) Zip(ctx context.Context, w io.Writer, photos []Photo, start st
 	}
 	names := make(map[string]int, len(photos))
 	zw := zip.NewWriter(w)
+	var missing []string
 	buf := make([]byte, 64<<10)
 	for _, p := range photos {
 		if err = ctx.Err(); err != nil {
@@ -220,16 +240,21 @@ func (s *Service) Zip(ctx context.Context, w io.Writer, photos []Photo, start st
 		if p.Taken != nil {
 			stamp = *p.Taken
 		}
+		r, e := s.Files.OpenAlbum(ctx, p.Key(Original), 0, -1)
+		if errors.Is(e, fs.ErrNotExist) {
+			missing = append(missing, p.ID)
+			continue
+		}
+		if e != nil {
+			return e
+		}
 		header := &zip.FileHeader{Name: archivePath(p, first, names), Method: zip.Store, Modified: stamp}
 		file, e := zw.CreateHeader(header)
-		if e != nil {
-			return e
+		if e == nil {
+			e = zw.Flush()
 		}
-		if e = zw.Flush(); e != nil {
-			return e
-		}
-		r, e := s.Files.OpenAlbum(ctx, p.Key(Original), 0, -1)
 		if e != nil {
+			_ = r.Close()
 			return e
 		}
 		e = stream(ctx, file, r, p.Size, buf)
@@ -243,6 +268,20 @@ func (s *Service) Zip(ctx context.Context, w io.Writer, photos []Photo, start st
 	}
 	if err = ctx.Err(); err != nil {
 		return err
+	}
+	if len(missing) > 0 {
+		index, e := zw.CreateHeader(&zip.FileHeader{Name: "missing.txt", Method: zip.Store})
+		if e != nil {
+			return e
+		}
+		for _, id := range missing {
+			if err = ctx.Err(); err != nil {
+				return err
+			}
+			if _, e = io.WriteString(index, id+"\n"); e != nil {
+				return e
+			}
+		}
 	}
 	return zw.Close()
 }

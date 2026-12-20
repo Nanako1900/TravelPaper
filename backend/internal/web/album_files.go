@@ -1,6 +1,7 @@
 package web
 
 import (
+	"context"
 	"fmt"
 	"io"
 	"mime"
@@ -30,41 +31,58 @@ func albumHeaders(h http.Header, name, typ string) {
 	}
 }
 
-func fileRange(values []string, size int64) (int64, int64, bool) {
-	if len(values) == 0 {
-		return 0, size, true
-	}
+// Ignore unrecognized units, malformed ranges and multipart requests.
+// Only a well-formed but unsatisfiable single range produces 416.
+func fileRange(values []string, size int64) (int64, int64, int) {
 	if len(values) != 1 || len(values[0]) > 128 {
-		return 0, 0, false
+		return 0, size, 200
 	}
-	raw, ok := strings.CutPrefix(values[0], "bytes=")
-	if !ok {
-		return 0, 0, false
+	unit, raw, ok := strings.Cut(values[0], "=")
+	if !ok || !strings.EqualFold(unit, "bytes") {
+		return 0, size, 200
 	}
 	from, to, ok := strings.Cut(raw, "-")
-	if !ok || strings.ContainsAny(raw, "+ ") {
-		return 0, 0, false
+	if !ok || from == "" && to == "" {
+		return 0, size, 200
+	}
+	parse := func(s string) (int64, bool) {
+		var n int64
+		for _, c := range s {
+			if c < '0' || c > '9' {
+				return 0, false
+			}
+			// A number longer than int64 is still a valid decimal.
+			// Saturate beyond the largest supported original.
+			if n < size {
+				n = min(size, n*10+int64(c-'0'))
+			}
+		}
+		return n, true
+	}
+	start, valid := parse(from)
+	end, validEnd := parse(to)
+	if !valid || !validEnd {
+		return 0, size, 200
 	}
 	if from == "" {
-		n, err := strconv.ParseInt(to, 10, 64)
-		if err != nil || n <= 0 {
-			return 0, 0, false
+		if end == 0 {
+			return 0, 0, 416
 		}
-		return size - min(size, n), min(size, n), true
+		return size - min(size, end), min(size, end), 206
 	}
-	start, err := strconv.ParseInt(from, 10, 64)
-	if err != nil || start < 0 || start >= size {
-		return 0, 0, false
-	}
-	end := size - 1
 	if to != "" {
-		n, e := strconv.ParseInt(to, 10, 64)
-		if e != nil || n < start {
-			return 0, 0, false
+		a, b := strings.TrimLeft(from, "0"), strings.TrimLeft(to, "0")
+		if len(b) < len(a) || len(a) == len(b) && b < a {
+			return 0, size, 200
 		}
-		end = min(end, n)
 	}
-	return start, end - start + 1, true
+	if start >= size {
+		return 0, 0, 416
+	}
+	if to == "" {
+		end = size - 1
+	}
+	return start, min(end, size-1) - start + 1, 206
 }
 
 func (g gallery) file(w http.ResponseWriter, r *http.Request) {
@@ -124,17 +142,15 @@ func previewHeaders(h http.Header, etag string) {
 
 func (g gallery) original(w http.ResponseWriter, r *http.Request, p album.Photo) {
 	values := r.Header.Values("Range")
-	off, n, ok := fileRange(values, p.Size)
-	if !ok {
+	off, n, status := fileRange(values, p.Size)
+	if status == 416 {
 		w.Header().Set("Content-Range", fmt.Sprintf("bytes */%d", p.Size))
 		w.WriteHeader(416)
 		return
 	}
 	length := int64(-1)
-	status := 200
-	if len(values) > 0 {
+	if status == 206 {
 		length = n
-		status = 206
 	}
 	if r.Method != "HEAD" {
 		f, err := g.service.Album.Files.OpenAlbum(r.Context(), p.Key(album.Original), off, length)
@@ -194,14 +210,14 @@ func (g gallery) download(w http.ResponseWriter, r *http.Request) {
 	}
 	s := g.service.Album
 	started := false
-	err = s.Download(r.Context(), q, f, func(rows []album.Photo, start string) error {
+	err = s.Download(r.Context(), q, f, func(ctx context.Context, rows []album.Photo, start string) error {
 		albumHeaders(w.Header(), "album.zip", "application/zip")
 		started = true
 		w.WriteHeader(200)
 		if r.Method == "HEAD" {
 			return nil
 		}
-		return s.Zip(r.Context(), w, rows, start)
+		return s.Zip(ctx, zipResponse{ctx, w, http.NewResponseController(w)}, rows, start)
 	})
 	if err != nil {
 		if started {

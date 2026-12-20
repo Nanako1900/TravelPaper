@@ -54,7 +54,7 @@ func TestOriginalStartsStorageAfterSniffingAndHashesEveryByte(t *testing.T) {
 	if _, err := io.CopyN(h, &generatedOriginal{remaining: n, storing: true}, n); err != nil {
 		t.Fatal(err)
 	}
-	p := Photo{Size: n, Hash: hex.EncodeToString(h.Sum(nil))}
+	p := Photo{Filename: "雾川.raw", Size: n, Hash: hex.EncodeToString(h.Sum(nil))}
 	for _, extra := range []int64{0, 1, -1} {
 		f := &boundedSink{body: &generatedOriginal{remaining: n + extra}, size: n}
 		typ, err := New(nil, f).storeOriginal(t.Context(), p, f.body)

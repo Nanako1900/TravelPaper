@@ -20,9 +20,15 @@ import (
 	"golang.org/x/image/webp"
 )
 
-const maxPixels = 50_000_000
-
-func safeSize(w, h int) bool { return w > 0 && h > 0 && w <= 16384 && h <= 16384 && w*h <= maxPixels }
+func (s *Service) enterDecoder(ctx context.Context) error {
+	select {
+	case s.decoder <- struct{}{}:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+func (s *Service) leaveDecoder() { <-s.decoder }
 
 func clientImage(b []byte) (image.Image, error) {
 	cfg, err := jpeg.DecodeConfig(bytes.NewReader(b))
@@ -45,7 +51,8 @@ func decode(src *source) (img image.Image, tag int, err error) {
 		}
 	}()
 	typ := src.p.MIME
-	var transform bool
+	var layout heifLayout
+	var limit int
 	var config func(io.Reader) (image.Config, error)
 	var read func(io.Reader) (image.Image, error)
 	switch typ {
@@ -60,31 +67,35 @@ func decode(src *source) (img image.Image, tag int, err error) {
 	case "image/webp":
 		config, read = webp.DecodeConfig, webp.Decode
 	case "image/heic", "image/heif":
-		layout, ok := heifHeader(src.Reader())
+		var ok bool
+		layout, ok = heifHeader(src.Reader())
 		if !ok {
 			return nil, 0, fs.ErrInvalid
 		}
-		transform = layout.transform
 		config = heic.DecodeConfig
 		read = func(r io.Reader) (image.Image, error) {
-			return heic.Decode(r, heic.Options{AutoRotate: true, Threads: 1, FrameSizeLimit: maxPixels, MaxFrames: 1})
+			return heic.Decode(r, heic.Options{AutoRotate: true, Threads: 1, FrameSizeLimit: limit, MaxFrames: 1})
 		}
 	default:
 		return nil, 0, fs.ErrInvalid
 	}
 	cfg, err := config(src.Reader())
-	if err != nil || !safeSize(cfg.Width, cfg.Height) {
-		return nil, 0, fs.ErrInvalid
+	if err != nil {
+		return nil, 0, err
+	}
+	limit = frameLimit(typ, cfg.ColorModel, layout, src.p.Size)
+	if !safeSize(cfg.Width, cfg.Height) || cfg.Width*cfg.Height > limit {
+		return nil, 0, ErrDecodeBudget
 	}
 	img, err = read(src.Reader())
 	if err != nil {
 		return nil, 0, err
 	}
-	if !safeSize(img.Bounds().Dx(), img.Bounds().Dy()) {
-		return nil, 0, fs.ErrInvalid
+	if !safeSize(img.Bounds().Dx(), img.Bounds().Dy()) || img.Bounds().Dx()*img.Bounds().Dy() > limit {
+		return nil, 0, ErrDecodeBudget
 	}
 	tag = 1
-	if !transform {
+	if !layout.transform {
 		tag = inspect(src.Reader(), typ).orientation
 	}
 	return img, tag, nil
@@ -141,11 +152,18 @@ func (s *Service) small(ctx context.Context, k Key) ([]byte, error) {
 func (s *Service) render(ctx context.Context, p Photo) (w, h int, state string, err error) {
 	src := source{ctx: ctx, files: s.Files, p: p}
 	defer src.Close()
-	img, tag, err := decode(&src)
-	fallback := err != nil
+	var img image.Image
+	var tag int
+	if !p.ClientOnly {
+		img, tag, err = decode(&src)
+	}
+	fallback := p.ClientOnly || err != nil
 	if fallback {
 		raw, e := s.small(ctx, p.Key(Preview))
 		if e != nil {
+			if errors.Is(err, ErrDecodeBudget) && errors.Is(e, fs.ErrNotExist) {
+				return 0, 0, "none", errors.Join(ErrDecodeBudget, e)
+			}
 			return 0, 0, "none", e
 		}
 		img, err = clientImage(raw)
@@ -185,7 +203,11 @@ func (s *Service) render(ctx context.Context, p Photo) (w, h int, state string, 
 func (s *Service) Process(ctx context.Context) (bool, error) {
 	ctx, cancel := context.WithTimeout(ctx, 90*time.Second)
 	defer cancel()
-	return s.DB.AlbumPreview(ctx, func(p Photo) (int, int, string, error) {
+	return s.DB.AlbumPreview(ctx, func(ctx context.Context, p Photo) (int, int, string, error) {
+		if e := s.enterDecoder(ctx); e != nil {
+			return 0, 0, "none", e
+		}
+		defer s.leaveDecoder()
 		return s.render(ctx, p)
 	})
 }
@@ -209,7 +231,7 @@ func (s *Service) Run(ctx context.Context, report func(error)) {
 
 // Clean expires old rows and retries durable object deletions.
 func (s *Service) Clean(ctx context.Context) error {
-	return s.DB.AlbumClean(ctx, func(p Photo) error {
+	return s.DB.AlbumClean(ctx, func(ctx context.Context, p Photo) error {
 		for _, part := range []string{Original, Preview, Thumb} {
 			if err := s.Files.DeleteAlbum(ctx, p.Key(part)); err != nil {
 				return err

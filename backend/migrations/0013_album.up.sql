@@ -7,7 +7,9 @@ CREATE TABLE album_photos (
     -- A subsequent claimant of the same member name is not the uploader.
     uploaded_by_user_id uuid NOT NULL,
     filename text NOT NULL CHECK (char_length(filename) BETWEEN 1 AND 255
-        AND filename NOT IN ('.', '..') AND filename !~ '[[:cntrl:]/]' AND strpos(filename, chr(92)) = 0),
+        AND filename NOT IN ('.', '..') AND filename !~ '[[:cntrl:]/]' AND strpos(filename, chr(92)) = 0
+        -- Unicode Cf ranges, including bidi overrides and zero-width controls.
+        AND filename COLLATE "C" !~ U&'[\00AD\0600-\0605\061C\06DD\070F\0890-\0891\08E2\180E\200B-\200F\202A-\202E\2060-\2064\2066-\206F\FEFF\FFF9-\FFFB\+0110BD\+0110CD\+013430-\+01343F\+01BCA0-\+01BCA3\+01D173-\+01D17A\+0E0001\+0E0020-\+0E007F]'),
     mime text NOT NULL DEFAULT 'application/octet-stream',
     size bigint NOT NULL CHECK (size > 0),
     sha256 text NOT NULL CHECK (sha256 ~ '^[0-9a-f]{64}$'),
@@ -20,6 +22,7 @@ CREATE TABLE album_photos (
     height integer CHECK (height > 0),
     preview text NOT NULL DEFAULT 'pending' CHECK (preview IN ('pending', 'ready', 'none')),
     needs_client_preview boolean NOT NULL DEFAULT false,
+    client_only boolean NOT NULL DEFAULT false,
     preview_attempts integer NOT NULL DEFAULT 0 CHECK (preview_attempts >= 0),
     preview_after timestamptz NOT NULL DEFAULT now(),
     state text NOT NULL DEFAULT 'uploading' CHECK (state IN ('uploading', 'ready', 'deleted')),
@@ -40,10 +43,11 @@ CREATE TABLE album_photos (
 
 -- NULL dates and NULL capture times sort last. The first index also
 -- covers the unsorted filter (date IS NULL) and single-day listings.
-CREATE INDEX album_by_day ON album_photos (book_id, date, taken_at, created_at, id) WHERE state = 'ready';
-CREATE INDEX album_by_item ON album_photos (book_id, item_id, date, taken_at, created_at, id) WHERE state = 'ready';
-CREATE INDEX album_by_member ON album_photos (book_id, uploaded_by_member_id, date, taken_at, created_at, id) WHERE state = 'ready';
+CREATE INDEX album_by_day ON album_photos (book_id, coalesce(date,'infinity'::date), coalesce(taken_at,'infinity'::timestamptz), created_at, id) WHERE state = 'ready';
+CREATE INDEX album_by_item ON album_photos (book_id, item_id, coalesce(date,'infinity'::date), coalesce(taken_at,'infinity'::timestamptz), created_at, id) WHERE state = 'ready';
+CREATE INDEX album_by_member ON album_photos (book_id, uploaded_by_member_id, coalesce(date,'infinity'::date), coalesce(taken_at,'infinity'::timestamptz), created_at, id) WHERE state = 'ready';
 CREATE INDEX album_by_owner ON album_photos (book_id, uploaded_by_user_id, deleted_at, id) WHERE state = 'deleted';
+CREATE INDEX album_reservations ON album_photos (book_id, uploaded_by_user_id, created_at) INCLUDE (size) WHERE state = 'uploading';
 CREATE INDEX album_unfinished ON album_photos (created_at) WHERE state = 'uploading';
 CREATE INDEX album_expired ON album_photos (deleted_at) WHERE state = 'deleted';
 CREATE INDEX album_pending ON album_photos (preview_after, id) WHERE state = 'ready' AND preview = 'pending';
@@ -76,7 +80,16 @@ CREATE TABLE album_downloads (
     expires_at timestamptz NOT NULL DEFAULT (now() + interval '5 minutes')
 );
 CREATE INDEX album_downloads_expiry ON album_downloads (expires_at);
-CREATE INDEX album_downloads_owner ON album_downloads (book_id, user_id, session_hash);
+CREATE INDEX album_downloads_owner ON album_downloads (user_id, expires_at);
+
+-- Short renewable leases serialize account ZIPs and individual photo writes
+-- without reserving a database connection during a network transfer.
+CREATE TABLE album_leases (
+    resource text PRIMARY KEY,
+    holder uuid NOT NULL,
+    expires_at timestamptz NOT NULL
+);
+CREATE INDEX album_leases_expiry ON album_leases (expires_at);
 
 -- Durable garbage queue, including objects orphaned by a book purge.
 -- Names are derived only from these identifiers, never from filenames.
