@@ -148,9 +148,9 @@ var descriptions = map[string]description{
 	},
 	"reorder_day": {
 		"Use this standalone write only when the user wants chronological order to replace a day's manual order.",
-		"Pass book_id, date and items containing every item_id and version from get_day in the current order. The server sorts stably by local start or period. Custom periods follow known times and none comes last. An unchanged order produces no write.",
+		"Pass book_id, date and items with every item_id and version from get_day in current order. Include all legs as leg_id and version pairs. The server sorts stably by local start or period, then custom periods, then none. An unchanged order produces no write.",
 		inBook(`"date":"2026-12-01","items":[{"item_id":` + itemID + `,"version":1},{"item_id":` + nextItemID + `,"version":1}]`),
-		"Omissions, reordered input or stale versions cause version_conflict. Reread get_day. Displaced legs go to trash in the same group. Run check_book after the change applies. Never put reorder_day in apply_changes.",
+		"On version_conflict reread get_day. Displaced legs go to trash. The current change set and review limits still apply. Run check_book afterward. Never put reorder_day in apply_changes.",
 	},
 	"remove_item": {
 		"Move an unwanted itinerary entry to the trash after verifying the user's choice in get_day.",

@@ -75,6 +75,10 @@ var toolFields = map[string]hints{
 		"items[]":         "One existing item with its own version at this position in the current timeline.",
 		"items[].item_id": "UUIDv7 of the item at this position in get_day. Include each item exactly once.",
 		"items[].version": itemVersion,
+		"legs":            "All 0–301 legs from the same get_day, in any order. Omit or send [] only when there are no legs.",
+		"legs[]":          "One existing leg, including routes to or from the stay.",
+		"legs[].leg_id":   "UUIDv7 of a leg on this date. Include each leg exactly once.",
+		"legs[].version":  "Current leg version from get_day, including for legs that will remain adjacent.",
 	},
 	"set_place": {
 		"version":  itemVersion,

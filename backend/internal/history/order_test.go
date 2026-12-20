@@ -30,7 +30,7 @@ func TestSnapshotRestoresReorderedPairsWithTheirLegsAndSupportsUndo(t *testing.T
 		for _, key := range ids {
 			order = append(order, core.Data{"item_id": key, "version": f.row("item", key).Version})
 		}
-		reordered := f.run(t, f.ai, changes.Command{Name: "reorderDay", Target: first, Input: core.Data{"items": order}})
+		reordered := f.run(t, f.ai, changes.Command{Name: "reorderDay", Target: first, Input: core.Data{"items": order, "legs": legs}})
 		src := f.Image.Groups[reordered.GroupID].PreSnapshotID
 		if all {
 			src = beforeTimeChange

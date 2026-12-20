@@ -27,7 +27,13 @@
 
 等确认的新项按确认当时的顺序插入。如果新位置会破坏新路段，或原先需要删除路段但插入位置已变，这次新建及连带操作会一起跳过。确认后重读当天再补缺。
 
-仅在用户希望覆盖手动顺序时调用独立工具 `reorder_day`。从 `get_day` 原样按顺序取当天全部编号和版本，组成 `items`，每项为 `{"item_id":"<id>","version":1}`。缺项、顺序或版本变化时返回 `version_conflict`。`details.current` 含 `date`、当天的 `version` 和最新顺序下的 `items`，请重读。重排以逐项版本为准。按上表稳定排序，同刻保留相对位置。结果含 `date` 和排好序的 `items`（编号和版本）。顺序不变时不写入。移位和移入回收站的不再相邻的路段同组，可用 `undo_change` 一起撤回。重排后再检查缺少的路段。
+仅在用户希望覆盖手动顺序时调用独立工具 `reorder_day`。先读 `get_day`，传当天全部日程和路段的编号及版本。
+
+- `items` 保持当前顺序，每项为 `{"item_id":"<id>","version":1}`。空白日传 `[]`。
+- `legs` 每项为 `{"leg_id":"<id>","version":1}`，顺序不限。省略等同于 `[]`，仅限当天没有路段。
+- 增删、版本变化或日程顺序不同会返回 `version_conflict`。`details.current` 含 `date`、当天的 `version`、`items` 和 `legs`，请重读。若提交后需等待确认，确认时再次检查日程和路段。
+
+按上表稳定排序，同刻保留相对位置。结果含 `date` 和排好序的 `items`（编号和版本）。顺序不变时不写入。失去相邻关系的路段会移入回收站，与移位同组。重排沿用连续改动的成组和确认规则。`undo_change` 默认撤回整组，想让重排单独成组时，先用 `describe_change` 结束此前仍在进行的一组。重排后再检查缺少的路段。
 
 ### 自查结果
 
@@ -97,7 +103,7 @@
 | `add_item` | 加一条日程项。可以同时带地点、长途交通或住宿的信息 | `book_id`、`date`、`title`、其余字段 |
 | `update_item` | 改一条日程项 | `book_id`、`item_id`、`version`、要改的字段 |
 | `move_item` | 挪到某一天、某一条之后 | `book_id`、`item_id`、`version`、`date`、`after_item_id?` |
-| `reorder_day` | 按时间重排指定日，仅可单独调用 | `book_id`、`date`、`items`（当前顺序下全部 `item_id` 和 `version`） |
+| `reorder_day` | 按时间重排指定日，仅可单独调用 | `book_id`、`date`、`items`、`legs?`（当天有路段时必填） |
 | `remove_item` | 删一条，进回收站 | `book_id`、`item_id`、`version` |
 | `set_place` | 设地点和地图链接 | `book_id`、`item_id`、`version`、`name`、`address?`、`maps_url?` |
 | `set_leg` | 写相邻项间的路段。至少一个端点为日程项，空端点代表住处。更新须带版本 | `book_id`、`date`、`from_item_id?`、`to_item_id?`、`mode`、`leg_id?`、`version?`、`minutes?`、`cost?`、`cost_per_person?`、`maps_url?`、`note?` |

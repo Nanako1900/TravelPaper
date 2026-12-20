@@ -17,16 +17,17 @@ func reorderDay(ed *changes.Editor, c changes.Command) (changes.Result, error) {
 	if err := checkDate(ed.View, c.Target); err != nil {
 		return changes.Result{}, err
 	}
-	if !fields.Only(c.Input, "items") {
+	if !fields.Only(c.Input, "items", "legs") {
 		return changes.Result{}, core.Invalid("body")
 	}
 	rows := schedule.Items(ed.View, c.Target)
-	if err := checkOrder(ed.View, c.Target, rows, c.Input["items"]); err != nil {
+	legs := slices.DeleteFunc(ed.List("leg"), func(r core.Record) bool { return r.Data.String("date") != c.Target })
+	if err := checkOrder(ed.View, c, rows, legs); err != nil {
 		return changes.Result{}, err
 	}
 	if !slices.IsSortedFunc(rows, schedule.TimeOrder) {
 		slices.SortStableFunc(rows, schedule.TimeOrder)
-		if err := applyOrder(ed, c.Target, rows); err != nil {
+		if err := applyOrder(ed, rows, legs); err != nil {
 			return changes.Result{}, err
 		}
 	}
@@ -34,45 +35,75 @@ func reorderDay(ed *changes.Editor, c changes.Command) (changes.Result, error) {
 }
 
 func dayOrder(date string, rows []core.Record) core.Data {
-	items := make([]core.Data, len(rows))
-	for i, row := range rows {
-		items[i] = core.Data{"item_id": row.ID, "version": row.Version}
-	}
-	return core.Data{"date": date, "items": items}
+	return core.Data{"date": date, "items": orderVersions(rows, "item_id")}
 }
 
-func checkOrder(v *changes.View, date string, rows []core.Record, raw any) error {
-	items := array[core.Data](raw, schedule.MaxItems)
-	if items == nil {
-		return core.Invalid("items")
+func orderVersions(rows []core.Record, key string) []core.Data {
+	items := make([]core.Data, len(rows))
+	for i, row := range rows {
+		items[i] = core.Data{key: row.ID, "version": row.Version}
 	}
-	match := len(items) == len(rows)
-	for i, value := range items {
-		d := core.Object(value)
-		version, ok := core.Int64(d["version"])
-		if !fields.Only(d, "item_id", "version") || !core.ValidID(d.String("item_id")) ||
-			!ok || version < 1 || version > 999999999999999 {
-			return core.Invalid("items")
-		}
-		match = match && rows[i].ID == d.String("item_id") && rows[i].Version == version
+	return items
+}
+
+func checkOrder(v *changes.View, c changes.Command, items, legs []core.Record) error {
+	matches, err := matchOrder(items, c.Input["items"], "items", "item_id", schedule.MaxItems)
+	if err != nil {
+		return err
 	}
-	if !match {
+	links, supplied := c.Input["legs"]
+	if !supplied {
+		links = []any{}
+	}
+	routesMatch, err := matchOrder(legs, links, "legs", "leg_id", schedule.MaxItems+1)
+	if err != nil {
+		return err
+	}
+	if !matches || !routesMatch {
 		// Conflict envelopes always carry a versioned entity. As in
 		// get_day, the day version is zero until its first edit.
-		day, _ := v.Get("day", date)
-		current := dayOrder(date, rows)
+		day, _ := v.Get("day", c.Target)
+		current := dayOrder(c.Target, items)
 		current["version"] = day.Version
+		current["legs"] = orderVersions(legs, "leg_id")
 		return &core.Error{Code: core.VersionConflict, Current: current}
 	}
 	return nil
 }
 
-func applyOrder(ed *changes.Editor, date string, rows []core.Record) error {
+// Match the exact set of versions. Item order matters, leg order does not.
+func matchOrder(rows []core.Record, raw any, field, key string, limit int) (bool, error) {
+	values := array[core.Data](raw, limit)
+	if values == nil {
+		return false, core.Invalid(field)
+	}
+	versions := make(map[string]int64, len(values))
+	match := len(values) == len(rows)
+	for i, value := range values {
+		d := core.Object(value)
+		version, ok := core.Int64(d["version"])
+		if !fields.Only(d, key, "version") || !core.ValidID(d.String(key)) || !ok || version < 1 || version > 999999999999999 {
+			return false, core.Invalid(field)
+		}
+		versions[d.String(key)] = version
+		if key == "item_id" && match && rows[i].ID != d.String(key) {
+			match = false
+		}
+	}
+	for _, row := range rows {
+		if versions[row.ID] != row.Version {
+			return false, nil
+		}
+	}
+	return match, nil
+}
+
+func applyOrder(ed *changes.Editor, rows, legs []core.Record) error {
 	// Only the final order determines which legs survive. Log deletions
 	// first so undo restores the old positions before restoring their legs.
-	for _, leg := range ed.List("leg") {
+	for _, leg := range legs {
 		d := leg.Data
-		if d.String("date") == date && !schedule.Adjacent(rows, d.String("from_item_id"), d.String("to_item_id")) {
+		if !schedule.Adjacent(rows, d.String("from_item_id"), d.String("to_item_id")) {
 			if err := ed.Delete(leg, &leg.Version); err != nil {
 				return diagnostic.At("itinerary", "remove displaced leg", err)
 			}

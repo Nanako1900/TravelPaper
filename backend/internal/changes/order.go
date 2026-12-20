@@ -16,8 +16,7 @@ func (ed *Editor) noteReorder(date string) {
 		return
 	}
 	markOrder(ops)
-	// Only pending operations need the original read set. An item left
-	// in place can still invalidate the proposed order while it waits.
+	// A stationary item or retained leg may change during review too.
 	ops[0].Day = date
 	ops[0].DayVersions = ed.dayVersions(ed.previous, date)
 }
@@ -25,8 +24,8 @@ func (ed *Editor) noteReorder(date string) {
 func (ed *Editor) dayVersions(img *state.Image, date string) map[string]int64 {
 	versions := make(map[string]int64)
 	for _, r := range img.Records {
-		if r.Kind == "item" && r.DeletedAt == nil && ed.visible(r) && r.Data.String("date") == date {
-			versions[r.ID] = r.Version
+		if (r.Kind == "item" || r.Kind == "leg") && r.DeletedAt == nil && ed.visible(r) && r.Data.String("date") == date {
+			versions[r.Kind+"/"+r.ID] = r.Version
 		}
 	}
 	return versions

@@ -214,10 +214,12 @@ func reorderArgs(t *testing.T, v *sdkVisit, order []string, links []string) obje
 		wantFields(t, item, object{"id": order[i]})
 		items = append(items, object{"item_id": item["id"], "version": item["version"]})
 	}
+	legs := make([]any, 0, len(links))
 	for i, leg := range rowsOf(t, day, "legs", len(links)) {
 		wantFields(t, leg, object{"id": links[i]})
+		legs = append(legs, object{"leg_id": leg["id"], "version": leg["version"]})
 	}
-	return object{"book_id": v.book, "date": planDate, "items": items}
+	return object{"book_id": v.book, "date": planDate, "items": items, "legs": legs}
 }
 
 func TestB7SDKReorderRejectsStaleVersionsRetainsAdjacentLegsAndUndoes(t *testing.T) {
@@ -241,6 +243,11 @@ func TestB7SDKReorderRejectsStaleVersionsRetainsAdjacentLegsAndUndoes(t *testing
 	stale := v.tool(t, "reorder_day", before, "version_conflict")
 	details := obj(t, obj(t, stale["error"])["details"])
 	wantFields(t, obj(t, details["current"]), object{"date": planDate, "version": 1, "items": current["items"]})
+	v.call(t, v.peer, "patchLeg", v.book+"/"+links[1], `{"minutes":25}`, 200, "If-Match", `"1"`)
+	stale = v.tool(t, "reorder_day", current, "version_conflict")
+	details = obj(t, obj(t, stale["error"])["details"])
+	current = reorderArgs(t, v, ids, links)
+	wantFields(t, obj(t, details["current"]), object{"legs": current["legs"]})
 	res := v.tool(t, "reorder_day", current, "")
 	sorted := []string{ids[2], ids[3], ids[0], ids[1]}
 	retained := []string{links[2], links[0]}
@@ -258,6 +265,8 @@ func TestB7SDKReorderRejectsStaleVersionsRetainsAdjacentLegsAndUndoes(t *testing
 		wantFields(t, op, object{"outcome": "reverted", "reason": nil})
 	}
 	reorderArgs(t, v, ids, links)
+	restored := v.tool(t, "get_day", object{"book_id": v.book, "date": planDate}, "")
+	wantFields(t, rowsOf(t, restored, "legs", 3)[1], object{"id": links[1], "minutes": 25})
 	redo := v.call(t, v.owner, "revertChangeSet", v.book+"/"+textField(t, undo, "change_set_id"), "", 200)
 	for _, op := range rowsOf(t, redo.body, "results", 3) {
 		wantFields(t, op, object{"outcome": "reverted", "reason": nil})

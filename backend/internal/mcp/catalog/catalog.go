@@ -82,7 +82,10 @@ func (c catalog) content() {
 
 func (c catalog) controls() {
 	position := object(core.Data{"item_id": id, "version": version}, "item_id", "version")
-	c.single("reorder_day", "reorderDay", "date", scoped(core.Data{"date": date, "items": array(position, 0, schedule.MaxItems)}, "date", "items"), true)
+	route := object(core.Data{"leg_id": id, "version": version}, "leg_id", "version")
+	c.single("reorder_day", "reorderDay", "date", scoped(core.Data{
+		"date": date, "items": array(position, 0, schedule.MaxItems), "legs": array(route, 0, schedule.MaxItems+1),
+	}, "date", "items"), true)
 	c.single("create_book", "createBook", "", createBookInput(), false)
 	c.single("describe_change", "describeChange", "", scoped(core.Data{"summary": nonblank(500)}, "summary"), false)
 	c.single("undo_change", "undoChange", "change_set_id", scoped(core.Data{"change_set_id": id, "op_ids": unique(id, 1, 10000)}, "change_set_id"), true)
