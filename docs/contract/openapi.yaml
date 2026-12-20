@@ -1,7 +1,7 @@
 openapi: '3.1.2'
 info:
   title: TravelPaper
-  version: '0.6.0'
+  version: '0.9.0'
   contact: {url: 'https://github.com/Nanako1900/TravelPaper'}
   license: {name: All rights reserved, url: 'https://github.com/Nanako1900/TravelPaper/blob/main/README.md'}
   description: |-
@@ -3511,7 +3511,9 @@ paths:
         - 共享图册
       operationId: registerAlbumPhoto
       summary: 登记原件并预留容量
-      description: 同书同账号同摘要返回原记录和 200，不覆盖归属或自动恢复。新记录返回 201。未完成登记 24 小时后清理。
+      description: 同书同账号同摘要返回原记录和 200，不覆盖归属或自动恢复。新记录返回 201。未完成登记 24
+        小时后清理。按书加锁后检查容量计数器并预留字节。needs_client_preview 为真时建议代传 JPEG。可传 declared_mime，视频声明或常见视频扩展名返回 422
+        video_not_supported。
       x-milestone: 8
       security:
         - Session: []
@@ -3550,6 +3552,7 @@ paths:
         '404': {$ref: '#/components/responses/NotFound'}
         '409': {$ref: '#/components/responses/AlbumQuota'}
         '413': {$ref: '#/components/responses/AlbumTooLarge'}
+        '422': {$ref: '#/components/responses/AlbumVideo'}
         '429': {$ref: '#/components/responses/RateLimited'}
         '500': {$ref: '#/components/responses/Internal'}
   "/api/v1/books/{book_id}/album/photos/{id}/content":
@@ -3561,8 +3564,8 @@ paths:
         - 共享图册
       operationId: uploadAlbumContent
       summary: 上传原件字节
-      description: 以 application/octet-stream 传完整原件。核验大小和 SHA-256 后返回
-        204，重试不会替换已收齐的原件。已知视频拒绝，未知格式保留。
+      description: 仅上传者，其他同行人 404。以 application/octet-stream 传完整原件。核验大小和 SHA-256 后返回
+        204，重试不会替换已收齐的原件。内容识别为视频返回 422 video_not_supported，未知格式保留。
       x-milestone: 8
       security:
         - Session: []
@@ -3587,7 +3590,7 @@ paths:
         '404': {$ref: '#/components/responses/NotFound'}
         '409': {$ref: '#/components/responses/BookArchived'}
         '413': {$ref: '#/components/responses/TooLarge'}
-        '422': {$ref: '#/components/responses/AlbumMismatch'}
+        '422': {$ref: '#/components/responses/AlbumContent'}
         '429': {$ref: '#/components/responses/RateLimited'}
         '500': {$ref: '#/components/responses/Internal'}
   "/api/v1/books/{book_id}/album/photos/{id}/preview":
@@ -3599,7 +3602,8 @@ paths:
         - 共享图册
       operationId: uploadAlbumPreview
       summary: 可选的客户端预览
-      description: 完成前可传长边不超过 2048 的 JPEG，最多 8 MiB。服务端重编码，仅在原件无法生成预览时采用。重复传输不覆盖已接收的预览。
+      description: 仅上传者，其他同行人 404。完成前可传长边不超过 2048 的 JPEG，最多 8
+        MiB。服务端重编码，仅在原件无法生成预览时采用。重复传输不覆盖已接收的预览。
       x-milestone: 8
       security:
         - Session: []
@@ -3635,13 +3639,20 @@ paths:
       x-milestone: 8
       security:
         - Session: []
+      parameters:
+        - $ref: "#/components/parameters/AlbumIfNoneMatch"
       responses:
         '200':
           description: 预览。
           headers:
             X-Request-ID: {$ref: '#/components/headers/RequestID'}
             X-Content-Type-Options: {$ref: '#/components/headers/NoSniff'}
-            Cache-Control: {$ref: '#/components/headers/PrivateNoStore'}
+            Cache-Control:
+              required: true
+              schema:
+                type: string
+                const: private, max-age=31536000, immutable
+              example: private, max-age=31536000, immutable
             Content-Security-Policy:
               required: true
               schema:
@@ -3654,11 +3665,28 @@ paths:
                 type: string
                 const: same-origin
               example: same-origin
+            ETag:
+              required: true
+              schema:
+                type: string
+              example: '"0195f000-0000-7000-8000-000000000801-preview"'
           content:
             image/jpeg:
               schema: {$ref: '#/components/schemas/AlbumBinary'}
               examples:
                 default: {$ref: '#/components/examples/JPEGFile'}
+        '304':
+          description: 当前会话仍有权限且预览未变化。
+          headers:
+            X-Request-ID: {$ref: '#/components/headers/RequestID'}
+            Cache-Control:
+              required: true
+              schema: {type: string, const: 'private, max-age=31536000, immutable'}
+              example: private, max-age=31536000, immutable
+            ETag:
+              required: true
+              schema: {type: string}
+              example: '"0195f000-0000-7000-8000-000000000801-preview"'
         '401': {$ref: '#/components/responses/Unauthenticated'}
         '403': {$ref: '#/components/responses/WebOnly'}
         '404': {$ref: '#/components/responses/NotFound'}
@@ -3673,7 +3701,7 @@ paths:
         - 共享图册
       operationId: completeAlbumPhoto
       summary: 完成上传
-      description: 校验通过转 ready，预览异步生成。缺少完整原件返回 422。重复完成返回当前记录，不重复记动态。
+      description: 仅上传者，其他同行人 404。校验通过转 ready，预览异步生成。缺少完整原件返回 422。重复完成返回当前记录，不重复记动态。
       x-milestone: 8
       security:
         - Session: []
@@ -3780,8 +3808,8 @@ paths:
       tags:
         - 共享图册
       operationId: deleteAlbumPhoto
-      summary: 软删除照片
-      description: 仅上传者，If-Match 传照片版本。返回删除后的记录，保留 30 天。
+      summary: 删除照片或取消登记
+      description: 仅上传者，If-Match 传照片版本。ready 返回删除后的记录，保留 30 天。uploading 硬删除并立即释放容量，返回 204。
       x-milestone: 8
       security:
         - Session: []
@@ -3799,6 +3827,10 @@ paths:
               schema: {$ref: '#/components/schemas/AlbumPhoto'}
               examples:
                 default: {$ref: '#/components/examples/AlbumDeleted'}
+        '204':
+          description: 已取消登记。
+          headers:
+            X-Request-ID: {$ref: '#/components/headers/RequestID'}
         '400': {$ref: '#/components/responses/InvalidRequest'}
         '401': {$ref: '#/components/responses/Unauthenticated'}
         '403': {$ref: '#/components/responses/WebOnly'}
@@ -3820,13 +3852,20 @@ paths:
       x-milestone: 8
       security:
         - Session: []
+      parameters:
+        - $ref: "#/components/parameters/AlbumIfNoneMatch"
       responses:
         '200':
           description: 预览。
           headers:
             X-Request-ID: {$ref: '#/components/headers/RequestID'}
             X-Content-Type-Options: {$ref: '#/components/headers/NoSniff'}
-            Cache-Control: {$ref: '#/components/headers/PrivateNoStore'}
+            Cache-Control:
+              required: true
+              schema:
+                type: string
+                const: private, max-age=31536000, immutable
+              example: private, max-age=31536000, immutable
             Content-Security-Policy:
               required: true
               schema:
@@ -3839,11 +3878,28 @@ paths:
                 type: string
                 const: same-origin
               example: same-origin
+            ETag:
+              required: true
+              schema:
+                type: string
+              example: '"0195f000-0000-7000-8000-000000000801-thumb"'
           content:
             image/jpeg:
               schema: {$ref: '#/components/schemas/AlbumBinary'}
               examples:
                 default: {$ref: '#/components/examples/JPEGFile'}
+        '304':
+          description: 当前会话仍有权限且预览未变化。
+          headers:
+            X-Request-ID: {$ref: '#/components/headers/RequestID'}
+            Cache-Control:
+              required: true
+              schema: {type: string, const: 'private, max-age=31536000, immutable'}
+              example: private, max-age=31536000, immutable
+            ETag:
+              required: true
+              schema: {type: string}
+              example: '"0195f000-0000-7000-8000-000000000801-thumb"'
         '401': {$ref: '#/components/responses/Unauthenticated'}
         '403': {$ref: '#/components/responses/WebOnly'}
         '404': {$ref: '#/components/responses/NotFound'}
@@ -3858,7 +3914,8 @@ paths:
         - 共享图册
       operationId: downloadAlbumOriginal
       summary: 下载原件
-      description: 始终以附件返回原始字节，文件名使用安全的响应头编码。支持单段 Range。
+      description: 始终以附件返回原始字节，非 ASCII 原文件名使用 filename*=UTF-8'' 加百分号编码，ASCII 名使用
+        filename。支持单段 Range。
       x-milestone: 8
       security:
         - Session: []
@@ -3887,8 +3944,8 @@ paths:
               required: true
               schema:
                 type: string
-                pattern: ^attachment; [^\r\n]+$
-              example: attachment; filename="album.zip"
+                pattern: ^attachment; [^\r\n]+
+              example: attachment; filename*=UTF-8''%E9%9B%BE%E5%B7%9D.jpg
             Accept-Ranges:
               required: true
               schema:
@@ -3922,8 +3979,8 @@ paths:
               required: true
               schema:
                 type: string
-                pattern: ^attachment; [^\r\n]+$
-              example: attachment; filename="album.zip"
+                pattern: ^attachment; [^\r\n]+
+              example: attachment; filename*=UTF-8''%E9%9B%BE%E5%B7%9D.jpg
             Accept-Ranges:
               required: true
               schema:
@@ -4047,7 +4104,8 @@ paths:
         - 共享图册
       operationId: useAlbumPhoto
       summary: 设为某天或日程项主图
-      description: 传目标的 If-Match，未编辑的日期传 0。需要 ready 大图，未就绪返回 404。由预览生成独立配图并选为主图，同组可撤回。
+      description: 传目标的 If-Match，未编辑的日期传 0。需要 ready 大图，未就绪返回 409
+        preview_not_ready。由预览生成独立配图并选为主图，同组可撤回。
       x-milestone: 8
       security:
         - Session: []
@@ -4066,13 +4124,13 @@ paths:
               default: {$ref: '#/components/examples/AlbumCover'}
       responses:
         '201':
-          description: 返回新配图。
+          description: 返回独立配图编号、版本和来源。
           headers:
             X-Request-ID: {$ref: '#/components/headers/RequestID'}
             X-Change-Set: {$ref: '#/components/headers/ChangeSetID'}
           content:
             application/json:
-              schema: {$ref: '#/components/schemas/Attachment'}
+              schema: {$ref: '#/components/schemas/AlbumCoverResult'}
               examples:
                 default: {$ref: '#/components/examples/AlbumCoverCreated'}
         '400': {$ref: '#/components/responses/InvalidRequest'}
@@ -4084,64 +4142,16 @@ paths:
         '422': {$ref: '#/components/responses/PhotoRuleViolation'}
         '429': {$ref: '#/components/responses/RateLimited'}
         '500': {$ref: '#/components/responses/Internal'}
-  "/api/v1/books/{book_id}/album/download":
+  "/api/v1/books/{book_id}/album/downloads":
     parameters:
       - $ref: "#/components/parameters/BookID"
-    get:
-      tags:
-        - 共享图册
-      operationId: downloadAlbum
-      summary: 批量下载原件
-      description: 与列表相同的四种筛选，不分页，省略时下载整本书。每个账号同时只能下载一个 ZIP，重复并发返回 429。
-      x-milestone: 8
-      security:
-        - Session: []
-      parameters:
-        - $ref: "#/components/parameters/AlbumDate"
-        - $ref: "#/components/parameters/AlbumItem"
-        - $ref: "#/components/parameters/AlbumMember"
-        - $ref: "#/components/parameters/AlbumUnsorted"
-      responses:
-        '200':
-          description: ZIP 字节流。
-          headers:
-            X-Request-ID: {$ref: '#/components/headers/RequestID'}
-            X-Content-Type-Options: {$ref: '#/components/headers/NoSniff'}
-            Cache-Control: {$ref: '#/components/headers/PrivateNoStore'}
-            Content-Security-Policy:
-              required: true
-              schema:
-                type: string
-                const: default-src 'none'; sandbox
-              example: default-src 'none'; sandbox
-            Cross-Origin-Resource-Policy:
-              required: true
-              schema:
-                type: string
-                const: same-origin
-              example: same-origin
-            Content-Disposition:
-              required: true
-              schema:
-                type: string
-                pattern: ^attachment; [^\r\n]+$
-              example: attachment; filename="album.zip"
-          content:
-            application/zip:
-              schema: {$ref: '#/components/schemas/AlbumBinary'}
-              examples:
-                default: {$ref: '#/components/examples/AlbumZip'}
-        '401': {$ref: '#/components/responses/Unauthenticated'}
-        '403': {$ref: '#/components/responses/WebOnly'}
-        '404': {$ref: '#/components/responses/NotFound'}
-        '429': {$ref: '#/components/responses/RateLimited'}
-        '500': {$ref: '#/components/responses/Internal'}
     post:
       tags:
         - 共享图册
-      operationId: downloadAlbumSelection
-      summary: 下载勾选的原件
-      description: 提交 1 至 10000 个不同编号，任一不可见返回 404。只读操作，归档后仍可下载。
+      operationId: createAlbumDownload
+      summary: 登记勾选下载
+      description: 提交 1 至 10000 个不同编号，任一不可见返回 404。归档后仍可用。返回 selection 和
+        expires_at，五分钟内由当前会话直接 GET 下载。
       x-milestone: 8
       security:
         - Session: []
@@ -4156,6 +4166,46 @@ paths:
             examples:
               default: {$ref: '#/components/examples/AlbumSelection'}
       responses:
+        '201':
+          description: 下载编号已创建。
+          headers:
+            X-Request-ID: {$ref: '#/components/headers/RequestID'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/AlbumTicket'}
+              examples:
+                default: {$ref: '#/components/examples/AlbumTicket'}
+        '400': {$ref: '#/components/responses/InvalidRequest'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/WebOnly'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '413': {$ref: '#/components/responses/TooLarge'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '500': {$ref: '#/components/responses/Internal'}
+  "/api/v1/books/{book_id}/album/download":
+    parameters:
+      - $ref: "#/components/parameters/BookID"
+    get:
+      tags:
+        - 共享图册
+      operationId: downloadAlbum
+      summary: 批量下载原件
+      description: 传 selection 或四种筛选，不能混用。省略时下载整本书。编号绑定本书、账号及会话，GET 原子消费一次，过期、重用或越权返回
+        404，HEAD 不消费。只打包 ready 原件，ZIP64 流式存储不压缩。路径为 第N天
+        MM-DD/景点名/上传人/原文件名，无景点省略景点层，未归类为 未归类/上传人/原文件名。各段按 NFC
+        规范化，控制符、双向格式符、斜杠、反斜杠及系统保留符替换为下划线，去除首尾空格和点，空段及 .. 用下划线，保留名加下划线前缀。每段最多 225 个
+        UTF-8 字节，重名在扩展名前另加 (2)、(3) 等序号。修改时间取拍摄时间，缺失时用登记时间。每账号同时限一包，冲突返回 409
+        download_in_progress。
+      x-milestone: 8
+      security:
+        - Session: []
+      parameters:
+        - $ref: "#/components/parameters/AlbumDate"
+        - $ref: "#/components/parameters/AlbumItem"
+        - $ref: "#/components/parameters/AlbumMember"
+        - $ref: "#/components/parameters/AlbumUnsorted"
+        - $ref: "#/components/parameters/AlbumSelectionID"
+      responses:
         '200':
           description: ZIP 字节流。
           headers:
@@ -4185,11 +4235,10 @@ paths:
               schema: {$ref: '#/components/schemas/AlbumBinary'}
               examples:
                 default: {$ref: '#/components/examples/AlbumZip'}
-        '400': {$ref: '#/components/responses/InvalidRequest'}
         '401': {$ref: '#/components/responses/Unauthenticated'}
         '403': {$ref: '#/components/responses/WebOnly'}
         '404': {$ref: '#/components/responses/NotFound'}
-        '413': {$ref: '#/components/responses/TooLarge'}
+        '409': {$ref: '#/components/responses/AlbumDownloadConflict'}
         '429': {$ref: '#/components/responses/RateLimited'}
         '500': {$ref: '#/components/responses/Internal'}
 
@@ -4494,6 +4543,20 @@ components:
       schema: {$ref: '#/components/schemas/QuotedVersion'}
       example: '"1"'
     # B8 共享图册
+    AlbumIfNoneMatch:
+      name: If-None-Match
+      in: header
+      required: false
+      description: 校验当前会话可见的 JPEG 预览。
+      schema: {type: string}
+      example: '"0195f000-0000-7000-8000-000000000801-thumb"'
+    AlbumSelectionID:
+      name: selection
+      in: query
+      required: false
+      description: 五分钟内有效的单次下载编号，绑定本书和当前会话，不能与筛选条件混用。
+      schema: {$ref: '#/components/schemas/Id'}
+      example: 0195f000-0000-7000-8000-000000000899
     AlbumDate:
       name: date
       in: query
@@ -5098,7 +5161,7 @@ components:
           schema: {$ref: '#/components/schemas/AlbumQuotaError'}
           examples: {default: {$ref: '#/components/examples/AlbumQuota'}, archived: {$ref: '#/components/examples/BookArchived'}}
     AlbumTooLarge:
-      description: 原件超限时提供本书当前用量和单文件上限。登记 JSON 本身过大时返回 fields。
+      description: 原件超限时提供原件大小和单文件上限。登记 JSON 本身过大时返回 fields。
       headers: {X-Request-ID: {$ref: '#/components/headers/RequestID'}}
       content:
         application/json:
@@ -5124,7 +5187,28 @@ components:
       content:
         application/json:
           schema: {$ref: '#/components/schemas/AlbumCoverTargetConflictError'}
-          examples: {default: {$ref: '#/components/examples/ItemConflictVersionConflict'}, archived: {$ref: '#/components/examples/BookArchived'}}
+          examples: {default: {$ref: '#/components/examples/ItemConflictVersionConflict'}, archived: {$ref: '#/components/examples/BookArchived'}, preview: {$ref: '#/components/examples/AlbumNotReady'}}
+    AlbumVideo:
+      description: 文件名或声明为视频，不支持视频登记。
+      headers: {X-Request-ID: {$ref: '#/components/headers/RequestID'}}
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/AlbumVideoError'}
+          examples: {default: {$ref: '#/components/examples/AlbumVideo'}}
+    AlbumContent:
+      description: 大小或摘要不符，或原件确认为视频。
+      headers: {X-Request-ID: {$ref: '#/components/headers/RequestID'}}
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/AlbumContentError'}
+          examples: {default: {$ref: '#/components/examples/AlbumMismatch'}, video: {$ref: '#/components/examples/AlbumVideo'}}
+    AlbumDownloadConflict:
+      description: 此账号已有 ZIP 正在下载。
+      headers: {X-Request-ID: {$ref: '#/components/headers/RequestID'}}
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/AlbumDownloadConflictError'}
+          examples: {default: {$ref: '#/components/examples/AlbumDownloadConflict'}}
 
   schemas:
 
@@ -8404,6 +8488,9 @@ components:
         - type: object
           properties:
             uploaded_by_member_id: {$ref: '#/components/schemas/Id'}
+            needs_client_preview:
+              type: boolean
+              description: 仅上传中使用。根据声明或文件名提示客户端代传 JPEG，不能用来判断原件类型。
             filename:
               type: string
               minLength: 1
@@ -8481,6 +8568,7 @@ components:
               readOnly: true
           required:
             - uploaded_by_member_id
+            - needs_client_preview
             - filename
             - size
             - sha256
@@ -8645,6 +8733,11 @@ components:
         taken_at: {$ref: '#/components/schemas/Timestamp'}
         date: {$ref: '#/components/schemas/DateString'}
         item_id: {$ref: '#/components/schemas/Id'}
+        declared_mime:
+          type: string
+          minLength: 1
+          maxLength: 127
+          pattern: ^[a-zA-Z0-9.+_-]+/[a-zA-Z0-9.+_-]+$
       description: 文件名保留原文，不接受路径、控制字符、单点或双点。size 为字节，sha256 为原件小写十六进制摘要。item_id
         决定日期，显式日期必须一致。缺省按拍摄时间和书时区归类。
     AlbumDestination:
@@ -8809,7 +8902,20 @@ components:
             details:
               oneOf:
                 - $ref: "#/components/schemas/OversizeBody"
-                - $ref: "#/components/schemas/AlbumLimits"
+                - type: object
+                  additionalProperties: false
+                  required:
+                    - size
+                    - limit_bytes
+                  properties:
+                    size:
+                      type: integer
+                      minimum: 1
+                      maximum: 9007199254740991
+                    limit_bytes:
+                      type: integer
+                      minimum: 1
+                      maximum: 9007199254740991
     AlbumMismatchError:
       type: object
       additionalProperties: false
@@ -8871,6 +8977,125 @@ components:
                       properties:
                         current: {$ref: '#/components/schemas/AlbumCoverTarget'}
             - $ref: "#/components/schemas/BookArchivedProblem"
+            - type: object
+              additionalProperties: false
+              required:
+                - code
+                - message
+                - details
+              properties:
+                code:
+                  type: string
+                  const: preview_not_ready
+                message:
+                  type: string
+                  const: preview not ready
+                details: {$ref: '#/components/schemas/NoDetails'}
+    AlbumVideoError:
+      type: object
+      additionalProperties: false
+      required:
+        - error
+      properties:
+        error:
+          type: object
+          additionalProperties: false
+          required:
+            - code
+            - message
+            - details
+          properties:
+            code:
+              type: string
+              const: video_not_supported
+            message:
+              type: string
+              const: video not supported
+            details: {$ref: '#/components/schemas/NoDetails'}
+    AlbumContentError:
+      type: object
+      additionalProperties: false
+      required:
+        - error
+      properties:
+        error:
+          oneOf:
+            - type: object
+              additionalProperties: false
+              required:
+                - code
+                - message
+                - details
+              properties:
+                code:
+                  type: string
+                  const: checksum_mismatch
+                message:
+                  type: string
+                  const: checksum mismatch
+                details: {$ref: '#/components/schemas/NoDetails'}
+            - type: object
+              additionalProperties: false
+              required:
+                - code
+                - message
+                - details
+              properties:
+                code:
+                  type: string
+                  const: video_not_supported
+                message:
+                  type: string
+                  const: video not supported
+                details: {$ref: '#/components/schemas/NoDetails'}
+    AlbumDownloadConflictError:
+      type: object
+      additionalProperties: false
+      required:
+        - error
+      properties:
+        error:
+          type: object
+          additionalProperties: false
+          required:
+            - code
+            - message
+            - details
+          properties:
+            code:
+              type: string
+              const: download_in_progress
+            message:
+              type: string
+              const: download in progress
+            details: {$ref: '#/components/schemas/NoDetails'}
+    AlbumTicket:
+      type: object
+      additionalProperties: false
+      required:
+        - selection
+        - expires_at
+      properties:
+        selection: {$ref: '#/components/schemas/Id'}
+        expires_at: {$ref: '#/components/schemas/Timestamp'}
+    AlbumCoverResult:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - version
+        - origin
+        - source_name
+      properties:
+        id: {$ref: '#/components/schemas/Id'}
+        version:
+          type: integer
+          minimum: 1
+          maximum: 9007199254740991
+        origin:
+          type: string
+          const: own
+        source_name: {$ref: '#/components/schemas/Name'}
 
   examples:
     Healthy: {value: {status: ok}}
@@ -11122,6 +11347,7 @@ components:
         updated_at: '2099-01-02T02:00:00Z'
         updated_by_member_id: 0195f000-0000-7000-8000-000000000101
         uploaded_by_member_id: 0195f000-0000-7000-8000-000000000101
+        needs_client_preview: false
         filename: 雾川.jpg
         size: 3
         sha256: ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad
@@ -11144,6 +11370,7 @@ components:
         updated_at: '2099-01-02T02:00:00Z'
         updated_by_member_id: 0195f000-0000-7000-8000-000000000101
         uploaded_by_member_id: 0195f000-0000-7000-8000-000000000101
+        needs_client_preview: false
         filename: 雾川.jpg
         size: 3
         sha256: ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad
@@ -11166,6 +11393,7 @@ components:
         updated_at: '2099-01-02T02:00:00Z'
         updated_by_member_id: 0195f000-0000-7000-8000-000000000101
         uploaded_by_member_id: 0195f000-0000-7000-8000-000000000101
+        needs_client_preview: false
         filename: 雾川.jpg
         size: 3
         sha256: ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad
@@ -11209,6 +11437,7 @@ components:
             updated_at: '2099-01-02T02:00:00Z'
             updated_by_member_id: 0195f000-0000-7000-8000-000000000101
             uploaded_by_member_id: 0195f000-0000-7000-8000-000000000101
+            needs_client_preview: false
             filename: 雾川.jpg
             size: 3
             sha256: ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad
@@ -11235,15 +11464,15 @@ components:
         next_cursor: null
     AlbumDestination:
       value:
-        ? date
-        ? item_id
+        date: null
+        item_id: null
     AlbumMove:
       value:
         photos:
           - id: 0195f000-0000-7000-8000-000000000801
             version: 2
         destination:
-          ? date
+          date: null
     AlbumMoved:
       value:
         items:
@@ -11254,6 +11483,7 @@ components:
             updated_at: '2099-01-02T02:00:00Z'
             updated_by_member_id: 0195f000-0000-7000-8000-000000000101
             uploaded_by_member_id: 0195f000-0000-7000-8000-000000000101
+            needs_client_preview: false
             filename: 雾川.jpg
             size: 3
             sha256: ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad
@@ -11290,7 +11520,7 @@ components:
           code: payload_too_large
           message: request body too large
           details:
-            used_bytes: 3
+            size: 100000001
             limit_bytes: 100000000
     AlbumMismatch:
       value:
@@ -11312,6 +11542,7 @@ components:
               updated_at: '2099-01-02T02:00:00Z'
               updated_by_member_id: 0195f000-0000-7000-8000-000000000101
               uploaded_by_member_id: 0195f000-0000-7000-8000-000000000101
+              needs_client_preview: false
               filename: 雾川.jpg
               size: 3
               sha256: ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad
@@ -11325,30 +11556,31 @@ components:
               preview: none
               state: ready
               deleted_at: null
+    AlbumVideo:
+      value:
+        error:
+          code: video_not_supported
+          message: video not supported
+          details: {}
+    AlbumDownloadConflict:
+      value:
+        error:
+          code: download_in_progress
+          message: download in progress
+          details: {}
+    AlbumNotReady:
+      value:
+        error:
+          code: preview_not_ready
+          message: preview not ready
+          details: {}
+    AlbumTicket:
+      value:
+        selection: 0195f000-0000-7000-8000-000000000899
+        expires_at: '2099-01-02T02:05:00Z'
     AlbumCoverCreated:
       value:
         id: 0195f000-0000-7000-8000-000000000803
-        book_id: 0195f000-0000-7000-8000-000000000001
         version: 1
-        created_at: '2099-01-02T02:00:00Z'
-        updated_at: '2099-01-02T02:00:00Z'
-        updated_by_member_id: 0195f000-0000-7000-8000-000000000101
-        role: photo
-        mime: image/jpeg
-        size: 2048
-        filename: cover.jpg
-        taken_at: null
-        uploaded_by_member_id: 0195f000-0000-7000-8000-000000000101
-        visibility: book
-        target:
-          type: day
-          id: '2099-01-02'
-        photo:
-          source_name: 阿树
-          source_url: https://example.org/
-          origin: own
-          author: 阿树
-          license: 自摄
-        urls:
-          content: /api/v1/books/0195f000-0000-7000-8000-000000000001/attachments/0195f000-0000-7000-8000-000000000803/content
-          thumb: /api/v1/books/0195f000-0000-7000-8000-000000000001/attachments/0195f000-0000-7000-8000-000000000803/thumb
+        origin: own
+        source_name: 阿树

@@ -94,3 +94,46 @@ func TestAlbumDownloadContract(t *testing.T) {
 		}
 	}
 }
+
+func TestAlbumRevisedContract(t *testing.T) {
+	d := load(t)
+	create := obj(t, operation(t, d, "/album/photos", "post")["responses"])
+	uploaded := d.example(t, create["201"], "default")
+	if uploaded["needs_client_preview"] != false {
+		t.Fatal("JPEG should not need a client preview")
+	}
+	delete(uploaded, "needs_client_preview")
+	d.reject(t, schemas+"AlbumPhoto", uploaded, "", "required")
+	large := obj(t, obj(t, d.example(t, create["413"], "default")["error"])["details"])
+	if large["size"] == nil || large["used_bytes"] != nil {
+		t.Fatal("single file limit must report the attempted size")
+	}
+	for _, op := range []object{create, obj(t, operation(t, d, "/album/photos/{id}/content", "put")["responses"])} {
+		response, _ := d.resolve(t, obj(t, op["422"]), "")
+		found := false
+		for _, sample := range d.samples(t, mediaType(t, response)) {
+			if obj(t, obj(t, sample)["error"])["code"] == "video_not_supported" {
+				found = true
+			}
+		}
+		if !found {
+			t.Error("missing explicit video response")
+		}
+	}
+	if obj(t, operation(t, d, "/album/photos/{id}", "delete")["responses"])["204"] == nil {
+		t.Fatal("missing cancellation response")
+	}
+	ticket := d.example(t, obj(t, operation(t, d, "/album/downloads", "post")["responses"])["201"], "default")
+	d.check(t, schemas+"AlbumTicket", ticket)
+	delete(ticket, "expires_at")
+	d.reject(t, schemas+"AlbumTicket", ticket, "", "required")
+	for _, part := range []string{"thumb", "preview"} {
+		rs := obj(t, operation(t, d, "/album/photos/{id}/"+part, "get")["responses"])
+		for _, status := range []string{"200", "304"} {
+			h := obj(t, obj(t, rs[status])["headers"])
+			if obj(t, h["ETag"])["required"] != true || obj(t, obj(t, h["Cache-Control"])["schema"])["const"] != "private, max-age=31536000, immutable" {
+				t.Errorf("%s %s must be privately cacheable", part, status)
+			}
+		}
+	}
+}

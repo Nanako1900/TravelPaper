@@ -19,6 +19,7 @@ CREATE TABLE album_photos (
     width integer CHECK (width > 0),
     height integer CHECK (height > 0),
     preview text NOT NULL DEFAULT 'pending' CHECK (preview IN ('pending', 'ready', 'none')),
+    needs_client_preview boolean NOT NULL DEFAULT false,
     preview_attempts integer NOT NULL DEFAULT 0 CHECK (preview_attempts >= 0),
     preview_after timestamptz NOT NULL DEFAULT now(),
     state text NOT NULL DEFAULT 'uploading' CHECK (state IN ('uploading', 'ready', 'deleted')),
@@ -47,6 +48,36 @@ CREATE INDEX album_unfinished ON album_photos (created_at) WHERE state = 'upload
 CREATE INDEX album_expired ON album_photos (deleted_at) WHERE state = 'deleted';
 CREATE INDEX album_pending ON album_photos (preview_after, id) WHERE state = 'ready' AND preview = 'pending';
 
+-- The writer holds the book lock over the quota check and INSERT.
+-- A reservation survives soft deletion. Cancellation, expiry and hard
+-- deletion release it in the same transaction as the row deletion.
+CREATE TABLE album_usage (
+    book_id uuid PRIMARY KEY REFERENCES tp_books (book_id) ON DELETE CASCADE,
+    used_bytes bigint NOT NULL CHECK (used_bytes >= 0)
+);
+CREATE FUNCTION album_reserve() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+    INSERT INTO album_usage (book_id, used_bytes) VALUES (NEW.book_id, NEW.size)
+        ON CONFLICT (book_id) DO UPDATE SET used_bytes = album_usage.used_bytes + EXCLUDED.used_bytes;
+    RETURN NEW;
+END;
+$$;
+CREATE TRIGGER album_after_insert AFTER INSERT ON album_photos
+    FOR EACH ROW EXECUTE FUNCTION album_reserve();
+
+-- Browser-native GET downloads. Neither the ticket nor the session
+-- credential is stored in plaintext. An expired row is never valid.
+CREATE TABLE album_downloads (
+    ticket_hash bytea PRIMARY KEY CHECK (octet_length(ticket_hash) = 32),
+    book_id uuid NOT NULL REFERENCES tp_books (book_id) ON DELETE CASCADE,
+    user_id uuid NOT NULL,
+    session_hash bytea NOT NULL CHECK (octet_length(session_hash) = 32),
+    photo_ids uuid[] NOT NULL CHECK (cardinality(photo_ids) BETWEEN 1 AND 10000),
+    expires_at timestamptz NOT NULL DEFAULT (now() + interval '5 minutes')
+);
+CREATE INDEX album_downloads_expiry ON album_downloads (expires_at);
+CREATE INDEX album_downloads_owner ON album_downloads (book_id, user_id, session_hash);
+
 -- Durable garbage queue, including objects orphaned by a book purge.
 -- Names are derived only from these identifiers, never from filenames.
 CREATE TABLE album_cleanup (
@@ -57,6 +88,7 @@ CREATE TABLE album_cleanup (
 CREATE INDEX album_cleanup_due ON album_cleanup (retry_at);
 CREATE FUNCTION album_enqueue_cleanup() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN
+    UPDATE album_usage SET used_bytes = used_bytes - OLD.size WHERE book_id = OLD.book_id;
     INSERT INTO album_cleanup (book_id, photo_id) VALUES (OLD.book_id, OLD.id)
         ON CONFLICT DO NOTHING;
     RETURN OLD;

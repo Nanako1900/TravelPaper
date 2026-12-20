@@ -37,7 +37,7 @@ func TestAlbumSQLRoundTrip(t *testing.T) {
 	}
 	check := func(want bool) {
 		t.Helper()
-		for _, name := range []string{"album_photos", "album_activity", "album_cleanup"} {
+		for _, name := range []string{"album_photos", "album_activity", "album_cleanup", "album_usage", "album_downloads"} {
 			var present bool
 			requireDBSuccess(t, pool.QueryRow(ctx, "SELECT to_regclass($1) IS NOT NULL", name).Scan(&present))
 			if present != want {
@@ -66,6 +66,17 @@ func TestAlbumSQLRoundTrip(t *testing.T) {
 	requireSQLState(t, err, "23505")
 	_, err = pool.Exec(ctx, insert, book, "0195f000-0000-7000-8000-000000000002", "星原.jpg")
 	requireDBSuccess(t, err)
+	var used int64
+	requireDBSuccess(t, pool.QueryRow(ctx, "SELECT used_bytes FROM album_usage WHERE book_id=$1", book).Scan(&used))
+	if used != 2 {
+		t.Fatalf("reserved %d bytes, want 2", used)
+	}
+	_, err = pool.Exec(ctx, "DELETE FROM album_photos WHERE book_id=$1 AND uploaded_by_user_id=$1", book)
+	requireDBSuccess(t, err)
+	requireDBSuccess(t, pool.QueryRow(ctx, "SELECT used_bytes FROM album_usage WHERE book_id=$1", book).Scan(&used))
+	if used != 1 {
+		t.Fatalf("reserved %d after cancellation, want 1", used)
+	}
 	_, err = pool.Exec(ctx, "DELETE FROM tp_books WHERE book_id=$1", book)
 	requireDBSuccess(t, err)
 	var queued int

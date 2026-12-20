@@ -171,7 +171,7 @@ func (d document) checkParameters(t *testing.T, item, op object, method, id stri
 	checkVersionPolicy(t, op, id, headers["If-Match"], refs["version_conflict"])
 	if method != "get" {
 		checkWritePolicy(t, op, id, headers)
-		archivable := id != "downloadAlbumSelection" && id != "devLogin" && id != "logout" && id != "createBook" &&
+		archivable := id != "createAlbumDownload" && id != "devLogin" && id != "logout" && id != "createBook" &&
 			id != "patchAIConnection" && id != "deleteAIConnection" && id != "setShare"
 		if _, ok := refs["book_archived"]; ok != archivable {
 			t.Errorf("book_archived declared = %v, want %v", ok, archivable)
@@ -318,6 +318,12 @@ func (d document) checkResponses(t *testing.T, op object, method, path string) m
 		if (account || album) && (headers["X-Change-Set"] != nil || headers["Set-Cookie"] != nil) {
 			t.Error("out-of-history operation changed the book or replaced the session")
 		}
+		if status == "304" && (op["operationId"] == "getAlbumThumb" || op["operationId"] == "getAlbumPreview") {
+			if resp["content"] != nil || headers["Cache-Control"] == nil || headers["ETag"] == nil {
+				t.Error("conditional preview needs cache headers and an empty body")
+			}
+			continue
+		}
 		if status == "416" && op["operationId"] == "downloadAlbumOriginal" {
 			if resp["content"] != nil || headers["Content-Range"] == nil {
 				t.Error("unsatisfiable range needs Content-Range and an empty body")
@@ -348,7 +354,7 @@ func (d document) checkResponses(t *testing.T, op object, method, path string) m
 				typ = "application/octet-stream"
 			case "getAlbumThumb", "getAlbumPreview":
 				typ = "image/jpeg"
-			case "downloadAlbum", "downloadAlbumSelection":
+			case "downloadAlbum":
 				typ = "application/zip"
 			case "exportExpensesCSV":
 				typ = "text/csv"
@@ -406,8 +412,12 @@ func (d document) checkErrors(t *testing.T, status string, media object, found m
 		}
 		props := obj(t, branch["properties"])
 		code, _ := obj(t, props["code"])["const"].(string)
-		albumError := status == "409" && code == "album_full" && obj(t, media["schema"])["$ref"] == schemas+"AlbumQuotaError" ||
-			status == "422" && code == "checksum_mismatch" && obj(t, media["schema"])["$ref"] == schemas+"AlbumMismatchError"
+		schema := obj(t, media["schema"])["$ref"]
+		albumError := status == "409" && (code == "album_full" && schema == schemas+"AlbumQuotaError" ||
+			code == "download_in_progress" && schema == schemas+"AlbumDownloadConflictError" ||
+			code == "preview_not_ready" && schema == schemas+"AlbumCoverTargetConflictError") ||
+			status == "422" && (code == "checksum_mismatch" && (schema == schemas+"AlbumMismatchError" || schema == schemas+"AlbumContentError") ||
+				code == "video_not_supported" && (schema == schemas+"AlbumVideoError" || schema == schemas+"AlbumContentError"))
 		if !albumError && !slices.Contains(codes[status], code) {
 			t.Errorf("HTTP %s cannot return %q", status, code)
 		}

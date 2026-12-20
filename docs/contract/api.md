@@ -192,32 +192,33 @@ MCP 服务在 `/mcp`，授权相关的端点在 `/oauth` 和 `/.well-known` 下�
 
 ### 共享图册（里程碑 8）
 
-仅限已认领名字的同行人的网页会话。非同行人统一返回 404，分享链接和 Bearer 无权读取。非 GET 请求仍须带 X-TP-CSRF。只有设为配图使用改动组和可选的 Idempotency-Key。
+仅限已认领名字的同行人的网页会话。非同行人统一返回 404，分享链接和 Bearer 无权读取。非 GET 请求仍须带 X-TP-CSRF。只有设为配图使用改动组和可选的 Idempotency-Key。便携导出（`format=archive`）不含图册。原件和 ZIP 均为 private, no-store。两档预览均为 private, max-age=31536000, immutable，带 ETag，匹配 If-None-Match 时仍先鉴权再返回 304。
 
 | 方法 | 路径 | 作用 |
 |---|---|---|
 | GET | `/books/{book_id}/album` | 查看图册概况。按天、景点、上传人统计，返回未归类张数、已用容量和两个上限。 |
 | GET | `/books/{book_id}/album/activity` | 分页查看上传动态。同一上传人同一归属相邻上传间隔不超过十分钟合并，按最后上传时间倒序。前端按时间并入动态，不可撤回。 |
 | GET | `/books/{book_id}/album/photos` | 分页列出照片。默认只列 ready。date、item_id、member_id、unsorted 取交集，deleted=true 只看自己已删除的。按日期、拍摄时间、登记时间、编号升序，空值排最后。 |
-| POST | `/books/{book_id}/album/photos` | 登记原件并预留容量。同书同账号同摘要返回原记录和 200，不覆盖归属或自动恢复。新记录返回 201。未完成登记 24 小时后清理。 |
-| PUT | `/books/{book_id}/album/photos/{id}/content` | 上传原件字节。以 application/octet-stream 传完整原件。核验大小和 SHA-256 后返回 204，重试不会替换已收齐的原件。已知视频拒绝，未知格式保留。 |
-| PUT | `/books/{book_id}/album/photos/{id}/preview` | 可选的客户端预览。完成前可传长边不超过 2048 的 JPEG，最多 8 MiB。服务端重编码，仅在原件无法生成预览时采用。重复传输不覆盖已接收的预览。 |
-| POST | `/books/{book_id}/album/photos/{id}/complete` | 完成上传。校验通过转 ready，预览异步生成。缺少完整原件返回 422。重复完成返回当前记录，不重复记动态。 |
+| POST | `/books/{book_id}/album/photos` | 登记原件并预留容量。同书同账号同摘要返回原记录和 200，不覆盖归属或自动恢复。新记录返回 201。未完成登记 24 小时后清理。按书加锁后检查容量计数器并预留字节。needs_client_preview 为真时建议客户端代传预览。可传 declared_mime，视频声明或常见视频扩展名返回 422 video_not_supported。 |
+| PUT | `/books/{book_id}/album/photos/{id}/content` | 上传原件字节。仅上传者，其他同行人 404。以 application/octet-stream 传完整原件。核验大小和 SHA-256 后返回 204，重试不会替换已收齐的原件。内容识别为视频返回 422 video_not_supported，未知格式保留。 |
+| PUT | `/books/{book_id}/album/photos/{id}/preview` | 可选的客户端预览。仅上传者，其他同行人 404。完成前可传长边不超过 2048 的 JPEG，最多 8 MiB。服务端重编码，仅在原件无法生成预览时采用。重复传输不覆盖已接收的预览。 |
+| POST | `/books/{book_id}/album/photos/{id}/complete` | 完成上传。仅上传者，其他同行人 404。校验通过转 ready，预览异步生成。缺少完整原件返回 422。重复完成返回当前记录，不重复记动态。 |
 | GET | `/books/{book_id}/album/photos/{id}` | 读取元数据。上传中和保留期内已删除的记录仅上传者可见。 |
 | GET | `/books/{book_id}/album/photos/{id}/thumb` | 读取长边至多 400 像素的预览。仅 ready 且预览就绪时可取，其他情况返回 404。JPEG 已按方向摆正且不带拍摄信息。 |
 | GET | `/books/{book_id}/album/photos/{id}/preview` | 读取长边至多 2048 像素的预览。仅 ready 且预览就绪时可取，其他情况返回 404。JPEG 已按方向摆正且不带拍摄信息。 |
-| GET | `/books/{book_id}/album/photos/{id}/original` | 下载原件。始终以附件返回原始字节，文件名使用安全的响应头编码。支持单段 Range。 |
+| GET | `/books/{book_id}/album/photos/{id}/original` | 下载原件。始终以附件返回原始字节，非 ASCII 原文件名使用 filename*=UTF-8'' 加百分号编码，ASCII 名使用 filename。支持单段 Range。 |
 | PATCH | `/books/{book_id}/album/photos/{id}` | 修改归属。所有同行人可改，If-Match 传照片版本。 |
 | POST | `/books/{book_id}/album/photos/move` | 批量修改归属。最多 200 张，逐张提供版本，原子提交，按请求顺序返回。 |
-| DELETE | `/books/{book_id}/album/photos/{id}` | 软删除照片。仅上传者，If-Match 传照片版本。返回删除后的记录，保留 30 天。 |
+| DELETE | `/books/{book_id}/album/photos/{id}` | 删除照片或取消登记。仅上传者，If-Match 传照片版本。ready 返回删除后的记录，保留 30 天。uploading 硬删除并立即释放容量，返回 204。 |
 | POST | `/books/{book_id}/album/photos/{id}/restore` | 恢复照片。仅上传者，If-Match 传已删除版本。保留期满返回 404。 |
-| POST | `/books/{book_id}/album/photos/{id}/use-as-cover` | 设为某天或日程项主图。传目标的 If-Match，未编辑的日期传 0。需要 ready 大图，未就绪返回 404。由预览生成独立配图并选为主图，同组可撤回。 |
-| GET | `/books/{book_id}/album/download` | 批量下载原件。与列表相同的四种筛选，不分页，省略时下载整本书。每个账号同时只能下载一个 ZIP，重复并发返回 429。 |
-| POST | `/books/{book_id}/album/download` | 下载勾选的原件。提交 1 至 10000 个不同编号，任一不可见返回 404。只读操作，归档后仍可下载。 |
+| POST | `/books/{book_id}/album/photos/{id}/use-as-cover` | 设为某天或日程项主图。传目标的 If-Match，未编辑的日期传 0。需要 ready 大图，未就绪返回 409 preview_not_ready。由预览生成独立配图并选为主图，同组可撤回。 |
+| POST | `/books/{book_id}/album/downloads` | 登记勾选下载。提交 1 至 10000 个不同编号，任一不可见返回 404。归档后仍可用。返回 selection 和 expires_at，五分钟内由当前会话直接 GET 下载。 |
+| GET | `/books/{book_id}/album/download` | 批量下载原件。传 selection 或四种筛选，不能混用。省略时下载整本书。编号绑定本书、账号及会话，GET 原子消费一次，过期、重用或越权返回 404，HEAD 不消费。只打包 ready 原件，ZIP64 流式存储不压缩。路径为 第N天 MM-DD/景点名/上传人/原文件名，无景点省略景点层，未归类为 未归类/上传人/原文件名。各段按 NFC 规范化，控制符、双向格式符、斜杠、反斜杠及系统保留符替换为下划线，去除首尾空格和点，空段及 .. 用下划线，保留名加下划线前缀。每段最多 225 个 UTF-8 字节，重名在扩展名前另加 (2)、(3) 等序号。修改时间取拍摄时间，缺失时用登记时间。每账号同时限一包，冲突返回 409 download_in_progress。 |
 
 #### 图册错误码补充
 
-- 413 `payload_too_large` 表示登记的单文件超限，409 `album_full` 表示本书容量不足。两者的 `details.used_bytes` 是本书占用，`details.limit_bytes` 是相应上限。
+- 413 `payload_too_large` 表示登记的单文件超限，409 `album_full` 表示本书容量不足。前者用 `details.size` 给出本次文件大小，后者用 `details.used_bytes` 给出本书占用，`details.limit_bytes` 是相应上限。
 - 422 `checksum_mismatch` 表示大小或摘要不符。可在同一编号下重传原件并重新完成。
+- 422 `video_not_supported` 表示不支持视频，409 `preview_not_ready` 表示暂无可用大图，409 `download_in_progress` 表示已有 ZIP 下载。
 - 416 无正文，`Content-Range` 给出原件总长度。
 - 409 `version_conflict` 的 `details.current` 在整理和删除时为照片，设为配图时为目标日期或日程项。
