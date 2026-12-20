@@ -91,7 +91,7 @@ func run(ctx context.Context, args []string, get func(string) string, out io.Wri
 	}
 	transfers := attachments.New(engine, files, logger)
 	gallery := transfers.Album
-	gallery.Max, gallery.Quota, gallery.Origin = cfg.AlbumMax, cfg.AlbumQuota, cfg.PublicURL
+	gallery.Max, gallery.Quota = cfg.AlbumMax, cfg.AlbumQuota
 	job := maintenanceJob{album: gallery.Clean, purge: engine.Purge, registry: engine.FileRegistry(), files: files, logger: logger}
 	if manual {
 		if _, err = job.run(ctx); err != nil {

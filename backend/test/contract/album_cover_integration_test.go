@@ -34,6 +34,14 @@ func TestB8CoverFromPreviewUsesOneReversibleChangeSet(t *testing.T) {
 		return obj(t, s.call(t, s.who, "getDay", s.book+"/2099-01-01", "", 200).body["day"])
 	}
 	wantFields(t, day(), object{"photo_id": id, "version": 1})
+	var compact bool
+	err := s.pool.QueryRow(t.Context(), `SELECT data->'photo'='{"origin":"own","source_name":"阿树"}'::jsonb
+ FROM tp_attachments WHERE book_id=$1 AND entity_key=$2`, s.book, id).Scan(&compact)
+	if err != nil || !compact {
+		t.Fatal("album cover stored extra credit fields")
+	}
+	legacy := s.call(t, s.who, "getAttachment", s.book+"/"+id, "", 200).body
+	wantFields(t, obj(t, legacy["photo"]), object{"origin": "own", "source_name": "阿树", "author": "阿树", "source_url": nil, "license": nil})
 	group := s.book + "/" + cover.header.Get("X-Change-Set")
 	diff := s.call(t, peer, "getChangeSet", group, "", 200).body
 	wantFields(t, diff, object{"op_count": 2})
@@ -43,7 +51,23 @@ func TestB8CoverFromPreviewUsesOneReversibleChangeSet(t *testing.T) {
 	}
 	s.call(t, s.who, "deleteAlbumPhoto", path, "", 200, "If-Match", `"2"`)
 	s.call(t, s.who, "getAttachment", s.book+"/"+id, "", 200)
+	// A selected derivative can be published independently. The original
+	// and its private identifiers must never follow the cover into a share.
+	public := anonymousShare(t, s.site)
+	token := newShareToken(t, saveShare(t, s.site, s.who, s.book, 0, openShare))
+	view, raw := public.read(t, token, "", 200)
+	photo := obj(t, rowsOf(t, view, "days", 5)[0]["photo"])
+	wantFields(t, photo, object{"source_name": "阿树", "author": "阿树", "license": nil, "source_url": nil, "origin": "own"})
+	if bytes.Contains(raw, []byte(b8ID(path))) || bytes.Contains(raw, []byte("/album/")) || bytes.Contains(raw, []byte("_source_only")) {
+		t.Fatal("album metadata in derivative projection")
+	}
+	_, jpeg := public.read(t, token, id, 200)
+	if bytes.Contains(jpeg, []byte("Exif")) || bytes.Equal(jpeg, b4CameraJPEG(t)) {
+		t.Fatal("public cover retained original")
+	}
+	public.read(t, token, b8ID(path), 404)
 	s.call(t, peer, "revertChangeSet", group, "", 200)
+	public.read(t, token, id, 404)
 	wantFields(t, day(), object{"photo_id": nil})
 	s.call(t, s.who, "getAttachment", s.book+"/"+id, "", 404)
 	wantFields(t, s.call(t, s.who, "getAlbumPhoto", path, "", 200).body, object{"state": "deleted"})

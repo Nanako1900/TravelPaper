@@ -9,7 +9,7 @@ import (
 )
 
 func project(v *changes.View, r core.Record) core.Data {
-	d := r.Public()
+	d := projectCredit(r).Public()
 	base := "/api/v1/books/" + v.BookID + "/attachments/" + r.ID
 	d["urls"] = core.Data{"content": base + "/content", "thumb": base + "/thumb"}
 	return d
@@ -45,7 +45,7 @@ func Read(v *changes.View, id string) (core.Record, error) {
 	default:
 		return core.Record{}, missing()
 	}
-	return r, nil
+	return projectCredit(r), nil
 }
 
 // Inbox returns this account's most recent uploads first.
