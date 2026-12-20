@@ -104,3 +104,69 @@ func TestHeldPeriodCannotBreakNewLegOrDeleteLegAtOldPosition(t *testing.T) {
 		}
 	}
 }
+
+func TestHeldInsertionRechecksLegEndpointsEvenWhenSortKeysCollide(t *testing.T) {
+	for _, displaced := range []bool{false, true} {
+		t.Run(map[bool]string{false: "different gap with same key", true: "same gap with different key"}[displaced], func(t *testing.T) {
+			f := fixture()
+			legs.Register(f.Engine)
+			// This insertion sequence gives the old gap and the new gap
+			// before D the same key after moving B, C, A behind E.
+			c := at(t, f, first, "09:00")
+			b := at(t, f, first, "08:00")
+			d := at(t, f, first, "10:00")
+			a := at(t, f, first, "07:00")
+			e := at(t, f, first, "11:00")
+			route, err := f.Engine.Execute(t.Context(), f.Request(), changes.Command{Name: "upsertLeg", Input: core.Data{
+				"date": first, "from_item_id": b, "to_item_id": c, "mode": "walk",
+			}})
+			if err != nil || route.Status != 201 {
+				t.Fatal("create B to C", err)
+			}
+			key := core.Key{Kind: "leg", ID: idOf(route)}
+			add := createInput(core.Data{"time": core.Data{"kind": "exact", "start": "08:30"}})
+			add.NewItemID = core.NewID()
+			held, err := f.Engine.Execute(t.Context(), orderRequest(f, true), add)
+			if err != nil || held.Status != 202 || len(f.Image.Groups[held.GroupID].Pending) != 2 {
+				t.Fatal("expected a pending leg deletion and insertion", err)
+			}
+			edit := func(id, start string) {
+				t.Helper()
+				run(t, f, command("patchItem", id, 1, core.Data{"time": core.Data{"start": start}}))
+			}
+			if displaced {
+				edit(d, "06:00")
+				edit(e, "07:00")
+			} else {
+				edit(b, "12:00")
+				edit(c, "13:00")
+			}
+			edit(a, "14:00")
+			day := reorder(orderItems(f, a, b, c, d, e))
+			day.Input["legs"] = []core.Data{{"leg_id": key.ID, "version": 1}}
+			run(t, f, day)
+			expectOrder(t, f, first, d, e, b, c, a)
+			if f.Image.Records[key].DeletedAt != nil {
+				t.Fatal("reordering should retain B to C")
+			}
+			confirmed := run(t, f, changes.Command{Name: "confirmChangeSet", Target: held.GroupID})
+			out := core.Object(confirmed.Body)
+			if displaced {
+				if out["skipped"] != nil || f.Image.Records[key].DeletedAt == nil {
+					t.Fatal("same B to C gap rejected after sort keys changed")
+				}
+				expectOrder(t, f, first, d, e, b, add.NewItemID, c, a)
+				revert(t, f, held.GroupID, "reverted", "reverted")
+			} else {
+				skipped, ok := out["skipped"].([]core.Data)
+				if !ok || out["status"] != "discarded" || len(skipped) != 2 || skipped[0]["reason"] != "changed_since" || skipped[1]["reason"] != "changed_since" || f.Image.Records[key].Version != 1 {
+					t.Fatal("unrelated B to C route was not protected when the gap key was reused")
+				}
+			}
+			expectOrder(t, f, first, d, e, b, c, a)
+			if f.Image.Records[key].DeletedAt != nil {
+				t.Fatal("B to C route missing")
+			}
+		})
+	}
+}

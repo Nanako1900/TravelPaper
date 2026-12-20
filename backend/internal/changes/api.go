@@ -101,7 +101,7 @@ type Engine struct {
 	commands     map[string]binding
 	projections  map[string]Projection
 	guards       map[string]Guard
-	itemPosition func(*View, core.Record) string
+	itemPosition func(*View, core.Record, []core.Record) string
 	links        []link
 	settled      func(*View) (bool, error)
 }
@@ -135,8 +135,9 @@ func (e *Engine) Guard(kind string, fn Guard) {
 }
 
 // PositionNewItem supplies the initial sort key when approving a creation
-// against the live timeline. An empty gap cannot be filled without edits.
-func (e *Engine) PositionNewItem(fn func(*View, core.Record) string) {
+// against the live timeline and any leg deletions in the same command.
+// An empty result skips the command, including those deletions.
+func (e *Engine) PositionNewItem(fn func(*View, core.Record, []core.Record) string) {
 	if fn == nil || e.itemPosition != nil {
 		panic("invalid item position registration")
 	}

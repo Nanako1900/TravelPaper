@@ -90,7 +90,7 @@ func decide(ed *Editor, c Command) (Result, error) {
 				}
 			}
 			if !blocked[key] {
-				applied, err := ed.applyProposed(op, check)
+				applied, err := ed.applyProposed(op, check, nil)
 				if err != nil {
 					return Result{}, err
 				}
@@ -158,19 +158,13 @@ func (ed *Editor) applyLinkedCommand(ops []state.Operation, blocked map[core.Key
 	view.image = &image
 	trial.View, trial.group, trial.delta = &view, &group, &delta
 	var order orderReplay
-	removedLeg := false
+	var removedLegs []core.Record
 	for i, op := range ops {
-		if applied, err := trial.applyProposed(op, order.view(&trial, ops, i, nil, blocked)); err != nil || !applied {
+		if applied, err := trial.applyProposed(op, order.view(&trial, ops, i, nil, blocked), removedLegs); err != nil || !applied {
 			return false, err
 		}
-		// A different insertion gap can make the proposed route deletion
-		// unnecessary. Reject the linked edits together in that case.
 		if op.After.Kind == "leg" && op.Action == "delete" {
-			removedLeg = true
-		}
-		if removedLeg && op.After.Kind == "item" && op.Before == nil &&
-			image.Records[op.After.Key].Data.String("sort") != op.After.Data.String("sort") {
-			return false, nil
+			removedLegs = append(removedLegs, op.After)
 		}
 	}
 	if err := trial.refreshLinks(); err != nil {
@@ -184,7 +178,7 @@ func (ed *Editor) applyLinkedCommand(ops []state.Operation, blocked map[core.Key
 
 // Pending snapshots describe intended content. No proposed timestamps,
 // actors or version numbers become authoritative at confirmation time.
-func (ed *Editor) applyProposed(op state.Operation, check *View) (bool, error) {
+func (ed *Editor) applyProposed(op state.Operation, check *View, removedLegs []core.Record) (bool, error) {
 	if op.Day != "" && !maps.Equal(op.DayVersions, ed.dayVersions(ed.image, op.Day)) {
 		return false, nil
 	}
@@ -224,9 +218,13 @@ func (ed *Editor) applyProposed(op state.Operation, check *View) (bool, error) {
 		if next.Kind == "item" && !fromSnapshot && original == nil && ed.engine.itemPosition != nil {
 			// Separate held calls may have planned the same gap. Only a
 			// fresh creation should be placed again. The ordinary guard
-			// still rejects any newly displaced leg or exhausted gap.
+			// still rejects any newly displaced leg.
+			key := ed.engine.itemPosition(ed.View, next, removedLegs)
+			if key == "" {
+				return false, nil
+			}
 			next.Data = maps.Clone(next.Data)
-			next.Data["sort"] = ed.engine.itemPosition(ed.View, next)
+			next.Data["sort"] = key
 		}
 	} else {
 		if !exists || op.Before.Key != current.Key || op.Before.Version != current.Version || !ed.visible(current) || (current.DeletedAt != nil) != (op.Before.DeletedAt != nil) {

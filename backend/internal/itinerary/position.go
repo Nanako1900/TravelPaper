@@ -91,6 +91,28 @@ func position(ed *changes.Editor, next *core.Record, after string) error {
 	return clearDisplaced(ed, *next)
 }
 
+// A peer can reorder a day while an insertion waits for approval. Sort
+// keys can change or be reused. Only delete a previously checked leg if
+// its endpoints still bracket the new item, including the two open ends.
+func approvedPosition(v *changes.View, next core.Record, removed []core.Record) string {
+	date := next.Data.String("date")
+	rows := schedule.Items(v, date)
+	at := insertionIndex(rows, next, "")
+	var from, to string
+	if at > 0 {
+		from = rows[at-1].ID
+	}
+	if at < len(rows) {
+		to = rows[at].ID
+	}
+	for _, leg := range removed {
+		if leg.Data.String("date") != date || leg.Data.String("from_item_id") != from || leg.Data.String("to_item_id") != to {
+			return ""
+		}
+	}
+	return gap(rows, at)
+}
+
 func insertionIndex(others []core.Record, next core.Record, after string) int {
 	if next.Version != 0 {
 		if after == "" {
