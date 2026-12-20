@@ -1,7 +1,7 @@
 openapi: '3.1.2'
 info:
   title: TravelPaper
-  version: '0.6.0'
+  version: '0.8.0'
   contact: {url: 'https://github.com/Nanako1900/TravelPaper'}
   license: {name: All rights reserved, url: 'https://github.com/Nanako1900/TravelPaper/blob/main/README.md'}
   description: |-
@@ -983,6 +983,35 @@ paths:
         '429': {$ref: '#/components/responses/RateLimited'}
         '500': {$ref: '#/components/responses/Internal'}
 
+  '/api/v1/books/{book_id}/completeness':
+    parameters: [$ref: '#/components/parameters/BookID']
+    get:
+      tags: [行程]
+      operationId: getCompleteness
+      summary: 逐日检查已生效的行程
+      description: |-
+        与 MCP check_book 共用同一份只读结果。按当地日期升序，包含空白日。只列缺项代码和相关标识，不改数据。
+        可用 date 单查一天。日期在书外返回 404。待确认的内容、回收站、私人文件和手记都不参与检查。
+      security: [Session: [], Bearer: []]
+      parameters:
+        - name: date
+          in: query
+          description: 只看指定的当地日期。省略时检查整本书。
+          schema: {$ref: '#/components/schemas/DateString'}
+      responses:
+        '200':
+          description: '查询成功。'
+          headers: {X-Request-ID: {$ref: '#/components/headers/RequestID'}}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/BookCompleteness'}
+              examples: {default: {$ref: '#/components/examples/GetCompleteness200'}}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '500': {$ref: '#/components/responses/Internal'}
+
   '/api/v1/books/{book_id}/days':
     parameters: [$ref: '#/components/parameters/BookID']
     get:
@@ -1073,7 +1102,10 @@ paths:
       tags: [行程]
       operationId: createItem
       summary: 添加日程项
-      description: '新建时按起始时刻插入当天序列，无精确时刻的放在末尾。时间线最终由服务端 sort 决定。 每天至多 300 条，超过返回 422 day_item_limit。需要预订时同组创建待订项。插入、移动或删除造成不再相邻的路段同组移入回收站。 时刻相同时按加入顺序排在已有同刻项之后。'
+      description: |-
+        新建时按 ItemTime 的起始时刻或时段参考时间插入，同刻插在最后一个同刻项之后。未知时段排在有参考时间的项之后，完全无时间的排在最后。
+        已有项的相对顺序保留，读取始终按 sort。只有主动移动或显式调用 MCP reorder_day 才调整既有顺序。
+        每天至多 300 条，超过返回 422 day_item_limit。需要预订时同组创建待订项。插入、移动或删除造成不再相邻的路段同组移入回收站。
       security: [{Session: [], Csrf: []}, Bearer: []]
       parameters:
         - {$ref: '#/components/parameters/CsrfForSession'}
@@ -4626,6 +4658,62 @@ components:
         member_id: {$ref: '#/components/schemas/Id', readOnly: true}
 
     # 日期、日程项、路段与预订
+    BookCompleteness:
+      type: object
+      additionalProperties: false
+      required: [days]
+      properties:
+        days:
+          type: array
+          minItems: 1
+          maxItems: 366
+          items:
+            type: object
+            additionalProperties: false
+            required: [date, issues]
+            properties:
+              date: {$ref: '#/components/schemas/DateString'}
+              issues:
+                type: array
+                description: 空数组表示当天没有发现以下缺项。移动或补写后可再次检查。
+                items: {$ref: '#/components/schemas/CompletenessIssue'}
+    CompletenessIssue:
+      oneOf:
+        - type: object
+          additionalProperties: false
+          required: [code]
+          description: 当天缺城市、缺标题、没有日程项或没有当天配图。配图按实际挂载判断，自动选中的也算。
+          properties:
+            code: {type: string, enum: [missing_day_city, missing_day_title, empty_day, missing_day_photo]}
+        - type: object
+          additionalProperties: false
+          required: [code, item_id]
+          description: |-
+            无时间、无地点或地址为空、highlight 为 true 却没有配图，或有预订需求却没有关联中的预订。
+            需求取显式标记 needs_booking 为 true 或 transport.booking_rule 有值。显式改为 false 可清除标记。
+            日程响应中的 needs_booking 仍反映当前关联。原来只记录关联的旧数据不推断已经解除的预订意图。
+          properties:
+            code: {type: string, enum: [missing_time, missing_address, missing_item_photo, missing_booking]}
+            item_id: {$ref: '#/components/schemas/Id'}
+        - type: object
+          additionalProperties: false
+          required: [code, from_item_id, to_item_id]
+          description: 按当前顺序缺少的相邻路段。有当晚住处时也查首尾，null 代表住处，跳过住处到自身。
+          properties:
+            code: {type: string, const: missing_leg}
+            from_item_id: {anyOf: [$ref: '#/components/schemas/Id', type: 'null']}
+            to_item_id: {anyOf: [$ref: '#/components/schemas/Id', type: 'null']}
+          anyOf:
+            - properties: {from_item_id: {$ref: '#/components/schemas/Id'}}
+            - properties: {to_item_id: {$ref: '#/components/schemas/Id'}}
+        - type: object
+          additionalProperties: false
+          required: [code, previous_item_id, item_id]
+          description: item_id 比排在它前面、参考时间最晚的 previous_item_id 更早。同刻、未知时段和无时间项不报冲突。
+          properties:
+            code: {type: string, const: time_order_conflict}
+            previous_item_id: {$ref: '#/components/schemas/Id'}
+            item_id: {$ref: '#/components/schemas/Id'}
     Day:
       type: object
       required: [date, version, updated_by_member_id, city, title, photo_id, stay_item_id, drift]
@@ -4683,6 +4771,11 @@ components:
           readOnly: true
       description: '返回当天全部内容。items 已按 sort 排好，legs 按行进顺序排列。'
     ItemTime:
+      description: |-
+        exact 和 range 用当地 start。period 的 label 去首尾空白后按下表初排，英文忽略大小写。
+        凌晨 / pre-dawn 03:00，清晨 / dawn 06:00，早上 / early 08:00，上午 / morning 09:00，
+        中午 / noon 12:00，下午 / afternoon 15:00，傍晚 / dusk 18:00，晚上 / evening 20:00，深夜 / night 23:00。
+        自定义时段排在以上及所有精确时刻之后，none 最后。参考时间仅用于插入、显式重排和顺序检查，不写回 start，不用于计算衔接。
       oneOf:
         - type: object
           required: [kind, start]
@@ -8098,6 +8191,16 @@ components:
     AcceptInvite200Claimed: {value: {book_id: '0195f000-0000-7000-8000-000000000001', member_id: '0195f000-0000-7000-8000-000000000103'}}
     AcceptInvite200AlreadyJoined: {value: {book_id: '0195f000-0000-7000-8000-000000000001', member_id: '0195f000-0000-7000-8000-000000000101'}}
     AcceptInvite201: {value: {book_id: '0195f000-0000-7000-8000-000000000001', member_id: '0195f000-0000-7000-8000-000000000104'}}
+    GetCompleteness200:
+      value:
+        days:
+          - {date: '2026-12-01', issues: []}
+          - date: '2026-12-02'
+            issues:
+              - {code: missing_day_photo}
+              - {code: missing_address, item_id: '019b0000-0000-7000-8000-000000000001'}
+              - {code: missing_leg, from_item_id: null, to_item_id: '019b0000-0000-7000-8000-000000000001'}
+              - {code: time_order_conflict, previous_item_id: '019b0000-0000-7000-8000-000000000001', item_id: '019b0000-0000-7000-8000-000000000002'}
     ListDays200:
       value:
         items:

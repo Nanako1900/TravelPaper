@@ -45,6 +45,15 @@ func document(v *changes.View, old, input core.Data) (core.Data, error) {
 		}
 	}
 	d := fields.Merge(old, input)
+	// Public needs_booking follows the live link. Keep an explicit request
+	// for the planner even if that booking is later deleted or reassigned.
+	if need, supplied := input["needs_booking"].(bool); supplied {
+		if need {
+			d["_booking_requested"] = true
+		} else {
+			delete(d, "_booking_requested")
+		}
+	}
 	delete(d, "needs_booking")
 	if change := core.Object(input["time"]); change != nil {
 		switchTimeKind(core.Object(old["time"]), change, core.Object(d["time"]))

@@ -81,7 +81,11 @@ func create(ed *changes.Editor, c changes.Command) (changes.Result, error) {
 	if err != nil {
 		return changes.Result{}, err
 	}
-	next := core.Record{Key: core.Key{Kind: "item", ID: core.NewID()}, BookID: ed.BookID, Data: data}
+	id := c.NewItemID
+	if id == "" {
+		id = core.NewID()
+	}
+	next := core.Record{Key: core.Key{Kind: "item", ID: id}, BookID: ed.BookID, Data: data}
 	if err = checkPhotos(ed.View, next.ID, data); err != nil {
 		return changes.Result{}, err
 	}

@@ -46,6 +46,12 @@ func replayDocument(v *changes.View, current *core.Record, next core.Record) err
 		delete(d, "_restored_from") // Guard receives a detached record.
 	}
 	keys := append(slices.Clone(properties), "date", "sort")
+	if requested, ok := d["_booking_requested"]; ok {
+		if requested != true {
+			return &core.Error{Code: core.Forbidden}
+		}
+		keys = append(keys, "_booking_requested")
+	}
 	if len(d) != len(keys) || !fields.Only(d, keys...) {
 		return &core.Error{Code: core.Forbidden}
 	}

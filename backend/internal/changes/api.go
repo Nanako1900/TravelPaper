@@ -15,6 +15,9 @@ type Command struct {
 	Target  string    `json:"target"`
 	Version *int64    `json:"version"`
 	Input   core.Data `json:"input"`
+	// NewItemID is reserved by the batch adapter so later operations can
+	// address a new item. Never accept a client-selected ID on creation.
+	NewItemID string `json:"-"`
 	// ObjectKey identifies a one-use upload. Only the stable content
 	// digest in Input participates in idempotency, never the random key.
 	ObjectKey string `json:"-"`
