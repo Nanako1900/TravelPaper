@@ -37,6 +37,21 @@ export const ui = {
   emptyDefault: '这里还空着。',
   /** Pull down at the top of a page (home-screen app only). */
   pull: { pull: '下拉刷新', release: '松开刷新', refreshing: '正在刷新…' },
+  /**
+   * Shown while answers kept on this device from last time are on screen
+   * (README "Local cache"): being fetched again, or the fetch did not get through.
+   */
+  freshness: {
+    refreshing: (age: string) => `正在更新 · 先显示${age}的内容`,
+    offline: (age: string) => `没连上网络 · 显示的是${age}的内容`,
+    retry: '重试',
+    justNow: '刚才',
+    minutes: (n: number) => ` ${n} 分钟前`,
+    hours: (n: number) => ` ${n} 小时前`,
+    days: (n: number) => ` ${n} 天前`,
+  },
+  /** The line at the top while the next page's code is on the way. */
+  navigating: '正在打开…',
   /** A link someone else should get: the system share sheet where there is one, and copy. */
   shareLink: {
     share: '分享…',

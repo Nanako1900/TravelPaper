@@ -27,6 +27,8 @@ interface BookingListRowProps {
   onClaim: () => void
   onMarkBooked: () => void
   onEdit: () => void
+  /** 传凭证 / 凭证 · N: the booking's files. */
+  onVoucher: () => void
   onUseTheirs: () => void
   onUseMine: () => void
 }
@@ -45,11 +47,13 @@ export function BookingListRow({
   onClaim,
   onMarkBooked,
   onEdit,
+  onVoucher,
   onUseTheirs,
   onUseMine,
 }: BookingListRowProps) {
   const paid = paidLine(b, book)
   const theirs = conflict?.theirs
+  const vouchers = b.attachment_ids?.length ?? 0
   return (
     <li className="flex flex-col gap-2.5 border-b border-divider px-4 py-3.5 last:border-b-0">
       <div className="flex items-start gap-3">
@@ -81,7 +85,10 @@ export function BookingListRow({
               {t.actions.markBooked}
             </Button>
           )}
-          <Button variant="link" className="ml-auto px-2" aria-label={t.actions.more(b.title)} onClick={onEdit}>
+          <Button variant="link" className="ml-auto px-2" aria-label={t.voucher.label(b.title)} onClick={onVoucher}>
+            {vouchers > 0 ? t.voucher.count(vouchers) : t.voucher.add}
+          </Button>
+          <Button variant="link" className="px-2" aria-label={t.actions.more(b.title)} onClick={onEdit}>
             {t.actions.moreShort}
           </Button>
         </div>

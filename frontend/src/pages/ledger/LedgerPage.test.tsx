@@ -74,7 +74,8 @@ describe('账本 at a glance', () => {
   it('shows a skeleton while loading', async () => {
     setScenario('slow')
     renderApp(path)
-    expect(await screen.findByText('正在加载')).toBeInTheDocument()
+    // The router's first-load placeholder is replaced by the page's own skeleton: look again each time.
+    await waitFor(() => expect(screen.getByText('正在加载')).toBeInTheDocument())
     expect(await screen.findByText('你还欠大家 CN¥1,142.02', {}, { timeout: 4000 })).toBeInTheDocument()
   })
 

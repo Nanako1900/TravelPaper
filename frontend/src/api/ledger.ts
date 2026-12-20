@@ -1,4 +1,4 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { queryOptions, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { getJson, request } from './client'
 import { keys } from './keys'
 import type { BalanceSummary, Budget, Money, Rate, RateTable, Settlement, TaxRefundOverview, Transfer } from './types'
@@ -7,43 +7,58 @@ const enc = encodeURIComponent
 const book = (bookId: string) => `/books/${enc(bookId)}`
 
 /** GET /books/{id}/balances */
-export function useBalances(bookId: string) {
-  return useQuery({
+export const balancesQuery = (bookId: string) =>
+  queryOptions({
     queryKey: keys.balances(bookId),
     queryFn: ({ signal }) => getJson<BalanceSummary>(`${book(bookId)}/balances`, { signal }),
   })
+
+export function useBalances(bookId: string) {
+  return useQuery(balancesQuery(bookId))
 }
 
 /** GET /books/{id}/settlement */
-export function useSettlement(bookId: string) {
-  return useQuery({
+export const settlementQuery = (bookId: string) =>
+  queryOptions({
     queryKey: keys.settlement(bookId),
     queryFn: ({ signal }) => getJson<Settlement>(`${book(bookId)}/settlement`, { signal }),
   })
+
+export function useSettlement(bookId: string) {
+  return useQuery(settlementQuery(bookId))
 }
 
 /** GET /books/{id}/rates */
-export function useRates(bookId: string) {
-  return useQuery({
+export const ratesQuery = (bookId: string) =>
+  queryOptions({
     queryKey: keys.rates(bookId),
     queryFn: ({ signal }) => getJson<RateTable>(`${book(bookId)}/rates`, { signal }),
   })
+
+export function useRates(bookId: string) {
+  return useQuery(ratesQuery(bookId))
 }
 
 /** GET /books/{id}/budget */
-export function useBudget(bookId: string) {
-  return useQuery({
+export const budgetQuery = (bookId: string) =>
+  queryOptions({
     queryKey: keys.budget(bookId),
     queryFn: ({ signal }) => getJson<Budget>(`${book(bookId)}/budget`, { signal }),
   })
+
+export function useBudget(bookId: string) {
+  return useQuery(budgetQuery(bookId))
 }
 
 /** GET /books/{id}/tax-refunds */
-export function useTaxRefunds(bookId: string) {
-  return useQuery({
+export const taxRefundsQuery = (bookId: string) =>
+  queryOptions({
     queryKey: keys.taxRefunds(bookId),
     queryFn: ({ signal }) => getJson<TaxRefundOverview>(`${book(bookId)}/tax-refunds`, { signal }),
   })
+
+export function useTaxRefunds(bookId: string) {
+  return useQuery(taxRefundsQuery(bookId))
 }
 
 export type TransferWrite =

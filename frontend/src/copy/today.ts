@@ -1,5 +1,6 @@
 export const today = {
-  eyebrow: '旅书',
+  /** Above the book's name: the way back to every book (the app may have opened straight into this one). */
+  allBooks: '我的旅书',
   invite: '邀请',
   inviteSheet: {
     title: '邀请同行人',

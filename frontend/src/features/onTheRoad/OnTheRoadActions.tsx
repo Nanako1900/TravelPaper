@@ -38,7 +38,7 @@ export function OnTheRoadActions({ book, members }: { book: Book; members: Membe
     <>
       <div
         ref={box}
-        className="pointer-events-none fixed inset-x-0 bottom-[calc(76px+env(safe-area-inset-bottom))] z-40 mx-auto flex w-full max-w-content flex-col items-end gap-2 px-page print:hidden"
+        className="pointer-events-none fixed inset-x-0 bottom-[calc(76px+env(safe-area-inset-bottom))] z-40 [view-transition-name:tp-on-the-road] mx-auto flex w-full max-w-content flex-col items-end gap-2 px-page print:hidden"
       >
         {uploads.entries.length > 0 && (
           <div className="pointer-events-auto w-full max-w-[22rem] rounded-card border border-line bg-ground p-2">
