@@ -29,6 +29,10 @@ func (v *View) Changes(cursor string, limit int, status string) (core.Data, erro
 // Change returns a complete group, after per-operation visibility checks.
 func (v *View) Change(id string) (core.Data, error) { j := v.journal(); return j.Detail(id) }
 
+// ComparisonGroup returns the reader's compact attribution for a comparison
+// entry, or nil for a missing or hidden group. Use within ReadSnapshots.
+func (v *View) ComparisonGroup(id string) core.Data { return v.journal().Comparison(id) }
+
 // AmbiguousVersion reports whether a different live entity previously
 // occupied the same natural key with this exact version. History outlives
 // the trash deadline. Used by PUT handlers registered with Policy.History.
