@@ -8,7 +8,7 @@ info:
     B0 实现健康检查和就绪检查。里程碑 1 至 5 的接口均已定义，x-milestone 标明后续里程碑。
 
     网页请求使用会话 cookie。除开发登录外，网页写请求必须带 X-TP-CSRF。Bearer 令牌绑定 AI 连接，不能执行仅限本人的动作。
-    涉及旅书的请求先验证当前同行人和连接范围，再校验关联对象属于同一本书。邀请封面和接受邀请按有效邀请校验。只返回调用者可见的内容。
+    涉及旅书的请求先验证当前同行人和连接范围，再校验关联对象属于同一本书。主动退出后的本人在途转账撤销仅适用下述受限例外。邀请封面和接受邀请按有效邀请校验。只返回调用者可见的内容。
 
     时间按旅书所在地解释，时间戳使用 UTC。字符串长度按 Unicode 码点计，没有值时用 null。只读属性标记 readOnly，写入以请求模型为准。
     开书和无 member_id 加入使用相同的自动命名规则。取去掉两端空白的账号显示名前 20 个码点。与当前同行人或待认领名字重复时，追加从 ·2 起最小的可用数字后缀，必要时缩短前缀以保持 20 个码点以内。账号名不变，重名不会自动认领。
@@ -20,7 +20,7 @@ info:
     所有响应带 X-Request-ID。未知路径返回 404 not_found，消息为 not found。方法不支持时返回 405 method_not_allowed，
     消息为 method not allowed，并带 Allow 头。这两类路由错误的 details 都是空对象。
     公开分享、OAuth 授权和注册按来源 IPv4 或 IPv6 /64 在单进程限流。仅直连地址在 TRUSTED_PROXIES 时，自右向左跳过 X-Forwarded-For 中的可信代理，取首个非代理地址。未配置或无法识别时使用直连地址。
-    OAuth 授权页与同意提交合用每秒补充 1 次、容量 60 的额度。未登录的待续请求另存，每个来源上限 16，全站单进程上限 1024，保留 10 分钟。动态注册每 6 秒补充 1 次、容量 12。无授权码及连接的注册满 4096 时暂停注册，创建满 24 小时后可清理。超限返回 429 temporarily_unavailable。
+    已配置可信代理时，OAuth 授权页与同意提交每来源合用每秒补充 1 次、容量 60 的额度。未登录的待续请求每来源最多 16 个。未配置可信代理时，忽略转发头，授权页与同意提交按直连来源每秒补充 60 次、容量 4096，待续请求不设每来源上限。两种配置下，未登录待续请求和已登录同意页各自每进程最多 1024 个，保留 10 分钟。动态注册每来源每 6 秒补充 1 次、容量 12。无授权码及连接的注册满 4096 时暂停注册，创建满 24 小时后可清理。超限返回 429 temporarily_unavailable。
     同意页不接受只读并允许开书。重复使用已兑换的授权码且绑定校验通过时，返回 invalid_grant 并撤销由该码签发的整组令牌，包括已轮换的令牌。
     请求体默认上限 1 MiB。上传附件与添加配图时，完整请求体上限为 20 MiB + 64 KiB。超过上限返回 413 payload_too_large。就绪检查无法连接数据库时返回 503 unavailable。
 
@@ -1659,7 +1659,7 @@ paths:
       tags: [动态与回收站]
       operationId: revertChangeSet
       summary: 撤回整组或部分操作
-      description: '组没有版本。根据每条操作生效后的版本判断能否撤回。跳过之后被修改的内容，逆操作另开新组，撤回产生的组也可撤回。撤回手动快照或定稿会隐藏该版本，撤回这个隐藏操作后可重新看到它。定稿的撤回与重做都只能本人操作。未确认的转账标记与 DELETE 撤销权限一致，付款人本人或原标记人可在网页撤回，标记时一步确认的例外只允许原标记人撤回。收款已单独确认后，标记操作的版本已变，确认操作本身也不可逆，两者均跳过并返回 skipped 和 changed_since。全部跳过时 change_set 为 null，不返回 X-Change-Set。'
+      description: '组没有版本。根据每条操作生效后的版本判断能否撤回。跳过之后被修改的内容，逆操作另开新组，撤回产生的组也可撤回。撤回手动快照或定稿会隐藏该版本，撤回这个隐藏操作后可重新看到它。定稿的撤回与重做都只能本人操作。未确认的转账标记与 DELETE 撤销权限一致，付款人本人或原标记人可在网页撤回。付款人已退出或被移除时，任一在书同行人都能撤销未确认标记。主动退出的原付款人也可以在网页上撤销本人标记且仍在途的那笔转账，仅限按编号和当前版本删除，或撤回本人只含该标记的组。此例外不能读书、追加改动或操作他人的标记，不适用于已移除、已归档或已删除的情况。标记时一步确认的例外只允许原标记人撤回。收款已单独确认后，标记操作的版本已变，确认操作本身也不可逆，两者均跳过并返回 skipped 和 changed_since。全部跳过时 change_set 为 null，不返回 X-Change-Set。'
       security: [{Session: [], Csrf: []}, Bearer: []]
       parameters: [$ref: '#/components/parameters/CsrfForSession', $ref: '#/components/parameters/IdempotencyKey']
       requestBody:
@@ -2179,7 +2179,7 @@ paths:
       tags: [账本]
       operationId: cancelTransfer
       summary: 在网页上撤销转账标记
-      description: '未确认时付款人本人或原标记人可撤销。标记时一步确认的转账仅原标记人可撤销。撤销要带版本，经改动组。分两步确认的转账不能撤销，纠错另记反向转账。无权者收到 403 forbidden，AI 收到 403 human_only。'
+      description: '未确认时付款人本人或原标记人可撤销。付款人已退出或被移除时，任一在书同行人都能撤销未确认标记。主动退出的原付款人也可以在网页上撤销本人标记且仍在途的那笔转账，仅限按编号和当前版本删除，或撤回本人只含该标记的组。此例外不能读书、追加改动或操作他人的标记，不适用于已移除、已归档或已删除的情况。标记时一步确认的转账仅原标记人可撤销。撤销要带版本，经改动组。分两步确认的转账不能撤销，纠错另记反向转账。无权者收到 403 forbidden，AI 收到 403 human_only。'
       x-milestone: 2
       security: [{Session: [], Csrf: []}]
       parameters:
@@ -4326,9 +4326,9 @@ components:
     Name: {type: string, minLength: 1, maxLength: 20, pattern: '\S'}
     NameInput:
       type: string
-      description: 去除首尾空格后须有 1 至 20 个 Unicode 码点。拒绝换行、制表、控制符、格式符、零宽字符和变体选择符，即使它们位于首尾。
+      description: 去除首尾空格后须有 1 至 20 个 Unicode 码点。拒绝换行、制表、控制字符、零宽空格 U+200B 和双向控制符，即使它们位于首尾。允许表情中的变体选择符和零宽连接符。
       pattern: "^[ \u00A0\u1680\u2000-\u200A\u202F\u205F\u3000]*[^ \u00A0\u1680\u2000-\u200A\u202F\u205F\u3000].{0,19}[ \u00A0\u1680\u2000-\u200A\u202F\u205F\u3000]*$"
-      not: {pattern: "[\\x00-\\x1F\\x7F-\\x9F\u00AD\u034F\u061C\u115F\u1160\u17B4\u17B5\u180B-\u180F\u200B-\u200F\u2028-\u202E\u2060-\u206F\u3164\uFE00-\uFE0F\uFEFF\uFFA0\uFFF0-\uFFFB]|\\p{Cf}|[^\\x00-\U000DFFFF\\p{Co}]"}
+      not: {pattern: "[\\x00-\\x1F\\x7F-\\x9F\u061C\u200B\u200E\u200F\u2028-\u202E\u2066-\u2069]"}
     ConfirmationNo: {type: string, minLength: 1, maxLength: 60, pattern: '\S'}
     Amount:
       type: integer
@@ -4379,7 +4379,7 @@ components:
       required: [id, display_name, avatar_url]
       properties:
         id: {$ref: '#/components/schemas/Id', readOnly: true}
-        display_name: {type: string, minLength: 1, maxLength: 120, pattern: '\S', readOnly: true, description: 'Nanako 未设置 name 或内容为空白时使用「同行人」。'}
+        display_name: {type: string, minLength: 1, maxLength: 120, pattern: '\S', readOnly: true, description: 'Nanako 未设置 name 或内容为空白时沿用已保存的显示名，仅新账号使用「同行人」。'}
         avatar_url: {anyOf: [$ref: '#/components/schemas/HttpUrl', type: 'null'], readOnly: true}
       additionalProperties: false
     CsrfToken:
@@ -5783,7 +5783,7 @@ components:
         my_spent: {$ref: '#/components/schemas/Money', readOnly: true}
         pending_refunds: {$ref: '#/components/schemas/NonNegativeMoney', readOnly: true}
         suggested_payer_member_id: {anyOf: [$ref: '#/components/schemas/Id', type: 'null'], readOnly: true}
-        settled: {type: boolean, readOnly: true, description: '有共同账且每笔 effective 均非 null、所有净额为零、没有在途转账时为 true。个人花费不影响结清。'}
+        settled: {type: boolean, readOnly: true, description: '有共同账且每笔 effective 均非 null、没有到账退税因缺汇率未计入、所有净额为零、没有在途转账时为 true。个人花费不影响结清。'}
       description: '每位同行人各一项。my_spent 包含本人的个人花费。汇总排除他人的个人花费及相关退税。'
       examples:
         - balances:
@@ -5833,7 +5833,7 @@ components:
           minItems: 0
           items: {$ref: '#/components/schemas/Transfer'}
           readOnly: true
-        settled: {type: boolean, readOnly: true, description: '有共同账且每笔 effective 均非 null、所有净额为零、没有在途转账时为 true。个人花费不影响结清。'}
+        settled: {type: boolean, readOnly: true, description: '有共同账且每笔 effective 均非 null、没有到账退税因缺汇率未计入、所有净额为零、没有在途转账时为 true。个人花费不影响结清。'}
       description: '结算货币。建议转账排在前面，已标记的转账排在后面。'
       examples:
         - transfers:
