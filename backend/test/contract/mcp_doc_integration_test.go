@@ -18,6 +18,7 @@ func TestMCPDocumentationMatchesDiscoveryAndBatchExample(t *testing.T) {
 	v.edit(t, id, `{"can_create_books":true}`, 1)
 	md, err := os.ReadFile("../../../docs/contract/mcp-tools.md")
 	testdb.Require(t, err)
+	checkPeriodAliases(t, string(md))
 	var documented []string
 	for line := range strings.SplitSeq(string(md), "\n") {
 		if row, ok := strings.CutPrefix(line, "| \x60"); ok {

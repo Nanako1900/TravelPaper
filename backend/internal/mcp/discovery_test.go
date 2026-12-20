@@ -110,6 +110,7 @@ func checkPlanningHelp(t *testing.T, name string, schema any) {
 			"凌晨 / pre-dawn 03:00", "清晨 / dawn 06:00", "早上 / early 08:00",
 			"上午 / morning 09:00", "中午 / noon 12:00", "下午 / afternoon 15:00",
 			"傍晚 / dusk 18:00", "晚上 / evening 20:00", "深夜 / night 23:00",
+			"早晨/早饭/早餐/breakfast 08:00", "午饭/午餐/lunch 12:00", "下午茶 15:00", "黄昏 18:00", "夜/晚饭/晚餐/dinner 20:00",
 			"New ties follow existing ones", "before none", "preferences in note",
 		} {
 			if !strings.Contains(text, phrase) {

@@ -20,17 +20,17 @@ func Start(item core.Record) string {
 			return "03:00"
 		case "清晨", "dawn":
 			return "06:00"
-		case "早上", "early":
+		case "早上", "early", "早晨", "早饭", "早餐", "breakfast":
 			return "08:00"
 		case "上午", "morning":
 			return "09:00"
-		case "中午", "noon":
+		case "中午", "noon", "午饭", "午餐", "lunch":
 			return "12:00"
-		case "下午", "afternoon":
+		case "下午", "afternoon", "下午茶":
 			return "15:00"
-		case "傍晚", "dusk":
+		case "傍晚", "dusk", "黄昏":
 			return "18:00"
-		case "晚上", "evening":
+		case "晚上", "evening", "夜", "晚饭", "晚餐", "dinner":
 			return "20:00"
 		case "深夜", "night":
 			return "23:00"

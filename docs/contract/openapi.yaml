@@ -4775,6 +4775,7 @@ components:
         exact 和 range 用当地 start。period 的 label 去首尾空白后按下表初排，英文忽略大小写。
         凌晨 / pre-dawn 03:00，清晨 / dawn 06:00，早上 / early 08:00，上午 / morning 09:00，
         中午 / noon 12:00，下午 / afternoon 15:00，傍晚 / dusk 18:00，晚上 / evening 20:00，深夜 / night 23:00。
+        别名也按整段标签匹配。早晨、早饭、早餐、breakfast 按早上 08:00，午饭、午餐、lunch 按中午 12:00，下午茶按下午 15:00，黄昏按傍晚 18:00，夜、晚饭、晚餐、dinner 按晚上 20:00。例如“午饭后”属于自定义时段。
         自定义时段排在以上及所有精确时刻之后，none 最后。参考时间仅用于插入、显式重排和顺序检查，不写回 start，不用于计算衔接。
       oneOf:
         - type: object

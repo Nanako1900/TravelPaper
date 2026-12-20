@@ -53,3 +53,28 @@ func TestTimeOrderDistinguishesUnrecognizedPeriodsFromNoTime(t *testing.T) {
 		}
 	}
 }
+
+func TestPeriodAliasesAreExactAndUseTheSameLocalClock(t *testing.T) {
+	for _, group := range []struct {
+		when   string
+		labels []string
+	}{
+		{"08:00", []string{"早晨", "早饭", "早餐", "breakfast"}},
+		{"12:00", []string{"午饭", "午餐", "lunch"}},
+		{"15:00", []string{"下午茶"}},
+		{"18:00", []string{"黄昏"}},
+		{"20:00", []string{"夜", "晚饭", "晚餐", "dinner"}},
+	} {
+		for _, label := range group.labels {
+			r := timed(core.Data{"kind": "period", "label": " " + label + " "})
+			if got := Start(r); got != group.when {
+				t.Errorf("%q gave %q, want %q", label, got, group.when)
+			}
+		}
+	}
+	for _, label := range []string{"午饭后", "晚餐前", "nightfall"} {
+		if got := Start(timed(core.Data{"kind": "period", "label": label})); got != "" {
+			t.Errorf("%q unexpectedly matched %q", label, got)
+		}
+	}
+}

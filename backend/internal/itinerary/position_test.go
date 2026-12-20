@@ -261,3 +261,22 @@ func TestExhaustedGapRespacesWithoutLosingLegsOrOriginalKeysOnUndo(t *testing.T)
 		}
 	}
 }
+
+func TestMealLabelsSortWithTheirPeriodsWithoutMatchingFreeText(t *testing.T) {
+	f := fixture()
+	none := at(t, f, first, "")
+	custom := period(t, f, "午饭后")
+	dinner := at(t, f, first, "19:00")
+	tea := period(t, f, "下午茶")
+	lunch := period(t, f, "午饭")
+	noon := period(t, f, "noon")
+	breakfast := period(t, f, "BREAKFAST")
+	expectOrder(t, f, first, breakfast, lunch, noon, tea, dinner, custom, none)
+	equalJSON(t, itemRow(f, lunch).Data["time"], core.Data{"kind": "period", "label": "午饭"})
+
+	run(t, f, command("moveItem", dinner, 1, core.Data{"date": first}))
+	reordered := run(t, f, reorder(orderItems(f, dinner, breakfast, lunch, noon, tea, custom, none)))
+	expectOrder(t, f, first, breakfast, lunch, noon, tea, dinner, custom, none)
+	revert(t, f, reordered.GroupID, "reverted")
+	expectOrder(t, f, first, dinner, breakfast, lunch, noon, tea, custom, none)
+}

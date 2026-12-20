@@ -21,7 +21,7 @@ var itemFields = hints{
 	"time.kind":                "Time representation. Include only the fields for the selected kind.",
 	"time.start":               "Local start in 24-hour HH:MM format for exact or range.",
 	"time.end":                 "Local end in 24-hour HH:MM format for range only. It must be later than start on the same day.",
-	"time.label":               "Nonblank period, 1–10 characters. Local order uses 凌晨 / pre-dawn 03:00, 清晨 / dawn 06:00, 早上 / early 08:00, 上午 / morning 09:00, 中午 / noon 12:00, 下午 / afternoon 15:00, 傍晚 / dusk 18:00, 晚上 / evening 20:00, 深夜 / night 23:00. New ties follow existing ones. Custom labels sort after known times and before none.",
+	"time.label":               "Nonblank period, 1–10 characters. Local order uses 凌晨 / pre-dawn 03:00, 清晨 / dawn 06:00, 早上 / early 08:00, 上午 / morning 09:00, 中午 / noon 12:00, 下午 / afternoon 15:00, 傍晚 / dusk 18:00, 晚上 / evening 20:00, 深夜 / night 23:00. Also match whole labels 早晨/早饭/早餐/breakfast 08:00, 午饭/午餐/lunch 12:00, 下午茶 15:00, 黄昏 18:00, 夜/晚饭/晚餐/dinner 20:00. New ties follow existing ones. Custom labels sort after known times and before none.",
 	"participant_ids":          "Up to 12 distinct active member UUIDs. Use [] for everyone, including people who join later.",
 	"participant_ids[]":        "UUIDv7 of a participating member from get_book, including unclaimed names.",
 	"place":                    "Destination with name and any verified address and maps_url. Use null to clear the location.",
