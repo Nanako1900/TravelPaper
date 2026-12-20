@@ -386,3 +386,25 @@
 | `RestoreResult` | `POST /books/{book_id}/compare/restore`、`POST /books/{book_id}/snapshots/{snapshot_id}/restore` 的返回（里程碑 3） | `change_set_id`（恢复产生的改动组，可以用撤回整组撤销；一处都没恢复时为 `null`，也不带 `X-Change-Set` 头）；`restored`（恢复了几处）；`skipped`：每个跳过的 `entity`、`entity_id`、`date`（只有 `day` 有）、`reason`（`settled` 账已结清、`conflict` 之后被改过、`forbidden` 无权改、`referenced` 被别的内容引用着）。整版恢复之前自动存的那一版不在返回里，在快照列表里找最新的 `auto_restore` |
 
 `PublicBook` 永远不带：账目明细、余额、转账、汇率、预订项（负责人、确认号、实付）、附件和它们的标识、待整理、改动组、快照、版本号、谁改的、头像和账号、邀请和只读链接的 token、贴进来的原文页、手记。新加的字段默认不出去，要出去必须加进上面的白名单。
+
+### 共享图册（里程碑 8）
+
+| 结构 | 用途 | 字段与约束 |
+|---|---|---|
+| `AlbumPhoto` | 同行人上传的原件 | 公共版本字段加 `uploaded_by_member_id`、原文件名 `filename`、按内容识别的 `mime`、原件字节数 `size`、小写十六进制 `sha256`、可空的像素尺寸 `width`、`height`、拍摄时间与来源、归属、预览和生命周期状态。上传人退出后保留原成员编号 |
+| `AlbumRegister` | 登记原件 | 必填 `filename`、`size`、`sha256`，可选 `taken_at`、`date`、`item_id`。同书同上传账号同摘要唯一 |
+| `AlbumSummary` | 概况 | `total`、`unsorted`、`by_date`、`by_item`、`by_member` 只统计已完成且未删除的照片。分组由对应标识和 `count` 组成。`used_bytes` 含未完成登记和可恢复的原件，另有 `quota_bytes` 和 `max_file_bytes`，按十进制 GB、MB 换算 |
+| `AlbumPhotoList` | 照片分页 | `items` 为照片数组，`next_cursor` 为空时结束 |
+| `AlbumDestination` | 单张或批量归属 | 至少给 `date`、`item_id` 之一。指定景点时取该项当前日期。只给日期会清空景点，只清空景点保留日期。日期置空且无景点表示未归类 |
+| `AlbumMove` | 批量整理 | `photos` 为不重复的照片编号和版本对，`destination` 为归属 |
+| `AlbumMoved` | 批量结果 | `items` 为按输入顺序返回的照片 |
+| `AlbumSelection` | 勾选下载 | `ids` 为不重复的照片编号 |
+| `AlbumCover` | 设为配图 | `target` 只接受某一天或日程项。以大图预览制作独立配图，`origin` 为 `own`，来源名和作者为上传人，来源网址只填站点首页 |
+| `AlbumActivity` | 上传动态 | `id`、`member_id`、完成时的 `date`、`item_id`、`count`、`last_uploaded_at`，不携带文件内容、地址或摘要 |
+| `AlbumActivityList` | 上传动态分页 | `items` 为上传动态，`next_cursor` 为空时结束 |
+
+`taken_at` 优先采用原件拍摄时间，缺时区按旅书时区解释。其次采用客户端时间，均无则为 `null`。`taken_at_source` 依次为 `embedded`、`client`、`none`。未指定归属时换算为旅书当地日期，超出旅程或无时间为未归类。景点移动不改照片日期，删除景点只清空照片的 `item_id`。
+
+`state` 从 `uploading` 到 `ready`。仅上传账号仍是同行人时能删除或恢复，删除时为 `deleted` 并记录 `deleted_at`，其余状态该字段为空。未完成登记保留 24 小时，删除后保留 30 天。后台清除记录和对象。新认领同名成员的其他账号不继承删除权。
+
+`preview` 为 `pending`、`ready` 或 `none`。长边上限 400 和 2048 的两档 JPEG 不带拍摄信息。位置信息只保留在原件中。未知格式按 `application/octet-stream` 保存。图册不进入只读分享、改动组、回收站、快照、版本对比和恢复。转成的独立配图遵循现有配图规则。

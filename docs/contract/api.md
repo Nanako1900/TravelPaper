@@ -189,3 +189,35 @@ MCP 服务在 `/mcp`，授权相关的端点在 `/oauth` 和 `/.well-known` 下�
 | GET | `/public/books/{token}` | 不用登录，不看 cookie，不要 CSRF。返回 `PublicBook`，由服务端按白名单拼出来。链接关了、换过、过期、从来不存在，一律返回同样的 404。响应禁止索引和缓存 |
 | GET | `/public/books/{token}/photos/{photo_id}` | 只读链接里的配图文件，只对此刻出现在这本 `PublicBook` 里的配图有效，其余 404 |
 | GET | `/books/{book_id}/export` | 文件下载。`format=markdown` 或 `format=archive`（ZIP：`attachments/` 下的文件、`book.json`、`history.json`）。只含本人能看到的内容。`format` 缺失、重复或不对返回 400 |
+
+### 共享图册（里程碑 8）
+
+仅限已认领名字的同行人的网页会话。非同行人统一返回 404，分享链接和 Bearer 无权读取。非 GET 请求仍须带 X-TP-CSRF。只有设为配图使用改动组和可选的 Idempotency-Key。
+
+| 方法 | 路径 | 作用 |
+|---|---|---|
+| GET | `/books/{book_id}/album` | 查看图册概况。按天、景点、上传人统计，返回未归类张数、已用容量和两个上限。 |
+| GET | `/books/{book_id}/album/activity` | 分页查看上传动态。同一上传人同一归属相邻上传间隔不超过十分钟合并，按最后上传时间倒序。前端按时间并入动态，不可撤回。 |
+| GET | `/books/{book_id}/album/photos` | 分页列出照片。默认只列 ready。date、item_id、member_id、unsorted 取交集，deleted=true 只看自己已删除的。按日期、拍摄时间、登记时间、编号升序，空值排最后。 |
+| POST | `/books/{book_id}/album/photos` | 登记原件并预留容量。同书同账号同摘要返回原记录和 200，不覆盖归属或自动恢复。新记录返回 201。未完成登记 24 小时后清理。 |
+| PUT | `/books/{book_id}/album/photos/{id}/content` | 上传原件字节。以 application/octet-stream 传完整原件。核验大小和 SHA-256 后返回 204，重试不会替换已收齐的原件。已知视频拒绝，未知格式保留。 |
+| PUT | `/books/{book_id}/album/photos/{id}/preview` | 可选的客户端预览。完成前可传长边不超过 2048 的 JPEG，最多 8 MiB。服务端重编码，仅在原件无法生成预览时采用。重复传输不覆盖已接收的预览。 |
+| POST | `/books/{book_id}/album/photos/{id}/complete` | 完成上传。校验通过转 ready，预览异步生成。缺少完整原件返回 422。重复完成返回当前记录，不重复记动态。 |
+| GET | `/books/{book_id}/album/photos/{id}` | 读取元数据。上传中和保留期内已删除的记录仅上传者可见。 |
+| GET | `/books/{book_id}/album/photos/{id}/thumb` | 读取长边至多 400 像素的预览。仅 ready 且预览就绪时可取，其他情况返回 404。JPEG 已按方向摆正且不带拍摄信息。 |
+| GET | `/books/{book_id}/album/photos/{id}/preview` | 读取长边至多 2048 像素的预览。仅 ready 且预览就绪时可取，其他情况返回 404。JPEG 已按方向摆正且不带拍摄信息。 |
+| GET | `/books/{book_id}/album/photos/{id}/original` | 下载原件。始终以附件返回原始字节，文件名使用安全的响应头编码。支持单段 Range。 |
+| PATCH | `/books/{book_id}/album/photos/{id}` | 修改归属。所有同行人可改，If-Match 传照片版本。 |
+| POST | `/books/{book_id}/album/photos/move` | 批量修改归属。最多 200 张，逐张提供版本，原子提交，按请求顺序返回。 |
+| DELETE | `/books/{book_id}/album/photos/{id}` | 软删除照片。仅上传者，If-Match 传照片版本。返回删除后的记录，保留 30 天。 |
+| POST | `/books/{book_id}/album/photos/{id}/restore` | 恢复照片。仅上传者，If-Match 传已删除版本。保留期满返回 404。 |
+| POST | `/books/{book_id}/album/photos/{id}/use-as-cover` | 设为某天或日程项主图。传目标的 If-Match，未编辑的日期传 0。需要 ready 大图，未就绪返回 404。由预览生成独立配图并选为主图，同组可撤回。 |
+| GET | `/books/{book_id}/album/download` | 批量下载原件。与列表相同的四种筛选，不分页，省略时下载整本书。每个账号同时只能下载一个 ZIP，重复并发返回 429。 |
+| POST | `/books/{book_id}/album/download` | 下载勾选的原件。提交 1 至 10000 个不同编号，任一不可见返回 404。只读操作，归档后仍可下载。 |
+
+#### 图册错误码补充
+
+- 413 `payload_too_large` 表示登记的单文件超限，409 `album_full` 表示本书容量不足。两者的 `details.used_bytes` 是本书占用，`details.limit_bytes` 是相应上限。
+- 422 `checksum_mismatch` 表示大小或摘要不符。可在同一编号下重传原件并重新完成。
+- 416 无正文，`Content-Range` 给出原件总长度。
+- 409 `version_conflict` 的 `details.current` 在整理和删除时为照片，设为配图时为目标日期或日程项。

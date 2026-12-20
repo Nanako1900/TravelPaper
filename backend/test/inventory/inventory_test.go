@@ -108,7 +108,7 @@ func documentedOperations(t *testing.T) map[string]map[string]string {
 		"/api/v1/healthz": {"get": "0"},
 		"/api/v1/readyz":  {"get": "0"},
 	}
-	milestone := regexp.MustCompile(`里程碑\s*([1-5])\b`)
+	milestone := regexp.MustCompile(`里程碑\s*([1-58])\b`)
 	for _, row := range tableRows(t, "api.md", "接口清单") {
 		match := milestone.FindStringSubmatch(row.heading)
 		if match == nil || row.first == "" {
