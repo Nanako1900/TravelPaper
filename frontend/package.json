@@ -15,7 +15,8 @@
     "lint": "eslint . --max-warnings 0",
     "typecheck": "tsc -b",
     "format": "prettier --write .",
-    "format:check": "prettier --check ."
+    "format:check": "prettier --check .",
+    "gen:api": "openapi-typescript ../docs/contract/openapi.yaml -o src/api/schema.gen.ts"
   },
   "dependencies": {
     "@hookform/resolvers": "^7.0.22",
