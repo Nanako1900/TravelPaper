@@ -23,6 +23,7 @@ func behindProxy(t *testing.T) *flow {
 		t.Fatal(err)
 	}
 	f.server.TrustedProxies = p
+	f.handler = f.server.Handler()
 	return f
 }
 
@@ -96,6 +97,63 @@ func (f *flow) loginRequest(t *testing.T) *http.Request {
 	return httptest.NewRequestWithContext(t.Context(), "GET", "/oauth/authorize?"+f.query.Encode(), nil)
 }
 
+func TestUnconfiguredProxyLoginCapacityAndConsent(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		f := setup()
+		for i := range 1024 {
+			w := f.forwarded(f.loginRequest(t), fmt.Sprintf("198.51.100.%d", i%254+1))
+			if w.Code != 302 {
+				t.Fatalf("login %d returned %d, want 302", i+1, w.Code)
+			}
+		}
+		limited(t, f.forwarded(f.loginRequest(t), "203.0.113.1"), "600")
+		limited(t, f.run(f.loginRequest(t)), "600") // The pool is process-wide.
+
+		// A signed-in visitor using the very same proxy can still complete consent.
+		r := f.loginRequest(t)
+		r.AddCookie(f.cookie)
+		form := formFor(t, f.forwarded(r, "198.51.100.1"))
+		object(t, f.forwarded(f.decision(t, form), "198.51.100.1"), 200)
+
+		time.Sleep(10*time.Minute - time.Millisecond)
+		limited(t, f.forwarded(f.loginRequest(t), "198.51.100.1"), "600")
+		time.Sleep(time.Millisecond)
+		if w := f.forwarded(f.loginRequest(t), "198.51.100.1"); w.Code != 302 {
+			t.Fatalf("login after expiration returned %d, want 302", w.Code)
+		}
+	})
+}
+
+func TestUnconfiguredProxyAuthorizationByDirectPeer(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		f := setup()
+		get := func() *http.Request {
+			return httptest.NewRequestWithContext(t.Context(), "GET", "/oauth/authorize?bad=%zz", nil)
+		}
+		for i := range 4096 {
+			r := get()
+			want := 400
+			if i%2 == 0 {
+				r.Method = "POST"
+				r.Header.Set("Authorization", "Bearer invalid")
+				want = 403
+			}
+			w := f.forwarded(r, fmt.Sprintf("198.51.100.%d", i%254+1))
+			if w.Code != want {
+				t.Fatalf("authorization %d returned %d, want %d", i+1, w.Code, want)
+			}
+		}
+		limited(t, f.forwarded(get(), "203.0.113.1"), "1")
+		limited(t, f.forwarded(f.decision(t, url.Values{}), "203.0.113.2"), "1")
+		expectError(t, f.run(get()), 400, "invalid_request")
+		time.Sleep(time.Second)
+		for range 60 {
+			expectError(t, f.forwarded(get(), "203.0.113.1"), 400, "invalid_request")
+		}
+		limited(t, f.forwarded(get(), "203.0.113.1"), "1")
+	})
+}
+
 func TestLoginCapacityPerForwardedSourceExpiresAndReleasesOnResume(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		f := behindProxy(t)
@@ -155,7 +213,7 @@ func TestFullLoginPoolLeavesAuthenticatedConsentAvailable(t *testing.T) {
 
 func TestConcurrentAnonymousAuthorizationBoundsOneSource(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		f := setup()
+		f := behindProxy(t)
 		out := make(chan int, 72)
 		var group sync.WaitGroup
 		for range cap(out) {
@@ -179,6 +237,26 @@ func TestConcurrentAnonymousAuthorizationBoundsOneSource(t *testing.T) {
 		limited(t, f.authorize(t), "1")
 		time.Sleep(time.Second)
 		formFor(t, f.authorize(t))
+	})
+}
+
+func TestUnconfiguredProxyRegistrationByDirectPeer(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		f := setup()
+		input := stringJSON(t, metadata())
+		request := func() *http.Request {
+			return postRequest(t, "/oauth/register", "application/json", input)
+		}
+		for i := range 12 {
+			object(t, f.forwarded(request(), fmt.Sprintf("198.51.100.%d", i+1)), 201)
+		}
+		limited(t, f.forwarded(request(), "203.0.113.1"), "6")
+		object(t, f.run(request()), 201)
+		time.Sleep(6*time.Second - time.Millisecond)
+		limited(t, f.forwarded(request(), "203.0.113.1"), "6")
+		time.Sleep(time.Millisecond)
+		object(t, f.forwarded(request(), "203.0.113.1"), 201)
+		limited(t, f.forwarded(request(), "203.0.113.1"), "6")
 	})
 }
 

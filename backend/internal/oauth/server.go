@@ -54,10 +54,16 @@ type endpoints struct {
 // Handler constructs one handler shared across all discovery and OAuth routes.
 func (s *Server) Handler() http.Handler {
 	h := &endpoints{
-		Server:         s,
-		logins:         requests{perSource: 16},
-		authorizations: clientip.NewQuota(1, 60),
-		registrations:  clientip.NewQuota(rate.Every(registrationInterval), 12),
+		Server:        s,
+		registrations: clientip.NewQuota(rate.Every(registrationInterval), 12),
+	}
+	if s.TrustedProxies == nil {
+		// All visitors may share one direct peer. Keep the full login pool
+		// available to that peer without trusting any forwarding headers.
+		h.authorizations = clientip.NewQuota(60, 4096)
+	} else {
+		h.authorizations = clientip.NewQuota(1, 60)
+		h.logins.perSource = 16
 	}
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /.well-known/oauth-protected-resource/mcp", h.resource)
