@@ -62,7 +62,7 @@ type Action = 'claim' | 'unclaim' | 'mark-booked'
  * ASSUMPTION: without a paid amount there is nothing to record → 422.
  */
 function recordExpense(book: Book, booking: Booking): Expense | Response {
-  if (!booking.paid || booking.paid.amount <= 0) return apiError('rule_violation', { rule: 'paid_required' })
+  if (!booking.paid || booking.paid.amount <= 0) return apiError('rule_violation', { rule: 'booking_payment_required' })
   const item = db.items.find((i) => i.id === booking.item_id)
   const fields = newExpenseDefaults(book, bookMembers(book.id), booking.paid)
   const now = new Date().toISOString()

@@ -79,6 +79,6 @@ describe('mock ledger API follows the contract', () => {
         ifMatch: 1,
         body: { record_expense: true },
       }),
-    ).rejects.toMatchObject({ code: 'rule_violation', details: { rule: 'paid_required' } })
+    ).rejects.toMatchObject({ code: 'rule_violation', details: { rule: 'booking_payment_required' } })
   })
 })

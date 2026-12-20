@@ -14,7 +14,7 @@ export const errorMessages: Record<ApiErrorCode, string> = {
   needs_second_approval: '这件事需要另一位同行人同意。',
   book_archived: '这本书已归档，只能看，不能改。',
   method_not_allowed: '这个操作现在用不了，刷新页面再试。',
-  rule_violation: '这样改不符合规则，看一下金额和人数。',
+  rule_violation: '这样改不符合规则，刷新看看再试。',
   rate_limited: '操作太快了，等一会儿再试。',
   payload_too_large: '文件太大了，单个不能超过 20 MB。',
   internal: '服务器出了点问题，过一会儿再试。',
