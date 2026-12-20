@@ -11,29 +11,44 @@ import (
 	"strings"
 )
 
-// Config contains only settings consumed by the B0 process. Do not log it.
+// Config contains process settings including credentials. Do not log it.
 type Config struct {
-	Environment   string
-	AuthMode      string
-	SessionSecret string
-	DatabaseURL   string
-	ListenAddr    string
-	StaticDir     string
-	LogLevel      slog.Level
+	Environment        string
+	AuthMode           string
+	PublicURL          string
+	NanakoBaseURL      string
+	NanakoClientID     string
+	NanakoClientSecret string
+	SessionSecret      string
+	DatabaseURL        string
+	ListenAddr         string
+	StaticDir          string
+	Storage            Storage
+	LogLevel           slog.Level
 }
 
 // Load accepts os.Getenv or an isolated test environment.
 func Load(get func(string) string) (Config, error) {
 	c := Config{
-		Environment:   get("ENVIRONMENT"),
-		AuthMode:      get("AUTH_MODE"),
-		SessionSecret: get("SESSION_SECRET"),
-		DatabaseURL:   get("DATABASE_URL"),
-		ListenAddr:    get("LISTEN_ADDR"),
-		StaticDir:     get("STATIC_DIR"),
+		Environment:        get("ENVIRONMENT"),
+		AuthMode:           get("AUTH_MODE"),
+		PublicURL:          get("PUBLIC_URL"),
+		NanakoBaseURL:      get("NANAKO_BASE_URL"),
+		NanakoClientID:     get("NANAKO_CLIENT_ID"),
+		NanakoClientSecret: get("NANAKO_CLIENT_SECRET"),
+		SessionSecret:      get("SESSION_SECRET"),
+		DatabaseURL:        get("DATABASE_URL"),
+		ListenAddr:         get("LISTEN_ADDR"),
+		StaticDir:          get("STATIC_DIR"),
 	}
 	if c.ListenAddr == "" {
 		c.ListenAddr = "127.0.0.1:8080"
+	}
+	if c.NanakoBaseURL == "" {
+		c.NanakoBaseURL = "https://api.nanako.org"
+	}
+	if c.AuthMode == "dev" && c.PublicURL == "" {
+		c.PublicURL = "http://" + c.ListenAddr
 	}
 	switch get("LOG_LEVEL") {
 	case "", "info":
@@ -50,6 +65,9 @@ func Load(get func(string) string) (Config, error) {
 	if err := c.validate(); err != nil {
 		return Config{}, err
 	}
+	if err := c.storage(get); err != nil {
+		return Config{}, err
+	}
 	return c, nil
 }
 
@@ -59,8 +77,8 @@ func (c Config) validate() error {
 	default:
 		return errors.New("ENVIRONMENT must be development, test or production")
 	}
-	if c.AuthMode != "dev" && c.AuthMode != "oidc" {
-		return errors.New("AUTH_MODE must be dev or oidc")
+	if c.AuthMode != "dev" && c.AuthMode != "nanako" {
+		return errors.New("AUTH_MODE must be dev or nanako")
 	}
 	if c.Environment == "production" && c.AuthMode == "dev" {
 		return errors.New("AUTH_MODE=dev is forbidden in production")
@@ -82,7 +100,46 @@ func (c Config) validate() error {
 			return errors.New("AUTH_MODE=dev requires a loopback IP in LISTEN_ADDR")
 		}
 	}
+	if !origin(c.PublicURL, c.Environment == "production", c.AuthMode == "dev") {
+		return errors.New("PUBLIC_URL must be a valid site origin")
+	}
+	if c.AuthMode == "nanako" {
+		if !credential(c.NanakoClientID) {
+			return errors.New("NANAKO_CLIENT_ID is required")
+		}
+		if !credential(c.NanakoClientSecret) {
+			return errors.New("NANAKO_CLIENT_SECRET is required")
+		}
+		if !origin(c.NanakoBaseURL, c.Environment == "production", false) {
+			return errors.New("NANAKO_BASE_URL must be a valid provider origin")
+		}
+	}
 	return nil
+}
+
+func credential(s string) bool {
+	return s != "" && len(s) <= 2048 && strings.TrimSpace(s) == s && !strings.ContainsAny(s, "\r\n\x00")
+}
+
+// Origins have no trailing slash. Appending /auth/callback must produce
+// the exact URI registered by the operator, independent of the Host header.
+func origin(raw string, production, local bool) bool {
+	u, err := url.Parse(raw)
+	if err != nil || len(raw) > 512 || u.Hostname() == "" || u.User != nil || raw != u.Scheme+"://"+u.Host || strings.HasSuffix(u.Host, ":") {
+		return false
+	}
+	if u.Port() != "" {
+		n, parseErr := strconv.ParseUint(u.Port(), 10, 16)
+		if parseErr != nil || n == 0 {
+			return false
+		}
+	}
+	ip, err := netip.ParseAddr(u.Hostname())
+	loopback := u.Hostname() == "localhost" || err == nil && ip.IsLoopback()
+	if local && !loopback {
+		return false
+	}
+	return u.Scheme == "https" || u.Scheme == "http" && loopback && !production
 }
 
 // ValidateDatabaseURL is shared with the migration command, which does not

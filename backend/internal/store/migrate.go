@@ -32,32 +32,39 @@ type migration struct {
 // Migrate applies all pending versions ("up") or rolls back the latest ("down").
 // The entire invocation, including schema history, is a single transaction.
 func Migrate(ctx context.Context, pool *pgxpool.Pool, direction string) error {
+	_, err := MigrateVersions(ctx, pool, direction)
+	return err
+}
+
+// MigrateVersions returns the versions committed by this invocation, in
+// execution order. An empty slice means no work. Errors return no versions.
+func MigrateVersions(ctx context.Context, pool *pgxpool.Pool, direction string) ([]int64, error) {
 	return runMigrations(ctx, pool, direction, migrations.Files)
 }
 
-func runMigrations(ctx context.Context, pool *pgxpool.Pool, direction string, files fs.FS) error {
+func runMigrations(ctx context.Context, pool *pgxpool.Pool, direction string, files fs.FS) ([]int64, error) {
 	if direction != "up" && direction != "down" {
-		return &diagnostic.StepError{Step: "invalid migration direction", Err: fs.ErrInvalid}
+		return nil, &diagnostic.StepError{Step: "invalid migration direction", Err: fs.ErrInvalid}
 	}
 	chain, err := migrationChain(files)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	// A waiter must see the preceding transaction's commit after taking the lock.
 	tx, err := pool.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.ReadCommitted})
 	if err != nil {
-		return &diagnostic.StepError{Step: "begin migration transaction", Err: err}
+		return nil, &diagnostic.StepError{Step: "begin migration transaction", Err: err}
 	}
 	defer func() { _ = tx.Rollback(ctx) }() // pgx releases the connection on commit or rollback.
 	if _, err = tx.Exec(ctx, "SELECT pg_advisory_xact_lock($1)", migrationLock); err != nil {
-		return &diagnostic.StepError{Step: "lock migrations", Err: err}
+		return nil, &diagnostic.StepError{Step: "lock migrations", Err: err}
 	}
 	if _, err = tx.Exec(ctx, createHistory); err != nil {
-		return &diagnostic.StepError{Step: "create migration history", Err: err}
+		return nil, &diagnostic.StepError{Step: "create migration history", Err: err}
 	}
 	count, err := appliedCount(ctx, tx, chain)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	pending := chain[count:]
 	if direction == "down" {
@@ -65,13 +72,17 @@ func runMigrations(ctx context.Context, pool *pgxpool.Pool, direction string, fi
 	}
 	for _, m := range pending {
 		if err := m.apply(ctx, tx, direction, files); err != nil {
-			return err
+			return nil, err
 		}
 	}
 	if err := tx.Commit(ctx); err != nil {
-		return &diagnostic.StepError{Step: "commit migrations", Err: err}
+		return nil, &diagnostic.StepError{Step: "commit migrations", Err: err}
 	}
-	return nil
+	versions := make([]int64, len(pending))
+	for i, m := range pending {
+		versions[i] = m.version
+	}
+	return versions, nil
 }
 
 func migrationChain(files fs.FS) ([]migration, error) {

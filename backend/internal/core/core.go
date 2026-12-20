@@ -2,6 +2,11 @@
 // It deliberately has no dependency on HTTP or a database driver.
 package core
 
+import "errors"
+
+// ErrTooLarge applies to a whole request or an individual uploaded file.
+var ErrTooLarge = errors.New("request body too large")
+
 // Via identifies how an actor reached the core.
 type Via string
 
@@ -15,10 +20,14 @@ const (
 // Actor is resolved by the entry point, never decoded from a request body.
 // MemberID is book-specific. AIConnectionID only applies to MCP.
 type Actor struct {
-	UserID         string
+	UserID string
+	// Account supplies the verified profile for creating and joining books.
+	// It never grants access. The gate uses UserID and stored bindings.
+	Account        *User
 	MemberID       string
 	Via            Via
 	AIConnectionID string
+	Connection     *Connection
 }
 
 // Code identifies a domain error independently of transport status codes.

@@ -18,12 +18,12 @@ func checkIndex(root string) error {
 	}
 	f, err := os.OpenInRoot(root, "index.html")
 	if err != nil {
-		return &diagnostic.StepError{Step: "open STATIC_DIR/index.html", Err: err}
+		return diagnostic.At("server", "open STATIC_DIR/index.html", err)
 	}
 	info, err := f.Stat()
 	closeErr := f.Close()
 	if err != nil || closeErr != nil || !info.Mode().IsRegular() {
-		return &diagnostic.StepError{Step: "invalid STATIC_DIR/index.html", Err: fs.ErrInvalid}
+		return diagnostic.At("server", "invalid STATIC_DIR/index.html", fs.ErrInvalid)
 	}
 	return nil
 }
@@ -32,7 +32,7 @@ func staticFiles(root string) http.HandlerFunc {
 	return func(w http.ResponseWriter, req *http.Request) {
 		name := strings.TrimPrefix(req.URL.Path, "/")
 		if root == "" || reserved(name) || (req.Method != http.MethodGet && req.Method != http.MethodHead) {
-			writeError(w, req, &core.Error{Code: core.NotFound})
+			WriteError(w, req, &core.Error{Code: core.NotFound})
 			return
 		}
 		name = strings.TrimSuffix(name, "/")
@@ -40,7 +40,7 @@ func staticFiles(root string) http.HandlerFunc {
 			name = "index.html"
 		}
 		if !fs.ValidPath(name) || strings.Contains("/"+name, "/.") || strings.Contains(name, "\\") {
-			writeError(w, req, &core.Error{Code: core.NotFound})
+			WriteError(w, req, &core.Error{Code: core.NotFound})
 			return
 		}
 		if tryFile(root, name, w, req) {
@@ -49,7 +49,7 @@ func staticFiles(root string) http.HandlerFunc {
 		if path.Ext(name) == "" && tryFile(root, "index.html", w, req) {
 			return
 		}
-		writeError(w, req, &core.Error{Code: core.NotFound})
+		WriteError(w, req, &core.Error{Code: core.NotFound})
 	}
 }
 
@@ -68,12 +68,12 @@ func tryFile(root, name string, w http.ResponseWriter, req *http.Request) bool {
 		if errors.Is(err, fs.ErrNotExist) {
 			return false
 		}
-		writeError(w, req, &core.Error{Code: core.NotFound})
+		WriteError(w, req, &core.Error{Code: core.NotFound})
 		return true
 	}
 	defer func() {
 		if closeErr := f.Close(); closeErr != nil {
-			diagnostic.Failure(Logger(req), "close static file", closeErr)
+			diagnostic.Failure(Logger(req), "close static file", diagnostic.At("server", "close static file", closeErr))
 		}
 	}()
 	info, err := f.Stat()

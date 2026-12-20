@@ -87,6 +87,16 @@ func TestMethodNotAllowedMatchesOpenAPI(t *testing.T) {
 func checkProbe(t *testing.T, d document, path string, w *httptest.ResponseRecorder) {
 	t.Helper()
 	status := strconv.Itoa(w.Code)
+	if w.Code == http.StatusBadRequest || w.Code == http.StatusRequestEntityTooLarge {
+		// The router rejects unreadable and oversized bodies before the GET operation.
+		routing := obj(t, d.root["x-routing-errors"])
+		if routing[status] == nil {
+			t.Fatalf("missing x-routing-errors/%s", status)
+		}
+		r, ref := d.resolve(t, obj(t, routing[status]), "#/x-routing-errors/"+status)
+		checkResponse(t, d, r, ref, w)
+		return
+	}
 	route := obj(t, obj(t, d.root["paths"])[path])
 	responses := obj(t, obj(t, route["get"])["responses"])
 	r, ref := d.resolve(t, obj(t, responses[status]), "#/paths/"+pointer(path)+"/get/responses/"+status)
@@ -108,7 +118,7 @@ func checkResponse(t *testing.T, d document, r object, ref string, w *httptest.R
 		t.Fatal(err)
 	}
 	d.check(t, ref+"/content/"+pointer(media)+"/schema", body)
-	if !reflect.DeepEqual(body, spec["example"]) {
+	if !reflect.DeepEqual(body, d.example(t, r, "default")) {
 		t.Errorf("response differs from documented example: %s", w.Body)
 	}
 }

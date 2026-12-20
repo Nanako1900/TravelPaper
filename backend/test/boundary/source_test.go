@@ -1,0 +1,174 @@
+// Package boundary_test checks the production paths into the change engine.
+package boundary_test
+
+import (
+	"go/ast"
+	"go/parser"
+	"go/token"
+	"io/fs"
+	"os"
+	"path"
+	"regexp"
+	"strconv"
+	"strings"
+	"testing"
+)
+
+const (
+	module      = "github.com/Nanako1900/TravelPaper/backend/"
+	storage     = "internal/changes/internal/storage"
+	constructor = "internal/changes/postgres.go"
+	command     = "cmd/travelpaper"
+	store       = "internal/store"
+	session     = "internal/session"
+	pgx         = "github.com/jackc/pgx/v5"
+)
+
+// Walk the source tree so a new command, script or build-tagged file cannot
+// silently escape the checks by being absent from the current build.
+func TestProductionDatabaseBoundary(t *testing.T) {
+	root := os.DirFS("../..")
+	if _, err := fs.Stat(root, "go.mod"); err != nil {
+		t.Fatal(err)
+	}
+	err := fs.WalkDir(root, ".", func(name string, entry fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if entry.IsDir() {
+			switch entry.Name() {
+			case "vendor", "testdata", "bin", ".git":
+				return fs.SkipDir
+			}
+			return nil
+		}
+		if !strings.HasSuffix(name, ".go") && !strings.HasSuffix(name, ".sql") {
+			return nil
+		}
+		data, err := fs.ReadFile(root, name)
+		if err != nil {
+			return err
+		}
+		for _, violation := range inspectSource(t, name, data) {
+			t.Errorf("%s: %s", name, violation)
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+func inspectSource(t *testing.T, name string, data []byte) []string {
+	t.Helper()
+	dir := path.Dir(name)
+	if strings.HasSuffix(name, "_test.go") || dir == "internal/testdb" || dir == "internal/changes/testkit" {
+		return nil
+	}
+	if strings.HasSuffix(name, ".sql") {
+		return sqlViolations(dir, string(data))
+	}
+	file, err := parser.ParseFile(token.NewFileSet(), name, data, parser.SkipObjectResolution)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var problems []string
+	for _, spec := range file.Imports {
+		dep, err := strconv.Unquote(spec.Path.Value)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !allowedImport(name, dep) {
+			problems = append(problems, "forbidden import "+dep)
+		}
+	}
+	if dir != storage {
+		ast.Inspect(file, func(n ast.Node) bool {
+			if s, ok := literal(n); ok {
+				problems = append(problems, sqlViolations(dir, s)...)
+				return false
+			}
+			return true
+		})
+	}
+	return problems
+}
+
+func allowedImport(name, dep string) bool {
+	dir := path.Dir(name)
+	switch dep {
+	case module + "internal/testdb", module + "internal/changes/testkit":
+		return false
+	case module + store:
+		return dir == command
+	case module + "migrations":
+		return dir == store
+	case module + storage:
+		return name == constructor
+	case module + session:
+		return dir == command || dir == "internal/web"
+	case pgx, pgx + "/pgxpool", pgx + "/pgconn":
+		return dir == storage || dir == store || dir == session ||
+			dir == "internal/diagnostic" && dep == pgx+"/pgconn" ||
+			name == constructor && dep == pgx+"/pgxpool"
+	}
+	// Reject alternate paths including side-effect imports and older pgx versions.
+	for _, root := range []string{"database/sql", "github.com/jackc", "github.com/lib/pq", "github.com/jmoiron/sqlx", "gorm.io", "github.com/go-pg/pg", "github.com/uptrace/bun"} {
+		if dep == root || strings.HasPrefix(dep, root+"/") {
+			return false
+		}
+	}
+	return true
+}
+
+// Combine adjacent string literals so formatting a long statement over several
+// lines does not hide its target. Dynamic SQL is covered separately by restricting
+// who can hold a database handle.
+func literal(n ast.Node) (string, bool) {
+	switch v := n.(type) {
+	case *ast.BasicLit:
+		if v.Kind == token.STRING {
+			s, err := strconv.Unquote(v.Value)
+			return s, err == nil
+		}
+	case *ast.ParenExpr:
+		return literal(v.X)
+	case *ast.BinaryExpr:
+		if v.Op == token.ADD {
+			left, a := literal(v.X)
+			right, b := literal(v.Y)
+			return left + right, a && b
+		}
+	}
+	return "", false
+}
+
+// Recognize static SQL targets, including writable CTEs and schema-qualified
+// partitions. This is an extra check for the infrastructure packages that do
+// need a connection. It is not a PostgreSQL parser.
+var (
+	sqlComments = regexp.MustCompile(`(?s)/\*.*?\*/|--[^\n]*`)
+	sqlTarget   = regexp.MustCompile(`(?i)\b(?:(?:insert|merge)\s+into|update|from|join|truncate(?:\s+table)?|copy)\s+(?:only\s+)?(?:"?\w+"?\s*\.\s*)?"?(tp_\w+)\b`)
+)
+
+func sqlViolations(dir, s string) []string {
+	if dir == storage {
+		return nil
+	}
+	var problems []string
+	for _, match := range sqlTarget.FindAllStringSubmatch(sqlComments.ReplaceAllString(s, " "), -1) {
+		table := strings.ToLower(match[1])
+		if dir == store && table == "tp_schema_migrations" {
+			continue
+		}
+		if dir == session {
+			switch table {
+			case "tp_users", "tp_sessions", "tp_login_states", "tp_session_replays",
+				"tp_oauth_clients", "tp_oauth_codes", "tp_oauth_tokens", "tp_ai_connections":
+				continue
+			}
+		}
+		problems = append(problems, "forbidden SQL target "+table)
+	}
+	return problems
+}

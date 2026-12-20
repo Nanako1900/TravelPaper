@@ -1,0 +1,109 @@
+// Package fields implements the small set of scalar constraints shared by
+// commands. Nested objects are merged without changing the stored version.
+package fields
+
+import (
+	"maps"
+	"net/url"
+	"slices"
+	"strings"
+	"time"
+	"unicode"
+	"unicode/utf8"
+
+	"github.com/Nanako1900/TravelPaper/backend/internal/core"
+	"golang.org/x/text/currency"
+)
+
+// MaxAmount is the largest exact amount in the web contract.
+const MaxAmount = 9007199254740991
+
+// Only restricts the keys of an object. Callers decide if it may be empty.
+func Only(d core.Data, allowed ...string) bool {
+	if d == nil {
+		return false
+	}
+	for k := range d {
+		if !slices.Contains(allowed, k) {
+			return false
+		}
+	}
+	return true
+}
+
+// Merge keeps explicit nulls for nullable properties. Arrays replace the
+// whole field. Validate keys and required fields in the calling command.
+func Merge(old, patch core.Data) core.Data {
+	out := maps.Clone(old)
+	if out == nil {
+		out = core.Data{}
+	}
+	for k, value := range patch {
+		if nested := core.Object(value); nested != nil {
+			out[k] = Merge(core.Object(old[k]), nested)
+		} else {
+			out[k] = value
+		}
+	}
+	return out
+}
+
+// Text validates nonblank UTF-8 text using schema character counts.
+func Text(v any, limit int) bool {
+	s, ok := v.(string)
+	return ok && strings.TrimSpace(s) != "" && String(v, limit)
+}
+
+// String accepts 1..limit characters without imposing the nonblank constraint.
+func String(v any, limit int) bool {
+	s, ok := v.(string)
+	return ok && s != "" && utf8.ValidString(s) && !strings.ContainsRune(s, 0) && utf8.RuneCountInString(s) <= limit
+}
+
+// Integer accepts JSON integers only.
+func Integer(v any, low, high int64) bool {
+	i, ok := core.Int64(v)
+	return ok && i >= low && i <= high
+}
+
+// Currency validates the canonical ISO 4217 spelling.
+func Currency(s string) bool {
+	unit, err := currency.ParseISO(s)
+	return err == nil && unit.String() == s
+}
+
+// Money validates a complete non-negative Money object, after a patch.
+func Money(v any) bool {
+	d := core.Object(v)
+	return Only(d, "amount", "currency") && Integer(d["amount"], 0, MaxAmount) && Currency(d.String("currency"))
+}
+
+// Date accepts calendar days only, with both components zero padded.
+func Date(s string) bool {
+	_, err := time.Parse(time.DateOnly, s)
+	return err == nil
+}
+
+// Clock checks the destination clock without interpreting a system time zone.
+func Clock(s string) bool {
+	if len(s) != 5 {
+		return false
+	}
+	_, err := time.Parse("15:04", s)
+	return err == nil
+}
+
+// URL validates a link for display. Fetching remote bytes requires a
+// separate network policy; this predicate cannot authorize a fetch.
+func URL(s string) bool {
+	http := strings.HasPrefix(s, "https://") || strings.HasPrefix(s, "http://")
+	if !Text(s, 2048) || !http || strings.Contains(s, "\\") || strings.IndexFunc(s, unicode.IsSpace) >= 0 {
+		return false
+	}
+	u, err := url.Parse(s)
+	if err != nil || u.Hostname() == "" || u.User != nil {
+		return false
+	}
+	_, err = url.PathUnescape(u.RawQuery)
+	return err == nil
+}

@@ -29,50 +29,86 @@ type Result struct {
 // Endpoint returns core errors directly. Path variables use Request.PathValue.
 type Endpoint func(*http.Request) (Result, error)
 
+// Limits overrides the 1 MiB request body, 15s read and 30s write timeouts
+// for one method on one path. Zero keeps each default. A negative WriteTimeout
+// clears the deadline for long-lived streams. StreamBody defers reading an
+// unknown-length body to an authenticated handler. Such handlers must consume
+// the bounded stream through EOF before committing any business change.
+type Limits struct {
+	MaxBody      int64
+	StreamBody   bool
+	ReadTimeout  time.Duration
+	WriteTimeout time.Duration
+}
+
+type route struct {
+	handler http.Handler
+	limits  Limits
+}
+
+type methodTable map[string]route
+
 // Routes groups methods by pattern so that 404 and 405 use our JSON envelope.
 type Routes struct {
 	mux     *http.ServeMux
-	methods map[string]map[string]Endpoint
+	methods map[string]methodTable
 }
 
 // Handle registers an endpoint at startup. GET includes HEAD.
 func (r *Routes) Handle(method, pattern string, endpoint Endpoint) {
-	if r.methods[pattern] == nil {
-		r.methods[pattern] = make(map[string]Endpoint)
-		r.mux.HandleFunc(pattern, dispatch(r.methods[pattern]))
-	}
-	if _, exists := r.methods[pattern][method]; exists || endpoint == nil {
-		panic("invalid or duplicate endpoint")
-	}
-	r.methods[pattern][method] = endpoint
+	r.HandleWithLimits(method, pattern, endpoint, Limits{})
 }
 
-func dispatch(methods map[string]Endpoint) http.HandlerFunc {
-	return func(w http.ResponseWriter, req *http.Request) {
-		endpoint := methods[req.Method]
-		if endpoint == nil && req.Method == http.MethodHead {
-			endpoint = methods[http.MethodGet]
-		}
-		if endpoint == nil {
-			var allow []string
-			for method := range methods {
-				allow = append(allow, method)
-			}
-			if methods[http.MethodGet] != nil && methods[http.MethodHead] == nil {
-				allow = append(allow, http.MethodHead)
-			}
-			slices.Sort(allow)
-			w.Header().Set("Allow", strings.Join(allow, ", "))
-			writeError(w, req, errMethod)
-			return
-		}
+// HandleWithLimits registers a JSON endpoint with method-specific limits.
+func (r *Routes) HandleWithLimits(method, pattern string, endpoint Endpoint, limits Limits) {
+	if endpoint == nil {
+		panic("nil endpoint")
+	}
+	r.HandleRaw(method, pattern, http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 		result, err := endpoint(req)
 		if err != nil {
-			writeError(w, req, err)
+			WriteError(w, req, err)
 			return
 		}
 		writeResult(w, req, result)
+	}), limits)
+}
+
+// HandleRaw registers a file or streaming handler. It can use ResponseController
+// and call WriteError before committing its response.
+func (r *Routes) HandleRaw(method, pattern string, handler http.Handler, limits Limits) {
+	if _, exists := r.methods[pattern][method]; exists || handler == nil || limits.MaxBody < 0 || limits.ReadTimeout < 0 {
+		panic("invalid or duplicate route")
 	}
+	if r.methods[pattern] == nil {
+		r.methods[pattern] = make(methodTable)
+		r.mux.Handle(pattern, r.methods[pattern])
+	}
+	r.methods[pattern][method] = route{handler: handler, limits: limits}
+}
+
+func (m methodTable) lookup(method string) route {
+	if method == http.MethodHead && m[method].handler == nil {
+		return m[http.MethodGet]
+	}
+	return m[method]
+}
+
+func (m methodTable) ServeHTTP(w http.ResponseWriter, req *http.Request) {
+	if h := m.lookup(req.Method).handler; h != nil {
+		h.ServeHTTP(w, req)
+		return
+	}
+	var allow []string
+	for method := range m {
+		allow = append(allow, method)
+	}
+	if m[http.MethodGet].handler != nil && m[http.MethodHead].handler == nil {
+		allow = append(allow, http.MethodHead)
+	}
+	slices.Sort(allow)
+	w.Header().Set("Allow", strings.Join(allow, ", "))
+	WriteError(w, req, errMethod)
 }
 
 // New validates the SPA entry point and mounts modules before serving requests.
@@ -80,7 +116,7 @@ func New(addr, staticDir string, logger *slog.Logger, db Pinger, modules ...func
 	if err := checkIndex(staticDir); err != nil {
 		return nil, err
 	}
-	routes := &Routes{mux: http.NewServeMux(), methods: make(map[string]map[string]Endpoint)}
+	routes := &Routes{mux: http.NewServeMux(), methods: make(map[string]methodTable)}
 	routes.Handle(http.MethodGet, "/api/v1/healthz", healthy)
 	routes.Handle(http.MethodGet, "/api/v1/readyz", readiness(db))
 	for _, register := range modules {
@@ -116,7 +152,7 @@ func readiness(db Pinger) Endpoint {
 		ctx, cancel := context.WithTimeout(req.Context(), 2*time.Second)
 		defer cancel()
 		if err := db.Ping(ctx); err != nil {
-			diagnostic.Failure(Logger(req), "ping database", err)
+			diagnostic.Failure(Logger(req), "ping database", diagnostic.At("server", "ping database", err))
 			return Result{}, errUnavailable
 		}
 		return healthy(req)

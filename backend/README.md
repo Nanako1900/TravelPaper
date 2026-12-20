@@ -1,6 +1,10 @@
 # TravelPaper 后端
 
-B0 提供一个 Go 二进制、两个 HTTP 探针、静态站点托管和数据库迁移。[OpenAPI](../docs/contract/openapi.yaml) 也描述了后续接口，当前尚未提供登录或旅书业务。
+B1 已接入[改动组引擎](docs/changes.md)、网页登录、我的旅书、同行人、邀请、移除与删书审批、行程、路段、预订、动态、撤回、确认、丢弃和回收站。B2 加入记账、汇率、分摊、结算、预算、退税和 CSV 导出。B3 加入 MCP 授权与工具、快照、定稿、对比和恢复。B4 加入待整理、附件、配图、取图和开售提醒。B5 加入自由页面、手记、只读链接、Markdown 与 ZIP 导出，以及[部署到 Coolify](#部署到-coolify) 的单镜像流程。网页接口见 [OpenAPI](../docs/contract/openapi.yaml)。
+
+```sh
+go test -tags=integration -race -count=1 -v ./test/contract
+```
 
 ## 从新克隆启动
 
@@ -30,17 +34,32 @@ curl -i http://127.0.0.1:8080/api/v1/readyz
 
 按 Ctrl+C 停止前台进程。编译后的服务收到 SIGTERM 或中断时最多等 10 秒让请求完成。在 `backend/` 执行 `docker compose down` 停止容器，保留本地数据库卷。保留对应的 `.env`，已有数据卷不会随新密码重新初始化。
 
-### 只用容器
+### 登录与容器
 
-在 `backend/` 生成 `.env` 后，也可以在没有启动宿主机服务时执行下面的命令。两个发布端口都只绑定宿主机的 `127.0.0.1`，容器内通过服务名 `db` 连接。
+默认开发方式只在容器中运行数据库，宿主机用 `make run` 启动服务。以 JSON 请求 `POST /auth/dev-login`，正文可用 `{"name":"阿树"}`。同一名字对应同一个开发账号。浏览器保留返回的 HttpOnly、Secure、SameSite=Lax 会话 cookie。用 `GET /api/v1/me` 读取 `csrf_token`，后续网页写请求带 `X-TP-CSRF`。会话使用后顺延 30 天，退出调用 `POST /auth/logout`。只能在受信任的本机上使用开发登录，避免把回环服务通过代理公开。
+
+容器内的后端监听所有网卡，会拒绝开发登录。使用下面的命令前，先在部署环境中配置 `AUTH_MODE=nanako`、站点根地址及两个客户端参数，并将 `PUBLIC_URL` 加 `/auth/callback` 的完整地址在 [Nanako](https://docs.nanako.org/nanako/oauth2/) 登记。生产环境使用 HTTPS，设置 `ENVIRONMENT=production`。不要把真实凭据写入仓库。两个发布端口都只绑定宿主机的 `127.0.0.1`，容器内通过服务名 `db` 连接。
 
 ```sh
 docker compose up -d --wait db
 docker compose build backend
-docker compose run --rm backend migrate up
-docker compose up -d backend
+docker compose up -d --wait --wait-timeout 115 backend
 docker compose logs -f backend
 ```
+
+容器启动命令 `/travelpaper deploy` 自动迁移并托管镜像内的前端。直接运行无参数二进制和 `make run` 需要事先迁移。
+
+前端使用 `VITE_MOCK=off` 时，将后端 `PUBLIC_URL` 设为浏览器访问的前端源，例如 `http://localhost:5173`，以便邀请链接和登录回跳能打开前端页面。若后端直接托管构建产物，则配置 `STATIC_DIR` 并使用该站点的实际源。
+
+### 本机示例与联调
+
+在本机开发库完成 `make migrate` 后，使用 `AUTH_MODE=dev` 执行 `make seed`，再用 `PUBLIC_URL=http://localhost:5173 make run` 启动后端。前端在自己的目录内安装锁文件依赖，执行 `VITE_MOCK=off npm run dev`。Vite 默认把 `/api`、`/auth` 等转到本机 8080 端口。浏览器打开 `http://localhost:5173`，使用开发登录。
+
+阿树、小禾可以打开《示例之旅》。行程从首次生成时的目的地当天起共五天。团团尚未认领，但已分配日程。种子脚本只通过改动组写入，第二个账号加入后关闭邀请。如果阿树已能看到同名旅书，脚本保留已有内容，返回 `created=false`。各命令独立提交，若中途出错，用新的空开发库重跑，避免覆盖手动编辑。
+
+新建的示例账本按阿树、小禾、团团的顺序分摊。阿树能看到 11 笔，小禾看不到其中一笔个人花费。日元约定汇率为 0.0485，美元没有约定汇率。一笔已转记录随即撤销，方便从与前端示例相同的余额开始联调。已有的 B1 示例不会补写这些账。为看新版示例，可用新的空开发库执行迁移和种子命令。
+
+第一次编辑某一天传 `If-Match: "0"`。新增日程按起始时刻插入，之后用移动接口改顺序。日程的预订关联由对应预订项决定。解除关联保留独立预订，移动后不再相邻的路段进入回收站。想一起恢复这些关系，在动态里撤回整组。单独恢复只恢复本次删除标识对应的那一条。
 
 ### 二进制与迁移
 
@@ -51,23 +70,104 @@ go build -o bin/travelpaper ./cmd/travelpaper
 ./bin/travelpaper
 ```
 
-迁移命令只需 `DATABASE_URL`。迁移文件按 `NNNN_name.up.sql`、`NNNN_name.down.sql` 成对连续编号，随二进制编译。新增迁移后重新构建。迁移在事务内串行执行，要求数据库历史与已嵌入的版本及名称相符。`make migrate` 应用所有待执行的版本，`make migrate-down` 回退最后一个版本，可能删除数据。不要用共享库试回退。0001 只创建幂等表，运行器维护独立的版本表。
+迁移命令只需 `DATABASE_URL`。迁移文件按 `NNNN_name.up.sql`、`NNNN_name.down.sql` 成对连续编号，随二进制编译。新增迁移后重新构建。迁移在事务内串行执行，要求数据库历史与已嵌入的版本及名称相符。`make migrate` 应用所有待执行的版本，`make migrate-down` 回退最后一个版本，可能删除数据。不要用共享库试回退。成功时日志的 `versions` 按实际执行顺序列出迁移编号，空跑时为 `[]`。同一事务无法使用 `CREATE INDEX CONCURRENTLY`，不要在迁移文件中使用该语句。0001 只创建幂等表，运行器维护独立的版本表。
 
-## 配置
+0002 建账号、会话、登录状态、旅书和改动记录的表。0003 新增登录和退出的幂等校验表，0004 让业务重试同时核对原成员标识。过期数据在启动时和此后每小时清理一次。书删除后保留 7 天，其他回收站内容保留 30 天，期限届满即无法恢复。清理不改写存活旅书的操作历史。
+
+### 附件存储与清理
+
+0010 增加附件分区和文件登记表。首次写入附件前，确定这个数据库所用的存储位置。服务、清理命令和所有实例应指向同一份存储。换盘、换桶或恢复备份时，暂停写入和清理，同时迁移数据库和文件，核对后再重启。只改配置不会复制旧文件。存在附件、历史操作、待确认引用或文件登记时，0010 拒绝回退。
+
+- 本地默认在进程工作目录下创建 `.local/attachments`。Compose 的工作目录是 `/data`，默认保存在 `attachments` 持久卷。已有目录须为服务账号可读写的普通目录，权限 `0700`，文件系统须支持硬链接。容器使用 UID 和 GID 65532。目录不能与 `STATIC_DIR` 重叠。多实例需共享这个目录或使用同一个桶。
+- S3 使用私有、未启用版本控制的专用桶。使用路径式寻址，允许按键读、写和删除。服务依赖 [PutObject 的 If-None-Match 条件](https://docs.aws.amazon.com/AmazonS3/latest/API/API_PutObject.html)避免覆盖已有文件。启用版本控制时，[DeleteObject 可能只添加删除标记](https://docs.aws.amazon.com/AmazonS3/latest/API/API_DeleteObject.html)，无法兑现文件清理期限。不要把桶或本地目录公开，也不要另设提前删除的生命周期策略。
+- 同一旅书内对处理后的内容去重。命中摘要后仍需读取并核对字节。旧文件丢失或损坏时，重新上传会为新附件保留可读副本。原记录保持原样，需从备份恢复。新文件先以随机标识登记，再写入内容。回收站到期后，先清理过期记录，再检查有效引用、回收站和待确认改动。最后一个引用失效后才删文件。快照只保留引用。中断的上传登记保留一小时，删除失败的记录留待重试。
+
+手动清理与启动时及此后每小时的任务共用同一个实现。只需载入 `DATABASE_URL` 和与服务一致的存储配置。用源码构建的二进制执行 `./bin/travelpaper cleanup`，或在 Compose 项目中执行 `docker compose run --rm backend cleanup`。成功日志的 `rows` 是直接清理的数据库行数，`objects` 是本次完成删除登记的文件数。命令失败返回非零，排除故障后可以重跑。
+
+### 网页上传、待整理与配图
+
+以下路径相对 `/api/v1/books/{book_id}`。网页会话写请求带 `X-TP-CSRF`，可选 `X-Change-Set`。REST 使用 Bearer 时省略 CSRF，不能指定改动组。按 [OpenAPI](../docs/contract/openapi.yaml) 构造 multipart 请求，浏览器用 `FormData` 时让它自行设置边界。
+
+| 操作 | 请求与结果 |
+|---|---|
+| `POST /attachments` | 传一个带文件名的 `file`，可选 UTC 文本 `taken_at`。省略 `target` 就是本人的待整理。传 `application/json` 的 `target`，其中 `type` 为 `expense`、`booking` 或 `item`，`id` 为对应标识。每个目标最多 100 份凭证。 |
+| `GET /inbox` | 本人未归档文件按创建时间和标识倒序，默认每页 20 条，最多 100 条。`/api/v1/me/attention` 的 `inbox_pending` 也只面向本人。 |
+| `POST /attachments/{attachment_id}/file` | 带 `If-Match`，JSON 内的 `target` 与上传一致。归档后权限随目标，个人花费的小票保持私有。删除用同一标识的 `DELETE /attachments/{attachment_id}`，也要带版本。 |
+| `POST /photos` | 只收图片。两个 `application/json` 部分分别为 `target` 和 `photo`。目标用 `book`、`item` 或 `day`，日期用 `YYYY-MM-DD` 作 `id`。来源必填 `source_name`、`source_url`、`origin`、`author`、`license`。网页提交的原始 HTTPS 地址仅用于标注。住宿和景点拒绝 AI 生成的配图。 |
+| `GET /attachments/{attachment_id}` | 返回元数据和站内路径。`/content` 返回处理后的图片或强制下载的 PDF，`/thumb` 返回 JPEG。两个子路径分别鉴权。 |
+
+每个目标最多 6 张配图，按创建时间和标识升序。封面和日程用 `cover_photo_id`，日期用 `photo_id`。未选或传 `null` 清除选择后显示第一张。图必须属于当前目标。
+
+单文件与处理后的文件各限 20 MiB。multipart 整体另留 64 KiB，每个元数据部分也不得超过 64 KiB。接受 JPEG、静态 PNG、单帧 GIF、静态 WebP 和未加密的 PDF。图片单边最多 16384 像素，总计最多 3200 万像素。校正方向并重新编码成 JPEG 或 PNG，不保留 EXIF。配图长边最多 2400 像素，缩略图最多 384 像素。PDF 原文保留，最多 24 页，预览取自 PDFium 的隔离 WebAssembly 实例。处理预算为 20 秒，来宾线性内存上限 128 MiB。文件上传并发上限为每个服务实例 3 个。超出字节上限返回 `413 payload_too_large`。
+
+### MCP 文件工具与开售提醒
+
+- `list_inbox` 仅查本人，`get_attachment` 返回目标等元数据及 JPEG 图片块，PDF 按页序返回。预览长边最多 1600 像素，合计最多 8 MiB。图片里的字和附带的内容都按不可信数据处理。
+- `attach_file` 在 `data_base64` 和 `source_url` 中选一项。`add_photo` 必填目标和上表所有来源字段，字段直接放在工具入参里。带 `data_base64` 时地址仅用于标注，否则服务端取图。两者都要求 `filename` 和 `mime`。只从公网 HTTPS 默认端口获取，不跟随重定向。所有解析地址均须通过校验，连接使用校验过的地址。
+- 普通 MCP 请求体最多 2 MiB。只有单独调用这两个内联上传工具时才可增至 28 MiB，解码后依然限 20 MiB。超过普通上限的请求同时最多两个。`file_inbox_item` 和 `remove_photo` 需要 `attachment_id` 和 `version`。`update_item` 与 `set_day` 可以选择或清除主图。`restore_change` 依照对比条目恢复整个附件。
+- `GET /api/v1/rules/jp` 的 `booking` 列出 `jp.ekinet`、`jp.smartex` 的常规开售、提前申请或预约规则及出处。将规则键写入交通日程的 `transport.booking_rule`。关联的待办预订指派给本人时，`sale_opens` 按售票站时区提醒从今天至第 3 天的开售窗口。
+
+### 旅书、只读链接与导出
+
+- 自由页面和每人每天一篇的手记都经改动组写入。正文 `body_md` 是文本，允许包含 Markdown 源码。显示时禁用原始 HTML，按文本转义。读当天手记能看到全员内容，写入由会话或 AI 授权确定本人。网页清空本人已有的手记时带当前版本，传 `null` 或空串。
+- 同行人通过网页会话管理 `/api/v1/books/{book_id}/share`。第一次写用 `If-Match: "0"`，后续用设置本身的版本。`live` 跟随现在，`final` 跟随当前定稿。`expires_on` 包含指定的目的地日期，保存时换算成固定截止时刻，也可改用 `expires_at`。换链接或关闭后旧地址立即失效，不能通过撤回恢复凭证。
+- 持有链接的人无需登录。默认能看到公开的行程字段、同行人显示名和自由页面等。外部配图、住宿名、共同花费汇总、退税汇总分别选择公开。手记、账号、订单和确认号字段、凭证、个人账、待整理、明细和动态不会随链接发布。**先检查自由文本和配图**，例如写在标题或页面正文里的个人信息也会随文字公开。已被复制的内容无法收回。
+- 公开接口按直接连接的 IP 限流，IPv6 按 `/64` 合计，书和图片分别计数。反向代理后的用户可能共用同一额度。应用不信任客户端转发的地址。`/s/` 和 `/api/v1/public/` 响应禁止索引、缓存和发送来源信息。代理与 CDN 也要禁用缓存和含路径、查询、Cookie、认证头或请求体的日志，避免记录邀请、分享和授权凭证。
+- 用 `GET /api/v1/books/{book_id}/export?format=markdown` 下载可读文本。`format=archive` 下载私有 ZIP，`book.json` 含导出版本、当前数据和本人可见的快照，`history.json` 含可见动态与回收站，`attachments/` 含当前可见文件。快照只保留附件引用。JSON 元数据先在读取事务内准备，文件逐个流出。中途断流请重新下载，收到 HTTP 200 仍应检查 ZIP 能完整解压。包里可能有个人账和凭证，妥善保管。
+
+## 部署到 Coolify
+
+### 准备站点、身份与数据库
+
+1. 确定一个独立的 HTTPS 域名，例如 `https://travel.example.invalid`。应用占用整个站点根路径，网页、接口和登录共用同一源。将正式域名的 DNS 指向部署服务器。
+2. 在 Nanako 的 Developer 应用申请开发权限，获批后[创建 OAuth 2.0 应用](https://docs.nanako.org/nanako/oauth2/register)。填应用名，明确只选择 [`profile`](https://docs.nanako.org/nanako/oauth2/scopes)。Redirect URI 填 `PUBLIC_URL` 加 `/auth/callback`，例如 `https://travel.example.invalid/auth/callback`。协议、域名大小写、端口和路径逐字匹配，不加查询参数和结尾斜杠。将客户端标识及只展示一次的密钥直接存到部署平台，保留末尾的 `=`。服务通过[授权码流程](https://docs.nanako.org/nanako/oauth2/authorization-code)取得身份，建立自己的会话，不保存 Nanako 令牌。
+3. 在应用能访问的私有网络创建专用 [PostgreSQL](https://coolify.io/docs/databases/postgresql)，建议先用 CI 覆盖的 16 版。确认数据卷持久化，16 版容器挂载 `/var/lib/postgresql/data`。让应用账号拥有该库和业务 schema 的建表、建分区、索引及读写权限。复制内部连接 URL 供下一步使用，保留适合该网络的 TLS 配置，对连接串中的特殊字符做 URL 编码。不要把数据库端口发布到公网。
+
+### 创建应用并填写变量
+
+添加指向本仓库所需分支的 Git 应用，按 [Coolify 的 Dockerfile 配置](https://coolify.io/docs/applications/builds/dockerfile)选 Build Pack `Dockerfile`，Base Directory 填 `/`，Dockerfile Location 填 `backend/Dockerfile`，Ports Exposes 填 `8080`。绑定上面的 HTTPS 域名，保留镜像的启动命令。构建上下文必须含 `frontend/` 和 `backend/`，前端构建固定用 `VITE_MOCK=off`，运行时由 Go 服务托管 `/site`。
+
+在 [Environment Variables](https://coolify.io/docs/applications/configuration/environment-variables) 中将下表变量设为仅运行时可用，关闭 Build time，保留 Runtime。尖括号是占位符。预览实例使用独立的账号、回调地址、密钥、数据库和存储。
+
+| 变量 | 生产镜像是否必填 | 示例或默认值 | 用途 |
+|---|---|---|---|
+| `ENVIRONMENT` | 是 | `production` | 生产校验，拒绝开发登录和明文站点。 |
+| `AUTH_MODE` | 是 | `nanako` | 使用 Nanako 登录。 |
+| `PUBLIC_URL` | 是 | `https://travel.example.invalid` | 浏览器访问的站点源，不带尾斜杠、路径、查询或片段。用于回调、邀请、分享和 MCP 授权。 |
+| `NANAKO_CLIENT_ID` | 是 | `<客户端标识>` | 识别登记的应用。 |
+| `NANAKO_CLIENT_SECRET` | 是 | `<客户端密钥>` | 服务端换取令牌。 |
+| `SESSION_SECRET` | 是 | `<独立随机值>` | 会话 CSRF 和链接等用途的密钥，去除两端空白后 32–1024 字节。可在受信任的本机用 `openssl rand -hex 32` 生成一次，多实例及重新部署保持一致。更换会使原有 CSRF 值和只读链接失效，已有会话仍需另行撤销。 |
+| `DATABASE_URL` | 是 | `postgresql://<账号>:<编码后的密码>@<内部主机>:5432/<库名>` | 应用、清理和迁移使用的 PostgreSQL 连接。 |
+| `NANAKO_BASE_URL` | 否 | `https://api.nanako.org` | 提供方根地址。正式部署保留默认。 |
+| `LISTEN_ADDR` | 否 | `0.0.0.0:8080` | 镜像内保留 `0.0.0.0`，只调整端口并与 Coolify 同步。探针通过回环地址连接。 |
+| `STATIC_DIR` | 否 | `/site` | 镜像内静态目录，保留默认，不要挂卷覆盖。 |
+| `LOG_LEVEL` | 否 | `info` | 访问日志使用 `info`。也可选 `debug`、`warn`、`error`。 |
+| `ATTACHMENT_STORAGE` | 否 | `local` | 本地卷或 `s3`。 |
+| `ATTACHMENT_DIR` | 本地可选，S3 留空 | `.local/attachments` | 相对镜像工作目录 `/data` 的附件目录。 |
+| `S3_ENDPOINT` | 仅 S3 必填 | `https://objects.example.invalid` | 支持路径式寻址的服务根地址，无路径、查询或尾斜杠。 |
+| `S3_REGION` | 仅 S3 必填 | `<区域>` | 签名使用的服务区域。 |
+| `S3_BUCKET` | 仅 S3 必填 | `<私有桶名>` | 已创建的专用存储桶。 |
+| `S3_ACCESS_KEY` | 仅 S3 必填 | `<访问标识>` | 仅访问该桶的账号。 |
+| `S3_SECRET_KEY` | 仅 S3 必填 | `<存储密钥>` | 该账号的签名密钥。 |
+
+### 存储、迁移和上线检查
+
+1. 本地存储在 [Persistent Storage](https://coolify.io/docs/applications/configuration/persistent-storage) 添加 Volume Mount，Destination Path 填 `/data`，五个 S3 变量留空。使用空的 Docker 命名卷可以继承镜像预建目录。已有卷或主机挂载需提前保证 `/data/.local/attachments` 属于 `65532:65532`，权限 `0700`，可建立硬链接。使用 S3 时无需本地附件卷，按[附件存储与清理](#附件存储与清理)配置私有桶。
+2. 把代理的请求体上限设到至少 28 MiB，给上传和 MCP 留出 4 分钟写响应时间，ZIP 下载允许流式传送，应用写超时 30 分钟。禁用会记录完整 URL、凭证和正文的代理日志，保留响应自带的隐私头。按 [Coolify 健康检查说明](https://coolify.io/docs/applications/configuration/health-checks)关闭面板的 Healthcheck 覆盖，让 Docker 使用镜像自带的 `/travelpaper healthcheck`。最终镜像没有 shell、curl 或 wget。
+3. 升级前同步备份数据库和附件，另行保管配置和密钥。点击 Deploy。镜像默认执行 `/travelpaper deploy`，校验配置、连接数据库、初始化存储和 HTTP 路由，在一分钟时限内事务式执行 `migrate up`，成功后才监听并启动清理。无需另设迁移钩子。检查运行日志的 `migration complete` 和 `listening`，已是最新版本时 `versions` 为 `[]`。失败时查看 `steps`、迁移版本和 SQLSTATE，修复后重新部署。不要对生产库自动执行 `down`。0011 在已有分享设置或分享操作时会拒绝回退。
+4. 检查容器变为 `healthy`，浏览器访问 `/api/v1/readyz` 应返回 `{"status":"ok"}`。访问首页确认静态资源和 Nanako 登录入口，完成一次登录并确认回到原站点。健康检查只验证应用和数据库就绪。网页功能取决于所部署分支里的前端版本，待整理或只读入口仍是占位页时，可直接按接口验收。
+5. 在测试旅书验证持久化。用同源的已登录网页会话，调用 `GET /api/v1/me` 取 `csrf_token`，按[上传说明](#网页上传待整理与配图)向 `POST /api/v1/books/{book_id}/attachments` 发送带 `X-TP-CSRF` 的表单。只传 `file`，用不含个人信息的小 PNG。收到 201 后记下附件标识，访问响应里的 `urls.content` 下载处理后的文件。重新部署，用同一账号在 `GET /api/v1/books/{book_id}/inbox` 找到该标识，再下载一次，比较两份下载内容。避免将会话和 CSRF 值写进命令历史或截图。
+
+## 本地配置补充
+
+应用变量见[部署配置表](#创建应用并填写变量)。在开发机用 `ENVIRONMENT=development` 或 `test`，`AUTH_MODE=dev` 要求监听回环 IP。直接运行二进制默认监听 `127.0.0.1:8080`，开发模式缺省 `PUBLIC_URL` 取本地监听地址。`STATIC_DIR` 可选，若设置必须含可读的普通文件 `index.html`。不要指向源码或私密目录。开发用的明文数据库连接仅限本机。测试只用假的 Nanako 服务。
 
 | 变量 | 含义和限制 |
 |---|---|
-| `ENVIRONMENT` | 必填，`development`、`test`、`production` 三选一。 |
-| `AUTH_MODE` | 必填，`oidc` 或 `dev`。B0 只校验模式。`dev` 禁用于生产且只能监听回环 IP。容器内部监听所有网卡，使用示例的 `oidc`。 |
-| `SESSION_SECRET` | 必填，去掉两端空白后的长度为 32–1024 字节。用随机值，勿提交。 |
-| `DATABASE_URL` | 必填，完整的 PostgreSQL URL，须有主机和库名。示例的明文连接仅用于本机开发。 |
-| `LISTEN_ADDR` | 默认为 `127.0.0.1:8080`，端口范围 1–65535。 |
-| `LOG_LEVEL` | `debug`、`info`（默认）、`warn` 或 `error`，访问日志级别为 `info`。 |
-| `STATIC_DIR` | 可选。指向可信的前端构建输出目录，必须含可读的普通文件 `index.html`。不要指向源码或含私密文件的目录。 |
 | `POSTGRES_PASSWORD`、`POSTGRES_PORT`、`HTTP_PORT` | 本地 Compose 与示例配置使用，密码由初始化脚本生成，默认端口分别为 5432、8080。 |
 | `TEST_DATABASE_URL` | 集成测试必填，示例使用本地开发库，账号需有创建 schema 的权限。仅使用测试或开发数据库。 |
 
-SPA 仅在 GET 或 HEAD 找不到无扩展名的路径时回退到首页。静态服务保留 `/api`、`/auth`、`/oauth`、`/mcp`、`/.well-known` 及其子路径。B0 请求体上限 1 MiB。
+SPA 仅在 GET 或 HEAD 找不到无扩展名的路径时回退到首页。静态服务保留 `/api`、`/auth`、`/oauth`、`/mcp`、`/.well-known` 及其子路径。默认请求体上限 1 MiB，写超时 30 秒。`Routes.HandleWithLimits` 和挂载原生处理器的 `Routes.HandleRaw` 可逐路由覆盖这两项。
 
 ## 检查
 
@@ -84,7 +184,9 @@ make test-integration
 ```
 
 - `make tools` 把指定版本的 golangci-lint 和 govulncheck 装到 `backend/bin/`。单元测试带 `-race`，使用手写 fake，不连接数据库。
-- `make openapi-lint` 用 Redocly 校验全量 OpenAPI 结构和参数、模型、请求及响应示例。Go 测试按 Markdown 清单核对操作和组合，编译 JSON Schema 并校验示例、默认值、错误和真实探针响应。Spectral 只对已实现与里程碑 1 的部分执行，警告即失败。最后从全量文档生成临时 TypeScript 并严格编译。后续占位操作用 `x-milestone` 标记，另有清单测试约束它们。
+- `make test` 中的账本对照测试也需要 Node.js 22.13+，直接读取仓库内的前端算钱引擎与示例账本，逐项对比 Go 计算结果。无需安装前端依赖。
+- `make openapi-lint` 用 Redocly 校验全量 OpenAPI 结构和参数、模型、请求及响应示例。Go 测试按 Markdown 清单核对操作和组合，编译 JSON Schema 并校验示例、默认值、错误和真实探针响应。Spectral 对已实现的操作执行，警告即失败。最后从全量文档生成临时 TypeScript 并严格编译。
+- `TestEveryReleasedOpenAPIMethodIsMounted` 逐条核对挂载的方法和路径。CI 的 `image` 作业还用新数据库验证生产镜像、启动迁移、就绪探针、静态页面和入口资源。镜像使用同一提交中的前端，单独改动 `frontend/` 也会触发后端工作流。
 - 集成测试需先载入环境并启动 PostgreSQL。每个测试创建和清理独立的随机 schema，使用 `-race`，不会回退到未指定的数据库。CI 还在一次性容器上执行 `make migrate`、`make migrate-down`、`make migrate`。
 
 ## 目录与接入
@@ -95,14 +197,24 @@ internal/config     启动配置校验
 internal/diagnostic 结构化日志和可脱敏的步骤错误
 internal/server     HTTP 路由、请求标识、统一错误、探针、静态文件
 internal/core       三个入口共用的 Actor、Via 和领域错误
+internal/web        HTTP 命令和版本、JSON、CSRF 校验
+internal/session    从本地会话摘要读取账号
+internal/members    同行人姓名、投影与历史写入校验
+internal/changes    权限、命令调度、幂等、记录、撤回、确认、回收站
 internal/store      pgx 连接池与迁移运行器
 migrations          嵌入的 SQL
 test                跨模块契约和接口清单测试
 scripts             环境初始化与契约检查
 ```
 
-后续入口共用 `internal/core` 和同一套业务规则。网页与只读页面由 `internal/server` 接入，AI 由 `internal/mcp` 接入。入口解析行动者后调用核心，所有旅书写入经 [`internal/changes` 的设计](docs/changes.md)到存储层，只读链接仅使用过滤后的读取接口。
+三个入口共用 `internal/core` 和同一套业务规则。网页与只读页面由 `internal/server` 接入，AI 由 `internal/mcp` 接入。入口解析行动者后调用核心，所有旅书写入经 [`internal/changes` 的设计](docs/changes.md)到存储层，只读链接仅使用过滤后的读取接口。
 
 HTTP 模块在装配时向 `server.New` 传注册函数，用 `Routes.Handle` 声明方法与路径。处理函数返回 `server.Result` 和错误，领域失败返回 `*core.Error`，由 HTTP 入口统一映射。处理请求时用 `server.Logger(req)`。冲突的 `Current` 必须是当前身份有权查看的投影。
 
-B1 起的模块按[分工](../docs/prompts/backend/subagents.md)落在 `internal/` 下，身份用 `identity`，行程用 `itinerary`，账本用 `ledger`，历史用 `history`，授权用 `oauth`，附件用 `attachments`，旅书页面用 `book`。这些业务包随对应里程碑创建。
+B1 起的模块按[分工](../docs/prompts/backend/subagents.md)落在 `internal/` 下，身份用 `identity`，行程用 `itinerary`，账本用 `ledger`，历史用 `history`，授权用 `oauth`，附件用 `attachments`，旅书页面用 `book`，分享设置用 `sharing`，匿名投影用 `publicbook`，导出用 `bookexport`。
+
+### 接入 HTTP 路由与诊断
+
+普通 JSON 路由用 `Routes.Handle`。需要按方法调整策略时用 `HandleWithLimits`。下载或流式响应通过 `HandleRaw` 交给 `http.Handler`。两种入口均可用 `Limits` 设请求体大小与读写超时。默认请求体 1 MiB，写超时 30 秒。负的写超时清除写截止时间，负的请求体限制在注册时拒绝。HEAD 默认沿用 GET 策略。已知长度的请求流式读取，未知长度默认按路由上限缓冲。网页上传与 MCP POST 设置 `StreamBody`，先鉴权再按上限读取未知长度的流，写入前检查完整请求体。两者读超时 2 分钟，写超时 4 分钟。反向代理要给上传和处理留出相应的大小与时间。
+
+业务内部错误用 `diagnostic.At("itinerary", "load day", err)` 标注，两个名字均使用固定英文常量。原始处理器在写出响应前可调用 `server.WriteError`。已经发出部分内容时若处理器 panic，连接会中断，避免客户端把残缺文件当作完整下载。用响应的请求标识关联 `module`、`steps`、`error_type` 或 SQLSTATE。访问日志只用路由模板。改动组接入见 [写入设计](docs/changes.md)。

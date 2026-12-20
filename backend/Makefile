@@ -1,4 +1,4 @@
-.PHONY: init-env tools run db-up migrate migrate-down vet lint vuln test test-integration openapi-lint
+.PHONY: init-env tools run db-up migrate migrate-down seed vet lint vuln test test-integration openapi-lint
 
 export PATH := $(CURDIR)/bin:$(PATH)
 
@@ -21,6 +21,9 @@ migrate:
 migrate-down:
 	go run ./cmd/travelpaper migrate down
 
+seed:
+	go run ./cmd/travelpaper seed
+
 vet:
 	go vet -tags=integration ./...
 
@@ -35,7 +38,7 @@ test:
 
 test-integration:
 	@test -n "$$TEST_DATABASE_URL" || (echo 'TEST_DATABASE_URL is required' >&2 && exit 1)
-	go test -tags=integration -race -count=1 ./internal/store
+	go test -tags=integration -race -count=1 ./...
 
 openapi-lint:
 	./scripts/lint-openapi.sh

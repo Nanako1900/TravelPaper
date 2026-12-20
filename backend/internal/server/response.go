@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
-	"regexp"
 	"strings"
 	"unicode/utf8"
 
@@ -15,8 +14,7 @@ import (
 var (
 	errMethod      = errors.New("method not allowed")
 	errUnavailable = errors.New("service unavailable")
-	errTooLarge    = errors.New("request body too large")
-	ruleName       = regexp.MustCompile(`^[a-z][a-z0-9_]{0,99}$`)
+	errTooLarge    = core.ErrTooLarge
 )
 
 type problem struct {
@@ -40,12 +38,13 @@ var statusByCode = map[core.Code]int{
 
 func classify(err error) (int, problem) {
 	details := map[string]any{}
+	var large *http.MaxBytesError
 	switch {
 	case errors.Is(err, errMethod):
 		return http.StatusMethodNotAllowed, problem{"method_not_allowed", errMethod.Error(), details}
 	case errors.Is(err, errUnavailable):
 		return http.StatusServiceUnavailable, problem{"unavailable", errUnavailable.Error(), details}
-	case errors.Is(err, errTooLarge):
+	case errors.Is(err, errTooLarge), errors.As(err, &large):
 		details["fields"] = []string{"body"}
 		return http.StatusRequestEntityTooLarge, problem{"payload_too_large", errTooLarge.Error(), details}
 	}
@@ -77,7 +76,7 @@ func publicDetails(domain *core.Error, details map[string]any) bool {
 		details["current"] = json.RawMessage(raw)
 	case core.RuleViolation:
 		details["rule"] = domain.Rule
-		return ruleName.MatchString(domain.Rule)
+		return core.ValidRule(domain.Rule)
 	}
 	return true
 }
@@ -106,12 +105,20 @@ func versionedObject(raw []byte) bool {
 		version != nil && *version >= 0 && *version <= 999999999999999
 }
 
-func writeError(w http.ResponseWriter, req *http.Request, err error) {
+// PublicError returns the same sanitized fields to REST and MCP clients.
+func PublicError(err error) (int, core.Data) {
+	status, p := classify(err)
+	return status, core.Data{"code": p.Code, "message": p.Message, "details": p.Details}
+}
+
+// WriteError sends the same public error envelope as a JSON endpoint. Raw
+// handlers must call it before writing any response status or data.
+func WriteError(w http.ResponseWriter, req *http.Request, err error) {
 	status, p := classify(err)
 	if status == http.StatusInternalServerError {
 		diagnostic.Failure(Logger(req), "handle request", err)
 	}
-	writeResult(w, req, Result{Status: status, Body: map[string]problem{"error": p}})
+	writeResult(w, req, Result{Status: status, Body: core.Data{"error": p}})
 }
 
 func writeResult(w http.ResponseWriter, req *http.Request, result Result) {
@@ -119,10 +126,10 @@ func writeResult(w http.ResponseWriter, req *http.Request, result Result) {
 		result.Status = http.StatusOK
 	}
 	var body []byte
-	if result.Status != http.StatusNoContent {
+	if result.Status != http.StatusNoContent && (result.Status != http.StatusFound || result.Body != nil) {
 		b, err := json.Marshal(result.Body)
 		if err != nil {
-			writeError(w, req, err)
+			WriteError(w, req, diagnostic.At("server", "encode response", err))
 			return
 		}
 		body = b
@@ -137,7 +144,7 @@ func writeResult(w http.ResponseWriter, req *http.Request, result Result) {
 	w.WriteHeader(result.Status)
 	if req.Method != http.MethodHead && len(body) > 0 {
 		if _, err := w.Write(body); err != nil {
-			diagnostic.Failure(Logger(req), "write response", err)
+			diagnostic.Failure(Logger(req), "write response", diagnostic.At("server", "write response", err))
 		}
 	}
 }

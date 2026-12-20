@@ -57,7 +57,8 @@ func TestContractBoundaries(t *testing.T) {
 		{"HttpUrl", "", "pattern", "https://example.org", "file:///tmp/example"},
 		{"AcceptInviteInput", "", "additionalProperties", object{}, object{"name": "团团"}},
 		{"AcceptInviteInput", "/member_id", "type", object{"member_id": sample}, object{"member_id": nil}},
-		{"MarkBookedBody", "", "additionalProperties", object{}, object{"record_expense": true}},
+		{"MarkBookedBody", "", "additionalProperties", object{}, object{"expense_id": sample}},
+		{"MarkBookedBody", "/record_expense", "type", object{"record_expense": true}, object{"record_expense": "true"}},
 		{"Money", "/amount", "type", object{"amount": -1, "currency": "CNY"}, object{"amount": 1.5, "currency": "CNY"}},
 		{"NonNegativeMoney", "/amount", "minimum", object{"amount": 0, "currency": "JPY"}, object{"amount": -1, "currency": "JPY"}},
 		{"InviteState", "/url", "type", object{"enabled": false, "url": nil}, object{"enabled": true, "url": nil}},
@@ -69,6 +70,11 @@ func TestContractBoundaries(t *testing.T) {
 		d.check(t, schemas+tc.name, tc.good)
 		d.reject(t, schemas+tc.name, tc.bad, tc.field, tc.keyword)
 	}
+}
+
+func TestChangeOfMarkdownCanClearText(t *testing.T) {
+	d := load(t)
+	d.check(t, schemas+"FieldChange", object{"name": "body_md", "before": "雾川", "after": ""})
 }
 
 func TestChangeValuesSupportObjectsArraysAndNull(t *testing.T) {
@@ -135,10 +141,14 @@ func TestFlatProjectionsPreserveSourceProperties(t *testing.T) {
 		if !ok {
 			t.Fatalf("%s must list its required properties", name)
 		}
+		sourceRequired, ok := base["required"].([]any)
+		if !ok {
+			t.Fatalf("%s must list its required properties", source)
+		}
 		for key, raw := range obj(t, base["properties"]) {
 			field := obj(t, obj(t, projection["properties"])[key])
 			if field["$ref"] != ref+"/properties/"+key || field["readOnly"] != obj(t, raw)["readOnly"] ||
-				!slices.Contains(required, any(key)) {
+				slices.Contains(required, any(key)) != slices.Contains(sourceRequired, any(key)) {
 				t.Errorf("%s must preserve %s.%s, including readOnly and required", name, source, key)
 			}
 		}
@@ -156,7 +166,7 @@ func TestSampleTripAndFullEntityExamples(t *testing.T) {
 		}
 		ref, _ := schema["$ref"].(string)
 		name := strings.TrimPrefix(ref, schemas)
-		for _, value := range samples(t, m) {
+		for _, value := range d.samples(t, m) {
 			if _, required := want[name]; required {
 				d.check(t, schemas+name, value)
 				want[name] = true
@@ -227,8 +237,7 @@ func TestSessionRetriesHaveNoChangeSetOrCredentialBody(t *testing.T) {
 			t.Errorf("%s must set or clear the cookie without a response body or change set", path)
 		}
 		for status, code := range map[string]string{"401": "unauthenticated", "422": "rule_violation"} {
-			r, _ := d.resolve(t, obj(t, resp[status]), "")
-			example := obj(t, mediaType(t, r)["example"])
+			example := d.example(t, resp[status], "default")
 			problem := obj(t, example["error"])
 			if problem["code"] != code {
 				t.Errorf("%s %s code = %v, want %s", path, status, problem["code"], code)

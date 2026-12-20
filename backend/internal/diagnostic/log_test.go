@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"log/slog"
 	"net/url"
@@ -116,6 +117,10 @@ func TestFailureClassifiesFilesystemCauses(t *testing.T) {
 		{fs.ErrNotExist, "file not found"},
 		{fs.ErrInvalid, "invalid argument"},
 		{syscall.ENOENT, "file not found"},
+		{fs.ErrPermission, "permission denied"},
+		{syscall.EACCES, "permission denied"},
+		{fs.ErrExist, "file already exists"},
+		{io.ErrUnexpectedEOF, "unexpected end of file"},
 	} {
 		t.Run(fmt.Sprintf("%s/%T", tc.want, tc.cause), func(t *testing.T) {
 			wrapped := fmt.Errorf("%s: %w", private, &fs.PathError{Path: private, Err: tc.cause})
@@ -216,6 +221,21 @@ func TestJoinedBusinessFailureDoesNotInheritMigrationContext(t *testing.T) {
 	for _, key := range []string{"steps", "migration", "version"} {
 		if _, exists := got[key]; exists {
 			t.Errorf("unexpected field %s", key)
+		}
+	}
+}
+
+func TestModuleDatabaseFailureOmitsCustomMessageAndMalformedSQLState(t *testing.T) {
+	private := rand.Text()
+	for _, tt := range []struct{ code, want string }{
+		{"P0001", "P0001"},
+		{private, "unknown"},
+	} {
+		pg := &pgconn.PgError{Code: tt.code, Message: private}
+		got := failureFields(t, "handle request", At("changes", "save", pg), private)
+		if got["module"] != "changes" || got["step"] != "save" ||
+			got["sqlstate"] != tt.want || got["db_message"] != "database error" {
+			t.Error("missing safe fallback for custom PostgreSQL failure")
 		}
 	}
 }

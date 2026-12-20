@@ -1,0 +1,109 @@
+//go:build integration
+
+package contract_test
+
+import "testing"
+
+func ledgerRefund(passport string, price int) object {
+	return object{
+		"status": "pending_customs", "passport_member_id": passport,
+		"store": "雾川", "purchase_date": "2026-12-01", "tax_rate": "0.10",
+		"tax_included": object{"amount": price, "currency": "JPY"},
+	}
+}
+
+func wantRefundTotals(t *testing.T, overview object, pending, waiting, refunded int) {
+	t.Helper()
+	totals := obj(t, overview["totals"])
+	wantMoney(t, totals, "pending_customs", "JPY", pending)
+	wantMoney(t, totals, "customs_confirmed", "JPY", waiting)
+	wantMoney(t, totals, "refunded", "JPY", refunded)
+}
+
+func wantRefundHints(t *testing.T, row object) {
+	t.Helper()
+	tr := obj(t, row["tax_refund"])
+	wantFields(t, tr, object{"status": "pending_customs", "refunded": nil, "refund_method": nil})
+	wantMoney(t, tr, "estimated_refund", "JPY", 200)
+	hints := rowsOf(t, tr, "hints", 3)
+	wantFields(t, hints[0], object{"kind": "below_threshold"})
+	wantMoney(t, hints[0], "store_day_total", "JPY", 2000)
+	wantMoney(t, hints[0], "shortfall", "JPY", 3000)
+	wantFields(t, hints[1], object{"kind": "leave_by", "date": "2027-03-01"})
+	wantFields(t, hints[2], object{"kind": "consumable"})
+}
+
+func TestLedgerTaxRefundLifecycleRecomputesPayerAndShares(t *testing.T) {
+	s, a, id, me := newItinerary(t)
+	b, peer := itineraryPeer(t, s, a, id)
+	s.call(t, a, "setRate", id+"/JPY", ledgerRate, 201)
+	in := object{"category": "food", "amount": object{"amount": 2200, "currency": "JPY"}, "tax_refund": ledgerRefund(peer, 2200)}
+	saved := s.call(t, a, "createExpense", id, ledgerInput(t, in), 201)
+	path := id + "/" + textField(t, saved.body, "id")
+	wantRefundHints(t, saved.body)
+	check := func(expense object, pending, waiting, refunded, paid, outstanding int) {
+		t.Helper()
+		overview := s.call(t, b, "listTaxRefunds", id, "", 200).body
+		wantFields(t, overview, object{"departure_date": "2026-12-05", "rules": "jp"})
+		wantRefundTotals(t, overview, pending, waiting, refunded)
+		group := rowsOf(t, overview, "groups", 1)[0]
+		wantFields(t, group, object{"passport_member_id": peer, "expenses": []any{expense}})
+		wantMoney(t, group, "estimated", "JPY", 200)
+		wantMoney(t, group, "refunded", "JPY", refunded)
+		wantMoney(t, expense, "effective", "CNY", paid)
+		balances := s.call(t, b, "listBalances", id, "", 200).body
+		wantMoney(t, balances, "pending_refunds", "CNY", outstanding)
+		rows := rowsOf(t, balances, "balances", 2)
+		wantLedgerBalance(t, rows[0], me, paid, (paid+1)/2, paid/2, outstanding)
+		wantLedgerBalance(t, rows[1], peer, 0, paid/2, -paid/2, 0)
+	}
+	check(saved.body, 200, 0, 0, 11000, 1000)
+	const confirmed = `{"tax_refund":{"status":"customs_confirmed"}}`
+	waiting := s.call(t, b, "patchExpense", path, confirmed, 200, "If-Match", `"1"`)
+	wantFields(t, obj(t, waiting.body["tax_refund"]), object{"status": "customs_confirmed", "store": "雾川", "hints": []any{}})
+	check(waiting.body, 0, 200, 0, 11000, 1000)
+	missing := s.call(t, b, "patchExpense", path, `{"tax_refund":{"status":"refunded"}}`, 422, "If-Match", `"2"`)
+	wantRule(t, missing, "refunded_amount_required")
+	const paid = `{"tax_refund":{"status":"refunded","refunded":{"amount":181,"currency":"JPY"}}}`
+	received := s.call(t, b, "patchExpense", path, paid, 200, "If-Match", `"2"`)
+	wantFields(t, received.body, object{"version": 3, "updated_by_member_id": peer})
+	check(received.body, 0, 0, 181, 10095, 0)
+	back := s.call(t, a, "patchExpense", path, `{"tax_refund":{"status":"customs_confirmed","refunded":null}}`, 422, "If-Match", `"3"`)
+	wantRule(t, back, "invalid_refund_transition")
+	cleared := s.call(t, a, "patchExpense", path, `{"tax_refund":null}`, 200, "If-Match", `"3"`)
+	wantFields(t, cleared.body, object{"version": 4, "tax_refund": nil})
+	wantMoney(t, cleared.body, "effective", "CNY", 11000)
+	empty := s.call(t, b, "listTaxRefunds", id, "", 200).body
+	wantRefundTotals(t, empty, 0, 0, 0)
+	rowsOf(t, empty, "groups", 0)
+}
+
+func TestLedgerRefundGroupsSeparatePassportsAndExcludeFailedFromTotals(t *testing.T) {
+	s, a, id, me := newItinerary(t)
+	b, peer := itineraryPeer(t, s, a, id)
+	// Both purchases use the same store and date, but different passports.
+	first := object{"amount": object{"amount": 2200, "currency": "JPY"}, "tax_refund": ledgerRefund(me, 2200), "category": "food"}
+	one := s.call(t, a, "createExpense", id, ledgerInput(t, first), 201)
+	tr := ledgerRefund(peer, 3240)
+	tr["tax_rate"] = "0.08"
+	second := object{"amount": object{"amount": 3240, "currency": "JPY"}, "tax_refund": tr}
+	two := s.call(t, b, "createExpense", id, ledgerInput(t, second), 201)
+	wantRefundHints(t, s.call(t, b, "getExpense", id+"/"+textField(t, one.body, "id"), "", 200).body)
+	before := s.call(t, a, "listTaxRefunds", id, "", 200).body
+	wantRefundTotals(t, before, 440, 0, 0)
+	groups := rowsOf(t, before, "groups", 2)
+	wantFields(t, groups[0], object{"passport_member_id": me, "expenses": []any{one.body}})
+	wantFields(t, groups[1], object{"passport_member_id": peer, "expenses": []any{two.body}})
+	wantMoney(t, groups[1], "estimated", "JPY", 240)
+	path := id + "/" + textField(t, two.body, "id")
+	s.call(t, b, "patchExpense", path, `{"tax_refund":{"status":"customs_confirmed"}}`, 200, "If-Match", `"1"`)
+	wantRefundTotals(t, s.call(t, b, "listTaxRefunds", id, "", 200).body, 200, 240, 0)
+	failed := s.call(t, b, "patchExpense", path, `{"tax_refund":{"status":"failed"}}`, 200, "If-Match", `"2"`)
+	wantFields(t, obj(t, failed.body["tax_refund"]), object{"status": "failed", "refunded": nil, "hints": []any{}})
+	after := s.call(t, a, "listTaxRefunds", id, "", 200).body
+	wantRefundTotals(t, after, 200, 0, 0)
+	group := rowsOf(t, after, "groups", 2)[1]
+	wantFields(t, group, object{"passport_member_id": peer, "expenses": []any{failed.body}})
+	wantMoney(t, group, "estimated", "JPY", 0)
+	wantRule(t, s.call(t, b, "patchExpense", path, `{"tax_refund":{"status":"pending_customs"}}`, 422, "If-Match", `"3"`), "invalid_refund_transition")
+}

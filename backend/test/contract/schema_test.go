@@ -89,9 +89,28 @@ func (d document) resolve(t *testing.T, m object, path string) (object, string) 
 	}
 	v := d.root
 	for _, key := range strings.Split(ref[2:], "/") {
+		if _, ok := v[key]; !ok {
+			t.Fatalf("unresolved reference %s at %s", ref, path)
+		}
 		v = obj(t, v[key])
 	}
 	return v, ref
+}
+
+// The list and conflict schemas specialize a shared schema in one allOf arm.
+func (d document) specialization(t *testing.T, model object, base string) (object, object) {
+	t.Helper()
+	parts, ok := model["allOf"].([]any)
+	if !ok || len(parts) != 2 {
+		t.Fatalf("expected allOf with %s and its specialization", base)
+	}
+	for i, raw := range parts {
+		if shared, ref := d.resolve(t, obj(t, raw), ""); ref == schemas+base {
+			return shared, obj(t, parts[1-i])
+		}
+	}
+	t.Fatalf("missing allOf reference to %s", base)
+	return nil, nil
 }
 
 func (d document) validator(t *testing.T, path string) *jsonschema.Schema {
@@ -167,7 +186,7 @@ func TestAllSchemasExamplesAndDefaults(t *testing.T) {
 		if _, ok := m["schema"]; !ok {
 			return
 		}
-		for _, example := range samples(t, m) {
+		for _, example := range d.samples(t, m) {
 			d.check(t, path+"/schema", example)
 			examples++
 		}
@@ -175,22 +194,89 @@ func TestAllSchemasExamplesAndDefaults(t *testing.T) {
 	t.Logf("%d schemas, %d examples, %d defaults", len(models), examples, defaults)
 }
 
-func samples(t *testing.T, m object) []any {
+func (d document) samples(t *testing.T, m object) []any {
 	t.Helper()
 	if v, ok := m["example"]; ok {
-		return []any{v}
+		return []any{v} // Parameters and headers use a single example.
 	}
 	var values []any
 	if examples, ok := m["examples"]; ok {
-		for name, example := range obj(t, examples) {
-			v, exists := obj(t, example)["value"]
-			if !exists {
-				t.Fatalf("missing inline example %q", name)
-			}
-			values = append(values, v)
+		for _, example := range obj(t, examples) {
+			values = append(values, d.exampleValue(t, example))
 		}
 	}
 	return values
+}
+
+func (d document) exampleValue(t *testing.T, link any) any {
+	t.Helper()
+	example, ref := d.resolve(t, obj(t, link), "")
+	value, ok := example["value"]
+	if !ok || !strings.HasPrefix(ref, "#/components/examples/") {
+		t.Fatalf("expected a local Example Object with a value, got %q", ref)
+	}
+	return value
+}
+
+func (d document) example(t *testing.T, message any, name string) object {
+	t.Helper()
+	resolved, _ := d.resolve(t, obj(t, message), "")
+	examples := obj(t, mediaType(t, resolved)["examples"])
+	if examples[name] == nil {
+		t.Fatalf("missing example %q", name)
+	}
+	return obj(t, d.exampleValue(t, examples[name]))
+}
+
+func TestMediaExamplesReferenceUniqueComponents(t *testing.T) {
+	d := load(t)
+	examples, _ := obj(t, d.root["components"])["examples"].(object)
+	if len(examples) == 0 {
+		t.Fatal("missing components/examples")
+	}
+	used := map[string]bool{}
+	walk(d.root, "#", func(m object, path string) {
+		content, ok := m["content"].(object)
+		// AttachmentUrls has a field named content. Its definition is a
+		// schema property, not a media type map.
+		if !ok || strings.HasSuffix(path, "/properties") {
+			return
+		}
+		for mime, raw := range content {
+			media := obj(t, raw)
+			refs, _ := media["examples"].(object)
+			if _, inline := media["example"]; inline || len(refs) == 0 {
+				t.Errorf("%s %s must use examples with component references", path, mime)
+			}
+			for name, entry := range refs {
+				link := obj(t, entry)
+				ref, _ := link["$ref"].(string)
+				key, local := strings.CutPrefix(ref, "#/components/examples/")
+				if !local || len(link) != 1 || examples[key] == nil {
+					t.Errorf("%s %s example %s needs a direct component reference, got %q", path, mime, name, ref)
+				}
+				used[key] = true
+			}
+		}
+	})
+	values := map[string]string{}
+	for name, raw := range examples {
+		if !used[name] {
+			t.Errorf("unreferenced example %s", name)
+		}
+		component := obj(t, raw)
+		if _, ok := component["value"]; !ok || component["externalValue"] != nil {
+			t.Errorf("example %s must contain a local value", name)
+		}
+		value, err := json.Marshal(component["value"])
+		if err != nil {
+			t.Fatal(err)
+		}
+		if other, ok := values[string(value)]; ok {
+			t.Errorf("examples %s and %s duplicate the same value", name, other)
+		}
+		values[string(value)] = name
+	}
 }
 
 func walk(value any, path string, visit func(object, string)) {
