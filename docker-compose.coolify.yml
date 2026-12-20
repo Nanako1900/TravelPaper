@@ -1,0 +1,54 @@
+# TravelPaper on Coolify: the app and its PostgreSQL in one resource.
+#
+# Coolify: Build Pack "Docker Compose", Base Directory "/",
+# Docker Compose Location "/docker-compose.coolify.yml".
+# Give the "app" service the domain https://<your domain>:8080
+# (8080 is the port inside the container, not a public port).
+# Steps and the three values to fill in: backend/README.md, "用 Compose 一键部署".
+#
+# SERVICE_* values are generated once by Coolify and kept across deploys.
+# No ports are published: the proxy reaches "app" over the internal network,
+# and the database is reachable only from "app".
+
+services:
+  app:
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      ENVIRONMENT: production
+      AUTH_MODE: nanako
+      PUBLIC_URL: ${PUBLIC_URL:?}
+      NANAKO_CLIENT_ID: ${NANAKO_CLIENT_ID:?}
+      NANAKO_CLIENT_SECRET: ${NANAKO_CLIENT_SECRET:?}
+      NANAKO_BASE_URL: ${NANAKO_BASE_URL:-https://api.nanako.org}
+      SESSION_SECRET: ${SERVICE_HEX_64_SESSION}
+      DATABASE_URL: postgres://travelpaper:${SERVICE_PASSWORD_64_POSTGRES}@db:5432/travelpaper?sslmode=disable
+      LISTEN_ADDR: 0.0.0.0:8080
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+      ATTACHMENT_STORAGE: local
+    volumes:
+      - attachments:/data
+
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: travelpaper
+      POSTGRES_USER: travelpaper
+      POSTGRES_PASSWORD: ${SERVICE_PASSWORD_64_POSTGRES}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "travelpaper", "-d", "travelpaper"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+
+volumes:
+  pgdata:
+  attachments:
