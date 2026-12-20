@@ -39,6 +39,7 @@ var rules = []string{
 	"refunded_amount_required",
 	"settle_currency_locked",
 	"split_total",
+	"tax_refund_exceeds_included",
 }
 
 // RuleNames returns a copy of the closed vocabulary.

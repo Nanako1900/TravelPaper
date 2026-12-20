@@ -2375,7 +2375,7 @@ paths:
       security: [Session: [], Bearer: []]
       responses:
         '200':
-          description: 'UTF-8 BOM 后首行为列名。原额、扣款和实际花费按各自币种的小数位数输出，未填的扣款和无法换算的实际花费留空。charged_currency 保留原扣款币种，settle_currency 是当前结算币种。末两列 payers、participants 按保存顺序用顿号连接付款人和分摊人的书内名字。可能触发表格公式的说明及姓名列加单引号前缀。'
+          description: 'UTF-8 BOM 后首行为列名。原额、扣款和实际花费按各自币种的小数位数输出，未填的扣款和无法换算的实际花费留空。charged_currency 保留原扣款币种，settle_currency 是当前结算币种。末两列 payers、participants 按保存顺序用顿号连接付款人和分摊人的书内名字。姓名内反斜杠写作 \\，顿号写作 \、。按从左至右的转义顺序解码，仅未转义的顿号分隔姓名。可能触发表格公式的说明及姓名列加单引号前缀。'
           headers:
             X-Request-ID: {$ref: '#/components/headers/RequestID'}
             Content-Disposition:
@@ -2986,7 +2986,7 @@ paths:
                 default: {$ref: '#/components/examples/AddPhoto201'}
         '202': {$ref: '#/components/responses/Held'}
         '400':
-          description: '文件或字段不合要求，包括缺少来源、作者或许可。'
+          description: '文件或字段不合要求，包括来源信息缺失或不合法。'
           headers: {X-Request-ID: {$ref: '#/components/headers/RequestID'}}
           content:
             application/json:
@@ -3426,7 +3426,7 @@ paths:
       tags: [旅书与分享]
       operationId: exportBook
       summary: 导出 Markdown 或包含附件的数据包
-      description: '下载当前成员可见的 Markdown 或 ZIP。Markdown 路段只用固定词表和分钟数，例如「→ 地铁 · 20 分钟」。format 缺失、重复或无效时返回 400。ZIP 依次写入 attachments/<附件标识>-<安全文件名>、book.json、history.json。文件名移除路径分隔符和控制字符，含标识与连字符最多 255 字节。文件读取失败时，中断已经开始的下载，解压前请检查 ZIP 完整性。'
+      description: '下载当前成员可见的 Markdown 或 ZIP。外部和 AI 生成的配图、文件、标识及其历史引用不导出。Markdown 路段只用固定词表和分钟数，例如「→ 地铁 · 20 分钟」。format 缺失、重复或无效时返回 400。ZIP 依次写入 attachments/<附件标识>-<安全文件名>、book.json、history.json。文件名移除路径分隔符和控制字符，含标识与连字符最多 255 字节。文件读取失败时，中断已经开始的下载，解压前请检查 ZIP 完整性。'
       x-milestone: 5
       security: [Session: [], Bearer: []]
       parameters:
@@ -4130,6 +4130,7 @@ components:
             payersTotal: {$ref: '#/components/examples/PayersTotal'}
             personalIsMine: {$ref: '#/components/examples/PersonalIsMine'}
             refundedAmountRequired: {$ref: '#/components/examples/RefundedAmountRequired'}
+            excessRefund: {$ref: '#/components/examples/ExcessRefund'}
             expenseVisibilityFixed: {$ref: '#/components/examples/ExpenseVisibilityFixed'}
             invalidRefundTransition: {$ref: '#/components/examples/InvalidRefundTransition'}
     AIConnectionConflict:
@@ -4237,7 +4238,7 @@ components:
             keyReused: {$ref: '#/components/examples/IdempotencyKeyReused'}
             notAppendable: {$ref: '#/components/examples/ChangeSetNotAppendable'}
     PhotoRuleViolation:
-      description: '每个目标最多 6 张配图。住处和景点不允许使用 AI 生成的图片。'
+      description: '每个目标最多 6 张配图。住处、景点及它们的候选不允许使用 AI 生成的图片。'
       headers: {X-Request-ID: {$ref: '#/components/headers/RequestID'}}
       content:
         application/json:
@@ -4360,9 +4361,9 @@ components:
     Name: {type: string, minLength: 1, maxLength: 20, pattern: '\S'}
     NameInput:
       type: string
-      description: 去除首尾空格后须有 1 至 20 个 Unicode 码点。拒绝换行、制表、控制字符、零宽空格 U+200B 和双向控制符，即使它们位于首尾。允许表情中的变体选择符和零宽连接符。
+      description: 去除首尾空格后须有 1 至 20 个 Unicode 码点。拒绝换行、制表、控制字符、零宽空格 U+200B 和双向控制符，即使它们位于首尾。允许表情中的变体选择符和零宽连接符。去掉空白及不可见字符后必须有内容。同书重名比较还忽略 U+200C、U+2060、U+FEFF、U+034F 和 U+E0000 至 U+E007F，保留显示原文。
       pattern: "^[ \u00A0\u1680\u2000-\u200A\u202F\u205F\u3000]*[^ \u00A0\u1680\u2000-\u200A\u202F\u205F\u3000].{0,19}[ \u00A0\u1680\u2000-\u200A\u202F\u205F\u3000]*$"
-      not: {pattern: "[\\x00-\\x1F\\x7F-\\x9F\u061C\u200B\u200E\u200F\u2028-\u202E\u2066-\u2069]"}
+      not: {pattern: "[\\x00-\\x1F\\x7F-\\x9F\u061C\u200B\u200E\u200F\u2028-\u202E\u2066-\u2069]|^[\\p{Zs}\\p{Cf}\u034F\u115F\u1160\u17B4\u17B5\u180B-\u180F\u2065\u3164\uFE00-\uFE0F\uFFA0\uFFF0-\uFFF8\U000E0000-\U000E0FFF]+$"}
     ConfirmationNo: {type: string, minLength: 1, maxLength: 60, pattern: '\S'}
     Amount:
       type: integer
@@ -4942,7 +4943,16 @@ components:
               stay: {type: object}
               type: {not: {const: stay}}
       description: 'transport 仅在 type 为 transport 时可有值，stay 仅在 type 为 stay 时可有值。标记 needs_booking 后进入预订清单。'
-    LegMode: {type: string, enum: [walk, subway, jr, shinkansen, bus, taxi, other]}
+    LegMode:
+      type: string
+      enum: [walk, metro, train, high_speed_rail, bus, tram, taxi, car, ferry, flight, bike, other]
+      description: '旧值 subway、jr、shinkansen 读取或升级时依次转换为 metro、train、high_speed_rail。新写入用通用值。'
+    LegLine:
+      type: [string, 'null']
+      minLength: 1
+      maxLength: 100
+      pattern: '\S'
+      description: '可选线路、航班或车次名。省略时更新保留原值，显式 null 清除。'
     Leg:
       type: object
       not:
@@ -4959,6 +4969,7 @@ components:
             from_item_id: {anyOf: [$ref: '#/components/schemas/Id', type: 'null']}
             to_item_id: {anyOf: [$ref: '#/components/schemas/Id', type: 'null']}
             mode: {$ref: '#/components/schemas/LegMode'}
+            line: {$ref: '#/components/schemas/LegLine'}
             minutes: {type: [integer, 'null'], minimum: 0, maximum: 1440}
             cost: {anyOf: [$ref: '#/components/schemas/NonNegativeMoney', type: 'null']}
             cost_per_person: {type: boolean}
@@ -5515,6 +5526,7 @@ components:
         from_item_id: {anyOf: [$ref: '#/components/schemas/Id', type: 'null']}
         to_item_id: {anyOf: [$ref: '#/components/schemas/Id', type: 'null']}
         mode: {$ref: '#/components/schemas/LegMode'}
+        line: {$ref: '#/components/schemas/LegLine'}
         minutes: {type: [integer, 'null'], minimum: 0, maximum: 1440}
         cost: {anyOf: [$ref: '#/components/schemas/NonNegativeMoney', type: 'null']}
         cost_per_person: {type: boolean, description: '仅在新建时默认为 false，更新时省略保留原值。'}
@@ -5526,6 +5538,7 @@ components:
       additionalProperties: false
       properties:
         mode: {$ref: '#/components/schemas/LegMode'}
+        line: {$ref: '#/components/schemas/LegLine'}
         minutes: {type: [integer, 'null'], minimum: 0, maximum: 1440}
         cost: {anyOf: [$ref: '#/components/schemas/MoneyPatch', type: 'null']}
         cost_per_person: {type: boolean}
@@ -6251,6 +6264,7 @@ components:
         - refunded_amount_required
         - settle_currency_locked
         - split_total
+        - tax_refund_exceeds_included
       description: 规则名闭集。客户端根据名称选择本地文案。
     VersionConflict:
       type: object
@@ -6401,7 +6415,7 @@ components:
         refunded: {anyOf: [$ref: '#/components/schemas/NonNegativeMoney', type: 'null']}
         refund_method: {type: [string, 'null'], minLength: 1, maxLength: 200}
       additionalProperties: false
-      description: 所有金额同原币，省略 estimated_refund 时按含税价和税率向下取整。refunded 状态须填实际到账金额，不得超过 tax_included，超出时返回 400 invalid_request（tax_refund）。其余状态该金额留空。
+      description: 所有金额同原币，省略 estimated_refund 时按含税价和税率向下取整。refunded 状态须填实际到账金额，不得超过 tax_included，超出时返回 422 rule_violation，details.rule 为 tax_refund_exceeds_included。其余状态该金额留空。
     TaxRefundPatch:
       type: object
       properties:
@@ -6419,7 +6433,7 @@ components:
         refund_method: {type: [string, 'null'], minLength: 1, maxLength: 200}
       additionalProperties: false
       minProperties: 1
-      description: 允许从待确认到海关已确认、已到账或失败，从海关已确认到已到账或失败。同一状态仍可编辑。合并后的 refunded 不得超过 tax_included。
+      description: 允许从待确认到海关已确认、已到账或失败，从海关已确认到已到账或失败。同一状态仍可编辑。合并后的 refunded 不得超过 tax_included。旧账可读。若更新后仍超出（即使只改其他字段），返回 422 rule_violation，details.rule 为 tax_refund_exceeds_included。须在同次请求改正金额或清除退税。
     NewExpense:
       type: object
       required: [amount]
@@ -7040,16 +7054,16 @@ components:
       type: object
       required: [type, id]
       properties:
-        type: {type: string, enum: [book, item, day]}
+        type: {type: string, enum: [book, item, day, candidate]}
         id: {type: string}
       additionalProperties: false
       if: {properties: {type: {const: day}}, additionalProperties: true}
       then: {properties: {id: {$ref: '#/components/schemas/DateString'}}, additionalProperties: true}
       else: {properties: {id: {$ref: '#/components/schemas/Id'}}, additionalProperties: true}
-      description: 'book 使用路径中的 book_id，item 使用本书的日程项标识，day 使用旅书当地日期 YYYY-MM-DD。'
+      description: 'book 使用路径中的 book_id，item 使用本书的日程项标识，candidate 使用本书日程内的候选标识，day 使用旅书当地日期 YYYY-MM-DD。'
     PhotoSource:
       type: object
-      required: [source_name, source_url, origin, author, license]
+      required: [source_name, source_url, origin]
       properties:
         source_name: {type: string, minLength: 1, maxLength: 200, pattern: '\S'}
         source_url:
@@ -7060,35 +7074,28 @@ components:
           pattern: '^https://[^/\s?#@]+([/?#][^\s]*)?$'
           description: '原始 HTTPS 地址，不允许内嵌账号密码。仅用于标注来源，网页上传不按此地址取图。'
         origin: {type: string, enum: [external, own, ai_generated]}
-        author: {type: string, minLength: 1, maxLength: 200, pattern: '\S'}
-        license: {type: [string, 'null'], minLength: 1, maxLength: 200, pattern: '\S'}
       additionalProperties: false
       if: {properties: {origin: {enum: [external, ai_generated]}}, additionalProperties: true}
       then:
-        required: [source_name, source_url, author, license]
-        properties:
-          source_url: {type: string}
-          license: {type: string}
+        properties: {source_url: {type: string}}
         additionalProperties: true
-      description: '保存时的署名。本人拍摄且未提供原址或许可时，对应字段返回 null。'
+      description: '只保存来源名称、来源网址和 origin。external 与 ai_generated 仅在书内显示，不进入公开分享或导出。'
     PhotoSourceInput:
       type: object
       required: [origin]
       additionalProperties: false
       properties:
         origin: {$ref: '#/components/schemas/PhotoSource/properties/origin'}
-        source_name: {$ref: '#/components/schemas/PhotoSource/properties/source_name'}
+        source_name: {anyOf: [$ref: '#/components/schemas/PhotoSource/properties/source_name', type: 'null']}
         source_url: {$ref: '#/components/schemas/PhotoSource/properties/source_url'}
-        author: {$ref: '#/components/schemas/PhotoSource/properties/author'}
-        license: {$ref: '#/components/schemas/PhotoSource/properties/license'}
       if: {properties: {origin: {enum: [external, ai_generated]}}, additionalProperties: true}
       then:
-        required: [source_name, source_url, author, license]
+        required: [source_name, source_url]
         properties:
+          source_name: {type: string}
           source_url: {type: string}
-          license: {type: string}
         additionalProperties: true
-      description: '本人拍摄（own）可以省略 source_url 和 license，也可以传 null。省略 source_name 或 author 时分别取上传当时的书内名字。外部来源和 AI 生成仍须提供全部字段，原址须为 HTTPS。'
+      description: '本人拍摄（own）可省略 source_url。source_name 省略或为 null 时取上传者当时的书内名字。外部来源与 AI 生成须提供真实来源名和 HTTPS 原址。网页上传仍传文件。'
     AttachmentBinary:
       type: string
       format: binary
@@ -7290,7 +7297,7 @@ components:
       description: '仅含按加入顺序排列的 active 同行人，省略头像和账号信息。'
     PublicPhoto:
       type: object
-      required: [url, source_name, source_url, origin, author, license]
+      required: [url, source_name, source_url, origin]
       additionalProperties: false
       properties:
         url:
@@ -7301,17 +7308,8 @@ components:
           description: '只使用本次只读链接下的配图地址。'
         source_name: {$ref: '#/components/schemas/PhotoSource/properties/source_name'}
         source_url: {$ref: '#/components/schemas/PhotoSource/properties/source_url'}
-        origin: {$ref: '#/components/schemas/PhotoSource/properties/origin'}
-        author: {$ref: '#/components/schemas/PhotoSource/properties/author'}
-        license: {$ref: '#/components/schemas/PhotoSource/properties/license'}
-      if: {properties: {origin: {enum: [external, ai_generated]}}, additionalProperties: true}
-      then:
-        required: [source_name, source_url, author, license]
-        properties:
-          source_url: {type: string}
-          license: {type: string}
-        additionalProperties: true
-      description: '只公开配图，展示其来源、作者和许可。未开启 external_photos 时外部配图为 null，隐藏住处时该住宿的配图始终为 null。'
+        origin: {type: string, const: own}
+      description: '只公开本人拍摄且允许分享的配图。隐藏住处时其配图始终为 null，无法通过文件地址绕过。'
     PublicDay:
       type: object
       required: [date, city, title, stay_title, stay_withheld, photo, items, legs, journals]
@@ -7345,6 +7343,7 @@ components:
         transport: {anyOf: [$ref: '#/components/schemas/PublicTransport', type: 'null']}
         stay: {anyOf: [$ref: '#/components/schemas/PublicStay', type: 'null']}
         withheld: {type: boolean}
+        undecided: {type: boolean, const: true, description: '仅未定项返回 true。公开视图不列候选、候选配图、编号或决定期限。'}
         photo: {anyOf: [$ref: '#/components/schemas/PublicPhoto', type: 'null']}
       if: {properties: {withheld: {const: true}}, additionalProperties: true}
       then:
@@ -7430,6 +7429,7 @@ components:
         from_item_id: {anyOf: [$ref: '#/components/schemas/Id', type: 'null']}
         to_item_id: {anyOf: [$ref: '#/components/schemas/Id', type: 'null']}
         mode: {$ref: '#/components/schemas/LegMode'}
+        line: {$ref: '#/components/schemas/LegLine'}
         minutes: {type: [integer, 'null'], minimum: 0, maximum: 1440}
         note: {type: [string, 'null'], minLength: 1, maxLength: 500}
       not: {properties: {from_item_id: {type: 'null'}, to_item_id: {type: 'null'}}, additionalProperties: true}
@@ -7544,15 +7544,14 @@ components:
       description: '仅操作本人的手记。null 和空字符串均表示删除。'
     ShareInclude:
       type: object
-      required: [stay_names, external_photos, ledger, tax_refunds, journals]
+      required: [stay_names, ledger, tax_refunds, journals]
       properties:
         stay_names: {type: boolean}
-        external_photos: {type: boolean}
         ledger: {type: boolean}
         tax_refunds: {type: boolean}
         journals: {type: boolean, const: false}
       additionalProperties: false
-      description: '各项初始均关闭。ledger 只公开共同花费的汇总，tax_refunds 只公开共同退税汇总。手记始终不公开。'
+      description: '各项初始均关闭。ledger 只公开共同花费的汇总，tax_refunds 只公开共同退税汇总。手记始终不公开。外部和 AI 生成的配图不公开，旧的分享开关无效。'
     ShareSettings:
       type: object
       required: [enabled, mode, expires_at, expires_on, include, token, url, version, updated_at, updated_by_member_id]
@@ -7622,7 +7621,6 @@ components:
           type: object
           properties:
             stay_names: {type: boolean}
-            external_photos: {type: boolean}
             ledger: {type: boolean}
             tax_refunds: {type: boolean}
             journals: {type: boolean, const: false}
@@ -7703,7 +7701,7 @@ components:
     MarkdownExport:
       type: string
       minLength: 1
-      description: 'UTF-8 纯文本。按日期排列日程和手记，包含挂载和独立的自由页面。路段的 walk、subway、jr、shinkansen、bus、taxi、other 依次写作步行、地铁、JR、新干线、巴士、出租车、其他。时长写作数字、空格和「分钟」，未填写则省略。正文中的 HTML 和内嵌链接按文字显示，保留经过检验的结构化 HTTP(S) 链接。'
+      description: 'UTF-8 纯文本。按日期排列日程和手记，包含挂载和独立的自由页面。路段的 walk、metro、train、high_speed_rail、bus、tram、taxi、car、ferry、flight、bike、other 依次写作步行、地铁、火车、高铁、巴士、有轨电车、出租车、汽车、渡轮、飞机、骑行、其他。已填的线路或车次名写在方式后。时长写作数字、空格和「分钟」，未填写则省略。正文中的 HTML 和内嵌链接按文字显示，保留经过检验的结构化 HTTP(S) 链接。'
     BookArchive:
       type: string
       format: binary
@@ -7713,6 +7711,7 @@ components:
         当前数据包含 book、members、days、items、legs、bookings、expenses、rates、transfers、pages、journals、attachments。
         除 book 为 Book 对象以外均为数组，对应 Member、DaySummary、Item、Leg、Booking、Expense、Rate、StoredTransfer、Page、Journal、Attachment。
         snapshots 为可见 Snapshot 数组，每项另含 data，其结构与当前数据相同。创建旅书之前的快照中 book 为 null。
+        所有内容均排除外部或 AI 生成的配图、文件和关联引用，包括历史及已删除项。
         快照中的附件只保留 id、role、target，且要求现在仍可读。history.json 包含可见的 changes（ChangeSet 数组）和 trash（TrashEntry 数组）。
   examples:
     Healthy: {value: {status: ok}}
@@ -9003,6 +9002,8 @@ components:
       value: {error: {code: rule_violation, message: rule violation, details: {rule: payers_total}}}
     PersonalIsMine:
       value: {error: {code: rule_violation, message: rule violation, details: {rule: personal_is_mine}}}
+    ExcessRefund:
+      value: {error: {code: rule_violation, message: rule violation, details: {rule: tax_refund_exceeds_included}}}
     RefundedAmountRequired:
       value: {error: {code: rule_violation, message: rule violation, details: {rule: refunded_amount_required}}}
     ListExpenses200:
@@ -9585,8 +9586,6 @@ components:
           source_name: 雾川
           source_url: https://example.org/photos/example.png
           origin: external
-          author: 小禾
-          license: CC BY 4.0
     FileAttachment:
       value:
         target: {type: expense, id: '0195f000-0000-7000-8000-000000000a01'}
@@ -9670,8 +9669,6 @@ components:
           source_name: 雾川
           source_url: https://example.org/photos/example.png
           origin: external
-          author: 小禾
-          license: CC BY 4.0
         urls:
           content: /api/v1/books/0195f000-0000-7000-8000-000000000001/attachments/0195f000-0000-7000-8000-000000000a07/content
           thumb: /api/v1/books/0195f000-0000-7000-8000-000000000001/attachments/0195f000-0000-7000-8000-000000000a07/thumb
@@ -9812,7 +9809,6 @@ components:
               expires_on: '2026-12-31'
               include:
                 stay_names: false
-                external_photos: false
                 ledger: false
                 tax_refunds: false
                 journals: false
@@ -9910,7 +9906,6 @@ components:
         expires_on: null
         include:
           stay_names: false
-          external_photos: false
           ledger: false
           tax_refunds: false
           journals: false
@@ -9931,7 +9926,6 @@ components:
         expires_on: '2026-12-31'
         include:
           stay_names: false
-          external_photos: false
           ledger: false
           tax_refunds: false
           journals: false
