@@ -10,26 +10,26 @@ import (
 	"github.com/Nanako1900/TravelPaper/backend/internal/core"
 )
 
-func TestOwnPhotoDefaultsOnlyOmittedNamesAndStoresFiveFields(t *testing.T) {
+func TestOwnPhotoDefaultsNullOrAbsentSourceAndStoresThreeFields(t *testing.T) {
 	f := fixture()
 	writer := peer(f)
 	writer.Actor.Account = &core.User{ID: writer.Actor.UserID, DisplayName: "团团"}
 	writer.Actor.MemberID = f.Actor.MemberID // An untrusted hint must not select the uploader.
 	for _, tc := range []struct {
-		photo        core.Data
-		name, author string
+		photo core.Data
+		name  string
 	}{
-		{core.Data{"origin": "own"}, "小禾", "小禾"},
-		{core.Data{"origin": "own", "license": nil, "source_url": nil}, "小禾", "小禾"},
-		{core.Data{"origin": "own", "source_name": "雾川", "license": "CC0"}, "雾川", "小禾"},
-		{core.Data{"origin": "own", "author": "阿树", "source_url": "https://example.invalid/"}, "小禾", "阿树"},
-		{core.Data{"origin": "own", "source_name": "星原", "author": "阿树", "license": "CC0", "source_url": nil}, "星原", "阿树"},
-		{core.Data{"origin": "own", "source_name": "星原", "author": "阿树", "license": nil, "source_url": "https://example.invalid/"}, "星原", "阿树"},
+		{core.Data{"origin": "own"}, "小禾"},
+		{core.Data{"origin": "own", "source_url": nil}, "小禾"},
+		{core.Data{"origin": "own", "source_name": "雾川"}, "雾川"},
+		{core.Data{"origin": "own", "source_name": nil, "source_url": "https://example.invalid/"}, "小禾"},
+		{core.Data{"origin": "own", "source_name": "星原", "source_url": nil}, "星原"},
+		{core.Data{"origin": "own", "source_name": "星原", "source_url": "https://example.invalid/"}, "星原"},
 	} {
 		cmd := upload(target("day", firstDay), true)
 		cmd.Input["photo"] = tc.photo
 		before := core.Clone(tc.photo)
-		want := core.Data{"origin": "own", "source_name": tc.name, "author": tc.author, "license": before["license"], "source_url": before["source_url"]}
+		want := core.Data{"origin": "own", "source_name": tc.name, "source_url": before["source_url"]}
 		res := apply(t, f, writer, cmd)
 		data := core.Object(res.Body)
 		row := f.Image.Records[core.Key{Kind: "attachment", ID: data.String("id")}]
@@ -53,9 +53,9 @@ func TestOwnPhotoRejectsInvalidProvidedCreditBeforeFetchingOrSaving(t *testing.T
 		return nil, "", nil
 	}
 	for key, bad := range map[string][]any{
-		"source_name": {nil, false, "", " ", "雾\n川", strings.Repeat("雾", 201)},
-		"author":      {nil, false, "", " ", "小\t禾", strings.Repeat("禾", 201)},
-		"license":     {false, "", " ", "CC0\n", strings.Repeat("星", 201)},
+		"source_name": {false, "", " ", "雾\n川", strings.Repeat("雾", 201)},
+		"author":      {"阿树", nil, false, "", " ", "小\t禾", strings.Repeat("禾", 201)},
+		"license":     {"CC0", nil, false, "", " ", "CC0\n", strings.Repeat("星", 201)},
 		"source_url":  {false, "", " ", "http://example.invalid/", "https://", "https://a@example.invalid/", "https://example.invalid/" + strings.Repeat("a", 2048)},
 		"extra":       {true},
 	} {
@@ -83,7 +83,7 @@ func TestOwnPhotoUsesCommitTimeNameAndOriginalIdempotencyInput(t *testing.T) {
 	r.afterPut = func() { r.f.Image.Records[member].Data["name"] = "小禾" }
 	in := picture(t)
 	in.Target, in.Photo = target("book", req.BookID), core.Data{"origin": "own"}
-	want := core.Data{"origin": "own", "author": "小禾", "source_name": "小禾", "license": nil, "source_url": nil}
+	want := core.Data{"origin": "own", "source_name": "小禾", "source_url": nil}
 	first, err := s.Upload(t.Context(), req, true, reader(in))
 	data := core.Object(first.Body)
 	if err != nil || first.Status != 201 || !reflect.DeepEqual(core.Object(data["photo"]), want) || len(in.Photo) != 1 {
@@ -95,7 +95,7 @@ func TestOwnPhotoUsesCommitTimeNameAndOriginalIdempotencyInput(t *testing.T) {
 	if err != nil || retry.Status != first.Status || retry.GroupID != first.GroupID || !reflect.DeepEqual(core.Object(retry.Body), core.Clone(data)) || len(r.events) != 0 {
 		t.Fatal("replayed upload changed after rename", err)
 	}
-	in.Photo["author"] = "小禾"
+	in.Photo["source_name"] = "小禾"
 	_, err = s.Upload(t.Context(), req, true, reader(in))
 	fail(t, err, core.Rule("idempotency_key_reused"))
 	if len(r.events) != 0 || len(r.f.Image.Groups) != 1 {
@@ -110,7 +110,7 @@ func TestOwnPhotoKeepsUploadNameThroughHoldApprovalAndUndo(t *testing.T) {
 	req.Actor.Connection.HoldChanges = true
 	in := picture(t)
 	in.Target, in.Photo = target("book", req.BookID), core.Data{"origin": "own"}
-	want := core.Data{"origin": "own", "author": "阿树", "source_name": "阿树", "license": nil, "source_url": nil}
+	want := core.Data{"origin": "own", "source_name": "阿树", "source_url": nil}
 	held, err := s.Upload(t.Context(), req, true, reader(in))
 	if err != nil || held.Status != 202 {
 		t.Fatal("expected a held photo", err)
@@ -136,4 +136,32 @@ func TestOwnPhotoKeepsUploadNameThroughHoldApprovalAndUndo(t *testing.T) {
 	fail(t, err, missing())
 	apply(t, r.f, other, changes.Command{Name: "revertChangeSet", Target: removed.GroupID})
 	check()
+}
+func TestPhotoProjectionKeepsOnlySourceFieldsFromLegacyRecords(t *testing.T) {
+	f := fixture()
+	id := add(t, f, upload(target("day", firstDay), true))
+	r := f.Image.Records[core.Key{Kind: "attachment", ID: id}]
+	old := core.Object(r.Data["photo"])
+	old["author"], old["license"] = "阿树", "CC0"
+	view(t, f, f.Request(), func(v *changes.View) {
+		got := core.Object(v.Render(r)["photo"])
+		if !reflect.DeepEqual(got, credit()) || old["author"] != "阿树" {
+			t.Fatal("legacy attribution exposed or mutated", got)
+		}
+	})
+}
+func TestRemotePhotosOnlyOwnCanDefaultSourceBeforeFetch(t *testing.T) {
+	s, r := fakeService()
+	q := mcpWriter(r.f)
+	s.remote = func(context.Context, string) ([]byte, string, error) {
+		t.Fatal("remote image fetched without a source name")
+		return nil, "", nil
+	}
+	for _, origin := range []string{"external", "ai_generated"} {
+		p := credit()
+		p["origin"], p["source_name"] = origin, nil
+		in := Upload{Filename: "星原.png", Declared: "image/png", Photo: p, Target: target("book", q.BookID), Remote: p.String("source_url")}
+		_, err := s.Upload(t.Context(), q, true, reader(in))
+		fail(t, err, core.Invalid("photo"))
+	}
 }

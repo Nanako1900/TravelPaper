@@ -61,10 +61,10 @@ func photoFile() partSpec {
 func TestMultipartPreservesPartValuesAndRequiresTypedMetadata(t *testing.T) {
 	file := photoFile()
 	target := partSpec{field: "target", name: "blob", media: "application/json; charset=utf-8", data: `{"type":"day","id":"2026-12-01"}`}
-	photo := partSpec{field: "photo", media: "application/json", data: `{"author":"团团"}`}
+	photo := partSpec{field: "photo", media: "application/json", data: `{"source_name":"团团"}`}
 	taken := partSpec{field: "taken_at", media: "text/plain", data: "2026-12-01T09:00:00Z"}
 	in, err := multipartUpload(formRequest(t, photo, taken, file, target), true)
-	if err != nil || in.Filename != file.name || in.Declared != file.media || string(in.Data) != file.data || in.Photo["author"] != "团团" || in.Target["type"] != "day" || in.Target["id"] != "2026-12-01" || in.TakenAt != taken.data || in.Remote != "" {
+	if err != nil || in.Filename != file.name || in.Declared != file.media || string(in.Data) != file.data || in.Photo["source_name"] != "团团" || in.Target["type"] != "day" || in.Target["id"] != "2026-12-01" || in.TakenAt != taken.data || in.Remote != "" {
 		t.Fatalf("wrong parts: %+v, %v", in, err)
 	}
 	for _, name := range []string{"../雾川.jpg", "/雾川.png", `a\b.jpg`} {

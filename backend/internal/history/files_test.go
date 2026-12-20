@@ -34,7 +34,7 @@ func upload(dst core.Data, photo bool) changes.Command {
 	}
 	if photo {
 		cmd.Name = "addPhoto"
-		cmd.Input["photo"] = core.Data{"source_name": "星原", "source_url": "https://example.invalid/image", "origin": "own", "license": "CC0", "author": "阿树"}
+		cmd.Input["photo"] = core.Data{"source_name": "星原", "source_url": "https://example.invalid/image", "origin": "own"}
 	}
 	return cmd
 }
