@@ -11,6 +11,13 @@ import { tripDay } from '@/test/sampleData'
 const mine = (n: number) => db.journals.find((j) => j.date === tripDay(n) && j.member_id === SAMPLE.members.me)
 
 describe('JournalPage', () => {
+  it('names the entry of someone who has left (the overview lists active members only)', async () => {
+    const he = db.members.find((m) => m.id === SAMPLE.members.he)
+    if (he) he.status = 'left'
+    renderApp(routes.journal(SAMPLE.bookId, tripDay(0)))
+    expect(await screen.findByRole('article', { name: '小禾的手记' })).toHaveTextContent('车晚了十分钟')
+  })
+
   it("shows everyone else's entry read-only and only my own box to write in", async () => {
     renderApp(routes.journal(SAMPLE.bookId, tripDay(0)))
     const box = await screen.findByLabelText('我的手记')

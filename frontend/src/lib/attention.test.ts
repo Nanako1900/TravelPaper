@@ -67,7 +67,7 @@ describe('mergeAttention', () => {
       ['inbox_pending', 'b1', 3],
       ['inbox_pending', 'b2', 1],
     ])
-    expect(attentionText(lines[1] as Attention, names)).toBe('有 3 个文件待整理')
+    expect(attentionText(lines[1] as Attention, names)).toBe('待整理里有 3 个文件等你归档')
     expect(attentionPath(lines[1] as Attention)).toBe('/b/b1/inbox')
   })
 })

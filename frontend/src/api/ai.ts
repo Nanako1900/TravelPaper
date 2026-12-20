@@ -1,7 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import type { AiConnection, AiConnectionPatch } from './ai.types'
-import { allPages } from './allPages'
-import { request } from './client'
+import { getAllPages, request } from './client'
 import { keys } from './keys'
 
 const enc = encodeURIComponent
@@ -16,7 +15,7 @@ export function mcpAddress(origin: string = globalThis.location?.origin ?? ''): 
 export function useAiConnections() {
   return useQuery({
     queryKey: keys.aiConnections,
-    queryFn: ({ signal }) => allPages<AiConnection>(path, signal),
+    queryFn: ({ signal }) => getAllPages<AiConnection>(path, { signal }),
   })
 }
 

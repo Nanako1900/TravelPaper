@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { useNavigate } from 'react-router'
-import { useBook } from '@/api/books'
+import { useBook, useNamedMembers } from '@/api/books'
 import { usePages } from '@/api/pages'
 import type { Member, Page } from '@/api/types'
 import { routes } from '@/app/paths'
@@ -108,6 +108,7 @@ export function PagesPage() {
   const bookId = useBookId()
   const navigate = useNavigate()
   const overview = useBook(bookId)
+  const members = useNamedMembers(bookId, overview.data?.members)
   const pages = usePages(bookId)
   const actions = usePageActions(bookId)
   const [editing, setEditing] = useState<Page | 'new' | null>(null)
@@ -166,7 +167,7 @@ export function PagesPage() {
                   key={p.id}
                   page={p}
                   pages={list}
-                  members={overview.data.members}
+                  members={members}
                   timezone={overview.data.book.timezone}
                   canWrite={canWrite}
                   busy={actions.busy}

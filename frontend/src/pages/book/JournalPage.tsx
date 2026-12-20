@@ -2,7 +2,7 @@ import { useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
 import { Link, Navigate, useParams } from 'react-router'
 import type { DayJournal } from '@/api/book.types'
-import { useBook } from '@/api/books'
+import { useBook, useNamedMembers } from '@/api/books'
 import { isApiError } from '@/api/errors'
 import { useDayJournal, usePutJournal } from '@/api/journal'
 import { keys } from '@/api/keys'
@@ -67,11 +67,11 @@ export function JournalPage() {
   const journal = useDayJournal(bookId, date)
   const put = usePutJournal(bookId)
   const [conflict, setConflict] = useState<Conflict | null>(null)
+  const members = useNamedMembers(bookId, overview.data?.members)
 
   const book = overview.data?.book
   if (book && (date < book.start_date || date > book.end_date)) return <Navigate to={routes.book(bookId)} replace />
 
-  const members = overview.data?.members ?? []
   const nameOf = (id: string) => members.find((m) => m.id === id)?.name ?? copy.book.reader.untitledMember
   const mine = journal.data?.entries.find((e) => e.member_id === book?.me) ?? null
   const others = journal.data?.entries.filter((e) => e.member_id !== book?.me) ?? []

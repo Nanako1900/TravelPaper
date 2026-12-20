@@ -1,7 +1,7 @@
 import { lazy, Suspense, useState } from 'react'
 import { useAttachmentsById } from '@/api/attachments'
 import type { PhotoTarget, PhotoUploadParts } from '@/api/attachments.types'
-import { useBook } from '@/api/books'
+import { useBook, useNamedMembers } from '@/api/books'
 import { isApiError } from '@/api/errors'
 import { MAX_PHOTOS, usePhotoWrite } from '@/api/photos'
 import type { Attachment, Member } from '@/api/types'
@@ -100,7 +100,7 @@ export function PhotoSlot(props: PhotoSlotProps) {
   const bookId = useBookId()
   const overview = useBook(bookId)
   const me = overview.data?.book.me ?? ''
-  const members = overview.data?.members ?? []
+  const members = useNamedMembers(bookId, overview.data?.members)
   const ids = photoIds ?? (primaryId ? [primaryId] : [])
   const list = usePhotos(bookId, ids)
   const add = usePhotoWrite(bookId)

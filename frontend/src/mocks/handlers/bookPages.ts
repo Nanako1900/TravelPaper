@@ -5,7 +5,7 @@ import { api, apiError, guardBook, guardSession, guardVersion, guardWrite, laten
 import { newId } from '../ids'
 import { sortBetween } from './itinerary'
 
-/** openapi Page: title 1–80, body up to 65536 characters of Markdown (the web form keeps 20000). */
+/** openapi Page: title 1–80, body up to 65536 characters of Markdown. */
 export const PAGE_LIMITS = { title: 80, body: 65536 }
 const DATE = /^\d{4}-\d{2}-\d{2}$/
 

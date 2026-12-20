@@ -1,16 +1,18 @@
 /**
  * ============================================================================
- *  HAND-WRITTEN ENTITY TYPES — TEMPORARY
+ *  HAND-WRITTEN ENTITY TYPES
  * ============================================================================
- *  Source: docs/contract/data-model.md v0.2 and docs/contract/api.md v0.2.
- *  To be REPLACED by types generated from docs/contract/openapi.yaml once the
- *  backend delivers it (B0). Do not add fields that are not in the docs; if a
- *  page needs one, open a `contract` issue instead.
+ *  Hand-written views of openapi.yaml's schemas (data-model.md, api.md),
+ *  kept because they carry the page's own notes. New types should alias
+ *  `components['schemas'][...]` from schema.gen.ts instead. types.contract.ts
+ *  checks every type here against the generated one, so `tsc -b` fails when
+ *  openapi changes and this file has not followed.
  *
  *  Section A mirrors the entities of data-model.md one-to-one.
  *  Section B mirrors its 组合结构 (the composite shapes some endpoints return).
  * ============================================================================
  */
+import type { components } from './schema.gen'
 
 // ---------------------------------------------------------------------------
 // A. Entities (data-model.md)
@@ -282,8 +284,8 @@ export interface TaxRefund {
   passport_member_id: Id
   store: string
   purchase_date: DateString
-  /** `"0.10"` or `"0.08"` */
-  tax_rate: Decimal
+  /** 10% or 8% (openapi closed set). */
+  tax_rate: '0.10' | '0.08'
   tax_included: Money
   estimated_refund: Money
   /** What actually arrived; null until it did. */
@@ -632,21 +634,18 @@ export interface TrashEntry {
   deleted_by_member_id: Id | null
 }
 
-export interface RevertOpOutcome {
-  op_id: Id
-  outcome: 'reverted' | 'skipped'
-  /** Why it was skipped; null when reverted. */
-  reason: 'changed_since' | null
-}
+/**
+ * One operation's outcome of a revert (openapi RevertOpOutcome): `reverted`,
+ * or `skipped` because it was changed since (`changed_since`) or the money
+ * has been settled since (`settled`).
+ */
+export type RevertOpOutcome = components['schemas']['RevertOpOutcome']
 
 /**
  * The answer to a revert: the change set the revert made, or null (and no
  * `X-Change-Set` header) when nothing could be reverted, plus one outcome per operation.
  */
-export interface RevertResult {
-  change_set: ChangeSet | null
-  results: RevertOpOutcome[]
-}
+export type RevertResult = components['schemas']['RevertResult']
 
 /** GET /books/{id}/balances */
 export interface BalanceSummary {

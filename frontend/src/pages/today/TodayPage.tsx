@@ -1,5 +1,5 @@
 import { lazy, Suspense } from 'react'
-import { useBook } from '@/api/books'
+import { useBook, useNamedMembers } from '@/api/books'
 import { ErrorState } from '@/components/ui'
 import { useBookId } from '@/layouts/useBookId'
 import { bookToday } from '@/lib/phase'
@@ -27,6 +27,7 @@ const BookCover = lazy(() => import('@/features/photos').then((m) => ({ default:
 export function TodayPage() {
   const bookId = useBookId()
   const overview = useBook(bookId)
+  const members = useNamedMembers(bookId, overview.data?.members)
 
   if (overview.isPending) return <TodaySkeleton />
   if (overview.isError) {
@@ -37,7 +38,7 @@ export function TodayPage() {
     )
   }
 
-  const { book, members, days, counts } = overview.data
+  const { book, days, counts } = overview.data
   const people = members.filter((m) => m.status === 'active').length
   const { today, phase } = bookToday(book)
 

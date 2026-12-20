@@ -1,4 +1,4 @@
-import { useBook, useMembers, withPastMembers } from '@/api/books'
+import { useBook, useNamedMembers } from '@/api/books'
 import { useTaxRefunds } from '@/api/ledger'
 import type { Book, Member, TaxRefundOverview } from '@/api/types'
 import { routes } from '@/app/paths'
@@ -19,7 +19,7 @@ const t = copy.taxRefunds
 export function TaxRefundsPage() {
   const bookId = useBookId()
   const overview = useBook(bookId)
-  const past = useMembers(bookId)
+  const members = useNamedMembers(bookId, overview.data?.members)
   const refunds = useTaxRefunds(bookId)
   const failed = overview.isError ? overview : refunds.isError ? refunds : null
   if (failed)
@@ -41,13 +41,7 @@ export function TaxRefundsPage() {
         </div>
       </LoadingRegion>
     )
-  return (
-    <TaxRefundsView
-      book={overview.data.book}
-      members={withPastMembers(overview.data.members, past.data?.items)}
-      data={refunds.data}
-    />
-  )
+  return <TaxRefundsView book={overview.data.book} members={members} data={refunds.data} />
 }
 
 function TaxRefundsView({ book, members, data }: { book: Book; members: Member[]; data: TaxRefundOverview }) {

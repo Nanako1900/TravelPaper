@@ -10,7 +10,7 @@ export type AttentionLine = Attention & { count?: number }
 
 /**
  * The server sends one `inbox_pending` per file waiting in 待整理; a book
- * shows them as one line, "有 N 个文件待整理", where the first one was.
+ * shows them as one line (copy.inbox.attention), where the first one was.
  */
 export function mergeAttention(items: Attention[]): AttentionLine[] {
   const out: AttentionLine[] = []
@@ -59,7 +59,7 @@ export function attentionText(a: AttentionLine, nameOf: (memberId: string) => st
     case 'approval_needed':
       return a.target.type === 'member' ? t.removal_needed(who, subject) : t.deletion_needed(who)
     case 'inbox_pending':
-      return t.inbox_pending(a.count ?? 1)
+      return copy.inbox.attention(a.count ?? 1)
   }
 }
 

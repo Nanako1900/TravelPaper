@@ -86,3 +86,6 @@ export type ReaderDay = Omit<PublicDay, 'journals'> & { journals: ReaderJournal[
 export type ReaderBook = Omit<PublicBook, 'days'> & { days: ReaderDay[] }
 
 export type ExportFormat = 'markdown' | 'archive'
+
+/** openapi `body_md` maxLength for pages and journals, in characters (code points), as the backend counts. */
+export const MARKDOWN_MAX = 65536

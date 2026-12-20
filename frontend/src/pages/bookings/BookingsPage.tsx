@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { useNavigate } from 'react-router'
 import { useBookings, useCreateBooking, type BookingWrite, type MarkBookedBody, type NewBooking } from '@/api/bookings'
-import { useBook } from '@/api/books'
+import { useBook, useNamedMembers } from '@/api/books'
 import type { Book, Booking, Member } from '@/api/types'
 import { routes } from '@/app/paths'
 import { Button, EmptyState, ErrorState, PageHeader, SectionHeading, useUndoToast } from '@/components/ui'
@@ -27,11 +27,12 @@ type Sheet = { kind: 'edit' | 'mark'; id: string } | { kind: 'add' } | null
 export function BookingsPage() {
   const bookId = useBookId()
   const overview = useBook(bookId)
+  const members = useNamedMembers(bookId, overview.data?.members)
   const list = useBookings(bookId)
 
   if (overview.isPending || list.isPending) return <BookingsSkeleton />
   if (overview.isSuccess && list.isSuccess)
-    return <BookingsView book={overview.data.book} members={overview.data.members} bookings={list.data.items} />
+    return <BookingsView book={overview.data.book} members={members} bookings={list.data.items} />
   const failed = overview.isError ? overview : list
   return (
     <div className="flex flex-col gap-4">

@@ -5,8 +5,9 @@
  */
 import type { Book, Expense, Id, Member, Money, Payer, Split, SplitPart, TaxRefund } from '@/api/types'
 import { todayIn } from '@/lib/time'
+import type { RuleName } from './http'
 
-export type RuleResult<T> = { ok: T } | { invalid: string[] } | { rule: string }
+export type RuleResult<T> = { ok: T } | { invalid: string[] } | { rule: RuleName }
 
 const DATE = /^\d{4}-\d{2}-\d{2}$/
 const CURRENCY = /^[A-Z]{3}$/

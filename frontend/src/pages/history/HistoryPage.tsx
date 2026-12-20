@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { useLocation } from 'react-router'
-import { useBook } from '@/api/books'
+import { useBook, useNamedMembers } from '@/api/books'
 import { useSnapshots } from '@/api/history'
 import type { SnapshotEntry } from '@/api/history.types'
 import type { BookOverview } from '@/api/types'
@@ -68,7 +68,8 @@ function useScrollToCompare() {
 }
 
 function HistoryView({ overview, snapshots }: { overview: BookOverview; snapshots: SnapshotEntry[] }) {
-  const { book, members, days } = overview
+  const { book, days } = overview
+  const members = useNamedMembers(book.id, overview.members)
   const [params, setParams] = useCompareParams()
   const actions = useHistoryActions(book.id)
   const [sheet, setSheet] = useState<{ kind: 'save' } | { kind: 'restore'; snapshot: SnapshotEntry } | null>(null)

@@ -64,12 +64,12 @@ export function useChangeFeed(bookId: string) {
   })
 }
 
-/** Groups held for confirmation (`?status=held`, api.md). */
+/** Groups held for confirmation (`?status=held`, api.md), every page. */
 export function useHeldChanges(bookId: string) {
   return useQuery({
     queryKey: keys.heldChanges(bookId),
-    queryFn: ({ signal }) =>
-      getJson<ListResponse<ChangeSet>>(changesPath(bookId), { signal, query: { status: 'held', limit: 100 } }),
+    queryFn: ({ signal }): Promise<ListResponse<ChangeSet>> =>
+      getAllPages<ChangeSet>(changesPath(bookId), { signal, query: { status: 'held' } }),
   })
 }
 

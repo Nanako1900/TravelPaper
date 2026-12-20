@@ -1,6 +1,6 @@
 import { lazy, Suspense, type ReactNode } from 'react'
 import { Navigate, Outlet, useLocation } from 'react-router'
-import { useBook } from '@/api/books'
+import { useBook, useNamedMembers } from '@/api/books'
 import { routes } from '@/app/paths'
 import { Banner, BottomNav } from '@/components/ui'
 import { copy } from '@/copy'
@@ -24,6 +24,7 @@ export function BookLayout({ notFound }: { notFound?: ReactNode }) {
   const bookId = useBookId()
   const { pathname } = useLocation()
   const { data, error } = useBook(bookId)
+  const members = useNamedMembers(bookId, data?.members)
 
   // An unknown book (or one we may not know about) gets the not-found page; logged out goes to the login entry.
   if (notFound && isApiError(error) && (error.code === 'not_found' || error.code === 'forbidden')) return notFound
@@ -38,7 +39,7 @@ export function BookLayout({ notFound }: { notFound?: ReactNode }) {
       </main>
       {onTheRoad && (
         <Suspense fallback={null}>
-          <OnTheRoadActions book={data.book} members={data.members} />
+          <OnTheRoadActions book={data.book} members={members} />
         </Suspense>
       )}
       <BottomNav bookId={bookId} pathname={pathname} />

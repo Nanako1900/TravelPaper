@@ -1,7 +1,7 @@
 import { Fragment, useState } from 'react'
 import { Navigate, useParams } from 'react-router'
 import { useBookings } from '@/api/bookings'
-import { useBook } from '@/api/books'
+import { useBook, useNamedMembers } from '@/api/books'
 import { useItineraryDay } from '@/api/days'
 import type { Book, BookOverview, Booking, Item } from '@/api/types'
 import { routes } from '@/app/paths'
@@ -42,7 +42,8 @@ function findBooking(bookings: Booking[], item: Item): Booking | undefined {
 }
 
 function RouteDay({ overview, date }: { overview: BookOverview; date: string }) {
-  const { book, members, days } = overview
+  const { book, days } = overview
+  const members = useNamedMembers(book.id, overview.members)
   const day = useItineraryDay(book.id, date)
   const bookings = useBookings(book.id)
   const [editingKey, setEditingKey] = useState<string | null>(null)

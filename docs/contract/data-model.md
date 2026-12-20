@@ -242,7 +242,7 @@
 里程碑 5 补充：
 
 - 两者都有公共字段（`id`、`version`、`updated_by_member_id` 等），改和删要带 `If-Match`。
-- `Page.title` 1–80 字；`Page.body_md` 最多 20000 字；`Journal.body_md` 1–5000 字。字数按 Unicode 码点算。
+- `Page.title` 1–80 字；`Page.body_md`、`Journal.body_md` 最多 65536 字（openapi `maxLength`）。字数按 Unicode 码点算。
 - `body_md` 是 Markdown 的一个子集：`#`～`###` 标题、段落、`-` / `1.` 列表、`**加粗**`、`[文字](链接)`、表格（`| a | b |` 加分隔行）、`>` 引用。**不是 HTML**：服务端原样存、原样返回，不做转换；前端按子集解析，里面的 HTML 标签一律当文字显示。链接只认 `http`、`https`，别的协议只显示文字。
 - `Page.sort` 和 `Item.sort` 一样不透明，接口按它排好返回；新建的页面放在最后，挪动用移动接口。
 - 每人每天至多一条 `Journal`。`updated_by_member_id` 总是本人（本人的 AI 也算本人）。

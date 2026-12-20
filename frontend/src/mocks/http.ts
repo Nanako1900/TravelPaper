@@ -1,5 +1,6 @@
 import { delay, HttpResponse } from 'msw'
 import type { ServerErrorCode } from '@/api/errors'
+import type { components } from '@/api/schema.gen'
 import { db, findBook } from './db'
 import { SAMPLE } from './fixtures/sampleTrip'
 import { scenario } from './scenario'
@@ -25,8 +26,16 @@ const STATUS: Record<ServerErrorCode, number> = {
   unavailable: 503,
 }
 
-/** The error envelope from api.md "错误". */
-export function apiError(code: ServerErrorCode, details: Record<string, unknown> = {}) {
+/** openapi's closed set of 422 `rule_violation` rule names. */
+export type RuleName = components['schemas']['RuleName']
+
+/**
+ * The error envelope from api.md "错误". A `rule_violation` must name a rule
+ * from openapi's closed set, as the backend does.
+ */
+export function apiError(code: 'rule_violation', details: { rule: RuleName }): Response
+export function apiError(code: Exclude<ServerErrorCode, 'rule_violation'>, details?: Record<string, unknown>): Response
+export function apiError(code: ServerErrorCode, details: Record<string, unknown> = {}): Response {
   return HttpResponse.json({ error: { code, message: code.replace(/_/g, ' '), details } }, { status: STATUS[code] })
 }
 

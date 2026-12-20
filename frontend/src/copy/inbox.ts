@@ -8,8 +8,12 @@ export const inbox = {
   connectAi: '连接 AI',
   count: (n: number) => `${n} 张`,
   more: '再看更多',
-  /** 提醒 kind `inbox_pending` (GET /me/attention, target `attachment`): one per file waiting in my 待整理. */
-  attention: '待整理里有一个文件等你归档',
+  /**
+   * 提醒 kind `inbox_pending` (GET /me/attention, target `attachment`): the
+   * server sends one per file waiting in my 待整理; lib/attention merges a
+   * book's into one line and words it with this.
+   */
+  attention: (n: number) => (n > 1 ? `待整理里有 ${n} 个文件等你归档` : '待整理里有一个文件等你归档'),
   item: (name: string, when: string) => `${name}，${when}`,
   sheet: {
     title: '这一张',

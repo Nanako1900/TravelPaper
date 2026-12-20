@@ -1,6 +1,7 @@
 import { zodResolver } from '@hookform/resolvers/zod'
 import { useForm } from 'react-hook-form'
 import { z } from 'zod'
+import { MARKDOWN_MAX } from '@/api/book.types'
 import type { Journal } from '@/api/types'
 import { Button, Field, textareaClass } from '@/components/ui'
 import { copy } from '@/copy'
@@ -8,7 +9,7 @@ import { cn } from '@/lib/cn'
 
 const j = copy.book.journal
 
-const schema = z.object({ body: z.string().refine((s) => [...s].length <= 5000, j.tooLong) })
+const schema = z.object({ body: z.string().refine((s) => [...s].length <= MARKDOWN_MAX, j.tooLong) })
 type Values = z.infer<typeof schema>
 
 interface JournalEditorProps {

@@ -1,6 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { allPages } from './allPages'
-import { getJson, request } from './client'
+import { getAllPages, getJson, request } from './client'
 import type {
   CompareEntry,
   CompareResult,
@@ -20,7 +19,7 @@ const book = (bookId: string) => `/books/${enc(bookId)}`
 export function useSnapshots(bookId: string) {
   return useQuery({
     queryKey: keys.snapshots(bookId),
-    queryFn: ({ signal }) => allPages<SnapshotEntry>(`${book(bookId)}/snapshots`, signal),
+    queryFn: ({ signal }) => getAllPages<SnapshotEntry>(`${book(bookId)}/snapshots`, { signal }),
   })
 }
 

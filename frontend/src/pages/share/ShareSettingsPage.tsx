@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import type { ShareIncludeKey, ShareSettings } from '@/api/book.types'
-import { useBook } from '@/api/books'
+import { useBook, useNamedMembers } from '@/api/books'
 import { useShare } from '@/api/share'
 import type { BookOverview } from '@/api/types'
 import { routes } from '@/app/paths'
@@ -159,6 +159,7 @@ function Lists() {
 export function ShareSettingsPage() {
   const bookId = useBookId()
   const overview = useBook(bookId)
+  const members = useNamedMembers(bookId, overview.data?.members)
   const share = useShare(bookId)
   const actions = useShareActions(bookId)
   const error = share.error ?? overview.error
@@ -183,7 +184,7 @@ export function ShareSettingsPage() {
           {overview.data.book.archived && <p className="m-0 text-secondary text-ink-2">{s.archived}</p>}
           {actions.conflict && (
             <ConflictNotice
-              by={overview.data.members.find((m) => m.id === actions.conflict?.theirs.updated_by_member_id)?.name}
+              by={members.find((m) => m.id === actions.conflict?.theirs.updated_by_member_id)?.name}
               theirs={s.theirs(actions.conflict.theirs.enabled)}
               onUseTheirs={actions.useTheirs}
               onUseMine={actions.useMine}

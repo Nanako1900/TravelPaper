@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { Link, useNavigate } from 'react-router'
 import { useInbox } from '@/api/attachments'
-import { useBook } from '@/api/books'
+import { useBook, useNamedMembers } from '@/api/books'
 import type { Attachment, BookOverview } from '@/api/types'
 import { routes } from '@/app/paths'
 import { Button, EmptyState, ErrorState, PageHeader } from '@/components/ui'
@@ -53,7 +53,8 @@ interface InboxViewProps {
 }
 
 function InboxView({ overview, items, more }: InboxViewProps) {
-  const { book, members, days } = overview
+  const { book, days } = overview
+  const members = useNamedMembers(book.id, overview.members)
   const navigate = useNavigate()
   const uploads = useUploads(book.id)
   const actions = useInboxActions(book.id)

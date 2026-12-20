@@ -23,7 +23,7 @@ import { scenario } from '../scenario'
 import { pageHandlers } from './bookPages'
 
 const DATE = /^\d{4}-\d{2}-\d{2}$/
-/** openapi Journal body: up to 65536 characters (the web form keeps its own, shorter limit). */
+/** openapi Journal body: up to 65536 characters. */
 export const JOURNAL_LIMIT = 65536
 const INCLUDE_KEYS: ShareIncludeKey[] = ['stay_names', 'external_photos', 'ledger', 'tax_refunds']
 const SHARE_KEYS = ['enabled', 'mode', 'rotate', 'include', 'expires_at', 'expires_on']

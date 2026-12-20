@@ -1,4 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useMemo } from 'react'
 import { getAllPages, getJson, request } from './client'
 import { keys } from './keys'
 import type {
@@ -50,6 +51,17 @@ export function withPastMembers(active: Member[], all: Member[] | undefined): Me
   if (!all) return active
   const known = new Set(active.map((m) => m.id))
   return [...active, ...all.filter((m) => !known.has(m.id))]
+}
+
+/**
+ * Everyone a page may have to name: the overview's active members plus the
+ * past ones from GET /members (the overview drops whoever left or was
+ * removed). Pass the overview's `members`; until GET /members answers this is
+ * just those. Lists that offer a choice still filter `status === 'active'`.
+ */
+export function useNamedMembers(bookId: string, active: Member[] | undefined): Member[] {
+  const all = useMembers(bookId).data?.items
+  return useMemo(() => withPastMembers(active ?? [], all), [active, all])
 }
 
 /** GET /books/{id}/days/{date} */

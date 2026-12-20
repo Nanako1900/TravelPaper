@@ -1,5 +1,5 @@
 import type { AttachmentTarget } from '@/api/attachments.types'
-import { useBook } from '@/api/books'
+import { useBook, useNamedMembers } from '@/api/books'
 import type { Attachment, Member } from '@/api/types'
 import { Button, ConflictNotice, ErrorState, Skeleton } from '@/components/ui'
 import { copy } from '@/copy'
@@ -46,7 +46,7 @@ export function Attachments({ target, attachmentIds, readOnly = false, personal 
   const heading = target.type === 'expense' ? t.headingReceipt : t.heading
   const headingId = `att-${target.type}-${target.id}`
   const me = overview.data?.book.me ?? ''
-  const members = overview.data?.members ?? []
+  const members = useNamedMembers(bookId, overview.data?.members)
 
   const tile = (a: Attachment) => (
     <li key={a.id} className="flex flex-col gap-1">

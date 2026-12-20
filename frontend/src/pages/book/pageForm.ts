@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import type { NewPageInput, PagePatch } from '@/api/book.types'
+import { MARKDOWN_MAX, type NewPageInput, type PagePatch } from '@/api/book.types'
 import type { Page } from '@/api/types'
 import { copy } from '@/copy'
 
@@ -12,7 +12,7 @@ export const pageSchema = z.object({
     .trim()
     .min(1, e.titleRequired)
     .refine((s) => chars(s) <= 80, e.titleTooLong),
-  body_md: z.string().refine((s) => chars(s) <= 20000, e.bodyTooLong),
+  body_md: z.string().refine((s) => chars(s) <= MARKDOWN_MAX, e.bodyTooLong),
   /** '' = not pinned to a day */
   pinned_date: z.string(),
 })
