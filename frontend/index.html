@@ -119,6 +119,48 @@
       }
     </style>
     <script>
+      // Kill switch for the service worker (README "Offline"): every start counts
+      // here and the app clears the count once it has drawn (app/sw/boot.ts).
+      // Three starts in a row that never drew, and a network: drop the worker and
+      // its caches (not the outbox or the kept vouchers) and load from the server.
+      ;(function () {
+        try {
+          var fails = Number(localStorage.getItem('tp:boot-fails') || 0)
+          var sw = navigator.serviceWorker
+          if (fails < 3 || !navigator.onLine || !sw || !sw.controller) {
+            localStorage.setItem('tp:boot-fails', String(fails + 1))
+            return
+          }
+          localStorage.removeItem('tp:boot-fails')
+          sw.getRegistrations()
+            .then(function (regs) {
+              return Promise.all(
+                regs.map(function (r) {
+                  return r.unregister()
+                }),
+              )
+            })
+            .then(function () {
+              return caches.keys()
+            })
+            .then(function (names) {
+              return Promise.all(
+                names
+                  .filter(function (n) {
+                    return n.indexOf('tp-shell-') === 0
+                  })
+                  .map(function (n) {
+                    return caches.delete(n)
+                  }),
+              )
+            })
+            .then(function () {
+              location.reload()
+            })
+        } catch (e) {
+          // storage blocked: no counting, no kill switch
+        }
+      })()
       // Says so when the app's scripts fail to arrive or take very long. Once
       // React has mounted, #tp-boot is gone and none of this does anything.
       ;(function () {

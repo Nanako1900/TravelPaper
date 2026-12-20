@@ -31,6 +31,13 @@ func issueTokens(ctx context.Context, tx pgx.Tx, id, scope string, pair oauth.Pa
 	return scope, nil
 }
 
+// The old consent page allowed an ineffective "create" flag with read
+// access. Clear it and advance the settings version on the first use.
+// Ordinary access and rotation must not change the settings version.
+const normalizeGrant = `can_create_books = (access = 'write' AND can_create_books),
+  version = CASE WHEN access = 'read' AND can_create_books THEN version + 1 ELSE version END,
+  updated_at = CASE WHEN access = 'read' AND can_create_books THEN clock_timestamp() ELSE c.updated_at END`
+
 // Rotate serializes refreshes on the connection before checking whether the
 // token was consumed. The second statement sees any concurrent rotation that
 // committed while waiting for the lock, including a rotation to a newer token.
@@ -64,7 +71,7 @@ func (s Reader) Rotate(ctx context.Context, clientID string, digest [32]byte, pa
 	if tag.RowsAffected() != 1 {
 		return "", rejectRefresh(ctx, tx, id, digest)
 	}
-	_, err = tx.Exec(ctx, `UPDATE tp_ai_connections SET expires_at = now() + $2 * interval '1 second'
+	_, err = tx.Exec(ctx, `UPDATE tp_ai_connections c SET `+normalizeGrant+`, expires_at = now() + $2 * interval '1 second'
 		WHERE id = $1`, id, refreshSeconds)
 	if err != nil {
 		return "", diagnostic.At("session", "renew refresh grant", err)
@@ -103,7 +110,7 @@ func (s Reader) ResolveToken(ctx context.Context, digest [32]byte) (core.Actor, 
 	var user core.User
 	var grant core.Connection
 	var id string
-	err := s.pool.QueryRow(ctx, `UPDATE tp_ai_connections c SET last_used_at = clock_timestamp()
+	err := s.pool.QueryRow(ctx, `UPDATE tp_ai_connections c SET `+normalizeGrant+`, last_used_at = clock_timestamp()
 		FROM tp_oauth_tokens t, tp_users u, tp_oauth_clients p
 		WHERE t.token_hash = $1 AND t.kind = 'access' AND t.expires_at > clock_timestamp()
 			AND t.connection_id = c.id AND c.expires_at > clock_timestamp()

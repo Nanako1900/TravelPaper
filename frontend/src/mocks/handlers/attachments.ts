@@ -30,6 +30,7 @@ import {
   written,
 } from '../http'
 import { newId } from '../ids'
+import { idempotent } from '../idempotency'
 
 const FILING: FilingType[] = ['expense', 'booking', 'item']
 const PHOTO_TARGETS = ['item', 'day', 'book'] as const
@@ -177,34 +178,9 @@ const readHandlers = [
 ]
 
 const fileHandlers = [
-  http.post(api('/books/:bookId/attachments'), async ({ params, request }) => {
-    const r = writable(request, params.bookId)
-    if ('error' in r) return r.error
-    const form = await readForm(request)
-    if (!form) return apiError('invalid_request', { fields: ['Content-Type'] })
-    const parts = await readParts(form, ['target', 'taken_at'])
-    if (parts instanceof Response) return parts
-    const target = 'target' in parts.json ? readTarget(parts.json.target, FILING) : null
-    if ('target' in parts.json && !target) return apiError('invalid_request', { fields: ['target'] })
-    if (target && !targetExists(r.book, target.type, target.id))
-      return apiError('invalid_request', { fields: ['target'] })
-    const read = await readFile(form, false)
-    if (read instanceof Response) return read
-    if (target && filesOn(r.book.id, target.type, target.id) >= MAX_FILES_PER_TARGET)
-      return apiError('rule_violation', { rule: 'attachment_limit' })
-    const a = newAttachment(r.book, read.file, read.bytes.length, {
-      role: target ? roleFor(target.type) : 'inbox',
-      target,
-      taken_at: parts.takenAt,
-    })
-    db.files.set(a.id, { bytes: read.bytes, mime: read.file.type })
-    const cs = commit(
-      r.book.id,
-      [{ collection: 'attachments', id: a.id, action: 'create', before: null, after: a }],
-      join(request),
-    )
-    return written(viewAttachment(a), cs, 201)
-  }),
+  http.post(api('/books/:bookId/attachments'), ({ params, request }) =>
+    idempotent(request, () => uploadAttachment(params.bookId, request)),
+  ),
 
   http.post(api('/books/:bookId/attachments/:id/file'), async ({ params, request }) => {
     const r = writable(request, params.bookId)
@@ -366,6 +342,36 @@ const photoHandlers = [
     return written(viewAttachment(a), cs, 201)
   }),
 ]
+
+/** POST /books/{id}/attachments (behind `idempotent`, like the backend). */
+async function uploadAttachment(bookId: unknown, request: Request): Promise<Response> {
+  const r = writable(request, bookId)
+  if ('error' in r) return r.error
+  const form = await readForm(request)
+  if (!form) return apiError('invalid_request', { fields: ['Content-Type'] })
+  const parts = await readParts(form, ['target', 'taken_at'])
+  if (parts instanceof Response) return parts
+  const target = 'target' in parts.json ? readTarget(parts.json.target, FILING) : null
+  if ('target' in parts.json && !target) return apiError('invalid_request', { fields: ['target'] })
+  if (target && !targetExists(r.book, target.type, target.id))
+    return apiError('invalid_request', { fields: ['target'] })
+  const read = await readFile(form, false)
+  if (read instanceof Response) return read
+  if (target && filesOn(r.book.id, target.type, target.id) >= MAX_FILES_PER_TARGET)
+    return apiError('rule_violation', { rule: 'attachment_limit' })
+  const a = newAttachment(r.book, read.file, read.bytes.length, {
+    role: target ? roleFor(target.type) : 'inbox',
+    target,
+    taken_at: parts.takenAt,
+  })
+  db.files.set(a.id, { bytes: read.bytes, mime: read.file.type })
+  const cs = commit(
+    r.book.id,
+    [{ collection: 'attachments', id: a.id, action: 'create', before: null, after: a }],
+    join(request),
+  )
+  return written(viewAttachment(a), cs, 201)
+}
 
 export const attachmentHandlers = [...readHandlers, ...fileHandlers, ...photoHandlers]
 

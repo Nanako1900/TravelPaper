@@ -78,6 +78,12 @@ func TestLedgerSessionCSRFAndCrossBookIsolation(t *testing.T) {
 			member = b
 		}
 		q.checkAccess(t, s, member, outside)
+		if q.op == "setRate" {
+			current := rowsOf(t, s.call(t, member, "listRates", id, "", 200).body, "rates", 1)[0]
+			wantProblem(t, s.call(t, member, q.op, q.ids, q.body, 409), "version_conflict", object{"current": current})
+			wantInvalid(t, s.call(t, member, q.op, q.ids, q.body, 400, "If-Match", "bad"), "If-Match")
+			continue
+		}
 		if q.version != "" {
 			wantInvalid(t, s.call(t, member, q.op, q.ids, q.body, 400), "If-Match")
 		}

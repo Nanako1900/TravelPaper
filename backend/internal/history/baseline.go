@@ -42,7 +42,7 @@ func Baseline(v *changes.View) core.Data {
 	ai := 0
 	groups := map[string]*highlight{}
 	for _, d := range diff {
-		src := d.source(v, v)
+		src, _ := v.Origin(d.key, v.Revision(d.key))
 		if src.GroupID == "" {
 			continue
 		}

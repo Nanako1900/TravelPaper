@@ -3,6 +3,7 @@
 package contract_test
 
 import (
+	"bytes"
 	"encoding/csv"
 	"net/http/httptest"
 	"reflect"
@@ -25,8 +26,12 @@ func wantExpenseCSV(t *testing.T, s *site, viewer browser, id string, rows ...[]
 		r.header.Get("Content-Length") != strconv.Itoa(w.Body.Len()) || !utf8.Valid(w.Body.Bytes()) {
 		t.Fatal("expected an uncached UTF-8 CSV download with a matching byte length")
 	}
-	columns := strings.Fields("id date description category amount currency charged_amount charged_currency effective_amount settle_currency split_mode tax_refund_status")
-	got, err := csv.NewReader(w.Body).ReadAll()
+	data, ok := bytes.CutPrefix(w.Body.Bytes(), []byte("\uFEFF"))
+	if !ok {
+		t.Fatal("expected UTF-8 BOM before CSV header")
+	}
+	columns := strings.Fields("id date description category amount currency charged_amount charged_currency effective_amount settle_currency split_mode tax_refund_status payers participants")
+	got, err := csv.NewReader(bytes.NewReader(data)).ReadAll()
 	if err != nil || !reflect.DeepEqual(got, append([][]string{columns}, rows...)) {
 		t.Fatal("unexpected CSV header, row count or values")
 	}
@@ -43,11 +48,42 @@ func TestLedgerCSVQuotesDescriptionsAndPreservesChargeCurrency(t *testing.T) {
 	s.call(t, a, "patchExpense", path, `{"charged":{"amount":99,"currency":"GBP"}}`, 200, "If-Match", `"1"`)
 	s.call(t, b, "patchBook", id, `{"settle_currency":"CNY"}`, 200, "If-Match", `"2"`)
 	shared := s.call(t, b, "createExpense", id, input, 201)
-	first := []string{textField(t, private.body, "id"), "2026-12-03", "星原", "other", "123", "USD", "99", "GBP", "", "CNY", "personal", ""}
-	second := []string{textField(t, shared.body, "id"), "2026-12-01", "'=雾川,\"星原\"\n示例之旅", "other", "100", "JPY", "530", "CNY", "530", "CNY", "equal", ""}
+	first := []string{textField(t, private.body, "id"), "2026-12-03", "星原", "other", "1.23", "USD", "0.99", "GBP", "", "CNY", "personal", "", "阿树", "阿树"}
+	second := []string{textField(t, shared.body, "id"), "2026-12-01", "'=雾川,\"星原\"\n示例之旅", "other", "100", "JPY", "5.30", "CNY", "5.30", "CNY", "equal", "", "小禾", "阿树、小禾"}
 	wantExpenseCSV(t, s, a, id, first, second)
 	wantExpenseCSV(t, s, b, id, second)
+	t.Log("CSV UTF-8 BOM, 14 columns, USD 1.23 / GBP 0.99 private row only in owner export, JPY 100 / CNY 5.30 shared row in both")
 	wantRule(t, s.call(t, b, "patchBook", id, `{"settle_currency":"GBP"}`, 422, "If-Match", `"3"`), "settle_currency_locked")
+}
+
+func TestLedgerCSVPreservesExactDecimalsAndSavedNameOrder(t *testing.T) {
+	s, a, id, me := newItinerary(t)
+	b, peer := itineraryPeer(t, s, a, id)
+	guest := textField(t, s.call(t, a, "createMember", id, `{"name":"+团团"}`, 201).body, "id")
+	// Dividing this integer by 100 in float64 rounds its last cent up.
+	large := object{
+		"date": "2026-12-03", "amount": object{"amount": 9007199254740990, "currency": "CNY"},
+		"payers": []object{{"member_id": peer, "amount": 1}, {"member_id": me, "amount": 9007199254740989}},
+		"split":  object{"mode": "subset", "parts": []object{{"member_id": guest}, {"member_id": peer}}},
+	}
+	first := s.call(t, a, "createExpense", id, ledgerInput(t, large), 201)
+	// Use the current book name, including formula protection on both new columns.
+	s.call(t, b, "patchMember", id+"/"+peer, `{"name":"=小禾"}`, 200, "If-Match", `"1"`)
+	s.call(t, b, "leaveBook", id, "", 200, "If-Match", `"2"`)
+	const input = `{"date":"2026-12-02","amount":{"amount":7,"currency":"KWD"},"charged":{"amount":9,"currency":"CNY"}}`
+	second := s.call(t, a, "createExpense", id, input, 201)
+	s.call(t, a, "setRate", id+"/JPY", ledgerRate, 201)
+	refund := ledgerRefund(me, 100)
+	refund["status"], refund["refunded"] = "refunded", object{"amount": 1, "currency": "JPY"}
+	third := s.call(t, a, "createExpense", id, ledgerInput(t, object{
+		"date": "2026-12-01", "amount": refund["tax_included"], "tax_refund": refund,
+		"charged": object{"amount": 4, "currency": "CNY"},
+	}), 201)
+	wantExpenseCSV(t, s, a, id,
+		[]string{textField(t, first.body, "id"), "2026-12-03", "", "other", "90071992547409.90", "CNY", "", "", "90071992547409.90", "CNY", "subset", "", "'=小禾、阿树", "'+团团、=小禾"},
+		[]string{textField(t, second.body, "id"), "2026-12-02", "", "other", "0.007", "KWD", "0.09", "CNY", "0.09", "CNY", "equal", "", "阿树", "阿树、+团团"},
+		[]string{textField(t, third.body, "id"), "2026-12-01", "", "other", "100", "JPY", "0.04", "CNY", "-0.01", "CNY", "equal", "refunded", "阿树", "阿树、+团团"})
+	t.Log("CSV preserved CNY 90071992547409.90, KWD 0.007 and effective CNY -0.01, both name columns follow saved order with formula protection")
 }
 
 func wantExpenseQueryError(t *testing.T, s *site, viewer browser, ids, field string) {
@@ -94,11 +130,11 @@ func TestLedgerPrivateExpenseDoesNotChangePeerReportsOrRefundHints(t *testing.T)
 	filtered := s.call(t, a, "listExpenses", id+"?category=food", "", 200).body
 	hints := obj(t, rowsOf(t, filtered, "items", 1)[0]["tax_refund"])
 	wantFields(t, hints, object{"hints": []any{object{"kind": "leave_by", "date": "2027-03-01"}, object{"kind": "consumable"}}})
-	common := []string{sharedID, "2026-12-01", "", "food", "2200", "JPY", "", "", "11000", "CNY", "equal", "pending_customs"}
+	common := []string{sharedID, "2026-12-01", "", "food", "2200", "JPY", "", "", "110.00", "CNY", "equal", "pending_customs", "阿树", "阿树、小禾"}
 	wantExpenseCSV(t, s, b, id, common)
 	wantExpenseCSV(t, s, a, id,
-		[]string{textField(t, usd.body, "id"), "2026-12-03", "星原", "other", "123", "USD", "", "", "", "CNY", "personal", ""},
-		[]string{textField(t, private.body, "id"), "2026-12-02", "雾川", "shop", "3300", "JPY", "", "", "16500", "CNY", "personal", "pending_customs"}, common)
+		[]string{textField(t, usd.body, "id"), "2026-12-03", "星原", "other", "1.23", "USD", "", "", "", "CNY", "personal", "", "阿树", "阿树"},
+		[]string{textField(t, private.body, "id"), "2026-12-02", "雾川", "shop", "3300", "JPY", "", "", "165.00", "CNY", "personal", "pending_customs", "阿树", "阿树"}, common)
 }
 
 func wantHiddenExpense(t *testing.T, s *site, b browser, id, expense string) {

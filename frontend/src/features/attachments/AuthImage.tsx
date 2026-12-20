@@ -2,6 +2,7 @@ import { useEffect } from 'react'
 import { useAttachmentFile } from '@/api/attachments'
 import { Skeleton } from '@/components/ui'
 import { copy } from '@/copy'
+import { offlineMore } from '@/copy/offlineMore'
 import { cn } from '@/lib/cn'
 import { holdObjectUrl, objectUrlFor } from './objectUrls'
 
@@ -25,7 +26,16 @@ export function AuthImage({ bookId, url, alt, className, skeletonClassName }: Pr
   const file = useAttachmentFile(bookId, url)
   const blob = file.data
   useEffect(() => (blob ? holdObjectUrl(blob) : undefined), [blob])
-  if (file.isPending) return <Skeleton className={cn(className, skeletonClassName)} />
+  // The first try got no answer and nothing is kept on this phone: say so instead of a grey block
+  // that never fills (no answer is tried again, app/queryClient).
+  const stuck = file.isPending && file.failureCount > 0
+  if (file.isPending && !stuck) return <Skeleton className={cn(className, skeletonClassName)} />
+  if (stuck)
+    return (
+      <span className={cn('flex items-center justify-center bg-muted p-2 text-label text-ink-3', className)}>
+        {offlineMore.voucher.notSaved}
+      </span>
+    )
   if (file.isError || !blob)
     return (
       <span className={cn('flex items-center justify-center bg-muted p-2 text-label text-ink-3', className)}>

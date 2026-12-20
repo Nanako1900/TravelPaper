@@ -112,14 +112,14 @@ go build -o bin/travelpaper ./cmd/travelpaper
 - 自由页面和每人每天一篇的手记都经改动组写入。正文 `body_md` 是文本，允许包含 Markdown 源码。显示时禁用原始 HTML，按文本转义。读当天手记能看到全员内容，写入由会话或 AI 授权确定本人。网页清空本人已有的手记时带当前版本，传 `null` 或空串。
 - 同行人通过网页会话管理 `/api/v1/books/{book_id}/share`。第一次写用 `If-Match: "0"`，后续用设置本身的版本。`live` 跟随现在，`final` 跟随当前定稿。`expires_on` 包含指定的目的地日期，保存时换算成固定截止时刻，也可改用 `expires_at`。换链接或关闭后旧地址立即失效，不能通过撤回恢复凭证。
 - 持有链接的人无需登录。默认能看到公开的行程字段、同行人显示名和自由页面等。外部配图、住宿名、共同花费汇总、退税汇总分别选择公开。手记、账号、订单和确认号字段、凭证、个人账、待整理、明细和动态不会随链接发布。**先检查自由文本和配图**，例如写在标题或页面正文里的个人信息也会随文字公开。已被复制的内容无法收回。
-- 公开接口按直接连接的 IP 限流，IPv6 按 `/64` 合计，书和图片分别计数。反向代理后的用户可能共用同一额度。应用不信任客户端转发的地址。`/s/` 和 `/api/v1/public/` 响应禁止索引、缓存和发送来源信息。代理与 CDN 也要禁用缓存和含路径、查询、Cookie、认证头或请求体的日志，避免记录邀请、分享和授权凭证。
+- 公开接口按来源 IP 限流，IPv6 按 `/64` 合计，书和图片、有效和无效链接各自计数。默认只用直连地址。`/s/` 和 `/api/v1/public/` 响应禁止索引、缓存和发送来源信息。代理与 CDN 也要禁用缓存和含路径、查询、Cookie、认证头或请求体的日志，避免记录邀请、分享和授权凭证。
 - 用 `GET /api/v1/books/{book_id}/export?format=markdown` 下载可读文本。`format=archive` 下载私有 ZIP，`book.json` 含导出版本、当前数据和本人可见的快照，`history.json` 含可见动态与回收站，`attachments/` 含当前可见文件。快照只保留附件引用。JSON 元数据先在读取事务内准备，文件逐个流出。中途断流请重新下载，收到 HTTP 200 仍应检查 ZIP 能完整解压。包里可能有个人账和凭证，妥善保管。
 
 ## 部署到 Coolify
 
 ### 用 Compose 一键部署
 
-想让应用和数据库一起启动，用仓库根目录的 [docker-compose.coolify.yml](../docker-compose.coolify.yml)。它包含应用和 PostgreSQL 16 两个服务、两个持久卷，不发布任何主机端口。数据库密码和会话密钥由 Coolify 生成并在重新部署时保持不变。下面分开部署的三节是另一种做法，二选一。
+想让应用和数据库一起启动，用仓库根目录的 [docker-compose.coolify.yml](../docker-compose.coolify.yml)。它包含应用和 PostgreSQL 16 两个服务、两个持久卷，不发布任何主机端口。数据库密码和会话密钥由 Coolify 生成并在重新部署时保持不变。分开部署时从[准备站点、身份与数据库](#准备站点身份与数据库)开始。两种方式都需要核对[反向代理与来源限流](#反向代理与来源限流)。
 
 1. 按下一节第 1、2 步准备域名并在 Nanako 登记应用。不需要另建数据库。
 2. 在 Coolify 新建资源，来源选本仓库和所需分支。Build Pack 选 `Docker Compose`，Base Directory 填 `/`，Docker Compose Location 填 `/docker-compose.coolify.yml`。
@@ -143,7 +143,7 @@ docker exec <db 容器名> pg_dump -U travelpaper -Fc travelpaper > travelpaper-
 
 ### 准备站点、身份与数据库
 
-1. 确定一个独立的 HTTPS 域名，例如 `https://travel.example.invalid`。应用占用整个站点根路径，网页、接口和登录共用同一源。将正式域名的 DNS 指向部署服务器。
+1. 确定一个独立的 HTTPS 域名，例如 `https://travel.example.invalid`。应用占用整个站点根路径，网页、接口和登录共用同一源。通过隧道部署时将域名路由到隧道。直连部署时将域名的 DNS 指向部署服务器。
 2. 在 Nanako 的 Developer 应用申请开发权限，获批后[创建 OAuth 2.0 应用](https://docs.nanako.org/nanako/oauth2/register)。填应用名，明确只选择 [`profile`](https://docs.nanako.org/nanako/oauth2/scopes)。Redirect URI 填 `PUBLIC_URL` 加 `/auth/callback`，例如 `https://travel.example.invalid/auth/callback`。协议、域名大小写、端口和路径逐字匹配，不加查询参数和结尾斜杠。将客户端标识及只展示一次的密钥直接存到部署平台，保留末尾的 `=`。服务通过[授权码流程](https://docs.nanako.org/nanako/oauth2/authorization-code)取得身份，建立自己的会话，不保存 Nanako 令牌。
 3. 在应用能访问的私有网络创建专用 [PostgreSQL](https://coolify.io/docs/databases/postgresql)，建议先用 CI 覆盖的 16 版。确认数据卷持久化，16 版容器挂载 `/var/lib/postgresql/data`。让应用账号拥有该库和业务 schema 的建表、建分区、索引及读写权限。复制内部连接 URL 供下一步使用，保留适合该网络的 TLS 配置，对连接串中的特殊字符做 URL 编码。不要把数据库端口发布到公网。
 
@@ -164,6 +164,7 @@ docker exec <db 容器名> pg_dump -U travelpaper -Fc travelpaper > travelpaper-
 | `DATABASE_URL` | 是 | `postgresql://<账号>:<编码后的密码>@<内部主机>:5432/<库名>` | 应用、清理和迁移使用的 PostgreSQL 连接。 |
 | `NANAKO_BASE_URL` | 否 | `https://api.nanako.org` | 提供方根地址。正式部署保留默认。 |
 | `LISTEN_ADDR` | 否 | `0.0.0.0:8080` | 镜像内保留 `0.0.0.0`，只调整端口并与 Coolify 同步。探针通过回环地址连接。 |
+| `TRUSTED_PROXIES` | 否 | 留空 | 逗号分隔的代理 IP 或 CIDR。仅在已确认反向代理及其转发规则后设置。 |
 | `STATIC_DIR` | 否 | `/site` | 镜像内静态目录，保留默认，不要挂卷覆盖。 |
 | `LOG_LEVEL` | 否 | `info` | 访问日志使用 `info`。也可选 `debug`、`warn`、`error`。 |
 | `ATTACHMENT_STORAGE` | 否 | `local` | 本地卷或 `s3`。 |
@@ -173,6 +174,18 @@ docker exec <db 容器名> pg_dump -U travelpaper -Fc travelpaper > travelpaper-
 | `S3_BUCKET` | 仅 S3 必填 | `<私有桶名>` | 已创建的专用存储桶。 |
 | `S3_ACCESS_KEY` | 仅 S3 必填 | `<访问标识>` | 仅访问该桶的账号。 |
 | `S3_SECRET_KEY` | 仅 S3 必填 | `<存储密钥>` | 该账号的签名密钥。 |
+
+### 反向代理与来源限流
+
+线上请求经过 **访客 → Cloudflare → cloudflared 隧道 → Coolify 的 Traefik → 应用**。公开分享、MCP 授权页和动态注册都按来源限流。根目录 Compose 已把 `TRUSTED_PROXIES` 传给 `app`。在 [Coolify 运行时变量](https://coolify.io/docs/applications/configuration/environment-variables#docker-compose-variables)里配置，重新加载 Compose 并部署。Dockerfile 部署用相同的变量。
+
+1. 使用 [Cloudflare Tunnel](https://developers.cloudflare.com/cloudflare-one/networks/connectors/cloudflare-tunnel/) 时，将域名路由到隧道。隧道主动出站连接，源站的 80、443 不应直接暴露公网。限制 8080 仅供 Traefik 访问。核实防火墙及 Docker 端口映射，避免访客绕过代理。
+2. 用 `docker network inspect <网络名>` 核对两跳各自的来源。Docker 重建会改变容器地址，建议划分专用网段并填 CIDR。不要信任整个共享容器网络、客户端网段或默认路由。
+3. 在接收隧道流量的 Traefik 入口上把 [forwardedHeaders.trustedIPs](https://doc.traefik.io/traefik/reference/install-configuration/entrypoints/#forwarded-headers) 设为 cloudflared 的实际来源 IP 或专用网段，关闭 `forwardedHeaders.insecure`。否则 Traefik 可能替换上游的 [X-Forwarded-For](https://developers.cloudflare.com/fundamentals/reference/http-request-headers/#x-forwarded-for)，访客就会共用一个额度。
+4. 应用的 `TRUSTED_PROXIES` 接受逗号分隔的 IP 或 CIDR，**同时**填 Traefik 连接应用的来源网段和 cloudflared 连接 Traefik 的来源。例如 `192.0.2.0/29,198.51.100.8/29` 是文档示例，请换成实际值。应用仅在直连地址可信时从右向左跳过可信代理，取首个非代理地址。遇到无效地址或没有这样的地址时回到直连地址。忽略 `X-Real-IP` 和 `Forwarded`。
+5. 上线后核对应用实际收到的这一个配置值，从外网确认无法直接连接源站。用两个不同出口访问同一个测试分享，先确认两边都能打开。在隔离的同配置测试部署让第一个出口触发 429，第二个仍应返回 200。前者变更自带的转发头不能绕过限额。无效链接的限额也不影响有效链接。只记录状态码，避免保存请求头和分享地址。网络变动后重复验证。
+
+应用直接对外时留空。空配置不信任任何转发头，若有代理，访客共用直连地址的额度。未登录续接全站至多 1,024 个，保留 10 分钟，另有独立的已登录请求池。授权页同一直连地址可突发 4,096 次，每秒补 60 次，注册可突发 12 次，每 6 秒补 1 次。配好可信代理后，未登录续接每个来源另限 16 个，授权页每个来源可突发 60 次，每秒补 1 次，注册按各来源分别计数。
 
 ### 存储、迁移和上线检查
 

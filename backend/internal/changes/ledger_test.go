@@ -51,3 +51,44 @@ func TestRateAfterUndoAdvancesSameVersionLineAndChecksGuard(t *testing.T) {
 	_, err = f.Engine.Execute(t.Context(), f.Request(), c)
 	_ = expect(t, err, core.InvalidRequest, "")
 }
+
+func TestTransferMarkUsesOriginalAccountAndInitialStatus(t *testing.T) {
+	f := testkit.New()
+	f.Engine.Register("mark", changes.Policy{}, func(ed *changes.Editor, c changes.Command) (changes.Result, error) {
+		r, err := ed.Create("transfer", "", c.Input, "")
+		return changes.Result{Body: r.Public()}, err
+	})
+	check := func(id string, owner, oneStep bool) {
+		t.Helper()
+		err := f.Engine.ReadHistory(t.Context(), f.Actor, f.BookID, func(v *changes.View) error {
+			if byCaller, immediate := v.TransferMark(id); byCaller != owner || immediate != oneStep {
+				t.Errorf("marker=%v one step=%v, want %v and %v", byCaller, immediate, owner, oneStep)
+			}
+			return nil
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, status := range []string{"sent", "confirmed"} {
+		result := success(t, f, f.Request(), changes.Command{Name: "mark", Input: core.Data{"status": status}})
+		group := f.Image.Groups[result.GroupID]
+		row := core.Clone(group.Ops[0].After)
+		row.Version = 4
+		row.Data["status"] = "confirmed"
+		row.By = core.NewID()
+		f.Image.Records[row.Key] = row
+		check(row.ID, true, status == "confirmed")
+		group.UserID = core.NewID()
+		check(row.ID, false, status == "confirmed")
+		group.BookID = core.NewID()
+		check(row.ID, false, false)
+		group.BookID, group.UserID = f.BookID, f.Actor.UserID
+		group.Ops[0].Before = &row
+		check(row.ID, false, false)
+		group.Ops[0].Before = nil
+		group.Ops[0].After.Version = 2
+		check(row.ID, false, false)
+	}
+	check(f.Seed("transfer", "", core.Data{"status": "confirmed"}).ID, false, false)
+}

@@ -9,7 +9,6 @@ import (
 	"image/jpeg"
 	"image/png"
 	"net/http/httptest"
-	"slices"
 	"testing"
 	"time"
 
@@ -137,7 +136,7 @@ func TestB4HTTPForeignTargetsAndFilesInAnotherJoinedBook(t *testing.T) {
 }
 
 // Check all three projections using the caller's live data. Inbox pages are
-// newest first. Undated reminders are ordered by target ID independently.
+// newest first. One reminder points to the newest upload in this book.
 func b4Inbox(t *testing.T, s *site, who browser, book string, expected ...object) {
 	t.Helper()
 	page := s.call(t, who, "listInbox", book, "", 200).body
@@ -150,12 +149,11 @@ func b4Inbox(t *testing.T, s *site, who browser, book string, expected ...object
 	}
 	counts := obj(t, s.call(t, who, "getBook", book, "", 200).body["counts"])
 	wantFields(t, counts, object{"inbox": len(ids)})
-	slices.Sort(ids)
 	var alerts []object
-	for _, id := range ids {
+	if len(ids) > 0 {
 		alerts = append(alerts, object{
-			"kind": "inbox_pending", "subject": nil, "date": nil, "actor_member_id": nil,
-			"target": object{"book_id": book, "type": "attachment", "id": id},
+			"kind": "inbox_pending", "count": float64(len(ids)), "subject": nil, "date": nil, "actor_member_id": nil,
+			"target": object{"book_id": book, "type": "attachment", "id": ids[0]},
 		})
 	}
 	wantAttention(t, s, who, alerts...)
@@ -446,4 +444,55 @@ func TestB4HTTPDeletingItemMovesBothFilesToTrashAndUndoRestoresSelection(t *test
 		s.call(t, a, "getAttachmentContent", book+"/"+textField(t, row.body, "id"), "", 200)
 	}
 	rowsOf(t, s.call(t, b, "listTrash", book, "", 200).body, "items", 0)
+}
+
+func TestB6AttentionFiltersByAuthorizedBookBeforePaginationAndCountsOnlyMyInbox(t *testing.T) {
+	s, owner, first, _ := newItinerary(t)
+	peer, _ := itineraryPeer(t, s, owner, first)
+	second := textField(t, s.call(t, owner, "createBook", "", exampleBook, 201).body, "id")
+	form := b4PNG(t)
+	upload := func(who browser, book string) string {
+		t.Helper()
+		return textField(t, form.send(t, s, who, "uploadAttachment", book, 201).body, "id")
+	}
+	upload(owner, first)
+	latest := upload(owner, first)
+	third := upload(owner, second)
+	other := upload(peer, first)
+	check := func(who browser, book, id string, count int) {
+		t.Helper()
+		page := s.call(t, who, "listAttention", "?limit=1&book_id="+book, "", 200).body
+		wantFields(t, page, object{"next_cursor": nil})
+		wantFields(t, rowsOf(t, page, "items", 1)[0], object{"kind": "inbox_pending", "count": count,
+			"target": object{"type": "attachment", "id": id, "book_id": book}})
+	}
+	check(owner, first, latest, 2)
+	check(owner, second, third, 1)
+	check(peer, first, other, 1)
+	page := s.call(t, owner, "listAttention", "?limit=1", "", 200).body
+	row := rowsOf(t, page, "items", 1)[0]
+	firstID := textField(t, obj(t, row["target"]), "book_id")
+	cursor := textField(t, page, "next_cursor")
+	next := s.call(t, owner, "listAttention", "?cursor="+cursor, "", 200).body
+	nextID := textField(t, obj(t, rowsOf(t, next, "items", 1)[0]["target"]), "book_id")
+	if firstID == nextID || next["next_cursor"] != nil {
+		t.Fatal("cross-book page did not advance by one aggregate")
+	}
+	badQuery := func(q, key string) {
+		t.Helper()
+		w := httptest.NewRecorder()
+		s.handler.ServeHTTP(w, s.request(t, owner, "listAttention", q, ""))
+		s.queryError(t, w, key)
+	}
+	badQuery("?cursor="+cursor+"&book_id="+nextID, "cursor")
+	for _, bad := range []string{"", "invalid", first + "&book_id=" + first} {
+		badQuery("?book_id="+bad, "book_id")
+	}
+	for _, hidden := range []string{second, core.NewID()} {
+		wantProblem(t, s.call(t, peer, "listAttention", "?book_id="+hidden, "", 404), "not_found", nil)
+	}
+	s.call(t, owner, "requestBookDeletion", second, "", 200, "If-Match", `"1"`)
+	wantProblem(t, s.call(t, owner, "listAttention", "?book_id="+second, "", 404), "not_found", nil)
+	check(owner, first, latest, 2)
+	t.Log("owner inbox counts 2 and 1 in two books, peer count 1, deleted and inaccessible books returned 404")
 }

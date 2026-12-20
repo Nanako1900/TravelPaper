@@ -93,6 +93,7 @@ func TestConsentPageEscapesDataAndRestrictsScripts(t *testing.T) {
 		`name="csrf-token" content="` + f.csrf + `"`, `name="access" value="read" checked`,
 		`name="book_ids" value="` + f.BookID + `">`, `name="access" value="write">`,
 		`name="can_create_books" value="true">`, `name="hold_changes" value="true">`,
+		`disabled name="can_create_books"`, "createBooks.disabled", "createBooks.checked = false",
 		"X-TP-CSRF", "fetch('/oauth/authorize'", "location.assign", "同意连接", "拒绝", "个人花费", "需同时选择“可以修改”",
 	} {
 		if !strings.Contains(html, want) {
@@ -198,6 +199,9 @@ func TestDevLoginUsesWebsiteLoginAndReloadsBeforeConsent(t *testing.T) {
 		!strings.Contains(html, "JSON.stringify({name:data.get('name')})") || !strings.Contains(html, "location.reload()") ||
 		strings.Contains(html, f.BookID) || strings.Contains(html, "request_id") || strings.Contains(html, f.csrf) {
 		t.Fatal("logged-out development screen bypassed website login or displayed consent data")
+	}
+	if strings.Contains(html, "maxlength=") {
+		t.Fatal("the browser must not truncate padded or non-BMP names before server validation")
 	}
 	r.AddCookie(f.cookie)
 	formFor(t, f.run(r))

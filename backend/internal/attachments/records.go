@@ -49,9 +49,11 @@ func create(ed *changes.Editor, c changes.Command) (changes.Result, error) {
 		if d.String("mime") == "application/pdf" {
 			return changes.Result{}, core.Invalid("file")
 		}
-		if !validCredit(core.Object(d["photo"])) {
+		credit := creditAtUpload(ed.View, core.Object(d["photo"]))
+		if !validStoredCredit(credit) {
 			return changes.Result{}, core.Invalid("photo")
 		}
+		d["photo"] = credit
 	} else if _, supplied := d["photo"]; supplied {
 		return changes.Result{}, core.Invalid("photo")
 	}
@@ -106,25 +108,6 @@ func metadata(d core.Data) error {
 		return nil
 	}
 	return core.Invalid("file")
-}
-
-func validCredit(p core.Data) bool {
-	if !fields.Only(p, "source_name", "author", "license", "source_url", "origin") {
-		return false
-	}
-	for _, field := range []string{"source_name", "author", "license"} {
-		if !fields.Text(p[field], 200) || strings.IndexFunc(p.String(field), unicode.IsControl) >= 0 {
-			return false
-		}
-	}
-	if !strings.HasPrefix(p.String("source_url"), "https://") || !fields.URL(p.String("source_url")) {
-		return false
-	}
-	switch p.String("origin") {
-	case "external", "own", "ai_generated":
-		return true
-	}
-	return false
 }
 
 func file(ed *changes.Editor, c changes.Command) (changes.Result, error) {
@@ -206,7 +189,7 @@ func guard(v *changes.View, before *core.Record, after core.Record) error {
 		return nil
 	}
 	photo := core.Object(d["photo"])
-	if photo != nil && (!validCredit(photo) || d.String("mime") == "application/pdf") {
+	if photo != nil && (!validStoredCredit(photo) || d.String("mime") == "application/pdf") {
 		return denied()
 	}
 	role, owner, err := destination(v, core.Object(d["target"]), photo, after.ID)

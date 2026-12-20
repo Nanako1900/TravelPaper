@@ -9,6 +9,8 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+
+	"github.com/Nanako1900/TravelPaper/backend/internal/clientip"
 )
 
 // Config contains process settings including credentials. Do not log it.
@@ -23,6 +25,7 @@ type Config struct {
 	DatabaseURL        string
 	ListenAddr         string
 	StaticDir          string
+	TrustedProxies     *clientip.Proxies
 	Storage            Storage
 	LogLevel           slog.Level
 
@@ -70,6 +73,11 @@ func Load(get func(string) string) (Config, error) {
 	if err := c.album(get); err != nil {
 		return Config{}, err
 	}
+	proxies, err := clientip.Parse(get("TRUSTED_PROXIES"))
+	if err != nil {
+		return Config{}, err
+	}
+	c.TrustedProxies = proxies
 	if err := c.storage(get); err != nil {
 		return Config{}, err
 	}

@@ -1,5 +1,7 @@
 import type { Attachment } from '@/api/types'
 import { copy } from '@/copy'
+import { offlineMore } from '@/copy/offlineMore'
+import { useSavedVouchers } from '@/features/vouchers/useSavedVouchers'
 import { cn } from '@/lib/cn'
 import { AuthImage } from './AuthImage'
 import { isPdf } from './fileChecks'
@@ -17,6 +19,8 @@ interface Props {
 export function AttachmentTile({ bookId, attachment, onOpen, label, className }: Props) {
   const t = copy.attachments
   const pdf = isPdf(attachment.mime)
+  // A booking voucher kept on this phone opens without a network (features/vouchers).
+  const saved = useSavedVouchers().has(attachment.id)
   return (
     <button
       type="button"
@@ -34,6 +38,11 @@ export function AttachmentTile({ bookId, attachment, onOpen, label, className }:
         </span>
       ) : (
         <AuthImage bookId={bookId} url={attachment.urls.thumb} alt="" className="h-full w-full object-cover" />
+      )}
+      {saved && (
+        <span className="absolute inset-x-1 bottom-1 rounded-tag bg-surface/90 px-1 py-0.5 text-center text-[11px] leading-tight font-medium text-done">
+          {offlineMore.voucher.saved}
+        </span>
       )}
     </button>
   )

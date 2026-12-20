@@ -26,7 +26,7 @@ func TestImageWorkflowWatchesBuildInputs(t *testing.T) {
 	if err = yaml.Unmarshal(data, &workflow); err != nil {
 		t.Fatal(err)
 	}
-	inputs := []string{"backend/Dockerfile", "backend/Dockerfile.dockerignore"}
+	inputs := []string{"backend/Dockerfile", "backend/Dockerfile.dockerignore", "docker-compose.coolify.yml"}
 	for line := range strings.SplitSeq(string(dockerfile), "\n") {
 		args := strings.Fields(line)
 		if len(args) < 3 || args[0] != "COPY" || strings.HasPrefix(args[1], "--from=") {
@@ -46,5 +46,31 @@ func TestImageWorkflowWatchesBuildInputs(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+func TestCoolifyForwardsTrustedProxiesToApp(t *testing.T) {
+	data, err := os.ReadFile("../../../docker-compose.coolify.yml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var compose struct {
+		Services map[string]struct {
+			Environment map[string]string
+			Ports       []any
+		}
+	}
+	if err = yaml.Unmarshal(data, &compose); err != nil {
+		t.Fatal(err)
+	}
+	for name, service := range compose.Services {
+		if len(service.Ports) > 0 {
+			t.Errorf("%s exposes a direct host port", name)
+		}
+		if _, ok := service.Environment["TRUSTED_PROXIES"]; ok && name != "app" {
+			t.Errorf("unexpected proxy setting on %s", name)
+		}
+	}
+	if compose.Services["app"].Environment["TRUSTED_PROXIES"] != "${TRUSTED_PROXIES:-}" {
+		t.Fatal("app must receive the runtime proxy list with an empty default")
 	}
 }

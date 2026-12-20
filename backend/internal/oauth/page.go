@@ -59,7 +59,7 @@ small { color:#3f5e57 }
 <h1>登录旅书</h1>
 <p>当前为本地开发模式。输入名字后，再选择要授权的旅书和权限。</p>
 <form method="post">
-<label>名字<input name="name" type="text" required maxlength="20" autocomplete="off"></label>
+<label>名字<input name="name" type="text" required autocomplete="off"></label>
 <footer><button type="submit">登录并继续</button></footer>
 </form>
 <p role="alert" hidden>登录未成功，请检查名字后再试。</p>
@@ -83,7 +83,7 @@ small { color:#3f5e57 }
 <small>只读也能查看所选旅书的行程、预订和账目，包括你自己的个人花费。</small>
 <label><input type="radio" name="access" value="read" checked> 只读</label>
 <label><input type="radio" name="access" value="write"> 可以修改</label>
-<label><input type="checkbox" name="can_create_books" value="true"> 可以替我开新书（需同时选择“可以修改”）</label>
+<label><input type="checkbox" disabled name="can_create_books" value="true"> 可以替我开新书（需同时选择“可以修改”）</label>
 <label><input type="checkbox" name="hold_changes" value="true"> 改动先等我确认</label>
 <small>未开启确认时，普通改动会立即生效，同行人也能看到。大批改动和涉及已结清账目的改动仍需确认。</small>
 </fieldset>
@@ -98,6 +98,15 @@ small { color:#3f5e57 }
 </main>
 <script nonce="{{.Nonce}}">
 const form = document.querySelector('form')
+{{if not .Login}}
+const createBooks = form.elements.namedItem('can_create_books')
+function syncBookCreation() {
+  createBooks.disabled = form.elements.namedItem('access').value !== 'write'
+  if (createBooks.disabled) createBooks.checked = false
+}
+form.addEventListener('change', syncBookCreation)
+syncBookCreation()
+{{end}}
 form.addEventListener('submit', async event => {
   event.preventDefault()
   const data = new FormData(form)

@@ -146,15 +146,30 @@ func timed(text, clock string) string {
 	return inline(text)
 }
 
+// Only the reading copy uses these labels. Structured exports keep LegMode.
+var legModeLabels = map[string]string{
+	"walk":       "步行",
+	"subway":     "地铁",
+	"jr":         "JR",
+	"shinkansen": "新干线",
+	"bus":        "巴士",
+	"taxi":       "出租车",
+	"other":      "其他",
+}
+
 func writeLeg(out *bytes.Buffer, leg core.Data) {
 	if leg == nil {
 		return
 	}
+	mode := legModeLabels[leg.String("mode")]
+	if mode == "" {
+		mode = legModeLabels["other"]
+	}
 	var duration string
 	if minutes, ok := core.Int64(leg["minutes"]); ok {
-		duration = strconv.FormatInt(minutes, 10) + " min"
+		duration = strconv.FormatInt(minutes, 10) + " 分钟"
 	}
-	out.WriteString("- → " + join(inline(leg.String("mode")), duration, inline(leg.String("note"))) + "\n")
+	out.WriteString("- → " + join(mode, duration, inline(leg.String("note"))) + "\n")
 }
 
 // Escape syntax before concatenating fields. In particular a closing bracket,

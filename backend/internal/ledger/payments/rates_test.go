@@ -43,7 +43,7 @@ func TestRatesProjectExactDecimalAndRequireExistingVersion(t *testing.T) {
 		t.Fatalf("got %+v/history=%v, want %+v with history", res.Body, f.Last.History, want)
 	}
 	f.expectRates(t, f.peer, "CNY", []core.Data{want}, []string{})
-	f.reject(t, f.peer, cmd, invalid("If-Match"))
+	f.reject(t, f.peer, cmd, core.Error{Code: core.VersionConflict, Current: want})
 	next := quote("JPY", "0.0485")
 	next.Version = new(int64(1))
 	updated := f.write(t, f.ai(f.peer), next, 200)
@@ -56,6 +56,7 @@ func TestRatesProjectExactDecimalAndRequireExistingVersion(t *testing.T) {
 		t.Fatalf("update got %+v and %+v, want %+v", updated, ops, want)
 	}
 	f.reject(t, f.Actor, next, core.Error{Code: core.VersionConflict, Current: want})
+	f.reject(t, f.ai(f.Actor), cmd, core.Error{Code: core.VersionConflict, Current: want})
 	f.expectRates(t, f.Actor, "CNY", []core.Data{want}, []string{})
 	f.undo(t, f.Actor, updated.GroupID, true)
 	restored := f.Image.Records[ops[0].After.Key]

@@ -48,6 +48,30 @@ func (e *Engine) Books(ctx context.Context, actor core.Actor, history bool, visi
 // DeleteBook consumes approval in the deletion itself. The prior image stays
 // in history, but recovery cannot resurrect a pending request.
 func (ed *Editor) DeleteBook(expected *int64) (core.Record, error) {
+	return ed.deleteBook(expected, "")
+}
+
+// DeleteAfterDeparture is called in the same command as the last member's
+// departure. No unclaimed name or earlier departure grants recovery rights.
+func (ed *Editor) DeleteAfterDeparture() error {
+	if ed.Actor.Via != core.Web {
+		return &core.Error{Code: core.HumanOnly}
+	}
+	m, ok := ed.Get("member", ed.Actor.MemberID)
+	if !ok || m.Data.String("status") != "left" || m.Data.String("_user_id") != ed.Actor.UserID {
+		return &core.Error{Code: core.NotFound}
+	}
+	for _, row := range ed.List("member") {
+		if row.Data.String("status") == "active" && row.Data["_user_id"] != nil {
+			return &core.Error{Code: core.NeedsSecondApproval}
+		}
+	}
+	book := ed.Book()
+	_, err := ed.deleteBook(&book.Version, m.ID)
+	return err
+}
+
+func (ed *Editor) deleteBook(expected *int64, recoveryMemberID string) (core.Record, error) {
 	if ed.Actor.Via != core.Web {
 		return core.Record{}, &core.Error{Code: core.HumanOnly}
 	}
@@ -58,6 +82,9 @@ func (ed *Editor) DeleteBook(expected *int64) (core.Record, error) {
 	next := core.Clone(current)
 	next.DeletedAt = &ed.Now
 	next.Data["pending_deletion"] = nil
+	if recoveryMemberID != "" {
+		next.Data["_recover_member_id"] = recoveryMemberID
+	}
 	return ed.record(&current, next, "delete")
 }
 
@@ -74,6 +101,17 @@ func (ed *Editor) RestoreBook() (core.Record, error) {
 	next := core.Clone(current)
 	next.DeletedAt = nil
 	next.Data["pending_deletion"] = nil
+	if id := current.Data.String("_recover_member_id"); id != "" {
+		m, ok := ed.Get("member", id)
+		if !ok || id != current.By || id != ed.Actor.MemberID || m.Data.String("status") != "left" || m.Data.String("_user_id") != ed.Actor.UserID {
+			return core.Record{}, &core.Error{Code: core.NotFound}
+		}
+		m.Data["status"] = "active"
+		if _, err := ed.Update(m, &m.Version, m.Data); err != nil {
+			return core.Record{}, err
+		}
+		delete(next.Data, "_recover_member_id")
+	}
 	return ed.record(&current, next, "create")
 }
 

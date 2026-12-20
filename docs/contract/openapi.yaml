@@ -8,7 +8,7 @@ info:
     B0 实现健康检查和就绪检查。里程碑 1 至 5 的接口均已定义，x-milestone 标明后续里程碑。
 
     网页请求使用会话 cookie。除开发登录外，网页写请求必须带 X-TP-CSRF。Bearer 令牌绑定 AI 连接，不能执行仅限本人的动作。
-    涉及旅书的请求先验证当前同行人和连接范围，再校验关联对象属于同一本书。邀请封面和接受邀请按有效邀请校验。只返回调用者可见的内容。
+    涉及旅书的请求先验证当前同行人和连接范围，再校验关联对象属于同一本书。主动退出后的本人在途转账撤销仅适用下述受限例外。邀请封面和接受邀请按有效邀请校验。只返回调用者可见的内容。
 
     时间按旅书所在地解释，时间戳使用 UTC。字符串长度按 Unicode 码点计，没有值时用 null。只读属性标记 readOnly，写入以请求模型为准。
     开书和无 member_id 加入使用相同的自动命名规则。取去掉两端空白的账号显示名前 20 个码点。与当前同行人或待认领名字重复时，追加从 ·2 起最小的可用数字后缀，必要时缩短前缀以保持 20 个码点以内。账号名不变，重名不会自动认领。
@@ -19,6 +19,9 @@ info:
     越权追加返回 403，状态不允许追加返回 422 change_set_not_appendable。普通 AI 写入立即可见。只有待确认操作返回 202 和 HeldResult，确认前不改变业务实体。
     所有响应带 X-Request-ID。未知路径返回 404 not_found，消息为 not found。方法不支持时返回 405 method_not_allowed，
     消息为 method not allowed，并带 Allow 头。这两类路由错误的 details 都是空对象。
+    公开分享、OAuth 授权和注册按来源 IPv4 或 IPv6 /64 在单进程限流。仅直连地址在 TRUSTED_PROXIES 时，自右向左跳过 X-Forwarded-For 中的可信代理，取首个非代理地址。未配置或无法识别时使用直连地址。
+    已配置可信代理时，OAuth 授权页与同意提交每来源合用每秒补充 1 次、容量 60 的额度。未登录的待续请求每来源最多 16 个。未配置可信代理时，忽略转发头，授权页与同意提交按直连来源每秒补充 60 次、容量 4096，待续请求不设每来源上限。两种配置下，未登录待续请求和已登录同意页各自每进程最多 1024 个，保留 10 分钟。动态注册每来源每 6 秒补充 1 次、容量 12。无授权码及连接的注册满 4096 时暂停注册，创建满 24 小时后可清理。超限返回 429 temporarily_unavailable。
+    同意页不接受只读并允许开书。重复使用已兑换的授权码且绑定校验通过时，返回 invalid_grant 并撤销由该码签发的整组令牌，包括已轮换的令牌。
     请求体默认上限 1 MiB。上传附件与添加配图时，完整请求体上限为 20 MiB + 64 KiB。超过上限返回 413 payload_too_large。就绪检查无法连接数据库时返回 503 unavailable。
 
 servers:
@@ -120,7 +123,12 @@ paths:
       tags: [登录与我]
       operationId: loginCallback
       summary: 处理授权码回调
-      description: '校验与浏览器绑定的单次 state 和授权码。用户拒绝授权时跳回登录页，其他身份校验失败返回 401。不回显授权方的错误详情。登录页为未登录时的 /。成功和拒绝时都清除临时浏览器校验 cookie。'
+      description: |-
+        先校验与浏览器绑定的单次 state。用户拒绝授权（access_denied）时回到 /。
+        其他授权错误回到 /?login_error=server_error、/?login_error=temporarily_unavailable 或 /?login_error=authorization_failed（其余错误）。
+        302 均清除临时校验 cookie。授权错误不签发会话，不回显上游详情。回调参数无效、state 校验失败或身份验证失败仍返回 401。
+        Nanako 的 token_type 按大小写不敏感的 Bearer 校验。scope 可以省略，提供时必须按空格分词包含 profile。
+        账号以 sub 标识。上游缺少显示名或显示名为空时保留已有名称，新账号使用「同行人」。不从账号标识推导名字。
       security: []
       parameters:
         - name: state
@@ -137,7 +145,7 @@ paths:
         - name: error
           in: query
           required: false
-          description: '授权方拒绝时必传。'
+          description: '授权失败时必传，不能与 code 同时出现。'
           schema: {type: string, minLength: 1, maxLength: 128}
           example: access_denied
         - name: error_description
@@ -154,7 +162,7 @@ paths:
           example: 'https://accounts.example.org/errors'
       responses:
         '302':
-          description: '已登录则建立本地会话并跳回站内路径，用户拒绝则回到登录页。'
+          description: '成功时建立本地会话并跳回站内路径，用户拒绝时回到 /，其他授权错误回到带 login_error 的首页。'
           headers:
             X-Request-ID: {$ref: '#/components/headers/RequestID'}
             Location:
@@ -257,9 +265,9 @@ paths:
       tags: [登录与我]
       operationId: listAttention
       summary: 列出跨旅书的个人提醒
-      description: '只展示本人在当前参与旅书中的提醒。近期日期在前，无日期的排在最后，同日按目标标识排序。页大小无效或游标不属于可见列表时返回 400。预订提醒面向负责人或未分配时的全员。未归档书中，待订的 due_date 或已订的 free_cancel_until 位于当地今天到三天后（含）时列入。未归档书只提醒最近 7 天内其他同行人设立的当前定稿（final_set，指向 snapshot）和最近一次仍生效、本人可见的他人整版恢复（restored，指向 change_set）。未归档书中，每份本人的待整理附件对应一条 inbox_pending，target.type 为 attachment，target.id 为附件标识，subject 为空。对于明确指派给本人的待订交通项，订票网站当地今天到三天后（含）的提前受理和普通开售都会列为 sale_opens，目标为 item，date 为网站当地日期，subject 为日程项标题。'
+      description: '只展示本人的提醒。可用 book_id 在排序与分页前筛选一本书，也可筛选本人待确认的开书请求。书不存在、已删除或无权查看时返回 404。近期日期在前，无日期的排在最后，同日按目标标识排序。页大小无效或游标不属于可见列表时返回 400。预订提醒面向负责人或未分配时的全员。未归档书中，待订的 due_date 或已订的 free_cancel_until 位于当地今天到三天后（含）时列入。未归档书只提醒最近 7 天内其他同行人设立的当前定稿（final_set，指向 snapshot）和最近一次仍生效、本人可见的他人整版恢复（restored，指向 change_set）。未归档书中，本人的待整理按书合并为一条 inbox_pending，count 为数量，target.type 为 attachment，target.id 为本人最新待整理附件的标识，subject 为空。没有待整理时省略该条。对于明确指派给本人的待订交通项，订票网站当地今天到三天后（含）的提前受理和普通开售都会列为 sale_opens，目标为 item，date 为网站当地日期，subject 为日程项标题。'
       security: [Session: []]
-      parameters: [$ref: '#/components/parameters/Cursor', $ref: '#/components/parameters/Limit']
+      parameters: [$ref: '#/components/parameters/AttentionBook', $ref: '#/components/parameters/Cursor', $ref: '#/components/parameters/Limit']
       responses:
         '200':
           description: '查询成功。'
@@ -270,6 +278,7 @@ paths:
               examples: {default: {$ref: '#/components/examples/ListAttention200'}}
         '401': {$ref: '#/components/responses/Unauthenticated'}
         '403': {$ref: '#/components/responses/WebOnly'}
+        '404': {$ref: '#/components/responses/NotFound'}
         '429': {$ref: '#/components/responses/RateLimited'}
         '500': {$ref: '#/components/responses/Internal'}
 
@@ -515,7 +524,7 @@ paths:
       tags: [旅书]
       operationId: cancelBookDeletion
       summary: 撤销删除申请或恢复已删除的旅书
-      description: '撤销本人未生效的申请时必传 If-Match。删除后 7 天内，删除时的有效同行人可直接恢复，不需要 If-Match。超期返回 404。'
+      description: '撤销本人未生效的申请时必传 If-Match。删除后 7 天内，删除时的有效同行人可直接恢复，不需要 If-Match。因最后一位已认领的同行人退出而删除的旅书，只能由该账号恢复，同时恢复原成员身份。超期返回 404。'
       security: [{Session: [], Csrf: []}]
       parameters:
         - {$ref: '#/components/parameters/Csrf'}
@@ -727,7 +736,7 @@ paths:
       tags: [同行人与邀请]
       operationId: leaveBook
       summary: 退出旅书
-      description: 'If-Match 使用本人 Member.version。余额未结清不阻止退出，名字和历史保留。'
+      description: 'If-Match 使用本人 Member.version。余额未结清不阻止退出，名字和历史保留。最后一位已认领的同行人退出会在同一改动组删除旅书，即使仍有未认领的名字。退出者可在书架看到已删除的书，7 天内可通过 cancelBookDeletion 恢复，过期清除。'
       security: [{Session: [], Csrf: []}]
       parameters:
         - {$ref: '#/components/parameters/Csrf'}
@@ -765,8 +774,8 @@ paths:
     post:
       tags: [同行人与邀请]
       operationId: requestMemberRemoval
-      summary: 发起移除另一位同行人的申请
-      description: '按目标 Member.version 发起并升版。目标不计入同意人数。只有两名同行人时不能移除对方。发起人和同意人都要是已认领名字的有效同行人。'
+      summary: 移除未认领的名字或申请移除已认领的同行人
+      description: '按目标 Member.version 发起并升版。未认领时，任何在书同行人可直接移除，不限人数，返回 status=removed、pending_removal=null。改动组可撤回，历史安排与账目保留。已认领时需要另一人同意，目标不计入同意人数。发起人和同意人都要是已认领名字的有效同行人。'
       security: [{Session: [], Csrf: []}]
       parameters:
         - {$ref: '#/components/parameters/Csrf'}
@@ -788,7 +797,9 @@ paths:
           content:
             application/json:
               schema: {$ref: '#/components/schemas/Member'}
-              examples: {default: {$ref: '#/components/examples/RequestMemberRemoval200'}}
+              examples:
+                default: {$ref: '#/components/examples/RequestMemberRemoval200'}
+                unclaimed: {$ref: '#/components/examples/RemoveUnclaimed200'}
         '400': {$ref: '#/components/responses/InvalidRequest'}
         '401': {$ref: '#/components/responses/Unauthenticated'}
         '403': {$ref: '#/components/responses/WebOnly'}
@@ -1649,7 +1660,7 @@ paths:
       tags: [动态与回收站]
       operationId: revertChangeSet
       summary: 撤回整组或部分操作
-      description: '组没有版本。根据每条操作生效后的版本判断能否撤回。跳过之后被修改的内容，逆操作另开新组，撤回产生的组也可撤回。撤回手动快照或定稿会隐藏该版本，撤回这个隐藏操作后可重新看到它。定稿的撤回与重做都只能本人操作。'
+      description: '组没有版本。根据每条操作生效后的版本判断能否撤回。跳过之后被修改的内容，逆操作另开新组，撤回产生的组也可撤回。撤回手动快照或定稿会隐藏该版本，撤回这个隐藏操作后可重新看到它。定稿的撤回与重做都只能本人操作。未确认的转账标记与 DELETE 撤销权限一致，付款人本人或原标记人可在网页撤回。付款人已退出或被移除时，任一在书同行人都能撤销未确认标记。主动退出的原付款人可在网页撤销本人标记且仍在途的转账。仅可按编号和当前版本单独删除，或不传 op_ids 撤回本人只含这条标记的原组。不能借此读书、追加改动或操作他人的标记。非在书账号不满足这些条件时均返回 404 not_found，包括版本过时、已确认、已撤销后的重试、已移除、已归档及已删除的情况。标记时一步确认的例外只允许原标记人撤回。对在书同行人，收款已单独确认后，标记操作的版本已变，确认操作本身也不可逆，两者均跳过并返回 skipped 和 changed_since。全部跳过时 change_set 为 null，不返回 X-Change-Set。'
       security: [{Session: [], Csrf: []}, Bearer: []]
       parameters: [$ref: '#/components/parameters/CsrfForSession', $ref: '#/components/parameters/IdempotencyKey']
       requestBody:
@@ -1945,7 +1956,7 @@ paths:
       tags: [账本]
       operationId: getExpense
       summary: 读取一笔账
-      description: '返回账目及当前计算的 effective 和退税提示。无法换算时 effective 为 null。其他同行人的个人花费与不存在的账目均返回 404。'
+      description: '返回账目及当前计算的 effective 和退税提示。无法换算且没有可用实际扣款时 effective 为 null。其他同行人的个人花费与不存在的账目均返回 404。'
       x-milestone: 2
       security: [Session: [], Bearer: []]
       responses:
@@ -2079,7 +2090,7 @@ paths:
       tags: [账本]
       operationId: markTransferSent
       summary: 标记已转账
-      description: '金额使用结算货币。付款人标记已转，付款人是未认领的名字时，任一同行人可以代标。收款人是未认领的名字时直接成为 confirmed，否则为 sent。'
+      description: '使用结算货币。付款人标记已转。付款人未认领、已退出或被移除时，在书同行人可以代标。收款人未认领、已退出或被移除时，仅网页可标，直接成为 confirmed，AI 返回 403 human_only。其他转账先为 sent。'
       x-milestone: 2
       security: [{Session: [], Csrf: []}, Bearer: []]
       parameters:
@@ -2109,7 +2120,7 @@ paths:
         '202': {$ref: '#/components/responses/Held'}
         '400': {$ref: '#/components/responses/InvalidRequest'}
         '401': {$ref: '#/components/responses/Unauthenticated'}
-        '403': {$ref: '#/components/responses/Forbidden'}
+        '403': {$ref: '#/components/responses/WebOnly'}
         '404': {$ref: '#/components/responses/NotFound'}
         '409': {$ref: '#/components/responses/BookArchived'}
         '413': {$ref: '#/components/responses/TooLarge'}
@@ -2122,8 +2133,8 @@ paths:
     post:
       tags: [账本]
       operationId: confirmTransfer
-      summary: 收款人本人确认收到转账
-      description: '只有收款人能在网页确认状态为 sent 的转账，带上转账版本。其他同行人收到 403 forbidden，AI 收到 403 human_only。'
+      summary: 在网页上确认收到转账
+      description: '收款人本人在网页确认 sent 转账，须带转账版本。收款人已退出、被移除或不再被认领时，在书同行人都可代为确认。其他无权者收到 403 forbidden，AI 收到 403 human_only。'
       x-milestone: 2
       security: [{Session: [], Csrf: []}]
       parameters:
@@ -2168,8 +2179,8 @@ paths:
     delete:
       tags: [账本]
       operationId: cancelTransfer
-      summary: 付款人撤销尚未确认的转账
-      description: '仅限付款人本人在网页撤销尚未确认的转账，带上转账版本。其他同行人收到 403 forbidden，AI 收到 403 human_only。'
+      summary: 在网页上撤销转账标记
+      description: '未确认时付款人本人或原标记人可撤销。付款人已退出或被移除时，任一在书同行人都能撤销未确认标记。主动退出的原付款人可在网页撤销本人标记且仍在途的转账。仅可按编号和当前版本单独删除，或不传 op_ids 撤回本人只含这条标记的原组。不能借此读书、追加改动或操作他人的标记。非在书账号不满足这些条件时均返回 404 not_found，包括版本过时、已确认、已撤销后的重试、已移除、已归档及已删除的情况。标记时一步确认的转账仅原标记人可撤销。撤销要带版本，经改动组。分两步确认的转账不能撤销，纠错另记反向转账。无权的在书同行人收到 403 forbidden，AI 收到 403 human_only。'
       x-milestone: 2
       security: [{Session: [], Csrf: []}]
       parameters:
@@ -2227,7 +2238,7 @@ paths:
       tags: [账本]
       operationId: setRate
       summary: 按币种设置或修改约定汇率并重算全书
-      description: '1 单位外币折合的结算货币数用正十进制字符串表示。新建时省略 If-Match，已有汇率必须携带已读版本。修改后整本书重新换算，实际扣款仍优先。 撤回后重新设置的版本继续递增。'
+      description: '1 单位外币折合的结算货币数用正十进制字符串表示。新建时省略 If-Match，已有汇率必须携带已读版本。并发首次设置只有一人新建成功，后到者收到 409 version_conflict 和 details.current。修改后整本书重新换算，实际扣款仍优先。撤回后重新设置的版本继续递增。'
       x-milestone: 2
       security: [{Session: [], Csrf: []}, Bearer: []]
       parameters:
@@ -2326,12 +2337,12 @@ paths:
       tags: [账本]
       operationId: exportExpensesCSV
       summary: 导出 CSV 账本
-      description: '下载 UTF-8 编码的账本，包含共同账目和调用者本人的个人花费。响应类型为 text/csv，文件名为 expenses.csv。'
+      description: '下载带 UTF-8 BOM 的账本，包含共同账目和调用者本人的个人花费。响应类型为 text/csv，文件名为 expenses.csv。'
       x-milestone: 2
       security: [Session: [], Bearer: []]
       responses:
         '200':
-          description: 'UTF-8 编码的 CSV，首行为列名。金额使用最小货币单位，未填的扣款和无法换算的实际花费留空。 charged_currency 保留原扣款币种，settle_currency 是当前结算币种。可能触发表格公式的说明加单引号前缀。'
+          description: 'UTF-8 BOM 后首行为列名。原额、扣款和实际花费按各自币种的小数位数输出，未填的扣款和无法换算的实际花费留空。charged_currency 保留原扣款币种，settle_currency 是当前结算币种。末两列 payers、participants 按保存顺序用顿号连接付款人和分摊人的书内名字。可能触发表格公式的说明及姓名列加单引号前缀。'
           headers:
             X-Request-ID: {$ref: '#/components/headers/RequestID'}
             Content-Disposition:
@@ -2377,7 +2388,7 @@ paths:
       tags: [AI 连接]
       operationId: patchAIConnection
       summary: 修改本人 AI 连接的权限范围
-      description: '凭连接版本修改至少一项权限。只能选择本人仍可访问的旅书。其他账号的连接返回 404。'
+      description: '凭连接版本修改至少一项权限。只能选择本人仍可访问的旅书。合并后 access 为 read 且 can_create_books 为 true 时返回 400 invalid_request，字段为 can_create_books。其他账号的连接返回 404。'
       x-milestone: 3
       security: [{Session: [], Csrf: []}]
       parameters: [$ref: '#/components/parameters/Csrf', $ref: '#/components/parameters/IfMatch']
@@ -2465,8 +2476,8 @@ paths:
     post:
       tags: [快照与对比]
       operationId: createSnapshot
-      summary: 手动存一版快照
-      description: '使用给定的名字保存本书当前内容。快照不可修改，创建操作记入改动组。'
+      summary: 存一版快照，可同时设为定稿
+      description: '使用给定的名字保存本书当前内容。final 省略或为 false 时创建手动快照。仅网页可传 final 为 true，直接保存为一版定稿，一个改动组内完成，不额外创建手动副本。撤回该组恢复上一版定稿。AI 尝试定稿返回 403 human_only。'
       x-milestone: 3
       security: [{Session: [], Csrf: []}, Bearer: []]
       parameters: [$ref: '#/components/parameters/CsrfForSession', $ref: '#/components/parameters/IdempotencyKey']
@@ -2475,21 +2486,25 @@ paths:
         content:
           application/json:
             schema: {$ref: '#/components/schemas/CreateSnapshotInput'}
-            examples: {default: {$ref: '#/components/examples/CreateSnapshotInput'}}
+            examples:
+              default: {$ref: '#/components/examples/CreateSnapshotInput'}
+              publish: {$ref: '#/components/examples/CreateFinalSnapshotInput'}
       responses:
         '201':
-          description: '已保存手动快照。'
+          description: '已保存手动快照或定稿。'
           headers:
             X-Request-ID: {$ref: '#/components/headers/RequestID'}
             X-Change-Set: {$ref: '#/components/headers/ChangeSetID'}
           content:
             application/json:
               schema: {$ref: '#/components/schemas/Snapshot'}
-              examples: {default: {$ref: '#/components/examples/CreateSnapshot201'}}
+              examples:
+                default: {$ref: '#/components/examples/CreateSnapshot201'}
+                publish: {$ref: '#/components/examples/SetFinalSnapshot201'}
         '202': {$ref: '#/components/responses/Held'}
         '400': {$ref: '#/components/responses/InvalidSnapshot'}
         '401': {$ref: '#/components/responses/Unauthenticated'}
-        '403': {$ref: '#/components/responses/Forbidden'}
+        '403': {$ref: '#/components/responses/WebOnly'}
         '404': {$ref: '#/components/responses/NotFound'}
         '409': {$ref: '#/components/responses/BookArchived'}
         '413': {$ref: '#/components/responses/TooLarge'}
@@ -2896,7 +2911,7 @@ paths:
       tags: [附件与配图]
       operationId: addPhoto
       summary: '添加注明来源的配图'
-      description: '挂到本书封面、日程项或某一天。仅允许图片。每个目标最多 6 张，默认最早一张为主图。禁止把 ai_generated 配图挂在 stay 或 sight 日程项上。'
+      description: '挂到本书封面、日程项或某一天。仅允许图片。每个目标最多 6 张，默认最早一张为主图。本人拍摄可只传 photo.origin=own。禁止把 ai_generated 配图挂在 stay 或 sight 日程项上。'
       x-milestone: 4
       security: [{Session: [], Csrf: []}, Bearer: []]
       parameters:
@@ -2916,6 +2931,7 @@ paths:
             schema: {$ref: '#/components/schemas/AddPhotoInput'}
             examples:
               default: {$ref: '#/components/examples/AddPhoto'}
+              own: {$ref: '#/components/examples/AddOwnPhoto'}
             encoding:
               file: {contentType: 'image/jpeg, image/png, image/gif, image/webp, application/octet-stream'}
               target: {contentType: application/json}
@@ -3319,7 +3335,7 @@ paths:
       tags: [旅书与分享]
       operationId: getPublicBook
       summary: 匿名读取服务端按分享设置过滤后的旅书
-      description: '忽略登录凭证。未开启、过期、已轮换、缺少指定定稿或找不到书时统一返回 404。按直连 IPv4 地址或 IPv6 /64 前缀单独限流，每进程每秒补充 1 次，最多积累 60 次，查询令牌之前扣减。所有响应均禁止索引和缓存，禁止发送来源地址。只按白名单返回当前或定稿内容，不返回原文页、手记、订单、个人花费和未选中的配图。'
+      description: '忽略登录凭证。未开启、过期、已轮换、缺少指定定稿或找不到书时统一返回 404。按来源限流，有效和无效令牌分开计数，各每秒补充 1 次，最多积累 60 次。所有响应均禁止索引和缓存，禁止发送来源地址。只按白名单返回当前或定稿内容，不返回原文页、手记、订单、个人花费和未选中的配图。'
       x-milestone: 5
       security: []
       responses:
@@ -3346,7 +3362,7 @@ paths:
       tags: [旅书与分享]
       operationId: getPublicPhoto
       summary: 读取当前公开旅书中的一张配图
-      description: '忽略登录凭证。未开启、过期、已轮换、缺少指定定稿或找不到书时统一返回 404。配图按直连 IPv4 地址或 IPv6 /64 前缀单独限流，每进程每秒补充 3 次，最多积累 180 次，查询令牌之前扣减。所有响应均禁止索引和缓存，禁止发送来源地址。只允许读取当前公开视图列出的配图。原图必须仍然可见且目标相符。'
+      description: '忽略登录凭证。未开启、过期、已轮换、缺少指定定稿或找不到书时统一返回 404。配图按来源单独限流，有效和无效令牌分开计数，各每秒补充 3 次，最多积累 180 次。所有响应均禁止索引和缓存，禁止发送来源地址。只允许读取当前公开视图列出的配图。原图必须仍然可见且目标相符。'
       x-milestone: 5
       security: []
       responses:
@@ -3377,7 +3393,7 @@ paths:
       tags: [旅书与分享]
       operationId: exportBook
       summary: 导出 Markdown 或包含附件的数据包
-      description: '下载当前成员可见的 Markdown 或 ZIP。format 缺失、重复或无效时返回 400。ZIP 依次写入 attachments/<附件标识>-<安全文件名>、book.json、history.json。文件名移除路径分隔符和控制字符，含标识与连字符最多 255 字节。文件读取失败时，中断已经开始的下载，解压前请检查 ZIP 完整性。'
+      description: '下载当前成员可见的 Markdown 或 ZIP。Markdown 路段只用固定词表和分钟数，例如「→ 地铁 · 20 分钟」。format 缺失、重复或无效时返回 400。ZIP 依次写入 attachments/<附件标识>-<安全文件名>、book.json、history.json。文件名移除路径分隔符和控制字符，含标识与连字符最多 255 字节。文件读取失败时，中断已经开始的下载，解压前请检查 ZIP 完整性。'
       x-milestone: 5
       security: [Session: [], Bearer: []]
       parameters:
@@ -4319,6 +4335,13 @@ components:
       description: '有效邀请链接中的值。不能记录到日志。'
       schema: {type: string, minLength: 1, maxLength: 256, pattern: '^[A-Za-z0-9._~-]+$'}
       example: sample-invite-token
+    AttentionBook:
+      name: book_id
+      in: query
+      required: false
+      description: '只查看指定一本书的提醒，同一请求只传一次。空值、重复或格式无效时返回 400 invalid_request。'
+      schema: {$ref: '#/components/schemas/Id'}
+      example: '0195f000-0000-7000-8000-000000000001'
     Cursor:
       name: cursor
       in: query
@@ -4422,7 +4445,7 @@ components:
       name: If-Match
       in: header
       required: false
-      description: '新建汇率时省略。已存在时必传，缺失或格式错误返回 400，版本过时返回 409。指定版本的汇率不存在时返回 404。'
+      description: '新建汇率时省略。已有汇率时省略或版本过时返回 409 version_conflict 和 details.current，格式错误返回 400。指定版本的汇率不存在时返回 404。'
       schema: {$ref: '#/components/schemas/QuotedVersion'}
       example: '"1"'
     ExpenseDate:
@@ -5272,6 +5295,11 @@ components:
       description: '绝对 HTTP 或 HTTPS 地址，按不可信数据处理。 不接受内嵌账号密码。'
     Title: {type: string, minLength: 1, maxLength: 80, pattern: '\S'}
     Name: {type: string, minLength: 1, maxLength: 20, pattern: '\S'}
+    NameInput:
+      type: string
+      description: 去除首尾空格后须有 1 至 20 个 Unicode 码点。拒绝换行、制表、控制字符、零宽空格 U+200B 和双向控制符，即使它们位于首尾。允许表情中的变体选择符和零宽连接符。
+      pattern: "^[ \u00A0\u1680\u2000-\u200A\u202F\u205F\u3000]*[^ \u00A0\u1680\u2000-\u200A\u202F\u205F\u3000].{0,19}[ \u00A0\u1680\u2000-\u200A\u202F\u205F\u3000]*$"
+      not: {pattern: "[\\x00-\\x1F\\x7F-\\x9F\u061C\u200B\u200E\u200F\u2028-\u202E\u2066-\u2069]"}
     ConfirmationNo: {type: string, minLength: 1, maxLength: 60, pattern: '\S'}
     Amount:
       type: integer
@@ -5322,7 +5350,7 @@ components:
       required: [id, display_name, avatar_url]
       properties:
         id: {$ref: '#/components/schemas/Id', readOnly: true}
-        display_name: {type: string, minLength: 1, maxLength: 120, pattern: '\S', readOnly: true}
+        display_name: {type: string, minLength: 1, maxLength: 120, pattern: '\S', readOnly: true, description: 'Nanako 未设置 name 或内容为空白时沿用已保存的显示名，仅新账号使用「同行人」。'}
         avatar_url: {anyOf: [$ref: '#/components/schemas/HttpUrl', type: 'null'], readOnly: true}
       additionalProperties: false
     CsrfToken:
@@ -5373,11 +5401,22 @@ components:
         subject: {type: [string, 'null'], minLength: 1, maxLength: 200, readOnly: true}
         date: {anyOf: [$ref: '#/components/schemas/DateString', type: 'null'], readOnly: true}
         actor_member_id: {anyOf: [$ref: '#/components/schemas/Id', type: 'null'], readOnly: true}
+        count: {type: integer, minimum: 1, maximum: 2147483647, readOnly: true, description: '仅 inbox_pending 提供，表示本书中本人待整理的文件数。'}
       description: '提醒中的 subject 只含用户写的相关标题。前端按 kind 和 target 拼提示并决定跳转地址。'
-
       if: {properties: {kind: {const: inbox_pending}}, additionalProperties: true}
-      then: {properties: {target: {properties: {type: {const: attachment}}, additionalProperties: true}}, additionalProperties: true}
-      else: {properties: {target: {properties: {type: {not: {const: attachment}}}, additionalProperties: true}}, additionalProperties: true}
+      then:
+        required: [count]
+        properties:
+          target: {properties: {type: {const: attachment}}, additionalProperties: true}
+          subject: {type: 'null'}
+          date: {type: 'null'}
+          actor_member_id: {type: 'null'}
+        additionalProperties: true
+      else:
+        properties:
+          target: {properties: {type: {not: {const: attachment}}}, additionalProperties: true}
+          count: {not: {}}
+        additionalProperties: true
 
     # 旅书、同行人、定稿与邀请
     Actor:
@@ -6087,7 +6126,7 @@ components:
       required: [name]
       additionalProperties: false
       properties:
-        name: {$ref: '#/components/schemas/Name'}
+        name: {$ref: '#/components/schemas/NameInput'}
     EmptyAction:
       type: object
       additionalProperties: false
@@ -6107,7 +6146,7 @@ components:
           type: array
           minItems: 0
           maxItems: 11
-          items: {$ref: '#/components/schemas/Name'}
+          items: {$ref: '#/components/schemas/NameInput'}
           uniqueItems: true
           default: []
       description: '开书者自动加入。额外名字去掉首尾空白后不得重复，连同本人至多 12 位。'
@@ -6129,12 +6168,12 @@ components:
       required: [name]
       additionalProperties: false
       properties:
-        name: {$ref: '#/components/schemas/Name'}
+        name: {$ref: '#/components/schemas/NameInput'}
     MemberPatch:
       type: object
       additionalProperties: false
       properties:
-        name: {$ref: '#/components/schemas/Name'}
+        name: {$ref: '#/components/schemas/NameInput'}
       minProperties: 1
     SetInviteInput:
       type: object
@@ -6715,7 +6754,7 @@ components:
         my_spent: {$ref: '#/components/schemas/Money', readOnly: true}
         pending_refunds: {$ref: '#/components/schemas/NonNegativeMoney', readOnly: true}
         suggested_payer_member_id: {anyOf: [$ref: '#/components/schemas/Id', type: 'null'], readOnly: true}
-        settled: {type: boolean, readOnly: true}
+        settled: {type: boolean, readOnly: true, description: '有共同账且每笔 effective 均非 null、没有到账退税因缺汇率未计入、所有净额为零、没有在途转账时为 true。个人花费不影响结清。'}
       description: '每位同行人各一项。my_spent 包含本人的个人花费。汇总排除他人的个人花费及相关退税。'
       examples:
         - balances:
@@ -6765,7 +6804,7 @@ components:
           minItems: 0
           items: {$ref: '#/components/schemas/Transfer'}
           readOnly: true
-        settled: {type: boolean, readOnly: true}
+        settled: {type: boolean, readOnly: true, description: '有共同账且每笔 effective 均非 null、没有到账退税因缺汇率未计入、所有净额为零、没有在途转账时为 true。个人花费不影响结清。'}
       description: '结算货币。建议转账排在前面，已标记的转账排在后面。'
       examples:
         - transfers:
@@ -6998,7 +7037,7 @@ components:
               readOnly: true
             attachment_ids: {$ref: '#/components/schemas/AttachmentIDs', readOnly: true}
       unevaluatedProperties: false
-      description: 'amount 使用原币。实际扣款 charged 和扣除已到账退税后的 effective 使用结算货币。无法换算时 effective 为 null。退税超过扣款时允许负数。不退税时 tax_refund 为 null。'
+      description: 'amount 使用原币。实际扣款 charged 和扣除已到账退税后的 effective 使用结算货币。有可用扣款但到账退税缺汇率时，effective 先取扣款，缺的币种仍列入 missing。没有可用扣款且无法换算时 effective 为 null。退税超过扣款时允许负数。不退税时 tax_refund 为 null。'
     TaxRefundOverview:
       x-milestone: 2
       type: object
@@ -7236,7 +7275,7 @@ components:
         refunded: {anyOf: [$ref: '#/components/schemas/NonNegativeMoney', type: 'null']}
         refund_method: {type: [string, 'null'], minLength: 1, maxLength: 200}
       additionalProperties: false
-      description: 所有金额同原币，省略 estimated_refund 时按含税价和税率向下取整。refunded 状态须填实际到账金额，其余状态该金额留空。
+      description: 所有金额同原币，省略 estimated_refund 时按含税价和税率向下取整。refunded 状态须填实际到账金额，不得超过 tax_included，超出时返回 400 invalid_request（tax_refund）。其余状态该金额留空。
     TaxRefundPatch:
       type: object
       properties:
@@ -7254,7 +7293,7 @@ components:
         refund_method: {type: [string, 'null'], minLength: 1, maxLength: 200}
       additionalProperties: false
       minProperties: 1
-      description: 允许从待确认到海关已确认、已到账或失败，从海关已确认到已到账或失败。同一状态仍可编辑。
+      description: 允许从待确认到海关已确认、已到账或失败，从海关已确认到已到账或失败。同一状态仍可编辑。合并后的 refunded 不得超过 tax_included。
     NewExpense:
       type: object
       required: [amount]
@@ -7477,6 +7516,9 @@ components:
     # AI 连接、快照、对比与恢复
     AIConnectionPatch:
       type: object
+      not:
+        required: [access, can_create_books]
+        properties: {access: {const: read}, can_create_books: {const: true}}
       minProperties: 1
       additionalProperties: false
       properties:
@@ -7484,10 +7526,13 @@ components:
         access: {$ref: '#/components/schemas/AIConnection/properties/access'}
         can_create_books: {$ref: '#/components/schemas/AIConnection/properties/can_create_books'}
         hold_changes: {$ref: '#/components/schemas/AIConnection/properties/hold_changes'}
-      description: '只提交要改的权限。book_ids 整体替换，空数组撤销对现有旅书的访问。四个字段都不能设为 null。'
+      description: '只提交要改的权限。book_ids 整体替换，空数组撤销对现有旅书的访问。四个字段都不能设为 null。只有写入权限可以允许开书，降为只读时一起关闭开书。'
     AIConnection:
       x-milestone: 3
       type: object
+      not:
+        required: [access, can_create_books]
+        properties: {access: {const: read}, can_create_books: {const: true}}
       required: [id, client_name, book_ids, access, can_create_books, hold_changes, last_used_at, version, created_at, updated_at]
       additionalProperties: false
       properties:
@@ -7518,6 +7563,7 @@ components:
       additionalProperties: false
       properties:
         name: {$ref: '#/components/schemas/Title'}
+        final: {type: boolean, default: false, description: '仅网页可以传 true，同时设为当前定稿。'}
     SetFinalSnapshotInput:
       type: object
       additionalProperties: false
@@ -7665,7 +7711,7 @@ components:
                     name: {type: string, enum: [role, target]}
                   additionalProperties: true
             additionalProperties: true
-      description: 'day 用 date 定位，entity_id 为 null。其余实体用 entity_id，省略 date。version 始终是查询时的当前版本，当前不存在时为 0。新增和删除列出整条内容的可见字段，修改只列变化字段。移动体现为 date 或 sort 改变。无法归因时 actor 和 change_set_id 为 null。 附件只对比 role 和 target，快照保存引用，不复制文件。'
+      description: 'day 用 date 定位，entity_id 为 null。其余实体用 entity_id，省略 date。version 始终是查询时的当前版本，当前不存在时为 0。新增和删除列出整条内容的可见字段，修改只列变化字段。移动体现为 date 或 sort 改变。回收站清理后，按目标快照保存时的操作版本追溯删除，不能用后续恢复或修改的组替代。无法归因时（例如定稿可能复制了更早的内容）actor 和 change_set_id 为 null，不补改动组。附件只对比 role 和 target，快照保存引用，不复制文件。'
     CompareSection:
       type: object
       required: [key, label, entries]
@@ -7683,10 +7729,21 @@ components:
           items: {$ref: '#/components/schemas/CompareEntry'}
           readOnly: true
       description: '按当地日期或预订、账本、页面分组。key 用于定位，label 由前端本地化。附件按目标归组，日程项和日期归入相应日期，预订凭证归入 bookings，小票归入 ledger，封面配图和未归档文件放在 pages。'
+    CompareChangeSet:
+      type: object
+      required: [id, actor, via_ai, summary, created_at]
+      additionalProperties: false
+      properties:
+        id: {$ref: '#/components/schemas/Id', readOnly: true}
+        actor: {$ref: '#/components/schemas/Actor', readOnly: true}
+        via_ai: {type: boolean, readOnly: true, description: 'actor.via 为 mcp 时为 true。'}
+        summary: {$ref: '#/components/schemas/ChangeSetFields/properties/summary', readOnly: true}
+        created_at: {$ref: '#/components/schemas/Timestamp', readOnly: true}
+      description: 'created_at 是建组时间。与动态详情一致，网页操作、未填写说明或包含查看者无权读取的操作时，summary 为 null。'
     Compare:
       x-milestone: 3
       type: object
-      required: [from, to, summary, sections]
+      required: [from, to, summary, sections, change_sets]
       additionalProperties: false
       properties:
         from: {$ref: '#/components/schemas/Id', readOnly: true}
@@ -7697,7 +7754,12 @@ components:
           minItems: 0
           items: {$ref: '#/components/schemas/CompareSection'}
           readOnly: true
-      description: '按 from 到 to 的方向比较。只包含当前身份可见的数据，没有差异时 sections 为空数组。'
+        change_sets:
+          type: array
+          items: {$ref: '#/components/schemas/CompareChangeSet'}
+          readOnly: true
+          description: '只列出当前身份可见且被返回的 entries 引用的改动组。按条目首次引用顺序去重，忽略 null 和不可见的组，应用 via_ai_only 后不再补入其他组。'
+      description: '按 from 到 to 的方向比较。只包含当前身份可见的数据，没有差异时 sections 和 change_sets 均为空数组。'
 
     RestoreSnapshotInput:
       type: object
@@ -7865,7 +7927,7 @@ components:
       properties:
         source_name: {type: string, minLength: 1, maxLength: 200, pattern: '\S'}
         source_url:
-          type: string
+          type: [string, 'null']
           minLength: 9
           maxLength: 2048
           format: uri
@@ -7873,9 +7935,34 @@ components:
           description: '原始 HTTPS 地址，不允许内嵌账号密码。仅用于标注来源，网页上传不按此地址取图。'
         origin: {type: string, enum: [external, own, ai_generated]}
         author: {type: string, minLength: 1, maxLength: 200, pattern: '\S'}
-        license: {type: string, minLength: 1, maxLength: 200, pattern: '\S'}
+        license: {type: [string, 'null'], minLength: 1, maxLength: 200, pattern: '\S'}
       additionalProperties: false
-      description: '所有配图必须注明来源、原始地址、类型、作者和许可，包括本人拍摄和 AI 生成的图片。'
+      if: {properties: {origin: {enum: [external, ai_generated]}}, additionalProperties: true}
+      then:
+        required: [source_name, source_url, author, license]
+        properties:
+          source_url: {type: string}
+          license: {type: string}
+        additionalProperties: true
+      description: '保存时的署名。本人拍摄且未提供原址或许可时，对应字段返回 null。'
+    PhotoSourceInput:
+      type: object
+      required: [origin]
+      additionalProperties: false
+      properties:
+        origin: {$ref: '#/components/schemas/PhotoSource/properties/origin'}
+        source_name: {$ref: '#/components/schemas/PhotoSource/properties/source_name'}
+        source_url: {$ref: '#/components/schemas/PhotoSource/properties/source_url'}
+        author: {$ref: '#/components/schemas/PhotoSource/properties/author'}
+        license: {$ref: '#/components/schemas/PhotoSource/properties/license'}
+      if: {properties: {origin: {enum: [external, ai_generated]}}, additionalProperties: true}
+      then:
+        required: [source_name, source_url, author, license]
+        properties:
+          source_url: {type: string}
+          license: {type: string}
+        additionalProperties: true
+      description: '本人拍摄（own）可以省略 source_url 和 license，也可以传 null。省略 source_name 或 author 时分别取上传当时的书内名字。外部来源和 AI 生成仍须提供全部字段，原址须为 HTTPS。'
     AttachmentBinary:
       type: string
       format: binary
@@ -7897,7 +7984,7 @@ components:
       properties:
         file: {$ref: '#/components/schemas/AttachmentBinary'}
         target: {$ref: '#/components/schemas/PhotoTarget'}
-        photo: {$ref: '#/components/schemas/PhotoSource'}
+        photo: {$ref: '#/components/schemas/PhotoSourceInput'}
         taken_at: {$ref: '#/components/schemas/Timestamp'}
       additionalProperties: false
       description: '只上传一个图片文件。target 和 photo 分别是一个 application/json 对象。taken_at 是可选的 UTC 拍摄时间。'
@@ -8077,7 +8164,7 @@ components:
       description: '仅含按加入顺序排列的 active 同行人，省略头像和账号信息。'
     PublicPhoto:
       type: object
-      required: [url, source_name, source_url, origin]
+      required: [url, source_name, source_url, origin, author, license]
       additionalProperties: false
       properties:
         url:
@@ -8087,9 +8174,18 @@ components:
           pattern: '^/api/v1/public/books/[A-Za-z0-9_-]{42}[AEIMQUYcgkosw048]/photos/[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$'
           description: '只使用本次只读链接下的配图地址。'
         source_name: {$ref: '#/components/schemas/PhotoSource/properties/source_name'}
-        source_url: {anyOf: [$ref: '#/components/schemas/PhotoSource/properties/source_url', type: 'null']}
-        origin: {type: string, enum: [external, own, ai_generated]}
-      description: '只公开配图。未开启 external_photos 时外部配图为 null，隐藏住处时该住宿的配图始终为 null。'
+        source_url: {$ref: '#/components/schemas/PhotoSource/properties/source_url'}
+        origin: {$ref: '#/components/schemas/PhotoSource/properties/origin'}
+        author: {$ref: '#/components/schemas/PhotoSource/properties/author'}
+        license: {$ref: '#/components/schemas/PhotoSource/properties/license'}
+      if: {properties: {origin: {enum: [external, ai_generated]}}, additionalProperties: true}
+      then:
+        required: [source_name, source_url, author, license]
+        properties:
+          source_url: {type: string}
+          license: {type: string}
+        additionalProperties: true
+      description: '只公开配图，展示其来源、作者和许可。未开启 external_photos 时外部配图为 null，隐藏住处时该住宿的配图始终为 null。'
     PublicDay:
       type: object
       required: [date, city, title, stay_title, stay_withheld, photo, items, legs, journals]
@@ -8481,7 +8577,7 @@ components:
     MarkdownExport:
       type: string
       minLength: 1
-      description: 'UTF-8 纯文本。按日期排列日程和手记，包含挂载和独立的自由页面。正文中的 HTML 和内嵌链接按文字显示，保留经过检验的结构化 HTTP(S) 链接。'
+      description: 'UTF-8 纯文本。按日期排列日程和手记，包含挂载和独立的自由页面。路段的 walk、subway、jr、shinkansen、bus、taxi、other 依次写作步行、地铁、JR、新干线、巴士、出租车、其他。时长写作数字、空格和「分钟」，未填写则省略。正文中的 HTML 和内嵌链接按文字显示，保留经过检验的结构化 HTTP(S) 链接。'
     BookArchive:
       type: string
       format: binary
@@ -9342,6 +9438,7 @@ components:
             date: '2026-12-25'
             actor_member_id: null
           - kind: inbox_pending
+            count: 2
             target: {book_id: '0195f000-0000-7000-8000-000000000001', type: attachment, id: '0195f000-0000-7000-8000-000000000a05'}
             subject: null
             date: null
@@ -9641,7 +9738,7 @@ components:
         avatar_url: null
         order: 1
         pending_removal: null
-    RequestMemberRemoval200:
+    RemoveUnclaimed200:
       value:
         id: '0195f000-0000-7000-8000-000000000103'
         book_id: '0195f000-0000-7000-8000-000000000001'
@@ -9651,6 +9748,21 @@ components:
         updated_by_member_id: '0195f000-0000-7000-8000-000000000101'
         name: 团团
         claimed: false
+        status: removed
+        color: 2
+        avatar_url: null
+        order: 3
+        pending_removal: null
+    RequestMemberRemoval200:
+      value:
+        id: '0195f000-0000-7000-8000-000000000103'
+        book_id: '0195f000-0000-7000-8000-000000000001'
+        version: 2
+        created_at: '2026-12-13T01:00:00Z'
+        updated_at: '2026-12-19T03:00:00Z'
+        updated_by_member_id: '0195f000-0000-7000-8000-000000000101'
+        name: 团团
+        claimed: true
         status: active
         color: 2
         avatar_url: null
@@ -9665,7 +9777,7 @@ components:
         updated_at: '2026-12-19T03:00:00Z'
         updated_by_member_id: '0195f000-0000-7000-8000-000000000102'
         name: 团团
-        claimed: false
+        claimed: true
         status: removed
         color: 2
         avatar_url: null
@@ -10624,7 +10736,7 @@ components:
         departure_date: '2027-01-01'
         rules: jp
     ExportExpensesCSV200:
-      value: "id,date,description,category,amount,currency,charged_amount,charged_currency,effective_amount,settle_currency,split_mode,tax_refund_status\r\n0195f000-0000-7000-8000-000000000a01,2026-12-30,雾川,shop,13200,JPY,,,66000,CNY,equal,pending_customs\r\n"
+      value: "\uFEFFid,date,description,category,amount,currency,charged_amount,charged_currency,effective_amount,settle_currency,split_mode,tax_refund_status,payers,participants\r\n0195f000-0000-7000-8000-000000000a01,2026-12-30,雾川,shop,13200,JPY,,,660.00,CNY,equal,pending_customs,阿树,阿树、小禾\r\n"
     AmountOutOfRange: {value: {error: {code: rule_violation, message: rule violation, details: {rule: amount_out_of_range}}}}
     BookingPaymentRequired: {value: {error: {code: rule_violation, message: rule violation, details: {rule: booking_payment_required}}}}
     ExpenseVisibilityFixed: {value: {error: {code: rule_violation, message: rule violation, details: {rule: expense_visibility_fixed}}}}
@@ -10743,6 +10855,8 @@ components:
         diff_to_now: 0
     CreateSnapshotInput:
       value: {name: 示例之旅}
+    CreateFinalSnapshotInput:
+      value: {name: 示例之旅, final: true}
     SetFinalSnapshot201:
       value:
         id: '0195f000-0000-7000-8000-000000000606'
@@ -10768,6 +10882,23 @@ components:
           budget:
             before: {estimate: null, actual: {amount: 3000, currency: CNY}}
             after: {estimate: null, actual: {amount: 3600, currency: CNY}}
+        change_sets:
+          - &sampleCompareAIGroup
+            id: '0195f000-0000-7000-8000-000000000508'
+            actor: {member_id: '0195f000-0000-7000-8000-000000000102', via: mcp, ai_connection_id: '0195f000-0000-7000-8000-000000000703', client_name: 示例之旅}
+            via_ai: true
+            summary: 示例之旅
+            created_at: '2026-12-29T03:40:00Z'
+          - id: '0195f000-0000-7000-8000-000000000509'
+            actor: {member_id: '0195f000-0000-7000-8000-000000000101', via: web, ai_connection_id: null, client_name: null}
+            via_ai: false
+            summary: null
+            created_at: '2026-12-29T03:41:00Z'
+          - id: '0195f000-0000-7000-8000-00000000050a'
+            actor: {member_id: '0195f000-0000-7000-8000-000000000101', via: web, ai_connection_id: null, client_name: null}
+            via_ai: false
+            summary: null
+            created_at: '2026-12-29T03:42:00Z'
         sections:
           - &sampleCompareDay
             key: '2026-12-31'
@@ -10864,6 +10995,7 @@ components:
           budget:
             before: {estimate: null, actual: {amount: 3000, currency: CNY}}
             after: {estimate: null, actual: {amount: 3600, currency: CNY}}
+        change_sets: [*sampleCompareAIGroup]
         sections:
           - *sampleCompareDay
           - *sampleComparePages
@@ -10918,6 +11050,12 @@ components:
       value:
         file: JVBERi0xLjQKMSAwIG9iago8PCAvVHlwZSAvQ2F0YWxvZyAvUGFnZXMgMiAwIFIgPj4KZW5kb2JqCjIgMCBvYmoKPDwgL1R5cGUgL1BhZ2VzIC9LaWRzIFszIDAgUl0gL0NvdW50IDEgPj4KZW5kb2JqCjMgMCBvYmoKPDwgL1R5cGUgL1BhZ2UgL1BhcmVudCAyIDAgUiAvUmVzb3VyY2VzIDw8ID4+IC9NZWRpYUJveCBbMCAwIDcyIDcyXSA+PgplbmRvYmoKeHJlZgowIDQKMDAwMDAwMDAwMCA2NTUzNSBmIAowMDAwMDAwMDA5IDAwMDAwIG4gCjAwMDAwMDAwNTggMDAwMDAgbiAKMDAwMDAwMDExNSAwMDAwMCBuIAp0cmFpbGVyCjw8IC9TaXplIDQgL1Jvb3QgMSAwIFIgPj4Kc3RhcnR4cmVmCjIwMQolJUVPRgo=
         target: {type: booking, id: '0195f000-0000-7000-8000-000000000403'}
+    AddOwnPhoto:
+      summary: '本人拍摄的配图可只传来源类型。'
+      value:
+        file: iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAAEElEQVR4nGJSNPcFBAAA//8BKgComugPjwAAAABJRU5ErkJggg==
+        target: {type: day, id: '2026-12-30'}
+        photo: {origin: own}
     AddPhoto:
       summary: '示例以 Base64 展示 file，实际表单中发送原始二进制字节。'
       value:

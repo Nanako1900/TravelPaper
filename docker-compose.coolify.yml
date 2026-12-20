@@ -30,6 +30,7 @@ services:
       DATABASE_URL: postgres://travelpaper:${SERVICE_PASSWORD_64_POSTGRES}@db:5432/travelpaper?sslmode=disable
       LISTEN_ADDR: 0.0.0.0:8080
       LOG_LEVEL: ${LOG_LEVEL:-info}
+      TRUSTED_PROXIES: ${TRUSTED_PROXIES:-}
       ATTACHMENT_STORAGE: ${ATTACHMENT_STORAGE:-local}
       S3_ENDPOINT: ${S3_ENDPOINT:-}
       S3_REGION: ${S3_REGION:-}

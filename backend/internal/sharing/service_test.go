@@ -73,7 +73,7 @@ func denied(t *testing.T, err error, code core.Code) *core.Error {
 func (s *site) check(t *testing.T, token string, allowed bool) {
 	t.Helper()
 	called := false
-	err := s.link.Read(t.Context(), s.Engine, token, func(v *changes.View, settings core.Data) error {
+	err := s.link.Read(t.Context(), s.Engine, token, nil, func(v *changes.View, settings core.Data) error {
 		called = true
 		if !allowed || v.Actor.Via != core.Share || v.BookID != s.BookID || len(settings) != 2 || settings["mode"] == nil || len(core.Object(settings["include"])) != 5 {
 			t.Fatal("unexpected anonymous projection")
@@ -86,6 +86,39 @@ func (s *site) check(t *testing.T, token string, allowed bool) {
 		}
 	} else if denied(t, err, core.NotFound).Current != nil || called {
 		t.Fatal("disclosed revoked share")
+	}
+}
+
+func TestShareAdmissionRejectsBeforeLoadingBookAndSkipsInvalidTokens(t *testing.T) {
+	for _, state := range []string{"valid", "expired", "wrong key", "rotated", "malformed"} {
+		t.Run(state, func(t *testing.T) {
+			s := setup("Asia/Tokyo")
+			expiry := s.Now.Add(time.Minute)
+			token := s.put(t, 0, core.Data{"enabled": true, "expires_at": expiry.Format(time.RFC3339)}).String("token")
+			want, calls := core.NotFound, 0
+			switch state {
+			case "valid":
+				want, calls = core.RateLimited, 1
+			case "expired":
+				s.Now = expiry
+			case "wrong key":
+				s.link.Secret = rand.Text() + rand.Text()
+			case "rotated":
+				s.put(t, 1, core.Data{"rotate": true})
+			case "malformed":
+				token = "invalid"
+			}
+			s.Last.BookID = ""
+			seen := 0
+			err := s.link.Read(t.Context(), s.Engine, token, func() error { seen++; return &core.Error{Code: core.RateLimited} }, func(*changes.View, core.Data) error {
+				t.Fatal("denied request reached projection")
+				return nil
+			})
+			_ = denied(t, err, want)
+			if seen != calls || s.Last.BookID != "" {
+				t.Errorf("admission calls %d, want %d without a book read", seen, calls)
+			}
+		})
 	}
 }
 
@@ -273,7 +306,7 @@ func TestShareKeyChangeRevokesAndAllowsFreshActivation(t *testing.T) {
 	for _, bad := range []string{"", first + "a", first[:42], first[:42] + "%", first[:42] + "="} {
 		s.check(t, bad, false)
 	}
-	err := s.link.Read(t.Context(), s.Engine, fresh, nil)
+	err := s.link.Read(t.Context(), s.Engine, fresh, nil, nil)
 	if !errors.Is(err, fs.ErrPermission) {
 		t.Fatal("lookup failure hidden")
 	}

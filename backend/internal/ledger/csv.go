@@ -3,6 +3,7 @@ package ledger
 import (
 	"bytes"
 	"encoding/csv"
+	"fmt"
 	"strconv"
 	"strings"
 	"unicode"
@@ -10,6 +11,7 @@ import (
 	"github.com/Nanako1900/TravelPaper/backend/internal/changes"
 	"github.com/Nanako1900/TravelPaper/backend/internal/core"
 	"github.com/Nanako1900/TravelPaper/backend/internal/diagnostic"
+	"github.com/Nanako1900/TravelPaper/backend/internal/ledger/calc"
 	"github.com/Nanako1900/TravelPaper/backend/internal/ledger/expenses"
 )
 
@@ -20,17 +22,28 @@ func CSV(v *changes.View) ([]byte, error) {
 		return nil, err
 	}
 	var buf bytes.Buffer
+	buf.WriteString("\ufeff")
 	w := csv.NewWriter(&buf)
 	w.UseCRLF = true
-	columns := []string{"id", "date", "description", "category", "amount", "currency", "charged_amount", "charged_currency", "effective_amount", "settle_currency", "split_mode", "tax_refund_status"}
+	columns := []string{"id", "date", "description", "category", "amount", "currency", "charged_amount", "charged_currency",
+		"effective_amount", "settle_currency", "split_mode", "tax_refund_status", "payers", "participants"}
 	if err = w.Write(columns); err != nil {
 		return nil, diagnostic.At("ledger", "encode CSV header", err)
 	}
 	cur := v.Book().Data.String("settle_currency")
+	names := map[string]string{}
+	for _, m := range v.List("member") {
+		names[m.ID] = m.Data.String("name")
+	}
 	for _, d := range rows {
 		amount, charged := core.Object(d["amount"]), core.Object(d["charged"])
-		record := []string{d.String("id"), d.String("date"), cell(d.String("description")), d.String("category"), minor(amount), amount.String("currency"),
-			minor(charged), charged.String("currency"), minor(core.Object(d["effective"])), cur, core.Object(d["split"]).String("mode"), core.Object(d["tax_refund"]).String("status")}
+		split := core.Object(d["split"])
+		record := []string{
+			d.String("id"), d.String("date"), cell(d.String("description")), d.String("category"),
+			decimalAmount(amount), amount.String("currency"), decimalAmount(charged), charged.String("currency"),
+			decimalAmount(core.Object(d["effective"])), cur, split.String("mode"), core.Object(d["tax_refund"]).String("status"),
+			nameCell(names, d["payers"]), nameCell(names, split["parts"]),
+		}
 		if err = w.Write(record); err != nil {
 			return nil, diagnostic.At("ledger", "encode CSV record", err)
 		}
@@ -42,12 +55,36 @@ func CSV(v *changes.View) ([]byte, error) {
 	return buf.Bytes(), nil
 }
 
-func minor(m core.Data) string {
+func nameCell(names map[string]string, people any) string {
+	rows, _ := people.([]any)
+	values := make([]string, len(rows))
+	for i, p := range rows {
+		values[i] = names[core.Object(p).String("member_id")]
+	}
+	return cell(strings.Join(values, "、"))
+}
+
+func decimalAmount(m core.Data) string {
 	n, ok := core.Int64(m["amount"])
 	if !ok {
 		return ""
 	}
-	return strconv.FormatInt(n, 10)
+	digits, known := calc.CurrencyDigits(m.String("currency"))
+	if !known {
+		return ""
+	}
+	if digits == 0 {
+		return strconv.FormatInt(n, 10)
+	}
+	scale := int64(1)
+	for range digits {
+		scale *= 10
+	}
+	sign := ""
+	if n < 0 {
+		sign, n = "-", -n
+	}
+	return fmt.Sprintf("%s%d.%0*d", sign, n/scale, digits, n%scale)
 }
 
 // A user-authored text cell must remain text when opened in a spreadsheet.

@@ -72,7 +72,7 @@ func (c catalog) content() {
 	c.write("set_tax_refund", "patchExpense", "expense_id", "Set refund fields on an expense, directly or in tax_refund. Pass tax_refund as null to clear it.", taxInput(), true)
 	rate := core.Data{"type": "string", "pattern": "^(0|[1-9][0-9]{0,11})(\\.[0-9]{1,12})?$", "not": core.Data{"pattern": "^0(\\.0+)?$"}}
 	c.write("set_rate", "setRate", "currency", "Set the settlement value of one foreign unit as a decimal string. Include version when updating.", scoped(core.Data{"currency": currency, "rate": rate, "version": version}, "currency", "rate"), true)
-	c.write("mark_transfer_sent", "markTransferSent", "", "Mark your own payment as sent in settlement currency. Receipt confirmation requires a human.", scoped(core.Data{"to_member_id": id, "amount": money(false, 1)}, "to_member_id", "amount"), false)
+	c.write("mark_transfer_sent", "markTransferSent", "", "Mark your own payment as sent to a current, claimed member in settlement currency. One-step payments and receipt confirmation require a human.", scoped(core.Data{"to_member_id": id, "amount": money(false, 1)}, "to_member_id", "amount"), false)
 	c.write("upsert_page", "createPage", "page_id", "Create a page with title and body_md, or edit one by page_id and version.", pageInput(), true)
 	c.write("write_journal", "writeJournal", "date", "Write your own entry for the day. Include version from get_day when editing.", scoped(core.Data{"date": date, "body_md": markdown, "version": initialVersion}, "date", "body_md"), true)
 }

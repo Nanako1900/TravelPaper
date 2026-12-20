@@ -77,6 +77,24 @@ func resolve(t *testing.T, s session.Reader, raw string) (session.Principal, err
 	return s.Resolve(req)
 }
 
+func TestFallbackPreservesOnlyTheNameAndRefreshesThePicture(t *testing.T) {
+	s := session.New(testdb.New(t), rand.Text())
+	p := account.Profile{Provider: "nanako", Subject: "0001", Name: "阿树"}
+	first, err := s.Issue(t.Context(), p, "", "")
+	testdb.Require(t, err)
+	picture := "https://example.org/avatar"
+	p.Name, p.NameIsFallback, p.Picture = "同行人", true, &picture
+	second, err := s.Issue(t.Context(), p, "", "")
+	testdb.Require(t, err)
+	for _, token := range []string{first, second} {
+		got, err := resolve(t, s, token)
+		testdb.Require(t, err)
+		if got.User.DisplayName != "阿树" || got.User.AvatarURL == nil || *got.User.AvatarURL != picture {
+			t.Fatal("missing name overwrote the saved name or prevented avatar refresh")
+		}
+	}
+}
+
 func TestLoginRefreshesOnlyTheSameProviderSubjectAndSlidesSession(t *testing.T) {
 	pool := testdb.New(t)
 	secret := rand.Text()

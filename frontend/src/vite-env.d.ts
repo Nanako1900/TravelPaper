@@ -9,8 +9,12 @@ interface ImportMetaEnv {
   readonly VITE_MOCK_TRIP_DAY?: string
 }
 
-/** Set at build time (vite.config.ts): a copy of the local cache from another build is dropped. */
-declare const __APP_BUILD__: string
+/**
+ * Set at build time (vite.config.ts): a hash of the API types. A copy of the
+ * local cache written with other types is dropped; a new build with the same
+ * types keeps it (README "Offline").
+ */
+declare const __CACHE_FORMAT__: string
 
 interface ImportMeta {
   readonly env: ImportMetaEnv

@@ -55,7 +55,7 @@ func TestMarkdownReadingOrderEmptyDaysAndAllAuthors(t *testing.T) {
 	f.run(t, f.peer, changes.Command{Name: "writeJournal", Target: last, Input: core.Data{"body_md": "**雾川**"}})
 	text := f.markdown(t)
 	want := []string{"# 示例之旅", first + " — " + last + " · 阿树 · 小禾", "## " + first + " · 星原 · 雾川",
-		"- → walk · 5 min", "- 09:00–10:00  雾川 · 星原 · 雾川 · 小禾 · 团团", "- → bus · 15 min · 雾川", "- 08:00  星原", "- → taxi",
+		"- → 步行 · 5 分钟\n", "- 09:00–10:00  雾川 · 星原 · 雾川 · 小禾 · 团团", "- → 巴士 · 15 分钟 · 雾川\n", "- 08:00  星原", "- → 出租车\n",
 		"### 雾川\n\n雾川  \n星原", "### 星原\n\n**星原**", "### 阿树\n\n**示例之旅**", "### 小禾\n\n**示例之旅**",
 		"## " + last + "\n", "### 小禾\n\n**雾川**", "## 示例之旅\n\n团团"}
 	rest := text
@@ -68,6 +68,46 @@ func TestMarkdownReadingOrderEmptyDaysAndAllAuthors(t *testing.T) {
 	}
 	if !strings.HasPrefix(text, "# 示例之旅\n") || strings.Contains(text, "## 团团") || strings.Count(text, "**星原**") != 1 {
 		t.Fatalf("deleted, duplicated or missing page in\n%s", text)
+	}
+}
+
+func TestMarkdownLegLabelsAndDurationsPreserveStructuredData(t *testing.T) {
+	for _, tc := range []struct {
+		mode    string
+		minutes *int64
+		note    string
+		want    string
+	}{
+		{"walk", number(0), "", "步行 · 0 分钟"},
+		{"subway", number(20), "", "地铁 · 20 分钟"},
+		{"jr", nil, "", "JR"},
+		{"shinkansen", number(1440), "", "新干线 · 1440 分钟"},
+		{"bus", number(1), "星原", "巴士 · 1 分钟 · 星原"},
+		{"taxi", number(10), "", "出租车 · 10 分钟"},
+		{"other", nil, "subway · 20 min\n[雾川]<星原>", "其他 · subway · 20 min &#91;雾川&#93;&lt;星原&gt;"},
+	} {
+		t.Run(tc.mode, func(t *testing.T) {
+			f := example()
+			item := f.create(t, "createItem", core.Data{"date": first, "title": "雾川"})
+			input := core.Data{"date": first, "from_item_id": nil, "to_item_id": item, "mode": tc.mode}
+			if tc.minutes != nil {
+				input["minutes"] = *tc.minutes
+			}
+			if tc.note != "" {
+				input["note"] = tc.note
+			}
+			result := f.run(t, f.Request(), changes.Command{Name: "upsertLeg", Input: input})
+			text := f.markdown(t)
+			if !strings.Contains(text, "\n- → "+tc.want+"\n- 雾川\n") || strings.Count(text, "- → ") != 1 {
+				t.Errorf("want a single leg %q before 雾川 in\n%s", tc.want, text)
+			}
+			doc := decode(t, f.export(t, f.Request())["book.json"])
+			for _, leg := range []core.Data{core.Object(result.Body), find(t, doc, "legs", id(result))} {
+				same(t, leg["mode"], tc.mode)
+				same(t, leg["minutes"], tc.minutes)
+				same(t, leg["note"], input["note"])
+			}
+		})
 	}
 }
 
@@ -144,5 +184,17 @@ func TestMarkdownSkipsUnsafeStoredLinkAndPrivateData(t *testing.T) {
 		if strings.Contains(text, hidden) {
 			t.Errorf("unexpected %q in reading copy", hidden)
 		}
+	}
+}
+
+func TestMarkdownDoesNotEmitAnUnknownStoredLegMode(t *testing.T) {
+	f := example()
+	item := f.create(t, "createItem", core.Data{"date": first, "title": "雾川"})
+	leg := f.create(t, "upsertLeg", core.Data{"date": first, "from_item_id": nil, "to_item_id": item, "mode": "walk"})
+	row := f.Image.Records[core.Key{Kind: "leg", ID: leg}]
+	row.Data["mode"] = "<星原>"
+	text := f.markdown(t)
+	if !strings.Contains(text, "\n- → 其他\n") || strings.Contains(text, "星原") {
+		t.Errorf("expected fallback for an unknown mode, got %q", text)
 	}
 }

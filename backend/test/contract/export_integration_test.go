@@ -339,7 +339,7 @@ func TestB5ExportMemberDataSnapshotsAndOriginals(t *testing.T) {
 			forbidden := append(tc.hidden.privateValues(t), trip.protected...)
 			md := exportResponse(t, v.site, tc.cookie, v.book, "markdown", http.MethodGet, 200, tc.headers...)
 			exportExcludes(t, md, append(forbidden, "雾川旧稿", "<b>"))
-			for _, part := range []string{"# 示例之旅", "18:00", "walk", "**雾川**", "&lt;b&gt;星原&lt;/b&gt;", "阿树手记", "小禾手记"} {
+			for _, part := range []string{"# 示例之旅", "18:00", "- → 步行\n", "**雾川**", "&lt;b&gt;星原&lt;/b&gt;", "阿树手记", "小禾手记"} {
 				if !bytes.Contains(md, []byte(part)) {
 					t.Fatal("missing book, itinerary, page or journal in Markdown")
 				}
@@ -354,4 +354,18 @@ func TestB5ExportMemberDataSnapshotsAndOriginals(t *testing.T) {
 		})
 	}
 	v.cleanLogs(t)
+}
+
+func TestMarkdownExportUsesReadingLabelsOnlyForLegs(t *testing.T) {
+	s, owner, book, _ := newItinerary(t)
+	from, to := itineraryPair(t, s, owner, book)
+	input := strings.Replace(itineraryRoute(from, to), "walk", "subway", 1)
+	input = strings.TrimSuffix(input, "}") + `,"minutes":20}`
+	leg := s.call(t, owner, "upsertLeg", book, input, 201)
+	wantFields(t, leg.body, object{"mode": "subway", "minutes": 20})
+	text := string(exportResponse(t, s, owner, book, "markdown", http.MethodGet, 200))
+	if !strings.Contains(text, "\n- → 地铁 · 20 分钟\n") || strings.Contains(text, "subway") || strings.Contains(text, "20 min") {
+		t.Fatalf("unexpected Markdown leg in %q", text)
+	}
+	t.Log("GET export?format=markdown 200, → 地铁 · 20 分钟")
 }

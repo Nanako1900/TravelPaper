@@ -143,9 +143,31 @@ func money(currency string, amount int64) core.Data {
 }
 
 func TestCompetingRateUpdatesCommitOneWriter(t *testing.T) {
+	t.Run("first agreement", func(t *testing.T) { competingRates(t, nil, 201, 1) })
+	t.Run("update", func(t *testing.T) { competingRates(t, new(int64(1)), 200, 2) })
+}
+
+func TestMissingRateVersionReturnsCommittedRateAfterBatchRollback(t *testing.T) {
 	f := example()
-	res := f.write(t, f.Actor, quote("JPY", "0.05"), 201)
-	row := f.Image.Groups[res.GroupID].Ops[0].After
+	agreed := f.write(t, f.Actor, quote("JPY", "0.0500"), 201)
+	update := quote("JPY", "0.07")
+	update.Version = new(int64(1))
+	before := f.Image
+	req := changes.Request{Actor: f.ai(f.peer), BookID: f.BookID}
+	result, err := f.Engine.ApplyChanges(t.Context(), req, []changes.Command{update, quote("JPY", "0.06")}, "")
+	want := &core.Error{Code: core.VersionConflict, Current: agreed.Body}
+	if problem, ok := errors.AsType[*core.Error](err); !ok || !reflect.DeepEqual(problem, want) || result != (changes.Result{}) || f.Image != before {
+		t.Fatalf("batch must return only the committed rate on conflict, got %+v and %+v", result, problem)
+	}
+	f.expectRates(t, f.Actor, "CNY", []core.Data{core.Object(agreed.Body)}, []string{})
+}
+
+func competingRates(t *testing.T, expected *int64, status int, version int64) {
+	t.Helper()
+	f := example()
+	if expected != nil {
+		f.write(t, f.Actor, quote("JPY", "0.05"), 201)
+	}
 	type outcome struct {
 		result changes.Result
 		err    error
@@ -154,7 +176,7 @@ func TestCompetingRateUpdatesCommitOneWriter(t *testing.T) {
 	for actor, rate := range map[core.Actor]string{f.Actor: "0.041", f.peer: "0.042"} {
 		go func() {
 			cmd := quote("JPY", rate)
-			cmd.Version = &row.Version
+			cmd.Version = expected
 			result, err := f.Engine.Execute(t.Context(), changes.Request{Actor: actor, BookID: f.BookID}, cmd)
 			results <- outcome{result, err}
 		}()
@@ -165,9 +187,13 @@ func TestCompetingRateUpdatesCommitOneWriter(t *testing.T) {
 	}
 	problem, ok := errors.AsType[*core.Error](loser.err)
 	want := core.Error{Code: core.VersionConflict, Current: winner.result.Body}
-	if winner.err != nil || winner.result.Status != 200 || !ok || !reflect.DeepEqual(*problem, want) ||
-		len(f.Image.Groups) != 2 || f.Image.Records[row.Key].Version != 2 {
-		t.Fatalf("want one update and one conflict, got %+v and %+v", winner, loser)
+	if winner.err != nil || winner.result.Status != status || !ok || !reflect.DeepEqual(*problem, want) ||
+		loser.result != (changes.Result{}) || int64(len(f.Image.Groups)) != version {
+		t.Fatalf("want one write and one conflict, got %+v and %+v (%+v)", winner, loser, problem)
+	}
+	row := f.Image.Groups[winner.result.GroupID].Ops[0].After
+	if row.Version != version || !reflect.DeepEqual(f.Image.Records[row.Key], row) {
+		t.Fatalf("expected version %d of the winner, got %+v", version, row)
 	}
 	f.expectRates(t, f.Actor, "CNY", []core.Data{core.Object(winner.result.Body)}, []string{})
 }

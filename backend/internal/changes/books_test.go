@@ -107,3 +107,83 @@ func TestJoiningRequiresACommittedBinding(t *testing.T) {
 		t.Fatalf("no binding committed %v group %s", err, got.GroupID)
 	}
 }
+
+func departureFixture() *testkit.Fixture {
+	f := testkit.New()
+	f.Now = time.Now().UTC().Truncate(time.Microsecond)
+	f.Engine.Register("leaveBook", changes.Policy{HumanOnly: true}, func(ed *changes.Editor, _ changes.Command) (changes.Result, error) {
+		m, _ := ed.Get("member", ed.Actor.MemberID)
+		m.Data["status"] = "left"
+		left, err := ed.Update(m, &m.Version, m.Data)
+		if err != nil {
+			return changes.Result{}, err
+		}
+		return changes.Result{Body: left.Public()}, ed.DeleteAfterDeparture()
+	})
+	f.Engine.Register("recover", changes.Policy{HumanOnly: true, AllowDeleted: true}, func(ed *changes.Editor, _ changes.Command) (changes.Result, error) {
+		book, err := ed.RestoreBook()
+		return changes.Result{Body: book.Public()}, err
+	})
+	return f
+}
+
+func TestLastDepartureCanOnlyBeListedReplayedAndRecovered(t *testing.T) {
+	f := departureFixture()
+	req := f.Request()
+	req.IdempotencyKey = "last-departure"
+	cmd := changes.Command{Name: "leaveBook"}
+	first := success(t, f, req, cmd)
+	if len(f.Delta.Ops) != 2 || f.Delta.Ops[1].Action != "delete" || f.Delta.Ops[1].After.Kind != "book" {
+		t.Fatal("departure did not delete book in the same group")
+	}
+	if again := success(t, f, req, cmd); again.GroupID != first.GroupID || core.Object(again.Body).String("status") != "left" {
+		t.Fatal("lost idempotent departure")
+	}
+	req.IdempotencyKey = "unrelated"
+	_, err := f.Engine.Execute(t.Context(), req, cmd)
+	_ = expect(t, err, core.NotFound, "")
+	err = f.Engine.Read(t.Context(), f.Actor, f.BookID, func(*changes.View) error { t.Fatal("ordinary read reached deleted book"); return nil })
+	_ = expect(t, err, core.NotFound, "")
+	checkLibrary := func(actor core.Actor, want int) {
+		t.Helper()
+		count := 0
+		listErr := f.Engine.Books(t.Context(), actor, false, func(v *changes.View) error {
+			count++
+			if v.Book().DeletedAt == nil || v.Actor.MemberID != f.Actor.MemberID {
+				t.Fatal("invalid recovery identity")
+			}
+			return nil
+		})
+		if listErr != nil || count != want {
+			t.Fatalf("library size=%d want=%d, %v", count, want, listErr)
+		}
+	}
+	checkLibrary(f.Actor, 1)
+	checkLibrary(core.Actor{UserID: f.Actor.UserID, Via: core.MCP, AIConnectionID: core.NewID(), Connection: &core.Connection{BookIDs: []string{f.BookID}}}, 0)
+	f.Now = f.Now.Add(168 * time.Hour)
+	checkLibrary(f.Actor, 0)
+	recoverBook := changes.Command{Name: "recover"}
+	_, err = f.Engine.Execute(t.Context(), f.Request(), recoverBook)
+	_ = expect(t, err, core.NotFound, "")
+	f.Now = f.Now.Add(-time.Microsecond)
+	success(t, f, f.Request(), recoverBook)
+	b := f.Image.Records[core.Key{Kind: "book", ID: f.BookID}]
+	m := f.Image.Records[core.Key{Kind: "member", ID: f.Actor.MemberID}]
+	if b.DeletedAt != nil || b.Data["_recover_member_id"] != nil || m.Version != 3 || m.Data.String("status") != "active" || m.Data.String("_user_id") != f.Actor.UserID || len(f.Delta.Ops) != 2 {
+		t.Fatal("recovery must reactivate the same member and clear the tombstone together")
+	}
+}
+func TestDepartureCannotBypassApprovalOrDeleteBeforeLeaving(t *testing.T) {
+	f := departureFixture()
+	f.Engine.Register("early", changes.Policy{}, func(ed *changes.Editor, _ changes.Command) (changes.Result, error) {
+		return changes.Result{}, ed.DeleteAfterDeparture()
+	})
+	_, err := f.Engine.Execute(t.Context(), f.Request(), changes.Command{Name: "early"})
+	_ = expect(t, err, core.NotFound, "")
+	f.Seed("member", "", core.Data{"name": "小禾", "status": "active", "_user_id": core.NewID()})
+	_, err = f.Engine.Execute(t.Context(), f.Request(), changes.Command{Name: "leaveBook"})
+	_ = expect(t, err, core.NeedsSecondApproval, "")
+	if len(f.Image.Groups) != 0 || f.Image.Records[core.Key{Kind: "member", ID: f.Actor.MemberID}].Data.String("status") != "active" {
+		t.Fatal("invalid departure leaked changes")
+	}
+}

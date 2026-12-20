@@ -12,6 +12,7 @@ import (
 	"github.com/Nanako1900/TravelPaper/backend/internal/book"
 	"github.com/Nanako1900/TravelPaper/backend/internal/books"
 	"github.com/Nanako1900/TravelPaper/backend/internal/changes"
+	"github.com/Nanako1900/TravelPaper/backend/internal/clientip"
 	"github.com/Nanako1900/TravelPaper/backend/internal/companions"
 	"github.com/Nanako1900/TravelPaper/backend/internal/config"
 	"github.com/Nanako1900/TravelPaper/backend/internal/core"
@@ -34,15 +35,16 @@ type BookFiles interface {
 
 // API binds one server to its engine and authenticated principal lookup.
 type API struct {
-	Engine      *changes.Engine
-	Files       BookFiles
-	Resolve     func(*http.Request) (session.Principal, error)
-	Login       identity.Flow
-	Development bool
-	Invites     companions.Service
-	Shares      sharing.Service
-	Access      *mcp.Access
-	OAuth       *oauth.Server
+	Engine         *changes.Engine
+	Files          BookFiles
+	Resolve        func(*http.Request) (session.Principal, error)
+	Login          identity.Flow
+	Development    bool
+	TrustedProxies *clientip.Proxies
+	Invites        companions.Service
+	Shares         sharing.Service
+	Access         *mcp.Access
+	OAuth          *oauth.Server
 }
 
 // New wires the same domain commands into the application and HTTP tests.
@@ -63,6 +65,7 @@ func New(e *changes.Engine, sessions session.Reader, cfg config.Config) API {
 	links.Register(e)
 	history.Register(e)
 	grant := &oauth.Server{Store: sessions, Engine: e, PublicURL: cfg.PublicURL, Development: cfg.AuthMode == "dev",
+		TrustedProxies: cfg.TrustedProxies,
 		Session: func(r *http.Request) (core.Actor, string, error) {
 			p, err := sessions.Resolve(r)
 			if err == nil && p.Actor.Via == core.Web {
@@ -74,7 +77,7 @@ func New(e *changes.Engine, sessions session.Reader, cfg config.Config) API {
 	return API{
 		Engine: e, Access: mcp.NewAccess(sessions), OAuth: grant, Resolve: sessions.Resolve,
 		Login: identity.Flow{Store: sessions, Provider: provider}, Development: cfg.AuthMode == "dev",
-		Invites: i, Shares: links,
+		Invites: i, Shares: links, TrustedProxies: cfg.TrustedProxies,
 	}
 }
 

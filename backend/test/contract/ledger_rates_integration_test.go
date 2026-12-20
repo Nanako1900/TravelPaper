@@ -3,6 +3,7 @@
 package contract_test
 
 import (
+	"net/http"
 	"net/http/httptest"
 	"sync"
 	"testing"
@@ -17,7 +18,10 @@ func TestLedgerMissingRateThenLiveRevaluationAndChargePriority(t *testing.T) {
 	wantFields(t, first.body, object{"effective": nil})
 	table := s.call(t, b, "listRates", id, "", 200).body
 	wantFields(t, table, object{"settle_currency": "CNY", "rates": []any{}, "missing": []any{"JPY"}})
-	empty := rowsOf(t, s.call(t, b, "listBalances", id, "", 200).body, "balances", 2)
+	unknown := s.call(t, b, "listBalances", id, "", 200).body
+	wantFields(t, unknown, object{"settled": false})
+	wantFields(t, s.call(t, b, "getSettlement", id, "", 200).body, object{"settled": false, "transfers": []any{}})
+	empty := rowsOf(t, unknown, "balances", 2)
 	wantLedgerBalance(t, empty[0], me, 0, 0, 0, 0)
 	wantLedgerBalance(t, empty[1], peer, 0, 0, 0, 0)
 	second := s.call(t, b, "createExpense", id, charged, 201)
@@ -48,37 +52,67 @@ func TestLedgerMissingRateThenLiveRevaluationAndChargePriority(t *testing.T) {
 	check(505, 152)
 }
 
-func TestLedgerConcurrentRateEditsReturnTheWinningVersion(t *testing.T) {
-	s, a, id, me := newItinerary(t)
+type ledgerRateEdit struct {
+	who          browser
+	member, rate string
+	w            *httptest.ResponseRecorder
+}
+
+func raceLedgerRates(t *testing.T, s *site, a browser, id, me string, creating bool) (reply, ledgerRateEdit, ledgerRateEdit) {
+	t.Helper()
 	b, peer := itineraryPeer(t, s, a, id)
 	path := id + "/JPY"
-	initial := s.call(t, a, "setRate", path, ledgerRate, 201)
-	type update struct {
-		who          browser
-		member, rate string
-		w            *httptest.ResponseRecorder
+	status, version := 201, 1
+	rates := []any{}
+	var headers []string
+	if !creating {
+		status, version = 200, 2
+		rates = append(rates, s.call(t, a, "setRate", path, ledgerRate, 201).body)
+		headers = []string{"If-Match", `"1"`}
 	}
-	edits := []update{{a, me, "0.06", httptest.NewRecorder()}, {b, peer, "0.04", httptest.NewRecorder()}}
-	var done sync.WaitGroup
+	edits := []ledgerRateEdit{{a, me, "0.06", httptest.NewRecorder()}, {b, peer, "0.04", httptest.NewRecorder()}}
+	requests := make([]*http.Request, len(edits))
+	for i, e := range edits {
+		wantFields(t, s.call(t, e.who, "listRates", id, "", 200).body, object{"rates": rates})
+		requests[i] = s.request(t, e.who, "setRate", path, ledgerInput(t, object{"rate": e.rate}), headers...)
+	}
+	var ready, done sync.WaitGroup
+	ready.Add(len(edits))
 	start := make(chan struct{})
-	for _, e := range edits {
-		wantFields(t, s.call(t, e.who, "listRates", id, "", 200).body, object{"rates": []any{initial.body}})
-		r := s.request(t, e.who, "setRate", path, ledgerInput(t, object{"rate": e.rate}), "If-Match", `"1"`)
+	for i, e := range edits {
 		done.Go(func() {
+			ready.Done()
 			<-start
-			s.handler.ServeHTTP(e.w, r)
+			s.handler.ServeHTTP(e.w, requests[i])
 		})
 	}
+	ready.Wait()
 	close(start)
 	done.Wait()
 	win, lose := edits[0], edits[1]
-	if lose.w.Code == 200 {
+	if lose.w.Code == status {
 		win, lose = lose, win
 	}
-	saved := s.check(t, "setRate", win.w, 200)
-	wantFields(t, saved.body, object{"version": 2, "rate": win.rate, "currency": "JPY", "updated_by_member_id": win.member})
+	saved := s.check(t, "setRate", win.w, status)
+	wantFields(t, saved.body, object{"version": version, "rate": win.rate, "currency": "JPY", "updated_by_member_id": win.member})
 	wantProblem(t, s.check(t, "setRate", lose.w, 409), "version_conflict", object{"current": saved.body})
 	wantFields(t, s.call(t, lose.who, "listRates", id, "", 200).body, object{"rates": []any{saved.body}})
+	t.Logf("two concurrent JPY writes returned %d + %d version_conflict, current matches the winning rate %s and version %d", win.w.Code, lose.w.Code, win.rate, version)
+	return saved, win, lose
+}
+
+func TestLedgerConcurrentFirstRateReturnsTheWinningVersion(t *testing.T) {
+	s, a, id, me := newItinerary(t)
+	saved, _, lose := raceLedgerRates(t, s, a, id, me, true)
+	group := itineraryChange(t, s, lose.who, id, saved)
+	wantFields(t, rowsOf(t, group, "ops", 1)[0], object{"entity": "rate", "action": "create"})
+	retry := s.call(t, lose.who, "setRate", id+"/JPY", ledgerInput(t, object{"rate": lose.rate}), 200, "If-Match", `"1"`)
+	wantFields(t, retry.body, object{"version": 2, "rate": lose.rate, "currency": "JPY", "updated_by_member_id": lose.member})
+}
+
+func TestLedgerConcurrentRateEditsReturnTheWinningVersion(t *testing.T) {
+	s, a, id, me := newItinerary(t)
+	saved, win, _ := raceLedgerRates(t, s, a, id, me, false)
 	latest := rowsOf(t, s.call(t, a, "listChanges", id+"?limit=1", "", 200).body, "items", 1)[0]
 	wantFields(t, latest, object{"id": saved.header.Get("X-Change-Set"), "op_count": 1})
 	op := rowsOf(t, latest, "ops", 1)[0]

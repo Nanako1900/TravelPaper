@@ -97,8 +97,9 @@ func saveAccount(ctx context.Context, tx pgx.Tx, p account.Profile) (string, err
 	var id string
 	err := tx.QueryRow(ctx, `INSERT INTO tp_users(id,provider,subject,display_name,avatar_url)
  VALUES($1,$2,$3,$4,$5) ON CONFLICT(provider,subject) DO UPDATE
- SET display_name=excluded.display_name,avatar_url=excluded.avatar_url,updated_at=now()
- RETURNING id::text`, core.NewID(), p.Provider, p.Subject, p.Name, p.Picture).Scan(&id)
+ SET display_name=CASE WHEN $6 THEN tp_users.display_name ELSE excluded.display_name END,
+     avatar_url=excluded.avatar_url,updated_at=now()
+ RETURNING id::text`, core.NewID(), p.Provider, p.Subject, p.Name, p.Picture, p.NameIsFallback).Scan(&id)
 	return id, diagnostic.At("session", "save account", err)
 }
 

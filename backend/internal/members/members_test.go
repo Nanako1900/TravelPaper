@@ -61,7 +61,7 @@ func TestRenameSelfPreservesFullImagesButReturnsOnlyContractFields(t *testing.T)
 		"requested_by_member_id": other.ID, "requested_at": "2026-12-19T02:00:00Z", "_user_id": other.Data["_user_id"],
 	}
 	before := core.Clone(r)
-	cmd := rename(r, " \u3000团团\t")
+	cmd := rename(r, " \u3000团团\u00a0")
 	res, err := f.Engine.Execute(t.Context(), f.Request(), cmd)
 	if err != nil {
 		t.Fatal(err)
@@ -105,7 +105,7 @@ func TestUnclaimedRenameConflictIdentifiesOtherEditor(t *testing.T) {
 	})
 	req := f.Request()
 	req.Actor.UserID = other.Data.String("_user_id")
-	cmd := rename(r, strings.Repeat("团", 20))
+	cmd := rename(r, " \u3000"+strings.Repeat("团", 20)+"\u00a0 ")
 	res, err := f.Engine.Execute(t.Context(), req, cmd)
 	if err != nil {
 		t.Fatal(err)
@@ -122,6 +122,17 @@ func TestUnclaimedRenameConflictIdentifiesOtherEditor(t *testing.T) {
 	reject(t, f, f.Request(), rename(r, "团团"), core.Error{Code: core.VersionConflict, Current: want})
 }
 
+func TestMemberNamesPreserveEmojiAndNonBidiFormats(t *testing.T) {
+	for _, name := range []string{
+		"小禾❤️", "团团👩‍🚀", "小\u200c禾", "团\u2060团", "\ufeff小禾", "团\u034f团",
+		"小\U000e0001禾", "团\u180b团", "小禾\U000e0100", "团\u3164团", "团\U000e0fff团",
+	} {
+		if got, err := Name("　" + name + " "); err != nil || got != name {
+			t.Errorf("Name(%q) = %q, %v", name, got, err)
+		}
+	}
+}
+
 func TestPatchRequiresExactlyOneValidName(t *testing.T) {
 	f := newBook()
 	for _, tc := range []struct {
@@ -130,7 +141,17 @@ func TestPatchRequiresExactlyOneValidName(t *testing.T) {
 	}{
 		{"null", nil}, {"number", 1}, {"object", core.Data{}}, {"empty", ""}, {"blank", " \t\n\u3000"},
 		{"invalid UTF-8", "\xff"}, {"nul", "小\x00禾"}, {"too long", strings.Repeat("团", 21)},
-		{"too long before trim", " " + strings.Repeat("团", 20)},
+		{"too long after trim", " " + strings.Repeat("团", 21) + " "},
+		{"leading tab", "\t团团"}, {"trailing tab", "小禾\t"}, {"interior tab", "小\t禾"},
+		{"leading newline", "\n小禾"}, {"trailing return", "小禾\r"}, {"line break", "小\r\n禾"},
+		{"control", "小\u007f禾"}, {"next line", "\u0085小禾"}, {"line separator", "团团\u2028"},
+		{"paragraph separator", "\u2029小禾"}, {"zero width space", "小\u200b禾"},
+		{"Arabic letter mark", "\u061c小禾"}, {"left to right mark", "小\u200e禾"}, {"right to left mark", "团团\u200f"},
+		{"left to right embedding", "团\u202a团"}, {"right to left embedding", "\u202b小禾"},
+		{"pop directional formatting", "团\u202c团"}, {"left to right override", "小\u202d禾"},
+		{"right to left override", "小禾\u202e"}, {"left to right isolate", "团\u2066团"},
+		{"right to left isolate", "小禾\u2067"}, {"first strong isolate", "\u2068团团"},
+		{"pop directional isolate", "团\u2069团"},
 	} {
 		t.Run(tc.label, func(t *testing.T) {
 			reject(t, f, f.Request(), rename(self(f), tc.value), core.Error{Code: core.InvalidRequest, Fields: []string{"name"}})

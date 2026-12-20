@@ -243,6 +243,9 @@ func TestProjectionMatchesOpenAPI(t *testing.T) {
 	f.Seed("item", "", core.Data{"date": second, "sort": "b", "type": "sight", "title": "星原", "time": core.Data{"kind": "none"}})
 	f.Seed("page", "", core.Data{"kind": "page", "title": "雾川", "body_md": "# 星原", "sort": "a"})
 	addPhoto(f, "day", second, "own")
+	own := addPhoto(f, "day", last, "own")
+	credit := core.Object(own.Data["photo"])
+	credit["source_url"], credit["license"] = nil, nil
 	addPhoto(f, "book", f.BookID, "external")
 	addPhoto(f, "item", s.ID, "external")
 	addPhoto(f, "item", r.ID, "ai_generated")
@@ -255,6 +258,9 @@ func TestProjectionMatchesOpenAPI(t *testing.T) {
 		for flags := range 16 {
 			include := core.Data{"stay_names": flags&1 != 0, "external_photos": flags&2 != 0, "ledger": flags&4 != 0, "tax_refunds": flags&8 != 0}
 			book, _ := project(t, f, mode, include)
+			if list(t, book, "days")[2]["photo"] == nil {
+				t.Fatalf("%s flags %d: omitted own photo with nullable credit", mode, flags)
+			}
 			data, marshalErr := json.Marshal(book)
 			if marshalErr != nil {
 				t.Fatal(marshalErr)

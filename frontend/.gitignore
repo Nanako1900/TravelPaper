@@ -1,0 +1,2 @@
+# The mock build for trying the offline app (npm run build:mock); never deployed.
+dist-mock/

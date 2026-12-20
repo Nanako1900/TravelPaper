@@ -9,19 +9,20 @@ export type Freshness = { kind: 'refreshing' | 'offline'; since: number } | null
 /**
  * Whether what is on screen is last time's copy: some query a page is
  * showing holds data from before this launch, and it is being fetched again
- * (`refreshing`) or that did not get through (`offline`: failed or paused
- * because the device is offline). `since` is the oldest such answer.
+ * (`refreshing`) or that did not get through (`offline`: failed, waiting to
+ * try again, or paused because the device is offline). `since` is the oldest such answer.
  */
 export function freshnessOf(queries: Query[], sessionStart = SESSION_START): Freshness {
   let since = Infinity
   let refreshing = false
   let offline = false
   for (const q of queries) {
-    const { status, dataUpdatedAt, fetchStatus, error } = q.state
+    const { status, dataUpdatedAt, fetchStatus, error, fetchFailureCount } = q.state
     if (q.getObserversCount() === 0 || status === 'pending' || dataUpdatedAt >= sessionStart) continue
     since = Math.min(since, dataUpdatedAt)
-    if (fetchStatus === 'fetching') refreshing = true
-    else if (fetchStatus === 'paused' || error) offline = true
+    // Still fetching after a try got no answer: waiting to try again (app/queryClient `retry`).
+    if (fetchStatus === 'fetching' && fetchFailureCount === 0) refreshing = true
+    else if (fetchStatus !== 'idle' || error) offline = true
   }
   if (since === Infinity) return null
   if (refreshing) return { kind: 'refreshing', since }

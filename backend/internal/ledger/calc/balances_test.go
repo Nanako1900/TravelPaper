@@ -107,7 +107,7 @@ func TestTwoPayersReceivePendingAndNegativeRefundShares(t *testing.T) {
 	e.TaxRefund.Refunded = new(yen(4))
 	requireBalances(t, in, Balance{"a", -8, -6, -2, 0}, Balance{"b", -3, -5, 2, 0})
 	delete(in.Rates, "JPY")
-	requireBalances(t, in, Balance{MemberID: "a"}, Balance{MemberID: "b"})
+	requireBalances(t, in, Balance{"a", 6, 4, 2, 0}, Balance{"b", 2, 4, -2, 0})
 }
 
 func TestBalanceRevaluesAtCurrentRateAndSkipsPersonalRefunds(t *testing.T) {
