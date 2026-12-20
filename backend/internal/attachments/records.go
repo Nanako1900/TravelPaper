@@ -5,6 +5,7 @@ package attachments
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"maps"
 	"reflect"
 	"strings"
@@ -194,8 +195,18 @@ func guard(v *changes.View, before *core.Record, after core.Record) error {
 	if photo != nil && (!validStoredCredit(photo) || d.String("mime") == "application/pdf") {
 		return denied()
 	}
-	role, owner, err := destination(v, core.Object(d["target"]), photo, after.ID)
+	// A pending creation is still a new upload. Only a prior record
+	// can restore an existing photo attached to a converted slot.
+	exclude := ""
+	if before != nil {
+		exclude = before.ID
+	}
+	role, owner, err := destination(v, core.Object(d["target"]), photo, exclude)
 	if err != nil {
+		// A target that changed while held is no longer a valid destination.
+		if problem, ok := errors.AsType[*core.Error](err); before == nil && ok && problem.Code == core.InvalidRequest {
+			return missing()
+		}
 		return err
 	}
 	if role != d.String("role") || owner != after.PrivateTo || visibility(owner) != d.String("visibility") {
