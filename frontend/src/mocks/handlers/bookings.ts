@@ -3,7 +3,18 @@ import type { Book, Booking, Expense } from '@/api/types'
 import { bookMembers, bumped, commit, db, moveToTrash, viewBook, type OpRecord } from '../db'
 import { newExpenseDefaults } from '../expenseRules'
 import { SAMPLE } from '../fixtures/sampleTrip'
-import { api, apiError, guardBook, guardSession, guardVersion, guardWrite, latency, readBody, written } from '../http'
+import {
+  api,
+  apiError,
+  guardBook,
+  guardSession,
+  guardVersion,
+  guardWrite,
+  latency,
+  paginate,
+  readBody,
+  written,
+} from '../http'
 import { newId } from '../ids'
 
 const FIELDS = [
@@ -92,13 +103,17 @@ function applyAction(
 }
 
 export const bookingHandlers = [
-  http.get(api('/books/:bookId/bookings'), async ({ params }) => {
+  http.get(api('/books/:bookId/bookings'), async ({ params, request }) => {
     await latency()
     const blocked = guardSession()
     if (blocked) return blocked
     const r = guardBook(String(params.bookId))
     if ('error' in r) return r.error
-    return HttpResponse.json({ items: db.bookings.filter((b) => b.book_id === r.book.id), next_cursor: null })
+    return paginate(
+      request,
+      db.bookings.filter((b) => b.book_id === r.book.id),
+      (b) => b.id,
+    )
   }),
 
   http.post(api('/books/:bookId/bookings'), async ({ params, request }) => {

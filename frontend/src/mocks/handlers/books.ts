@@ -2,14 +2,25 @@ import { HttpResponse, http } from 'msw'
 import type { Book, Member } from '@/api/types'
 import { bookMembers, bumped, commit, db, listEntry, overview, viewBook } from '../db'
 import { TIMEZONE } from '../fixtures/sampleTrip'
-import { api, apiError, guardBook, guardSession, guardVersion, guardWrite, latency, readBody, written } from '../http'
+import {
+  api,
+  apiError,
+  guardBook,
+  guardSession,
+  guardVersion,
+  guardWrite,
+  latency,
+  paginate,
+  readBody,
+  written,
+} from '../http'
 import { newId } from '../ids'
 import { scenario } from '../scenario'
 
 const DATE = /^\d{4}-\d{2}-\d{2}$/
 
 export const bookHandlers = [
-  http.get(api('/books'), async () => {
+  http.get(api('/books'), async ({ request }) => {
     await latency()
     const blocked = guardSession()
     if (blocked) return blocked
@@ -19,7 +30,7 @@ export const bookHandlers = [
     const mine = (b: Book) => (db.members.find((m) => m.id === b.me)?.status ?? 'active') === 'active'
     const listed = db.books.filter((b) => mine(b) && (!b.deleted_at || b.deleted_at >= since))
     const items = scenario() === 'empty' ? [] : listed.map(listEntry)
-    return HttpResponse.json({ items, next_cursor: null })
+    return paginate(request, items, (b) => b.id)
   }),
 
   http.post(api('/books'), async ({ request }) => {

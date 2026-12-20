@@ -31,7 +31,7 @@ export const settings = {
     added: '已加上',
     remove: '移出',
     removeFor: (name: string) => `把「${name}」移出`,
-    onlyTwo: '书里只有两个人时不能移出对方，只能自己退出。',
+    onlyTwo: '移出要另一位已登录的同行人同意：除了被移出的人，至少还要有两个已登录的账号。还没登录的名字不算。',
     removeTitle: (name: string) => `把${name}移出这本书？`,
     removeBody: '要另一位同行人同意才生效，被移出的人不算。在那之前随时可以撤销。',
     removeConfirm: '发起移出',

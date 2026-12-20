@@ -25,7 +25,7 @@ import {
 } from '../db'
 import { hiddenAttachment } from '../attachments'
 import type { StoredChangeSet } from '../fixtures/sampleChanges'
-import { api, apiError, guardBook, guardSession, guardWrite, latency, readBody, written } from '../http'
+import { api, apiError, guardBook, guardSession, guardWrite, latency, paginate, readBody, written } from '../http'
 
 /** Entity kinds on the wire are singular (data-model.md ChangeSet.ops). */
 const KIND: Record<Collection, ChangeEntity> = {
@@ -299,7 +299,7 @@ const writeHandlers = [
 ]
 
 const trashHandlers = [
-  http.get(api('/books/:bookId/trash'), async ({ params }) => {
+  http.get(api('/books/:bookId/trash'), async ({ params, request }) => {
     await latency()
     const blocked = guardSession()
     if (blocked) return blocked
@@ -326,7 +326,7 @@ const trashHandlers = [
         expires_at: new Date(Date.parse(t.deleted_at) + TRASH_DAYS * 86_400_000).toISOString(),
         deleted_by_member_id: t.deleted_by_member_id,
       }))
-    return HttpResponse.json({ items, next_cursor: null })
+    return paginate(request, items, (t) => t.id)
   }),
 
   // `trash_id` names one deletion, so a stale page cannot restore a later deletion of the same thing.

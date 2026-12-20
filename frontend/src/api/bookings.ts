@@ -1,15 +1,16 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { getJson, request } from './client'
+import { getAllPages, request } from './client'
 import { keys } from './keys'
 import type { Booking, ListResponse, Money } from './types'
 
 const enc = encodeURIComponent
 
-/** GET /books/{id}/bookings */
+/** GET /books/{id}/bookings — every page (`limit=100`, following `next_cursor`). */
 export function useBookings(bookId: string) {
   return useQuery({
     queryKey: keys.bookings(bookId),
-    queryFn: ({ signal }) => getJson<ListResponse<Booking>>(`/books/${enc(bookId)}/bookings`, { signal }),
+    queryFn: ({ signal }): Promise<ListResponse<Booking>> =>
+      getAllPages<Booking>(`/books/${enc(bookId)}/bookings`, { signal }),
   })
 }
 

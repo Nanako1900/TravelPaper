@@ -21,6 +21,18 @@ interface Props {
   actions: SettingsActions
 }
 
+/**
+ * The backend's rule today (companions.go): only claimed accounts count, the
+ * target not counted, and at least 2 must remain to say yes. Unclaimed names
+ * count for nothing, so in a book with one account no name can be removed yet.
+ * PM asked for unclaimed names to be removable without a yes; when the backend
+ * does that, this is where it changes.
+ */
+function removable(active: Member[], target: Member): boolean {
+  const voters = active.filter((m) => m.claimed).length
+  return voters - (target.claimed ? 1 : 0) >= 2
+}
+
 /** 同行人: add a name, rename, remove with a second person's yes, leave (product design §4.1, §4.2). */
 export function MembersSection({ book, members, actions }: Props) {
   const navigate = useNavigate()
@@ -78,13 +90,17 @@ export function MembersSection({ book, members, actions }: Props) {
             book={book}
             members={members}
             member={m}
-            canRemove={active.length > 2}
+            canRemove={removable(active, m)}
             actions={actions}
             onSheet={setSheet}
           />
         ))}
       </ul>
-      {!ro && active.length <= 2 && <p className="m-0 text-label text-ink-3">{t.onlyTwo}</p>}
+      {!ro && active.some((m) => m.id !== book.me && !removable(active, m)) && (
+        <p id="members-only-two" className="m-0 text-label text-ink-3">
+          {t.onlyTwo}
+        </p>
+      )}
       {!ro && <AddMember actions={actions} />}
       {gone.length > 0 && (
         <div className="flex flex-col gap-1">
@@ -156,10 +172,12 @@ function MemberRow({ book, members, member: m, canRemove, actions, onSheet }: Ro
                 {t.leave}
               </Button>
             )}
-            {!me && !pending && canRemove && (
+            {!me && !pending && (
               <Button
                 variant="link"
                 className="px-2"
+                disabled={!canRemove}
+                aria-describedby={canRemove ? undefined : 'members-only-two'}
                 aria-label={t.removeFor(m.name)}
                 onClick={() => onSheet({ kind: 'remove', member: m })}
               >
@@ -183,12 +201,14 @@ function MemberRow({ book, members, member: m, canRemove, actions, onSheet }: Ro
                   {t.approve}
                 </Button>
               )}
-              <Button
-                disabled={busy}
-                onClick={() => actions.run({ kind: 'cancel-removal', member: m }, { key, done: t.cancelled })}
-              >
-                {t.cancel}
-              </Button>
+              {mine && (
+                <Button
+                  disabled={busy}
+                  onClick={() => actions.run({ kind: 'cancel-removal', member: m }, { key, done: t.cancelled })}
+                >
+                  {t.cancel}
+                </Button>
+              )}
             </div>
           )}
         </div>

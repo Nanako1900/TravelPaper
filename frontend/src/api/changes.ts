@@ -1,5 +1,5 @@
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { getJson, request } from './client'
+import { getAllPages, getJson, request } from './client'
 import { keys } from './keys'
 import type { ConfirmResult } from './history.types'
 import type { ChangeSet, ListResponse, RevertResult, TrashEntry } from './types'
@@ -99,11 +99,12 @@ export function useDecideHeld(bookId: string) {
   })
 }
 
-/** GET /books/{id}/trash — deleted in the last 30 days. */
+/** GET /books/{id}/trash — deleted in the last 30 days, every page (`limit=100`). */
 export function useTrash(bookId: string) {
   return useQuery({
     queryKey: keys.trash(bookId),
-    queryFn: ({ signal }) => getJson<ListResponse<TrashEntry>>(`/books/${enc(bookId)}/trash`, { signal }),
+    queryFn: ({ signal }): Promise<ListResponse<TrashEntry>> =>
+      getAllPages<TrashEntry>(`/books/${enc(bookId)}/trash`, { signal }),
   })
 }
 

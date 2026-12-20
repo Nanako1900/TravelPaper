@@ -1,5 +1,5 @@
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { API_BASE, getJson, request } from './client'
+import { API_BASE, getAllPages, getJson, request } from './client'
 import { ApiError, parseErrorEnvelope } from './errors'
 import { keys } from './keys'
 import type { Expense, ListResponse, TaxRefundStatus } from './types'
@@ -45,12 +45,15 @@ function clean(filters: ExpenseFilters): Record<string, string> {
   >
 }
 
-/** GET /books/{id}/expenses — newest first; someone else's personal expenses never come back. */
+/**
+ * GET /books/{id}/expenses — newest first, every page (`limit=100`, following
+ * `next_cursor`); someone else's personal expenses never come back.
+ */
 export function useExpenses(bookId: string, filters: ExpenseFilters = {}) {
   const query = clean(filters)
   return useQuery({
     queryKey: keys.expenses(bookId, query),
-    queryFn: ({ signal }) => getJson<ListResponse<Expense>>(listPath(bookId), { signal, query }),
+    queryFn: ({ signal }): Promise<ListResponse<Expense>> => getAllPages<Expense>(listPath(bookId), { signal, query }),
   })
 }
 

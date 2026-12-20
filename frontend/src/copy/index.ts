@@ -10,7 +10,7 @@ import { attention } from './attention'
 import { book } from './book'
 import { bookings } from './bookings'
 import { common, nav, phase } from './common'
-import { errorCopy, errorMessages } from './errors'
+import { errorCopy, errorMessages, ruleMessages } from './errors'
 import { history } from './history'
 import { home } from './home'
 import { inbox } from './inbox'
@@ -31,6 +31,7 @@ export const copy = {
   nav,
   phase,
   errors: errorMessages,
+  rules: ruleMessages,
   error: errorCopy,
   ui,
   home,

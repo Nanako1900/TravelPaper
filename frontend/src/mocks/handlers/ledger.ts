@@ -12,7 +12,18 @@ import {
   type RuleResult,
 } from '../expenseRules'
 import type { StoredRate, StoredTransfer } from '../fixtures/sampleLedger'
-import { api, apiError, guardBook, guardSession, guardVersion, guardWrite, latency, readBody, written } from '../http'
+import {
+  api,
+  apiError,
+  guardBook,
+  guardSession,
+  guardVersion,
+  guardWrite,
+  latency,
+  paginate,
+  readBody,
+  written,
+} from '../http'
 import { newId } from '../ids'
 import { expensesCsv } from '../ledgerCsv'
 import {
@@ -76,8 +87,6 @@ function matches(e: Expense, q: URLSearchParams, everyone: string[]): boolean {
   return true
 }
 
-const EXPENSE_PAGE_DEFAULT = 50
-
 const newestFirst = (a: Expense, b: Expense) =>
   a.date === b.date ? b.created_at.localeCompare(a.created_at) : b.date.localeCompare(a.date)
 
@@ -92,14 +101,11 @@ const expenseHandlers = [
     const all = bookExpenses(r.book.id)
       .filter((e) => canSee(e, r.book.me) && matches(e, q, everyone))
       .sort(newestFirst)
-    // Pages of `limit` (default 50); the cursor is the last id of the previous page.
-    const limit = Math.min(Math.max(Number(q.get('limit')) || EXPENSE_PAGE_DEFAULT, 1), 200)
-    const cursor = q.get('cursor')
-    const start = cursor ? all.findIndex((e) => e.id === cursor) + 1 : 0
-    const page = all.slice(start, start + limit)
-    const more = start + limit < all.length
-    const items = page.map((e) => viewExpense(e, r.book))
-    return HttpResponse.json({ items, next_cursor: more ? (page.at(-1)?.id ?? null) : null })
+    return paginate(
+      request,
+      all.map((e) => viewExpense(e, r.book)),
+      (e) => e.id,
+    )
   }),
 
   http.get(api('/books/:bookId/expenses.csv'), async ({ params }) => {

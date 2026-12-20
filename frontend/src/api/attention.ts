@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query'
-import { getJson } from './client'
+import { getAllPages } from './client'
 import { keys } from './keys'
 import type { Attention, ListResponse } from './types'
 
@@ -7,6 +7,6 @@ import type { Attention, ListResponse } from './types'
 export function useAttention() {
   return useQuery({
     queryKey: keys.attention,
-    queryFn: ({ signal }) => getJson<ListResponse<Attention>>('/me/attention', { signal }),
+    queryFn: ({ signal }): Promise<ListResponse<Attention>> => getAllPages<Attention>('/me/attention', { signal }),
   })
 }

@@ -1,4 +1,4 @@
-/** Error codes from docs/contract/api.md "错误", plus two client-side ones. */
+/** Every error code in docs/contract/openapi.yaml, plus two client-side ones below. */
 export const API_ERROR_CODES = [
   'invalid_request',
   'unauthenticated',
@@ -8,10 +8,12 @@ export const API_ERROR_CODES = [
   'version_conflict',
   'needs_second_approval',
   'book_archived',
+  'method_not_allowed',
   'rule_violation',
   'payload_too_large',
   'rate_limited',
   'internal',
+  'unavailable',
 ] as const
 
 export type ServerErrorCode = (typeof API_ERROR_CODES)[number]

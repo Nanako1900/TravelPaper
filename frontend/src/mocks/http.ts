@@ -17,10 +17,12 @@ const STATUS: Record<ServerErrorCode, number> = {
   version_conflict: 409,
   needs_second_approval: 409,
   book_archived: 409,
+  method_not_allowed: 405,
   rule_violation: 422,
   rate_limited: 429,
   payload_too_large: 413,
   internal: 500,
+  unavailable: 503,
 }
 
 /** The error envelope from api.md "错误". */
@@ -85,4 +87,28 @@ export async function readBody(request: Request): Promise<Record<string, unknown
   } catch {
     return {}
   }
+}
+
+/** openapi `Limit`: 20 when absent, 1–100 otherwise. */
+export const LIST_DEFAULT = 20
+export const LIST_MAX = 100
+
+/**
+ * One page of a cursor list, as the backend serves it: `limit` defaults to
+ * 20 and must be 1–100; the cursor is the last id of the previous page. A
+ * bad `limit` or a cursor not in the list is a 400, like the backend's.
+ */
+export function paginate<T>(request: Request, all: T[], idOf: (x: T) => string): Response {
+  const q = new URL(request.url).searchParams
+  const rawLimit = q.get('limit')
+  const limit = rawLimit === null ? LIST_DEFAULT : Number(rawLimit)
+  if (!Number.isInteger(limit) || limit < 1 || limit > LIST_MAX || (rawLimit !== null && !/^\d+$/.test(rawLimit)))
+    return apiError('invalid_request', { fields: ['limit'] })
+  const cursor = q.get('cursor')
+  const start = cursor ? all.findIndex((x) => idOf(x) === cursor) + 1 : 0
+  if (cursor && start === 0) return apiError('invalid_request', { fields: ['cursor'] })
+  const page = all.slice(start, start + limit)
+  const more = start + limit < all.length
+  const last = page.at(-1)
+  return HttpResponse.json({ items: page, next_cursor: more && last ? idOf(last) : null })
 }

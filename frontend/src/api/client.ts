@@ -151,3 +151,30 @@ export function sessionCsrfToken(): Promise<string | null> {
 export function apiUrl(path: string, query?: RequestOptions['query']): string {
   return buildUrl(path, query, API_BASE)
 }
+
+// --- Lists ------------------------------------------------------------------
+
+/** The largest page the API serves (openapi `Limit`); the default is 20. */
+export const PAGE_LIMIT = 100
+
+/**
+ * Every page of a cursor list (`{ items, next_cursor }`), `limit=100` at a
+ * time, merged into one list. Stops after `maxPages` so a runaway cursor
+ * cannot loop forever; `next_cursor` is then the one to continue from.
+ */
+export async function getAllPages<T>(
+  path: string,
+  opts: Omit<RequestOptions, 'method' | 'body'> = {},
+  maxPages = 50,
+): Promise<{ items: T[]; next_cursor: string | null }> {
+  const items: T[] = []
+  let cursor: string | null = null
+  for (let page = 0; page < maxPages; page++) {
+    const query: RequestOptions['query'] = { ...opts.query, limit: PAGE_LIMIT, cursor: cursor ?? undefined }
+    const data: { items: T[]; next_cursor: string | null } = await getJson(path, { ...opts, query })
+    items.push(...data.items)
+    cursor = data.next_cursor
+    if (!cursor) break
+  }
+  return { items, next_cursor: cursor }
+}

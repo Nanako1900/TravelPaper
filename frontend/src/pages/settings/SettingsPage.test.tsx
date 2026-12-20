@@ -123,6 +123,8 @@ describe('这本书 — delete with a second yes', () => {
     book().pending_deletion = { requested_by_member_id: SAMPLE.members.he, requested_at: new Date().toISOString() }
     const { user, router } = renderApp(path)
     expect(await screen.findByText('小禾想删除这本书')).toBeInTheDocument()
+    // Only the person who asked can take it back.
+    expect(screen.queryByRole('button', { name: '撤销删除' })).not.toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: '同意删除' }))
     await waitFor(() => expect(router.state.location.pathname).toBe('/'))
     expect(book().deleted_at).toBeTruthy()

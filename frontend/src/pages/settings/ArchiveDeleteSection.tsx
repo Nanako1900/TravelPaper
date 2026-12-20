@@ -56,10 +56,16 @@ function BookConflict({ book, members, actions }: Props) {
   )
 }
 
+/** After a request, the book is gone at once when the answer has no pending request (one claimed account). */
+function deletedNow(data: unknown): boolean {
+  return Boolean(data && typeof data === 'object' && !('pending_deletion' in data && data.pending_deletion))
+}
+
 /**
  * 删除这本书: needs a second person's yes (product design §4.2); until then
- * anyone can cancel it. With nobody else logged in to say yes, it takes
- * effect at once. Restorable from 我的旅书 for 7 days.
+ * only the person who asked can cancel it. With nobody else logged in to say
+ * yes, it takes effect at once. Restorable from 我的旅书 for 7 days. The
+ * answer never carries `deleted_at`, so "gone" is read from which write it was.
  */
 export function DeleteSection({ book, members, actions }: Props) {
   const navigate = useNavigate()
@@ -68,14 +74,19 @@ export function DeleteSection({ book, members, actions }: Props) {
   const alone = members.filter((m) => m.status === 'active' && m.claimed).length <= 1
   const busy = actions.pendingKey === 'deletion'
   const conflict = actions.conflict?.key === 'deletion'
-  const gone = (data: unknown) => {
+  const gone = (deleted: boolean) => {
     setConfirming(false)
-    if (data && typeof data === 'object' && 'deleted_at' in data && data.deleted_at) void navigate(routes.home())
+    if (deleted) void navigate(routes.home())
   }
+  const mine = pending?.requested_by_member_id === book.me
   const request = () =>
     actions.run(
       { kind: 'request-deletion', book },
-      { key: 'deletion', done: alone ? t.deletion.deleted : t.deletion.requested, onDone: (r) => gone(r.data) },
+      {
+        key: 'deletion',
+        done: alone ? t.deletion.deleted : t.deletion.requested,
+        onDone: (r) => gone(deletedNow(r.data)),
+      },
     )
   return (
     <section aria-labelledby="delete-h" className="flex flex-col gap-3 px-page pt-7">
@@ -89,33 +100,35 @@ export function DeleteSection({ book, members, actions }: Props) {
       {pending && (
         <div className="flex flex-col gap-2 rounded-card bg-attention-soft p-card text-secondary text-attention">
           <span>
-            {pending.requested_by_member_id === book.me
+            {mine
               ? t.deletion.pendingMine
               : t.deletion.pending(nameOf(pending.requested_by_member_id, book.me, members))}
           </span>
           <div className="flex flex-wrap gap-2">
-            {pending.requested_by_member_id !== book.me && (
+            {!mine && (
               <Button
                 variant="accent"
                 disabled={busy}
                 onClick={() =>
                   actions.run(
                     { kind: 'approve-deletion', book },
-                    { key: 'deletion', done: t.deletion.deleted, onDone: (r) => gone(r.data) },
+                    { key: 'deletion', done: t.deletion.deleted, onDone: () => gone(true) },
                   )
                 }
               >
                 {t.deletion.approve}
               </Button>
             )}
-            <Button
-              disabled={busy}
-              onClick={() =>
-                actions.run({ kind: 'cancel-deletion', book }, { key: 'deletion', done: t.deletion.cancelled })
-              }
-            >
-              {t.deletion.cancel}
-            </Button>
+            {mine && (
+              <Button
+                disabled={busy}
+                onClick={() =>
+                  actions.run({ kind: 'cancel-deletion', book }, { key: 'deletion', done: t.deletion.cancelled })
+                }
+              >
+                {t.deletion.cancel}
+              </Button>
+            )}
           </div>
         </div>
       )}

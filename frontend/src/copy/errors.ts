@@ -1,4 +1,7 @@
 import type { ApiErrorCode } from '@/api/errors'
+import type { components } from '@/api/schema.gen'
+
+type RuleName = components['schemas']['RuleName']
 
 /** Chinese for every error code. Backend `message` is never shown (AGENTS.md 红线 9). */
 export const errorMessages: Record<ApiErrorCode, string> = {
@@ -10,10 +13,12 @@ export const errorMessages: Record<ApiErrorCode, string> = {
   version_conflict: '有人刚改过这条。',
   needs_second_approval: '这件事需要另一位同行人同意。',
   book_archived: '这本书已归档，只能看，不能改。',
+  method_not_allowed: '这个操作现在用不了，刷新页面再试。',
   rule_violation: '这样改不符合规则，看一下金额和人数。',
   rate_limited: '操作太快了，等一会儿再试。',
   payload_too_large: '文件太大了，单个不能超过 20 MB。',
   internal: '服务器出了点问题，过一会儿再试。',
+  unavailable: '服务暂时不可用，过一会儿再试。',
   network: '连不上服务器，看看网络再试。',
   unknown: '出了点问题，再试一次。',
 }
@@ -25,4 +30,45 @@ export const errorCopy = {
   conflictTheirs: '现在的样子',
   useTheirs: '用对方的',
   useMine: '还是用我的',
+}
+
+/**
+ * 422 rule_violation: one sentence per rule in openapi's closed set
+ * (`RuleName`), so the user learns what to change instead of a generic line.
+ */
+export const ruleMessages: Record<RuleName, string> = {
+  already_confirmed: '对方已经确认收到，不能再撤回了。',
+  already_exists: '已经有一条一样的了，刷新看看。',
+  amount_out_of_range: '金额太大了，超出了能记的范围。',
+  attachment_already_filed: '这个文件已经归到别处了。',
+  attachment_limit: '这里的文件已经够多了，先删掉几个再传。',
+  booking_already_claimed: '这项预订已经有人认领了。',
+  booking_payment_required: '标为已订时要填付了多少钱。',
+  change_set_not_appendable: '这组改动已经结束，不能再往里加了。',
+  date_outside_book: '日期不在这趟旅行的日子里。',
+  day_item_limit: '这一天的安排已经满了，先删掉几项再加。',
+  expense_visibility_fixed: '记好之后不能在「只算自己」和「大家分摊」之间切换，删掉重记一笔。',
+  idempotency_key_reused: '这次提交和上一次对不上，刷新页面再试。',
+  invalid_date_range: '结束日期不能早于开始日期，整趟最长 366 天。',
+  invalid_leg_endpoints: '这段路的起点和终点不对，要连着同一天相邻的两项。',
+  invalid_move_target: '没法移到那里，换个位置试试。',
+  invalid_refund_transition: '退税状态不能这样改。',
+  invalid_time_range: '结束时间不能早于开始时间。',
+  item_type_details_mismatch: '类型和详情对不上：改类型时要清掉原来的交通或住宿信息。',
+  member_already_claimed: '这个名字已经有人认领了。',
+  member_limit: '同行人已经满 12 位了。',
+  member_name_taken: '已经有同名的同行人了，换个名字。',
+  no_final: '还没有定稿，先设一个定稿。',
+  no_pending_request: '这个申请已经不在了，刷新看看。',
+  not_applied: '这组改动现在不能撤回。',
+  not_held: '这组改动已经处理过了。',
+  not_sent: '这笔转账还没标为已转，或者已经确认过了。',
+  payers_total: '各人付的钱加起来要等于总额。',
+  pending_request_exists: '已经有一个申请在等同意了。',
+  personal_is_mine: '只算自己的账，付款人只能是你自己。',
+  photo_limit: '这里的配图已经够多了。',
+  photo_origin_restricted: '这张配图的来源不符合要求。',
+  refunded_amount_required: '标为已退时要填退回了多少钱。',
+  settle_currency_locked: '已经记过账，结算货币不能再改。',
+  split_total: '各人分摊的钱加起来要等于总额。',
 }

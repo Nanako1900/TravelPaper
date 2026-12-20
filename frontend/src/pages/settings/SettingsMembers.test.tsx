@@ -71,12 +71,24 @@ describe('这本书 — 同行人', () => {
     expect(member(SAMPLE.members.tuan)?.status).toBe('removed')
   })
 
-  it('offers no removal when only two people are left', async () => {
-    const tuan = member(SAMPLE.members.tuan)
-    if (tuan) tuan.status = 'removed'
+  it('disables removing an account when fewer than two other accounts would be left to say yes', async () => {
     renderApp(path)
-    expect(await screen.findByText('书里只有两个人时不能移出对方，只能自己退出。')).toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: /^把「/ })).not.toBeInTheDocument()
+    const he = await screen.findByRole('button', { name: '把「小禾」移出' })
+    expect(he).toBeDisabled()
+    expect(he).toHaveAccessibleDescription(/至少还要有两个已登录的账号/)
+    // 团团 has no account, so 阿树 and 小禾 still count: removable.
+    expect(screen.getByRole('button', { name: '把「团团」移出' })).toBeEnabled()
+  })
+
+  it('only the person who asked can take a removal request back', async () => {
+    const tuan = member(SAMPLE.members.tuan)
+    if (tuan)
+      tuan.pending_removal = { requested_by_member_id: SAMPLE.members.he, requested_at: new Date().toISOString() }
+    renderApp(path)
+    expect(
+      await within(await screen.findByRole('region', { name: '同行人' })).findByText('小禾想把团团移出这本书'),
+    ).toBeInTheDocument()
+    expect(within(row('团团')).queryByRole('button', { name: '撤销' })).not.toBeInTheDocument()
   })
 
   it('leaves the book after a warning about unsettled money', async () => {

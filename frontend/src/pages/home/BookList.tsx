@@ -1,4 +1,4 @@
-import { Link } from 'react-router'
+import { Link, useNavigate } from 'react-router'
 import { useBooks } from '@/api/books'
 import { useLogout } from '@/api/me'
 import type { BookListEntry, Me } from '@/api/types'
@@ -23,6 +23,8 @@ const t = copy.home
 export function BookList({ me }: { me: Me }) {
   const books = useBooks()
   const logout = useLogout()
+  const navigate = useNavigate()
+  const signOut = () => logout.mutate(undefined, { onSuccess: () => void navigate(routes.home(), { replace: true }) })
   const all = books.data?.items ?? []
   const live = all.filter((b) => !b.deleted_at)
 
@@ -60,7 +62,7 @@ export function BookList({ me }: { me: Me }) {
       </div>
       <DeletedBooks books={all.filter((b) => b.deleted_at)} />
       <div className="mt-auto px-page">
-        <Button variant="link" onClick={() => logout.mutate()} disabled={logout.isPending}>
+        <Button variant="link" onClick={signOut} disabled={logout.isPending}>
           {t.logout}
         </Button>
       </div>

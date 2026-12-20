@@ -14,6 +14,9 @@ const RESTORE_DAYS = 7
 
 const active = (bookId: string) => bookMembers(bookId).filter((m) => m.status === 'active')
 
+/** Claimed, active members: only they ask or say yes (backend `members.Voters`). */
+const voters = (bookId: string) => active(bookId).filter((m) => m.claimed).length
+
 function member(book: Book, id: unknown): Member | undefined {
   const realId = id === 'me' ? book.me : String(id)
   return db.members.find((m) => m.id === realId && m.book_id === book.id)
@@ -28,7 +31,9 @@ function updateMember(book: Book, m: Member, patch: Partial<Member>, join: strin
 function updateBook(book: Book, patch: Partial<Book>) {
   const next = bumped(book, patch, book.me)
   const cs = commit(book.id, [{ collection: 'books', id: book.id, action: 'update', before: book, after: next }])
-  return written(viewBook(next), cs)
+  // Like the backend, the answer never carries `deleted_at`: a deleted book answers with its last version.
+  const { deleted_at: _deletedAt, ...shown } = viewBook(next)
+  return written(shown, cs)
 }
 
 function writable(request: Request, bookId: unknown): { book: Book } | { error: Response } {
@@ -64,67 +69,77 @@ const memberHandlers = [
     return updateMember(r.book, m, { status: 'left', pending_removal: null })
   }),
 
+  // Backend rules today (companions.go): not yourself (403); one request at a time (422); only
+  // claimed accounts count, the target not counted, and at least 2 must remain (409). PM asked for
+  // unclaimed names to be removable without a yes; the backend has not changed that yet.
   http.post(api('/books/:bookId/members/:memberId/removal'), ({ params, request }) => {
+    const r = writable(request, params.bookId)
+    if ('error' in r) return r.error
+    const m = member(r.book, params.memberId)
+    if (!m || m.status !== 'active') return apiError('not_found')
+    if (m.id === r.book.me) return apiError('forbidden')
+    const conflict = guardVersion(request, m, true)
+    if (conflict) return conflict
+    if (m.pending_removal) return apiError('rule_violation', { rule: 'pending_request_exists' })
+    if (voters(r.book.id) - (m.claimed ? 1 : 0) < 2) return apiError('needs_second_approval')
+    const pending = { requested_by_member_id: r.book.me, requested_at: new Date().toISOString() }
+    return updateMember(r.book, m, { pending_removal: pending })
+  }),
+
+  // Anyone but the requester and the target says yes.
+  http.post(api('/books/:bookId/members/:memberId/removal/approve'), ({ params, request }) => {
     const r = writable(request, params.bookId)
     if ('error' in r) return r.error
     const m = member(r.book, params.memberId)
     if (!m || m.status !== 'active') return apiError('not_found')
     const conflict = guardVersion(request, m, true)
     if (conflict) return conflict
-    if (m.id === r.book.me) return apiError('rule_violation', { rule: 'remove_self' })
-    if (active(r.book.id).length <= 2) return apiError('rule_violation', { rule: 'two_members_left' })
-    if (m.pending_removal) return apiError('rule_violation', { rule: 'already_requested' })
-    const pending = { requested_by_member_id: r.book.me, requested_at: new Date().toISOString() }
-    return updateMember(r.book, m, { pending_removal: pending })
-  }),
-
-  http.post(api('/books/:bookId/members/:memberId/removal/approve'), ({ params, request }) => {
-    const r = writable(request, params.bookId)
-    if ('error' in r) return r.error
-    const m = member(r.book, params.memberId)
-    if (!m?.pending_removal) return apiError('not_found')
-    const conflict = guardVersion(request, m, true)
-    if (conflict) return conflict
-    if (m.pending_removal.requested_by_member_id === r.book.me) return apiError('needs_second_approval')
-    if (m.id === r.book.me) return apiError('forbidden')
+    if (!m.pending_removal) return apiError('rule_violation', { rule: 'no_pending_request' })
+    if (m.pending_removal.requested_by_member_id === r.book.me || m.id === r.book.me)
+      return apiError('needs_second_approval')
     return updateMember(r.book, m, { status: 'removed', pending_removal: null })
   }),
 
+  // Only the requester takes it back; 204 with no body.
   http.delete(api('/books/:bookId/members/:memberId/removal'), ({ params, request }) => {
     const r = writable(request, params.bookId)
     if ('error' in r) return r.error
     const m = member(r.book, params.memberId)
-    if (!m?.pending_removal) return apiError('not_found')
+    if (!m || m.status !== 'active') return apiError('not_found')
     const conflict = guardVersion(request, m, true)
     if (conflict) return conflict
-    return updateMember(r.book, m, { pending_removal: null })
+    if (!m.pending_removal) return apiError('rule_violation', { rule: 'no_pending_request' })
+    if (m.pending_removal.requested_by_member_id !== r.book.me) return apiError('forbidden')
+    const next = bumped(m, { pending_removal: null }, r.book.me)
+    const cs = commit(r.book.id, [{ collection: 'members', id: m.id, action: 'update', before: m, after: next }])
+    return new HttpResponse(null, { status: 204, headers: { 'X-Change-Set': cs } })
   }),
 ]
 
 const deletionHandlers = [
-  // With one person in the book it takes effect at once; otherwise it waits for a second person.
+  // With one claimed account in the book it takes effect at once; otherwise it waits for a second person.
   http.post(api('/books/:bookId/deletion'), ({ params, request }) => {
     const r = writable(request, params.bookId)
     if ('error' in r) return r.error
     const conflict = guardVersion(request, r.book, true)
     if (conflict) return conflict
-    if (r.book.pending_deletion) return apiError('rule_violation', { rule: 'already_requested' })
+    if (r.book.pending_deletion) return apiError('rule_violation', { rule: 'pending_request_exists' })
     const now = new Date().toISOString()
-    if (active(r.book.id).filter((m) => m.claimed).length <= 1) return updateBook(r.book, { deleted_at: now })
+    if (voters(r.book.id) === 1) return updateBook(r.book, { deleted_at: now })
     return updateBook(r.book, { pending_deletion: { requested_by_member_id: r.book.me, requested_at: now } })
   }),
 
   http.post(api('/books/:bookId/deletion/approve'), ({ params, request }) => {
     const r = writable(request, params.bookId)
     if ('error' in r) return r.error
-    if (!r.book.pending_deletion) return apiError('not_found')
     const conflict = guardVersion(request, r.book, true)
     if (conflict) return conflict
+    if (!r.book.pending_deletion) return apiError('rule_violation', { rule: 'no_pending_request' })
     if (r.book.pending_deletion.requested_by_member_id === r.book.me) return apiError('needs_second_approval')
     return updateBook(r.book, { pending_deletion: null, deleted_at: new Date().toISOString() })
   }),
 
-  // Before it takes effect: cancel the request (If-Match). Within 7 days after: restore (no If-Match).
+  // Before it takes effect: the requester cancels it (If-Match). Within 7 days after: restore (no If-Match).
   http.delete(api('/books/:bookId/deletion'), ({ params, request }) => {
     const blocked = guardWrite(request)
     if (blocked) return blocked
@@ -137,9 +152,10 @@ const deletionHandlers = [
     }
     const r = guardBook(book.id, true)
     if ('error' in r) return r.error
-    if (!book.pending_deletion) return apiError('not_found')
     const conflict = guardVersion(request, book, true)
     if (conflict) return conflict
+    if (!book.pending_deletion) return apiError('rule_violation', { rule: 'no_pending_request' })
+    if (book.pending_deletion.requested_by_member_id !== book.me) return apiError('forbidden')
     return updateBook(book, { pending_deletion: null })
   }),
 ]
