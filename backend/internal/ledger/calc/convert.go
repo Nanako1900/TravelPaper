@@ -23,10 +23,12 @@ func decimal(s string) *big.Rat {
 	return r
 }
 
-func unitScale(code string) *big.Int {
+// CurrencyDigits returns the number of decimal places used by the ledger
+// for both conversions and exports.
+func CurrencyDigits(code string) (int, bool) {
 	u, err := currency.ParseISO(code)
 	if err != nil {
-		return nil
+		return 0, false
 	}
 	digits, _ := currency.Standard.Rounding(u)
 	// Match frontend currencyDecimals (Intl.NumberFormat, ICU 78) where
@@ -36,6 +38,14 @@ func unitScale(code string) *big.Int {
 		digits = 2
 	case "HUF":
 		digits = 0
+	}
+	return digits, true
+}
+
+func unitScale(code string) *big.Int {
+	digits, ok := CurrencyDigits(code)
+	if !ok {
+		return nil
 	}
 	return new(big.Int).Exp(big.NewInt(10), big.NewInt(int64(digits)), nil)
 }
@@ -86,10 +96,11 @@ func Convert(m Money, settle string, rates Rates) (*Money, error) {
 }
 
 // Effective values the purchase and any received refund independently.
-// An actual charge overrides only the purchase side of the conversion.
+// An actual charge remains known while a refund awaits its own rate.
 func Effective(e Expense, settle string, rates Rates) (*Money, error) {
 	purchase := e.Amount
-	if e.Charged != nil && e.Charged.Currency == settle {
+	charged := e.Charged != nil && e.Charged.Currency == settle
+	if charged {
 		purchase = *e.Charged
 	}
 	cost, err := Convert(purchase, settle, rates)
@@ -101,6 +112,9 @@ func Effective(e Expense, settle string, rates Rates) (*Money, error) {
 		return cost, nil
 	}
 	back, err := Convert(*tr.Refunded, settle, rates)
+	if err == nil && back == nil && charged {
+		return cost, nil
+	}
 	if err != nil || back == nil {
 		return nil, err
 	}

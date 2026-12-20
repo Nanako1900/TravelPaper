@@ -73,6 +73,12 @@ func effective(d core.Data, settle string, rates calc.Rates) (int64, bool) {
 			if !validMoney(tr["refunded"], cur, 0) {
 				return 0, false
 			}
+			// Members can see a provisional charge and the missing rate.
+			// The public projection has no such indicator. Publish only a
+			// complete total, even when the charge alone is known.
+			if back, err := calc.Convert(model.Money(tr["refunded"]), settle, rates); err != nil || back == nil {
+				return 0, false
+			}
 		default:
 			return 0, false
 		}

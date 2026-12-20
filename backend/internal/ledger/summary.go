@@ -32,8 +32,23 @@ func shared(in calc.Input) bool {
 }
 
 func settled(in calc.Input, b []calc.Balance) bool {
-	return shared(in) && !slices.ContainsFunc(b, func(m calc.Balance) bool { return m.Net != 0 }) &&
-		!slices.ContainsFunc(in.Transfers, func(t calc.Transfer) bool { return t.Status == "sent" })
+	if slices.ContainsFunc(b, func(m calc.Balance) bool { return m.Net != 0 }) ||
+		slices.ContainsFunc(in.Transfers, func(t calc.Transfer) bool { return t.Status == "sent" }) {
+		return false
+	}
+	// Zero nets can also mean that the engine skipped an unpriced cost.
+	// A missing rate for a private expense cannot affect anyone's settlement.
+	hasShared := false
+	for _, e := range in.Expenses {
+		if e.Split.Mode == "personal" {
+			continue
+		}
+		if cost, err := calc.Effective(e, in.Settle, in.Rates); err != nil || cost == nil {
+			return false
+		}
+		hasShared = true
+	}
+	return hasShared
 }
 
 // Balances includes only the viewer's own personal spending in my_spent.

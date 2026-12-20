@@ -14,7 +14,7 @@ import (
 func Register(e *changes.Engine) {
 	e.Register("markTransferSent", changes.Policy{}, mark)
 	e.Register("confirmTransfer", changes.Policy{HumanOnly: true}, confirm)
-	e.Register("cancelTransfer", changes.Policy{HumanOnly: true}, cancel)
+	e.Register("cancelTransfer", changes.Policy{HumanOnly: true, History: true}, cancel)
 	e.Register("setRate", changes.Policy{History: true}, setRate)
 	e.Guard("transfer", guardTransfer)
 	e.Guard("rate", guardRate)
@@ -55,44 +55,90 @@ func initialStatus(v *changes.View, d core.Data) (string, error) {
 		amount.String("currency") != v.Book().Data.String("settle_currency") {
 		return "", core.Invalid("amount")
 	}
-	payer, found := v.Get("member", from)
-	recipient, ok := v.Get("member", to)
-	if !found || !ok || payer.Data.String("status") != "active" || recipient.Data.String("status") != "active" {
-		return "", &core.Error{Code: core.NotFound}
+	payer, err := claimed(v, from)
+	if err != nil {
+		return "", err
 	}
-	if from != v.Actor.MemberID && payer.Data["_user_id"] != nil {
+	recipient, err := claimed(v, to)
+	if err != nil {
+		return "", err
+	}
+	if !recipient && v.Actor.Via != core.Web {
+		return "", &core.Error{Code: core.HumanOnly}
+	}
+	if from != v.Actor.MemberID && payer {
 		return "", &core.Error{Code: core.Forbidden}
 	}
-	if recipient.Data["_user_id"] == nil {
+	if !recipient {
 		return "confirmed", nil
 	}
 	return "sent", nil
 }
 
-// Check the actor first, even for stale requests. Only the appropriate party
-// may see a conflict response or act on a pending transfer.
-func pending(ed *changes.Editor, cmd changes.Command, party, rule string) (core.Record, error) {
+// A departed name still has an account binding but no way to act in the book.
+func claimed(v *changes.View, id string) (bool, error) {
+	m, ok := v.Get("member", id)
+	if ok && m.PrivateTo == "" {
+		switch m.Data.String("status") {
+		case "active":
+			return m.Data["_user_id"] != nil, nil
+		case "left", "removed":
+			return false, nil
+		}
+	}
+	return false, &core.Error{Code: core.NotFound}
+}
+
+// Only the original account can retract an immediate confirmation. Ordinary
+// receipts are final even if the recipient has since left the book.
+func cancelStatus(v *changes.View, r core.Record) (string, error) {
+	marker, oneStep := v.TransferMark(r.ID)
+	if !marker && (oneStep || r.Data.String("from_member_id") != v.Actor.MemberID) {
+		return "", &core.Error{Code: core.Forbidden}
+	}
+	if oneStep {
+		return "confirmed", nil
+	}
+	return "sent", nil
+}
+
+func confirmStatus(v *changes.View, r core.Record) (string, error) {
+	to := r.Data.String("to_member_id")
+	recipient, err := claimed(v, to)
+	if err != nil {
+		return "", err
+	}
+	if recipient && to != v.Actor.MemberID {
+		return "", &core.Error{Code: core.Forbidden}
+	}
+	return "sent", nil
+}
+
+// Check the actor before exposing a conflict, then the version before the
+// business rule so authorized callers can refresh a stale transfer.
+func checkTransfer(ed *changes.Editor, cmd changes.Command, allowed func(*changes.View, core.Record) (string, error), rule string) (core.Record, error) {
 	r, ok := ed.Get("transfer", cmd.Target)
 	if !ok {
 		return core.Record{}, &core.Error{Code: core.NotFound}
 	}
-	if r.Data.String(party) != ed.Actor.MemberID {
-		return core.Record{}, &core.Error{Code: core.Forbidden}
+	status, err := allowed(ed.View, r)
+	if err != nil {
+		return core.Record{}, err
 	}
-	if _, err := ed.Check("transfer", r.ID, cmd.Version); err != nil {
+	if _, err = ed.Check("transfer", r.ID, cmd.Version); err != nil {
 		return core.Record{}, err
 	}
 	if len(cmd.Input) != 0 {
 		return core.Record{}, core.Invalid("body")
 	}
-	if r.Data.String("status") != "sent" {
+	if r.Data.String("status") != status {
 		return core.Record{}, core.Rule(rule)
 	}
 	return r, nil
 }
 
 func confirm(ed *changes.Editor, cmd changes.Command) (changes.Result, error) {
-	r, err := pending(ed, cmd, "to_member_id", "not_sent")
+	r, err := checkTransfer(ed, cmd, confirmStatus, "not_sent")
 	if err != nil {
 		return changes.Result{}, err
 	}
@@ -105,7 +151,7 @@ func confirm(ed *changes.Editor, cmd changes.Command) (changes.Result, error) {
 }
 
 func cancel(ed *changes.Editor, cmd changes.Command) (changes.Result, error) {
-	r, err := pending(ed, cmd, "from_member_id", "already_confirmed")
+	r, err := checkTransfer(ed, cmd, cancelStatus, "already_confirmed")
 	if err != nil {
 		return changes.Result{}, err
 	}
@@ -120,19 +166,26 @@ func shared(v *changes.View, before *core.Record, after core.Record) bool {
 		(before == nil || before.Key == after.Key && before.BookID == v.BookID && before.PrivateTo == "")
 }
 
-// A held operation may only mark a new transfer. Check both claims again:
-// an unclaimed recipient may now have to confirm receipt in person.
+// Recheck both parties when approving a proposal or restoring a mark.
 func guardTransfer(v *changes.View, before *core.Record, after core.Record) error {
 	forbidden := &core.Error{Code: core.Forbidden}
 	if !shared(v, before, after) {
 		return forbidden
 	}
-	if before != nil {
-		// A web payer may undo a mark or undo a cancellation. Neither
-		// direction can edit the amount, participants or receipt status.
+	if before == nil {
+		// Approval runs as a web actor. Even a legacy AI proposal may
+		// only create an in-flight payment, never confirm receipt.
+		if after.Data.String("status") != "sent" {
+			return forbidden
+		}
+	} else {
+		// An inverse can only toggle presence, preserving all business fields.
 		toggled := (before.DeletedAt == nil) != (after.DeletedAt == nil)
-		if !v.Reverting() || v.Actor.Via != core.Web || before.Data.String("from_member_id") != v.Actor.MemberID ||
-			before.Data.String("status") != "sent" || !toggled || !reflect.DeepEqual(before.Data, after.Data) {
+		if !v.Reverting() || v.Actor.Via != core.Web || !toggled || !reflect.DeepEqual(before.Data, after.Data) {
+			return forbidden
+		}
+		status, err := cancelStatus(v, *before)
+		if err != nil || status != before.Data.String("status") {
 			return forbidden
 		}
 		if after.DeletedAt != nil {

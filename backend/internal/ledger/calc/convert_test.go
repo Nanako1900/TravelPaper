@@ -118,7 +118,8 @@ func TestEffectiveConvertsChargeAndRefundIndependently(t *testing.T) {
 		{"foreign charge", new(yen(42)), nil, exampleRates(), new(cny(19))},
 		{"no rate needed", new(cny(42)), nil, nil, new(cny(42))},
 		{"no purchase rate", nil, nil, nil, nil},
-		{"no refund rate", new(cny(42)), refund, nil, nil},
+		{"no refund rate", new(cny(42)), refund, nil, new(cny(42))},
+		{"no rate or usable charge", new(yen(42)), refund, nil, nil},
 		// 4 JPY and 1 JPY round to 19 and 5 fen. Rounding 3 JPY would give 15.
 		{"independent rounding", nil, refund, exampleRates(), new(cny(14))},
 		{"refund exceeds charge", new(cny(1)), refund, exampleRates(), new(cny(-4))},

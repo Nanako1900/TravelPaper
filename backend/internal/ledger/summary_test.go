@@ -162,17 +162,51 @@ func TestSafeIntegerLimitAppliesToSumsAndInFlightOffsets(t *testing.T) {
 	}
 }
 
-func TestZeroNetsNeedSharedExpensesAndNoTransferWaiting(t *testing.T) {
+func TestZeroNetsRequireEverySharedCostAndNoTransferWaiting(t *testing.T) {
 	f := example()
 	check := func(want bool) {
 		t.Helper()
-		for _, fn := range []report{Balances, Settlement} {
-			equal(t, f.read(t, f.Actor, fn)["settled"], want)
+		for _, actor := range []core.Actor{f.Actor, f.peer} {
+			for _, fn := range []report{Balances, Settlement} {
+				equal(t, f.read(t, actor, fn)["settled"], want)
+			}
 		}
 	}
 	check(false)
-	f.add(t, f.Actor, core.Data{"amount": money(80, "USD")})
+	f.add(t, f.Actor, personal(money(100, "GBP")))
+	check(false)
+	cost := core.Data{"amount": money(80, "USD"), "split": core.Data{"mode": "subset", "parts": []core.Data{{"member_id": f.Actor.MemberID}}}}
+	f.add(t, f.Actor, cost)
+	check(false)
+	cost["amount"] = cny(12)
+	f.add(t, f.Actor, cost)
+	check(false)
+	f.Seed("rate", "", core.Data{"currency": "USD", "rate": "7", "_settle_currency": "CNY"})
 	check(true)
 	f.Seed("transfer", "", core.Data{"from_member_id": f.peer.MemberID, "to_member_id": f.Actor.MemberID, "amount": cny(1), "status": "sent"})
 	check(false)
+}
+
+func TestUnpricedReceivedRefundPreservesChargeUntilRateArrives(t *testing.T) {
+	f := example()
+	tr := refund(f.Actor.MemberID, "refunded", 11)
+	tr["tax_included"], tr["estimated_refund"], tr["refunded"] = money(121, "USD"), money(11, "USD"), money(10, "USD")
+	cost := f.add(t, f.Actor, core.Data{"amount": money(121, "USD"), "charged": cny(850), "tax_refund": tr})
+	equal(t, cost["effective"], cny(850))
+	// Both people have paid their share based on the available charge.
+	f.Seed("transfer", "", core.Data{"from_member_id": f.peer.MemberID, "to_member_id": f.Actor.MemberID, "status": "confirmed", "amount": cny(425)})
+	check := func(actual, net int64, missing []string) {
+		t.Helper()
+		b := f.read(t, f.Actor, Balances)
+		equal(t, b["my_net"], cny(net))
+		equal(t, b["my_spent"], cny(actual/2))
+		equal(t, b["pending_refunds"], cny(0))
+		equal(t, b["settled"], net == 0)
+		equal(t, f.read(t, f.peer, Settlement)["settled"], net == 0)
+		equal(t, core.Object(f.read(t, f.peer, Budget)["total"])["actual"], cny(actual))
+		equal(t, f.read(t, f.peer, payments.Rates)["missing"], missing)
+	}
+	check(850, 0, []string{"USD"})
+	f.Seed("rate", "", core.Data{"currency": "USD", "rate": "7", "_settle_currency": "CNY"})
+	check(780, -35, []string{})
 }

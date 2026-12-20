@@ -151,27 +151,16 @@ func TestExportUsesCurrentUnitsEscapesTextAndFiltersBeforeSerialization(t *testi
 	a := f.add(t, f.Actor, core.Data{"amount": yen(12), "description": " \t=雾川,\"星原\"\r\n示例之旅", "date": "2026-12-20", "charged": cny(40)})
 	b := f.add(t, f.Actor, core.Data{"amount": money(111, "USD"), "date": "2026-12-21"})
 	want := [][]string{
-		{"id", "date", "description", "category", "amount", "currency", "charged_amount", "charged_currency", "effective_amount", "settle_currency", "split_mode", "tax_refund_status"},
-		{b.String("id"), "2026-12-21", "", "other", "111", "USD", "", "", "", "CNY", "equal", ""},
-		{a.String("id"), "2026-12-20", "' \t=雾川,\"星原\"\n示例之旅", "other", "12", "JPY", "40", "CNY", "40", "CNY", "equal", ""},
+		{"id", "date", "description", "category", "amount", "currency", "charged_amount", "charged_currency", "effective_amount", "settle_currency", "split_mode", "tax_refund_status", "payers", "participants"},
+		{b.String("id"), "2026-12-21", "", "other", "1.11", "USD", "", "", "", "CNY", "equal", "", "阿树", "阿树、小禾"},
+		{a.String("id"), "2026-12-20", "' \t=雾川,\"星原\"\n示例之旅", "other", "12", "JPY", "0.40", "CNY", "0.40", "CNY", "equal", "", "阿树", "阿树、小禾"},
 	}
 	for _, actor := range []core.Actor{f.peer, f.Actor} {
 		if actor.UserID == f.Actor.UserID {
-			want = append(want, []string{private.String("id"), "2026-12-19", "", "other", "1100", "JPY", "", "", "5335", "CNY", "personal", "pending_customs"})
+			want = append(want, []string{private.String("id"), "2026-12-19", "", "other", "1100", "JPY", "", "", "53.35", "CNY", "personal", "pending_customs", "阿树", "阿树"})
 		}
-		err := f.Engine.Read(t.Context(), actor, f.BookID, func(v *changes.View) error {
-			raw, e := CSV(v)
-			if e != nil {
-				return e
-			}
-			rows, readErr := csv.NewReader(bytes.NewReader(raw)).ReadAll()
-			if readErr != nil || !bytes.HasSuffix(raw, []byte("\r\n")) || !reflect.DeepEqual(rows, want) {
-				t.Fatal(rows, readErr)
-			}
-			return nil
-		})
-		if err != nil {
-			t.Fatal(err)
+		if rows := f.csvRows(t, actor); !reflect.DeepEqual(rows, want) {
+			t.Fatalf("got %q, want %q", rows, want)
 		}
 	}
 	for _, s := range []string{"@星原", "\ufeff-雾川", "\t+团团", "　＝阿树"} {
@@ -181,5 +170,56 @@ func TestExportUsesCurrentUnitsEscapesTextAndFiltersBeforeSerialization(t *testi
 	}
 	if cell("小禾+团团") != "小禾+团团" {
 		t.Fatal("escaped ordinary text")
+	}
+}
+
+func (f *trip) csvRows(t *testing.T, actor core.Actor) [][]string {
+	t.Helper()
+	var raw []byte
+	err := f.Engine.Read(t.Context(), actor, f.BookID, func(v *changes.View) error {
+		var exportErr error
+		raw, exportErr = CSV(v)
+		return exportErr
+	})
+	if err != nil || !bytes.HasPrefix(raw, []byte("\xef\xbb\xbfid,")) || !bytes.HasSuffix(raw, []byte("\r\n")) {
+		t.Fatalf("expected a UTF-8 BOM and CRLF: %v %q", err, raw)
+	}
+	rows, err := csv.NewReader(bytes.NewReader(raw[3:])).ReadAll()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return rows
+}
+
+func TestCSVUsesStoredPeopleOrderAndEscapesHistoricalNames(t *testing.T) {
+	f := example()
+	me, peer := f.Actor.MemberID, f.peer.MemberID
+	third := f.Seed("member", "", core.Data{"name": "@星原", "order": 3, "status": "active"}).ID
+	f.add(t, f.Actor, core.Data{
+		"amount": yen(110), "charged": cny(43), "tax_refund": refund(me, "refunded", 10),
+		"payers": []core.Data{{"member_id": peer, "amount": 60}, {"member_id": me, "amount": 50}},
+		"split":  core.Data{"mode": "subset", "parts": []core.Data{{"member_id": third}, {"member_id": peer}}},
+	})
+	payer := f.Image.Records[core.Key{Kind: "member", ID: peer}].Data
+	payer["name"], payer["status"] = "=小禾,团团", "left"
+	f.Image.Records[core.Key{Kind: "member", ID: third}].Data["status"] = "removed"
+	row := f.csvRows(t, f.Actor)[1]
+	equal(t, row[4:], []string{"110", "JPY", "0.43", "CNY", "-0.01", "CNY", "subset", "refunded", "'=小禾,团团、阿树", "'@星原、=小禾,团团"})
+}
+
+func TestCSVUsesCurrencyPrecisionWithoutRounding(t *testing.T) {
+	for _, tc := range []struct {
+		currency string
+		value    int64
+		want     string
+	}{
+		{"JPY", 10, "10"}, {"HUF", 10, "10"}, {"AMD", 1, "0.01"},
+		{"CNY", fields.MaxAmount, "90071992547409.91"}, {"KWD", 1, "0.001"}, {"CLF", 12000, "1.2000"},
+	} {
+		t.Run(tc.currency, func(t *testing.T) {
+			f := example()
+			f.add(t, f.Actor, core.Data{"amount": money(tc.value, tc.currency)})
+			equal(t, f.csvRows(t, f.Actor)[1][4], tc.want)
+		})
 	}
 }

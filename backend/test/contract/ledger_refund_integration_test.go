@@ -33,6 +33,68 @@ func wantRefundHints(t *testing.T, row object) {
 	wantFields(t, hints[2], object{"kind": "consumable"})
 }
 
+func TestLedgerRefundCannotExceedIncludedAmountOnCreateOrMerge(t *testing.T) {
+	for _, tc := range []struct{ name, patch string }{
+		{"create", ""},
+		{"merge_refunded", `{"tax_refund":{"refunded":{"amount":201}}}`},
+		{"merge_tax_included", `{"tax_refund":{"tax_included":{"amount":199}}}`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s, a, id, me := newItinerary(t)
+			tr := ledgerRefund(me, 200)
+			tr["status"], tr["refunded"] = "refunded", object{"amount": 200, "currency": "JPY"}
+			// The purchase is larger than the tax-included portion. Only that portion caps the refund.
+			in := object{"amount": object{"amount": 2200, "currency": "JPY"}, "tax_refund": tr}
+			saved := s.call(t, a, "createExpense", id, ledgerInput(t, in), 201)
+			path := id + "/" + textField(t, saved.body, "id")
+			wantMoney(t, obj(t, saved.body["tax_refund"]), "refunded", "JPY", 200)
+			before := s.call(t, a, "listChanges", id, "", 200).body
+			if tc.patch == "" {
+				tr["refunded"] = object{"amount": 201, "currency": "JPY"}
+				wantInvalid(t, s.call(t, a, "createExpense", id, ledgerInput(t, in), 400), "tax_refund")
+			} else {
+				wantInvalid(t, s.call(t, a, "patchExpense", path, tc.patch, 400, "If-Match", `"1"`), "tax_refund")
+			}
+			wantFields(t, s.call(t, a, "listChanges", id, "", 200).body, before)
+			wantFields(t, rowsOf(t, s.call(t, a, "listExpenses", id, "", 200).body, "items", 1)[0], saved.body)
+			edited := s.call(t, a, "patchExpense", path, `{"tax_refund":{"refunded":{"amount":199}}}`, 200, "If-Match", `"1"`)
+			wantMoney(t, obj(t, edited.body["tax_refund"]), "refunded", "JPY", 199)
+			t.Log("refund equal to tax_included accepted, overage returned 400 invalid_request (tax_refund) without a write")
+		})
+	}
+}
+
+func TestLedgerMissingRefundRateKeepsActualChargeAndRevaluesOnRateSet(t *testing.T) {
+	s, a, id, me := newItinerary(t)
+	b, peer := itineraryPeer(t, s, a, id)
+	tr := ledgerRefund(me, 2200)
+	tr["status"], tr["refunded"] = "refunded", object{"amount": 200, "currency": "JPY"}
+	in := object{"amount": tr["tax_included"], "charged": object{"amount": 9000, "currency": "CNY"}, "tax_refund": tr}
+	first := s.call(t, a, "createExpense", id, ledgerInput(t, in), 201)
+	charged := id + "/" + textField(t, first.body, "id")
+	wantMoney(t, first.body, "effective", "CNY", 9000)
+	wantFields(t, s.call(t, b, "listRates", id, "", 200).body, object{"missing": []any{"JPY"}})
+	delete(in, "charged")
+	second := s.call(t, a, "createExpense", id, ledgerInput(t, in), 201)
+	uncharged := id + "/" + textField(t, second.body, "id")
+	wantFields(t, second.body, object{"effective": nil})
+	check := func(total int) {
+		t.Helper()
+		rows := rowsOf(t, s.call(t, b, "listBalances", id, "", 200).body, "balances", 2)
+		wantLedgerBalance(t, rows[0], me, total, total/2, total/2, 0)
+		wantLedgerBalance(t, rows[1], peer, 0, total/2, -total/2, 0)
+		wantMoney(t, obj(t, s.call(t, b, "getBudget", id, "", 200).body["total"]), "actual", "CNY", total)
+		wantRefundTotals(t, s.call(t, b, "listTaxRefunds", id, "", 200).body, 0, 0, 400)
+	}
+	check(9000)
+	s.call(t, b, "setRate", id+"/JPY", ledgerRate, 201)
+	wantFields(t, s.call(t, b, "listRates", id, "", 200).body, object{"missing": []any{}})
+	wantMoney(t, s.call(t, b, "getExpense", charged, "", 200).body, "effective", "CNY", 8000)
+	wantMoney(t, s.call(t, b, "getExpense", uncharged, "", 200).body, "effective", "CNY", 10000)
+	check(18000)
+	t.Log("missing JPY rate gave effective 9000 and null, rate 0.05 gave 8000 and 10000 CNY minor units, balances and budget recomputed")
+}
+
 func TestLedgerTaxRefundLifecycleRecomputesPayerAndShares(t *testing.T) {
 	s, a, id, me := newItinerary(t)
 	b, peer := itineraryPeer(t, s, a, id)

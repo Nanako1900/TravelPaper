@@ -185,8 +185,11 @@ func TestBalancesRatesAndOnlyTheConnectedPayer(t *testing.T) {
 	f := newTrip()
 	rate := core.Data{"currency": "CNY", "rate": "20.0005"}
 	number(t, f.ok(t, "set_rate", rate, 201), "version", 1)
-	if problem := f.refused(t, f.me, "set_rate", rate, core.InvalidRequest); !slices.Equal(problem.Fields, []string{"version"}) {
-		t.Fatal(problem.Fields)
+	problem := f.refused(t, f.me, "set_rate", rate, core.VersionConflict)
+	current := core.Object(problem.Current)
+	number(t, current, "version", 1)
+	if current["rate"] != "20.0005" || current["currency"] != "CNY" || current["updated_by_member_id"] != f.Actor.MemberID {
+		t.Fatal("missing the current published rate on a first-write conflict")
 	}
 	rate["rate"], rate["version"] = "20.05", 1
 	number(t, f.ok(t, "set_rate", rate, 200), "version", 2)
@@ -211,6 +214,27 @@ func TestBalancesRatesAndOnlyTheConnectedPayer(t *testing.T) {
 	number(t, marked, "version", 1)
 	if rows(t, f.ok(t, "get_balances", nil, 200), "transfers", 1)[0]["id"] != marked["id"] {
 		t.Fatal("transfer missing")
+	}
+}
+
+func TestMCPRejectsOneStepTransferIncludingHeldAndBatchWrites(t *testing.T) {
+	for _, state := range []string{"unclaimed", "left", "removed"} {
+		for _, hold := range []bool{false, true} {
+			f := newTrip()
+			f.me.Connection.HoldChanges = hold
+			k := core.Key{Kind: "member", ID: f.peer.MemberID}
+			if state == "unclaimed" {
+				f.Image.Records[k].Data["_user_id"] = nil
+			} else {
+				f.Image.Records[k].Data["status"] = state
+			}
+			send := core.Data{"to_member_id": k.ID, "amount": cost(100)}
+			f.refused(t, f.me, "mark_transfer_sent", send, core.HumanOnly)
+			f.refused(t, f.me, "apply_changes", ops(op("add_item", addItem()), op("mark_transfer_sent", send)), core.HumanOnly)
+			if len(f.Image.Groups) != 0 || len(f.Image.Snapshots) != 0 || len(f.Image.Records) != 3 {
+				t.Errorf("failed batch wrote a partial change for %s, hold=%v", state, hold)
+			}
+		}
 	}
 }
 
