@@ -81,3 +81,42 @@ func TestExportJournalOmitsPurgedAndProposedImagesWithoutMutatingMemberHistory(t
 		})
 	}
 }
+func TestExportAliasRestrictionUsesAppliedPhotosNotProposalsOrReceipts(t *testing.T) {
+	f := testkit.New()
+	photo := func(origin, key, digest string) core.Record {
+		return f.Seed("attachment", "", core.Data{
+			"role": "photo", "photo": core.Data{"origin": origin}, "_object": key, "_digest": digest,
+		})
+	}
+	first := photo("external", "one", "digest1")
+	sharedObject := photo("own", "one", "digest2")
+	sharedDigest := photo("own", "two", "digest1")
+	unrelated := photo("own", "three", "digest3")
+	unindexed := photo("own", "", "")
+	photo("ai_generated", "", "")
+	receipt := f.Seed("attachment", "", core.Data{"role": "receipt", "_object": "one", "_digest": "digest1"})
+	pending := photo("ai_generated", "three", "digest3")
+	delete(f.Image.Records, pending.Key)
+	g := &state.Group{ID: core.NewID(), BookID: f.BookID, Status: "held", Pending: []state.Operation{{After: pending}}}
+	f.Image.Groups[g.ID] = g
+	err := f.Engine.ReadSnapshots(t.Context(), f.Actor, f.BookID, func(v *changes.View) error {
+		exported := v.ForExport()
+		for _, record := range []core.Record{first, sharedObject, sharedDigest} {
+			if _, ok := exported.Get("attachment", record.ID); ok {
+				t.Error("restricted alias in export")
+			}
+			if _, ok := v.Get("attachment", record.ID); !ok {
+				t.Error("original missing from book")
+			}
+		}
+		for _, record := range []core.Record{unrelated, unindexed, receipt} {
+			if _, ok := exported.Get("attachment", record.ID); !ok {
+				t.Error("export dropped a permitted file")
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+}

@@ -81,3 +81,26 @@ func TestB7ArchiveCandidatePhotoLinksRequireAnExportableCurrentFile(t *testing.T
 	s.call(t, owner, "deleteAttachment", book+"/"+own.id, "", 204, "If-Match", `"1"`)
 	check(false)
 }
+func TestB7ArchiveCannotBypassAnInternalPhotoThroughAnOwnAlias(t *testing.T) {
+	s, owner, book, _ := newItinerary(t)
+	own := uploadSharePhoto(t, s, owner, book, "book", book, "own", 1)
+	other := uploadSharePhoto(t, s, owner, book, "day", "2026-12-01", "own", 2)
+	s.call(t, owner, "patchBook", book, ledgerInput(t, object{"cover_photo_id": own.id}), 200, "If-Match", `"1"`)
+	saveSnapshot(t, s, owner, book)
+	internal := uploadSharePhoto(t, s, owner, book, "day", "2026-12-02", "external", 1)
+	if !bytes.Equal(own.file, internal.file) || bytes.Equal(other.file, internal.file) {
+		t.Fatal("wrong alias fixture")
+	}
+	token := newShareToken(t, saveShare(t, s, owner, book, 0, openShare))
+	r := anonymousShare(t, s)
+	r.deniedPhoto(t, token, own)
+	r.allowed(t, token, other)
+	data := exportResponse(t, s, owner, book, "archive", http.MethodGet, 200)
+	if bytes.Contains(data, internal.file) || !bytes.Contains(data, other.file) {
+		t.Fatal("ZIP must exclude identical book-only bytes but keep independent own files")
+	}
+	files := exportUnzip(t, data, []string{own.id, internal.id, textField(t, internal.source, "source_url")})
+	doc := exportDocument(t, files["book.json"])
+	wantFields(t, obj(t, doc["book"]), object{"cover_photo_id": nil})
+	wantFields(t, rowsOf(t, doc, "attachments", 1)[0], object{"id": other.id})
+}

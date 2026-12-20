@@ -39,27 +39,47 @@ type hiddenPhotos map[string]bool
 // snapshot or journal entry. Proposed uploads may never have had a live row.
 func bookOnlyIDs(img *state.Image) hiddenPhotos {
 	ids := hiddenPhotos{}
-	add := func(r core.Record) {
+	type file struct{ object, digest string }
+	blocked := map[string]bool{}
+	own := map[string]file{}
+	add := func(r core.Record, applied bool) {
+		if r.Kind != "attachment" || r.Data.String("role") != "photo" {
+			return
+		}
+		f := file{r.Data.String("_object"), r.Data.String("_digest")}
 		if core.BookOnlyPhoto(r) {
 			ids[r.ID] = true
+			// A proposal must not reclassify an existing photo.
+			if applied && r.PrivateTo == "" {
+				blocked[f.object], blocked[f.digest] = true, true
+			}
+		} else {
+			own[r.ID] = f
 		}
 	}
 	for _, r := range img.Records {
-		add(r)
+		add(r, true)
 	}
 	for _, s := range img.Snapshots {
 		for _, r := range s.Records {
-			add(r)
+			add(r, true)
 		}
 	}
 	for _, g := range img.Groups {
-		for _, ops := range [][]state.Operation{g.Ops, g.Pending} {
-			for i := range ops {
-				add(ops[i].After)
-				if before := ops[i].Before; before != nil {
-					add(*before)
+		for i, ops := range [][]state.Operation{g.Ops, g.Pending} {
+			applied := i == 0
+			for _, op := range ops {
+				add(op.After, applied)
+				if op.Before != nil {
+					add(*op.Before, applied)
 				}
 			}
+		}
+	}
+	delete(blocked, "")
+	for id, f := range own {
+		if blocked[f.object] || blocked[f.digest] {
+			ids[id] = true
 		}
 	}
 	return ids

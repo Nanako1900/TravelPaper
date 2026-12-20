@@ -188,7 +188,7 @@
 | `add_photo` | 给日程项、候选、某一天或封面加配图。优先给出图片的 HTTPS 地址 | `book_id`、`target`、`filename`、`mime`、`origin`、`source_name?`、`source_url?`、`data_base64?`、`taken_at?` |
 | `remove_photo` | 删配图 | `book_id`、`attachment_id`、`version` |
 
-- `add_photo` 单独和批内都优先传可下载的 `source_url`，旅书会保存副本。没有公开下载地址时可传 `data_base64`（标准 Base64，原文件最多 20 MiB）。两者同传时用提供的字节，网址仅标明来源。本人拍摄的图（`origin: own`）可以省略网址，`source_name` 缺省或为 null 取上传者在书内的名字。外部和 AI 生成的图必须有真实来源名和 HTTPS 来源页，只在书内显示，不进入分享、公开接口或导出。
+- `add_photo` 单独和批内都优先传可下载的 `source_url`，旅书会保存副本。没有公开下载地址时可传 `data_base64`（标准 Base64，原文件最多 20 MiB）。两者同传时用提供的字节，网址仅标明来源。本人拍摄的图（`origin: own`）可以省略网址，`source_name` 缺省或为 null 取上传者在书内的名字。外部和 AI 生成的图必须有真实来源名和 HTTPS 来源页，只在书内显示，不进入分享、公开接口或导出。同一份图片也曾以受限来源保存时，不能另标为本人拍摄绕过限制。导出核对当前数据、快照和已生效的历史。仅在待确认提案中出现的图片不影响已生效的本人配图。
 - `set_day.photo_id` 和 `update_item.cover_photo_id` 可选同一目标下的配图，传 null 清除选择。恢复对比中的 `attachment` 时，`restore_change` 按整条附件记录恢复，省略 `field`。
 
 已知拍摄时间时用 `taken_at` 明确传入以 `Z` 结尾的 UTC 时间，省略则为 `null`。服务端不从图片元数据推断拍摄时间。
@@ -215,7 +215,7 @@
 
 `apply_changes` 的 `ops` 有 1 到 500 项，支持上面的行程工具（除 `reorder_day`）、账本和旅书编辑，以及 `add_photo`。每项的 `arguments` 可省略 `book_id`，若给出则必须与外层相同。传 `summary` 会结束这一组，与 `describe_change` 一样最多 500 字。
 
-新建 `add_item`、`add_candidate`、`upsert_booking`、`upsert_page` 时，可在操作的 `tool` 同级给一个批内唯一的 `ref`。日程内新建的每个候选也可带 `ref`。以英文字母开头，后接字母、数字或下划线，共 1 到 32 个字符。后续步骤中相应类型的编号可以写成 `{"ref":"名字"}` 或 `"$名字"`，包括 `after`、路段端点、关联预订、账目、配图和候选操作。版本规则不变，文本不作替换。重复定义、类型不符、未定义或向前引用使整批失败，`details.fields` 指出操作位置。新建时已传 `needs_booking: true` 的日程已有待订项，不要再建第二条。
+新建 `add_item`、`add_candidate`、`upsert_booking`、`upsert_page` 时，可在操作的 `tool` 同级给一个批内唯一的 `ref`。日程内新建的每个候选也可带 `ref`。以英文字母开头，后接字母、数字或下划线，共 1 到 32 个字符。后续步骤中相应类型的编号可以写成 `{"ref":"名字"}` 或 `"$名字"`，包括 `after`、路段端点、关联预订、账目、配图和候选操作。版本规则不变，文本不作替换。重复定义、类型不符、未定义或向前引用使整批失败，`details.fields` 指出操作位置，编号从零开始（如 `["ops[1]"]` 指第二条）。新建时已传 `needs_booking: true` 的日程已有待订项，不要再建第二条。
 
 批内 `add_photo` 与单独提交使用相同的下载防护，整次工具请求仍受 2 MiB 限制。单次最多 16 张，清理后连同预览和封装合计不超过 29 MiB。任一张失败则整批回滚。以下示例的 `book_id` 需替换成实际的书标识。
 
