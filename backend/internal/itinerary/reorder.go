@@ -21,7 +21,7 @@ func reorderDay(ed *changes.Editor, c changes.Command) (changes.Result, error) {
 		return changes.Result{}, core.Invalid("body")
 	}
 	rows := schedule.Items(ed.View, c.Target)
-	if err := checkOrder(c.Target, rows, c.Input["items"]); err != nil {
+	if err := checkOrder(ed.View, c.Target, rows, c.Input["items"]); err != nil {
 		return changes.Result{}, err
 	}
 	if !slices.IsSortedFunc(rows, schedule.TimeOrder) {
@@ -41,7 +41,7 @@ func dayOrder(date string, rows []core.Record) core.Data {
 	return core.Data{"date": date, "items": items}
 }
 
-func checkOrder(date string, rows []core.Record, raw any) error {
+func checkOrder(v *changes.View, date string, rows []core.Record, raw any) error {
 	items := array[core.Data](raw, schedule.MaxItems)
 	if items == nil {
 		return core.Invalid("items")
@@ -57,7 +57,12 @@ func checkOrder(date string, rows []core.Record, raw any) error {
 		match = match && rows[i].ID == d.String("item_id") && rows[i].Version == version
 	}
 	if !match {
-		return &core.Error{Code: core.VersionConflict, Current: dayOrder(date, rows)}
+		// Conflict envelopes always carry a versioned entity. As in
+		// get_day, the day version is zero until its first edit.
+		day, _ := v.Get("day", date)
+		current := dayOrder(date, rows)
+		current["version"] = day.Version
+		return &core.Error{Code: core.VersionConflict, Current: current}
 	}
 	return nil
 }

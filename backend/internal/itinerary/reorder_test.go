@@ -162,7 +162,7 @@ func TestReorderDayRequiresEveryCurrentIDInOrderWithItsVersion(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			problem := reject(t, f, reorder(items), &core.Error{Code: core.VersionConflict})
-			equalJSON(t, problem.Current, core.Data{"date": first, "items": []core.Data{
+			equalJSON(t, problem.Current, core.Data{"date": first, "version": 0, "items": []core.Data{
 				{"item_id": a, "version": 1}, {"item_id": b, "version": 1},
 			}})
 		})
@@ -171,7 +171,7 @@ func TestReorderDayRequiresEveryCurrentIDInOrderWithItsVersion(t *testing.T) {
 		old := orderItems(f, a, b)
 		run(t, f, command("patchItem", b, 1, core.Data{"title": "星原"}))
 		problem := reject(t, f, reorder(old), &core.Error{Code: core.VersionConflict})
-		equalJSON(t, problem.Current, core.Data{"date": first, "items": []core.Data{
+		equalJSON(t, problem.Current, core.Data{"date": first, "version": 0, "items": []core.Data{
 			{"item_id": a, "version": 1}, {"item_id": b, "version": 2},
 		}})
 	})

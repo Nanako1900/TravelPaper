@@ -6,7 +6,7 @@
 ## 怎么把一本书填好
 
 1. 先问清日期、目的地、时区、币种、同行人、已有预订、偏好和能用的图片。用 `list_books` 找到目标书，确实要新建并有权限时才用 `create_book`。先读 `get_book` 和 `get_day`，尊重已有安排。
-2. 每天用 `set_day` 写 `city` 和一句 `title`。日程用 `add_item` 或 `update_item`。填 `type`，`title` 只写名字，城市、首选与否和状态各归其位。已知时刻填 `time.kind=exact` 或 `range`，否则用 `period` 和 `label`。填 `place.name`、`place.address`，`note` 分段写，能估价就填 `estimate`。资料不足就问，不编造。
+2. 每天用 `set_day` 写 `city` 和一句 `title`。日程用 `add_item` 或 `update_item`。填 `type`，`title` 只写名字。城市写在当天，首选与否写进备注，预订状态写在预订项。已知时刻填 `time.kind=exact` 或 `range`，否则用 `period` 和 `label`。填 `place.name`、`place.address`，`note` 分段写，能估价就填 `estimate`。资料不足就问，不编造。
 3. 需要预订时传 `needs_booking: true`，会自动建一条待订项。用 `list_bookings` 查编号和版本，再用 `upsert_booking` 补细节，避免重复创建。交通日程填 `transport.from`、`to`、`service`、已知的 `number` 和 `pax`。需要抢票时从 `get_rules` 找到适用的 `booking_rule`。
 4. 按当天实际顺序给每对相邻日程写 `set_leg`，填 `mode`、`minutes`、`cost` 和是否按人计费的 `cost_per_person`。有当晚住处时也写住处到第一项、最后一项回住处，住处一端用 `null`，略过自己到自己。
 5. 每天和每个标了 `highlight: true` 的重点景点分别用 `add_photo` 配图。按实填写来源、作者和许可。住宿和景点禁用 AI 生成的图片。备选方案、攻略和注意事项用 `upsert_page` 写成自由页，表格尽量不超过四列。
@@ -25,7 +25,7 @@
 
 同刻新项跟在最后一个同刻项之后。自定义时段排在已知时间之后，完全无时间的 `none` 排最后。读、改时间和插入新项都不重排已有日程。
 
-仅在用户希望覆盖手动顺序时调用独立工具 `reorder_day`。从 `get_day` 原样按顺序取当天全部编号和版本，组成 `items`，每项为 `{"item_id":"<id>","version":1}`。缺项、顺序或版本变化时返回 `version_conflict` 和当天最新顺序，请重读。按上表稳定排序，同刻保留相对位置。结果含 `date` 和排好序的 `items`（编号和版本）。顺序不变时不写入。移位和移入回收站的不再相邻的路段同组，可用 `undo_change` 一起撤回。重排后再检查缺少的路段。
+仅在用户希望覆盖手动顺序时调用独立工具 `reorder_day`。从 `get_day` 原样按顺序取当天全部编号和版本，组成 `items`，每项为 `{"item_id":"<id>","version":1}`。缺项、顺序或版本变化时返回 `version_conflict`。`details.current` 含 `date`、当天的 `version` 和最新顺序下的 `items`，请重读。重排以逐项版本为准。按上表稳定排序，同刻保留相对位置。结果含 `date` 和排好序的 `items`（编号和版本）。顺序不变时不写入。移位和移入回收站的不再相邻的路段同组，可用 `undo_change` 一起撤回。重排后再检查缺少的路段。
 
 ### 自查结果
 
@@ -126,7 +126,7 @@
 |---|---|---|
 | `attach_file` | 上传一张图或一份 PDF。可以直接传内容，也可以给一个 `https` 地址让服务端去取。不带 `target` 就进待整理 | `book_id`、`filename`、`mime`、`data_base64?` 或 `source_url?`、`target?` |
 | `file_inbox_item` | 把待整理里的一张图归档到某笔账、某个预订或某条日程 | `book_id`、`attachment_id`、`target` |
-| `add_photo` | 给住处、日程项、某一天或封面加配图。来源和类型必填，缺了就拒绝 | `book_id`、`target`、图片、`source_name`、`source_url`、`origin` |
+| `add_photo` | 给住处、日程项、某一天或封面加配图。按实填写来源、类型、作者和许可 | `book_id`、`target`、`filename`、`mime`、`data_base64?`、`source_name`、`source_url`、`origin`、`author`、`license`、`taken_at?` |
 | `remove_photo` | 删配图 | `book_id`、`attachment_id` |
 
 ## 开书
@@ -149,7 +149,7 @@
 
 `apply_changes` 的 `ops` 有 1 到 500 项，可用上面改行程（除 `reorder_day`）、改账本、改旅书的 16 个工具，另支持内嵌数据的 `add_photo`。每项的 `arguments` 可省略 `book_id`，若给出则必须与外层相同。传 `summary` 会结束这一组，与 `describe_change` 一样最多 500 字。可以在 `add_item` 的操作上给一个批内唯一的 `ref`，以英文字母开头，后接字母、数字或下划线，共 1 到 32 个字符。后续操作用 `$名字` 引用这一项。仅 `set_leg` 的两个端点、`upsert_booking.item_id` 和 `add_photo` 的日程 `target.id` 支持这种引用。重复定义、未定义或向前引用使整批失败。其他文本不作替换。新建时已传 `needs_booking: true` 的日程已有待订项，不要再建第二条。
 
-批内 `add_photo` 只接受带 `data_base64` 的图片，`source_url` 只作署名，整次请求仍受 2 MiB 限制。单次最多 16 张。需由服务端下载或图片较大时，先提交行程，取得真实标识后单独调用 `add_photo`。以下示例的 `book_id` 需替换成实际的书标识。
+批内 `add_photo` 只接受带 `data_base64` 的图片，`source_url` 只作署名，整次请求仍受 2 MiB 限制。单次最多 16 张，清理后连同预览和封装合计不超过 29 MiB。需由服务端下载或图片较大时，先提交行程，取得真实标识后单独调用 `add_photo`。以下示例的 `book_id` 需替换成实际的书标识。
 
 ```json
 {

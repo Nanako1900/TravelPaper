@@ -37,7 +37,7 @@ func published(t *testing.T) map[string]*jsonschema.Schema {
 func TestPublishedSchemasRequireMatchingSingleAndBatchArguments(t *testing.T) {
 	f := newTrip()
 	check := published(t)
-	content := strings.Fields(`add_item update_item move_item remove_item set_place set_leg set_day upsert_booking
+	content := strings.Fields(`add_item update_item move_item remove_item set_place set_leg set_day upsert_booking add_photo
 		add_expense update_expense remove_expense set_tax_refund set_rate mark_transfer_sent upsert_page write_journal`)
 	for name, args := range f.examples() {
 		t.Run(name, func(t *testing.T) {
@@ -104,7 +104,12 @@ func TestStrictActorAndOperationBoundaries(t *testing.T) {
 		if tool != "list_inbox" {
 			f.refused(t, f.me, tool, nil, core.InvalidRequest)
 		}
-		f.refused(t, f.me, "apply_changes", ops(op(tool, f.examples()[tool])), core.InvalidRequest)
+		args := f.examples()[tool]
+		if tool == "add_photo" {
+			// URL fetches still require a standalone upload.
+			delete(args, "data_base64")
+		}
+		f.refused(t, f.me, "apply_changes", ops(op(tool, args)), core.InvalidRequest)
 	}
 	var nested any = addItem()
 	for range 33 {

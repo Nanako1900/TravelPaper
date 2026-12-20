@@ -42,19 +42,19 @@ func Call(ctx context.Context, e *changes.Engine, files attachments.Transfer, ac
 	if IsUpload(name) || name == "get_attachment" {
 		return transfer(ctx, files, req, name, args)
 	}
-	res, err := item.run(ctx, e, req, args)
+	res, err := item.run(ctx, e, files, req, args)
 	if name == "file_inbox_item" || name == "remove_photo" {
 		return fileResult(res, err)
 	}
 	return Result{Result: res}, err
 }
 
-func (item entry) run(ctx context.Context, e *changes.Engine, req changes.Request, args core.Data) (changes.Result, error) {
+func (item entry) run(ctx context.Context, e *changes.Engine, files attachments.Transfer, req changes.Request, args core.Data) (changes.Result, error) {
 	if item.ReadOnly {
 		return read(ctx, e, req.Actor, item.Name, args)
 	}
 	if item.Name == "apply_changes" {
-		return batch(ctx, e, req, args)
+		return batch(ctx, e, files, req, args)
 	}
 	cmd := item.adapt(args)
 	res, err := e.Execute(ctx, req, cmd)
@@ -231,35 +231,6 @@ func (item entry) adapt(args core.Data) changes.Command {
 	}
 	cmd.Input = d
 	return cmd
-}
-
-func batch(ctx context.Context, e *changes.Engine, req changes.Request, args core.Data) (changes.Result, error) {
-	ops, _ := args["ops"].([]any)
-	commands := make([]changes.Command, 0, len(ops))
-	for _, raw := range ops {
-		op := core.Object(raw)
-		item := registry[op.String("tool")]
-		d := core.Object(op["arguments"])
-		if !item.batch || d == nil {
-			return changes.Result{}, core.Invalid("ops")
-		}
-		if bookID, ok := d["book_id"]; ok && bookID != req.BookID {
-			return changes.Result{}, core.Invalid("book_id")
-		}
-		commands = append(commands, item.adapt(d))
-	}
-	res, err := e.ApplyChanges(ctx, req, commands, args.String("summary"))
-	if err != nil {
-		return changes.Result{}, toolError(err)
-	}
-	// Held groups deliberately contain no projected or provisional results.
-	results, _ := core.Object(res.Body)["results"].([]any)
-	for i, cmd := range commands {
-		if i < len(results) && results[i] == nil && (cmd.Name == "deleteItem" || cmd.Name == "deleteExpense") {
-			results[i] = deletion(cmd)
-		}
-	}
-	return res, nil
 }
 
 // A delete without its own receipt appends just one tombstone. A command

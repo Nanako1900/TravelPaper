@@ -11,6 +11,7 @@ import (
 	"github.com/Nanako1900/TravelPaper/backend/internal/bookings"
 	"github.com/Nanako1900/TravelPaper/backend/internal/books"
 	"github.com/Nanako1900/TravelPaper/backend/internal/changes"
+	"github.com/Nanako1900/TravelPaper/backend/internal/completeness"
 	"github.com/Nanako1900/TravelPaper/backend/internal/core"
 	"github.com/Nanako1900/TravelPaper/backend/internal/history"
 	"github.com/Nanako1900/TravelPaper/backend/internal/itinerary"
@@ -53,6 +54,8 @@ func query(v *changes.View, name string, args core.Data) (core.Data, error) {
 		return listInbox(v, args)
 	case "get_book":
 		return books.Overview(v)
+	case "check_book":
+		return completeness.Check(v, args.String("date"))
 	case "get_day":
 		day, err := itinerary.Day(v, args.String("date"))
 		if err == nil {

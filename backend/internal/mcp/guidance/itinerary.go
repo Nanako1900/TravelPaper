@@ -1,0 +1,93 @@
+package guidance
+
+const (
+	itemVersion  = "Current item version from get_day. Reread the item after a version_conflict."
+	placeName    = "Nonblank venue or stop name, 1–120 characters. Used for map searches."
+	placeAddress = "Verified street address, 1–500 characters, or null if unknown. Ask for missing details."
+	placeURL     = "Absolute HTTP or HTTPS map link, up to 2048 characters without credentials. Use null for an automatic search by name."
+)
+
+var itemFields = hints{
+	"version":                  itemVersion,
+	"date":                     "Local trip day in YYYY-MM-DD format. Use the check-in date for a stay. A day holds up to 300 items.",
+	"title":                    "Nonblank name of the activity or place, 1–80 characters. Put the city on the day, preferences in note and status on the booking.",
+	"type":                     "Activity category. Match any transport or stay details to this value. New items default to other.",
+	"note":                     "Useful details in short paragraphs, 1–2000 characters, or null to clear.",
+	"links":                    "Up to 20 labeled links for this activity. Supply the complete list or [] to clear.",
+	"links[]":                  "One reference with a readable label and an absolute URL.",
+	"links[].label":            "Nonblank display text for the link, 1–80 characters.",
+	"links[].url":              "Absolute HTTP or HTTPS address up to 2048 characters without credentials or spaces.",
+	"time":                     "Local time. Use kind exact with start, range with start and end, period with label or none alone. A time edit preserves the existing order.",
+	"time.kind":                "Time representation. Include only the fields for the selected kind.",
+	"time.start":               "Local start in 24-hour HH:MM format for exact or range.",
+	"time.end":                 "Local end in 24-hour HH:MM format for range only. It must be later than start on the same day.",
+	"time.label":               "Nonblank period, 1–10 characters. For time order use pre-dawn, dawn, early, morning, noon, afternoon, dusk, evening or night. Custom labels follow known times.",
+	"participant_ids":          "Up to 12 distinct active member UUIDs. Use [] for everyone, including people who join later.",
+	"participant_ids[]":        "UUIDv7 of a participating member from get_book, including unclaimed names.",
+	"place":                    "Destination with name and any verified address and maps_url. Use null to clear the location.",
+	"place.name":               placeName,
+	"place.address":            placeAddress,
+	"place.maps_url":           placeURL,
+	"estimate":                 "Planned cost with min, max and currency. Set min equal to max for a fixed price or pass null for unknown cost.",
+	"estimate.min":             "Lower cost in integer minor units. Must be at most max.",
+	"estimate.max":             "Upper cost in integer minor units. Must be at least min.",
+	"estimate.currency":        "Three-letter uppercase ISO 4217 code for both ends of the estimate.",
+	"estimate_per_person":      "True if the estimate applies to each participant. False means a group total and is the default on creation.",
+	"needs_booking":            "True creates a linked todo booking if needed. False clears the explicit request and detaches any booking without deleting it.",
+	"highlight":                "True marks a featured stop. Add a photo for highlighted items. False is the default on creation.",
+	"cover_photo_id":           "Primary photo UUIDv7 from this item's photo_ids. Null restores automatic selection of the first available photo.",
+	"transport":                "Long-distance ticket details for type transport. Include from, to, service and pax for a new ticket. Use null to clear when switching type.",
+	"transport.from":           "Nonblank departure station or terminal, 1–120 characters.",
+	"transport.to":             "Nonblank arrival station or terminal, 1–120 characters.",
+	"transport.service":        "Nonblank service or train type, 1–80 characters. Put the specific departure number in number.",
+	"transport.number":         "Known train or service number, 1–60 characters, or null when unknown.",
+	"transport.pax":            "Number of passengers covered by this ticket.",
+	"transport.depart_time":    "Local ticket departure in 24-hour HH:MM format or null if unknown.",
+	"transport.arrive_time":    "Local ticket arrival in 24-hour HH:MM format or null. Ticket times may cross midnight.",
+	"transport.seat_class":     "Seat or fare class, 1–60 characters, or null if unknown.",
+	"transport.fare":           "Per-passenger fare with amount and currency, or null when unknown.",
+	"transport.fare.amount":    "Price for one passenger in integer minor units.",
+	"transport.fare.currency":  "Three-letter uppercase ISO 4217 code for the ticket price.",
+	"transport.booking_rule":   "Sale rule key from get_rules, up to 100 characters in dot-separated lowercase letters, digits or underscores. Use null if inapplicable.",
+	"transport.reservation_no": "Nonblank ticket reservation reference, 1–60 characters, or null until confirmed.",
+	"transport.seats":          "Confirmed car and seat assignments, 1–200 characters, or null if unassigned.",
+	"transport.pickup":         "Ticket collection instructions, 1–500 characters, or null if unavailable.",
+	"stay":                     "Lodging details for type stay. Provide both dates for a new stay. Use null to clear when switching type.",
+	"stay.check_in_date":       "Local check-in date in YYYY-MM-DD format. Must match this item's date.",
+	"stay.check_out_date":      "Local checkout date in YYYY-MM-DD format, after check-in and within the trip.",
+	"stay.check_in_time":       "Local check-in time in 24-hour HH:MM format or null if unknown.",
+	"stay.check_out_time":      "Local checkout time in 24-hour HH:MM format or null if unknown.",
+	"stay.room":                "Room type, 1–120 characters, or null if unknown.",
+	"stay.guests":              "Number of guests from 1 to 12, or null if unknown.",
+	"stay.confirmation_no":     "Nonblank lodging confirmation reference, 1–60 characters, or null if unavailable.",
+}
+
+var legFields = hints{
+	"date":            "Local trip date in YYYY-MM-DD format for this pair of adjacent stops.",
+	"leg_id":          "Existing leg UUIDv7 from get_day. Include with version to disambiguate an edit. Omit on creation.",
+	"version":         "Current leg version from get_day. Required for updates and omitted on creation.",
+	"mode":            "Travel method between these endpoints. Required even when editing only duration or cost.",
+	"minutes":         "Expected travel duration in whole minutes, 0–1440, or null when unknown.",
+	"note":            "Route, line or transfer details, 1–500 characters, or null to clear.",
+	"cost":            "Planned travel cost. Include both amount and currency even on edits. Null clears the cost.",
+	"cost.amount":     "Travel cost in integer minor units. Use 0 for free travel.",
+	"cost.currency":   "Three-letter uppercase ISO 4217 code for this leg's cost.",
+	"cost_per_person": "True for each traveler's fare. False for a group total. Omission defaults to false on creation and preserves the value on edits.",
+	"maps_url":        "Absolute HTTP or HTTPS route link, up to 2048 characters without credentials. Null requests an automatic route when both places are known.",
+}
+
+var bookingFields = hints{
+	"booking_id":         "Booking UUIDv7 from list_bookings, including any automatically created task. Omit when creating a new booking.",
+	"version":            "Current booking version from list_bookings. Required with booking_id and omitted on creation.",
+	"title":              "Nonblank reservation or task name, 1–100 characters. Required on creation.",
+	"item_id":            "Linked item UUIDv7 in this book. Use null for a standalone task. Each item can have one booking.",
+	"assignee_member_id": "Responsible active member's UUIDv7 from get_book, or null for an unclaimed task.",
+	"due_date":           "Last day to book in local YYYY-MM-DD format, possibly before the trip, or null for no deadline.",
+	"status":             "Reservation progress. New tasks default to todo. Use booked only for confirmed reservations and dropped for canceled plans.",
+	"paid":               "Actual payment with amount and currency, or null if unrecorded. Use add_expense separately for a ledger entry.",
+	"paid.amount":        "Payment in integer minor units. Zero is allowed for a free reservation.",
+	"paid.currency":      "Three-letter uppercase ISO 4217 code for the actual payment.",
+	"free_cancel_until":  "Last local date for free cancellation in YYYY-MM-DD format, or null if unavailable.",
+	"confirmation_no":    "Nonblank reservation confirmation reference, 1–60 characters, or null if unknown.",
+	"note":               "Reservation instructions or conditions, 1–500 characters, or null to clear.",
+}

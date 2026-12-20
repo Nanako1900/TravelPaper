@@ -175,16 +175,16 @@ func requireType(name string) core.Data {
 	}
 }
 
-func legInput() core.Data {
+func legInput(endpoint core.Data) core.Data {
 	s := scoped(core.Data{
-		"date": date, "from_item_id": nullable(id), "to_item_id": nullable(id),
+		"date": date, "from_item_id": nullable(endpoint), "to_item_id": nullable(endpoint),
 		"leg_id": id, "version": version, "mode": enum("walk", "subway", "jr", "shinkansen", "bus", "taxi", "other"),
 		"minutes": nullable(integer(0, 1440)), "note": nullable(text(500)), "cost": nullable(money(false, 0)),
 		"cost_per_person": boolean, "maps_url": nullable(httpURL),
 	}, "date", "mode")
 	s["anyOf"] = []core.Data{
-		{"required": []string{"from_item_id"}, "properties": core.Data{"from_item_id": id}},
-		{"required": []string{"to_item_id"}, "properties": core.Data{"to_item_id": id}},
+		{"required": []string{"from_item_id"}, "properties": core.Data{"from_item_id": endpoint}},
+		{"required": []string{"to_item_id"}, "properties": core.Data{"to_item_id": endpoint}},
 	}
 	s["dependentRequired"] = core.Data{"leg_id": []string{"version"}}
 	return s
@@ -212,9 +212,9 @@ func upsert(key string, props core.Data, required ...string) core.Data {
 	return s
 }
 
-func bookingInput() core.Data {
+func bookingInput(itemID core.Data) core.Data {
 	s := upsert("booking_id", core.Data{
-		"title": nonblank(100), "item_id": nullable(id), "assignee_member_id": nullable(id),
+		"title": nonblank(100), "item_id": nullable(itemID), "assignee_member_id": nullable(id),
 		"due_date": nullable(date), "status": bookingStatus, "paid": nullable(money(true, 0)),
 		"free_cancel_until": nullable(date), "confirmation_no": nullable(nonblank(60)), "note": nullable(text(500)),
 	}, "title")

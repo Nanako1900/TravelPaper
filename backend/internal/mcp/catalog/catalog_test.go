@@ -137,7 +137,8 @@ func (f *trip) refused(t *testing.T, actor core.Actor, name string, args core.Da
 }
 
 var readTools = map[string]bool{
-	"get_rules": true, "list_books": true, "get_book": true, "get_day": true, "list_bookings": true, "list_expenses": true,
+	"check_book": true,
+	"get_rules":  true, "list_books": true, "get_book": true, "get_day": true, "list_bookings": true, "list_expenses": true,
 	"get_balances": true, "list_tax_refunds": true, "list_pages": true, "get_page": true, "get_activity": true,
 	"search": true, "list_snapshots": true, "compare_versions": true, "get_attachment": true, "list_inbox": true,
 }
@@ -145,6 +146,7 @@ var readTools = map[string]bool{
 func (f *trip) examples() map[string]core.Data {
 	id := core.NewID()
 	return map[string]core.Data{
+		"check_book": {}, "reorder_day": {"date": first, "items": []any{core.Data{"item_id": id, "version": 1}}},
 		"list_books": {}, "get_book": {}, "get_day": {"date": first}, "get_balances": {}, "get_rules": {"country": "jp"},
 		"list_bookings": {}, "list_expenses": {}, "list_tax_refunds": {}, "list_pages": {}, "get_page": {"page_id": id},
 		"get_activity": {}, "search": {"query": "雾川"}, "list_snapshots": {}, "compare_versions": {"from": id},
@@ -174,7 +176,7 @@ func TestDiscoveryMatchesContractAndIsDetached(t *testing.T) {
 				t.Fatalf("bad tool %s", tool.Name)
 			}
 			switch tool.Name {
-			case "remove_item", "remove_expense", "remove_photo", "file_inbox_item", "undo_change", "restore_change", "apply_changes":
+			case "remove_item", "remove_expense", "remove_photo", "file_inbox_item", "undo_change", "restore_change", "apply_changes", "reorder_day":
 				if !tool.Destructive {
 					t.Error("missing destructive hint", tool.Name)
 				}
