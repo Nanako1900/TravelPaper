@@ -75,7 +75,7 @@ func initialStatus(v *changes.View, d core.Data) (string, error) {
 	return "sent", nil
 }
 
-// A departed name still has an account binding but no way to act in the book.
+// A departed name keeps its account binding but can have a proxy.
 func claimed(v *changes.View, id string) (bool, error) {
 	m, ok := v.Get("member", id)
 	if ok && m.PrivateTo == "" {
@@ -89,17 +89,33 @@ func claimed(v *changes.View, id string) (bool, error) {
 	return false, &core.Error{Code: core.NotFound}
 }
 
-// Only the original account can retract an immediate confirmation. Ordinary
-// receipts are final even if the recipient has since left the book.
+// Only the original marker can retract an immediate confirmation. A payer
+// leaving the book never makes a two-step confirmation reversible.
 func cancelStatus(v *changes.View, r core.Record) (string, error) {
 	marker, oneStep := v.TransferMark(r.ID)
-	if !marker && (oneStep || r.Data.String("from_member_id") != v.Actor.MemberID) {
-		return "", &core.Error{Code: core.Forbidden}
-	}
-	if oneStep {
+	if marker && oneStep {
 		return "confirmed", nil
 	}
-	return "sent", nil
+	from := r.Data.String("from_member_id")
+	if !oneStep && (marker || from == v.Actor.MemberID || canCancelForDepartedPayer(v, r)) {
+		return "sent", nil
+	}
+	return "", &core.Error{Code: core.Forbidden}
+}
+
+// An active unclaimed name still has its original marker. The broader
+// permission applies only when the payer has left or been removed.
+func canCancelForDepartedPayer(v *changes.View, r core.Record) bool {
+	if r.Data.String("status") != "sent" {
+		return false
+	}
+	payer, ok := v.Get("member", r.Data.String("from_member_id"))
+	if !ok || payer.PrivateTo != "" {
+		return false
+	}
+	status := payer.Data.String("status")
+	actor, ok := v.Get("member", v.Actor.MemberID)
+	return (status == "left" || status == "removed") && ok && actor.Data.String("status") == "active"
 }
 
 func confirmStatus(v *changes.View, r core.Record) (string, error) {

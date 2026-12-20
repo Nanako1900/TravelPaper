@@ -201,12 +201,15 @@ func TestUnpricedReceivedRefundPreservesChargeUntilRateArrives(t *testing.T) {
 		equal(t, b["my_net"], cny(net))
 		equal(t, b["my_spent"], cny(actual/2))
 		equal(t, b["pending_refunds"], cny(0))
-		equal(t, b["settled"], net == 0)
-		equal(t, f.read(t, f.peer, Settlement)["settled"], net == 0)
+		settled := net == 0 && len(missing) == 0
+		equal(t, b["settled"], settled)
+		equal(t, f.read(t, f.peer, Settlement)["settled"], settled)
 		equal(t, core.Object(f.read(t, f.peer, Budget)["total"])["actual"], cny(actual))
 		equal(t, f.read(t, f.peer, payments.Rates)["missing"], missing)
 	}
 	check(850, 0, []string{"USD"})
 	f.Seed("rate", "", core.Data{"currency": "USD", "rate": "7", "_settle_currency": "CNY"})
 	check(780, -35, []string{})
+	f.Seed("transfer", "", core.Data{"from_member_id": f.Actor.MemberID, "to_member_id": f.peer.MemberID, "status": "confirmed", "amount": cny(35)})
+	check(780, 0, []string{})
 }

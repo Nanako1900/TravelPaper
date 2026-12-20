@@ -36,14 +36,14 @@ func settled(in calc.Input, b []calc.Balance) bool {
 		slices.ContainsFunc(in.Transfers, func(t calc.Transfer) bool { return t.Status == "sent" }) {
 		return false
 	}
-	// Zero nets can also mean that the engine skipped an unpriced cost.
+	// Zero nets can also mean that the engine skipped a cost or a refund.
 	// A missing rate for a private expense cannot affect anyone's settlement.
 	hasShared := false
 	for _, e := range in.Expenses {
 		if e.Split.Mode == "personal" {
 			continue
 		}
-		if cost, err := calc.Effective(e, in.Settle, in.Rates); err != nil || cost == nil {
+		if !calc.FullyPriced(e, in.Settle, in.Rates) {
 			return false
 		}
 		hasShared = true

@@ -98,6 +98,17 @@ func Convert(m Money, settle string, rates Rates) (*Money, error) {
 // Effective values the purchase and any received refund independently.
 // An actual charge remains known while a refund awaits its own rate.
 func Effective(e Expense, settle string, rates Rates) (*Money, error) {
+	return effective(e, settle, rates, true)
+}
+
+// FullyPriced requires the purchase and any received refund to be included.
+// A pending estimate has no effect on the current cost.
+func FullyPriced(e Expense, settle string, rates Rates) bool {
+	cost, err := effective(e, settle, rates, false)
+	return err == nil && cost != nil
+}
+
+func effective(e Expense, settle string, rates Rates, allowPartial bool) (*Money, error) {
 	purchase := e.Amount
 	charged := e.Charged != nil && e.Charged.Currency == settle
 	if charged {
@@ -112,7 +123,7 @@ func Effective(e Expense, settle string, rates Rates) (*Money, error) {
 		return cost, nil
 	}
 	back, err := Convert(*tr.Refunded, settle, rates)
-	if err == nil && back == nil && charged {
+	if err == nil && back == nil && charged && allowPartial {
 		return cost, nil
 	}
 	if err != nil || back == nil {

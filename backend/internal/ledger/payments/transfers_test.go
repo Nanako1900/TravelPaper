@@ -277,6 +277,32 @@ func TestInFlightTransferAfterRecipientDepartureRequiresHumanConfirmation(t *tes
 	}
 }
 
+func TestPayerDepartureUnlocksOnlySentMarksForWebPeers(t *testing.T) {
+	for _, state := range []string{"unclaimed", "left", "removed"} {
+		t.Run(state, func(t *testing.T) {
+			f := example()
+			sent := f.write(t, f.Actor, f.mark(), 201)
+			immediate := f.mark()
+			immediate.Input["to_member_id"] = f.guest
+			oneStep := f.write(t, f.Actor, immediate, 201)
+			f.depart(f.Actor.MemberID, state)
+			cancel := func(group string) changes.Command {
+				return action("cancelTransfer", f.Image.Groups[group].Ops[0].After)
+			}
+			f.reject(t, f.peer, cancel(oneStep.GroupID), core.Error{Code: core.Forbidden})
+			f.undo(t, f.peer, oneStep.GroupID, false)
+			f.reject(t, f.ai(f.peer), cancel(sent.GroupID), core.Error{Code: core.HumanOnly})
+			f.undo(t, f.ai(f.peer), sent.GroupID, false)
+			if state == "unclaimed" {
+				f.reject(t, f.peer, cancel(sent.GroupID), core.Error{Code: core.Forbidden})
+				f.undo(t, f.peer, sent.GroupID, false)
+				return
+			}
+			f.undo(t, f.peer, sent.GroupID, true)
+		})
+	}
+}
+
 func TestAIMayNeverMarkAnUnclaimedOrDepartedRecipient(t *testing.T) {
 	for _, change := range []string{"unclaimed", "left", "removed"} {
 		t.Run(change, func(t *testing.T) {
