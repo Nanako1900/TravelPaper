@@ -1,7 +1,7 @@
 import { Link } from 'react-router'
 import { useAttention } from '@/api/attention'
 import type { Book, Member } from '@/api/types'
-import { SectionHeading } from '@/components/ui'
+import { Reveal, SectionHeading } from '@/components/ui'
 import { copy } from '@/copy'
 import { nameOf } from '@/features/ledger/people'
 import { attentionPath, attentionText, mergeAttention } from '@/lib/attention'
@@ -12,6 +12,7 @@ const t = copy.today.attention
  * 和你有关 (product design §4.4): this book's reminders only, from GET
  * /me/attention (every page of it), worded by lib/attention, each leading to
  * its page; the files waiting in 待整理 as one line. Nothing when there are none.
+ * Its answer can come after the page's: then it opens smoothly (Reveal).
  */
 export function AttentionCard({
   book,
@@ -35,26 +36,27 @@ export function AttentionCard({
       </p>
     )
   }
-  if (items.length === 0) return null
   const who = (id: string) => nameOf(id, book.me, members)
   return (
-    <section aria-labelledby="attention-h" className="flex flex-col gap-3 px-page pt-6">
-      <SectionHeading id="attention-h">{t.heading}</SectionHeading>
-      <ul className="m-0 flex list-none flex-col rounded-card border border-line bg-attention-faint p-0">
-        {items.map((a, i) => (
-          <li
-            key={`${a.kind}:${a.target.type}:${a.target.id}:${i}`}
-            className="border-b border-divider last:border-b-0"
-          >
-            <Link
-              to={attentionPath(a)}
-              className="flex min-h-target items-center px-4 py-3 text-[14px] font-medium text-attention no-underline hover:underline"
+    <Reveal show={items.length > 0}>
+      <section aria-labelledby="attention-h" className="flex flex-col gap-3 px-page pt-6">
+        <SectionHeading id="attention-h">{t.heading}</SectionHeading>
+        <ul className="m-0 flex list-none flex-col rounded-card border border-line bg-attention-faint p-0">
+          {items.map((a, i) => (
+            <li
+              key={`${a.kind}:${a.target.type}:${a.target.id}:${i}`}
+              className="border-b border-divider last:border-b-0"
             >
-              {attentionText(a, who)}
-            </Link>
-          </li>
-        ))}
-      </ul>
-    </section>
+              <Link
+                to={attentionPath(a)}
+                className="flex min-h-target items-center px-4 py-3 text-[14px] font-medium text-attention no-underline hover:underline"
+              >
+                {attentionText(a, who)}
+              </Link>
+            </li>
+          ))}
+        </ul>
+      </section>
+    </Reveal>
   )
 }

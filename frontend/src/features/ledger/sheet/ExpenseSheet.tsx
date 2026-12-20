@@ -252,7 +252,7 @@ export function ExpenseSheet({ book, members, target, actions, onClose }: Props)
             bookId={book.id}
             url={target.fromAttachment.urls.content}
             alt={target.fromAttachment.filename}
-            className="max-h-48 w-full rounded-control bg-muted object-contain"
+            className="h-48 w-full rounded-control bg-muted object-contain"
             skeletonClassName="h-32"
           />
         )}

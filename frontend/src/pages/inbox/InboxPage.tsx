@@ -23,7 +23,7 @@ export function InboxPage() {
   const overview = useBook(bookId)
   const inbox = useInbox(bookId)
 
-  if (overview.isPending || inbox.isPending) return <InboxSkeleton />
+  if (overview.isPending || inbox.isPending) return <InboxSkeleton bookId={bookId} />
   if (overview.isSuccess && inbox.isSuccess)
     return (
       <InboxView

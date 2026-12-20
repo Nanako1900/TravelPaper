@@ -1,7 +1,9 @@
 import { lazy, Suspense } from 'react'
+import { useAttention } from '@/api/attention'
 import { useBook, useNamedMembers } from '@/api/books'
 import { ErrorState } from '@/components/ui'
 import { useBookId } from '@/layouts/useBookId'
+import { firstLoad } from '@/lib/firstLoad'
 import { bookToday } from '@/lib/phase'
 import { AfterTrip } from './AfterTrip'
 import { AttentionCard } from './AttentionCard'
@@ -13,7 +15,7 @@ import { MyBookings } from './MyBookings'
 import { OnTheRoad } from './OnTheRoad'
 import { TaxRefundPin } from './TaxRefundPin'
 import { TodayHeader } from './TodayHeader'
-import { TodaySkeleton } from './TodaySkeleton'
+import { CoverPlaceholder, TodaySkeleton } from './TodaySkeleton'
 
 // The cover and its upload sheet load after the page itself (they pull in the attachment code).
 const BookCover = lazy(() => import('@/features/photos').then((m) => ({ default: m.BookCover })))
@@ -28,8 +30,10 @@ export function TodayPage() {
   const bookId = useBookId()
   const overview = useBook(bookId)
   const members = useNamedMembers(bookId, overview.data?.members)
+  // 和你有关 sits near the top: wait for it with the page (BookLayout asks for it as early as the overview).
+  const attention = useAttention()
 
-  if (overview.isPending) return <TodaySkeleton />
+  if (overview.isPending || firstLoad(attention)) return <TodaySkeleton />
   if (overview.isError) {
     return (
       <div className="px-page pt-8">
@@ -45,7 +49,7 @@ export function TodayPage() {
   return (
     <>
       <TodayHeader book={book} members={members} />
-      <Suspense fallback={null}>
+      <Suspense fallback={<CoverPlaceholder book={book} />}>
         <BookCover book={book} className="px-page pt-3" />
       </Suspense>
       {phase === 'before' && (

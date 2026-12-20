@@ -1,4 +1,11 @@
-import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import {
+  infiniteQueryOptions,
+  queryOptions,
+  useInfiniteQuery,
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from '@tanstack/react-query'
 import { API_BASE, getAllPages, getJson, request } from './client'
 import { ApiError, parseErrorEnvelope } from './errors'
 import { keys } from './keys'
@@ -49,21 +56,25 @@ function clean(filters: ExpenseFilters): Record<string, string> {
  * GET /books/{id}/expenses — newest first, every page (`limit=100`, following
  * `next_cursor`); someone else's personal expenses never come back.
  */
-export function useExpenses(bookId: string, filters: ExpenseFilters = {}) {
+export function expensesQuery(bookId: string, filters: ExpenseFilters = {}) {
   const query = clean(filters)
-  return useQuery({
+  return queryOptions({
     queryKey: keys.expenses(bookId, query),
     queryFn: ({ signal }): Promise<ListResponse<Expense>> => getAllPages<Expense>(listPath(bookId), { signal, query }),
   })
+}
+
+export function useExpenses(bookId: string, filters: ExpenseFilters = {}) {
+  return useQuery(expensesQuery(bookId, filters))
 }
 
 /** How many expenses the 明细 list loads at a time ("再看更多" loads the next page). */
 export const EXPENSE_PAGE_SIZE = 30
 
 /** GET /books/{id}/expenses page by page, following `next_cursor`. */
-export function useExpensePages(bookId: string, filters: ExpenseFilters = {}) {
+export function expensePagesQuery(bookId: string, filters: ExpenseFilters = {}) {
   const query = clean(filters)
-  return useInfiniteQuery({
+  return infiniteQueryOptions({
     queryKey: [...keys.expenses(bookId, query), 'pages'] as const,
     initialPageParam: undefined as string | undefined,
     queryFn: ({ pageParam, signal }) =>
@@ -73,6 +84,10 @@ export function useExpensePages(bookId: string, filters: ExpenseFilters = {}) {
       }),
     getNextPageParam: (last) => last.next_cursor ?? undefined,
   })
+}
+
+export function useExpensePages(bookId: string, filters: ExpenseFilters = {}) {
+  return useInfiniteQuery(expensePagesQuery(bookId, filters))
 }
 
 /** Where GET /books/{id}/expenses.csv lives; the link's href. */

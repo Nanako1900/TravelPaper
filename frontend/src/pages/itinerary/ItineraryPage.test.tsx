@@ -28,7 +28,9 @@ describe('ItineraryPage — reading a day', () => {
     expect(screen.getByText('正在加载').closest('[aria-busy]')).toHaveAttribute('aria-busy', 'true')
 
     const d = formatDayLabel(startDate())
+    // The day's head comes from the overview at once; the timeline after its own answer.
     expect(await screen.findByRole('heading', { level: 2, name: `${d} · 到雾川` })).toBeInTheDocument()
+    await screen.findByRole('list', { name: /的安排$/ })
     expect(screen.getByText('雾川 · 住 河畔旅舍')).toBeInTheDocument()
     expect(screen.getByRole('link', { name: '这一天和定稿一样' })).toHaveAttribute(
       'href',
@@ -121,7 +123,7 @@ describe('ItineraryPage — reading a day', () => {
     const book = db.books[0]
     if (book) book.archived = true
     const { user } = renderApp(dayPath(0))
-    await screen.findByRole('heading', { level: 2, name: /到雾川/ })
+    await screen.findByRole('list', { name: /的安排$/ })
     expect(screen.queryByRole('button', { name: '加一项' })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '改这一天' })).not.toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: /老街散步/ }))

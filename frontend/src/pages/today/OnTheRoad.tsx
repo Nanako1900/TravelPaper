@@ -37,10 +37,15 @@ export function OnTheRoad({ book, today, days, top }: Props) {
       </section>
       {top}
       {detail.isPending && (
+        // Shaped like 下一站 and 今天的安排 (heading, card), so they fill in without moving.
         <LoadingRegion>
           <div className="flex flex-col gap-3 px-page pt-5">
-            <Skeleton className="h-[120px]" />
-            <Skeleton className="h-[200px]" />
+            <Skeleton className="h-6 w-16" />
+            <Skeleton className="h-[157px] rounded-card" />
+          </div>
+          <div className="flex flex-col gap-3 px-page pt-6">
+            <Skeleton className="my-2.5 h-6 w-20" />
+            <Skeleton className="h-[414px] rounded-card" />
           </div>
         </LoadingRegion>
       )}
