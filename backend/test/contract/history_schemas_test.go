@@ -53,6 +53,14 @@ func TestB3NamedSnapshotKindsAndFinal(t *testing.T) {
 	d := load(t)
 	create := schemas + "CreateSnapshotInput"
 	d.reject(t, create, object{}, "", "required")
+	d.reject(t, create, object{"final": true}, "", "required")
+	for _, final := range []bool{false, true} {
+		d.check(t, create, object{"name": "雾川", "final": final})
+	}
+	for _, invalid := range []any{nil, "true", 1} {
+		d.reject(t, create, object{"name": "雾川", "final": invalid}, "/final", "type")
+	}
+	d.reject(t, schemas+"SetFinalSnapshotInput", object{"final": true}, "", "additionalProperties")
 	d.check(t, schemas+"SetFinalSnapshotInput", object{})
 	for _, schema := range []string{create, schemas + "SetFinalSnapshotInput"} {
 		d.check(t, schema, object{"name": strings.Repeat("雾", 80)})
