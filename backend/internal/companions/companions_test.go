@@ -16,7 +16,7 @@ func TestCreateMemberAcceptsOnlyAnAvailableName(t *testing.T) {
 	b := newBook()
 	cmd := changes.Command{Name: "createMember", Input: core.Data{}}
 	b.reject(t, b.Request(), cmd, core.Invalid("name"))
-	for _, bad := range []any{nil, false, " ", "小\x00禾", strings.Repeat("团", 21)} {
+	for _, bad := range []any{nil, false, " ", "小\x00禾", "小\u200b禾", "团团\t", "\n团团", strings.Repeat("团", 21)} {
 		cmd.Input["name"] = bad
 		b.reject(t, b.Request(), cmd, core.Invalid("name"))
 	}
@@ -140,12 +140,12 @@ func TestRemovalExcludesTheTargetAndRequiresTwoClaimedMembers(t *testing.T) {
 	b.reject(t, b.Request(), action("requestMemberRemoval", b.Actor.MemberID, 1), forbidden)
 	b.reject(t, b.Request(), action("unclaimMember", peer.MemberID, 1), forbidden)
 	b.reject(t, b.Request(), action("requestMemberRemoval", peer.MemberID, 1), second)
-	add := b.write(t, b.Request(), changes.Command{Name: "createMember", Input: core.Data{"name": "团团"}}, 201)
-	id := core.Object(add.Body).String("id")
+	name := b.addName(t, "团团")
 	b.reject(t, b.Request(), action("requestMemberRemoval", peer.MemberID, 1), second)
-	b.reject(t, b.Request(), action("unclaimMember", id, 1), forbidden)
-	b.reject(t, b.Request(), action("cancelMemberRemoval", id, 1), core.Rule("no_pending_request"))
-	b.reject(t, b.request(peer), action("approveMemberRemoval", id, 1), core.Rule("no_pending_request"))
+	b.reject(t, b.Request(), action("unclaimMember", name.ID, 1), forbidden)
+	b.reject(t, b.Request(), action("cancelMemberRemoval", name.ID, 1), core.Rule("no_pending_request"))
+	b.reject(t, b.request(peer), action("approveMemberRemoval", name.ID, 1), core.Rule("no_pending_request"))
+	id := b.addActor("星原", 4).MemberID
 	res := b.write(t, b.Request(), action("requestMemberRemoval", id, 1), 200)
 	m := core.Object(res.Body)
 	want := core.Clone(core.Data{"requested_by_member_id": b.Actor.MemberID, "requested_at": b.Last.Now})
@@ -164,8 +164,8 @@ func TestRemovalExcludesTheTargetAndRequiresTwoClaimedMembers(t *testing.T) {
 	b.write(t, b.Request(), action("requestMemberRemoval", id, 3), 200)
 	approved := b.write(t, b.request(peer), action("approveMemberRemoval", id, 4), 200)
 	m = core.Object(approved.Body)
-	if m["claimed"] != false || m["status"] != "removed" || m["pending_removal"] != nil || m["updated_by_member_id"] != peer.MemberID {
-		t.Fatal("unclaimed removal did not preserve the name's binding state or record the other voter")
+	if m["claimed"] != true || m["status"] != "removed" || m["pending_removal"] != nil || m["updated_by_member_id"] != peer.MemberID {
+		t.Fatal("approved removal did not preserve the name's binding state or record the other voter")
 	}
 	b.cannotUndo(t, approved.GroupID)
 	b.reject(t, b.Request(), action("requestMemberRemoval", id, 5), &core.Error{Code: core.NotFound})

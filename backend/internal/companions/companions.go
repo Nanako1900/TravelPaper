@@ -67,7 +67,7 @@ func changeMember(ed *changes.Editor, cmd changes.Command) (changes.Result, erro
 	case "leaveBook":
 		m.Data["status"] = "left"
 	case "requestMemberRemoval", "cancelMemberRemoval", "approveMemberRemoval":
-		if err := removal(ed.View, m, cmd.Name); err != nil {
+		if err := removal(ed, &m, cmd.Name); err != nil {
 			return changes.Result{}, err
 		}
 	default:
@@ -79,9 +79,14 @@ func changeMember(ed *changes.Editor, cmd changes.Command) (changes.Result, erro
 			return changes.Result{}, err
 		}
 	}
-	next, err := ed.Update(m, cmd.Version, m.Data)
+	next, err := ed.Update(m, &m.Version, m.Data)
 	if err != nil {
 		return changes.Result{}, diagnostic.At("companions", "update member", err)
+	}
+	if cmd.Name == "leaveBook" && members.Voters(ed.View) == 0 {
+		if err = ed.DeleteAfterDeparture(); err != nil {
+			return changes.Result{}, diagnostic.At("companions", "delete book after last departure", err)
+		}
 	}
 	if cmd.Name == "cancelMemberRemoval" {
 		return changes.Result{Status: 204}, nil
@@ -89,17 +94,17 @@ func changeMember(ed *changes.Editor, cmd changes.Command) (changes.Result, erro
 	return changes.Result{Body: ed.Render(next)}, nil
 }
 
-func removal(v *changes.View, m core.Record, action string) error {
+func removal(ed *changes.Editor, m *core.Record, action string) error {
+	v := ed.View
 	pending := core.Object(m.Data["pending_removal"])
 	if action == "requestMemberRemoval" {
+		if m.Data["_user_id"] == nil {
+			return removeMember(ed, m)
+		}
 		if pending != nil {
 			return core.Rule("pending_request_exists")
 		}
-		eligible := members.Voters(v)
-		if m.Data["_user_id"] != nil {
-			eligible--
-		}
-		if eligible < 2 {
+		if members.Voters(v) < 3 {
 			return &core.Error{Code: core.NeedsSecondApproval}
 		}
 		m.Data["pending_removal"] = members.Pending(v)
@@ -121,6 +126,20 @@ func removal(v *changes.View, m core.Record, action string) error {
 	}
 	if requester == v.Actor.MemberID || accountID == v.Actor.UserID || m.ID == v.Actor.MemberID {
 		return &core.Error{Code: core.NeedsSecondApproval}
+	}
+	return removeMember(ed, m)
+}
+
+func removeMember(ed *changes.Editor, m *core.Record) error {
+	// Earlier versions allowed votes on unclaimed names. Retire such a vote
+	// separately so undo can restore the name without restoring the vote.
+	if m.Data["_user_id"] == nil && m.Data["pending_removal"] != nil {
+		m.Data["pending_removal"] = nil
+		cleared, err := ed.Update(*m, &m.Version, m.Data)
+		if err != nil {
+			return diagnostic.At("companions", "withdraw obsolete removal", err)
+		}
+		*m = cleared
 	}
 	m.Data["status"] = "removed"
 	return nil

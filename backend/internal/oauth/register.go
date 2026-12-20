@@ -36,13 +36,16 @@ func (h *endpoints) register(w http.ResponseWriter, r *http.Request) {
 		problem(w, http.StatusBadRequest, code)
 		return
 	}
-	if !h.registrations.Allow() {
-		w.Header().Set("Retry-After", "6")
-		problem(w, http.StatusTooManyRequests, "temporarily_unavailable")
+	if !h.registrations.Allow(h.TrustedProxies.Source(r), time.Now()) {
+		retryLater(w, registrationInterval)
 		return
 	}
 	c.ID = core.NewID()
 	if err = h.Store.RegisterClient(r.Context(), c); err != nil {
+		if domain(err, core.RateLimited) {
+			retryLater(w, time.Minute)
+			return
+		}
 		failure(w, r, "register client", err)
 		return
 	}

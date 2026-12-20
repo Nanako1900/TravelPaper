@@ -8,13 +8,16 @@ import (
 	"time"
 
 	"github.com/Nanako1900/TravelPaper/backend/internal/changes"
+	"github.com/Nanako1900/TravelPaper/backend/internal/changes/internal/state"
 	"github.com/Nanako1900/TravelPaper/backend/internal/changes/testkit"
 	"github.com/Nanako1900/TravelPaper/backend/internal/core"
 )
 
 type staleShare struct{ *testkit.Fixture }
 
-func (s staleShare) ShareBook(context.Context, string) (string, error) { return s.BookID, nil }
+func (s staleShare) ShareBook(context.Context, string) (state.ShareLink, error) {
+	return state.ShareLink{BookID: s.BookID}, nil
+}
 
 func TestSharedReadRechecksGrantInAnonymousReadSnapshot(t *testing.T) {
 	f := testkit.New()
@@ -28,7 +31,7 @@ func TestSharedReadRechecksGrantInAnonymousReadSnapshot(t *testing.T) {
 	private.PrivateTo = f.Actor.UserID
 	f.Image.Records[private.Key] = private
 	visited := false
-	err := e.ReadShared(t.Context(), digest, func(v *changes.View, settings core.Data) error {
+	err := e.ReadShared(t.Context(), digest, nil, func(v *changes.View, settings core.Data) error {
 		visited = true
 		if !reflect.DeepEqual(v.Actor, core.Actor{Via: core.Share}) || v.BookID != f.BookID || !v.Now.Equal(f.Now) || f.Last.Write || f.Last.UserID != "" || f.Last.History || len(v.List("expense")) > 0 || settings["mode"] != "live" {
 			t.Fatal("wrong scope or visible private content")
@@ -56,7 +59,7 @@ func TestSharedReadRechecksGrantInAnonymousReadSnapshot(t *testing.T) {
 			s, b := core.Clone(base), core.Clone(active)
 			tc.change(&s, &b)
 			f.Image.Records[base.Key], f.Image.Records[book] = s, b
-			err := e.ReadShared(t.Context(), digest, func(*changes.View, core.Data) error { t.Fatal("invalid grant reached projection"); return nil })
+			err := e.ReadShared(t.Context(), digest, nil, func(*changes.View, core.Data) error { t.Fatal("invalid grant reached projection"); return nil })
 			_ = expect(t, err, core.NotFound, "")
 		})
 	}

@@ -35,6 +35,11 @@ func setRate(ed *changes.Editor, cmd changes.Command) (changes.Result, error) {
 	}
 	current, exists := ed.Get("rate", ed.RateID(currency))
 	if exists {
+		// An omitted version is a create attempt. Another writer may
+		// have published the first agreement since the rates were read.
+		if cmd.Version == nil {
+			return changes.Result{}, ed.Conflict(current)
+		}
 		if _, err := ed.Check("rate", current.ID, cmd.Version); err != nil {
 			return changes.Result{}, err
 		}

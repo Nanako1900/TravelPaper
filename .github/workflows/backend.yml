@@ -3,6 +3,7 @@ name: backend
 on:
   pull_request:
     paths:
+      - 'docker-compose.coolify.yml'
       - 'backend/**'
       - 'frontend/**'
       - 'docs/contract/**'
@@ -10,6 +11,7 @@ on:
   push:
     branches: [main]
     paths:
+      - 'docker-compose.coolify.yml'
       - 'backend/**'
       - 'frontend/**'
       - 'docs/contract/**'
@@ -44,7 +46,7 @@ jobs:
           if [ "$EVENT" = pull_request ]; then
             # The checkout is the merge commit, so its first parent is the base.
             if ! git diff --name-only HEAD^1 HEAD |
-              grep -qE '^(backend/|docs/contract/|\.github/workflows/backend\.yml$)'; then
+              grep -qE '^(backend/|docs/contract/|docker-compose\.coolify\.yml$|\.github/workflows/backend\.yml$)'; then
               backend=false
             fi
           fi

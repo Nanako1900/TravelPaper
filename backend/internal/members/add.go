@@ -13,6 +13,8 @@ import (
 	"github.com/Nanako1900/TravelPaper/backend/internal/diagnostic"
 )
 
+const maxMembers = 12
+
 // Ordered includes unclaimed names. Use activeOnly for a book overview.
 func Ordered(v *changes.View, activeOnly bool) []core.Record {
 	rows := v.List("member")
@@ -60,11 +62,15 @@ func Add(ed *changes.Editor, input any) (core.Record, error) {
 // never silently claim an existing name.
 func AddSelf(ed *changes.Editor, reserved ...string) (core.Record, error) {
 	profile := ed.Actor.Account
-	if profile == nil || profile.ID != ed.Actor.UserID || strings.TrimSpace(profile.DisplayName) == "" {
+	if profile == nil || profile.ID != ed.Actor.UserID {
 		return core.Record{}, diagnostic.At("members", "read account profile", fs.ErrInvalid)
 	}
-	runes := []rune(strings.TrimSpace(profile.DisplayName))
-	for i := 1; i <= 13; i++ {
+	display := cleanName(profile.DisplayName)
+	if display == "" {
+		display = "同行人"
+	}
+	runes := []rune(display)
+	for i := 1; i <= maxMembers+1; i++ {
 		suffix := ""
 		if i > 1 {
 			suffix = "·" + strconv.Itoa(i)
@@ -79,7 +85,7 @@ func AddSelf(ed *changes.Editor, reserved ...string) (core.Record, error) {
 
 func add(ed *changes.Editor, id, name string, user *core.User) (core.Record, error) {
 	order := ed.NextMemberOrder()
-	if len(Ordered(ed.View, true)) >= 12 || order > math.MaxInt32 {
+	if len(Ordered(ed.View, true)) >= maxMembers || order > math.MaxInt32 {
 		return core.Record{}, core.Rule("member_limit")
 	}
 	d := core.Data{"name": name, "order": order, "color": order - 1, "status": "active", "_user_id": nil, "avatar_url": nil, "pending_removal": nil}

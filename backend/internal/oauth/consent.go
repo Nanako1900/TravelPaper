@@ -58,6 +58,9 @@ func (s *Server) VerifyBooks(ctx context.Context, a core.Actor, ids []string) er
 }
 
 func (h *endpoints) decide(w http.ResponseWriter, r *http.Request) {
+	if _, allowed := h.allowAuthorization(w, r); !allowed {
+		return
+	}
 	if len(r.Header.Values("Authorization")) != 0 {
 		problem(w, http.StatusForbidden, "access_denied")
 		return
@@ -97,6 +100,11 @@ func (h *endpoints) decide(w http.ResponseWriter, r *http.Request) {
 		}
 		code = randomValue()
 		if err = h.Store.SaveCode(r.Context(), digest(code), a.grant); err != nil {
+			if domain(err, core.Unauthenticated) {
+				// An old, unused registration can expire while the form is open.
+				problem(w, http.StatusBadRequest, invalidRequest)
+				return
+			}
 			failure(w, r, "save authorization code", err)
 			return
 		}
@@ -106,6 +114,9 @@ func (h *endpoints) decide(w http.ResponseWriter, r *http.Request) {
 
 func validChoice(q url.Values) bool {
 	if q.Get("request_id") == "" || q.Get("decision") != "allow" && q.Get("decision") != "deny" {
+		return false
+	}
+	if q.Get("decision") == "allow" && q.Get("can_create_books") == "true" && q.Get("access") != "write" {
 		return false
 	}
 	for key := range q {

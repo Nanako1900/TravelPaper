@@ -105,11 +105,16 @@ func (f *Fixture) Run(ctx context.Context, scope state.Scope, fn func(*state.Ima
 	return nil
 }
 
-// BookIDs returns books bound to an active account.
+// BookIDs also lists recoverable books for the last departing account.
 func (f *Fixture) BookIDs(_ context.Context, user string) ([]string, error) {
 	var books []string
 	for _, r := range f.Image.Records {
-		if r.Kind == "member" && r.DeletedAt == nil && r.Data.String("status") == "active" && r.Data.String("_user_id") == user {
+		if r.Kind != "member" || r.DeletedAt != nil || r.Data.String("_user_id") != user {
+			continue
+		}
+		book := f.Image.Records[core.Key{Kind: "book", ID: r.BookID}]
+		status := r.Data.String("status")
+		if status == "active" || status == "left" && book.DeletedAt != nil && book.By == r.ID && book.Data.String("_recover_member_id") == r.ID {
 			books = append(books, r.BookID)
 		}
 	}
@@ -127,17 +132,21 @@ func (f *Fixture) InviteBook(_ context.Context, digest string) (string, error) {
 }
 
 // ShareBook resolves only the current enabled share of a live book.
-func (f *Fixture) ShareBook(_ context.Context, digest string) (string, error) {
+func (f *Fixture) ShareBook(_ context.Context, digest string) (state.ShareLink, error) {
 	if f.Failure != nil {
-		return "", f.Failure
+		return state.ShareLink{}, f.Failure
 	}
 	for _, r := range f.Image.Records {
 		b, ok := f.Image.Records[core.Key{Kind: "book", ID: r.BookID}]
 		if r.Kind == "share" && r.DeletedAt == nil && r.Data.Bool("enabled") && r.Data.String("_digest") == digest && ok && b.DeletedAt == nil {
-			return r.BookID, nil
+			now := f.Now
+			if now.IsZero() {
+				now = time.Now()
+			}
+			return state.ShareLink{BookID: r.BookID, Grant: core.Clone(r.Data), AsOf: now}, nil
 		}
 	}
-	return "", &core.Error{Code: core.NotFound}
+	return state.ShareLink{}, &core.Error{Code: core.NotFound}
 }
 
 // Purge has no clock-driven fake. Exercise expiry using PostgreSQL.

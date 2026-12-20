@@ -120,12 +120,53 @@ func TestRemovingAnUnclaimedNameKeepsTheCurrentInvitation(t *testing.T) {
 	peer := b.addActor("小禾", 2)
 	token := b.enable(t, b.Actor, false)
 	invite := b.record("invite", b.BookID)
-	add := b.write(t, b.Request(), changes.Command{Name: "createMember", Input: core.Data{"name": "团团"}}, 201)
-	id := core.Object(add.Body).String("id")
-	b.write(t, b.Request(), action("requestMemberRemoval", id, 1), 200)
-	res := b.write(t, b.request(peer), action("approveMemberRemoval", id, 2), 200)
-	if len(b.Image.Groups[res.GroupID].Ops) != 1 || !reflect.DeepEqual(invite, b.record("invite", b.BookID)) {
+	id := b.addName(t, "团团").ID
+	res := b.write(t, b.request(peer), action("requestMemberRemoval", id, 1), 200)
+	if core.Object(res.Body).String("status") != "removed" || len(b.Image.Groups[res.GroupID].Ops) != 1 ||
+		!reflect.DeepEqual(invite, b.record("invite", b.BookID)) {
 		t.Fatal("removing an unclaimed name changed the active invitation")
 	}
+	b.reject(t, b.Request(), action("approveMemberRemoval", id, 2), &core.Error{Code: core.NotFound})
+	b.reject(t, changes.Request{Actor: account("团团")}, accept(token, id), &core.Error{Code: core.NotFound})
 	b.write(t, changes.Request{Actor: account("团团")}, accept(token, ""), 201)
+}
+
+func TestLastClaimedDepartureDeletesTheBookInTheSameGroup(t *testing.T) {
+	b := newBook()
+	peer := b.addActor("小禾", 2)
+	b.write(t, b.request(peer), action("leaveBook", "", 1), 200)
+	token := b.enable(t, b.Actor, false)
+	name := b.addName(t, "团团")
+	req := b.Request()
+	req.IdempotencyKey = "last-departure"
+	cmd := action("leaveBook", "", 1)
+	b.reject(t, req, action("leaveBook", "", 2), &core.Error{Code: core.VersionConflict, Current: members.Project(nil, b.record("member", b.Actor.MemberID))})
+	res := b.write(t, req, cmd, 200)
+	book := b.record("book", b.BookID)
+	ops := b.Image.Groups[res.GroupID].Ops
+	if len(ops) != 2 || ops[0].After.ID != b.Actor.MemberID || ops[0].After.Data["status"] != "left" ||
+		ops[1].Action != "delete" || !reflect.DeepEqual(ops[1].After, book) ||
+		book.DeletedAt == nil || !book.DeletedAt.Equal(b.Last.Now) || book.Data["_recover_member_id"] != b.Actor.MemberID ||
+		book.Data["pending_deletion"] != nil || !reflect.DeepEqual(name, b.record("member", name.ID)) ||
+		!reflect.DeepEqual(res.Body, members.Project(nil, ops[0].After)) {
+		t.Fatal("last departure must retain names and atomically delete the book for the last account")
+	}
+	b.inaccessible(t, b.Actor)
+	b.invalidLink(t, token)
+	again := b.write(t, req, cmd, 200)
+	if again.GroupID != res.GroupID || core.Object(again.Body).String("status") != "left" {
+		t.Fatal("last departure retry lost its original result")
+	}
+	b.reject(t, b.request(peer), cmd, &core.Error{Code: core.NotFound})
+}
+
+func TestUnclaimingTheLastAccountStillAllowsReclaimByInvite(t *testing.T) {
+	b := newBook()
+	token := b.enable(t, b.Actor, false)
+	b.write(t, b.Request(), action("unclaimMember", b.Actor.MemberID, 1), 200)
+	if b.record("book", b.BookID).DeletedAt != nil {
+		t.Fatal("unclaiming a name must not delete the book")
+	}
+	b.inaccessible(t, b.Actor)
+	b.write(t, changes.Request{Actor: account("小禾")}, accept(token, b.Actor.MemberID), 200)
 }

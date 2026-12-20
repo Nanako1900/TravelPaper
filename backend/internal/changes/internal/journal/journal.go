@@ -123,18 +123,44 @@ func (v View) group(g *state.Group, preview bool) core.Data {
 	for i, op := range visible {
 		ops[i] = v.operation(*op)
 	}
+	out := header(g, count == len(src))
+	out["book_id"], out["status"], out["pre_snapshot_id"] = g.BookID, v.StatusOf(g), nullable(g.PreSnapshotID)
+	out["op_count"], out["ops"] = count, ops
+	return out
+}
+
+// Comparison returns only the attribution of a group with a visible, applied
+// operation. Do not materialize the group's fields just to show its heading.
+func (v View) Comparison(id string) core.Data {
+	g := v.Image.Groups[id]
+	if g == nil || g.BookID != v.BookID || g.Status == "held" || g.Status == "discarded" {
+		return nil
+	}
+	visible := 0
+	for _, op := range g.Ops {
+		if v.Visible(op) {
+			visible++
+		}
+	}
+	if visible == 0 {
+		return nil
+	}
+	out := header(g, visible == len(g.Ops))
+	out["via_ai"] = g.Via == core.MCP
+	return out
+}
+
+// A summary may describe any operation, including one not shown to this reader.
+func header(g *state.Group, allVisible bool) core.Data {
 	actor := core.Data{"member_id": g.MemberID, "via": string(g.Via), "ai_connection_id": nil, "client_name": nil}
 	var summary any
 	if g.Via == core.MCP {
 		actor["ai_connection_id"], actor["client_name"] = nullable(g.ConnectionID), nullable(g.ClientName)
-		if g.Summary != nil && count == len(src) {
+		if g.Summary != nil && allVisible {
 			summary = nullable(*g.Summary)
 		}
 	}
-	return core.Data{
-		"id": g.ID, "book_id": g.BookID, "created_at": g.CreatedAt.UTC(), "actor": actor,
-		"summary": summary, "status": v.StatusOf(g), "pre_snapshot_id": nullable(g.PreSnapshotID), "op_count": count, "ops": ops,
-	}
+	return core.Data{"id": g.ID, "created_at": g.CreatedAt.UTC(), "actor": actor, "summary": summary}
 }
 
 func nullable(s string) any {

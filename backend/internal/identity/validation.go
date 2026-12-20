@@ -12,7 +12,7 @@ func validCallback(query url.Values) bool {
 	if query.Has("code") {
 		return len(query) == 2 && len(query["code"]) == 1 && opaque(query.Get("code"), 4096)
 	}
-	if query.Get("error") != "access_denied" {
+	if !text(query.Get("error"), 128) {
 		return false
 	}
 	for name, values := range query {

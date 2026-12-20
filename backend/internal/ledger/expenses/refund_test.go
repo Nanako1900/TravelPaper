@@ -130,7 +130,7 @@ func TestRefundUsesAgreedRateForActualArrivalAndUndoRestoresPending(t *testing.T
 	id := idOf(created)
 	same(t, core.Object(created.Body)["effective"], amount(2000, "CNY"))
 	arrived := f.run(t, f.peer, patch(id, 1, core.Data{"tax_refund": received("refunded")}))
-	same(t, core.Object(arrived.Body)["effective"], nil)
+	same(t, core.Object(arrived.Body)["effective"], amount(2000, "CNY"))
 	f.Seed("rate", "", core.Data{"currency": "JPY", "rate": "0.05"})
 	same(t, f.get(t, f.Actor, id)["effective"], amount(-100, "CNY"))
 	undo := f.run(t, f.Actor, changes.Command{Name: "revertChangeSet", Target: arrived.GroupID})
@@ -141,6 +141,41 @@ func TestRefundUsesAgreedRateForActualArrivalAndUndoRestoresPending(t *testing.T
 	same(t, restored["version"], 3)
 	same(t, restored["tax_refund"], core.Object(created.Body)["tax_refund"])
 	same(t, restored["effective"], amount(2000, "CNY"))
+}
+
+func TestReceivedRefundCannotExceedMergedTaxIncludedAmount(t *testing.T) {
+	f := example()
+	tr := fields.Merge(refund(f.Actor.MemberID), received("refunded"))
+	tr["tax_included"] = yen(419)
+	// The purchase is larger than the taxable portion on this receipt.
+	f.reject(t, f.Actor, add(core.Data{"tax_refund": tr}), core.Invalid("tax_refund"))
+	tr["tax_included"] = yen(420)
+	id := idOf(f.run(t, f.Actor, add(core.Data{"tax_refund": tr})))
+	row := f.row(id)
+	for field, n := range map[string]int64{"refunded": 421, "tax_included": 419} {
+		change := core.Data{field: core.Data{"amount": n}}
+		cmd := patch(id, 1, core.Data{"tax_refund": change})
+		f.reject(t, f.ai(f.Actor), cmd, core.Invalid("tax_refund"))
+		merged := fields.Merge(core.Object(row.Data["tax_refund"]), change)
+		f.decide(t, f.Propose(row, "tax_refund", merged), false)
+	}
+	f.run(t, f.peer, patch(id, 1, core.Data{"tax_refund": core.Data{"refunded": yen(419), "tax_included": yen(419)}}))
+	same(t, core.Object(f.row(id).Data["tax_refund"])["refunded"], yen(419))
+}
+
+func TestOlderExcessRefundRemainsReadableAndCanBeCorrected(t *testing.T) {
+	f := example()
+	tr := fields.Merge(refund(f.Actor.MemberID), received("refunded"))
+	id := idOf(f.run(t, f.Actor, add(core.Data{"tax_refund": tr})))
+	core.Object(f.row(id).Data["tax_refund"])["refunded"] = yen(4621)
+	same(t, core.Object(f.get(t, f.peer, id)["tax_refund"])["refunded"], yen(4621))
+	f.reject(t, f.Actor, patch(id, 1, core.Data{"description": "雾川"}), core.Invalid("tax_refund"))
+	correction := f.run(t, f.Actor, patch(id, 1, core.Data{"tax_refund": core.Data{"refunded": yen(420)}}))
+	revert := f.run(t, f.Actor, changes.Command{Name: "revertChangeSet", Target: correction.GroupID})
+	same(t, core.Object(revert.Body)["results"], []core.Data{{
+		"op_id": f.Image.Groups[correction.GroupID].Ops[0].ID, "outcome": "skipped", "reason": "changed_since",
+	}})
+	same(t, core.Object(f.get(t, f.peer, id)["tax_refund"])["refunded"], yen(420))
 }
 
 func TestAmountBoundsAtWriteAndReadAfterRateChange(t *testing.T) {

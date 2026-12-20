@@ -18,12 +18,25 @@ type Scope struct {
 	History   bool
 	Snapshots bool
 	OpeningID string
-	Grant     *Grant
-	Now       time.Time
+	// Recovery permits a last-departure check before loading the book.
+	// The engine still verifies web identity, operation and expiry.
+	Recovery bool
+	// Withdrawal is set only for a standalone web cancellation. It never
+	// applies to reads, appended writes, or general change-set access.
+	Withdrawal *Withdrawal
+	Grant      *Grant
+	Now        time.Time
 	// Clock is sampled once after waiting for locks. Tests may instead
 	// supply a fixed Now to exercise a specific boundary.
 	Clock  func() time.Time
 	Replay *Fingerprint
+}
+
+// Withdrawal identifies either a specific payment version or its entire
+// original one-operation group. Both proofs are checked under the book lock.
+type Withdrawal struct {
+	TransferID, GroupID string
+	Version             int64
 }
 
 // Grant binds a writer to the connection resolved by the HTTP layer.
@@ -136,6 +149,14 @@ type Delta struct {
 	Memo                       *Memo
 }
 
+// ShareLink is the indexed candidate for anonymous admission, not an
+// authorization to return content. The reader rechecks it with the book.
+type ShareLink struct {
+	BookID string
+	Grant  core.Data
+	AsOf   time.Time
+}
+
 // Repository controls transaction lifetime. A nil delta means no writes,
 // even for a write transaction. Never pass a live image to client code.
 type Repository interface {
@@ -143,6 +164,6 @@ type Repository interface {
 	BookIDs(context.Context, string) ([]string, error)
 	Openings(context.Context, string) (map[string]string, error)
 	InviteBook(context.Context, string) (string, error)
-	ShareBook(context.Context, string) (string, error)
+	ShareBook(context.Context, string) (ShareLink, error)
 	Purge(context.Context, time.Time) (int64, error)
 }

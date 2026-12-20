@@ -334,3 +334,19 @@ func TestUploadRejectsInvalidEncodingsAndDecodedOverflow(t *testing.T) {
 		t.Fatal("decoded size limit not enforced", err)
 	}
 }
+
+func TestOwnPhotoRecordsTheUploaderNameBeforeSharingWithPeers(t *testing.T) {
+	f := newTrip()
+	args := fileInput()
+	args["target"] = target("day", first)
+	args["origin"] = "own"
+	photo := f.ok(t, "add_photo", args, 201)
+	want := core.Data{"origin": "own", "source_name": "阿树", "author": "阿树", "license": nil, "source_url": nil}
+	if !reflect.DeepEqual(core.Object(photo["photo"]), want) {
+		t.Fatalf("wrong credit: %v", photo["photo"])
+	}
+	read := body(f.call(t, f.peer, "get_attachment", core.Data{"attachment_id": photo["id"]}, 200))
+	if !reflect.DeepEqual(core.Object(read["photo"]), want) {
+		t.Fatalf("peer received different credit: %v", read["photo"])
+	}
+}

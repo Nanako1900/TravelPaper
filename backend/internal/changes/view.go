@@ -98,6 +98,12 @@ func (e *Engine) view(actor core.Actor, scope state.Scope, policy Policy, img *s
 	if policy.Join && access.Deleted {
 		return nil, &core.Error{Code: core.NotFound}
 	}
+	if scope.Recovery && book.By == book.Data.String("_recover_member_id") {
+		access.RecoveryMemberID = book.By
+	}
+	if scope.Withdrawal != nil {
+		access.WithdrawalMemberID = v.withdrawalMember(*scope.Withdrawal)
+	}
 	bound, err := core.Authorize(actor, access, v.List("member"))
 	if err != nil {
 		return nil, err
@@ -118,7 +124,7 @@ func (e *Engine) read(ctx context.Context, actor core.Actor, bookID string, hist
 	if err := checkRequest(actor, bookID); err != nil {
 		return err
 	}
-	scope := state.Scope{BookID: bookID, UserID: actor.UserID, Clock: e.timeNow, History: history}
+	scope := state.Scope{BookID: bookID, UserID: actor.UserID, Clock: e.timeNow, History: history, Recovery: deleted && actor.Via == core.Web}
 	err := e.db.Run(ctx, scope, func(img *state.Image) (*state.Delta, error) {
 		view, err := e.view(actor, scope, Policy{AllowDeleted: deleted}, img)
 		if err != nil {

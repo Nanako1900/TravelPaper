@@ -39,6 +39,7 @@ func TestSnapshotPrivateAIChangesNotVisibleToPeerOrRestorableByID(t *testing.T) 
 	own := snapshotReport(t, v.site, v.owner, v.book, from, to, true)
 	entry := snapshotEntry(t, rowsOf(t, own, "sections", 1)[0], "ledger")
 	wantFields(t, entry, object{"entity": "expense", "entity_id": private["id"], "kind": "add", "change_set_id": group, "balance_effects": []any{}})
+	wantFields(t, rowsOf(t, own, "change_sets", 1)[0], object{"id": group, "actor": entry["actor"], "summary": nil, "via_ai": true})
 	input := ledgerInput(t, object{"from": from, "entity": "expense", "entity_id": private["id"]})
 	for _, version := range []string{`"0"`, `"1"`} {
 		wantProblem(t, v.call(t, v.peer, "restoreDifference", v.book, input, 404, "If-Match", version), "not_found", nil)
@@ -73,6 +74,13 @@ func TestSnapshotMixedAIGroupProjectsOnlyPublicCountWithoutSummary(t *testing.T)
 	wantFields(t, obj(t, summary["by_category"]), object{"items": 1, "ledger": 0})
 	entry := snapshotEntry(t, rowsOf(t, report, "sections", 1)[0], "2026-12-01")
 	wantFields(t, entry, object{"entity": "item", "entity_id": added["id"], "change_set_id": group})
+	detail := v.call(t, v.peer, "getChangeSet", v.book+"/"+group, "", 200).body
+	wantFields(t, rowsOf(t, report, "change_sets", 1)[0], object{
+		"id": group, "actor": entry["actor"], "via_ai": true, "summary": nil, "created_at": detail["created_at"],
+	})
+	own := v.tool(t, "compare_versions", object{"book_id": v.book, "from": source}, "")
+	wantFields(t, rowsOf(t, own, "change_sets", 1)[0], object{"id": group, "summary": "星原"})
+	t.Log("mixed group summary visible to the owner only, hidden from the other member")
 	budget := obj(t, summary["budget"])
 	wantFields(t, budget, object{"after": budget["before"]})
 	restored := v.call(t, v.peer, "restoreDifference", v.book, snapshotGroupInput(group), 200)

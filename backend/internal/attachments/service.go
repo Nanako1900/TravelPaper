@@ -77,7 +77,7 @@ func (s *Service) Upload(ctx context.Context, req changes.Request, photo bool, r
 		return changes.Result{}, err
 	}
 	if photo {
-		if !validCredit(in.Photo) {
+		if !validCreditInput(in.Photo) {
 			return changes.Result{}, core.Invalid("photo")
 		}
 		if in.Target == nil {

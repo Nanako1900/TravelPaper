@@ -24,15 +24,22 @@ func (a API) attention(r *http.Request) (server.Result, error) {
 	if p.Actor.Via != core.Web {
 		return server.Result{}, &core.Error{Code: core.HumanOnly}
 	}
+	q := r.URL.Query()
+	filter := q.Get("book_id")
+	if q.Has("book_id") && (len(q["book_id"]) != 1 || !core.ValidID(filter)) {
+		return server.Result{}, core.Invalid("book_id")
+	}
 	var rows []core.Data
 	openings, err := a.Engine.Openings(r.Context(), p.Actor)
 	if err != nil {
 		return server.Result{}, err
 	}
 	for group, book := range openings {
-		rows = append(rows, alert(&changes.View{BookID: book}, "held_change_set", "change_set", group, nil, nil, nil))
+		if filter == "" || filter == book {
+			rows = append(rows, alert(&changes.View{BookID: book}, "held_change_set", "change_set", group, nil, nil, nil))
+		}
 	}
-	err = a.Engine.Books(r.Context(), p.Actor, true, func(v *changes.View) error {
+	collect := func(v *changes.View) error {
 		b := v.Book()
 		if b.DeletedAt != nil {
 			return nil
@@ -43,7 +50,15 @@ func (a API) attention(r *http.Request) (server.Result, error) {
 		}
 		rows = append(rows, alerts...)
 		return nil
-	})
+	}
+	switch {
+	case filter == "":
+		err = a.Engine.Books(r.Context(), p.Actor, true, collect)
+	case len(rows) == 0:
+		// An opening belongs to its proposer and has no book yet. For
+		// anything else, check membership before loading that book alone.
+		err = a.Engine.ReadHistory(r.Context(), p.Actor, filter, collect)
+	}
 	if err != nil {
 		return server.Result{}, err
 	}
@@ -89,8 +104,10 @@ func attentionFor(v *changes.View) ([]core.Data, error) {
 		rows = append(rows, alert(v, "restored", "change_set", restored, nil, nil, by))
 	}
 	rows = append(rows, ledgerAttention(v)...)
-	for _, file := range attachments.Inbox(v) {
-		rows = append(rows, alert(v, "inbox_pending", "attachment", file.String("id"), nil, nil, nil))
+	if inbox := attachments.Inbox(v); len(inbox) > 0 {
+		pending := alert(v, "inbox_pending", "attachment", inbox[0].String("id"), nil, nil, nil)
+		pending["count"] = len(inbox)
+		rows = append(rows, pending)
 	}
 	bookings := v.List("booking")
 	if len(bookings) == 0 {

@@ -56,8 +56,9 @@ type Connection struct {
 	UpdatedAt      time.Time  `json:"updated_at"`
 }
 
-// Store manages account and authorization state only. Unknown client and
-// connection IDs yield not_found. Invalid, expired or mismatched grants
+// Store manages account and authorization state only. RegisterClient returns
+// rate_limited when the unused registration pool is full. Unknown client
+// and connection IDs yield not_found. Invalid, expired or mismatched grants
 // and tokens yield unauthenticated. Exchange and Rotate return the exact
 // space-delimited grant scope, including offline_access when granted.
 type Store interface {

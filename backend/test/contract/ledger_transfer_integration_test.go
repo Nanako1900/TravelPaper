@@ -20,7 +20,23 @@ func wantSuggestion(t *testing.T, row object, from, to string, amount int) {
 	wantMoney(t, row, "amount", "CNY", amount)
 }
 
-func TestLedgerDepartureKeepsDebtWithoutGrantingPaymentRights(t *testing.T) {
+func wantTransferCanceled(t *testing.T, s *site, who browser, id, actor string, marked reply) {
+	t.Helper()
+	key := textField(t, marked.body, "id")
+	path := id + "/" + key
+	wantProblem(t, s.call(t, who, "cancelTransfer", path, "", 409, "If-Match", `"2"`), "version_conflict", object{"current": marked.body})
+	canceled := s.call(t, who, "cancelTransfer", path, "", 204, "If-Match", `"1"`)
+	if canceled.header.Get("X-Change-Set") == marked.header.Get("X-Change-Set") {
+		t.Fatal("cancellation reused the mark's change set")
+	}
+	group := itineraryChange(t, s, who, id, canceled)
+	wantFields(t, group, object{"status": "applied", "op_count": 1})
+	wantFields(t, obj(t, group["actor"]), object{"via": "web", "member_id": actor})
+	wantFields(t, rowsOf(t, group, "ops", 1)[0], object{"entity": "transfer", "entity_id": key, "action": "delete"})
+	wantProblem(t, s.call(t, who, "cancelTransfer", path, "", 404, "If-Match", `"1"`), "not_found", nil)
+}
+
+func TestLedgerDepartureKeepsDebtAndAllowsActivePeerToSettle(t *testing.T) {
 	s, a, id, me := newItinerary(t)
 	b, peer := itineraryPeer(t, s, a, id)
 	first := s.call(t, a, "createExpense", id, ledgerExpense, 201)
@@ -32,13 +48,22 @@ func TestLedgerDepartureKeepsDebtWithoutGrantingPaymentRights(t *testing.T) {
 	wantFields(t, body, object{"settled": false, "suggested_payer_member_id": nil})
 	suggestion := rowsOf(t, s.call(t, b, "getSettlement", id, "", 200).body, "transfers", 1)[0]
 	wantSuggestion(t, suggestion, peer, me, 100)
-	wantProblem(t, s.call(t, b, "markTransferSent", id, ledgerTransfer(peer, me, 100), 404), "not_found", nil)
-	wantProblem(t, s.call(t, b, "markTransferSent", id, ledgerTransfer(me, peer, 100), 404), "not_found", nil)
+	wantProblem(t, s.call(t, a, "markTransferSent", id, ledgerTransfer(me, peer, 100), 404), "not_found", nil)
 	wantProblem(t, s.call(t, a, "listBalances", id, "", 404), "not_found", nil)
 	path := id + "/" + textField(t, first.body, "id")
 	edit := s.call(t, b, "patchExpense", path, `{"description":"星原"}`, 200, "If-Match", `"1"`)
 	wantFields(t, edit.body, object{"split": first.body["split"], "payers": first.body["payers"]})
 	wantFields(t, s.call(t, b, "listBalances", id, "", 200).body, body)
+	paid := s.call(t, b, "markTransferSent", id, ledgerTransfer(peer, me, 100), 201)
+	wantFields(t, paid.body, object{"status": "confirmed", "version": 1, "from_member_id": peer, "to_member_id": me})
+	wantFields(t, s.call(t, b, "getSettlement", id, "", 200).body, object{"settled": true, "transfers": []any{paid.body}})
+	wantTransferCanceled(t, s, b, id, peer, paid)
+	wantFields(t, s.call(t, b, "listBalances", id, "", 200).body, body)
+	proxy := s.call(t, b, "markTransferSent", id, ledgerTransfer(me, peer, 100), 201)
+	wantFields(t, proxy.body, object{"status": "sent", "version": 1, "from_member_id": me, "to_member_id": peer, "updated_by_member_id": peer})
+	wantTransferCanceled(t, s, b, id, peer, proxy)
+	wantFields(t, rowsOf(t, s.call(t, b, "getSettlement", id, "", 200).body, "transfers", 1)[0], suggestion)
+	t.Log("departed account denied, active peer settled debt in one step and canceled it, then marked for departed payer and canceled the pending transfer")
 }
 
 func TestLedgerSentTransferReservesAmountUntilPayerCancels(t *testing.T) {
@@ -104,6 +129,7 @@ func TestLedgerOnlyReceiptSettlesAndNewSpendingReopens(t *testing.T) {
 	wantProblem(t, s.call(t, a, "cancelTransfer", path, "", 409, "If-Match", `"1"`), "version_conflict", object{"current": confirmed.body})
 	wantRule(t, s.call(t, b, "confirmTransfer", path, "", 422, "If-Match", `"2"`), "not_sent")
 	wantRule(t, s.call(t, a, "cancelTransfer", path, "", 422, "If-Match", `"2"`), "already_confirmed")
+	t.Log("two-step confirmation blocked cancellation with 422 already_confirmed")
 	undo := s.call(t, a, "revertChangeSet", id+"/"+confirmed.header.Get("X-Change-Set"), "", 200)
 	wantFields(t, undo.body, object{"change_set": nil})
 	wantFields(t, rowsOf(t, undo.body, "results", 1)[0], object{"outcome": "skipped", "reason": "changed_since"})
@@ -129,20 +155,27 @@ func TestLedgerUnclaimedPayerProxyAndUnclaimedRecipient(t *testing.T) {
 	immediate := s.call(t, a, "markTransferSent", id, ledgerTransfer(me, guest, 100), 201)
 	wantFields(t, immediate.body, object{"from_member_id": me, "to_member_id": guest, "status": "confirmed", "version": 1})
 	first := id + "/" + textField(t, immediate.body, "id")
-	wantRule(t, s.call(t, a, "cancelTransfer", first, "", 422, "If-Match", `"1"`), "already_confirmed")
+	wantProblem(t, s.call(t, b, "cancelTransfer", first, "", 403, "If-Match", `"1"`), "forbidden", nil)
 	wantAttention(t, s, a)
 	wantAttention(t, s, b)
+	wantTransferCanceled(t, s, a, id, me, immediate)
 	proxy := s.call(t, b, "markTransferSent", id, ledgerTransfer(guest, me, 100), 201)
 	wantFields(t, proxy.body, object{"from_member_id": guest, "to_member_id": me, "status": "sent", "version": 1, "updated_by_member_id": peer})
 	transfer := textField(t, proxy.body, "id")
 	path := id + "/" + transfer
 	wantAttention(t, s, a, transferAlert(id, transfer, peer))
 	wantAttention(t, s, b)
-	wantProblem(t, s.call(t, b, "cancelTransfer", path, "", 403, "If-Match", `"1"`), "forbidden", nil)
+	wantProblem(t, s.call(t, a, "cancelTransfer", path, "", 403, "If-Match", `"1"`), "forbidden", nil)
 	wantProblem(t, s.call(t, b, "confirmTransfer", path, "", 403, "If-Match", `"1"`), "forbidden", nil)
+	wantTransferCanceled(t, s, b, id, peer, proxy)
+	wantAttention(t, s, a)
+	next := s.call(t, b, "markTransferSent", id, ledgerTransfer(guest, me, 100), 201)
+	path = id + "/" + textField(t, next.body, "id")
 	received := s.call(t, a, "confirmTransfer", path, "", 200, "If-Match", `"1"`)
 	wantFields(t, received.body, object{"status": "confirmed", "version": 2, "updated_by_member_id": me})
+	wantRule(t, s.call(t, b, "cancelTransfer", path, "", 422, "If-Match", `"2"`), "already_confirmed")
 	wantAttention(t, s, a)
+	t.Log("proxy marker could cancel sent with 204, recipient was forbidden, two-step confirmation then blocked the marker's cancellation")
 	// Once the name is claimed, the same proxy request must be rejected.
 	c := s.login(t, "团团")
 	token := openInvite(t, s, a, id)

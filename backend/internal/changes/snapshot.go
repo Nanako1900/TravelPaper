@@ -151,15 +151,19 @@ func (ed *Editor) saveImage(id, kind string, name *string, records map[core.Key]
 	return s
 }
 
-// SaveSnapshot stores a manual version or a final copy of a visible source.
+// SaveSnapshot stores the current book once, either as a manual save or
+// directly as the new final. Copying a visible source always makes a final.
 // The operation represents the immutable marker, never the book contents.
-func (ed *Editor) SaveSnapshot(name, source string) (Snapshot, error) {
+func (ed *Editor) SaveSnapshot(name, source string, final bool) (Snapshot, error) {
 	records := ed.image.Records
 	kind := "manual"
-	if source != "" {
+	if final || source != "" {
 		if ed.Actor.Via != core.Web {
 			return Snapshot{}, &core.Error{Code: core.HumanOnly}
 		}
+		kind = "final"
+	}
+	if source != "" {
 		selected, err := ed.Snapshot(source)
 		if err != nil {
 			return Snapshot{}, err
@@ -172,7 +176,6 @@ func (ed *Editor) SaveSnapshot(name, source string) (Snapshot, error) {
 			name = *s.Name
 		}
 		records = s.Records
-		kind = "final"
 	}
 	if !fields.Text(name, 80) {
 		return Snapshot{}, core.Invalid("name")

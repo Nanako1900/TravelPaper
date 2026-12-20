@@ -7,7 +7,7 @@ import (
 	"github.com/Nanako1900/TravelPaper/backend/internal/fields"
 )
 
-func TestHeldMarksRequireCurrentClaimsAndActiveMembers(t *testing.T) {
+func TestHeldMarksRecheckPayerAndNeverApproveOneStepReceipts(t *testing.T) {
 	for _, role := range []string{"from_member_id", "to_member_id"} {
 		for _, change := range []string{"unchanged", "claimed", "removed", "left"} {
 			t.Run(role+"/"+change, func(t *testing.T) {
@@ -25,16 +25,22 @@ func TestHeldMarksRequireCurrentClaimsAndActiveMembers(t *testing.T) {
 				case "removed", "left":
 					member.Data["status"] = change
 				}
-				f.decide(t, id, change == "unchanged")
+				// Older proposals might include a one-step confirmation. Even
+				// approval in the browser must not commit it as an AI write.
+				f.decide(t, id, role == "from_member_id" && change != "claimed")
 			})
 		}
 	}
-	f := example()
-	d := f.mark().Input
-	d["status"] = "sent"
-	id := f.proposeCreate("transfer", d)
-	f.Image.Records[core.Key{Kind: "member", ID: f.peer.MemberID}].Data["_user_id"] = nil
-	f.decide(t, id, false)
+	for _, change := range []string{"unchanged", "unclaimed", "left", "removed"} {
+		f := example()
+		actor := f.ai(f.Actor)
+		actor.Connection.HoldChanges = true
+		held := f.write(t, actor, f.mark(), 202)
+		if change != "unchanged" {
+			f.depart(f.peer.MemberID, change)
+		}
+		f.decide(t, held.GroupID, change == "unchanged")
+	}
 }
 
 func TestHeldMarkCannotForgeReceiptOrUseObsoleteCurrency(t *testing.T) {

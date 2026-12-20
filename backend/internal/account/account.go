@@ -8,6 +8,8 @@ import "context"
 type Profile struct {
 	Provider, Subject, Name string
 	Picture                 *string
+	// Use a provider's fallback name only when creating a new account.
+	NameIsFallback bool
 }
 
 // Provider accepts a browser authorization code or a local development

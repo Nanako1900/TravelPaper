@@ -146,6 +146,23 @@ func TestB4SDKReceiptRespectsSettlementWhenOnlyExpenseLacksRate(t *testing.T) {
 	id := textField(t, uploaded.body, "id")
 	expense := v.tool(t, "add_expense", object{"book_id": v.book, "amount": object{"amount": 5000, "currency": "JPY"}}, "")
 	wantFields(t, expense, object{"effective": nil})
+	wantFields(t, v.call(t, v.owner, "listBalances", v.book, "", 200).body, object{"settled": false})
+	target := b4Target("expense", textField(t, expense, "id"))
+	filed := v.tool(t, "file_inbox_item", object{"book_id": v.book, "attachment_id": id, "version": 1, "target": target}, "")
+	wantFields(t, filed, object{"id": id, "version": 2, "role": "receipt", "target": target})
+	wantFields(t, v.call(t, v.peer, "getAttachment", v.book+"/"+id, "", 200).body, object{"id": id, "version": 2, "role": "receipt", "target": target})
+	t.Log("missing rate, effective=null, settled=false, receipt immediately visible to peer")
+	v.cleanLogs(t)
+}
+
+func TestB6SDKReceiptOnBalancedSharedExpenseIsHeldUntilConfirmation(t *testing.T) {
+	v := visit(t)
+	f := b4Receipt(t)
+	uploaded := f.send(t, v.site, v.owner, "uploadAttachment", v.book, 201)
+	id := textField(t, uploaded.body, "id")
+	expense := v.tool(t, "add_expense", object{"book_id": v.book, "amount": object{"amount": 5000, "currency": "CNY"},
+		"split": object{"mode": "subset", "parts": []object{{"member_id": v.member}}}}, "")
+	wantMoney(t, expense, "effective", "CNY", 5000)
 	wantFields(t, v.call(t, v.owner, "listBalances", v.book, "", 200).body, object{"settled": true})
 	target := b4Target("expense", textField(t, expense, "id"))
 	group := v.held(t, "file_inbox_item", object{"book_id": v.book, "attachment_id": id, "version": 1, "target": target})
@@ -158,7 +175,7 @@ func TestB4SDKReceiptRespectsSettlementWhenOnlyExpenseLacksRate(t *testing.T) {
 	confirmed := v.call(t, v.owner, "confirmChangeSet", v.book+"/"+group, "", 200)
 	wantFields(t, confirmed.body, object{"status": "applied", "op_count": 1})
 	wantFields(t, v.call(t, v.peer, "getAttachment", path, "", 200).body, object{"version": 2, "role": "receipt", "target": target})
-	t.Log("missing rate, effective=null, settled=true, filing held separately until confirmation")
+	t.Log("shared expense fully priced, zero balances, settled=true, filing held separately until confirmation")
 	v.cleanLogs(t)
 }
 
@@ -258,5 +275,21 @@ func TestB4SDKAllFileToolsHideUnselectedAndForeignBooks(t *testing.T) {
 		wantFields(t, v.call(t, owner, "getAttachment", book+"/"+textField(t, cover.body, "id"), "", 200).body, cover.body)
 		b4Inbox(t, v.site, owner, book, inbox.body)
 	}
+	v.cleanLogs(t)
+}
+
+func TestB6SDKOwnPhotoAllowsInlineBytesWithoutSourceURL(t *testing.T) {
+	v := visit(t)
+	p := b4Photo(t, "day", "2026-12-01")
+	p.photo = object{"origin": "own", "source_name": "雾川"}
+	args := b4SDKUpload(v.book, p)
+	saved := v.tool(t, "add_photo", args, "")
+	expected := object{"origin": "own", "source_name": "雾川", "author": "阿树", "source_url": nil, "license": nil}
+	wantFields(t, saved, object{"photo": expected, "role": "photo"})
+	id := textField(t, saved, "id")
+	v.readImages(t, id, object{"photo": expected}, 1)
+	wantFields(t, v.call(t, v.peer, "getAttachment", v.book+"/"+id, "", 200).body, object{"photo": expected})
+	delete(args, "data_base64")
+	v.tool(t, "add_photo", args, "invalid_request")
 	v.cleanLogs(t)
 }

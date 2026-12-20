@@ -40,7 +40,7 @@ func project(t *testing.T, f *testkit.Fixture, mode string, include core.Data) (
 	t.Helper()
 	var result core.Data
 	var files map[string]core.Record
-	err := f.Engine.ReadShared(t.Context(), "fixture", func(v *changes.View, _ core.Data) error {
+	err := f.Engine.ReadShared(t.Context(), "fixture", nil, func(v *changes.View, _ core.Data) error {
 		var err error
 		result, files, err = publicbook.Project(v, core.Data{"mode": mode, "include": include}, token)
 		return err
@@ -112,7 +112,7 @@ func TestRejectsOtherActorsBadTokensAndMissingFinal(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	err := f.Engine.ReadShared(t.Context(), "fixture", func(v *changes.View, _ core.Data) error {
+	err := f.Engine.ReadShared(t.Context(), "fixture", nil, func(v *changes.View, _ core.Data) error {
 		assertMissing(t, v, "final", token)
 		assertMissing(t, v, "future", token)
 		for _, bad := range []string{"", token[:42], token + "A", "/" + token[1:], token[:42] + "?"} {
@@ -150,7 +150,7 @@ func TestMalformedRequiredBookAndMemberFieldsFailClosed(t *testing.T) {
 				k = core.Key{Kind: "member", ID: f.Actor.MemberID}
 			}
 			revise(f, k, func(r *core.Record) { r.Data[tc.key] = tc.bad })
-			if err := f.Engine.ReadShared(t.Context(), "fixture", func(v *changes.View, _ core.Data) error {
+			if err := f.Engine.ReadShared(t.Context(), "fixture", nil, func(v *changes.View, _ core.Data) error {
 				assertMissing(t, v, "live", token)
 				return nil
 			}); err != nil {
@@ -165,7 +165,7 @@ func TestTooManyActiveMembersDoesNotPublishAnIncorrectHeadcount(t *testing.T) {
 	for i := range 12 {
 		f.Seed("member", "", core.Data{"name": "小禾", "status": "active", "order": i + 2, "color": i + 1})
 	}
-	if err := f.Engine.ReadShared(t.Context(), "fixture", func(v *changes.View, _ core.Data) error {
+	if err := f.Engine.ReadShared(t.Context(), "fixture", nil, func(v *changes.View, _ core.Data) error {
 		assertMissing(t, v, "live", token)
 		return nil
 	}); err != nil {
@@ -203,7 +203,7 @@ func TestFinalUsesOnlyAgreedContentAndFinalizationTime(t *testing.T) {
 			snap.Hidden = true
 		}
 	}
-	if err := f.Engine.ReadShared(t.Context(), "fixture", func(v *changes.View, _ core.Data) error {
+	if err := f.Engine.ReadShared(t.Context(), "fixture", nil, func(v *changes.View, _ core.Data) error {
 		assertMissing(t, v, "final", token)
 		return nil
 	}); err != nil {

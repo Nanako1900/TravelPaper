@@ -81,6 +81,7 @@ func TestNanakoKeepsOpaqueSubjectsAndNormalizesAbsentPictures(t *testing.T) {
 		{"numeric string", `{"sub":"00042","name":"小禾","picture":""}`, "00042", "小禾"},
 		{"legacy number", `{"sub":9007199254740993,"name":"团团"}`, "9007199254740993", "团团"},
 		{"opaque subject", `{"sub":"sample-sub","name":" 阿树 "}`, "sample-sub", " 阿树 "},
+		{"explicit fallback text", `{"sub":"sample-sub","name":"同行人"}`, "sample-sub", "同行人"},
 		{"maximum display", `{"sub":"42","name":"` + strings.Repeat("小禾", 60) + `"}`, "42", strings.Repeat("小禾", 60)},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -90,6 +91,42 @@ func TestNanakoKeepsOpaqueSubjectsAndNormalizesAbsentPictures(t *testing.T) {
 			want := account.Profile{Provider: "nanako", Subject: tc.sub, Name: tc.display}
 			if err != nil || l.store.profile != want {
 				t.Fatal("profile lost an opaque subject, modified the display name or retained an empty avatar")
+			}
+		})
+	}
+}
+
+func TestNanakoMissingNameUsesFixedLabelWithoutExposingSubject(t *testing.T) {
+	for _, value := range []string{"", `,"name":null`, `,"name":""`, `,"name":" 　"`} {
+		user := `{"sub":"sample-sub"` + value + `,"picture":"https://cdn.example.org/avatar"}`
+		l := newLogin(t, reply{200, goodToken}, reply{200, user})
+		q, browser := l.begin(t, "/")
+		path, cookie, err := l.flow.Callback(t.Context(), q, browser)
+		p := l.store.profile
+		if err != nil || path != "/" || cookie != "mock-local-cookie" || l.store.issues != 1 ||
+			!p.NameIsFallback || p.Name != "同行人" || p.Subject != "sample-sub" || p.Picture == nil || *p.Picture != "https://cdn.example.org/avatar" {
+			t.Error("expected a local session with a stable fallback label, separate subject and original picture")
+		}
+	}
+}
+
+func TestNanakoAcceptsOmittedScopeGrantedProfileAndBearerCase(t *testing.T) {
+	for name, token := range map[string]string{
+		"absent scope": strings.Replace(goodToken, `,"scope":"profile"`, "", 1),
+		"first scope":  strings.Replace(goodToken, "profile", "profile email", 1),
+		"last scope":   strings.Replace(goodToken, "profile", "email profile", 1),
+		"middle scope": strings.Replace(goodToken, "profile", "email profile phone", 1),
+		"case":         strings.Replace(goodToken, "Bearer", "bEaReR", 1),
+	} {
+		t.Run(name, func(t *testing.T) {
+			l := newLogin(t, reply{200, token}, reply{200, goodUser})
+			q, browser := l.begin(t, "/")
+			path, cookie, err := l.flow.Callback(t.Context(), q, browser)
+			if err != nil || path != "/" || cookie != "mock-local-cookie" || l.store.issues != 1 || l.store.profile.Name != "阿树" {
+				t.Fatal("valid token response did not complete login")
+			}
+			if calls := l.calls(); len(calls) != 2 || calls[1].auth != "Bearer mock-access=" {
+				t.Fatal("did not use the access token once as Bearer")
 			}
 		})
 	}
@@ -123,9 +160,15 @@ func TestRejectedTokenResponses(t *testing.T) {
 		"oversized access":   change("mock-access=", strings.Repeat("a", 4097)),
 		"wrong token type":   change("Bearer", "Basic"),
 		"missing type":       change("token_type", "type"),
-		"missing scope":      change("scope", "other"),
+		"null scope":         change(`"profile"`, "null"),
+		"wrong type scope":   change(`"profile"`, `["profile"]`),
+		"empty scope":        change("profile", ""),
+		"malformed type":     change(`"Bearer"`, `["Bearer"]`),
 		"insufficient scope": change("profile", "openid"),
-		"unexpected scope":   change("profile", "profile email"),
+		"substring scope":    change("profile", "extended_profile"),
+		"comma delimited":    change("profile", "profile,email"),
+		"tab delimited":      change("profile", `profile\temail`),
+		"case matters":       change("profile", "PROFILE"),
 		"error claim":        change("{", `{"error":"invalid_grant",`),
 		"duplicate access":   change("{", `{"access_token":"other",`),
 		"non-object JSON":    {200, "[" + goodToken + "]"},
@@ -157,8 +200,8 @@ func TestRejectedProfileResponses(t *testing.T) {
 		"fractional subject":     change(subject, "42.5"),
 		"negative subject":       change(subject, "-42"),
 		"boolean subject":        change(subject, "true"),
-		"missing name":           change("name", "display_name"),
-		"blank name":             change("阿树", "  "),
+		"wrong name type":        change(`"阿树"`, "true"),
+		"duplicate name":         change("{", `{"name":"",`),
 		"long name":              change("阿树", strings.Repeat("小禾", 60)+"团"),
 		"zero in name":           change("阿树", `阿\u0000树`),
 		"invalid UTF-8":          change("阿树", "\xff"),

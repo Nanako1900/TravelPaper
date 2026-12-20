@@ -2,8 +2,8 @@ package oauth
 
 import (
 	"crypto/hmac"
-	"maps"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"regexp"
 	"strings"
@@ -27,11 +27,15 @@ type authorization struct {
 	name, state string
 	proof       [32]byte
 	expires     time.Time
+	source      netip.Addr
 }
 
+// Login redirects and authenticated forms have separate capacities.
+// Only the login pool charges outstanding requests to their source.
 type requests struct {
-	mu      sync.Mutex
-	entries map[[32]byte]authorization
+	mu        sync.Mutex
+	entries   map[[32]byte]authorization
+	perSource int
 }
 
 func (p *requests) remember(a authorization, proof string, now time.Time) string {
@@ -40,8 +44,15 @@ func (p *requests) remember(a authorization, proof string, now time.Time) string
 	if p.entries == nil {
 		p.entries = make(map[[32]byte]authorization)
 	}
-	maps.DeleteFunc(p.entries, func(_ [32]byte, old authorization) bool { return !now.Before(old.expires) })
-	if len(p.entries) >= maxPending {
+	local := 0
+	for key, old := range p.entries {
+		if !now.Before(old.expires) {
+			delete(p.entries, key)
+		} else if old.source == a.source {
+			local++
+		}
+	}
+	if len(p.entries) >= maxPending || p.perSource > 0 && local >= p.perSource {
 		return ""
 	}
 	id := randomValue()
@@ -59,10 +70,26 @@ func (p *requests) consume(id, user, proof string, now time.Time) (authorization
 		return authorization{}, false
 	}
 	delete(p.entries, key)
+	// Moving networks does not invalidate a valid browser proof. Do not
+	// carry the login source into an authenticated consent form.
+	a.source = netip.Addr{}
 	return a, true
 }
 
+func (h *endpoints) allowAuthorization(w http.ResponseWriter, r *http.Request) (netip.Addr, bool) {
+	source := h.TrustedProxies.Source(r)
+	if !h.authorizations.Allow(source, time.Now()) {
+		retryLater(w, time.Second)
+		return source, false
+	}
+	return source, true
+}
+
 func (h *endpoints) authorize(w http.ResponseWriter, r *http.Request) {
+	source, allowed := h.allowAuthorization(w, r)
+	if !allowed {
+		return
+	}
 	q, ok := parameters(r.URL.RawQuery, "")
 	if !ok || len(r.Header.Values("Authorization")) != 0 {
 		problem(w, http.StatusBadRequest, invalidRequest)
@@ -79,6 +106,7 @@ func (h *endpoints) authorize(w http.ResponseWriter, r *http.Request) {
 	}
 	actor, csrf, err := h.Session(r)
 	if domain(err, core.Unauthenticated) && !q.Has("resume") {
+		a.source = source
 		h.login(w, r, a)
 		return
 	}
@@ -93,7 +121,7 @@ func (h *endpoints) authorize(w http.ResponseWriter, r *http.Request) {
 	a.grant.UserID = actor.UserID
 	id := h.pending.remember(a, csrf, time.Now())
 	if id == "" {
-		problem(w, http.StatusTooManyRequests, "temporarily_unavailable")
+		retryLater(w, requestLifetime)
 		return
 	}
 	view := page{RequestID: id, CSRF: csrf, Client: a.name, Books: books, Offline: a.grant.Scope == offlineScope}
@@ -174,9 +202,9 @@ func (h *endpoints) login(w http.ResponseWriter, r *http.Request, a authorizatio
 		return
 	}
 	proof := randomValue()
-	id := h.pending.remember(a, proof, time.Now())
+	id := h.logins.remember(a, proof, time.Now())
 	if id == "" {
-		problem(w, http.StatusTooManyRequests, "temporarily_unavailable")
+		retryLater(w, requestLifetime)
 		return
 	}
 	http.SetCookie(w, browserCookie(proof, int(requestLifetime/time.Second)))
@@ -197,7 +225,7 @@ func browserCookie(proof string, seconds int) *http.Cookie {
 func (h *endpoints) resume(w http.ResponseWriter, r *http.Request, q url.Values) (authorization, bool) {
 	cookies := r.CookiesNamed(resumeCookie)
 	if len(q) == 1 && len(cookies) == 1 {
-		a, ok := h.pending.consume(q.Get("resume"), "", cookies[0].Value, time.Now())
+		a, ok := h.logins.consume(q.Get("resume"), "", cookies[0].Value, time.Now())
 		if ok {
 			http.SetCookie(w, browserCookie("", -1))
 			return a, true

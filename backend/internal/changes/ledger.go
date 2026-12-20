@@ -1,9 +1,74 @@
 package changes
 
-import "github.com/Nanako1900/TravelPaper/backend/internal/core"
+import (
+	"github.com/Nanako1900/TravelPaper/backend/internal/changes/internal/state"
+	"github.com/Nanako1900/TravelPaper/backend/internal/core"
+)
 
 // Reverting distinguishes an inverse operation from approval of a proposal.
 func (v *View) Reverting() bool { return v.retracted != nil }
+
+// TransferMark returns whether the caller marked the transfer and whether
+// the mark itself confirmed receipt. The immutable first write survives
+// rename, reassignment of a member name, cancellation and undo. It is the
+// account that made the mark, not the latest editor, that owns it.
+// Callers must load history. No proof gives no extra permission.
+func (v *View) TransferMark(id string) (byCaller, oneStep bool) {
+	g, op := v.transferOrigin(id)
+	if g == nil {
+		return false, false
+	}
+	return g.UserID == v.Actor.UserID, op.After.Data.String("status") == "confirmed"
+}
+
+func (v *View) transferOrigin(id string) (*state.Group, *state.Operation) {
+	key := core.Key{Kind: "transfer", ID: id}
+	row, ok := v.image.Records[key]
+	if !ok || row.BookID != v.BookID || row.PrivateTo != "" {
+		return nil, nil
+	}
+	for _, group := range v.image.Groups {
+		if group.BookID != v.BookID || group.UserID == "" {
+			continue
+		}
+		for i := range group.Ops {
+			op := &group.Ops[i]
+			first := op.After
+			if first.Key == key && first.BookID == v.BookID && first.PrivateTo == "" && first.Version == 1 &&
+				op.Action == "create" && op.Before == nil && first.DeletedAt == nil {
+				return group, op
+			}
+		}
+	}
+	return nil, nil
+}
+
+// withdrawalMember grants no book access. It can bind a web cancellation
+// only to the departed payer who actually created the pending mark. In
+// particular, never replay an earlier response or invert a mixed group.
+func (v *View) withdrawalMember(w state.Withdrawal) string {
+	if v.image.Replay != nil {
+		return ""
+	}
+	if w.GroupID != "" {
+		g := v.image.Groups[w.GroupID]
+		if g == nil || g.Status != "applied" || len(g.Ops) != 1 || v.image.Reversed[g.Ops[0].ID] != "" {
+			return ""
+		}
+		w.TransferID, w.Version = g.Ops[0].After.ID, g.Ops[0].After.Version
+	}
+	g, op := v.transferOrigin(w.TransferID)
+	if g == nil || g.UserID != v.Actor.UserID || w.GroupID != "" && g.ID != w.GroupID ||
+		op.After.Data.String("status") != "sent" || op.After.Data.String("from_member_id") != g.MemberID {
+		return ""
+	}
+	r := v.image.Records[op.After.Key]
+	if r.DeletedAt != nil || r.Version != w.Version || r.Data.String("status") != "sent" ||
+		r.Data.String("from_member_id") != g.MemberID {
+		return ""
+	}
+	return g.MemberID
+}
 
 // RateID returns the permanent key for this book and currency. A rate may
 // be undone, but reusing version 1 would let an old If-Match edit a new rate.

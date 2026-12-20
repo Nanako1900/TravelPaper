@@ -134,3 +134,35 @@ func TestSnapshotFinalRequiresWebIncludingUndoAndRedo(t *testing.T) {
 	versions := rowsOf(t, v.call(t, v.peer, "listSnapshots", v.book, "", 200).body, "items", 3)
 	wantFields(t, versions[0], final.body)
 }
+
+func TestSnapshotWebCanSaveCurrentAsOneFinalAndUndoIt(t *testing.T) {
+	v := visit(t)
+	const input = `{"name":"星原","final":true}`
+	other := v.login(t, "团团")
+	wantProblem(t, v.call(t, other, "createSnapshot", v.book, input, 404), "not_found", nil)
+	wantProblem(t, v.call(t, v.owner, "createSnapshot", v.book, input, 403, v.bearer()...), "human_only", nil)
+	v.tool(t, "create_snapshot", object{"book_id": v.book, "name": "星原", "final": true}, "human_only")
+	for _, invalid := range []string{`{"name":"星原","final":null}`, `{"name":"星原","final":"true"}`} {
+		wantInvalid(t, v.call(t, v.owner, "createSnapshot", v.book, invalid, 400), "final")
+	}
+	manual := v.call(t, v.owner, "createSnapshot", v.book, `{"name":"雾川","final":false}`, 201)
+	wantFields(t, manual.body, object{"kind": "manual", "is_current_final": false})
+	rowsOf(t, v.call(t, v.owner, "listSnapshots", v.book, "", 200).body, "items", 2)
+	v.call(t, v.peer, "createItem", v.book, itineraryItem, 201)
+	final := v.call(t, v.owner, "createSnapshot", v.book, input, 201, "Idempotency-Key", "current-final")
+	wantReplay(t, final, v.call(t, v.owner, "createSnapshot", v.book, input, 201, "Idempotency-Key", "current-final"))
+	group := final.header.Get("X-Change-Set")
+	wantFields(t, final.body, object{"kind": "final", "name": "星原", "is_current_final": true, "created_by_member_id": v.member, "diff_to_now": 0, "change_set_id": nil})
+	activity := v.call(t, v.peer, "getChangeSet", v.book+"/"+group, "", 200).body
+	wantFields(t, activity, object{"id": group, "status": "applied", "op_count": 1})
+	wantFields(t, rowsOf(t, activity, "ops", 1)[0], object{"entity": "snapshot", "entity_id": final.body["id"], "action": "create"})
+	versions := rowsOf(t, v.call(t, v.peer, "listSnapshots", v.book, "", 200).body, "items", 3)
+	wantFields(t, versions[0], final.body)
+	wantFields(t, versions[1], object{"id": manual.body["id"], "kind": "manual", "diff_to_now": 1})
+	wantFields(t, snapshotBaseline(t, v.site, v.peer, v.book), object{"snapshot_id": final.body["id"], "set_by_member_id": v.member, "changes_since": 0})
+	snapshotUndo(t, v.site, v.owner, v.book, final, 1)
+	wantFields(t, obj(t, v.call(t, v.peer, "getBook", v.book, "", 200).body["book"]), object{"baseline": nil})
+	rowsOf(t, v.call(t, v.peer, "listSnapshots", v.book, "", 200).body, "items", 2)
+	t.Log("POST /snapshots final=true returned 201 and one operation, replay created no copy, peer saw baseline, undo cleared it")
+	v.cleanLogs(t)
+}

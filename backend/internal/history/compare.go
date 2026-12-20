@@ -34,7 +34,7 @@ func Compare(v *changes.View, from, to string, viaAIOnly bool) (core.Data, error
 	if err != nil {
 		return nil, err
 	}
-	end := v
+	end := changes.Snapshot{View: v}
 	if to == "" {
 		to = "now"
 	}
@@ -43,9 +43,9 @@ func Compare(v *changes.View, from, to string, viaAIOnly bool) (core.Data, error
 		if lookupErr != nil {
 			return nil, lookupErr
 		}
-		end = target.View
+		end = target
 	}
-	before, after := document(start.View), document(end)
+	before, after := document(start.View), document(end.View)
 	diff := differences(v, before, after)
 	ledger, err := compareLedger(before, after, v.Book().Data.String("settle_currency"))
 	if err != nil {
@@ -55,10 +55,34 @@ func Compare(v *changes.View, from, to string, viaAIOnly bool) (core.Data, error
 	if err != nil {
 		return nil, err
 	}
-	return core.Data{"from": from, "to": to, "summary": summary, "sections": sections}, nil
+	return core.Data{
+		"from": from, "to": to, "summary": summary, "sections": sections,
+		"change_sets": referencedGroups(v, sections),
+	}, nil
 }
 
-func group(v, end *changes.View, ledger accounts, diff []difference, aiOnly bool) (core.Data, []core.Data, error) {
+// Walk the final entries in display order so filtered or superseded edits
+// cannot contribute a group, even when the reader can see it in activity.
+func referencedGroups(v *changes.View, sections []core.Data) []core.Data {
+	out := []core.Data{}
+	seen := map[string]bool{}
+	for _, section := range sections {
+		entries, _ := section["entries"].([]core.Data)
+		for _, entry := range entries {
+			id := entry.String("change_set_id")
+			if id == "" || seen[id] {
+				continue
+			}
+			seen[id] = true
+			if row := v.ComparisonGroup(id); row != nil {
+				out = append(out, row)
+			}
+		}
+	}
+	return out
+}
+
+func group(v *changes.View, end changes.Snapshot, ledger accounts, diff []difference, aiOnly bool) (core.Data, []core.Data, error) {
 	totals := newSummary()
 	sections := []core.Data{}
 	var entries []core.Data

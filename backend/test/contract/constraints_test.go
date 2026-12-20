@@ -248,3 +248,27 @@ func TestSessionRetriesHaveNoChangeSetOrCredentialBody(t *testing.T) {
 		}
 	}
 }
+
+func TestBookMemberInputContractsApplyLimitsAfterTrimming(t *testing.T) {
+	d := load(t)
+	full := "\u3000" + strings.Repeat("小禾", 10) + "  "
+	for _, path := range []string{"DevLoginInput", "MemberPatch", "CreateMemberInput"} {
+		d.check(t, schemas+path, object{"name": full})
+		d.check(t, schemas+path, object{"name": "小\u0301禾"})
+		d.check(t, schemas+path, object{"name": "小\U000f0000禾"})
+		for _, name := range []string{"小禾❤️", "团团👩‍🚀", "小\u034f禾", "小\u2060禾", "\ufeff团团", "小\U000e0001禾", "\ufe0f", "团\u180b团", "小禾\U000e0100", "\u3164", "团\U000e0fff团"} {
+			d.check(t, schemas+path, object{"name": name})
+		}
+		d.reject(t, schemas+path, object{"name": full + "树"}, "/name", "pattern")
+		d.reject(t, schemas+path, object{"name": "　 "}, "/name", "pattern")
+		for _, control := range []string{"\t", "\n", "\u0085", "\u200b", "\u2028", "\u2029", "\u061c", "\u200e", "\u200f", "\u202a", "\u202b", "\u202c", "\u202d", "\u202e", "\u2066", "\u2067", "\u2068", "\u2069"} {
+			d.reject(t, schemas+path, object{"name": "小禾" + control}, "/name", "not")
+		}
+	}
+	book := object{"title": "示例之旅", "start_date": "2026-12-01", "end_date": "2026-12-05", "timezone": "Asia/Tokyo", "local_currency": "JPY", "settle_currency": "CNY", "member_names": []any{full}}
+	d.check(t, schemas+"CreateBookInput", book)
+	book["member_names"] = []any{"小禾❤️", "团团👩‍🚀"}
+	d.check(t, schemas+"CreateBookInput", book)
+	book["member_names"] = []any{"小\u202e禾"}
+	d.reject(t, schemas+"CreateBookInput", book, "/member_names/0", "not")
+}

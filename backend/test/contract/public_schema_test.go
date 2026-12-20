@@ -23,7 +23,7 @@ func TestPublicBookSchemaAllowlist(t *testing.T) {
 	for _, tc := range []struct{ model, nonNull, nullable string }{
 		{"PublicBook", "title start_date end_date timezone local_currency settle_currency mode members days pages", "final_set_at cover_photo spending tax_refunds"},
 		{"PublicMember", "id name color", ""},
-		{"PublicPhoto", "url source_name origin", "source_url"},
+		{"PublicPhoto", "url source_name origin author", "source_url license"},
 		{"PublicDay", "date stay_withheld items legs journals", "city title stay_title photo"},
 		{"PublicItem", "id time type links highlight withheld", "title note place transport stay photo"},
 		{"PublicLink", "label url", ""},
@@ -91,7 +91,7 @@ func TestPublicTimeVariants(t *testing.T) {
 func publicSchemaPhoto() object {
 	return object{
 		"url":         publicSchemaPhotos + strings.Repeat("A", 40) + "_-A/photos/" + publicSchemaPhotoID,
-		"source_name": "雾川", "source_url": "https://example.org/", "origin": "external",
+		"source_name": "雾川", "source_url": "https://example.org/", "origin": "external", "author": "阿树", "license": "CC0",
 	}
 }
 
@@ -143,7 +143,7 @@ func TestPublicBookRejectsPrivateAndMissingFieldsAtEveryLevel(t *testing.T) {
 	private := map[string]string{
 		"":                          "book_id version me baseline expenses balances transfers rates bookings attachments inbox changes token",
 		"/members/0":                "claimed avatar_url user_id _user_id status order",
-		"/cover_photo":              "id attachment_id urls filename uploaded_by_member_id author license _object _digest",
+		"/cover_photo":              "id attachment_id urls filename uploaded_by_member_id updated_by_member_id taken_at _object _digest",
 		"/days/0":                   "stay_item_id photo_id photo_ids drift",
 		"/days/0/items/0":           "participant_ids estimate needs_booking booking_id attachment_ids cover_photo_id",
 		"/days/0/items/0/transport": "seat_class pax fare booking_rule reservation_no seats pickup",
@@ -255,6 +255,8 @@ func TestPublicPhotoRequiresTokenScopedPath(t *testing.T) {
 	photo := publicSchemaPhoto()
 	d.check(t, path, photo)
 	photo["source_url"] = nil
+	d.reject(t, path, photo, "/source_url", "type")
+	photo["origin"] = "own"
 	d.check(t, path, photo)
 	photo["source_url"] = "http://example.org/"
 	d.reject(t, path, photo, "/source_url", "pattern")

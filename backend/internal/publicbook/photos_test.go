@@ -16,13 +16,54 @@ func addPhoto(f *testkit.Fixture, kind, id, origin string) core.Record {
 		"role": "photo", "visibility": "book", "mime": "image/jpeg", "size": 42, "filename": "private.jpg",
 		"target": core.Data{"type": kind, "id": id}, "uploaded_by_member_id": f.Actor.MemberID, "taken_at": nil,
 		"_object": core.NewID(), "_digest": fmt.Sprintf("%064x", len(f.Image.Records)),
-		"photo": core.Data{"origin": origin, "source_name": "雾川", "source_url": source, "author": "阿树", "license": "private"},
+		"photo": core.Data{"origin": origin, "source_name": "雾川", "source_url": source, "author": "阿树", "license": "CC0"},
 		"urls":  core.Data{"content": "/api/v1/books/private"},
 	})
 }
 
 func expectedPhoto(id, origin string) core.Data {
-	return core.Data{"url": "/api/v1/public/books/" + token + "/photos/" + id, "origin": origin, "source_name": "雾川", "source_url": source}
+	return core.Data{"url": "/api/v1/public/books/" + token + "/photos/" + id, "origin": origin, "source_name": "雾川", "source_url": source, "author": "阿树", "license": "CC0"}
+}
+
+func TestOwnPhotoPublishesNullableCreditAndOnlyPermittedFiles(t *testing.T) {
+	for _, fields := range [][]string{{"source_url"}, {"license"}, {"source_url", "license"}} {
+		t.Run(strings.Join(fields, "-"), func(t *testing.T) {
+			f := fixture()
+			cover := addPhoto(f, "book", f.BookID, "own")
+			stay := addPhoto(f, "item", hotel(f).ID, "own")
+			want := expectedPhoto(cover.ID, "own")
+			for _, k := range fields {
+				core.Object(cover.Data["photo"])[k] = nil
+				core.Object(stay.Data["photo"])[k] = nil
+				want[k] = nil
+			}
+			finalize(t, f)
+			revise(f, core.Key{Kind: "member", ID: f.Actor.MemberID}, func(r *core.Record) { r.Data["name"] = "团团" })
+			for _, mode := range []string{"live", "final"} {
+				body, files := project(t, f, mode, nil)
+				equalJSON(t, body["cover_photo"], want)
+				if len(files) != 1 || files[cover.ID].ID != cover.ID || list(t, list(t, body, "days")[0], "items")[0]["photo"] != nil {
+					t.Fatal("nullable own credit changed stay visibility")
+				}
+			}
+		})
+	}
+}
+
+func TestPublicPhotoRejectsNullExternalAndGeneratedCredits(t *testing.T) {
+	for _, origin := range []string{"external", "ai_generated"} {
+		for _, k := range []string{"source_name", "author", "source_url", "license"} {
+			t.Run(origin+"/"+k, func(t *testing.T) {
+				f := fixture()
+				cover := addPhoto(f, "book", f.BookID, origin)
+				core.Object(cover.Data["photo"])[k] = nil
+				body, files := project(t, f, "live", core.Data{"external_photos": true})
+				if len(files) != 0 || body["cover_photo"] != nil {
+					t.Fatal("incomplete attribution exposed a photo")
+				}
+			})
+		}
+	}
 }
 
 func TestOnlySelectedPhotosReturnTokenScopedURLsAndLiveFiles(t *testing.T) {
@@ -76,6 +117,12 @@ func TestRejectsInvalidOrMisboundPhotos(t *testing.T) {
 		{"pdf", func(r *core.Record) { r.Data["mime"] = "application/pdf" }},
 		{"invalid origin", func(r *core.Record) { core.Object(r.Data["photo"])["origin"] = "future" }},
 		{"unsafe url", func(r *core.Record) { core.Object(r.Data["photo"])["source_url"] = "http://example.org/" }},
+		{"malformed IPv6", func(r *core.Record) { core.Object(r.Data["photo"])["source_url"] = "https://[bad:bad]/" }},
+		{"object as URL", func(r *core.Record) { core.Object(r.Data["photo"])["source_url"] = core.Data{"private": true} }},
+		{"object as author", func(r *core.Record) { core.Object(r.Data["photo"])["author"] = core.Data{"private": true} }},
+		{"object as license", func(r *core.Record) { core.Object(r.Data["photo"])["license"] = core.Data{"private": true} }},
+		{"missing URL", func(r *core.Record) { delete(core.Object(r.Data["photo"]), "source_url") }},
+		{"missing license", func(r *core.Record) { delete(core.Object(r.Data["photo"]), "license") }},
 		{"embedded credentials", func(r *core.Record) { core.Object(r.Data["photo"])["source_url"] = "https://private@example.org/" }},
 		{"object as name", func(r *core.Record) { core.Object(r.Data["photo"])["source_name"] = core.Data{"private": true} }},
 		{"control", func(r *core.Record) { core.Object(r.Data["photo"])["source_name"] = "星原\n" }},
@@ -214,6 +261,8 @@ func TestFinalPhotoRequiresMatchingCurrentBindingAndFile(t *testing.T) {
 		{"target", func(r *core.Record) { r.Data["target"] = core.Data{"type": "book", "id": f.BookID} }},
 		{"origin", func(r *core.Record) { core.Object(r.Data["photo"])["origin"] = "external" }},
 		{"credit", func(r *core.Record) { core.Object(r.Data["photo"])["source_name"] = "星原" }},
+		{"author", func(r *core.Record) { core.Object(r.Data["photo"])["author"] = "小禾" }},
+		{"license", func(r *core.Record) { core.Object(r.Data["photo"])["license"] = nil }},
 		{"private", func(r *core.Record) { r.PrivateTo = f.Actor.UserID }},
 		{"deleted", func(r *core.Record) { r.DeletedAt = &f.Now }},
 	} {

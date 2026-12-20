@@ -3,6 +3,7 @@ package config
 import (
 	"crypto/rand"
 	"log/slog"
+	"net/http/httptest"
 	"net/url"
 	"strings"
 	"testing"
@@ -42,6 +43,7 @@ func TestInvalidSettingsRejectOneChange(t *testing.T) {
 		{"short secret", "SESSION_SECRET", strings.Repeat("x", 31), keyError},
 		{"blank secret", "SESSION_SECRET", strings.Repeat(" ", 32), keyError},
 		{"long secret", "SESSION_SECRET", strings.Repeat("x", 1025), keyError},
+		{"invalid proxy list", "TRUSTED_PROXIES", "192.0.2.1,invalid", "TRUSTED_PROXIES must list trusted IPs or network prefixes separated by commas"},
 		{"unknown log level", "LOG_LEVEL", "trace", "LOG_LEVEL must be debug, info, warn or error"},
 		{"all interfaces", "LISTEN_ADDR", ":8080", devError},
 		{"public IPv4", "LISTEN_ADDR", "0.0.0.0:8080", devError},
@@ -64,6 +66,44 @@ func TestInvalidSettingsRejectOneChange(t *testing.T) {
 				t.Errorf("got error %v, want %q and an empty config", err, tt.want)
 			}
 		})
+	}
+}
+
+func TestTrustForwardedSourcesOnlyFromConfiguredProxies(t *testing.T) {
+	req := httptest.NewRequestWithContext(t.Context(), "GET", "/", nil)
+	req.RemoteAddr = "192.0.2.4:9000"
+	req.Header.Set("X-Forwarded-For", "203.0.113.3")
+	for list, want := range map[string]string{"": "192.0.2.4", "192.0.2.5": "192.0.2.4", "192.0.2.2,192.0.2.4/31": "203.0.113.3"} {
+		env := validEnv()
+		env["TRUSTED_PROXIES"] = list
+		c, err := load(env)
+		if err != nil || c.TrustedProxies.Source(req).String() != want {
+			t.Errorf("unexpected source for proxy list %q", list)
+		}
+	}
+}
+
+func TestTunnelSourceNeedsBothTraefikAndCloudflared(t *testing.T) {
+	req := httptest.NewRequestWithContext(t.Context(), "GET", "/", nil)
+	req.RemoteAddr = "192.0.2.4:9000"
+	// The visitor supplied a forged leftmost entry. Cloudflare appended
+	// the visitor, then Traefik appended its direct peer (cloudflared).
+	req.Header.Set("X-Forwarded-For", "203.0.113.99, 203.0.113.3, 198.51.100.9")
+	for list, want := range map[string]string{
+		"":                             "192.0.2.4",
+		"198.51.100.8/29":              "192.0.2.4",
+		"192.0.2.0/29":                 "198.51.100.9",
+		"192.0.2.0/29,198.51.100.8/29": "203.0.113.3",
+	} {
+		env := validEnv()
+		env["TRUSTED_PROXIES"] = list
+		c, err := load(env)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := c.TrustedProxies.Source(req).String(); got != want {
+			t.Errorf("proxy list %q yielded %s, want %s", list, got, want)
+		}
 	}
 }
 

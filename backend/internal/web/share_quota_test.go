@@ -1,62 +1,75 @@
 package web
 
 import (
+	"errors"
 	"fmt"
+	"net/http/httptest"
+	"net/netip"
 	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/Nanako1900/TravelPaper/backend/internal/clientip"
+	"github.com/Nanako1900/TravelPaper/backend/internal/core"
 )
 
-func TestShareQuotaSeparatesPhotosAndPeersAndRefills(t *testing.T) {
-	var q shareQuota
+func TestShareQuotaSeparatesPhotosTokensAndPeersAndRefills(t *testing.T) {
 	now := time.Now()
-	for _, test := range []struct {
-		photo  bool
+	req := httptest.NewRequestWithContext(t.Context(), "GET", "/", nil)
+	source := func(remote string) netip.Addr {
+		req.RemoteAddr = remote
+		var p *clientip.Proxies
+		return p.Source(req)
+	}
+	for _, tc := range []struct {
+		q      shareQuota
 		burst  int
 		period time.Duration
-	}{{false, 60, time.Second}, {true, 180, time.Second/3 + time.Nanosecond}} {
-		for i := range test.burst {
-			if !q.allow(fmt.Sprintf("192.0.2.1:%d", i), test.photo, now) {
-				t.Fatalf("refused request %d of %d", i+1, test.burst)
+	}{{newShareQuota(1, 60), 60, time.Second}, {newShareQuota(3, 180), 180, time.Second/3 + time.Nanosecond}} {
+		for _, valid := range []bool{false, true} {
+			for i := range tc.burst {
+				if tc.q.charge(source(fmt.Sprintf("192.0.2.1:%d", i)), valid, now) != nil {
+					t.Fatalf("refused request %d of %d", i+1, tc.burst)
+				}
 			}
-		}
-		if q.allow("[::ffff:192.0.2.1]:20", test.photo, now) || q.allow("192.0.2.1:19", test.photo, now.Add(test.period-time.Millisecond)) {
-			t.Error("peer escaped quota before refill")
-		}
-		if !q.allow("192.0.2.1:32", test.photo, now.Add(test.period)) || !q.allow("192.0.2.2:21", test.photo, now) {
-			t.Error("missing per-address refill")
+			for _, err := range []error{
+				tc.q.charge(source("[::ffff:192.0.2.1]:20"), valid, now),
+				tc.q.charge(source("192.0.2.1:19"), valid, now.Add(tc.period-time.Millisecond)),
+			} {
+				if problem, ok := errors.AsType[*core.Error](err); !ok || problem.Code != core.RateLimited {
+					t.Error("peer escaped quota before refill")
+				}
+			}
+			if tc.q.charge(source("192.0.2.1:32"), valid, now.Add(tc.period)) != nil || tc.q.charge(source("192.0.2.2:21"), valid, now) != nil {
+				t.Error("missing per-address refill")
+			}
 		}
 	}
 }
 
-func TestShareQuotaBoundsPeerStateAndReclaimsIdleEntries(t *testing.T) {
-	var q shareQuota
+func TestShareQuotaFullInvalidPeerMapDoesNotBlockValidReaders(t *testing.T) {
+	q := newShareQuota(1, 60)
 	now := time.Now()
-	for i := range maxSharePeers {
-		if !q.allow(fmt.Sprintf("[2001:db8:%x::1]:80", i), false, now) {
+	for i := range 4096 {
+		if q.charge(netip.MustParseAddr(fmt.Sprintf("2001:db8:%x::", i)), false, now) != nil {
 			t.Fatal("unexpected early eviction")
 		}
 	}
-	if q.allow("192.0.2.1:123", false, now) || len(q.peers) != maxSharePeers {
-		t.Fatal("peer cap not enforced")
-	}
-	if !q.allow("[2001:db8:1::2]:80", false, now.Add(time.Minute)) {
-		t.Fatal("IPv6 prefix did not share a quota")
-	}
-	if !q.allow("192.0.2.1:123", false, now.Add(2*time.Minute)) || len(q.peers) != 2 {
-		t.Fatal("expected only the recently active and new peers")
+	a := netip.MustParseAddr("192.0.2.1")
+	if q.charge(a, false, now) == nil || q.charge(a, true, now) != nil {
+		t.Fatal("invalid traffic consumed the valid peer map")
 	}
 }
 
 func TestConcurrentAnonymousRequestsShareOneQuota(t *testing.T) {
-	var q shareQuota
+	q := newShareQuota(1, 60)
 	now := time.Now()
 	var allowed atomic.Int32
 	var wg sync.WaitGroup
-	for i := range 200 {
+	for range 200 {
 		wg.Go(func() {
-			if q.allow(fmt.Sprintf("192.0.2.2:%d", i), false, now) {
+			if q.charge(netip.MustParseAddr("192.0.2.2"), true, now) == nil {
 				allowed.Add(1)
 			}
 		})

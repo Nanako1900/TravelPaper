@@ -20,14 +20,14 @@ func TestDevelopmentLogin(t *testing.T) {
 	var dev account.Provider = identity.Dev{}
 	ctx := t.Context()
 	limit := strings.Repeat("小禾", 10)
-	for _, name := range []string{" 阿树 ", limit} {
+	for _, name := range []string{" 阿树 ", limit, limit + " ", "　" + limit + " "} {
 		got, err := dev.Identify(ctx, name, "")
 		want := strings.TrimSpace(name)
 		if err != nil || got != (account.Profile{Provider: "dev", Subject: want, Name: want}) {
 			t.Fatal("development login did not use the validated name")
 		}
 	}
-	for _, name := range []string{"", "  ", limit + "禾", limit + " ", "阿\x00树", "\xff"} {
+	for _, name := range []string{"", "  ", limit + "禾", " " + limit + "禾 ", "阿\x00树", "阿树\t", "\n小禾", "团\u200b团", "\xff"} {
 		got, err := dev.Identify(ctx, name, "")
 		wantError(t, err, core.Error{Code: core.InvalidRequest, Fields: []string{"name"}})
 		if got != (account.Profile{}) {
@@ -153,6 +153,29 @@ func TestDenialConsumesStateWithoutExchangeOrSession(t *testing.T) {
 	}
 }
 
+func TestCallbackProviderErrorConsumesStateAndOnlyReturnsSafeLoginCode(t *testing.T) {
+	for provider, target := range map[string]string{
+		"server_error":            "/?login_error=server_error",
+		"temporarily_unavailable": "/?login_error=temporarily_unavailable",
+		"login_required":          "/?login_error=authorization_failed",
+		"private_detail&return_to=https://example.org": "/?login_error=authorization_failed",
+	} {
+		l := standard(t)
+		q, browser := l.begin(t, "/join/sample-invite-token")
+		failure := url.Values{"state": q["state"], "error": {provider}, "error_description": {"private detail"}}
+		l.reject(t, failure, q.Get("state"))
+		path, cookie, err := l.flow.Callback(t.Context(), failure, browser)
+		if err != nil || path != target || cookie != "" || l.store.pending {
+			t.Error("expected only a safe, static redirect to the sign-in page")
+		}
+		l.reject(t, q, browser)
+		l.reject(t, failure, browser)
+		if l.store.issues != 0 || len(l.calls()) != 0 {
+			t.Error("provider error reached the exchange or created a session")
+		}
+	}
+}
+
 func TestMalformedBindingNeverReachesStore(t *testing.T) {
 	l := standard(t)
 	q, browser := l.begin(t, "/")
@@ -195,7 +218,9 @@ func TestCallbackRejectsAmbiguousOrMalformedParameters(t *testing.T) {
 		"both code and denial":  func(q url.Values) { q.Set("error", "access_denied") },
 		"denial text with code": func(q url.Values) { q.Set("error_description", "authorization denied") },
 		"unknown field":         func(q url.Values) { q.Set("return_to", "/") },
-		"unknown error":         func(q url.Values) { q.Del("code"); q.Set("error", "login_required") },
+		"empty error":           func(q url.Values) { deny(q); q.Set("error", "") },
+		"oversized error":       func(q url.Values) { deny(q); q.Set("error", strings.Repeat("x", 129)) },
+		"control error":         func(q url.Values) { deny(q); q.Set("error", "server_error\n") },
 		"duplicate error":       func(q url.Values) { q.Del("code"); q["error"] = []string{"access_denied", "access_denied"} },
 		"long description":      func(q url.Values) { deny(q); q.Set("error_description", strings.Repeat("a", 2049)) },
 		"empty description":     func(q url.Values) { deny(q); q.Set("error_description", "") },
