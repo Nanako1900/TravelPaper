@@ -167,6 +167,24 @@ func documentedOperations(t *testing.T) map[string]map[string]string {
 	} else if want[check]["get"] != "7" {
 		t.Error("B7 completeness method differs in api.md")
 	}
+	// The candidate list uses the parent version for all six mutations.
+	const item = "/api/v1/books/{book_id}/items/{item_id}"
+	for suffix, methods := range map[string]string{
+		"/candidates": "post", "/candidates/{candidate_id}": "patch delete",
+		"/candidates/order": "put", "/choice": "put delete",
+	} {
+		route := item + suffix
+		declared := want[route] != nil
+		if !declared {
+			want[route] = make(map[string]string)
+		}
+		for method := range strings.FieldsSeq(methods) {
+			if declared && want[route][method] != "7" {
+				t.Errorf("B7 method differs in api.md for %s %s", method, route)
+			}
+			want[route][method] = "7"
+		}
+	}
 	return want
 }
 

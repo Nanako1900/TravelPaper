@@ -215,7 +215,9 @@ func TestB4AttachmentPhotoPartSchemas(t *testing.T) {
 	d.reject(t, path, input, "/target/type", "enum")
 	input["target"] = object{"type": "day", "id": "2026-12-30"}
 	d.check(t, path, input)
-	delete(photo, "license")
+	input["target"] = object{"type": "candidate", "id": b4ID}
+	d.check(t, path, input)
+	delete(photo, "source_name")
 	d.reject(t, path, input, "/photo", "required")
 	input["photo"] = nil
 	d.reject(t, path, input, "/photo", "type")
@@ -226,14 +228,15 @@ func TestB4AttachmentSourceRequirements(t *testing.T) {
 	const path = schemas + "PhotoSource"
 	photo := maps.Clone(obj(t, b4Example(t, d, "/photos", "post", "201", "default")["photo"]))
 	d.check(t, path, photo)
-	for _, key := range []string{"source_name", "source_url", "author", "license", "origin"} {
+	for _, key := range []string{"source_name", "source_url", "origin"} {
 		missing := maps.Clone(photo)
 		delete(missing, key)
 		d.reject(t, path, missing, "", "required")
 		missing[key] = nil
 		d.reject(t, path, missing, "/"+key, "type")
 	}
-	for _, key := range []string{"source_name", "author", "license"} {
+	{
+		const key = "source_name"
 		test := maps.Clone(photo)
 		test[key] = strings.Repeat("雾", 200)
 		d.check(t, path, test)
@@ -727,50 +730,52 @@ func TestB4AttachmentListsCannotBePatched(t *testing.T) {
 	}
 }
 
-func TestB6OwnPhotoOmitsCreditsOnInputAndRetainsAttributionOnOutput(t *testing.T) {
+func TestPhotoSourceContractDefaultsOnlyOwnAndPublishesOnlyOwn(t *testing.T) {
 	d := load(t)
 	own := object{"origin": "own"}
 	input := object{"file": "x", "target": object{"type": "book", "id": b4ID}, "photo": own}
 	d.check(t, schemas+"AddPhotoInput", input)
-	for _, kind := range []string{"ai_generated", "external"} {
-		own["origin"] = kind
-		d.reject(t, schemas+"AddPhotoInput", input, "/photo", "required")
-	}
-	own["origin"] = "own"
-	own["license"], own["source_url"] = nil, nil
+	own["source_name"], own["source_url"] = nil, nil
 	d.check(t, schemas+"AddPhotoInput", input)
-	for _, k := range []string{"source_name", "author"} {
-		own[k] = " "
-		d.reject(t, schemas+"AddPhotoInput", input, "/photo/"+k, "pattern")
-		own[k] = "阿树"
-	}
+	own["source_name"] = " "
+	d.reject(t, schemas+"AddPhotoInput", input, "/photo/source_name", "pattern")
+	own["source_name"] = "阿树"
 	d.check(t, schemas+"PhotoSource", own)
 	public := maps.Clone(own)
 	public["url"] = "/api/v1/public/books/" + strings.Repeat("A", 43) + "/photos/" + b4ID
 	d.check(t, schemas+"PublicPhoto", public)
-	for _, key := range []string{"source_name", "author", "source_url", "license"} {
-		incomplete := maps.Clone(own)
-		delete(incomplete, key)
-		d.reject(t, schemas+"PhotoSource", incomplete, "", "required")
-		publicMissing := maps.Clone(public)
-		delete(publicMissing, key)
-		d.reject(t, schemas+"PublicPhoto", publicMissing, "", "required")
+	for _, row := range []struct {
+		schema string
+		value  object
+	}{{"PhotoSourceInput", own}, {"PhotoSource", own}, {"PublicPhoto", public}} {
+		for _, key := range []string{"author", "license"} {
+			old := maps.Clone(row.value)
+			old[key] = "团团"
+			d.reject(t, schemas+row.schema, old, "", "additionalProperties")
+		}
+		if row.schema == "PhotoSourceInput" {
+			continue
+		}
+		for _, key := range []string{"source_name", "source_url", "origin"} {
+			incomplete := maps.Clone(row.value)
+			delete(incomplete, key)
+			d.reject(t, schemas+row.schema, incomplete, "", "required")
+		}
 	}
-	for _, origin := range []string{"external", "ai_generated"} {
-		own["origin"], public["origin"] = origin, origin
-		for _, row := range []object{own, public} {
-			row["source_url"], row["license"] = "https://example.org/photo.png", "CC0"
+	for _, kind := range []string{"ai_generated", "external"} {
+		external := object{"origin": kind, "source_name": "星原", "source_url": "https://example.org/photo.png"}
+		d.check(t, schemas+"PhotoSourceInput", external)
+		d.check(t, schemas+"PhotoSource", external)
+		for _, key := range []string{"source_name", "source_url"} {
+			incomplete := maps.Clone(external)
+			delete(incomplete, key)
+			d.reject(t, schemas+"PhotoSourceInput", incomplete, "", "required")
+			incomplete[key] = nil
+			d.reject(t, schemas+"PhotoSourceInput", incomplete, "/"+key, "type")
+			d.reject(t, schemas+"PhotoSource", incomplete, "/"+key, "type")
 		}
-		d.check(t, schemas+"PhotoSourceInput", own)
-		d.check(t, schemas+"PhotoSource", own)
-		d.check(t, schemas+"PublicPhoto", public)
-		for _, k := range []string{"source_url", "license"} {
-			invalid, visible := maps.Clone(own), maps.Clone(public)
-			invalid[k], visible[k] = nil, nil
-			d.reject(t, schemas+"PhotoSourceInput", invalid, "/"+k, "type")
-			d.reject(t, schemas+"PhotoSource", invalid, "/"+k, "type")
-			d.reject(t, schemas+"PublicPhoto", visible, "/"+k, "type")
-		}
+		external["url"] = public["url"]
+		d.reject(t, schemas+"PublicPhoto", external, "/origin", "const")
 	}
 }
 
