@@ -44,6 +44,12 @@ export function PublicBookPage() {
         <HeadTags title={copy.common.appName} />
         {errorCode(q.error) === 'not_found' ? (
           <LinkGone />
+        ) : errorCode(q.error) === 'rate_limited' ? (
+          <div className="flex flex-col gap-3 px-page pt-10">
+            <p role="alert" className="m-0 text-ink-2">
+              {p.rateLimited}
+            </p>
+          </div>
         ) : (
           <div className="px-page pt-10">
             <ErrorState error={q.error} onRetry={() => void q.refetch()} />

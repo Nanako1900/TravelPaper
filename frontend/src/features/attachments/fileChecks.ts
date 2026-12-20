@@ -1,16 +1,12 @@
 import { copy } from '@/copy'
 
-/** Image and PDF only, 20 MB each (product design §8.5, §14). SVG is not accepted: it can carry script. */
+/**
+ * What the server takes (openapi uploadAttachment): JPEG, PNG, static GIF,
+ * WebP or PDF, 20 MiB each. SVG can carry script; HEIC is not listed, so the
+ * picker leaves it out and phones hand over a JPEG instead.
+ */
 export const MAX_FILE_BYTES = 20 * 1024 * 1024
-export const ALLOWED_TYPES = [
-  'image/jpeg',
-  'image/png',
-  'image/webp',
-  'image/gif',
-  'image/heic',
-  'image/heif',
-  'application/pdf',
-] as const
+export const ALLOWED_TYPES = ['image/jpeg', 'image/png', 'image/webp', 'image/gif', 'application/pdf'] as const
 
 /** `accept` for the file pickers. The check below still runs: a picker's filter is only a hint. */
 export const ACCEPT_FILES = ALLOWED_TYPES.join(',')

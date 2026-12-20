@@ -25,7 +25,10 @@ const fetchTransport: UploadTransport = async (req, headers) => {
   const NodeBlob = (await new Response('').blob()).constructor as typeof Blob
   const bytes = await readBytes(req.file)
   const form = new NodeFormData()
-  for (const [k, v] of Object.entries(req.fields)) if (v !== undefined) form.append(k, v)
+  for (const p of req.parts) {
+    if ('json' in p) form.append(p.name, new NodeBlob([JSON.stringify(p.json)], { type: 'application/json' }))
+    else form.append(p.name, p.text)
+  }
   form.append('file', new NodeBlob([bytes], { type: req.file.type }), req.file.name)
   req.onProgress?.(bytes.byteLength / 2, bytes.byteLength)
   const res = await fetch(req.url, { method: 'POST', headers, body: form })

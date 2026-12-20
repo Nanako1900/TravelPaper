@@ -318,7 +318,13 @@ function baselineOf(book: Book): Book['baseline'] {
 
 export function viewBook(book: Book): Book {
   const me = db.members.find((m) => m.book_id === book.id && m.claimed && m.id === book.me)
-  return { ...book, phase: phaseOf(book), baseline: baselineOf(book), me: me?.id ?? book.me }
+  return {
+    ...book,
+    ...photoFields(photoIdsOn(db, book.id, 'book', book.id), book.cover_photo_id, 'cover_photo_id'),
+    phase: phaseOf(book),
+    baseline: baselineOf(book),
+    me: me?.id ?? book.me,
+  }
 }
 
 export function findBook(bookId: string): Book | undefined {
@@ -359,7 +365,7 @@ export function daySummary(bookId: string, date: string): DaySummary {
     stay_title: stay?.place?.name ?? stay?.title ?? null,
     item_count: db.items.filter((i) => i.book_id === bookId && i.date === date).length,
     drift: dayDrift(bookId, date),
-    photo_id: meta?.photo_id ?? dayPhotoId(bookId, date),
+    ...photoFields(photoIdsOn(db, bookId, 'day', date), meta?.photo_id ?? null, 'photo_id'),
   }
 }
 
@@ -489,12 +495,23 @@ export function takeFromTrash(name: Collection, id: string): void {
 
 // --- milestone 4: attachments on other entities ----------------------------------
 
-/** A day's 配图 is the newest photo filed on that date (Day.photo_id). */
-function dayPhotoId(bookId: string, date: string): string | null {
-  const photos = db.attachments.filter(
-    (a) => a.book_id === bookId && a.role === 'photo' && a.target?.type === 'day' && a.target.id === date,
-  )
-  return photos.sort((a, b) => b.created_at.localeCompare(a.created_at))[0]?.id ?? null
+/** The 配图 on a book cover, a day or an item, oldest first (openapi PhotoIDs). */
+function photoIdsOn(state: MockDb, bookId: string, type: 'book' | 'day' | 'item', id: string): string[] {
+  return state.attachments
+    .filter((a) => a.book_id === bookId && a.role === 'photo' && a.target?.type === type && a.target.id === id)
+    .sort((a, b) => a.created_at.localeCompare(b.created_at) || a.id.localeCompare(b.id))
+    .map((a) => a.id)
+}
+
+/**
+ * openapi PhotoIDs: `photo_ids` only when there are pictures; the main one is
+ * the chosen one while it is still there, else the earliest.
+ */
+function photoFields<K extends 'photo_id' | 'cover_photo_id'>(ids: string[], chosen: string | null, key: K) {
+  const main = chosen && ids.includes(chosen) ? chosen : (ids[0] ?? null)
+  return { [key]: main, ...(ids.length ? { photo_ids: ids } : {}) } as Record<K, string | null> & {
+    photo_ids?: string[]
+  }
 }
 
 /**
@@ -503,14 +520,33 @@ function dayPhotoId(bookId: string, date: string): string | null {
  * so change-set records keep their own copies.
  */
 function syncAttachmentIds(state: MockDb): void {
-  const on = (type: 'item' | 'expense', id: string) =>
+  const on = (type: 'item' | 'expense' | 'booking', id: string) =>
     state.attachments
       .filter((a) => a.target?.type === type && a.target.id === id && a.role !== 'photo')
+      .sort((a, b) => a.created_at.localeCompare(b.created_at) || a.id.localeCompare(b.id))
       .map((a) => a.id)
-  const same = (a: string[], b: string[]) => a.length === b.length && a.every((x, i) => x === b[i])
+  const same = (a: string[] | undefined, b: string[] | undefined) =>
+    (a ?? []).length === (b ?? []).length && (a ?? []).every((x, i) => x === b?.[i])
   state.items.forEach((it, i) => {
     const ids = on('item', it.id)
-    if (!same(ids, it.attachment_ids)) state.items[i] = { ...it, attachment_ids: ids }
+    const photos = photoFields(photoIdsOn(state, it.book_id, 'item', it.id), it.cover_photo_id, 'cover_photo_id')
+    if (
+      same(ids, it.attachment_ids) &&
+      same(photos.photo_ids, it.photo_ids) &&
+      photos.cover_photo_id === it.cover_photo_id
+    )
+      return
+    const { photo_ids: _old, ...rest } = it
+    void _old
+    state.items[i] = { ...rest, attachment_ids: ids, ...photos }
+  })
+  // openapi Booking: attachment_ids is left out when there is none.
+  state.bookings.forEach((b, i) => {
+    const ids = on('booking', b.id)
+    if (same(ids, b.attachment_ids) && ids.length > 0 === 'attachment_ids' in b) return
+    const { attachment_ids: _old, ...rest } = b
+    void _old
+    state.bookings[i] = ids.length ? { ...rest, attachment_ids: ids } : rest
   })
   state.expenses.forEach((e, i) => {
     const ids = on('expense', e.id)

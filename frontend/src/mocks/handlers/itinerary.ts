@@ -122,9 +122,15 @@ export const itineraryHandlers = [
     const city = optionalText(body.city, 40)
     const title = optionalText(body.title, 80)
     if (city === false || title === false) return apiError('invalid_request', { fields: ['city', 'title'] })
-    const patch: Partial<Pick<DayRecord, 'city' | 'title'>> = {}
+    const patch: Partial<Pick<DayRecord, 'city' | 'title' | 'photo_id'>> = {}
     if (city !== undefined) patch.city = city
     if (title !== undefined) patch.title = title
+    // The day's main 配图: one of its own pictures, or null for the earliest (openapi Day.photo_id).
+    if ('photo_id' in body) {
+      const ok = body.photo_id === null || (daySummary(r.book.id, date).photo_ids ?? []).includes(String(body.photo_id))
+      if (!ok) return apiError('invalid_request', { fields: ['photo_id'] })
+      patch.photo_id = body.photo_id as string | null
+    }
     // A day edit is an operation like any other (entity `day`, no id, its date),
     // so 动态 can word it and every undo goes through the same revert.
     const before = dayRecord(r.book.id, date)

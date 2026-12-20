@@ -35,8 +35,9 @@ export const attachments = {
     retry: '重试',
     dismiss: '不传了',
     dismissNamed: (name: string) => `不传 ${name} 了`,
+    invalidFile: '这个文件传不了：只能是图片或没加密的 PDF。',
     rule: {
-      unsupported_file_type: '只能传图片或 PDF。',
+      attachment_limit: '这里已经放满 100 份附件了。',
     } as Record<string, string>,
   },
   viewer: {

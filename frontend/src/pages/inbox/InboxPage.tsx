@@ -4,7 +4,7 @@ import { useInbox } from '@/api/attachments'
 import { useBook } from '@/api/books'
 import type { Attachment, BookOverview } from '@/api/types'
 import { routes } from '@/app/paths'
-import { EmptyState, ErrorState, PageHeader } from '@/components/ui'
+import { Button, EmptyState, ErrorState, PageHeader } from '@/components/ui'
 import { copy } from '@/copy'
 import { FilePickers, UploadList, useOpenAttachment, useUploads } from '@/features/attachments'
 import { useExpenseSheet } from '@/features/ledger/sheet/useExpenseSheet'
@@ -24,7 +24,14 @@ export function InboxPage() {
   const inbox = useInbox(bookId)
 
   if (overview.isPending || inbox.isPending) return <InboxSkeleton />
-  if (overview.isSuccess && inbox.isSuccess) return <InboxView overview={overview.data} items={inbox.data.items} />
+  if (overview.isSuccess && inbox.isSuccess)
+    return (
+      <InboxView
+        overview={overview.data}
+        items={inbox.data.items}
+        more={inbox.data.hasMore ? { busy: inbox.isFetchingNextPage, load: () => void inbox.fetchNextPage() } : null}
+      />
+    )
   const failed = overview.isError ? overview : inbox
   return (
     <div className="flex flex-col gap-4">
@@ -38,7 +45,14 @@ export function InboxPage() {
 
 type Sheet = { kind: 'item' | 'file'; id: string } | null
 
-function InboxView({ overview, items }: { overview: BookOverview; items: Attachment[] }) {
+interface InboxViewProps {
+  overview: BookOverview
+  items: Attachment[]
+  /** The list is paged (100 at a time): the next page, while there is one. */
+  more: { busy: boolean; load: () => void } | null
+}
+
+function InboxView({ overview, items, more }: InboxViewProps) {
   const { book, members, days } = overview
   const navigate = useNavigate()
   const uploads = useUploads(book.id)
@@ -88,6 +102,11 @@ function InboxView({ overview, items }: { overview: BookOverview; items: Attachm
           <section aria-label={t.count(items.length)}>
             <InboxGrid book={book} items={items} onOpen={open} />
           </section>
+        )}
+        {more && (
+          <Button className="self-start" disabled={more.busy} onClick={more.load}>
+            {t.more}
+          </Button>
         )}
         <p className="m-0 text-secondary text-ink-3">
           {t.aiLine}{' '}

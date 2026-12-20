@@ -26,10 +26,29 @@ describe('attachment privacy in the mock backend', () => {
     expect((await get(`/attachments/${A.coatReceipt}`)).status).toBe(200)
     as(SAMPLE.members.he)
     expect((await get(`/attachments/${A.coatReceipt}`)).status).toBe(404)
-    const list = await get(
-      `/attachments?target_type=expense&target_id=${db.expenses.find((e) => e.split.mode === 'personal')?.id}`,
-    )
-    expect(((await list.json()) as { items: unknown[] }).items).toEqual([])
+    expect((await get(`/attachments/${A.coatReceipt}/thumb`)).status).toBe(404)
+  })
+
+  it('pages the inbox like the server: 20 by default, 1–100, an opaque cursor', async () => {
+    const first = (await (await get('/inbox?limit=1')).json()) as { items: Attachment[]; next_cursor: string | null }
+    expect(first.items.map((a) => a.id)).toEqual([A.inboxReceipt])
+    expect(first.next_cursor).not.toBeNull()
+    const next = (await (await get(`/inbox?limit=1&cursor=${first.next_cursor}`)).json()) as {
+      items: Attachment[]
+      next_cursor: string | null
+    }
+    expect(next).toEqual({ items: [expect.objectContaining({ id: A.inboxScreenshot })], next_cursor: null })
+    expect((await get('/inbox?limit=0')).status).toBe(400)
+    expect((await get('/inbox?limit=101')).status).toBe(400)
+    expect((await get('/inbox?cursor=nope')).status).toBe(400)
+  })
+
+  it('has no list of attachments by target: entities carry attachment_ids', () => {
+    const coat = db.expenses.find((e) => e.split.mode === 'personal')
+    expect(coat?.attachment_ids).toContain(A.coatReceipt)
+    const hotel = db.bookings.find((b) => b.id === SAMPLE.bookings.hotelA)
+    expect(hotel?.attachment_ids).toEqual([A.hotelVoucher])
+    expect(db.bookings.some((b) => 'attachment_ids' in b && b.attachment_ids?.length === 0)).toBe(false)
   })
 
   it('serves the file only through the authenticated endpoint, with its type', async () => {

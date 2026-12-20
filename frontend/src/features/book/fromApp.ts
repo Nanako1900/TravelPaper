@@ -3,7 +3,7 @@
  * day, pages, each day's journal) and lays it out with the same ReadingView
  * as the public page. Members see everything, so nothing is withheld here.
  */
-import type { DayJournal, PublicBook, PublicDay, PublicItem, PublicPhoto } from '@/api/book.types'
+import type { DayJournal, ReaderBook, ReaderDay, PublicItem, PublicPhoto } from '@/api/book.types'
 import type { Attachment, BookOverview, DayDetail, Item, Page } from '@/api/types'
 
 export function photoOf(a: Attachment | null | undefined): PublicPhoto | null {
@@ -56,10 +56,10 @@ export interface AppBookParts {
   photos: Photos
 }
 
-export function readerBookFromApp({ overview, days, pages, journals, photos }: AppBookParts): PublicBook {
+export function readerBookFromApp({ overview, days, pages, journals, photos }: AppBookParts): ReaderBook {
   const { book } = overview
   const members = overview.members.filter((m) => m.status === 'active').sort((a, b) => a.order - b.order)
-  const readerDays: PublicDay[] = overview.days.map((s) => {
+  const readerDays: ReaderDay[] = overview.days.map((s) => {
     const detail = days.get(s.date)
     return {
       date: s.date,

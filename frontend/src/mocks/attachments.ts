@@ -6,16 +6,11 @@ import type { Attachment, Book, Expense, Id } from '@/api/types'
 import { db } from './db'
 import { canSee as canSeeExpense } from './ledger'
 
-/** Image and PDF only, 20 MB each (product design §14). SVG is refused: it can carry script. */
-export const ALLOWED_MIME = new Set([
-  'image/jpeg',
-  'image/png',
-  'image/webp',
-  'image/gif',
-  'image/heic',
-  'image/heif',
-  'application/pdf',
-])
+/** openapi uploadAttachment: JPEG, PNG, static GIF, WebP or PDF, 20 MiB each. Anything else is 400 `file`. */
+export const ALLOWED_MIME = new Set(['image/jpeg', 'image/png', 'image/webp', 'image/gif', 'application/pdf'])
+/** openapi: per target, at most 100 vouchers or receipts and 6 配图. */
+export const MAX_FILES_PER_TARGET = 100
+export const MAX_PHOTOS_PER_TARGET = 6
 export const MAX_BYTES = 20 * 1024 * 1024
 
 /** The expense a receipt hangs on, also when that expense is in the trash (its privacy goes with it). */
@@ -76,4 +71,37 @@ export function inboxOf(book: Book): Attachment[] {
     .filter((a) => a.book_id === book.id && a.role === 'inbox' && a.uploaded_by_member_id === book.me)
     .sort((a, b) => b.created_at.localeCompare(a.created_at))
     .map(viewAttachment)
+}
+
+/** openapi Limit: 20 when left out, 1–100 otherwise. */
+export function pageLimit(raw: string | null): number | null {
+  if (raw === null) return 20
+  const n = Number(raw)
+  return /^\d+$/.test(raw) && n >= 1 && n <= 100 ? n : null
+}
+
+/**
+ * One page of a list, the way the server pages (openapi Cursor): the cursor
+ * is opaque (here, the last id of the previous page); an unknown cursor or a
+ * bad limit names the field, which the handler answers with 400.
+ */
+export function pageOf<T extends { id: string }>(
+  all: T[],
+  q: URLSearchParams,
+): { items: T[]; next_cursor: string | null } | { bad: 'limit' | 'cursor' } {
+  const limit = pageLimit(q.get('limit'))
+  const cursor = q.get('cursor')
+  const start = cursor === null ? 0 : all.findIndex((x) => x.id === cursor) + 1
+  if (limit === null) return { bad: 'limit' }
+  if (cursor !== null && start === 0) return { bad: 'cursor' }
+  const items = all.slice(start, start + limit)
+  const more = start + limit < all.length
+  return { items, next_cursor: more ? (items.at(-1)?.id ?? null) : null }
+}
+
+/** The 配图 on a book cover, a day or an item, oldest first (openapi PhotoIDs). */
+export function photosOn(bookId: string, type: 'book' | 'day' | 'item', id: string): Attachment[] {
+  return db.attachments
+    .filter((a) => a.book_id === bookId && a.role === 'photo' && a.target?.type === type && a.target.id === id)
+    .sort((a, b) => a.created_at.localeCompare(b.created_at) || a.id.localeCompare(b.id))
 }

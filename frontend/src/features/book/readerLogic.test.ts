@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import type { PublicDay, PublicItem, PublicLeg } from '@/api/book.types'
+import type { ReaderDay, PublicItem, PublicLeg } from '@/api/book.types'
 import { daySequence, nightsOf, routeOf, splitPages, staysByNight } from './readerLogic'
 
 const item = (id: string): PublicItem => ({
@@ -23,7 +23,7 @@ const leg = (from: string | null, to: string | null): PublicLeg => ({
   minutes: 5,
   note: null,
 })
-const day = (date: string, over: Partial<PublicDay> = {}): PublicDay => ({
+const day = (date: string, over: Partial<ReaderDay> = {}): ReaderDay => ({
   date,
   city: null,
   title: null,

@@ -87,7 +87,7 @@ export function EditBookingSheet({ booking, me, members, currencies, busy, onWri
         </Field>
       </form>
       <div className="mt-5 border-t border-divider pt-4">
-        <Attachments target={{ type: 'booking', id: booking.id }} />
+        <Attachments target={{ type: 'booking', id: booking.id }} attachmentIds={booking.attachment_ids} />
       </div>
       <section aria-label={f.otherActions} className="mt-5 flex flex-wrap gap-2 border-t border-divider pt-4">
         {otherWrites(booking, me).map(({ write, label }) => (

@@ -85,7 +85,9 @@ export function ItemEditor(props: ItemEditorProps) {
         </fieldset>
       </form>
       {item && <ItemPhoto item={item} readOnly={readOnly} />}
-      {item && <Attachments target={{ type: 'item', id: item.id }} readOnly={readOnly} />}
+      {item && (
+        <Attachments target={{ type: 'item', id: item.id }} attachmentIds={item.attachment_ids} readOnly={readOnly} />
+      )}
       {item && !readOnly && onRecordExpense && (
         <Button variant="accent-outline" className="self-start" onClick={() => onRecordExpense(item)}>
           {copy.ledger.entry.fromItem}

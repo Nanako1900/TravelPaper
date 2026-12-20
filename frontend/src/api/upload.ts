@@ -1,13 +1,14 @@
 import { sessionCsrfToken } from './client'
 import { ApiError, parseErrorEnvelope } from './errors'
 
-/** One multipart request: the fields in order, the file last. */
+/** One form part besides the file: plain text, or a JSON object sent as an `application/json` part. */
+export type UploadPart = { name: string; text: string } | { name: string; json: unknown }
+
+/** One multipart request: the parts in order, the file last. Uploads never send If-Match. */
 export interface UploadRequest {
   url: string
-  fields: Record<string, string | undefined>
+  parts: UploadPart[]
   file: File
-  /** `If-Match`, for an upload that changes an existing entity (POST /photos). */
-  ifMatch?: number
   changeSet?: string
   onProgress?: (loaded: number, total: number) => void
   signal?: AbortSignal
@@ -22,9 +23,16 @@ export interface UploadResponse {
 
 export type UploadTransport = (req: UploadRequest, headers: Record<string, string>) => Promise<UploadResponse>
 
+/**
+ * openapi `encoding`: `target` and `photo` are `application/json` parts,
+ * `taken_at` a plain text part. Each name appears once.
+ */
 function formOf(req: UploadRequest): FormData {
   const form = new FormData()
-  for (const [k, v] of Object.entries(req.fields)) if (v !== undefined) form.append(k, v)
+  for (const p of req.parts) {
+    if ('json' in p) form.append(p.name, new Blob([JSON.stringify(p.json)], { type: 'application/json' }))
+    else form.append(p.name, p.text)
+  }
   form.append('file', req.file, req.file.name)
   return form
 }
@@ -71,7 +79,6 @@ export async function upload<T>(req: UploadRequest): Promise<{ data: T; changeSe
   const headers: Record<string, string> = { Accept: 'application/json' }
   const token = await sessionCsrfToken()
   if (token) headers['X-TP-CSRF'] = token
-  if (req.ifMatch !== undefined) headers['If-Match'] = `"${req.ifMatch}"`
   if (req.changeSet) headers['X-Change-Set'] = req.changeSet
   const res = await transport(req, headers)
   const body = parse(res.body)

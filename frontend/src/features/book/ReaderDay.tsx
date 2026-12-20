@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react'
-import type { PublicDay, PublicItem, PublicLeg, PublicMember, PublicPage } from '@/api/book.types'
+import type { ReaderDay as DayData, PublicItem, PublicLeg, PublicMember, PublicPage } from '@/api/book.types'
 import { MemberAvatar } from '@/components/ui'
 import { copy } from '@/copy'
 import { safeHttpUrl } from '@/lib/maps'
@@ -118,7 +118,7 @@ export function PageBody({ page, level }: { page: PublicPage; level: 2 | 3 }) {
   )
 }
 
-function Journals({ day, members, action }: { day: PublicDay; members: PublicMember[]; action?: ReactNode }) {
+function Journals({ day, members, action }: { day: DayData; members: PublicMember[]; action?: ReactNode }) {
   if (day.journals.length === 0 && !action) return null
   const byId = new Map(members.map((m) => [m.id, m]))
   return (
@@ -152,7 +152,7 @@ function Journals({ day, members, action }: { day: PublicDay; members: PublicMem
 }
 
 interface ReaderDayProps {
-  day: PublicDay
+  day: DayData
   n: number
   members: PublicMember[]
   pages: PublicPage[]

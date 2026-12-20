@@ -15,15 +15,21 @@ import type {
   PublicItem,
   PublicLeg,
   PublicPage,
+  PublicPhoto,
   PublicSpending,
   PublicTaxRefunds,
 } from '@/api/book.types'
-import type { PublicPhoto } from '@/api/book.types'
 import type { Book, Expense, Id, Item, Leg, Money } from '@/api/types'
-import { dateRange, todayIn } from '@/lib/time'
-import { bookMembers, db, daySummary } from './db'
+import { now as clockNow } from '@/lib/clock'
+import { dateRange } from '@/lib/time'
+import { bookMembers, db, daySummary, viewBook } from './db'
 import type { StoredShare } from './fixtures/sampleBook'
 import { bookExpenses, budget } from './ledger'
+
+/** A link past its `expires_at` is off for visitors, and turning it on again issues a new one. */
+export function shareExpired(s: Pick<StoredShare, 'expires_at'>, at: Date = clockNow()): boolean {
+  return s.expires_at !== null && Date.parse(s.expires_at) <= at.getTime()
+}
 
 /** The share whose token this is, if the link works today; otherwise null (one answer for every failure). */
 export function shareByToken(token: string): { book: Book; share: StoredShare } | null {
@@ -31,7 +37,7 @@ export function shareByToken(token: string): { book: Book; share: StoredShare } 
     if (!share.enabled || !share.token || share.token !== token) continue
     const book = db.books.find((b) => b.id === bookId)
     if (!book) return null
-    if (share.expires_on && todayIn(book.timezone) > share.expires_on) return null
+    if (shareExpired(share)) return null
     return { book, share }
   }
   return null
@@ -95,13 +101,6 @@ function publicDay(book: Book, date: string, share: StoredShare): PublicDay {
   const items = db.items
     .filter((i) => i.book_id === book.id && i.date === date)
     .sort((a, b) => a.sort.localeCompare(b.sort))
-  const order = new Map(bookMembers(book.id).map((m) => [m.id, m.order]))
-  const journals = share.include.journals
-    ? db.journals
-        .filter((j) => j.book_id === book.id && j.date === date)
-        .sort((a, b) => (order.get(a.member_id) ?? 0) - (order.get(b.member_id) ?? 0))
-        .map((j) => ({ member_id: j.member_id, body_md: j.body_md }))
-    : []
   return {
     date,
     city: s.city,
@@ -111,7 +110,8 @@ function publicDay(book: Book, date: string, share: StoredShare): PublicDay {
     photo: publicPhoto(book, share, s.photo_id),
     items: items.map((i) => publicItem(i, share.include.stay_names, (id) => publicPhoto(book, share, id))),
     legs: db.legs.filter((l) => l.book_id === book.id && l.date === date).map(publicLeg),
-    journals,
+    // 手记 never go out (openapi PublicDay.journals is always empty).
+    journals: [],
   }
 }
 
@@ -174,7 +174,7 @@ export function buildPublicBook(book: Book, share: StoredShare): PublicBook {
       .filter((m) => m.status === 'active')
       .sort((a, b) => a.order - b.order)
       .map((m) => ({ id: m.id, name: m.name, color: m.color })),
-    cover_photo: publicPhoto(book, share, book.cover_photo_id),
+    cover_photo: publicPhoto(book, share, viewBook(book).cover_photo_id),
     days: dateRange(book.start_date, book.end_date).map((d) => publicDay(book, d, share)),
     pages: publicPages(book.id),
     spending: share.include.ledger ? spending(book) : null,
