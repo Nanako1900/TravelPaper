@@ -24,6 +24,7 @@ import {
   readBody,
   written,
 } from '../http'
+import { idempotent } from '../idempotency'
 import { newId } from '../ids'
 import { expensesCsv } from '../ledgerCsv'
 import {
@@ -127,33 +128,9 @@ const expenseHandlers = [
     return e ? HttpResponse.json(viewExpense(e, r.book)) : apiError('not_found')
   }),
 
-  http.post(api('/books/:bookId/expenses'), async ({ params, request }) => {
-    const r = writable(request, params.bookId)
-    if ('error' in r) return r.error
-    const body = await readBody(request)
-    if (!isMoney(body.amount)) return apiError('invalid_request', { fields: ['amount'] })
-    const members = bookMembers(r.book.id)
-    const res = validateExpense(mergeExpense(newExpenseDefaults(r.book, members, body.amount), body), r.book, members)
-    if (!('ok' in res)) return refused(res)
-    const now = new Date().toISOString()
-    const e: Expense = {
-      id: newId(),
-      book_id: r.book.id,
-      version: 1,
-      created_at: now,
-      updated_at: now,
-      updated_by_member_id: r.book.me,
-      ...res.ok,
-      effective: null,
-      attachment_ids: [],
-    }
-    const cs = commit(
-      r.book.id,
-      [{ collection: 'expenses', id: e.id, action: 'create', before: null, after: e }],
-      join(request),
-    )
-    return written(viewExpense(e, r.book), cs, 201)
-  }),
+  http.post(api('/books/:bookId/expenses'), ({ params, request }) =>
+    idempotent(request, () => createExpense(params.bookId, request)),
+  ),
 
   http.patch(api('/books/:bookId/expenses/:expenseId'), async ({ params, request }) => {
     const r = writable(request, params.bookId)
@@ -353,4 +330,33 @@ const rateHandlers = [
 ]
 
 /** Milestone 2: 账本 (api.md). Personal expenses are visible to their payer only. */
+/** POST /books/{id}/expenses (behind `idempotent`, like the backend). */
+async function createExpense(bookId: unknown, request: Request): Promise<Response> {
+  const r = writable(request, bookId)
+  if ('error' in r) return r.error
+  const body = await readBody(request)
+  if (!isMoney(body.amount)) return apiError('invalid_request', { fields: ['amount'] })
+  const members = bookMembers(r.book.id)
+  const res = validateExpense(mergeExpense(newExpenseDefaults(r.book, members, body.amount), body), r.book, members)
+  if (!('ok' in res)) return refused(res)
+  const now = new Date().toISOString()
+  const e: Expense = {
+    id: newId(),
+    book_id: r.book.id,
+    version: 1,
+    created_at: now,
+    updated_at: now,
+    updated_by_member_id: r.book.me,
+    ...res.ok,
+    effective: null,
+    attachment_ids: [],
+  }
+  const cs = commit(
+    r.book.id,
+    [{ collection: 'expenses', id: e.id, action: 'create', before: null, after: e }],
+    join(request),
+  )
+  return written(viewExpense(e, r.book), cs, 201)
+}
+
 export const ledgerHandlers = [...expenseHandlers, ...summaryHandlers, ...transferHandlers, ...rateHandlers]

@@ -10,6 +10,8 @@ import { isStandalone } from '@/lib/standalone'
 // Only matters a moment after launch: its own chunk.
 const FreshnessNote = lazy(() => import('@/app/FreshnessNote').then((m) => ({ default: m.FreshnessNote })))
 const PullToRefresh = lazy(() => import('@/app/PullToRefresh').then((m) => ({ default: m.PullToRefresh })))
+// Service worker, outbox, kept vouchers (README "Offline"): after the first screen, in its own chunk.
+const OfflineShell = lazy(() => import('@/app/offline/OfflineShell').then((m) => ({ default: m.OfflineShell })))
 
 /** What a route may ask of the shell, via its `handle`. */
 export interface RouteHandle {
@@ -45,6 +47,7 @@ export function RootLayout() {
       <ScrollRestoration getKey={scrollKey} />
       <Suspense fallback={null}>
         <FreshnessNote />
+        <OfflineShell />
       </Suspense>
       {standalone && (
         <Suspense fallback={null}>

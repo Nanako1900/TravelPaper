@@ -88,6 +88,8 @@ export function prefetchBookTabs(client: QueryClient, overview: BookOverview): (
   const today = todayIn(b.timezone)
   // The same day /days opens on (DaysIndexRedirect).
   const date = b.phase === 'during' ? today : b.start_date
+  let stopWarm: (() => void) | undefined
+  let left = false
   const run = () => {
     warmCode('itinerary')
     warmCode('ledger')
@@ -95,6 +97,16 @@ export function prefetchBookTabs(client: QueryClient, overview: BookOverview): (
     warmData(patterns.day, client, { bookId: b.id, date })
     warmData(patterns.ledger, client, { bookId: b.id })
     warmData(patterns.reader, client, { bookId: b.id })
+    // Then, quietly, the rest of the book, so it opens without a network (README "Offline").
+    void import('./warmBook')
+      .then((m) => {
+        if (!left) stopWarm = m.warmBook(client, overview)
+      })
+      .catch(() => undefined)
+  }
+  const leave = () => {
+    left = true
+    stopWarm?.()
   }
   const w = window as Window & {
     requestIdleCallback?: (cb: () => void, o?: { timeout: number }) => number
@@ -102,9 +114,15 @@ export function prefetchBookTabs(client: QueryClient, overview: BookOverview): (
   }
   if (w.requestIdleCallback) {
     const id = w.requestIdleCallback(run, { timeout: 3000 })
-    return () => w.cancelIdleCallback?.(id)
+    return () => {
+      w.cancelIdleCallback?.(id)
+      leave()
+    }
   }
   // Safari has no requestIdleCallback: wait for the first screen to settle.
   const id = window.setTimeout(run, 1200)
-  return () => window.clearTimeout(id)
+  return () => {
+    window.clearTimeout(id)
+    leave()
+  }
 }

@@ -1,5 +1,6 @@
 import { isApiError, type ApiErrorCode } from '@/api/errors'
 import { copy } from '@/copy'
+import { browserOffline } from './network'
 
 /** The code to show for any thrown value. */
 export function errorCode(err: unknown): ApiErrorCode {
@@ -19,7 +20,10 @@ export function ruleOf(err: unknown): keyof typeof copy.rules | null {
  */
 export function errorText(err: unknown): string {
   const rule = ruleOf(err)
-  return rule ? copy.rules[rule] : copy.errors[errorCode(err)]
+  if (rule) return copy.rules[rule]
+  const code = errorCode(err)
+  // No network at all: say that this step needs one (only 记一笔 is kept for later).
+  return code === 'network' && browserOffline() ? copy.offline.needsNetwork : copy.errors[code]
 }
 
 /** 401, 403 and 404 on a book all mean "send the user back to 我的旅书" (ui.md §7). */

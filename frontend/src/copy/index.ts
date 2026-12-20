@@ -18,6 +18,7 @@ import { itinerary } from './itinerary'
 import { join } from './join'
 import { ledger } from './ledger'
 import { newBook } from './newBook'
+import { offline } from './offline'
 import { photos } from './photos'
 import { placeholder } from './placeholder'
 import { route } from './route'
@@ -53,4 +54,5 @@ export const copy = {
   book,
   ai,
   history,
+  offline,
 }

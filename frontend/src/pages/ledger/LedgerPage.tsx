@@ -8,6 +8,7 @@ import { routes } from '@/app/paths'
 import { ErrorState, PageHeader } from '@/components/ui'
 import { copy } from '@/copy'
 import { useExpenseSheet } from '@/features/ledger/sheet/useExpenseSheet'
+import { PendingExpenses } from '@/features/outbox/PendingExpenses'
 import { useBookId } from '@/layouts/useBookId'
 import { firstLoad } from '@/lib/firstLoad'
 import { bookToday } from '@/lib/phase'
@@ -85,6 +86,11 @@ function LedgerView({ book, members }: { book: Book; members: Member[] }) {
       <SettleSection book={book} members={members} settlement={settlement.data} />
       <RatesSection book={book} members={members} table={rates.data} />
       <BudgetSection book={book} members={members} budget={budget.data} onDrill={(f) => setFilters(f, true)} />
+      <PendingExpenses
+        book={book}
+        members={members}
+        onEdit={(item) => sheet.open({ kind: 'create', fromQueued: { key: item.key, body: item.body } })}
+      />
       <ExpenseList
         ref={listRef}
         book={book}

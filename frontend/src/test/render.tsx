@@ -12,7 +12,11 @@ export function renderApp(
   path: string,
 ): RenderResult & { user: ReturnType<typeof userEvent.setup>; router: ReturnType<typeof createMemoryRouter> } {
   const client = createQueryClient()
-  client.setDefaultOptions({ queries: { retry: false, staleTime: 30_000 }, mutations: { retry: false } })
+  // Like the app (app/queryClient): writes never wait for the network, they fail at once.
+  client.setDefaultOptions({
+    queries: { retry: false, staleTime: 30_000 },
+    mutations: { retry: false, networkMode: 'always' },
+  })
   const router = createMemoryRouter(appRoutes, { initialEntries: [path] })
   const user = userEvent.setup()
   const result = render(
