@@ -239,7 +239,7 @@ function AddMember({ actions }: { actions: SettingsActions }) {
       <Field label={t.addLabel} hint={t.addHint} error={form.formState.errors.name?.message}>
         {(f) => <input {...f} className={inputClass} {...form.register('name')} />}
       </Field>
-      <Button type="submit" disabled={actions.pendingKey === 'add-member'} className="self-start">
+      <Button type="submit" busy={actions.pendingKey === 'add-member'} className="self-start">
         {t.add}
       </Button>
     </form>

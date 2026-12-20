@@ -1,19 +1,23 @@
 import { LoadingRegion, Skeleton } from '@/components/ui'
 
-/** Shaped like the book: a cover, a table of contents, a day of lines. */
-export function ReaderSkeleton() {
+/**
+ * Shaped like the book's opening, block for block: the eyebrow, the title,
+ * dates, the route, the people, the line of buttons (in the app only, not on
+ * the public page), then the table of contents. Heights follow the real blocks; change them together.
+ */
+export function ReaderSkeleton({ withActions = true }: { withActions?: boolean }) {
   return (
     <LoadingRegion>
-      <div className="flex flex-col gap-4 px-page pt-6">
-        <Skeleton className="h-3 w-12" />
-        <Skeleton className="h-10 w-3/4" />
-        <Skeleton className="h-4 w-1/2" />
-        <Skeleton className="h-4 w-2/5" />
-        <Skeleton className="mt-4 h-40 w-full rounded-card" />
-        <Skeleton className="mt-4 h-7 w-1/3" />
-        <Skeleton className="h-4 w-full" />
-        <Skeleton className="h-4 w-11/12" />
-        <Skeleton className="h-4 w-4/5" />
+      <div className="flex flex-col gap-8 px-page pb-10">
+        <div className="flex flex-col gap-4 pt-6">
+          <Skeleton className="h-[17px] w-10" />
+          <Skeleton className="h-[42px] w-44" />
+          <Skeleton className="h-[29px] w-48" />
+          <Skeleton className="h-8 w-28" />
+          <Skeleton className="h-[25px] w-56" />
+          {withActions && <Skeleton className="h-[96px] w-full" />}
+        </div>
+        <Skeleton className="h-[420px] rounded-card" />
       </div>
     </LoadingRegion>
   )

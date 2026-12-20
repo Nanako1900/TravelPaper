@@ -27,6 +27,12 @@ To see 今天 on the road or after the trip, pin the day of the trip (0 = the fi
 localStorage.setItem('tp:mock-trip-day', '1 16:00') // or '-1' (the day before) | '4' (going home) | '5' (back); remove to unpin
 ```
 
+The home-screen app has its own storage and no console. There, set both on the dev server instead; they win over what is stored:
+
+```sh
+VITE_MOCK_SCENARIO=slow VITE_MOCK_TRIP_DAY='1 16:00' npx vite --host 127.0.0.1 --port 5211
+```
+
 In the 示例之旅, claiming **星原手作工坊** always races with 小禾 once, so you can see the version-conflict state.
 
 ## Checks (all must pass; CI runs them on every change under `frontend/`)
@@ -68,7 +74,7 @@ src/
 
 Today `features/` holds: `auth/DevLoginForm` (我的旅书, 邀请, 开一本), `bookings/useBookingRowActions` (今天, 预订清单), `changes/revertMessage` (every undo toast), `itinerary/ItinerarySkeleton` (行程, 这一天怎么走), `ledger/` (账本, 退税, 行程, 预订清单): `engine/` — the money rules as pure functions (convert then split, remainders by join order, balances, fewest transfers, refund estimates; the mock backend computes with them too), `sheet/useExpenseSheet` — the 记一笔 sheet any page can open, `useUndo`.
 
-Added with 今天 (路上 / 回来后): `features/onTheRoad/` — the 记一笔 · 拍一张 buttons `BookLayout` shows on every book page during the trip (拍一张 uploads into my 待整理 through `useInboxCapture`, with progress and failures above the buttons; the buttons, the 记一笔 sheet and 今天's cover load in their own chunks, so the entry chunk stays under Vite's 500 kB warning — keep anything with forms or uploads out of `BookLayout`'s and 今天's static imports), and `features/ledger/taxRefund/` — the "出境前先办退税" block shared by 今天 and 退税.
+Added with 今天 (路上 / 回来后): `features/onTheRoad/` — the 记一笔 · 拍一张 buttons `BookLayout` shows on every book page during the trip (拍一张 uploads into my 待整理 through `useInboxCapture`, with progress and failures above the buttons; the buttons, the 记一笔 sheet, 今天's cover and its 邀请 sheet load in their own chunks, so the entry chunk stays under Vite's 500 kB warning — keep anything with forms or uploads out of `BookLayout`'s and 今天's static imports; `package.json` has `"sideEffects": ["*.css"]` so that importing one thing from a barrel such as `@/components/ui` does not pull the whole barrel into the entry), and `features/ledger/taxRefund/` — the "出境前先办退税" block shared by 今天 and 退税.
 
 **Today.** Never decide today with `new Date()`: use `todayIn(book.timezone)` / `clockIn(...)` from `lib/time.ts` and `bookToday(book)` from `lib/phase.ts`. They read `lib/clock.ts`, which tests pin with `setToday(date, 'HH:MM')` from `src/test/today.ts` (the mock backend reads the same clock, so its `phase` agrees).
 
@@ -78,29 +84,58 @@ Milestone 3 adds to `features/`: `changes/describe` (how a change, its fields an
 
 ## Shared components (`@/components/ui`)
 
-| Component                                               | What it is                                                                                                                                                                            |
-| ------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `Button`, `ButtonLink`, `buttonClass`                   | ui.md §6 buttons: `primary`, `accent`, `secondary`, `accent-outline`, `link`; `pill`, `block`                                                                                         |
-| `Card`, `CardRow`                                       | white card with border; `as`, `padding`                                                                                                                                               |
-| `PageHeader`, `SectionHeading`                          | page title with back link / eyebrow / action; section title with an aside                                                                                                             |
-| `StatusTag`                                             | small label; tones `attention` `done` `accent` `removed` `neutral` (text always carries the meaning)                                                                                  |
-| `Banner`                                                | the archived banner                                                                                                                                                                   |
-| `BottomNav`                                             | 今天 / 行程 / 账本 / 旅书. 今天 also lights for 动态, 历史, 待整理; 行程 for every day, 这一天怎么走 and 预订清单                                                                     |
-| `BottomSheet`                                           | modal sheet with title, focus trap, Escape, optional footer                                                                                                                           |
-| `UndoToastProvider`, `useUndoToast`                     | the "… · 撤回" toast                                                                                                                                                                  |
-| `ConflictNotice`                                        | version conflict: who changed it, their version, 用对方的 / 还是用我的                                                                                                                |
-| `EmptyState`, `ErrorState`, `Skeleton`, `LoadingRegion` | the ui.md §7 states                                                                                                                                                                   |
-| `Field`                                                 | label + control + hint + error. Children get `{ id, aria-invalid, aria-describedby }` to spread on the control: `{(f) => <input {...f} className={inputClass} {...register('x')} />}` |
-| `FieldGroup`                                            | a fieldset with a visible legend and a linked hint / error, for several fields or choices                                                                                             |
-| `Choice`                                                | a 44px radio or checkbox chip                                                                                                                                                         |
-| `inputClass`, `textareaClass`                           | the input, select and textarea styles (orange border while `aria-invalid`)                                                                                                            |
-| `Switch`                                                | on/off with label and description                                                                                                                                                     |
-| `Money`, `MoneyRange`                                   | amounts; pass the `book` (or `{ local_currency, settle_currency }`) so yen and yuan get `¥` or `JP¥` / `CN¥`                                                                          |
-| `DateStrip`                                             | row of days; roving tabindex; scrolls sideways and keeps the selected day in view on long trips                                                                                       |
-| `TimelineRow`                                           | one item of a timeline; `selected`, `hints` (check hints under the row), `as="li"`, `density`                                                                                         |
-| `LegConnector`                                          | a leg between two items; marks per-person costs (`perPerson` slot) and takes an `action`                                                                                              |
-| `DiffRow`, `DiffList`                                   | one line of a comparison or change set: `add` `remove` `modify` `move`, fields old → new, optional `by`, `select`, `onRestore`                                                        |
-| `MemberAvatar`, `AvatarStack`, `Figure`, icons          | people, images with source, the SVG icons                                                                                                                                             |
+| Component                                               | What it is                                                                                                                                                                                                      |
+| ------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `Button`, `ButtonLink`, `buttonClass`                   | ui.md §6 buttons: `primary`, `accent`, `secondary`, `accent-outline`, `link`; `pill`, `block`; `busy` while its request is on the way (disabled, `aria-busy`, three dots) — give it to every button that writes |
+| `Card`, `CardRow`                                       | white card with border; `as`, `padding`                                                                                                                                                                         |
+| `PageHeader`, `SectionHeading`                          | page title with back link / eyebrow / action; section title with an aside                                                                                                                                       |
+| `BackLink`                                              | the 返回 link `PageHeader` uses, for pages without one: always a fixed place one level up, never `history.back()`                                                                                               |
+| `ShareLink`                                             | 分享… (system share sheet, where there is one) and 复制链接 with the outcome in words — every link meant for someone else                                                                                       |
+| `StatusTag`                                             | small label; tones `attention` `done` `accent` `removed` `neutral` (text always carries the meaning)                                                                                                            |
+| `Banner`                                                | the archived banner                                                                                                                                                                                             |
+| `BottomNav`                                             | 今天 / 行程 / 账本 / 旅书. 今天 also lights for 动态, 历史, 待整理; 行程 for every day, 这一天怎么走 and 预订清单                                                                                               |
+| `BottomSheet`                                           | modal sheet with title, focus trap, Escape, optional footer                                                                                                                                                     |
+| `UndoToastProvider`, `useUndoToast`                     | the "… · 撤回" toast; after 撤回 it says 正在撤回… until the result toast replaces it                                                                                                                           |
+| `ConflictNotice`                                        | version conflict: who changed it, their version, 用对方的 / 还是用我的                                                                                                                                          |
+| `EmptyState`, `ErrorState`, `Skeleton`, `LoadingRegion` | the ui.md §7 states; pass `onRetry={() => q.refetch()}` (return the promise) so 重试 shows it is working                                                                                                        |
+| `Field`                                                 | label + control + hint + error. Children get `{ id, aria-invalid, aria-describedby }` to spread on the control: `{(f) => <input {...f} className={inputClass} {...register('x')} />}`                           |
+| `FieldGroup`                                            | a fieldset with a visible legend and a linked hint / error, for several fields or choices                                                                                                                       |
+| `Choice`                                                | a 44px radio or checkbox chip                                                                                                                                                                                   |
+| `inputClass`, `textareaClass`                           | the input, select and textarea styles (orange border while `aria-invalid`)                                                                                                                                      |
+| `Switch`                                                | on/off with label and description                                                                                                                                                                               |
+| `Money`, `MoneyRange`                                   | amounts; pass the `book` (or `{ local_currency, settle_currency }`) so yen and yuan get `¥` or `JP¥` / `CN¥`                                                                                                    |
+| `DateStrip`                                             | row of days; roving tabindex; scrolls sideways and keeps the selected day in view on long trips                                                                                                                 |
+| `TimelineRow`                                           | one item of a timeline; `selected`, `hints` (check hints under the row), `timeHint`, `as="li"`, `density`; a string `note` keeps its line breaks and folds when long                                            |
+| `NoteText`                                              | a free-text note: line breaks kept, a long one folded to four lines with 展开全文 (`NoteBody`/`NoteToggle`/`useNoteFold` when the toggle must sit elsewhere)                                                    |
+| `LegConnector`                                          | a leg between two items; marks per-person costs (`perPerson` slot) and takes an `action`                                                                                                                        |
+| `DiffRow`, `DiffList`                                   | one line of a comparison or change set: `add` `remove` `modify` `move`, fields old → new, optional `by`, `select`, `onRestore`                                                                                  |
+| `MemberAvatar`, `AvatarStack`, `Figure`, icons          | people, images with source, the SVG icons                                                                                                                                                                       |
+
+## Home-screen app (iOS 添加到主屏幕)
+
+The owner mostly opens 旅书 from the iPhone home screen: full screen, no Safari bars, so no back, reload, address bar, share or print menu. `public/manifest.json`, the icons in `public/icons/` and the `apple-*` meta in `index.html` make it installable; the status bar style is `default` (the page starts below it; `black-translucent` would force white status-bar text on our light ground). Every page must therefore:
+
+- keep fixed and sticky things clear of the home indicator with `env(safe-area-inset-bottom)` (the bottom nav, floating buttons, the undo toast and sheets already do); heights in `dvh`, never `vh`;
+- have a visible way back (`PageHeader backTo` or `BackLink`) to a fixed parent, which also works when the page was opened straight from a link;
+- give links for others a `ShareLink`, printable pages a print button, and open outside links with `target="_blank"` (they then open over the app, not instead of it).
+
+Only in the home-screen app (`lib/standalone.ts`, CSS `@media (display-mode: standalone)` in `styles/index.css`): no rubber-band past the page ends, no tap flash / text selection / callout menu on controls, and pull down at the top to fetch everything again (`app/PullToRefresh.tsx`). Returning to the app refetches stale data (TanStack Query's `refetchOnWindowFocus`). A page that fails to draw shows `app/AppErrorPage.tsx` with 重新加载.
+
+## Fast on a weak network
+
+The owner opens the app from the home screen, often on a slow connection. Four things make it feel instant; keep them working when adding pages.
+
+**Answers kept on the device** (`app/localCache/`). The TanStack Query cache is written to IndexedDB (`travelpaper` / `kv`, one entry) through `@tanstack/query-persist-client-core`, at most once a second and when the app goes to the background. On start it is restored before the first draw (given up after 600 ms), so the last content shows at once and is refetched behind it; `app/FreshnessNote.tsx` says 正在更新 while answers from an earlier visit are being refetched, and 没连上网络 with 重试 when that fails.
+
+- _What is kept:_ only what `localCache/policy.ts` allows, and only successful answers — `me`, 和你有关, the book list, a book's overview, days, bookings, members, the ledger's answers, pages, journals, snapshots, 动态 and 等确认. Not kept: the public read-only page, invites, share settings, attachments and the 待整理 list (private files; images are never stored, only their ids), AI connections, the trash, comparisons, one change set. `csrf_token` is removed before writing. Add a key to the allowlist only for data that is the member's own view of the book and holds nothing secret-like; the `it.each` table in `freshness.test.ts` lists each decision.
+- _When it is dropped:_ on logout (`me` becomes empty), when `me` answers with someone else (the whole cache is reset, the stored copy removed, the last book forgotten), when the build changes (`__APP_BUILD__`, set by `vite.config.ts`, is the buster), after 7 days, and on any storage error (the app then works as before, without a copy). Every start asks `/me` again (`app/launch.ts`) before trusting the copy; a stored copy is written only while `me` is known and belongs to that person. `localCache.test.ts` covers each case.
+- _Service worker:_ there is none yet. The cache sits under TanStack Query, not under `fetch`, so adding one later (for the code chunks) does not touch it.
+
+**Prefetch** (`app/prefetch.ts`, `app/prefetchData.ts`, `app/usePressPrefetch.ts`). Inside a book, when the browser is idle, the 4 tabs' code and first-screen data are fetched; 和你有关 and the bookings are asked for together with the overview. Pressing any in-app link (`pointerdown`, or focus) fetches its page's code and data before the tap ends. With Save-Data or a 2g connection only code is fetched on press, and the idle prefetch is skipped (iOS Safari does not report either, so there it always prefetches). A tab whose first screen needs data must list it in `prefetchData.ts` (`prefetch.test.ts` checks the patterns line up).
+
+**Page transitions** (`app/router.ts`, `app/pageTransitions.ts`, `app/pagePlaces.ts`, CSS in `styles/index.css`). Where the browser has View Transitions (Safari 18+), a navigation runs inside `document.startViewTransition` and `html[data-nav]` says which kind: `forward` (into a subpage: slides in from the right), `back` (out of it, by the back link, 返回 or history), `tab` (between tabs or books: a 150 ms cross-fade). Elsewhere pages just switch. The animations last at most 220 ms, never take input (`::view-transition { pointer-events: none }`) and are off under reduced motion. After an iOS edge swipe back the system has already animated, so ours is skipped. Fixed things that must not slide with the page carry their own `view-transition-name` (the bottom nav: `tp-bottom-nav`, the 记一笔 · 拍一张 buttons: `tp-on-the-road`); give one to any new fixed bar. To change how a kind looks, edit the `html[data-nav='…']` rules; to make a new route count as a tab root or a subpage, edit `placeOf` in `pagePlaces.ts` (tested in `pagePlaces.test.ts`).
+
+**Coming back.** The last book is remembered (`lib/lastBook.ts`); opening the home-screen app at `/` goes straight to its 今天, and to 我的旅书 when the book is gone or I left it. 今天's header has 我的旅书 to go back. Scroll positions are restored on back (each tab's first screen keeps one position); tapping the current tab again scrolls to the top.
 
 ## Design tokens
 
@@ -123,7 +158,7 @@ Milestone 3 adds to `features/`: `changes/describe` (how a change, its fields an
 
 ## How to add a page
 
-1. **Route.** Add it to `src/app/routes.tsx` (every route of ui.md §1 is a real page now; anything else is 找不到这一页), loaded with `page(() => import(...), 'XPage')` and `lazyPage(...)` like the others (only 我的旅书 and 今天 are in the first chunk). A page that needs the wide two-column shell sets `handle: { layout: 'wide' }`. Build links with `routes.x()` from `src/app/paths.ts`, never by hand.
+1. **Route.** Add it to `src/app/routes.tsx` (every route of ui.md §1 is a real page now; anything else is 找不到这一页), loaded with the route's `lazy: lazy('x')` after adding the page to `src/app/pageModules.ts` (only 我的旅书 and 今天 are in the first chunk). Route `lazy` keeps the old page on screen while the new page's code loads (a thin bar shows after 150 ms); there is no full-page 正在加载 except on a first start with nothing cached. If the page is a tab's first screen, add its data to `app/prefetchData.ts` (see "Fast on a weak network"). A page that needs the wide two-column shell sets `handle: { layout: 'wide' }`. Build links with `routes.x()` from `src/app/paths.ts`, never by hand.
 2. **Folder.** `src/pages/<page>/`: `<Page>Page.tsx` plus one file per section; pure logic (grouping, sorting, deriving) in plain `.ts` files with unit tests. Keep files under 800 lines, functions under ~50. Nothing in it is imported by another page; see "Where shared code goes".
 3. **Data.** Server data only through TanStack Query hooks in `src/api/<resource>.ts`, with keys from `src/api/keys.ts` (everything in a book starts with `keys.book(id)`). In-book pages read the overview with `useBook(useBookId())` — it is already cached by `BookLayout`. Never call `fetch` in a component. Types come from `src/api/types.ts`; if a field is missing, do not invent it — note it in your report / open a `contract` issue.
 4. **Writes.** Follow `features/bookings/useBookingRowActions.ts`:
@@ -134,7 +169,7 @@ Milestone 3 adds to `features/`: `changes/describe` (how a change, its fields an
 5. **Copy.** Every Chinese string goes in `src/copy/<area>.ts` and is exported through `copy`. Parameterised strings are functions. ESLint fails on Chinese text in JSX. Short sentences, plain speech (product design §11).
 6. **Errors.** Never render a backend `message`. Use `errorText(err)` / `<ErrorState error onRetry>`; codes map to Chinese in `src/copy/errors.ts`.
 7. **States (ui.md §7), all required:**
-   - loading → `<Skeleton>` blocks inside `<LoadingRegion>`, shaped like the page (no spinners);
+   - loading → `<Skeleton>` blocks inside `<LoadingRegion>`, shaped like the page (no spinners): draw the real `PageHeader` at once, then skeleton blocks of the loaded blocks' heights, so nothing moves when the data arrives. A block that would arrive after the rest and push the page either is waited for with the page (`firstLoad(q)` from `lib/firstLoad.ts`, which stops waiting after a failure) or opens with `<Reveal show>`. Images get a fixed box (`aspect-[3/2]` or a height) and fade in (`AuthImage`);
    - empty → `<EmptyState>` with "让 AI 填" and "加一项";
    - error → `<ErrorState>` with 重试;
    - conflict → `<ConflictNotice>`;

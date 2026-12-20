@@ -27,19 +27,27 @@ export function TaxRefundsPage() {
       <div className="flex flex-col gap-4">
         <PageHeader title={t.title} backTo={routes.ledger(bookId)} />
         <div className="px-page">
-          <ErrorState error={failed.error} onRetry={() => void failed.refetch()} />
+          <ErrorState error={failed.error} onRetry={() => failed.refetch()} />
         </div>
       </div>
     )
   if (!overview.isSuccess || !refunds.isSuccess)
     return (
-      <LoadingRegion>
-        <div className="flex flex-col gap-4 px-page pt-6">
-          <Skeleton className="h-7 w-20" />
-          <Skeleton className="h-20 w-full rounded-card" />
-          <Skeleton className="h-48 w-full rounded-card" />
-        </div>
-      </LoadingRegion>
+      <div className="flex flex-col gap-1">
+        <PageHeader
+          title={t.title}
+          eyebrow={overview.data?.book.title ?? <Skeleton className="my-0.5 h-3.5 w-20" />}
+          backTo={routes.ledger(bookId)}
+        />
+        <p className="m-0 px-page pt-1 text-secondary text-ink-3">{t.intro}</p>
+        <LoadingRegion>
+          <div className="flex flex-col gap-4 px-page pt-4">
+            <Skeleton className="h-[62px] w-full rounded-card" />
+            <Skeleton className="h-6 w-20" />
+            <Skeleton className="h-[420px] w-full rounded-card" />
+          </div>
+        </LoadingRegion>
+      </div>
     )
   return <TaxRefundsView book={overview.data.book} members={members} data={refunds.data} />
 }

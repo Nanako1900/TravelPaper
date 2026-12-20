@@ -1,4 +1,3 @@
-import { useState } from 'react'
 import type { ShareIncludeKey, ShareSettings } from '@/api/book.types'
 import { useBook, useNamedMembers } from '@/api/books'
 import { useShare } from '@/api/share'
@@ -15,6 +14,7 @@ import {
   inputClass,
   LoadingRegion,
   PageHeader,
+  ShareLink,
   Skeleton,
   Switch,
 } from '@/components/ui'
@@ -27,34 +27,18 @@ const s = copy.book.share
 const INCLUDE_ORDER: ShareIncludeKey[] = ['stay_names', 'external_photos', 'ledger', 'tax_refunds']
 
 function LinkBox({ share, busy, onRotate }: { share: ShareSettings; busy: boolean; onRotate: () => void }) {
-  const [copied, setCopied] = useState<'ok' | 'failed' | null>(null)
   const url = share.url ?? ''
-  const copyLink = async () => {
-    try {
-      await navigator.clipboard.writeText(url)
-      setCopied('ok')
-    } catch {
-      setCopied('failed')
-    }
-  }
   return (
     <div className="flex flex-col gap-3">
       <Field label={s.link}>
         {(x) => <input {...x} readOnly value={url} className={inputClass} onFocus={(e) => e.currentTarget.select()} />}
       </Field>
-      <div className="flex flex-wrap gap-2">
-        <Button variant="primary" onClick={() => void copyLink()}>
-          {s.copy}
-        </Button>
-        <a href={url} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-target items-center px-2">
-          {s.open}
-        </a>
-      </div>
-      <p role="status" className="m-0 text-secondary text-ink-3">
-        {copied === 'ok' ? s.copied : copied === 'failed' ? s.copyFailed : ''}
-      </p>
+      <ShareLink url={url} title={s.title} primary />
+      <a href={url} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-target w-fit items-center">
+        {s.open}
+      </a>
       <div className="flex flex-col gap-1 border-t border-divider pt-3">
-        <Button className="self-start" disabled={busy} onClick={onRotate}>
+        <Button className="self-start" busy={busy} onClick={onRotate}>
           {s.rotate}
         </Button>
         <p className="m-0 text-label text-ink-3">{s.rotateHint}</p>
@@ -170,7 +154,7 @@ export function ShareSettingsPage() {
       <p className="m-0 px-page text-secondary text-ink-2">{s.intro}</p>
       {error ? (
         <div className="px-page">
-          <ErrorState error={error} onRetry={() => void share.refetch()} />
+          <ErrorState error={error} onRetry={() => Promise.all([share.refetch(), overview.refetch()])} />
         </div>
       ) : !share.data || !overview.data ? (
         <LoadingRegion>

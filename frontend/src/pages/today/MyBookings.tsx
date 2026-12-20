@@ -23,7 +23,7 @@ export function MyBookings({ book, members, total }: { book: Book; members: Memb
         {t.heading}
       </SectionHeading>
       {bookings.isPending && <Skeleton className="h-[148px]" />}
-      {bookings.isError && <ErrorState error={bookings.error} onRetry={() => void bookings.refetch()} />}
+      {bookings.isError && <ErrorState error={bookings.error} onRetry={() => bookings.refetch()} />}
       {bookings.data && rows.length === 0 && (
         <p className="m-0 rounded-card border border-line bg-surface p-card text-[14px] text-ink-2">{t.none}</p>
       )}
@@ -36,7 +36,8 @@ export function MyBookings({ book, members, total }: { book: Book; members: Memb
               me={book.me}
               members={members}
               readOnly={book.archived}
-              busy={actions.pendingId === b.id}
+              busy={actions.pending.has(b.id)}
+              pendingKind={actions.pending.get(b.id)}
               conflict={actions.conflict?.bookingId === b.id ? actions.conflict : null}
               onAction={actions.run}
               onUseTheirs={actions.useTheirs}

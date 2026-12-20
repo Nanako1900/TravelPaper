@@ -30,7 +30,7 @@ export function MarkBookedSheet({ booking, currencies, busy, onSubmit, onClose }
       onClose={onClose}
       title={f.markTitle(booking.title)}
       footer={
-        <Button type="submit" form={formId} variant="primary" block disabled={busy}>
+        <Button type="submit" form={formId} variant="primary" block busy={busy}>
           {f.markSubmit}
         </Button>
       }

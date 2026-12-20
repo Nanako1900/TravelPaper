@@ -32,8 +32,15 @@ export function whoTag(item: Item, members: Member[]): Tag | null {
   return names.length > 0 ? { tone: 'neutral', text: t.who(names.join(copy.itinerary.nameSep)) } : null
 }
 
-export function itemTags(item: Item, booking: Booking | undefined, me: string, members: Member[]): Tag[] {
-  const tags = [bookingTag(item, booking, me, members), whoTag(item, members)]
+/** `bookingsKnown: false` while the bookings are still loading: no booking tag yet rather than a wrong 待订. */
+export function itemTags(
+  item: Item,
+  booking: Booking | undefined,
+  me: string,
+  members: Member[],
+  bookingsKnown = true,
+): Tag[] {
+  const tags = [bookingsKnown ? bookingTag(item, booking, me, members) : null, whoTag(item, members)]
   if (item.highlight) tags.push({ tone: 'neutral', text: t.highlight })
   return tags.filter((x): x is Tag => x !== null)
 }

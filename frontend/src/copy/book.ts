@@ -56,6 +56,7 @@ export const book = {
     empty: '这本书还空着。让你的 AI 建好行程，或者自己加几项，这里就会排成一本书。',
     emptyAdd: '去行程里加',
     untitledMember: '同行人',
+    tableScroll: '表格较宽，左右滑动看全',
   },
   pages: {
     title: '自由页面',
@@ -123,9 +124,6 @@ export const book = {
     enabled: '打开只读链接',
     enabledHint: '关掉后旧链接马上打不开；再打开会是一个新链接。',
     link: '链接',
-    copy: '复制链接',
-    copied: '已复制',
-    copyFailed: '没能复制，手动选中链接复制。',
     open: '打开看看',
     rotate: '换一个新链接',
     rotateHint: '旧链接会马上打不开。',

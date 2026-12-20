@@ -8,7 +8,7 @@ import { bookSnapshots, viewSnapshot } from '@/mocks/history'
 import { SAMPLE } from '@/mocks/fixtures/sampleTrip'
 import { apiError } from '@/mocks/http'
 import { server } from '@/mocks/server'
-import { renderApp } from '@/test/render'
+import { renderApp, waitForPage } from '@/test/render'
 import { setViewport } from '@/test/viewport'
 import { formatDayLabel } from '@/lib/time'
 import { tripDay } from '@/test/sampleData'
@@ -22,6 +22,7 @@ describe('HistoryPage — reading', () => {
     renderApp(path)
     expect(screen.getByText('正在加载').closest('[aria-busy]')).toHaveAttribute('aria-busy', 'true')
     expect(await screen.findByRole('heading', { level: 1, name: '历史' })).toBeInTheDocument()
+    await waitForPage()
     const banner = screen.getByRole('region', { name: '和定稿相比' })
     expect(within(banner).getByText(/^小禾定稿于 \d+\/\d+$/)).toBeInTheDocument()
     expect(within(banner).getByText('之后改了 6 处，其中 5 处经 AI')).toBeInTheDocument()

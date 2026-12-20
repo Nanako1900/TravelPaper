@@ -18,16 +18,16 @@ describe('记这一项的花费', () => {
     const sheet = await screen.findByRole('dialog', { name: '记一笔' })
     expect(screen.queryByRole('dialog', { name: '改这一条' })).not.toBeInTheDocument()
     expect(within(sheet).getByLabelText(/说明/)).toHaveValue('手作工坊')
-    expect(within(sheet).getByRole('radio', { name: '只算一部分人' })).toBeChecked()
-    expect(within(sheet).getByRole('checkbox', { name: '阿树（你）' })).toBeChecked()
-    expect(within(sheet).getByRole('checkbox', { name: '团团' })).toBeChecked()
-    expect(within(sheet).getByRole('checkbox', { name: '小禾' })).not.toBeChecked()
-    expect(within(sheet).getByLabelText('类别')).toHaveValue('shop')
+    const sharers = within(sheet).getByRole('group', { name: '谁分' })
+    expect(within(sharers).getByRole('checkbox', { name: '阿树（你）' })).toBeChecked()
+    expect(within(sharers).getByRole('checkbox', { name: '团团' })).toBeChecked()
+    expect(within(sharers).getByRole('checkbox', { name: '小禾' })).not.toBeChecked()
+    expect(within(within(sheet).getByRole('group', { name: '类别' })).getByRole('radio', { name: '买' })).toBeChecked()
 
     await user.type(within(sheet).getByLabelText('金额'), '7000')
-    await user.click(within(sheet).getByRole('button', { name: '记上' }))
+    await user.click(within(sheet).getByRole('button', { name: '记下' }))
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
-    expect(screen.getByText('已记上')).toBeInTheDocument()
+    expect(screen.getByText('已记下')).toBeInTheDocument()
     expect(db.expenses).toHaveLength(before + 1)
     expect(db.expenses.at(-1)).toMatchObject({
       description: '手作工坊',
@@ -42,7 +42,8 @@ describe('记这一项的花费', () => {
     await user.click(await screen.findByRole('button', { name: /老街散步/ }))
     await user.click(await screen.findByRole('button', { name: '记这一项的花费' }))
     const sheet = await screen.findByRole('dialog', { name: '记一笔' })
-    expect(within(sheet).getByRole('radio', { name: '所有人均分' })).toBeChecked()
+    for (const box of within(within(sheet).getByRole('group', { name: '谁分' })).getAllByRole('checkbox'))
+      expect(box).toBeChecked()
     expect(within(sheet).getByLabelText(/说明/)).toHaveValue('老街散步')
   })
 

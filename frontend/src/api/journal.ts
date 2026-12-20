@@ -7,7 +7,7 @@ import type { Journal } from './types'
 const enc = encodeURIComponent
 const journalPath = (bookId: string, date: string) => `/books/${enc(bookId)}/journal/${enc(date)}`
 
-function journalQuery(bookId: string, date: string) {
+export function journalQuery(bookId: string, date: string) {
   return {
     queryKey: keys.journal(bookId, date),
     queryFn: ({ signal }: { signal?: AbortSignal }) => getJson<DayJournal>(journalPath(bookId, date), { signal }),

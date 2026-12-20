@@ -94,11 +94,23 @@ export function LegEditor({ actions, gap, date, currency, me, members }: Props) 
         </Field>
       </form>
       <div className="flex gap-2">
-        <Button type="submit" form={formId} variant="primary" className="flex-1" disabled={actions.busy}>
+        <Button
+          type="submit"
+          form={formId}
+          variant="primary"
+          className="flex-1"
+          disabled={actions.busy}
+          busy={actions.saving}
+        >
           {t.save}
         </Button>
         {gap.leg && (
-          <Button className="text-removed" disabled={actions.busy} onClick={() => gap.leg && actions.remove(gap.leg)}>
+          <Button
+            className="text-removed"
+            disabled={actions.busy}
+            busy={actions.removing}
+            onClick={() => gap.leg && actions.remove(gap.leg)}
+          >
             {t.delete}
           </Button>
         )}

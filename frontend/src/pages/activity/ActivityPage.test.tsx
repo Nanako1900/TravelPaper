@@ -9,7 +9,7 @@ import { SAMPLE } from '@/mocks/fixtures/sampleTrip'
 import { apiError } from '@/mocks/http'
 import { uuid } from '@/mocks/ids'
 import { server } from '@/mocks/server'
-import { renderApp } from '@/test/render'
+import { renderApp, waitForPage } from '@/test/render'
 import { entry } from './testUtils'
 
 const path = routes.activity(SAMPLE.bookId)
@@ -23,6 +23,7 @@ describe('ActivityPage list', () => {
     renderApp(path)
     expect(screen.getByText('正在加载').closest('[aria-busy]')).toHaveAttribute('aria-busy', 'true')
     expect(await screen.findByRole('heading', { level: 1, name: '动态' })).toBeInTheDocument()
+    await waitForPage()
 
     expect(await screen.findByText(/^你 · \d+\/\d+ \d\d:\d\d · 改了日程「竹林步道」的时间$/)).toBeInTheDocument()
     const ai = within(entry(DAY_THREE))
@@ -126,7 +127,7 @@ describe('ActivityPage list', () => {
     expect(await screen.findByText(/这本书还没有改动/)).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '让 AI 填' })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '加一项' })).not.toBeInTheDocument()
-    expect(screen.getByText('回收站是空的。')).toBeInTheDocument()
+    expect(await screen.findByText('回收站是空的。')).toBeInTheDocument()
   })
 
   it('shows a Chinese error with 重试 and recovers', async () => {

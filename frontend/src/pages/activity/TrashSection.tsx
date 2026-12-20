@@ -64,7 +64,7 @@ export function TrashSection({ bookId, timeZone, people, readOnly }: TrashSectio
       <SectionHeading id="trash-h">{t.heading}</SectionHeading>
       <p className="m-0 text-secondary text-ink-3">{t.body}</p>
       {trash.isPending && <Skeleton className="h-16" />}
-      {trash.isError && <ErrorState error={trash.error} onRetry={() => void trash.refetch()} />}
+      {trash.isError && <ErrorState error={trash.error} onRetry={() => trash.refetch()} />}
       {trash.data && items.length === 0 && <p className="m-0 text-secondary text-ink-2">{t.empty}</p>}
       {items.length > 0 && (
         <ul className="m-0 flex list-none flex-col rounded-card border border-line bg-surface p-0">

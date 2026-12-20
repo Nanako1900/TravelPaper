@@ -66,7 +66,8 @@ describe('账本 at a glance', () => {
     emptyLedger()
     const { user } = renderApp(path)
     expect(await screen.findByText('还没有记账。')).toBeInTheDocument()
-    expect(screen.getByText(/还没有记账。手动记一笔/)).toBeInTheDocument()
+    // The list below loads its own pages after the summary.
+    expect(await screen.findByText(/还没有记账。手动记一笔/)).toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: '加一项' }))
     expect(await screen.findByRole('dialog', { name: '记一笔' })).toBeInTheDocument()
   })
@@ -74,7 +75,8 @@ describe('账本 at a glance', () => {
   it('shows a skeleton while loading', async () => {
     setScenario('slow')
     renderApp(path)
-    expect(await screen.findByText('正在加载')).toBeInTheDocument()
+    // The router's first-load placeholder is replaced by the page's own skeleton: look again each time.
+    await waitFor(() => expect(screen.getByText('正在加载')).toBeInTheDocument())
     expect(await screen.findByText('你还欠大家 CN¥1,142.02', {}, { timeout: 4000 })).toBeInTheDocument()
   })
 
@@ -207,6 +209,7 @@ describe('a saved expense stays shared or personal', () => {
     const { user } = renderApp(path)
     await user.click(await screen.findByRole('button', { name: '看「市场午饭」' }))
     const shared = await screen.findByRole('dialog', { name: '改这笔账' })
+    await user.click(within(shared).getByRole('button', { name: '更多' }))
     expect(within(shared).getByRole('radio', { name: '只是我自己的' })).toBeDisabled()
     expect(within(shared).getByRole('radio', { name: '按份数' })).toBeEnabled()
     expect(within(shared).getByText(/记好之后不能在「只是我自己的」和分摊之间切换/)).toBeInTheDocument()
@@ -215,6 +218,7 @@ describe('a saved expense stays shared or personal', () => {
     await user.click(await screen.findByRole('button', { name: '看「雾川百货的外套」' }))
     const personal = await screen.findByRole('dialog', { name: '改这笔账' })
     expect(within(personal).getByRole('radio', { name: '只是我自己的' })).toBeEnabled()
-    expect(within(personal).getByRole('radio', { name: '所有人均分' })).toBeDisabled()
+    // A personal one opens with 更多 shown: it uses 只是我自己的.
+    expect(within(personal).getByRole('radio', { name: '平分' })).toBeDisabled()
   })
 })

@@ -39,7 +39,7 @@ export function ReceivedSheet({ expense, busy, onSubmit, onClose }: Props) {
       onClose={onClose}
       title={t.title}
       footer={
-        <Button type="submit" form={formId} variant="primary" block disabled={busy}>
+        <Button type="submit" form={formId} variant="primary" block busy={busy}>
           {t.save}
         </Button>
       }

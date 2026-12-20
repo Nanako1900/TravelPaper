@@ -67,6 +67,8 @@ describe('今天 — the phase follows the date at the destination', () => {
       within(await screen.findByRole('group', { name: '路上随手记' })).getByRole('button', { name: '记一笔' }),
     )
     const sheet = await screen.findByRole('dialog', { name: '记一笔' })
+    expect(within(sheet).getByLabelText('金额')).toHaveFocus()
+    await user.click(within(sheet).getByRole('button', { name: '更多' }))
     expect(within(sheet).getByLabelText('日期')).toHaveValue(tripDay(1))
     await user.keyboard('{Escape}')
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())

@@ -22,11 +22,11 @@ export function ItineraryPage() {
   const members = useNamedMembers(bookId, overview.data?.members)
   const wide = useWideScreen()
 
-  if (overview.isPending) return <ItinerarySkeleton />
+  if (overview.isPending) return <ItinerarySkeleton withHeader />
   if (overview.isError) {
     return (
       <div className="px-page pt-8">
-        <ErrorState error={overview.error} onRetry={() => void overview.refetch()} />
+        <ErrorState error={overview.error} onRetry={() => overview.refetch()} />
       </div>
     )
   }
@@ -49,7 +49,15 @@ export function ItineraryPage() {
           )
         }
       />
-      <DayView key={date} book={book} members={members} dates={dates} date={date} wide={wide} />
+      <DayView
+        key={date}
+        book={book}
+        members={members}
+        dates={dates}
+        date={date}
+        summary={days.find((d) => d.date === date)}
+        wide={wide}
+      />
     </div>
   )
 }

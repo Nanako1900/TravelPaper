@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react'
+import { useState, type ReactNode } from 'react'
 import { copy } from '@/copy'
 import { Button } from './Button'
 
@@ -26,6 +26,7 @@ export function ConflictNotice({
   mineLabel = copy.error.useMine,
   busy = false,
 }: ConflictNoticeProps) {
+  const [chose, setChose] = useState<'theirs' | 'mine' | null>(null)
   return (
     <div role="alert" className="flex flex-col gap-2 rounded-control bg-attention-faint px-3 py-2.5 text-attention">
       <p className="m-0 text-[14px] font-semibold">{by ? copy.error.conflictBy(by) : copy.error.conflictTitle}</p>
@@ -37,10 +38,24 @@ export function ConflictNotice({
         {theirs}
       </div>
       <div className="flex flex-wrap gap-2">
-        <Button onClick={onUseTheirs} disabled={busy}>
+        <Button
+          onClick={() => {
+            setChose('theirs')
+            onUseTheirs()
+          }}
+          disabled={busy}
+          busy={busy && chose === 'theirs'}
+        >
           {copy.error.useTheirs}
         </Button>
-        <Button onClick={onUseMine} disabled={busy}>
+        <Button
+          onClick={() => {
+            setChose('mine')
+            onUseMine()
+          }}
+          disabled={busy}
+          busy={busy && chose === 'mine'}
+        >
           {mineLabel}
         </Button>
       </div>

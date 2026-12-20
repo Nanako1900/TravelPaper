@@ -79,7 +79,7 @@ export function DayEditor({ bookId, day, me, members, open, onClose }: Props) {
       onClose={onClose}
       title={t.title}
       footer={
-        <Button type="submit" form={formId} variant="primary" block disabled={patch.isPending}>
+        <Button type="submit" form={formId} variant="primary" block busy={patch.isPending}>
           {copy.common.save}
         </Button>
       }

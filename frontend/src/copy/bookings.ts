@@ -25,6 +25,13 @@ export const bookings = {
   },
   paid: (amount: string) => `实付 ${amount}`,
   confirmation: (no: string) => `确认号 ${no}`,
+  /** 传凭证 on each row: the confirmation, ticket or receipt as a picture or PDF. */
+  voucher: {
+    add: '传凭证',
+    count: (n: number) => `凭证 · ${n}`,
+    label: (title: string) => `「${title}」的凭证`,
+    title: (title: string) => `${title} · 凭证`,
+  },
   actions: {
     claim: '我来订',
     markBooked: '标为已订',

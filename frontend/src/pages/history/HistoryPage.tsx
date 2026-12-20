@@ -1,8 +1,10 @@
+import { useQueryClient } from '@tanstack/react-query'
 import { useEffect, useState } from 'react'
 import { useLocation } from 'react-router'
 import { useBook, useNamedMembers } from '@/api/books'
-import { useSnapshots } from '@/api/history'
+import { useCompare, useSnapshots } from '@/api/history'
 import type { SnapshotEntry } from '@/api/history.types'
+import { keys } from '@/api/keys'
 import type { BookOverview } from '@/api/types'
 import { routes } from '@/app/paths'
 import { Button, ErrorState, LoadingRegion, PageHeader, Skeleton } from '@/components/ui'
@@ -10,8 +12,10 @@ import { copy } from '@/copy'
 import type { People } from '@/features/changes/describe'
 import { snapshotName, type NameContext } from '@/features/history/snapshotName'
 import { useBookId } from '@/layouts/useBookId'
+import { firstLoad } from '@/lib/firstLoad'
 import { BaselineBanner } from './BaselineBanner'
 import { ComparePanel } from './ComparePanel'
+import { defaultFrom } from './compareView'
 import { RestoreVersionSheet } from './RestoreVersionSheet'
 import { SaveVersionSheet } from './SaveVersionSheet'
 import { useCompareParams } from './useCompareParams'
@@ -20,17 +24,24 @@ import { VersionList } from './VersionList'
 
 const t = copy.history
 
-function HistorySkeleton() {
+/** The real header and intro at once; the 定稿 banner and the comparison as blocks. */
+function HistorySkeleton({ bookId }: { bookId: string }) {
   return (
-    <LoadingRegion>
-      <div className="flex flex-col gap-4 px-page pt-4">
-        <Skeleton className="h-6 w-16" />
-        <Skeleton className="h-8 w-24" />
-        <Skeleton className="h-[120px]" />
-        <Skeleton className="h-[48px]" />
-        <Skeleton className="h-[220px]" />
-      </div>
-    </LoadingRegion>
+    <div className="flex flex-col pb-10">
+      <PageHeader
+        title={t.title}
+        backTo={routes.today(bookId)}
+        action={<Skeleton className="h-target w-[68px] rounded-pill" />}
+      />
+      <p className="m-0 px-page pt-2 text-secondary text-ink-3">{t.intro}</p>
+      <LoadingRegion>
+        <div className="flex flex-col gap-4 px-page pt-4">
+          <Skeleton className="h-[120px] rounded-card" />
+          <Skeleton className="h-6 w-16" />
+          <Skeleton className="h-[220px] rounded-card" />
+        </div>
+      </LoadingRegion>
+    </div>
   )
 }
 
@@ -39,7 +50,7 @@ export function HistoryPage() {
   const bookId = useBookId()
   const overview = useBook(bookId)
   const snapshots = useSnapshots(bookId)
-  if (overview.isPending || snapshots.isPending) return <HistorySkeleton />
+  if (overview.isPending || snapshots.isPending) return <HistorySkeleton bookId={bookId} />
   if (overview.isError || snapshots.isError) {
     return (
       <div className="flex flex-col gap-4">
@@ -47,10 +58,7 @@ export function HistoryPage() {
         <div className="px-page">
           <ErrorState
             error={overview.error ?? snapshots.error}
-            onRetry={() => {
-              void overview.refetch()
-              void snapshots.refetch()
-            }}
+            onRetry={() => Promise.all([overview.refetch(), snapshots.refetch()])}
           />
         </div>
       </div>
@@ -74,6 +82,13 @@ function HistoryView({ overview, snapshots }: { overview: BookOverview; snapshot
   const actions = useHistoryActions(book.id)
   const [sheet, setSheet] = useState<{ kind: 'save' } | { kind: 'restore'; snapshot: SnapshotEntry } | null>(null)
   const readOnly = book.archived
+  // The first comparison is waited for with the page: arriving later, it would push 各版 down the
+  // screen. Once any comparison is here, the panel shows its own loading state for each new choice.
+  const client = useQueryClient()
+  const from = params.from ?? defaultFrom(snapshots)?.id ?? ''
+  const compare = useCompare(book.id, { from, to: params.to, viaAiOnly: params.ai }, snapshots.length > 0)
+  const anyCompared = client.getQueriesData({ queryKey: [...keys.book(book.id), 'compare'] }).some(([, d]) => d)
+  const firstCompareLoading = snapshots.length > 0 && Boolean(from) && firstLoad(compare) && !anyCompared
   const people: People = { me: book.me, members, book }
   const names: NameContext = { me: book.me, members, timeZone: book.timezone }
   const close = () => setSheet(null)
@@ -105,33 +120,44 @@ function HistoryView({ overview, snapshots }: { overview: BookOverview; snapshot
           onView={(ai) => showCompare({ from: book.baseline?.snapshot_id, to: 'now', ai, day: undefined })}
         />
       </div>
-      {snapshots.length > 0 && (
-        <ComparePanel
-          book={book}
-          people={people}
-          names={names}
-          days={days}
-          snapshots={snapshots}
-          params={params}
-          setParams={setParams}
-          actions={actions}
-        />
+      {firstCompareLoading ? (
+        <LoadingRegion>
+          <div className="flex flex-col gap-4 px-page pt-6">
+            <Skeleton className="h-6 w-16" />
+            <Skeleton className="h-[420px] rounded-card" />
+          </div>
+        </LoadingRegion>
+      ) : (
+        <>
+          {snapshots.length > 0 && (
+            <ComparePanel
+              book={book}
+              people={people}
+              names={names}
+              days={days}
+              snapshots={snapshots}
+              params={params}
+              setParams={setParams}
+              actions={actions}
+            />
+          )}
+          <VersionList
+            snapshots={snapshots}
+            names={names}
+            readOnly={readOnly}
+            busy={actions.busy}
+            onCompare={(s) => showCompare({ from: s.id, to: 'now', day: undefined })}
+            onSetFinal={(s) =>
+              actions.setFinal(
+                s,
+                snapshotName(s, names),
+                snapshots.find((x) => x.is_current_final),
+              )
+            }
+            onRestore={(s) => setSheet({ kind: 'restore', snapshot: s })}
+          />
+        </>
       )}
-      <VersionList
-        snapshots={snapshots}
-        names={names}
-        readOnly={readOnly}
-        busy={actions.busy}
-        onCompare={(s) => showCompare({ from: s.id, to: 'now', day: undefined })}
-        onSetFinal={(s) =>
-          actions.setFinal(
-            s,
-            snapshotName(s, names),
-            snapshots.find((x) => x.is_current_final),
-          )
-        }
-        onRestore={(s) => setSheet({ kind: 'restore', snapshot: s })}
-      />
       {sheet?.kind === 'save' && (
         <SaveVersionSheet
           busy={actions.busy}

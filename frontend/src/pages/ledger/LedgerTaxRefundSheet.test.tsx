@@ -16,6 +16,7 @@ describe('记一笔 with 退税', () => {
     const sheet = await openAddSheet(user)
     await user.type(within(sheet).getByLabelText('金额'), '4620')
     await user.type(within(sheet).getByLabelText(/说明/), '药妆')
+    await user.click(within(sheet).getByRole('button', { name: '更多' }))
     await user.click(within(sheet).getByRole('switch', { name: '退税' }))
 
     expect(within(sheet).getByLabelText('用谁的护照')).toHaveValue(SAMPLE.members.me)
@@ -35,7 +36,7 @@ describe('记一笔 with 退税', () => {
     await user.click(within(sheet).getByRole('button', { name: '用算出来的' }))
     expect(estimate).toHaveValue('420')
 
-    await user.click(within(sheet).getByRole('button', { name: '记上' }))
+    await user.click(within(sheet).getByRole('button', { name: '记下' }))
     expect(await within(sheet).findByText('写一下店名')).toBeInTheDocument()
     await user.type(within(sheet).getByLabelText('店名'), '雾川药妆')
     await user.type(within(sheet).getByLabelText('怎么退回来'), '退到卡上')
@@ -58,11 +59,11 @@ describe('记一笔 with 退税', () => {
   it('asks for a valid amount before anything else', async () => {
     const { user } = renderApp(path)
     const sheet = await openAddSheet(user)
-    await user.click(within(sheet).getByRole('button', { name: '记上' }))
+    await user.click(within(sheet).getByRole('button', { name: '记下' }))
     expect(await within(sheet).findByText('写一下金额')).toBeInTheDocument()
     expect(within(sheet).getByLabelText('金额')).toHaveAttribute('aria-invalid', 'true')
     await user.type(within(sheet).getByLabelText('金额'), '12.5')
-    await user.click(within(sheet).getByRole('button', { name: '记上' }))
+    await user.click(within(sheet).getByRole('button', { name: '记下' }))
     expect(await within(sheet).findByText('写一个整数，比如 3300')).toBeInTheDocument()
     expect(screen.getByRole('dialog', { name: '记一笔' })).toBeInTheDocument()
   })

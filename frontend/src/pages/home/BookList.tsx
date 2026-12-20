@@ -1,3 +1,4 @@
+import { lazy, Suspense } from 'react'
 import { Link, useNavigate } from 'react-router'
 import { useBooks } from '@/api/books'
 import { useLogout } from '@/api/me'
@@ -16,7 +17,9 @@ import {
 } from '@/components/ui'
 import { copy } from '@/copy'
 import { daysBetween, formatDateSpan } from '@/lib/time'
-import { DeletedBooks } from './DeletedBooks'
+
+// Rare (only within 7 days of deleting a book), and it brings the settings API: its own chunk.
+const DeletedBooks = lazy(() => import('./DeletedBooks').then((m) => ({ default: m.DeletedBooks })))
 
 const t = copy.home
 
@@ -26,6 +29,7 @@ export function BookList({ me }: { me: Me }) {
   const navigate = useNavigate()
   const signOut = () => logout.mutate(undefined, { onSuccess: () => void navigate(routes.home(), { replace: true }) })
   const all = books.data?.items ?? []
+  const deleted = all.filter((b) => b.deleted_at)
   const live = all.filter((b) => !b.deleted_at)
 
   return (
@@ -42,13 +46,11 @@ export function BookList({ me }: { me: Me }) {
       <div className="flex flex-col gap-gap px-page">
         {books.isPending && (
           <LoadingRegion>
-            <div className="flex flex-col gap-gap">
-              <Skeleton className="h-[104px]" />
-              <Skeleton className="h-[104px]" />
-            </div>
+            {/* One card of a book's height: most people have one trip going. */}
+            <Skeleton className="h-[123px] rounded-card" />
           </LoadingRegion>
         )}
-        {books.isError && <ErrorState error={books.error} onRetry={() => void books.refetch()} />}
+        {books.isError && <ErrorState error={books.error} onRetry={() => books.refetch()} />}
         {books.data && live.length === 0 && <EmptyState message={t.empty} />}
         {live.length > 0 && (
           <ul className="m-0 flex list-none flex-col gap-gap p-0">
@@ -60,7 +62,20 @@ export function BookList({ me }: { me: Me }) {
           </ul>
         )}
       </div>
-      <DeletedBooks books={all.filter((b) => b.deleted_at)} />
+      <div className="px-page">
+        <Link
+          to={routes.connectAi()}
+          className="flex flex-col gap-1 rounded-card border border-line bg-surface p-card text-ink no-underline hover:border-line-strong hover:text-ink"
+        >
+          <span className="text-body font-bold">{t.connectAi.title}</span>
+          <span className="text-secondary text-ink-3">{t.connectAi.hint}</span>
+        </Link>
+      </div>
+      {deleted.length > 0 && (
+        <Suspense fallback={null}>
+          <DeletedBooks books={deleted} />
+        </Suspense>
+      )}
       <div className="mt-auto px-page">
         <Button variant="link" onClick={signOut} disabled={logout.isPending}>
           {t.logout}

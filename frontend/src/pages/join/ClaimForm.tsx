@@ -5,7 +5,7 @@ import { MEMBER_ALREADY_CLAIMED, useAcceptInvite, type UnclaimedMember } from '@
 import type { InviteCover } from '@/api/types'
 import type { Me } from '@/api/types'
 import { routes } from '@/app/paths'
-import { Button, MemberAvatar } from '@/components/ui'
+import { BackLink, Button, MemberAvatar } from '@/components/ui'
 import { copy } from '@/copy'
 import { errorText } from '@/lib/errors'
 
@@ -52,7 +52,8 @@ export function ClaimForm({ token, cover, me, onTaken }: ClaimFormProps) {
   const failure = taken ? t.taken : accept.isError ? errorText(accept.error) : null
 
   return (
-    <main className="flex flex-col gap-5 px-page pb-10 pt-6">
+    <main className="flex flex-col gap-5 px-page pb-10 pt-4">
+      <BackLink to={routes.join(token)} />
       <div className="text-secondary text-ink-3">{t.loggedInAs(me.display_name)}</div>
       <div className="flex flex-col gap-2">
         <div className="text-label text-ink-3">{cover.title}</div>
@@ -79,7 +80,7 @@ export function ClaimForm({ token, cover, me, onTaken }: ClaimFormProps) {
             {failure}
           </p>
         )}
-        <Button type="submit" variant="primary" block disabled={!pick || accept.isPending}>
+        <Button type="submit" variant="primary" block disabled={!pick} busy={accept.isPending}>
           {accept.isPending ? t.entering : picked ? t.enterAs(picked.name) : t.enterNew(me.display_name)}
         </Button>
       </form>

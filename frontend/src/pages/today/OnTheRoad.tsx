@@ -37,16 +37,21 @@ export function OnTheRoad({ book, today, days, top }: Props) {
       </section>
       {top}
       {detail.isPending && (
+        // Shaped like 下一站 and 今天的安排 (heading, card), so they fill in without moving.
         <LoadingRegion>
           <div className="flex flex-col gap-3 px-page pt-5">
-            <Skeleton className="h-[120px]" />
-            <Skeleton className="h-[200px]" />
+            <Skeleton className="h-6 w-16" />
+            <Skeleton className="h-[157px] rounded-card" />
+          </div>
+          <div className="flex flex-col gap-3 px-page pt-6">
+            <Skeleton className="my-2.5 h-6 w-20" />
+            <Skeleton className="h-[414px] rounded-card" />
           </div>
         </LoadingRegion>
       )}
       {detail.isError && (
         <div className="px-page pt-5">
-          <ErrorState error={detail.error} onRetry={() => void detail.refetch()} />
+          <ErrorState error={detail.error} onRetry={() => detail.refetch()} />
         </div>
       )}
       {detail.data && <DayOnTheRoad book={book} today={today} detail={detail.data} />}
@@ -108,10 +113,14 @@ function DayOnTheRoad({ book, today, detail }: { book: Book; today: string; deta
       <TonightStay detail={detail} stayItem={stayItem} booking={stayBooking(list, stayId)} today={today} />
       {bookings.isError ? (
         <div className="px-page pt-6">
-          <ErrorState error={bookings.error} onRetry={() => void bookings.refetch()} />
+          <ErrorState error={bookings.error} onRetry={() => bookings.refetch()} />
         </div>
+      ) : bookings.data ? (
+        <TodayBookings bookings={todaysBookings(list, items, stayId)} items={items} />
       ) : (
-        bookings.data && <TodayBookings bookings={todaysBookings(list, items, stayId)} items={items} />
+        <div className="px-page pt-6">
+          <Skeleton className="h-[120px] rounded-card" />
+        </div>
       )}
     </>
   )

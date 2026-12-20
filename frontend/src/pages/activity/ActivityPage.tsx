@@ -2,11 +2,12 @@ import { useEffect, useState } from 'react'
 import { Link, useLocation } from 'react-router'
 import { useBook, useNamedMembers } from '@/api/books'
 import { useChangeFeed, useHeldChanges } from '@/api/changes'
-import type { Book, Member } from '@/api/types'
+import type { Book, ChangeSet, Member } from '@/api/types'
 import { routes } from '@/app/paths'
 import { Button, EmptyState, ErrorState, LoadingRegion, PageHeader, SectionHeading, Skeleton } from '@/components/ui'
 import { copy } from '@/copy'
 import { useBookId } from '@/layouts/useBookId'
+import { firstLoad } from '@/lib/firstLoad'
 import { ChangeGroup, type GroupContext } from './ChangeGroup'
 import { ConfirmOutcome } from './ConfirmOutcome'
 import { HeldGroup, type Confirmed } from './HeldGroup'
@@ -14,16 +15,24 @@ import { TrashSection } from './TrashSection'
 
 const t = copy.activity
 
-function ActivitySkeleton() {
+/** The header is real at once; the groups below are blocks until both lists are here. */
+function ActivitySkeleton({ bookId }: { bookId: string }) {
+  return (
+    <div className="flex flex-col">
+      <PageHeader title={t.title} backTo={routes.today(bookId)} />
+      <p className="m-0 px-page pt-2 text-secondary text-ink-3">{t.intro}</p>
+      <ListSkeleton />
+    </div>
+  )
+}
+
+function ListSkeleton() {
   return (
     <LoadingRegion>
-      <div className="flex flex-col gap-4 px-page pt-4">
-        <Skeleton className="h-6 w-16" />
-        <Skeleton className="h-8 w-24" />
-        <Skeleton className="h-4 w-full" />
-        <Skeleton className="mt-4 h-[140px]" />
-        <Skeleton className="h-[48px]" />
-        <Skeleton className="h-[140px]" />
+      <div className="flex flex-col gap-3 px-page pt-6">
+        <Skeleton className="h-[140px] rounded-card" />
+        <Skeleton className="h-[140px] rounded-card" />
+        <Skeleton className="h-[140px] rounded-card" />
       </div>
     </LoadingRegion>
   )
@@ -34,13 +43,13 @@ export function ActivityPage() {
   const bookId = useBookId()
   const overview = useBook(bookId)
   const members = useNamedMembers(bookId, overview.data?.members)
-  if (overview.isPending) return <ActivitySkeleton />
+  if (overview.isPending) return <ActivitySkeleton bookId={bookId} />
   if (overview.isError) {
     return (
       <div className="flex flex-col gap-4">
         <PageHeader title={t.title} backTo={routes.today(bookId)} />
         <div className="px-page">
-          <ErrorState error={overview.error} onRetry={() => void overview.refetch()} />
+          <ErrorState error={overview.error} onRetry={() => overview.refetch()} />
         </div>
       </div>
     )
@@ -60,7 +69,7 @@ function HeldSection({ ctx }: { ctx: GroupContext }) {
   if (held.isError) {
     return (
       <div className="px-page pt-5">
-        <ErrorState error={held.error} onRetry={() => void held.refetch()} />
+        <ErrorState error={held.error} onRetry={() => held.refetch()} />
       </div>
     )
   }
@@ -106,28 +115,50 @@ function ActivityView({ book, members }: { book: Book; members: Member[] }) {
           {t.compareFinal}
         </Link>
       )}
-      <HeldSection ctx={ctx} />
-      <section aria-label={t.title} className="flex flex-col gap-3 px-page pt-6">
-        {feed.isPending && <Skeleton className="h-[200px]" />}
-        {feed.isError && <ErrorState error={feed.error} onRetry={() => void feed.refetch()} />}
-        {empty && <EmptyState message={t.empty} />}
-        {items.length > 0 && (
-          <ul className="m-0 flex list-none flex-col rounded-card border border-line bg-surface p-0">
-            {items.map((cs) => (
-              <ChangeGroup key={cs.id} cs={cs} ctx={ctx} />
-            ))}
-          </ul>
-        )}
-        {feed.hasNextPage && (
-          <Button className="self-start" disabled={feed.isFetchingNextPage} onClick={() => void feed.fetchNextPage()}>
-            {feed.isFetchingNextPage ? t.loadingMore : t.loadMore}
-          </Button>
-        )}
-        {!feed.hasNextPage && (feed.data?.pages.length ?? 0) > 1 && (
-          <p className="m-0 text-secondary text-ink-3">{t.end}</p>
-        )}
-      </section>
-      <TrashSection bookId={book.id} timeZone={book.timezone} people={ctx.people} readOnly={book.archived} />
+      {/* Both lists at once: 等确认 arriving after the feed would push it down the page. */}
+      {firstLoad(feed) || firstLoad(held) ? (
+        <ListSkeleton />
+      ) : (
+        <>
+          <HeldSection ctx={ctx} />
+          <FeedSection ctx={ctx} feed={feed} items={items} empty={empty} />
+          <TrashSection bookId={book.id} timeZone={book.timezone} people={ctx.people} readOnly={book.archived} />
+        </>
+      )}
     </div>
+  )
+}
+
+function FeedSection({
+  ctx,
+  feed,
+  items,
+  empty,
+}: {
+  ctx: GroupContext
+  feed: ReturnType<typeof useChangeFeed>
+  items: ChangeSet[]
+  empty: boolean
+}) {
+  return (
+    <section aria-label={t.title} className="flex flex-col gap-3 px-page pt-6">
+      {feed.isError && <ErrorState error={feed.error} onRetry={() => feed.refetch()} />}
+      {empty && <EmptyState message={t.empty} />}
+      {items.length > 0 && (
+        <ul className="m-0 flex list-none flex-col rounded-card border border-line bg-surface p-0">
+          {items.map((cs) => (
+            <ChangeGroup key={cs.id} cs={cs} ctx={ctx} />
+          ))}
+        </ul>
+      )}
+      {feed.hasNextPage && (
+        <Button className="self-start" busy={feed.isFetchingNextPage} onClick={() => void feed.fetchNextPage()}>
+          {feed.isFetchingNextPage ? t.loadingMore : t.loadMore}
+        </Button>
+      )}
+      {!feed.hasNextPage && (feed.data?.pages.length ?? 0) > 1 && (
+        <p className="m-0 text-secondary text-ink-3">{t.end}</p>
+      )}
+    </section>
   )
 }

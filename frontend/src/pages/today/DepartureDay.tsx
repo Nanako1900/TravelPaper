@@ -19,7 +19,7 @@ export function DepartureDay({ book }: { book: Book }) {
     <section aria-labelledby="departure-h" className="flex flex-col gap-3 px-page pt-4">
       <SectionHeading id="departure-h">{t.heading(formatDayLabel(book.start_date))}</SectionHeading>
       {day.isPending && <Skeleton className="h-[160px]" />}
-      {day.isError && <ErrorState error={day.error} onRetry={() => void day.refetch()} />}
+      {day.isError && <ErrorState error={day.error} onRetry={() => day.refetch()} />}
       {day.data && (
         <Card className="flex flex-col gap-3.5">
           {items.length === 0 && <p className="m-0 text-[14px] text-ink-2">{t.empty}</p>}

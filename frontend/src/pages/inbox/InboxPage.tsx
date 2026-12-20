@@ -23,7 +23,7 @@ export function InboxPage() {
   const overview = useBook(bookId)
   const inbox = useInbox(bookId)
 
-  if (overview.isPending || inbox.isPending) return <InboxSkeleton />
+  if (overview.isPending || inbox.isPending) return <InboxSkeleton bookId={bookId} />
   if (overview.isSuccess && inbox.isSuccess)
     return (
       <InboxView
@@ -37,7 +37,7 @@ export function InboxPage() {
     <div className="flex flex-col gap-4">
       <PageHeader title={t.title} backTo={routes.today(bookId)} />
       <div className="px-page">
-        <ErrorState error={failed.error} onRetry={() => void failed.refetch()} />
+        <ErrorState error={failed.error} onRetry={() => failed.refetch()} />
       </div>
     </div>
   )
@@ -105,7 +105,7 @@ function InboxView({ overview, items, more }: InboxViewProps) {
           </section>
         )}
         {more && (
-          <Button className="self-start" disabled={more.busy} onClick={more.load}>
+          <Button className="self-start" busy={more.busy} onClick={more.load}>
             {t.more}
           </Button>
         )}

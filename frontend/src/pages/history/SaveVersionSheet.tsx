@@ -33,7 +33,7 @@ export function SaveVersionSheet({ busy, onSave, onClose }: Props) {
       onClose={onClose}
       title={t.title}
       footer={
-        <Button type="submit" form={formId} variant="primary" block disabled={busy}>
+        <Button type="submit" form={formId} variant="primary" block busy={busy}>
           {t.submit}
         </Button>
       }

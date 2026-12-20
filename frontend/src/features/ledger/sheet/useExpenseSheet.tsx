@@ -2,6 +2,7 @@ import { useState } from 'react'
 import type { Book, Member } from '@/api/types'
 import { useExpenseActions } from '../useExpenseActions'
 import type { SheetTarget } from './ExpenseSheet'
+import { holdKeyboard } from './keyboard'
 import { LazyExpenseSheet } from './LazyExpenseSheet'
 
 let opened = 0
@@ -16,6 +17,8 @@ export function useExpenseSheet(book: Book | undefined, members: Member[]) {
   const actions = useExpenseActions(book?.id ?? '')
   const [state, setState] = useState<{ target: SheetTarget; key: number } | null>(null)
   const open = (target: SheetTarget) => {
+    // Inside the tap: lets iOS raise the keyboard for the amount once the sheet is in.
+    if (target.kind === 'create' && !book?.archived) holdKeyboard()
     actions.reset()
     opened += 1
     setState({ target, key: opened })

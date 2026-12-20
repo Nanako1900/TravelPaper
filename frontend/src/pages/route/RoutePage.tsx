@@ -25,11 +25,18 @@ export function RoutePage() {
   const { date = '' } = useParams<{ date: string }>()
   const overview = useBook(bookId)
 
-  if (overview.isPending) return <ItinerarySkeleton withStrip={false} />
+  if (overview.isPending) {
+    return (
+      <>
+        <PageHeader backTo={routes.day(bookId, date)} eyebrow={t.title} title={formatDayLabel(date)} />
+        <ItinerarySkeleton withStrip={false} />
+      </>
+    )
+  }
   if (overview.isError) {
     return (
       <div className="px-page pt-8">
-        <ErrorState error={overview.error} onRetry={() => void overview.refetch()} />
+        <ErrorState error={overview.error} onRetry={() => overview.refetch()} />
       </div>
     )
   }
@@ -68,7 +75,7 @@ function RouteDay({ overview, date }: { overview: BookOverview; date: string }) 
       <>
         {header}
         <div className="px-page pt-4">
-          <ErrorState error={day.error} onRetry={() => void day.refetch()} />
+          <ErrorState error={day.error} onRetry={() => day.refetch()} />
         </div>
       </>
     )
@@ -137,7 +144,7 @@ function RouteDay({ overview, date }: { overview: BookOverview; date: string }) 
                 <RouteStop
                   book={book}
                   item={item}
-                  booking={findBooking(bookings.data?.items ?? [], item)}
+                  booking={bookings.data ? findBooking(bookings.data.items, item) : bookings.isError ? undefined : null}
                   members={members}
                   readOnly={readOnly}
                 />

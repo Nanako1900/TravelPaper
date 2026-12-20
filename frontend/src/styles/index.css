@@ -133,8 +133,191 @@
   button {
     cursor: pointer;
   }
+
+  /*
+   * iOS Safari zooms the page into a field whose text is under 16px when it
+   * takes focus. inputClass already says 16px on touch screens; this catches
+   * any field that does not use it. (A utility class still wins over this.)
+   */
+  @media (pointer: coarse) {
+    input:not([type='checkbox'], [type='radio'], [type='file'], [type='range']),
+    select,
+    textarea {
+      font-size: 16px;
+    }
+  }
+
+  /*
+   * Date and time inputs on iOS: drop the native look (centered text, its own
+   * minimum width and height) so they fill their column like any text field,
+   * and keep their height while empty.
+   */
+  input[type='date'],
+  input[type='time'],
+  input[type='datetime-local'],
+  input[type='month'] {
+    -webkit-appearance: none;
+    appearance: none;
+    min-width: 0;
+    max-width: 100%;
+    /* Without the native look WebKit puts the value at the top: center it. */
+    display: flex;
+    align-items: center;
+    text-align: left;
+  }
+  input::-webkit-date-and-time-value {
+    text-align: left;
+    margin: 0;
+    min-height: 1.5em;
+  }
+  input::-webkit-datetime-edit {
+    padding: 0;
+  }
+
+  /*
+   * Selects: Safari's native menu button ignores height and min-height (it
+   * drew 23px tall). Drop the native look, keep a chevron; inputClass leaves
+   * room for it on the right.
+   */
+  select {
+    -webkit-appearance: none;
+    appearance: none;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12' fill='none' stroke='%235b6472' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3 4.5 6 7.5 9 4.5'/%3E%3C/svg%3E");
+    background-repeat: no-repeat;
+    background-position: right 12px center;
+    background-size: 12px 12px;
+  }
   button:disabled {
     cursor: not-allowed;
+  }
+}
+
+/*
+ * Opened from the home screen (no Safari bars): behave like an app, not a page.
+ * In a browser tab none of this applies, so plain Safari keeps its own behaviour.
+ *  - The page does not rubber-band past its ends: the light ground would show
+ *    under the white bottom navigation. Pull-to-refresh is drawn by the app
+ *    (app/PullToRefresh.tsx) and does not need the bounce.
+ *  - Controls: no grey tap flash, no text selection or callout menu on a long
+ *    press; a short dim while pressed instead. Text in the page and in fields
+ *    stays selectable, and zoom is untouched.
+ */
+@media (display-mode: standalone) {
+  html,
+  body {
+    overscroll-behavior-y: none;
+  }
+  html {
+    -webkit-tap-highlight-color: transparent;
+  }
+  a,
+  button,
+  nav,
+  [role='button'],
+  [role='tab'] {
+    -webkit-user-select: none;
+    user-select: none;
+    -webkit-touch-callout: none;
+  }
+  input,
+  textarea,
+  [contenteditable='true'] {
+    -webkit-user-select: text;
+    user-select: text;
+  }
+  a:active,
+  button:not(:disabled):active {
+    opacity: 0.7;
+  }
+}
+
+/*
+ * Moving between pages (app/pageTransitions.ts sets html[data-nav] for the
+ * length of one view transition). Short, and never in the way: the overlay
+ * the browser draws lets taps through to the new page underneath.
+ *  - forward: the next page slides in from the right over the current one;
+ *  - back: the reverse;
+ *  - tab: a quick cross-fade.
+ * The bottom navigation and the 记一笔 buttons have their own names, so they
+ * stay still while the page moves.
+ */
+::view-transition {
+  pointer-events: none;
+}
+::view-transition-group(*) {
+  animation-duration: 220ms;
+  animation-timing-function: cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+::view-transition-group(tp-bottom-nav),
+::view-transition-group(tp-on-the-road),
+::view-transition-old(tp-bottom-nav),
+::view-transition-new(tp-bottom-nav),
+::view-transition-old(tp-on-the-road),
+::view-transition-new(tp-on-the-road) {
+  animation: none;
+}
+html[data-nav='forward']::view-transition-old(root) {
+  animation: 220ms cubic-bezier(0.2, 0.8, 0.2, 1) both tp-page-out-left;
+}
+html[data-nav='forward']::view-transition-new(root) {
+  animation: 220ms cubic-bezier(0.2, 0.8, 0.2, 1) both tp-page-in-right;
+}
+html[data-nav='back']::view-transition-old(root) {
+  z-index: 1;
+  animation: 220ms cubic-bezier(0.2, 0.8, 0.2, 1) both tp-page-out-right;
+}
+html[data-nav='back']::view-transition-new(root) {
+  animation: 220ms cubic-bezier(0.2, 0.8, 0.2, 1) both tp-page-in-left;
+}
+html[data-nav='tab']::view-transition-old(root) {
+  animation: 90ms ease-out both tp-fade-out;
+}
+html[data-nav='tab']::view-transition-new(root) {
+  animation: 150ms ease-out both tp-fade-in;
+}
+@keyframes tp-page-in-right {
+  from {
+    transform: translateX(100%);
+  }
+}
+@keyframes tp-page-out-left {
+  to {
+    transform: translateX(-28%);
+    opacity: 0.6;
+  }
+}
+@keyframes tp-page-in-left {
+  from {
+    transform: translateX(-28%);
+    opacity: 0.6;
+  }
+}
+@keyframes tp-page-out-right {
+  to {
+    transform: translateX(100%);
+  }
+}
+@keyframes tp-fade-out {
+  to {
+    opacity: 0;
+  }
+}
+@keyframes tp-fade-in {
+  from {
+    opacity: 0;
+  }
+}
+
+/* The line at the top while the next page's code is on the way (app/NavigationProgress.tsx). */
+.tp-progress {
+  animation: tp-progress 1.1s ease-in-out infinite;
+}
+@keyframes tp-progress {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(300%);
   }
 }
 
@@ -151,5 +334,10 @@
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
     scroll-behavior: auto !important;
+  }
+  ::view-transition-group(*),
+  ::view-transition-old(*),
+  ::view-transition-new(*) {
+    animation: none !important;
   }
 }

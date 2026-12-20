@@ -14,6 +14,8 @@ interface Props {
   dayItems: Item[]
   dates: string[]
   busy: boolean
+  /** A move is on the way (shown on "挪过去"). */
+  moving?: boolean
   onMove: (target: MoveTarget) => void
   onMoveToDay: (date: string) => void
 }
@@ -22,7 +24,7 @@ interface Props {
  * Reordering without drag-and-drop (product design §5.8): plain buttons for
  * up/down, and a date picker for "挪到另一天". Works with keyboard and touch.
  */
-export function ItemMoveControls({ item, dayItems, dates, busy, onMove, onMoveToDay }: Props) {
+export function ItemMoveControls({ item, dayItems, dates, busy, moving = false, onMove, onMoveToDay }: Props) {
   const others = dates.filter((d) => d !== item.date)
   const [target, setTarget] = useState(others[0] ?? '')
   const up = neighbourTarget(item, dayItems, 'up')
@@ -52,7 +54,7 @@ export function ItemMoveControls({ item, dayItems, dates, busy, onMove, onMoveTo
               )}
             </Field>
           </div>
-          <Button disabled={busy || !target} onClick={() => onMoveToDay(target)}>
+          <Button disabled={busy || !target} busy={moving} onClick={() => onMoveToDay(target)}>
             {t.go}
           </Button>
         </div>

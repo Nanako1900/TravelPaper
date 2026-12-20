@@ -42,7 +42,7 @@ export function BookNameSection({
           {(f) => <input {...f} className={inputClass} disabled={book.archived} {...form.register('title')} />}
         </Field>
         {!book.archived && (
-          <Button type="submit" className="self-start" disabled={actions.pendingKey === KEY}>
+          <Button type="submit" className="self-start" busy={actions.pendingKey === KEY}>
             {t.save}
           </Button>
         )}

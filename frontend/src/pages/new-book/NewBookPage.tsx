@@ -23,7 +23,7 @@ export function NewBookPage() {
       {me.isPending && <FormSkeleton />}
       {me.isError && (
         <div className="px-page">
-          <ErrorState error={me.error} onRetry={() => void me.refetch()} />
+          <ErrorState error={me.error} onRetry={() => me.refetch()} />
         </div>
       )}
       {me.data === null && <NeedLogin />}

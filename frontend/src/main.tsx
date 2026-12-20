@@ -1,6 +1,9 @@
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { App } from './app/App'
+import { confirmWhoIsLoggedIn, prepareLocalCache, resumeLastBook } from './app/launch'
+import { createQueryClient } from './app/queryClient'
+import { createAppRouter } from './app/router'
 import './styles/index.css'
 
 /**
@@ -17,12 +20,16 @@ async function enableMocks(): Promise<void> {
 const root = document.getElementById('root')
 if (!root) throw new Error('#root missing')
 
-void enableMocks()
-  .catch((err: unknown) => console.error('[mocks] failed to start', err))
-  .then(() => {
-    createRoot(root).render(
-      <StrictMode>
-        <App />
-      </StrictMode>,
-    )
-  })
+const client = createQueryClient()
+void Promise.all([
+  enableMocks().catch((err: unknown) => console.error('[mocks] failed to start', err)),
+  prepareLocalCache(client).catch(() => undefined),
+]).then(() => {
+  confirmWhoIsLoggedIn(client)
+  resumeLastBook()
+  createRoot(root).render(
+    <StrictMode>
+      <App client={client} router={createAppRouter()} />
+    </StrictMode>,
+  )
+})

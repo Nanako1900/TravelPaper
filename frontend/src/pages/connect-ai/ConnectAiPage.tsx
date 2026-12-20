@@ -23,13 +23,13 @@ export function ConnectAiPage() {
       {connections.isPending && (
         <LoadingRegion>
           <div className="flex flex-col gap-3">
-            <Skeleton className="h-[180px]" />
-            <Skeleton className="h-[180px]" />
+            <Skeleton className="h-[230px] rounded-card" />
+            <Skeleton className="h-[230px] rounded-card" />
           </div>
         </LoadingRegion>
       )}
       {connections.isError && (
-        <ErrorState title={t.list.loadFailed} error={connections.error} onRetry={() => void connections.refetch()} />
+        <ErrorState title={t.list.loadFailed} error={connections.error} onRetry={() => connections.refetch()} />
       )}
       {connections.isSuccess && !has && <EmptyState message={t.list.empty} />}
       {has && (
@@ -48,7 +48,8 @@ export function ConnectAiPage() {
       <p className="m-0 px-page pt-2 text-secondary text-ink-3">{t.intro}</p>
       {list}
       {/* Always in this slot, so its "已复制" state survives the list loading. */}
-      <ConnectSteps more={has} />
+      {/* While the list loads, assume there is one (the usual case), so the steps do not change length. */}
+      <ConnectSteps more={has || connections.isPending} />
     </main>
   )
 }

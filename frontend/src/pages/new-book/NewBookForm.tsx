@@ -73,7 +73,7 @@ export function NewBookForm({ onCreated }: { onCreated: (book: Book) => void }) 
           {errorText(create.error)}
         </p>
       )}
-      <Button type="submit" variant="primary" block disabled={create.isPending}>
+      <Button type="submit" variant="primary" block busy={create.isPending}>
         {create.isPending ? t.submitting : t.submit}
       </Button>
     </form>

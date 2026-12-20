@@ -102,9 +102,7 @@ export function ComparePanel({ book, people, names, days, snapshots, params, set
         />
       )}
       {compare.isPending && <Skeleton className="h-[220px]" />}
-      {compare.isError && (
-        <ErrorState title={t.loadFailed} error={compare.error} onRetry={() => void compare.refetch()} />
-      )}
+      {compare.isError && <ErrorState title={t.loadFailed} error={compare.error} onRetry={() => compare.refetch()} />}
       {compare.data && (
         <>
           <div className="flex flex-col gap-0.5">

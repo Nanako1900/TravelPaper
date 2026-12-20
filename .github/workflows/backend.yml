@@ -23,6 +23,33 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # A pull request that only touches frontend/ still rebuilds the image (it ships
+  # the frontend) and re-runs the ledger parity test, but skips the Go checks.
+  changes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      backend: ${{ steps.filter.outputs.backend }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - id: filter
+        env:
+          EVENT: ${{ github.event_name }}
+        run: |
+          set -euo pipefail
+          backend=true
+          if [ "$EVENT" = pull_request ]; then
+            # The checkout is the merge commit, so its first parent is the base.
+            if ! git diff --name-only HEAD^1 HEAD |
+              grep -qE '^(backend/|docs/contract/|\.github/workflows/backend\.yml$)'; then
+              backend=false
+            fi
+          fi
+          echo "backend=$backend" >> "$GITHUB_OUTPUT"
+
   image:
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -57,6 +84,8 @@ jobs:
         run: docker compose down --volumes
 
   check:
+    needs: changes
+    if: needs.changes.outputs.backend == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     defaults:
@@ -88,6 +117,28 @@ jobs:
         run: make test
       - name: OpenAPI, examples and TypeScript
         run: make openapi-lint
+
+  integration:
+    needs: changes
+    if: needs.changes.outputs.backend == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: backend/go.mod
+          cache-dependency-path: |
+            backend/go.sum
+            backend/Makefile
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
       - name: PostgreSQL migration round trip and integration tests
         run: |
           make init-env
@@ -113,3 +164,27 @@ jobs:
       - name: Stop test database
         if: always() && hashFiles('backend/.env') != ''
         run: docker compose down --volumes
+
+  frontend-parity:
+    needs: changes
+    if: needs.changes.outputs.backend != 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: backend/go.mod
+          cache-dependency-path: |
+            backend/go.sum
+            backend/Makefile
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+      - name: Ledger maths still matches the frontend, and the contract inventory holds
+        run: go test -count=1 ./test/ledger/... ./test/inventory/...

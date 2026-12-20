@@ -23,20 +23,28 @@ export function SettingsPage() {
       <div className="flex flex-col gap-4">
         <PageHeader title={t.title} backTo={routes.today(bookId)} />
         <div className="px-page">
-          <ErrorState error={overview.error} onRetry={() => void overview.refetch()} />
+          <ErrorState error={overview.error} onRetry={() => overview.refetch()} />
         </div>
       </div>
     )
   }
   if (!overview.data) {
     return (
-      <LoadingRegion>
-        <div className="flex flex-col gap-4 px-page pt-6">
-          <Skeleton className="h-7 w-24" />
-          <Skeleton className="h-[120px]" />
-          <Skeleton className="h-[200px]" />
-        </div>
-      </LoadingRegion>
+      <div className="flex flex-col pb-6">
+        <PageHeader
+          title={t.title}
+          eyebrow={<Skeleton className="my-0.5 h-3.5 w-20" />}
+          backTo={routes.today(bookId)}
+        />
+        <LoadingRegion>
+          <div className="flex flex-col gap-3 px-page pt-6">
+            <Skeleton className="h-6 w-12" />
+            <Skeleton className="h-[124px] rounded-card" />
+            <Skeleton className="mt-3 h-6 w-16" />
+            <Skeleton className="h-[220px] rounded-card" />
+          </div>
+        </LoadingRegion>
+      </div>
     )
   }
   const { book } = overview.data
