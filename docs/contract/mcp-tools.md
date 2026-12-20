@@ -149,7 +149,9 @@
 
 未定项可以连路段，不能建预订（`item_undecided`）。任一同行人可以定下或改选，名称、地点、估价、链接、说明、图片和专属详情随选择更新，保留未选列表。修改已选内容会同步。取消选择恢复原占位。改选或取消时原预订解除关联并保留。以上操作都可撤回。不得少于两个或多于六个（`candidate_limit`），不能删已选候选（`candidate_selected`），只允许 `stay`、`food`、`transport` 和 `sight`（`candidate_type`）。只读分享不显示候选，未定时显示占位和 `undecided: true`。旅书当地距 `decide_by` 三天内或已过期且未定时，关注列表返回 `decision_due`。
 
-路段 `mode` 取 `walk`、`metro`、`train`、`high_speed_rail`、`bus`、`tram`、`taxi`、`car`、`ferry`、`flight`、`bike`、`other`。读旧书时 `subway`、`jr`、`shinkansen` 分别转为 `metro`、`train`、`high_speed_rail`。写入请用新值，`line` 最多 100 个字符，传 null 清空。
+恢复已选的内容时，优先用 `restore_change` 恢复整条日程。若单字段会让已选候选与日程不一致，返回 `conflict`。预订与当时选定的候选相连，恢复时两者不匹配会跳过并返回 `referenced`，撤回时为 `changed_since`。改选后要同时找回原日程和预订，可撤回整次改选，或请用户在网页同时恢复行程与预订。
+
+路段 `mode` 取 `walk`、`metro`、`train`、`high_speed_rail`、`bus`、`tram`、`taxi`、`car`、`ferry`、`flight`、`bike`、`other`。读旧书时 `subway`、`jr`、`shinkansen` 分别转为 `metro`、`train`、`high_speed_rail`。写入请用新值，`line` 最多 100 个字符，传 null 清空。恢复旧版未记录的 `line` 等同于清空。
 
 ## 改账本
 

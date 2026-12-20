@@ -264,7 +264,7 @@ paths:
       tags: [登录与我]
       operationId: listAttention
       summary: 列出跨旅书的个人提醒
-      description: '只展示本人的提醒。可用 book_id 在排序与分页前筛选一本书，也可筛选本人待确认的开书请求。书不存在、已删除或无权查看时返回 404。近期日期在前，无日期的排在最后，同日按目标标识排序。页大小无效或游标不属于可见列表时返回 400。预订提醒面向负责人或未分配时的全员。未归档书中，待订的 due_date 或已订的 free_cancel_until 位于当地今天到三天后（含）时列入。未归档书只提醒最近 7 天内其他同行人设立的当前定稿（final_set，指向 snapshot）和最近一次仍生效、本人可见的他人整版恢复（restored，指向 change_set）。未归档书中，本人的待整理按书合并为一条 inbox_pending，count 为数量，target.type 为 attachment，target.id 为本人最新待整理附件的标识，subject 为空。没有待整理时省略该条。对于明确指派给本人的待订交通项，订票网站当地今天到三天后（含）的提前受理和普通开售都会列为 sale_opens，目标为 item，date 为网站当地日期，subject 为日程项标题。'
+      description: '只展示本人的提醒。可用 book_id 在排序与分页前筛选一本书，也可筛选本人待确认的开书请求。书不存在、已删除或无权查看时返回 404。近期日期在前，无日期的排在最后，同日按目标标识排序。页大小无效或游标不属于可见列表时返回 400。未归档书中的未定日程若 decide_by 在旅书当地今天起三天内（含今天和第三天）或已过期，向全员发出 decision_due，目标为 item，date 为决定期限。预订提醒面向负责人或未分配时的全员。未归档书中，待订的 due_date 或已订的 free_cancel_until 位于当地今天到三天后（含）时列入。未归档书只提醒最近 7 天内其他同行人设立的当前定稿（final_set，指向 snapshot）和最近一次仍生效、本人可见的他人整版恢复（restored，指向 change_set）。未归档书中，本人的待整理按书合并为一条 inbox_pending，count 为数量，target.type 为 attachment，target.id 为本人最新待整理附件的标识，subject 为空。没有待整理时省略该条。对于明确指派给本人的待订交通项，订票网站当地今天到三天后（含）的提前受理和普通开售都会列为 sale_opens，目标为 item，date 为网站当地日期，subject 为日程项标题。'
       security: [Session: []]
       parameters: [$ref: '#/components/parameters/AttentionBook', $ref: '#/components/parameters/Cursor', $ref: '#/components/parameters/Limit']
       responses:
@@ -1370,7 +1370,7 @@ paths:
       operationId: chooseCandidate
       x-milestone: 7
       summary: 定下候选或改选
-      description: '以所属日程的版本为准。任何在书同行人都可操作。日程采用该候选的名称、地点、估价、链接、说明、配图和专属详情。改选时已有预订保留为独立记录。'
+      description: '以所属日程的版本为准。任何在书同行人都可操作。日程采用该候选的名称、地点、估价、链接、说明、配图和专属详情。改选时已有预订保留为独立记录。撤回时仅在原候选重新选中后才恢复关联，否则跳过关联并返回 changed_since。'
       security: [{Session: [], Csrf: []}, Bearer: []]
       parameters:
         - {$ref: '#/components/parameters/CsrfForSession'}
@@ -7224,7 +7224,7 @@ components:
       minLength: 1
       maxLength: 128
       pattern: '^[a-z][a-z0-9_]*$'
-      description: '取对比中的可恢复字段名。只恢复这个顶层字段，省略时恢复整条。日程的 booking_requested 只恢复预订要求，不增删或改挂预订。附件只兼容 role，按整体恢复。'
+      description: '取对比中的可恢复字段名。只恢复这个顶层字段，省略时恢复整条。日程的 booking_requested 只恢复预订要求，不增删或改挂预订。恢复预订或日程时，预订关联和选定的候选须匹配，否则跳过并返回 referenced。单字段恢复会使选定的候选与日程内容不一致时返回 conflict，请恢复整条日程。旧版路段未记录 line 时按 null 恢复。附件只兼容 role，按整体恢复。'
     RestoreDifferenceInput:
       oneOf:
         - type: object

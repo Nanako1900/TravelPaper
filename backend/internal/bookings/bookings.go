@@ -66,7 +66,7 @@ func create(ed *changes.Editor, cmd changes.Command) (changes.Result, error) {
 	if err := validate(d); err != nil {
 		return changes.Result{}, err
 	}
-	if err := references(ed.View, "", d); err != nil {
+	if err := references(ed.View, "", d, false); err != nil {
 		return changes.Result{}, err
 	}
 	r, err := ed.Create("booking", cmd.ReservedID, d, "")
@@ -103,7 +103,7 @@ func edit(ed *changes.Editor, cmd changes.Command) (changes.Result, error) {
 	if err = validate(d); err != nil {
 		return changes.Result{}, err
 	}
-	if err = references(ed.View, r.ID, d); err != nil {
+	if err = references(ed.View, r.ID, d, false); err != nil {
 		return changes.Result{}, err
 	}
 	next, err := ed.Update(r, cmd.Version, d)

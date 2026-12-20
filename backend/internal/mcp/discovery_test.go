@@ -84,6 +84,11 @@ func TestSDKToolsListDocumentsEveryFieldAndEachExampleValidates(t *testing.T) {
 			t.Fatalf("%s example does not match the published schema: %v", tool.Name, err)
 		}
 		switch tool.Name {
+		case "restore_change":
+			version, _ := core.Int64(core.Object(args)["version"])
+			if !strings.Contains(text, "whole item") || version < 2 || core.Object(args)["field"] != "title" {
+				t.Fatal("use a previously edited title for single-field restore and explain how to recover choices")
+			}
 		case "check_book":
 			if tool.Annotations == nil || !tool.Annotations.ReadOnlyHint {
 				t.Fatal("check_book must be read-only")

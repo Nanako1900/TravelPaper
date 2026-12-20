@@ -318,8 +318,8 @@ var descriptions = map[string]description{
 	"restore_change": {
 		"Restore one comparison entry or field, or reverse a change set. Only a human can restore a whole snapshot.",
 		"For one entry use from, entity, entity_id and the current version from compare_versions. For day use date instead of entity_id. Include field to narrow the restore.",
-		inBook(`"from":` + snapshotID + `,"entity":"item","entity_id":` + itemID + `,"version":1,"field":"title"`),
-		"Use version 0 for a deleted record. Attachments always restore as a whole. For a group pass only book_id and change_set_id and check for skipped changes.",
+		inBook(`"from":` + snapshotID + `,"entity":"item","entity_id":` + itemID + `,"version":2,"field":"title"`),
+		"Use version 0 for a deleted record. Restore a choice with its whole item. Attachments always restore as a whole. For a group pass only book_id and change_set_id and check for skipped changes.",
 	},
 }
 

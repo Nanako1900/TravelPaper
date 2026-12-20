@@ -165,9 +165,12 @@ func protectOptions(v *changes.View, current *core.Record, next core.Record) err
 	if next.DeletedAt != nil {
 		return nil
 	}
-	if core.Undecided(next.Data) {
-		if _, linked := schedule.Linked(v, next.ID); linked {
+	if booking, linked := schedule.Linked(v, next.ID); linked {
+		if core.Undecided(next.Data) {
 			return core.Rule("item_undecided")
+		}
+		if !schedule.BookingMatches(booking.Data, next.Data) {
+			return &core.Error{Code: core.NotFound}
 		}
 	}
 	return checkCandidates(v, next.Data)

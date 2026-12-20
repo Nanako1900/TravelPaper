@@ -209,11 +209,18 @@ func (ed *Editor) restoreRecord(id string, key core.Key, field string, withoutPh
 		delete(next.Data, field)
 	case field != "":
 		value, known := old.Data[field]
-		if !known {
+		if !known && (key.Kind != "leg" || field != "line") {
 			return false, core.Invalid("field")
 		}
 		next.Data = maps.Clone(row.Data)
 		next.Data[field] = value
+		if key.Kind == "booking" && field == "item_id" {
+			// The decision is part of the link, never a separately editable field.
+			delete(next.Data, "_candidate_id")
+			if id := old.Data.String("_candidate_id"); id != "" {
+				next.Data["_candidate_id"] = id
+			}
+		}
 	default:
 		next.Data = restoredData(row, old, withoutPhoto)
 		if key.Kind == "attachment" {
@@ -253,7 +260,9 @@ func restoredData(row, old core.Record, withoutPhoto bool) core.Data {
 	if withoutPhoto {
 		name := primaryField(row.Kind)
 		data[name] = nil
-		if row.DeletedAt == nil {
+		// An explicit photo on a different choice cannot be carried across
+		// while we restore the old candidate and then its deleted photos.
+		if row.DeletedAt == nil && row.Data.String("chosen_candidate_id") == old.Data.String("chosen_candidate_id") {
 			data[name] = row.Data[name]
 		}
 	}

@@ -7,6 +7,7 @@ import (
 	"github.com/Nanako1900/TravelPaper/backend/internal/changes"
 	"github.com/Nanako1900/TravelPaper/backend/internal/core"
 	"github.com/Nanako1900/TravelPaper/backend/internal/fields"
+	"github.com/Nanako1900/TravelPaper/backend/internal/schedule"
 )
 
 func scopes(body core.Data) (map[string]bool, error) {
@@ -79,6 +80,7 @@ func restoreSnapshot(ed *changes.Editor, c changes.Command) (changes.Result, err
 	if err != nil {
 		return changes.Result{}, err
 	}
+	r.relink = selected["itinerary"] && selected["bookings"]
 	if err = r.restore(diff); err != nil {
 		return changes.Result{}, err
 	}
@@ -140,7 +142,7 @@ func (r *restoration) restore(pending []difference) error {
 				}
 				triedMoves = true
 			}
-			reason, err := r.applySnapshot(d)
+			reason, err := r.applyWithBooking(d)
 			if err != nil {
 				return err
 			}
@@ -166,6 +168,30 @@ func (r *restoration) restore(pending []difference) error {
 		pending = blocked
 	}
 	return nil
+}
+
+// A member may have reused the same booking for a different choice. Its
+// public item_id can be unchanged, so there may be no booking difference.
+func (r *restoration) applyWithBooking(d difference) (string, error) {
+	if r.relink && d.key.Kind == "item" && d.before.ID != "" && d.after.ID != "" &&
+		d.before.Data.String("chosen_candidate_id") != d.after.Data.String("chosen_candidate_id") {
+		if b, ok := schedule.Linked(r.ed.View, d.key.ID); ok {
+			deferCover := r.ed.CanRestoreFiles() && r.ed.MissingPrimary(d.before)
+			done, err := r.ed.RestoreBookedChoice(r.source, d.key.ID, b.ID, deferCover)
+			if err != nil {
+				return skipReason(err)
+			}
+			if done {
+				r.count(d.key)
+				r.count(b.Key)
+				if deferCover {
+					r.photos = append(r.photos, d.key)
+				}
+				return "", nil
+			}
+		}
+	}
+	return r.applySnapshot(d)
 }
 
 // Two adjacent pairs may trade places without losing either internal

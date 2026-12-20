@@ -19,6 +19,7 @@ type restoration struct {
 	photos     []core.Key
 	skipped    []core.Data
 	settled    bool
+	relink     bool
 }
 
 func newRestoration(ed *changes.Editor, source string, ledger bool) (*restoration, error) {
@@ -147,7 +148,9 @@ func restoreOne(ed *changes.Editor, d difference, from changes.Snapshot, field s
 	}
 	// A single field must not transplant a quote into a different
 	// settlement unit. Whole-record guards compare the hidden unit too.
-	if d.key.Kind == "rate" && field == "rate" && from.View.Book().Data.String("settle_currency") != ed.Book().Data.String("settle_currency") {
+	changedUnit := d.key.Kind == "rate" && field == "rate" &&
+		from.View.Book().Data.String("settle_currency") != ed.Book().Data.String("settle_currency")
+	if changedUnit || d.splitsDecision(field) {
 		r.skip(d.key, "conflict")
 		return r.result(), nil
 	}
@@ -159,6 +162,41 @@ func restoreOne(ed *changes.Editor, d difference, from changes.Snapshot, field s
 		r.skip(d.key, reason)
 	}
 	return r.result(), nil
+}
+
+// A decision, its selected option and the values shown on the item must
+// move together. In particular, restoring a selected title into a public
+// placeholder would expose a choice the group has not made.
+func (d difference) splitsDecision(field string) bool {
+	if d.key.Kind != "item" || field == "" {
+		return false
+	}
+	old, now := d.before.Data, d.after.Data
+	selected := now.String("chosen_candidate_id")
+	switch field {
+	case "chosen_candidate_id":
+		return true
+	case "decide_by", "candidates":
+		if old["candidates"] == nil || now["candidates"] == nil {
+			return true
+		}
+		if field == "candidates" && selected != "" {
+			return !reflect.DeepEqual(option(old, selected), option(now, selected))
+		}
+	case "title", "place", "estimate", "estimate_per_person", "links", "note", "stay", "transport":
+		return selected != "" || old["chosen_candidate_id"] != nil
+	}
+	return false
+}
+
+func option(item core.Data, id string) core.Data {
+	rows, _ := item["candidates"].([]any)
+	for _, raw := range rows {
+		if row := core.Object(raw); row.String("id") == id {
+			return row
+		}
+	}
+	return nil
 }
 
 func (r *restoration) apply(d difference, field string) (string, error) {
@@ -220,7 +258,7 @@ func skipReason(err error) (string, error) {
 		switch problem.Rule {
 		case "change_set_not_appendable":
 			return "", err
-		case "already_exists", "invalid_leg_endpoints":
+		case "already_exists", "invalid_leg_endpoints", "item_undecided":
 			return "referenced", nil
 		default:
 			return "conflict", nil
