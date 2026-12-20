@@ -130,7 +130,7 @@ func (s *Service) storeOriginal(ctx context.Context, p Photo, r io.Reader) (stri
 	if video {
 		return "", &core.Error{Code: VideoNotSupported}
 	}
-	if allowed, _ := imageSuffix(p.Filename); typ == "application/octet-stream" && !allowed {
+	if typ == "application/octet-stream" && imageSuffix(p.Filename) == "" {
 		return "", &core.Error{Code: "unsupported_album_file"}
 	}
 	hash := sha256.New()
@@ -231,18 +231,8 @@ func (s *Service) Complete(ctx context.Context, q Scope, id string) (out Photo, 
 	if !p.Received {
 		return out, ErrMismatch
 	}
-	if err = s.enterDecoder(ctx); err != nil {
-		return out, err
-	}
-	defer s.leaveDecoder()
-	// The previous completion may have finished while we were queued.
-	p, err = s.owned(ctx, q, id)
-	if err != nil {
-		return out, err
-	}
-	if p.State == "ready" {
-		return p, nil
-	}
+	// inspect only reads bounded metadata. A worker holding the pixel
+	// decoder must not delay this or another photo's completion.
 	src := source{ctx: ctx, files: s.Files, p: p}
 	defer src.Close()
 	meta := inspect(src.Reader(), p.MIME)

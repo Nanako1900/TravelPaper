@@ -122,10 +122,25 @@ func TestB8DimensionBombAndMalformedImagesKeepOriginalsAfterBoundedRetries(t *te
 	binary.BigEndian.PutUint32(deep[20:], 7000)
 	deep[24], deep[25] = 16, 6
 	binary.BigEndian.PutUint32(deep[29:], crc32.ChecksumIEEE(deep[12:29]))
-	for idx, data := range [][]byte{bomb, deep, {255, 216, 255, 225, 255, 255}, []byte("II*\x00\xff\xff\xff\xff"), []byte("\x00\x00\x00\x10ftypheic\x00\x00\x00\x00")} {
+	interlaced := bytes.Clone(deep)
+	interlaced[24], interlaced[28] = 8, 1
+	binary.BigEndian.PutUint32(interlaced[29:], crc32.ChecksumIEEE(interlaced[12:29]))
+	// Progressive 6000x4000 CMYK. There is no entropy stream: preflight
+	// must reject the coefficient + raster cost before reading any scan.
+	progressive := []byte{0xff, 0xd8, 0xff, 0xc2, 0, 20, 8, 0x0f, 0xa0, 0x17, 0x70, 4, 1, 0x11, 0, 2, 0x11, 0, 3, 0x11, 0, 4, 0x11, 0, 0xff, 0xda, 0, 14}
+	for _, tc := range []struct {
+		data       []byte
+		overBudget bool
+	}{
+		{bomb, true}, {deep, true}, {interlaced, true}, {progressive, true},
+		{[]byte{255, 216, 255, 225, 255, 255}, false},
+		{[]byte("II*\x00\xff\xff\xff\xff"), false},
+		{[]byte("\x00\x00\x00\x10ftypheic\x00\x00\x00\x00"), false},
+	} {
+		data := tc.data
 		path := s.upload(t, data, "星原.jpg", nil)
 		tries := 3
-		if idx < 2 {
+		if tc.overBudget {
 			tries = 1
 		}
 		for i := range tries {
@@ -136,7 +151,7 @@ func TestB8DimensionBombAndMalformedImagesKeepOriginalsAfterBoundedRetries(t *te
 				t.Fatal("expected failed decode without fallback")
 			}
 			want := "pending"
-			if errors.Is(err, album.ErrDecodeBudget) != (idx < 2) {
+			if errors.Is(err, album.ErrDecodeBudget) != tc.overBudget {
 				t.Fatal("budget must be checked before decoding the payload")
 			}
 			if i == tries-1 {
@@ -174,7 +189,7 @@ func TestB8HEICWithExifOnlyRotation(t *testing.T) {
 		t.Fatal(err)
 	}
 	var encoded bytes.Buffer
-	if err = heic.Encode(&encoded, chart, heic.EncodeOptions{Exif: jpg[12:end]}); err != nil {
+	if err = heic.Encode(&encoded, chart, heic.EncodeOptions{Lossless: true, Exif: jpg[12:end]}); err != nil {
 		t.Fatal(err)
 	}
 	path := s.upload(t, encoded.Bytes(), "雾川.heic", nil)
@@ -182,6 +197,29 @@ func TestB8HEICWithExifOnlyRotation(t *testing.T) {
 	cfg, err := jpeg.DecodeConfig(bytes.NewReader(s.get(t, "getAlbumPreview", path, 200).Body.Bytes()))
 	if err != nil || cfg.Width != 320 || cfg.Height != 640 {
 		t.Fatalf("EXIF only HEIC orientation %dx%d", cfg.Width, cfg.Height)
+	}
+	// Reuse the primary item's final property slot. Replace its 19-byte
+	// colr box with a counter-clockwise rotation and padding, preserving
+	// all offsets. This explicitly contradicts the clockwise EXIF tag.
+	rotated := bytes.Clone(encoded.Bytes())
+	idx := bytes.Index(rotated, []byte("\x00\x00\x00\x13colrnclx"))
+	if idx < 0 {
+		t.Fatal("generated HEIC has no nclx property")
+	}
+	copy(rotated[idx:], "\x00\x00\x00\x09irot\x01\x00\x00\x00\x0afree\x00\x00")
+	path = s.upload(t, rotated, "星原.heic", nil)
+	s.process(t)
+	for _, op := range []string{"getAlbumThumb", "getAlbumPreview"} {
+		img, e := jpeg.Decode(s.get(t, op, path, 200).Body)
+		if e != nil || img.Bounds().Dy() != 2*img.Bounds().Dx() {
+			t.Fatal("HEIF primary rotation lost")
+		}
+		w, h := img.Bounds().Dx(), img.Bounds().Dy()
+		top, _, _, _ := img.At(w/2, h/4).RGBA()
+		bottom, _, _, _ := img.At(w/2, 3*h/4).RGBA()
+		if top < 0xf000 || bottom > 0x1000 {
+			t.Fatalf("wrong HEIF orientation or color range: %s top=%d bottom=%d", op, top, bottom)
+		}
 	}
 }
 
@@ -226,7 +264,7 @@ func TestB8LateHEICPreviewIsPrivateSanitizedAndRecoverable(t *testing.T) {
 			t.Fatal("the terminal decoder should not be retried")
 		}
 		s.process(t)
-		wantFields(t, s.call(t, s.who, "getAlbumPhoto", path, "", 200).body, object{"preview": "ready", "needs_client_preview": false, "width": 4032, "height": 3024, "version": 2})
+		wantFields(t, s.call(t, s.who, "getAlbumPhoto", path, "", 200).body, object{"preview": "ready", "needs_client_preview": false, "width": 320, "height": 640, "version": 2})
 		for _, op := range []string{"getAlbumThumb", "getAlbumPreview"} {
 			b := other.get(t, op, path, 200).Body.Bytes()
 			if bytes.Contains(b, []byte("Exif")) || bytes.Contains(b, []byte("untrusted")) {

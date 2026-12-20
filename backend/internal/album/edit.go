@@ -16,33 +16,38 @@ var mimePattern = regexp.MustCompile(`^[a-zA-Z0-9.+_-]+/[a-zA-Z0-9.+_-]+$`)
 
 // An image suffix is a fallback for unrecognized content, never a MIME
 // override. Keep the upload allowlist and preview hints in one place.
-func imageSuffix(filename string) (allowed, needsPreview bool) {
-	switch strings.ToLower(path.Ext(filename)) {
-	case ".jpg", ".jpeg", ".jpe", ".heic", ".heif", ".gif", ".png", ".webp", ".tiff", ".tif":
-		return true, false
-	case ".avif", ".jxl", ".bmp", ".dng", ".raw", ".cr2", ".cr3", ".nef", ".nrw", ".arw", ".orf", ".raf", ".rw2", ".pef", ".srw":
-		return true, true
+func imageSuffix(filename string) string {
+	ext := strings.ToLower(path.Ext(filename))
+	switch ext {
+	case ".jpg", ".jpeg", ".jpe":
+		return "image/jpeg"
+	case ".heic", ".heif", ".gif", ".png", ".webp":
+		return "image/" + ext[1:]
+	case ".tiff", ".tif":
+		return "image/tiff"
+	case ".avif", ".jxl", ".bmp", ".dng", ".raw", ".cr2", ".cr3", ".nef", ".nrw", ".arw", ".orf", ".raf", ".rw2", ".pef", ".srw",
+		".crw", ".3fr", ".iiq", ".erf", ".mrw", ".x3f", ".sr2", ".kdc":
+		return "application/octet-stream"
 	}
-	return false, false
+	return ""
 }
 
-func previewHint(filename, declared string) (bool, error) {
+func previewHint(p Photo, declared string) (bool, error) {
 	declared = strings.ToLower(declared)
 	if strings.HasPrefix(declared, "video/") || declared == "application/mp4" {
 		return false, &core.Error{Code: VideoNotSupported}
 	}
-	switch strings.ToLower(path.Ext(strings.TrimRight(filename, " ."))) {
+	switch strings.ToLower(path.Ext(strings.TrimRight(p.Filename, " ."))) {
 	case ".mp4", ".mov", ".avi", ".webm", ".m4v", ".mkv", ".mpg", ".mpeg", ".3gp", ".wmv", ".flv", ".mts", ".m2ts", ".ogv":
 		return false, &core.Error{Code: VideoNotSupported}
 	}
-	if allowed, needsPreview := imageSuffix(filename); allowed {
-		return needsPreview, nil
+	typ := imageSuffix(p.Filename)
+	if typ == "" {
+		typ = declared
 	}
-	switch declared {
-	case "image/jpeg", "image/heic", "image/heif", "image/png", "image/gif", "image/webp", "image/tiff":
-		return false, nil
-	}
-	return true, nil
+	// A declaration can warn us about a more expensive codec, but it
+	// cannot turn a RAW suffix into a supported image.
+	return needsPreview(p, typ) || strings.HasPrefix(declared, "image/") && needsPreview(p, declared), nil
 }
 
 var digestPattern = regexp.MustCompile("^[0-9a-f]{64}$")
@@ -78,26 +83,29 @@ func registration(in core.Data) (Photo, error) {
 	_, w := in["width"]
 	_, h := in["height"]
 	if w || h {
-		if !fields.Integer(in["width"], 1, 2147483647) || !fields.Integer(in["height"], 1, 2147483647) {
+		if !fields.Integer(in["width"], 1, maxEdge) || !fields.Integer(in["height"], 1, maxEdge) {
 			return p, core.Invalid("width", "height")
 		}
 		width, _ := core.Int64(in["width"])
 		height, _ := core.Int64(in["height"])
+		if !validAspect(int(width), int(height)) {
+			return p, core.Invalid("width", "height")
+		}
 		p.Width, p.Height = new(int(width)), new(int(height))
 	}
 	declared := in.String("declared_mime")
 	if _, ok := in["declared_mime"]; ok && (len(declared) > 127 || !mimePattern.MatchString(declared)) {
 		return p, core.Invalid("declared_mime")
 	}
-	hint, err := previewHint(p.Filename, declared)
-	if err != nil {
-		return p, err
-	}
-	p.NeedsClientPreview = hint
 	if !fields.Integer(in["size"], 1, fields.MaxAmount) {
 		return p, core.Invalid("size")
 	}
 	p.Size, _ = core.Int64(in["size"])
+	hint, err := previewHint(p, declared)
+	if err != nil {
+		return p, err
+	}
+	p.NeedsClientPreview = hint
 	if !digestPattern.MatchString(p.Hash) {
 		return p, core.Invalid("sha256")
 	}

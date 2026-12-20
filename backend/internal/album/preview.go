@@ -32,7 +32,7 @@ func (s *Service) leaveDecoder() { <-s.decoder }
 
 func clientImage(b []byte) (image.Image, error) {
 	cfg, err := jpeg.DecodeConfig(bytes.NewReader(b))
-	if err != nil || !safeSize(cfg.Width, cfg.Height) || max(cfg.Width, cfg.Height) > 2048 {
+	if err != nil || !safeSize(cfg.Width, cfg.Height) || max(cfg.Width, cfg.Height) > 2048 || !validAspect(cfg.Width, cfg.Height) {
 		return nil, fs.ErrInvalid
 	}
 	img, err := jpeg.Decode(bytes.NewReader(b))
@@ -74,7 +74,7 @@ func decode(src *source) (img image.Image, tag int, err error) {
 		}
 		config = heic.DecodeConfig
 		read = func(r io.Reader) (image.Image, error) {
-			return heic.Decode(r, heic.Options{AutoRotate: true, Threads: 1, FrameSizeLimit: limit, MaxFrames: 1})
+			return heifImage(r, limit)
 		}
 	default:
 		return nil, 0, fs.ErrInvalid
@@ -87,6 +87,26 @@ func decode(src *source) (img image.Image, tag int, err error) {
 	if !safeSize(cfg.Width, cfg.Height) || cfg.Width*cfg.Height > limit {
 		return nil, 0, ErrDecodeBudget
 	}
+	switch typ {
+	case "image/jpeg":
+		n, e := jpegFrameBytes(src.Reader(), cfg)
+		if e != nil {
+			return nil, 0, e
+		}
+		if n > decodeBytes {
+			return nil, 0, ErrDecodeBudget
+		}
+	case "image/png":
+		// Adam7 allocates pass images alongside the final raster. The
+		// interlace method is the last byte of the validated IHDR.
+		var interlace [1]byte
+		if _, e := src.Reader().ReadAt(interlace[:], 28); e != nil {
+			return nil, 0, e
+		}
+		if interlace[0] != 0 && cfg.Width*cfg.Height > limit/2 {
+			return nil, 0, ErrDecodeBudget
+		}
+	}
 	img, err = read(src.Reader())
 	if err != nil {
 		return nil, 0, err
@@ -94,8 +114,8 @@ func decode(src *source) (img image.Image, tag int, err error) {
 	if !safeSize(img.Bounds().Dx(), img.Bounds().Dy()) || img.Bounds().Dx()*img.Bounds().Dy() > limit {
 		return nil, 0, ErrDecodeBudget
 	}
-	tag = 1
-	if !layout.transform {
+	tag = layout.orientation
+	if tag == 0 {
 		tag = inspect(src.Reader(), typ).orientation
 	}
 	return img, tag, nil
@@ -171,11 +191,12 @@ func (s *Service) render(ctx context.Context, p Photo) (w, h int, state string, 
 			return 0, 0, "none", err
 		}
 		tag = 1
-	} else {
-		w, h = img.Bounds().Dx(), img.Bounds().Dy()
-		if tag >= 5 {
-			w, h = h, w
-		}
+	}
+	// Registration supplied a placeholder. When the original cannot be
+	// decoded, use the verified, already upright client JPEG's aspect.
+	w, h = img.Bounds().Dx(), img.Bounds().Dy()
+	if tag >= 5 {
+		w, h = h, w
 	}
 	for _, size := range []struct {
 		part string

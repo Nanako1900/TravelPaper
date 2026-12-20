@@ -1,7 +1,6 @@
 package album
 
 import (
-	"bytes"
 	"encoding/binary"
 	"io"
 	"math"
@@ -17,11 +16,11 @@ const (
 )
 
 type heifLayout struct {
-	lengths   map[uint64]uint64
-	total     uint64
-	exif      []uint64
-	transform bool
-	deep      bool
+	lengths     map[uint64]uint64
+	total       uint64
+	exif        []uint64
+	orientation int
+	deep        bool
 }
 
 func heifHeader(r *io.SectionReader) (heifLayout, bool) {
@@ -100,7 +99,9 @@ func heifBoxes(data []byte, visit func(string, []byte) bool) bool {
 }
 
 func (h *heifLayout) parseMeta(b []byte, fileSize int64) bool {
-	return heifBoxes(b, func(kind string, data []byte) bool {
+	var primary uint32
+	var properties []byte
+	ok := heifBoxes(b, func(kind string, data []byte) bool {
 		switch kind {
 		case "iloc":
 			if h.lengths != nil {
@@ -129,36 +130,27 @@ func (h *heifLayout) parseMeta(b []byte, fileSize int64) bool {
 				}
 				return true
 			})
+		case "pitm":
+			if len(data) < 6 {
+				return false
+			}
+			if data[0] == 0 {
+				primary = uint32(binary.BigEndian.Uint16(data[4:]))
+			} else if len(data) >= 8 {
+				primary = binary.BigEndian.Uint32(data[4:])
+			} else {
+				return false
+			}
 		case "iprp":
-			// Apply container transforms once. Without them, use TIFF orientation.
-			h.transform = h.transform || bytes.Contains(data, []byte("irot")) || bytes.Contains(data, []byte("imir"))
-			// A grid's primary item may lack hvcC even when each tile is
-			// 10-bit. Include all tile and auxiliary depth declarations.
-			return heifBoxes(data, func(k string, props []byte) bool {
-				if k != "ipco" {
-					return true
-				}
-				return heifBoxes(props, func(prop string, v []byte) bool {
-					switch prop {
-					case "hvcC":
-						if len(v) < 19 {
-							return false
-						}
-						h.deep = h.deep || v[17]&7 > 0 || v[18]&7 > 0
-					case "pixi":
-						if len(v) < 5 || len(v)-5 < int(v[4]) {
-							return false
-						}
-						for _, bits := range v[5:] {
-							h.deep = h.deep || bits > 8
-						}
-					}
-					return true
-				})
-			})
+			if properties != nil {
+				return false
+			}
+			properties = data
 		}
 		return true
 	})
+	// pitm may follow iprp. Only the primary item's transforms apply.
+	return ok && h.properties(properties, primary)
 }
 
 // iloc versions 0, 1 and 2 use variable-width, big-endian integers.

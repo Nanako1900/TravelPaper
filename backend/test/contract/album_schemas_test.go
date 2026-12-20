@@ -63,6 +63,13 @@ func TestAlbumContractBoundsAndPrivacy(t *testing.T) {
 		}
 	}
 	in := maps.Clone(input)
+	in["width"], in["height"] = 16384, 820
+	d.check(t, schemas+"AlbumRegister", in)
+	in["width"] = 16385
+	d.reject(t, schemas+"AlbumRegister", in, "/width", "maximum")
+	in["width"], in["height"] = 820, 16385
+	d.reject(t, schemas+"AlbumRegister", in, "/height", "maximum")
+	in = maps.Clone(input)
 	in["size"] = 0
 	d.reject(t, schemas+"AlbumRegister", in, "/size", "minimum")
 	in = maps.Clone(input)
