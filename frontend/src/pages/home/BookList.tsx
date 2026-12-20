@@ -60,6 +60,15 @@ export function BookList({ me }: { me: Me }) {
           </ul>
         )}
       </div>
+      <div className="px-page">
+        <Link
+          to={routes.connectAi()}
+          className="flex flex-col gap-1 rounded-card border border-line bg-surface p-card text-ink no-underline hover:border-line-strong hover:text-ink"
+        >
+          <span className="text-body font-bold">{t.connectAi.title}</span>
+          <span className="text-secondary text-ink-3">{t.connectAi.hint}</span>
+        </Link>
+      </div>
       <DeletedBooks books={all.filter((b) => b.deleted_at)} />
       <div className="mt-auto px-page">
         <Button variant="link" onClick={signOut} disabled={logout.isPending}>

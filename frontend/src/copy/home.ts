@@ -16,6 +16,10 @@ export const home = {
     nameRequired: '写一个名字',
     nameTooLong: '名字最多 20 个字',
   },
+  connectAi: {
+    title: '连接 AI',
+    hint: '让自己的 AI 来开书、排行程、记账。它做的每一步都看得见，也撤得回。',
+  },
   logout: '退出登录',
   greeting: (name: string) => `${name}，你好`,
   deleted: {
