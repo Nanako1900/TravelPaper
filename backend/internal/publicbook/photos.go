@@ -3,8 +3,6 @@ package publicbook
 import (
 	"reflect"
 	"regexp"
-	"strings"
-	"unicode"
 
 	"github.com/Nanako1900/TravelPaper/backend/internal/attachments"
 	"github.com/Nanako1900/TravelPaper/backend/internal/attachments/object"
@@ -93,7 +91,8 @@ func (p *photoSet) get(key core.Key, explicit any) any {
 	p.files[id] = current
 	return core.Data{
 		"url": p.prefix + id, "origin": credit.String("origin"),
-		"source_name": credit.String("source_name"), "source_url": credit.String("source_url"),
+		"source_name": credit.String("source_name"), "source_url": credit["source_url"],
+		"author": credit.String("author"), "license": credit["license"],
 	}
 }
 
@@ -141,20 +140,8 @@ func samePhoto(a, b core.Data) bool {
 }
 
 func (p *photoSet) allowCredit(d core.Data) bool {
-	switch d.String("origin") {
-	case "own", "ai_generated":
-	case "external":
-		if !p.external {
-			return false
-		}
-	default:
+	if !attachments.ValidPhotoCredit(d) || d.String("origin") == "external" && !p.external {
 		return false
 	}
-	for _, field := range []string{"source_name", "author", "license"} {
-		if !fields.Text(d[field], 200) || strings.IndexFunc(d.String(field), unicode.IsControl) >= 0 {
-			return false
-		}
-	}
-	s := d.String("source_url")
-	return strings.HasPrefix(s, "https://") && validURL(s)
+	return d["source_url"] == nil || validURL(d.String("source_url"))
 }

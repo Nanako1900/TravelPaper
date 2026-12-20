@@ -258,3 +258,42 @@ func TestDeletionPreservesCommandVersionSingleAndBatch(t *testing.T) {
 		number(t, d, "version", 3)
 	}
 }
+
+func TestOwnPhotoSchemaAllowsOmittedCreditOnlyWithAFileSource(t *testing.T) {
+	f := newTrip()
+	schema := published(t)["add_photo"]
+	inspect := func(p core.Data, valid bool) {
+		t.Helper()
+		err := schema.Validate(core.Clone[any](f.args("add_photo", p)))
+		if (err == nil) != valid {
+			t.Fatalf("add_photo schema expected valid=%v: %v", valid, err)
+		}
+		if !valid {
+			f.refused(t, f.me, "add_photo", p, core.InvalidRequest)
+		}
+	}
+	own := fileInput()
+	own["target"] = target("day", first)
+	own["origin"] = "own"
+	inspect(own, true)
+	own["source_url"], own["license"] = nil, nil
+	inspect(own, true)
+	delete(own, "data_base64")
+	inspect(own, false)
+	delete(own, "source_url")
+	inspect(own, false)
+	own["source_url"] = "https://example.invalid/file.png"
+	inspect(own, true)
+	for _, origin := range []string{"external", "ai_generated"} {
+		p := photoInput()
+		p["origin"] = origin
+		inspect(p, true)
+		for _, k := range []string{"source_name", "author", "source_url", "license"} {
+			without := maps.Clone(p)
+			delete(without, k)
+			inspect(without, false)
+			without[k] = nil
+			inspect(without, false)
+		}
+	}
+}

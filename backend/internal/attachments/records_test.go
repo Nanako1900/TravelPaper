@@ -144,8 +144,20 @@ func TestPhotoRequiresCreditForEachOriginAndAnImage(t *testing.T) {
 			t.Fatal("lost attribution")
 		}
 		for k, value := range p {
-			delete(p, k)
-			reject(t, f, f.Request(), c, core.Invalid("photo"))
+			// A saved credit is complete even when the upload allowed defaults.
+			view(t, f, f.Request(), func(v *changes.View) {
+				bad := core.Clone(r)
+				delete(core.Object(bad.Data["photo"]), k)
+				fail(t, guard(v, nil, bad), denied())
+			})
+			if origin != "own" || k == "origin" {
+				delete(p, k)
+				reject(t, f, f.Request(), c, core.Invalid("photo"))
+			}
+			if origin != "own" || k != "license" && k != "source_url" {
+				p[k] = nil
+				reject(t, f, f.Request(), c, core.Invalid("photo"))
+			}
 			p[k] = value
 		}
 	}

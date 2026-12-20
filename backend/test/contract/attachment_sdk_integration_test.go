@@ -277,3 +277,19 @@ func TestB4SDKAllFileToolsHideUnselectedAndForeignBooks(t *testing.T) {
 	}
 	v.cleanLogs(t)
 }
+
+func TestB6SDKOwnPhotoAllowsInlineBytesWithoutSourceURL(t *testing.T) {
+	v := visit(t)
+	p := b4Photo(t, "day", "2026-12-01")
+	p.photo = object{"origin": "own", "source_name": "雾川"}
+	args := b4SDKUpload(v.book, p)
+	saved := v.tool(t, "add_photo", args, "")
+	expected := object{"origin": "own", "source_name": "雾川", "author": "阿树", "source_url": nil, "license": nil}
+	wantFields(t, saved, object{"photo": expected, "role": "photo"})
+	id := textField(t, saved, "id")
+	v.readImages(t, id, object{"photo": expected}, 1)
+	wantFields(t, v.call(t, v.peer, "getAttachment", v.book+"/"+id, "", 200).body, object{"photo": expected})
+	delete(args, "data_base64")
+	v.tool(t, "add_photo", args, "invalid_request")
+	v.cleanLogs(t)
+}
