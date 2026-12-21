@@ -27,6 +27,7 @@ final class AppEnvironment {
          outbox: OutboxStore? = nil, uploads: UploadStore? = nil, transfer: (any FileTransfer)? = nil) {
         self.config = config
         self.clock = AppClock(fixed: config.fixedNow)
+        toasts.minimumSeconds = config.toastSeconds
         self.network = network
         self.api = api
         self.cache = cache

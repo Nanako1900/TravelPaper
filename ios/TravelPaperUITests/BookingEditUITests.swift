@@ -119,7 +119,8 @@ final class BookingEditUITests: TPUITestCase {
     /// 「不用了」挪到「订好了和不用了」，「改回待订」再回来。
     @MainActor
     func testDropThenReopen() async throws {
-        try await openBookings()
+        // 这一条要等提示自己走开：用 App 平时的 6 秒，不用界面测试的 60 秒。
+        try await openBookings(["TP_TOAST_SECONDS": "6"])
         edit("星原山庄 2 晚")
         element("booking.drop").tap()
         // 等上一条提示走开：面板里也挂着提示，它的「撤回」和面板底部的按钮在同一个高度。

@@ -32,6 +32,8 @@ class TPUITestCase: XCTestCase {
             "TP_FIXED_NOW": mock.now ?? Self.clock(for: mock),
             "TP_RESET": "1",
             "TP_IN_MEMORY_STORE": "1",
+            // 撤回提示停 60 秒：慢的 CI 机器上，测试点到「撤回」之前提示不会走。要等提示走开的测试自己设短一点。
+            "TP_TOAST_SECONDS": Self.toastSeconds,
         ].merging(extraEnv) { $1 }
         app.launch()
     }
@@ -90,6 +92,8 @@ class TPUITestCase: XCTestCase {
     }
 
     /// 等一个元素出现最多等多久。CI 的机器比本机慢几倍，所以给得宽一些（出现了就马上往下走，不拖慢通过的测试）。
+    /// 界面测试里撤回提示至少停多久（`TP_TOAST_SECONDS`）。
+    static let toastSeconds = "60"
     static let timeout: TimeInterval = ProcessInfo.processInfo.environment["TP_UI_TIMEOUT"].flatMap(Double.init) ?? 25
 
     /// 点一个可能被浮着的标签栏或屏幕边挡住的元素。点得到就直接点；只露出上半截就点上半截；

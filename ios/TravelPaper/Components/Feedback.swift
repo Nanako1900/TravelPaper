@@ -15,8 +15,11 @@ final class ToastCenter {
 
     private(set) var current: Toast?
     private var timer: Task<Void, Never>?
+    /// 界面测试设的最短停留（`AppConfig.toastSeconds`）；平时 nil，用各自的时长。
+    var minimumSeconds: Double?
 
     func show(_ message: String, duration: Duration = .seconds(6), undo: (@MainActor () async -> Void)? = nil) {
+        let duration = minimumSeconds.map { max(duration, .seconds($0)) } ?? duration
         current = Toast(message: message, undo: undo, duration: duration)
         arm(duration)
         UIAccessibility.post(notification: .announcement, argument: message)

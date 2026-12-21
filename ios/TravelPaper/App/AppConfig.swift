@@ -11,6 +11,9 @@ struct AppConfig: Sendable {
     let resetState: Bool
     /// 界面测试：用内存里的离线缓存，不碰磁盘上的。
     let inMemoryStore: Bool
+    /// 界面测试：撤回提示至少停这么多秒（`TP_TOAST_SECONDS`，代替默认的 6 秒和「正在撤回」的 15 秒）。
+    /// 慢的 CI 机器上，提示可能在测试点到「撤回」之前就走了。只在调试版读；发布版恒为 nil。
+    var toastSeconds: Double? = nil
 
     static func load(bundle: Bundle = .main, environment: [String: String] = ProcessInfo.processInfo.environment) -> AppConfig {
         let plistURL = (bundle.object(forInfoDictionaryKey: "TPServerURL") as? String).flatMap(Self.validURL)
@@ -22,7 +25,8 @@ struct AppConfig: Sendable {
         return AppConfig(serverURL: server, devLogin: devLogin && server.map(Self.isDevHost) == true,
                          fixedNow: fixedNow,
                          resetState: environment["TP_RESET"] == "1",
-                         inMemoryStore: environment["TP_IN_MEMORY_STORE"] == "1")
+                         inMemoryStore: environment["TP_IN_MEMORY_STORE"] == "1",
+                         toastSeconds: environment["TP_TOAST_SECONDS"].flatMap(Double.init).flatMap { $0 > 0 ? $0 : nil })
         #else
         return AppConfig(serverURL: plistURL, devLogin: false, fixedNow: nil, resetState: false, inMemoryStore: false)
         #endif
