@@ -51,6 +51,10 @@ npm test              # Vitest, jsdom, MSW
 npm run build
 ```
 
+## Visual spec for the iOS app
+
+`npm run spec:visual` renders every page state in the mock mode (WebKit, 390×844 @2x, a frozen clock) and writes screenshots, annotated screenshots and measured tables to [`docs/design/reference/`](../docs/design/reference/README.md), which the native app is built and checked against. Playwright is not a dependency: the script runs through `npx -p playwright@1.66.1` (once: `npx playwright@1.66.1 install webkit`). The code is in `scripts/visual-spec/`; add a state to `states.mjs` when a page or state is added, and run it again when a page changes.
+
 ## Layout
 
 ```

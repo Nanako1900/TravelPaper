@@ -1,5 +1,5 @@
 import '@testing-library/jest-dom/vitest'
-import { cleanup } from '@testing-library/react'
+import { cleanup, configure } from '@testing-library/react'
 import { afterAll, afterEach, beforeAll, beforeEach } from 'vitest'
 import { setCsrfToken } from '@/api/client'
 import { setNow } from '@/lib/clock'
@@ -11,6 +11,10 @@ import { installViewport, resetViewport } from './viewport'
 // jsdom has no layout: scrolling is a no-op here (and it logs "Not implemented"
 // for window.scrollTo, which React Router's ScrollRestoration calls).
 window.scrollTo = () => undefined
+
+// A lazy page plus its first query can take over the default 1 s on a loaded CI
+// runner. This only lengthens how long `findBy*` and `waitFor` keep trying.
+configure({ asyncUtilTimeout: 3000 })
 
 // Every test starts on a phone (390px); `setViewport` from ./viewport switches.
 installViewport()
