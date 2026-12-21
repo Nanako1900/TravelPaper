@@ -4,10 +4,12 @@ package bookexport
 import (
 	"archive/zip"
 	"bytes"
+	"cmp"
 	"context"
 	"io"
 	"io/fs"
 	"path"
+	"slices"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -112,44 +114,51 @@ func writeEntry(ctx context.Context, zw *zip.Writer, name string, method uint16,
 	if err != nil {
 		return err
 	}
-	for len(data) != 0 {
+	for chunk := range slices.Chunk(data, 32<<10) {
 		if err = ctx.Err(); err != nil {
 			return err
 		}
-		n := min(len(data), 32<<10)
-		if _, err = dst.Write(data[:n]); err != nil {
+		if _, err = dst.Write(chunk); err != nil {
 			return err
 		}
-		data = data[n:]
 	}
 	// Even a tiny stored attachment must reach the writer before opening
 	// another object. This also surfaces backpressure and failures early.
 	return zw.Flush()
 }
 
+// DownloadName reserves space for the export extension chosen by the server.
+func DownloadName(title, ext string) string {
+	name := filename(title, 255-len(ext), false)
+	return cmp.Or(strings.Trim(name, " ."), "travelpaper")
+}
+
 func safeName(name string) string {
+	// The UUID and dash take 37 bytes of a 255-byte path component.
+	return cmp.Or(strings.TrimRight(filename(name, 255-37, true), ". "), "_")
+}
+
+// Clean before counting bytes. Truncate only at complete rune boundaries.
+func filename(name string, limit int, keepExtension bool) string {
 	name = strings.Map(func(r rune) rune {
 		if strings.ContainsRune(`/\:*?"<>|`, r) || !unicode.IsPrint(r) {
 			return '_'
 		}
 		return r
 	}, name)
-	// The UUID and dash take 37 bytes of a 255-byte path component.
-	const maxName = 255 - 37
-	if len(name) > maxName {
-		ext := path.Ext(name)
-		if len(ext) > 16 {
-			ext = ""
-		}
-		n := maxName - len(ext)
-		for !utf8.RuneStart(name[n]) {
-			n--
-		}
-		name = name[:n] + ext
+	if len(name) <= limit {
+		return name
 	}
-	name = strings.TrimRight(name, ". ")
-	if name == "" {
-		return "_"
+	if limit <= 0 {
+		return ""
 	}
-	return name
+	ext := ""
+	if suffix := path.Ext(name); keepExtension && len(suffix) <= 16 && len(suffix) <= limit {
+		ext = suffix
+		limit -= len(ext)
+	}
+	for !utf8.RuneStart(name[limit]) {
+		limit--
+	}
+	return name[:limit] + ext
 }

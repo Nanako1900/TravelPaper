@@ -16,6 +16,19 @@ type passport struct {
 	estimated, refunded sum
 }
 
+// Refunds always includes the three reportable statuses, even with no purchases.
+func (t Totals) Refunds(currency string) (core.Data, error) {
+	out := core.Data{}
+	for _, status := range []string{"pending_customs", "customs_confirmed", "refunded"} {
+		n, err := t.Amount(status)
+		if err != nil {
+			return nil, err
+		}
+		out[status] = money(n, currency)
+	}
+	return out, nil
+}
+
 // TaxRefunds lists every visible purchase. Only amounts in the local
 // currency contribute to the totals. There is no exchange-rate guess.
 func TaxRefunds(v *changes.View) (core.Data, error) {
@@ -26,7 +39,7 @@ func TaxRefunds(v *changes.View) (core.Data, error) {
 	slices.Reverse(rows)
 	data := v.Book().Data
 	cur := data.String("local_currency")
-	amounts := map[string]*sum{"pending_customs": {}, "customs_confirmed": {}, "refunded": {}}
+	amounts := Totals{}
 	groups := map[string]*passport{}
 	for _, row := range rows {
 		tr := core.Object(row["tax_refund"])
@@ -52,16 +65,12 @@ func TaxRefunds(v *changes.View) (core.Data, error) {
 			}
 		}
 		if value.Currency == cur {
-			amounts[status].add(value.Amount)
+			amounts.Add(status, value.Amount)
 		}
 	}
-	totals := core.Data{}
-	for key, a := range amounts {
-		n, e := a.checked()
-		if e != nil {
-			return nil, e
-		}
-		totals[key] = money(n, cur)
+	totals, err := amounts.Refunds(cur)
+	if err != nil {
+		return nil, err
 	}
 	ordered := make([]core.Data, 0, len(groups))
 	for _, m := range model.Members(v) {

@@ -19,11 +19,32 @@ type sum struct{ big.Int }
 
 func (s *sum) add(n int64) { s.Add(&s.Int, big.NewInt(n)) }
 func (s *sum) checked() (int64, error) {
+	if s == nil {
+		return 0, nil
+	}
 	if err := calc.CheckTotals(&s.Int); err != nil {
 		return 0, err
 	}
 	return s.Int64(), nil
 }
+
+// Totals keeps exact grouped amounts. Callers select eligible rows before adding them.
+type Totals struct{ groups map[string]*sum }
+
+// Add accumulates a signed amount in a single currency.
+func (t *Totals) Add(key string, n int64) {
+	if t.groups == nil {
+		t.groups = make(map[string]*sum)
+	}
+	if t.groups[key] == nil {
+		t.groups[key] = new(sum)
+	}
+	t.groups[key].add(n)
+}
+
+// Amount validates the final sum, returning zero for an empty group.
+func (t Totals) Amount(key string) (int64, error) { return t.groups[key].checked() }
+
 func money(n int64, cur string) core.Data { return core.Data{"amount": n, "currency": cur} }
 
 func shared(in calc.Input) bool {

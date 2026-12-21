@@ -12,7 +12,7 @@ import (
 
 // ReadHistory loads the book and its history in the same authorized snapshot.
 func (e *Engine) ReadHistory(ctx context.Context, actor core.Actor, book string, fn func(*View) error) error {
-	return e.read(ctx, actor, book, true, false, fn)
+	return e.read(ctx, actor, book, Policy{History: true}, fn)
 }
 
 func (v *View) journal() journal.View {

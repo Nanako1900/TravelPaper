@@ -23,10 +23,6 @@ func candidateList(d core.Data) []any {
 	return rows
 }
 
-func candidateAt(d core.Data, id string) int {
-	return slices.IndexFunc(candidateList(d), func(raw any) bool { return core.Object(raw).String("id") == id })
-}
-
 func reservedOptionID(ids []string, at int) string {
 	if at < len(ids) && ids[at] != "" {
 		return ids[at]
@@ -97,7 +93,7 @@ func prepareOptions(v *changes.View, d, old, input core.Data, ids []string) erro
 	} else if selected := old.String("chosen_candidate_id"); selected != "" {
 		// Normal item edits also edit the selected option. Work on a copy
 		// so the unmodified before-image stays available for undo.
-		idx := candidateAt(old, selected)
+		idx := old.CandidateIndex(selected)
 		if idx < 0 {
 			return core.Invalid("candidates")
 		}
@@ -183,7 +179,7 @@ func checkDecision(v *changes.View, d core.Data) error {
 		return nil
 	}
 	id := d.String("chosen_candidate_id")
-	idx := candidateAt(d, id)
+	idx := d.CandidateIndex(id)
 	slot := core.Object(d["_slot"])
 	if idx < 0 || !fields.Exact(slot, slotKeys...) {
 		return core.Invalid("candidates")

@@ -90,7 +90,7 @@ func validate(v *changes.View, d core.Data, assigned bool) error {
 	switch {
 	case !fields.Text(d["title"], 80):
 		return core.Invalid("title")
-	case !slices.Contains([]string{"other", "food", "shop", "sight", "stay", "transport"}, d.String("type")):
+	case !fields.Category(d.String("type")):
 		return core.Invalid("type")
 	case !highlight:
 		return core.Invalid("highlight")
@@ -132,29 +132,11 @@ func switchTimeKind(old, patch, merged core.Data) {
 }
 
 func checkTime(d core.Data) error {
-	switch d.String("kind") {
-	case "none":
-		if fields.Only(d, "kind") {
-			return nil
-		}
-	case "period":
-		if fields.Only(d, "kind", "label") && fields.Text(d["label"], 10) {
-			return nil
-		}
-	case "exact":
-		if fields.Only(d, "kind", "start") && fields.Clock(d.String("start")) {
-			return nil
-		}
-	case "range":
-		start, end := d.String("start"), d.String("end")
-		if fields.Only(d, "kind", "start", "end") && fields.Clock(start) && fields.Clock(end) {
-			if start >= end {
-				return core.Rule("invalid_time_range")
-			}
-			return nil
-		}
+	keys, err := schedule.TimeFields(d)
+	if !fields.Only(d, keys...) {
+		return core.Invalid("time")
 	}
-	return core.Invalid("time")
+	return err
 }
 
 func validEstimate(d core.Data) bool {

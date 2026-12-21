@@ -6,10 +6,10 @@ package publicbook
 import (
 	"math"
 	"regexp"
-	"slices"
-	"strings"
 	"time"
 
+	"github.com/Nanako1900/TravelPaper/backend/internal/book"
+	"github.com/Nanako1900/TravelPaper/backend/internal/books"
 	"github.com/Nanako1900/TravelPaper/backend/internal/changes"
 	"github.com/Nanako1900/TravelPaper/backend/internal/core"
 	"github.com/Nanako1900/TravelPaper/backend/internal/fields"
@@ -17,10 +17,7 @@ import (
 	"github.com/Nanako1900/TravelPaper/backend/internal/schedule"
 )
 
-var (
-	tokenPath = regexp.MustCompile(`^[A-Za-z0-9_-]{43}$`)
-	zoneName  = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9_+.-]*(/[A-Za-z0-9_+.-]+)*$`)
-)
+var tokenPath = regexp.MustCompile(`^[A-Za-z0-9_-]{43}$`)
 
 // Project runs inside Engine.ReadShared after authorization. The second
 // result contains live file references for the caller's use with Service.Open.
@@ -42,9 +39,12 @@ func Project(live *changes.View, settings core.Data, token string) (core.Data, m
 	default:
 		return nil, nil, &core.Error{Code: core.NotFound}
 	}
-	book, found := v.Get("book", v.BookID)
-	first, last, valid := calendar(book.Data)
-	if !found || !valid {
+	volume, found := v.Get("book", v.BookID)
+	if _, err := books.ValidateSettings(volume.Data); !found || err != nil {
+		return nil, nil, &core.Error{Code: core.NotFound}
+	}
+	dates, err := schedule.Dates(volume.Data)
+	if err != nil {
 		return nil, nil, &core.Error{Code: core.NotFound}
 	}
 	people := activeMembers(v)
@@ -53,32 +53,17 @@ func Project(live *changes.View, settings core.Data, token string) (core.Data, m
 	}
 	include := core.Object(settings["include"])
 	photos := selectPhotos(v, live, include, token)
-	d := book.Data
+	d := volume.Data
 	result := core.Data{
 		"title": d.String("title"), "start_date": d.String("start_date"), "end_date": d.String("end_date"),
 		"timezone": d.String("timezone"), "local_currency": d.String("local_currency"), "settle_currency": d.String("settle_currency"),
 		"mode": settings.String("mode"), "final_set_at": setAt, "members": people,
-		"cover_photo": photos.get(book.Key, d["cover_photo_id"]),
-		"days":        days(v, first, last, photos), "pages": pages(v),
+		"cover_photo": photos.get(volume.Key, d["cover_photo_id"]),
+		"days":        days(v, dates, photos), "pages": pages(v),
 		"spending": nil, "tax_refunds": nil,
 	}
 	totals(v, include, len(people), result)
 	return result, photos.files, nil
-}
-
-// Arithmetic uses the trip's local date labels, never system-local times.
-func calendar(d core.Data) (time.Time, time.Time, bool) {
-	first, startErr := time.Parse(time.DateOnly, d.String("start_date"))
-	last, endErr := time.Parse(time.DateOnly, d.String("end_date"))
-	zone := d.String("timezone")
-	if startErr != nil || endErr != nil || last.Before(first) || last.After(first.AddDate(0, 0, 365)) ||
-		!fields.Text(d["title"], 80) || !fields.Currency(d.String("local_currency")) || !fields.Currency(d.String("settle_currency")) ||
-		len(zone) > 64 || !zoneName.MatchString(zone) || strings.Contains(zone, "/.") || zone == "Local" || zone == "localtime" ||
-		zone == "posixrules" || strings.HasPrefix(zone, "right/") || strings.HasPrefix(zone, "posix/") {
-		return first, last, false
-	}
-	_, err := time.LoadLocation(zone)
-	return first, last, err == nil
 }
 
 func activeMembers(v *changes.View) []core.Data {
@@ -98,21 +83,17 @@ func activeMembers(v *changes.View) []core.Data {
 }
 
 func pages(v *changes.View) []core.Data {
-	rows := v.List("page")
-	slices.SortFunc(rows, schedule.Order)
 	out := []core.Data{}
-	for _, r := range rows {
+	for _, r := range book.OrderedPages(v) {
 		d := r.Data
-		body, ok := d["body_md"].(string)
-		if d.String("kind") != "page" || !core.ValidID(r.ID) || !fields.Text(d["title"], 80) ||
-			!ok || body != "" && !fields.String(body, 65536) {
+		if d.String("kind") != "page" || !core.ValidID(r.ID) || book.ValidatePageText(d) != nil {
 			continue
 		}
 		var pinned any
 		if date := d.String("pinned_date"); date != "" && schedule.InBook(v, date) {
 			pinned = date
 		}
-		out = append(out, core.Data{"id": r.ID, "title": d.String("title"), "body_md": body, "pinned_date": pinned})
+		out = append(out, core.Data{"id": r.ID, "title": d.String("title"), "body_md": d.String("body_md"), "pinned_date": pinned})
 	}
 	return out
 }

@@ -5,6 +5,7 @@ package fields
 import (
 	"maps"
 	"net/url"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -97,6 +98,17 @@ func Integer(v any, low, high int64) bool {
 	i, ok := core.Int64(v)
 	return ok && i >= low && i <= high
 }
+
+var digestPattern = regexp.MustCompile("^[0-9a-f]{64}$")
+
+// Digest requires a SHA-256 digest in canonical lowercase hexadecimal.
+func Digest(s string) bool { return digestPattern.MatchString(s) }
+
+// Categories returns the common itinerary and expense categories in report order.
+func Categories() []string { return []string{"transport", "stay", "food", "sight", "shop", "other"} }
+
+// Category checks one item type or spending category.
+func Category(s string) bool { return slices.Contains(Categories(), s) }
 
 // Currency validates the canonical ISO 4217 spelling.
 func Currency(s string) bool {

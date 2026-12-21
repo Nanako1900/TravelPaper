@@ -10,7 +10,6 @@ import (
 
 	"github.com/Nanako1900/TravelPaper/backend/internal/changes/internal/state"
 	"github.com/Nanako1900/TravelPaper/backend/internal/core"
-	"github.com/Nanako1900/TravelPaper/backend/internal/diagnostic"
 	"github.com/Nanako1900/TravelPaper/backend/internal/fields"
 )
 
@@ -33,18 +32,7 @@ func (s Snapshot) HasBook() bool {
 
 // ReadSnapshots loads history and snapshots under a single read transaction.
 func (e *Engine) ReadSnapshots(ctx context.Context, a core.Actor, id string, fn func(*View) error) error {
-	if err := checkRequest(a, id); err != nil {
-		return err
-	}
-	scope := state.Scope{BookID: id, UserID: a.UserID, Clock: e.timeNow, History: true, Snapshots: true}
-	err := e.db.Run(ctx, scope, func(img *state.Image) (*state.Delta, error) {
-		v, err := e.view(a, scope, Policy{}, img)
-		if err != nil {
-			return nil, err
-		}
-		return nil, fn(v)
-	})
-	return diagnostic.At("changes", "read snapshots", err)
+	return e.read(ctx, a, id, Policy{History: true, Snapshots: true}, fn)
 }
 
 func (v *View) currentFinal() *state.Snapshot {

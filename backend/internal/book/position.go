@@ -12,17 +12,14 @@ import (
 
 const maxPageSort = 128
 
-func orderedPages(v *changes.View) []core.Record {
+// OrderedPages sorts visible pages, breaking ties by ID in every projection.
+func OrderedPages(v *changes.View) []core.Record {
 	pages := v.List("page")
 	slices.SortFunc(pages, schedule.Order)
 	return pages
 }
 
-func movePage(ed *changes.Editor, c changes.Command) (changes.Result, error) {
-	row, err := ed.Check("page", c.Target, c.Version)
-	if err != nil {
-		return changes.Result{}, err
-	}
+func movePage(ed *changes.Editor, c changes.Command, row core.Record) (changes.Result, error) {
 	if !fields.Only(c.Input, "after_page_id") {
 		return changes.Result{}, core.Invalid("body")
 	}
@@ -30,7 +27,7 @@ func movePage(ed *changes.Editor, c changes.Command) (changes.Result, error) {
 	if !present || after != nil && !core.ValidID(c.Input.String("after_page_id")) {
 		return changes.Result{}, core.Invalid("after_page_id")
 	}
-	pages := orderedPages(ed.View)
+	pages := OrderedPages(ed.View)
 	pages = slices.DeleteFunc(pages, func(p core.Record) bool { return p.ID == row.ID })
 	at := 0
 	if after != nil {
@@ -46,10 +43,7 @@ func movePage(ed *changes.Editor, c changes.Command) (changes.Result, error) {
 	}
 	row.Data["sort"] = key
 	next, err := ed.Move(row, c.Version, row.Data)
-	if err != nil {
-		return changes.Result{}, err
-	}
-	return changes.Result{Body: ed.Render(next)}, nil
+	return ed.Reply(0, next, err)
 }
 
 // The moving page is already absent. Reserve one slot for its single

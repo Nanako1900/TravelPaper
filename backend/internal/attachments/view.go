@@ -63,13 +63,6 @@ func chronological(a, b core.Record) int {
 	return cmp.Or(a.CreatedAt.Compare(b.CreatedAt), cmp.Compare(a.ID, b.ID))
 }
 
-func coverField(kind string) string {
-	if kind == "day" {
-		return "photo_id"
-	}
-	return "cover_photo_id"
-}
-
 // Include adds the visible reverse links. An empty explicit selection
 // falls back to the oldest remaining photo for this target.
 func Include(v *changes.View, kind, id string, d core.Data) {
@@ -85,7 +78,7 @@ func Include(v *changes.View, kind, id string, d core.Data) {
 	}
 	if len(photos) != 0 {
 		d["photo_ids"] = photos
-		field := coverField(kind)
+		field := changes.PrimaryField(kind)
 		if d[field] == nil {
 			d[field] = photos[0]
 		}

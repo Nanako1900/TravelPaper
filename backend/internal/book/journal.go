@@ -77,14 +77,11 @@ func writeJournal(ed *changes.Editor, c changes.Command) (changes.Result, error)
 		status = 201
 		row, err = ed.CreateJournal(d)
 	}
-	if err != nil {
-		return changes.Result{}, err
+	if !put || err != nil {
+		return ed.Reply(status, row, err)
 	}
-	if put {
-		day, readErr := DayJournal(ed.View, c.Target)
-		return changes.Result{Body: day}, readErr
-	}
-	return changes.Result{Status: status, Body: ed.Render(row)}, nil
+	day, err := DayJournal(ed.View, c.Target)
+	return changes.Result{Body: day}, err
 }
 
 func guardJournal(v *changes.View, before *core.Record, after core.Record) error {

@@ -166,21 +166,25 @@ func (e *Engine) view(actor core.Actor, scope state.Scope, policy Policy, img *s
 
 // Read authorizes before any application callback can see data.
 func (e *Engine) Read(ctx context.Context, actor core.Actor, bookID string, fn func(*View) error) error {
-	return e.read(ctx, actor, bookID, false, false, fn)
+	return e.read(ctx, actor, bookID, Policy{}, fn)
 }
 
-func (e *Engine) read(ctx context.Context, actor core.Actor, bookID string, history, deleted bool, fn func(*View) error) error {
+func (e *Engine) read(ctx context.Context, actor core.Actor, bookID string, policy Policy, fn func(*View) error) error {
 	if err := checkRequest(actor, bookID); err != nil {
 		return err
 	}
-	scope := state.Scope{BookID: bookID, UserID: actor.UserID, Clock: e.timeNow, History: history, Recovery: deleted && actor.Via == core.Web}
+	scope := state.Scope{BookID: bookID, UserID: actor.UserID, Clock: e.timeNow,
+		History: policy.History, Snapshots: policy.Snapshots, Recovery: policy.AllowDeleted && actor.Via == core.Web}
 	err := e.db.Run(ctx, scope, func(img *state.Image) (*state.Delta, error) {
-		view, err := e.view(actor, scope, Policy{AllowDeleted: deleted}, img)
+		view, err := e.view(actor, scope, policy, img)
 		if err != nil {
 			return nil, err
 		}
 		return nil, fn(view)
 	})
+	if policy.Snapshots {
+		return diagnostic.At("changes", "read snapshots", err)
+	}
 	return diagnostic.At("changes", "read book", err)
 }
 

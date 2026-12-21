@@ -12,6 +12,7 @@ import (
 	"github.com/Nanako1900/TravelPaper/backend/internal/core"
 	"github.com/Nanako1900/TravelPaper/backend/internal/diagnostic"
 	"github.com/Nanako1900/TravelPaper/backend/internal/server"
+	"github.com/Nanako1900/TravelPaper/backend/internal/session"
 )
 
 func (a API) attachmentRoutes(r *server.Routes) {
@@ -57,22 +58,16 @@ func (a API) upload(photo bool) server.Endpoint {
 }
 
 func (a API) fileBytes(thumb bool) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		p, err := a.principal(r)
-		if err != nil {
-			server.WriteError(w, r, err)
-			return
-		}
+	return stream(a.principal, func(w http.ResponseWriter, r *http.Request, p session.Principal) error {
 		if a.Files == nil {
-			server.WriteError(w, r, diagnostic.At("attachments", "configure transfer", fs.ErrInvalid))
-			return
+			return diagnostic.At("attachments", "configure transfer", fs.ErrInvalid)
 		}
 		_, file, err := a.Files.Load(r.Context(), p.Actor, r.PathValue("book_id"), r.PathValue("attachment_id"))
 		if err != nil {
-			server.WriteError(w, r, err)
-			return
+			return err
 		}
 		serveFile(w, r, file, thumb)
+		return nil
 	})
 }
 

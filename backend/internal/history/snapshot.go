@@ -3,8 +3,6 @@
 package history
 
 import (
-	"slices"
-
 	"github.com/Nanako1900/TravelPaper/backend/internal/changes"
 	"github.com/Nanako1900/TravelPaper/backend/internal/core"
 	"github.com/Nanako1900/TravelPaper/backend/internal/fields"
@@ -29,12 +27,10 @@ func save(ed *changes.Editor, c changes.Command) (changes.Result, error) {
 		if c.Target != "" || len(c.Input) != 0 && !fields.Only(c.Input, "name", "final") {
 			return changes.Result{}, core.Invalid("body")
 		}
-		if value, present := c.Input["final"]; present {
-			var ok bool
-			if final, ok = value.(bool); !ok {
-				return changes.Result{}, core.Invalid("final")
-			}
+		if !fields.OptionalBool(c.Input, "final") {
+			return changes.Result{}, core.Invalid("final")
 		}
+		final = c.Input.Bool("final")
 	} else {
 		if len(c.Input) > 0 && !fields.Only(c.Input, "name") {
 			return changes.Result{}, core.Invalid("body")
@@ -85,18 +81,9 @@ func List(v *changes.View, cursor string, limit int) (core.Data, error) {
 	if limit < 1 || limit > 100 || cursor != "" && !core.ValidID(cursor) {
 		return nil, &core.Error{Code: core.NotFound}
 	}
-	snapshots := v.Snapshots()
-	if cursor != "" {
-		index := slices.IndexFunc(snapshots, func(s changes.Snapshot) bool { return s.ID == cursor })
-		if index < 0 {
-			return nil, &core.Error{Code: core.NotFound}
-		}
-		snapshots = snapshots[index+1:]
-	}
-	var next any
-	if len(snapshots) > limit {
-		snapshots = snapshots[:limit]
-		next = snapshots[limit-1].ID
+	snapshots, next, ok := core.Window(v.Snapshots(), cursor, limit, func(s changes.Snapshot) string { return s.ID })
+	if !ok {
+		return nil, &core.Error{Code: core.NotFound}
 	}
 	now := document(v)
 	items := make([]core.Data, len(snapshots))

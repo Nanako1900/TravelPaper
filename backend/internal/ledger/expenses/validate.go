@@ -13,10 +13,6 @@ import (
 	"github.com/Nanako1900/TravelPaper/backend/internal/ledger/model"
 )
 
-func category(s string) bool {
-	return slices.Contains([]string{"transport", "stay", "food", "sight", "shop", "other"}, s)
-}
-
 // PostgreSQL calendar dates have no year zero.
 func date(s string) bool {
 	return fields.Date(s) && !strings.HasPrefix(s, "0000-")
@@ -32,7 +28,7 @@ func validate(d core.Data) error {
 		return core.Invalid("date")
 	case d["description"] != nil && !fields.String(d["description"], 200):
 		return core.Invalid("description")
-	case !category(d.String("category")):
+	case !fields.Category(d.String("category")):
 		return core.Invalid("category")
 	case d["item_id"] != nil && !core.ValidID(d.String("item_id")):
 		return core.Invalid("item_id")

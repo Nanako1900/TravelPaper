@@ -65,7 +65,7 @@ func checkFilter(filter core.Data) error {
 	if _, ok := filter["date"]; ok && !date(filter.String("date")) {
 		return core.Invalid("date")
 	}
-	if _, ok := filter["category"]; ok && !category(filter.String("category")) {
+	if _, ok := filter["category"]; ok && !fields.Category(filter.String("category")) {
 		return core.Invalid("category")
 	}
 	for _, key := range []string{"member_id", "item_id"} {

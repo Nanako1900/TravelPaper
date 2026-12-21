@@ -38,7 +38,7 @@ func create(ed *changes.Editor, cmd changes.Command) (changes.Result, error) {
 	if err != nil {
 		return changes.Result{}, err
 	}
-	if _, err = validate(cmd.Input); err != nil {
+	if _, err = ValidateSettings(cmd.Input); err != nil {
 		return changes.Result{}, err
 	}
 	data := cmd.Input.Pick(settings...)

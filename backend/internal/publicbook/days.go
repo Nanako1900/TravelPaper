@@ -5,7 +5,6 @@ import (
 	"net/url"
 	"slices"
 	"strings"
-	"time"
 
 	"github.com/Nanako1900/TravelPaper/backend/internal/changes"
 	"github.com/Nanako1900/TravelPaper/backend/internal/core"
@@ -15,15 +14,15 @@ import (
 
 // Index the authorized rows once. Iterating the calendar also emits dates
 // without an edited day, an item or a route.
-func days(v *changes.View, first, last time.Time, photos *photoSet) []core.Data {
+func days(v *changes.View, dates []string, photos *photoSet) []core.Data {
 	items := map[string][]core.Record{}
 	legs := map[string][]core.Record{}
 	var stays []core.Record
-	start, end := first.Format(time.DateOnly), last.Format(time.DateOnly)
+	start, end := dates[0], dates[len(dates)-1]
 	for _, r := range v.List("item") {
 		d := r.Data
 		date := d.String("date")
-		if !core.ValidID(r.ID) || !itemType(d.String("type")) || !fields.Text(d["title"], 80) ||
+		if !core.ValidID(r.ID) || !fields.Category(d.String("type")) || !fields.Text(d["title"], 80) ||
 			!fields.Date(date) || date < start || date > end || len(items[date]) >= schedule.MaxItems {
 			continue
 		}
@@ -36,9 +35,8 @@ func days(v *changes.View, first, last time.Time, photos *photoSet) []core.Data 
 		date := r.Data.String("date")
 		legs[date] = append(legs[date], r)
 	}
-	out := []core.Data{}
-	for day := first; !day.After(last); day = day.AddDate(0, 0, 1) {
-		date := day.Format(time.DateOnly)
+	out := make([]core.Data, 0, len(dates))
+	for _, date := range dates {
 		row, _ := v.Get("day", date)
 		night, found := schedule.Night(stays, date)
 		var title any
@@ -75,10 +73,6 @@ func optionalTitle(v any) any {
 	return nil
 }
 
-var itemTypes = []string{"transport", "stay", "food", "sight", "shop", "other"}
-
-func itemType(kind string) bool { return slices.Contains(itemTypes, kind) }
-
 func item(r core.Record, end string, photos *photoSet) core.Data {
 	d := r.Data
 	kind := d.String("type")
@@ -112,22 +106,11 @@ func item(r core.Record, end string, photos *photoSet) core.Data {
 }
 
 func itemTime(d core.Data) core.Data {
-	start, end := d.String("start"), d.String("end")
-	switch d.String("kind") {
-	case "exact":
-		if fields.Clock(start) {
-			return core.Data{"kind": "exact", "start": start}
-		}
-	case "range":
-		if fields.Clock(start) && fields.Clock(end) && start < end {
-			return core.Data{"kind": "range", "start": start, "end": end}
-		}
-	case "period":
-		if fields.Text(d["label"], 10) {
-			return core.Data{"kind": "period", "label": d.String("label")}
-		}
+	keys, err := schedule.TimeFields(d)
+	if err != nil {
+		return core.Data{"kind": "none"}
 	}
-	return core.Data{"kind": "none"}
+	return d.Pick(keys...)
 }
 
 func stayDates(d core.Data, end string) any {
@@ -208,15 +191,13 @@ func links(value any) []core.Data {
 // A leg may refer only to items that appear in this day's projection.
 func routes(items, rows []core.Record) []core.Data {
 	slots := make([]core.Data, len(items)+1)
-	positions := map[string]int{"": 0}
-	for i, r := range items {
-		positions[r.ID] = i + 1
-	}
+	positions := schedule.Slots(items)
 	for _, r := range rows {
 		d := r.Data
 		from, to := d.String("from_item_id"), d.String("to_item_id")
+		at, adjacent := positions.Position(d)
 		if d["from_item_id"] != nil && !core.ValidID(from) || d["to_item_id"] != nil && !core.ValidID(to) ||
-			!schedule.Adjacent(items, from, to) || slots[positions[from]] != nil {
+			!adjacent || slots[at] != nil {
 			continue
 		}
 		mode := schedule.LegMode(d.String("mode"))
@@ -233,7 +214,7 @@ func routes(items, rows []core.Record) []core.Data {
 		if minutes, ok := core.Int64(d["minutes"]); ok && minutes >= 0 && minutes <= 1440 {
 			leg["minutes"] = minutes
 		}
-		slots[positions[from]] = leg
+		slots[at] = leg
 	}
 	return slices.DeleteFunc(slots, func(d core.Data) bool { return d == nil })
 }

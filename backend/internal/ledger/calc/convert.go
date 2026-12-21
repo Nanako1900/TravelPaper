@@ -121,8 +121,18 @@ func Amounts(e Expense, settle string, rates Rates) (cost, pending *Money, err e
 // FullyPriced requires the purchase and any received refund to be included.
 // A pending estimate has no effect on the current cost.
 func FullyPriced(e Expense, settle string, rates Rates) bool {
+	_, ok := CompleteCost(e, settle, rates)
+	return ok
+}
+
+// CompleteCost excludes provisional charges when a received refund
+// cannot yet be converted. Use it when there is no partial-total indicator.
+func CompleteCost(e Expense, settle string, rates Rates) (int64, bool) {
 	cost, err := effective(e, settle, rates, false)
-	return err == nil && cost != nil
+	if err != nil || cost == nil {
+		return 0, false
+	}
+	return cost.Amount, true
 }
 
 func effective(e Expense, settle string, rates Rates, allowPartial bool) (*Money, error) {

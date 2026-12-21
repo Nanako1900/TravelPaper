@@ -2,11 +2,7 @@ package companions
 
 import (
 	"cmp"
-	"crypto/hmac"
 	"crypto/rand"
-	"crypto/sha256"
-	"encoding/base64"
-	"encoding/hex"
 	"io/fs"
 	"regexp"
 	"slices"
@@ -27,16 +23,11 @@ func Digest(token string) string {
 	if !tokenFormat.MatchString(token) {
 		return ""
 	}
-	sum := sha256.Sum256([]byte(token))
-	return hex.EncodeToString(sum[:])
+	return core.LinkDigest(token)
 }
 
-// A fresh nonce makes each activation independent of all earlier links.
-// Re-derivation lets members retrieve their URL without storing it in history.
 func (s Service) token(bookID, nonce string) string {
-	mac := hmac.New(sha256.New, []byte(s.Secret))
-	mac.Write([]byte("travelpaper/invite/v1\x00" + bookID + "\x00" + nonce))
-	return base64.RawURLEncoding.EncodeToString(mac.Sum(nil))
+	return core.LinkToken(s.Secret, "invite", bookID, nonce)
 }
 
 // Invite returns the current link only to a web member of the authorized book.
@@ -59,14 +50,13 @@ func (s Service) Invite(v *changes.View) (core.Data, error) {
 
 func (s Service) setInvite(ed *changes.Editor, cmd changes.Command) (changes.Result, error) {
 	enabled, valid := cmd.Input["enabled"].(bool)
-	rotate, boolean := cmd.Input["rotate"].(bool)
-	_, specified := cmd.Input["rotate"]
+	rotate := cmd.Input.Bool("rotate")
 	switch {
 	case len(cmd.Input) > 0 && !fields.Only(cmd.Input, "enabled", "rotate"):
 		return changes.Result{}, core.Invalid("body")
 	case !valid:
 		return changes.Result{}, core.Invalid("enabled")
-	case specified && (!boolean || rotate && !enabled):
+	case !fields.OptionalBool(cmd.Input, "rotate") || rotate && !enabled:
 		return changes.Result{}, core.Invalid("rotate")
 	}
 	r, exists := ed.Get("invite", ed.BookID)

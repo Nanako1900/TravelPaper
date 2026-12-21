@@ -22,7 +22,8 @@ var creation = append(slices.Clone(settings), "member_names")
 
 var zoneName = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9_+.-]*(/[A-Za-z0-9_+.-]+)*$`)
 
-func validate(data core.Data) (*time.Location, error) {
+// ValidateSettings checks the required metadata shared by all book readers.
+func ValidateSettings(data core.Data) (*time.Location, error) {
 	if !fields.Text(data["title"], 80) {
 		return nil, core.Invalid("title")
 	}
@@ -51,7 +52,7 @@ func patch(v *changes.View, data, input core.Data) error {
 		return core.Invalid("body")
 	}
 	maps.Copy(data, input)
-	if _, err := validate(data); err != nil {
+	if _, err := ValidateSettings(data); err != nil {
 		return err
 	}
 	return references(v, data)
@@ -161,7 +162,7 @@ func guard(v *changes.View, before *core.Record, after core.Record) error {
 			return &core.Error{Code: core.Forbidden}
 		}
 	}
-	if _, err := validate(after.Data); err != nil || references(v, after.Data) != nil {
+	if _, err := ValidateSettings(after.Data); err != nil || references(v, after.Data) != nil {
 		return &core.Error{Code: core.Forbidden}
 	}
 	return nil

@@ -55,7 +55,7 @@ func changeCandidate(ed *changes.Editor, item core.Record, c changes.Command) er
 	case "chooseCandidate", "cancelChoice":
 		return decide(ed, item, c)
 	}
-	idx := candidateAt(d, c.CandidateID)
+	idx := d.CandidateIndex(c.CandidateID)
 	if idx < 0 {
 		return &core.Error{Code: core.NotFound}
 	}
@@ -93,7 +93,7 @@ func orderCandidates(d, input core.Data) error {
 		if !core.ValidID(id) || seen[id] {
 			return core.Invalid("candidate_ids")
 		}
-		at := candidateAt(d, id)
+		at := d.CandidateIndex(id)
 		if at < 0 {
 			return &core.Error{Code: core.NotFound}
 		}
@@ -127,7 +127,7 @@ func decide(ed *changes.Editor, item core.Record, c changes.Command) error {
 		if !fields.Only(c.Input, "candidate_id") || !core.ValidID(id) {
 			return core.Invalid("candidate_id")
 		}
-		idx := candidateAt(d, id)
+		idx := d.CandidateIndex(id)
 		if idx < 0 {
 			return &core.Error{Code: core.NotFound}
 		}
@@ -154,7 +154,7 @@ func protectOptions(v *changes.View, current *core.Record, next core.Record) err
 	if current != nil && current.DeletedAt == nil {
 		for _, raw := range candidateList(current.Data) {
 			id := core.Object(raw).String("id")
-			if (next.DeletedAt != nil || candidateAt(next.Data, id) < 0) && len(v.Attached(core.Key{Kind: "candidate", ID: id})) > 0 {
+			if (next.DeletedAt != nil || next.Data.CandidateIndex(id) < 0) && len(v.Attached(core.Key{Kind: "candidate", ID: id})) > 0 {
 				return &core.Error{Code: core.NotFound}
 			}
 		}

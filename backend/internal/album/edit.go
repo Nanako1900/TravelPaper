@@ -48,8 +48,6 @@ func previewHint(p Photo, declared string) (bool, error) {
 	return needsPreview(p, typ) || strings.HasPrefix(declared, "image/") && needsPreview(p, declared), nil
 }
 
-var digestPattern = regexp.MustCompile("^[0-9a-f]{64}$")
-
 // Validate checks album filters before any row lookup.
 func (f Filter) Validate() error {
 	if f.Date != "" && !fields.Date(f.Date) || f.Unsorted && (f.Item != "" || f.Date != "") {
@@ -102,7 +100,7 @@ func registration(in core.Data) (Photo, error) {
 		return p, err
 	}
 	p.NeedsClientPreview = hint
-	if !digestPattern.MatchString(p.Hash) {
+	if !fields.Digest(p.Hash) {
 		return p, core.Invalid("sha256")
 	}
 	if _, ok := in["taken_at"]; ok {

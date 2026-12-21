@@ -26,17 +26,9 @@ func page(rows []row, cursor string, limit int, project func(string) core.Data) 
 	slices.SortFunc(rows, func(a, b row) int {
 		return cmp.Or(b.at.Compare(a.at), cmp.Compare(b.id, a.id))
 	})
-	if cursor != "" {
-		i := slices.IndexFunc(rows, func(r row) bool { return r.id == cursor })
-		if i < 0 {
-			return nil, &core.Error{Code: core.NotFound}
-		}
-		rows = rows[i+1:]
-	}
-	var next any
-	if len(rows) > limit {
-		rows = rows[:limit]
-		next = rows[limit-1].id
+	rows, next, ok := core.Window(rows, cursor, limit, func(r row) string { return r.id })
+	if !ok {
+		return nil, &core.Error{Code: core.NotFound}
 	}
 	items := make([]core.Data, len(rows))
 	for i, r := range rows {

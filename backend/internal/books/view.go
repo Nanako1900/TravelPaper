@@ -17,7 +17,7 @@ import (
 )
 
 func project(v *changes.View, book core.Record) core.Data {
-	zone, err := validate(book.Data)
+	zone, err := ValidateSettings(book.Data)
 	if err != nil {
 		return nil
 	}

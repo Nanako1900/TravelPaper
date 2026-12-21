@@ -14,7 +14,7 @@ func (e *Engine) AlbumRepository() album.Repository {
 // SelectAlbumCover applies the registered target edit inside the attachment
 // transaction. Both changes are approved or reverted through normal history.
 func (ed *Editor) SelectAlbumCover(kind, id, photo string, version *int64) error {
-	cmd := Command{Target: id, Version: version, Input: core.Data{primaryField(kind): photo}}
+	cmd := Command{Target: id, Version: version, Input: core.Data{PrimaryField(kind): photo}}
 	switch kind {
 	case "item":
 		cmd.Name = "patchItem"

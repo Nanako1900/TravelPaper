@@ -35,14 +35,14 @@ func (a API) albumRoutes(routes *server.Routes) {
 	}
 	routes.Handle("PATCH", albumPhoto, g.json(g.edit))
 	routes.Handle("DELETE", albumPhoto, g.json(g.edit))
-	stream := server.Limits{StreamBody: true, MaxBody: 1 << 60, ReadTimeout: transferIdle, WriteTimeout: 16 * time.Minute}
-	routes.HandleRaw("PUT", albumPhoto+"/content", g.stream(g.transfer), stream)
-	routes.HandleRaw("PUT", albumPhoto+"/preview", g.stream(g.transfer), stream)
+	transferLimits := server.Limits{StreamBody: true, MaxBody: 1 << 60, ReadTimeout: transferIdle, WriteTimeout: 16 * time.Minute}
+	routes.HandleRaw("PUT", albumPhoto+"/content", stream(g.scope, g.transfer), transferLimits)
+	routes.HandleRaw("PUT", albumPhoto+"/preview", stream(g.scope, g.transfer), transferLimits)
 	for _, part := range []string{album.Thumb, album.Preview, album.Original} {
-		routes.HandleRaw("GET", albumPhoto+"/"+part, g.stream(g.file), server.Limits{WriteTimeout: 15 * time.Minute})
+		routes.HandleRaw("GET", albumPhoto+"/"+part, stream(g.scope, g.file), server.Limits{WriteTimeout: 15 * time.Minute})
 	}
 	routes.Handle("POST", albumPath+"/downloads", g.json(g.createDownload))
-	routes.HandleRaw("GET", albumPath+"/download", g.stream(g.download), server.Limits{WriteTimeout: transferIdle})
+	routes.HandleRaw("GET", albumPath+"/download", stream(g.scope, g.download), server.Limits{WriteTimeout: transferIdle})
 }
 
 func (g gallery) scope(r *http.Request) (album.Scope, error) {

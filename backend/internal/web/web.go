@@ -81,6 +81,20 @@ func New(e *changes.Engine, sessions session.Reader, cfg config.Config) API {
 	}
 }
 
+// stream resolves the route's own credentials before parsing its body or
+// opening a file. Once output starts, handlers must abort on stream errors.
+func stream[T any](resolve func(*http.Request) (T, error), send func(http.ResponseWriter, *http.Request, T) error) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		scope, err := resolve(r)
+		if err == nil {
+			err = send(w, r, scope)
+		}
+		if err != nil {
+			server.WriteError(w, r, err)
+		}
+	}
+}
+
 const bookPath = "/api/v1/books/{book_id}"
 
 // Register installs the HTTP adapters. No command name comes from user input.

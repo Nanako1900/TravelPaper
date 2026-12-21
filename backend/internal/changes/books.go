@@ -29,12 +29,13 @@ func (e *Engine) Books(ctx context.Context, actor core.Actor, history bool, visi
 	if err != nil {
 		return diagnostic.At("changes", "list accessible books", err)
 	}
+	policy := Policy{History: history, AllowDeleted: true}
 	for _, id := range ids {
 		if actor.Via == core.MCP && !slices.Contains(actor.Connection.BookIDs, id) {
 			continue
 		}
 		visited := false
-		err = e.read(ctx, actor, id, history, true, func(v *View) error { visited = true; return visit(v) })
+		err = e.read(ctx, actor, id, policy, func(v *View) error { visited = true; return visit(v) })
 		if err != nil {
 			if problem, ok := errors.AsType[*core.Error](err); !visited && ok && problem.Code == core.NotFound {
 				continue

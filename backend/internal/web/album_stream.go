@@ -10,7 +10,6 @@ import (
 
 	"github.com/Nanako1900/TravelPaper/backend/internal/album"
 	"github.com/Nanako1900/TravelPaper/backend/internal/core"
-	"github.com/Nanako1900/TravelPaper/backend/internal/server"
 )
 
 const (
@@ -39,19 +38,6 @@ func (b *albumBody) Read(p []byte) (int, error) {
 		return 0, e
 	}
 	return b.ReadCloser.Read(p)
-}
-
-// Check membership before inspecting any stream request, even for HEAD.
-func (g gallery) stream(fn func(http.ResponseWriter, *http.Request, album.Scope) error) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		q, err := g.scope(r)
-		if err == nil {
-			err = fn(w, r, q)
-		}
-		if err != nil {
-			server.WriteError(w, r, err)
-		}
-	}
 }
 
 func (g gallery) transfer(w http.ResponseWriter, r *http.Request, q album.Scope) error {

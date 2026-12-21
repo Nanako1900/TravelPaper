@@ -17,14 +17,10 @@ func (a API) pageRoutes(r *server.Routes) {
 		return core.Data{"items": book.ListPages(v), "next_cursor": nil}, nil
 	}))
 	r.Handle("POST", pages, a.write("addPage", "", noMatch, requiredObject))
-	r.Handle("GET", pagePath, a.read(func(v *changes.View, req *http.Request) (core.Data, error) {
-		return book.GetPage(v, req.PathValue("page_id"))
-	}))
+	r.Handle("GET", pagePath, a.detail("page_id", book.GetPage))
 	r.Handle("PATCH", pagePath, a.write("patchPage", "page_id", matchRequired, requiredObject))
 	r.Handle("POST", pagePath+"/move", a.write("movePage", "page_id", matchRequired, requiredObject))
 	r.Handle("DELETE", pagePath, a.write("deletePage", "page_id", matchRequired, optionalObject))
-	r.Handle("GET", journal, a.read(func(v *changes.View, req *http.Request) (core.Data, error) {
-		return book.DayJournal(v, req.PathValue("date"))
-	}))
+	r.Handle("GET", journal, a.detail("date", book.DayJournal))
 	r.Handle("PUT", journal, a.write("putJournal", "date", matchOptional, requiredObject))
 }

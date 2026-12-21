@@ -2,11 +2,16 @@ package core
 
 import (
 	"bytes"
+	"crypto/hmac"
 	"crypto/rand"
+	"crypto/sha256"
 	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"maps"
+	"reflect"
+	"slices"
 	"strings"
 	"time"
 
@@ -22,6 +27,20 @@ func RandomToken() string {
 	var buf [32]byte
 	rand.Read(buf[:])
 	return base64.RawURLEncoding.EncodeToString(buf[:])
+}
+
+// LinkToken re-derives a book link without storing the URL. The caller
+// supplies a fixed purpose so an invitation can never act as a share.
+func LinkToken(secret, purpose, bookID, nonce string) string {
+	mac := hmac.New(sha256.New, []byte(secret))
+	mac.Write([]byte("travelpaper/" + purpose + "/v1\x00" + bookID + "\x00" + nonce))
+	return base64.RawURLEncoding.EncodeToString(mac.Sum(nil))
+}
+
+// LinkDigest returns the lookup key after the caller validates its token.
+func LinkDigest(token string) string {
+	sum := sha256.Sum256([]byte(token))
+	return hex.EncodeToString(sum[:])
 }
 
 // ValidID restricts external identifiers to canonical UUIDv7 values.
@@ -54,6 +73,44 @@ func (d Data) Pick(keys ...string) Data {
 		out[k] = d[k]
 	}
 	return out
+}
+
+// SameFields compares a fixed set of JSON values, treating missing keys as null.
+func (d Data) SameFields(other Data, keys ...string) bool {
+	for _, key := range keys {
+		if !reflect.DeepEqual(d[key], other[key]) {
+			return false
+		}
+	}
+	return true
+}
+
+// Window selects a page after the last visible key. Callers filter, order
+// and validate their limit first. An unknown cursor never falls back to page one.
+func Window[T any](rows []T, cursor string, limit int, key func(T) string) ([]T, any, bool) {
+	if limit < 1 {
+		return nil, nil, false
+	}
+	if cursor != "" {
+		i := slices.IndexFunc(rows, func(r T) bool { return key(r) == cursor })
+		if i < 0 {
+			return nil, nil, false
+		}
+		rows = rows[i+1:]
+	}
+	if len(rows) > limit {
+		return rows[:limit], key(rows[limit-1]), true
+	}
+	return rows, nil, true
+}
+
+// Page returns the common REST and MCP envelope for already projected rows.
+func Page(rows []Data, cursor string, limit int, key func(Data) string) (Data, error) {
+	items, next, ok := Window(rows, cursor, limit, key)
+	if !ok {
+		return nil, Invalid("cursor")
+	}
+	return Data{"items": items, "next_cursor": next}, nil
 }
 
 // String returns a string field, or the zero value if absent.

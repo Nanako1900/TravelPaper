@@ -183,17 +183,5 @@ func cursorKey(row core.Data) string {
 // Every caller filters for visibility and search criteria before pagination.
 // The cursor never reveals an offset or ID for a row the reader cannot see.
 func page(rows []core.Data, args core.Data) (core.Data, error) {
-	if cursor := args.String("cursor"); cursor != "" {
-		i := slices.IndexFunc(rows, func(row core.Data) bool { return cursorKey(row) == cursor })
-		if i < 0 {
-			return nil, core.Invalid("cursor")
-		}
-		rows = rows[i+1:]
-	}
-	var next any
-	if n := limit(args); len(rows) > n {
-		rows = rows[:n]
-		next = cursorKey(rows[n-1])
-	}
-	return core.Data{"items": rows, "next_cursor": next}, nil
+	return core.Page(rows, args.String("cursor"), limit(args), cursorKey)
 }
