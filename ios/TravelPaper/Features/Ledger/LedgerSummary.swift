@@ -120,7 +120,7 @@ private struct MemberBalanceRow: View {
 
     var body: some View {
         let t = Copy.ledger.members.self
-        HStack(spacing: 12) {
+        AdaptiveRow {
             MemberAvatar(name: member.name, color: member.color, claimed: member.claimed)
             VStack(alignment: .leading, spacing: 0) {
                 Text(LedgerLogic.listName(member, me: me)).tpFont(.body, .semibold).foregroundStyle(.tp(.ink))

@@ -33,7 +33,7 @@ struct PendingExpenses: View {
         let state = Self.shown(item, sending: env.outbox.sending)
         let payer = item.body.payers.first?.memberID
         return Button { open = item } label: {
-            HStack(alignment: .top, spacing: 12) {
+            AdaptiveRow(alignment: .top) {
                 VStack(alignment: .leading, spacing: 4) {
                     Text(what).tpFont(.body, .semibold).foregroundStyle(.tp(.ink))
                     Text(verbatim: "\(DateText.monthDay(item.body.date)) · "

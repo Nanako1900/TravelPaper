@@ -168,7 +168,7 @@ private struct UnreachableOutbox: View {
                 Card.list {
                     ForEach(Array(items.enumerated()), id: \.element.key) { i, item in
                         let what = PendingExpenses.what(item.body)
-                        HStack(spacing: 12) {
+                        AdaptiveRow {
                             VStack(alignment: .leading, spacing: 4) {
                                 Text(what).tpFont(.body, .semibold).foregroundStyle(.tp(.ink))
                                 Text(t.line(DateText.monthDay(item.body.date), title(item.bookID)))

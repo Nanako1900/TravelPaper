@@ -19,6 +19,21 @@ final class LedgerUITests: TPUITestCase {
         return e
     }
 
+    /// 辅助功能的大字：每个人那一块不会因为金额不换行而被挤成一个字一行（那样这一块有十来屏高）。
+    @MainActor
+    func testLargestTextKeepsRowsReadable() async throws {
+        try await reset(Mock())
+        app = XCUIApplication()
+        app.launchEnvironment = ["TP_SERVER_URL": Self.mockURL, "TP_FIXED_NOW": Self.fixedNow, "TP_RESET": "1",
+                                 "TP_IN_MEMORY_STORE": "1", "TP_OPEN_BOOK": Self.book, "TP_OPEN_TAB": "ledger"]
+        app.launchArguments = ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"]
+        app.launch()
+        let members = element("ledger.members")
+        scrollTo(members)
+        let screen = app.windows.firstMatch.frame.height
+        XCTAssertLessThan(members.frame.height, screen * 2, "每个人那一块被挤成了一个字一行")
+    }
+
     @MainActor
     func testDefault() async throws {
         try await open()

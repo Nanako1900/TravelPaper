@@ -46,7 +46,7 @@ private struct RefundRow: View {
             let row = Copy.taxRefunds.row.self
             let title = expense.description ?? row.noDescription
             VStack(alignment: .leading, spacing: 8) {
-                HStack(alignment: .top, spacing: 12) {
+                AdaptiveRow(alignment: .top) {
                     VStack(alignment: .leading, spacing: 2) {
                         Text(title).tpFont(.body, .semibold).foregroundStyle(.tp(.ink))
                         Text(row.bought(tr.store, DateText.monthDay(tr.purchaseDate)))
@@ -104,7 +104,7 @@ private struct RefundRow: View {
         let row = Copy.taxRefunds.row.self
         let ledger = bookStore.ledger
         let busy = ledger.pendingKey == expense.id
-        return HStack(spacing: 8) {
+        return FlowRow(spacing: 8) {
             if tr.status == .pendingCustoms {
                 Button(row.customs) {
                     Task { await ledger.refundStep(expense, .init(status: .customsConfirmed), env: env) }

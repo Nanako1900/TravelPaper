@@ -96,7 +96,7 @@ private struct RefundTotals: View {
 
     var body: some View {
         let t = Copy.taxRefunds.totals.self
-        HStack(spacing: 8) {
+        AdaptiveRow(spacing: 8) {
             cell(t.pending_customs, totals.pendingCustoms.value)
             cell(t.customs_confirmed, totals.customsConfirmed.value)
             cell(t.refunded, totals.refunded.value, done: true)
