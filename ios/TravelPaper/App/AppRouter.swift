@@ -1,0 +1,83 @@
+import Observation
+import SwiftUI
+
+/// 书内的五个标签（ui.md §1：底部导航）。
+enum BookTab: String, CaseIterable, Hashable, Sendable {
+    case today, itinerary, ledger, album, book
+
+    var title: String { Copy.nav[rawValue] }
+
+    var systemImage: String {
+        switch self {
+        case .today: "sun.max"
+        case .itinerary: "calendar"
+        case .ledger: "yensign.circle"
+        case .album: "photo.on.rectangle"
+        case .book: "book.closed"
+        }
+    }
+}
+
+/// 从「我的旅书」推入的页面。
+enum HomeRoute: Hashable {
+    #if DEBUG
+    case gallery
+    #endif
+    case connectAI
+}
+
+/// 根上的导航状态：在「我的旅书」，还是在某一本书里（哪个标签、每个标签推到了哪）。
+/// 深链接（通用链接 /join/:token、/b/:bookId/…）也落到这里。
+@MainActor
+@Observable
+final class AppRouter {
+    enum Place: Equatable {
+        case home
+        case book(String)
+    }
+
+    private(set) var place: Place = .home
+    var homePath = NavigationPath()
+    var tab: BookTab = .today
+    var paths: [BookTab: NavigationPath] = [:]
+    /// 回到我的旅书时要说的一句话（例如书已经打不开了）。
+    var homeNotice: HomeNotice?
+    /// 开一本的面板。
+    var showNewBook = false
+
+    func open(book id: String, tab: BookTab = .today) {
+        paths = [:]
+        self.tab = tab
+        place = .book(id)
+    }
+
+    func goHome() {
+        place = .home
+        paths = [:]
+    }
+
+    /// 没有权限或不存在：回到我的旅书（ui.md §7）。登录过期另由会话处理。
+    /// 书打不开（不存在、删掉了、我已经不在里面）：回到我的旅书，顶上说明为什么（网页的 not-found 页）。
+    func leaveBook(because error: APIError) {
+        if error.isNoAccess { homeNotice = .notFound }
+        goHome()
+    }
+
+    func path(_ tab: BookTab) -> Binding<NavigationPath> {
+        Binding(get: { self.paths[tab] ?? NavigationPath() }, set: { self.paths[tab] = $0 })
+    }
+
+    func push<V: Hashable>(_ value: V, in tab: BookTab? = nil) {
+        let t = tab ?? self.tab
+        var p = paths[t] ?? NavigationPath()
+        p.append(value)
+        paths[t] = p
+        self.tab = t
+    }
+}
+
+/// 我的旅书顶上的一次性说明。
+enum HomeNotice: Equatable {
+    /// 找不到这一页：链接不完整、书删掉了，或者我已经不在这本书里。
+    case notFound
+}

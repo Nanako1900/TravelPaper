@@ -1,0 +1,90 @@
+import SwiftUI
+
+/// 没登录时的入口（ui.md §1 `/` 未登录，reference/foundation/login--default）。
+/// 「用 Nanako 登录」走正式登录（设计文档 §3，后端 B9）。调试版另有开发登录的卡片，只连本机后端。
+struct LoginView: View {
+    var unreachable = false
+    @Environment(AppEnvironment.self) private var env
+    @Environment(SessionStore.self) private var session
+    @State private var name = ""
+    @State private var nameError: String?
+    @State private var submitError: String?
+    @State private var busy = false
+    @State private var loginNote: String?
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 0) {
+                VStack(alignment: .leading, spacing: 16) {
+                    Text(Copy.common.appName).tpFont(.label).foregroundStyle(.tp(.ink3)).kerning(1)
+                    Text(Copy.home.loggedOut.lead).tpFont(.display, .bold).foregroundStyle(.tp(.ink))
+                        .accessibilityAddTraits(.isHeader)
+                    Text(Copy.home.loggedOut.body).tpFont(.body).foregroundStyle(.tp(.ink2))
+                    if unreachable {
+                        ErrorState(error: APIError.network, offline: !env.network.isOnline) {
+                            Task { await session.refresh() }
+                        }
+                    }
+                }
+                Spacer(minLength: 40)
+                VStack(alignment: .leading, spacing: 24) {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Button(Copy.home.loggedOut.login) { loginNote = Copy.ios.login.notYet }
+                            .buttonStyle(.tp(.primary, fullWidth: true))
+                            .accessibilityIdentifier("login.nanako")
+                        if let loginNote {
+                            Text(loginNote).tpFont(.secondary).foregroundStyle(.tp(.ink2))
+                        }
+                    }
+                    if env.config.devLogin { devLoginCard }
+                }
+            }
+            .padding(.horizontal, TPSpace.page)
+            .padding(.top, 64)
+            .padding(.bottom, 40)
+            .frame(minHeight: 780, alignment: .top)
+        }
+        .background(Color.tp(.ground))
+        .scrollDismissesKeyboard(.interactively)
+    }
+
+    private var devLoginCard: some View {
+        Card {
+            Text(Copy.home.devLogin.heading).tpFont(.secondary, .semibold).foregroundStyle(.tp(.ink2))
+            TPField(label: Copy.home.devLogin.name, error: nameError) {
+                TextField("", text: $name)
+                    .textContentType(.name)
+                    .submitLabel(.go)
+                    .onSubmit(submit)
+                    .accessibilityIdentifier("login.devName")
+            }
+            .padding(.top, 12)
+            if let submitError {
+                Text(submitError).tpFont(.secondary).foregroundStyle(.tp(.payable)).padding(.top, 8)
+            }
+            Button(Copy.home.devLogin.submit, action: submit)
+                .buttonStyle(.tp(.secondary, fullWidth: true))
+                .disabled(busy)
+                .padding(.top, 12)
+                .accessibilityIdentifier("login.devSubmit")
+        }
+    }
+
+    private func submit() {
+        switch Names.problem(name) {
+        case .required, .invalid: nameError = Copy.home.devLogin.nameRequired; return
+        case .tooLong: nameError = Copy.home.devLogin.nameTooLong; return
+        case nil: nameError = nil
+        }
+        busy = true
+        submitError = nil
+        Task {
+            defer { busy = false }
+            do {
+                try await session.devLogin(name: Names.trim(name))
+            } catch {
+                submitError = ErrorText.text(for: error, offline: !env.network.isOnline)
+            }
+        }
+    }
+}

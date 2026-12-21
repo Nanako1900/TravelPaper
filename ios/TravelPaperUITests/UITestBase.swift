@@ -1,0 +1,114 @@
+import XCTest
+
+/// 界面测试的底座：每个用例先把本机的假后端（ios/Tools/MockServer，默认 127.0.0.1:5318）恢复成一个场景，
+/// 再用固定时钟（2026-12-01 10:00 东京）、清空的钥匙串和内存里的离线缓存启动 App。
+/// 截图存到 ios/Screenshots/<段名>/，文件名和 docs/design/reference/ 里网页版的一致。
+class TPUITestCase: XCTestCase {
+    static let mockURL = ProcessInfo.processInfo.environment["TP_MOCK_URL"] ?? "http://127.0.0.1:5318"
+    static let fixedNow = "2026-12-01T10:00:00+09:00"
+    static let screenshots = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+        .appending(path: "Screenshots")
+
+    var app: XCUIApplication!
+
+    override func setUp() async throws {
+        continueAfterFailure = false
+    }
+
+    struct Mock: Encodable {
+        var scenario = "default"
+        var tripDay: String?
+        var cover: String?
+        var now: String?
+    }
+
+    /// 恢复假后端，启动 App。`tripDay` 例如 "1 16:00"：时钟放到行程第 1 天 16:00。
+    @MainActor
+    func launch(_ mock: Mock = Mock(), extraEnv: [String: String] = [:]) async throws {
+        try await reset(mock)
+        app = XCUIApplication()
+        app.launchEnvironment = [
+            "TP_SERVER_URL": Self.mockURL,
+            "TP_FIXED_NOW": mock.now ?? Self.clock(for: mock),
+            "TP_RESET": "1",
+            "TP_IN_MEMORY_STORE": "1",
+        ].merging(extraEnv) { $1 }
+        app.launch()
+    }
+
+    /// 和假后端用同一个时钟。
+    static func clock(for mock: Mock) -> String {
+        guard let day = mock.tripDay else { return fixedNow }
+        let parts = day.split(separator: " ")
+        let n = Int(parts[0]) ?? 1
+        let time = parts.count > 1 ? String(parts[1]) : "10:00"
+        return String(format: "2026-12-%02dT%@:00+09:00", 9 + n, time)
+    }
+
+    @MainActor
+    func reset(_ mock: Mock) async throws {
+        var request = URLRequest(url: URL(string: "\(Self.mockURL)/__mock/reset")!)
+        request.httpMethod = "POST"
+        request.timeoutInterval = 10
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.httpBody = try JSONEncoder().encode(mock)
+        do {
+            let (_, response) = try await URLSession.shared.data(for: request)
+            let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+            if status != 200 { XCTFail("假后端恢复失败：status \(status)") }
+        } catch {
+            XCTFail("假后端没有响应（\(Self.mockURL)）：\(error)。先运行 node ios/Tools/MockServer/server.mjs")
+            throw error
+        }
+    }
+
+    /// 截一张图存进 ios/Screenshots/<segment>/<name>.png，同时附在测试结果里。
+    @MainActor
+    func snap(_ segment: String, _ name: String) {
+        // 等动画和加载停下来。
+        _ = app.wait(for: .runningForeground, timeout: 5)
+        Thread.sleep(forTimeInterval: 0.6)
+        let shot = XCUIScreen.main.screenshot()
+        let attachment = XCTAttachment(screenshot: shot)
+        attachment.name = "\(segment)/\(name)"
+        attachment.lifetime = .keepAlways
+        add(attachment)
+        let dir = Self.screenshots.appending(path: segment)
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        try? Self.at2x(shot.image).write(to: dir.appending(path: "\(name).png"))
+    }
+
+    /// 存成 @2x（和 reference 一样 390 点宽 → 780 像素），方便并排对照，也让仓库小一些。
+    static func at2x(_ image: UIImage) -> Data {
+        let points = CGSize(width: image.size.width, height: image.size.height)
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 2
+        format.opaque = true
+        return UIGraphicsImageRenderer(size: points, format: format).pngData { _ in
+            image.draw(in: CGRect(origin: .zero, size: points))
+        }
+    }
+
+    @MainActor
+    func element(_ id: String) -> XCUIElement {
+        app.descendants(matching: .any)[id].firstMatch
+    }
+
+    @MainActor
+    @discardableResult
+    func waitFor(_ e: XCUIElement, _ timeout: TimeInterval = 10, file: StaticString = #filePath, line: UInt = #line)
+        -> XCUIElement {
+        XCTAssertTrue(e.waitForExistence(timeout: timeout), "没等到 \(e)", file: file, line: line)
+        return e
+    }
+
+    @MainActor
+    func text(_ s: String) -> XCUIElement {
+        app.staticTexts[s].firstMatch
+    }
+
+    @MainActor
+    func button(_ s: String) -> XCUIElement {
+        app.buttons[s].firstMatch
+    }
+}

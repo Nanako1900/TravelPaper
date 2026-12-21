@@ -1,0 +1,167 @@
+import Observation
+import SwiftUI
+
+typealias Book = Components.Schemas.Book
+typealias BookOverview = Components.Schemas.BookOverview
+typealias Member = Components.Schemas.Member
+
+/// 一本书里各个标签共用的东西：书的概览（`GET /books/{id}`，含同行人和每天的摘要）。
+/// 对照网页 layouts/BookLayout：读一次，各页共用；书打不开时回到我的旅书。
+@MainActor
+@Observable
+final class BookStore {
+    let bookID: String
+    let overview: Resource<BookOverview>
+
+    init(bookID: String, env: AppEnvironment) {
+        self.bookID = bookID
+        let api = env.api
+        overview = Resource(key: .book(bookID), cache: env.cache) { () async throws(APIError) -> BookOverview in
+            guard let api else { throw APIError.network }
+            return try await api.call { try await $0.getBook(path: .init(bookId: bookID)).ok.body.json }
+        }
+    }
+
+    var book: Book? { overview.value?.book }
+    var members: [Member] { overview.value?.members ?? [] }
+    var moneyBook: MoneyBook? { book.map { MoneyBook(localCurrency: $0.localCurrency, settleCurrency: $0.settleCurrency) } }
+    var archived: Bool { book?.archived ?? false }
+
+    /// 今天在目的地是哪天，书处在哪个阶段（网页 lib/phase.ts 的 bookToday）。
+    func today(now: Date) -> (date: String, phase: BookPhase)? {
+        guard let book else { return nil }
+        let today = DateText.today(in: book.timezone, now: now)
+        return (today, BookPhase.on(start: book.startDate, end: book.endDate, today: today))
+    }
+}
+
+/// 书内的五个标签：`TabView`，每个标签一个 `NavigationStack`（设计文档 §4）。
+/// 归档的书顶部有一条说明（ui.md §7）；旅行期间「记一笔」悬浮在各页之上（设计文档 §4）。
+struct BookShell: View {
+    let bookID: String
+    @Environment(AppEnvironment.self) private var env
+    @Environment(AppRouter.self) private var router
+    @State private var store: BookStore?
+
+    var body: some View {
+        @Bindable var router = router
+        Group {
+            if let store {
+                TabView(selection: $router.tab) {
+                    ForEach(BookTab.allCases, id: \.self) { tab in
+                        NavigationStack(path: router.path(tab)) {
+                            BookTabRoot(tab: tab)
+                                .bookDestinations()
+                        }
+                        .tabItem { Label(tab.title, systemImage: tab.systemImage) }
+                        .tag(tab)
+                        .accessibilityIdentifier("tab.\(tab.rawValue)")
+                    }
+                }
+                .tint(.tp(.accent))
+                .safeAreaInset(edge: .top, spacing: 0) {
+                    if store.archived { ArchivedBanner() }
+                }
+                .environment(store)
+                .task {
+                    await store.overview.load()
+                    // 书不存在、删掉了或者我已经不在里面：回到我的旅书（网页 BookLayout）。
+                    if let error = store.overview.error, error.isNoAccess { router.leaveBook(because: error) }
+                }
+            } else {
+                // 空的 Group 上 .task 不会运行，所以先放一块底色。
+                Color.tp(.ground).ignoresSafeArea()
+            }
+        }
+        .task(id: bookID) { store = BookStore(bookID: bookID, env: env) }
+    }
+}
+
+/// 每个标签的第一页。各段把自己的页面放进来。
+struct BookTabRoot: View {
+    let tab: BookTab
+
+    var body: some View {
+        switch tab {
+        case .today: TodayTab()
+        case .itinerary: ItineraryTab()
+        case .ledger: LedgerTab()
+        case .album: AlbumTab()
+        case .book: BookReaderTab()
+        }
+    }
+}
+
+extension View {
+    /// 书内各标签共用的推入页面。各段在 `BookDestination` 里加自己的页面。
+    func bookDestinations() -> some View {
+        navigationDestination(for: BookDestination.self) { $0.view }
+    }
+}
+
+/// 书内可以推入的页面。
+enum BookDestination: Hashable {
+    case placeholder(String)
+
+    @MainActor @ViewBuilder var view: some View {
+        switch self {
+        case .placeholder(let title): PendingSegmentPage(title: title)
+        }
+    }
+}
+
+/// 还没做到的标签：书的标题、标签名和一句说明。随着各段完成逐个换掉。
+struct PendingSegmentPage: View {
+    let title: String
+    @Environment(BookStore.self) private var store
+    @Environment(AppRouter.self) private var router
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 16) {
+                PageTitle(eyebrow: store.book?.title, title: title)
+                Button(Copy.home.title) { router.goHome() }
+                    .buttonStyle(.tp(.link))
+                    .padding(.horizontal, TPSpace.page)
+            }
+            .padding(.bottom, 28)
+        }
+        .background(Color.tp(.ground))
+        .toolbar(.hidden, for: .navigationBar)
+    }
+}
+
+/// 页面顶部的标题（reference/components/page-header.md）：可选的小字（12/17 墨 3），
+/// 标题 24/32 粗，右边最多一个操作。上 16、左右 20。
+struct PageTitle<Action: View>: View {
+    var eyebrow: String?
+    let title: String
+    @ViewBuilder var action: Action
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 12) {
+            VStack(alignment: .leading, spacing: 2) {
+                if let eyebrow { Text(eyebrow).tpFont(.label).foregroundStyle(.tp(.ink3)) }
+                Text(title).tpFont(.title, .bold).foregroundStyle(.tp(.ink))
+                    .accessibilityAddTraits(.isHeader)
+            }
+            Spacer(minLength: 0)
+            action
+        }
+        .padding(.top, 16)
+        .padding(.horizontal, TPSpace.page)
+    }
+}
+
+extension PageTitle where Action == EmptyView {
+    init(eyebrow: String? = nil, title: String) {
+        self.init(eyebrow: eyebrow, title: title) { EmptyView() }
+    }
+}
+
+// 各段的标签页。做完一段就把对应的换成真正的页面。
+struct TodayTab: View { var body: some View { PendingSegmentPage(title: Copy.nav.today) } }
+struct ItineraryTab: View { var body: some View { PendingSegmentPage(title: Copy.nav.itinerary) } }
+struct LedgerTab: View { var body: some View { PendingSegmentPage(title: Copy.nav.ledger) } }
+struct AlbumTab: View { var body: some View { PendingSegmentPage(title: Copy.nav.album) } }
+struct BookReaderTab: View { var body: some View { PendingSegmentPage(title: Copy.nav.book) } }

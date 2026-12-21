@@ -1,21 +1,86 @@
 import SwiftUI
 
-/// 根：按登录状态显示登录页、我的旅书，或者进到某一本书。
+/// 根：按登录状态显示登录页、我的旅书，或者进到某一本书（设计文档 §4）。
 struct RootView: View {
     @Environment(AppEnvironment.self) private var env
     @Environment(SessionStore.self) private var session
+    @State private var router = AppRouter()
 
     var body: some View {
+        @Bindable var router = router
         Group {
-            switch session.state {
-            case .checking:
-                Color.tp(.ground)
-            case .loggedOut, .unreachable:
-                Text(Copy.home.loggedOut.lead)
-            case .loggedIn(let account):
-                Text(Copy.home.greeting(account.displayName))
+            if env.api == nil {
+                ServerMissingView()
+            } else {
+                switch session.state {
+                case .checking:
+                    HomeSkeleton()
+                case .loggedOut:
+                    LoginView()
+                case .unreachable:
+                    LoginView(unreachable: true)
+                case .loggedIn(let account):
+                    switch router.place {
+                    case .home: HomeView(account: account)
+                    case .book(let id): BookShell(bookID: id).id(id)
+                    }
+                }
             }
         }
+        .toastHost()
+        .sheet(isPresented: $router.showNewBook) { NewBookSheet() }
         .task { await session.refresh() }
+        .onChange(of: session.state) { _, state in
+            if case .loggedOut = state { router.goHome() }
+            #if DEBUG
+            // 界面测试直接打开某一本书：TP_OPEN_BOOK=<书的 id>。
+            if case .loggedIn = state, let id = ProcessInfo.processInfo.environment["TP_OPEN_BOOK"] {
+                router.open(book: id)
+            }
+            #endif
+        }
+        .tint(.tp(.accent))
+        // 环境放在最外层，面板和撤回提示里也拿得到。
+        .environment(router)
+        .environment(env.toasts)
+    }
+}
+
+/// 我的旅书的骨架：问候和标题、开一本、一本书、连接 AI 卡片（reference/foundation/home--loading）。
+struct HomeSkeleton: View {
+    var body: some View {
+        SkeletonPage {
+            HStack(alignment: .top) {
+                VStack(alignment: .leading, spacing: 8) {
+                    SkeletonBlock(width: 80, height: 13, radius: 999)
+                    SkeletonBlock(width: 112, height: 28)
+                }
+                Spacer()
+                SkeletonBlock(width: 76, height: 44, radius: TPRadius.control)
+            }
+            .padding(.top, 16)
+            VStack(spacing: 16) {
+                SkeletonBlock(height: 123, radius: TPRadius.card)
+                SkeletonBlock(height: 97, radius: TPRadius.card)
+            }
+            .padding(.top, 16)
+        }
+        .padding(.horizontal, TPSpace.page)
+        .frame(maxHeight: .infinity, alignment: .top)
+        .background(Color.tp(.ground))
+    }
+}
+
+/// 发布版没有配置服务器地址（Signing.local.xcconfig 没填）。
+struct ServerMissingView: View {
+    var body: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            Text(Copy.common.appName).tpFont(.label).foregroundStyle(.tp(.ink3))
+            Text(Copy.ios.server.missing).tpFont(.body).foregroundStyle(.tp(.ink2))
+        }
+        .padding(.horizontal, TPSpace.page)
+        .padding(.top, 64)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .background(Color.tp(.ground))
     }
 }
