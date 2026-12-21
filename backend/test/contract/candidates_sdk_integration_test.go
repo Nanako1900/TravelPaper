@@ -52,8 +52,8 @@ func linkedPhoto(kind string, id any, name string) object {
 	})
 }
 
-func candidateSlot() object {
-	details := object{"check_in_date": planDate, "check_out_date": secondDay, "check_in_time": "18:00", "check_out_time": "09:00", "guests": 2}
+func candidateSlot(checkout string) object {
+	details := object{"check_in_date": planDate, "check_out_date": checkout, "check_in_time": "18:00", "check_out_time": "09:00", "guests": 2}
 	var options []object
 	for i, ref := range []string{"a", "b", "c"} {
 		name := []string{"阿树", "小禾", "团团"}[i]
@@ -89,7 +89,7 @@ func threeDayInput(t *testing.T, book string) object {
 	ride := planItem(lastDay, "ride", "transport", "星原", clock("17:00"))
 	obj(t, ride["arguments"])["transport"] = object{"from": "雾川", "to": "星原", "service": "Express", "pax": 2, "depart_time": "17:00", "arrive_time": "18:00"}
 	return object{"book_id": book, "summary": "示例之旅", "ops": []any{
-		day(planDate), candidateSlot(), sight, planItem(planDate, "food", "food", "星原", noon),
+		day(planDate), candidateSlot(secondDay), sight, planItem(planDate, "food", "food", "星原", noon),
 		metro, planLeg(planDate, "$food", "$slot"), booking,
 		linkedPhoto("day", planDate, "day1"), linkedPhoto("item", "$view", "view"),
 		linkedPhoto("candidate", "$a", "a"), linkedPhoto("candidate", object{"ref": "b"}, "b"), linkedPhoto("candidate", "$c", "c"),
@@ -274,7 +274,7 @@ func TestB7SDKCandidatePhotosAreApprovedAgainstCurrentTargets(t *testing.T) {
 	seen := tripPhotoSource(t, v)
 	grant := textField(t, v.grant(t), "id")
 	v.edit(t, grant, `{"hold_changes":true}`, 1)
-	slot := candidateSlot()
+	slot := candidateSlot(secondDay)
 	photo := linkedPhoto("candidate", object{"ref": "b"}, "b")
 	id := v.held(t, "apply_changes", object{"book_id": v.book, "summary": "示例之旅", "ops": []any{slot, photo}})
 	rowsOf(t, v.tool(t, "get_day", object{"book_id": v.book, "date": planDate}, ""), "items", 0)
