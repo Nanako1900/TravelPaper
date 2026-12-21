@@ -1,5 +1,5 @@
-import { useMutation, useQueryClient, type QueryClient } from '@tanstack/react-query'
-import { request } from './client'
+import { useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query'
+import { getJson, request } from './client'
 import { keys } from './keys'
 import type { DateString, DayDetail, Id, Item } from './types'
 
@@ -28,6 +28,14 @@ export interface ItemWriteResult {
 
 const itemsPath = (bookId: string) => `/books/${enc(bookId)}/items`
 const itemPath = (bookId: string, id: string) => `${itemsPath(bookId)}/${enc(id)}`
+
+/** GET …/items/{id}: one item, e.g. to learn which day it is on. */
+export function useItem(bookId: string, itemId: string) {
+  return useQuery({
+    queryKey: keys.item(bookId, itemId),
+    queryFn: ({ signal }) => getJson<Item>(itemPath(bookId, itemId), { signal }),
+  })
+}
 
 export async function createItem(bookId: string, body: ItemCreate): Promise<ItemWriteResult> {
   const res = await request<Item>(itemsPath(bookId), { method: 'POST', body })

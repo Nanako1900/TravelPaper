@@ -21,6 +21,17 @@ function forBook(book: Book): Attention[] {
         actor_member_id: null,
       })
   }
+  // An item with options and none chosen, whose deadline is past or within three days (openapi Attention).
+  for (const i of db.items) {
+    if (i.book_id !== book.id || !i.undecided || !i.decide_by || addDays(i.decide_by, -3) > today) continue
+    out.push({
+      kind: 'decision_due',
+      target: target('item', i.id),
+      subject: i.title,
+      date: i.decide_by,
+      actor_member_id: null,
+    })
+  }
   for (const t of db.transfers) {
     if (t.book_id === book.id && t.status === 'sent' && t.to_member_id === me)
       out.push({

@@ -1,6 +1,8 @@
 import type { Booking, Item, Member } from '@/api/types'
 import type { StatusTone } from '@/components/ui'
 import { copy } from '@/copy'
+import { candidates as c } from '@/copy/candidates'
+import { formatMonthDay } from '@/lib/time'
 
 const t = copy.itinerary.tags
 
@@ -32,6 +34,18 @@ export function whoTag(item: Item, members: Member[]): Tag | null {
   return names.length > 0 ? { tone: 'neutral', text: t.who(names.join(copy.itinerary.nameSep)) } : null
 }
 
+/**
+ * "待定 · 3 个备选 · 12/30前决定" for an item still being decided; null once
+ * chosen or without options. `today` (the book's) says when the day is past.
+ */
+export function undecidedTag(item: Item, today: string | null): Tag | null {
+  if (!item.undecided || !item.candidates) return null
+  const parts = [c.tag(item.candidates.length)]
+  const by = item.decide_by
+  if (by) parts.push(today && by < today ? c.overdue(formatMonthDay(by)) : c.by(formatMonthDay(by)))
+  return { tone: 'attention', text: parts.join(c.sep) }
+}
+
 /** `bookingsKnown: false` while the bookings are still loading: no booking tag yet rather than a wrong 待订. */
 export function itemTags(
   item: Item,
@@ -39,8 +53,13 @@ export function itemTags(
   me: string,
   members: Member[],
   bookingsKnown = true,
+  today: string | null = null,
 ): Tag[] {
-  const tags = [bookingsKnown ? bookingTag(item, booking, me, members) : null, whoTag(item, members)]
+  const tags = [
+    undecidedTag(item, today),
+    bookingsKnown ? bookingTag(item, booking, me, members) : null,
+    whoTag(item, members),
+  ]
   if (item.highlight) tags.push({ tone: 'neutral', text: t.highlight })
   return tags.filter((x): x is Tag => x !== null)
 }

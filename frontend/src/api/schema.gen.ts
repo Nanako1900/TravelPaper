@@ -157,7 +157,7 @@ export interface paths {
         };
         /**
          * 列出跨旅书的个人提醒
-         * @description 只展示本人的提醒。可用 book_id 在排序与分页前筛选一本书，也可筛选本人待确认的开书请求。书不存在、已删除或无权查看时返回 404。近期日期在前，无日期的排在最后，同日按目标标识排序。页大小无效或游标不属于可见列表时返回 400。预订提醒面向负责人或未分配时的全员。未归档书中，待订的 due_date 或已订的 free_cancel_until 位于当地今天到三天后（含）时列入。未归档书只提醒最近 7 天内其他同行人设立的当前定稿（final_set，指向 snapshot）和最近一次仍生效、本人可见的他人整版恢复（restored，指向 change_set）。未归档书中，本人的待整理按书合并为一条 inbox_pending，count 为数量，target.type 为 attachment，target.id 为本人最新待整理附件的标识，subject 为空。没有待整理时省略该条。对于明确指派给本人的待订交通项，订票网站当地今天到三天后（含）的提前受理和普通开售都会列为 sale_opens，目标为 item，date 为网站当地日期，subject 为日程项标题。
+         * @description 只展示本人的提醒。可用 book_id 在排序与分页前筛选一本书，也可筛选本人待确认的开书请求。书不存在、已删除或无权查看时返回 404。近期日期在前，无日期的排在最后，同日按目标标识排序。页大小无效或游标不属于可见列表时返回 400。未归档书中的未定日程若 decide_by 在旅书当地今天起三天内（含今天和第三天）或已过期，向全员发出 decision_due，目标为 item，date 为决定期限。预订提醒面向负责人或未分配时的全员。未归档书中，待订的 due_date 或已订的 free_cancel_until 位于当地今天到三天后（含）时列入。未归档书只提醒最近 7 天内其他同行人设立的当前定稿（final_set，指向 snapshot）和最近一次仍生效、本人可见的他人整版恢复（restored，指向 change_set）。未归档书中，本人的待整理按书合并为一条 inbox_pending，count 为数量，target.type 为 attachment，target.id 为本人最新待整理附件的标识，subject 为空。没有待整理时省略该条。对于明确指派给本人的待订交通项，订票网站当地今天到三天后（含）的提前受理和普通开售都会列为 sale_opens，目标为 item，date 为网站当地日期，subject 为日程项标题。
          */
         get: operations["listAttention"];
         put?: never;
@@ -548,6 +548,30 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/books/{book_id}/completeness": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @example 0195f000-0000-7000-8000-000000000001 */
+                book_id: components["parameters"]["BookID"];
+            };
+            cookie?: never;
+        };
+        /**
+         * 逐日检查已生效的行程
+         * @description 与 MCP check_book 共用同一份只读结果。按当地日期升序，包含空白日。只列缺项代码和相关标识，不改数据。
+         *     可用 date 单查一天。日期在书外返回 404。待确认的内容、回收站、私人文件和手记都不参与检查。
+         */
+        get: operations["getCompleteness"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/books/{book_id}/days": {
         parameters: {
             query?: never;
@@ -614,7 +638,10 @@ export interface paths {
         put?: never;
         /**
          * 添加日程项
-         * @description 新建时按起始时刻插入当天序列，无精确时刻的放在末尾。时间线最终由服务端 sort 决定。 每天至多 300 条，超过返回 422 day_item_limit。需要预订时同组创建待订项。插入、移动或删除造成不再相邻的路段同组移入回收站。 时刻相同时按加入顺序排在已有同刻项之后。
+         * @description 新建时按 ItemTime 的起始时刻或时段参考时间插入，同刻插在最后一个同刻项之后。未知时段排在有参考时间的项之后，完全无时间的排在最后。
+         *     已有项的相对顺序保留，读取始终按 sort。只有主动移动或显式调用 MCP reorder_day 才调整既有顺序。重排检查当天全部日程和路段的编号及版本。
+         *     等确认的新项按确认时的顺序初排。若需要改动未获确认的路段，或原计划删除路段但插入位置已变，跳过该次新建及其连带操作。
+         *     每天至多 300 条，超过返回 422 day_item_limit。需要预订时同组创建待订项。插入、移动或删除造成不再相邻的路段同组移入回收站。
          */
         post: operations["createItem"];
         delete?: never;
@@ -654,6 +681,116 @@ export interface paths {
          * @description 修改时刻不自动改变位置。日程项只能关联本书的同行人、预订和配图。切换类型前如有不兼容的交通或住宿详情，须由用户确认并在同一补丁里将原详情显式设为 null。否则返回 422 item_type_details_mismatch，保留原内容。 关闭 needs_booking 保留已有预订并解除关联。
          */
         patch: operations["patchItem"];
+        trace?: never;
+    };
+    "/api/v1/books/{book_id}/items/{item_id}/candidates": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @example 0195f000-0000-7000-8000-000000000001 */
+                book_id: components["parameters"]["BookID"];
+                /** @example 0195f000-0000-7000-8000-00000000020a */
+                item_id: components["parameters"]["ItemID"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 追加候选
+         * @description 以所属日程的版本为准。已有两个以上候选才能追加，最多六个。首次在新建或修改日程时设置完整列表。
+         */
+        post: operations["addCandidate"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/books/{book_id}/items/{item_id}/candidates/{candidate_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @example 0195f000-0000-7000-8000-000000000001 */
+                book_id: components["parameters"]["BookID"];
+                /** @example 0195f000-0000-7000-8000-00000000020a */
+                item_id: components["parameters"]["ItemID"];
+                /** @example 0195f000-0000-7000-8000-000000000601 */
+                candidate_id: components["parameters"]["CandidateID"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * 移除候选
+         * @description 以所属日程的版本为准。至少保留两个，移除前先取消对该候选的选择。其配图一并移除，可随改动组撤回。
+         */
+        delete: operations["removeCandidate"];
+        options?: never;
+        head?: never;
+        /**
+         * 修改候选
+         * @description 以所属日程的版本为准。已选候选的内容同时更新到日程。
+         */
+        patch: operations["patchCandidate"];
+        trace?: never;
+    };
+    "/api/v1/books/{book_id}/items/{item_id}/candidates/order": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @example 0195f000-0000-7000-8000-000000000001 */
+                book_id: components["parameters"]["BookID"];
+                /** @example 0195f000-0000-7000-8000-00000000020a */
+                item_id: components["parameters"]["ItemID"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * 调整候选顺序
+         * @description 以所属日程的版本为准。列出所有候选编号各一次。首位不代表已定。
+         */
+        put: operations["orderCandidates"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/books/{book_id}/items/{item_id}/choice": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @example 0195f000-0000-7000-8000-000000000001 */
+                book_id: components["parameters"]["BookID"];
+                /** @example 0195f000-0000-7000-8000-00000000020a */
+                item_id: components["parameters"]["ItemID"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * 定下候选或改选
+         * @description 以所属日程的版本为准。任何在书同行人都可操作。日程采用该候选的名称、地点、估价、链接、说明、配图和专属详情。改选时已有预订保留为独立记录。撤回时仅在原候选重新选中后才恢复关联，否则跳过关联并返回 changed_since。
+         */
+        put: operations["chooseCandidate"];
+        post?: never;
+        /**
+         * 取消定下
+         * @description 以所属日程的版本为准。恢复占位内容，保留候选列表及其顺序，解除与已有预订的关联并保留预订。
+         */
+        delete: operations["cancelChoice"];
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/api/v1/books/{book_id}/items/{item_id}/move": {
@@ -1698,7 +1835,7 @@ export interface paths {
         put?: never;
         /**
          * 添加注明来源的配图
-         * @description 挂到本书封面、日程项或某一天。仅允许图片。每个目标最多 6 张，默认最早一张为主图。本人拍摄可只传 photo.origin=own。禁止把 ai_generated 配图挂在 stay 或 sight 日程项上。
+         * @description 挂到本书封面、日程项、候选或某一天。已有候选的日程须指定 candidate 目标（含已选定的日程），传 item 返回 400 invalid_request。仅允许图片。每个目标最多 6 张，默认最早一张为主图。本人拍摄可只传 photo.origin=own。禁止把 ai_generated 配图挂在 stay 或 sight 日程项及其候选上。
          */
         post: operations["addPhoto"];
         delete?: never;
@@ -1934,9 +2071,433 @@ export interface paths {
         };
         /**
          * 导出 Markdown 或包含附件的数据包
-         * @description 下载当前成员可见的 Markdown 或 ZIP。Markdown 路段只用固定词表和分钟数，例如「→ 地铁 · 20 分钟」。format 缺失、重复或无效时返回 400。ZIP 依次写入 attachments/<附件标识>-<安全文件名>、book.json、history.json。文件名移除路径分隔符和控制字符，含标识与连字符最多 255 字节。文件读取失败时，中断已经开始的下载，解压前请检查 ZIP 完整性。
+         * @description 下载当前成员可见的 Markdown 或 ZIP。外部和 AI 生成的配图、文件、标识及其历史引用不导出。同一对象或相同文件内容的其他配图一并隐藏，以已生效的记录、快照和历史为准。待确认的上传不改变现有图片的导出范围。Markdown 路段只用固定词表和分钟数，例如「→ 地铁 · 20 分钟」。format 缺失、重复或无效时返回 400。ZIP 依次写入 attachments/<附件标识>-<安全文件名>、book.json、history.json。文件名移除路径分隔符和控制字符，含标识与连字符最多 255 字节。文件读取失败时，中断已经开始的下载，解压前请检查 ZIP 完整性。
          */
         get: operations["exportBook"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/books/{book_id}/album": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @example 0195f000-0000-7000-8000-000000000001 */
+                book_id: components["parameters"]["BookID"];
+            };
+            cookie?: never;
+        };
+        /**
+         * 查看图册概况
+         * @description 按天、景点、上传人统计，返回未归类张数、已用容量和两个上限。
+         */
+        get: operations["getAlbum"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/books/{book_id}/album/activity": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @example 0195f000-0000-7000-8000-000000000001 */
+                book_id: components["parameters"]["BookID"];
+            };
+            cookie?: never;
+        };
+        /**
+         * 分页查看上传动态
+         * @description 同一上传人同一归属相邻上传间隔不超过十分钟合并，按最后上传时间倒序。前端按时间并入动态，不可撤回。
+         */
+        get: operations["listAlbumActivity"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/books/{book_id}/album/photos": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @example 0195f000-0000-7000-8000-000000000001 */
+                book_id: components["parameters"]["BookID"];
+            };
+            cookie?: never;
+        };
+        /**
+         * 分页列出照片
+         * @description 默认只列 ready。state=uploading 和 state=deleted 仅列本人记录，原 deleted=true 仍可用。按日期、拍摄时间、登记时间、编号升序，空值排最后。游标包含上一页末条的排序值，翻页时原样传回并保留筛选条件。date 配合 without_item=true 只列当天未归景点的照片。已退出者的名字从成员列表读取。
+         */
+        get: operations["listAlbumPhotos"];
+        put?: never;
+        /**
+         * 登记原件并预留容量
+         * @description 同书同账号同摘要返回原记录和 200，不覆盖归属或自动恢复。新记录返回 201。未完成登记 24 小时后清理。按书加锁后检查容量计数器并预留字节。所有能在本地解码的照片都应在 complete 前传 JPEG 预览，即使 needs_client_preview 为 false。服务端能解码时仍以原件为准。可传 declared_mime，视频声明或常见视频扩展名返回 422 video_not_supported。每人每书未完成的登记最多 50 条，默认最多预留 2 GB。请随上传进度逐批登记，避免一次登记整批照片。可成对提供 width 和 height 占位。先算整份文件的 SHA-256，大文件建议分块增量计算。
+         */
+        post: operations["registerAlbumPhoto"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/books/{book_id}/album/photos/{id}/content": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @example 0195f000-0000-7000-8000-000000000001 */
+                book_id: components["parameters"]["BookID"];
+                /**
+                 * @description 本书的图册照片编号。
+                 * @example 0195f000-0000-7000-8000-000000000801
+                 */
+                id: components["parameters"]["AlbumPhotoID"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * 上传原件字节
+         * @description 仅上传者，其他同行人 404。以 application/octet-stream 传完整原件。核验大小和 SHA-256 后返回 204，重试不会替换已收齐的原件。内容识别为视频返回 422 video_not_supported，内容未知时仅接受图片或 RAW 扩展名，其他返回 422 unsupported_album_file。 忽略大小写，允许 jpg、jpeg、jpe、png、gif、webp、tif、tiff、heic、heif、avif、jxl、bmp、dng、raw、cr2、cr3、nef、nrw、arw、orf、raf、rw2、pef、srw、crw、3fr、iiq、erf、mrw、x3f、sr2、kdc。
+         */
+        put: operations["uploadAlbumContent"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/books/{book_id}/album/photos/{id}/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @example 0195f000-0000-7000-8000-000000000001 */
+                book_id: components["parameters"]["BookID"];
+                /**
+                 * @description 本书的图册照片编号。
+                 * @example 0195f000-0000-7000-8000-000000000801
+                 */
+                id: components["parameters"]["AlbumPhotoID"];
+            };
+            cookie?: never;
+        };
+        /**
+         * 读取长边至多 2048 像素的预览
+         * @description 仅 ready 且预览就绪时可取，其他情况返回 404。JPEG 已按方向摆正且不带拍摄信息。
+         */
+        get: operations["getAlbumPreview"];
+        /**
+         * 可选的客户端预览
+         * @description 仅上传者，其他同行人 404。完成前可传，完成后只要 preview 尚未 ready 也可补传。preview=none 时可用此操作重新排队。只接受长边不超过 2048 像素、长短边之比不超过 20 的 JPEG，最多 8 MiB。服务端重新编码，优先使用可解码的原件，已发布预览不变。
+         */
+        put: operations["uploadAlbumPreview"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/books/{book_id}/album/photos/{id}/complete": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @example 0195f000-0000-7000-8000-000000000001 */
+                book_id: components["parameters"]["BookID"];
+                /**
+                 * @description 本书的图册照片编号。
+                 * @example 0195f000-0000-7000-8000-000000000801
+                 */
+                id: components["parameters"]["AlbumPhotoID"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 完成上传
+         * @description 仅上传者，其他同行人 404。校验通过转 ready，预览异步生成。缺少完整原件返回 422。重复完成返回当前记录，不重复记动态。
+         */
+        post: operations["completeAlbumPhoto"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/books/{book_id}/album/photos/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @example 0195f000-0000-7000-8000-000000000001 */
+                book_id: components["parameters"]["BookID"];
+                /**
+                 * @description 本书的图册照片编号。
+                 * @example 0195f000-0000-7000-8000-000000000801
+                 */
+                id: components["parameters"]["AlbumPhotoID"];
+            };
+            cookie?: never;
+        };
+        /**
+         * 读取元数据
+         * @description 上传中和保留期内已删除的记录仅上传者可见。
+         */
+        get: operations["getAlbumPhoto"];
+        put?: never;
+        post?: never;
+        /**
+         * 删除照片或取消登记
+         * @description 仅上传者，If-Match 传照片版本。ready 返回删除后的记录，保留 30 天。uploading 硬删除并立即释放容量，返回 204。
+         */
+        delete: operations["deleteAlbumPhoto"];
+        options?: never;
+        head?: never;
+        /**
+         * 修改归属
+         * @description 所有同行人可改，If-Match 传照片版本。
+         */
+        patch: operations["patchAlbumPhoto"];
+        trace?: never;
+    };
+    "/api/v1/books/{book_id}/album/photos/{id}/thumb": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @example 0195f000-0000-7000-8000-000000000001 */
+                book_id: components["parameters"]["BookID"];
+                /**
+                 * @description 本书的图册照片编号。
+                 * @example 0195f000-0000-7000-8000-000000000801
+                 */
+                id: components["parameters"]["AlbumPhotoID"];
+            };
+            cookie?: never;
+        };
+        /**
+         * 读取长边至多 400 像素的预览
+         * @description 仅 ready 且预览就绪时可取，其他情况返回 404。JPEG 已按方向摆正且不带拍摄信息。
+         */
+        get: operations["getAlbumThumb"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/books/{book_id}/album/photos/{id}/original": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @example 0195f000-0000-7000-8000-000000000001 */
+                book_id: components["parameters"]["BookID"];
+                /**
+                 * @description 本书的图册照片编号。
+                 * @example 0195f000-0000-7000-8000-000000000801
+                 */
+                id: components["parameters"]["AlbumPhotoID"];
+            };
+            cookie?: never;
+        };
+        /**
+         * 下载原件
+         * @description 始终以附件返回原始字节，非 ASCII 原文件名使用 filename*=UTF-8'' 加百分号编码，ASCII 名使用 filename。支持单段 Range。格式错误、多段或不支持的单位忽略，返回完整原件。
+         */
+        get: operations["downloadAlbumOriginal"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/books/{book_id}/album/photos/delete": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @example 0195f000-0000-7000-8000-000000000001 */
+                book_id: components["parameters"]["BookID"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 批量删除本人照片
+         * @description 仅上传账号可批量删除 ready 照片。1 至 200 张，逐张带版本，原子提交，按请求顺序返回。不能批量取消未完成的登记。
+         */
+        post: operations["deleteAlbumPhotos"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/books/{book_id}/album/photos/restore": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @example 0195f000-0000-7000-8000-000000000001 */
+                book_id: components["parameters"]["BookID"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 批量恢复本人照片
+         * @description 仅上传账号可批量恢复 deleted 照片。1 至 200 张，逐张带版本，原子提交，按请求顺序返回。不能批量取消未完成的登记。
+         */
+        post: operations["restoreAlbumPhotos"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/books/{book_id}/album/photos/move": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @example 0195f000-0000-7000-8000-000000000001 */
+                book_id: components["parameters"]["BookID"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 批量修改归属
+         * @description 最多 200 张，逐张提供版本，原子提交，按请求顺序返回。
+         */
+        post: operations["moveAlbumPhotos"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/books/{book_id}/album/photos/{id}/restore": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @example 0195f000-0000-7000-8000-000000000001 */
+                book_id: components["parameters"]["BookID"];
+                /**
+                 * @description 本书的图册照片编号。
+                 * @example 0195f000-0000-7000-8000-000000000801
+                 */
+                id: components["parameters"]["AlbumPhotoID"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 恢复照片
+         * @description 仅上传者，If-Match 传已删除版本。保留期满返回 404。
+         */
+        post: operations["restoreAlbumPhoto"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/books/{book_id}/album/photos/{id}/use-as-cover": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @example 0195f000-0000-7000-8000-000000000001 */
+                book_id: components["parameters"]["BookID"];
+                /**
+                 * @description 本书的图册照片编号。
+                 * @example 0195f000-0000-7000-8000-000000000801
+                 */
+                id: components["parameters"]["AlbumPhotoID"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 设为某天或日程项主图
+         * @description 传目标的 If-Match，未编辑的日期传 0。需要 ready 大图，未就绪返回 409 preview_not_ready。由预览生成独立配图并选为主图，同组可撤回。
+         */
+        post: operations["useAlbumPhoto"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/books/{book_id}/album/downloads": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @example 0195f000-0000-7000-8000-000000000001 */
+                book_id: components["parameters"]["BookID"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 登记勾选下载
+         * @description 提交 1 至 10000 个不同编号，任一不可见返回 404。归档后仍可用。返回 selection 和 expires_at，五分钟内由当前会话直接 GET 下载。每账号跨书最多持有 10 个未过期且未使用的编号。
+         */
+        post: operations["createAlbumDownload"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/books/{book_id}/album/download": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @example 0195f000-0000-7000-8000-000000000001 */
+                book_id: components["parameters"]["BookID"];
+            };
+            cookie?: never;
+        };
+        /**
+         * 批量下载原件
+         * @description 传 selection 或列表归属筛选，不能混用。省略时下载整本书。编号绑定本书、账号及会话，GET 原子消费一次，过期、重用或越权返回 404，HEAD 不消费。只打包 ready 原件，ZIP64 流式存储不压缩。路径为 第N天 MM-DD/景点名/上传人/原文件名，无景点省略景点层，未归类为 未归类/上传人/原文件名。各段按 NFC 规范化，控制符、双向格式符、斜杠、反斜杠及系统保留符替换为下划线，去除首尾空格和点，空段及 .. 用下划线，保留名加下划线前缀。每段最多 225 个 UTF-8 字节，重名在扩展名前另加 (2)、(3) 等序号。修改时间按书时区取拍摄时间，缺失时用登记时间。存储中明确缺失的文件跳过，在包末 missing.txt 逐行列出对应照片编号。参数格式错误或混用返回 400。每账号同时限一包，冲突返回 409 download_in_progress。ZIP 最长 6 小时，连续 60 秒未能写入则断开。
+         */
+        get: operations["downloadAlbum"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1977,7 +2538,7 @@ export interface components {
         HttpUrl: string;
         Title: string;
         Name: string;
-        /** @description 去除首尾空格后须有 1 至 20 个 Unicode 码点。拒绝换行、制表、控制字符、零宽空格 U+200B 和双向控制符，即使它们位于首尾。允许表情中的变体选择符和零宽连接符。 */
+        /** @description 去除首尾空格后须有 1 至 20 个 Unicode 码点。拒绝换行、制表、控制字符、零宽空格 U+200B 和双向控制符，即使它们位于首尾。允许表情中的变体选择符和零宽连接符。去掉空白及不可见字符后必须有内容。同书重名比较还忽略 U+200C、U+2060、U+FEFF、U+034F 和 U+E0000 至 U+E007F，保留显示原文。 */
         NameInput: string;
         ConfirmationNo: string;
         /** @description 币种最小单位的整数。里程碑 1 的估价、票价和实付都不能为负。 */
@@ -2027,10 +2588,10 @@ export interface components {
             readonly type: "booking" | "item" | "transfer" | "expense" | "change_set" | "snapshot" | "book" | "member" | "attachment";
             readonly id: components["schemas"]["Id"];
         };
-        /** @description 提醒中的 subject 只含用户写的相关标题。前端按 kind 和 target 拼提示并决定跳转地址。 */
+        /** @description decision_due 指仍未决定且 decide_by 已到或距旅书当地今天不超过三天的日程，target.type 为 item，date 是决定期限。提醒中的 subject 只含用户写的相关标题。前端按 kind 和 target 拼提示并决定跳转地址。 */
         Attention: {
             /** @enum {string} */
-            readonly kind: "booking_due" | "free_cancel_due" | "sale_opens" | "transfer_to_confirm" | "expense_changed" | "held_change_set" | "restored" | "final_set" | "approval_needed" | "inbox_pending";
+            readonly kind: "booking_due" | "decision_due" | "free_cancel_due" | "sale_opens" | "transfer_to_confirm" | "expense_changed" | "held_change_set" | "restored" | "final_set" | "approval_needed" | "inbox_pending";
             readonly target: components["schemas"]["AttentionTarget"];
             readonly subject: string | null;
             readonly date: components["schemas"]["DateString"] | null;
@@ -2151,6 +2712,43 @@ export interface components {
             readonly book_id: components["schemas"]["Id"];
             readonly member_id: components["schemas"]["Id"];
         };
+        BookCompleteness: {
+            /** @description 所查各天的 issues 条数之和，不按实体去重。 */
+            issue_count: number;
+            days: {
+                date: components["schemas"]["DateString"];
+                /** @description 空数组表示当天没有发现以下缺项。移动或补写后可再次检查。 */
+                issues: components["schemas"]["CompletenessIssue"][];
+            }[];
+        };
+        CompletenessIssue: {
+            /** @enum {string} */
+            code: "missing_day_city" | "missing_day_title" | "empty_day" | "missing_day_photo";
+        } | {
+            /** @enum {string} */
+            code: "missing_time" | "missing_address" | "missing_item_photo" | "missing_booking" | "title_has_city" | "title_has_status" | "too_few_candidates";
+            item_id: components["schemas"]["Id"];
+        } | {
+            /** @constant */
+            code: "undecided_item";
+            item_id: components["schemas"]["Id"];
+            decide_by: components["schemas"]["DateString"] | null;
+        } | {
+            /** @enum {string} */
+            code: "missing_candidate_estimate" | "missing_candidate_link" | "missing_candidate_address" | "missing_candidate_photo";
+            item_id: components["schemas"]["Id"];
+            candidate_id: components["schemas"]["Id"];
+        } | {
+            /** @constant */
+            code: "missing_leg";
+            from_item_id: components["schemas"]["Id"] | null;
+            to_item_id: components["schemas"]["Id"] | null;
+        } | {
+            /** @constant */
+            code: "time_order_conflict";
+            previous_item_id: components["schemas"]["Id"];
+            item_id: components["schemas"]["Id"];
+        };
         /** @description 按书和当地日期寻址，修改前 version 为 0 且 updated_by_member_id 为 null。drift 是相对定稿的差异数。 */
         Day: {
             readonly date: components["schemas"]["DateString"];
@@ -2190,6 +2788,13 @@ export interface components {
             readonly legs: components["schemas"]["Leg"][];
             readonly checks: components["schemas"]["DayCheck"][];
         };
+        /**
+         * @description exact 和 range 用当地 start。period 的 label 去首尾空白后按下表初排，英文忽略大小写。
+         *     凌晨 / pre-dawn 03:00，清晨 / dawn 06:00，早上 / early 08:00，上午 / morning 09:00，
+         *     中午 / noon 12:00，下午 / afternoon 15:00，傍晚 / dusk 18:00，晚上 / evening 20:00，深夜 / night 23:00。
+         *     别名也按整段标签匹配。早晨、早饭、早餐、breakfast 按早上 08:00，午饭、午餐、lunch 按中午 12:00，下午茶按下午 15:00，黄昏按傍晚 18:00，夜、晚饭、晚餐、dinner 按晚上 20:00。例如“午饭后”属于自定义时段。
+         *     自定义时段排在以上及所有精确时刻之后，none 最后。参考时间仅用于插入、显式重排和顺序检查，不写回 start，不用于计算衔接。
+         */
         ItemTime: {
             /** @constant */
             kind: "exact";
@@ -2246,11 +2851,57 @@ export interface components {
             guests: number | null;
             confirmation_no: components["schemas"]["ConfirmationNo"] | null;
         };
+        /** @description 按列表顺序展示，每个候选的类型与所属日程一致。候选不单独维护版本，不含投票或首选标记。 */
+        Candidate: {
+            readonly id: components["schemas"]["Id"];
+            readonly photo_ids: components["schemas"]["Id"][];
+            name: components["schemas"]["Title"];
+            place: components["schemas"]["Place"] | null;
+            estimate: components["schemas"]["MoneyRange"] | null;
+            estimate_per_person: boolean;
+            links: components["schemas"]["Link"][];
+            note: string | null;
+            stay: components["schemas"]["Stay"] | null;
+            transport: components["schemas"]["Transport"] | null;
+        };
+        CandidateCreate: {
+            name: components["schemas"]["Title"];
+            place?: components["schemas"]["PlaceInput"] | null;
+            estimate?: components["schemas"]["MoneyRange"] | null;
+            /** @default false */
+            estimate_per_person: boolean;
+            /** @default [] */
+            links: components["schemas"]["Link"][];
+            note?: string | null;
+            stay?: components["schemas"]["StayInput"] | null;
+            transport?: components["schemas"]["TransportInput"] | null;
+        };
+        CandidatePatch: {
+            name?: components["schemas"]["Title"];
+            place?: components["schemas"]["PlacePatch"] | null;
+            estimate?: components["schemas"]["MoneyRangePatch"] | null;
+            estimate_per_person?: boolean;
+            links?: components["schemas"]["Link"][];
+            note?: string | null;
+            stay?: components["schemas"]["StayPatch"] | null;
+            transport?: components["schemas"]["TransportPatch"] | null;
+        };
+        CandidateOrder: {
+            candidate_ids: components["schemas"]["Id"][];
+        };
+        CandidateChoice: {
+            candidate_id: components["schemas"]["Id"];
+        };
         /** @description transport 仅在 type 为 transport 时可有值，stay 仅在 type 为 stay 时可有值。标记 needs_booking 后进入预订清单。 */
         Item: components["schemas"]["Versioned"] & {
             date: components["schemas"]["DateString"];
             /** @description 服务端维护的不透明排序键，用移动接口改位置。 */
             readonly sort: string;
+            /** @description 设有候选时返回有序列表、undecided、chosen_candidate_id 和 decide_by。选定后仍保留完整列表，展示时收起其余候选。 */
+            candidates?: components["schemas"]["Candidate"][];
+            readonly undecided?: boolean;
+            readonly chosen_candidate_id?: components["schemas"]["Id"] | null;
+            decide_by?: components["schemas"]["DateString"] | null;
             title: components["schemas"]["Title"];
             type: components["schemas"]["ItemType"];
             time: components["schemas"]["ItemTime"];
@@ -2271,14 +2922,20 @@ export interface components {
             readonly attachment_ids: components["schemas"]["AttachmentIDs"];
             readonly photo_ids?: components["schemas"]["PhotoIDs"];
         };
-        /** @enum {string} */
-        LegMode: "walk" | "subway" | "jr" | "shinkansen" | "bus" | "taxi" | "other";
-        /** @description 路段连接相邻日程项，一端为 null 表示住处。cost_per_person 表示每人费用。没有地图链接时，服务端按起终点生成。 */
+        /**
+         * @description 旧值 subway、jr、shinkansen 读取或升级时依次转换为 metro、train、high_speed_rail。新写入用通用值。
+         * @enum {string}
+         */
+        LegMode: "walk" | "metro" | "train" | "high_speed_rail" | "bus" | "tram" | "taxi" | "car" | "ferry" | "flight" | "bike" | "other";
+        /** @description 可选线路、航班或车次名。省略时更新保留原值，显式 null 清除。 */
+        LegLine: string | null;
+        /** @description 路段连接相邻日程项。from_item_id 为 null 表示从前一晚的住处出发，to_item_id 为 null 表示回当晚的住处。cost_per_person 表示每人费用。服务端按起终点生成地图链接，优先使用手填的 maps_url。 */
         Leg: components["schemas"]["Versioned"] & {
             date: components["schemas"]["DateString"];
             from_item_id: components["schemas"]["Id"] | null;
             to_item_id: components["schemas"]["Id"] | null;
             mode: components["schemas"]["LegMode"];
+            line?: components["schemas"]["LegLine"];
             minutes: number | null;
             cost: components["schemas"]["NonNegativeMoney"] | null;
             cost_per_person: boolean;
@@ -2306,6 +2963,10 @@ export interface components {
         ChangeValue: null | boolean | number | string | unknown[] | {
             [key: string]: components["schemas"]["ChangeValue"];
         };
+        /**
+         * @description 日程的 booking_requested 记录显式预订要求。true 表示标记过要订，null 表示没有显式要求。
+         *     它随行程恢复，独立于预订项的增删和关联。日程响应 needs_booking 只反映当前关联。
+         */
         FieldChange: {
             readonly name: string;
             readonly before: components["schemas"]["ChangeValue"];
@@ -2531,6 +3192,12 @@ export interface components {
         ItemCreate: {
             date: components["schemas"]["DateString"];
             title: components["schemas"]["Title"];
+            /** @description 省略按时间插入，null 排第一，标识表示排在同日该项之后。 */
+            after?: components["schemas"]["Id"] | null;
+            /** @description 仅 stay、food、transport、sight 可设候选。首次提交完整列表，后续用候选接口编辑。未定时可连路段，不能关联预订。 */
+            candidates?: components["schemas"]["CandidateCreate"][];
+            /** @description 候选最晚决定日期，传 null 清除。 */
+            decide_by?: components["schemas"]["DateString"] | null;
             /** @default other */
             type: components["schemas"]["ItemType"];
             /**
@@ -2570,6 +3237,10 @@ export interface components {
         /** @description 调整日期或次序须调用移动接口。将对象从 null 改为有值时，合并结果必须包含该对象全部必要字段。 */
         ItemPatch: {
             title?: components["schemas"]["Title"];
+            /** @description 仅 stay、food、transport、sight 可设候选。首次提交完整列表，后续用候选接口编辑。未定时可连路段，不能关联预订。 */
+            candidates?: components["schemas"]["CandidateCreate"][];
+            /** @description 候选最晚决定日期，传 null 清除。 */
+            decide_by?: components["schemas"]["DateString"] | null;
             type?: components["schemas"]["ItemType"];
             time?: components["schemas"]["ItemTimePatch"];
             note?: string | null;
@@ -2591,7 +3262,7 @@ export interface components {
             /** @default null */
             after_item_id: components["schemas"]["Id"] | null;
         };
-        /** @description 日期和两端标识共同定位。至多一端为 null。新建时省略的可空属性按 null 处理。更新时省略则保留原值，显式 null 才清空。maps_url 无手填值时按两端地点生成路线，缺少地点时返回 null。 */
+        /** @description 日期和两端标识共同定位。至多一端为 null。空起点指前一晚住处，空终点指当晚住处。当天入住作为日程时仍用该项编号连接相邻项。新建时省略的可空属性按 null 处理。更新时省略则保留原值，显式 null 才清空。maps_url 无手填值时按两端地点生成路线，缺少地点时返回 null。 */
         LegUpsert: {
             /** @description 新建时省略。更新时可带原路段标识。标识不符，或省略时版本能指向本日同端点的多个历史路段，返回 409 version_conflict 和当前路段。核对后带当前标识和版本，或按标识 PATCH。 */
             leg_id?: components["schemas"]["Id"];
@@ -2599,6 +3270,7 @@ export interface components {
             from_item_id: components["schemas"]["Id"] | null;
             to_item_id: components["schemas"]["Id"] | null;
             mode: components["schemas"]["LegMode"];
+            line?: components["schemas"]["LegLine"];
             minutes?: number | null;
             cost?: components["schemas"]["NonNegativeMoney"] | null;
             /** @description 仅在新建时默认为 false，更新时省略保留原值。 */
@@ -2608,6 +3280,7 @@ export interface components {
         };
         LegPatch: {
             mode?: components["schemas"]["LegMode"];
+            line?: components["schemas"]["LegLine"];
             minutes?: number | null;
             cost?: components["schemas"]["MoneyPatch"] | null;
             cost_per_person?: boolean;
@@ -3160,7 +3833,7 @@ export interface components {
          * @description 规则名闭集。客户端根据名称选择本地文案。
          * @enum {string}
          */
-        RuleName: "already_confirmed" | "already_exists" | "amount_out_of_range" | "attachment_already_filed" | "attachment_limit" | "booking_already_claimed" | "booking_payment_required" | "change_set_not_appendable" | "date_outside_book" | "day_item_limit" | "expense_visibility_fixed" | "idempotency_key_reused" | "invalid_date_range" | "invalid_leg_endpoints" | "invalid_move_target" | "invalid_refund_transition" | "invalid_time_range" | "item_type_details_mismatch" | "member_already_claimed" | "member_limit" | "member_name_taken" | "no_final" | "no_pending_request" | "not_applied" | "not_held" | "not_sent" | "payers_total" | "pending_request_exists" | "personal_is_mine" | "photo_limit" | "photo_origin_restricted" | "refunded_amount_required" | "settle_currency_locked" | "split_total";
+        RuleName: "already_confirmed" | "already_exists" | "amount_out_of_range" | "attachment_already_filed" | "attachment_limit" | "booking_already_claimed" | "booking_payment_required" | "candidate_limit" | "candidate_selected" | "candidate_type" | "change_set_not_appendable" | "date_outside_book" | "day_item_limit" | "expense_visibility_fixed" | "idempotency_key_reused" | "invalid_date_range" | "invalid_leg_endpoints" | "invalid_move_target" | "invalid_refund_transition" | "invalid_time_range" | "item_type_details_mismatch" | "item_undecided" | "member_already_claimed" | "member_limit" | "member_name_taken" | "no_final" | "no_pending_request" | "not_applied" | "not_held" | "not_sent" | "payers_total" | "pending_request_exists" | "personal_is_mine" | "photo_limit" | "photo_origin_restricted" | "refunded_amount_required" | "settle_currency_locked" | "split_total" | "tax_refund_exceeds_included";
         VersionConflict: {
             /** @constant */
             readonly code: "version_conflict";
@@ -3216,7 +3889,7 @@ export interface components {
             mode?: "equal" | "subset" | "shares" | "exact" | "personal";
             parts?: components["schemas"]["SplitPart"][];
         };
-        /** @description 所有金额同原币，省略 estimated_refund 时按含税价和税率向下取整。refunded 状态须填实际到账金额，不得超过 tax_included，超出时返回 400 invalid_request（tax_refund）。其余状态该金额留空。 */
+        /** @description 所有金额同原币，省略 estimated_refund 时按含税价和税率向下取整。refunded 状态须填实际到账金额，不得超过 tax_included，超出时返回 422 rule_violation，details.rule 为 tax_refund_exceeds_included。其余状态该金额留空。 */
         TaxRefundInput: {
             /** @enum {string} */
             status: "pending_customs" | "customs_confirmed" | "refunded" | "failed";
@@ -3230,7 +3903,7 @@ export interface components {
             refunded?: components["schemas"]["NonNegativeMoney"] | null;
             refund_method?: string | null;
         };
-        /** @description 允许从待确认到海关已确认、已到账或失败，从海关已确认到已到账或失败。同一状态仍可编辑。合并后的 refunded 不得超过 tax_included。 */
+        /** @description 允许从待确认到海关已确认、已到账或失败，从海关已确认到已到账或失败。同一状态仍可编辑。合并后的 refunded 不得超过 tax_included。旧账可读。若更新后仍超出（即使只改其他字段），返回 422 rule_violation，details.rule 为 tax_refund_exceeds_included。须在同次请求改正金额或清除退税。 */
         TaxRefundPatch: {
             /** @enum {string} */
             status?: "pending_customs" | "customs_confirmed" | "refunded" | "failed";
@@ -3506,7 +4179,7 @@ export interface components {
              */
             scopes: ("itinerary" | "bookings" | "ledger" | "pages")[];
         };
-        /** @description 取对比中的可恢复字段名。只恢复这个顶层字段，省略时恢复整条。 附件只兼容 role，按整体恢复。 */
+        /** @description 取对比中的可恢复字段名。只恢复这个顶层字段，省略时恢复整条。日程的 booking_requested 只恢复预订要求，不增删或改挂预订。恢复预订或日程时，预订关联和选定的候选须匹配，否则跳过并返回 referenced。单字段恢复会使选定的候选与日程内容不一致时返回 conflict，请恢复整条日程。旧版路段未记录 line 时按 null 恢复。附件只兼容 role，按整体恢复。 */
         RestoreField: string;
         /** @description 恢复一处时用 from 指定源快照，day 传 date，其余实体传 entity_id。恢复整组时只传 change_set_id。 附件仅在文件仍可用时整体恢复。省略 field，或兼容旧调用传 role，均按整条归属恢复。不允许单独恢复 target。 */
         RestoreDifferenceInput: {
@@ -3570,13 +4243,13 @@ export interface components {
             type: "expense" | "booking" | "item";
             id: components["schemas"]["Id"];
         };
-        /** @description book 使用路径中的 book_id，item 使用本书的日程项标识，day 使用旅书当地日期 YYYY-MM-DD。 */
+        /** @description book 使用路径中的 book_id，item 使用本书的日程项标识，candidate 使用本书日程内的候选标识，day 使用旅书当地日期 YYYY-MM-DD。 */
         PhotoTarget: {
             /** @enum {string} */
-            type: "book" | "item" | "day";
+            type: "book" | "item" | "day" | "candidate";
             id: string;
         };
-        /** @description 保存时的署名。本人拍摄且未提供原址或许可时，对应字段返回 null。 */
+        /** @description 只保存来源名称、来源网址和 origin。external 与 ai_generated 仅在书内显示，不进入公开分享或导出。 */
         PhotoSource: {
             source_name: string;
             /**
@@ -3586,29 +4259,28 @@ export interface components {
             source_url: string | null;
             /** @enum {string} */
             origin: "external" | "own" | "ai_generated";
-            author: string;
-            license: string | null;
         };
-        /** @description 本人拍摄（own）可以省略 source_url 和 license，也可以传 null。省略 source_name 或 author 时分别取上传当时的书内名字。外部来源和 AI 生成仍须提供全部字段，原址须为 HTTPS。 */
+        /**
+         * @description 本人拍摄（own）须上传图片字节，不能由服务器取图。可省略 source_url，提供时只作来源记录。source_name 省略或为 null 时取上传者当时的书内名字。外部来源与 AI 生成须提供真实来源名和 HTTPS 原址。网页上传仍传文件。
+         *     仅 MCP 允许代取。地址无效或受限时 invalid_request 的 details.reason 为 source_url_not_allowed，来源拒绝或取回失败时为 source_fetch_failed，后者可改用 data_base64。网页错误结构不变。
+         */
         PhotoSourceInput: {
             origin: components["schemas"]["PhotoSource"]["origin"];
-            source_name?: components["schemas"]["PhotoSource"]["source_name"];
+            source_name?: components["schemas"]["PhotoSource"]["source_name"] | null;
             source_url?: components["schemas"]["PhotoSource"]["source_url"];
-            author?: components["schemas"]["PhotoSource"]["author"];
-            license?: components["schemas"]["PhotoSource"]["license"];
         };
         /**
          * Format: binary
          * @description 单个非空文件的原始字节。上传文件和处理后的文件均不得超过 20 MiB（20971520 字节）。文档示例以 Base64 展示，传输时使用二进制原文。
          */
         AttachmentBinary: string;
-        /** @description 只上传一个 file。省略 target 进入本人的待整理，传入时使用一个 application/json 对象。taken_at 是可选的 UTC 拍摄时间。 */
+        /** @description 只上传一个 file。省略 target 进入本人的待整理，传入时使用一个 application/json 对象。taken_at 是可选的 UTC 拍摄时间。省略时保存为 null，不从图片元数据推断。 */
         UploadAttachmentInput: {
             file: components["schemas"]["AttachmentBinary"];
             target?: components["schemas"]["AttachmentTarget"];
             taken_at?: components["schemas"]["Timestamp"];
         };
-        /** @description 只上传一个图片文件。target 和 photo 分别是一个 application/json 对象。taken_at 是可选的 UTC 拍摄时间。 */
+        /** @description 只上传一个图片文件。target 和 photo 分别是一个 application/json 对象。taken_at 是可选的 UTC 拍摄时间。省略时保存为 null，不从图片元数据推断。 */
         AddPhotoInput: {
             file: components["schemas"]["AttachmentBinary"];
             target: components["schemas"]["PhotoTarget"];
@@ -3687,15 +4359,14 @@ export interface components {
             name: components["schemas"]["Name"];
             color: number;
         };
-        /** @description 只公开配图，展示其来源、作者和许可。未开启 external_photos 时外部配图为 null，隐藏住处时该住宿的配图始终为 null。 */
+        /** @description 只公开本人拍摄且允许分享的配图。隐藏住处时其配图始终为 null，无法通过文件地址绕过。 */
         PublicPhoto: {
             /** @description 只使用本次只读链接下的配图地址。 */
             url: string;
             source_name: components["schemas"]["PhotoSource"]["source_name"];
             source_url: components["schemas"]["PhotoSource"]["source_url"];
-            origin: components["schemas"]["PhotoSource"]["origin"];
-            author: components["schemas"]["PhotoSource"]["author"];
-            license: components["schemas"]["PhotoSource"]["license"];
+            /** @constant */
+            origin: "own";
         };
         /** @description 日程按 sort 排列。当晚有住处但未开启 stay_names 时，stay_withheld 为 true 且 stay_title 为 null。 */
         PublicDay: {
@@ -3726,6 +4397,11 @@ export interface components {
             transport: components["schemas"]["PublicTransport"] | null;
             stay: components["schemas"]["PublicStay"] | null;
             withheld: boolean;
+            /**
+             * @description 仅未定项返回 true。公开视图不列候选、编号或决定期限。选定后符合分享条件的本人拍摄图片可以作为日程配图展示。
+             * @constant
+             */
+            undecided?: true;
             photo: components["schemas"]["PublicPhoto"] | null;
         };
         PublicItemTime: {
@@ -3766,11 +4442,12 @@ export interface components {
             check_in_date: components["schemas"]["DateString"];
             check_out_date: components["schemas"]["DateString"];
         };
-        /** @description 一端为 null 表示住处。始终省略费用和路线地图地址。 */
+        /** @description 起点为 null 表示前一晚住处，终点为 null 表示当晚住处。始终省略费用和路线地图地址。 */
         PublicLeg: {
             from_item_id: components["schemas"]["Id"] | null;
             to_item_id: components["schemas"]["Id"] | null;
             mode: components["schemas"]["LegMode"];
+            line?: components["schemas"]["LegLine"];
             minutes: number | null;
             note: string | null;
         };
@@ -3850,10 +4527,9 @@ export interface components {
         WriteJournalInput: {
             body_md: string | null;
         };
-        /** @description 各项初始均关闭。ledger 只公开共同花费的汇总，tax_refunds 只公开共同退税汇总。手记始终不公开。 */
+        /** @description 各项初始均关闭。ledger 只公开共同花费的汇总，tax_refunds 只公开共同退税汇总。手记始终不公开。外部和 AI 生成的配图不公开，旧的分享开关无效。 */
         ShareInclude: {
             stay_names: boolean;
-            external_photos: boolean;
             ledger: boolean;
             tax_refunds: boolean;
             /** @constant */
@@ -3882,7 +4558,6 @@ export interface components {
             expires_on?: components["schemas"]["DateString"] | null;
             include?: {
                 stay_names?: boolean;
-                external_photos?: boolean;
                 ledger?: boolean;
                 tax_refunds?: boolean;
                 /** @constant */
@@ -3914,7 +4589,7 @@ export interface components {
         ShareSettingsConflictError: {
             error: components["schemas"]["ShareSettingsVersionConflict"];
         };
-        /** @description UTF-8 纯文本。按日期排列日程和手记，包含挂载和独立的自由页面。路段的 walk、subway、jr、shinkansen、bus、taxi、other 依次写作步行、地铁、JR、新干线、巴士、出租车、其他。时长写作数字、空格和「分钟」，未填写则省略。正文中的 HTML 和内嵌链接按文字显示，保留经过检验的结构化 HTTP(S) 链接。 */
+        /** @description UTF-8 纯文本。按日期排列日程和手记，包含挂载和独立的自由页面。路段的 walk、metro、train、high_speed_rail、bus、tram、taxi、car、ferry、flight、bike、other 依次写作步行、地铁、火车、高铁、巴士、有轨电车、出租车、汽车、渡轮、飞机、骑行、其他。已填的线路或车次名写在方式后。时长写作数字、空格和「分钟」，未填写则省略。正文中的 HTML 和内嵌链接按文字显示，保留经过检验的结构化 HTTP(S) 链接。 */
         MarkdownExport: string;
         /**
          * Format: binary
@@ -3922,9 +4597,254 @@ export interface components {
          *     当前数据包含 book、members、days、items、legs、bookings、expenses、rates、transfers、pages、journals、attachments。
          *     除 book 为 Book 对象以外均为数组，对应 Member、DaySummary、Item、Leg、Booking、Expense、Rate、StoredTransfer、Page、Journal、Attachment。
          *     snapshots 为可见 Snapshot 数组，每项另含 data，其结构与当前数据相同。创建旅书之前的快照中 book 为 null。
+         *     所有内容均排除外部或 AI 生成的配图、文件和关联引用，包括历史及已删除项。
          *     快照中的附件只保留 id、role、target，且要求现在仍可读。history.json 包含可见的 changes（ChangeSet 数组）和 trash（TrashEntry 数组）。
          */
         BookArchive: string;
+        /** @description 只投影业务字段。原件位置、EXIF、存储键和上传账号均不返回。上传中 mime 暂为 application/octet-stream。 */
+        AlbumPhoto: components["schemas"]["Versioned"] & {
+            uploaded_by_member_id: components["schemas"]["Id"];
+            /** @description 登记时按文件名、声明类型、字节数和可选尺寸估算普通 8 位图片的解码预算。格式不支持或超预算时为真。为假仍可能因实际编码、色深等原因失败。预览失败时也为真，可由上传者补传 JPEG。 */
+            needs_client_preview: boolean;
+            /** @description 不允许目录分隔符、控制字符或 Unicode 格式字符（Cf），包括用于改变文字显示顺序的控制符。 */
+            filename: string;
+            size: number;
+            sha256: string;
+            /** @enum {string} */
+            mime: "image/jpeg" | "image/heic" | "image/heif" | "image/png" | "image/webp" | "image/gif" | "image/tiff" | "image/x-adobe-dng" | "application/octet-stream";
+            taken_at: components["schemas"]["Timestamp"] | null;
+            /** @enum {string} */
+            taken_at_source: "embedded" | "client" | "none";
+            date: components["schemas"]["DateString"] | null;
+            item_id: components["schemas"]["Id"] | null;
+            width: number | null;
+            height: number | null;
+            /** @enum {string} */
+            preview: "pending" | "ready" | "none";
+            /** @enum {string} */
+            state: "uploading" | "ready" | "deleted";
+            readonly deleted_at: components["schemas"]["Timestamp"] | null;
+        };
+        /** @description 只统计 ready。容量按登记的原件字节计，含上传中和保留期内已删，预览不计。分组只列非零项。 */
+        AlbumSummary: {
+            total: number;
+            unsorted: number;
+            by_date: {
+                date: components["schemas"]["DateString"];
+                count: number;
+            }[];
+            by_item: {
+                item_id: components["schemas"]["Id"];
+                count: number;
+            }[];
+            by_member: {
+                member_id: components["schemas"]["Id"];
+                count: number;
+            }[];
+            used_bytes: number;
+            quota_bytes: number;
+            max_file_bytes: number;
+        };
+        AlbumPhotoList: components["schemas"]["CursorList"] & {
+            items: components["schemas"]["AlbumPhoto"][];
+        };
+        AlbumActivity: {
+            id: components["schemas"]["Id"];
+            member_id: components["schemas"]["Id"];
+            date: components["schemas"]["DateString"] | null;
+            item_id: components["schemas"]["Id"] | null;
+            count: number;
+            last_uploaded_at: components["schemas"]["Timestamp"];
+        };
+        AlbumActivityList: components["schemas"]["CursorList"] & {
+            items: components["schemas"]["AlbumActivity"][];
+        };
+        /** @description 文件名保留原文，不接受路径、控制字符、Unicode 格式字符、单点或双点。width、height 成对提供，长短边之比不得超过 20，超出时可省略两项。只用于占位，生成预览后以摆正的原件尺寸为准，采用客户端预览时改用摆正的 JPEG 实测尺寸。size 为字节，sha256 为原件小写十六进制摘要。item_id 决定日期，显式日期必须一致。缺省按拍摄时间和书时区归类。 */
+        AlbumRegister: {
+            /** @description 不允许目录分隔符、控制字符或 Unicode 格式字符（Cf），包括用于改变文字显示顺序的控制符。 */
+            filename: string;
+            size: number;
+            sha256: string;
+            taken_at?: components["schemas"]["Timestamp"];
+            date?: components["schemas"]["DateString"];
+            item_id?: components["schemas"]["Id"];
+            declared_mime?: string;
+            width?: number;
+            height?: number;
+        };
+        /** @description 指定 item_id 时采用该项当前日期，若同时传 date 必须一致。只传 date 时解除景点，date 为 null 则未归类。只传 item_id 为 null 时保留原日期。 */
+        AlbumDestination: {
+            date?: components["schemas"]["DateString"] | null;
+            item_id?: components["schemas"]["Id"] | null;
+        };
+        /** @description 照片编号不得重复。只有上传者能删除或恢复，任何一条失败均不修改。 */
+        AlbumBatch: {
+            photos: components["schemas"]["AlbumMove"]["photos"];
+        };
+        /** @description 照片编号不得重复。任一版本不符均不修改，返回第一处冲突。 */
+        AlbumMove: {
+            photos: {
+                id: components["schemas"]["Id"];
+                version: number;
+            }[];
+            destination: components["schemas"]["AlbumDestination"];
+        };
+        AlbumMoved: {
+            items: components["schemas"]["AlbumPhoto"][];
+        };
+        AlbumSelection: {
+            ids: components["schemas"]["Id"][];
+        };
+        AlbumCover: {
+            target: {
+                /** @constant */
+                type: "day";
+                id: components["schemas"]["DateString"];
+            } | {
+                /** @constant */
+                type: "item";
+                id: components["schemas"]["Id"];
+            };
+        };
+        /**
+         * Format: binary
+         * @description 二进制原文。示例仅用 Base64 展示，传输时不编码。
+         */
+        AlbumBinary: string;
+        AlbumCoverTarget: components["schemas"]["DaySummary"] | components["schemas"]["Item"];
+        AlbumLimits: {
+            used_bytes: number;
+            limit_bytes: number;
+        };
+        AlbumQuotaError: {
+            error: components["schemas"]["BookArchivedProblem"] | {
+                /** @constant */
+                code: "album_full";
+                /** @constant */
+                message: "album full";
+                details: components["schemas"]["AlbumLimits"];
+            } | {
+                /** @constant */
+                code: "upload_reservation_limit";
+                /** @constant */
+                message: "upload reservation limit";
+                details: components["schemas"]["NoDetails"];
+            };
+        };
+        AlbumTooLargeError: {
+            error: {
+                /** @constant */
+                code: "payload_too_large";
+                /** @constant */
+                message: "request body too large";
+                details: components["schemas"]["OversizeBody"] | {
+                    size: number;
+                    limit_bytes: number;
+                };
+            };
+        };
+        AlbumMismatchError: {
+            error: {
+                /** @constant */
+                code: "checksum_mismatch";
+                /** @constant */
+                message: "checksum mismatch";
+                details: components["schemas"]["NoDetails"];
+            };
+        };
+        AlbumPhotoConflictError: {
+            error: (components["schemas"]["VersionConflict"] & {
+                details?: {
+                    current: components["schemas"]["AlbumPhoto"];
+                };
+            }) | components["schemas"]["BookArchivedProblem"];
+        };
+        AlbumCoverTargetConflictError: {
+            error: (components["schemas"]["VersionConflict"] & {
+                details?: {
+                    current: components["schemas"]["AlbumCoverTarget"];
+                };
+            }) | components["schemas"]["BookArchivedProblem"] | {
+                /** @constant */
+                code: "preview_not_ready";
+                /** @constant */
+                message: "preview not ready";
+                details: components["schemas"]["NoDetails"];
+            };
+        };
+        AlbumVideoError: {
+            error: {
+                /** @constant */
+                code: "video_not_supported";
+                /** @constant */
+                message: "video not supported";
+                details: components["schemas"]["NoDetails"];
+            };
+        };
+        AlbumContentError: {
+            error: {
+                /** @constant */
+                code: "checksum_mismatch";
+                /** @constant */
+                message: "checksum mismatch";
+                details: components["schemas"]["NoDetails"];
+            } | {
+                /** @constant */
+                code: "video_not_supported";
+                /** @constant */
+                message: "video not supported";
+                details: components["schemas"]["NoDetails"];
+            } | {
+                /** @constant */
+                code: "unsupported_album_file";
+                /** @constant */
+                message: "unsupported album file";
+                details: components["schemas"]["NoDetails"];
+            };
+        };
+        AlbumDownloadConflictError: {
+            error: {
+                /** @constant */
+                code: "download_in_progress";
+                /** @constant */
+                message: "download in progress";
+                details: components["schemas"]["NoDetails"];
+            };
+        };
+        AlbumTransferError: {
+            error: {
+                /** @constant */
+                code: "upload_in_progress";
+                /** @constant */
+                message: "upload in progress";
+                details: components["schemas"]["NoDetails"];
+            } | {
+                /** @constant */
+                code: "album_busy";
+                /** @constant */
+                message: "album busy";
+                details: components["schemas"]["NoDetails"];
+            } | {
+                /** @constant */
+                code: "download_limit";
+                /** @constant */
+                message: "download limit";
+                details: components["schemas"]["NoDetails"];
+            };
+        };
+        /** @description 32 字节随机值，按无填充 base64url 编码。只在五分钟内对原网页会话有效。 */
+        AlbumSelectionToken: string;
+        AlbumTicket: {
+            selection: components["schemas"]["AlbumSelectionToken"];
+            expires_at: components["schemas"]["Timestamp"];
+        };
+        AlbumCoverResult: {
+            id: components["schemas"]["Id"];
+            version: number;
+            /** @constant */
+            origin: "own";
+            source_name: components["schemas"]["Name"];
+        };
     };
     responses: {
         /** @description 探针正常。 */
@@ -4195,6 +5115,17 @@ export interface components {
                 "application/json": components["schemas"]["DayConflictError"];
             };
         };
+        /** @description 改动后的完整日程项。下次修改使用返回的 version。 */
+        CandidateSaved: {
+            headers: {
+                "X-Request-ID": components["headers"]["RequestID"];
+                "X-Change-Set": components["headers"]["ChangeSetID"];
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["Item"];
+            };
+        };
         /** @description 版本已更新或旅书已归档。 */
         ItemConflict: {
             headers: {
@@ -4376,7 +5307,7 @@ export interface components {
                 "application/json": components["schemas"]["RuleViolationError"];
             };
         };
-        /** @description 每个目标最多 6 张配图。住处和景点不允许使用 AI 生成的图片。 */
+        /** @description 每个目标最多 6 张配图。住处、景点及它们的候选不允许使用 AI 生成的图片。 */
         PhotoRuleViolation: {
             headers: {
                 "X-Request-ID": components["headers"]["RequestID"];
@@ -4446,6 +5377,98 @@ export interface components {
                 "application/json": components["schemas"]["ShareSettingsConflictError"];
             };
         };
+        /** @description 旅书已归档、剩余容量不足或本人未完成的登记超限。 */
+        AlbumQuota: {
+            headers: {
+                "X-Request-ID": components["headers"]["RequestID"];
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["AlbumQuotaError"];
+            };
+        };
+        /** @description 原件超限时提供原件大小和单文件上限。登记 JSON 本身过大时返回 fields。 */
+        AlbumTooLarge: {
+            headers: {
+                "X-Request-ID": components["headers"]["RequestID"];
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["AlbumTooLargeError"];
+            };
+        };
+        /** @description 长度或 SHA-256 不符，清除本次字节并保留登记。 */
+        AlbumMismatch: {
+            headers: {
+                "X-Request-ID": components["headers"]["RequestID"];
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["AlbumMismatchError"];
+            };
+        };
+        /** @description 版本已变更或旅书已归档。 */
+        AlbumPhotoConflict: {
+            headers: {
+                "X-Request-ID": components["headers"]["RequestID"];
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["AlbumPhotoConflictError"];
+            };
+        };
+        /** @description 版本已变更或旅书已归档。 */
+        AlbumCoverTargetConflict: {
+            headers: {
+                "X-Request-ID": components["headers"]["RequestID"];
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["AlbumCoverTargetConflictError"];
+            };
+        };
+        /** @description 文件名或声明为视频，不支持视频登记。 */
+        AlbumVideo: {
+            headers: {
+                "X-Request-ID": components["headers"]["RequestID"];
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["AlbumVideoError"];
+            };
+        };
+        /** @description 大小或摘要不符、原件确认为视频或内容未知且没有允许的图片扩展名。 */
+        AlbumContent: {
+            headers: {
+                "X-Request-ID": components["headers"]["RequestID"];
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["AlbumContentError"];
+            };
+        };
+        /** @description 按 Retry-After 给出的秒数重试。upload_in_progress 表示该照片或本账号的上传名额占用中，album_busy 表示服务器的同类传输名额已满，download_limit 表示该账号待用勾选下载编号达到上限。 */
+        AlbumTransferLimit: {
+            headers: {
+                "X-Request-ID": components["headers"]["RequestID"];
+                /** @example 5 */
+                "Retry-After": string;
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["AlbumTransferError"];
+            };
+        };
+        /** @description 此账号已有 ZIP 正在下载。 */
+        AlbumDownloadConflict: {
+            headers: {
+                "X-Request-ID": components["headers"]["RequestID"];
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["AlbumDownloadConflictError"];
+            };
+        };
     };
     parameters: {
         /** @example 0195f000-0000-7000-8000-000000000001 */
@@ -4454,6 +5477,8 @@ export interface components {
         MemberID: components["schemas"]["Id"];
         /** @example 0195f000-0000-7000-8000-00000000020a */
         ItemID: components["schemas"]["Id"];
+        /** @example 0195f000-0000-7000-8000-000000000601 */
+        CandidateID: components["schemas"]["Id"];
         /** @example 0195f000-0000-7000-8000-000000000305 */
         LegID: components["schemas"]["Id"];
         /** @example 0195f000-0000-7000-8000-000000000403 */
@@ -4628,6 +5653,61 @@ export interface components {
          * @example "1"
          */
         IfMatchJournal: components["schemas"]["QuotedVersion"];
+        /**
+         * @description 校验当前会话可见的 JPEG 预览。
+         * @example "0195f000-0000-7000-8000-000000000801-thumb"
+         */
+        AlbumIfNoneMatch: string;
+        /**
+         * @description 五分钟内有效的单次下载编号，绑定本书和当前会话，不能与筛选条件混用。
+         * @example AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
+         */
+        AlbumSelectionID: components["schemas"]["AlbumSelectionToken"];
+        /**
+         * @description 本书当地日期。
+         * @example 2099-01-02
+         */
+        AlbumDate: components["schemas"]["DateString"];
+        /**
+         * @description 归属的日程项。
+         * @example 0195f000-0000-7000-8000-000000000201
+         */
+        AlbumItem: components["schemas"]["Id"];
+        /**
+         * @description 上传的同行人，含已退出成员。
+         * @example 0195f000-0000-7000-8000-000000000101
+         */
+        AlbumMember: components["schemas"]["Id"];
+        /**
+         * @description 只看未归类，不能同时指定日期或景点。
+         * @example true
+         */
+        AlbumUnsorted: boolean;
+        /**
+         * @description 为 true 时必须提供 date，只选该日未归到景点的照片，不能和 item_id 或 unsorted=true 混用。
+         * @example true
+         */
+        AlbumWithoutItem: boolean;
+        /**
+         * @description 默认 ready。uploading 仅列本人尚可重试或取消的登记，deleted 仅列本人可恢复的照片。不能与 deleted 同传。
+         * @example uploading
+         */
+        AlbumState: "ready" | "uploading" | "deleted";
+        /**
+         * @description 只列本人仍可恢复的照片。
+         * @example true
+         */
+        AlbumDeleted: boolean;
+        /**
+         * @description 本书的图册照片编号。
+         * @example 0195f000-0000-7000-8000-000000000801
+         */
+        AlbumPhotoID: components["schemas"]["Id"];
+        /**
+         * @description 单段字节范围，支持开放末尾和后缀。格式错误、多段或单位未知时忽略。有效单段越界返回 416。
+         * @example bytes=0-0
+         */
+        AlbumRange: string;
     };
     requestBodies: never;
     headers: {
@@ -4678,6 +5758,11 @@ export interface components {
         NoStore: "no-store";
         /** @example no-referrer */
         NoReferrer: "no-referrer";
+        /**
+         * @description 浏览器按会话和认证头隔离缩略图与大图的私有缓存。200 和 304 均返回。
+         * @example Cookie, Authorization
+         */
+        AlbumPreviewVary: string;
     };
     pathItems: never;
 }
@@ -6021,6 +7106,38 @@ export interface operations {
             500: components["responses"]["Internal"];
         };
     };
+    getCompleteness: {
+        parameters: {
+            query?: {
+                /** @description 只看指定的当地日期。省略时检查整本书。 */
+                date?: components["schemas"]["DateString"];
+            };
+            header?: never;
+            path: {
+                /** @example 0195f000-0000-7000-8000-000000000001 */
+                book_id: components["parameters"]["BookID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 查询成功。 */
+            200: {
+                headers: {
+                    "X-Request-ID": components["headers"]["RequestID"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BookCompleteness"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            429: components["responses"]["RateLimited"];
+            500: components["responses"]["Internal"];
+        };
+    };
     listDays: {
         parameters: {
             query?: {
@@ -6342,6 +7459,290 @@ export interface operations {
                     "application/json": components["schemas"]["RuleViolationError"];
                 };
             };
+            429: components["responses"]["RateLimited"];
+            500: components["responses"]["Internal"];
+        };
+    };
+    addCandidate: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description 使用会话 cookie 时必传，使用 Bearer 时省略。
+                 * @example mock-csrf-token
+                 */
+                "X-TP-CSRF"?: components["parameters"]["CsrfForSession"];
+                /**
+                 * @description 目标实体的已读版本。缺失或格式不符返回 400，版本过时返回 409。
+                 * @example "1"
+                 */
+                "If-Match": components["parameters"]["IfMatch"];
+                /**
+                 * @description 仅允许同书、同一账号和同行人、同来源及同一 AI 连接追加到已生效且未撤回的组。
+                 * @example 0195f000-0000-7000-8000-000000000502
+                 */
+                "X-Change-Set"?: components["parameters"]["ChangeSet"];
+                /**
+                 * @description 24 小时内，同一行动者仍有访问权时，以同键重发相同请求可取回首次结果。替换目标、请求体、版本或分组返回 422 idempotency_key_reused。会话操作还需证明持有原会话。
+                 * @example sample-trip-001
+                 */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                /** @example 0195f000-0000-7000-8000-000000000001 */
+                book_id: components["parameters"]["BookID"];
+                /** @example 0195f000-0000-7000-8000-00000000020a */
+                item_id: components["parameters"]["ItemID"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CandidateCreate"];
+            };
+        };
+        responses: {
+            200: components["responses"]["CandidateSaved"];
+            202: components["responses"]["Held"];
+            400: components["responses"]["InvalidRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["ItemConflict"];
+            413: components["responses"]["TooLarge"];
+            422: components["responses"]["RuleViolation"];
+            429: components["responses"]["RateLimited"];
+            500: components["responses"]["Internal"];
+        };
+    };
+    removeCandidate: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description 使用会话 cookie 时必传，使用 Bearer 时省略。
+                 * @example mock-csrf-token
+                 */
+                "X-TP-CSRF"?: components["parameters"]["CsrfForSession"];
+                /**
+                 * @description 目标实体的已读版本。缺失或格式不符返回 400，版本过时返回 409。
+                 * @example "1"
+                 */
+                "If-Match": components["parameters"]["IfMatch"];
+                /**
+                 * @description 仅允许同书、同一账号和同行人、同来源及同一 AI 连接追加到已生效且未撤回的组。
+                 * @example 0195f000-0000-7000-8000-000000000502
+                 */
+                "X-Change-Set"?: components["parameters"]["ChangeSet"];
+            };
+            path: {
+                /** @example 0195f000-0000-7000-8000-000000000001 */
+                book_id: components["parameters"]["BookID"];
+                /** @example 0195f000-0000-7000-8000-00000000020a */
+                item_id: components["parameters"]["ItemID"];
+                /** @example 0195f000-0000-7000-8000-000000000601 */
+                candidate_id: components["parameters"]["CandidateID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: components["responses"]["CandidateSaved"];
+            202: components["responses"]["Held"];
+            400: components["responses"]["InvalidRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["ItemConflict"];
+            413: components["responses"]["TooLarge"];
+            422: components["responses"]["RuleViolation"];
+            429: components["responses"]["RateLimited"];
+            500: components["responses"]["Internal"];
+        };
+    };
+    patchCandidate: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description 使用会话 cookie 时必传，使用 Bearer 时省略。
+                 * @example mock-csrf-token
+                 */
+                "X-TP-CSRF"?: components["parameters"]["CsrfForSession"];
+                /**
+                 * @description 目标实体的已读版本。缺失或格式不符返回 400，版本过时返回 409。
+                 * @example "1"
+                 */
+                "If-Match": components["parameters"]["IfMatch"];
+                /**
+                 * @description 仅允许同书、同一账号和同行人、同来源及同一 AI 连接追加到已生效且未撤回的组。
+                 * @example 0195f000-0000-7000-8000-000000000502
+                 */
+                "X-Change-Set"?: components["parameters"]["ChangeSet"];
+            };
+            path: {
+                /** @example 0195f000-0000-7000-8000-000000000001 */
+                book_id: components["parameters"]["BookID"];
+                /** @example 0195f000-0000-7000-8000-00000000020a */
+                item_id: components["parameters"]["ItemID"];
+                /** @example 0195f000-0000-7000-8000-000000000601 */
+                candidate_id: components["parameters"]["CandidateID"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CandidatePatch"];
+                "application/merge-patch+json": components["schemas"]["CandidatePatch"];
+            };
+        };
+        responses: {
+            200: components["responses"]["CandidateSaved"];
+            202: components["responses"]["Held"];
+            400: components["responses"]["InvalidRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["ItemConflict"];
+            413: components["responses"]["TooLarge"];
+            422: components["responses"]["RuleViolation"];
+            429: components["responses"]["RateLimited"];
+            500: components["responses"]["Internal"];
+        };
+    };
+    orderCandidates: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description 使用会话 cookie 时必传，使用 Bearer 时省略。
+                 * @example mock-csrf-token
+                 */
+                "X-TP-CSRF"?: components["parameters"]["CsrfForSession"];
+                /**
+                 * @description 目标实体的已读版本。缺失或格式不符返回 400，版本过时返回 409。
+                 * @example "1"
+                 */
+                "If-Match": components["parameters"]["IfMatch"];
+                /**
+                 * @description 仅允许同书、同一账号和同行人、同来源及同一 AI 连接追加到已生效且未撤回的组。
+                 * @example 0195f000-0000-7000-8000-000000000502
+                 */
+                "X-Change-Set"?: components["parameters"]["ChangeSet"];
+            };
+            path: {
+                /** @example 0195f000-0000-7000-8000-000000000001 */
+                book_id: components["parameters"]["BookID"];
+                /** @example 0195f000-0000-7000-8000-00000000020a */
+                item_id: components["parameters"]["ItemID"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CandidateOrder"];
+            };
+        };
+        responses: {
+            200: components["responses"]["CandidateSaved"];
+            202: components["responses"]["Held"];
+            400: components["responses"]["InvalidRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["ItemConflict"];
+            413: components["responses"]["TooLarge"];
+            422: components["responses"]["RuleViolation"];
+            429: components["responses"]["RateLimited"];
+            500: components["responses"]["Internal"];
+        };
+    };
+    chooseCandidate: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description 使用会话 cookie 时必传，使用 Bearer 时省略。
+                 * @example mock-csrf-token
+                 */
+                "X-TP-CSRF"?: components["parameters"]["CsrfForSession"];
+                /**
+                 * @description 目标实体的已读版本。缺失或格式不符返回 400，版本过时返回 409。
+                 * @example "1"
+                 */
+                "If-Match": components["parameters"]["IfMatch"];
+                /**
+                 * @description 仅允许同书、同一账号和同行人、同来源及同一 AI 连接追加到已生效且未撤回的组。
+                 * @example 0195f000-0000-7000-8000-000000000502
+                 */
+                "X-Change-Set"?: components["parameters"]["ChangeSet"];
+            };
+            path: {
+                /** @example 0195f000-0000-7000-8000-000000000001 */
+                book_id: components["parameters"]["BookID"];
+                /** @example 0195f000-0000-7000-8000-00000000020a */
+                item_id: components["parameters"]["ItemID"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CandidateChoice"];
+            };
+        };
+        responses: {
+            200: components["responses"]["CandidateSaved"];
+            202: components["responses"]["Held"];
+            400: components["responses"]["InvalidRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["ItemConflict"];
+            413: components["responses"]["TooLarge"];
+            422: components["responses"]["RuleViolation"];
+            429: components["responses"]["RateLimited"];
+            500: components["responses"]["Internal"];
+        };
+    };
+    cancelChoice: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description 使用会话 cookie 时必传，使用 Bearer 时省略。
+                 * @example mock-csrf-token
+                 */
+                "X-TP-CSRF"?: components["parameters"]["CsrfForSession"];
+                /**
+                 * @description 目标实体的已读版本。缺失或格式不符返回 400，版本过时返回 409。
+                 * @example "1"
+                 */
+                "If-Match": components["parameters"]["IfMatch"];
+                /**
+                 * @description 仅允许同书、同一账号和同行人、同来源及同一 AI 连接追加到已生效且未撤回的组。
+                 * @example 0195f000-0000-7000-8000-000000000502
+                 */
+                "X-Change-Set"?: components["parameters"]["ChangeSet"];
+            };
+            path: {
+                /** @example 0195f000-0000-7000-8000-000000000001 */
+                book_id: components["parameters"]["BookID"];
+                /** @example 0195f000-0000-7000-8000-00000000020a */
+                item_id: components["parameters"]["ItemID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: components["responses"]["CandidateSaved"];
+            202: components["responses"]["Held"];
+            400: components["responses"]["InvalidRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["ItemConflict"];
+            413: components["responses"]["TooLarge"];
+            422: components["responses"]["RuleViolation"];
             429: components["responses"]["RateLimited"];
             500: components["responses"]["Internal"];
         };
@@ -8002,7 +9403,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description UTF-8 BOM 后首行为列名。原额、扣款和实际花费按各自币种的小数位数输出，未填的扣款和无法换算的实际花费留空。charged_currency 保留原扣款币种，settle_currency 是当前结算币种。末两列 payers、participants 按保存顺序用顿号连接付款人和分摊人的书内名字。可能触发表格公式的说明及姓名列加单引号前缀。 */
+            /** @description UTF-8 BOM 后首行为列名。原额、扣款和实际花费按各自币种的小数位数输出，未填的扣款和无法换算的实际花费留空。charged_currency 保留原扣款币种，settle_currency 是当前结算币种。末两列 payers、participants 按保存顺序用顿号连接付款人和分摊人的书内名字。姓名内反斜杠写作 \\，顿号写作 \、。按从左至右的转义顺序解码，仅未转义的顿号分隔姓名。可能触发表格公式的说明及姓名列加单引号前缀。 */
             200: {
                 headers: {
                     "X-Request-ID": components["headers"]["RequestID"];
@@ -8833,7 +10234,7 @@ export interface operations {
                 };
             };
             202: components["responses"]["Held"];
-            /** @description 文件或字段不合要求，包括缺少来源、作者或许可。 */
+            /** @description 文件或字段不合要求，包括来源信息缺失或不合法。 */
             400: {
                 headers: {
                     "X-Request-ID": components["headers"]["RequestID"];
@@ -9432,6 +10833,1048 @@ export interface operations {
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
             429: components["responses"]["RateLimited"];
+            500: components["responses"]["Internal"];
+        };
+    };
+    getAlbum: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @example 0195f000-0000-7000-8000-000000000001 */
+                book_id: components["parameters"]["BookID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 成功。 */
+            200: {
+                headers: {
+                    "X-Request-ID": components["headers"]["RequestID"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AlbumSummary"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["WebOnly"];
+            404: components["responses"]["NotFound"];
+            429: components["responses"]["RateLimited"];
+            500: components["responses"]["Internal"];
+        };
+    };
+    listAlbumActivity: {
+        parameters: {
+            query?: {
+                /**
+                 * @description 首页省略。继续请求时传入上一页的 next_cursor。
+                 * @example 0195f000-0000-7000-8000-000000000502
+                 */
+                cursor?: components["parameters"]["Cursor"];
+                /**
+                 * @description 每页条数。
+                 * @example 20
+                 */
+                limit?: components["parameters"]["Limit"];
+            };
+            header?: never;
+            path: {
+                /** @example 0195f000-0000-7000-8000-000000000001 */
+                book_id: components["parameters"]["BookID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 成功。 */
+            200: {
+                headers: {
+                    "X-Request-ID": components["headers"]["RequestID"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AlbumActivityList"];
+                };
+            };
+            400: components["responses"]["InvalidRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["WebOnly"];
+            404: components["responses"]["NotFound"];
+            429: components["responses"]["RateLimited"];
+            500: components["responses"]["Internal"];
+        };
+    };
+    listAlbumPhotos: {
+        parameters: {
+            query?: {
+                /**
+                 * @description 本书当地日期。
+                 * @example 2099-01-02
+                 */
+                date?: components["parameters"]["AlbumDate"];
+                /**
+                 * @description 归属的日程项。
+                 * @example 0195f000-0000-7000-8000-000000000201
+                 */
+                item_id?: components["parameters"]["AlbumItem"];
+                /**
+                 * @description 上传的同行人，含已退出成员。
+                 * @example 0195f000-0000-7000-8000-000000000101
+                 */
+                member_id?: components["parameters"]["AlbumMember"];
+                /**
+                 * @description 只看未归类，不能同时指定日期或景点。
+                 * @example true
+                 */
+                unsorted?: components["parameters"]["AlbumUnsorted"];
+                /**
+                 * @description 为 true 时必须提供 date，只选该日未归到景点的照片，不能和 item_id 或 unsorted=true 混用。
+                 * @example true
+                 */
+                without_item?: components["parameters"]["AlbumWithoutItem"];
+                /**
+                 * @description 只列本人仍可恢复的照片。
+                 * @example true
+                 */
+                deleted?: components["parameters"]["AlbumDeleted"];
+                /**
+                 * @description 默认 ready。uploading 仅列本人尚可重试或取消的登记，deleted 仅列本人可恢复的照片。不能与 deleted 同传。
+                 * @example uploading
+                 */
+                state?: components["parameters"]["AlbumState"];
+                /**
+                 * @description 首页省略。继续请求时传入上一页的 next_cursor。
+                 * @example 0195f000-0000-7000-8000-000000000502
+                 */
+                cursor?: components["parameters"]["Cursor"];
+                /**
+                 * @description 每页条数。
+                 * @example 20
+                 */
+                limit?: components["parameters"]["Limit"];
+            };
+            header?: never;
+            path: {
+                /** @example 0195f000-0000-7000-8000-000000000001 */
+                book_id: components["parameters"]["BookID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 成功。 */
+            200: {
+                headers: {
+                    "X-Request-ID": components["headers"]["RequestID"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AlbumPhotoList"];
+                };
+            };
+            400: components["responses"]["InvalidRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["WebOnly"];
+            404: components["responses"]["NotFound"];
+            429: components["responses"]["RateLimited"];
+            500: components["responses"]["Internal"];
+        };
+    };
+    registerAlbumPhoto: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description 网页写入必传，值取自同一会话的 GET /api/v1/me。
+                 * @example mock-csrf-token
+                 */
+                "X-TP-CSRF": components["parameters"]["Csrf"];
+            };
+            path: {
+                /** @example 0195f000-0000-7000-8000-000000000001 */
+                book_id: components["parameters"]["BookID"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AlbumRegister"];
+            };
+        };
+        responses: {
+            /** @description 重复登记，返回现有状态。 */
+            200: {
+                headers: {
+                    "X-Request-ID": components["headers"]["RequestID"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AlbumPhoto"];
+                };
+            };
+            /** @description 登记成功，等待上传。 */
+            201: {
+                headers: {
+                    "X-Request-ID": components["headers"]["RequestID"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AlbumPhoto"];
+                };
+            };
+            400: components["responses"]["InvalidRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["WebOnly"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["AlbumQuota"];
+            413: components["responses"]["AlbumTooLarge"];
+            422: components["responses"]["AlbumVideo"];
+            429: components["responses"]["RateLimited"];
+            500: components["responses"]["Internal"];
+        };
+    };
+    uploadAlbumContent: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description 网页写入必传，值取自同一会话的 GET /api/v1/me。
+                 * @example mock-csrf-token
+                 */
+                "X-TP-CSRF": components["parameters"]["Csrf"];
+            };
+            path: {
+                /** @example 0195f000-0000-7000-8000-000000000001 */
+                book_id: components["parameters"]["BookID"];
+                /**
+                 * @description 本书的图册照片编号。
+                 * @example 0195f000-0000-7000-8000-000000000801
+                 */
+                id: components["parameters"]["AlbumPhotoID"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/octet-stream": components["schemas"]["AlbumBinary"];
+            };
+        };
+        responses: {
+            /** @description 已收齐。 */
+            204: {
+                headers: {
+                    "X-Request-ID": components["headers"]["RequestID"];
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["InvalidRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["WebOnly"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["BookArchived"];
+            413: components["responses"]["TooLarge"];
+            422: components["responses"]["AlbumContent"];
+            429: components["responses"]["AlbumTransferLimit"];
+            500: components["responses"]["Internal"];
+        };
+    };
+    getAlbumPreview: {
+        parameters: {
+            query?: never;
+            header?: {
+                /**
+                 * @description 校验当前会话可见的 JPEG 预览。
+                 * @example "0195f000-0000-7000-8000-000000000801-thumb"
+                 */
+                "If-None-Match"?: components["parameters"]["AlbumIfNoneMatch"];
+            };
+            path: {
+                /** @example 0195f000-0000-7000-8000-000000000001 */
+                book_id: components["parameters"]["BookID"];
+                /**
+                 * @description 本书的图册照片编号。
+                 * @example 0195f000-0000-7000-8000-000000000801
+                 */
+                id: components["parameters"]["AlbumPhotoID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 预览。 */
+            200: {
+                headers: {
+                    "X-Request-ID": components["headers"]["RequestID"];
+                    "X-Content-Type-Options": components["headers"]["NoSniff"];
+                    /** @example private, max-age=31536000, immutable */
+                    "Cache-Control": "private, max-age=31536000, immutable";
+                    /** @example default-src 'none'; sandbox */
+                    "Content-Security-Policy": "default-src 'none'; sandbox";
+                    /** @example same-origin */
+                    "Cross-Origin-Resource-Policy": "same-origin";
+                    Vary: components["headers"]["AlbumPreviewVary"];
+                    /** @example "0195f000-0000-7000-8000-000000000801-preview" */
+                    ETag: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "image/jpeg": components["schemas"]["AlbumBinary"];
+                };
+            };
+            /** @description 当前会话仍有权限且预览未变化。 */
+            304: {
+                headers: {
+                    "X-Request-ID": components["headers"]["RequestID"];
+                    /** @example private, max-age=31536000, immutable */
+                    "Cache-Control": "private, max-age=31536000, immutable";
+                    Vary: components["headers"]["AlbumPreviewVary"];
+                    /** @example "0195f000-0000-7000-8000-000000000801-preview" */
+                    ETag: string;
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["WebOnly"];
+            404: components["responses"]["NotFound"];
+            429: components["responses"]["RateLimited"];
+            500: components["responses"]["Internal"];
+        };
+    };
+    uploadAlbumPreview: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description 网页写入必传，值取自同一会话的 GET /api/v1/me。
+                 * @example mock-csrf-token
+                 */
+                "X-TP-CSRF": components["parameters"]["Csrf"];
+            };
+            path: {
+                /** @example 0195f000-0000-7000-8000-000000000001 */
+                book_id: components["parameters"]["BookID"];
+                /**
+                 * @description 本书的图册照片编号。
+                 * @example 0195f000-0000-7000-8000-000000000801
+                 */
+                id: components["parameters"]["AlbumPhotoID"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "image/jpeg": components["schemas"]["AlbumBinary"];
+            };
+        };
+        responses: {
+            /** @description 预览已接收或无需重复上传。 */
+            204: {
+                headers: {
+                    "X-Request-ID": components["headers"]["RequestID"];
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["InvalidRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["WebOnly"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["BookArchived"];
+            413: components["responses"]["TooLarge"];
+            429: components["responses"]["AlbumTransferLimit"];
+            500: components["responses"]["Internal"];
+        };
+    };
+    completeAlbumPhoto: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description 网页写入必传，值取自同一会话的 GET /api/v1/me。
+                 * @example mock-csrf-token
+                 */
+                "X-TP-CSRF": components["parameters"]["Csrf"];
+            };
+            path: {
+                /** @example 0195f000-0000-7000-8000-000000000001 */
+                book_id: components["parameters"]["BookID"];
+                /**
+                 * @description 本书的图册照片编号。
+                 * @example 0195f000-0000-7000-8000-000000000801
+                 */
+                id: components["parameters"]["AlbumPhotoID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["EmptyAction"];
+            };
+        };
+        responses: {
+            /** @description 成功。 */
+            200: {
+                headers: {
+                    "X-Request-ID": components["headers"]["RequestID"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AlbumPhoto"];
+                };
+            };
+            400: components["responses"]["InvalidRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["WebOnly"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["BookArchived"];
+            413: components["responses"]["TooLarge"];
+            422: components["responses"]["AlbumMismatch"];
+            429: components["responses"]["RateLimited"];
+            500: components["responses"]["Internal"];
+        };
+    };
+    getAlbumPhoto: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @example 0195f000-0000-7000-8000-000000000001 */
+                book_id: components["parameters"]["BookID"];
+                /**
+                 * @description 本书的图册照片编号。
+                 * @example 0195f000-0000-7000-8000-000000000801
+                 */
+                id: components["parameters"]["AlbumPhotoID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 成功。 */
+            200: {
+                headers: {
+                    "X-Request-ID": components["headers"]["RequestID"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AlbumPhoto"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["WebOnly"];
+            404: components["responses"]["NotFound"];
+            429: components["responses"]["RateLimited"];
+            500: components["responses"]["Internal"];
+        };
+    };
+    deleteAlbumPhoto: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description 网页写入必传，值取自同一会话的 GET /api/v1/me。
+                 * @example mock-csrf-token
+                 */
+                "X-TP-CSRF": components["parameters"]["Csrf"];
+                /**
+                 * @description 目标实体的已读版本。缺失或格式不符返回 400，版本过时返回 409。
+                 * @example "1"
+                 */
+                "If-Match": components["parameters"]["IfMatch"];
+            };
+            path: {
+                /** @example 0195f000-0000-7000-8000-000000000001 */
+                book_id: components["parameters"]["BookID"];
+                /**
+                 * @description 本书的图册照片编号。
+                 * @example 0195f000-0000-7000-8000-000000000801
+                 */
+                id: components["parameters"]["AlbumPhotoID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 成功。 */
+            200: {
+                headers: {
+                    "X-Request-ID": components["headers"]["RequestID"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AlbumPhoto"];
+                };
+            };
+            /** @description 已取消登记。 */
+            204: {
+                headers: {
+                    "X-Request-ID": components["headers"]["RequestID"];
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["InvalidRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["WebOnly"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["AlbumPhotoConflict"];
+            413: components["responses"]["TooLarge"];
+            429: components["responses"]["RateLimited"];
+            500: components["responses"]["Internal"];
+        };
+    };
+    patchAlbumPhoto: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description 网页写入必传，值取自同一会话的 GET /api/v1/me。
+                 * @example mock-csrf-token
+                 */
+                "X-TP-CSRF": components["parameters"]["Csrf"];
+                /**
+                 * @description 目标实体的已读版本。缺失或格式不符返回 400，版本过时返回 409。
+                 * @example "1"
+                 */
+                "If-Match": components["parameters"]["IfMatch"];
+            };
+            path: {
+                /** @example 0195f000-0000-7000-8000-000000000001 */
+                book_id: components["parameters"]["BookID"];
+                /**
+                 * @description 本书的图册照片编号。
+                 * @example 0195f000-0000-7000-8000-000000000801
+                 */
+                id: components["parameters"]["AlbumPhotoID"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AlbumDestination"];
+                "application/merge-patch+json": components["schemas"]["AlbumDestination"];
+            };
+        };
+        responses: {
+            /** @description 成功。 */
+            200: {
+                headers: {
+                    "X-Request-ID": components["headers"]["RequestID"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AlbumPhoto"];
+                };
+            };
+            400: components["responses"]["InvalidRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["WebOnly"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["AlbumPhotoConflict"];
+            413: components["responses"]["TooLarge"];
+            429: components["responses"]["RateLimited"];
+            500: components["responses"]["Internal"];
+        };
+    };
+    getAlbumThumb: {
+        parameters: {
+            query?: never;
+            header?: {
+                /**
+                 * @description 校验当前会话可见的 JPEG 预览。
+                 * @example "0195f000-0000-7000-8000-000000000801-thumb"
+                 */
+                "If-None-Match"?: components["parameters"]["AlbumIfNoneMatch"];
+            };
+            path: {
+                /** @example 0195f000-0000-7000-8000-000000000001 */
+                book_id: components["parameters"]["BookID"];
+                /**
+                 * @description 本书的图册照片编号。
+                 * @example 0195f000-0000-7000-8000-000000000801
+                 */
+                id: components["parameters"]["AlbumPhotoID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 预览。 */
+            200: {
+                headers: {
+                    "X-Request-ID": components["headers"]["RequestID"];
+                    "X-Content-Type-Options": components["headers"]["NoSniff"];
+                    /** @example private, max-age=31536000, immutable */
+                    "Cache-Control": "private, max-age=31536000, immutable";
+                    /** @example default-src 'none'; sandbox */
+                    "Content-Security-Policy": "default-src 'none'; sandbox";
+                    /** @example same-origin */
+                    "Cross-Origin-Resource-Policy": "same-origin";
+                    Vary: components["headers"]["AlbumPreviewVary"];
+                    /** @example "0195f000-0000-7000-8000-000000000801-thumb" */
+                    ETag: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "image/jpeg": components["schemas"]["AlbumBinary"];
+                };
+            };
+            /** @description 当前会话仍有权限且预览未变化。 */
+            304: {
+                headers: {
+                    "X-Request-ID": components["headers"]["RequestID"];
+                    /** @example private, max-age=31536000, immutable */
+                    "Cache-Control": "private, max-age=31536000, immutable";
+                    Vary: components["headers"]["AlbumPreviewVary"];
+                    /** @example "0195f000-0000-7000-8000-000000000801-thumb" */
+                    ETag: string;
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["WebOnly"];
+            404: components["responses"]["NotFound"];
+            429: components["responses"]["RateLimited"];
+            500: components["responses"]["Internal"];
+        };
+    };
+    downloadAlbumOriginal: {
+        parameters: {
+            query?: never;
+            header?: {
+                /**
+                 * @description 单段字节范围，支持开放末尾和后缀。格式错误、多段或单位未知时忽略。有效单段越界返回 416。
+                 * @example bytes=0-0
+                 */
+                Range?: components["parameters"]["AlbumRange"];
+            };
+            path: {
+                /** @example 0195f000-0000-7000-8000-000000000001 */
+                book_id: components["parameters"]["BookID"];
+                /**
+                 * @description 本书的图册照片编号。
+                 * @example 0195f000-0000-7000-8000-000000000801
+                 */
+                id: components["parameters"]["AlbumPhotoID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 完整原件。 */
+            200: {
+                headers: {
+                    "X-Request-ID": components["headers"]["RequestID"];
+                    "X-Content-Type-Options": components["headers"]["NoSniff"];
+                    "Cache-Control": components["headers"]["PrivateNoStore"];
+                    /** @example default-src 'none'; sandbox */
+                    "Content-Security-Policy": "default-src 'none'; sandbox";
+                    /** @example same-origin */
+                    "Cross-Origin-Resource-Policy": "same-origin";
+                    /** @example attachment; filename*=UTF-8''%E9%9B%BE%E5%B7%9D.jpg */
+                    "Content-Disposition": string;
+                    /** @example bytes */
+                    "Accept-Ranges": "bytes";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/octet-stream": components["schemas"]["AlbumBinary"];
+                };
+            };
+            /** @description 请求的字节范围。 */
+            206: {
+                headers: {
+                    "X-Request-ID": components["headers"]["RequestID"];
+                    "X-Content-Type-Options": components["headers"]["NoSniff"];
+                    "Cache-Control": components["headers"]["PrivateNoStore"];
+                    /** @example default-src 'none'; sandbox */
+                    "Content-Security-Policy": "default-src 'none'; sandbox";
+                    /** @example same-origin */
+                    "Cross-Origin-Resource-Policy": "same-origin";
+                    /** @example attachment; filename*=UTF-8''%E9%9B%BE%E5%B7%9D.jpg */
+                    "Content-Disposition": string;
+                    /** @example bytes */
+                    "Accept-Ranges": "bytes";
+                    /** @example bytes 0-0/3 */
+                    "Content-Range": string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/octet-stream": components["schemas"]["AlbumBinary"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["WebOnly"];
+            404: components["responses"]["NotFound"];
+            /** @description 范围不可满足，无正文。 */
+            416: {
+                headers: {
+                    "X-Request-ID": components["headers"]["RequestID"];
+                    /** @example bytes *\/3 */
+                    "Content-Range": string;
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            429: components["responses"]["RateLimited"];
+            500: components["responses"]["Internal"];
+        };
+    };
+    deleteAlbumPhotos: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description 网页写入必传，值取自同一会话的 GET /api/v1/me。
+                 * @example mock-csrf-token
+                 */
+                "X-TP-CSRF": components["parameters"]["Csrf"];
+            };
+            path: {
+                /** @example 0195f000-0000-7000-8000-000000000001 */
+                book_id: components["parameters"]["BookID"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AlbumBatch"];
+            };
+        };
+        responses: {
+            /** @description 成功。 */
+            200: {
+                headers: {
+                    "X-Request-ID": components["headers"]["RequestID"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AlbumMoved"];
+                };
+            };
+            400: components["responses"]["InvalidRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["WebOnly"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["AlbumPhotoConflict"];
+            413: components["responses"]["TooLarge"];
+            429: components["responses"]["RateLimited"];
+            500: components["responses"]["Internal"];
+        };
+    };
+    restoreAlbumPhotos: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description 网页写入必传，值取自同一会话的 GET /api/v1/me。
+                 * @example mock-csrf-token
+                 */
+                "X-TP-CSRF": components["parameters"]["Csrf"];
+            };
+            path: {
+                /** @example 0195f000-0000-7000-8000-000000000001 */
+                book_id: components["parameters"]["BookID"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AlbumBatch"];
+            };
+        };
+        responses: {
+            /** @description 成功。 */
+            200: {
+                headers: {
+                    "X-Request-ID": components["headers"]["RequestID"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AlbumMoved"];
+                };
+            };
+            400: components["responses"]["InvalidRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["WebOnly"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["AlbumPhotoConflict"];
+            413: components["responses"]["TooLarge"];
+            429: components["responses"]["RateLimited"];
+            500: components["responses"]["Internal"];
+        };
+    };
+    moveAlbumPhotos: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description 网页写入必传，值取自同一会话的 GET /api/v1/me。
+                 * @example mock-csrf-token
+                 */
+                "X-TP-CSRF": components["parameters"]["Csrf"];
+            };
+            path: {
+                /** @example 0195f000-0000-7000-8000-000000000001 */
+                book_id: components["parameters"]["BookID"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AlbumMove"];
+            };
+        };
+        responses: {
+            /** @description 成功。 */
+            200: {
+                headers: {
+                    "X-Request-ID": components["headers"]["RequestID"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AlbumMoved"];
+                };
+            };
+            400: components["responses"]["InvalidRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["WebOnly"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["AlbumPhotoConflict"];
+            413: components["responses"]["TooLarge"];
+            429: components["responses"]["RateLimited"];
+            500: components["responses"]["Internal"];
+        };
+    };
+    restoreAlbumPhoto: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description 网页写入必传，值取自同一会话的 GET /api/v1/me。
+                 * @example mock-csrf-token
+                 */
+                "X-TP-CSRF": components["parameters"]["Csrf"];
+                /**
+                 * @description 目标实体的已读版本。缺失或格式不符返回 400，版本过时返回 409。
+                 * @example "1"
+                 */
+                "If-Match": components["parameters"]["IfMatch"];
+            };
+            path: {
+                /** @example 0195f000-0000-7000-8000-000000000001 */
+                book_id: components["parameters"]["BookID"];
+                /**
+                 * @description 本书的图册照片编号。
+                 * @example 0195f000-0000-7000-8000-000000000801
+                 */
+                id: components["parameters"]["AlbumPhotoID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["EmptyAction"];
+            };
+        };
+        responses: {
+            /** @description 成功。 */
+            200: {
+                headers: {
+                    "X-Request-ID": components["headers"]["RequestID"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AlbumPhoto"];
+                };
+            };
+            400: components["responses"]["InvalidRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["WebOnly"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["AlbumPhotoConflict"];
+            413: components["responses"]["TooLarge"];
+            429: components["responses"]["RateLimited"];
+            500: components["responses"]["Internal"];
+        };
+    };
+    useAlbumPhoto: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description 网页写入必传，值取自同一会话的 GET /api/v1/me。
+                 * @example mock-csrf-token
+                 */
+                "X-TP-CSRF": components["parameters"]["Csrf"];
+                /**
+                 * @description 目标实体的已读版本。缺失或格式不符返回 400，版本过时返回 409。
+                 * @example "1"
+                 */
+                "If-Match": components["parameters"]["IfMatch"];
+                /**
+                 * @description 仅允许同书、同一账号和同行人、同来源及同一 AI 连接追加到已生效且未撤回的组。
+                 * @example 0195f000-0000-7000-8000-000000000502
+                 */
+                "X-Change-Set"?: components["parameters"]["ChangeSet"];
+                /**
+                 * @description 24 小时内，同一行动者仍有访问权时，以同键重发相同请求可取回首次结果。替换目标、请求体、版本或分组返回 422 idempotency_key_reused。会话操作还需证明持有原会话。
+                 * @example sample-trip-001
+                 */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                /** @example 0195f000-0000-7000-8000-000000000001 */
+                book_id: components["parameters"]["BookID"];
+                /**
+                 * @description 本书的图册照片编号。
+                 * @example 0195f000-0000-7000-8000-000000000801
+                 */
+                id: components["parameters"]["AlbumPhotoID"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AlbumCover"];
+            };
+        };
+        responses: {
+            /** @description 返回独立配图编号、版本和来源。 */
+            201: {
+                headers: {
+                    "X-Request-ID": components["headers"]["RequestID"];
+                    "X-Change-Set": components["headers"]["ChangeSetID"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AlbumCoverResult"];
+                };
+            };
+            400: components["responses"]["InvalidRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["WebOnly"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["AlbumCoverTargetConflict"];
+            413: components["responses"]["TooLarge"];
+            422: components["responses"]["PhotoRuleViolation"];
+            429: components["responses"]["RateLimited"];
+            500: components["responses"]["Internal"];
+        };
+    };
+    createAlbumDownload: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description 网页写入必传，值取自同一会话的 GET /api/v1/me。
+                 * @example mock-csrf-token
+                 */
+                "X-TP-CSRF": components["parameters"]["Csrf"];
+            };
+            path: {
+                /** @example 0195f000-0000-7000-8000-000000000001 */
+                book_id: components["parameters"]["BookID"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AlbumSelection"];
+            };
+        };
+        responses: {
+            /** @description 下载编号已创建。 */
+            201: {
+                headers: {
+                    "X-Request-ID": components["headers"]["RequestID"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AlbumTicket"];
+                };
+            };
+            400: components["responses"]["InvalidRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["WebOnly"];
+            404: components["responses"]["NotFound"];
+            413: components["responses"]["TooLarge"];
+            429: components["responses"]["AlbumTransferLimit"];
+            500: components["responses"]["Internal"];
+        };
+    };
+    downloadAlbum: {
+        parameters: {
+            query?: {
+                /**
+                 * @description 本书当地日期。
+                 * @example 2099-01-02
+                 */
+                date?: components["parameters"]["AlbumDate"];
+                /**
+                 * @description 归属的日程项。
+                 * @example 0195f000-0000-7000-8000-000000000201
+                 */
+                item_id?: components["parameters"]["AlbumItem"];
+                /**
+                 * @description 上传的同行人，含已退出成员。
+                 * @example 0195f000-0000-7000-8000-000000000101
+                 */
+                member_id?: components["parameters"]["AlbumMember"];
+                /**
+                 * @description 只看未归类，不能同时指定日期或景点。
+                 * @example true
+                 */
+                unsorted?: components["parameters"]["AlbumUnsorted"];
+                /**
+                 * @description 为 true 时必须提供 date，只选该日未归到景点的照片，不能和 item_id 或 unsorted=true 混用。
+                 * @example true
+                 */
+                without_item?: components["parameters"]["AlbumWithoutItem"];
+                /**
+                 * @description 五分钟内有效的单次下载编号，绑定本书和当前会话，不能与筛选条件混用。
+                 * @example AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
+                 */
+                selection?: components["parameters"]["AlbumSelectionID"];
+            };
+            header?: never;
+            path: {
+                /** @example 0195f000-0000-7000-8000-000000000001 */
+                book_id: components["parameters"]["BookID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description ZIP 字节流。 */
+            200: {
+                headers: {
+                    "X-Request-ID": components["headers"]["RequestID"];
+                    "X-Content-Type-Options": components["headers"]["NoSniff"];
+                    "Cache-Control": components["headers"]["PrivateNoStore"];
+                    /** @example default-src 'none'; sandbox */
+                    "Content-Security-Policy": "default-src 'none'; sandbox";
+                    /** @example same-origin */
+                    "Cross-Origin-Resource-Policy": "same-origin";
+                    /** @example attachment; filename="album.zip" */
+                    "Content-Disposition": string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/zip": components["schemas"]["AlbumBinary"];
+                };
+            };
+            400: components["responses"]["InvalidRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["WebOnly"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["AlbumDownloadConflict"];
+            429: components["responses"]["AlbumTransferLimit"];
             500: components["responses"]["Internal"];
         };
     };

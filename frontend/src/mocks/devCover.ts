@@ -37,7 +37,7 @@ export function applyDevCover(raw: string | null): void {
     uploaded_by_member_id: SAMPLE.members.me,
     visibility: 'book',
     target: { type: 'book', id: book.id },
-    photo: { origin: 'own', source_name: '阿树拍的', source_url: null, author: '阿树', license: '保留所有权利' },
+    photo: { origin: 'own', source_name: '阿树', source_url: null },
     urls: { content: contentUrl(book.id, id, 'content'), thumb: contentUrl(book.id, id, 'thumb') },
   }
   db.attachments.push(cover)

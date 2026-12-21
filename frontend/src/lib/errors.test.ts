@@ -17,7 +17,7 @@ describe('errorText', () => {
   })
 
   it('has a sentence for every rule in openapi RuleName, and says which rule was broken', () => {
-    expect(Object.keys(copy.rules)).toHaveLength(34)
+    expect(Object.keys(copy.rules)).toHaveLength(39)
     for (const text of Object.values(copy.rules)) expect(text).toMatch(/[\u4e00-\u9fff]/)
     const err = new ApiError(422, 'rule_violation', 'rule violation', { rule: 'item_type_details_mismatch' })
     expect(errorText(err)).toBe(copy.rules.item_type_details_mismatch)

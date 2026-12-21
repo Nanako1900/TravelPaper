@@ -7,6 +7,10 @@ export const keys = {
   books: ['books'] as const,
   book: (bookId: string) => ['book', bookId] as const,
   day: (bookId: string, date: string) => ['book', bookId, 'day', date] as const,
+  /** One item by id, to find its day (a 提醒 that names only the item). */
+  item: (bookId: string, itemId: string) => ['book', bookId, 'item', itemId] as const,
+  /** GET /books/{id}/completeness?date=: what a day still lacks (milestone 7). */
+  completeness: (bookId: string, date: string) => ['book', bookId, 'completeness', date] as const,
   bookings: (bookId: string) => ['book', bookId, 'bookings'] as const,
   /** GET /books/{id}/members: everyone, including those who left or were removed. */
   members: (bookId: string) => ['book', bookId, 'members'] as const,

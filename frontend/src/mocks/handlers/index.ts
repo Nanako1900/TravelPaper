@@ -4,6 +4,7 @@ import { authHandlers } from './auth'
 import { bookHandlers } from './books'
 import { bookingHandlers } from './bookings'
 import { bookReaderHandlers } from './bookReader'
+import { candidateHandlers } from './candidates'
 import { changeHandlers } from './changes'
 import { historyHandlers } from './history'
 import { inviteHandlers } from './invites'
@@ -16,6 +17,7 @@ export const handlers = [
   ...authHandlers,
   ...bookHandlers,
   ...itineraryHandlers,
+  ...candidateHandlers,
   ...bookingHandlers,
   ...changeHandlers,
   ...inviteHandlers,

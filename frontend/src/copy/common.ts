@@ -15,8 +15,8 @@ export const common = {
   askAi: '让 AI 填',
   addOne: '加一项',
   archivedBanner: '这本书已归档，只能看，不能改。',
-  sourcePrefix: '图片来源：',
-  creditSeparator: ' · ',
+  /** Under a 配图 from elsewhere or made by an AI; nothing under our own (openapi 0.10.0). */
+  photoCredit: { source: '来源：', ai: 'AI 生成', separator: ' · ' },
   you: '你',
   members: (n: number) => `${n} 位同行人`,
   /** The toast after an undo; see features/changes/revertMessage.ts. */

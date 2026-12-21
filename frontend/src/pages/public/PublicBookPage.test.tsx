@@ -62,7 +62,7 @@ describe('PublicBookPage', () => {
   })
 
   it('shows what the travellers chose to share', async () => {
-    share().include = { stay_names: true, external_photos: false, journals: false, ledger: true, tax_refunds: false }
+    share().include = { stay_names: true, journals: false, ledger: true, tax_refunds: false }
     setViewport(1280)
     renderApp(path)
     const day1 = await screen.findByRole('region', { name: /^第 1 天/ })
@@ -102,11 +102,23 @@ describe('PublicBookPage', () => {
     expect(screen.queryByRole('button', { name: '重试' })).not.toBeInTheDocument()
   })
 
-  it('shows the 配图 straight from the address the server gives', async () => {
-    share().include.external_photos = true
+  it('shows our own 配图 straight from the address the server gives, with no source under it', async () => {
+    const photo = db.attachments.find((a) => a.id === A.day1Photo)
+    if (!photo) throw new Error('fixture photo')
+    photo.photo = { origin: 'own', source_name: '小禾', source_url: null }
     const { container } = renderApp(path)
-    await screen.findByRole('region', { name: /^第 1 天/ })
+    const day1 = await screen.findByRole('region', { name: /^第 1 天/ })
     const srcs = [...container.querySelectorAll('img')].map((i) => i.getAttribute('src'))
     expect(srcs).toContain(`/api/v1/public/books/${SAMPLE_BOOK.shareToken}/photos/${A.day1Photo}`)
+    expect(within(day1).queryByText(/来源：/)).not.toBeInTheDocument()
+  })
+
+  it('leaves no empty box where a picture from elsewhere was not shared', async () => {
+    // The fixture's day-1 picture is from a website: the link never carries it.
+    const { container } = renderApp(path)
+    const day1 = await screen.findByRole('region', { name: /^第 1 天/ })
+    const srcs = [...container.querySelectorAll('img')].map((i) => i.getAttribute('src'))
+    expect(srcs.some((s) => s?.includes(A.day1Photo))).toBe(false)
+    expect(day1.querySelector('figure')).toBeNull()
   })
 })

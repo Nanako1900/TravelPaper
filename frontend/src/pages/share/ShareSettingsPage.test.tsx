@@ -20,10 +20,12 @@ describe('ShareSettingsPage', () => {
     const { user } = renderApp(path)
     const link = await screen.findByLabelText('链接')
     expect(link).toHaveValue(`${location.origin}/s/${SAMPLE_BOOK.shareToken}`)
-    expect(screen.getByText('封面、总览、每一天的安排、自由页面')).toBeInTheDocument()
+    expect(screen.getByText('封面、总览、每一天的安排、自由页面、自己拍的配图')).toBeInTheDocument()
     for (const never of [
       '账目明细和个人花费',
       '待整理的图片',
+      '网上的图和 AI 生成的图',
+      '还没定下的备选',
       '确认号、预约号和订单号',
       '附件和凭证',
       '账号信息',

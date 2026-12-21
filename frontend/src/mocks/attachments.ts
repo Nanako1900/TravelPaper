@@ -100,7 +100,7 @@ export function pageOf<T extends { id: string }>(
 }
 
 /** The 配图 on a book cover, a day or an item, oldest first (openapi PhotoIDs). */
-export function photosOn(bookId: string, type: 'book' | 'day' | 'item', id: string): Attachment[] {
+export function photosOn(bookId: string, type: 'book' | 'day' | 'item' | 'candidate', id: string): Attachment[] {
   return db.attachments
     .filter((a) => a.book_id === bookId && a.role === 'photo' && a.target?.type === type && a.target.id === id)
     .sort((a, b) => a.created_at.localeCompare(b.created_at) || a.id.localeCompare(b.id))

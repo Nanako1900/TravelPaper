@@ -20,12 +20,24 @@ const ALLOWED = new Set([
   ...['title', 'start_date', 'end_date', 'timezone', 'local_currency', 'settle_currency', 'mode', 'final_set_at'],
   ...['members', 'cover_photo', 'days', 'pages', 'spending', 'tax_refunds'],
   ...['id', 'name', 'color'],
-  ...['url', 'source_name', 'source_url', 'origin', 'author', 'license'],
+  ...['url', 'source_name', 'source_url', 'origin'],
   ...['date', 'city', 'stay_title', 'stay_withheld', 'photo', 'items', 'legs', 'journals'],
   ...['time', 'kind', 'start', 'end', 'label', 'type', 'note', 'place', 'address', 'maps_url', 'links'],
-  ...['highlight', 'transport', 'stay', 'withheld', 'from', 'to', 'service', 'number', 'depart_time', 'arrive_time'],
+  ...[
+    'highlight',
+    'undecided',
+    'transport',
+    'stay',
+    'withheld',
+    'from',
+    'to',
+    'service',
+    'number',
+    'depart_time',
+    'arrive_time',
+  ],
   ...['check_in_date', 'check_out_date'],
-  ...['from_item_id', 'to_item_id', 'mode', 'minutes'],
+  ...['from_item_id', 'to_item_id', 'mode', 'line', 'minutes'],
   ...['member_id', 'body_md', 'pinned_date'],
   ...['total', 'per_person', 'by_category', 'category', 'actual', 'amount', 'currency'],
   ...['pending_customs', 'customs_confirmed', 'refunded'],
@@ -91,7 +103,7 @@ describe('GET /public/books/{token} (mock)', () => {
     const share = db.shares.get(SAMPLE.bookId)
     if (!share) throw new Error('fixture share')
     if (allOn) {
-      share.include = { stay_names: true, external_photos: true, journals: false, ledger: true, tax_refunds: true }
+      share.include = { stay_names: true, journals: false, ledger: true, tax_refunds: true }
     }
     const { status, body } = await fetchPublic()
     expect(status).toBe(200)

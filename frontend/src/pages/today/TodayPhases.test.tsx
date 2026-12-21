@@ -59,6 +59,21 @@ describe('今天 — the phase follows the date at the destination', () => {
     expect(await foundActions()).toBeInTheDocument()
   })
 
+  it('opens an item’s detail from today’s plan and from 下一站', async () => {
+    setToday(tripDay(0), '16:00')
+    const { user, router } = renderApp(path)
+    const plan = await screen.findByRole('region', { name: '今天的安排' })
+    await user.click(within(plan).getByRole('button', { name: /河边晚饭/ }))
+    expect(await screen.findByRole('heading', { level: 1, name: '河边晚饭' })).toBeInTheDocument()
+    const dinner = db.items.find((i) => i.title === '河边晚饭')
+    expect(router.state.location.pathname).toBe(routes.item(SAMPLE.bookId, tripDay(0), dinner?.id ?? ''))
+
+    await router.navigate(path)
+    const next = await screen.findByRole('region', { name: '下一站' })
+    await user.click(within(next).getByRole('button', { name: /老街散步/ }))
+    expect(await screen.findByRole('heading', { level: 1, name: '老街散步' })).toBeInTheDocument()
+  })
+
   it("opens 记一笔 with today's date from the fixed buttons, on other book pages too", async () => {
     setToday(tripDay(1), '12:30')
     const { user } = renderApp(routes.bookings(SAMPLE.bookId))
@@ -198,6 +213,19 @@ describe('今天 — 和你有关', () => {
     )
   })
 
+  it('reminds of a choice due soon, and opens that item on its day', async () => {
+    const stay = db.items.find((i) => i.undecided)
+    if (!stay?.decide_by) throw new Error('fixture undecided stay')
+    const { user } = renderApp(path)
+    const list = await screen.findByRole('region', { name: '和你有关' })
+    const link = within(list).getByRole('link', {
+      name: `「最后一晚住哪」还没定下选哪个，最晚 ${formatMonthDay(stay.decide_by)} 要定`,
+    })
+    expect(link).toHaveAttribute('href', routes.itemById(SAMPLE.bookId, stay.id))
+    await user.click(link)
+    expect(await screen.findByRole('heading', { level: 1, name: '最后一晚住哪' })).toBeInTheDocument()
+  })
+
   it('asks for my yes when someone wants to delete the book', async () => {
     const book = db.books[0]
     if (book)
@@ -210,6 +238,7 @@ describe('今天 — 和你有关', () => {
   it('shows nothing when there is nothing for me', async () => {
     db.bookings = db.bookings.filter((b) => b.assignee_member_id !== SAMPLE.members.me)
     db.changeSets = db.changeSets.filter((c) => c.status !== 'held')
+    for (const i of db.items) if (i.undecided) i.decide_by = null
     renderApp(path)
     await screen.findByRole('heading', { level: 1, name: /天出发/ })
     await screen.findByText('星原山庄 2 晚')

@@ -5,6 +5,7 @@
  */
 import type { Attachment, AttachmentRole, Id } from '@/api/types'
 import { uuid } from '../ids'
+import { SAMPLE_CANDIDATES } from './sampleCandidates'
 import { placeSvg } from './sampleCovers'
 import { SAMPLE } from './sampleTrip'
 
@@ -151,8 +152,6 @@ function seeds(firstDay: string): Seed[] {
         source_name: '雾川观光协会',
         source_url: 'https://example.org/wuchuan',
         origin: 'external',
-        author: '雾川观光协会',
-        license: 'CC BY 4.0',
       },
     },
     ...detailSeeds(),
@@ -162,13 +161,7 @@ function seeds(firstDay: string): Seed[] {
 /** What the item detail shows in the 示例之旅: pictures of the inn and the museum, the museum ticket. */
 function detailSeeds(): Seed[] {
   const { me, he } = SAMPLE.members
-  const own = (author: string): Attachment['photo'] => ({
-    source_name: author,
-    source_url: null,
-    origin: 'own',
-    author,
-    license: null,
-  })
+  const own = (by: string): Attachment['photo'] => ({ source_name: by, source_url: null, origin: 'own' })
   return [
     {
       id: SAMPLE_ATTACHMENTS.innPhoto,
@@ -182,8 +175,6 @@ function detailSeeds(): Seed[] {
         source_name: '河畔旅舍',
         source_url: 'https://example.org/riverside-inn',
         origin: 'external',
-        author: '河畔旅舍',
-        license: 'CC BY 4.0',
       },
     },
     {
@@ -205,6 +196,26 @@ function detailSeeds(): Seed[] {
       minutesAgo: 4600,
       target: { type: 'item', id: item(5) },
       photo: own('阿树'),
+    },
+    {
+      id: SAMPLE_CANDIDATES.cabinPhoto,
+      role: 'photo',
+      file: 'room',
+      filename: 'lakeside-cabin.svg',
+      by: he,
+      minutesAgo: 4400,
+      target: { type: 'candidate', id: SAMPLE_CANDIDATES.cabin },
+      photo: own('小禾'),
+    },
+    {
+      id: SAMPLE_CANDIDATES.starInnPhoto,
+      role: 'photo',
+      file: 'inn',
+      filename: 'starlight-inn.svg',
+      by: me,
+      minutesAgo: 4300,
+      target: { type: 'candidate', id: SAMPLE_CANDIDATES.starInn },
+      photo: { source_name: '星光旅店官网', source_url: 'https://example.org/starlight-inn', origin: 'external' },
     },
     {
       id: SAMPLE_ATTACHMENTS.museumTicket,

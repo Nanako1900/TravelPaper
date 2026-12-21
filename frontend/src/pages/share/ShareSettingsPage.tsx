@@ -24,7 +24,7 @@ import { useShareActions } from './useShareActions'
 
 const s = copy.book.share
 /** 手记 is never shared (openapi ShareInclude.journals is always false), so it has no switch. */
-const INCLUDE_ORDER: ShareIncludeKey[] = ['stay_names', 'external_photos', 'ledger', 'tax_refunds']
+const INCLUDE_ORDER: ShareIncludeKey[] = ['stay_names', 'ledger', 'tax_refunds']
 
 function LinkBox({ share, busy, onRotate }: { share: ShareSettings; busy: boolean; onRotate: () => void }) {
   const url = share.url ?? ''

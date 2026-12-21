@@ -6,13 +6,14 @@ import { copy } from '@/copy'
 import { itemDetail } from '@/copy/itemDetail'
 import { cn } from '@/lib/cn'
 import { isCompleteMapsUrl, safeHttpUrl } from '@/lib/maps'
-import { formatDayLabel, formatItemTime } from '@/lib/time'
+import { formatDayLabel, formatItemTime, todayIn } from '@/lib/time'
 import { bookingFacts, bookingOf, nextLeg, placeMapUrl, stayFacts, transportFacts } from './detailFacts'
 import { CopyButton, DetailSection, FactList } from './DetailParts'
 import { DetailPhotos } from './DetailPhotos'
 import { DetailVouchers } from './DetailVouchers'
+import { ItemCandidates } from './ItemCandidates'
 import { useItemVouchers, VOUCHERS_ID, type ItemVouchers } from './useItemVouchers'
-import { bookingTag, whoTag, type Tag } from './itemTags'
+import { bookingTag, undecidedTag, whoTag, type Tag } from './itemTags'
 
 const t = itemDetail
 
@@ -35,6 +36,7 @@ function headTags(item: Item, booking: Booking | undefined, props: ItemDetailPro
   const { book, members, bookings } = props
   return [
     { tone: 'neutral' as const, text: copy.itinerary.types[item.type] },
+    undecidedTag(item, todayIn(book.timezone)),
     item.highlight ? { tone: 'neutral' as const, text: copy.itinerary.tags.highlight } : null,
     bookings !== null ? bookingTag(item, booking, book.me, members) : null,
     whoTag(item, members),
@@ -230,6 +232,7 @@ export function ItemDetail(props: ItemDetailProps) {
       />
       <div className={cn('flex flex-col gap-5', variant === 'page' && 'px-page')}>
         <Head item={item} tags={headTags(item, booking, props)} level={variant === 'page' ? 1 : 2} />
+        <ItemCandidates book={book} members={members} item={item} readOnly={readOnly} level={level} />
         <Actions item={item} vouchers={vouchers} />
         <PlaceBlock item={item} level={level} />
         {stay.length > 0 && (

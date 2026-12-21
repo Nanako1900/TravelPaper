@@ -9,6 +9,7 @@
 import type { Booking, DayCheck, Item, ItemTime, ItemType, Leg, Member, Snapshot } from '@/api/types'
 import { addDays } from '@/lib/time'
 import { uuid } from '../ids'
+import { addSampleCandidates } from './sampleCandidates'
 import { extraChangeSets, type StoredChangeSet } from './sampleChanges'
 
 export const SAMPLE = {
@@ -387,6 +388,7 @@ export function buildSampleTrip(today: string, now: Date = new Date()): SampleTr
   const bookId = SAMPLE.bookId
   const startDate = addDays(today, DAYS_UNTIL_START)
   const items = ITEM_SEEDS.map((s) => buildItem(s, startDate, bookId, now))
+  addSampleCandidates(items, startDate, today)
   const bookings = buildBookings(bookId, startDate, now)
   for (const b of bookings) {
     const item = items.find((i) => i.id === b.item_id)

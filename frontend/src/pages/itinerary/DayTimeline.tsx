@@ -16,6 +16,8 @@ interface Props {
   me: string
   members: Member[]
   selectedId: string | null
+  /** The book's today, to tell an overdue decision. */
+  today: string | null
   onOpen: (item: Item) => void
 }
 
@@ -29,8 +31,8 @@ function CheckHint({ check }: { check: DayCheck }) {
   )
 }
 
-/** The day as a timeline. Each row opens the editor; check hints sit under the item they are about. */
-export function DayTimeline({ date, items, checks, bookings, me, members, selectedId, onOpen }: Props) {
+/** The day as a timeline. Each row opens the item's detail; check hints sit under the item they are about. */
+export function DayTimeline({ date, items, checks, bookings, me, members, selectedId, today, onOpen }: Props) {
   const ids = new Set(items.map((i) => i.id))
   const dayChecks = checks.filter((c) => !c.item_id || !ids.has(c.item_id))
   const earlier = periodsOutOfOrder(items)
@@ -46,7 +48,7 @@ export function DayTimeline({ date, items, checks, bookings, me, members, select
       <ul aria-label={t.timelineLabel(formatDayLabel(date))} className="m-0 list-none p-0">
         {items.map((item) => {
           const booking = bookings?.find((b) => b.id === item.booking_id || b.item_id === item.id)
-          const tags = itemTags(item, booking, me, members, bookings !== null)
+          const tags = itemTags(item, booking, me, members, bookings !== null, today)
           const own = checks.filter((c) => c.item_id === item.id)
           const before = earlier.get(item.id)
           return (

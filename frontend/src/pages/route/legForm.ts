@@ -7,10 +7,30 @@ import type { Gap } from './routeSequence'
 
 const t = copy.route.legEditor
 
-export const LEG_MODES: LegMode[] = ['walk', 'subway', 'jr', 'shinkansen', 'bus', 'taxi', 'other']
+export const LEG_MODES = [
+  'walk',
+  'metro',
+  'train',
+  'high_speed_rail',
+  'bus',
+  'tram',
+  'taxi',
+  'car',
+  'ferry',
+  'flight',
+  'bike',
+  'other',
+] as const satisfies readonly LegMode[]
+
+/** openapi LegLine: at most 100 characters. */
+const LINE_MAX = 100
 
 export const legSchema = z.object({
-  mode: z.enum(['walk', 'subway', 'jr', 'shinkansen', 'bus', 'taxi', 'other']),
+  mode: z.enum(LEG_MODES),
+  line: z
+    .string()
+    .trim()
+    .refine((v) => [...v].length <= LINE_MAX, t.lineTooLong),
   minutes: z
     .string()
     .trim()
@@ -25,6 +45,7 @@ export type LegFormValues = z.infer<typeof legSchema>
 export function toLegValues(leg: Leg | null): LegFormValues {
   return {
     mode: leg?.mode ?? 'walk',
+    line: leg?.line ?? '',
     minutes: leg?.minutes === null || leg?.minutes === undefined ? '' : String(leg.minutes),
     cost: moneyInputText(leg?.cost ?? null),
     costScope: leg?.cost_per_person ? 'person' : 'total',
@@ -41,6 +62,7 @@ export function toLegUpsert(v: LegFormValues, gap: Gap, date: string, currency: 
     from_item_id: gap.from?.id ?? null,
     to_item_id: gap.to?.id ?? null,
     mode: v.mode,
+    line: v.line || null,
     minutes: v.minutes === '' ? null : Number(v.minutes),
     cost: amount === null ? null : { amount, currency },
     cost_per_person: v.costScope === 'person',
