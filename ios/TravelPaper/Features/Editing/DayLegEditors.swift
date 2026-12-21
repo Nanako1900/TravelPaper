@@ -90,7 +90,7 @@ struct LegEditorSheet: View {
     var body: some View {
         let t = Copy.route.legEditor.self
         let edits = bookStore.edits
-        SheetContainer(title: t.title) {
+        SheetContainer(title: t.title, revealTop: edits.legConflict != nil) {
             if let target {
                 if let c = edits.legConflict {
                     ConflictNotice(by: edits.name(c.theirs.updatedByMemberId), theirs: LegForm.theirs(c.theirs),

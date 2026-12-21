@@ -267,8 +267,15 @@ final class EditingUITests: TPUITestCase {
         // 面板开着的时候，另一边把这一项改了（版本变了）。
         try await patchItem(title: "老街散步", body: #"{"title":"老街和码头"}"#)
         type("editor.note", "带伞")
+        // 人在表单下面按「保存」（地点、谁去、位置都在下面）：冲突的说明在最上面，面板要滚回去让人看到它。
+        hideKeyboard("改这一条")
+        let sheet = app.scrollViews.containing(.any, identifier: "editor.title").firstMatch
+        for _ in 0..<3 { sheet.swipeUp() }
+        XCTAssertFalse(element("editor.title").isHittable)
         element("editor.submit").tap()
-        waitFor(element("editor.conflict"))
+        let conflict = waitFor(element("editor.conflict"))
+        let shown = expectation(for: NSPredicate(format: "isHittable == true"), evaluatedWith: conflict)
+        await fulfillment(of: [shown], timeout: Self.timeout)
         waitFor(app.staticTexts.matching(NSPredicate(format: "label CONTAINS '老街和码头'")).firstMatch)
         // 用对方的：表单换成对方的版本，我写的备注没了。
         button("用对方的").tap()

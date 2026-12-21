@@ -23,7 +23,8 @@ struct ItemEditorSheet: View {
     var body: some View {
         let edits = bookStore.edits
         let creating = itemID == nil
-        SheetContainer(title: creating ? Copy.itinerary.editor.newTitle : Copy.itinerary.editor.editTitle) {
+        SheetContainer(title: creating ? Copy.itinerary.editor.newTitle : Copy.itinerary.editor.editTitle,
+                       revealTop: edits.itemConflict != nil) {
             if ready {
                 if let c = edits.itemConflict {
                     ConflictNotice(by: edits.name(c.theirs.updatedByMemberId), theirs: ItemForm.theirs(c.theirs),

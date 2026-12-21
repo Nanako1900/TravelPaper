@@ -86,6 +86,11 @@ struct ConflictNotice: View {
         .padding(.horizontal, 12)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(Color.tp(.attentionFaint), in: RoundedRectangle(cornerRadius: TPRadius.control, style: .continuous))
+        // 网页是 role="alert"：出现时读屏马上念（焦点还在刚按的「保存」上，说明在别处）。
+        .onAppear {
+            UIAccessibility.post(notification: .announcement,
+                                 argument: "\(by.map(Copy.errorCopy.conflictBy) ?? Copy.errorCopy.conflictTitle) \(theirs)")
+        }
     }
 }
 

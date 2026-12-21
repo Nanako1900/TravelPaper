@@ -175,6 +175,9 @@ struct PhotoCredit: View {
 /// 撤回提示也挂在这里（内容的底部、按钮的上面），面板打开时写入的提示不会被面板盖住。
 struct SheetContainer<Content: View, Footer: View>: View {
     let title: String
+    /// 变成 true 时滚回最上面：版本冲突的说明出现在表单最上面，按「保存」时人在表单下面，看不到它
+    /// （网页的面板不长，App 的编辑面板常常要往下滚）。
+    var revealTop = false
     @ViewBuilder var content: Content
     @ViewBuilder var footer: Footer
     @Environment(\.dismiss) private var dismiss
@@ -196,18 +199,28 @@ struct SheetContainer<Content: View, Footer: View>: View {
             .padding(.trailing, 8)
             .padding(.vertical, 4)
             TPDivider()
-            ScrollView {
-                VStack(alignment: .leading, spacing: 16) { content }
-                    .padding(.horizontal, TPSpace.page)
-                    .padding(.vertical, 16)
+            ScrollViewReader { proxy in
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 16) { content }
+                        .padding(.horizontal, TPSpace.page)
+                        .padding(.vertical, 16)
+                        .id(Self.top)
+                }
+                .scrollDismissesKeyboard(.interactively)
+                .onChange(of: revealTop) { _, reveal in
+                    if reveal { proxy.scrollTo(Self.top, anchor: .top) }
+                }
             }
-            .scrollDismissesKeyboard(.interactively)
             // 面板盖住了根视图上的撤回提示：在面板里也挂一个，就在底部按钮的上面（同一个 ToastCenter，内容一样）。
             .toastHost()
             footer
         }
         .background(Color.tp(.surface))
     }
+}
+
+extension SheetContainer {
+    static var top: String { "sheet.top" }
 }
 
 extension SheetContainer where Footer == EmptyView {
