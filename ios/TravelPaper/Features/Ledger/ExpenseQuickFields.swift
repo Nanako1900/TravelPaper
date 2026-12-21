@@ -18,7 +18,7 @@ struct AmountField: View {
         let error = model.issues["amount"]
         let v = model.values
         VStack(alignment: .leading, spacing: 4) {
-            AdaptiveRow(spacing: 8) {
+            AdaptiveStack(spacing: 8) {
                 Text(t.amount).tpFont(.secondary, .medium).foregroundStyle(.tp(.ink2)).accessibilityHidden(true)
                 Spacer(minLength: 0)
                 CurrencyPicker(model: model, rates: rates)
@@ -189,9 +189,9 @@ struct PeoplePicker: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
-            AdaptiveRow(spacing: 8) {
+            AdaptiveStack(spacing: 8) {
                 Text(legend).tpFont(.secondary, .medium).foregroundStyle(.tp(.ink2))
-                    .frame(width: AdaptiveRow<EmptyView>.stacked(size) ? nil : 48, alignment: .leading)
+                    .frame(width: size.isAccessibilitySize ? nil : 48, alignment: .leading)
                     .accessibilityHidden(true)
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 4) {

@@ -111,6 +111,7 @@ extension View {
 
 /// 横排，字号调到「辅助功能」那几档时改成竖排（文字和按钮挤不下时不截断，换到下一行）。
 struct AdaptiveStack<Content: View>: View {
+    var alignment: VerticalAlignment = .center
     var spacing: CGFloat = 12
     var verticalSpacing: CGFloat = 8
     @ViewBuilder var content: Content
@@ -119,7 +120,7 @@ struct AdaptiveStack<Content: View>: View {
     var body: some View {
         let layout = size.isAccessibilitySize
             ? AnyLayout(VStackLayout(alignment: .leading, spacing: verticalSpacing))
-            : AnyLayout(HStackLayout(alignment: .center, spacing: spacing))
+            : AnyLayout(HStackLayout(alignment: alignment, spacing: spacing))
         layout { content }
     }
 }

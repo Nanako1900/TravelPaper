@@ -49,7 +49,7 @@ private struct BudgetRowView: View {
         let estimate = row.estimate.map {
             MoneyFormat.formatRange(min: $0.min, max: $0.max, currency: $0.currency, book: money)
         } ?? t.noEstimate
-        AdaptiveRow {
+        AdaptiveStack {
             VStack(alignment: .leading, spacing: 0) {
                 Text(row.label)
                     .tpFont(row.isTotal ? .body : .control, row.isTotal ? .bold : .medium)

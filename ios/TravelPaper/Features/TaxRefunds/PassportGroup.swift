@@ -46,7 +46,7 @@ private struct RefundRow: View {
             let row = Copy.taxRefunds.row.self
             let title = expense.description ?? row.noDescription
             VStack(alignment: .leading, spacing: 8) {
-                AdaptiveRow(alignment: .top) {
+                AdaptiveStack(alignment: .top) {
                     VStack(alignment: .leading, spacing: 2) {
                         Text(title).tpFont(.body, .semibold).foregroundStyle(.tp(.ink))
                         Text(row.bought(tr.store, DateText.monthDay(tr.purchaseDate)))

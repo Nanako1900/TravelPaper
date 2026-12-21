@@ -43,7 +43,7 @@ struct RatesSection: View {
 
     private func rateRow(_ r: Rate, settle: String) -> some View {
         let t = Copy.ledger.rates.self
-        return AdaptiveRow {
+        return AdaptiveStack {
             VStack(alignment: .leading, spacing: 0) {
                 Text(t.line(r.currency, r.rate, settle)).tpFont(.body, .semibold, digits: true).foregroundStyle(.tp(.ink))
                 Text(t.by(LedgerLogic.nameOf(r.updatedByMemberId, me: book.me, members: members),

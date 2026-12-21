@@ -148,7 +148,7 @@ struct ExpenseRow: View {
         let t = Copy.ledger.list.self
         let title = LedgerLogic.title(e)
         Button(action: open) {
-            AdaptiveRow(alignment: .top) {
+            AdaptiveStack(alignment: .top) {
                 VStack(alignment: .leading, spacing: 4) {
                     Text(title).tpFont(.body, e.description == nil ? .regular : .semibold)
                         .foregroundStyle(.tp(e.description == nil ? .ink3 : .ink))
