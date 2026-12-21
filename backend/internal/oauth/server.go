@@ -1,9 +1,7 @@
 package oauth
 
 import (
-	"crypto/rand"
 	"crypto/sha256"
-	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"io"
@@ -140,12 +138,6 @@ func failure(w http.ResponseWriter, r *http.Request, step string, err error) {
 }
 
 func digest(value string) [32]byte { return sha256.Sum256([]byte(value)) }
-
-func randomValue() string {
-	var buf [32]byte
-	rand.Read(buf[:])
-	return base64.RawURLEncoding.EncodeToString(buf[:])
-}
 
 // Only the request body can supply token, revocation, registration or
 // consent parameters. Combining a URL query with a form would be ambiguous.

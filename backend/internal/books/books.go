@@ -3,11 +3,11 @@ package books
 
 import (
 	"io/fs"
-	"maps"
 
 	"github.com/Nanako1900/TravelPaper/backend/internal/changes"
 	"github.com/Nanako1900/TravelPaper/backend/internal/core"
 	"github.com/Nanako1900/TravelPaper/backend/internal/diagnostic"
+	"github.com/Nanako1900/TravelPaper/backend/internal/fields"
 	"github.com/Nanako1900/TravelPaper/backend/internal/members"
 )
 
@@ -31,10 +31,8 @@ func create(ed *changes.Editor, cmd changes.Command) (changes.Result, error) {
 	if cmd.Version != nil {
 		return changes.Result{}, core.Invalid("If-Match")
 	}
-	for field := range cmd.Input {
-		if !setting(field) && field != "member_names" {
-			return changes.Result{}, core.Invalid("body")
-		}
+	if len(cmd.Input) > 0 && !fields.Only(cmd.Input, creation...) {
+		return changes.Result{}, core.Invalid("body")
 	}
 	names, err := companions(cmd.Input)
 	if err != nil {
@@ -43,8 +41,7 @@ func create(ed *changes.Editor, cmd changes.Command) (changes.Result, error) {
 	if _, err = validate(cmd.Input); err != nil {
 		return changes.Result{}, err
 	}
-	data := maps.Clone(cmd.Input)
-	delete(data, "member_names")
+	data := cmd.Input.Pick(settings...)
 	data["archived"], data["pending_deletion"], data["cover_photo_id"] = false, nil, nil
 	book, err := ed.Create("book", ed.BookID, data, "")
 	if err != nil {
@@ -68,15 +65,15 @@ func companions(input core.Data) ([]string, error) {
 	if !present {
 		return nil, nil
 	}
-	// Support both JSON arrays and in-process callers without normalizing
-	// invalid UTF-8 before the shared member-name validator sees it.
-	values, _ := raw.([]any)
-	if list, ok := raw.([]string); ok && list != nil && len(list) <= 11 {
-		values = make([]any, len(list))
-		for i, name := range list {
-			values[i] = name
-		}
+	// In-process callers may supply []string. Validate bytes before JSON conversion.
+	if list, ok := raw.([]string); ok && list != nil {
+		return namesOf(list)
 	}
+	values, _ := raw.([]any)
+	return namesOf(values)
+}
+
+func namesOf[T any](values []T) ([]string, error) {
 	if values == nil || len(values) > 11 {
 		return nil, core.Invalid("member_names")
 	}
@@ -119,7 +116,7 @@ func edit(ed *changes.Editor, cmd changes.Command) (changes.Result, error) {
 	case "archiveBook", "unarchiveBook":
 		book.Data["archived"] = cmd.Name == "archiveBook"
 	case "requestBookDeletion", "approveBookDeletion", "cancelBookDeletion":
-		remove, consentErr := consent(ed.View, book.Data, cmd.Name)
+		remove, consentErr := members.Consent(ed.View, book, cmd.Name)
 		if consentErr != nil {
 			return changes.Result{}, consentErr
 		}
@@ -143,36 +140,4 @@ func saved(ed *changes.Editor, book core.Record, err error) (changes.Result, err
 		return changes.Result{}, diagnostic.At("books", "read book settings", fs.ErrInvalid)
 	}
 	return changes.Result{Body: body}, nil
-}
-
-// consent updates a pending request or returns true if deletion is authorized.
-// Unclaimed names can take part in a trip but cannot cast a vote.
-func consent(v *changes.View, data core.Data, action string) (bool, error) {
-	if action == "requestBookDeletion" {
-		if data["pending_deletion"] != nil {
-			return false, core.Rule("pending_request_exists")
-		}
-		if members.Voters(v) == 1 {
-			return true, nil
-		}
-		data["pending_deletion"] = members.Pending(v)
-		return false, nil
-	}
-	id := core.Object(data["pending_deletion"]).String("requested_by_member_id")
-	requester, ok := v.Get("member", id)
-	account := requester.Data.String("_user_id")
-	if !ok || requester.Data.String("status") != "active" || !core.ValidID(account) {
-		return false, core.Rule("no_pending_request")
-	}
-	if action == "cancelBookDeletion" {
-		if id != v.Actor.MemberID || account != v.Actor.UserID {
-			return false, &core.Error{Code: core.Forbidden}
-		}
-		data["pending_deletion"] = nil
-		return false, nil
-	}
-	if id == v.Actor.MemberID || account == v.Actor.UserID {
-		return false, &core.Error{Code: core.NeedsSecondApproval}
-	}
-	return true, nil
 }

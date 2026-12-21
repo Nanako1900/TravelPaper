@@ -40,13 +40,10 @@ func (s Reader) Connections(ctx context.Context, userID string) ([]oauth.Connect
 	if err != nil {
 		return nil, diagnostic.At("session", "list connections", err)
 	}
-	result, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (oauth.Connection, error) {
+	items, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (oauth.Connection, error) {
 		return readConnection(row)
 	})
-	if err != nil {
-		return nil, diagnostic.At("session", "read connections", err)
-	}
-	return result, nil
+	return result("read connections", items, err)
 }
 
 // PatchConnection applies validated settings to the current version. The
@@ -80,10 +77,7 @@ func (s Reader) PatchConnection(ctx context.Context, userID, id string, version 
 	if err != nil {
 		return oauth.Connection{}, diagnostic.At("session", "update connection", err)
 	}
-	if err = tx.Commit(ctx); err != nil {
-		return oauth.Connection{}, diagnostic.At("session", "commit connection update", err)
-	}
-	return c, nil
+	return result("commit connection update", c, tx.Commit(ctx))
 }
 
 // DeleteConnection immediately revokes all access and refresh tokens.

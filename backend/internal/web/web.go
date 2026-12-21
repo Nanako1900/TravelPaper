@@ -158,7 +158,7 @@ func response(result changes.Result) server.Result {
 }
 
 func renewSession(req *http.Request) {
-	if raw := cookieValue(req, session.Cookie); raw != "" {
+	if raw := session.CookieValue(req, session.Cookie); raw != "" {
 		server.SetCookie(req, sessionCookie(raw))
 	}
 }

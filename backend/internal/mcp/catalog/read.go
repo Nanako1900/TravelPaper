@@ -5,7 +5,6 @@ import (
 	"context"
 	"maps"
 	"slices"
-	"time"
 
 	"github.com/Nanako1900/TravelPaper/backend/internal/book"
 	"github.com/Nanako1900/TravelPaper/backend/internal/bookings"
@@ -115,28 +114,10 @@ func activity(v *changes.View, name string, args core.Data) (core.Data, error) {
 }
 
 func library(ctx context.Context, e *changes.Engine, actor core.Actor, args core.Data) (changes.Result, error) {
-	rows := []core.Data{}
-	times := map[string]time.Time{}
-	err := e.Books(ctx, actor, false, func(v *changes.View) error {
-		b := v.Book()
-		if b.DeletedAt != nil {
-			return nil
-		}
-		row, err := books.Entry(v)
-		if err != nil {
-			return err
-		}
-		times[v.BookID] = b.UpdatedAt
-		rows = append(rows, row)
-		return nil
-	})
+	rows, err := books.Library(ctx, e, actor)
 	if err != nil {
 		return changes.Result{}, err
 	}
-	slices.SortFunc(rows, func(a, b core.Data) int {
-		x, y := a.String("id"), b.String("id")
-		return cmp.Or(times[y].Compare(times[x]), cmp.Compare(y, x))
-	})
 	data, err := page(rows, args)
 	if err != nil {
 		return changes.Result{}, err

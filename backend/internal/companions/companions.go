@@ -5,6 +5,7 @@ import (
 	"github.com/Nanako1900/TravelPaper/backend/internal/changes"
 	"github.com/Nanako1900/TravelPaper/backend/internal/core"
 	"github.com/Nanako1900/TravelPaper/backend/internal/diagnostic"
+	"github.com/Nanako1900/TravelPaper/backend/internal/fields"
 	"github.com/Nanako1900/TravelPaper/backend/internal/members"
 )
 
@@ -20,26 +21,19 @@ type Service struct {
 func (s Service) Register(engine *changes.Engine) {
 	human := changes.Policy{HumanOnly: true}
 	engine.Register("createMember", human, createMember)
-	engine.Register("unclaimMember", human, changeMember)
-	engine.Register("leaveBook", human, changeMember)
-	engine.Register("requestMemberRemoval", human, changeMember)
-	engine.Register("cancelMemberRemoval", human, changeMember)
-	engine.Register("approveMemberRemoval", human, changeMember)
+	for _, name := range []string{"unclaimMember", "leaveBook", "requestMemberRemoval", "cancelMemberRemoval", "approveMemberRemoval"} {
+		engine.Register(name, human, changeMember)
+	}
 	engine.Register("setInvite", human, s.setInvite)
 	engine.Register("acceptInvite", changes.Policy{HumanOnly: true, Join: true}, acceptInvite)
 }
 
 func createMember(ed *changes.Editor, cmd changes.Command) (changes.Result, error) {
-	for key := range cmd.Input {
-		if key != "name" {
-			return changes.Result{}, core.Invalid("body")
-		}
+	if len(cmd.Input) > 0 && !fields.Only(cmd.Input, "name") {
+		return changes.Result{}, core.Invalid("body")
 	}
 	added, err := members.Add(ed, cmd.Input["name"])
-	if err != nil {
-		return changes.Result{}, diagnostic.At("companions", "add name", err)
-	}
-	return changes.Result{Status: 201, Body: ed.Render(added)}, nil
+	return ed.Reply(201, added, diagnostic.At("companions", "add name", err))
 }
 
 func changeMember(ed *changes.Editor, cmd changes.Command) (changes.Result, error) {
@@ -67,7 +61,11 @@ func changeMember(ed *changes.Editor, cmd changes.Command) (changes.Result, erro
 	case "leaveBook":
 		m.Data["status"] = "left"
 	case "requestMemberRemoval", "cancelMemberRemoval", "approveMemberRemoval":
-		if err := removal(ed, &m, cmd.Name); err != nil {
+		remove, err := members.Consent(ed.View, m, cmd.Name)
+		if err == nil && remove {
+			err = removeMember(ed, &m)
+		}
+		if err != nil {
 			return changes.Result{}, err
 		}
 	default:
@@ -94,42 +92,6 @@ func changeMember(ed *changes.Editor, cmd changes.Command) (changes.Result, erro
 	return changes.Result{Body: ed.Render(next)}, nil
 }
 
-func removal(ed *changes.Editor, m *core.Record, action string) error {
-	v := ed.View
-	pending := core.Object(m.Data["pending_removal"])
-	if action == "requestMemberRemoval" {
-		if m.Data["_user_id"] == nil {
-			return removeMember(ed, m)
-		}
-		if pending != nil {
-			return core.Rule("pending_request_exists")
-		}
-		if members.Voters(v) < 3 {
-			return &core.Error{Code: core.NeedsSecondApproval}
-		}
-		m.Data["pending_removal"] = members.Pending(v)
-		return nil
-	}
-	requester := pending.String("requested_by_member_id")
-	// A vote is valid only while its author remains a claimed member.
-	author, ok := v.Get("member", requester)
-	accountID := author.Data.String("_user_id")
-	if !ok || author.Data.String("status") != "active" || !core.ValidID(accountID) || requester == m.ID {
-		return core.Rule("no_pending_request")
-	}
-	if action == "cancelMemberRemoval" {
-		if requester != v.Actor.MemberID || accountID != v.Actor.UserID {
-			return &core.Error{Code: core.Forbidden}
-		}
-		m.Data["pending_removal"] = nil
-		return nil
-	}
-	if requester == v.Actor.MemberID || accountID == v.Actor.UserID || m.ID == v.Actor.MemberID {
-		return &core.Error{Code: core.NeedsSecondApproval}
-	}
-	return removeMember(ed, m)
-}
-
 func removeMember(ed *changes.Editor, m *core.Record) error {
 	// Earlier versions allowed votes on unclaimed names. Retire such a vote
 	// separately so undo can restore the name without restoring the vote.
@@ -148,21 +110,22 @@ func removeMember(ed *changes.Editor, m *core.Record) error {
 // A name can be claimed again by a different account. Withdraw the old
 // account's votes in this same change set, before its binding disappears.
 func cleanupDeparture(ed *changes.Editor, member core.Record) error {
-	id := member.ID
-	book := ed.Book()
-	if core.Object(book.Data["pending_deletion"]).String("requested_by_member_id") == id {
-		book.Data["pending_deletion"] = nil
-		if _, err := ed.Update(book, &book.Version, book.Data); err != nil {
-			return diagnostic.At("companions", "withdraw book deletion", err)
+	withdraw := func(r core.Record, field, step string) error {
+		if core.Object(r.Data[field]).String("requested_by_member_id") != member.ID {
+			return nil
 		}
+		r.Data[field] = nil
+		_, err := ed.Update(r, &r.Version, r.Data)
+		return diagnostic.At("companions", step, err)
+	}
+	if err := withdraw(ed.Book(), "pending_deletion", "withdraw book deletion"); err != nil {
+		return err
 	}
 	for _, other := range ed.List("member") {
-		if other.ID == id || core.Object(other.Data["pending_removal"]).String("requested_by_member_id") != id {
-			continue
-		}
-		other.Data["pending_removal"] = nil
-		if _, err := ed.Update(other, &other.Version, other.Data); err != nil {
-			return diagnostic.At("companions", "withdraw member removal", err)
+		if other.ID != member.ID {
+			if err := withdraw(other, "pending_removal", "withdraw member removal"); err != nil {
+				return err
+			}
 		}
 	}
 	// A removed account could otherwise immediately rejoin using the link

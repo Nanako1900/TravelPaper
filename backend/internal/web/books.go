@@ -1,11 +1,8 @@
 package web
 
 import (
-	"cmp"
 	"errors"
 	"net/http"
-	"slices"
-	"time"
 
 	"github.com/Nanako1900/TravelPaper/backend/internal/books"
 	"github.com/Nanako1900/TravelPaper/backend/internal/changes"
@@ -18,10 +15,10 @@ import (
 const invitePath = "/api/v1/invites/{token}"
 
 func (a API) identityRoutes(r *server.Routes) {
-	r.Handle("GET", "/auth/login", a.login)
-	r.Handle("GET", "/auth/callback", a.callback)
-	r.Handle("POST", "/auth/dev-login", a.devLogin)
-	r.Handle("POST", "/auth/logout", a.logout)
+	r.Handle("GET", "/auth/login", a.browserAuth(false))
+	r.Handle("GET", "/auth/callback", a.browserAuth(true))
+	r.Handle("POST", "/auth/dev-login", a.changeSession(true))
+	r.Handle("POST", "/auth/logout", a.changeSession(false))
 	r.Handle("GET", "/api/v1/me", a.me)
 	r.Handle("GET", "/api/v1/me/attention", a.attention)
 	r.Handle("GET", "/api/v1/books", a.listBooks)
@@ -81,34 +78,16 @@ func (a API) listBooks(r *http.Request) (server.Result, error) {
 	if err != nil {
 		return server.Result{}, err
 	}
-	var rows []core.Data
-	times := map[string]time.Time{}
-	err = a.Engine.Books(r.Context(), p.Actor, false, func(v *changes.View) error {
-		d, entryErr := books.Entry(v)
-		if entryErr != nil {
-			return entryErr
-		}
-		times[v.BookID] = v.Book().UpdatedAt
-		rows = append(rows, d)
-		return nil
-	})
+	rows, err := books.Library(r.Context(), a.Engine, p.Actor)
 	if err != nil {
 		return server.Result{}, err
 	}
-	slices.SortFunc(rows, func(a, b core.Data) int {
-		x, y := a.String("id"), b.String("id")
-		return cmp.Or(times[y].Compare(times[x]), cmp.Compare(y, x))
-	})
 	data, err := page(r, rows, rowID)
 	return server.Result{Body: data}, err
 }
 
 func listMembers(v *changes.View, r *http.Request) (core.Data, error) {
-	var rows []core.Data
-	for _, m := range members.Ordered(v, false) {
-		rows = append(rows, v.Render(m))
-	}
-	return page(r, rows, rowID)
+	return page(r, v.RenderAll(members.Ordered(v, false)), rowID)
 }
 
 func (a API) cover(r *http.Request) (server.Result, error) {

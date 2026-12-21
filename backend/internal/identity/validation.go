@@ -5,40 +5,26 @@ import (
 	"regexp"
 	"strings"
 	"unicode"
-	"unicode/utf8"
+
+	"github.com/Nanako1900/TravelPaper/backend/internal/fields"
 )
 
 func validCallback(query url.Values) bool {
 	if query.Has("code") {
 		return len(query) == 2 && len(query["code"]) == 1 && opaque(query.Get("code"), 4096)
 	}
-	if !text(query.Get("error"), 128) {
-		return false
-	}
-	for name, values := range query {
-		if len(values) != 1 {
-			return false
-		}
-		switch name {
-		case "state", "error":
-		case "error_description":
-			if !text(values[0], 2048) {
-				return false
-			}
-		case "error_uri":
-			if !httpURL(values[0]) {
-				return false
-			}
-		default:
+	for k, v := range query {
+		if len(v) != 1 || k != "state" && k != "error" && k != "error_description" && k != "error_uri" {
 			return false
 		}
 	}
-	return true
+	return text(query.Get("error"), 128) &&
+		(!query.Has("error_description") || text(query.Get("error_description"), 2048)) &&
+		(!query.Has("error_uri") || httpURL(query.Get("error_uri")))
 }
 
 func text(s string, limit int) bool {
-	return utf8.ValidString(s) && utf8.RuneCountInString(s) <= limit &&
-		strings.TrimSpace(s) != "" && strings.IndexFunc(s, unicode.IsControl) == -1
+	return fields.Text(s, limit) && !strings.ContainsFunc(s, unicode.IsControl)
 }
 
 func opaque(s string, limit int) bool {
@@ -46,16 +32,7 @@ func opaque(s string, limit int) bool {
 }
 
 func httpURL(raw string) bool {
-	if !opaque(raw, 2048) || strings.Contains(raw, "\\") ||
-		!strings.HasPrefix(raw, "https://") && !strings.HasPrefix(raw, "http://") {
-		return false
-	}
-	u, err := url.Parse(raw)
-	if err != nil || u.Hostname() == "" || u.User != nil {
-		return false
-	}
-	_, err = url.PathUnescape(u.RawQuery)
-	return err == nil
+	return fields.URL(raw) && !strings.ContainsFunc(raw, unicode.IsControl)
 }
 
 var percentEscape = regexp.MustCompile("%[[:xdigit:]]{2}")

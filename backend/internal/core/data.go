@@ -2,6 +2,8 @@ package core
 
 import (
 	"bytes"
+	"crypto/rand"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"maps"
@@ -14,6 +16,13 @@ import (
 // NewID creates a sortable opaque identifier. Entropy failures cannot be
 // recovered from safely, just like failures from crypto/rand.Read.
 func NewID() string { return uuid.Must(uuid.NewV7()).String() }
+
+// RandomToken encodes 32 independent random bytes without padding.
+func RandomToken() string {
+	var buf [32]byte
+	rand.Read(buf[:])
+	return base64.RawURLEncoding.EncodeToString(buf[:])
+}
 
 // ValidID restricts external identifiers to canonical UUIDv7 values.
 func ValidID(id string) bool {
@@ -36,6 +45,15 @@ func Object(v any) Data {
 	default:
 		return nil
 	}
+}
+
+// Pick builds an explicit projection. Missing keys are represented by null.
+func (d Data) Pick(keys ...string) Data {
+	out := make(Data, len(keys))
+	for _, k := range keys {
+		out[k] = d[k]
+	}
+	return out
 }
 
 // String returns a string field, or the zero value if absent.

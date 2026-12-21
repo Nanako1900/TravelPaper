@@ -39,9 +39,57 @@ func Voters(v *changes.View) int {
 	return total
 }
 
-// Pending is the canonical representation of both consent requests.
-func Pending(v *changes.View) core.Data {
-	return core.Data{"requested_by_member_id": v.Actor.MemberID, "requested_at": v.Now}
+// Approval discloses only the requesting member and time.
+func Approval(raw any) any {
+	if p := core.Object(raw); p != nil {
+		return p.Pick("requested_by_member_id", "requested_at")
+	}
+	return nil
+}
+
+// Consent decides whether to execute a deletion or member removal now.
+// Only a current, claimed member other than the target may cast a vote.
+// Cancellation requires both the original member and account.
+func Consent(v *changes.View, r core.Record, action string) (bool, error) {
+	removal := r.Kind == "member"
+	field, excluded := "pending_deletion", ""
+	if removal {
+		field, excluded = "pending_removal", r.ID
+	}
+	if action == "requestBookDeletion" || action == "requestMemberRemoval" {
+		switch {
+		case removal && r.Data["_user_id"] == nil:
+			return true, nil
+		case removal && core.Object(r.Data[field]) != nil, !removal && r.Data[field] != nil:
+			return false, core.Rule("pending_request_exists")
+		case !removal && Voters(v) == 1:
+			return true, nil
+		case removal && Voters(v) < 3:
+			return false, &core.Error{Code: core.NeedsSecondApproval}
+		}
+		r.Data[field] = core.Data{"requested_by_member_id": v.Actor.MemberID, "requested_at": v.Now}
+		return false, nil
+	}
+	id := core.Object(r.Data[field]).String("requested_by_member_id")
+	author, ok := v.Get("member", id)
+	account := author.Data.String("_user_id")
+	if !ok || id == excluded || author.Data.String("status") != "active" || !core.ValidID(account) {
+		return false, core.Rule("no_pending_request")
+	}
+	switch action {
+	case "cancelBookDeletion", "cancelMemberRemoval":
+		if id != v.Actor.MemberID || account != v.Actor.UserID {
+			return false, &core.Error{Code: core.Forbidden}
+		}
+		r.Data[field] = nil
+		return false, nil
+	case "approveBookDeletion", "approveMemberRemoval":
+		if id == v.Actor.MemberID || account == v.Actor.UserID || excluded == v.Actor.MemberID {
+			return false, &core.Error{Code: core.NeedsSecondApproval}
+		}
+		return true, nil
+	}
+	return false, core.Invalid("operation")
 }
 
 // Add creates one unclaimed name. A non-empty name always comes from an
@@ -51,8 +99,8 @@ func Add(ed *changes.Editor, input any) (core.Record, error) {
 	if err != nil {
 		return core.Record{}, err
 	}
-	if !Available(ed.View, name, "") {
-		return core.Record{}, core.Rule("member_name_taken")
+	if err = checkAvailable(ed.View, name, ""); err != nil {
+		return core.Record{}, err
 	}
 	return add(ed, "", name, nil)
 }

@@ -3,8 +3,8 @@
 package identity
 
 import (
+	"cmp"
 	"context"
-	"crypto/rand"
 	"crypto/sha256"
 	"encoding/base64"
 	"net/url"
@@ -44,13 +44,11 @@ type Flow struct {
 // Begin returns the authorization URL and the value for a separate browser
 // cookie. Neither the return path nor the cookie goes to the provider.
 func (f Flow) Begin(ctx context.Context, returnTo string) (location, browser string, err error) {
-	if returnTo == "" {
-		returnTo = "/"
-	}
+	returnTo = cmp.Or(returnTo, "/")
 	if !localPath(returnTo) {
 		return "", "", core.Invalid("return_to")
 	}
-	state, browser, verifier := randomValue(), randomValue(), randomValue()
+	state, browser, verifier := core.RandomToken(), core.RandomToken(), core.RandomToken()
 	challenge := sha256.Sum256([]byte(verifier))
 	location, err = f.Provider.Start(state, base64.RawURLEncoding.EncodeToString(challenge[:]))
 	if err != nil {
@@ -66,12 +64,6 @@ func (f Flow) Begin(ctx context.Context, returnTo string) (location, browser str
 		return "", "", diagnostic.At("identity", "save login attempt", err)
 	}
 	return location, browser, nil
-}
-
-func randomValue() string {
-	var value [32]byte
-	rand.Read(value[:])
-	return base64.RawURLEncoding.EncodeToString(value[:])
 }
 
 // Callback consumes the state before acting on either a grant or a denial.

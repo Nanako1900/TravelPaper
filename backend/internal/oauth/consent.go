@@ -98,7 +98,7 @@ func (h *endpoints) decide(w http.ResponseWriter, r *http.Request) {
 			}
 			return
 		}
-		code = randomValue()
+		code = core.RandomToken()
 		if err = h.Store.SaveCode(r.Context(), digest(code), a.grant); err != nil {
 			if domain(err, core.Unauthenticated) {
 				// An old, unused registration can expire while the form is open.

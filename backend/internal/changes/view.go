@@ -80,6 +80,27 @@ func (v *View) Render(r core.Record) core.Data {
 	return r.Public()
 }
 
+// RenderAll preserves the caller's order and returns an empty JSON array
+// for a list with no visible records.
+func (v *View) RenderAll(rows []core.Record) []core.Data {
+	out := make([]core.Data, 0, len(rows))
+	for _, r := range rows {
+		if v.visible(r) {
+			out = append(out, v.Render(r))
+		}
+	}
+	return out
+}
+
+// Reply renders a successful write with the same projection as a conflict.
+// A failed write never publishes partial record data.
+func (v *View) Reply(status int, row core.Record, err error) (Result, error) {
+	if err != nil {
+		return Result{}, err
+	}
+	return Result{Status: status, Body: v.Render(row)}, nil
+}
+
 func (e *Engine) timeNow() time.Time { return e.now().UTC().Truncate(time.Microsecond) }
 
 func (e *Engine) view(actor core.Actor, scope state.Scope, policy Policy, img *state.Image) (*View, error) {

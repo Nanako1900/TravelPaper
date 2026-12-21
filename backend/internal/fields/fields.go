@@ -84,6 +84,22 @@ func Date(s string) bool {
 	return err == nil
 }
 
+// BookDates uses calendar labels at UTC midnight for date arithmetic, so
+// a change of daylight saving time never adds or drops a day.
+func BookDates(d core.Data) (first, last time.Time, err error) {
+	first, startErr := time.Parse(time.DateOnly, d.String("start_date"))
+	last, endErr := time.Parse(time.DateOnly, d.String("end_date"))
+	switch {
+	case startErr != nil:
+		err = core.Invalid("start_date")
+	case endErr != nil:
+		err = core.Invalid("end_date")
+	case last.Before(first) || last.After(first.AddDate(0, 0, 365)):
+		err = core.Rule("invalid_date_range")
+	}
+	return first, last, err
+}
+
 // Clock checks the destination clock without interpreting a system time zone.
 func Clock(s string) bool {
 	if len(s) != 5 {
