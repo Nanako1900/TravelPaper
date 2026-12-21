@@ -2,6 +2,7 @@ import Foundation
 import HTTPTypes
 import Observation
 import OpenAPIRuntime
+import Synchronization
 
 /// 记一笔的发件箱（设计文档 §6「记账离线可记」，对照网页 features/outbox 的 queue.ts、ops.ts、runtime.ts）：
 /// 没网时记的账先存在手机上（`OutboxStore`），联网后按次序一笔一笔发出，每一笔带它自己固定的幂等键。
@@ -22,6 +23,8 @@ final class Outbox {
     nonisolated static func newKey() -> String { "exp-\(UUID().uuidString.lowercased())" }
 
     @ObservationIgnored let store: OutboxStore
+    /// 记一笔等服务端多久（测试里改短）。
+    @ObservationIgnored var slowAfter: Duration = Outbox.slow
     @ObservationIgnored private let api: APIClient?
     @ObservationIgnored private let network: NetworkState?
     @ObservationIgnored private let now: () -> Date
@@ -144,30 +147,42 @@ final class Outbox {
             return .queued(key)
         }
         if network?.systemOffline == true { return queue(nil) }
-        let attempt = Task { try await Self.create(api: api, bookID: bookID, body: body, key: key) }
-        let first = await withTaskGroup(of: Result<(Expense, String?), APIError>?.self) { group in
-            group.addTask { await attempt.result.mapError { $0.asAPIError } }
-            group.addTask {
-                try? await Task.sleep(for: Self.slow)
-                return nil
+        let attempt = Task { () -> Result<(Expense, String?), APIError> in
+            do { return .success(try await Self.create(api: api, bookID: bookID, body: body, key: key)) } catch {
+                return .failure(error.asAPIError)
             }
-            let first = await group.next() ?? nil
-            group.cancelAll()
-            return first
         }
-        switch first {
-        case .success(let (e, cs)): return .created(e, changeSetID: cs)
-        case .failure(let error):
+        // 不能用任务组比快慢：组要等每一个子任务结束，而等着的请求不会因为取消而停下，那样「等 8 秒」就成了
+        // 「等到请求超时（30 秒）」。
+        switch await Self.first(attempt, orNilAfter: slowAfter) {
+        case .success(let (e, cs))?: return .created(e, changeSetID: cs)
+        case .failure(let error)?:
             guard OutboxSync.failureOf(error) == .retry else { throw error }
             return queue(now())
         case nil:
             let queued = queue(now())
             // 回答后来还是到了：发件箱里这一笔就不用再发了。
             Task { [weak self] in
-                guard case .success(let (e, cs)) = await attempt.result else { return }
+                guard case .success(let (e, cs)) = await attempt.value else { return }
                 self?.settleLate(key, expense: e, changeSetID: cs)
             }
             return queued
+        }
+    }
+
+    /// `work` 的结果；`limit` 之内没有结果时为 nil（`work` 照样跑完，结果由调用的人另外接）。
+    nonisolated static func first<T: Sendable>(_ work: Task<T, Never>, orNilAfter limit: Duration) async -> T? {
+        await withCheckedContinuation { (continuation: CheckedContinuation<T?, Never>) in
+            let race = Race(continuation)
+            let timer = Task {
+                guard (try? await Task.sleep(for: limit)) != nil else { return }
+                race.finish(nil)
+            }
+            Task {
+                let value = await work.value
+                timer.cancel()
+                race.finish(value)
+            }
         }
     }
 
@@ -193,10 +208,14 @@ final class Outbox {
             await current.value
             return
         }
-        let task = Task { await loop(force) }
+        // 跑完的那一刻就放下（在同一个主线程的步子里），不等调用的人醒来：中间另一个触发看到的不会是已经跑完的一轮
+        // （那样它记下的「再来一轮」没人接）。
+        let task = Task {
+            await loop(force)
+            runTask = nil
+        }
         runTask = task
         await task.value
-        runTask = nil
     }
 
     private func loop(_ force: Bool) async {
@@ -285,5 +304,19 @@ final class Outbox {
                 headers: .init(xTpCsrf: APIClient.csrfFromSession, xChangeSet: changeSetID, idempotencyKey: key),
                 body: .multipartForm(MultipartBody(parts))).created.body.json
         }
+    }
+}
+
+/// 两个任务谁先到用谁，只接一次。
+private final class Race<T: Sendable>: Sendable {
+    private let continuation: Mutex<CheckedContinuation<T, Never>?>
+
+    init(_ continuation: CheckedContinuation<T, Never>) { self.continuation = Mutex(continuation) }
+
+    func finish(_ value: T) {
+        continuation.withLock { c -> CheckedContinuation<T, Never>? in
+            defer { c = nil }
+            return c
+        }?.resume(returning: value)
     }
 }

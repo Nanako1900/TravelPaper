@@ -305,6 +305,26 @@ import Testing
         #expect(posts(t).count == before + 3)
     }
 
+    /// 等了 `slow` 还没回答：马上存进发件箱（不等请求超时）；回答后来到了，发件箱里那一笔就不用再发，只记一次。
+    @Test func aSlowAnswerIsKeptAfterTheWaitAndTheLateAnswerSettlesItOnce() async throws {
+        let t = FakeTransport()
+        let env = env(t)
+        env.outbox.slowAfter = .milliseconds(100)
+        t.delay = .milliseconds(1500)
+        t.reply("createExpense", Self.created("e1", amount: 1200))
+        let clock = ContinuousClock()
+        let start = clock.now
+        let r = try await env.outbox.createOrQueue(bookID: "b", body: OutboxSyncTests.body(1200), receipt: nil)
+        #expect(clock.now - start < .milliseconds(1000), "等到了请求结束才回来")
+        guard case .queued(let key) = r else { Issue.record("expected queued, got \(r)"); return }
+        #expect(env.outbox.mine(in: "b").map(\.key) == [key])
+        #expect(env.outbox.items.first?.firstSentAt != nil, "可能已经到了：标着发出过")
+        for _ in 0..<40 where !env.outbox.items.isEmpty { try await Task.sleep(for: .milliseconds(100)) }
+        #expect(env.outbox.items.isEmpty)
+        #expect(env.outbox.synced["b"] == 1)
+        #expect(posts(t).count == 1)
+    }
+
     @Test func aRefusalOnSyncMarksTheItemWithTheReasonAndItCanBeDiscarded() async throws {
         let t = FakeTransport()
         let env = env(t)

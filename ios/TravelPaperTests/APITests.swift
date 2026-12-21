@@ -17,6 +17,8 @@ final class FakeTransport: ClientTransport, @unchecked Sendable {
     private var replies: [String: [Reply]] = [:]
     private(set) var requests: [(HTTPRequest, String?)] = []
     var failWith: URLError?
+    /// 每个回答前等这么久，取消了也照样等（像一个慢的、不理会取消的请求）。
+    var delay: Duration = .zero
 
     func reply(_ operationID: String, _ reply: Reply) {
         lock.withLock { replies[operationID, default: []].append(reply) }
@@ -32,6 +34,10 @@ final class FakeTransport: ClientTransport, @unchecked Sendable {
             let r = replies[operationID]?.first
             if r != nil { replies[operationID]?.removeFirst() }
             return (nil, r)
+        }
+        if delay > .zero {
+            let wait = delay
+            await Task.detached { try? await Task.sleep(for: wait) }.value
         }
         if let error { throw error }
         let reply = next ?? Reply(status: 500, body: #"{"error":{"code":"internal","message":"x","details":{}}}"#)
