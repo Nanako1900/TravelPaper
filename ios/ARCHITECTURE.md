@@ -58,7 +58,11 @@ final class DayStore {
 - 推入的页面：在 `BookDestination` 里加一个 case，`router.push(BookDestination.x(...))` 或 `NavigationLink(value:)`。跨标签跳转：`router.open(book:tab:)` 换标签后 `router.push(_, in:)`。
 - 书里页面之间的链接（网页 `routes.*`）：`router.follow(BookLink.x)`（`Features/Today/BookLinks.swift`）。还没做的页面在那里推入占位页；做好一页就把它的 case 换成真正的去处，所有入口一起生效。
 - 行程的数据在 `BookStore.itinerary`（`ItineraryStore`：每一天、缺口、预订、图册计数、附件，以及定下和撤回备选），行程标签和推入的详情共用。行程正在看哪一天是 `router.itineraryDate`；`BookLink.day` / `.item` / `.itemByID` 换到行程标签再换天、推入详情（网页 `/days/…` 在行程标签下）。
-- 编辑的入口（加一项、改这一天、编辑、加配图、拍一张、传照片、记这一项的花费）现在都是 `BookLink` 里的占位去处，第 3–5 段做好面板后在 `follow` 里接上。
+- 编辑的入口（加一项、改这一天、编辑、加配图、拍一张、传照片）现在都是 `BookLink` 里的占位去处，第 4–5 段做好面板后在 `follow` 里接上。
+- 账本的数据在 `BookStore.ledger`（`LedgerStore`，`Features/Ledger/`）：余额、结算、汇率、预算、退税、全部明细、全部同行人（含退出的，`ledger.named(overview.members)` 合起来起名字），明细按筛选分页 `ledger.pages(LedgerFilters)`。今天页传 `ledger:` 进 `TodayStore`，读同一份。写入在 `LedgerWrites.swift`：`transfer(rowKey, .mark/.confirm/.cancel, env:)`、`setRate`、`refundStep`，冲突在 `transferConflict` / `refundConflict` 上，返回 `.saved / .conflict / .failed / .busy`；写完 `reload()` 整本账。
+- 记一笔：任何地方 `bookStore.ledger.presentAddExpense(ExpensePrefill(itemID:date:taxRefund:))`，点一笔账 `presentEdit(expense)`；`BookShell` 用 `.sheet(item: ledger.expenseSheet)` 打开 `ExpenseSheetHost`（第 3 段 B 换成真正的面板）。
+- 退税清单：`BookDestination.taxRefunds`，`router.follow(.taxRefunds)` 换到账本标签再推入。
+- 选择框（网页 `<select>`）：`TPSelect(label:options:selection:identifier:)`，系统菜单，样子照网页的选择框。单选的胶囊：`ChoiceChip(…, radio: true)`。行内的小链接放大可点范围：`.expandedTapTarget()`。分享文件：`ShareSheet(items:)`。
 - 契约类型的短名字（`Item`、`Booking`、`DayDetail`…）在 `API/SchemaAliases.swift`，新的也加在那里，免得两段重名。
 - 弹出的面板：系统 `.sheet`，内容用 `SheetContainer`；高度 `.presentationDetents`。
 - 看大图：`.fullScreenCover(item:)` 里放 `PhotoViewer`（左右滑、双指和双击放大，读屏有放大缩小动作）。页面里的配图左右滑（`Figure`）是自己排一行图、按手指横移，不用嵌套的横向滚动视图或 `TabView` 的分页：放在导航栏下的竖向滚动里，它们会按安全区挪动每一页。
