@@ -45,7 +45,7 @@ func TestCandidatePhotoMigrationExtendsOnlyPhotoTargets(t *testing.T) {
 }
 
 func TestCandidateMigrationProtectsEveryReplaySource(t *testing.T) {
-	for _, source := range []string{"item", "before", "after", "fields", "held", "discarded", "snapshot", "booking", "booking_op", "booking_held", "booking_snapshot", "replay", "replay_fields", "unrelated"} {
+	for _, source := range []string{"item", "before", "after", "fields", "held", "discarded", "snapshot", "booking", "booking_op", "booking_held", "booking_snapshot", "replay", "replay_fields", "replay_conflict", "unrelated"} {
 		t.Run(source, func(t *testing.T) {
 			pool := testdb.New(t)
 			repo := New(pool)
@@ -90,16 +90,21 @@ func TestCandidateMigrationProtectsEveryReplaySource(t *testing.T) {
 				g.Pending, g.Ops = g.Ops, nil
 			case "snapshot":
 				d.AddSnapshots = []*state.Snapshot{f.snapshot("final", photo)}
-			case "replay", "replay_fields":
+			case "replay", "replay_fields", "replay_conflict":
 				f.Replay = fingerprint()
+				status := 201
 				reply := item.Public()
+				if source == "replay_conflict" {
+					status = 409
+					reply = core.Data{"error": core.Data{"code": "version_conflict", "message": "version conflict", "details": core.Data{"current": reply}}}
+				}
 				if source == "replay_fields" {
 					op := core.Data{"entity": "attachment", "fields": []core.Data{{"name": "target", "before": nil, "after": photo.Data["target"]}}}
 					reply = core.Data{"change_set": core.Data{"ops": []core.Data{op}}}
 				}
 				body, err := json.Marshal(reply)
 				testdb.Require(t, err)
-				d.Memo = &state.Memo{Request: f.Replay.Request, Status: 201, MemberID: f.member, Body: body}
+				d.Memo = &state.Memo{Request: f.Replay.Request, Status: status, MemberID: f.member, Body: body}
 			case "unrelated":
 				page := f.record("page", "", core.Data{"body": item.Data, "title": "雾川"})
 				d.Records = []core.Record{page}

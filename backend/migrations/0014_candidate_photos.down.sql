@@ -53,20 +53,26 @@ BEGIN
             WHERE r->>'kind' IN ('item','attachment','booking') AND tp_0014_data(r->'data')
     ) OR EXISTS (
         WITH cached AS MATERIALIZED (
-            SELECT convert_from(response_body, 'UTF8')::jsonb AS body FROM tp_idempotency_keys
+            SELECT tp_0013_replay_json(response_body, response_status) AS body, response_status
+            FROM tp_idempotency_keys
             WHERE position('candidate'::bytea in response_body) > 0
                OR position('decide_by'::bytea in response_body) > 0
+               OR position('\x5c75'::bytea in response_body) > 0 -- Unicode-escaped keys
         ), replies AS (
-            SELECT body FROM cached
+            SELECT body FROM cached WHERE response_status BETWEEN 200 AND 299
             UNION ALL
-            SELECT jsonb_array_elements(nullif(body->'results', 'null')) FROM cached
+            SELECT jsonb_array_elements(CASE WHEN jsonb_typeof(body->'results') = 'array'
+                THEN body->'results' END) FROM cached WHERE response_status BETWEEN 200 AND 299
         )
+        SELECT FROM cached WHERE response_status = 409 AND tp_0014_data(body#>'{error,details,current}')
+        UNION ALL
         SELECT FROM replies WHERE tp_0014_data(body)
         UNION ALL
         SELECT FROM replies, jsonb_array_elements(
             coalesce(nullif(body->'ops', 'null'), '[]') ||
             coalesce(nullif(body#>'{change_set,ops}', 'null'), '[]')) op
-            WHERE op->>'entity' IN ('item','attachment','booking') AND tp_0014_fields(op->'fields')
+            WHERE op->>'entity' IN ('item','attachment','booking')
+              AND tp_0014_fields(CASE WHEN jsonb_typeof(op->'fields') = 'array' THEN op->'fields' END)
     ) THEN
         RAISE EXCEPTION 'candidate data requires migration 0014'
             USING ERRCODE = '23514', CONSTRAINT = 'tp_candidates_rollback';

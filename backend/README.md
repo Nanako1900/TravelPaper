@@ -74,7 +74,9 @@ go build -o bin/travelpaper ./cmd/travelpaper
 
 0002 建账号、会话、登录状态、旅书和改动记录的表。0003 新增登录和退出的幂等校验表，0004 让业务重试同时核对原成员标识。过期数据在启动时和此后每小时清理一次。书删除后保留 7 天，其他回收站内容保留 30 天，期限届满即无法恢复。清理不改写存活旅书的操作历史。
 
-0013 将旧路段方式转换成通用值，并从配图、历史、快照和重试回执中清除作者、许可和原有外部配图分享开关。回退只恢复空的署名字段并关闭外部配图分享，无法找回旧值。0014 允许候选配图。若已写入旧格式无法表示的路段方式、线路或候选内容，相应回退会被拒绝。升级前备份数据库和附件，避免新旧版本同时写入。
+**唯一可靠的回路是部署前的备份。** 先暂停写入和清理，同步备份 PostgreSQL 和附件，确认备份可恢复后再升级。需要恢复旧版时，停止新实例，用同一时间点的数据库和附件备份启动原版本。切勿让两个版本同时写入。
+
+0013 把旧路段方式改为通用值，并从配图、改动历史、快照和相关回执中删除作者、许可及外部配图分享开关。无法解析的回执保留原字节。回退只能恢复旧版能读取的字段。普通配图用来源名代填作者，本人拍摄的许可为空，外部和 AI 图的许可填入 `Unknown license. No permission granted.`，外部图片分享保持关闭。代填值不能证明署名或授权。0014 支持候选配图。已有无法用旧格式表示的路段方式、线路或候选时，回退会被拒绝。
 
 ### 附件存储与清理
 
@@ -199,7 +201,7 @@ docker exec <db 容器名> pg_dump -U travelpaper -Fc travelpaper > travelpaper-
 
 1. 本地存储在 [Persistent Storage](https://coolify.io/docs/applications/configuration/persistent-storage) 添加 Volume Mount，Destination Path 填 `/data`，五个 S3 变量留空。使用空的 Docker 命名卷可以继承镜像预建目录。已有卷或主机挂载需提前保证 `/data/.local/attachments` 属于 `65532:65532`，权限 `0700`，可建立硬链接。使用 S3 时无需本地附件卷，按[附件存储与清理](#附件存储与清理)配置私有桶。
 2. 把代理的请求体上限设到至少 28 MiB，给上传和 MCP 留出 4 分钟写响应时间，ZIP 下载允许流式传送，应用写超时 30 分钟。禁用会记录完整 URL、凭证和正文的代理日志，保留响应自带的隐私头。按 [Coolify 健康检查说明](https://coolify.io/docs/applications/configuration/health-checks)关闭面板的 Healthcheck 覆盖，让 Docker 使用镜像自带的 `/travelpaper healthcheck`。最终镜像没有 shell、curl 或 wget。
-3. 升级前同步备份数据库和附件，另行保管配置和密钥。点击 Deploy。镜像默认执行 `/travelpaper deploy`，校验配置、连接数据库、初始化存储和 HTTP 路由，在一分钟时限内事务式执行 `migrate up`，成功后才监听并启动清理。无需另设迁移钩子。检查运行日志的 `migration complete` 和 `listening`，已是最新版本时 `versions` 为 `[]`。失败时查看 `steps`、迁移版本和 SQLSTATE，修复后重新部署。不要对生产库自动执行 `down`。0011 在已有分享设置或分享操作时会拒绝回退。
+3. 升级前同步备份数据库和附件，另行保管配置和密钥。点击 Deploy。镜像默认执行 `/travelpaper deploy`，校验配置、连接数据库、初始化存储和 HTTP 路由，在一分钟时限内事务式执行 `migrate up`，成功后才监听并启动清理。无需另设迁移钩子。检查运行日志的 `migration complete` 和 `listening`，已是最新版本时 `versions` 为 `[]`。失败时查看 `steps`、迁移版本和 SQLSTATE，修复后重新部署。不要对生产库自动执行 `down`。配图署名和许可无法从新版本重建，唯一可靠的回路是部署前的备份。0011 在已有分享设置或分享操作时会拒绝回退。
 4. 检查容器变为 `healthy`，浏览器访问 `/api/v1/readyz` 应返回 `{"status":"ok"}`。访问首页确认静态资源和 Nanako 登录入口，完成一次登录并确认回到原站点。健康检查只验证应用和数据库就绪。网页功能取决于所部署分支里的前端版本，待整理或只读入口仍是占位页时，可直接按接口验收。
 5. 在测试旅书验证持久化。用同源的已登录网页会话，调用 `GET /api/v1/me` 取 `csrf_token`，按[上传说明](#网页上传待整理与配图)向 `POST /api/v1/books/{book_id}/attachments` 发送带 `X-TP-CSRF` 的表单。只传 `file`，用不含个人信息的小 PNG。收到 201 后记下附件标识，访问响应里的 `urls.content` 下载处理后的文件。重新部署，用同一账号在 `GET /api/v1/books/{book_id}/inbox` 找到该标识，再下载一次，比较两份下载内容。避免将会话和 CSRF 值写进命令历史或截图。
 

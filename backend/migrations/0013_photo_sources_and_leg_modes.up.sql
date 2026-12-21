@@ -26,7 +26,15 @@ $$;
 CREATE FUNCTION tp_0013_photo(value jsonb, legacy boolean) RETURNS jsonb
 LANGUAGE sql IMMUTABLE STRICT
 RETURN CASE WHEN jsonb_typeof(value) <> 'object' THEN value
-            WHEN legacy THEN value || '{"author":null,"license":null}'::jsonb
+            -- Album cover fields have no sibling _source_only marker in
+            -- deltas. This exact two-key credit must stay compact on disk.
+            WHEN value->>'origin' = 'own' AND value ? 'source_name'
+                AND value - 'origin' - 'source_name' = '{}'::jsonb THEN value
+            WHEN legacy AND value->>'source_name' IS NULL THEN value
+            WHEN legacy THEN value || jsonb_build_object(
+                'author', value->'source_name',
+                'license', CASE WHEN value->>'origin' <> 'own'
+                    THEN 'Unknown license. No permission granted.' END)
             ELSE value - 'author' - 'license' END;
 
 -- A rollback can restore the old shape, never lost attribution or consent.
@@ -111,13 +119,24 @@ BEGIN
             IF k IN ('leg','attachment','share') AND doc ? 'fields' THEN
                 doc := jsonb_set(doc, '{fields}', tp_0013_rewrite(doc->'fields', k, legacy));
             END IF;
-        WHEN 'reply' THEN
-            IF doc->>'role' = 'photo' THEN
+        WHEN 'reply', 'current' THEN
+            -- Only a conflict's current entity is a projection. Do not
+            -- interpret arbitrary error details as operations or results.
+            IF shape = 'reply' AND doc#>>'{error,code}' = 'version_conflict'
+                AND jsonb_typeof(doc#>'{error,details,current}') = 'object' THEN
+                RETURN jsonb_set(doc, '{error,details,current}',
+                    tp_0013_rewrite(doc#>'{error,details,current}', 'current', legacy));
+            END IF;
+            IF doc->>'role' = 'photo' AND doc#>>'{photo,origin}' IN ('own','external','ai_generated') THEN
                 RETURN tp_0013_data('attachment', doc, legacy);
-            ELSIF doc ?& ARRAY['enabled','mode','include'] THEN
+            ELSIF doc->>'mode' IN ('live','final') AND jsonb_typeof(doc->'enabled') = 'boolean'
+                AND jsonb_typeof(doc->'include') = 'object' THEN
                 RETURN tp_0013_data('share', doc, legacy);
             ELSIF doc ?& ARRAY['mode','date','from_item_id','to_item_id'] THEN
                 RETURN tp_0013_data('leg', doc, legacy);
+            END IF;
+            IF shape = 'current' THEN
+                RETURN doc;
             END IF;
             FOREACH edge IN ARRAY ARRAY['ops','change_set','results'] LOOP
                 IF doc ? edge THEN
@@ -130,11 +149,35 @@ BEGIN
 END
 $$;
 
+-- The writer marshals successful outcomes, but the table allows arbitrary
+-- bytea. A byte match is only a prefilter. Keep the exception handler at
+-- the conversion boundary so a real rollback constraint is never swallowed.
+CREATE FUNCTION tp_0013_replay_json(body bytea, status smallint) RETURNS jsonb
+LANGUAGE plpgsql IMMUTABLE STRICT AS $$
+DECLARE
+    doc jsonb;
+BEGIN
+    IF status NOT BETWEEN 200 AND 299 AND status <> 409 THEN
+        RETURN NULL;
+    END IF;
+    doc := convert_from(body, 'UTF8')::jsonb;
+    IF status = 409 AND (doc#>>'{error,code}' IS DISTINCT FROM 'version_conflict'
+        OR jsonb_typeof(doc#>'{error,details,current}') IS DISTINCT FROM 'object') THEN
+        RETURN NULL;
+    END IF;
+    RETURN doc;
+EXCEPTION WHEN data_exception OR statement_too_complex THEN
+    RETURN NULL;
+END
+$$;
+
 -- Both row images and the field deltas are replayed by the engine.
-UPDATE tp_legs SET data = tp_0013_data('leg', data, false);
+UPDATE tp_legs SET data = tp_0013_data('leg', data, false)
+    WHERE data->>'mode' IN ('subway','jr','shinkansen');
 UPDATE tp_attachments SET data = tp_0013_data('attachment', data, false)
-    WHERE data->>'role' = 'photo';
-UPDATE tp_shares SET data = tp_0013_data('share', data, false);
+    WHERE data->>'role' = 'photo' AND data->'photo' ?| ARRAY['author','license'];
+UPDATE tp_shares SET data = tp_0013_data('share', data, false)
+    WHERE data->'include' ? 'external_photos';
 UPDATE tp_operations SET before_data = tp_0013_rewrite(before_data, 'record', false),
     after_data = tp_0013_rewrite(after_data, 'record', false),
     fields = tp_0013_rewrite(fields, kind, false)
@@ -148,15 +191,15 @@ UPDATE tp_snapshots SET records = tp_0013_rewrite(records, 'record', false)
     WHERE records @? '$[*].kind ? (@ == "leg" || @ == "attachment" || @ == "share")';
 ALTER TABLE tp_snapshots ENABLE TRIGGER tp_snapshots_immutable;
 
--- Successful POSTs store the serialized reply even if the entity has
--- since disappeared. Keep unrelated replies byte-for-byte unchanged.
+-- Replays outlive their entities. Preserve all bytes for unrelated bodies.
 WITH old AS MATERIALIZED (
-    SELECT actor_scope, key_hash, convert_from(response_body, 'UTF8')::jsonb AS value
+    SELECT actor_scope, key_hash, tp_0013_replay_json(response_body, response_status) AS value
     FROM tp_idempotency_keys
     WHERE position('"photo"'::bytea in response_body) > 0
        OR position('"mode"'::bytea in response_body) > 0
        OR position('"line"'::bytea in response_body) > 0
        OR position('"include"'::bytea in response_body) > 0
+       OR position('\x5c75'::bytea in response_body) > 0 -- Unicode-escaped keys
 ), changed AS MATERIALIZED (
     SELECT *, tp_0013_rewrite(value, 'reply', false) AS replacement FROM old
 )

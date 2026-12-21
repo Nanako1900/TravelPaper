@@ -3,7 +3,6 @@
 package storage
 
 import (
-	"bytes"
 	"encoding/json"
 	"reflect"
 	"testing"
@@ -18,8 +17,42 @@ func (f fixture) photoRecord(key string) core.Record {
 	return f.record("attachment", "", core.Data{
 		"role": "photo", "visibility": "book", "target": core.Data{"type": "book", "id": f.BookID},
 		"_object": key, "_digest": fileDigest, "mime": "image/jpeg", "size": 64,
+		"filename": "示例之旅.jpg", "taken_at": nil, "uploaded_by_member_id": f.member,
 		"photo": core.Data{"origin": "own", "source_name": "阿树", "source_url": nil},
 	})
+}
+
+// Album covers use an intentionally compact credit. The album reader
+// supplies ordinary fields only when projecting a response, never in storage.
+func TestPhotoMigrationPreservesCompactAlbumCreditsAndHistory(t *testing.T) {
+	pool := testdb.New(t)
+	repo := New(pool)
+	f := newBook(t, repo)
+	f.History, f.Snapshots, f.Replay = true, true, fingerprint()
+	downgradeTo(t, pool, 12)
+	r := f.photoRecord(f.stage(t, repo))
+	r.Data["target"] = core.Data{"type": "day", "id": "2026-12-01"}
+	r.Data["_source_only"] = true
+	delete(core.Object(r.Data["photo"]), "source_url")
+	g := f.group()
+	operation(g, "create", nil, r)
+	g.Ops[0].Fields = []core.Data{{"name": "photo", "before": nil, "after": r.Data["photo"]}}
+	snap := f.snapshot("final", r)
+	memo := &state.Memo{Request: f.Replay.Request, MemberID: f.member, Status: 200, Body: []byte(
+		`{"ops":[{"entity":"attachment","fields":[{"name":"photo","before":null,"after":{"origin":"own","source_name":"阿树"}}]}]}`)}
+	testdb.Require(t, write(t, repo, f.Scope, &state.Delta{
+		Records: []core.Record{r}, Groups: []*state.Group{g}, Ops: g.Ops,
+		AddSnapshots: []*state.Snapshot{snap}, Memo: memo,
+	}))
+	before := read(t, repo, f.Scope)
+	testdb.Require(t, store.Migrate(t.Context(), pool, "up"))
+	if !reflect.DeepEqual(before, read(t, repo, f.Scope)) {
+		t.Fatal("upgrade changed compact album source, history or replay")
+	}
+	downgradeTo(t, pool, 12)
+	if !reflect.DeepEqual(before, read(t, repo, f.Scope)) {
+		t.Fatal("rollback changed compact album source, history or replay")
+	}
 }
 
 func (f fixture) routeRecord(mode string) core.Record {
@@ -60,8 +93,8 @@ func TestPhotoSourcesAndLegModesMigrateHistoryTwice(t *testing.T) {
 		field                  string
 		old, current, rollback pair
 	}{
-		{photo, "photo", pair{legacy(own, "阿树", nil), legacy(external, "小禾", "CC0")},
-			pair{own, external}, pair{legacy(own, nil, nil), legacy(external, nil, nil)}},
+		{photo, "photo", pair{legacy(own, "小禾", "CC0"), legacy(external, "小禾", "CC0")},
+			pair{own, external}, pair{legacy(own, "阿树", nil), legacy(external, "雾川", rollbackLicense)}},
 		{f.routeRecord("jr"), "mode", pair{"jr", "shinkansen"}, pair{"train", "high_speed_rail"}, pair{"jr", "shinkansen"}},
 		{f.routeRecord("walk"), "mode", pair{"walk", "subway"}, pair{"walk", "metro"}, pair{"walk", "subway"}},
 		{share, "include", pair{include(false), include(true)}, pair{include(nil), include(nil)}, pair{include(false), include(false)}},
@@ -144,20 +177,29 @@ func TestPhotoSourcesAndLegModesMigrateReplayBodies(t *testing.T) {
 	f := newBook(t, repo)
 	downgradeTo(t, pool, 12)
 	// The retry cache stores response bytes, not the entity's storage shape.
-	for i, tc := range []struct{ old, want string }{
-		{`{"role":"photo","photo":{"origin":"external","author":"阿树","license":"CC0"}}`,
-			`{"role":"photo","photo":{"origin":"external"}}`},
+	const field = `{"ops":[{"entity":"attachment","fields":[{"name":"photo","before":null,"after":`
+	const results = `{"results":[{"role":"photo","photo":`
+	const others = `},{"mode":"equal"}]}`
+	for i, tc := range []struct{ old, want, rollback string }{
+		{`{"role":"photo","photo":{"origin":"external","source_name":"雾川","source_url":"https://example.org/","author":"阿树","license":"CC0"}}`,
+			`{"role":"photo","photo":{"origin":"external","source_name":"雾川","source_url":"https://example.org/"}}`,
+			`{"role":"photo","photo":{"origin":"external","source_name":"雾川","source_url":"https://example.org/","author":"雾川","license":"` + rollbackLicense + `"}}`},
 		{`{"mode":"subway","date":"2026-12-01","from_item_id":null,"to_item_id":"x"}`,
-			`{"mode":"metro","date":"2026-12-01","from_item_id":null,"to_item_id":"x"}`},
+			`{"mode":"metro","date":"2026-12-01","from_item_id":null,"to_item_id":"x"}`, ""},
+		{`{"mo\u0064e":"jr","date":"2026-12-01","from_item_id":null,"to_item_id":"x"}`,
+			`{"mode":"train","date":"2026-12-01","from_item_id":null,"to_item_id":"x"}`, ""},
 		{`{"enabled":true,"mode":"live","include":{"external_photos":true,"ledger":true}}`,
-			`{"enabled":true,"mode":"live","include":{"ledger":true}}`},
-		{`{"ops":[{"entity":"attachment","fields":[{"name":"photo","before":null,"after":{"origin":"own","author":"小禾","license":null}}]}]}`,
-			`{"ops":[{"entity":"attachment","fields":[{"name":"photo","before":null,"after":{"origin":"own"}}]}]}`},
+			`{"enabled":true,"mode":"live","include":{"ledger":true}}`,
+			`{"enabled":true,"mode":"live","include":{"external_photos":false,"ledger":true}}`},
+		{field + `{"origin":"own","source_name":"阿树","source_url":null,"author":"小禾","license":null}}]}]}`,
+			field + `{"origin":"own","source_name":"阿树","source_url":null}}]}]}`,
+			field + `{"origin":"own","source_name":"阿树","source_url":null,"author":"阿树","license":null}}]}]}`},
 		{`{"change_set":{"ops":[{"entity":"leg","fields":[{"name":"mode","before":"jr","after":"shinkansen"}]}]}}`,
-			`{"change_set":{"ops":[{"entity":"leg","fields":[{"name":"mode","before":"train","after":"high_speed_rail"}]}]}}`},
-		{`{"results":[{"role":"photo","photo":{"origin":"ai_generated","author":null,"license":null}},{"mode":"equal"}]}`,
-			`{"results":[{"role":"photo","photo":{"origin":"ai_generated"}},{"mode":"equal"}]}`},
-		{`{"body": {"role":"photo","photo":{"author":"小禾","license":"CC0"},"mode":"jr","include":{"external_photos":true}}}`, ""},
+			`{"change_set":{"ops":[{"entity":"leg","fields":[{"name":"mode","before":"train","after":"high_speed_rail"}]}]}}`, ""},
+		{results + `{"origin":"ai_generated","source_name":"星原","source_url":"https://example.org/","author":"小禾","license":"CC0"}` + others,
+			results + `{"origin":"ai_generated","source_name":"星原","source_url":"https://example.org/"}` + others,
+			results + `{"origin":"ai_generated","source_name":"星原","source_url":"https://example.org/","author":"星原","license":"` + rollbackLicense + `"}` + others},
+		{`{"body": {"role":"photo","photo":{"author":"小禾","license":"CC0"},"mode":"jr","include":{"external_photos":true}}}`, "", ""},
 	} {
 		f.Replay = fingerprint()
 		f.Replay.Key[1] = byte(i)
@@ -165,22 +207,18 @@ func TestPhotoSourcesAndLegModesMigrateReplayBodies(t *testing.T) {
 		testdb.Require(t, write(t, repo, f.Scope, &state.Delta{Memo: memo}))
 		testdb.Require(t, store.Migrate(t.Context(), pool, "up"))
 		got := read(t, repo, f.Scope).Replay
-		if got == nil || got.Status != memo.Status || got.Request != memo.Request || got.MemberID != f.member {
-			t.Fatal("upgrade lost replay status or scope")
-		}
 		if tc.want == "" {
-			if !bytes.Equal(got.Body, memo.Body) {
+			if !reflect.DeepEqual(got, memo) {
 				t.Fatal("unrelated memo was rewritten")
 			}
 		} else {
-			var body, want core.Data
-			testdb.Require(t, core.Decode(got.Body, &body))
-			testdb.Require(t, core.Decode([]byte(tc.want), &want))
-			if !reflect.DeepEqual(body, want) {
-				t.Fatalf("reply %d still contains obsolete data or lost fields", i)
-			}
+			requireReplayJSON(t, got, memo, tc.want)
 		}
 		downgradeTo(t, pool, 12)
+		if tc.rollback == "" {
+			tc.rollback = tc.old
+		}
+		requireReplayJSON(t, read(t, repo, f.Scope).Replay, memo, tc.rollback)
 	}
 }
 
