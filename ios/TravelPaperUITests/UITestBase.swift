@@ -111,4 +111,17 @@ class TPUITestCase: XCTestCase {
     func button(_ s: String) -> XCUIElement {
         app.buttons[s].firstMatch
     }
+
+    /// 在假后端里把一本书归档（网页的假数据要求开发会话的 CSRF 值）。
+    @MainActor
+    func archiveBook(_ book: String) async throws {
+        var request = URLRequest(url: URL(string: "\(Self.mockURL)/api/v1/books/\(book)/archive")!)
+        request.httpMethod = "POST"
+        request.setValue("\"3\"", forHTTPHeaderField: "If-Match")
+        request.setValue("mock-csrf-token", forHTTPHeaderField: "X-TP-CSRF")
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.httpBody = Data("{}".utf8)
+        let (_, response) = try await URLSession.shared.data(for: request)
+        XCTAssertEqual((response as? HTTPURLResponse)?.statusCode, 200, "归档 \(book)")
+    }
 }
