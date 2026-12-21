@@ -30,18 +30,32 @@ enum LedgerMath {
         return v
     }
 
-    /// num / den 四舍五入（远离零）。den > 0。
+    /// num / den 四舍五入（远离零）。den > 0。不先乘 2，num 再大也不会溢出。
     static func divRound(_ num: Int128, _ den: Int128) -> Int128 {
         let neg = num < 0
-        let abs = neg ? -num : num
-        let q = (abs * 2 + den) / (den * 2)
-        return neg ? -q : q
+        let abs = num.magnitude
+        let d = UInt128(den)
+        var q = abs / d
+        if abs % d >= d - abs % d { q += 1 }
+        let r = Int128(q)
+        return neg ? -r : r
+    }
+
+    /// 几个数相乘；超出 128 位时为 nil（服务端的数据再怪也不让 App 崩掉）。
+    static func product(_ factors: Int128...) -> Int128? {
+        var v: Int128 = 1
+        for f in factors {
+            let (r, overflow) = v.multipliedReportingOverflow(by: f)
+            if overflow { return nil }
+            v = r
+        }
+        return v
     }
 
     /// 一个币种的一个单位有多少个最小单位：JPY 1，CNY 100。
     static func unitScale(_ currency: String) -> Int128 { pow10(MoneyFormat.decimals(currency)) }
 
-    /// 超出 JavaScript 安全整数（2^53 − 1）的为 nil，和网页一样不给出错的数。
+    /// 超出 JavaScript 安全整数（2^53 − 1）的为 nil，和网页一样不给出错的数（中间的乘积超出 128 位时也是 nil）。
     static func safe(_ v: Int128) -> Int? {
         let limit: Int128 = 9_007_199_254_740_991
         guard v <= limit, v >= -limit else { return nil }
@@ -53,8 +67,8 @@ enum LedgerMath {
     static func convert(_ money: MoneyValue, settle: String, rates: [String: String]) -> MoneyValue? {
         if money.currency == settle { return MoneyValue(amount: money.amount, currency: settle) }
         guard let text = rates[money.currency], let rate = parseDecimal(text), rate.num != 0 else { return nil }
-        let num = Int128(money.amount) * rate.num * unitScale(settle)
-        let den = rate.den * unitScale(money.currency)
+        guard let num = product(Int128(money.amount), rate.num, unitScale(settle)),
+              let den = product(rate.den, unitScale(money.currency)) else { return nil }
         return safe(divRound(num, den)).map { MoneyValue(amount: $0, currency: settle) }
     }
 
@@ -67,8 +81,7 @@ enum LedgerMath {
 
     /// 含税价能退多少：价 × r / (1 + r)，向下取整（网页 estimateRefund）。
     static func estimateRefund(_ taxIncluded: MoneyValue, rate: String) -> MoneyValue? {
-        guard let r = parseDecimal(rate) else { return nil }
-        let num = Int128(taxIncluded.amount) * r.num
+        guard let r = parseDecimal(rate), let num = product(Int128(taxIncluded.amount), r.num) else { return nil }
         let den = r.den + r.num
         return safe(num / den).map { MoneyValue(amount: $0, currency: taxIncluded.currency) }
     }

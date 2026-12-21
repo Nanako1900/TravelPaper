@@ -170,6 +170,18 @@ import Testing
         #expect(LedgerMath.parseDecimal("1e3") == nil && LedgerMath.parseDecimal("1.") == nil)
     }
 
+    /// 契约允许的最大汇率（12 位整数、12 位小数）乘上最大的金额会超出 128 位：给 nil，不崩。
+    @Test func hugeRatesAndAmountsGiveNoNumberInsteadOfCrashing() {
+        let rates = ["JPY": "999999999999.999999999999"]
+        let max = 9_007_199_254_740_991
+        #expect(LedgerMath.convert(.init(amount: max, currency: "JPY"), settle: "CNY", rates: rates) == nil)
+        #expect(LedgerMath.convert(.init(amount: -max, currency: "JPY"), settle: "CNY", rates: rates) == nil)
+        #expect(LedgerMath.estimateRefund(.init(amount: max, currency: "JPY"), rate: "999999999999.999999999999") == nil)
+        // 四舍五入远离零，正负对称；不先乘 2，接近上限也不溢出。
+        #expect(LedgerMath.divRound(5, 2) == 3 && LedgerMath.divRound(-5, 2) == -3 && LedgerMath.divRound(4, 3) == 1)
+        #expect(LedgerMath.divRound(Int128.max, 1) == Int128.max)
+    }
+
     @Test func estimatesHowMyBalanceMovesWithThePendingOnes() throws {
         let members = try LedgerSample.four()
         let rate = Rate(currency: "JPY", rate: "0.05", version: 1, updatedByMemberId: "a", updatedAt: Date())
