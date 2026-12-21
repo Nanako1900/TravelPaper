@@ -1,0 +1,4 @@
+// 仓库里只有占位值。所有者在本机的 Signing.local.xcconfig 里填自己的应用标识、团队和服务器（见 README）。
+TP_BUNDLE_ID = org.example.travelpaper
+DEVELOPMENT_TEAM =
+CODE_SIGN_STYLE = Automatic

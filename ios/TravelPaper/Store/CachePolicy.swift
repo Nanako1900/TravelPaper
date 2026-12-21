@@ -1,0 +1,47 @@
+import Foundation
+
+/// 缓存的键，和网页 React Query 的查询键同一种结构：`["book", id, "day", "2026-12-10"]`。
+struct CacheKey: Hashable, Sendable, ExpressibleByArrayLiteral, CustomStringConvertible {
+    let parts: [String]
+
+    init(_ parts: [String]) { self.parts = parts }
+    init(arrayLiteral elements: String...) { parts = elements }
+
+    var id: String { parts.joined(separator: "\u{1F}") }
+    var description: String { parts.joined(separator: "/") }
+
+    static let me: CacheKey = ["me"]
+    static let attention: CacheKey = ["me", "attention"]
+    static let books: CacheKey = ["books"]
+    static func book(_ id: String) -> CacheKey { ["book", id] }
+    static func book(_ id: String, _ part: String, _ rest: String...) -> CacheKey { CacheKey(["book", id, part] + rest) }
+}
+
+/// 哪些答案存到手机上：白名单，逐条照抄网页 app/localCache/policy.ts 的 `shouldPersistKey`。
+/// 不在这里的（只读分享页、全部附件与待整理、图片字节、未传完的照片、邀请和分享链接、AI 连接、回收站、对比）
+/// 只在内存里。
+enum CachePolicy {
+    static let bookParts: Set<String> = ["day", "bookings", "members", "ledger", "pages", "journal", "snapshots"]
+
+    static func shouldPersist(_ key: CacheKey) -> Bool {
+        let p = key.parts
+        guard let head = p.first else { return false }
+        let second = p.count > 1 ? p[1] : nil
+        let part = p.count > 2 ? p[2] : nil
+        let sub = p.count > 3 ? p[3] : nil
+        switch head {
+        case "me":
+            return p.count == 1 || (second == "attention" && p.count == 2)
+        case "books":
+            return p.count == 1
+        case "book":
+            guard second != nil else { return false }
+            if p.count == 2 { return true }
+            if part == "changes" { return sub == "feed" || sub == "held" }
+            if part == "album" { return sub == "summary" || sub == "photos" }
+            return part.map(bookParts.contains) ?? false
+        default:
+            return false
+        }
+    }
+}

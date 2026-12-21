@@ -1,0 +1,108 @@
+# 用 XcodeGen 生成 TravelPaper.xcodeproj：在 ios/ 下运行 `xcodegen generate`。生成的工程不进仓库。
+name: TravelPaper
+options:
+  bundleIdPrefix: org.example.travelpaper
+  deploymentTarget:
+    iOS: "18.0"
+  developmentLanguage: zh-Hans
+  createIntermediateGroups: true
+  generateEmptyDirectories: true
+configFiles:
+  Debug: Config/Debug.xcconfig
+  Release: Config/Release.xcconfig
+settings:
+  base:
+    SWIFT_VERSION: "6.0"
+    SWIFT_STRICT_CONCURRENCY: complete
+    SWIFT_TREAT_WARNINGS_AS_ERRORS: YES
+    GCC_TREAT_WARNINGS_AS_ERRORS: YES
+    ENABLE_USER_SCRIPT_SANDBOXING: YES
+    LOCALIZATION_PREFERS_STRING_CATALOGS: YES
+    SWIFT_EMIT_LOC_STRINGS: NO
+    TARGETED_DEVICE_FAMILY: "1"
+packages:
+  OpenAPIRuntime:
+    url: https://github.com/apple/swift-openapi-runtime
+    exactVersion: 1.13.4
+  OpenAPIURLSession:
+    url: https://github.com/apple/swift-openapi-urlsession
+    exactVersion: 1.4.0
+  HTTPTypes:
+    url: https://github.com/apple/swift-http-types
+    exactVersion: 1.9.0
+targets:
+  TravelPaper:
+    type: application
+    platform: iOS
+    sources:
+      - path: TravelPaper
+        excludes:
+          - "API/openapi-generator-config.yaml"
+          - "Resources/copy-ios.json"
+    dependencies:
+      - package: OpenAPIRuntime
+      - package: OpenAPIURLSession
+      - package: HTTPTypes
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: $(TP_BUNDLE_ID)
+        PRODUCT_NAME: TravelPaper
+        INFOPLIST_KEY_CFBundleDisplayName: 旅书
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
+        MARKETING_VERSION: "0.1.0"
+        CURRENT_PROJECT_VERSION: "1"
+    info:
+      path: TravelPaper/Support/Info.plist
+      properties:
+        CFBundleDisplayName: 旅书
+        CFBundleDevelopmentRegion: zh-Hans
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        UILaunchScreen:
+          UIColorName: ""
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
+        UIRequiresFullScreen: true
+        ITSAppUsesNonExemptEncryption: false
+        TPServerURL: $(TP_SERVER_URL)
+        TPDevLogin: $(TP_DEV_LOGIN)
+        NSAppTransportSecurity:
+          NSAllowsLocalNetworking: true
+  TravelPaperTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources: [TravelPaperTests]
+    dependencies:
+      - target: TravelPaper
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+        PRODUCT_BUNDLE_IDENTIFIER: $(TP_BUNDLE_ID).tests
+        TEST_HOST: $(BUILT_PRODUCTS_DIR)/TravelPaper.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/TravelPaper
+        BUNDLE_LOADER: $(TEST_HOST)
+  TravelPaperUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources: [TravelPaperUITests]
+    dependencies:
+      - target: TravelPaper
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+        PRODUCT_BUNDLE_IDENTIFIER: $(TP_BUNDLE_ID).uitests
+        TEST_TARGET_NAME: TravelPaper
+schemes:
+  TravelPaper:
+    build:
+      targets:
+        TravelPaper: all
+    run:
+      config: Debug
+    test:
+      config: Debug
+      gatherCoverageData: false
+      targets:
+        - TravelPaperTests
+        - TravelPaperUITests
+    archive:
+      config: Release

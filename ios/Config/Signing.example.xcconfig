@@ -1,0 +1,5 @@
+// 复制成 Signing.local.xcconfig（不进仓库），填上自己的值。
+// TP_BUNDLE_ID = org.example.travelpaper
+// DEVELOPMENT_TEAM = ABCDE12345
+// 发布版连的站点，https，不带结尾斜杠。斜杠写成 /$()/，因为 // 在 xcconfig 里是注释：
+// TP_SERVER_URL = https:/$()/travel.example.invalid

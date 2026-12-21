@@ -1,0 +1,22 @@
+import Foundation
+import HTTPTypes
+
+/// 鉴权是可替换的一层（任务书「登录先怎么接」）。对上只暴露三件事：
+/// 给请求加上凭据、现在是不是登录着、退出。
+///
+/// - `DevSessionAuth`：后端已有的开发登录（cookie 会话加 `X-TP-CSRF`），只在调试版存在，只连本机后端。
+/// - 正式登录（设计文档 §3，后端 B9 的 App 会话）在 B9 的接口进契约后接上，发布版只用它。
+protocol AuthProvider: Sendable {
+    /// 给即将发出的请求加上凭据。`needsCSRF` 是网页会话的写请求要带的 `X-TP-CSRF`。
+    func authorize(_ request: inout HTTPRequest) async
+    /// 看一眼响应：登录接口种下的会话凭据在这里收进钥匙串。
+    func observe(_ response: HTTPResponse, for request: HTTPRequest) async
+    /// 有没有存着的凭据（不联网判断）。
+    func hasCredential() async -> Bool
+    /// 服务端说凭据失效（401）时清掉。
+    func invalidate() async
+}
+
+extension HTTPRequest {
+    var isWrite: Bool { method != .get && method != .head }
+}

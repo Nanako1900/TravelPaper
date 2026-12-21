@@ -1,0 +1,148 @@
+import Foundation
+import SwiftData
+
+/// 读过的答案存在手机上，下次打开先显示，同时重新取（设计文档 §6，对照网页 app/localCache）。
+///
+/// - 只存白名单里的（`CachePolicy`）。附件、待整理、图片字节、邀请和分享链接、AI 连接、回收站、对比都只在内存里。
+/// - 存之前去掉秘密字段（`csrf_token`）。
+/// - 归属于某个人：换了人（或退出）时整个清掉。
+/// - 七天前存的丢掉；App 的格式版本变了也丢掉。
+@MainActor
+final class LocalCache {
+    static let maxAge: TimeInterval = 7 * 24 * 60 * 60
+    /// 存的是接口类型的 JSON。接口类型改了（重新生成）就换这个数，旧的整体丢掉。
+    static let format = "1"
+
+    private let container: ModelContainer
+    private var context: ModelContext { container.mainContext }
+    private let now: @MainActor () -> Date
+    private(set) var owner: String?
+
+    init(container: ModelContainer, now: @escaping @MainActor () -> Date = { Date() }) {
+        self.container = container
+        self.now = now
+        owner = (try? context.fetch(FetchDescriptor<CachedAnswer>(predicate: #Predicate { $0.key == "me" })))?
+            .first?.owner
+        dropStale()
+    }
+
+    static func make(inMemory: Bool) -> LocalCache {
+        let config = ModelConfiguration("LocalCache", isStoredInMemoryOnly: inMemory)
+        do {
+            return LocalCache(container: try ModelContainer(for: CachedAnswer.self, configurations: config))
+        } catch {
+            // 存不下也照常能用，只是没有离线副本（网页版同样处理）。
+            let memory = ModelConfiguration("LocalCache", isStoredInMemoryOnly: true)
+            // swiftlint:disable:next force_try
+            return LocalCache(container: try! ModelContainer(for: CachedAnswer.self, configurations: memory))
+        }
+    }
+
+    /// 存一个答案。不在白名单里的什么也不做。
+    func put<T: Encodable>(_ value: T, for key: CacheKey) {
+        guard CachePolicy.shouldPersist(key) else { return }
+        guard let data = try? CacheCoding.encode(value) else { return }
+        let id = key.id
+        if key == .me, let person = CacheCoding.personID(in: data), person != owner {
+            clearAll()
+            owner = person
+        }
+        guard owner != nil else { return }
+        let descriptor = FetchDescriptor<CachedAnswer>(predicate: #Predicate { $0.key == id })
+        if let existing = try? context.fetch(descriptor).first {
+            existing.data = data
+            existing.savedAt = now()
+            existing.owner = owner ?? ""
+            existing.format = Self.format
+        } else {
+            context.insert(CachedAnswer(key: id, owner: owner ?? "", data: data, savedAt: now(), format: Self.format))
+        }
+        try? context.save()
+    }
+
+    func get<T: Decodable>(_ key: CacheKey) -> Cached<T>? {
+        let id = key.id
+        let descriptor = FetchDescriptor<CachedAnswer>(predicate: #Predicate { $0.key == id })
+        guard let row = try? context.fetch(descriptor).first else { return nil }
+        guard row.format == Self.format, row.owner == (owner ?? ""), now().timeIntervalSince(row.savedAt) < Self.maxAge,
+              let value = try? CacheCoding.decoder.decode(T.self, from: row.data)
+        else {
+            context.delete(row)
+            try? context.save()
+            return nil
+        }
+        return Cached(value: value, savedAt: row.savedAt)
+    }
+
+    func remove(_ key: CacheKey) {
+        let id = key.id
+        try? context.delete(model: CachedAnswer.self, where: #Predicate { $0.key == id })
+        try? context.save()
+    }
+
+    func clearAll() {
+        try? context.delete(model: CachedAnswer.self)
+        try? context.save()
+        owner = nil
+    }
+
+    private func dropStale() {
+        let cutoff = now().addingTimeInterval(-Self.maxAge)
+        let format = Self.format
+        try? context.delete(model: CachedAnswer.self, where: #Predicate { $0.savedAt < cutoff || $0.format != format })
+        try? context.save()
+    }
+}
+
+/// 读出来的缓存：值和它是哪一刻存下的（界面写「显示的是 5 分钟前的内容」）。
+struct Cached<T> {
+    let value: T
+    let savedAt: Date
+}
+
+@Model
+final class CachedAnswer {
+    @Attribute(.unique) var key: String
+    var owner: String
+    var data: Data
+    var savedAt: Date
+    var format: String
+
+    init(key: String, owner: String, data: Data, savedAt: Date, format: String) {
+        self.key = key
+        self.owner = owner
+        self.data = data
+        self.savedAt = savedAt
+        self.format = format
+    }
+}
+
+enum CacheCoding {
+    static let secretFields: Set<String> = ["csrf_token"]
+
+    static var encoder: JSONEncoder {
+        let e = JSONEncoder()
+        e.dateEncodingStrategy = .iso8601
+        e.outputFormatting = .sortedKeys
+        return e
+    }
+
+    static var decoder: JSONDecoder {
+        let d = JSONDecoder()
+        d.dateDecodingStrategy = .iso8601
+        return d
+    }
+
+    /// 编码并去掉秘密字段（只看最外层，和网页 policy.ts 的 withoutSecrets 一样）。
+    static func encode<T: Encodable>(_ value: T) throws -> Data {
+        let data = try encoder.encode(value)
+        guard var object = try JSONSerialization.jsonObject(with: data) as? [String: Any],
+              !secretFields.isDisjoint(with: object.keys) else { return data }
+        for field in secretFields { object.removeValue(forKey: field) }
+        return try JSONSerialization.data(withJSONObject: object, options: [.sortedKeys])
+    }
+
+    static func personID(in data: Data) -> String? {
+        (try? JSONSerialization.jsonObject(with: data) as? [String: Any])?["id"] as? String
+    }
+}

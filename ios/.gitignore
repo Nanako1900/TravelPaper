@@ -1,0 +1,8 @@
+*.xcodeproj/
+*.xcworkspace/
+build/
+DerivedData/
+.build/
+.swiftpm/
+Config/Signing.local.xcconfig
+*.xcresult

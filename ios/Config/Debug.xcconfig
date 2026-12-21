@@ -1,0 +1,7 @@
+#include "Shared.xcconfig"
+// 调试版连本机的开发后端（backend/README.md），用开发登录。
+// 两条斜杠在 xcconfig 里是注释，所以地址里的斜杠用 $() 隔开。
+TP_SERVER_URL = http:/$()/127.0.0.1:8080
+TP_DEV_LOGIN = YES
+SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG $(inherited)
+#include? "Signing.local.xcconfig"

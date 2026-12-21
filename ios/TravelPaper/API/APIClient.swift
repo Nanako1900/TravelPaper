@@ -1,0 +1,118 @@
+import Foundation
+import HTTPTypes
+import OpenAPIRuntime
+import OpenAPIURLSession
+
+/// 生成的接口客户端外面的一层。统一处理：鉴权（`AuthProvider`）、错误结构（非 2xx 一律变成 `APIError`）、
+/// 网络状态、`If-Match` 与幂等键的写法。页面和功能的仓库对象只通过它调接口。
+final class APIClient: Sendable {
+    let client: Client
+    let auth: any AuthProvider
+    let serverURL: URL
+    let network: NetworkState
+    let session: URLSession
+
+    init(serverURL: URL, auth: any AuthProvider, session: URLSession, network: NetworkState,
+         transport: (any ClientTransport)? = nil) {
+        self.serverURL = serverURL
+        self.auth = auth
+        self.network = network
+        self.session = session
+        let transport = transport ?? URLSessionTransport(configuration: .init(session: session))
+        client = Client(
+            serverURL: serverURL,
+            configuration: .init(dateTranscoder: .iso8601WithFractionalSeconds),
+            transport: transport,
+            middlewares: [AuthMiddleware(auth: auth), ErrorMiddleware(network: network)]
+        )
+    }
+
+    /// 不经过系统 cookie 存储和缓存的会话：凭据只在钥匙串里，响应只进我们自己的离线缓存。
+    static func makeSession() -> URLSession {
+        let config = URLSessionConfiguration.default
+        config.httpShouldSetCookies = false
+        config.httpCookieAcceptPolicy = .never
+        config.httpCookieStorage = nil
+        config.urlCache = nil
+        config.requestCachePolicy = .reloadIgnoringLocalCacheData
+        config.timeoutIntervalForRequest = 30
+        config.waitsForConnectivity = false
+        return URLSession(configuration: config)
+    }
+
+    /// 调一个接口。抛出的一律是 `APIError`。
+    func call<T: Sendable>(_ operation: @Sendable (Client) async throws -> T) async throws(APIError) -> T {
+        do {
+            return try await operation(client)
+        } catch {
+            throw Self.unwrap(error)
+        }
+    }
+
+    static func unwrap(_ error: any Error) -> APIError {
+        if let e = error as? APIError { return e }
+        if let e = error as? ClientError { return unwrap(e.underlyingError) }
+        if error is URLError { return .network }
+        if error is CancellationError { return APIError(status: 0, code: .network, message: "cancelled") }
+        return APIError(status: 0, code: .unknown, message: "unexpected response")
+    }
+
+    /// 只认网页会话的接口在契约里把 `X-TP-CSRF` 写成必填参数。调用时传这个占位值，
+    /// 真正的值由鉴权层（`AuthProvider.authorize`）填进去；取不到时去掉这个头。
+    static let csrfFromSession = "session"
+
+    /// `If-Match` 的值：`"3"`（带引号，api.md「并发」）。
+    static func ifMatch(_ version: Int) -> String { "\"\(version)\"" }
+
+    /// 每次写入一个新的幂等键。重试同一次写入时复用同一个键。
+    static func idempotencyKey() -> String { UUID().uuidString.lowercased() }
+}
+
+/// 给请求加凭据；看到 401 时清掉凭据，让界面回到登录。
+struct AuthMiddleware: ClientMiddleware {
+    let auth: any AuthProvider
+
+    func intercept(_ request: HTTPRequest, body: HTTPBody?, baseURL: URL, operationID: String,
+                   next: @Sendable (HTTPRequest, HTTPBody?, URL) async throws -> (HTTPResponse, HTTPBody?))
+        async throws -> (HTTPResponse, HTTPBody?) {
+        var request = request
+        await auth.authorize(&request)
+        do {
+            let (response, responseBody) = try await next(request, body, baseURL)
+            await auth.observe(response, for: request)
+            return (response, responseBody)
+        } catch let error as APIError where error.code == .unauthenticated {
+            await auth.invalidate()
+            throw error
+        }
+    }
+}
+
+/// 非 2xx 的响应在这里变成 `APIError`，生成的代码只看见成功的响应。
+/// 顺带记下网络是否通：没收到回答是离线，收到任何回答是在线。
+struct ErrorMiddleware: ClientMiddleware {
+    let network: NetworkState
+    static let maxErrorBody = 1 << 20
+
+    func intercept(_ request: HTTPRequest, body: HTTPBody?, baseURL: URL, operationID: String,
+                   next: @Sendable (HTTPRequest, HTTPBody?, URL) async throws -> (HTTPResponse, HTTPBody?))
+        async throws -> (HTTPResponse, HTTPBody?) {
+        let response: HTTPResponse
+        let responseBody: HTTPBody?
+        do {
+            (response, responseBody) = try await next(request, body, baseURL)
+        } catch let error as URLError where error.code != .cancelled {
+            await network.noteReachable(false)
+            throw APIError.network
+        }
+        await network.noteReachable(true)
+        guard response.status.kind != .successful else { return (response, responseBody) }
+        var data: Data?
+        if let responseBody {
+            data = try? await Data(collecting: responseBody, upTo: Self.maxErrorBody)
+        }
+        let retryAfter = response.headerFields[.retryAfter].flatMap(Int.init)
+        let requestID = response.headerFields[HTTPField.Name("X-Request-ID")!]
+        throw APIError.parse(status: response.status.code, body: data, retryAfter: retryAfter, requestID: requestID)
+    }
+}
