@@ -26,7 +26,7 @@ final class TodayUITests: TPUITestCase {
         app.swipeUp()
         waitFor(text("还有 4 件没订"))
         waitFor(element("today.departure"))
-        XCTAssertTrue(text("最后一段回住处比较晚，确认一下末班车。").waitForExistence(timeout: 5))
+        XCTAssertTrue(text("最后一段回住处比较晚，确认一下末班车。").waitForExistence(timeout: TPUITestCase.timeout))
     }
 
     @MainActor

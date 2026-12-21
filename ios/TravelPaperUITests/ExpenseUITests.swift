@@ -37,7 +37,7 @@ final class ExpenseUITests: TPUITestCase {
         let to = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.95))
         from.press(forDuration: 0.05, thenDragTo: to, withVelocity: .slow, thenHoldForDuration: 0.1)
         XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 5), "键盘没收起")
-        XCTAssertTrue(element("expense.amount").waitForExistence(timeout: 5), "面板被拖走了")
+        XCTAssertTrue(element("expense.amount").waitForExistence(timeout: TPUITestCase.timeout), "面板被拖走了")
     }
 
     /// 写金额和说明，点「记下」。金额框一打开就有焦点（数字键盘）。

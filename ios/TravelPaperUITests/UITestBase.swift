@@ -89,6 +89,31 @@ class TPUITestCase: XCTestCase {
         }
     }
 
+    /// 等一个元素出现最多等多久。CI 的机器比本机慢几倍，所以给得宽一些（出现了就马上往下走，不拖慢通过的测试）。
+    static let timeout: TimeInterval = ProcessInfo.processInfo.environment["TP_UI_TIMEOUT"].flatMap(Double.init) ?? 25
+
+    /// 点一个可能被浮着的标签栏或屏幕边挡住的元素。点得到就直接点；只露出上半截就点上半截；
+    /// 整个在屏幕下面就轻轻往上拖一小段再看（不用 swipe：一下滑太远，懒加载的格子会被卸掉）。
+    @MainActor
+    func tapVisible(_ e: XCUIElement, file: StaticString = #filePath, line: UInt = #line) {
+        waitFor(e, file: file, line: line)
+        let screen = app.frame
+        for _ in 0..<4 {
+            if e.isHittable {
+                e.tap()
+                return
+            }
+            let frame = e.frame
+            if frame.minY + 12 < screen.maxY * 0.85 && frame.minY > screen.minY + 60 {
+                e.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: min(0.25, 12 / max(frame.height, 1)))).tap()
+                return
+            }
+            let from = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.6))
+            from.press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.42)))
+        }
+        XCTFail("\(e) 点不到", file: file, line: line)
+    }
+
     @MainActor
     func element(_ id: String) -> XCUIElement {
         app.descendants(matching: .any)[id].firstMatch
@@ -96,7 +121,8 @@ class TPUITestCase: XCTestCase {
 
     @MainActor
     @discardableResult
-    func waitFor(_ e: XCUIElement, _ timeout: TimeInterval = 10, file: StaticString = #filePath, line: UInt = #line)
+    func waitFor(_ e: XCUIElement, _ timeout: TimeInterval = TPUITestCase.timeout, file: StaticString = #filePath,
+                 line: UInt = #line)
         -> XCUIElement {
         XCTAssertTrue(e.waitForExistence(timeout: timeout), "没等到 \(e)", file: file, line: line)
         return e
