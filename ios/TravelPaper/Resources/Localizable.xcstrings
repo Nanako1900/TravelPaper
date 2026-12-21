@@ -10110,13 +10110,35 @@
         }
       }
     },
-    "ios.album.pickerSoon": {
+    "ios.album.queue.albumFull": {
       "extractionState": "manual",
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "选照片和上传在下一版接上：从相册取原始文件，不转码，切到后台也接着传。"
+            "value": "图册满了，删掉一些再传。"
+          }
+        }
+      }
+    },
+    "ios.album.queue.keepsGoing": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "切到别的 App 或者锁屏也会接着传。"
+          }
+        }
+      }
+    },
+    "ios.album.queue.tooLarge": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "这张太大了，超过了单张的上限。"
           }
         }
       }

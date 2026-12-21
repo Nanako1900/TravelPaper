@@ -1,0 +1,442 @@
+import CryptoKit
+import Foundation
+import HTTPTypes
+import ImageIO
+import Testing
+import UniformTypeIdentifiers
+@testable import TravelPaper
+
+/// 假的后台会话：记下每一次开始的传输（和那一刻文件里的字节），按名字接上「系统说还在跑」的那几个。
+@MainActor
+final class FakeTransfer: FileTransfer {
+    struct Started {
+        let tag: String
+        let request: URLRequest
+        let bytes: Data
+    }
+
+    /// 系统说还在跑的（App 重开前开始的）：`put` 同名时不再开一个，直接等它的结果。
+    var running: [String: TransferResult] = [:]
+    var started: [Started] = []
+    var cancelled: [String] = []
+    /// 留着不回答的（像一个还在路上的上传）。
+    var hold: Set<String> = []
+    private var held: [String: CheckedContinuation<TransferResult, Never>] = [:]
+    var reply: (String) -> TransferResult = { _ in .response(status: 204, body: Data(), retryAfter: nil, requestID: nil) }
+
+    func put(_ request: URLRequest, file: URL, tag: String, progress: @escaping @MainActor (Int) -> Void) async
+        -> TransferResult {
+        if let result = running.removeValue(forKey: tag) { return result }
+        let bytes = (try? Data(contentsOf: file)) ?? Data()
+        started.append(Started(tag: tag, request: request, bytes: bytes))
+        progress(bytes.count / 2)
+        if hold.contains(where: { tag.hasSuffix($0) }) {
+            return await withCheckedContinuation { held[tag] = $0 }
+        }
+        return reply(tag)
+    }
+
+    func cancel(_ tag: String) {
+        cancelled.append(tag)
+        held.removeValue(forKey: tag)?.resume(returning: .cancelled)
+    }
+
+    func runningTags() async -> [String] { Array(running.keys) }
+
+    func resumeHeld(_ tag: String, _ result: TransferResult) { held.removeValue(forKey: tag)?.resume(returning: result) }
+
+    func content(_ i: Int = 0) -> Started? { started.filter { $0.tag.hasSuffix(".content") }.dropFirst(i).first }
+    func preview() -> Started? { started.first { $0.tag.hasSuffix(".preview") } }
+}
+
+/// 等到条件成立（真的读文件、算摘要在别的线程上），最多 5 秒。
+@MainActor
+func eventually(_ condition: () -> Bool) async {
+    for _ in 0..<500 where !condition() { try? await Task.sleep(for: .milliseconds(10)) }
+}
+
+enum UploadSample {
+    static let sha = String(repeating: "a", count: 64)
+
+    static func register(_ t: FakeTransport, id: String = "p1", state: String = "uploading", status: Int = 201) {
+        t.reply("registerAlbumPhoto", .init(status: status, body: AlbumSample.photo(id, date: nil, preview: "pending",
+                                                                                 mime: "application/octet-stream", state: state)))
+    }
+
+    static func complete(_ t: FakeTransport, id: String = "p1") {
+        t.reply("completeAlbumPhoto", .init(status: 200, body: AlbumSample.photo(id, date: nil, preview: "pending")))
+    }
+
+    /// 一个真的接口客户端（假的传输层）和假的后台会话组成的队列，登录的是 `me`。
+    @MainActor
+    static func queue(_ t: FakeTransport, _ transfer: FakeTransfer, store: UploadStore = .make(inMemory: true),
+                      owner: String = "me") -> UploadQueue {
+        let q = UploadQueue(store: store, deps: .live(api: makeAPI(t), transfer: transfer,
+                                                      network: NetworkState(startMonitoring: false)))
+        q.owner = { owner }
+        return q
+    }
+
+    /// 画一张图写到 `store` 里（像相册选好、复制进来的那样）。
+    @MainActor
+    static func picked(_ store: UploadStore, name: String = "IMG_0001.JPG", type: UTType = .jpeg) throws -> PickedFile {
+        let data = try #require(SamplePhotos.make(width: 640, height: 480, rgb: (120, 170, 210), type: type, landscape: true,
+                                                  taken: "2026:12:11 10:00:00+09:00"))
+        let path = store.newFilePath(name: name)
+        try data.write(to: store.url(path))
+        return PickedFile(file: path, name: name, size: data.count, mime: type.preferredMIMEType)
+    }
+
+    static func opts(book: String = "b", owner: String = "me") -> UploadAddOptions {
+        UploadAddOptions(bookID: book, owner: owner, destination: UploadDestination(), maxFileBytes: nil)
+    }
+
+    static func hex(_ data: Data) -> String { SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined() }
+
+    static func json(_ text: String?) -> [String: Any] {
+        (try? JSONSerialization.jsonObject(with: Data((text ?? "").utf8))) as? [String: Any] ?? [:]
+    }
+}
+
+// MARK: - 原件逐字节不变、预览
+
+@Suite(.serialized) @MainActor struct UploadBytesTests {
+    /// 相册给的文件 → 复制进队列 → 后台会话传出去的字节，和原文件逐字节相同（SHA-256），也和登记时报的摘要相同。
+    @Test func theUploadedBytesAreTheOriginalByteForByte() async throws {
+        // 一张 HEIC（模拟器编不了 HEIC 时用 JPEG），带 EXIF 的拍摄时刻；放在一个临时文件里，像相册给的那样。
+        let heic = SamplePhotos.make(width: 640, height: 480, rgb: (90, 140, 200), type: .heic, landscape: true,
+                                     taken: "2026:12:11 10:00:00+09:00")
+        let type: UTType = heic == nil ? .jpeg : .heic
+        let data = try #require(heic ?? SamplePhotos.make(width: 640, height: 480, rgb: (90, 140, 200), type: .jpeg,
+                                                          landscape: true, taken: "2026:12:11 10:00:00+09:00"))
+        let dir = FileManager.default.temporaryDirectory.appending(path: "picker-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let original = dir.appending(path: "IMG_0042.\(type.preferredFilenameExtension!)")
+        try data.write(to: original)
+
+        // 走 PHPicker 之后的那一段：NSItemProvider 的文件表示 → 复制进队列的文件夹。
+        let store = UploadStore.make(inMemory: true)
+        let provider = try #require(NSItemProvider(contentsOf: original))
+        let files = await PickedImport.load([provider], store: store)
+        let file = try #require(files.first)
+        #expect(file.name.hasSuffix(type.preferredFilenameExtension!))
+        #expect(file.mime == type.preferredMIMEType)
+        #expect(try Data(contentsOf: store.url(file.file)) == data)
+
+        let t = FakeTransport()
+        UploadSample.register(t)
+        UploadSample.complete(t)
+        let transfer = FakeTransfer()
+        let q = UploadSample.queue(t, transfer, store: store)
+        q.add([file], UploadSample.opts())
+        await eventually { q.items.first?.status == .done }
+        #expect(q.items.first?.status == .done)
+
+        let sent = try #require(transfer.content())
+        #expect(UploadSample.hex(sent.bytes) == UploadSample.hex(data))
+        #expect(sent.bytes == data)
+        let (_, body) = try #require(t.requests.first { $0.0.path?.hasSuffix("/album/photos") == true })
+        let registered = UploadSample.json(body)
+        #expect(registered["sha256"] as? String == UploadSample.hex(data))
+        #expect(registered["size"] as? Int == data.count)
+        #expect(registered["declared_mime"] as? String == type.preferredMIMEType)
+        #expect(registered["taken_at"] as? String == "2026-12-11T01:00:00.000Z")
+        #expect(registered["width"] as? Int == 640 && registered["height"] as? Int == 480)
+        #expect(sent.request.httpMethod == "PUT")
+        #expect(sent.request.url?.path() == "/api/v1/books/b/album/photos/p1/content")
+        #expect(sent.request.value(forHTTPHeaderField: "Content-Type") == "application/octet-stream")
+        #expect(sent.request.url?.query() == nil) // 凭据不进地址
+
+        // 预览：在 complete 之前，JPEG。
+        let preview = try #require(transfer.preview())
+        #expect(preview.request.value(forHTTPHeaderField: "Content-Type") == "image/jpeg")
+        #expect(preview.request.url?.path() == "/api/v1/books/b/album/photos/p1/preview")
+        let source = try #require(CGImageSourceCreateWithData(preview.bytes as CFData, nil))
+        #expect(CGImageSourceGetType(source) as String? == UTType.jpeg.identifier)
+        let order = t.requests.compactMap { $0.0.path }
+        #expect(order.last?.hasSuffix("/complete") == true)
+        // 传好之后副本删掉。
+        #expect(!FileManager.default.fileExists(atPath: store.url(file.file).path))
+    }
+
+    @Test func previewIsAJPEGWithinTheContractsLimits() async throws {
+        let dir = FileManager.default.temporaryDirectory.appending(path: "preview-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let big = dir.appending(path: "big.jpg")
+        try #require(SamplePhotos.make(width: 4000, height: 3000, rgb: (200, 120, 80), type: .jpeg, landscape: true))
+            .write(to: big)
+        let out = dir.appending(path: "k/preview.jpg")
+        let facts = await UploadFiles.facts(of: big, previewTo: out)
+        let preview = try #require(facts.preview)
+        // 占位用原件摆正后的尺寸；预览本身长边 2048。
+        #expect(preview.width == 4000 && preview.height == 3000)
+        let bytes = try Data(contentsOf: out)
+        #expect(bytes.count <= UploadFiles.previewMaxBytes)
+        let source = try #require(CGImageSourceCreateWithData(bytes as CFData, nil))
+        #expect(CGImageSourceGetType(source) as String? == UTType.jpeg.identifier)
+        let props = try #require(CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any])
+        #expect(props[kCGImagePropertyPixelWidth] as? Int == 2048)
+        #expect(props[kCGImagePropertyPixelHeight] as? Int == 1536)
+        #expect(props[kCGImagePropertyExifDictionary] == nil || (props[kCGImagePropertyExifDictionary] as? [CFString: Any])?[kCGImagePropertyExifDateTimeOriginal] == nil)
+    }
+
+    @Test func previewIsUprightAndSmallPhotosAreNotUpscaled() async throws {
+        let dir = FileManager.default.temporaryDirectory.appending(path: "preview-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let rotated = dir.appending(path: "r.jpg")
+        // 存的是 400×300，EXIF 说要转 90 度（方向 6）。
+        try #require(SamplePhotos.make(width: 400, height: 300, rgb: (10, 20, 30), type: .jpeg, orientation: 6))
+            .write(to: rotated)
+        let out = dir.appending(path: "k/preview.jpg")
+        let facts = await UploadFiles.facts(of: rotated, previewTo: out)
+        #expect(facts.preview == PreparedPreview(width: 300, height: 400))
+        let source = try #require(CGImageSourceCreateWithURL(out as CFURL, nil))
+        let props = try #require(CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any])
+        #expect(props[kCGImagePropertyPixelWidth] as? Int == 300)
+        #expect(props[kCGImagePropertyPixelHeight] as? Int == 400)
+    }
+
+    @Test func noPreviewForWhatCannotBeDecodedOrIsTooLong() async throws {
+        let dir = FileManager.default.temporaryDirectory.appending(path: "preview-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let raw = dir.appending(path: "DSC_0001.DNG")
+        try Data("not really a raw file".utf8).write(to: raw)
+        let none = await UploadFiles.facts(of: raw, previewTo: dir.appending(path: "a/preview.jpg"))
+        #expect(none == PhotoFacts())
+        let long = dir.appending(path: "long.png")
+        try #require(SamplePhotos.make(width: 2100, height: 100, rgb: (1, 2, 3))).write(to: long)
+        let tooLong = await UploadFiles.facts(of: long, previewTo: dir.appending(path: "b/preview.jpg"))
+        #expect(tooLong.preview == nil)
+        #expect(UploadFiles.previewSize(width: 100, height: 50) == (100, 50))
+        #expect(UploadFiles.previewSize(width: 8000, height: 2000) == (2048, 512))
+    }
+
+    @Test func sha256IsStreamedOverTheWholeFile() async throws {
+        let url = FileManager.default.temporaryDirectory.appending(path: "sha-\(UUID().uuidString)")
+        let data = Data((0..<(3 << 20)).map { UInt8($0 % 251) }) // 3 MB：分好几块读
+        try data.write(to: url)
+        #expect(try await UploadFiles.sha256(of: url) == UploadSample.hex(data))
+    }
+
+    @Test func fileNamesKeepTheOriginalAndDropWhatTheContractRefuses() {
+        #expect(PickedImport.fileName(suggested: "IMG_0001", fileURL: URL(fileURLWithPath: "/t/IMG_0001.HEIC"), type: .heic)
+            == "IMG_0001.HEIC")
+        #expect(PickedImport.fileName(suggested: "IMG_0002", fileURL: nil, type: .jpeg) == "IMG_0002.jpeg")
+        #expect(PickedImport.fileName(suggested: nil, fileURL: URL(fileURLWithPath: "/t/x.png"), type: .png) == "x.png")
+        #expect(PickedImport.safeName("a/b\u{202E}c\u{7}.jpg", ext: "jpg") == "abc.jpg")
+        #expect(PickedImport.safeName("..", ext: "jpg") == "photo.jpg")
+    }
+}
+
+// MARK: - 后台会话：重开 App、错误
+
+@Suite(.serialized) @MainActor struct UploadRelaunchTests {
+    /// 传原件传到一半 App 被系统收回：重开后队列从手机上读回来，按名字接上系统还在传的那一个，不再登记、不再传一次，
+    /// 只 complete 一次。
+    @Test func relaunchMidUploadSendsNothingTwice() async throws {
+        let store = UploadStore.make(inMemory: true)
+        let t = FakeTransport()
+        UploadSample.register(t)
+        let first = FakeTransfer()
+        first.hold = [".content"]
+        let q1 = UploadSample.queue(t, first, store: store)
+        q1.add([try UploadSample.picked(store)], UploadSample.opts())
+        await eventually { first.content() != nil }
+        let key = try #require(q1.items.first?.key)
+        #expect(q1.items.first?.status == .uploading)
+        #expect(store.load().first?.photo?.id == "p1") // 登记已经存在手机上
+
+        // 「重开」：新的队列读同一个文件夹；系统说这个传输还在，而且已经传完了（204）。
+        let second = FakeTransfer()
+        second.running[UploadQueue.tag(key, "content")] = .response(status: 204, body: Data(), retryAfter: nil, requestID: nil)
+        let q2 = UploadSample.queue(t, second, store: store)
+        #expect(q2.items.map(\.status) == [.queued])
+        UploadSample.complete(t)
+        var stopped: [String] = []
+        q2.start(running: await second.runningTags()) { stopped.append($0) }
+        await eventually { q2.items.first?.status == .done }
+        #expect(q2.items.first?.status == .done)
+        #expect(stopped.isEmpty)
+        #expect(second.content() == nil) // 没有再传一次原件
+        #expect(second.preview() != nil)
+        let paths = t.requests.compactMap { $0.0.path }
+        #expect(paths.filter { $0.hasSuffix("/album/photos") }.count == 1)
+        #expect(paths.filter { $0.hasSuffix("/complete") }.count == 1)
+        #expect(store.load().isEmpty)
+    }
+
+    /// 没有在跑的传输（上次还没开始、或者系统没留下）：重开后用同一个登记再传一次原件（服务端收齐了会回 204，不会多一条）。
+    @Test func relaunchWithoutARunningTransferResendsWithTheSameRegistration() async throws {
+        let store = UploadStore.make(inMemory: true)
+        let t = FakeTransport()
+        UploadSample.register(t)
+        let first = FakeTransfer()
+        first.hold = [".content"]
+        let q1 = UploadSample.queue(t, first, store: store)
+        q1.add([try UploadSample.picked(store)], UploadSample.opts())
+        await eventually { first.content() != nil }
+
+        let second = FakeTransfer()
+        let q2 = UploadSample.queue(t, second, store: store)
+        UploadSample.complete(t)
+        var stopped: [String] = []
+        // 一个不认识的传输（已经放弃的那一张留下的）停掉。
+        q2.start(running: ["uold.content"]) { stopped.append($0) }
+        await eventually { q2.items.first?.status == .done }
+        #expect(stopped == ["uold.content"])
+        #expect(second.content()?.bytes == first.content()?.bytes)
+        #expect(t.requests.filter { $0.0.path?.hasSuffix("/album/photos") == true }.count == 1)
+    }
+
+    @Test func aBusyServerAnsweringTheBackgroundPutWaitsRetryAfter() async throws {
+        let store = UploadStore.make(inMemory: true)
+        let t = FakeTransport()
+        UploadSample.register(t)
+        let transfer = FakeTransfer()
+        transfer.reply = { _ in
+            .response(status: 429, body: Data(#"{"error":{"code":"album_busy","message":"busy","details":{}}}"#.utf8),
+                      retryAfter: 7, requestID: nil)
+        }
+        let q = UploadSample.queue(t, transfer, store: store)
+        q.add([try UploadSample.picked(store)], UploadSample.opts())
+        await eventually { q.items.first?.status == .waiting }
+        #expect(q.items.first?.wait?.reason == .busy)
+        let until = try #require(q.items.first?.wait?.until)
+        #expect(abs(until.timeIntervalSinceNow - 7) < 2)
+        #expect(q.items.first?.attempts == 0)
+    }
+
+    @Test func aBackgroundPutAnswering401EndsTheSession() async throws {
+        let t = FakeTransport()
+        let auth = NoAuth()
+        let api = APIClient(serverURL: URL(string: "http://127.0.0.1:9")!, auth: auth, session: .shared,
+                            network: NetworkState(startMonitoring: false), transport: t)
+        var expired = false
+        api.events.onExpired = { expired = true }
+        let transfer = FakeTransfer()
+        transfer.reply = { _ in
+            .response(status: 401, body: Data(#"{"error":{"code":"unauthenticated","message":"x","details":{}}}"#.utf8),
+                      retryAfter: nil, requestID: nil)
+        }
+        let file = FileManager.default.temporaryDirectory.appending(path: "x-\(UUID().uuidString)")
+        try Data("x".utf8).write(to: file)
+        await #expect(throws: APIError.self) {
+            try await api.putFile("/api/v1/books/b/album/photos/p/content", file: file,
+                                  contentType: "application/octet-stream", tag: "k.content", transfer: transfer)
+        }
+        #expect(expired)
+        #expect(await auth.invalidated == 1)
+    }
+}
+
+// MARK: - 按人、清掉
+
+@Suite(.serialized) @MainActor struct UploadOwnerTests {
+    func saved(_ store: UploadStore, owner: String, book: String = "b") throws -> UploadItem {
+        let file = try UploadSample.picked(store)
+        return UploadItem(key: UploadQueue.newKey(), bookID: book, owner: owner, file: file.file, name: file.name,
+                          size: file.size, destination: UploadDestination())
+    }
+
+    @Test func anotherPersonsPhotosAreNeverSentNorShownAndGoWhenSomeoneElseLogsIn() async throws {
+        let store = UploadStore.make(inMemory: true)
+        let mine = try saved(store, owner: "a")
+        store.save([mine])
+        let t = FakeTransport()
+        let transfer = FakeTransfer()
+        let q = UploadSample.queue(t, transfer, store: store, owner: "b")
+        q.wake()
+        try await Task.sleep(for: .milliseconds(200))
+        #expect(t.requests.isEmpty) // 不用 b 的身份替 a 传
+        #expect(q.mine(book: "b", owner: "b").isEmpty)
+        #expect(q.mine(book: "b", owner: "a").count == 1)
+        #expect(q.mine(book: "b", owner: nil).isEmpty)
+        q.keepOnly(owner: "b")
+        #expect(q.items.isEmpty)
+        #expect(store.load().isEmpty)
+        #expect(!FileManager.default.fileExists(atPath: store.url(try #require(mine.file)).path))
+        #expect(transfer.cancelled.contains(UploadQueue.tag(mine.key, "content")))
+    }
+
+    @Test func loggingOutOrExpiringClearsTheQueueAndItsFiles() async throws {
+        let store = UploadStore.make(inMemory: true)
+        let t = FakeTransport()
+        t.reply("getMe", .init(status: 200, body: #"{"id":"me","display_name":"阿树","avatar_url":null,"csrf_token":"tok"}"#))
+        let item = try saved(store, owner: "me")
+        store.save([item])
+        let config = AppConfig(serverURL: URL(string: "http://127.0.0.1:9"), devLogin: false, fixedNow: nil,
+                               resetState: false, inMemoryStore: true)
+        let env = AppEnvironment(config: config, network: NetworkState(startMonitoring: false), api: makeAPI(t),
+                                 cache: LocalCache.make(inMemory: true), uploads: store, transfer: FakeTransfer())
+        #expect(env.uploads.items.count == 1)
+        await env.session.refresh()
+        env.session.expired()
+        #expect(env.uploads.items.isEmpty)
+        #expect(store.load().isEmpty)
+        #expect(!FileManager.default.fileExists(atPath: store.url(try #require(item.file)).path))
+    }
+
+    @Test func aRestartedQueueKeepsFailedRetryableOnesAndForgetsMissingFiles() throws {
+        let store = UploadStore.make(inMemory: true)
+        var failed = try saved(store, owner: "me")
+        failed.status = .failed
+        failed.retryable = true
+        failed.error = UploadFailure(.albumFull)
+        var gone = try saved(store, owner: "me")
+        store.removeFiles(of: gone)
+        gone.status = .uploading
+        let q = UploadSample.queue(FakeTransport(), FakeTransfer(), store: store)
+        store.save([failed, gone])
+        let reopened = UploadQueue(store: store, deps: q.deps)
+        #expect(reopened.items.map(\.status) == [.failed, .needsFile])
+        #expect(reopened.items[1].file == nil)
+    }
+}
+
+// MARK: - 图册页看到的
+
+@Suite(.serialized) @MainActor struct AlbumUploadStoreTests {
+    @Test func leftOverHidesWhatIsQueuedAndTheAlbumReloadsAfterEachPhoto() async throws {
+        let t = FakeTransport()
+        t.reply("getMe", .init(status: 200, body: #"{"id":"me","display_name":"阿树","avatar_url":null,"csrf_token":"tok"}"#))
+        let transfer = FakeTransfer()
+        transfer.hold = [".content"]
+        let config = AppConfig(serverURL: URL(string: "http://127.0.0.1:9"), devLogin: false, fixedNow: nil,
+                               resetState: false, inMemoryStore: true)
+        let env = AppEnvironment(config: config, network: NetworkState(startMonitoring: false), api: makeAPI(t),
+                                 cache: LocalCache.make(inMemory: true), transfer: transfer)
+        await env.session.refresh()
+        let album = AlbumStore(bookID: "b", env: env, summary: ItineraryStore(bookID: "b", env: env).album,
+                               writer: FakePhotoLibrary())
+        UploadSample.register(t)
+        album.add([try UploadSample.picked(env.uploads.store)], to: .day("2026-12-11"))
+        await eventually { transfer.content() != nil }
+        #expect(album.uploads.count == 1)
+        let (_, body) = try #require(t.requests.first { $0.0.path?.hasSuffix("/album/photos") == true })
+        #expect(UploadSample.json(body)["date"] as? String == "2026-12-11")
+
+        t.reply("listAlbumPhotos", .init(status: 200, body: AlbumSample.list([
+            AlbumSample.photo("p1", state: "uploading"), AlbumSample.photo("p2", state: "uploading"),
+        ])))
+        await album.pending.load()
+        #expect(album.leftOver.map(\.id) == ["p2"])
+
+        // 传完：图册重新读（网页 setAlbumChangedHandler）。
+        let before = t.requests.count
+        UploadSample.complete(t)
+        let key = try #require(album.uploads.first?.key)
+        transfer.hold = []
+        // 放开那个还在路上的原件。
+        transfer.finishHeld(UploadQueue.tag(key, "content"))
+        await eventually { album.uploads.first?.status == .done }
+        await eventually { t.requests.dropFirst(before).contains { $0.0.path?.hasSuffix("/album") == true } }
+        #expect(t.requests.dropFirst(before).contains { $0.0.path?.hasSuffix("/album") == true })
+    }
+}
+
+extension FakeTransfer {
+    /// 让一个留着的传输以 204 结束。
+    func finishHeld(_ tag: String) {
+        resumeHeld(tag, .response(status: 204, body: Data(), retryAfter: nil, requestID: nil))
+    }
+}

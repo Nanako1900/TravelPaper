@@ -77,6 +77,12 @@ struct APIError: Error, Sendable, Equatable {
         return try? decoder.decode(T.self, from: data)
     }
 
+    /// `details` 里的一个整数（图册的 `used_bytes`、`limit_bytes`、`size`）。
+    func detailInt(_ key: String) -> Int? {
+        guard let n = detailObject?[key] as? NSNumber, CFGetTypeID(n) != CFBooleanGetTypeID() else { return nil }
+        return n.intValue
+    }
+
     private var detailObject: [String: Any]? {
         guard let details else { return nil }
         return (try? JSONSerialization.jsonObject(with: details)) as? [String: Any]

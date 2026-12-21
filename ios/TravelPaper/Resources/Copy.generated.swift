@@ -1218,7 +1218,12 @@ enum Copy {
             static var exported: String { L("ios.album.exported") }
             static var here: String { L("ios.album.here") }
             static func hereCount(_ a1: some CustomStringConvertible) -> String { L("ios.album.hereCount", a1) }
-            static var pickerSoon: String { L("ios.album.pickerSoon") }
+            enum queue {
+                static subscript(_ key: String) -> String { L("ios.album.queue.\(key)") }
+                static var albumFull: String { L("ios.album.queue.albumFull") }
+                static var keepsGoing: String { L("ios.album.queue.keepsGoing") }
+                static var tooLarge: String { L("ios.album.queue.tooLarge") }
+            }
             static var saveDenied: String { L("ios.album.saveDenied") }
             static var saveFailed: String { L("ios.album.saveFailed") }
             static var saved: String { L("ios.album.saved") }

@@ -1,11 +1,12 @@
 import Foundation
 import Observation
+import UIKit
 
 /// 图册读的东西和上面的写入（网页 api/album.ts、useAlbumWrite、useZipDownload、useSaveToPhone）。
 /// 一本书一个，挂在 `BookStore.album` 上：图册标签和从日程项推入的图册共用。
 ///
-/// 第 4 段 B（选照片、上传队列）接在这里：`presentPicker(_:to:)` 现在打开一个占位面板（`AlbumPickerPlaceholder`），
-/// B 换成系统的照片选择器，并在这里加上上传队列；传好一张后调 `photosChanged()`，图册各份重新读。
+/// 选照片和上传：`presentPicker(_:to:)` 打开系统的照片选择器（`AlbumPage` 的面板），选好的复制进上传队列
+/// （`env.uploads`，整个 App 一个；这里看这本书里我的那几张）。传好一张后 `photosChanged()`，图册各份重新读。
 @MainActor
 @Observable
 final class AlbumStore {
@@ -38,6 +39,8 @@ final class AlbumStore {
     @ObservationIgnored private let toasts: ToastCenter
     @ObservationIgnored private let network: NetworkState
     @ObservationIgnored let writer: any PhotoLibraryWriter
+    @ObservationIgnored let queue: UploadQueue
+    @ObservationIgnored private weak var session: SessionStore?
 
     init(bookID: String, env: AppEnvironment, summary: Resource<AlbumSummary>,
          writer: any PhotoLibraryWriter = SystemPhotoLibrary()) {
@@ -51,6 +54,9 @@ final class AlbumStore {
         self.summary = summary
         pending = Self.mine(bookID, "uploading", api: api, cache: env.cache)
         deleted = Self.mine(bookID, "deleted", api: api, cache: env.cache)
+        queue = env.uploads
+        session = env.session
+        queue.listen(book: bookID) { [weak self] in await self?.photosChanged() }
     }
 
     private static func mine(_ bookID: String, _ state: String, api: APIClient?, cache: LocalCache)
@@ -94,15 +100,58 @@ final class AlbumStore {
         _ = await (a, c, d)
     }
 
-    // MARK: - 第 4 段 B 接上的地方
+    // MARK: - 选照片、上传
 
-    /// 选照片（「从相册选」「拍照」，行程上的「传照片」）。现在打开占位面板，B 换成照片选择器和上传队列。
+    /// 选照片（「从相册选」「拍照」，行程上的「传照片」）：`AlbumPage` 看到 `pickerRequest` 打开系统的选择器。
     func presentPicker(_ source: AlbumPickerRequest.Source, to place: AlbumPlace) {
+        #if DEBUG
+        // 界面测试：不经过系统的选择器，直接把画出来的几张图交给同一个入口（见 SamplePhotos）。
+        if let spec = ProcessInfo.processInfo.environment["TP_PICKER_SAMPLES"] {
+            let files = SamplePhotos.files(spec: spec).compactMap { sample -> PickedFile? in
+                let path = queue.store.newFilePath(name: sample.name)
+                guard (try? sample.data.write(to: queue.store.url(path))) != nil else { return nil }
+                return PickedFile(file: path, name: sample.name, size: sample.data.count,
+                                  mime: sample.name.hasSuffix(".png") ? "image/png" : "image/jpeg")
+            }
+            add(files, to: place)
+            return
+        }
+        #endif
         pickerRequest = AlbumPickerRequest(source: source, place: place)
     }
 
     /// 上传队列传好了一张（或者放弃了一个登记）：图册的每一份重新读（网页 setAlbumChangedHandler）。
     func photosChanged() async { await reloadAll() }
+
+    /// 我在这本书里的上传（包括上次没传完的），按选的次序。
+    var uploads: [UploadItem] { queue.mine(book: bookID, owner: session?.account?.id) }
+
+    /// 「上次没传完」：服务端还留着的我的登记，去掉队列里已经有的（网页 leftOver）。
+    var leftOver: [AlbumPhoto] {
+        let queued = Set(uploads.compactMap { $0.photo?.id })
+        return (pending.value?.items ?? []).filter { !queued.contains($0.id) }
+    }
+
+    /// 相册选好的：复制进队列自己的文件夹，再加进队列。
+    func addPicked(_ providers: [NSItemProvider], to place: AlbumPlace) async {
+        guard !providers.isEmpty else { return }
+        add(await PickedImport.load(providers, store: queue.store), to: place)
+    }
+
+    /// 相机拍下的一张。
+    func addCamera(_ image: UIImage, metadata: [String: Any]?, to place: AlbumPlace) {
+        guard let file = PickedImport.camera(image, metadata: metadata, store: queue.store, now: Date()) else { return }
+        add([file], to: place)
+    }
+
+    func add(_ files: [PickedFile], to place: AlbumPlace) {
+        guard let owner = session?.account?.id, !files.isEmpty else {
+            for f in files { queue.store.removeFile(f.file) }
+            return
+        }
+        queue.add(files, UploadAddOptions(bookID: bookID, owner: owner, destination: UploadDestination(place),
+                                          maxFileBytes: summary.value?.maxFileBytes))
+    }
 
     // MARK: - 写入
 

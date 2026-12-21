@@ -56,7 +56,7 @@ struct AlbumPage: View {
         .modifier(AlbumTitleBar(pushed: pushed != nil))
         .task(id: scope.filter) { await load(refresh: false) }
         .onChange(of: router.albumWantsUpload, initial: true) { _, wants in if wants { consumeUpload() } }
-        .sheet(item: Bindable(store).pickerRequest) { AlbumPickerPlaceholder(request: $0) }
+        .sheet(item: Bindable(store).pickerRequest) { AlbumPickerSheet(request: $0, store: store) }
         .sheet(item: $sheet) { sheetView($0) }
         .fullScreenCover(item: $viewing) { request in
             if let overview = bookStore.overview.value {
@@ -214,12 +214,15 @@ struct AlbumPage: View {
             let store = bookStore.album
             let place = currentUploadPlace
             AlbumUploadPanel(
-                destination: names.placeLabel(place), pending: store.pending.value?.items ?? [],
+                destination: names.placeLabel(place), uploads: store.uploads, pending: store.leftOver,
                 givingUp: store.givingUp, pendingError: store.pendingError, offline: !env.network.isOnline,
                 highlight: highlight,
                 onChange: { sheet = .destination(place) },
                 onPick: { store.presentPicker($0, to: place) },
-                onGiveUp: { p in Task { await store.giveUp(p) } })
+                onGiveUp: { p in Task { await store.giveUp(p) } },
+                onRetry: { store.queue.retry($0.key) },
+                onRemove: { item in Task { await store.queue.remove(item.key) } },
+                onClearDone: { store.queue.clearFinished(book: store.bookID) })
         }
     }
 

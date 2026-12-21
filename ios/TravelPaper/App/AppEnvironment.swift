@@ -16,13 +16,15 @@ final class AppEnvironment {
     let vouchers: Vouchers
     /// 没网时记的账（发件箱）。只发现在登录的人的。
     let outbox: Outbox
+    /// 图册的上传队列（整个 App 一个，`AlbumStore` 看自己那本书的）。
+    let uploads: UploadQueue
     /// 没有配置服务器（发布版没填 Signing.local.xcconfig）时为 nil，界面显示说明。
     let api: APIClient?
     let images: ImageLoader
     let toasts = ToastCenter()
 
     init(config: AppConfig, network: NetworkState, api: APIClient?, cache: LocalCache, vouchers: Vouchers? = nil,
-         outbox: OutboxStore? = nil) {
+         outbox: OutboxStore? = nil, uploads: UploadStore? = nil, transfer: (any FileTransfer)? = nil) {
         self.config = config
         self.clock = AppClock(fixed: config.fixedNow)
         self.network = network
@@ -38,7 +40,18 @@ final class AppEnvironment {
         self.images = ImageLoader(api: api) { [vouchers, cache] path in
             await vouchers.file(owner: cache.owner, path: path)
         }
-        session.onClearLocal = { [images] in Task { await images.clear() } }
+        let transfer = transfer ?? ForegroundTransfer(session: api?.session ?? .shared)
+        let uploads = UploadQueue(store: uploads ?? UploadStore.make(inMemory: true),
+                                  deps: .live(api: api, transfer: transfer, network: network))
+        uploads.owner = { [weak session] in session?.account?.id }
+        self.uploads = uploads
+        // 退出、登录过期：没传完的照片全部停下、删掉副本（原件还在相册里）。
+        session.onClearLocal = { [images, uploads] in
+            uploads.clearAll()
+            Task { await images.clear() }
+        }
+        // 上一次启动留下的、已经不在队列里的后台传输停掉；还在传的由队列按名字接上。
+        Task { uploads.start(running: await transfer.runningTags(), stop: { transfer.cancel($0) }) }
     }
 
     static func live() -> AppEnvironment {
@@ -48,7 +61,9 @@ final class AppEnvironment {
         let cache = LocalCache.make(inMemory: config.inMemoryStore)
         let vouchers = Vouchers.make(inMemory: config.inMemoryStore)
         let outbox = OutboxStore.make(inMemory: config.inMemoryStore)
+        let uploads = UploadStore.make(inMemory: config.inMemoryStore)
         if config.resetState {
+            uploads.clearAll()
             keychain.remove("dev-session-cookie")
             cache.clearAll()
             vouchers.clearAll()
@@ -62,6 +77,9 @@ final class AppEnvironment {
             api = APIClient(serverURL: url, auth: auth, session: session, network: network)
         }
         return AppEnvironment(config: config, network: network, api: api, cache: cache, vouchers: vouchers,
-                              outbox: outbox)
+                              outbox: outbox, uploads: uploads, transfer: BackgroundTransfer(identifier: uploadSessionID))
     }
+
+    /// 图册上传的后台会话的名字（App 被系统重开后用同一个名字接上）。
+    static var uploadSessionID: String { "\(Bundle.main.bundleIdentifier ?? "travelpaper").album-uploads" }
 }

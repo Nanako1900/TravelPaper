@@ -38,6 +38,14 @@ struct RootView: View {
         .onChange(of: session.account?.id) { _, id in if id != nil { Task { await env.outbox.run(force: true) } } }
         .onChange(of: env.network.systemOffline) { _, offline in if !offline { Task { await env.outbox.run(force: true) } } }
         .onChange(of: scenePhase) { _, phase in if phase == .active { Task { await env.outbox.run() } } }
+        // 图册的上传队列：换了人登录时上一个人的全部删掉；登录了、网络回来、回到前台时接着传。
+        .onChange(of: session.account?.id, initial: true) { _, id in
+            if let id { env.uploads.keepOnly(owner: id) }
+            env.uploads.wake()
+        }
+        .onChange(of: env.network.systemOffline) { _, offline in if !offline { env.uploads.wake() } }
+        .onChange(of: scenePhase) { _, phase in if phase == .active { env.uploads.wake() } }
+        .task { env.uploads.onBusy = { [time = UploadBackgroundTime()] busy in time.set(busy) } }
         .onChange(of: session.state) { _, state in
             if case .loggedOut = state { router.goHome() }
             #if DEBUG

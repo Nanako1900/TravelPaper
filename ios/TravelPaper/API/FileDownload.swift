@@ -4,7 +4,7 @@ import Synchronization
 
 extension APIClient {
     /// 站内路径（或完整的 http(s) 地址）的请求，只给自己的服务器带凭据（外部图片地址不带）。凭据只在请求头里，不进地址。
-    func urlRequest(for path: String, query: [URLQueryItem] = []) async -> URLRequest? {
+    func urlRequest(for path: String, query: [URLQueryItem] = [], method: HTTPRequest.Method = .get) async -> URLRequest? {
         let base: URL?
         if path.hasPrefix("https://") || path.hasPrefix("http://") {
             base = URL(string: path)
@@ -13,11 +13,12 @@ extension APIClient {
         }
         guard var url = base else { return nil }
         if !query.isEmpty { url.append(queryItems: query) }
-        var http = HTTPRequest(method: .get, url: url)
+        var http = HTTPRequest(method: method, url: url)
         if url.host() == serverURL.host(), url.port == serverURL.port {
             await auth.authorize(&http)
         }
         var request = URLRequest(url: url)
+        request.httpMethod = method.rawValue
         for field in http.headerFields { request.setValue(field.value, forHTTPHeaderField: field.name.rawName) }
         return request
     }

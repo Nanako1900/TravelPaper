@@ -161,10 +161,10 @@ struct AlbumDeletedSection: View {
     }
 }
 
-/// 传照片（网页 UploadPanel）：传到哪（「换个地方」）、从相册选、拍照、只传原图的说明，和「上次没传完」。
-/// 上传队列（第 4 段 B）接在说明下面。
+/// 传照片（网页 UploadPanel）：传到哪（「换个地方」）、从相册选、拍照、只传原图的说明、上传队列，和「上次没传完」。
 struct AlbumUploadPanel: View {
     let destination: String
+    let uploads: [UploadItem]
     let pending: [AlbumPhoto]
     let givingUp: String?
     let pendingError: APIError?
@@ -173,6 +173,9 @@ struct AlbumUploadPanel: View {
     let onChange: () -> Void
     let onPick: (AlbumPickerRequest.Source) -> Void
     let onGiveUp: (AlbumPhoto) -> Void
+    let onRetry: (UploadItem) -> Void
+    let onRemove: (UploadItem) -> Void
+    let onClearDone: () -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -190,6 +193,7 @@ struct AlbumUploadPanel: View {
                 Button(Copy.album.upload.camera) { onPick(.camera) }.buttonStyle(.tp(.secondary))
             }
             Text(Copy.album.upload.original).tpFont(.label).foregroundStyle(.tp(.ink3))
+            UploadQueueList(items: uploads, onRetry: onRetry, onRemove: onRemove, onClearDone: onClearDone)
             if !pending.isEmpty { pendingList }
         }
         .padding(TPSpace.card)
@@ -236,16 +240,28 @@ struct AlbumUploadPanel: View {
     }
 }
 
-/// 第 4 段 B 之前「从相册选」「拍照」打开的面板：说一句还没接上。B 换成系统的照片选择器（取原始文件，不转码）。
-struct AlbumPickerPlaceholder: View {
+/// 「从相册选」「拍照」打开的系统界面：照片选择器，或者（有相机时的「拍照」）相机。选好、拍好、取消都收起。
+struct AlbumPickerSheet: View {
     let request: AlbumPickerRequest
+    let store: AlbumStore
+    @Environment(\.dismiss) private var dismiss
 
     var body: some View {
-        SheetContainer(title: Copy.album.upload.heading) {
-            Text(Copy.ios.album.pickerSoon).tpFont(.body).foregroundStyle(.tp(.ink2))
-                .fixedSize(horizontal: false, vertical: true)
-                .accessibilityIdentifier("album.picker.placeholder")
+        Group {
+            if request.source == .camera && AlbumCamera.available {
+                AlbumCamera { image, metadata in
+                    dismiss()
+                    if let image { store.addCamera(image, metadata: metadata, to: request.place) }
+                }
+            } else {
+                AlbumPhotoPicker { providers in
+                    dismiss()
+                    let place = request.place
+                    Task { await store.addPicked(providers, to: place) }
+                }
+            }
         }
-        .presentationDetents([.medium])
+        .ignoresSafeArea()
+        .accessibilityIdentifier("album.picker")
     }
 }

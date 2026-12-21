@@ -55,6 +55,8 @@
   "ios.album.saveFailed": "相册没收下这个文件（可能是相册不认的格式）。可以用「下载原图」存到「文件」。",
   "ios.album.exported": "已存到「文件」",
   "ios.album.zipping": "正在下载压缩包…",
-  "ios.album.pickerSoon": "选照片和上传在下一版接上：从相册取原始文件，不转码，切到后台也接着传。",
+  "ios.album.queue.albumFull": "图册满了，删掉一些再传。",
+  "ios.album.queue.tooLarge": "这张太大了，超过了单张的上限。",
+  "ios.album.queue.keepsGoing": "切到别的 App 或者锁屏也会接着传。",
   "ios.album.tileLabel": "%1$@，%2$@，%3$@，%4$@ %5$@"
 }

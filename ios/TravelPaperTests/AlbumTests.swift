@@ -10,14 +10,14 @@ enum AlbumSample {
     static func photo(_ id: String, by: String = "me", date: String? = "2026-12-10", item: String? = nil,
                       version: Int = 1, filename: String? = nil, preview: String = "ready", mime: String = "image/heic",
                       sha: String = String(repeating: "0", count: 64), size: Int = 1_937_000,
-                      taken: String? = "2026-12-10T05:41:00Z") -> String {
+                      taken: String? = "2026-12-10T05:41:00Z", state: String = "ready") -> String {
         let q = { (s: String?) in s.map { "\"\($0)\"" } ?? "null" }
         return """
         {"id":"\(id)","book_id":"b","version":\(version),"created_at":"2026-12-01T00:00:00Z","updated_at":"2026-12-01T00:00:00Z",
          "updated_by_member_id":"\(by)","uploaded_by_member_id":"\(by)","needs_client_preview":false,
          "filename":"\(filename ?? "IMG_\(id).HEIC")","size":\(size),"sha256":"\(sha)","mime":"\(mime)",
          "taken_at":\(q(taken)),"taken_at_source":"embedded","date":\(q(date)),"item_id":\(q(item)),
-         "width":4032,"height":3024,"preview":"\(preview)","state":"ready","deleted_at":null}
+         "width":4032,"height":3024,"preview":"\(preview)","state":"\(state)","deleted_at":null}
         """
     }
 
