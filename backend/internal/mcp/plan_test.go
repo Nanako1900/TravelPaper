@@ -78,7 +78,7 @@ func TestSDKPlanExplainsItemFieldsAndNeutralCandidatePhotoReferences(t *testing.
 		"upsert_booking", "item_id", "due_date", "needs_booking", "linked task", "list_bookings", "id as booking_id", "version", "duplicate",
 		"set_leg", "from_item_id", "to_item_id", "mode", "metro", "line", "minutes", "cost", "cost_per_person",
 		"previous night's stay to the first stop", "from_item_id=null", "last stop to tonight's stay", "to_item_id=null",
-		"Skip each leg if its stay is absent or its stop is intercity transport", "Skip self-trips", "final check-in by item ID",
+		"Skip only that stay leg", "stay is absent", "intercity transport", "Skip self-trips", "final check-in by item ID",
 		"other starting points", "note", "verified maps_url",
 		"upsert_page", "guides", "alternatives", "precautions", "Markdown", "four columns",
 		"When a choice is open", "one add_item", "stay, food, transport or sight", "2 to 6 candidates", "best match first",
@@ -86,6 +86,26 @@ func TestSDKPlanExplainsItemFieldsAndNeutralCandidatePhotoReferences(t *testing.
 		`add_item.candidates[0].ref to "roomA"`, `{"type":"candidate","id":{"ref":"roomA"}}`, "later add_photo target",
 		"Connect legs to the slot", "Wait until a choice is made before adding a booking", "Any traveler can choose or switch",
 		"choose_candidate only on explicit instruction", "Shares hide the candidates", "Safety")
+}
+
+func TestSDKIntercityGuidanceKeepsAdjacentLegsAndLocatesStationAddress(t *testing.T) {
+	s := visitSDK(t, true)
+	prompt, err := s.GetPrompt(t.Context(), &sdk.GetPromptParams{Name: "plan-trip"})
+	if err != nil || len(prompt.Messages) != 1 {
+		t.Fatal("missing plan-trip prompt")
+	}
+	content, ok := prompt.Messages[0].Content.(*sdk.TextContent)
+	if !ok {
+		t.Fatal("expected planning instructions as text")
+	}
+	for _, text := range []string{s.InitializeResult().Instructions, content.Text} {
+		requirePlanOrder(t, text, "station names in transport.from and transport.to", "station's address in place.address",
+			"from_item_id=null", "to_item_id=null", "Skip only that stay leg", "intercity transport",
+			"the previous item to transport", "transport to the next item")
+		if strings.Contains(text, "Skip each leg") {
+			t.Error("ambiguous exception for intercity transport")
+		}
+	}
 }
 
 func TestSDKPlanTripPromptAsksForDataBeforeGuidingEditsAndRejectsArguments(t *testing.T) {

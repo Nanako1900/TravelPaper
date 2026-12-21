@@ -143,7 +143,7 @@ var descriptions = map[string]description{
 	},
 	"add_item": {
 		"Add a stop. Omit after for time order, null for first.",
-		"Give date, type, name-only title, time, place with address, note and estimate. Put stations in transport.from and transport.to.",
+		"Give date, type, name-only title, time, place with address, note and estimate. Put station names in transport.from and transport.to. Give the local station's address in place.address.",
 		inBook(`"date":"2026-12-01","title":"Botanical Garden","type":"sight","time":{"kind":"period","label":"morning"},"place":{"name":"Botanical Garden","address":"星原 2 号"}`),
 		"For an open choice give 2 to 6 candidates, best match first, and decide_by if needed. Link legs but wait to book. Check list_bookings after needs_booking.",
 	},
@@ -202,7 +202,7 @@ var descriptions = map[string]description{
 		"Avoid nesting place. Null clears a stale map link.",
 	},
 	"set_leg": {
-		"Connect every adjacent pair, including undecided slots. Use from_item_id=null from the previous night's stay, to_item_id=null back to tonight's stay. Skip that leg if its stay is absent or the endpoint is intercity transport.",
+		"Connect every adjacent pair, including undecided slots. Always link the previous item to transport and transport to the next item. Use from_item_id=null from the previous night's stay, to_item_id=null back to tonight's stay. Skip only the stay leg if that stay is absent or the stop at that end is intercity transport.",
 		"Give date, mode and optional line. Use maps or transit tools for minutes and cost. Flag estimates in note. For another starting point give a verified maps_url.",
 		inBook(`"date":"2026-12-01","from_item_id":` + itemID + `,"to_item_id":` + nextItemID + `,"mode":"metro","line":"Line 2","minutes":15,"cost":{"amount":200,"currency":"JPY"},"cost_per_person":true`),
 		"If the last item is check-in, link the previous item to its ID and stop. Edits need mode and version.",

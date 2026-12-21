@@ -3,7 +3,7 @@ package guidance
 const (
 	itemVersion  = "Item version from get_day."
 	placeName    = "Venue name for maps."
-	placeAddress = "Verified address."
+	placeAddress = "Verified street address. For transport use the local station (arrival for inbound, departure for outbound)."
 	placeURL     = "HTTP(S) map link."
 )
 

@@ -86,6 +86,10 @@ func TestSDKToolsListDocumentsEveryFieldAndEachExampleValidates(t *testing.T) {
 			t.Fatalf("%s example does not match the published schema: %v", tool.Name, err)
 		}
 		switch tool.Name {
+		case "add_item":
+			if !strings.Contains(text, "station's address in place.address") {
+				t.Error("add_item does not say where to put the station address")
+			}
 		case "restore_change":
 			version, _ := core.Int64(core.Object(args)["version"])
 			if !strings.Contains(text, "whole item") || version < 2 || core.Object(args)["field"] != "title" {
@@ -110,6 +114,11 @@ func TestSDKToolsListDocumentsEveryFieldAndEachExampleValidates(t *testing.T) {
 			t.Logf("apply_changes inputSchema: %d bytes", len(encoded))
 			checkBatchGuidance(t, core.Object(expanded))
 		case "set_leg":
+			for _, part := range []string{"previous item to transport", "transport to the next item", "Skip only the stay leg"} {
+				if !strings.Contains(text, part) {
+					t.Errorf("set_leg omitted %q", part)
+				}
+			}
 			checkLegGuidance(t, core.Object(expanded))
 		case "add_candidate", "update_candidate", "remove_candidate", "choose_candidate":
 			if tool.Annotations == nil || tool.Annotations.ReadOnlyHint {
@@ -273,7 +282,7 @@ func checkPlanningHelp(t *testing.T, name string, schema any) {
 			"傍晚 / dusk 18:00", "晚上 / evening 20:00", "深夜 / night 23:00",
 			"早晨/早饭/早餐/breakfast 08:00", "午饭/午餐/lunch 12:00", "下午茶 15:00", "黄昏 18:00", "夜/晚饭/晚餐/dinner 20:00",
 			"New ties follow existing ones", "before none", "preferences in note",
-			"No city names", "transport.from and transport.to",
+			"No city names", "transport.from and transport.to", "local station", "arrival for inbound", "departure for outbound",
 		} {
 			if !strings.Contains(text, phrase) {
 				t.Errorf("%s omitted %q", name, phrase)

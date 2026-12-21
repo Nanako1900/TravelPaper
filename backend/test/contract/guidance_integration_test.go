@@ -64,6 +64,48 @@ func oneDayBatch(t *testing.T, book string) object {
 	}}
 }
 
+func TestB7SDKIntercityStopsNeedStationAddressesAndBothAdjacentLegs(t *testing.T) {
+	v := visit(t)
+	clock := func(start string) object { return object{"kind": "exact", "start": start} }
+	ride := func(ref, start, from, to string) object {
+		op := planItem(secondDay, ref, "transport", "Express", clock(start))
+		args := obj(t, op["arguments"])
+		args["transport"] = object{"from": from, "to": to, "service": "Express", "pax": 2}
+		args["place"] = object{"name": "雾川"}
+		return op
+	}
+	stay := planItem(planDate, "stay", "stay", "小禾", clock("18:00"))
+	obj(t, stay["arguments"])["stay"] = object{"check_in_date": planDate, "check_out_date": lastDay}
+	submit := func(ops ...object) []object {
+		t.Helper()
+		batch := v.tool(t, "apply_changes", object{"book_id": v.book, "ops": ops, "summary": "示例之旅"}, "")
+		return rowsOf(t, batch, "results", len(ops))
+	}
+	rows := submit(stay, planOp("set_day", object{"date": secondDay, "version": 0, "city": "雾川", "title": "示例之旅"}),
+		planPhoto(t, v.book, "day", secondDay), ride("in", "09:00", "星原", "雾川"),
+		planItem(secondDay, "lunch", "food", "团团", clock("12:00")), ride("out", "18:00", "雾川", "星原"))
+	in, lunch, out := rows[3], rows[4], rows[5]
+	check := func(want []any) {
+		t.Helper()
+		report := v.tool(t, "check_book", object{"book_id": v.book, "date": secondDay}, "")
+		wantFields(t, report, object{"issue_count": len(want)})
+		wantFields(t, rowsOf(t, report, "days", 1)[0], object{"date": secondDay, "issues": want})
+	}
+	check([]any{
+		object{"code": "missing_address", "item_id": in["id"]}, object{"code": "missing_address", "item_id": out["id"]},
+		object{"code": "missing_leg", "from_item_id": in["id"], "to_item_id": lunch["id"]},
+		object{"code": "missing_leg", "from_item_id": lunch["id"], "to_item_id": out["id"]},
+	})
+	address := func(item object) object {
+		return planOp("update_item", object{"item_id": item["id"], "version": item["version"],
+			"place": object{"name": "雾川", "address": "雾川 2 号"}})
+	}
+	submit(address(in), address(out), planLeg(secondDay, in["id"], lunch["id"]), planLeg(secondDay, lunch["id"], out["id"]))
+	check([]any{})
+	t.Log("check_book: two missing_address and two missing_leg -> 0 after place.address and both item-to-item legs")
+	v.cleanLogs(t)
+}
+
 func TestB7SDKPlansCompleteDayThenNamesOnlyRemovedLegAndPhotos(t *testing.T) {
 	v := visit(t)
 	v.edit(t, textField(t, v.grant(t), "id"), `{"can_create_books":true}`, 1)

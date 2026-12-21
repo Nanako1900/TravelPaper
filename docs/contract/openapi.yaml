@@ -6023,6 +6023,7 @@ components:
           required: [code, item_id]
           description: |-
             缺时间、缺地址、重点项或住宿缺图、需要但没有预订、标题含城市或状态字样。城市只查用分隔符隔开的当日城市，状态包括首选和备选。
+            城际交通的站名写在 transport.from 和 transport.to。日程的 place.name、place.address 填当地车站名称和地址，进城用到达站，离城用出发站。仅填站名仍报 missing_address。
             未定项只检查时间、顺序、路段和状态字样，其余检查转向候选。已定项按选定内容检查。
             需求取显式标记 needs_booking 为 true 或 transport.booking_rule 有值。显式改为 false 可清除标记。
             日程响应中的 needs_booking 仍反映当前关联。原来只记录关联的旧数据不推断已经解除的预订意图。
@@ -6048,7 +6049,7 @@ components:
         - type: object
           additionalProperties: false
           required: [code, from_item_id, to_item_id]
-          description: 按当前顺序查相邻日程。若前一晚有住处且首项不是进城交通（transport），另查从住处到首项。若当晚有住处且末项不是出城交通（transport），另查从末项回住处。住处一端用 null，不查住处到自身。
+          description: 按当前顺序查相邻日程，包括上一项到城际交通、城际交通到下一项。若前一晚有住处且首项不是进城交通（transport），另查从住处到首项。若当晚有住处且末项不是出城交通（transport），另查从末项回住处。首末交通只免与对应住处之间的路段。住处一端用 null，不查住处到自身。
           properties:
             code: {type: string, const: missing_leg}
             from_item_id: {anyOf: [$ref: '#/components/schemas/Id', type: 'null']}
