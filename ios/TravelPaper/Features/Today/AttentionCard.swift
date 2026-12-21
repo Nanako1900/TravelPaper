@@ -57,7 +57,7 @@ struct InboxCard: View {
 
     var body: some View {
         if count > 0 {
-            HStack(spacing: 12) {
+            AdaptiveStack {
                 VStack(alignment: .leading, spacing: 3) {
                     Text(Copy.today.inbox.title(count)).tpFont(.body, .semibold).foregroundStyle(.tp(.ink))
                         .accessibilityAddTraits(.isHeader)

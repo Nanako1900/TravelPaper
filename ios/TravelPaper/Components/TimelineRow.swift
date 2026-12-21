@@ -19,8 +19,9 @@ struct TimelineRow<Trailing: View>: View {
     @ViewBuilder var trailing: Trailing
 
     var body: some View {
-        HStack(alignment: .top, spacing: 0) {
-            timeColumn.frame(width: 66, alignment: .leading)
+        HStack(alignment: .top, spacing: 14) {
+            // 时刻列 52 宽加 14 的间隔；字放大时跟着变宽，不把「18:00」折成两行。
+            timeColumn.fixedSize().frame(minWidth: 52, alignment: .leading)
             VStack(alignment: .leading, spacing: 4) {
                 Text(title)
                     .tpFont(compact ? .control : .body, compact ? .regular : .medium)
@@ -37,7 +38,7 @@ struct TimelineRow<Trailing: View>: View {
             if let thumbnail {
                 thumbnail.resizable().scaledToFill().frame(width: 48, height: 48)
                     .clipShape(RoundedRectangle(cornerRadius: TPRadius.tag, style: .continuous))
-                    .padding(.leading, 8)
+                    .padding(.leading, -6)
             }
             trailing
         }

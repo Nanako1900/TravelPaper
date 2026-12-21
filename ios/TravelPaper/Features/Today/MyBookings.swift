@@ -55,7 +55,7 @@ struct BookingRow: View {
         let busy = pending != nil
         let mine = b.assigneeMemberId == book.me
         VStack(alignment: .leading, spacing: 10) {
-            HStack(spacing: 12) {
+            AdaptiveStack {
                 VStack(alignment: .leading, spacing: 3) {
                     Text(b.title).tpFont(.body, .semibold).foregroundStyle(.tp(.ink))
                     Text(Self.metaLine(b, me: book.me, members: members)).tpFont(.label).foregroundStyle(.tp(.ink3))

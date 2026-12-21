@@ -6,6 +6,7 @@ struct TodayPage: View {
     @Environment(AppEnvironment.self) private var env
     @Environment(BookStore.self) private var bookStore
     @State private var store: TodayStore?
+    @State private var scrolled = false
 
     var body: some View {
         GeometryReader { geo in
@@ -21,14 +22,31 @@ struct TodayPage: View {
             }
             .scrollIndicators(.hidden)
             .refreshable { await refresh() }
+            .onScrollGeometryChange(for: Bool.self) { $0.contentOffset.y + $0.contentInsets.top > 1 } action: { _, now in
+                scrolled = now
+            }
+            // 往下滚之后，状态栏后面是底色，内容不从字底下穿过去（没滚时封面一直画到屏幕顶）。
+            .overlay(alignment: .top) {
+                Color.tp(.ground)
+                    .frame(height: geo.safeAreaInsets.top)
+                    .offset(y: -geo.safeAreaInsets.top)
+                    .opacity(scrolled ? 1 : 0)
+                    .tpAnimation(0.15, value: scrolled)
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+            }
         }
         .background(Color.tp(.ground))
         .toolbar(.hidden, for: .navigationBar)
+        .toolbarColorScheme(coverOnTop ? .dark : nil, for: .navigationBar)
         .task(id: bookStore.bookID) {
             if store?.bookID != bookStore.bookID { store = TodayStore(bookID: bookStore.bookID, env: env) }
             await store?.attention.load()
         }
     }
+
+    /// 封面在状态栏后面（没往下滚）时，状态栏用白字。
+    private var coverOnTop: Bool { bookStore.book?.coverPhotoId != nil && !scrolled }
 
     private func refresh() async {
         guard let store else { return }

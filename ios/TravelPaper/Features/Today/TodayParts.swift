@@ -108,3 +108,18 @@ extension View {
         padding(.horizontal, TPSpace.page).padding(.top, 24).padding(.bottom, 4)
     }
 }
+
+/// 横排，字号调到「辅助功能」那几档时改成竖排（文字和按钮挤不下时不截断，换到下一行）。
+struct AdaptiveStack<Content: View>: View {
+    var spacing: CGFloat = 12
+    var verticalSpacing: CGFloat = 8
+    @ViewBuilder var content: Content
+    @Environment(\.dynamicTypeSize) private var size
+
+    var body: some View {
+        let layout = size.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: verticalSpacing))
+            : AnyLayout(HStackLayout(alignment: .center, spacing: spacing))
+        layout { content }
+    }
+}

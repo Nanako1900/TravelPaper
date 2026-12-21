@@ -109,10 +109,10 @@ private struct DayOnTheRoad: View {
         return Button { router.follow(.item(date: today, id: item.id)) } label: {
             TimelineRow(time: item.time.timelineTime, title: item.title, note: item.place?.name,
                         tags: tag.map { [$0] } ?? [])
-                .padding(.horizontal, 16)
-                .background(current ? Color.tp(.accentSoft) : .clear)
         }
         .buttonStyle(.plain)
+        .padding(.horizontal, 16)
+        .background { if current { Rectangle().fill(Color.tp(.accentSoft)) } }
         .accessibilityAddTraits(current ? .isSelected : [])
     }
 }
