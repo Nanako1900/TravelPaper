@@ -20,17 +20,21 @@ final class Resource<Value: Codable & Sendable> {
 
     let key: CacheKey?
     private let cache: LocalCache?
+    /// 不在离线缓存里、但手机上另有存放的（凭证的信息存在凭证那里，`Vouchers`）。
+    private let local: (@MainActor () -> Cached<Value>?)?
     private let fetcher: @MainActor () async throws(APIError) -> Value
 
-    init(key: CacheKey?, cache: LocalCache?, fetch: @escaping @MainActor () async throws(APIError) -> Value) {
+    init(key: CacheKey?, cache: LocalCache?, local: (@MainActor () -> Cached<Value>?)? = nil,
+         fetch: @escaping @MainActor () async throws(APIError) -> Value) {
         self.key = key
         self.cache = cache
+        self.local = local
         self.fetcher = fetch
     }
 
     /// 已经有值时只在后台刷新，不清掉正在显示的内容。
     func load() async {
-        if value == nil, let key, let cached: Cached<Value> = cache?.get(key) {
+        if value == nil, let cached = stored() {
             value = cached.value
             savedAt = cached.savedAt
         }
@@ -52,6 +56,11 @@ final class Resource<Value: Codable & Sendable> {
                 cache?.remove(key)
             }
         }
+    }
+
+    private func stored() -> Cached<Value>? {
+        if let key, let cached: Cached<Value> = cache?.get(key) { return cached }
+        return local?()
     }
 
     /// 写入之后把新值直接放进来（乐观更新或服务端返回的新版本），同时更新副本。

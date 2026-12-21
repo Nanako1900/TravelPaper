@@ -257,33 +257,3 @@ enum LegText {
         return { UIApplication.shared.open(url) }
     }
 }
-
-/// Google 地图的链接（网页 lib/maps.ts）：用户写的每个值都经过百分号编码，只拼链接，不查询。
-enum Maps {
-    /// 「名字 地址」，没有地址时只有名字。
-    static func placeQuery(name: String, address: String?) -> String {
-        [name.trimmingCharacters(in: .whitespacesAndNewlines),
-         (address ?? "").trimmingCharacters(in: .whitespacesAndNewlines)].filter { !$0.isEmpty }.joined(separator: " ")
-    }
-
-    /// 坐公共交通去这个地方；没有目的地时为 nil。
-    static func navigateURL(name: String, address: String?) -> URL? {
-        let destination = placeQuery(name: name, address: address)
-        guard !destination.isEmpty else { return nil }
-        return URL(string: "https://www.google.com/maps/dir/?api=1&destination=\(encode(destination))&travelmode=transit")
-    }
-
-    /// 和 JavaScript 的 encodeURIComponent 一样：只留 A–Z a–z 0–9 - _ . ! ~ * ' ( )。
-    static func encode(_ s: String) -> String {
-        s.addingPercentEncoding(withAllowedCharacters: unreserved) ?? ""
-    }
-
-    private static let unreserved = CharacterSet(
-        charactersIn: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_.!~*'()")
-
-    static func safeHTTPURL(_ raw: String?) -> URL? {
-        guard let raw, let url = URL(string: raw.trimmingCharacters(in: .whitespacesAndNewlines)),
-              let scheme = url.scheme?.lowercased(), scheme == "https" || scheme == "http" else { return nil }
-        return url
-    }
-}

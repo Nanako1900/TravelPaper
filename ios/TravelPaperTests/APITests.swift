@@ -194,7 +194,7 @@ func makeAPI(_ transport: FakeTransport, auth: any AuthProvider = NoAuth()) -> A
         t.reply("listBooks", .init(status: 401, body: Self.unauthenticated))
         let api = makeAPI(t)
         let cache = LocalCache.make(inMemory: true)
-        let session = SessionStore(api: api, cache: cache)
+        let session = SessionStore(api: api, cache: cache, vouchers: .make(inMemory: true))
         await session.refresh()
         #expect(session.account?.displayName == "阿树")
         cache.put(LocalCacheTests.Value(id: "b1"), for: .books)
@@ -208,7 +208,7 @@ func makeAPI(_ transport: FakeTransport, auth: any AuthProvider = NoAuth()) -> A
         t.reply("getMe", .init(status: 200, body: Self.me))
         t.reply("getMe", .init(status: 429, body: #"{"error":{"code":"rate_limited","message":"x","details":{}}}"#))
         let cache = LocalCache.make(inMemory: true)
-        let session = SessionStore(api: makeAPI(t), cache: cache)
+        let session = SessionStore(api: makeAPI(t), cache: cache, vouchers: .make(inMemory: true))
         await session.refresh()
         await session.refresh()
         #expect(session.account?.displayName == "阿树")
@@ -218,7 +218,7 @@ func makeAPI(_ transport: FakeTransport, auth: any AuthProvider = NoAuth()) -> A
     @Test func noSavedAccountAndNoAnswerIsUnreachable() async {
         let t = FakeTransport()
         t.failWith = URLError(.notConnectedToInternet)
-        let session = SessionStore(api: makeAPI(t), cache: LocalCache.make(inMemory: true))
+        let session = SessionStore(api: makeAPI(t), cache: LocalCache.make(inMemory: true), vouchers: .make(inMemory: true))
         await session.refresh()
         #expect(session.state == .unreachable)
     }

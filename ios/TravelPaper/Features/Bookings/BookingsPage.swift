@@ -1,0 +1,243 @@
+import SwiftUI
+
+/// 预订清单（网页 pages/bookings/BookingsPage，产品设计 §5.2）：从今天、日程详情推入。分三组：轮到你、别人在订、
+/// 订好了和不用了。每一行「我来订」「标为已订」（填实付金额和确认号）、凭证；成功后可撤回，被别人抢先改过时让人选。
+/// 加一项、改一行是第 5 段的编辑面板。预订清单存在手机上，离线也能看。
+struct BookingsPage: View {
+    @Environment(AppEnvironment.self) private var env
+    @Environment(BookStore.self) private var bookStore
+    @Environment(AppRouter.self) private var router
+    @State private var sheet: Sheet?
+
+    enum Sheet: Identifiable {
+        case mark(Booking)
+        case vouchers(Booking)
+
+        var id: String {
+            switch self {
+            case .mark(let b): "mark-\(b.id)"
+            case .vouchers(let b): "vouchers-\(b.id)"
+            }
+        }
+    }
+
+    var body: some View {
+        let list = bookStore.bookings.list
+        let overview = bookStore.overview
+        ScrollView {
+            VStack(alignment: .leading, spacing: 0) {
+                PageTitle(title: Copy.bookings.title)
+                StaleNote(resource: overview).padding(.horizontal, TPSpace.page).padding(.top, 8)
+                StaleNote(resource: list).padding(.horizontal, TPSpace.page).padding(.top, 8)
+                if let value = overview.value, let bookings = list.value {
+                    BookingsContent(overview: value, bookings: bookings.items) { sheet = $0 }
+                } else if let failed = overview.value == nil ? overview.error : list.error, !failed.isNoAccess {
+                    ErrorState(error: failed, offline: !env.network.isOnline) {
+                        Task { await load() }
+                    }
+                    .padding(.horizontal, TPSpace.page)
+                    .padding(.top, 16)
+                } else {
+                    BookingsSkeleton()
+                }
+            }
+            .padding(.bottom, 28)
+        }
+        .background(Color.tp(.ground))
+        .navigationTitle("")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            if let book = bookStore.book, !book.archived {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button(Copy.bookings.add) { router.follow(.newBooking) }
+                        .tpFont(.control, .semibold)
+                        .accessibilityIdentifier("bookings.add")
+                }
+            }
+        }
+        .refreshable { await load() }
+        .task { await load() }
+        .sheet(item: $sheet) { sheet in
+            switch sheet {
+            case .mark(let booking):
+                MarkBookedSheet(booking: booking) { self.sheet = nil }
+                    .presentationDetents([.medium, .large])
+            case .vouchers(let booking):
+                BookingVoucherSheet(booking: booking, archived: bookStore.archived)
+                    .presentationDetents([.medium, .large])
+            }
+        }
+        .accessibilityIdentifier("bookings.page")
+    }
+
+    private func load() async {
+        async let o: Void = bookStore.overview.load()
+        async let b: Void = bookStore.bookings.list.load()
+        _ = await (o, b)
+    }
+}
+
+/// 三组，或者还没有要订的东西。
+private struct BookingsContent: View {
+    let overview: BookOverview
+    let bookings: [Booking]
+    let open: (BookingsPage.Sheet) -> Void
+    @Environment(AppEnvironment.self) private var env
+    @Environment(BookStore.self) private var bookStore
+    @Environment(AppRouter.self) private var router
+
+    var body: some View {
+        let book = overview.book
+        let store = bookStore.bookings
+        let groups = BookingsLogic.grouped(bookings, me: book.me, pinned: store.pinned)
+        let today = DateText.today(in: book.timezone, now: env.clock.now())
+        if bookings.isEmpty {
+            EmptyState(message: Copy.bookings.emptyBody,
+                       onAskAI: book.archived ? nil : { router.follow(.connectAI) },
+                       onAdd: book.archived ? nil : { router.follow(.newBooking) })
+                .padding(.horizontal, TPSpace.page)
+                .padding(.top, 20)
+        }
+        ForEach(BookingGroup.allCases, id: \.self) { key in
+            if let rows = groups[key], !rows.isEmpty {
+                VStack(alignment: .leading, spacing: 12) {
+                    SectionHeader(title: key.title, aside: Copy.bookings.groupCount(rows.count))
+                    Card.list {
+                        ForEach(Array(rows.enumerated()), id: \.element.id) { i, b in
+                            BookingListRow(booking: b, book: book, members: overview.members, today: today,
+                                           open: open)
+                            if i < rows.count - 1 { TPDivider() }
+                        }
+                    }
+                }
+                .padding(.horizontal, TPSpace.page)
+                .padding(.top, 24)
+                .accessibilityElement(children: .contain)
+                .accessibilityIdentifier("bookings.group.\(key.rawValue)")
+            }
+        }
+    }
+}
+
+/// 一行（网页 BookingListRow）：要订什么、谁负责、截止（快到了用琥珀色说出来）、实付和确认号、备注、状态；
+/// 下面「我来订」或「标为已订」，右边凭证和「改」。
+private struct BookingListRow: View {
+    let booking: Booking
+    let book: Book
+    let members: [Member]
+    let today: String
+    let open: (BookingsPage.Sheet) -> Void
+    @Environment(AppEnvironment.self) private var env
+    @Environment(BookStore.self) private var bookStore
+    @Environment(AppRouter.self) private var router
+
+    var body: some View {
+        let b = booking
+        let store = bookStore.bookings
+        let pending = store.pending[b.id]
+        let money = MoneyBook(localCurrency: book.localCurrency, settleCurrency: book.settleCurrency)
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(alignment: .top, spacing: 12) {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(b.title).tpFont(.body, .semibold).foregroundStyle(.tp(b.status == .dropped ? .ink3 : .ink))
+                    Text(BookingsLogic.ownerLine(b, me: book.me, members: members))
+                        .tpFont(.label).foregroundStyle(.tp(.ink3))
+                    ForEach(BookingsLogic.deadlines(b, today: today), id: \.kind) { line in
+                        Text(line.text)
+                            .tpFont(.label, line.urgent ? .semibold : .regular, digits: true)
+                            .foregroundStyle(.tp(line.urgent ? .attention : .ink3))
+                    }
+                    if let paid = BookingsLogic.paidLine(b, book: money) {
+                        Text(paid).tpFont(.label, digits: true).foregroundStyle(.tp(.ink3))
+                    }
+                    if let note = b.note, !note.isEmpty {
+                        Text(note).tpFont(.label).foregroundStyle(.tp(.ink3))
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .accessibilityElement(children: .combine)
+                StatusTag(text: Copy.bookings.status[b.status.rawValue], tone: Self.tone(b.status))
+            }
+            if !book.archived { actions(b, pending: pending) }
+            if let conflict = store.conflict, conflict.bookingID == b.id {
+                let theirs = conflict.theirs
+                ConflictNotice(
+                    by: BookingsLogic.memberName(theirs.updatedByMemberId, me: book.me, members: members),
+                    theirs: BookingsLogic.conflictSummary(theirs, me: book.me, members: members),
+                    keepMineTitle: Copy.bookings.anyway[conflict.write.kind.rawValue],
+                    useTheirs: { store.useTheirs() },
+                    keepMine: { Task { await store.useMine(env: env, overview: bookStore.overview) } }
+                )
+                .disabled(pending != nil)
+            }
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 14)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("bookings.row.\(b.title)")
+    }
+
+    @ViewBuilder private func actions(_ b: Booking, pending: BookingsStore.Kind?) -> some View {
+        let count = b.attachmentIds?.count ?? 0
+        HStack(spacing: 8) {
+            if b.status == .todo, b.assigneeMemberId == nil {
+                spinning(Copy.bookings.actions.claim, kind: .accentOutline, busy: pending != nil, spin: pending == .claim) {
+                    bookStore.bookings.pin(b, me: book.me)
+                    Task { await bookStore.bookings.run(b, .claim, env: env, overview: bookStore.overview) }
+                }
+            } else if b.status == .todo, b.assigneeMemberId == book.me {
+                spinning(Copy.bookings.actions.markBooked, kind: .secondary, busy: pending != nil,
+                         spin: pending == .markBooked) {
+                    open(.mark(b))
+                }
+            }
+            Spacer(minLength: 0)
+            Button(count > 0 ? Copy.bookings.voucher.count(count) : Copy.bookings.voucher.add) { open(.vouchers(b)) }
+                .buttonStyle(.tp(.link))
+                .padding(.horizontal, 8)
+                .accessibilityLabel(Copy.bookings.voucher.label(b.title))
+            Button(Copy.bookings.actions.moreShort) { router.follow(.editBooking(b.id)) }
+                .buttonStyle(.tp(.link))
+                .padding(.horizontal, 8)
+                .accessibilityLabel(Copy.bookings.actions.more(b.title))
+        }
+    }
+
+    private func spinning(_ title: String, kind: TPButtonKind, busy: Bool, spin: Bool,
+                          action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(title).opacity(spin ? 0 : 1)
+                .overlay { if spin { ProgressView().controlSize(.small) } }
+        }
+        .buttonStyle(.tp(kind))
+        .disabled(busy)
+    }
+
+    static func tone(_ status: Components.Schemas.BookingStatus) -> StatusTag.Tone {
+        switch status {
+        case .todo: .attention
+        case .booked: .done
+        case .dropped: .neutral
+        }
+    }
+}
+
+/// 照页面的样子画的骨架（网页 BookingsSkeleton）：两组，各一个小标题和一大块。
+private struct BookingsSkeleton: View {
+    var body: some View {
+        SkeletonPage {
+            VStack(alignment: .leading, spacing: 12) {
+                SkeletonBlock(width: 64, height: 24)
+                SkeletonBlock(height: 360, radius: TPRadius.card)
+            }
+            .padding(.top, 24)
+            VStack(alignment: .leading, spacing: 12) {
+                SkeletonBlock(width: 80, height: 24)
+                SkeletonBlock(height: 240, radius: TPRadius.card)
+            }
+            .padding(.top, 24)
+        }
+        .padding(.horizontal, TPSpace.page)
+        .accessibilityIdentifier("bookings.loading")
+    }
+}

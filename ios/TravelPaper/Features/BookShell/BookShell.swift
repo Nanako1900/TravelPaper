@@ -12,12 +12,16 @@ typealias Member = Components.Schemas.Member
 final class BookStore {
     let bookID: String
     let overview: Resource<BookOverview>
+    /// 预订清单和它上面的写入（今天、行程、日程详情、这一天怎么走、预订清单共用）。
+    let bookings: BookingsStore
     /// 行程和日程详情的数据（各天、缺口、预订、配图），行程标签和推入的详情共用。
     let itinerary: ItineraryStore
 
     init(bookID: String, env: AppEnvironment) {
         self.bookID = bookID
-        itinerary = ItineraryStore(bookID: bookID, env: env)
+        let bookings = BookingsStore(bookID: bookID, env: env)
+        self.bookings = bookings
+        itinerary = ItineraryStore(bookID: bookID, env: env, bookings: bookings.list)
         let api = env.api
         overview = Resource(key: .book(bookID), cache: env.cache) { () async throws(APIError) -> BookOverview in
             guard let api else { throw APIError.network }
@@ -29,6 +33,26 @@ final class BookStore {
     var members: [Member] { overview.value?.members ?? [] }
     var moneyBook: MoneyBook? { book.map { MoneyBook(localCurrency: $0.localCurrency, settleCurrency: $0.settleCurrency) } }
     var archived: Bool { book?.archived ?? false }
+
+    /// 把这本书的凭证存到手机上（网页 warmBook 的 keepBookVouchers）：预订清单上的、看过的每一天里各项的，
+    /// 不在了的删掉。只在联网、刚读到新的预订清单时做；失败就算了，下次打开这本书接着来。
+    /// `fetch`：取文件字节（测试里换成假的），默认带凭据从网络取。
+    func keepVouchers(env: AppEnvironment, fetch: ((String) async -> Data?)? = nil) async {
+        await bookings.list.load()
+        guard let api = env.api, let owner = env.cache.owner, let list = bookings.list.value,
+              !bookings.list.showsStale, bookings.list.error == nil else { return }
+        let days: [DayDetail] = env.cache.values(under: .book(bookID, "day"))
+        let wanted = list.items.flatMap { $0.attachmentIds ?? [] } + days.flatMap { $0.items.flatMap(\.attachmentIds) }
+        let bookID = bookID, images = env.images
+        await env.vouchers.keep(bookID: bookID, owner: owner, wanted: wanted) { id in
+            try? await api.call {
+                try await $0.getAttachment(path: .init(bookId: bookID, attachmentId: id)).ok.body.json
+            }
+        } fetch: { path in
+            if let fetch { return await fetch(path) }
+            return await images.data(path)
+        }
+    }
 
     /// 今天在目的地是哪天，书处在哪个阶段（网页 lib/phase.ts 的 bookToday）。
     func today(now: Date) -> (date: String, phase: BookPhase)? {
@@ -70,7 +94,11 @@ struct BookShell: View {
                 .task {
                     await store.overview.load()
                     // 书不存在、删掉了或者我已经不在里面：回到我的旅书（网页 BookLayout）。
-                    if let error = store.overview.error, error.isNoAccess { router.leaveBook(because: error) }
+                    if let error = store.overview.error, error.isNoAccess {
+                        router.leaveBook(because: error)
+                        return
+                    }
+                    await store.keepVouchers(env: env)
                 }
             } else {
                 // 空的 Group 上 .task 不会运行，所以先放一块底色。
@@ -110,12 +138,21 @@ enum BookDestination: Hashable {
     case item(date: String, id: String)
     /// 只知道项的标识（提醒里的链接）：先读出它在哪一天，再显示详情。
     case itemByID(String)
+    /// 这一天怎么走（行程标签里推入）。
+    case route(String)
+    /// 预订清单。
+    case bookings
+    /// 看一张凭证。
+    case voucher(String)
 
     @MainActor @ViewBuilder var view: some View {
         switch self {
         case .placeholder(let title): PendingSegmentPage(title: title)
         case .item(let date, let id): ItemDetailPage(date: date, itemID: id)
         case .itemByID(let id): ItemByIDPage(itemID: id)
+        case .route(let date): RoutePage(date: date)
+        case .bookings: BookingsPage()
+        case .voucher(let id): VoucherPage(id: id)
         }
     }
 }

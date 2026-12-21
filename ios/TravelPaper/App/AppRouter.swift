@@ -65,9 +65,15 @@ final class AppRouter {
     /// 没有权限或不存在：回到我的旅书（ui.md §7）。登录过期另由会话处理。
     /// 书打不开（不存在、删掉了、我已经不在里面）：回到我的旅书，顶上说明为什么（网页的 not-found 页）。
     func leaveBook(because error: APIError) {
-        if error.isNoAccess { homeNotice = .notFound }
+        if error.isNoAccess {
+            homeNotice = .notFound
+            if case .book(let id) = place { onLostBook?(id) }
+        }
         goHome()
     }
+
+    /// 书打不开了（不存在、删掉了、我已经不在里面）：清掉手机上存的这本书的凭证（`RootView` 接上）。
+    @ObservationIgnored var onLostBook: ((String) -> Void)?
 
     func path(_ tab: BookTab) -> Binding<NavigationPath> {
         Binding(get: { self.paths[tab] ?? NavigationPath() }, set: { self.paths[tab] = $0 })

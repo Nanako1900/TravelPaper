@@ -3,14 +3,18 @@ import HTTPTypes
 import UIKit
 
 /// 读带鉴权的图片（附件的 /content、/thumb，图册的预览）。内存里缓存解好的图，按地址去重。
-/// 图片字节不进离线缓存（网页 policy.ts：附件和图片字节只在内存里）；凭证另有离线存放。
+/// 图片字节不进离线缓存（网页 policy.ts：附件和图片字节只在内存里）；存在手机上的凭证（`Vouchers`）
+/// 先从手机上读，没网也能显示（网页 setLocalAttachments）。
 actor ImageLoader {
     private let api: APIClient?
+    /// 这个地址在手机上存着的文件（凭证），没有为 nil。
+    private let local: @Sendable (String) async -> URL?
     private let cache = NSCache<NSString, UIImage>()
     private var inFlight: [String: Task<UIImage?, Never>] = [:]
 
-    init(api: APIClient?) {
+    init(api: APIClient?, local: @escaping @Sendable (String) async -> URL? = { _ in nil }) {
         self.api = api
+        self.local = local
         cache.countLimit = 300
     }
 
@@ -26,7 +30,7 @@ actor ImageLoader {
         return image
     }
 
-    /// 取原始字节（凭证、存回相册），不解码。
+    /// 取原始字节（凭证、存回相册），不解码。只从网络取。
     func data(_ path: String) async -> Data? {
         guard let request = await request(for: path) else { return nil }
         guard let (data, response) = try? await api?.session.data(for: request),
@@ -35,6 +39,9 @@ actor ImageLoader {
     }
 
     private func fetch(_ path: String) async -> UIImage? {
+        if let url = await local(path), let data = try? Data(contentsOf: url), let image = UIImage(data: data) {
+            return image
+        }
         guard let data = await data(path) else { return nil }
         return UIImage(data: data)
     }

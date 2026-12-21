@@ -12,19 +12,25 @@ final class AppEnvironment {
     let network: NetworkState
     let session: SessionStore
     let cache: LocalCache
+    /// 存在手机上的凭证（离线可开）。
+    let vouchers: Vouchers
     /// 没有配置服务器（发布版没填 Signing.local.xcconfig）时为 nil，界面显示说明。
     let api: APIClient?
     let images: ImageLoader
     let toasts = ToastCenter()
 
-    init(config: AppConfig, network: NetworkState, api: APIClient?, cache: LocalCache) {
+    init(config: AppConfig, network: NetworkState, api: APIClient?, cache: LocalCache, vouchers: Vouchers? = nil) {
         self.config = config
         self.clock = AppClock(fixed: config.fixedNow)
         self.network = network
         self.api = api
         self.cache = cache
-        self.session = SessionStore(api: api, cache: cache)
-        self.images = ImageLoader(api: api)
+        let vouchers = vouchers ?? Vouchers.make(inMemory: true)
+        self.vouchers = vouchers
+        self.session = SessionStore(api: api, cache: cache, vouchers: vouchers)
+        self.images = ImageLoader(api: api) { [vouchers, cache] path in
+            await vouchers.file(owner: cache.owner, path: path)
+        }
     }
 
     static func live() -> AppEnvironment {
@@ -32,9 +38,11 @@ final class AppEnvironment {
         let network = NetworkState()
         let keychain = Keychain()
         let cache = LocalCache.make(inMemory: config.inMemoryStore)
+        let vouchers = Vouchers.make(inMemory: config.inMemoryStore)
         if config.resetState {
             keychain.remove("dev-session-cookie")
             cache.clearAll()
+            vouchers.clearAll()
         }
         var api: APIClient?
         if let url = config.serverURL {
@@ -43,6 +51,6 @@ final class AppEnvironment {
             let auth = DevSessionAuth(serverURL: url, session: session, keychain: keychain)
             api = APIClient(serverURL: url, auth: auth, session: session, network: network)
         }
-        return AppEnvironment(config: config, network: network, api: api, cache: cache)
+        return AppEnvironment(config: config, network: network, api: api, cache: cache, vouchers: vouchers)
     }
 }

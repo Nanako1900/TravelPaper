@@ -8,6 +8,7 @@ import Observation
 @Observable
 final class ItineraryStore {
     let bookID: String
+    /// 和 `BookStore.bookings.list` 是同一个。
     let bookings: Resource<BookingList>
     /// 图册的计数（「这一天的照片 6 张」），存在手机上，离线也能显示。
     let album: Resource<AlbumSummary>
@@ -22,24 +23,17 @@ final class ItineraryStore {
     @ObservationIgnored private var attachments: [String: Resource<Attachment>] = [:]
     @ObservationIgnored private let api: APIClient?
     @ObservationIgnored private let cache: LocalCache
+    @ObservationIgnored private let vouchers: Vouchers
 
     static let withdraw = "withdraw"
 
-    init(bookID: String, env: AppEnvironment) {
+    init(bookID: String, env: AppEnvironment, bookings: Resource<BookingList>? = nil) {
         self.bookID = bookID
         let api = env.api
         self.api = api
         cache = env.cache
-        bookings = Resource(key: .bookings(bookID), cache: env.cache) { () async throws(APIError) -> BookingList in
-            guard let api else { throw APIError.network }
-            let items: [Booking] = try await TodayStore.allPages { cursor throws(APIError) in
-                let page = try await api.call {
-                    try await $0.listBookings(path: .init(bookId: bookID), query: .init(cursor: cursor, limit: 100)).ok.body.json
-                }
-                return (page.items, page.nextCursor)
-            }
-            return BookingList(items: items, nextCursor: nil)
-        }
+        vouchers = env.vouchers
+        self.bookings = bookings ?? BookingsStore.listResource(bookID: bookID, env: env)
         album = Resource(key: .albumSummary(bookID), cache: env.cache) { () async throws(APIError) -> AlbumSummary in
             guard let api else { throw APIError.network }
             return try await api.call { try await $0.getAlbum(path: .init(bookId: bookID)).ok.body.json }
@@ -77,11 +71,14 @@ final class ItineraryStore {
         completeness(date).value?.days.first { $0.date == date }?.issues.map(GapIssue.init) ?? []
     }
 
-    /// 一个附件（配图、凭证）的信息；图片地址在 `urls` 里。附件不存在手机上（网页 policy.ts）。
+    /// 一个附件（配图、凭证）的信息；图片地址在 `urls` 里。附件不进离线缓存（网页 policy.ts），
+    /// 存在手机上的凭证的信息另由 `Vouchers` 给，离线也能显示。
     func attachment(_ id: String) -> Resource<Attachment> {
         if let r = attachments[id] { return r }
-        let api = api, bookID = bookID
-        let r = Resource(key: .attachment(bookID, id), cache: cache) { () async throws(APIError) -> Attachment in
+        let api = api, bookID = bookID, vouchers = vouchers, cache = cache
+        let r = Resource(key: .attachment(bookID, id), cache: cache, local: {
+            vouchers.meta(owner: cache.owner, id: id)
+        }) { () async throws(APIError) -> Attachment in
             guard let api else { throw APIError.network }
             return try await api.call {
                 try await $0.getAttachment(path: .init(bookId: bookID, attachmentId: id)).ok.body.json

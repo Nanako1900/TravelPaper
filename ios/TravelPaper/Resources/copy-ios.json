@@ -1,5 +1,5 @@
 {
-  "_comment": "只在 App 里用的文案。键不与网页重名。ios.today.* / ios.attention.* / ios.inbox.* 是网页里带判断、只导出了一个分支的文案函数的其他分支，逐字照抄网页（见 TodayCopy.swift）；ios.itinerary.* / ios.itemDetail.* / ios.candidates.* / ios.completeness.* / ios.album.* 同理（见 ItineraryCopy.swift）。",
+  "_comment": "只在 App 里用的文案。键不与网页重名。ios.today.* / ios.attention.* / ios.inbox.* 是网页里带判断、只导出了一个分支的文案函数的其他分支，逐字照抄网页（见 TodayCopy.swift）；ios.itinerary.* / ios.itemDetail.* / ios.candidates.* / ios.completeness.* / ios.album.* 同理（见 ItineraryCopy.swift）；ios.route.* / ios.bookings.* 同理（见 RouteCopy、BookingsCopy）。",
   "ios.login.notYet": "这个版本还不能用 Nanako 登录：要等后端给 App 的登录方式上线。",
   "ios.server.missing": "这个版本没有配置要连的站点。",
   "ui.avatarLabelUnclaimed": "%1$@（还没登录）",
@@ -30,5 +30,14 @@
   "ios.album.thisDay": "这一天的照片",
   "ios.album.thisDayCount": "这一天的照片 %1$@ 张",
   "ios.album.here": "这里的照片",
-  "ios.album.hereCount": "这里的照片 %1$@ 张"
+  "ios.album.hereCount": "这里的照片 %1$@ 张",
+  "ios.route.stayTonight": "当晚住 %1$@",
+  "ios.route.stayNameDefault": "住处",
+  "ios.route.ticket.departs": "%1$@ 出发",
+  "ios.route.ticket.arrives": "%1$@ 到",
+  "ios.route.ticket.fillInNoSeat": "照着填：%1$@ · %2$@ → %3$@ · %4$@ 人",
+  "ios.route.stay.checkInDate": "入住 %1$@",
+  "ios.route.stay.checkOutDate": "退房 %1$@",
+  "ios.route.stay.guests": "%1$@ 人",
+  "ios.bookings.amountWhole": "写一个整数，比如 36000"
 }

@@ -77,6 +77,21 @@ final class LocalCache {
         return Cached(value: value, savedAt: row.savedAt)
     }
 
+    /// 某个键下面的全部答案（例如这本书看过的每一天：`["book", id, "day"]`）。读不出来的跳过。
+    func values<T: Decodable>(under prefix: CacheKey) -> [T] {
+        let start = prefix.id + "\u{1F}"
+        let mine = owner ?? ""
+        let format = Self.format
+        let descriptor = FetchDescriptor<CachedAnswer>(predicate: #Predicate {
+            $0.key.starts(with: start) && $0.owner == mine && $0.format == format
+        })
+        let rows = (try? context.fetch(descriptor)) ?? []
+        return rows.compactMap { row in
+            guard now().timeIntervalSince(row.savedAt) < Self.maxAge else { return nil }
+            return try? CacheCoding.decoder.decode(T.self, from: row.data)
+        }
+    }
+
     func remove(_ key: CacheKey) {
         let id = key.id
         try? context.delete(model: CachedAnswer.self, where: #Predicate { $0.key == id })

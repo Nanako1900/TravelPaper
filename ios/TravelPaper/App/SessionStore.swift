@@ -19,10 +19,12 @@ final class SessionStore {
     private(set) var lastError: APIError?
     private let api: APIClient?
     private let cache: LocalCache
+    private let vouchers: Vouchers
 
-    init(api: APIClient?, cache: LocalCache) {
+    init(api: APIClient?, cache: LocalCache, vouchers: Vouchers) {
         self.api = api
         self.cache = cache
+        self.vouchers = vouchers
         api?.events.onExpired = { [weak self] in self?.expired() }
     }
 
@@ -37,6 +39,8 @@ final class SessionStore {
             let me = try await api.call { try await $0.getMe().ok.body.json }
             let account = Account(me)
             cache.put(account, for: .me)
+            // 换了一个人：上一个人存在手机上的凭证全部删掉。
+            vouchers.indexFor(owner: account.id)
             state = .loggedIn(account)
         } catch {
             lastError = error
@@ -44,7 +48,7 @@ final class SessionStore {
             case .unauthenticated, .forbidden:
                 // 凭据已经没用了：清掉凭据和这台手机上别人的旅书，回到登录页。
                 await api.auth.invalidate()
-                cache.clearAll()
+                clearLocal()
                 state = .loggedOut
             default:
                 // 没网、服务器出错、太频繁：凭据可能还有效，先用上次存下的，或者让人重试。
@@ -71,15 +75,21 @@ final class SessionStore {
             _ = try? await api.call { try await $0.logout(headers: .init(xTpCsrf: APIClient.csrfFromSession)) }
             await api.auth.invalidate()
         }
-        cache.clearAll()
+        clearLocal()
         state = .loggedOut
     }
 
     /// 服务端说登录过期了（任何一个请求收到 401，凭据已经由接口层清掉）。
     func expired() {
         guard state != .loggedOut else { return }
-        cache.clearAll()
+        clearLocal()
         state = .loggedOut
+    }
+
+    /// 这台手机上这个人的东西：离线缓存和存下的凭证。
+    private func clearLocal() {
+        cache.clearAll()
+        vouchers.clearAll()
     }
 }
 

@@ -1227,6 +1227,10 @@ enum Copy {
             static func freeCancelDueSoon(_ a1: some CustomStringConvertible) -> String { L("ios.attention.freeCancelDueSoon", a1) }
             static func saleOpensSoon(_ a1: some CustomStringConvertible) -> String { L("ios.attention.saleOpensSoon", a1) }
         }
+        enum bookings {
+            static subscript(_ key: String) -> String { L("ios.bookings.\(key)") }
+            static var amountWhole: String { L("ios.bookings.amountWhole") }
+        }
         enum candidates {
             static subscript(_ key: String) -> String { L("ios.candidates.\(key)") }
             static var chooseThis: String { L("ios.candidates.chooseThis") }
@@ -1254,6 +1258,23 @@ enum Copy {
         enum login {
             static subscript(_ key: String) -> String { L("ios.login.\(key)") }
             static var notYet: String { L("ios.login.notYet") }
+        }
+        enum route {
+            static subscript(_ key: String) -> String { L("ios.route.\(key)") }
+            enum stay {
+                static subscript(_ key: String) -> String { L("ios.route.stay.\(key)") }
+                static func checkInDate(_ a1: some CustomStringConvertible) -> String { L("ios.route.stay.checkInDate", a1) }
+                static func checkOutDate(_ a1: some CustomStringConvertible) -> String { L("ios.route.stay.checkOutDate", a1) }
+                static func guests(_ a1: some CustomStringConvertible) -> String { L("ios.route.stay.guests", a1) }
+            }
+            static var stayNameDefault: String { L("ios.route.stayNameDefault") }
+            static func stayTonight(_ a1: some CustomStringConvertible) -> String { L("ios.route.stayTonight", a1) }
+            enum ticket {
+                static subscript(_ key: String) -> String { L("ios.route.ticket.\(key)") }
+                static func arrives(_ a1: some CustomStringConvertible) -> String { L("ios.route.ticket.arrives", a1) }
+                static func departs(_ a1: some CustomStringConvertible) -> String { L("ios.route.ticket.departs", a1) }
+                static func fillInNoSeat(_ a1: some CustomStringConvertible, _ a2: some CustomStringConvertible, _ a3: some CustomStringConvertible, _ a4: some CustomStringConvertible) -> String { L("ios.route.ticket.fillInNoSeat", a1, a2, a3, a4) }
+            }
         }
         enum server {
             static subscript(_ key: String) -> String { L("ios.server.\(key)") }

@@ -36,10 +36,18 @@ enum BookLink: Hashable {
     case editItem(date: String, id: String)
     /// 加配图、再加一张配图（这一天的）。第 5 段。
     case addDayPhoto(String)
-    /// 打开一张凭证（第 2 段 C：离线凭证）。
+    /// 打开一张凭证（存到手机上，离线可开）。
     case voucher(String)
-    /// 拍一张、选文件，放进这一项（或它的预订）的凭证。第 2 段 C。
+    /// 拍一张、选文件，放进这一项的凭证。第 5 段的上传。
     case addVoucher(itemID: String)
+    /// 预订清单上「传凭证」里的拍一张、选文件。第 5 段的上传。
+    case addBookingVoucher(String)
+    /// 这一天怎么走的「改这一段」「加一段怎么走」（路段的编辑面板）。第 5 段。
+    case editLeg(date: String)
+    /// 预订清单的「加一项」。第 5 段。
+    case newBooking
+    /// 预订清单一行的「改」。第 5 段。
+    case editBooking(String)
 }
 
 extension AppRouter {
@@ -69,6 +77,20 @@ extension AppRouter {
             path.append(BookDestination.itemByID(id))
             paths[.itinerary] = path
             tab = .itinerary
+        case .route(let date):
+            // 网页 /days/…/route 在行程标签下：已经在行程里就推在当前这一页上面，否则行程换到那一天再推入。
+            if tab == .itinerary {
+                push(BookDestination.route(date), in: .itinerary)
+            } else {
+                itineraryDate = date
+                var path = NavigationPath()
+                path.append(BookDestination.route(date))
+                paths[.itinerary] = path
+                tab = .itinerary
+            }
+        // 预订清单和凭证推在当前标签里，返回回到原来那一页（网页的返回也是回今天、回详情）。
+        case .bookings: push(BookDestination.bookings)
+        case .voucher(let id): push(BookDestination.voucher(id))
         default: push(BookDestination.placeholder(link.placeholderTitle))
         }
     }
@@ -100,7 +122,10 @@ private extension BookLink {
         case .editItem: Copy.itemDetail.editTitle
         case .addDayPhoto: Copy.photos.sheet.titleAdd
         case .voucher: Copy.attachments.viewer.title
-        case .addVoucher: Copy.itemDetail.vouchers.heading
+        case .addVoucher, .addBookingVoucher: Copy.itemDetail.vouchers.heading
+        case .editLeg: Copy.route.legEditor.title
+        case .newBooking: Copy.bookings.form.addTitle
+        case .editBooking: Copy.bookings.form.editTitle
         }
     }
 }

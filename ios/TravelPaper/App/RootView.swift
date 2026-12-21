@@ -29,7 +29,10 @@ struct RootView: View {
         }
         .toastHost()
         .sheet(isPresented: $router.showNewBook) { NewBookSheet() }
-        .task { await session.refresh() }
+        .task {
+            router.onLostBook = { [vouchers = env.vouchers] id in vouchers.removeBook(id) }
+            await session.refresh()
+        }
         .onChange(of: session.state) { _, state in
             if case .loggedOut = state { router.goHome() }
             #if DEBUG

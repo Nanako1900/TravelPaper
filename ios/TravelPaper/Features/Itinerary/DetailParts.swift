@@ -152,88 +152,36 @@ struct BookingBlock: View {
     }
 }
 
-/// 凭证（网页 DetailVouchers）：这一项和它的预订的订单截图、车票、PDF，大到在柜台上好找。
-/// 打开（和存到手机、离线可开）在第 2 段 C 部分做；加凭证（拍一张、选文件）走同一个去处。
+/// 凭证（网页 DetailVouchers）：这一项和它的预订的订单截图、车票、PDF，大到在柜台上好找；点开看（存在手机上，
+/// 离线也能打开，方块上写「已存到手机」）。加凭证（拍一张、选文件）是第 5 段的上传。
 /// 归档的书没有凭证时整块不画。
 struct VouchersBlock: View {
     let ids: [String]
     let itemID: String
     let archived: Bool
-    @Environment(AppEnvironment.self) private var env
     @Environment(BookStore.self) private var bookStore
     @Environment(AppRouter.self) private var router
 
     var body: some View {
         let entries = ids.map { bookStore.itinerary.attachment($0) }
-        let loaded = entries.compactMap(\.value)
+        let loaded = entries.contains { $0.value != nil }
         let pending = entries.contains { $0.value == nil && $0.error == nil }
-        let failed = entries.first { $0.error != nil && $0.error?.code != .notFound }
-        Group {
-            if !(archived && !pending && failed == nil && loaded.isEmpty) {
-                DetailSection(title: Copy.itemDetail.vouchers.heading) {
-                    if pending && loaded.isEmpty {
-                        SkeletonBlock(width: 96, height: 96, radius: TPRadius.control)
+        let failed = entries.contains { $0.value == nil && $0.error != nil && $0.error?.code != .notFound }
+        if !(archived && !pending && !failed && !loaded) {
+            DetailSection(title: Copy.itemDetail.vouchers.heading) {
+                VoucherGrid(ids: ids)
+                if !archived {
+                    if !pending && !loaded {
+                        Text(Copy.itemDetail.vouchers.hint).tpFont(.secondary).foregroundStyle(.tp(.ink3))
                     }
-                    if let failed, let error = failed.error {
-                        ErrorState(error: error, offline: !env.network.isOnline) {
-                            Task { for r in entries where r.error != nil { await r.load() } }
-                        }
+                    HStack(spacing: 8) {
+                        Button(Copy.attachments.takePhoto) { router.follow(.addVoucher(itemID: itemID)) }
+                        Button(Copy.attachments.chooseFile) { router.follow(.addVoucher(itemID: itemID)) }
                     }
-                    if !loaded.isEmpty {
-                        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 3), spacing: 8) {
-                            ForEach(loaded, id: \.id) { a in
-                                Button { router.follow(.voucher(a.id)) } label: { VoucherTile(attachment: a) }
-                                    .buttonStyle(.plain)
-                                    .accessibilityLabel(a.filename)
-                            }
-                        }
-                    }
-                    if !archived {
-                        if !pending && loaded.isEmpty {
-                            Text(Copy.itemDetail.vouchers.hint).tpFont(.secondary).foregroundStyle(.tp(.ink3))
-                        }
-                        HStack(spacing: 8) {
-                            Button(Copy.attachments.takePhoto) { router.follow(.addVoucher(itemID: itemID)) }
-                            Button(Copy.attachments.chooseFile) { router.follow(.addVoucher(itemID: itemID)) }
-                        }
-                        .buttonStyle(.tp(.secondary))
-                    }
+                    .buttonStyle(.tp(.secondary))
                 }
             }
         }
-        .task(id: ids) {
-            await ItineraryStore.loadAll(entries)
-        }
-    }
-}
-
-/// 一张凭证的方块（网页 AttachmentTile）：图片是缩略图，PDF 是「PDF」和文件名。
-struct VoucherTile: View {
-    let attachment: Attachment
-
-    var body: some View {
-        Color.clear
-            .aspectRatio(1, contentMode: .fit)
-            .overlay {
-                if attachment.mime == .applicationPdf {
-                    VStack(spacing: 4) {
-                        StatusTag(text: "PDF", tone: .removed)
-                        Text(attachment.filename).tpFont(.label).foregroundStyle(.tp(.ink2))
-                            .lineLimit(2).multilineTextAlignment(.center)
-                    }
-                    .padding(8)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .background(Color.tp(.surface))
-                } else {
-                    RemoteImage(path: attachment.urls.thumb)
-                }
-            }
-            .background(Color.tp(.muted))
-            .clipShape(RoundedRectangle(cornerRadius: TPRadius.control, style: .continuous))
-            .overlay {
-                RoundedRectangle(cornerRadius: TPRadius.control, style: .continuous)
-                    .strokeBorder(Color.tp(.line), lineWidth: 1)
-            }
     }
 }
 
