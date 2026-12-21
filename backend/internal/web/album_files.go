@@ -16,7 +16,7 @@ import (
 	"github.com/Nanako1900/TravelPaper/backend/internal/server"
 )
 
-func albumHeaders(h http.Header, name, typ string) {
+func fileHeaders(h http.Header, name, typ string) {
 	h.Set("Content-Type", typ)
 	h.Set("Cache-Control", "private, no-store")
 	h.Set("Content-Security-Policy", "default-src 'none'; sandbox")
@@ -85,25 +85,17 @@ func fileRange(values []string, size int64) (int64, int64, int) {
 	return start, min(end, size-1) - start + 1, 206
 }
 
-func (g gallery) file(w http.ResponseWriter, r *http.Request) {
-	q, err := g.scope(r)
-	if err != nil {
-		server.WriteError(w, r, err)
-		return
-	}
+func (g gallery) file(w http.ResponseWriter, r *http.Request, q album.Scope) error {
 	p, err := g.service.Album.Get(r.Context(), q, r.PathValue("id"))
 	if err != nil {
-		server.WriteError(w, r, err)
-		return
+		return err
 	}
 	part := path.Base(r.Pattern)
 	if p.State != "ready" || part != album.Original && p.Preview != "ready" {
-		server.WriteError(w, r, &core.Error{Code: core.NotFound})
-		return
+		return &core.Error{Code: core.NotFound}
 	}
 	if part == album.Original {
-		g.original(w, r, p)
-		return
+		return g.original(w, r, p)
 	}
 	etag := `"` + p.ID + "-" + part + `"`
 	for _, line := range r.Header.Values("If-None-Match") {
@@ -112,14 +104,13 @@ func (g gallery) file(w http.ResponseWriter, r *http.Request) {
 			if tag == etag || tag == "*" {
 				previewHeaders(w.Header(), etag)
 				w.WriteHeader(http.StatusNotModified)
-				return
+				return nil
 			}
 		}
 	}
 	f, err := g.service.Album.Files.OpenAlbum(r.Context(), p.Key(part), 0, -1)
 	if err != nil {
-		server.WriteError(w, r, err)
-		return
+		return err
 	}
 	defer func() { _ = f.Close() }()
 	previewHeaders(w.Header(), etag)
@@ -129,10 +120,11 @@ func (g gallery) file(w http.ResponseWriter, r *http.Request) {
 			panic(http.ErrAbortHandler)
 		}
 	}
+	return nil
 }
 
 func previewHeaders(h http.Header, etag string) {
-	albumHeaders(h, "", "image/jpeg")
+	fileHeaders(h, "", "image/jpeg")
 	h.Set("Cache-Control", "private, max-age=31536000, immutable")
 	// Keep a fresh private response from being reused after a browser
 	// changes accounts or sends a Bearer token for the same URL.
@@ -140,34 +132,28 @@ func previewHeaders(h http.Header, etag string) {
 	h.Set("ETag", etag)
 }
 
-func (g gallery) original(w http.ResponseWriter, r *http.Request, p album.Photo) {
-	values := r.Header.Values("Range")
-	off, n, status := fileRange(values, p.Size)
+func (g gallery) original(w http.ResponseWriter, r *http.Request, p album.Photo) error {
+	off, n, status := fileRange(r.Header.Values("Range"), p.Size)
 	if status == 416 {
 		w.Header().Set("Content-Range", fmt.Sprintf("bytes */%d", p.Size))
 		w.WriteHeader(416)
-		return
+		return nil
 	}
-	length := int64(-1)
-	if status == 206 {
-		length = n
-	}
+	var f io.ReadCloser
 	if r.Method != "HEAD" {
-		f, err := g.service.Album.Files.OpenAlbum(r.Context(), p.Key(album.Original), off, length)
+		length := int64(-1)
+		if status == 206 {
+			length = n
+		}
+		var err error
+		f, err = g.service.Album.Files.OpenAlbum(r.Context(), p.Key(album.Original), off, length)
 		if err != nil {
-			server.WriteError(w, r, err)
-			return
+			return err
 		}
 		defer func() { _ = f.Close() }()
-		serveOriginal(w, r, p, f, status, off, n)
-		return
 	}
-	serveOriginal(w, r, p, nil, status, off, n)
-}
-
-func serveOriginal(w http.ResponseWriter, r *http.Request, p album.Photo, f io.Reader, status int, off, n int64) {
 	h := w.Header()
-	albumHeaders(h, p.Filename, "application/octet-stream")
+	fileHeaders(h, p.Filename, "application/octet-stream")
 	h.Set("Accept-Ranges", "bytes")
 	h.Set("Content-Length", strconv.FormatInt(n, 10))
 	if status == 206 {
@@ -177,6 +163,7 @@ func serveOriginal(w http.ResponseWriter, r *http.Request, p album.Photo, f io.R
 	if f != nil && album.Stream(r.Context(), w, f, n) != nil {
 		panic(http.ErrAbortHandler)
 	}
+	return nil
 }
 
 func (g gallery) createDownload(r *http.Request, q album.Scope) (server.Result, error) {
@@ -196,24 +183,18 @@ func (g gallery) createDownload(r *http.Request, q album.Scope) (server.Result, 
 	return server.Result{Status: 201, Body: result}, err
 }
 
-func (g gallery) download(w http.ResponseWriter, r *http.Request) {
-	q, err := g.scope(r)
-	if err != nil {
-		server.WriteError(w, r, err)
-		return
-	}
+func (g gallery) download(w http.ResponseWriter, r *http.Request, q album.Scope) error {
 	f, err := albumFilter(r, false)
 	f.Head = r.Method == "HEAD"
 	if err != nil {
-		server.WriteError(w, r, err)
-		return
+		return err
 	}
 	s := g.service.Album
 	started := false
 	ctx, cancel := context.WithTimeout(r.Context(), maxZIPDuration)
 	defer cancel()
 	err = s.Download(ctx, q, f, func(ctx context.Context, rows []album.Photo, start string) error {
-		albumHeaders(w.Header(), "album.zip", "application/zip")
+		fileHeaders(w.Header(), "album.zip", "application/zip")
 		started = true
 		w.WriteHeader(200)
 		if r.Method == "HEAD" {
@@ -221,10 +202,8 @@ func (g gallery) download(w http.ResponseWriter, r *http.Request) {
 		}
 		return s.Zip(ctx, zipResponse{ctx, w, http.NewResponseController(w)}, rows, start)
 	})
-	if err != nil {
-		if started {
-			panic(http.ErrAbortHandler)
-		}
-		server.WriteError(w, r, err)
+	if err != nil && started {
+		panic(http.ErrAbortHandler)
 	}
+	return err
 }

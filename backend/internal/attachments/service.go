@@ -38,8 +38,8 @@ func New(e *changes.Engine, store object.Store, log *slog.Logger) *Service {
 	return &Service{Album: album.New(e.AlbumRepository(), streams), engine: e, store: store, registry: e.FileRegistry(), log: log, uploads: make(chan struct{}, 3), remote: fetch.Get}
 }
 
-func (s *Service) authorize(ctx context.Context, req changes.Request) error {
-	return s.engine.Read(ctx, req.Actor, req.BookID, func(v *changes.View) error {
+func (s *Service) beginUpload(ctx context.Context, req changes.Request) error {
+	err := s.engine.Read(ctx, req.Actor, req.BookID, func(v *changes.View) error {
 		access := core.Access{BookID: v.BookID, Write: true, Archived: v.Book().Data.Bool("archived")}
 		// Both cookie and bearer retries must still have write access.
 		// Defer only the archive decision to Execute's exact replay check,
@@ -48,20 +48,24 @@ func (s *Service) authorize(ctx context.Context, req changes.Request) error {
 		_, err := core.Authorize(v.Actor, access, v.List("member"))
 		return err
 	})
+	if err != nil {
+		return err
+	}
+	select {
+	case s.uploads <- struct{}{}:
+		return nil
+	default:
+		return &core.Error{Code: core.RateLimited}
+	}
 }
 
 // Upload checks membership before reading the stream. Execute repeats all
 // authoritative checks after external I/O under the book's write lock.
 func (s *Service) Upload(ctx context.Context, req changes.Request, photo bool, read func() (Upload, error)) (changes.Result, error) {
-	if err := s.authorize(ctx, req); err != nil {
+	if err := s.beginUpload(ctx, req); err != nil {
 		return changes.Result{}, err
 	}
-	select {
-	case s.uploads <- struct{}{}:
-		defer func() { <-s.uploads }()
-	default:
-		return changes.Result{}, &core.Error{Code: core.RateLimited}
-	}
+	defer func() { <-s.uploads }()
 	in, err := read()
 	if err != nil {
 		return changes.Result{}, err

@@ -1,8 +1,11 @@
 package blob
 
 import (
+	"bytes"
+	"cmp"
 	"context"
 	"errors"
+	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -74,27 +77,45 @@ func (s *local) Put(ctx context.Context, key string, data []byte) error {
 	// it unlink the name of an active writer. Distinct writers run in parallel.
 	s.writes.RLock()
 	defer s.writes.RUnlock()
+	return s.save(ctx, key, bytes.NewReader(data), int64(len(data)), false)
+}
+
+// Publish only after the complete stream is synced and closed. A renewable
+// album lease allows replacement, whereas attachment keys are immutable.
+func (s *local) save(ctx context.Context, key string, r io.Reader, n int64, replace bool) error {
 	root, err := s.open()
 	if err != nil {
 		return err
 	}
 	defer func() { _ = root.Close() }()
 	tmp := partial(key)
+	if replace {
+		tmp = key + ".part"
+		if err = root.MkdirAll(filepath.Dir(key), 0o700); err != nil {
+			return err
+		}
+		if err = root.Remove(tmp); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return err
+		}
+	}
 	f, err := root.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
 	if err != nil {
 		return err
 	}
-	if _, err = f.Write(data); err == nil {
+	if replace {
+		defer func() { _ = root.Remove(tmp) }()
+	}
+	if _, err = io.CopyN(f, r, n); err == nil {
 		err = f.Sync()
 	}
-	if closeErr := f.Close(); err == nil {
-		err = closeErr
+	closeErr := f.Close()
+	if replace {
+		if err = errors.Join(err, closeErr, ctx.Err()); err != nil {
+			return err
+		}
+		return root.Rename(tmp, key)
 	}
-	if err == nil {
-		err = ctx.Err()
-	}
-	if err == nil {
-		// Publish only complete files and atomically fail on an existing key.
+	if err = cmp.Or(err, closeErr, ctx.Err()); err == nil {
 		err = root.Link(tmp, key)
 	}
 	return errors.Join(err, root.Remove(tmp))
@@ -111,17 +132,22 @@ func regular(root *os.Root, name string) (os.FileInfo, error) {
 	return info, nil
 }
 
-func (s *local) Get(ctx context.Context, key string) ([]byte, error) {
+func (s *local) openRegular(key string) (*os.File, os.FileInfo, error) {
 	root, err := s.open()
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	defer func() { _ = root.Close() }()
-	original, err := regular(root, key)
+	info, err := regular(root, key)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	f, err := root.Open(key)
+	return f, info, err
+}
+
+func (s *local) Get(ctx context.Context, key string) ([]byte, error) {
+	f, original, err := s.openRegular(key)
 	if err != nil {
 		return nil, err
 	}

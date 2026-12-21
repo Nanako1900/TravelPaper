@@ -8,41 +8,27 @@ func heifAssociations(data []byte, visit func(uint32, uint16)) bool {
 	if len(data) < 8 {
 		return false
 	}
-	idBytes, propBytes := 2, 1
-	if data[0] != 0 {
-		idBytes = 4
-	}
+	idBytes := idWidth(data[0] != 0)
+	propBytes, mask := 1, uint16(0x7f)
 	if data[3]&1 != 0 {
-		propBytes = 2
+		propBytes, mask = 2, 0x7fff
 	}
 	entries := binary.BigEndian.Uint32(data[4:])
 	if entries > maxHEIFEntries {
 		return false
 	}
-	data = data[8:]
+	fields := data[8:]
 	for range entries {
-		if len(data) < idBytes+1 {
+		id := readField[uint32](&fields, idBytes)
+		count := int(readField[uint16](&fields, 1))
+		if fields == nil || count*propBytes > len(fields) {
 			return false
 		}
-		id := uint32(binary.BigEndian.Uint16(data))
-		if idBytes == 4 {
-			id = binary.BigEndian.Uint32(data)
-		}
-		n := int(data[idBytes]) * propBytes
-		data = data[idBytes+1:]
-		if len(data) < n {
-			return false
-		}
-		for i := 0; i < n; i += propBytes {
-			idx := uint16(data[i] & 0x7f)
-			if propBytes == 2 {
-				idx = binary.BigEndian.Uint16(data[i:]) & 0x7fff
-			}
-			if idx != 0 {
+		for range count {
+			if idx := readField[uint16](&fields, propBytes) & mask; idx != 0 {
 				visit(id, idx)
 			}
 		}
-		data = data[n:]
 	}
 	return true
 }

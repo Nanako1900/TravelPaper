@@ -5,9 +5,11 @@ import (
 	"encoding/binary"
 	"io"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 
+	"github.com/Nanako1900/TravelPaper/backend/internal/attachments/raster"
 	"github.com/gen2brain/h265/heic"
 )
 
@@ -43,16 +45,7 @@ func inspectTIFF(r io.ReaderAt) metadata {
 	if _, err := r.ReadAt(header[:], 0); err != nil {
 		return m
 	}
-	var order binary.ByteOrder
-	switch string(header[:4]) {
-	case "II*\x00":
-		order = binary.LittleEndian
-	case "MM\x00*":
-		order = binary.BigEndian
-	default:
-		return m
-	}
-	first := int64(order.Uint32(header[4:]))
+	order, first := raster.TIFFHeader(header[:])
 	next := m.directory(r, order, first)
 	if next > 0 && next != first {
 		m.directory(r, order, next)
@@ -77,13 +70,12 @@ func (m *metadata) directory(r io.ReaderAt, b binary.ByteOrder, off int64) int64
 		return 0
 	}
 	var next int64
-	for len(entries) >= 12 {
-		e := entries[:12]
-		entries = entries[12:]
+	textTags := map[uint16]*string{0x132: &m.modified, 0x9003: &m.original, 0x9010: &m.zone, 0x9011: &m.offset}
+	for e := range slices.Chunk(entries, 12) {
 		typ, size := b.Uint16(e[2:]), b.Uint32(e[4:])
 		switch tag := b.Uint16(e); tag {
 		case 0x112:
-			if v := int(b.Uint16(e[8:])); typ == 3 && size == 1 && v >= 1 && v <= 8 {
+			if v := raster.Orientation(b, e); v != 0 {
 				m.orientation = v
 			}
 		case 0x8769:
@@ -92,24 +84,14 @@ func (m *metadata) directory(r io.ReaderAt, b binary.ByteOrder, off int64) int64
 			}
 		case 0xc612:
 			m.dng = true
-		case 0x132, 0x9003, 0x9010, 0x9011:
-			if typ != 2 || size < 5 || size > 32 {
+		default:
+			dest := textTags[tag]
+			if dest == nil || typ != 2 || size < 5 || size > 32 {
 				continue
 			}
 			val := make([]byte, size)
-			if _, err := r.ReadAt(val, int64(b.Uint32(e[8:]))); err != nil {
-				continue
-			}
-			text := strings.TrimRight(string(val), "\x00 ")
-			switch tag {
-			case 0x132:
-				m.modified = text
-			case 0x9003:
-				m.original = text
-			case 0x9010:
-				m.zone = text
-			case 0x9011:
-				m.offset = text
+			if _, err := r.ReadAt(val, int64(b.Uint32(e[8:]))); err == nil {
+				*dest = strings.TrimRight(string(val), "\x00 ")
 			}
 		}
 	}

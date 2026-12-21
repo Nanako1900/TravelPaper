@@ -3,10 +3,8 @@ package media
 import (
 	"bytes"
 	"encoding/binary"
-	"image"
 
-	"golang.org/x/image/draw"
-	"golang.org/x/image/math/f64"
+	"github.com/Nanako1900/TravelPaper/backend/internal/attachments/raster"
 )
 
 // Only the inline, single SHORT orientation in IFD0 is needed. Never
@@ -14,29 +12,15 @@ import (
 // malformed metadata leaves pixels upright, just like a missing tag.
 func exifOrientation(data []byte) int {
 	data = bytes.TrimPrefix(data, []byte("Exif\x00\x00"))
-	if len(data) < 8 {
-		return 1
-	}
-	var order binary.ByteOrder
-	switch string(data[:4]) {
-	case "II*\x00":
-		order = binary.LittleEndian
-	case "MM\x00*":
-		order = binary.BigEndian
-	default:
-		return 1
-	}
-	offset := int(order.Uint32(data[4:8]))
-	if offset < 8 || offset > len(data)-2 {
+	order, offset := raster.TIFFHeader(data)
+	if offset < 8 || offset > int64(len(data))-2 {
 		return 1
 	}
 	count := int(order.Uint16(data[offset:]))
 	data = data[offset+2:]
 	for ; count > 0 && len(data) >= 12; count-- {
-		if order.Uint16(data) == 0x0112 && order.Uint16(data[2:]) == 3 && order.Uint32(data[4:]) == 1 {
-			if value := int(order.Uint16(data[8:])); value >= 1 && value <= 8 {
-				return value
-			}
+		if value := raster.Orientation(order, data); value != 0 {
+			return value
 		}
 		data = data[12:]
 	}
@@ -116,28 +100,4 @@ func webpOrientation(data []byte) int {
 		return 0
 	}
 	return orientation
-}
-
-func orient(src image.Image, tag int) image.Image {
-	if tag == 1 {
-		return src
-	}
-	b := src.Bounds()
-	w, h := float64(b.Dx()), float64(b.Dy())
-	transforms := [...]f64.Aff3{
-		2: {-1, 0, w, 0, 1, 0},
-		3: {-1, 0, w, 0, -1, h},
-		4: {1, 0, 0, 0, -1, h},
-		5: {0, 1, 0, 1, 0, 0},
-		6: {0, -1, h, 1, 0, 0},
-		7: {0, -1, h, -1, 0, w},
-		8: {0, 1, 0, -1, 0, w},
-	}
-	dstBounds := b
-	if tag >= 5 {
-		dstBounds = image.Rect(0, 0, b.Dy(), b.Dx())
-	}
-	dst := image.NewRGBA(dstBounds)
-	draw.NearestNeighbor.Transform(dst, transforms[tag], src, b, draw.Src, nil)
-	return dst
 }

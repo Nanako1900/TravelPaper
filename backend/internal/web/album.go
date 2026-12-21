@@ -3,9 +3,9 @@ package web
 import (
 	"crypto/sha256"
 	"errors"
-	"mime"
 	"net/http"
 	"net/url"
+	"path"
 	"time"
 
 	"github.com/Nanako1900/TravelPaper/backend/internal/album"
@@ -36,13 +36,13 @@ func (a API) albumRoutes(routes *server.Routes) {
 	routes.Handle("PATCH", albumPhoto, g.json(g.edit))
 	routes.Handle("DELETE", albumPhoto, g.json(g.edit))
 	stream := server.Limits{StreamBody: true, MaxBody: 1 << 60, ReadTimeout: transferIdle, WriteTimeout: 16 * time.Minute}
-	routes.HandleRaw("PUT", albumPhoto+"/content", http.HandlerFunc(g.transfer), stream)
-	routes.HandleRaw("PUT", albumPhoto+"/preview", http.HandlerFunc(g.transfer), stream)
+	routes.HandleRaw("PUT", albumPhoto+"/content", g.stream(g.transfer), stream)
+	routes.HandleRaw("PUT", albumPhoto+"/preview", g.stream(g.transfer), stream)
 	for _, part := range []string{album.Thumb, album.Preview, album.Original} {
-		routes.HandleRaw("GET", albumPhoto+"/"+part, http.HandlerFunc(g.file), server.Limits{WriteTimeout: 15 * time.Minute})
+		routes.HandleRaw("GET", albumPhoto+"/"+part, g.stream(g.file), server.Limits{WriteTimeout: 15 * time.Minute})
 	}
 	routes.Handle("POST", albumPath+"/downloads", g.json(g.createDownload))
-	routes.HandleRaw("GET", albumPath+"/download", http.HandlerFunc(g.download), server.Limits{WriteTimeout: transferIdle})
+	routes.HandleRaw("GET", albumPath+"/download", g.stream(g.download), server.Limits{WriteTimeout: transferIdle})
 }
 
 func (g gallery) scope(r *http.Request) (album.Scope, error) {
@@ -91,6 +91,7 @@ func albumFilter(r *http.Request, list bool) (album.Filter, error) {
 	if err != nil {
 		return f, core.Invalid("query")
 	}
+	flags := map[string]*bool{"deleted": &f.Deleted, "unsorted": &f.Unsorted, "without_item": &f.WithoutItem}
 	for k, values := range q {
 		if len(values) != 1 || values[0] == "" {
 			return f, core.Invalid("query")
@@ -115,30 +116,17 @@ func albumFilter(r *http.Request, list bool) (album.Filter, error) {
 			if !list || q.Has("deleted") {
 				return f, core.Invalid("state")
 			}
-			switch values[0] {
-			case "ready":
-			case "uploading":
-				f.Uploading = true
-			case "deleted":
-				f.Deleted = true
-			default:
+			state := values[0]
+			f.Uploading, f.Deleted = state == "uploading", state == "deleted"
+			if state != "ready" && !f.Uploading && !f.Deleted {
 				return f, core.Invalid("state")
 			}
-		case "unsorted", "deleted", "without_item":
-			if k == "deleted" && !list || values[0] != "true" && values[0] != "false" {
+		default:
+			flag := flags[k]
+			if flag == nil || k == "deleted" && !list || values[0] != "true" && values[0] != "false" {
 				return f, core.Invalid("query")
 			}
-			on := values[0] == "true"
-			switch k {
-			case "without_item":
-				f.WithoutItem = on
-			case "deleted":
-				f.Deleted = on
-			default:
-				f.Unsorted = on
-			}
-		default:
-			return f, core.Invalid("query")
+			*flag = values[0] == "true"
 		}
 	}
 	if list {
@@ -183,23 +171,6 @@ func (g gallery) read(r *http.Request, q album.Scope) (res server.Result, err er
 	return
 }
 
-func (g gallery) put(r *http.Request, q album.Scope) (server.Result, error) {
-	s, id := g.service.Album, r.PathValue("id")
-	media, _, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
-	if err != nil || len(r.Header.Values("Content-Type")) != 1 || r.Header.Get("Content-Encoding") != "" {
-		return server.Result{}, core.Invalid("Content-Type")
-	}
-	switch {
-	case r.Pattern == albumPhoto+"/content" && media == "application/octet-stream":
-		err = s.Upload(r.Context(), q, id, r.Body)
-	case r.Pattern == albumPhoto+"/preview" && media == "image/jpeg":
-		err = s.ClientPreview(r.Context(), q, id, r.Body)
-	default:
-		return server.Result{}, core.Invalid("Content-Type")
-	}
-	return server.Result{Status: 204}, err
-}
-
 func (g gallery) edit(r *http.Request, q album.Scope) (res server.Result, err error) {
 	s, id := g.service.Album, r.PathValue("id")
 	body := requiredObject
@@ -222,12 +193,8 @@ func (g gallery) edit(r *http.Request, q album.Scope) (res server.Result, err er
 		}
 	case albumPhoto + "/complete":
 		res.Body, err = s.Complete(r.Context(), q, id)
-	case albumPath + "/photos/move":
-		return g.batch(r, q, in, "move")
-	case albumPath + "/photos/delete":
-		return g.batch(r, q, in, "delete")
-	case albumPath + "/photos/restore":
-		return g.batch(r, q, in, "restore")
+	case albumPath + "/photos/move", albumPath + "/photos/delete", albumPath + "/photos/restore":
+		return g.batch(r, q, in, path.Base(r.Pattern))
 	case albumPhoto + "/use-as-cover":
 		req, c, e := commandHeaders(r, q.Actor, "useAlbumPhoto", "id", matchRequired)
 		if e != nil {

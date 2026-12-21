@@ -10,6 +10,7 @@ import (
 	_ "golang.org/x/image/webp" // Register DecodeConfig and Decode for static WebP.
 
 	"github.com/Nanako1900/TravelPaper/backend/internal/attachments/object"
+	"github.com/Nanako1900/TravelPaper/backend/internal/attachments/raster"
 	"github.com/Nanako1900/TravelPaper/backend/internal/core"
 	"github.com/Nanako1900/TravelPaper/backend/internal/diagnostic"
 )
@@ -25,7 +26,7 @@ func processImage(ctx context.Context, data []byte, actual string, photo bool) (
 	if photo {
 		src = shrink(src, photoEdge)
 	}
-	src = orient(src, orientation)
+	src = raster.Orient(src, orientation)
 	// Keep screenshots lossless and preserve alpha. Opaque illustrations
 	// are compressed more aggressively than full-resolution vouchers.
 	f := object.File{MIME: "image/jpeg"}

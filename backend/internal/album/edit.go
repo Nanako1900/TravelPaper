@@ -1,6 +1,7 @@
 package album
 
 import (
+	"cmp"
 	"context"
 	"path"
 	"regexp"
@@ -41,10 +42,7 @@ func previewHint(p Photo, declared string) (bool, error) {
 	case ".mp4", ".mov", ".avi", ".webm", ".m4v", ".mkv", ".mpg", ".mpeg", ".3gp", ".wmv", ".flv", ".mts", ".m2ts", ".ogv":
 		return false, &core.Error{Code: VideoNotSupported}
 	}
-	typ := imageSuffix(p.Filename)
-	if typ == "" {
-		typ = declared
-	}
+	typ := cmp.Or(imageSuffix(p.Filename), declared)
 	// A declaration can warn us about a more expensive codec, but it
 	// cannot turn a RAW suffix into a supported image.
 	return needsPreview(p, typ) || strings.HasPrefix(declared, "image/") && needsPreview(p, declared), nil
@@ -83,12 +81,9 @@ func registration(in core.Data) (Photo, error) {
 	_, w := in["width"]
 	_, h := in["height"]
 	if w || h {
-		if !fields.Integer(in["width"], 1, maxEdge) || !fields.Integer(in["height"], 1, maxEdge) {
-			return p, core.Invalid("width", "height")
-		}
-		width, _ := core.Int64(in["width"])
-		height, _ := core.Int64(in["height"])
-		if !validAspect(int(width), int(height)) {
+		width, validWidth := core.Int64(in["width"])
+		height, validHeight := core.Int64(in["height"])
+		if !validWidth || !validHeight || width < 1 || width > maxEdge || height < 1 || height > maxEdge || !validAspect(int(width), int(height)) {
 			return p, core.Invalid("width", "height")
 		}
 		p.Width, p.Height = new(int(width)), new(int(height))
@@ -97,10 +92,11 @@ func registration(in core.Data) (Photo, error) {
 	if _, ok := in["declared_mime"]; ok && (len(declared) > 127 || !mimePattern.MatchString(declared)) {
 		return p, core.Invalid("declared_mime")
 	}
-	if !fields.Integer(in["size"], 1, fields.MaxAmount) {
+	size, ok := core.Int64(in["size"])
+	if !ok || size < 1 || size > fields.MaxAmount {
 		return p, core.Invalid("size")
 	}
-	p.Size, _ = core.Int64(in["size"])
+	p.Size = size
 	hint, err := previewHint(p, declared)
 	if err != nil {
 		return p, err
@@ -128,13 +124,10 @@ func (s *Service) Register(ctx context.Context, q Scope, in core.Data) (out Phot
 		if e != nil {
 			return e
 		}
-		old, exists, e := v.Tx.Duplicate(p.Hash)
-		if e != nil {
+		var exists bool
+		out, exists, e = v.Tx.Duplicate(p.Hash)
+		if exists || e != nil {
 			return e
-		}
-		if exists {
-			out = old
-			return nil
 		}
 		used, e := v.Tx.Used()
 		if e != nil {

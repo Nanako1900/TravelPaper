@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"mime"
 	"net/http"
 	"time"
 
@@ -40,21 +41,42 @@ func (b *albumBody) Read(p []byte) (int, error) {
 	return b.ReadCloser.Read(p)
 }
 
-func (g gallery) transfer(w http.ResponseWriter, r *http.Request) {
-	q, err := g.scope(r)
-	if err == nil {
-		r.Body = &albumBody{ReadCloser: r.Body, control: http.NewResponseController(w), end: time.Now().Add(15 * time.Minute)}
-		_, err = g.put(r, q)
-	}
-	if err != nil {
-		if errors.Is(err, album.ErrMismatch) {
-			err = &core.Error{Code: "checksum_mismatch"}
+// Check membership before inspecting any stream request, even for HEAD.
+func (g gallery) stream(fn func(http.ResponseWriter, *http.Request, album.Scope) error) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		q, err := g.scope(r)
+		if err == nil {
+			err = fn(w, r, q)
 		}
-		server.WriteError(w, r, err)
-		return
+		if err != nil {
+			server.WriteError(w, r, err)
+		}
 	}
-	w.Header().Set("Cache-Control", "no-store")
-	w.WriteHeader(http.StatusNoContent)
+}
+
+func (g gallery) transfer(w http.ResponseWriter, r *http.Request, q album.Scope) error {
+	media, _, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
+	if err != nil || len(r.Header.Values("Content-Type")) != 1 || r.Header.Get("Content-Encoding") != "" {
+		return core.Invalid("Content-Type")
+	}
+	s, id := g.service.Album, r.PathValue("id")
+	body := &albumBody{ReadCloser: r.Body, control: http.NewResponseController(w), end: time.Now().Add(15 * time.Minute)}
+	switch {
+	case r.Pattern == albumPhoto+"/content" && media == "application/octet-stream":
+		err = s.Upload(r.Context(), q, id, body)
+	case r.Pattern == albumPhoto+"/preview" && media == "image/jpeg":
+		err = s.ClientPreview(r.Context(), q, id, body)
+	default:
+		return core.Invalid("Content-Type")
+	}
+	if errors.Is(err, album.ErrMismatch) {
+		return &core.Error{Code: "checksum_mismatch"}
+	}
+	if err == nil {
+		w.Header().Set("Cache-Control", "no-store")
+		w.WriteHeader(http.StatusNoContent)
+	}
+	return err
 }
 
 type zipResponse struct {

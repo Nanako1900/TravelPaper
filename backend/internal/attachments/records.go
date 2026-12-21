@@ -72,10 +72,7 @@ func create(ed *changes.Editor, c changes.Command) (changes.Result, error) {
 		}
 	}
 	row, err := ed.CreateAttachment(d, c, owner)
-	if err != nil {
-		return changes.Result{}, err
-	}
-	return changes.Result{Status: 201, Body: ed.Render(row)}, nil
+	return ed.Reply(201, row, err)
 }
 
 func visibility(owner string) string {
@@ -130,10 +127,7 @@ func file(ed *changes.Editor, c changes.Command) (changes.Result, error) {
 		return changes.Result{}, err
 	}
 	updated, err := ed.FileInbox(c.Target, c.Version, target)
-	if err != nil {
-		return changes.Result{}, err
-	}
-	return changes.Result{Body: ed.Render(updated)}, nil
+	return ed.Reply(0, updated, err)
 }
 
 func remove(ed *changes.Editor, c changes.Command) (changes.Result, error) {
@@ -162,14 +156,8 @@ func selected(v *changes.View, r core.Record) (core.Record, string, bool) {
 	if r.Data.String("role") != "photo" || target == nil {
 		return core.Record{}, "", false
 	}
-	parent, ok := v.Get(target.String("type"), target.String("id"))
-	if target.String("type") == "candidate" {
-		parent, ok = v.CandidateParent(target.String("id"))
-	}
-	field := "cover_photo_id"
-	if parent.Kind == "day" {
-		field = "photo_id"
-	}
+	parent, ok := parentOfPhoto(v, target.String("type"), target.String("id"))
+	field := coverField(parent.Kind)
 	return parent, field, ok && parent.Data.String(field) == r.ID
 }
 

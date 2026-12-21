@@ -98,13 +98,9 @@ func serveFile(w http.ResponseWriter, r *http.Request, file object.File, thumb b
 		return
 	}
 	h := w.Header()
-	h.Set("Content-Type", typ)
+	fileHeaders(h, "", typ)
 	h.Set("Content-Disposition", disposition)
 	h.Set("Content-Length", strconv.Itoa(len(data)))
-	h.Set("X-Content-Type-Options", "nosniff")
-	h.Set("Cache-Control", "private, no-store")
-	h.Set("Content-Security-Policy", "default-src 'none'; sandbox")
-	h.Set("Cross-Origin-Resource-Policy", "same-origin")
 	w.WriteHeader(http.StatusOK)
 	if r.Method != http.MethodHead {
 		if _, err := w.Write(data); err != nil {
