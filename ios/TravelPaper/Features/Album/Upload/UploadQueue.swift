@@ -71,6 +71,31 @@ final class UploadQueue {
         }
     }
 
+    /// 接上后台会话：没人等的传输结果交给 `transferFinished`。
+    func adopt(_ transfer: any FileTransfer) {
+        transfer.onUnclaimed = { [weak self] tag, result in self?.transferFinished(tag: tag, result: result) ?? false }
+    }
+
+    /// 后台会话传完了一张的原件或预览，而队列这时没在走这一张（App 被系统在后台重开，还不知道是谁登录、队列没动）：
+    /// 传好了就马上记下、存到手机上，App 之后再被收回、重开时不再传一次。队列正在走这一张时不接（它那一次的 `put` 会拿到）；
+    /// 没传好的不接（留给以后的 `put`，照平常的规则处理）。
+    func transferFinished(tag: String, result: TransferResult) -> Bool {
+        guard let key = Self.key(ofTag: tag), tasks[key] == nil, get(key) != nil,
+              case .response(let status, _, _, _) = result, (200..<300).contains(status) else { return false }
+        switch tag.split(separator: ".").last {
+        case "content":
+            update(key) {
+                $0.contentSent = true
+                $0.loaded = $0.size
+            }
+        case "preview":
+            update(key) { $0.previewSent = true }
+        default:
+            return false
+        }
+        return true
+    }
+
     // MARK: - 看
 
     /// 我在这本书里的（包括上次没传完的），按选的次序。

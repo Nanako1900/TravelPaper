@@ -44,6 +44,7 @@ final class AppEnvironment {
         let uploads = UploadQueue(store: uploads ?? UploadStore.make(inMemory: true),
                                   deps: .live(api: api, transfer: transfer, network: network))
         uploads.owner = { [weak session] in session?.account?.id }
+        uploads.adopt(transfer)
         self.uploads = uploads
         // 退出、登录过期：没传完的照片全部停下、删掉副本（原件还在相册里）。
         session.onClearLocal = { [images, uploads] in

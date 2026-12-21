@@ -20,6 +20,9 @@ protocol FileTransfer: AnyObject, Sendable {
     func cancel(_ tag: String)
     /// 正在跑的传输的名字（App 启动时问系统）。
     func runningTags() async -> [String]
+    /// 一个传输结束了、而没有 `put` 在等它（App 被系统重开后、队列还没走到这一张时）：先交给这里（上传队列马上记下
+    /// 「已经传好」，App 再被收回也不会再传一次）；返回 true 是接下了，不再留给以后的 `put`。
+    var onUnclaimed: (@MainActor (_ tag: String, _ result: TransferResult) -> Bool)? { get set }
 }
 
 /// 系统交给 App 的「后台传输的事件处理完了告诉我」（`UIApplicationDelegate` 的
@@ -28,11 +31,23 @@ protocol FileTransfer: AnyObject, Sendable {
 final class BackgroundSessionEvents {
     static let shared = BackgroundSessionEvents()
     private var handlers: [String: () -> Void] = [:]
+    /// 会话先说了「处理完了」、系统的回调还没到（App 在启动时就建好了会话，事件可能比这个回调先送到）：回调一到就调用。
+    private var finishedEarly: Set<String> = []
 
-    func store(_ identifier: String, _ handler: @escaping () -> Void) { handlers[identifier] = handler }
+    func store(_ identifier: String, _ handler: @escaping () -> Void) {
+        if finishedEarly.remove(identifier) != nil {
+            handler()
+        } else {
+            handlers[identifier] = handler
+        }
+    }
 
     func finish(_ identifier: String) {
-        handlers.removeValue(forKey: identifier)?()
+        if let handler = handlers.removeValue(forKey: identifier) {
+            handler()
+        } else {
+            finishedEarly.insert(identifier)
+        }
     }
 }
 
@@ -55,6 +70,7 @@ final class BackgroundTransfer: NSObject, FileTransfer, URLSessionDataDelegate {
     /// 停下的任务（它的「完成」事件不算数）。
     private var stopped: Set<Int> = []
     private var known: Task<Set<String>, Never>?
+    var onUnclaimed: (@MainActor (_ tag: String, _ result: TransferResult) -> Bool)?
 
     init(identifier: String) {
         self.identifier = identifier
@@ -112,15 +128,19 @@ final class BackgroundTransfer: NSObject, FileTransfer, URLSessionDataDelegate {
         }
     }
 
+    /// 停下会话（单元测试用完时）。
+    func invalidate() { session.invalidateAndCancel() }
+
     private func task(named tag: String) async -> URLSessionTask? {
         await session.allTasks.first { $0.taskDescription == tag && $0.state != .completed }
     }
 
-    private func finish(_ tag: String, _ result: TransferResult) {
+    /// 一个传输结束了：交给等它的 `put`；没人等就先问 `onUnclaimed`，它不接再留着给以后同名的 `put`。
+    func finish(_ tag: String, _ result: TransferResult) {
         progress[tag] = nil
         if let waiter = waiters.removeValue(forKey: tag) {
             waiter.resume(returning: result)
-        } else {
+        } else if onUnclaimed?(tag, result) != true {
             unclaimed[tag] = result
         }
     }
@@ -180,6 +200,9 @@ final class BackgroundTransfer: NSObject, FileTransfer, URLSessionDataDelegate {
 final class ForegroundTransfer: FileTransfer {
     private let session: URLSession
     private var tasks: [String: Task<TransferResult, Never>] = [:]
+
+    /// 前台的传输都有人等着，没有没人取的结果。
+    var onUnclaimed: (@MainActor (_ tag: String, _ result: TransferResult) -> Bool)?
 
     init(session: URLSession) { self.session = session }
 

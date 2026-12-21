@@ -43,6 +43,16 @@ final class FakeTransfer: FileTransfer {
 
     func runningTags() async -> [String] { Array(running.keys) }
 
+    var onUnclaimed: (@MainActor (_ tag: String, _ result: TransferResult) -> Bool)?
+
+    /// 系统在后台送来一个传完的结果，而没有 `put` 在等它（像 `BackgroundTransfer` 那样先交给队列，它不接就留着）。
+    @discardableResult
+    func finishUnwatched(_ tag: String, _ result: TransferResult) -> Bool {
+        if onUnclaimed?(tag, result) == true { return true }
+        running[tag] = result
+        return false
+    }
+
     func resumeHeld(_ tag: String, _ result: TransferResult) { held.removeValue(forKey: tag)?.resume(returning: result) }
 
     func content(_ i: Int = 0) -> Started? { started.filter { $0.tag.hasSuffix(".content") }.dropFirst(i).first }
@@ -74,6 +84,7 @@ enum UploadSample {
         let q = UploadQueue(store: store, deps: .live(api: makeAPI(t), transfer: transfer,
                                                       network: NetworkState(startMonitoring: false)))
         q.owner = { owner }
+        q.adopt(transfer)
         return q
     }
 
@@ -286,6 +297,81 @@ enum UploadSample {
         #expect(stopped == ["uold.content"])
         #expect(second.content()?.bytes == first.content()?.bytes)
         #expect(t.requests.filter { $0.0.path?.hasSuffix("/album/photos") == true }.count == 1)
+    }
+
+    /// 原件在后台传完了，系统在后台重开 App（还不知道谁登录，队列不动）送来结果：马上记在手机上。App 之后又被收回，
+    /// 再打开时不再传一次原件，只传预览、complete。队列正在走这一张时，结果留给它自己的那一次 `put`。
+    @Test func aTransferFinishedWhileNobodyWaitsIsRememberedAcrossAnotherRelaunch() async throws {
+        let store = UploadStore.make(inMemory: true)
+        let t = FakeTransport()
+        UploadSample.register(t)
+        let first = FakeTransfer()
+        first.hold = [".content"]
+        let q1 = UploadSample.queue(t, first, store: store)
+        q1.add([try UploadSample.picked(store)], UploadSample.opts())
+        await eventually { first.content() != nil }
+        let key = try #require(q1.items.first?.key)
+        let tag = UploadQueue.tag(key, "content")
+        let ok = TransferResult.response(status: 204, body: Data(), retryAfter: nil, requestID: nil)
+        #expect(q1.transferFinished(tag: tag, result: ok) == false) // 正在走这一张：留给它的 put
+
+        // 系统在后台重开 App：还不知道是谁登录。
+        let second = FakeTransfer()
+        let q2 = UploadSample.queue(t, second, store: store)
+        q2.owner = { nil }
+        q2.start(running: []) { _ in }
+        let busy = TransferResult.response(status: 429, body: Data(), retryAfter: 5, requestID: nil)
+        #expect(second.finishUnwatched(tag, busy) == false) // 没传好的不接
+        #expect(second.finishUnwatched(tag, ok))
+        #expect(store.load().first?.contentSent == true)
+        #expect(t.requests.filter { $0.0.path?.hasSuffix("/album/photos") == true }.count == 1)
+
+        // 又被收回；人打开 App。
+        let third = FakeTransfer()
+        UploadSample.complete(t)
+        let q3 = UploadSample.queue(t, third, store: store)
+        q3.start(running: await third.runningTags()) { _ in }
+        await eventually { q3.items.first?.status == .done }
+        #expect(q3.items.first?.status == .done)
+        #expect(third.content() == nil) // 原件没有再传一次
+        #expect(third.preview() != nil)
+        #expect(t.requests.filter { $0.0.path?.hasSuffix("/album/photos") == true }.count == 1)
+        #expect(t.requests.filter { $0.0.path?.hasSuffix("/complete") == true }.count == 1)
+    }
+
+    /// 系统的「后台事件处理完了」回调只调一次：会话先说完、回调后到也一样。
+    @Test func theSystemsBackgroundCompletionHandlerIsCalledOnceWhicheverArrivesFirst() {
+        let events = BackgroundSessionEvents()
+        var calls: [String] = []
+        events.store("a") { calls.append("a") }
+        events.finish("a")
+        #expect(calls == ["a"])
+        events.finish("a2") // 事件先处理完了
+        #expect(calls == ["a"])
+        events.store("a2") { calls.append("a2") }
+        #expect(calls == ["a", "a2"])
+        events.finish("a2")
+        events.finish("a")
+        #expect(calls == ["a", "a2"])
+    }
+
+    /// 真的后台会话：没人等的结果先交给队列；队列不接的留着，下一个同名的 `put` 直接拿到，不再开一个传输。
+    @Test func theBackgroundSessionHandsResultsNobodyWaitsForToTheQueueFirst() async throws {
+        let transfer = BackgroundTransfer(identifier: "tests.\(UUID().uuidString)")
+        defer { transfer.invalidate() }
+        var offered: [String] = []
+        transfer.onUnclaimed = { tag, _ in
+            offered.append(tag)
+            return tag.hasSuffix(".content")
+        }
+        let failed = TransferResult.response(status: 500, body: Data(), retryAfter: nil, requestID: nil)
+        transfer.finish("k.preview", failed)
+        transfer.finish("k.content", .response(status: 204, body: Data(), retryAfter: nil, requestID: nil))
+        #expect(offered == ["k.preview", "k.content"])
+        let request = URLRequest(url: try #require(URL(string: "http://127.0.0.1:9/x")))
+        let result = await transfer.put(request, file: URL(fileURLWithPath: "/nonexistent"), tag: "k.preview") { _ in }
+        #expect(result == failed)
+        #expect(await transfer.runningTags().isEmpty)
     }
 
     @Test func aBusyServerAnsweringTheBackgroundPutWaitsRetryAfter() async throws {
