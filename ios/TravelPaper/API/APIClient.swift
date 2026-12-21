@@ -25,8 +25,8 @@ final class APIClient: Sendable {
             serverURL: serverURL,
             configuration: .init(dateTranscoder: FlexibleISO8601()),
             transport: transport,
-            middlewares: [MergePatchBodyMiddleware(), RawJSONBodyMiddleware(), HeaderValueMiddleware(), AuthMiddleware(auth: auth),
-                          ErrorMiddleware(network: network)]
+            middlewares: [MergePatchBodyMiddleware(), RawJSONBodyMiddleware(), MultipartNameFirstMiddleware(),
+                          HeaderValueMiddleware(), AuthMiddleware(auth: auth), ErrorMiddleware(network: network)]
         )
     }
 
@@ -131,6 +131,61 @@ struct RawJSONBodyMiddleware: ClientMiddleware {
         request.headerFields[.contentType] = "application/json; charset=utf-8"
         request.headerFields[.contentLength] = String(o.data.count)
         return try await next(request, HTTPBody(o.data), baseURL)
+    }
+}
+
+/// multipart 每一部分的 `Content-Disposition` 里把 `name` 放在 `filename` 前面。生成的代码按字母排（`filename` 在前），
+/// 规范（RFC 7578）不管次序，但有的服务端只认 `name` 在前（例如 Node 的 FormData 解析，网页的假后端就是它）。
+/// 只改每一部分开头的那几行头，文件内容原样不动；整个请求体本来就在内存里（附件最大 20 MiB）。
+struct MultipartNameFirstMiddleware: ClientMiddleware {
+    func intercept(_ request: HTTPRequest, body: HTTPBody?, baseURL: URL, operationID: String,
+                   next: @Sendable (HTTPRequest, HTTPBody?, URL) async throws -> (HTTPResponse, HTTPBody?))
+        async throws -> (HTTPResponse, HTTPBody?) {
+        guard let body, let type = request.headerFields[.contentType], type.hasPrefix("multipart/form-data"),
+              let boundary = Self.boundary(type) else { return try await next(request, body, baseURL) }
+        let data = Data(try await Data(collecting: body, upTo: 64 << 20))
+        let fixed = Self.reorder(data, boundary: boundary)
+        var request = request
+        request.headerFields[.contentLength] = String(fixed.count)
+        return try await next(request, HTTPBody(fixed), baseURL)
+    }
+
+    static func boundary(_ contentType: String) -> String? {
+        guard let range = contentType.range(of: "boundary=") else { return nil }
+        let value = contentType[range.upperBound...].split(separator: ";").first.map(String.init) ?? ""
+        let trimmed = value.trimmingCharacters(in: CharacterSet(charactersIn: "\" "))
+        return trimmed.isEmpty ? nil : trimmed
+    }
+
+    /// 每个 `--boundary\r\n` 后面到空行之间是这一部分的头：只在那里换 `Content-Disposition` 的次序。
+    static func reorder(_ data: Data, boundary: String) -> Data {
+        let marker = Data("--\(boundary)\r\n".utf8)
+        let end = Data("\r\n\r\n".utf8)
+        var out = Data()
+        var cursor = data.startIndex
+        while let start = data.range(of: marker, in: cursor..<data.endIndex) {
+            let headStart = start.upperBound
+            guard let headEnd = data.range(of: end, in: headStart..<data.endIndex) else { break }
+            out.append(data[cursor..<headStart])
+            let head = String(decoding: data[headStart..<headEnd.lowerBound], as: UTF8.self)
+            out.append(Data(head.components(separatedBy: "\r\n").map(nameFirst).joined(separator: "\r\n").utf8))
+            cursor = headEnd.lowerBound
+        }
+        out.append(data[cursor..<data.endIndex])
+        return out
+    }
+
+    /// `content-disposition: form-data; filename="a.png"; name="file"` → `…; name="file"; filename="a.png"`。
+    static func nameFirst(_ line: String) -> String {
+        guard line.lowercased().hasPrefix("content-disposition:"),
+              let name = line.range(of: #"; name="(?:[^"\\]|\\.)*""#, options: .regularExpression),
+              let disposition = line.range(of: "form-data") else { return line }
+        let param = String(line[name])
+        var rest = line
+        rest.removeSubrange(name)
+        let insertAt = rest.range(of: "form-data")?.upperBound ?? disposition.upperBound
+        rest.insert(contentsOf: param, at: insertAt)
+        return rest
     }
 }
 

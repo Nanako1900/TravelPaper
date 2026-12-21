@@ -420,7 +420,7 @@ import Testing
         let r = try #require(t.requests.first { $0.0.path?.hasSuffix("/attachments") == true })
         #expect(r.0.headerFields[HTTPField.Name("X-Change-Set")!] == "cs-1")
         let body = r.1 ?? ""
-        #expect(body.contains(#"filename="小票.jpg"; name="file""#) && body.contains("content-type: image/jpeg"))
+        #expect(body.contains(#"form-data; name="file"; filename="小票.jpg""#) && body.contains("content-type: image/jpeg"))
         #expect(body.contains(#""type" : "expense""#) && body.contains(#"name="target""#))
     }
 
