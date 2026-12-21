@@ -2,7 +2,7 @@ import SwiftUI
 
 /// 时间线的一条（ui.md §6，reference/components/timeline-row.md）：
 /// 左边时刻（15/21 半粗等宽，或带虚线框的时段标签），右边标题（15/21 中）、备注（13/19 墨 3）、状态标签。
-/// 时刻列宽 66（含间距），上下内边距 13。紧凑版用在今天页：一行，标题 14/21。
+/// 时刻列宽 66（含间距），上下内边距 13。紧凑版用在今天页：没有上下内边距，标题 14/21 常规（备注照常显示）。
 struct TimelineRow<Trailing: View>: View {
     enum Time: Hashable, Sendable {
         case clock(String, end: String? = nil)
@@ -25,11 +25,10 @@ struct TimelineRow<Trailing: View>: View {
                 Text(title)
                     .tpFont(compact ? .control : .body, compact ? .regular : .medium)
                     .foregroundStyle(.tp(.ink))
-                    .lineLimit(compact ? 1 : nil)
-                if let note, !note.isEmpty, !compact {
+                if let note, !note.isEmpty {
                     Text(note).tpFont(.secondary).foregroundStyle(.tp(.ink3)).lineLimit(3)
                 }
-                if !tags.isEmpty, !compact {
+                if !tags.isEmpty {
                     FlowRow(spacing: 6) { ForEach(Array(tags.enumerated()), id: \.offset) { $0.element } }
                         .padding(.top, 2)
                 }

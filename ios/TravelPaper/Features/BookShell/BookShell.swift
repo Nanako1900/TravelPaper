@@ -53,6 +53,7 @@ struct BookShell: View {
                             BookTabRoot(tab: tab)
                                 .bookDestinations()
                         }
+                        .onTheRoadActions()
                         .tabItem { Label(tab.title, systemImage: tab.systemImage) }
                         .tag(tab)
                         .accessibilityIdentifier("tab.\(tab.rawValue)")
@@ -83,7 +84,7 @@ struct BookTabRoot: View {
 
     var body: some View {
         switch tab {
-        case .today: TodayTab()
+        case .today: TodayPage()
         case .itinerary: ItineraryTab()
         case .ledger: LedgerTab()
         case .album: AlbumTab()
@@ -185,7 +186,6 @@ extension PageTitle where Action == EmptyView {
 }
 
 // 各段的标签页。做完一段就把对应的换成真正的页面。
-struct TodayTab: View { var body: some View { PendingSegmentPage(title: Copy.nav.today) } }
 struct ItineraryTab: View { var body: some View { PendingSegmentPage(title: Copy.nav.itinerary) } }
 struct LedgerTab: View { var body: some View { PendingSegmentPage(title: Copy.nav.ledger) } }
 struct AlbumTab: View { var body: some View { PendingSegmentPage(title: Copy.nav.album) } }

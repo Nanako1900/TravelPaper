@@ -1,6 +1,23 @@
 {
-  "_comment": "只在 App 里用的文案。键不与网页重名。",
+  "_comment": "只在 App 里用的文案。键不与网页重名。ios.today.* / ios.attention.* / ios.inbox.* 是网页里带判断、只导出了一个分支的文案函数的其他分支，逐字照抄网页（见 TodayCopy.swift）。",
   "ios.login.notYet": "这个版本还不能用 Nanako 登录：要等后端给 App 的登录方式上线。",
   "ios.server.missing": "这个版本没有配置要连的站点。",
-  "ui.avatarLabelUnclaimed": "%1$@（还没登录）"
+  "ui.avatarLabelUnclaimed": "%1$@（还没登录）",
+  "ios.today.countdownToday": "今天出发",
+  "ios.today.countdownTomorrow": "明天出发",
+  "ios.today.allBooked": "都订好了",
+  "ios.today.compareChanged": "改了 %1$@ 处",
+  "ios.today.compareChangedAi": "改了 %1$@ 处，其中 %2$@ 处经 AI",
+  "ios.today.compareManual": "另有 %1$@ 处是手动改的。",
+  "ios.today.compareAllAi": "都是 AI 改的，可以逐处看。",
+  "ios.today.duringHeadingCity": "今天在%1$@",
+  "ios.today.duringHeadingPlain": "今天",
+  "ios.today.tightConnectionPlain": "前后两项的时间排得太紧。",
+  "ios.today.longTransitPlain": "这天花在路上的时间比较长。",
+  "ios.attention.bookingDueSoon": "「%1$@」该订了",
+  "ios.attention.decisionDueOpen": "「%1$@」还没定下选哪个",
+  "ios.attention.freeCancelDueSoon": "「%1$@」快过免费取消的期限了",
+  "ios.attention.saleOpensSoon": "「%1$@」快开售了",
+  "ios.inbox.attentionOne": "待整理里有一个文件等你归档",
+  "ios.inbox.attentionMany": "待整理里有 %1$@ 个文件等你归档"
 }

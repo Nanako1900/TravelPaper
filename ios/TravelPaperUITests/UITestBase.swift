@@ -22,7 +22,7 @@ class TPUITestCase: XCTestCase {
         var now: String?
     }
 
-    /// 恢复假后端，启动 App。`tripDay` 例如 "1 16:00"：时钟放到行程第 1 天 16:00。
+    /// 恢复假后端，启动 App。`tripDay` 例如 "1 16:00"：时钟放到行程第 2 天（从 0 数）16:00。
     @MainActor
     func launch(_ mock: Mock = Mock(), extraEnv: [String: String] = [:]) async throws {
         try await reset(mock)
@@ -36,13 +36,13 @@ class TPUITestCase: XCTestCase {
         app.launch()
     }
 
-    /// 和假后端用同一个时钟。
+    /// 和假后端用同一个时钟。`tripDay` 的天数从 0 起（网页 mocks/devClock.ts：「1 16:00」是第 2 天，「5」是回来后那天）。
     static func clock(for mock: Mock) -> String {
         guard let day = mock.tripDay else { return fixedNow }
         let parts = day.split(separator: " ")
         let n = Int(parts[0]) ?? 1
         let time = parts.count > 1 ? String(parts[1]) : "10:00"
-        return String(format: "2026-12-%02dT%@:00+09:00", 9 + n, time)
+        return String(format: "2026-12-%02dT%@:00+09:00", 10 + n, time)
     }
 
     @MainActor

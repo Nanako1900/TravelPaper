@@ -28,6 +28,14 @@ import Testing
         #expect(!CachePolicy.shouldPersist(["me", "ai"]))
         #expect(!CachePolicy.shouldPersist(["public", "token"]))
         #expect(!CachePolicy.shouldPersist(["books", "x"]))
+        // 今天页用到的键（第 2 段）。
+        #expect(CachePolicy.shouldPersist(.day("b", "2026-12-11")))
+        #expect(CachePolicy.shouldPersist(.bookings("b")))
+        #expect(CachePolicy.shouldPersist(.settlement("b")))
+        #expect(CachePolicy.shouldPersist(.taxRefunds("b")))
+        #expect(CachePolicy.shouldPersist(.expenses("b")))
+        #expect(!CachePolicy.shouldPersist(.invite("b")))
+        #expect(!CachePolicy.shouldPersist(.attachment("b", "a")))
     }
 
     @Test func storesOnlyForAKnownPersonAndDropsSecrets() {

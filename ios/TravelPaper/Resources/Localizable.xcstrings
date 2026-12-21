@@ -10077,6 +10077,72 @@
         }
       }
     },
+    "ios.attention.bookingDueSoon": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "「%1$@」该订了"
+          }
+        }
+      }
+    },
+    "ios.attention.decisionDueOpen": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "「%1$@」还没定下选哪个"
+          }
+        }
+      }
+    },
+    "ios.attention.freeCancelDueSoon": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "「%1$@」快过免费取消的期限了"
+          }
+        }
+      }
+    },
+    "ios.attention.saleOpensSoon": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "「%1$@」快开售了"
+          }
+        }
+      }
+    },
+    "ios.inbox.attentionMany": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "待整理里有 %1$@ 个文件等你归档"
+          }
+        }
+      }
+    },
+    "ios.inbox.attentionOne": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "待整理里有一个文件等你归档"
+          }
+        }
+      }
+    },
     "ios.login.notYet": {
       "extractionState": "manual",
       "localizations": {
@@ -10095,6 +10161,127 @@
           "stringUnit": {
             "state": "translated",
             "value": "这个版本没有配置要连的站点。"
+          }
+        }
+      }
+    },
+    "ios.today.allBooked": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "都订好了"
+          }
+        }
+      }
+    },
+    "ios.today.compareAllAi": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "都是 AI 改的，可以逐处看。"
+          }
+        }
+      }
+    },
+    "ios.today.compareChanged": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "改了 %1$@ 处"
+          }
+        }
+      }
+    },
+    "ios.today.compareChangedAi": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "改了 %1$@ 处，其中 %2$@ 处经 AI"
+          }
+        }
+      }
+    },
+    "ios.today.compareManual": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "另有 %1$@ 处是手动改的。"
+          }
+        }
+      }
+    },
+    "ios.today.countdownToday": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "今天出发"
+          }
+        }
+      }
+    },
+    "ios.today.countdownTomorrow": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "明天出发"
+          }
+        }
+      }
+    },
+    "ios.today.duringHeadingCity": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "今天在%1$@"
+          }
+        }
+      }
+    },
+    "ios.today.duringHeadingPlain": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "今天"
+          }
+        }
+      }
+    },
+    "ios.today.longTransitPlain": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "这天花在路上的时间比较长。"
+          }
+        }
+      }
+    },
+    "ios.today.tightConnectionPlain": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "前后两项的时间排得太紧。"
           }
         }
       }

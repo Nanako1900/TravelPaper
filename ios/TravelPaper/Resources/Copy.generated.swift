@@ -1213,6 +1213,18 @@ enum Copy {
     }
     enum ios {
         static subscript(_ key: String) -> String { L("ios.\(key)") }
+        enum attention {
+            static subscript(_ key: String) -> String { L("ios.attention.\(key)") }
+            static func bookingDueSoon(_ a1: some CustomStringConvertible) -> String { L("ios.attention.bookingDueSoon", a1) }
+            static func decisionDueOpen(_ a1: some CustomStringConvertible) -> String { L("ios.attention.decisionDueOpen", a1) }
+            static func freeCancelDueSoon(_ a1: some CustomStringConvertible) -> String { L("ios.attention.freeCancelDueSoon", a1) }
+            static func saleOpensSoon(_ a1: some CustomStringConvertible) -> String { L("ios.attention.saleOpensSoon", a1) }
+        }
+        enum inbox {
+            static subscript(_ key: String) -> String { L("ios.inbox.\(key)") }
+            static func attentionMany(_ a1: some CustomStringConvertible) -> String { L("ios.inbox.attentionMany", a1) }
+            static var attentionOne: String { L("ios.inbox.attentionOne") }
+        }
         enum login {
             static subscript(_ key: String) -> String { L("ios.login.\(key)") }
             static var notYet: String { L("ios.login.notYet") }
@@ -1220,6 +1232,20 @@ enum Copy {
         enum server {
             static subscript(_ key: String) -> String { L("ios.server.\(key)") }
             static var missing: String { L("ios.server.missing") }
+        }
+        enum today {
+            static subscript(_ key: String) -> String { L("ios.today.\(key)") }
+            static var allBooked: String { L("ios.today.allBooked") }
+            static var compareAllAi: String { L("ios.today.compareAllAi") }
+            static func compareChanged(_ a1: some CustomStringConvertible) -> String { L("ios.today.compareChanged", a1) }
+            static func compareChangedAi(_ a1: some CustomStringConvertible, _ a2: some CustomStringConvertible) -> String { L("ios.today.compareChangedAi", a1, a2) }
+            static func compareManual(_ a1: some CustomStringConvertible) -> String { L("ios.today.compareManual", a1) }
+            static var countdownToday: String { L("ios.today.countdownToday") }
+            static var countdownTomorrow: String { L("ios.today.countdownTomorrow") }
+            static func duringHeadingCity(_ a1: some CustomStringConvertible) -> String { L("ios.today.duringHeadingCity", a1) }
+            static var duringHeadingPlain: String { L("ios.today.duringHeadingPlain") }
+            static var longTransitPlain: String { L("ios.today.longTransitPlain") }
+            static var tightConnectionPlain: String { L("ios.today.tightConnectionPlain") }
         }
     }
     enum itemDetail {

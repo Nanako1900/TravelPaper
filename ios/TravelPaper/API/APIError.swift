@@ -67,6 +67,16 @@ struct APIError: Error, Sendable, Equatable {
         return try? JSONSerialization.data(withJSONObject: value)
     }
 
+    /// 409 `version_conflict` 时服务端现在的版本，按契约的类型解出来（时间戳和接口一样宽松地读）。
+    func current<T: Decodable>(as type: T.Type) -> T? {
+        guard let data = current else { return nil }
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .custom { d in
+            try FlexibleISO8601().decode(try d.singleValueContainer().decode(String.self))
+        }
+        return try? decoder.decode(T.self, from: data)
+    }
+
     private var detailObject: [String: Any]? {
         guard let details else { return nil }
         return (try? JSONSerialization.jsonObject(with: details)) as? [String: Any]

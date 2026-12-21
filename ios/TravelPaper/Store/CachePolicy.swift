@@ -15,6 +15,17 @@ struct CacheKey: Hashable, Sendable, ExpressibleByArrayLiteral, CustomStringConv
     static let books: CacheKey = ["books"]
     static func book(_ id: String) -> CacheKey { ["book", id] }
     static func book(_ id: String, _ part: String, _ rest: String...) -> CacheKey { CacheKey(["book", id, part] + rest) }
+
+    // 和网页 api/keys.ts 同名的键。
+    static func day(_ book: String, _ date: String) -> CacheKey { .book(book, "day", date) }
+    static func bookings(_ book: String) -> CacheKey { .book(book, "bookings") }
+    static func invite(_ book: String) -> CacheKey { .book(book, "invite") }
+    static func balances(_ book: String) -> CacheKey { .book(book, "ledger", "balances") }
+    static func settlement(_ book: String) -> CacheKey { .book(book, "ledger", "settlement") }
+    static func taxRefunds(_ book: String) -> CacheKey { .book(book, "ledger", "tax-refunds") }
+    /// 不带筛选的全部明细（网页 keys.expenses(bookId, {})）。
+    static func expenses(_ book: String) -> CacheKey { .book(book, "ledger", "expenses", "{}") }
+    static func attachment(_ book: String, _ id: String) -> CacheKey { .book(book, "attachments", "one", id) }
 }
 
 /// 哪些答案存到手机上：白名单，逐条照抄网页 app/localCache/policy.ts 的 `shouldPersistKey`。

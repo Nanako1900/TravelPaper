@@ -10,8 +10,16 @@
 //     重新载入假数据（回到示例之旅的初始状态），再按参数设场景、行程中的某一天、封面和时钟。
 //     不带 tripDay 和 now 时，时钟固定在规格的那一刻：2026-12-01 10:00（东京）。
 //   GET  /__mock/health
+//
+// 和网页假数据的一处不同：示例封面是画出来的 SVG，而契约里图片只有 JPEG 和 PNG（App 也解不了 SVG）。
+// 这里把 SVG 的图片转成 PNG 再发（macOS 的 qlmanage 画、sips 裁到原尺寸），附件的 `mime` 也写成 image/png。
+// 转不了时原样发 SVG。
+import { execFileSync } from 'node:child_process'
+import { createHash } from 'node:crypto'
+import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { createServer as createHttpServer } from 'node:http'
-import { dirname, resolve } from 'node:path'
+import { tmpdir } from 'node:os'
+import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { createRequire } from 'node:module'
 
@@ -84,6 +92,32 @@ async function readBody(req) {
   return Buffer.concat(chunks)
 }
 
+const pngCache = new Map() // sha1 of the SVG -> PNG bytes
+const scratch = mkdtempSync(join(tmpdir(), 'tp-mock-'))
+
+/** SVG bytes as a PNG of the same size, or null when this machine cannot draw it. */
+function svgToPng(svg) {
+  const key = createHash('sha1').update(svg).digest('hex')
+  if (pngCache.has(key)) return pngCache.get(key)
+  let png = null
+  try {
+    const text = svg.toString('utf8')
+    const width = Number(/<svg[^>]*\swidth="(\d+)"/.exec(text)?.[1]) || 1200
+    const height = Number(/<svg[^>]*\sheight="(\d+)"/.exec(text)?.[1]) || 800
+    const file = join(scratch, `${key}.svg`)
+    writeFileSync(file, svg)
+    execFileSync('qlmanage', ['-t', '-s', String(Math.max(width, height)), '-o', scratch, file], { stdio: 'ignore' })
+    execFileSync('sips', ['-c', String(height), String(width), '--cropOffset', '0', '0', `${file}.png`], {
+      stdio: 'ignore',
+    })
+    png = readFileSync(`${file}.png`)
+  } catch {
+    png = null
+  }
+  pngCache.set(key, png)
+  return png
+}
+
 function json(res, status, value) {
   res.writeHead(status, { 'Content-Type': 'application/json' })
   res.end(JSON.stringify(value))
@@ -118,8 +152,21 @@ const server = createHttpServer(async (req, res) => {
     response.headers.forEach((v, k) => {
       out[k] = v
     })
+    let bytes = Buffer.from(await response.arrayBuffer())
+    const type = out['content-type'] ?? ''
+    if (type.startsWith('image/svg+xml')) {
+      const png = svgToPng(bytes)
+      if (png) {
+        bytes = png
+        out['content-type'] = 'image/png'
+        delete out['content-length']
+      }
+    } else if (type.startsWith('application/json') && bytes.includes('"image/svg+xml"')) {
+      bytes = Buffer.from(bytes.toString('utf8').replaceAll('"mime":"image/svg+xml"', '"mime":"image/png"'))
+      delete out['content-length']
+    }
     res.writeHead(response.status, out)
-    res.end(Buffer.from(await response.arrayBuffer()))
+    res.end(bytes)
   } catch (err) {
     console.error('[mock]', err)
     json(res, 500, { error: { code: 'internal', message: 'internal', details: {} } })
