@@ -2,9 +2,6 @@
 package expenses
 
 import (
-	"errors"
-	"io/fs"
-
 	"github.com/Nanako1900/TravelPaper/backend/internal/changes"
 	"github.com/Nanako1900/TravelPaper/backend/internal/core"
 	"github.com/Nanako1900/TravelPaper/backend/internal/diagnostic"
@@ -36,11 +33,8 @@ func Create(ed *changes.Editor, input core.Data) (core.Record, error) {
 }
 
 func create(ed *changes.Editor, cmd changes.Command) (changes.Result, error) {
-	if cmd.Target != "" {
-		return changes.Result{}, core.Invalid("expense_id")
-	}
-	if cmd.Version != nil {
-		return changes.Result{}, core.Invalid("If-Match")
+	if err := cmd.CheckCreate("expense_id"); err != nil {
+		return changes.Result{}, err
 	}
 	r, err := Create(ed, cmd.Input)
 	if err != nil {
@@ -51,21 +45,12 @@ func create(ed *changes.Editor, cmd changes.Command) (changes.Result, error) {
 }
 
 func edit(ed *changes.Editor, cmd changes.Command) (changes.Result, error) {
-	r, err := ed.Check("expense", cmd.Target, cmd.Version)
+	r, err := ed.CheckEdit(cmd, "expense", "expenses", "read expense")
 	if err != nil {
-		if conflict, ok := errors.AsType[*core.Error](err); ok && conflict.Code == core.VersionConflict && core.Object(conflict.Current) == nil {
-			return changes.Result{}, diagnostic.At("expenses", "read expense", fs.ErrInvalid)
-		}
-		return changes.Result{}, diagnostic.At("expenses", "check version", err)
+		return changes.Result{}, err
 	}
 	if cmd.Name == "deleteExpense" {
-		if len(cmd.Input) != 0 {
-			return changes.Result{}, core.Invalid("body")
-		}
-		if err = ed.Delete(r, cmd.Version); err != nil {
-			return changes.Result{}, diagnostic.At("expenses", "delete expense", err)
-		}
-		return changes.Result{Status: 204}, nil
+		return ed.Remove(cmd, r, "expenses", "delete expense")
 	}
 	d, err := document(ed.View, &r, cmd.Input)
 	if err != nil {

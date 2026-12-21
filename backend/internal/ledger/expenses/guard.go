@@ -2,7 +2,7 @@ package expenses
 
 import (
 	"errors"
-	"reflect"
+	"slices"
 
 	"github.com/Nanako1900/TravelPaper/backend/internal/changes"
 	"github.com/Nanako1900/TravelPaper/backend/internal/core"
@@ -20,10 +20,7 @@ func guard(v *changes.View, current *core.Record, next core.Record) error {
 		return &core.Error{Code: core.Forbidden}
 	}
 	if next.DeletedAt != nil {
-		if current == nil || current.DeletedAt != nil || !reflect.DeepEqual(current.Data, next.Data) {
-			return &core.Error{Code: core.Forbidden}
-		}
-		return nil
+		return changes.CheckDeletion(current, next)
 	}
 	// The engine hands the guard detached records. Validate the exact stored
 	// fields so a proposal cannot store incomplete defaults or computed data.
@@ -35,22 +32,20 @@ func guard(v *changes.View, current *core.Record, next core.Record) error {
 		}
 		delete(d, "_restored_from")
 	}
-	if len(d) != len(editable) || !fields.Only(d, editable...) {
+	if !fields.Exact(d, editable...) {
 		return &core.Error{Code: core.Forbidden}
 	}
-	if err := checkWrite(v, current, d); err != nil {
-		if problem, ok := errors.AsType[*core.Error](err); ok && problem.Code == core.InvalidRequest {
-			return &core.Error{Code: core.Forbidden}
-		}
-		return err
+	err := checkWrite(v, current, d)
+	if problem, ok := errors.AsType[*core.Error](err); ok && problem.Code == core.InvalidRequest {
+		return &core.Error{Code: core.Forbidden}
 	}
-	return nil
+	return err
 }
 
 func checkWrite(v *changes.View, current *core.Record, d core.Data) error {
-	var old core.Data
+	var previous core.Record
 	if current != nil {
-		old = current.Data
+		previous = *current
 		switch core.Object(d["split"]).String("mode") {
 		case "equal", "subset", "shares", "exact", "personal":
 		default:
@@ -59,7 +54,7 @@ func checkWrite(v *changes.View, current *core.Record, d core.Data) error {
 		if personal(d) != (current.PrivateTo != "") {
 			return core.Rule("expense_visibility_fixed")
 		}
-		if !v.Reverting() && !transition(core.Object(old["tax_refund"]), core.Object(d["tax_refund"])) {
+		if !v.Reverting() && !transition(core.Object(previous.Data["tax_refund"]), core.Object(d["tax_refund"])) {
 			return core.Rule("invalid_refund_transition")
 		}
 	}
@@ -73,26 +68,22 @@ func checkWrite(v *changes.View, current *core.Record, d core.Data) error {
 		return core.Rule("tax_refund_exceeds_included")
 	}
 	expense := model.Expense(d)
-	if personal(d) && !mine(v.Actor, current, d, expense) {
+	if personal(d) && !mine(v.Actor, previous, d, expense) {
 		return core.Rule("personal_is_mine")
 	}
-	if err := references(v, current, d); err != nil {
+	if err := references(v, previous, d); err != nil {
 		return err
 	}
 	settle := v.Book().Data.String("settle_currency")
 	// A private purchase must not lock the settlement currency for everyone.
 	// Keep its old charge for the owner, but only value a matching charge.
 	if charge := expense.Charged; charge != nil {
-		historical := personal(d) && charge.Currency != settle && (v.Reverting() || model.Money(old["charged"]) == *charge)
+		historical := personal(d) && charge.Currency != settle && (v.Reverting() || model.Money(previous.Data["charged"]) == *charge)
 		if !historical && (charge.Currency != settle || expense.Amount.Currency == settle) {
 			return core.Invalid("charged")
 		}
 	}
-	rates := model.Rates(v)
-	if _, err := calc.Effective(expense, settle, rates); err != nil {
-		return err
-	}
-	_, err := calc.PendingRefund(expense, settle, rates)
+	_, _, err := calc.Amounts(expense, settle, model.Rates(v))
 	return err
 }
 
@@ -106,32 +97,23 @@ func transition(old, next core.Data) bool {
 
 // Only the same account can retain an earlier personal allocation after it
 // claims a different name. New assignments always use its current name.
-func mine(actor core.Actor, current *core.Record, d core.Data, expense calc.Expense) bool {
+func mine(actor core.Actor, previous core.Record, d core.Data, expense calc.Expense) bool {
 	if d["booking_id"] != nil || len(expense.Payers) != 1 || len(expense.Split.Parts) != 1 {
 		return false
 	}
-	var old core.Data
-	if current != nil {
-		if current.PrivateTo != actor.UserID {
-			return false
-		}
-		old = current.Data
+	if previous.PrivateTo != "" && previous.PrivateTo != actor.UserID {
+		return false
 	}
 	payer := expense.Payers[0].MemberID
-	if payer != expense.Split.Parts[0].MemberID || payer != actor.MemberID && !includes(people(old, "payers"), payer) {
+	if payer != expense.Split.Parts[0].MemberID || payer != actor.MemberID && !includes(people(previous.Data, "payers"), payer) {
 		return false
 	}
 	passport := core.Object(d["tax_refund"]).String("passport_member_id")
-	return passport == "" || passport == actor.MemberID || passport == core.Object(old["tax_refund"]).String("passport_member_id")
+	return passport == "" || passport == actor.MemberID || passport == core.Object(previous.Data["tax_refund"]).String("passport_member_id")
 }
 
-func references(v *changes.View, current *core.Record, d core.Data) error {
-	var old core.Data
-	var id string
-	if current != nil {
-		id = current.ID
-		old = current.Data
-	}
+func references(v *changes.View, previous core.Record, d core.Data) error {
+	id, old := previous.ID, previous.Data
 	if err := members(v, old, d); err != nil {
 		return err
 	}
@@ -186,10 +168,10 @@ func people(d core.Data, key string) []any {
 }
 
 func includes(people []any, id string) bool {
-	for _, raw := range people {
-		if core.Object(raw).String("member_id") == id {
-			return true
-		}
-	}
-	return false
+	return slices.ContainsFunc(people, func(raw any) bool { return core.Object(raw).String("member_id") == id })
+}
+
+// Involves checks both sides of the split, including historical allocations.
+func Involves(d core.Data, id string) bool {
+	return includes(people(d, "payers"), id) || includes(people(d, "parts"), id)
 }

@@ -64,8 +64,15 @@ func inRange(n int64) bool {
 	return -fields.MaxAmount <= n && n <= fields.MaxAmount
 }
 
-func fitsAmount(n *big.Int) bool {
-	return n.IsInt64() && inRange(n.Int64())
+// CheckTotals applies the exact JSON integer range to completed sums only.
+// Large intermediate totals may still be offset by a refund or transfer.
+func CheckTotals(totals ...*big.Int) error {
+	for _, n := range totals {
+		if !n.IsInt64() || !inRange(n.Int64()) {
+			return core.Rule("amount_out_of_range")
+		}
+	}
+	return nil
 }
 
 // Convert rounds only once, after applying both minor-unit scales and the
@@ -89,8 +96,8 @@ func Convert(m Money, settle string, rates Rates) (*Money, error) {
 	num.Mul(num, to)
 	den := new(big.Int).Mul(rate.Denom(), from)
 	amount := round(num, den)
-	if !fitsAmount(amount) {
-		return nil, core.Rule("amount_out_of_range")
+	if err := CheckTotals(amount); err != nil {
+		return nil, err
 	}
 	return &Money{Amount: amount.Int64(), Currency: settle}, nil
 }
@@ -99,6 +106,16 @@ func Convert(m Money, settle string, rates Rates) (*Money, error) {
 // An actual charge remains known while a refund awaits its own rate.
 func Effective(e Expense, settle string, rates Rates) (*Money, error) {
 	return effective(e, settle, rates, true)
+}
+
+// Amounts checks the purchase and expected refund independently. Even
+// when a purchase lacks a rate, an outstanding refund may still be known.
+func Amounts(e Expense, settle string, rates Rates) (cost, pending *Money, err error) {
+	cost, err = Effective(e, settle, rates)
+	if err == nil {
+		pending, err = PendingRefund(e, settle, rates)
+	}
+	return cost, pending, err
 }
 
 // FullyPriced requires the purchase and any received refund to be included.

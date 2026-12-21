@@ -10,7 +10,6 @@ import (
 	"github.com/Nanako1900/TravelPaper/backend/internal/diagnostic"
 	"github.com/Nanako1900/TravelPaper/backend/internal/ledger"
 	"github.com/Nanako1900/TravelPaper/backend/internal/ledger/expenses"
-	"github.com/Nanako1900/TravelPaper/backend/internal/ledger/model"
 	"github.com/Nanako1900/TravelPaper/backend/internal/ledger/payments"
 	"github.com/Nanako1900/TravelPaper/backend/internal/rules"
 	"github.com/Nanako1900/TravelPaper/backend/internal/server"
@@ -83,8 +82,8 @@ func (a API) expenseCSV(w http.ResponseWriter, r *http.Request) {
 	}
 	var content []byte
 	err = a.Engine.Read(r.Context(), p.Actor, r.PathValue("book_id"), func(v *changes.View) error {
-		data, readErr := ledger.CSV(v)
-		content = data
+		var readErr error
+		content, readErr = ledger.CSV(v)
 		return readErr
 	})
 	if err != nil {
@@ -103,21 +102,6 @@ func (a API) expenseCSV(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-func involved(d core.Data, me string) bool {
-	e := model.Expense(d)
-	for _, p := range e.Payers {
-		if p.MemberID == me {
-			return true
-		}
-	}
-	for _, p := range e.Split.Parts {
-		if p.MemberID == me {
-			return true
-		}
-	}
-	return false
-}
-
 func ledgerAttention(v *changes.View) []core.Data {
 	me := v.Actor.MemberID
 	var out []core.Data
@@ -129,7 +113,7 @@ func ledgerAttention(v *changes.View) []core.Data {
 	previous := v.PreviousExpenses()
 	for _, r := range v.List("expense") {
 		before := previous[r.ID]
-		if r.PrivateTo != "" || r.By == me || before == nil || !involved(before, me) && !involved(r.Data, me) {
+		if r.PrivateTo != "" || r.By == me || before == nil || !expenses.Involves(before, me) && !expenses.Involves(r.Data, me) {
 			continue
 		}
 		out = append(out, alert(v, "expense_changed", "expense", r.ID, r.Data["description"], r.Data["date"], r.By))

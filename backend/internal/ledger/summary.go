@@ -9,7 +9,6 @@ import (
 
 	"github.com/Nanako1900/TravelPaper/backend/internal/changes"
 	"github.com/Nanako1900/TravelPaper/backend/internal/core"
-	"github.com/Nanako1900/TravelPaper/backend/internal/fields"
 	"github.com/Nanako1900/TravelPaper/backend/internal/ledger/calc"
 	"github.com/Nanako1900/TravelPaper/backend/internal/ledger/model"
 )
@@ -20,8 +19,8 @@ type sum struct{ big.Int }
 
 func (s *sum) add(n int64) { s.Add(&s.Int, big.NewInt(n)) }
 func (s *sum) checked() (int64, error) {
-	if !s.IsInt64() || s.Int64() < -fields.MaxAmount || s.Int64() > fields.MaxAmount {
-		return 0, core.Rule("amount_out_of_range")
+	if err := calc.CheckTotals(&s.Int); err != nil {
+		return 0, err
 	}
 	return s.Int64(), nil
 }
@@ -75,34 +74,28 @@ func Balances(v *changes.View) (core.Data, error) {
 		if e.Split.Mode != "personal" {
 			continue
 		}
-		cost, costErr := calc.Effective(e, cur, in.Rates)
-		if costErr != nil {
-			return nil, costErr
+		cost, refund, priceErr := calc.Amounts(e, cur, in.Rates)
+		if priceErr != nil {
+			return nil, priceErr
 		}
 		if cost != nil {
 			spent.add(cost.Amount)
-		}
-		refund, refundErr := calc.PendingRefund(e, cur, in.Rates)
-		if refundErr != nil {
-			return nil, refundErr
 		}
 		if refund != nil {
 			pending.add(refund.Amount)
 		}
 	}
-	total, err := spent.checked()
-	if err != nil {
-		return nil, err
-	}
-	waiting, err := pending.checked()
-	if err != nil {
+	if err := calc.CheckTotals(&spent.Int, &pending.Int); err != nil {
 		return nil, err
 	}
 	var suggestion any
 	if id := calc.SuggestedPayer(balances, in.Members); id != "" && shared(in) {
 		suggestion = id
 	}
-	return core.Data{"balances": rows, "my_net": money(net, cur), "my_spent": money(total, cur), "pending_refunds": money(waiting, cur), "suggested_payer_member_id": suggestion, "settled": settled(in, balances)}, nil
+	return core.Data{
+		"balances": rows, "my_net": money(net, cur), "my_spent": money(spent.Int64(), cur),
+		"pending_refunds": money(pending.Int64(), cur), "suggested_payer_member_id": suggestion, "settled": settled(in, balances),
+	}, nil
 }
 
 // Settlement treats in-flight payments as completed only for the next
@@ -133,8 +126,6 @@ func Settlement(v *changes.View) (core.Data, error) {
 	}
 	recorded := v.List("transfer")
 	slices.SortFunc(recorded, func(a, b core.Record) int { return cmp.Or(b.CreatedAt.Compare(a.CreatedAt), cmp.Compare(b.ID, a.ID)) })
-	for _, r := range recorded {
-		rows = append(rows, v.Render(r))
-	}
+	rows = append(rows, v.RenderAll(recorded)...)
 	return core.Data{"settled": done, "transfers": rows}, nil
 }

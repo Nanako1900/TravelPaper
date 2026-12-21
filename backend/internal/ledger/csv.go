@@ -3,8 +3,7 @@ package ledger
 import (
 	"bytes"
 	"encoding/csv"
-	"fmt"
-	"strconv"
+	"math/big"
 	"strings"
 	"unicode"
 
@@ -69,25 +68,17 @@ func nameCell(names map[string]string, people any) string {
 
 func decimalAmount(m core.Data) string {
 	n, ok := core.Int64(m["amount"])
-	if !ok {
-		return ""
-	}
 	digits, known := calc.CurrencyDigits(m.String("currency"))
-	if !known {
+	if !ok || !known {
 		return ""
 	}
-	if digits == 0 {
-		return strconv.FormatInt(n, 10)
-	}
+	// Format an exact rational. Its denominator is a power of ten, so
+	// the currency precision represents the full value without rounding.
 	scale := int64(1)
 	for range digits {
 		scale *= 10
 	}
-	sign := ""
-	if n < 0 {
-		sign, n = "-", -n
-	}
-	return fmt.Sprintf("%s%d.%0*d", sign, n/scale, digits, n%scale)
+	return big.NewRat(n, scale).FloatString(digits)
 }
 
 // A user-authored text cell must remain text when opened in a spreadsheet.

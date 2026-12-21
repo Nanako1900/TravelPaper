@@ -3,6 +3,7 @@ package expenses
 import (
 	"encoding/json"
 	"errors"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -13,11 +14,7 @@ import (
 )
 
 func category(s string) bool {
-	switch s {
-	case "transport", "stay", "food", "sight", "shop", "other":
-		return true
-	}
-	return false
+	return slices.Contains([]string{"transport", "stay", "food", "sight", "shop", "other"}, s)
 }
 
 // PostgreSQL calendar dates have no year zero.
@@ -30,19 +27,17 @@ func personal(d core.Data) bool { return core.Object(d["split"]).String("mode") 
 // validate checks the complete, merged document without consulting today's
 // membership, links or exchange rates. It also protects read projections.
 func validate(d core.Data) error {
-	if !date(d.String("date")) {
+	switch {
+	case !date(d.String("date")):
 		return core.Invalid("date")
-	}
-	if d["description"] != nil && !fields.String(d["description"], 200) {
+	case d["description"] != nil && !fields.String(d["description"], 200):
 		return core.Invalid("description")
-	}
-	if !category(d.String("category")) {
+	case !category(d.String("category")):
 		return core.Invalid("category")
-	}
-	for _, key := range []string{"item_id", "booking_id"} {
-		if d[key] != nil && !core.ValidID(d.String(key)) {
-			return core.Invalid(key)
-		}
+	case d["item_id"] != nil && !core.ValidID(d.String("item_id")):
+		return core.Invalid("item_id")
+	case d["booking_id"] != nil && !core.ValidID(d.String("booking_id")):
+		return core.Invalid("booking_id")
 	}
 	if err := checkMoney(d["amount"], "amount", true); err != nil {
 		return err
@@ -143,11 +138,7 @@ func checkPeople(people []any, key, mode string, total int64) error {
 }
 
 func refundStatus(s string) bool {
-	switch s {
-	case "pending_customs", "customs_confirmed", "refunded", "failed":
-		return true
-	}
-	return false
+	return slices.Contains([]string{"pending_customs", "customs_confirmed", "refunded", "failed"}, s)
 }
 
 func validRate(s string) bool { return s == "0.10" || s == "0.08" }
@@ -158,7 +149,7 @@ var refundFields = []string{
 }
 
 func checkRefund(tr core.Data, currency string) error {
-	if len(tr) != len(refundFields) || !fields.Only(tr, refundFields...) ||
+	if !fields.Exact(tr, refundFields...) ||
 		!refundStatus(tr.String("status")) || !core.ValidID(tr.String("passport_member_id")) ||
 		!fields.Text(tr["store"], 120) || !date(tr.String("purchase_date")) || !validRate(tr.String("tax_rate")) ||
 		tr["refund_method"] != nil && !fields.String(tr["refund_method"], 200) {

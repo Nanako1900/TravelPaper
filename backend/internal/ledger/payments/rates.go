@@ -2,7 +2,6 @@ package payments
 
 import (
 	"cmp"
-	"reflect"
 	"regexp"
 	"slices"
 	"strings"
@@ -57,19 +56,12 @@ func setRate(ed *changes.Editor, cmd changes.Command) (changes.Result, error) {
 		return changes.Result{}, err
 	}
 	data := core.Data{"currency": currency, "rate": rate, "_settle_currency": settle}
-	var next core.Record
-	var err error
-	status := 200
 	if exists {
-		next, err = ed.Update(current, cmd.Version, data)
-	} else {
-		status = 201
-		next, err = ed.CreateRate(currency, data)
+		next, err := ed.Update(current, cmd.Version, data)
+		return ed.Reply(200, next, err)
 	}
-	if err != nil {
-		return changes.Result{}, err
-	}
-	return changes.Result{Status: status, Body: ed.Render(next)}, nil
+	next, err := ed.CreateRate(currency, data)
+	return ed.Reply(201, next, err)
 }
 
 // Reject unsafe shared amounts. A book-wide agreement must never depend on
@@ -81,11 +73,7 @@ func checkConversions(v *changes.View, currency, rate, settle string) error {
 		if row.PrivateTo != "" {
 			continue
 		}
-		e := model.Expense(row.Data)
-		if _, err := calc.Effective(e, settle, rates); err != nil {
-			return err
-		}
-		if _, err := calc.PendingRefund(e, settle, rates); err != nil {
+		if _, _, err := calc.Amounts(model.Expense(row.Data), settle, rates); err != nil {
 			return err
 		}
 	}
@@ -99,15 +87,12 @@ func guardRate(v *changes.View, before *core.Record, after core.Record) error {
 	forbidden := &core.Error{Code: core.Forbidden}
 	d := after.Data
 	currency, rate := d.String("currency"), d.String("rate")
-	if !shared(v, before, after) || !fields.Only(d, "currency", "rate", "_settle_currency") ||
+	if !v.SharedChange(before, after) || !fields.Only(d, "currency", "rate", "_settle_currency") ||
 		!fields.Currency(currency) || !validRate(rate) || before != nil && before.Data.String("currency") != currency {
 		return forbidden
 	}
 	if after.DeletedAt != nil {
-		if before == nil || before.DeletedAt != nil || !reflect.DeepEqual(before.Data, d) {
-			return forbidden
-		}
-		return nil
+		return changes.CheckDeletion(before, after)
 	}
 	settle := v.Book().Data.String("settle_currency")
 	if currency == settle || d.String("_settle_currency") != settle {

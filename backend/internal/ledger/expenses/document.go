@@ -1,6 +1,7 @@
 package expenses
 
 import (
+	"math"
 	"time"
 
 	"github.com/Nanako1900/TravelPaper/backend/internal/changes"
@@ -65,23 +66,7 @@ func nonemptyObjects(input core.Data) error {
 	return nil
 }
 
-// Go callers (including sample data) can supply []core.Data. The model and
-// the changes engine operate on the same []any representation as decoded JSON.
-func array(value any) []any {
-	switch a := value.(type) {
-	case []any:
-		return a
-	case []core.Data:
-		if a != nil {
-			out := make([]any, len(a))
-			for i, elem := range a {
-				out[i] = elem
-			}
-			return out
-		}
-	}
-	return nil
-}
+func array(value any) []any { return fields.Array[core.Data](value, math.MaxInt) }
 
 func completePeople(v *changes.View, d, input core.Data, creating bool) {
 	payers := array(d["payers"])
