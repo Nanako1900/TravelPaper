@@ -67,7 +67,7 @@ final class DayStore {
 - 推入的页面：在 `BookDestination` 里加一个 case，`router.push(BookDestination.x(...))` 或 `NavigationLink(value:)`。跨标签跳转：`router.open(book:tab:)` 换标签后 `router.push(_, in:)`。
 - 书里页面之间的链接（网页 `routes.*`）：`router.follow(BookLink.x)`（`Features/Today/BookLinks.swift`）。还没做的页面在那里推入占位页；做好一页就把它的 case 换成真正的去处，所有入口一起生效。
 - 行程的数据在 `BookStore.itinerary`（`ItineraryStore`：每一天、缺口、预订、图册计数、附件，以及定下和撤回备选），行程标签和推入的详情共用。行程正在看哪一天是 `router.itineraryDate`；`BookLink.day` / `.item` / `.itemByID` 换到行程标签再换天、推入详情（网页 `/days/…` 在行程标签下）。
-- 编辑的入口（加一项、改这一天、编辑、加配图、拍一张）现在都是 `BookLink` 里的占位去处，第 5 段做好面板后在 `follow` 里接上。「这一天的照片」「这里的照片」「传照片」已经接到图册（见下面「图册」）。
+- 编辑的入口：加一项、改这一条、改这一天、这一段怎么走已经接到编辑面板（见下面「手动编辑」）；加配图、拍一张、选文件、预订的加一项和改还是 `BookLink` 里的占位去处（第 5 段 B）。「这一天的照片」「这里的照片」「传照片」已经接到图册（见下面「图册」）。
 - 账本的数据在 `BookStore.ledger`（`LedgerStore`，`Features/Ledger/`）：余额、结算、汇率、预算、退税、全部明细、全部同行人（含退出的，`ledger.named(overview.members)` 合起来起名字），明细按筛选分页 `ledger.pages(LedgerFilters)`。今天页传 `ledger:` 进 `TodayStore`，读同一份。写入在 `LedgerWrites.swift`：`transfer(rowKey, .mark/.confirm/.cancel, env:)`、`setRate`、`refundStep`，冲突在 `transferConflict` / `refundConflict` 上，返回 `.saved / .conflict / .failed / .busy`；写完 `reload()` 整本账。
 - 记一笔：任何地方 `bookStore.ledger.presentAddExpense(ExpensePrefill(...))`（日程项用 `ExpensePrefill(item:)`，退税 `.init(taxRefund: true)`），点一笔账 `presentEdit(expense)`，「还没同步」里的「改一改」`presentQueued(item)`；`BookShell` 用 `.sheet(item: ledger.expenseSheet)` 打开 `ExpenseSheet`（`Features/Ledger/ExpenseSheet*.swift`、`ExpenseQuickFields`、`ExpenseMoreFields`、`ReceiptPicker`）。表单的值、校验、变成契约的字段、改一笔的补丁在 `ExpenseForm`（照网页 expenseForm.ts，纯函数，有单元测试）；面板的状态和动作在 `ExpenseSheetModel`；写入在 `ExpenseWrites.swift`（`createExpense` 经过发件箱、`editExpense`、`deleteExpense`、`uploadReceipt`、`fetchExpense`）。
 - 合并补丁（PATCH）要写 `null` 清掉字段时：生成的请求体类型写不出 null，把拼好的 JSON（`JSONValue.data(patch)`）放进 `MergePatchBodyMiddleware.$body.withValue(...)` 再调接口，这一层换掉 PATCH 的请求体（例子：`LedgerStore.editExpense`）。
@@ -97,6 +97,18 @@ final class DayStore {
   - 存：`UploadStore`（Application Support/Uploads：`index.json` + `files/<文件夹>/<原名>`、`files/<键>/preview.jpg`，不进备份，文件保护到第一次解锁，锁屏时系统还要读）。存的是整条 `UploadItem`（登记、走到哪一步、摘要），传完的不存。
   - 传字节：`api.putFile(path, file:, contentType:, tag:, transfer:)` → `FileTransfer`。真的是 `BackgroundTransfer`（后台 URLSession，`uploadTask(with:fromFile:)`，代理回调在主线程的队列上，`MainActor.assumeIsolated` 进来；传输的名字 `<键>.content` / `.preview` 写在 `taskDescription`；同名的还在跑就等它，传完没人取的结果留着给重开后的队列）。`AppDelegate`（`@UIApplicationDelegateAdaptor`）把系统的 `handleEventsForBackgroundURLSession` 回调存进 `BackgroundSessionEvents`，会话处理完事件时调用。测试用 `FakeTransfer`（`UploadTests.swift`），单元测试的环境默认 `ForegroundTransfer`。
   - 界面：`UploadQueueList` / `UploadQueueRow` 放在 `AlbumUploadPanel` 的说明下面、「上次没传完」上面；话在 `UploadText`（照网页 uploadText.ts）。
+
+### 手动编辑（`Features/Editing/`，第 5 段）
+
+- 入口一律 `router.follow(.newItem(date:) / .editItem(date:id:) / .editDay / .editLeg(date:from:to:))`，它设 `router.edit`（`EditRequest`），`BookShell` 在各个标签之上用系统面板打开 `EditSheet`（和记一笔一样）。收起：`router.edit = nil`。归档的书不画入口。
+- 表单是纯函数（有单元测试）：`ItemForm`（网页 itemForm.ts：值、`validate` 一次说出全部问题、`fields` 变成契约字段、`diff` 只发改了的字段的合并补丁、`applying` 先画出来的样子、`clock` 整理手打的钟点）、`Moves`（moves.ts：上移下移、拖放、挪到另一天、按服务端的 `sort` 放进一天）、`LegForm`、`DayForm`。补丁和请求体都是 `[String: JSONValue]`（能写 null）。
+- 写入在 `BookStore.edits`（`ItineraryEdits` + `ItemWrites.swift`、`DayLegWrites.swift`），面板收起后撤回提示还要能撤回。每个写入返回 `.done / .conflict / .failed`：`.done` 面板收起；`.conflict` 时 `itemConflict` / `dayConflict` / `legConflict` 上是服务端现在的版本，面板顶上 `ConflictNotice`，「用对方的」`useTheirs…()` 返回对方的版本给面板重填表单，「还是用我的」`useMine…(env:)` 带对方的版本再发我的；`.failed` 时原因在 `edits.error`（面板底部，填的不丢）。`busy` 是在做什么（按钮转圈、都不能点）。
+- 先画出来再发：改一项、同一天里挪、改这一天、改或删一段路先改 `itinerary.day(date)`（和概览里这一天的摘要），不成就放回原来的；加一项、删一项等服务端回答。成功后 `done(...)` 出撤回提示（`ChangeSets.revert` 整组撤回，再重读那几天），`refresh(dates)` 重读概览、那几天、预订清单、缺口。
+- 请求体：PATCH 用 `MergePatchBodyMiddleware.$body`，POST 新的一项和 PUT 路段用 `RawJSONBodyMiddleware.$override`（操作名 `createItem` / `upsertLeg`），生成的请求体只占位。头照契约：改、删、挪带 If-Match（看到的版本；这一天从没改过是 "0"），加一项、挪带 Idempotency-Key，都带 X-TP-CSRF；路段已经有的带 If-Match 和 `leg_id`。
+- 面板打开时记下看到的那一项（`base`），保存时和它比、带它的版本：面板开着时别人改了就是冲突，不会悄悄盖掉。面板里上移、下移成功后 `base` 换成挪过之后的（版本变了）。
+- 时间线上直接挪：`ReorderRow`（拖到另一条上、长按菜单和读屏动作的上移下移、编辑），日期条的 `onDrop` 收拖过来的一项挪到那一天（`ItemDrag` 的前缀文字）。都走 `edits.move(…, inSheet: false)`：冲突时换上最新的并说一句。
+- 面板的样子：`SheetContainer` + 底部 `EditorFooter`（错误一句 + 按钮，`divider`）；多行输入 `NoteField`；多选的胶囊 `ChoiceChip(checkbox: true)`。
+- 撤回提示在书里挂在每个标签的导航栈上（标签栏上面），根上的只管书外面的页面（`toastHost(enabled:)`）。
 
 ### 时间、金额、名字
 
