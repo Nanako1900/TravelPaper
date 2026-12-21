@@ -34,6 +34,8 @@ final class HomeStore {
     }
 
     var live: [BookListEntry] { (books.value?.items ?? []).filter { $0.deletedAt == nil } }
+    /// 书的列表是这一次在线读到的（不是手机上存着的旧的，那里可能少了刚加入的书）。
+    var answeredNow: Bool { books.value != nil && !books.showsStale && books.error == nil }
     var deleted: [BookListEntry] { (books.value?.items ?? []).filter { $0.deletedAt != nil } }
 }
 
@@ -43,6 +45,8 @@ struct HomeView: View {
     @Environment(AppRouter.self) private var router
     @Environment(SessionStore.self) private var session
     @State private var store: HomeStore?
+    /// 退出登录前提醒：还有几笔没同步的账（退出后会丢失）。
+    @State private var unsent = 0
 
     var body: some View {
         @Bindable var router = router
@@ -58,6 +62,9 @@ struct HomeView: View {
                         NotFoundNotice { router.homeNotice = nil }.padding(.horizontal, TPSpace.page)
                     }
                     if let store { BookListSection(store: store).padding(.horizontal, TPSpace.page) }
+                    if let store, store.answeredNow {
+                        UnreachableOutbox(store: store).padding(.horizontal, TPSpace.page)
+                    }
                     ConnectAICard().padding(.horizontal, TPSpace.page)
                     if let store, !store.deleted.isEmpty {
                         DeletedBooksSection(books: store.deleted).padding(.horizontal, TPSpace.page)
@@ -67,8 +74,9 @@ struct HomeView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
             .safeAreaInset(edge: .bottom, spacing: 0) {
+                if unsent > 0 { logoutWarning }
                 HStack {
-                    Button(Copy.home.logout) { Task { await session.logout() } }
+                    Button(Copy.home.logout) { signOut() }
                         .buttonStyle(.tp(.link))
                         .accessibilityIdentifier("home.logout")
                     Spacer()
@@ -102,6 +110,93 @@ struct HomeView: View {
         }
         .onDisappear { router.homeNotice = nil }
         .onChange(of: router.booksChanged) { Task { await store?.books.load() } }
+    }
+
+    /// 退出登录：手机上还有我没同步的账时先说一声（网页 BookList 的 signOut）。
+    private func signOut() {
+        let n = env.outbox.count(owner: account.id)
+        if n > 0 { unsent = n } else { leave() }
+    }
+
+    /// 真的退出：没同步的账照提醒里说的丢掉。
+    private func leave() {
+        unsent = 0
+        let me = account.id
+        Task {
+            await session.logout()
+            env.outbox.discardOwner(me)
+        }
+    }
+
+    private var logoutWarning: some View {
+        let t = Copy.offline.logout.self
+        return VStack(alignment: .leading, spacing: 8) {
+            Text(t.warn(unsent)).tpFont(.body).foregroundStyle(.tp(.payable))
+            HStack(spacing: 8) {
+                Button(t.cancel) { unsent = 0 }.buttonStyle(.tp(.secondary))
+                Button(t.confirm) { leave() }.buttonStyle(.tp(.link)).foregroundStyle(.tp(.removed))
+                    .accessibilityIdentifier("home.logoutAnyway")
+            }
+        }
+        .padding(TPSpace.card)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color.tp(.surface), in: RoundedRectangle(cornerRadius: TPRadius.card, style: .continuous))
+        .padding(.horizontal, TPSpace.page)
+        .padding(.bottom, 8)
+        .accessibilityElement(children: .contain)
+        .accessibilityAddTraits(.isModal)
+        .accessibilityIdentifier("home.logoutWarning")
+    }
+}
+
+/// 发不出去的账（网页 pages/home/UnreachableOutbox.tsx）：我没同步的账里，记在我现在打不开的书里的
+/// （退出了、被移出、书删了）。服务端每次都回 404，会一直「没记上」：每一笔都能丢掉。
+private struct UnreachableOutbox: View {
+    let store: HomeStore
+    @Environment(AppEnvironment.self) private var env
+
+    var body: some View {
+        let t = Copy.offlineMore.unreachable.self
+        let openable = Set(store.live.map(\.id))
+        let items = env.outbox.mine(outside: openable)
+        // 没有书可以给出「JP¥ / CN¥」：日元和人民币都写清楚是哪一种。
+        let money = MoneyBook(localCurrency: "JPY", settleCurrency: "CNY")
+        if !items.isEmpty {
+            VStack(alignment: .leading, spacing: 12) {
+                Text(t.heading).tpFont(.section, .bold).foregroundStyle(.tp(.ink)).accessibilityAddTraits(.isHeader)
+                Text(t.body).tpFont(.secondary).foregroundStyle(.tp(.ink2))
+                Card.list {
+                    ForEach(Array(items.enumerated()), id: \.element.key) { i, item in
+                        let what = PendingExpenses.what(item.body)
+                        HStack(spacing: 12) {
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text(what).tpFont(.body, .semibold).foregroundStyle(.tp(.ink))
+                                Text(t.line(DateText.monthDay(item.body.date), title(item.bookID)))
+                                    .tpFont(.secondary).foregroundStyle(.tp(.ink3))
+                            }
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            MoneyText(value: item.body.amount, book: money)
+                            Button(t.discard) {
+                                env.toasts.show(env.outbox.discard(item.key) ? t.discarded : t.busy)
+                            }
+                            .buttonStyle(.tp(.secondary))
+                            .foregroundStyle(.tp(.removed))
+                            .accessibilityLabel(t.discardOf(what))
+                        }
+                        .padding(.vertical, 12)
+                        .padding(.horizontal, 16)
+                        if i < items.count - 1 { TPDivider() }
+                    }
+                }
+            }
+            .accessibilityElement(children: .contain)
+            .accessibilityIdentifier("home.unreachable")
+        }
+    }
+
+    /// 还叫得出名字的书（删掉的书在最近删除里）；不认识就是「一本打不开的书」。
+    private func title(_ bookID: String) -> String {
+        store.books.value?.items.first { $0.id == bookID }?.title ?? Copy.offlineMore.unreachable.someBook
     }
 }
 

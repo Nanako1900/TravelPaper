@@ -171,6 +171,7 @@ struct PhotoCredit: View {
 
 /// 底部面板的内容外壳（reference/components/bottom-sheet.md）。外框用系统 `.sheet` 和高度档位；
 /// 这里只排里面：标题行（左 20，下边分隔线，右边「关闭面板」）和可滚动的内容，左右 20。
+/// 撤回提示也挂在这里（内容的底部、按钮的上面），面板打开时写入的提示不会被面板盖住。
 struct SheetContainer<Content: View, Footer: View>: View {
     let title: String
     @ViewBuilder var content: Content
@@ -200,6 +201,8 @@ struct SheetContainer<Content: View, Footer: View>: View {
                     .padding(.vertical, 16)
             }
             .scrollDismissesKeyboard(.interactively)
+            // 面板盖住了根视图上的撤回提示：在面板里也挂一个，就在底部按钮的上面（同一个 ToastCenter，内容一样）。
+            .toastHost()
             footer
         }
         .background(Color.tp(.surface))

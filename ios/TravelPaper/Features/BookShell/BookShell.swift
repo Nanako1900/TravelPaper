@@ -96,9 +96,11 @@ struct BookShell: View {
                 }
                 .environment(store)
                 .sheet(item: Bindable(store.ledger).expenseSheet) { request in
-                    // 第 3 段 B：记一笔、改一笔的面板。在各个标签之上（网页 BookLayout 里的 ExpenseSheet）。
-                    ExpenseSheetHost(request: request).environment(store)
+                    // 记一笔、改一笔的面板。在各个标签之上（网页 BookLayout 里的 ExpenseSheet）。
+                    ExpenseSheet(request: request).environment(store)
                 }
+                // 发件箱把这本书的一笔发出去了：账和预订清单重新读（网页 onSynced 的 invalidate）。
+                .onChange(of: env.outbox.synced[bookID]) { Task { await store.ledger.reloadAfterExpenseWrite() } }
                 .task {
                     await store.overview.load()
                     // 书不存在、删掉了或者我已经不在里面：回到我的旅书（网页 BookLayout）。

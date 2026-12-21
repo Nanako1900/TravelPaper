@@ -34,7 +34,9 @@ struct LedgerPage: View {
     private func load() async {
         async let o: Void = bookStore.overview.load()
         async let l: Void = bookStore.ledger.loadPage(filters: filters)
-        _ = await (o, l)
+        // 账本出现时也试着把手机上存着的账发出去（网络可能已经回来了）。
+        async let s: Void = env.outbox.run()
+        _ = await (o, l, s)
     }
 
     @ViewBuilder private func content(scrollTo: @escaping (String) -> Void) -> some View {
@@ -114,7 +116,8 @@ private struct LedgerContent: View {
             filters = f
             scrollTo(LedgerAnchor.list)
         }
-        // 第 3 段 B：还没发出去的账（网页 PendingExpenses）放在这里，明细上面。
+        // 还存在手机上、没发出去的账（网页 PendingExpenses），明细上面。
+        PendingExpenses(book: book, money: money, members: members)
         ExpenseListSection(book: book, money: money, members: members, filters: $filters)
             .id(LedgerAnchor.list)
     }
@@ -169,28 +172,6 @@ struct LedgerSkeleton: View {
         }
         .padding(.horizontal, TPSpace.page)
         .accessibilityIdentifier("ledger.loading")
-    }
-}
-
-/// 记一笔、改一笔的面板（第 3 段 B 部分做）。现在只有标题，让入口先能点。
-struct ExpenseSheetHost: View {
-    let request: ExpenseSheetRequest
-
-    var body: some View {
-        SheetContainer(title: title) {
-            if case .edit(let e) = request {
-                Text(LedgerLogic.title(e)).tpFont(.body, .semibold).foregroundStyle(.tp(.ink))
-            }
-        }
-        .presentationDetents([.medium, .large])
-        .accessibilityIdentifier("expenseSheet")
-    }
-
-    private var title: String {
-        switch request {
-        case .create, .queued: Copy.ledger.sheet.addTitle
-        case .edit: Copy.ledger.sheet.editTitle
-        }
     }
 }
 

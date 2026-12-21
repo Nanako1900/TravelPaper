@@ -1,8 +1,8 @@
 import SwiftUI
 
 /// 「标为已订」（网页 MarkBookedSheet + PaidFields）：实付金额、币种、确认号都可以先不填；打开「记到账本」时
-/// 服务端按实付金额同时记一笔（同一组改动）。写完（成功或者冲突，冲突在那一行上让人选）就收起；
-/// 其他错误留在面板里说。
+/// 服务端按实付金额同时记一笔（同一组改动），收起之后打开那一笔的记账面板核对分摊。写完（成功或者冲突，
+/// 冲突在那一行上让人选）就收起；其他错误留在面板里说。
 struct MarkBookedSheet: View {
     let booking: Booking
     /// 写之前把这一行钉在预订清单里原来的那一组。
@@ -88,6 +88,20 @@ struct MarkBookedSheet: View {
         )
     }
 
+    /// 记到账本的那一笔按默认值记的（我付的、大家平分）：打开记一笔面板让人核对分摊（网页 BookingsPage 的 markBooked）。
+    /// 等这个面板收起来再开。
+    private func openRecorded(_ id: String) {
+        let ledger = bookStore.ledger
+        Task {
+            try? await Task.sleep(for: .milliseconds(450))
+            do {
+                ledger.presentEdit(try await ledger.fetchExpense(id))
+            } catch {
+                env.toasts.show(ErrorText.text(for: error, offline: !env.network.isOnline))
+            }
+        }
+    }
+
     private func submit() async {
         guard let form else { return }
         failure = nil
@@ -102,7 +116,10 @@ struct MarkBookedSheet: View {
             let outcome = await store.run(booking, .markBooked(body), env: env, overview: bookStore.overview,
                                           message: body.recordExpense == true ? Copy.ledger.entry.recorded : nil)
             switch outcome {
-            case .saved, .conflict: close()
+            case .saved(let saved):
+                close()
+                if body.recordExpense == true, let id = saved.expenseId { openRecorded(id) }
+            case .conflict: close()
             case .failed(let text): failure = text
             case .busy: break
             }

@@ -10286,6 +10286,28 @@
         }
       }
     },
+    "ios.ledger.sharerIn": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "算在内"
+          }
+        }
+      }
+    },
+    "ios.ledger.sharerOut": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "不算在内"
+          }
+        }
+      }
+    },
     "ios.login.notYet": {
       "extractionState": "manual",
       "localizations": {

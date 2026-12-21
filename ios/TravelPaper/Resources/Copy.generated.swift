@@ -1258,6 +1258,8 @@ enum Copy {
         enum ledger {
             static subscript(_ key: String) -> String { L("ios.ledger.\(key)") }
             static var amountWhole: String { L("ios.ledger.amountWhole") }
+            static var sharerIn: String { L("ios.ledger.sharerIn") }
+            static var sharerOut: String { L("ios.ledger.sharerOut") }
         }
         enum login {
             static subscript(_ key: String) -> String { L("ios.login.\(key)") }

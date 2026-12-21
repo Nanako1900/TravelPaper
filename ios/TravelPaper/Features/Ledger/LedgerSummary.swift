@@ -27,7 +27,8 @@ struct MySummary: View {
                 } else {
                     MyNet(net: summary.myNet.value, money: money)
                 }
-                // 第 3 段 B：还没发出去的账对余额的估算（网页 PendingBalanceNote）放在这里。
+                // 还没发出去的账：上面的数还没算上，估算算上之后大概在哪（网页 PendingBalanceNote）。
+                PendingBalanceNote(book: book, money: money, summary: summary)
                 if summary.pendingRefunds.amount > 0 {
                     Text(t.pending(MoneyFormat.format(summary.pendingRefunds.value, book: money)))
                         .tpFont(.secondary).foregroundStyle(.tp(.ink2))

@@ -20,6 +20,11 @@ struct LoginView: View {
                     Text(Copy.home.loggedOut.lead).tpFont(.display, .bold).foregroundStyle(.tp(.ink))
                         .accessibilityAddTraits(.isHeader)
                     Text(Copy.home.loggedOut.body).tpFont(.body).foregroundStyle(.tp(.ink2))
+                    // 这台手机上有人没同步的账：说一句，不说是谁、几笔（网页 LoggedOut）。
+                    if env.outbox.othersWaiting {
+                        Text(Copy.offline.loggedOutPending).tpFont(.secondary).foregroundStyle(.tp(.attention))
+                            .accessibilityIdentifier("login.othersWaiting")
+                    }
                     if unreachable {
                         ErrorState(error: session.lastError ?? APIError.network, offline: !env.network.isOnline) {
                             Task { await session.refresh() }

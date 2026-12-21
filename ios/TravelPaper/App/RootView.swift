@@ -5,6 +5,7 @@ struct RootView: View {
     @Environment(AppEnvironment.self) private var env
     @Environment(SessionStore.self) private var session
     @State private var router = AppRouter()
+    @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
         @Bindable var router = router
@@ -33,6 +34,10 @@ struct RootView: View {
             router.onLostBook = { [vouchers = env.vouchers] id in vouchers.removeBook(id) }
             await session.refresh()
         }
+        // 发件箱（没网时记的账）：登录了、网络回来了、回到前台时发（网页 features/outbox/runtime.ts）。
+        .onChange(of: session.account?.id) { _, id in if id != nil { Task { await env.outbox.run(force: true) } } }
+        .onChange(of: env.network.systemOffline) { _, offline in if !offline { Task { await env.outbox.run(force: true) } } }
+        .onChange(of: scenePhase) { _, phase in if phase == .active { Task { await env.outbox.run() } } }
         .onChange(of: session.state) { _, state in
             if case .loggedOut = state { router.goHome() }
             #if DEBUG
