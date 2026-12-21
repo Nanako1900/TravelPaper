@@ -9,6 +9,8 @@ import (
 // Map each mutation of an existing entity to its concurrency boundary.
 // Removing both the parameter and the conflict response must still fail.
 var versioned = map[string]string{
+	"patchAlbumPhoto": "AlbumPhoto", "deleteAlbumPhoto": "AlbumPhoto",
+	"restoreAlbumPhoto": "AlbumPhoto", "useAlbumPhoto": "AlbumCoverTarget",
 	"patchBook": "Book", "archiveBook": "Book", "unarchiveBook": "Book",
 	"requestBookDeletion": "Book", "approveBookDeletion": "Book", "cancelBookDeletion": "Book",
 	"patchMember": "Member", "unclaimMember": "Member", "leaveBook": "Member",
@@ -68,10 +70,13 @@ func TestGETOperationsOmitRequestBodyErrors(t *testing.T) {
 			continue
 		}
 		responses := obj(t, get["responses"])
-		for _, status := range []string{"400", "413"} {
-			if _, ok := responses[status]; ok {
-				t.Errorf("GET %s declares a routing error %s", path, status)
-			}
+		if get["requestBody"] != nil || responses["413"] != nil {
+			t.Errorf("GET %s must not accept a body or return a payload-size error", path)
+		}
+		// Only the B8 list, activity and ZIP endpoints declare query validation.
+		query := get["operationId"] == "listAlbumPhotos" || get["operationId"] == "listAlbumActivity" || get["operationId"] == "downloadAlbum"
+		if (responses["400"] != nil) != query || query && obj(t, responses["400"])["$ref"] != "#/components/responses/InvalidRequest" {
+			t.Errorf("GET %s unexpected query error policy", path)
 		}
 	}
 }
@@ -164,13 +169,14 @@ func (d document) checkParameters(t *testing.T, item, op object, method, id stri
 	if (headers["X-TP-CSRF"] != nil) != (method != "get" && id != "devLogin") {
 		t.Error("unexpected CSRF parameter policy")
 	}
-	if (headers["Idempotency-Key"] != nil) != (method == "post") {
+	album := op["x-milestone"] == 8.0
+	if (headers["Idempotency-Key"] != nil) != (method == "post" && (!album || id == "useAlbumPhoto")) {
 		t.Error("unexpected POST idempotency policy")
 	}
 	checkVersionPolicy(t, op, id, headers["If-Match"], refs["version_conflict"])
 	if method != "get" {
 		checkWritePolicy(t, op, id, headers)
-		archivable := id != "devLogin" && id != "logout" && id != "createBook" &&
+		archivable := id != "createAlbumDownload" && id != "devLogin" && id != "logout" && id != "createBook" &&
 			id != "patchAIConnection" && id != "deleteAIConnection" && id != "setShare"
 		if _, ok := refs["book_archived"]; ok != archivable {
 			t.Errorf("book_archived declared = %v, want %v", ok, archivable)
@@ -186,7 +192,12 @@ func (d document) checkParameters(t *testing.T, item, op object, method, id stri
 	if method == "patch" || method == "put" || (method == "post" && id != "logout") {
 		content := obj(t, obj(t, op["requestBody"])["content"])
 		typ := "application/json"
-		if id == "uploadAttachment" || id == "addPhoto" {
+		switch id {
+		case "uploadAlbumContent":
+			typ = "application/octet-stream"
+		case "uploadAlbumPreview":
+			typ = "image/jpeg"
+		case "uploadAttachment", "addPhoto":
 			typ = "multipart/form-data"
 		}
 		d.checkExample(t, obj(t, content[typ]))
@@ -199,6 +210,12 @@ func (d document) checkParameters(t *testing.T, item, op object, method, id stri
 func checkVersionPolicy(t *testing.T, op object, id string, match object, current string) {
 	t.Helper()
 	want := versioned[id]
+	if id == "moveAlbumPhotos" || id == "deleteAlbumPhotos" || id == "restoreAlbumPhotos" {
+		if match != nil || current != "AlbumPhoto" {
+			t.Error("batch versions belong in photos, with the conflicting AlbumPhoto in details.current")
+		}
+		return
+	}
 	if (match != nil) != (want != "") || current != want {
 		t.Errorf("If-Match present=%v, details.current=%q, expected entity %q", match != nil, current, want)
 	}
@@ -281,7 +298,8 @@ func (d document) checkExample(t *testing.T, media object) {
 func (d document) checkResponses(t *testing.T, op object, method, path string) map[string]string {
 	t.Helper()
 	account := strings.HasPrefix(path, "/api/v1/me/ai-connections")
-	businessWrite := method != "get" && !strings.HasPrefix(path, "/auth/") && !account
+	album := strings.HasPrefix(path, "/api/v1/books/{book_id}/album") && op["operationId"] != "useAlbumPhoto"
+	businessWrite := method != "get" && !strings.HasPrefix(path, "/auth/") && !account && !album
 	responses := obj(t, op["responses"])
 	required := []string{"429", "500"}
 	if method != "get" {
@@ -302,14 +320,26 @@ func (d document) checkResponses(t *testing.T, op object, method, path string) m
 		if businessWrite && strings.HasPrefix(status, "2") && headers["X-Change-Set"] == nil {
 			t.Errorf("%s missing change set", status)
 		}
-		if account && (headers["X-Change-Set"] != nil || headers["Set-Cookie"] != nil) {
-			t.Error("managing a connection must not change a book or replace a session")
+		if (account || album) && (headers["X-Change-Set"] != nil || headers["Set-Cookie"] != nil) {
+			t.Error("out-of-history operation changed the book or replaced the session")
+		}
+		if status == "304" && (op["operationId"] == "getAlbumThumb" || op["operationId"] == "getAlbumPreview") {
+			if resp["content"] != nil || headers["Cache-Control"] == nil || headers["ETag"] == nil {
+				t.Error("conditional preview needs cache headers and an empty body")
+			}
+			continue
+		}
+		if status == "416" && op["operationId"] == "downloadAlbumOriginal" {
+			if resp["content"] != nil || headers["Content-Range"] == nil {
+				t.Error("unsatisfiable range needs Content-Range and an empty body")
+			}
+			continue
 		}
 		if status == "302" || status == "204" {
 			if resp["content"] != nil {
 				t.Errorf("%s should have no body", status)
 			}
-			if account && status == "204" {
+			if (account || album) && status == "204" {
 				continue
 			}
 			name := "X-Change-Set"
@@ -323,8 +353,14 @@ func (d document) checkResponses(t *testing.T, op object, method, path string) m
 			continue
 		}
 		typ := "application/json"
-		if status == "200" {
+		if status == "200" || status == "206" {
 			switch op["operationId"] {
+			case "downloadAlbumOriginal":
+				typ = "application/octet-stream"
+			case "getAlbumThumb", "getAlbumPreview":
+				typ = "image/jpeg"
+			case "downloadAlbum":
+				typ = "application/zip"
 			case "exportExpensesCSV":
 				typ = "text/csv"
 			case "getAttachmentContent":
@@ -381,7 +417,15 @@ func (d document) checkErrors(t *testing.T, status string, media object, found m
 		}
 		props := obj(t, branch["properties"])
 		code, _ := obj(t, props["code"])["const"].(string)
-		if !slices.Contains(codes[status], code) {
+		schema := obj(t, media["schema"])["$ref"]
+		albumError := status == "409" && ((code == "album_full" || code == "upload_reservation_limit") && schema == schemas+"AlbumQuotaError" ||
+			code == "download_in_progress" && schema == schemas+"AlbumDownloadConflictError" ||
+			code == "preview_not_ready" && schema == schemas+"AlbumCoverTargetConflictError") ||
+			status == "429" && schema == schemas+"AlbumTransferError" && (code == "album_busy" || code == "upload_in_progress" || code == "download_limit") ||
+			status == "422" && (code == "unsupported_album_file" && schema == schemas+"AlbumContentError" ||
+				code == "checksum_mismatch" && (schema == schemas+"AlbumMismatchError" || schema == schemas+"AlbumContentError") ||
+				code == "video_not_supported" && (schema == schemas+"AlbumVideoError" || schema == schemas+"AlbumContentError"))
+		if !albumError && !slices.Contains(codes[status], code) {
 			t.Errorf("HTTP %s cannot return %q", status, code)
 		}
 		if (code == "version_conflict") != (target != "") {

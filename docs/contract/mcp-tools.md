@@ -1,6 +1,6 @@
 # MCP 工具
 
-> **状态**：B7 有 48 个工具和一个引导提示。未获开书权限时隐藏 `create_book`。改动走契约变更流程（见 [协作方式](../process.md)）。
+> **状态**：含图册共 50 个工具和一个引导提示。未获开书权限时隐藏 `create_book`。改动走契约变更流程（见 [协作方式](../process.md)）。
 > 产品上的依据是 [产品设计 §9](../design/2026-12-19-product-design.md)。
 
 ## 怎么把一本书填好
@@ -237,3 +237,12 @@
   "summary": "示例之旅"
 }
 ```
+
+## 共享图册（里程碑 8）
+
+| 工具 | 作用 | 参数 |
+|---|---|---|
+| `get_album` | 只读。返回整书概况 `summary`、照片列表 `items` 和 `next_cursor`。每张只含 `id`、`date`、`item_id`、`taken_at`、`uploaded_by_member_id`、`preview`，只列已完成且未删除的照片 | `book_id`、`date?`、`item_id?`、`member_id?`、`unsorted?`、`without_item?`、`cursor?`、`limit?`。without_item=true 须同传 date。游标原样带回 |
+| `use_album_photo` | 将已就绪的大图预览制作成独立配图并设为主图。走改动组，支持等确认和撤回。生效后返回配图编号、版本和改动组编号 | `book_id`、`photo_id`、`target`（`type` 为 `day` 或 `item`，`id` 为日期或日程项编号）、`version`（目标版本，未编辑的日期为 0） |
+
+两项均检查连接范围和当前同行人身份。工具不返回文件地址或图片内容，不接受外部地址。AI 无法上传、下载、改归属、删除或恢复图册照片。设配图须有写权限，不加入 `apply_changes`。来源名取上传人，预览尚不可用时返回 `preview_not_ready`。

@@ -19,9 +19,9 @@ func TestPhotoMigrationsPreserveOpaqueReplies(t *testing.T) {
 		name, direction string
 		version         int
 	}{
-		{"upgrade", "up", 12},
-		{"rollback", "down", 13},
-		{"candidate_rollback", "down", 14},
+		{"upgrade", "up", 13},
+		{"rollback", "down", 14},
+		{"candidate_rollback", "down", 15},
 	} {
 		t.Run(step.name, func(t *testing.T) {
 			pool := testdb.New(t)
@@ -84,7 +84,7 @@ func TestLegRollbackGuardsLiveAndCachedRoutes(t *testing.T) {
 			pool := testdb.New(t)
 			repo := New(pool)
 			f := newBook(t, repo)
-			downgradeTo(t, pool, 13)
+			downgradeTo(t, pool, 14)
 			delta := &state.Delta{Records: []core.Record{f.routeRecord("metro")}}
 			if source == "live" {
 				delta.Records = append(delta.Records, f.routeRecord("bike"))
@@ -126,13 +126,13 @@ func TestPhotoMigrationsRecognizeConflictCurrentOnly(t *testing.T) {
 			pool := testdb.New(t)
 			repo := New(pool)
 			f := newBook(t, repo)
-			downgradeTo(t, pool, 12)
+			downgradeTo(t, pool, 13)
 			f.Replay = fingerprint()
 			memo := &state.Memo{Request: f.Replay.Request, MemberID: f.member, Status: 409, Body: []byte(start + tc.old + end)}
 			testdb.Require(t, write(t, repo, f.Scope, &state.Delta{Memo: memo}))
 			testdb.Require(t, store.Migrate(t.Context(), pool, "up"))
 			requireReplayJSON(t, read(t, repo, f.Scope).Replay, memo, start+tc.current+end)
-			downgradeTo(t, pool, 12)
+			downgradeTo(t, pool, 13)
 			requireReplayJSON(t, read(t, repo, f.Scope).Replay, memo, start+tc.rollback+end)
 		})
 	}

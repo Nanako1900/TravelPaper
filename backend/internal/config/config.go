@@ -28,6 +28,8 @@ type Config struct {
 	TrustedProxies     *clientip.Proxies
 	Storage            Storage
 	LogLevel           slog.Level
+
+	AlbumMax, AlbumQuota int64
 }
 
 // Load accepts os.Getenv or an isolated test environment.
@@ -66,6 +68,9 @@ func Load(get func(string) string) (Config, error) {
 		return Config{}, errors.New("LOG_LEVEL must be debug, info, warn or error")
 	}
 	if err := c.validate(); err != nil {
+		return Config{}, err
+	}
+	if err := c.album(get); err != nil {
 		return Config{}, err
 	}
 	proxies, err := clientip.Parse(get("TRUSTED_PROXIES"))

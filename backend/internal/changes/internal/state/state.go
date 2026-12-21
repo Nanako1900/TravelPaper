@@ -18,6 +18,7 @@ type Scope struct {
 	History   bool
 	Snapshots bool
 	OpeningID string
+	AlbumID   string
 	// Recovery permits a last-departure check before loading the book.
 	// The engine still verifies web identity, operation and expiry.
 	Recovery bool

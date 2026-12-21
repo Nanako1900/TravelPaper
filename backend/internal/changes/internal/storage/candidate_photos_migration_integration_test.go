@@ -17,7 +17,7 @@ func TestCandidatePhotoMigrationExtendsOnlyPhotoTargets(t *testing.T) {
 	pool := testdb.New(t)
 	repo := New(pool)
 	f := newBook(t, repo)
-	downgradeTo(t, pool, 13)
+	downgradeTo(t, pool, 14)
 	photo := f.photoRecord(f.stage(t, repo))
 	photo.Data["target"] = core.Data{"type": "candidate", "id": core.NewID()}
 	insert := func(r core.Record) error {
@@ -115,15 +115,15 @@ func TestCandidateMigrationProtectsEveryReplaySource(t *testing.T) {
 			}
 			testdb.Require(t, write(t, repo, f.Scope, d))
 			before := read(t, repo, f.Scope)
-			downgradeTo(t, pool, 14)
+			downgradeTo(t, pool, 15)
 			err := store.Migrate(t.Context(), pool, "down")
 			if source == "unrelated" {
 				testdb.Require(t, err)
-				countRows(t, pool, "SELECT max(version) FROM tp_schema_migrations", 13)
+				countRows(t, pool, "SELECT max(version) FROM tp_schema_migrations", 14)
 				testdb.Require(t, store.Migrate(t.Context(), pool, "up"))
 			} else {
 				wantConstraint(t, err, "23514", "tp_candidates_rollback")
-				countRows(t, pool, "SELECT max(version) FROM tp_schema_migrations", 14)
+				countRows(t, pool, "SELECT max(version) FROM tp_schema_migrations", 15)
 			}
 			if !reflect.DeepEqual(before, read(t, repo, f.Scope)) {
 				t.Fatal("candidate rollback guard changed data")

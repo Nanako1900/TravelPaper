@@ -111,6 +111,18 @@ var descriptions = map[string]description{
 		`{"country":"jp"}`,
 		"Other countries return not_found. Never invent rule keys.",
 	},
+	"get_album": {
+		"Find completed photos for a cover or journal. Get whole-book counts and metadata in capture order, no files or download links.",
+		"Filter by date, item_id or member_id. Pass next_cursor with unchanged filters. without_item requires date.",
+		inBook(`"unsorted":true`),
+		"Omit date and item_id for unsorted photos. A book outside this connection returns not_found.",
+	},
+	"use_album_photo": {
+		"Copy a ready album preview to a day or item cover in one undoable change set.",
+		"Use photo_id from get_album and target version from get_day. Call separately from apply_changes.",
+		inBook(`"photo_id":` + photoID + `,"target":{"type":"day","id":"2026-12-01"},"version":0`),
+		"Wait on preview_not_ready. Reread on version_conflict. If held, stop for website approval.",
+	},
 	"list_inbox": {
 		"Find your unfiled receipts and tickets.",
 		"Pass book_id and follow next_cursor for older files.",

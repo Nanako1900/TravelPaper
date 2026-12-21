@@ -186,9 +186,9 @@ func sqlViolations(dir, s string) []string {
 // Pin the reviewed file as well as its path. Neither a new migration, an
 // application query, nor a new statement on an existing table inherits this.
 var dataMigrations = map[string]string{
-	"migrations/0013_photo_sources_and_leg_modes.up.sql":   "211d0dfbe54b6e20e89bd0861c03f5e475e99c5306c2bfc5f13087da9574c490",
-	"migrations/0013_photo_sources_and_leg_modes.down.sql": "3e4d39c9d42f67b05da83d99286caf407da2042c2390534005f2d6f922c94f57",
-	"migrations/0014_candidate_photos.down.sql":            "28a4d234af92ac17f7d65ac32fc7091b6f64b348dde24f68db7123609239f781",
+	"migrations/0014_photo_sources_and_leg_modes.up.sql":   "6ff422542cb45bcd7186ade1e8c1dfab283c8ead17f6f087d2c7eaee18fd8cb9",
+	"migrations/0014_photo_sources_and_leg_modes.down.sql": "9b9e54cf662054f4042dbf676b9bacb30bb45736651c0eb3353435e63794d25d",
+	"migrations/0015_candidate_photos.down.sql":            "a3dc979249172eb1ac4d547499ef3851504feb904bba85ca0b4d9afec53cb42d",
 }
 
 func TestDataMigrationBoundaryChecksBothPathAndContents(t *testing.T) {

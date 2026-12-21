@@ -11,8 +11,8 @@ import (
 )
 
 func TestToolsGiveFourLinesAndUsableJSONExamples(t *testing.T) {
-	if len(descriptions) != 48 {
-		t.Fatalf("documented %d tools, want 48", len(descriptions))
+	if len(descriptions) != 50 {
+		t.Fatalf("documented %d tools, want 50", len(descriptions))
 	}
 	for name := range descriptions {
 		t.Run(name, func(t *testing.T) {
@@ -68,6 +68,8 @@ func TestGuidanceExplainsPlanningChoicesPhotosAndReview(t *testing.T) {
 		"set_leg":            {"every adjacent pair", "undecided", "from_item_id=null", "previous night's stay", "to_item_id=null", "tonight's stay", "stay is absent", "intercity transport", "optional line", "maps or transit", "estimates in note", "another starting point", "verified maps_url", "last item is check-in", "link the previous item to its ID"},
 		"upsert_booking":     {"item_undecided", "one booking", "detaches", "list_bookings"},
 		"upsert_page":        {"without repeating the title", "four columns", "item candidates"},
+		"get_album":          {"whole-book counts", "next_cursor", "without_item requires date", "no files or download links", "not_found"},
+		"use_album_photo":    {"ready album preview", "undoable", "get_album", "get_day", "separately from apply_changes", "preview_not_ready", "version_conflict", "held"},
 		"add_photo":          {"every day, stay, highlight and candidate", "even after selection", "Prefer a direct public HTTPS", "connected tools", "even in apply_changes", "For own, send data_base64", "only for small images", "20 MiB", "external and ai_generated", "shares, public APIs and exports", "Never use AI images"},
 		"apply_changes":      {"Split only for size limits", "never to avoid review", "beside tool", "candidates[]", `"$a"`, `{"ref":"b"}`, "16 photos", "Prefer source_url", "If held, stop"},
 		"get_balances":       {"just its refund", "prevents settlement"},

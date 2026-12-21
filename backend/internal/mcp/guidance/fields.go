@@ -124,6 +124,19 @@ var toolFields = map[string]hints{
 		"body_md": "Full Markdown, empty allowed.",
 		"version": "From get_day. Omit or use 0 if new.",
 	},
+	"get_album": {
+		"date":         "Local YYYY-MM-DD. Omit for unsorted photos.",
+		"member_id":    "Uploader member ID from get_book.",
+		"without_item": "Unlinked photos on date only. Omit item_id and unsorted.",
+		"unsorted":     "Photos without a day. Omit date and item_id.",
+	},
+	"use_album_photo": {
+		"photo_id":    "Ready preview ID from get_album.",
+		"target":      "Cover destination.",
+		"target.type": "Cover target.",
+		"target.id":   "Local YYYY-MM-DD for day, ID from get_day for item.",
+		"version":     "Target version from get_day. Use 0 for an unedited day.",
+	},
 	"add_photo": photoFields,
 	"attach_file": {
 		"target":     "Omit for private inbox.",

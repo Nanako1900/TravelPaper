@@ -52,8 +52,8 @@ func checkProperties(t *testing.T, path string, value any) int {
 func TestSDKToolsListDocumentsEveryFieldAndEachExampleValidates(t *testing.T) {
 	s := visitSDK(t, true)
 	list, err := s.ListTools(t.Context(), nil)
-	if err != nil || len(list.Tools) != 48 || list.NextCursor != "" {
-		t.Fatal("expected 48 tools on a connection that may open books")
+	if err != nil || len(list.Tools) != 50 || list.NextCursor != "" {
+		t.Fatal("expected 50 tools on a connection that may open books")
 	}
 	compiler := jsonschema.NewCompiler()
 	compiler.DefaultDraft(jsonschema.Draft2020)

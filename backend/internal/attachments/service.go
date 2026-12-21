@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/Nanako1900/TravelPaper/backend/internal/album"
 	"github.com/Nanako1900/TravelPaper/backend/internal/attachments/fetch"
 	"github.com/Nanako1900/TravelPaper/backend/internal/attachments/media"
 	"github.com/Nanako1900/TravelPaper/backend/internal/attachments/object"
@@ -21,6 +22,7 @@ import (
 // Service separates the short book transactions from reading a request,
 // fetching an external file, decoding it and contacting private storage.
 type Service struct {
+	Album    *album.Service
 	engine   *changes.Engine
 	store    object.Store
 	registry object.Registry
@@ -32,7 +34,8 @@ type Service struct {
 // New uses the engine's durable file registry. Configure the underlying store
 // once at startup, and share the resulting service with both entry points.
 func New(e *changes.Engine, store object.Store, log *slog.Logger) *Service {
-	return &Service{engine: e, store: store, registry: e.FileRegistry(), log: log, uploads: make(chan struct{}, 3), remote: fetch.Get}
+	streams, _ := store.(album.Files)
+	return &Service{Album: album.New(e.AlbumRepository(), streams), engine: e, store: store, registry: e.FileRegistry(), log: log, uploads: make(chan struct{}, 3), remote: fetch.Get}
 }
 
 func (s *Service) authorize(ctx context.Context, req changes.Request) error {
@@ -107,6 +110,11 @@ func (s *Service) uploadCommand(req changes.Request, photo bool, in Upload) (cha
 			return changes.Command{}, core.Invalid("target")
 		}
 		cmd.Name = "addPhoto"
+		if in.albumID != "" {
+			cmd.Name = "useAlbumPhoto"
+			cmd.Target = in.albumID
+			cmd.Version = in.coverVersion
+		}
 		cmd.Input["photo"] = in.Photo
 	} else if in.Photo != nil {
 		return changes.Command{}, core.Invalid("photo")

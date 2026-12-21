@@ -165,3 +165,20 @@ func TestRemotePhotosOnlyOwnCanDefaultSourceBeforeFetch(t *testing.T) {
 		fail(t, err, core.Invalid("photo"))
 	}
 }
+
+func TestAlbumCoverCreditAddsOnlyTheNullableURLToAReadCopy(t *testing.T) {
+	compact := core.Data{"origin": "own", "source_name": "阿树"}
+	row := core.Record{Data: core.Data{"_source_only": true, "photo": core.Clone(compact)}}
+	view := projectCredit(row)
+	want := core.Data{"origin": "own", "source_name": "阿树", "source_url": nil}
+	if credit := core.Object(view.Data["photo"]); !reflect.DeepEqual(credit, want) || !ValidPhotoCredit(credit) {
+		t.Fatal("album cover must expose only the standard three photo fields")
+	}
+	if !reflect.DeepEqual(row.Data["photo"], compact) || !validAttachmentCredit(row.Data) {
+		t.Fatal("reading an album cover changed its stored two-field credit")
+	}
+	delete(row.Data, "_source_only")
+	if validAttachmentCredit(row.Data) || ValidPhotoCredit(core.Object(projectCredit(row).Data["photo"])) {
+		t.Fatal("ordinary photos must not accept incomplete album credits")
+	}
+}

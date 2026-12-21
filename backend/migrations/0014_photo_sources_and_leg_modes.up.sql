@@ -1,7 +1,7 @@
 -- These value converters are used by the matching down migration too.
 -- Do not recursively search all JSON keys. A page, an expense split and
 -- a transport detail may contain unrelated values with the same names.
-CREATE FUNCTION tp_0013_mode(value jsonb, legacy boolean) RETURNS jsonb
+CREATE FUNCTION tp_0014_mode(value jsonb, legacy boolean) RETURNS jsonb
 LANGUAGE plpgsql IMMUTABLE STRICT AS $$
 BEGIN
     IF legacy THEN
@@ -23,7 +23,7 @@ BEGIN
 END
 $$;
 
-CREATE FUNCTION tp_0013_photo(value jsonb, legacy boolean) RETURNS jsonb
+CREATE FUNCTION tp_0014_photo(value jsonb, legacy boolean) RETURNS jsonb
 LANGUAGE sql IMMUTABLE STRICT
 RETURN CASE WHEN jsonb_typeof(value) <> 'object' THEN value
             -- Album cover fields have no sibling _source_only marker in
@@ -38,23 +38,23 @@ RETURN CASE WHEN jsonb_typeof(value) <> 'object' THEN value
             ELSE value - 'author' - 'license' END;
 
 -- A rollback can restore the old shape, never lost attribution or consent.
-CREATE FUNCTION tp_0013_include(value jsonb, legacy boolean) RETURNS jsonb
+CREATE FUNCTION tp_0014_include(value jsonb, legacy boolean) RETURNS jsonb
 LANGUAGE sql IMMUTABLE STRICT
 RETURN CASE WHEN jsonb_typeof(value) <> 'object' THEN value
             WHEN legacy THEN value || '{"external_photos":false}'::jsonb
             ELSE value - 'external_photos' END;
 
-CREATE FUNCTION tp_0013_data(kind text, value jsonb, legacy boolean) RETURNS jsonb
+CREATE FUNCTION tp_0014_data(kind text, value jsonb, legacy boolean) RETURNS jsonb
 LANGUAGE plpgsql IMMUTABLE STRICT AS $$
 BEGIN
     IF kind = 'attachment' AND value->>'role' = 'photo' AND value ? 'photo' THEN
-        RETURN jsonb_set(value, '{photo}', tp_0013_photo(value->'photo', legacy));
+        RETURN jsonb_set(value, '{photo}', tp_0014_photo(value->'photo', legacy));
     END IF;
     IF kind = 'share' AND value ? 'include' THEN
-        RETURN jsonb_set(value, '{include}', tp_0013_include(value->'include', legacy));
+        RETURN jsonb_set(value, '{include}', tp_0014_include(value->'include', legacy));
     END IF;
     IF kind = 'leg' AND value ? 'mode' THEN
-        value := jsonb_set(value, '{mode}', tp_0013_mode(value->'mode', legacy));
+        value := jsonb_set(value, '{mode}', tp_0014_mode(value->'mode', legacy));
         IF legacy AND value->>'line' IS NOT NULL THEN
             RAISE EXCEPTION 'leg line cannot be represented by legacy legs'
                 USING ERRCODE = '23514', CONSTRAINT = 'tp_legs_rollback_line';
@@ -70,14 +70,14 @@ $$;
 -- Arrays of operations and fields must stay ordered. Held operations
 -- use state.Operation's capitalized JSON keys; published operations
 -- store the fields separately, and return lowercase keys over HTTP.
-CREATE FUNCTION tp_0013_rewrite(doc jsonb, shape text, legacy boolean) RETURNS jsonb
+CREATE FUNCTION tp_0014_rewrite(doc jsonb, shape text, legacy boolean) RETURNS jsonb
 LANGUAGE plpgsql IMMUTABLE STRICT AS $$
 DECLARE
     k text;
     edge text;
 BEGIN
     IF jsonb_typeof(doc) = 'array' THEN
-        RETURN (SELECT coalesce(jsonb_agg(tp_0013_rewrite(x, shape, legacy) ORDER BY n), '[]')
+        RETURN (SELECT coalesce(jsonb_agg(tp_0014_rewrite(x, shape, legacy) ORDER BY n), '[]')
                 FROM jsonb_array_elements(doc) WITH ORDINALITY AS a(x,n));
     END IF;
     IF jsonb_typeof(doc) <> 'object' THEN
@@ -87,14 +87,14 @@ BEGIN
         WHEN 'record' THEN
             k := doc->>'kind';
             IF k IN ('leg','attachment','share') AND doc ? 'data' THEN
-                doc := jsonb_set(doc, '{data}', tp_0013_data(k, doc->'data', legacy));
+                doc := jsonb_set(doc, '{data}', tp_0014_data(k, doc->'data', legacy));
             END IF;
         WHEN 'pending' THEN
             k := doc#>>'{After,kind}';
             IF k IN ('leg','attachment','share') THEN
                 FOREACH edge IN ARRAY ARRAY['Before','After','Fields'] LOOP
                     IF doc ? edge THEN
-                        doc := jsonb_set(doc, ARRAY[edge], tp_0013_rewrite(doc->edge,
+                        doc := jsonb_set(doc, ARRAY[edge], tp_0014_rewrite(doc->edge,
                             CASE WHEN edge = 'Fields' THEN k ELSE 'record' END, legacy));
                     END IF;
                 END LOOP;
@@ -107,17 +107,17 @@ BEGIN
             END IF;
             FOREACH edge IN ARRAY ARRAY['before','after'] LOOP
                 IF doc ? edge AND shape = 'attachment' AND doc->>'name' = 'photo' THEN
-                    doc := jsonb_set(doc, ARRAY[edge], tp_0013_photo(doc->edge, legacy));
+                    doc := jsonb_set(doc, ARRAY[edge], tp_0014_photo(doc->edge, legacy));
                 ELSIF doc ? edge AND shape = 'share' AND doc->>'name' = 'include' THEN
-                    doc := jsonb_set(doc, ARRAY[edge], tp_0013_include(doc->edge, legacy));
+                    doc := jsonb_set(doc, ARRAY[edge], tp_0014_include(doc->edge, legacy));
                 ELSIF doc ? edge AND shape = 'leg' AND doc->>'name' = 'mode' THEN
-                    doc := jsonb_set(doc, ARRAY[edge], tp_0013_mode(doc->edge, legacy));
+                    doc := jsonb_set(doc, ARRAY[edge], tp_0014_mode(doc->edge, legacy));
                 END IF;
             END LOOP;
         WHEN 'operation' THEN
             k := doc->>'entity';
             IF k IN ('leg','attachment','share') AND doc ? 'fields' THEN
-                doc := jsonb_set(doc, '{fields}', tp_0013_rewrite(doc->'fields', k, legacy));
+                doc := jsonb_set(doc, '{fields}', tp_0014_rewrite(doc->'fields', k, legacy));
             END IF;
         WHEN 'reply', 'current' THEN
             -- Only a conflict's current entity is a projection. Do not
@@ -125,22 +125,22 @@ BEGIN
             IF shape = 'reply' AND doc#>>'{error,code}' = 'version_conflict'
                 AND jsonb_typeof(doc#>'{error,details,current}') = 'object' THEN
                 RETURN jsonb_set(doc, '{error,details,current}',
-                    tp_0013_rewrite(doc#>'{error,details,current}', 'current', legacy));
+                    tp_0014_rewrite(doc#>'{error,details,current}', 'current', legacy));
             END IF;
             IF doc->>'role' = 'photo' AND doc#>>'{photo,origin}' IN ('own','external','ai_generated') THEN
-                RETURN tp_0013_data('attachment', doc, legacy);
+                RETURN tp_0014_data('attachment', doc, legacy);
             ELSIF doc->>'mode' IN ('live','final') AND jsonb_typeof(doc->'enabled') = 'boolean'
                 AND jsonb_typeof(doc->'include') = 'object' THEN
-                RETURN tp_0013_data('share', doc, legacy);
+                RETURN tp_0014_data('share', doc, legacy);
             ELSIF doc ?& ARRAY['mode','date','from_item_id','to_item_id'] THEN
-                RETURN tp_0013_data('leg', doc, legacy);
+                RETURN tp_0014_data('leg', doc, legacy);
             END IF;
             IF shape = 'current' THEN
                 RETURN doc;
             END IF;
             FOREACH edge IN ARRAY ARRAY['ops','change_set','results'] LOOP
                 IF doc ? edge THEN
-                    doc := jsonb_set(doc, ARRAY[edge], tp_0013_rewrite(doc->edge,
+                    doc := jsonb_set(doc, ARRAY[edge], tp_0014_rewrite(doc->edge,
                         CASE WHEN edge = 'ops' THEN 'operation' ELSE 'reply' END, legacy));
                 END IF;
             END LOOP;
@@ -152,7 +152,7 @@ $$;
 -- The writer marshals successful outcomes, but the table allows arbitrary
 -- bytea. A byte match is only a prefilter. Keep the exception handler at
 -- the conversion boundary so a real rollback constraint is never swallowed.
-CREATE FUNCTION tp_0013_replay_json(body bytea, status smallint) RETURNS jsonb
+CREATE FUNCTION tp_0014_replay_json(body bytea, status smallint) RETURNS jsonb
 LANGUAGE plpgsql IMMUTABLE STRICT AS $$
 DECLARE
     doc jsonb;
@@ -172,28 +172,28 @@ END
 $$;
 
 -- Both row images and the field deltas are replayed by the engine.
-UPDATE tp_legs SET data = tp_0013_data('leg', data, false)
+UPDATE tp_legs SET data = tp_0014_data('leg', data, false)
     WHERE data->>'mode' IN ('subway','jr','shinkansen');
-UPDATE tp_attachments SET data = tp_0013_data('attachment', data, false)
+UPDATE tp_attachments SET data = tp_0014_data('attachment', data, false)
     WHERE data->>'role' = 'photo' AND data->'photo' ?| ARRAY['author','license'];
-UPDATE tp_shares SET data = tp_0013_data('share', data, false)
+UPDATE tp_shares SET data = tp_0014_data('share', data, false)
     WHERE data->'include' ? 'external_photos';
-UPDATE tp_operations SET before_data = tp_0013_rewrite(before_data, 'record', false),
-    after_data = tp_0013_rewrite(after_data, 'record', false),
-    fields = tp_0013_rewrite(fields, kind, false)
+UPDATE tp_operations SET before_data = tp_0014_rewrite(before_data, 'record', false),
+    after_data = tp_0014_rewrite(after_data, 'record', false),
+    fields = tp_0014_rewrite(fields, kind, false)
     WHERE kind IN ('leg','attachment','share');
-UPDATE tp_change_sets SET pending = tp_0013_rewrite(pending, 'pending', false)
+UPDATE tp_change_sets SET pending = tp_0014_rewrite(pending, 'pending', false)
     WHERE pending @? '$[*].After.kind ? (@ == "leg" || @ == "attachment" || @ == "share")';
 
 -- The named trigger and the schema changes share the migration transaction.
 ALTER TABLE tp_snapshots DISABLE TRIGGER tp_snapshots_immutable;
-UPDATE tp_snapshots SET records = tp_0013_rewrite(records, 'record', false)
+UPDATE tp_snapshots SET records = tp_0014_rewrite(records, 'record', false)
     WHERE records @? '$[*].kind ? (@ == "leg" || @ == "attachment" || @ == "share")';
 ALTER TABLE tp_snapshots ENABLE TRIGGER tp_snapshots_immutable;
 
 -- Replays outlive their entities. Preserve all bytes for unrelated bodies.
 WITH old AS MATERIALIZED (
-    SELECT actor_scope, key_hash, tp_0013_replay_json(response_body, response_status) AS value
+    SELECT actor_scope, key_hash, tp_0014_replay_json(response_body, response_status) AS value
     FROM tp_idempotency_keys
     WHERE position('"photo"'::bytea in response_body) > 0
        OR position('"mode"'::bytea in response_body) > 0
@@ -201,7 +201,7 @@ WITH old AS MATERIALIZED (
        OR position('"include"'::bytea in response_body) > 0
        OR position('\x5c75'::bytea in response_body) > 0 -- Unicode-escaped keys
 ), changed AS MATERIALIZED (
-    SELECT *, tp_0013_rewrite(value, 'reply', false) AS replacement FROM old
+    SELECT *, tp_0014_rewrite(value, 'reply', false) AS replacement FROM old
 )
 UPDATE tp_idempotency_keys AS k SET response_body = convert_to(c.replacement::text, 'UTF8')
     FROM changed c WHERE k.actor_scope = c.actor_scope AND k.key_hash = c.key_hash

@@ -35,6 +35,16 @@ var statusByCode = map[core.Code]int{
 	core.BookArchived:        http.StatusConflict,
 	core.RuleViolation:       http.StatusUnprocessableEntity,
 	core.RateLimited:         http.StatusTooManyRequests,
+
+	"album_busy":               http.StatusTooManyRequests,
+	"upload_in_progress":       http.StatusTooManyRequests,
+	"download_limit":           http.StatusTooManyRequests,
+	"checksum_mismatch":        http.StatusUnprocessableEntity,
+	"upload_reservation_limit": http.StatusConflict,
+	"unsupported_album_file":   http.StatusUnprocessableEntity,
+	"video_not_supported":      http.StatusUnprocessableEntity,
+	"preview_not_ready":        http.StatusConflict,
+	"download_in_progress":     http.StatusConflict,
 }
 
 func classify(err error) (int, problem) {
@@ -116,6 +126,12 @@ func PublicError(err error) (int, core.Data) {
 // handlers must call it before writing any response status or data.
 func WriteError(w http.ResponseWriter, req *http.Request, err error) {
 	status, p := classify(err)
+	switch p.Code {
+	case "album_busy", "upload_in_progress":
+		w.Header().Set("Retry-After", "5")
+	case "download_limit":
+		w.Header().Set("Retry-After", "30")
+	}
 	if status == http.StatusInternalServerError {
 		diagnostic.Failure(Logger(req), "handle request", err)
 	}

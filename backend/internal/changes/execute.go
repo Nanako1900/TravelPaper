@@ -68,6 +68,9 @@ func (e *Engine) run(ctx context.Context, req Request, cmd Command, b binding) (
 		Recovery:  req.Actor.Via == core.Web && (b.policy.AllowDeleted || cmd.Name == "leaveBook" && fp != nil),
 		History:   req.GroupID != "" || b.policy.History || req.Actor.Via == core.MCP || b.policy.Snapshots,
 		Snapshots: b.policy.Snapshots, Write: true, Replay: fp}
+	if cmd.Name == "useAlbumPhoto" {
+		scope.AlbumID = cmd.Target
+	}
 	if b.policy.CreateBook || b.policy.Join {
 		scope.UserID = ""
 	}

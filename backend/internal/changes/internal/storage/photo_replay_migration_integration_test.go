@@ -62,7 +62,7 @@ func TestPhotoRollbackMakesNewCreditsReadableByB6(t *testing.T) {
 	testdb.Require(t, write(t, repo, f.Scope, &state.Delta{
 		Records: records, Groups: []*state.Group{g}, Ops: g.Ops, AddSnapshots: []*state.Snapshot{snap},
 	}))
-	downgradeTo(t, pool, 12)
+	downgradeTo(t, pool, 13)
 	img := read(t, repo, f.Scope)
 	for i, r := range records {
 		want := core.Clone(r)
@@ -84,7 +84,7 @@ func TestPhotoMigrationSkipsUnchangedLegsAndShares(t *testing.T) {
 	pool := testdb.New(t)
 	repo := New(pool)
 	f := newBook(t, repo)
-	downgradeTo(t, pool, 12)
+	downgradeTo(t, pool, 13)
 	share := f.share()
 	testdb.Require(t, write(t, repo, f.Scope, &state.Delta{Records: []core.Record{f.routeRecord("walk"), share}}))
 	// Values alone cannot detect an unnecessary UPDATE. Check the row versions
@@ -105,7 +105,7 @@ func TestPhotoMigrationSkipsUnchangedLegsAndShares(t *testing.T) {
 	core.Object(share.Data["include"])["external_photos"] = false
 	testdb.Require(t, putShareRecord(t, repo, f, share))
 	before = rowVersions()
-	downgradeTo(t, pool, 12)
+	downgradeTo(t, pool, 13)
 	if rowVersions() != before {
 		t.Error("rollback rewrote a walk or a share already excluding external photos")
 	}

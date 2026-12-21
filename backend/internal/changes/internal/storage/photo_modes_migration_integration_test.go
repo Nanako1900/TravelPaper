@@ -29,7 +29,7 @@ func TestPhotoMigrationPreservesCompactAlbumCreditsAndHistory(t *testing.T) {
 	repo := New(pool)
 	f := newBook(t, repo)
 	f.History, f.Snapshots, f.Replay = true, true, fingerprint()
-	downgradeTo(t, pool, 12)
+	downgradeTo(t, pool, 13)
 	r := f.photoRecord(f.stage(t, repo))
 	r.Data["target"] = core.Data{"type": "day", "id": "2026-12-01"}
 	r.Data["_source_only"] = true
@@ -49,7 +49,7 @@ func TestPhotoMigrationPreservesCompactAlbumCreditsAndHistory(t *testing.T) {
 	if !reflect.DeepEqual(before, read(t, repo, f.Scope)) {
 		t.Fatal("upgrade changed compact album source, history or replay")
 	}
-	downgradeTo(t, pool, 12)
+	downgradeTo(t, pool, 13)
 	if !reflect.DeepEqual(before, read(t, repo, f.Scope)) {
 		t.Fatal("rollback changed compact album source, history or replay")
 	}
@@ -67,7 +67,7 @@ func TestPhotoSourcesAndLegModesMigrateHistoryTwice(t *testing.T) {
 	repo := New(pool)
 	f := newBook(t, repo)
 	f.History, f.Snapshots = true, true
-	downgradeTo(t, pool, 12)
+	downgradeTo(t, pool, 13)
 
 	photo, share := f.photoRecord(f.stage(t, repo)), f.share()
 	own := core.Object(photo.Data["photo"])
@@ -130,7 +130,7 @@ func TestPhotoSourcesAndLegModesMigrateHistoryTwice(t *testing.T) {
 	}))
 	for _, direction := range []string{"up", "down", "up"} {
 		if direction == "down" {
-			downgradeTo(t, pool, 12)
+			downgradeTo(t, pool, 13)
 		} else {
 			testdb.Require(t, store.Migrate(t.Context(), pool, direction))
 		}
@@ -175,7 +175,7 @@ func TestPhotoSourcesAndLegModesMigrateReplayBodies(t *testing.T) {
 	pool := testdb.New(t)
 	repo := New(pool)
 	f := newBook(t, repo)
-	downgradeTo(t, pool, 12)
+	downgradeTo(t, pool, 13)
 	// The retry cache stores response bytes, not the entity's storage shape.
 	const field = `{"ops":[{"entity":"attachment","fields":[{"name":"photo","before":null,"after":`
 	const results = `{"results":[{"role":"photo","photo":`
@@ -214,7 +214,7 @@ func TestPhotoSourcesAndLegModesMigrateReplayBodies(t *testing.T) {
 		} else {
 			requireReplayJSON(t, got, memo, tc.want)
 		}
-		downgradeTo(t, pool, 12)
+		downgradeTo(t, pool, 13)
 		if tc.rollback == "" {
 			tc.rollback = tc.old
 		}
@@ -231,7 +231,7 @@ func TestLegModeRollbackRefusesLoss(t *testing.T) {
 			pool := testdb.New(t)
 			repo := New(pool)
 			f := newBook(t, repo)
-			downgradeTo(t, pool, 13)
+			downgradeTo(t, pool, 14)
 			r := f.routeRecord(tc.mode)
 			if tc.line != "" {
 				r.Data["line"] = tc.line
@@ -241,7 +241,7 @@ func TestLegModeRollbackRefusesLoss(t *testing.T) {
 			testdb.Require(t, write(t, repo, f.Scope, &state.Delta{Records: []core.Record{f.routeRecord("train")}, AddSnapshots: []*state.Snapshot{snap}}))
 			before := legacyRows(t, pool)
 			wantConstraint(t, store.Migrate(t.Context(), pool, "down"), "23514", tc.constraint)
-			countRows(t, pool, "SELECT max(version) FROM tp_schema_migrations", 13)
+			countRows(t, pool, "SELECT max(version) FROM tp_schema_migrations", 14)
 			if legacyRows(t, pool) != before {
 				t.Fatal("rejected rollback partially rewrote other routes")
 			}

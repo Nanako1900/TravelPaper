@@ -133,7 +133,7 @@ func TestSDKInventoryIncludesSixStandaloneFileTools(t *testing.T) {
 			t.Fatal("image trust warning missing")
 		}
 		list, err := v.ListTools(t.Context(), nil)
-		count := 47
+		count := 49
 		if creator {
 			count++
 		}

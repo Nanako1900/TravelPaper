@@ -93,6 +93,23 @@ func TestEmbeddedMigrationPairOutsideWorkingDirectory(t *testing.T) {
 	}
 }
 
+func TestEmbeddedAlbumMigrationPrecedesPhotoSourcesAndCandidates(t *testing.T) {
+	chain, err := migrationChain(migrations.Files)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// A database already running the album release has applied version 13.
+	// Pin this interval only, so later releases can append new migrations.
+	want := []migration{
+		{13, "0013_album"},
+		{14, "0014_photo_sources_and_leg_modes"},
+		{15, "0015_candidate_photos"},
+	}
+	if len(chain) < 15 || !slices.Equal(chain[12:15], want) {
+		t.Fatalf("unexpected migration order %v, want versions 13–15 to be %v", chain, want)
+	}
+}
+
 func TestMigrateRejectsUnknownDirectionBeforeConnecting(t *testing.T) {
 	pool, err := Open(t.Context(), testURL)
 	if err != nil {

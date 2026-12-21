@@ -2,6 +2,7 @@
 package inventory_test
 
 import (
+	"fmt"
 	"io/fs"
 	"os"
 	"path"
@@ -37,6 +38,7 @@ type schema struct {
 
 func TestOpenAPIInventory(t *testing.T) {
 	var spec struct {
+		Info       struct{ Version string }
 		Paths      map[string]pathItem
 		Components struct {
 			Schemas map[string]schema
@@ -45,6 +47,13 @@ func TestOpenAPIInventory(t *testing.T) {
 	if err := yaml.Load(readDoc(t, "openapi.yaml"), &spec); err != nil {
 		t.Fatal(err)
 	}
+	t.Run("version", func(t *testing.T) {
+		// The combined contract changes the photo shape published in 0.9.0.
+		var major, minor, patch uint
+		if _, err := fmt.Sscanf(spec.Info.Version, "%d.%d.%d", &major, &minor, &patch); err != nil || major == 0 && minor < 10 {
+			t.Fatalf("expected the combined album and itinerary contract at 0.10.0 or later, got %q", spec.Info.Version)
+		}
+	})
 	t.Run("operations", func(t *testing.T) {
 		want := documentedOperations(t)
 		for route, item := range spec.Paths {
@@ -108,7 +117,7 @@ func documentedOperations(t *testing.T) map[string]map[string]string {
 		"/api/v1/healthz": {"get": "0"},
 		"/api/v1/readyz":  {"get": "0"},
 	}
-	milestone := regexp.MustCompile(`里程碑\s*([1-7])\b`)
+	milestone := regexp.MustCompile(`里程碑\s*([1-9][0-9]*)\b`)
 	for _, row := range tableRows(t, "api.md", "接口清单") {
 		match := milestone.FindStringSubmatch(row.heading)
 		if match == nil || row.first == "" {

@@ -48,7 +48,7 @@ func Read(v *changes.View, id string) (core.Record, error) {
 	default:
 		return core.Record{}, missing()
 	}
-	return r, nil
+	return projectCredit(r), nil
 }
 
 // Inbox returns this account's most recent uploads first.

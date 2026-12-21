@@ -92,6 +92,7 @@ func (a API) Register(r *server.Routes) {
 	a.ledgerRoutes(r)
 	a.snapshotRoutes(r)
 	a.attachmentRoutes(r)
+	a.albumRoutes(r)
 	a.pageRoutes(r)
 	a.shareRoutes(r)
 	a.exportRoutes(r)
