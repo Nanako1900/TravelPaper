@@ -101,6 +101,7 @@ struct HomeView: View {
             await store?.books.load()
         }
         .onDisappear { router.homeNotice = nil }
+        .onChange(of: router.booksChanged) { Task { await store?.books.load() } }
     }
 }
 

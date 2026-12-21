@@ -1,7 +1,10 @@
 #include "Shared.xcconfig"
 // 调试版连本机的开发后端（backend/README.md），用开发登录。
 // 两条斜杠在 xcconfig 里是注释，所以地址里的斜杠用 $() 隔开。
-TP_SERVER_URL = http:/$()/127.0.0.1:8080
+// 想连别的开发后端（例如真机连这台 Mac 的局域网地址），在 Signing.local.xcconfig 里改 TP_DEBUG_SERVER_URL。
+TP_DEBUG_SERVER_URL = http:/$()/127.0.0.1:8080
 TP_DEV_LOGIN = YES
 SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG $(inherited)
 #include? "Signing.local.xcconfig"
+// 放在 include 之后：本机配置里的 TP_RELEASE_SERVER_URL 不会让调试版连到正式站点。
+TP_SERVER_URL = $(TP_DEBUG_SERVER_URL)

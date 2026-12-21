@@ -14,10 +14,10 @@
 
    在 Xcode › Settings › Components 里装一个 iOS 模拟器运行时。
 
-2. 装 XcodeGen 和 Node 22：
+2. 装 XcodeGen 和 Node（22 或更新）：
 
    ```sh
-   brew install xcodegen node@22
+   brew install xcodegen node
    ```
 
 3. 装网页的依赖。App 不用网页的代码，但假数据后端和文案导出直接读网页的源码：
@@ -29,7 +29,7 @@
 4. 生成工程（`.xcodeproj` 不进仓库）：
 
    ```sh
-   cd ios && xcodegen generate
+   (cd ios && xcodegen generate)
    ```
 
 5. 选一个后端：
@@ -40,7 +40,7 @@
      node ios/Tools/MockServer/server.mjs          # 127.0.0.1:5318
      ```
 
-     然后在 Xcode 的 Scheme › Run › Arguments › Environment Variables 里加 `TP_SERVER_URL = http://127.0.0.1:5318`。
+     然后复制 `ios/Config/Signing.example.xcconfig` 为 `ios/Config/Signing.local.xcconfig`（不进仓库），写一行 `TP_DEBUG_SERVER_URL = http:/$()/127.0.0.1:5318`，再 `(cd ios && xcodegen generate)`。（在 Xcode 的 Scheme 里加环境变量也行，但每次 `xcodegen generate` 会被重置。）
 
    - **本机的开发后端**（需要 Go 和 Docker，细节见 [backend/README.md](../backend/README.md)），监听 `127.0.0.1:8080`，调试版默认就连这里，不用设置：
 
@@ -69,7 +69,7 @@
 
 ### 真机和发布版
 
-签名不进仓库。复制 `Config/Signing.example.xcconfig` 为 `Config/Signing.local.xcconfig`（已在 `.gitignore`），填自己的 `DEVELOPMENT_TEAM`、`TP_BUNDLE_ID` 和发布版要连的站点 `TP_SERVER_URL`，再 `xcodegen generate`。
+签名不进仓库。复制 `Config/Signing.example.xcconfig` 为 `Config/Signing.local.xcconfig`（已在 `.gitignore`），填自己的 `DEVELOPMENT_TEAM`、`TP_BUNDLE_ID` 和发布版要连的站点 `TP_RELEASE_SERVER_URL`，再 `xcodegen generate`。调试版不读 `TP_RELEASE_SERVER_URL`，只连 `TP_DEBUG_SERVER_URL`（默认本机 8080；真机调试时写这台 Mac 的局域网地址）。开发登录只在调试版、并且后端在本机或局域网时出现。
 
 ## 检查
 

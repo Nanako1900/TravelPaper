@@ -14,13 +14,21 @@ node Tools/Copy/export-copy.mjs --check
 
 echo "== 选模拟器"
 if [ -z "${TP_DESTINATION:-}" ]; then
-    name=$(xcrun simctl list devices available -j | node -e '
+    # 最新的 iOS 运行时里，优先 iPhone 17e（和规格截图同宽），否则任意一台 iPhone；用 id 指定，避免同名多台。
+    udid=$(xcrun simctl list devices available -j | node -e '
         const d = JSON.parse(require("fs").readFileSync(0, "utf8")).devices
-        const all = Object.entries(d).filter(([r]) => r.includes("iOS")).flatMap(([, v]) => v)
-        const pick = all.find((x) => x.name === "iPhone 17e") ?? all.find((x) => /^iPhone \d+$/.test(x.name)) ?? all.find((x) => x.name.startsWith("iPhone"))
-        if (!pick) process.exit(1)
-        console.log(pick.name)')
-    TP_DESTINATION="platform=iOS Simulator,name=$name"
+        const ver = (r) => (r.match(/iOS-(\d+)-(\d+)/) ?? []).slice(1).map(Number)
+        const runtimes = Object.keys(d).filter((r) => r.includes("iOS")).sort((a, b) => {
+            const [x, y] = [ver(a), ver(b)]
+            return (y[0] ?? 0) - (x[0] ?? 0) || (y[1] ?? 0) - (x[1] ?? 0)
+        })
+        for (const r of runtimes) {
+            const all = d[r]
+            const pick = all.find((x) => x.name === "iPhone 17e") ?? all.find((x) => /^iPhone \d+$/.test(x.name)) ?? all.find((x) => x.name.startsWith("iPhone"))
+            if (pick) { console.log(pick.udid); process.exit(0) }
+        }
+        process.exit(1)') || { echo "没有可用的 iPhone 模拟器：在 Xcode › Settings › Components 里装一个 iOS 运行时。" >&2; exit 1; }
+    TP_DESTINATION="platform=iOS Simulator,id=$udid"
 fi
 export TP_DESTINATION
 echo "$TP_DESTINATION"

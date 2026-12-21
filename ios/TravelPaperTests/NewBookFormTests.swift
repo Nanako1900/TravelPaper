@@ -16,9 +16,8 @@ import Testing
     @Test func endBeforeStartAndTooLong() {
         var f = NewBookForm(title: "示例之旅", start: date("2026-12-10"), end: date("2026-12-09"))
         #expect(f.validate().end == Copy.newBook.errors.endBeforeStart)
-        f.end = date("2027-02-08")
-        #expect(f.validate().end == Copy.newBook.errors.tooLong)
-        f.end = date("2027-02-07")
+        // 和网页一样不限天数（服务端判断）。
+        f.end = date("2027-06-30")
         #expect(f.validate().isEmpty)
     }
 
@@ -33,11 +32,17 @@ import Testing
         var f = NewBookForm(title: "示例之旅", start: date("2026-12-10"), end: date("2026-12-14"))
         f.companions = ["小禾", " 小禾 ", "", "团\n团"]
         let e = f.validate()
-        #expect(e.companions[0] == nil)
-        #expect(e.companions[1] == Copy.newBook.errors.nameDuplicate)
-        #expect(e.companions[2] == Copy.newBook.errors.nameRequired)
-        #expect(e.companions[3] == Copy.peopleMore.nameInvalid)
-        f.companions = Array(repeating: "x", count: 12).enumerated().map { "人\($0.offset)" }
+        let ids = f.companions.map(\.id)
+        #expect(e.companions[ids[0]] == nil)
+        #expect(e.companions[ids[1]] == Copy.newBook.errors.nameDuplicate)
+        #expect(e.companions[ids[2]] == Copy.newBook.errors.nameRequired)
+        #expect(e.companions[ids[3]] == Copy.peopleMore.nameInvalid)
+        // 删掉一行后，其余行的错误还跟着自己那一行。
+        f.companions.remove(at: 0)
+        let after = f.validate()
+        #expect(after.companions[ids[1]] == nil)
+        #expect(after.companions[ids[2]] == Copy.newBook.errors.nameRequired)
+        f.companions = (0..<12).map { .init(stringLiteral: "人\($0)") }
         #expect(f.validate().tooMany == Copy.newBook.errors.tooMany)
     }
 

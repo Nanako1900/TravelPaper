@@ -13,6 +13,8 @@ struct NewBookSheet: View {
     @State private var busy = false
     @State private var submitError: String?
     @State private var created: Book?
+    /// 同一份表单重试时用同一个幂等键：上一次其实已经开好了的话，服务端不会再开一本。改了表单就换新的。
+    @State private var idempotencyKey = APIClient.idempotencyKey()
 
     var body: some View {
         NavigationStack {
@@ -33,11 +35,12 @@ struct NewBookSheet: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button(Copy.common.close) { dismiss() }
+                    Button(Copy.common.close) { dismiss() }.disabled(busy)
                 }
             }
         }
         .interactiveDismissDisabled(busy)
+        .onChange(of: form) { idempotencyKey = APIClient.idempotencyKey() }
     }
 
     private var formView: some View {
@@ -125,19 +128,20 @@ struct NewBookSheet: View {
             if form.companions.isEmpty {
                 Text(Copy.newBook.form.companionsEmpty).tpFont(.secondary).foregroundStyle(.tp(.ink2))
             }
-            ForEach(form.companions.indices, id: \.self) { i in
+            // 按每一行自己的 id 排，删掉一行时输入框和错误不会错位。
+            ForEach(Array($form.companions.enumerated()), id: \.element.id) { i, $companion in
                 HStack(alignment: .bottom, spacing: 8) {
-                    TPField(label: Copy.newBook.form.companionLabel(i + 1), error: errors.companions[i]) {
-                        TextField("", text: $form.companions[i])
+                    TPField(label: Copy.newBook.form.companionLabel(i + 1), error: errors.companions[companion.id]) {
+                        TextField("", text: $companion.name)
                     }
                     Button {
-                        form.companions.remove(at: i)
-                        errors.companions[i] = nil
+                        errors.companions[companion.id] = nil
+                        form.companions.removeAll { $0.id == companion.id }
                     } label: {
                         Image(systemName: "xmark").frame(width: 44, height: 44)
                     }
                     .foregroundStyle(.tp(.ink2))
-                    .accessibilityLabel(Copy.newBook.form.removeCompanion(i + 1, Names.trim(form.companions[i]))
+                    .accessibilityLabel(Copy.newBook.form.removeCompanion(i + 1, Names.trim(companion.name))
                         .trimmingCharacters(in: CharacterSet(charactersIn: "：")))
                 }
             }
@@ -145,7 +149,7 @@ struct NewBookSheet: View {
                 Text(tooMany).tpFont(.secondary).foregroundStyle(.tp(.payable))
             }
             if form.companions.count < NewBookForm.maxCompanions {
-                Button(Copy.newBook.form.addCompanion) { form.companions.append("") }
+                Button(Copy.newBook.form.addCompanion) { form.companions.append(.init()) }
                     .buttonStyle(.tp(.secondary))
             }
         }
@@ -153,7 +157,11 @@ struct NewBookSheet: View {
 
     private func submit() {
         errors = form.validate()
-        guard errors.isEmpty, let input = form.input else { return }
+        guard errors.isEmpty, let input = form.input else {
+            if let first = errors.first { UIAccessibility.post(notification: .announcement, argument: first) }
+            return
+        }
+        let key = idempotencyKey
         busy = true
         submitError = nil
         Task {
@@ -161,11 +169,12 @@ struct NewBookSheet: View {
             guard let api = env.api else { return }
             do {
                 let book = try await api.call {
-                    try await $0.createBook(headers: .init(idempotencyKey: APIClient.idempotencyKey()),
+                    try await $0.createBook(headers: .init(idempotencyKey: key),
                                             body: .json(input)).created.body.json
                 }
                 Haptics.success()
                 created = book
+                router.booksChanged += 1
             } catch {
                 submitError = ErrorText.text(for: error, offline: !env.network.isOnline)
             }
@@ -232,7 +241,6 @@ struct NewBookForm: Equatable {
     /// 一本书最多 12 人，其中一位是开书的人。
     static let maxCompanions = 11
     static let maxTitlePoints = 80
-    static let maxDays = 60
 
     var title = ""
     var start: Date?
@@ -240,15 +248,25 @@ struct NewBookForm: Equatable {
     var settleCurrency = "JPY"
     var localCurrency = "JPY"
     var timezone = "Asia/Tokyo"
-    var companions: [String] = []
+    var companions: [Companion] = []
+
+    /// 一行同行人。字面量写名字（测试里方便）。
+    struct Companion: Identifiable, Equatable, ExpressibleByStringLiteral {
+        let id = UUID()
+        var name = ""
+        init() {}
+        init(stringLiteral value: String) { name = value }
+    }
 
     struct Errors: Equatable {
         var title: String?
         var start: String?
         var end: String?
-        var companions: [Int: String] = [:]
+        var companions: [UUID: String] = [:]
         var tooMany: String?
         var isEmpty: Bool { title == nil && start == nil && end == nil && companions.isEmpty && tooMany == nil }
+        /// 第一条错误，给读屏念。
+        var first: String? { title ?? start ?? end ?? tooMany ?? companions.values.first }
     }
 
     static func currencyLabel(_ code: String) -> String {
@@ -275,18 +293,20 @@ struct NewBookForm: Equatable {
         if endString == nil { e.end = t.endRequired }
         if let s = startString, let en = endString {
             let days = DateText.daysBetween(s, en)
-            if days < 0 { e.end = t.endBeforeStart } else if days + 1 > Self.maxDays { e.end = t.tooLong }
+            // 和网页 formSchema.ts 一样只查先后；最长多少天由服务端判断。
+            if days < 0 { e.end = t.endBeforeStart }
         }
         if companions.count > Self.maxCompanions { e.tooMany = t.tooMany }
         var seen = Set<String>()
-        for (i, raw) in companions.enumerated() {
-            switch Names.problem(raw) {
-            case .required: e.companions[i] = t.nameRequired
-            case .tooLong: e.companions[i] = t.nameTooLong
-            case .invalid: e.companions[i] = Copy.peopleMore.nameInvalid
+        for companion in companions {
+            let id = companion.id
+            switch Names.problem(companion.name) {
+            case .required: e.companions[id] = t.nameRequired
+            case .tooLong: e.companions[id] = t.nameTooLong
+            case .invalid: e.companions[id] = Copy.peopleMore.nameInvalid
             case nil:
-                let name = Names.trim(raw)
-                if seen.contains(name) { e.companions[i] = t.nameDuplicate } else { seen.insert(name) }
+                let name = Names.trim(companion.name)
+                if seen.contains(name) { e.companions[id] = t.nameDuplicate } else { seen.insert(name) }
             }
         }
         return e
@@ -296,7 +316,7 @@ struct NewBookForm: Equatable {
         guard let s = startString, let en = endString else { return nil }
         return .init(title: title.trimmingCharacters(in: .whitespacesAndNewlines), startDate: s, endDate: en,
                      timezone: timezone, localCurrency: localCurrency, settleCurrency: settleCurrency,
-                     memberNames: companions.map(Names.trim))
+                     memberNames: companions.map { Names.trim($0.name) })
     }
 }
 

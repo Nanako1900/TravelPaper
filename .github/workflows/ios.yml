@@ -8,6 +8,9 @@ on:
       - 'docs/contract/openapi.yaml'
       - 'frontend/src/copy/**'
       - 'frontend/src/mocks/**'
+      - 'frontend/src/lib/**'
+      - 'frontend/src/api/**'
+      - 'frontend/package-lock.json'
       - '.github/workflows/ios.yml'
   pull_request:
     paths:
@@ -15,6 +18,9 @@ on:
       - 'docs/contract/openapi.yaml'
       - 'frontend/src/copy/**'
       - 'frontend/src/mocks/**'
+      - 'frontend/src/lib/**'
+      - 'frontend/src/api/**'
+      - 'frontend/package-lock.json'
       - '.github/workflows/ios.yml'
 
 permissions:

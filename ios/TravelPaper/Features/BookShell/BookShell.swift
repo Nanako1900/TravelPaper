@@ -119,15 +119,40 @@ struct PendingSegmentPage: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
-                PageTitle(eyebrow: store.book?.title, title: title)
-                Button(Copy.home.title) { router.goHome() }
-                    .buttonStyle(.tp(.link))
-                    .padding(.horizontal, TPSpace.page)
+                BookGate { book in
+                    PageTitle(eyebrow: book.book.title, title: title)
+                    Button(Copy.home.title) { router.goHome() }
+                        .buttonStyle(.tp(.link))
+                        .padding(.horizontal, TPSpace.page)
+                }
             }
             .padding(.bottom, 28)
         }
         .background(Color.tp(.ground))
         .toolbar(.hidden, for: .navigationBar)
+    }
+}
+
+/// 书里的页面先等这本书的概览：显示旧内容时页顶有说明，没读到时是骨架，读不到时是出错和重试
+/// （ui.md §7；书打不开时 `BookShell` 已经回到我的旅书）。页面自己的数据另用自己的 `ResourceView`。
+struct BookGate<Content: View>: View {
+    @ViewBuilder var content: (BookOverview) -> Content
+    @Environment(BookStore.self) private var store
+
+    var body: some View {
+        StaleNote(resource: store.overview).padding(.horizontal, TPSpace.page)
+        ResourceView(resource: store.overview) {
+            SkeletonPage {
+                SkeletonBlock(width: 80, height: 13, radius: 999).padding(.top, 16)
+                SkeletonBlock(width: 140, height: 28).padding(.top, 8)
+                SkeletonBlock(height: 120, radius: TPRadius.card).padding(.top, 16)
+            }
+            .padding(.horizontal, TPSpace.page)
+        } content: { overview in
+            content(overview)
+        }
+        .padding(.horizontal, store.overview.value == nil && store.overview.error != nil ? TPSpace.page : 0)
+        .padding(.top, store.overview.value == nil && store.overview.error != nil ? 16 : 0)
     }
 }
 

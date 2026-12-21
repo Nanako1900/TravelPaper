@@ -44,6 +44,8 @@ final class AppRouter {
     var homeNotice: HomeNotice?
     /// 开一本的面板。
     var showNewBook = false
+    /// 书的列表变了（开了一本、删了、恢复了）：我的旅书看到它变就重新读。
+    var booksChanged = 0
 
     func open(book id: String, tab: BookTab = .today) {
         paths = [:]

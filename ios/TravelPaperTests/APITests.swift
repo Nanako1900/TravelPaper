@@ -183,3 +183,53 @@ func makeAPI(_ transport: FakeTransport, auth: any AuthProvider = NoAuth()) -> A
         #expect(keychain.get("dev-session-cookie") == nil)
     }
 }
+
+@Suite @MainActor struct SessionTests {
+    static let me = #"{"id":"u1","display_name":"阿树","avatar_url":null,"csrf_token":"tok"}"#
+    static let unauthenticated = #"{"error":{"code":"unauthenticated","message":"x","details":{}}}"#
+
+    @Test func anyRequestAnswering401LogsOutAndClearsTheCache() async {
+        let t = FakeTransport()
+        t.reply("getMe", .init(status: 200, body: Self.me))
+        t.reply("listBooks", .init(status: 401, body: Self.unauthenticated))
+        let api = makeAPI(t)
+        let cache = LocalCache.make(inMemory: true)
+        let session = SessionStore(api: api, cache: cache)
+        await session.refresh()
+        #expect(session.account?.displayName == "阿树")
+        cache.put(LocalCacheTests.Value(id: "b1"), for: .books)
+        _ = try? await api.call { try await $0.listBooks().ok.body.json }
+        #expect(session.state == .loggedOut)
+        #expect((cache.get(.books) as Cached<LocalCacheTests.Value>?) == nil)
+    }
+
+    @Test func serverTroubleAtLaunchKeepsTheSavedAccount() async {
+        let t = FakeTransport()
+        t.reply("getMe", .init(status: 200, body: Self.me))
+        t.reply("getMe", .init(status: 429, body: #"{"error":{"code":"rate_limited","message":"x","details":{}}}"#))
+        let cache = LocalCache.make(inMemory: true)
+        let session = SessionStore(api: makeAPI(t), cache: cache)
+        await session.refresh()
+        await session.refresh()
+        #expect(session.account?.displayName == "阿树")
+        #expect(session.lastError?.code == .rateLimited)
+    }
+
+    @Test func noSavedAccountAndNoAnswerIsUnreachable() async {
+        let t = FakeTransport()
+        t.failWith = URLError(.notConnectedToInternet)
+        let session = SessionStore(api: makeAPI(t), cache: LocalCache.make(inMemory: true))
+        await session.refresh()
+        #expect(session.state == .unreachable)
+    }
+}
+
+@Suite struct AppConfigTests {
+    @Test func devLoginOnlyForLocalHosts() {
+        let yes = ["http://127.0.0.1:8080", "http://localhost:5318", "http://mac.local:8080", "http://192.168.1.20:8080",
+                   "http://10.0.0.2", "http://172.20.1.1", "http://app.localhost"]
+        let no = ["https://travel.example.invalid", "http://172.32.0.1", "http://8.8.8.8", "http://192.168.1.20.example.com"]
+        for s in yes { #expect(AppConfig.isDevHost(URL(string: s)!), "\(s)") }
+        for s in no { #expect(!AppConfig.isDevHost(URL(string: s)!), "\(s)") }
+    }
+}

@@ -11,6 +11,8 @@ final class APIClient: Sendable {
     let serverURL: URL
     let network: NetworkState
     let session: URLSession
+    /// 任何一个请求收到 401 时通知会话（`SessionStore` 接上），界面回到登录页。
+    let events = AuthEvents()
 
     init(serverURL: URL, auth: any AuthProvider, session: URLSession, network: NetworkState,
          transport: (any ClientTransport)? = nil) {
@@ -47,7 +49,10 @@ final class APIClient: Sendable {
         } catch {
             let e = Self.unwrap(error)
             // 运行时会把中间件抛出的错误包一层，所以 401 在这里统一处理：清掉凭据，界面回到登录。
-            if e.code == .unauthenticated { await auth.invalidate() }
+            if e.code == .unauthenticated {
+                await auth.invalidate()
+                await events.expired()
+            }
             throw e
         }
     }
@@ -119,4 +124,13 @@ struct ErrorMiddleware: ClientMiddleware {
         let requestID = response.headerFields[HTTPField.Name("X-Request-ID")!]
         throw APIError.parse(status: response.status.code, body: data, retryAfter: retryAfter, requestID: requestID)
     }
+}
+
+/// 鉴权相关的事件，从接口层报给会话。
+@MainActor
+final class AuthEvents {
+    var onExpired: (() -> Void)?
+    /// 接口客户端在任意线程上创建它；之后只在主线程上读写。
+    nonisolated init() {}
+    func expired() { onExpired?() }
 }

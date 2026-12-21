@@ -18,12 +18,24 @@ struct AppConfig: Sendable {
         #if DEBUG
         let server = environment["TP_SERVER_URL"].flatMap(Self.validURL) ?? plistURL
         let fixedNow = environment["TP_FIXED_NOW"].flatMap { ISO8601DateFormatter().date(from: $0) }
-        return AppConfig(serverURL: server, devLogin: devLogin, fixedNow: fixedNow,
+        // 开发登录只对本机或局域网里的开发后端开放，指向别处时不出现。
+        return AppConfig(serverURL: server, devLogin: devLogin && server.map(Self.isDevHost) == true,
+                         fixedNow: fixedNow,
                          resetState: environment["TP_RESET"] == "1",
                          inMemoryStore: environment["TP_IN_MEMORY_STORE"] == "1")
         #else
         return AppConfig(serverURL: plistURL, devLogin: false, fixedNow: nil, resetState: false, inMemoryStore: false)
         #endif
+    }
+
+    /// 本机（回环、*.localhost）或局域网（*.local、私有 IPv4 段）：开发后端所在的地方。
+    static func isDevHost(_ url: URL) -> Bool {
+        guard let host = url.host()?.lowercased() else { return false }
+        if ["127.0.0.1", "localhost", "::1", "[::1]"].contains(host) { return true }
+        if host.hasSuffix(".localhost") || host.hasSuffix(".local") { return true }
+        let parts = host.split(separator: ".").compactMap { Int($0) }
+        guard parts.count == 4, host.split(separator: ".").count == 4 else { return false }
+        return parts[0] == 10 || (parts[0] == 192 && parts[1] == 168) || (parts[0] == 172 && (16...31).contains(parts[1]))
     }
 
     static func validURL(_ string: String) -> URL? {

@@ -1,5 +1,7 @@
-// 复制成 Signing.local.xcconfig（不进仓库），填上自己的值。
+// 复制成 Signing.local.xcconfig（不进仓库），填上自己的值，再 xcodegen generate。
 // TP_BUNDLE_ID = org.example.travelpaper
 // DEVELOPMENT_TEAM = ABCDE12345
 // 发布版连的站点，https，不带结尾斜杠。斜杠写成 /$()/，因为 // 在 xcconfig 里是注释：
-// TP_SERVER_URL = https:/$()/travel.example.invalid
+// TP_RELEASE_SERVER_URL = https:/$()/travel.example.invalid
+// 调试版连的开发后端（默认本机 8080；真机调试时写这台 Mac 的局域网地址）：
+// TP_DEBUG_SERVER_URL = http:/$()/192.168.1.20:8080

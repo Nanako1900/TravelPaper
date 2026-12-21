@@ -15,12 +15,15 @@ final class SessionStore {
     }
 
     private(set) var state: State = .checking
+    /// `.unreachable` 时是什么错（没网还是服务器出错），登录页照着说。
+    private(set) var lastError: APIError?
     private let api: APIClient?
     private let cache: LocalCache
 
     init(api: APIClient?, cache: LocalCache) {
         self.api = api
         self.cache = cache
+        api?.events.onExpired = { [weak self] in self?.expired() }
     }
 
     var account: Account? {
@@ -36,18 +39,20 @@ final class SessionStore {
             cache.put(account, for: .me)
             state = .loggedIn(account)
         } catch {
+            lastError = error
             switch error.code {
-            case .unauthenticated:
+            case .unauthenticated, .forbidden:
+                // 凭据已经没用了：清掉凭据和这台手机上别人的旅书，回到登录页。
+                await api.auth.invalidate()
                 cache.clearAll()
                 state = .loggedOut
-            case .network, .unavailable, .internal, .unknown:
+            default:
+                // 没网、服务器出错、太频繁：凭据可能还有效，先用上次存下的，或者让人重试。
                 if let saved: Account = cache.get(.me)?.value {
                     state = .loggedIn(saved)
                 } else {
                     state = .unreachable
                 }
-            default:
-                state = .loggedOut
             }
         }
     }
@@ -70,8 +75,9 @@ final class SessionStore {
         state = .loggedOut
     }
 
-    /// 服务端说登录过期了（任何一个请求收到 401）。
+    /// 服务端说登录过期了（任何一个请求收到 401，凭据已经由接口层清掉）。
     func expired() {
+        guard state != .loggedOut else { return }
         cache.clearAll()
         state = .loggedOut
     }

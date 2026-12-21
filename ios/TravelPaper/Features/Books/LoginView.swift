@@ -21,7 +21,7 @@ struct LoginView: View {
                         .accessibilityAddTraits(.isHeader)
                     Text(Copy.home.loggedOut.body).tpFont(.body).foregroundStyle(.tp(.ink2))
                     if unreachable {
-                        ErrorState(error: APIError.network, offline: !env.network.isOnline) {
+                        ErrorState(error: session.lastError ?? APIError.network, offline: !env.network.isOnline) {
                             Task { await session.refresh() }
                         }
                     }

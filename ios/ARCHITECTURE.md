@@ -37,6 +37,8 @@ final class DayStore {
 
 ### 书里的东西
 
+- 书里的页面把内容包在 `BookGate { overview in … }` 里：书的概览没读到时是骨架、读不到是出错和重试、显示旧内容时页顶有说明。
+- 登录过期（任何请求 401）由 `SessionStore.expired()` 统一回到登录页，页面不用管。
 - `BookStore`（`Features/BookShell/BookShell.swift`）：这本书的概览 `GET /books/{id}`（书、同行人、每天摘要、计数），书里每一页都能 `@Environment(BookStore.self)` 拿到。`store.book`、`store.members`、`store.moneyBook`、`store.archived`、`store.today(now:)`（目的地的今天和阶段）。
 - 归档的书：`BookShell` 顶上已经有横条；页面里把写入口藏起来（`store.archived`）。
 - 标签的第一页在 `BookShell.swift` 末尾的 `TodayTab` / `ItineraryTab` / `LedgerTab` / `AlbumTab` / `BookReaderTab`，各段把它们换成真正的页面（放到 `Features/<段>/` 里，`BookShell.swift` 只留一行）。

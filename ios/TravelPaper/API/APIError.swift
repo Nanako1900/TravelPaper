@@ -90,8 +90,8 @@ struct APIError: Error, Sendable, Equatable {
                         details: details, retryAfter: retryAfter, requestID: requestID)
     }
 
-    /// 401、403、404 都意味着「回到我的旅书」（ui.md §7）。
-    var isNoAccess: Bool { code == .notFound || code == .forbidden || code == .unauthenticated }
+    /// 403、404 意味着「回到我的旅书」（ui.md §7）。401 是登录过期，由 `SessionStore.expired()` 回到登录页。
+    var isNoAccess: Bool { code == .notFound || code == .forbidden }
     var isConflict: Bool { code == .versionConflict }
 }
 
