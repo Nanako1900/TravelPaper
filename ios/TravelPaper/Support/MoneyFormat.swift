@@ -39,8 +39,12 @@ enum MoneyFormat {
     }
 
     /// 输入的文字 → 最小单位：「36,000」JPY → 36000，「128.5」CNY → 12850。不合法时为 nil。
-    static func parse(_ text: String, currency: String) -> Int? {
-        let cleaned = text.filter { $0 != "," && $0 != "，" && !$0.isWhitespace }
+    /// `decimalSeparator`：数字键盘上的小数点（跟着手机的地区）。德国、法国这些地区是「,」，那里的「12,50」是
+    /// 12.50，不是 1250（不然金额悄悄大了 100 倍）；那里的「36,000」就成了不合法的小数位，会让人改，不会记错。
+    static func parse(_ text: String, currency: String,
+                      decimalSeparator: String? = Locale.current.decimalSeparator) -> Int? {
+        let cleaned = typed(text, decimalSeparator: decimalSeparator)
+            .filter { $0 != "," && $0 != "，" && !$0.isWhitespace }
         let parts = cleaned.split(separator: ".", omittingEmptySubsequences: false)
         guard (1...2).contains(parts.count), let whole = parts.first, !whole.isEmpty,
               whole.allSatisfy(\.isASCIIDigit) else { return nil }
@@ -51,6 +55,12 @@ enum MoneyFormat {
         let text = String(whole) + frac.padding(toLength: digits, withPad: "0", startingAt: 0)
         guard let minor = Int(text), minor <= 9_007_199_254_740_991 else { return nil }
         return minor
+    }
+
+    /// 数字键盘按地区打出的小数点换成「.」（地区的小数点本来就是「.」时原样）。汇率这类小数也用它。
+    static func typed(_ text: String, decimalSeparator: String? = Locale.current.decimalSeparator) -> String {
+        guard let sep = decimalSeparator, !sep.isEmpty, sep != "." else { return text }
+        return text.replacingOccurrences(of: sep, with: ".")
     }
 
     /// 反过来，填到输入框里：12850 CNY → "128.50"。

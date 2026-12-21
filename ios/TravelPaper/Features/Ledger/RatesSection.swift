@@ -129,7 +129,7 @@ struct RateSheet: View {
     }
 
     private func submit() async {
-        let value = text.trimmingCharacters(in: .whitespaces)
+        let value = MoneyFormat.typed(text).trimmingCharacters(in: .whitespaces)
         guard LedgerLogic.isValidRate(value) else {
             invalid = true
             focused = true
@@ -144,7 +144,7 @@ struct RateSheet: View {
         defer { busy = false }
         failure = nil
         theirs = nil
-        let value = text.trimmingCharacters(in: .whitespaces)
+        let value = MoneyFormat.typed(text).trimmingCharacters(in: .whitespaces)
         switch await bookStore.ledger.setRate(currency, rate: value, current: rate, env: env) {
         case .saved: close()
         case .conflict(let now): theirs = now

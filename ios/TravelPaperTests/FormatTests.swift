@@ -30,6 +30,18 @@ import Testing
         #expect(MoneyFormat.parse("-3", currency: "CNY") == nil)
         #expect(MoneyFormat.parse("abc", currency: "CNY") == nil)
         #expect(MoneyFormat.parse("1.", currency: "CNY") == nil)
+        #expect(MoneyFormat.parse("３６０００", currency: "JPY") == nil, "全角数字不认（和网页一样），会让人改")
+    }
+
+    /// 地区的小数点是「,」时（德国、法国…的数字键盘），「12,50」是 12.50：不能悄悄变成 1250。
+    @Test func parseTakesTheKeyboardsDecimalSeparator() {
+        #expect(MoneyFormat.parse("12,50", currency: "EUR", decimalSeparator: ",") == 1250)
+        #expect(MoneyFormat.parse("12,5", currency: "CNY", decimalSeparator: ",") == 1250)
+        #expect(MoneyFormat.parse("36,000", currency: "JPY", decimalSeparator: ",") == nil, "说不清的就让人改，不猜")
+        #expect(MoneyFormat.parse("36,000", currency: "JPY", decimalSeparator: ".") == 36000)
+        #expect(MoneyFormat.parse("12.50", currency: "EUR", decimalSeparator: ",") == 1250)
+        #expect(MoneyFormat.typed("0,0485", decimalSeparator: ",") == "0.0485")
+        #expect(MoneyFormat.typed("0.0485", decimalSeparator: ".") == "0.0485")
     }
 
     @Test func yenSymbols() {
