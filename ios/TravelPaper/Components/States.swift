@@ -26,13 +26,15 @@ struct EmptyState: View {
 
 /// 出错（ui.md §7，reference/components/error-state.md）：「没能加载出来。」加一句中文说明和「重试」。
 struct ErrorState: View {
+    /// 标题（网页 ErrorState 的 title），默认「没加载出来」。
+    var title = Copy.errorCopy.loadFailed
     let error: Error
     var offline = false
     let retry: () -> Void
 
     var body: some View {
         Card {
-            Text(Copy.errorCopy.loadFailed).tpFont(.body, .semibold).foregroundStyle(.tp(.ink))
+            Text(title).tpFont(.body, .semibold).foregroundStyle(.tp(.ink))
             Text(ErrorText.text(for: error, offline: offline))
                 .tpFont(.secondary).foregroundStyle(.tp(.ink2))
                 .padding(.top, 12)

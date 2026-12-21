@@ -10253,6 +10253,39 @@
         }
       }
     },
+    "ios.attachments.fromFiles": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "从「文件」选"
+          }
+        }
+      }
+    },
+    "ios.attachments.uploadedInboxMany": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ 张放进待整理了"
+          }
+        }
+      }
+    },
+    "ios.attachments.uploadedInboxOne": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "放进待整理了"
+          }
+        }
+      }
+    },
     "ios.attention.bookingDueSoon": {
       "extractionState": "manual",
       "localizations": {
@@ -10348,6 +10381,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "没有标题"
+          }
+        }
+      }
+    },
+    "ios.form.clearDate": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "清除%1$@"
           }
         }
       }
@@ -10458,6 +10502,39 @@
           "stringUnit": {
             "state": "translated",
             "value": "这个版本还不能用 Nanako 登录：要等后端给 App 的登录方式上线。"
+          }
+        }
+      }
+    },
+    "ios.photos.pick": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "选一张图片"
+          }
+        }
+      }
+    },
+    "ios.photos.picked": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已选：%1$@"
+          }
+        }
+      }
+    },
+    "ios.photos.repick": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "换一张"
           }
         }
       }

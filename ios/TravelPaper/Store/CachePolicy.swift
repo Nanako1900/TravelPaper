@@ -32,6 +32,8 @@ struct CacheKey: Hashable, Sendable, ExpressibleByArrayLiteral, CustomStringConv
     /// 明细按筛选分页读（网页 [...keys.expenses(bookId, query), 'pages']）。`query` 是 `LedgerFilters.keyPart`。
     static func expensePages(_ book: String, _ query: String) -> CacheKey { .book(book, "ledger", "expenses", query, "pages") }
     static func attachment(_ book: String, _ id: String) -> CacheKey { .book(book, "attachments", "one", id) }
+    /// 我的待整理（网页 keys.inbox）：只有我看得到，不存。
+    static func inbox(_ book: String) -> CacheKey { .book(book, "attachments", "inbox") }
     /// 这一天还缺什么（只是提示，不存）。
     static func completeness(_ book: String, _ date: String) -> CacheKey { .book(book, "completeness", date) }
     static func albumSummary(_ book: String) -> CacheKey { .book(book, "album", "summary") }

@@ -1235,6 +1235,12 @@ enum Copy {
             static func tileLabel(_ a1: some CustomStringConvertible, _ a2: some CustomStringConvertible, _ a3: some CustomStringConvertible, _ a4: some CustomStringConvertible, _ a5: some CustomStringConvertible) -> String { L("ios.album.tileLabel", a1, a2, a3, a4, a5) }
             static var zipping: String { L("ios.album.zipping") }
         }
+        enum attachments {
+            static subscript(_ key: String) -> String { L("ios.attachments.\(key)") }
+            static var fromFiles: String { L("ios.attachments.fromFiles") }
+            static func uploadedInboxMany(_ a1: some CustomStringConvertible) -> String { L("ios.attachments.uploadedInboxMany", a1) }
+            static var uploadedInboxOne: String { L("ios.attachments.uploadedInboxOne") }
+        }
         enum attention {
             static subscript(_ key: String) -> String { L("ios.attention.\(key)") }
             static func bookingDueSoon(_ a1: some CustomStringConvertible) -> String { L("ios.attention.bookingDueSoon", a1) }
@@ -1258,6 +1264,10 @@ enum Copy {
         enum dayEditor {
             static subscript(_ key: String) -> String { L("ios.dayEditor.\(key)") }
             static var noTitle: String { L("ios.dayEditor.noTitle") }
+        }
+        enum form {
+            static subscript(_ key: String) -> String { L("ios.form.\(key)") }
+            static func clearDate(_ a1: some CustomStringConvertible) -> String { L("ios.form.clearDate", a1) }
         }
         enum inbox {
             static subscript(_ key: String) -> String { L("ios.inbox.\(key)") }
@@ -1283,6 +1293,12 @@ enum Copy {
         enum login {
             static subscript(_ key: String) -> String { L("ios.login.\(key)") }
             static var notYet: String { L("ios.login.notYet") }
+        }
+        enum photos {
+            static subscript(_ key: String) -> String { L("ios.photos.\(key)") }
+            static var pick: String { L("ios.photos.pick") }
+            static func picked(_ a1: some CustomStringConvertible) -> String { L("ios.photos.picked", a1) }
+            static var repick: String { L("ios.photos.repick") }
         }
         enum route {
             static subscript(_ key: String) -> String { L("ios.route.\(key)") }

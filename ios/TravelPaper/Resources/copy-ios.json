@@ -60,5 +60,12 @@
   "ios.album.queue.keepsGoing": "切到别的 App 或者锁屏也会接着传。",
   "ios.album.queue.livePhoto": "实况照片只传静态的那一张，视频部分图册不收。",
   "ios.album.tileLabel": "%1$@，%2$@，%3$@，%4$@ %5$@",
-  "ios.dayEditor.noTitle": "没有标题"
+  "ios.dayEditor.noTitle": "没有标题",
+  "ios.attachments.uploadedInboxOne": "放进待整理了",
+  "ios.attachments.fromFiles": "从「文件」选",
+  "ios.photos.pick": "选一张图片",
+  "ios.photos.repick": "换一张",
+  "ios.photos.picked": "已选：%1$@",
+  "ios.form.clearDate": "清除%1$@",
+  "ios.attachments.uploadedInboxMany": "%1$@ 张放进待整理了"
 }

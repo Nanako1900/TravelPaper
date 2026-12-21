@@ -144,25 +144,30 @@ enum PickedImport {
     /// 相机拍下的：照相机给的图和拍摄信息写成一个 JPEG（`IMG_年月日_时分秒.jpg`）。
     @MainActor
     static func camera(_ image: UIImage, metadata: [String: Any]?, store: UploadStore, now: Date) -> PickedFile? {
-        guard let cg = image.cgImage else { return nil }
         let formatter = DateFormatter()
         formatter.locale = Locale(identifier: "en_US_POSIX")
         formatter.dateFormat = "yyyyMMdd_HHmmss"
         let name = "IMG_\(formatter.string(from: now)).jpg"
         let path = store.newFilePath(name: name)
+        guard let data = jpeg(image, metadata: metadata),
+              (try? data.write(to: store.url(path), options: [.completeFileProtectionUntilFirstUserAuthentication]))
+                != nil else {
+            store.removeFile(path)
+            return nil
+        }
+        return PickedFile(file: path, name: name, size: data.count, mime: "image/jpeg")
+    }
+
+    /// 照相机给的图和拍摄信息写成 JPEG 的字节（拍下的没有「原文件」）。
+    static func jpeg(_ image: UIImage, metadata: [String: Any]?) -> Data? {
+        guard let cg = image.cgImage else { return nil }
         let data = NSMutableData()
         guard let dest = CGImageDestinationCreateWithData(data, UTType.jpeg.identifier as CFString, 1, nil) else { return nil }
         var props = metadata ?? [:]
         props[kCGImageDestinationLossyCompressionQuality as String] = 0.92
         props[kCGImagePropertyOrientation as String] = Int32(CGImagePropertyOrientation(image.imageOrientation).rawValue)
         CGImageDestinationAddImage(dest, cg, props as CFDictionary)
-        guard CGImageDestinationFinalize(dest),
-              (try? (data as Data).write(to: store.url(path), options: [.completeFileProtectionUntilFirstUserAuthentication]))
-                != nil else {
-            store.removeFile(path)
-            return nil
-        }
-        return PickedFile(file: path, name: name, size: data.length, mime: "image/jpeg")
+        return CGImageDestinationFinalize(dest) ? data as Data : nil
     }
 }
 
