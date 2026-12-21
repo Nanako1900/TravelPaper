@@ -29,6 +29,7 @@ if [ -z "${TP_DESTINATION:-}" ]; then
         }
         process.exit(1)') || { echo "没有可用的 iPhone 模拟器：在 Xcode › Settings › Components 里装一个 iOS 运行时。" >&2; exit 1; }
     TP_DESTINATION="platform=iOS Simulator,id=$udid"
+    xcrun simctl list devices available | grep -F "$udid" || true
 fi
 export TP_DESTINATION
 echo "$TP_DESTINATION"

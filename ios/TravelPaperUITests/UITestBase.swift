@@ -117,14 +117,34 @@ class TPUITestCase: XCTestCase {
     @MainActor
     func pickDate(_ field: String, day: Int, file: StaticString = #filePath, line: UInt = #line) {
         let empty = element("date.\(field).empty")
-        if empty.exists { empty.tap() }
+        if empty.exists {
+            // 上一个日历刚收起时可能还挡着：等它点得到。
+            let hittable = NSPredicate(format: "isHittable == true")
+            _ = XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: hittable, object: empty)], timeout: 5)
+            empty.tap()
+        }
         waitFor(element("date.\(field)"), file: file, line: line).tap()
         let cell = app.buttons.matching(NSPredicate(format: "label CONTAINS %@ OR label CONTAINS %@",
                                                     "12月\(day)日", "December \(day)")).firstMatch
         waitFor(cell, file: file, line: line).tap()
-        // 点日历外面收起。
-        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.03)).tap()
-        _ = cell.waitForNonExistence(timeout: 3)
+        dismissPopover(cell, file: file, line: line)
+    }
+
+    /// 收起系统日历的弹出框：点表单里日历外面的一处（「日期」这几个字，在日历上方）。
+    /// 不点系统的 PopoverDismissRegion，也不点屏幕边上：面板（sheet）的暗色背景也叫这个名字，点了会把整个面板关掉。
+    /// 收不起来再试几次，最后确认日历真的没了（否则下面的输入框点不到）。
+    @MainActor
+    func dismissPopover(_ inside: XCUIElement, file: StaticString = #filePath, line: UInt = #line) {
+        let away = app.staticTexts["日期"].firstMatch
+        for _ in 0..<4 {
+            if away.isHittable {
+                away.tap()
+            } else {
+                app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.22)).tap()
+            }
+            if inside.waitForNonExistence(timeout: 2) { return }
+        }
+        XCTFail("系统日历没有收起", file: file, line: line)
     }
 
     /// 在假后端里把一本书归档（网页的假数据要求开发会话的 CSRF 值）。
