@@ -274,6 +274,7 @@ func TestRemoteSourceRequiresMCPAndAuthorizedTargetBeforeNetwork(t *testing.T) {
 		want  error
 	}{
 		{"web", core.Invalid("source_url")}, {"both", core.Invalid("source_url")}, {"invalid target", missing()}, {"no source", core.Invalid("photo")}, {"missing target", core.Invalid("target")}, {"different credit", core.Invalid("source_url")}, {"extra credit", core.Invalid("photo")}, {"name", core.Invalid("filename")}, {"taken", core.Invalid("taken_at")},
+		{"remote own", core.Invalid("source_url")},
 	} {
 		src, req, photo := in, q, false
 		switch tc.fault {
@@ -281,6 +282,11 @@ func TestRemoteSourceRequiresMCPAndAuthorizedTargetBeforeNetwork(t *testing.T) {
 			req = r.f.Request()
 		case "both":
 			src.Data = original
+		case "remote own":
+			photo = true
+			src.Photo = credit()
+			src.Photo["origin"] = "own"
+			src.Target = target("book", q.BookID)
 		case "invalid target":
 			src.Target = target("item", core.NewID())
 		case "no source":

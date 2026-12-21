@@ -61,10 +61,7 @@ func uploadSchema(photo bool) core.Data {
 	props["source_url"] = nullable(core.Object(props["source_url"]))
 	schema := scoped(props, "filename", "mime", "target", "origin")
 	schema["if"] = core.Data{"properties": core.Data{"origin": enum("own")}}
-	schema["then"] = core.Data{"anyOf": []core.Data{
-		{"required": []string{"data_base64"}},
-		{"required": []string{"source_url"}, "properties": core.Data{"source_url": core.Data{"type": "string"}}},
-	}}
+	schema["then"] = core.Data{"required": []string{"data_base64"}}
 	schema["else"] = core.Data{
 		"required":   []string{"source_name", "source_url"},
 		"properties": core.Data{"source_url": core.Data{"type": "string"}, "source_name": core.Data{"type": "string"}},

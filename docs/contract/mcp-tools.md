@@ -11,7 +11,7 @@
 
 旅书只保存资料。主动用用户已连接的其他工具查酒店、票务、交通、价格和图片。订房工具（例如 Booking.com）能查到的真实房名、地址、入住退房时间、当晚全员价格、订房链接和一两张图片都带回来。票价按实际日期和人数查询。查不到就向用户要资料，不编造价格、地址、凭证号或图片出处。
 
-优先传图片的 `source_url` 和真实 `source_name`。旅书会取回并保存副本。拿不到公开图片地址才用 `data_base64`，一张 200 KB 的图编码后有几十万字符，传输慢、成本高。真实地点和住宿不要用 AI 生成的图片。路线优先用地图或公共交通工具查，时长、费用只能估计时，在路段的 `note` 标明。
+旅书会取回外部图片并保存副本。本人拍摄必须传 `data_base64`。外部图片拿不到公开下载地址时也可传字节并标注来源页，一张 200 KB 的图编码后有几十万字符，传输慢、成本高。真实地点和住宿不要用 AI 生成的图片。路线优先用地图或公共交通工具查，时长、费用只能估计时，在路段的 `note` 标明。
 
 ### 操作顺序
 
@@ -187,10 +187,10 @@
 |---|---|---|
 | `attach_file` | 上传一张图或一份 PDF。可以直接传内容，也可以给一个 `https` 地址让服务端去取。不带 `target` 就进待整理 | `book_id`、`filename`、`mime`、`data_base64?` 或 `source_url?`、`target?`、`taken_at?` |
 | `file_inbox_item` | 把待整理里的一张图归档到某笔账、某个预订或某条日程 | `book_id`、`attachment_id`、`version`、`target` |
-| `add_photo` | 给日程项、候选、某一天或封面加配图。优先给出图片的 HTTPS 地址 | `book_id`、`target`、`filename`、`mime`、`origin`、`source_name?`、`source_url?`、`data_base64?`、`taken_at?` |
+| `add_photo` | 给日程项、候选、某一天或封面加配图。本人拍摄必须传字节，外部配图优先给图片直链 | `book_id`、`target`、`filename`、`mime`、`origin`、`source_name?`、`source_url?`、`data_base64?`、`taken_at?` |
 | `remove_photo` | 删配图 | `book_id`、`attachment_id`、`version` |
 
-- `add_photo` 单独和批内都优先传可下载的 `source_url`，旅书会保存副本。没有公开下载地址时可传 `data_base64`（标准 Base64，原文件最多 20 MiB）。两者同传时用提供的字节，网址仅标明来源。本人拍摄的图（`origin: own`）可以省略网址，`source_name` 缺省或为 null 取上传者在书内的名字。外部和 AI 生成的图必须有真实来源名和 HTTPS 来源页，只在书内显示，不进入分享、公开接口或导出。同一份图片也曾以受限来源保存时，不能另标为本人拍摄绕过限制。导出核对当前数据、快照和已生效的历史。仅在待确认提案中出现的图片不影响已生效的本人配图。
+- `add_photo` 单独和批内都优先传可下载的 `source_url`，旅书会保存副本。没有公开下载地址时可传 `data_base64`（标准 Base64，原文件最多 20 MiB）。两者同传时用提供的字节，网址仅标明来源。本人拍摄的图（`origin: own`）单独和批内都必须传 `data_base64`，只给网址会被拒绝，`source_name` 缺省或为 null 取上传者在书内的名字。外部和 AI 生成的图必须有真实来源名和 HTTPS 来源页，只在书内显示，不进入分享、公开接口或导出。同一份图片也曾以受限来源保存时，不能另标为本人拍摄绕过限制。导出核对当前数据、快照和已生效的历史。仅在待确认提案中出现的图片不影响已生效的本人配图。
 - `set_day.photo_id` 和 `update_item.cover_photo_id` 可选同一目标下的配图，传 null 清除选择。恢复对比中的 `attachment` 时，`restore_change` 按整条附件记录恢复，省略 `field`。
 
 已知拍摄时间时用 `taken_at` 明确传入以 `Z` 结尾的 UTC 时间，省略则为 `null`。服务端不从图片元数据推断拍摄时间。

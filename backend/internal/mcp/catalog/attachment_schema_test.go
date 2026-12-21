@@ -257,17 +257,19 @@ func TestDeletionPreservesCommandVersionSingleAndBatch(t *testing.T) {
 	}
 }
 
-func TestOwnPhotoSchemaAllowsOmittedCreditOnlyWithAFileSource(t *testing.T) {
+func TestOwnPhotoSchemaRequiresBytesInSingleAndBatchUploads(t *testing.T) {
 	f := newTrip()
-	schema := published(t)["add_photo"]
+	schema := published(t)
 	inspect := func(p core.Data, valid bool) {
 		t.Helper()
-		err := schema.Validate(core.Clone[any](f.args("add_photo", p)))
-		if (err == nil) != valid {
-			t.Fatalf("add_photo schema expected valid=%v: %v", valid, err)
-		}
-		if !valid {
-			f.refused(t, f.me, "add_photo", p, core.InvalidRequest)
+		for name, input := range map[string]core.Data{"add_photo": p, "apply_changes": ops(op("add_photo", p))} {
+			err := schema[name].Validate(core.Clone[any](f.args(name, input)))
+			if (err == nil) != valid {
+				t.Errorf("%s schema expected valid=%v: %v", name, valid, err)
+			}
+			if !valid {
+				f.refused(t, f.me, name, input, core.InvalidRequest)
+			}
 		}
 	}
 	own := fileInput()
@@ -281,10 +283,14 @@ func TestOwnPhotoSchemaAllowsOmittedCreditOnlyWithAFileSource(t *testing.T) {
 	delete(own, "source_url")
 	inspect(own, false)
 	own["source_url"] = "https://example.invalid/file.png"
+	inspect(own, false)
+	own["data_base64"] = fileInput()["data_base64"]
 	inspect(own, true)
 	for _, origin := range []string{"external", "ai_generated"} {
 		p := photoInput()
 		p["origin"] = origin
+		inspect(p, true)
+		delete(p, "data_base64")
 		inspect(p, true)
 		for _, k := range []string{"source_name", "source_url"} {
 			without := maps.Clone(p)

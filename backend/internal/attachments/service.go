@@ -99,6 +99,10 @@ func (s *Service) uploadCommand(req changes.Request, photo bool, in Upload) (cha
 		if !validCreditInput(in.Photo) {
 			return changes.Command{}, core.Invalid("photo")
 		}
+		// An own photo can be published. A URL on it is attribution only.
+		if in.Remote != "" && in.Photo.String("origin") == "own" {
+			return changes.Command{}, core.Invalid("source_url")
+		}
 		if in.Target == nil {
 			return changes.Command{}, core.Invalid("target")
 		}

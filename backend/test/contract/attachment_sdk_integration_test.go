@@ -298,3 +298,40 @@ func TestB6SDKOwnPhotoAllowsInlineBytesWithoutSourceURL(t *testing.T) {
 	v.tool(t, "add_photo", args, "invalid_request")
 	v.cleanLogs(t)
 }
+
+func TestB7SDKOwnPhotoNeedsBytesBeforeAnyFetch(t *testing.T) {
+	v := visit(t)
+	seen := tripPhotoSource(t, v)
+	upload := linkedPhoto("day", planDate, "day")
+	args := obj(t, upload["arguments"])
+	args["origin"] = "own"
+	delete(args, "source_name")
+	args["book_id"] = v.book
+	refusal := v.tool(t, "add_photo", args, "invalid_request")
+	wantFields(t, obj(t, obj(t, refusal["error"])["details"]), object{"fields": []any{"data_base64"}})
+	delete(args, "book_id")
+	batch := object{"book_id": v.book, "ops": []any{
+		planItem(planDate, "view", "sight", "星原", object{"kind": "exact", "start": "09:00"}),
+		linkedPhoto("item", "$view", "view"), upload,
+	}}
+	v.tool(t, "apply_changes", batch, "invalid_request")
+	rowsOf(t, v.tool(t, "get_day", object{"book_id": v.book, "date": planDate}, ""), "items", 0)
+	b4Objects(t, v.site, 0)
+	if seen.Load() != 0 {
+		t.Fatal("own URL must invalidate the whole batch before any download")
+	}
+
+	args["data_base64"] = b4SDKUpload(v.book, b4PNG(t))["data_base64"]
+	want := object{"origin": "own", "source_name": "阿树", "source_url": args["source_url"]}
+	result := v.tool(t, "apply_changes", object{"book_id": v.book, "ops": []any{upload}}, "")
+	saved := rowsOf(t, result, "results", 1)[0]
+	v.readImages(t, textField(t, saved, "id"), object{"photo": want}, 1)
+	args["book_id"] = v.book
+	args["target"] = b4Target("book", v.book)
+	wantFields(t, v.tool(t, "add_photo", args, ""), object{"role": "photo", "photo": want})
+	if seen.Load() != 0 {
+		t.Fatal("attribution URL was fetched despite inline bytes")
+	}
+	t.Log("own URL alone: invalid_request, no items, files or requests. Bytes plus attribution: saved on both paths, 0 requests.")
+	v.cleanLogs(t)
+}

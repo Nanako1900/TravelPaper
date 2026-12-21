@@ -206,7 +206,7 @@ func TestRemoteBatchTargetsANewItemWithoutHoldingBookLockOrPublishingEarly(t *te
 }
 
 func TestRemoteBatchPreflightsEveryTargetAndPolicyBeforeFetching(t *testing.T) {
-	for _, fault := range []string{"ungranted", "archived", "member", "private", "missing", "late", "origin", "limit", "unknown", "summary", "url", "scheme"} {
+	for _, fault := range []string{"ungranted", "archived", "member", "private", "missing", "late", "origin", "limit", "unknown", "summary", "url", "scheme", "remote own"} {
 		t.Run(fault, func(t *testing.T) {
 			s, r := fakeService()
 			req := mcpWriter(r.f)
@@ -257,6 +257,9 @@ func TestRemoteBatchPreflightsEveryTargetAndPolicyBeforeFetching(t *testing.T) {
 				want = core.Invalid("summary")
 			case "url":
 				second.Remote += "/2"
+				want = core.Invalid("source_url")
+			case "remote own":
+				second.Photo["origin"] = "own"
 				want = core.Invalid("source_url")
 			case "scheme":
 				second.Remote = "http://example.invalid/"

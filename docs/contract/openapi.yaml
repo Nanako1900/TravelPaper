@@ -7409,7 +7409,7 @@ components:
           source_name: {type: string}
           source_url: {type: string}
         additionalProperties: true
-      description: '本人拍摄（own）可省略 source_url。source_name 省略或为 null 时取上传者当时的书内名字。外部来源与 AI 生成须提供真实来源名和 HTTPS 原址。网页上传仍传文件。'
+      description: '本人拍摄（own）须上传图片字节，不能由服务器取图。可省略 source_url，提供时只作来源记录。source_name 省略或为 null 时取上传者当时的书内名字。外部来源与 AI 生成须提供真实来源名和 HTTPS 原址。网页上传仍传文件。'
     AttachmentBinary:
       type: string
       format: binary
