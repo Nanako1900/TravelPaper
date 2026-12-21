@@ -4962,7 +4962,7 @@ components:
         - type: object
           additionalProperties: false
           required: [code, from_item_id, to_item_id]
-          description: 按当前顺序缺少的相邻路段。有当晚住处时也查首尾，null 代表住处，跳过住处到自身。
+          description: 按当前顺序查相邻日程。若前一晚有住处且首项不是进城交通（transport），另查从住处到首项。若当晚有住处且末项不是出城交通（transport），另查从末项回住处。住处一端用 null，不查住处到自身。
           properties:
             code: {type: string, const: missing_leg}
             from_item_id: {anyOf: [$ref: '#/components/schemas/Id', type: 'null']}
@@ -5271,7 +5271,7 @@ components:
             note: {type: [string, 'null'], minLength: 1, maxLength: 500}
             maps_url: {anyOf: [$ref: '#/components/schemas/HttpUrl', type: 'null']}
       unevaluatedProperties: false
-      description: '路段连接相邻日程项，一端为 null 表示该日期的当晚住处。cost_per_person 表示每人费用。没有地图链接时，服务端按起终点生成。换酒店或退房时若从别处出发，用 note 说明起点、maps_url 指定实际路线。'
+      description: '路段连接相邻日程项。from_item_id 为 null 表示从前一晚的住处出发，to_item_id 为 null 表示回当晚的住处。cost_per_person 表示每人费用。服务端按起终点生成地图链接，优先使用手填的 maps_url。'
     BookingStatus: {type: string, enum: [todo, booked, dropped]}
     Booking:
       type: object
@@ -5842,7 +5842,7 @@ components:
         cost_per_person: {type: boolean, description: '仅在新建时默认为 false，更新时省略保留原值。'}
         note: {type: [string, 'null'], minLength: 1, maxLength: 500}
         maps_url: {anyOf: [$ref: '#/components/schemas/HttpUrl', type: 'null']}
-      description: '日期和两端标识共同定位。至多一端为 null。新建时省略的可空属性按 null 处理。更新时省略则保留原值，显式 null 才清空。maps_url 无手填值时按两端地点生成路线，缺少地点时返回 null。'
+      description: '日期和两端标识共同定位。至多一端为 null。空起点指前一晚住处，空终点指当晚住处。当天入住作为日程时仍用该项编号连接相邻项。新建时省略的可空属性按 null 处理。更新时省略则保留原值，显式 null 才清空。maps_url 无手填值时按两端地点生成路线，缺少地点时返回 null。'
     LegPatch:
       type: object
       additionalProperties: false
@@ -7747,7 +7747,7 @@ components:
         minutes: {type: [integer, 'null'], minimum: 0, maximum: 1440}
         note: {type: [string, 'null'], minLength: 1, maxLength: 500}
       not: {properties: {from_item_id: {type: 'null'}, to_item_id: {type: 'null'}}, additionalProperties: true}
-      description: '一端为 null 表示住处。始终省略费用和路线地图地址。'
+      description: '起点为 null 表示前一晚住处，终点为 null 表示当晚住处。始终省略费用和路线地图地址。'
     PublicPage:
       type: object
       required: [id, title, body_md, pinned_date]
