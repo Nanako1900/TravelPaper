@@ -20,9 +20,7 @@ enum BookLink: Hashable {
     case taxRefunds
     case reader
     case activity(held: Bool)
-    /// 路上悬浮的「拍一张」：拍照进待整理。
-    case capture
-    /// 今天页的「加封面」「换封面」「封面来源」：封面的面板。
+    /// 今天页的「加封面」「换封面」「封面来源」：封面的面板（第 5 段）。
     case coverSheet
     /// 图册，只看某一天或某一项（`upload`：直接去选照片）。
     case album(date: String?, itemID: String?, upload: Bool)
@@ -32,20 +30,10 @@ enum BookLink: Hashable {
     case editDay(String)
     /// 详情右上的「编辑」。
     case editItem(date: String, id: String)
-    /// 加配图、再加一张配图（这一天的）。第 5 段。
-    case addDayPhoto(String)
     /// 打开一张凭证（存到手机上，离线可开）。
     case voucher(String)
-    /// 拍一张、选文件，放进这一项的凭证。第 5 段的上传。
-    case addVoucher(itemID: String)
-    /// 预订清单上「传凭证」里的拍一张、选文件。第 5 段的上传。
-    case addBookingVoucher(String)
     /// 这一天怎么走的「改这一段」「加一段怎么走」（路段的编辑面板）：两头的项（nil 是那晚的住处）。
     case editLeg(date: String, from: String?, to: String?)
-    /// 预订清单的「加一项」。第 5 段。
-    case newBooking
-    /// 预订清单一行的「改」。第 5 段。
-    case editBooking(String)
 }
 
 extension AppRouter {
@@ -113,7 +101,9 @@ extension AppRouter {
         case .editItem(let date, let id): edit = .item(date: date, id: id)
         case .editDay(let date): edit = .day(date)
         case .editLeg(let date, let from, let to): edit = .leg(date: date, from: from, to: to)
+        case .coverSheet: edit = .cover
         case .bookings: push(BookDestination.bookings)
+        case .inbox: push(BookDestination.inbox)
         case .voucher(let id): push(BookDestination.voucher(id))
         default: push(BookDestination.placeholder(link.placeholderTitle))
         }
@@ -137,18 +127,13 @@ private extension BookLink {
         case .taxRefunds: Copy.taxRefunds.title
         case .reader: Copy.book.reader.title
         case .activity: Copy.activity.title
-        case .capture: Copy.today.actions.photo
         case .coverSheet: Copy.photos.sheet.titleCover
         case .album: Copy.album.title
         case .newItem: Copy.itinerary.editor.newTitle
         case .editDay: Copy.itinerary.dayEditor.title
         case .editItem: Copy.itemDetail.editTitle
-        case .addDayPhoto: Copy.photos.sheet.titleAdd
         case .voucher: Copy.attachments.viewer.title
-        case .addVoucher, .addBookingVoucher: Copy.itemDetail.vouchers.heading
         case .editLeg: Copy.route.legEditor.title
-        case .newBooking: Copy.bookings.form.addTitle
-        case .editBooking: Copy.bookings.form.editTitle
         }
     }
 }

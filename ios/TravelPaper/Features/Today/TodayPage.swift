@@ -188,25 +188,65 @@ struct TodaySkeleton: View {
 }
 
 /// 旅行期间悬浮在书里每一页上的「拍一张」「记一笔」（网页 features/onTheRoad/OnTheRoadActions）：
-/// 归档的书没有。挂在每个标签的导航栈上，内容可以从它下面滚过去。
+/// 归档的书没有。挂在每个标签的导航栈上，内容可以从它下面滚过去。「记一笔」打开共用的记账面板（日期默认是目的地的今天）；
+/// 「拍一张」打开相机（没有相机的设备打开相册），照片进我的待整理（`BookStore.inbox` 的上传队列），
+/// 在路上的和没传上的显示在按钮上面，传好一张出「放进待整理了 · 撤回」。
 struct OnTheRoadActions: ViewModifier {
     @Environment(BookStore.self) private var bookStore
     @Environment(AppEnvironment.self) private var env
-    @Environment(AppRouter.self) private var router
+    @State private var camera = false
+    @State private var library = false
 
     func body(content: Content) -> some View {
         let during = !bookStore.archived && bookStore.today(now: env.clock.now())?.phase == .during
+        let uploads = bookStore.inbox.uploads
         content.safeAreaInset(edge: .bottom, spacing: 0) {
             if during {
-                // 「记一笔」打开共用的记账面板（第 3 段 B：`ExpenseSheetHost`，日期默认是目的地的今天）。
-                // TODO(第 4、5 段)：「拍一张」打开相机，照片进我的待整理。现在先推入占位页。
-                OnTheRoadBar(onCapture: { router.follow(.capture) },
-                             onAddExpense: { bookStore.ledger.presentAddExpense() })
-                    .accessibilityElement(children: .contain)
-                    .accessibilityLabel(Copy.today.actions.label)
-                    .padding(.bottom, 8)
+                VStack(alignment: .trailing, spacing: 8) {
+                    if !uploads.entries.isEmpty {
+                        UploadList(uploads: uploads)
+                            .padding(8)
+                            .background(Color.tp(.ground), in: RoundedRectangle(cornerRadius: TPRadius.card, style: .continuous))
+                            .overlay {
+                                RoundedRectangle(cornerRadius: TPRadius.card, style: .continuous)
+                                    .strokeBorder(Color.tp(.line), lineWidth: 1)
+                            }
+                            .frame(maxWidth: 352)
+                            .padding(.horizontal, TPSpace.page)
+                    }
+                    OnTheRoadBar(onCapture: capture, onAddExpense: { bookStore.ledger.presentAddExpense() })
+                        .accessibilityElement(children: .contain)
+                        .accessibilityLabel(Copy.today.actions.label)
+                }
+                .frame(maxWidth: .infinity, alignment: .trailing)
+                .padding(.bottom, 8)
             }
         }
+        .fullScreenCover(isPresented: $camera) {
+            AlbumCamera { image, metadata in
+                camera = false
+                if let image, let file = CameraFile.make(image, metadata: metadata, now: Date()) { uploads.add([file]) }
+            }
+            .ignoresSafeArea()
+        }
+        .sheet(isPresented: $library) {
+            AttachmentPhotoPicker(single: false) { providers in
+                library = false
+                Task { uploads.add(await AttachmentPhotoPicker.load(providers)) }
+            }
+            .ignoresSafeArea()
+        }
+    }
+
+    private func capture() {
+        #if DEBUG
+        // 界面测试 `TP_PICKER_SAMPLES`：不经过系统的相机和选择器，直接交出画出来的图（见 SamplePhotos）。
+        if let spec = ProcessInfo.processInfo.environment["TP_PICKER_SAMPLES"] {
+            bookStore.inbox.uploads.add(SamplePhotos.files(spec: spec).map { LocalFile(data: $0.data, name: $0.name) })
+            return
+        }
+        #endif
+        if AlbumCamera.available { camera = true } else { library = true }
     }
 }
 

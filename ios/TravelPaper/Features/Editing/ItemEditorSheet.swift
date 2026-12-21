@@ -33,6 +33,15 @@ struct ItemEditorSheet: View {
                 }
                 ItemFormFields(values: $values, errors: errors, members: activeMembers)
                 if let base {
+                    // 配图和附件（网页 ItemEditor 的 ItemPhoto、Attachments）：用这一天里最新的这一项画。
+                    let current = bookStore.itinerary.day(base.date).value?.items.first { $0.id == base.id } ?? base
+                    PhotoSlot(target: .init(_type: .item, id: current.id), photoIDs: current.photoIds,
+                              primaryID: current.coverPhotoId, version: current.version,
+                              alt: Copy.photos.itemAlt(current.title), isPlace: current._type == .stay || current._type == .sight,
+                              onWritten: rebase)
+                        .accessibilityElement(children: .contain)
+                        .accessibilityLabel(Copy.photos.heading)
+                    AttachmentsSection(target: .init(_type: .item, id: current.id), ids: current.attachmentIds)
                     ItemMoveControls(item: base, dates: bookStore.overview.value?.days.map(\.date) ?? [],
                                      dayItems: bookStore.itinerary.day(base.date).value?.items ?? []) { target in
                         Task { await moved(edits.move(base, to: target, env: env)) }
@@ -127,6 +136,15 @@ struct ItemEditorSheet: View {
         } else {
             close()
         }
+    }
+
+    /// 我在面板里换了主图、删了配图（这一项的版本跟着变了）：接着改的是最新的这一项，填的不动。
+    /// 只在自己的这几种写入之后换，别人的改动仍然会在保存时成为冲突。
+    private func rebase() {
+        guard let base, let now = bookStore.itinerary.day(base.date).value?.items.first(where: { $0.id == base.id }) else {
+            return
+        }
+        self.base = now
     }
 
     private func useTheirs() {

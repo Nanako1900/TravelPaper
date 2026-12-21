@@ -61,6 +61,15 @@ private struct ExpenseSheetBody: View {
         if model.readOnly {
             Text(Copy.ledger.sheet.readOnly).tpFont(.secondary).foregroundStyle(.tp(.ink3))
         }
+        if let a = model.fromAttachment {
+            // 从待整理记：那张图在最上面（网页 fromAttachment）。
+            RemoteImage(path: a.urls.content, contentMode: .fit)
+                .frame(height: 192)
+                .frame(maxWidth: .infinity)
+                .background(Color.tp(.muted))
+                .clipShape(RoundedRectangle(cornerRadius: TPRadius.control, style: .continuous))
+                .accessibilityLabel(a.filename)
+        }
         if let c = model.conflict {
             ConflictNotice(
                 by: LedgerLogic.nameOf(c.theirs.updatedByMemberId, me: model.book.me, members: model.members),
@@ -82,6 +91,11 @@ private struct ExpenseSheetBody: View {
             MoreSection(model: model, money: money)
         }
         .disabled(model.readOnly)
+        if let expense = model.expense {
+            // 这笔账的小票（网页 ExpenseSheet 里的 Attachments）：看、加、删。
+            AttachmentsSection(target: .init(_type: .expense, id: expense.id), ids: expense.attachmentIds,
+                               readOnly: model.readOnly, personal: expense.split.mode == .personal)
+        }
     }
 
     private var footer: some View {

@@ -316,7 +316,7 @@ struct DescriptionRow: View {
                     .accessibilityLabel(t.description)
                     .accessibilityHint(error ?? "")
                     .accessibilityIdentifier("expense.description")
-                if model.creating && !model.readOnly {
+                if model.creating && !model.readOnly && model.fromAttachment == nil {
                     ReceiptPicker(file: $model.receipt, problem: $model.receiptProblem)
                 }
             }

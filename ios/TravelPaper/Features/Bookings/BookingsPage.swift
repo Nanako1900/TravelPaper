@@ -2,7 +2,7 @@ import SwiftUI
 
 /// 预订清单（网页 pages/bookings/BookingsPage，产品设计 §5.2）：从今天、日程详情推入。分三组：轮到你、别人在订、
 /// 订好了和不用了。每一行「我来订」「标为已订」（填实付金额和确认号）、凭证；成功后可撤回，被别人抢先改过时让人选。
-/// 加一项、改一行是第 5 段的编辑面板。预订清单存在手机上，离线也能看。
+/// 加一项、改一行（第 5 段）是这一页自己的面板。预订清单存在手机上，离线也能看。
 struct BookingsPage: View {
     @Environment(AppEnvironment.self) private var env
     @Environment(BookStore.self) private var bookStore
@@ -14,11 +14,17 @@ struct BookingsPage: View {
     enum Sheet: Identifiable {
         case mark(Booking)
         case vouchers(Booking)
+        /// 加一项（第 5 段）。
+        case add
+        /// 一行的「改」（第 5 段）。
+        case edit(String)
 
         var id: String {
             switch self {
             case .mark(let b): "mark-\(b.id)"
             case .vouchers(let b): "vouchers-\(b.id)"
+            case .add: "add"
+            case .edit(let id): "edit-\(id)"
             }
         }
     }
@@ -54,7 +60,7 @@ struct BookingsPage: View {
         .toolbar {
             if let book = bookStore.book, !book.archived {
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button(Copy.bookings.add) { router.follow(.newBooking) }
+                    Button(Copy.bookings.add) { sheet = .add }
                         .tpFont(.control, .semibold)
                         .accessibilityIdentifier("bookings.add")
                 }
@@ -68,8 +74,12 @@ struct BookingsPage: View {
                 MarkBookedSheet(booking: booking, pin: pin) { self.sheet = nil }
                     .presentationDetents([.medium, .large])
             case .vouchers(let booking):
-                BookingVoucherSheet(booking: booking, archived: bookStore.archived)
+                BookingVoucherSheet(booking: booking)
                     .presentationDetents([.medium, .large])
+            case .add:
+                AddBookingSheet { self.sheet = nil }
+            case .edit(let id):
+                EditBookingSheet(bookingID: id, pin: pin) { self.sheet = nil }
             }
         }
         .accessibilityIdentifier("bookings.page")
@@ -105,7 +115,7 @@ private struct BookingsContent: View {
         if bookings.isEmpty {
             EmptyState(message: Copy.bookings.emptyBody,
                        onAskAI: book.archived ? nil : { router.follow(.connectAI) },
-                       onAdd: book.archived ? nil : { router.follow(.newBooking) })
+                       onAdd: book.archived ? nil : { open(.add) })
                 .padding(.horizontal, TPSpace.page)
                 .padding(.top, 20)
         }
@@ -212,7 +222,7 @@ private struct BookingListRow: View {
             }
             .buttonStyle(.tp(.link))
             .accessibilityLabel(Copy.bookings.voucher.label(b.title))
-            Button { router.follow(.editBooking(b.id)) } label: {
+            Button { open(.edit(b.id)) } label: {
                 Text(Copy.bookings.actions.moreShort).padding(.horizontal, 8).frame(minWidth: TPSpace.target)
             }
             .buttonStyle(.tp(.link))

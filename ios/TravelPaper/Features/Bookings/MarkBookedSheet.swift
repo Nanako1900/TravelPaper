@@ -119,7 +119,7 @@ struct MarkBookedSheet: View {
             case .saved(let saved):
                 close()
                 if body.recordExpense == true, let id = saved.expenseId { openRecorded(id) }
-            case .conflict: close()
+            case .conflict, .removed: close()
             case .failed(let text): failure = text
             case .busy: break
             }

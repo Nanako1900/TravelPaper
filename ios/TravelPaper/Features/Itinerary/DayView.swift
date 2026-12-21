@@ -91,88 +91,15 @@ struct DayHeader: View {
     }
 }
 
-/// 这一天的配图（网页 features/photos DayPhoto → PhotoSlot）：主图和来源，几张时下面一排小图标出主图。
-/// 「加配图」「再加一张配图」去编辑（第 5 段）；设为主图和删掉也在那里做。归档的书没有图时什么也不画。
+/// 这一天的配图（网页 features/photos DayPhoto → PhotoSlot）：主图和来源，几张时下面一排小图标出主图，
+/// 设为主图、删掉、加配图（第 5 段）。归档的书没有图时什么也不画。
 struct DayPhoto: View {
     let day: DaySummary
     let archived: Bool
-    @Environment(BookStore.self) private var bookStore
-    @Environment(AppRouter.self) private var router
-    @State private var width: CGFloat = 350
-    @State private var viewer: ViewerRequest?
-
-    static let maxPhotos = 6
 
     var body: some View {
-        let store = bookStore.itinerary
-        let ids = day.photoIds ?? (day.photoId.map { [$0] } ?? [])
-        let entries = ids.map { store.attachment($0) }
-        let photos = entries.compactMap(\.value)
-        let pending = photos.isEmpty && entries.contains { $0.value == nil && $0.error == nil }
-        let main = photos.first { $0.id == day.photoId } ?? photos.first
-        let alt = Copy.photos.dayAlt(DateText.dayLabel(day.date))
-        if !(ids.isEmpty && archived) {
-            VStack(alignment: .leading, spacing: 8) {
-                if pending {
-                    SkeletonBlock(height: min(width * 2 / 3, 224), radius: TPRadius.control)
-                }
-                if let main {
-                    VStack(alignment: .leading, spacing: 4) {
-                        Button {
-                            viewer = ViewerRequest(photos: photos.map { .init(id: $0.id, path: $0.urls.content, label: alt) },
-                                                   index: photos.firstIndex { $0.id == main.id } ?? 0)
-                        } label: {
-                            RemoteImage(path: main.urls.content)
-                                .frame(height: min(width * 2 / 3, 224))
-                                .frame(maxWidth: .infinity)
-                                .clipShape(RoundedRectangle(cornerRadius: TPRadius.control, style: .continuous))
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel(alt)
-                        .accessibilityHint(Copy.attachments.viewer.title)
-                        if let credit = main.photo { PhotoCredit(credit) }
-                    }
-                }
-                if photos.count > 1 || (!archived && !photos.isEmpty) {
-                    thumbnails(photos, mainID: main?.id, alt: alt)
-                }
-                if !archived {
-                    if ids.count < Self.maxPhotos {
-                        Button(ids.isEmpty ? Copy.photos.photoWords.add : Copy.photos.photoWords.addMore) {
-                            router.follow(.addDayPhoto(day.date))
-                        }
-                        .buttonStyle(.tp(.link))
-                    } else {
-                        Text(Copy.photos.full(Self.maxPhotos)).tpFont(.label).foregroundStyle(.tp(.ink3))
-                    }
-                }
-            }
-            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
-            .task(id: ids) { await ItineraryStore.loadAll(entries) }
-            .fullScreenCover(item: $viewer) { PhotoViewer(photos: $0.photos, index: $0.index) }
-        }
-    }
-
-    private func thumbnails(_ photos: [Attachment], mainID: String?, alt: String) -> some View {
-        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8, alignment: .top), count: 3),
-                  alignment: .leading, spacing: 8) {
-            ForEach(Array(photos.enumerated()), id: \.element.id) { i, photo in
-                VStack(alignment: .leading, spacing: 4) {
-                    Color.clear
-                        .aspectRatio(1, contentMode: .fit)
-                        .overlay { RemoteImage(path: photo.urls.thumb) }
-                        .clipShape(RoundedRectangle(cornerRadius: TPRadius.control, style: .continuous))
-                        .accessibilityElement()
-                        .accessibilityLabel(Copy.photos.nth(alt, i + 1))
-                        .accessibilityAddTraits(.isImage)
-                    if photo.id == mainID {
-                        StatusTag(text: Copy.photos.primary, tone: .accent)
-                    }
-                }
-            }
-        }
-        .accessibilityElement(children: .contain)
-        .accessibilityLabel(Copy.photos.all(photos.count))
+        PhotoSlot(target: .init(_type: .day, id: day.date), photoIDs: day.photoIds, primaryID: day.photoId,
+                  version: day.version, alt: Copy.photos.dayAlt(DateText.dayLabel(day.date)), readOnly: archived)
     }
 }
 

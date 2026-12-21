@@ -108,37 +108,15 @@ struct VoucherTile: View {
     }
 }
 
-/// 预订清单上「传凭证」「凭证 · N」（网页 VoucherSheet）：这一项预订的凭证，点开看；加凭证是第 5 段的上传。
+/// 预订清单上「传凭证」「凭证 · N」（网页 VoucherSheet）：这一项预订的附件，加（拍一张、选文件）、点开看、删掉，
+/// 和「改」面板里的同一块（`AttachmentsSection`）。
 struct BookingVoucherSheet: View {
     let booking: Booking
-    let archived: Bool
-    @Environment(AppRouter.self) private var router
-    @Environment(\.dismiss) private var dismiss
 
     var body: some View {
-        let ids = booking.attachmentIds ?? []
         SheetContainer(title: Copy.bookings.voucher.title(booking.title)) {
-            if ids.isEmpty {
-                Text(Copy.attachments.none).tpFont(.secondary).foregroundStyle(.tp(.ink3))
-            } else {
-                VoucherGrid(ids: ids)
-            }
-            if !archived {
-                Text(Copy.attachments.sharedHint).tpFont(.label).foregroundStyle(.tp(.ink3))
-                HStack(spacing: 8) {
-                    Button(Copy.attachments.takePhoto) { add() }
-                    Button(Copy.attachments.chooseFile) { add() }
-                }
-                .buttonStyle(.tp(.secondary))
-            }
+            AttachmentsSection(target: .init(_type: .booking, id: booking.id), ids: booking.attachmentIds ?? [])
         }
-        // 点开一张凭证时先收起面板，再推入查看页（`BookLink.voucher`）。
-        .environment(\.voucherOpened, { dismiss() })
-    }
-
-    private func add() {
-        dismiss()
-        router.follow(.addBookingVoucher(booking.id))
     }
 }
 

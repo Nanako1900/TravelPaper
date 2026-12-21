@@ -37,6 +37,8 @@ final class LedgerStore {
 
     /// 记一笔、改一笔的面板。`BookShell` 用它弹出 `ExpenseSheet`（在各个标签之上）。
     var expenseSheet: ExpenseSheetRequest?
+    /// 从待整理记一笔时，记上之后要做的事（把那张图挂上去）。面板用一次就清掉。
+    @ObservationIgnored var afterCreate: (@MainActor (Expense, String?) async -> Void)?
 
     struct TransferConflict: Equatable {
         let key: String
@@ -154,6 +156,14 @@ final class LedgerStore {
 
     /// 「还没同步」里的一笔「改一改」：从它开始记，记下（或者又存起来）之后原来那笔丢掉。
     func presentQueued(_ item: QueuedExpense) { expenseSheet = .queued(key: item.key, body: item.body) }
+
+    /// 待整理里的一张「记成一笔账」（第 5 段）：图放在表单上面；记上之后 `onCreated` 把这张图挂到这笔账上
+    /// （加进同一组改动）。没网存进发件箱时不挂（网页一样）。
+    func presentFromAttachment(_ attachment: Attachment,
+                               onCreated: @escaping @MainActor (Expense, String?) async -> Void) {
+        afterCreate = onCreated
+        expenseSheet = .fromAttachment(attachment)
+    }
 }
 
 /// 要打开的记账面板。
@@ -161,12 +171,15 @@ enum ExpenseSheetRequest: Identifiable, Equatable {
     case create(ExpensePrefill)
     case edit(Expense)
     case queued(key: String, body: ExpenseFields)
+    /// 从待整理的一张图记一笔（图在表单上面）。
+    case fromAttachment(Attachment)
 
     var id: String {
         switch self {
         case .create: "create"
         case .edit(let e): "edit-\(e.id)"
         case .queued(let key, _): "queued-\(key)"
+        case .fromAttachment(let a): "attachment-\(a.id)"
         }
     }
 }

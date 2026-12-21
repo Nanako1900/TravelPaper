@@ -153,35 +153,46 @@ struct BookingBlock: View {
 }
 
 /// 凭证（网页 DetailVouchers）：这一项和它的预订的订单截图、车票、PDF，大到在柜台上好找；点开看（存在手机上，
-/// 离线也能打开，方块上写「已存到手机」）。加凭证（拍一张、选文件）是第 5 段的上传。
+/// 离线也能打开，方块上写「已存到手机」）。加凭证走普通的上传（拍一张、选文件，传到这一项上）；删在编辑面板里。
 /// 归档的书没有凭证时整块不画。
 struct VouchersBlock: View {
     let ids: [String]
     let itemID: String
     let archived: Bool
+    @Environment(AppEnvironment.self) private var env
     @Environment(BookStore.self) private var bookStore
-    @Environment(AppRouter.self) private var router
+    @State private var uploads: AttachmentUploads?
 
     var body: some View {
-        let entries = ids.map { bookStore.itinerary.attachment($0) }
+        let all = AttachmentsSection.unique(ids + (uploads?.uploaded ?? []))
+        let entries = all.map { bookStore.itinerary.attachment($0) }
         let loaded = entries.contains { $0.value != nil }
         let pending = entries.contains { $0.value == nil && $0.error == nil }
         let failed = entries.contains { $0.value == nil && $0.error != nil && $0.error?.code != .notFound }
         if !(archived && !pending && !failed && !loaded) {
             DetailSection(title: Copy.itemDetail.vouchers.heading) {
-                if !ids.isEmpty { VoucherGrid(ids: ids) }
+                if !all.isEmpty { VoucherGrid(ids: all) }
                 if !archived {
                     if !pending && !loaded {
                         Text(Copy.itemDetail.vouchers.hint).tpFont(.secondary).foregroundStyle(.tp(.ink3))
                     }
-                    HStack(spacing: 8) {
-                        Button(Copy.attachments.takePhoto) { router.follow(.addVoucher(itemID: itemID)) }
-                        Button(Copy.attachments.chooseFile) { router.follow(.addVoucher(itemID: itemID)) }
+                    if let uploads {
+                        FilePickers(identifier: "vouchers") { uploads.add($0) }
+                        UploadList(uploads: uploads)
                     }
-                    .buttonStyle(.tp(.secondary))
                 }
             }
+            .onAppear(perform: start)
         }
+    }
+
+    private func start() {
+        guard uploads == nil else { return }
+        let book = bookStore
+        let u = AttachmentUploads(bookID: book.bookID, target: .init(_type: .item, id: itemID), env: env)
+        u.onUploaded = { book.itinerary.attachment($0.id).set($0) }
+        u.refresh = { await book.refreshAfterAttachments() }
+        uploads = u
     }
 }
 

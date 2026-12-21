@@ -11,6 +11,8 @@ enum EditRequest: Identifiable, Hashable, Sendable {
     case day(String)
     /// 这一段怎么走：两头（nil 是那晚的住处）。
     case leg(date: String, from: String?, to: String?)
+    /// 封面（今天页的「加封面」「换封面」「封面来源」）。
+    case cover
 
     var id: String {
         switch self {
@@ -18,6 +20,7 @@ enum EditRequest: Identifiable, Hashable, Sendable {
         case .item(_, let id): "item-\(id)"
         case .day(let date): "day-\(date)"
         case .leg(let date, let from, let to): "leg-\(date)-\(from ?? "stay")-\(to ?? "stay")"
+        case .cover: "cover"
         }
     }
 }
@@ -26,6 +29,7 @@ enum EditRequest: Identifiable, Hashable, Sendable {
 struct EditSheet: View {
     let request: EditRequest
     @Environment(BookStore.self) private var bookStore
+    @Environment(AppRouter.self) private var router
 
     var body: some View {
         Group {
@@ -34,6 +38,7 @@ struct EditSheet: View {
             case .item(let date, let id): ItemEditorSheet(date: date, itemID: id)
             case .day(let date): DayEditorSheet(date: date)
             case .leg(let date, let from, let to): LegEditorSheet(date: date, fromItemID: from, toItemID: to)
+            case .cover: CoverSheet { router.edit = nil }
             }
         }
         .onDisappear { bookStore.edits.reset() }

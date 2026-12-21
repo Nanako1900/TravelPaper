@@ -22,6 +22,8 @@ final class BookStore {
     let album: AlbumStore
     /// 手动编辑行程的写入（加一项、改、删、挪，改这一天，路段）。面板收起后撤回提示还要能撤回，所以放在书上。
     let edits: ItineraryEdits
+    /// 我的待整理（只有我看得到）和上面的写入；待整理页和路上的「拍一张」共用。
+    let inbox: InboxStore
 
     init(bookID: String, env: AppEnvironment) {
         self.bookID = bookID
@@ -37,6 +39,23 @@ final class BookStore {
         ledger = LedgerStore(bookID: bookID, env: env, overview: overview, bookings: bookings.list)
         album = AlbumStore(bookID: bookID, env: env, summary: itinerary.album)
         edits = ItineraryEdits(bookID: bookID, env: env, itinerary: itinerary, overview: overview)
+        inbox = InboxStore(bookID: bookID, env: env)
+        inbox.refresh = { [weak self] in await self?.refreshAfterAttachments() }
+        bookings.expenseChanged = { [weak self] in
+            guard let ledger = self?.ledger, ledger.expenses.value != nil else { return }
+            await ledger.reload()
+        }
+    }
+
+    /// 附件、配图写完之后（网页 refreshAttachments 的 wide：这本书的查询都重新取）：概览、预订清单、读过的每一天、
+    /// 读过的账、待整理。
+    func refreshAfterAttachments() async {
+        async let o: Void = overview.load()
+        async let b: Void = bookings.list.load()
+        async let d: Void = itinerary.reloadLoadedDays()
+        _ = await (o, b, d)
+        if ledger.expenses.value != nil { await ledger.reload() }
+        if inbox.list.value != nil { await inbox.reload() }
     }
 
     var book: Book? { overview.value?.book }
@@ -169,6 +188,8 @@ enum BookDestination: Hashable {
     case taxRefunds
     /// 只看一个景点的图册（从日程详情的「这里的照片」推入，返回回到这一项；网页的 backTo）。
     case album(AlbumScope)
+    /// 我的待整理（今天页的提醒、待整理入口推入）。
+    case inbox
 
     @MainActor @ViewBuilder var view: some View {
         switch self {
@@ -180,6 +201,7 @@ enum BookDestination: Hashable {
         case .voucher(let id): VoucherPage(id: id)
         case .taxRefunds: TaxRefundsPage()
         case .album(let scope): AlbumPage(pushed: scope)
+        case .inbox: InboxPage()
         }
     }
 }

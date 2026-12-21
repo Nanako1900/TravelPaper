@@ -74,6 +74,10 @@ final class ExpenseSheetModel {
             var p = prefill
             if p.category == nil { p.category = LastCategory.read(book.id) }
             start = ExpenseForm.blank(ctx, prefill: p)
+        case .fromAttachment:
+            var p = ExpensePrefill()
+            p.category = LastCategory.read(book.id)
+            start = ExpenseForm.blank(ctx, prefill: p)
         }
         values = start
         initial = start
@@ -99,6 +103,11 @@ final class ExpenseSheetModel {
     }
 
     var readOnly: Bool { book.archived }
+    /// 从待整理的这一张图记（图放在表单上面，不另拍小票）。
+    var fromAttachment: Attachment? {
+        if case .fromAttachment(let a) = request { return a }
+        return nil
+    }
     var creating: Bool { expense == nil }
     var done: Bool { saved != nil || queued != nil }
 
@@ -121,7 +130,7 @@ final class ExpenseSheetModel {
         switch request {
         case .create(let p): return (p.itemID, p.bookingID)
         case .queued(_, let body): return (body.itemID, body.bookingID)
-        case .edit: return (nil, nil)
+        case .edit, .fromAttachment: return (nil, nil)
         }
     }
 
@@ -248,6 +257,10 @@ final class ExpenseSheetModel {
             }
             env.toasts.show(Copy.ledger.sheet.toast.create, undo: ledger.undo(cs, env: env))
             close()
+            if fromAttachment != nil, let after = ledger.afterCreate {
+                ledger.afterCreate = nil
+                await after(e, cs)
+            }
         case .queued(let key):
             Haptics.success()
             LastCategory.remember(book.id, values.category)

@@ -16,19 +16,44 @@ final class BookingsStore {
         case claim
         case unclaim
         case markBooked = "mark-booked"
+        case edit
+        case drop
+        case reopen
+        case delete
     }
 
-    enum Write: Hashable, Sendable {
+    enum Write: Equatable, Sendable {
         case claim
         case unclaim
         /// 标为已订，可带实付金额、确认号、「记到账本」。
         case markBooked(Components.Schemas.MarkBookedBody?)
+        /// 改字段：只含改了的字段的合并补丁（`BookingForm.editPatch`）。
+        case edit([String: JSONValue])
+        /// 不用了 / 改回待订（改 `status`）。
+        case drop
+        case reopen
+        /// 删除（进回收站，可以撤回）。
+        case delete
 
         var kind: Kind {
             switch self {
             case .claim: .claim
             case .unclaim: .unclaim
             case .markBooked: .markBooked
+            case .edit: .edit
+            case .drop: .drop
+            case .reopen: .reopen
+            case .delete: .delete
+            }
+        }
+
+        /// 改 `PATCH` 的补丁（改字段、不用了、改回待订）。
+        var patch: [String: JSONValue]? {
+            switch self {
+            case .edit(let p): p
+            case .drop: ["status": .string("dropped")]
+            case .reopen: ["status": .string("todo")]
+            default: nil
             }
         }
     }
@@ -43,6 +68,8 @@ final class BookingsStore {
     /// 一次写入的结果：存上了、冲突了（两边都留在 `conflict` 里）、没写成（一句中文）。
     enum Outcome: Equatable {
         case saved(Booking)
+        /// 删掉了。
+        case removed
         case conflict
         case failed(String)
         /// 这一行已经有一次写入在路上，这次没发。
@@ -59,6 +86,8 @@ final class BookingsStore {
     private(set) var conflict: Conflict?
 
     @ObservationIgnored private let api: APIClient?
+    /// 一行连着的那笔账变了（标为已订时记到账本、改了实付）：账重新读（网页 useBookingWrite 的 invalidate ledger）。
+    @ObservationIgnored var expenseChanged: (@MainActor () async -> Void)?
 
     init(bookID: String, env: AppEnvironment) {
         self.bookID = bookID
@@ -83,8 +112,9 @@ final class BookingsStore {
 
     /// 写一行。版本冲突时两边都留在 `conflict` 里由用户选；其他错误提示一句中文。
     @discardableResult
+    /// `quiet`：没写成时不出提示（面板自己写在按钮上面）。
     func run(_ booking: Booking, _ write: Write, env: AppEnvironment, overview: Resource<BookOverview>,
-             message: String? = nil) async -> Outcome {
+             message: String? = nil, quiet: Bool = false) async -> Outcome {
         guard pending[booking.id] == nil else { return .busy }
         guard let api else { return .failed(ErrorText.text(for: APIError.network, offline: true)) }
         conflict = nil
@@ -92,7 +122,7 @@ final class BookingsStore {
         defer { pending[booking.id] = nil }
         do {
             let (saved, changeSetID) = try await send(write, booking: booking, api: api)
-            put(saved)
+            if let saved { put(saved) } else { drop(booking.id) }
             Haptics.success()
             var undo: (@MainActor () async -> Void)?
             if let id = changeSetID {
@@ -100,14 +130,15 @@ final class BookingsStore {
             }
             env.toasts.show(message ?? Copy.bookings.toast[write.kind.rawValue], undo: undo)
             await overview.load()
-            return .saved(saved)
+            if saved?.expenseId != booking.expenseId { await expenseChanged?() }
+            return saved.map(Outcome.saved) ?? .removed
         } catch {
             if error.isConflict, let theirs = error.current(as: Booking.self) {
                 conflict = Conflict(bookingID: booking.id, write: write, theirs: theirs)
                 return .conflict
             }
             let text = ErrorText.text(for: error, offline: !env.network.isOnline)
-            env.toasts.show(text)
+            if !quiet { env.toasts.show(text) }
             return .failed(text)
         }
     }
@@ -125,12 +156,38 @@ final class BookingsStore {
         await run(conflict.theirs, conflict.write, env: env, overview: overview)
     }
 
-    private func send(_ write: Write, booking: Booking, api: APIClient) async throws(APIError) -> (Booking, String?) {
+    /// 写一次：返回服务端的新版本（删掉时没有）和这一组改动的标识。
+    private func send(_ write: Write, booking: Booking, api: APIClient) async throws(APIError) -> (Booking?, String?) {
         let path = Operations.ClaimBooking.Input.Path(bookId: bookID, bookingId: booking.id)
         let ifMatch = APIClient.ifMatch(booking.version)
         let key = APIClient.idempotencyKey()
         let csrf = APIClient.csrfFromSession
+        if let patch = write.patch {
+            let data = JSONValue.data(patch)
+            do {
+                return try await MergePatchBodyMiddleware.$body.withValue(data) {
+                    try await api.call {
+                        let ok = try await $0.patchBooking(
+                            path: .init(bookId: path.bookId, bookingId: path.bookingId),
+                            headers: .init(xTpCsrf: csrf, ifMatch: ifMatch),
+                            // 真正的请求体是上面的 `data`（能写 null），这里只占个位置。
+                            body: .json(.init())).ok
+                        return (try ok.body.json, ok.headers.xChangeSet)
+                    }
+                }
+            } catch {
+                throw error.asAPIError
+            }
+        }
         switch write {
+        case .delete:
+            let cs = try await api.call {
+                try await $0.deleteBooking(path: .init(bookId: path.bookId, bookingId: path.bookingId),
+                                           headers: .init(xTpCsrf: csrf, ifMatch: ifMatch)).noContent.headers.xChangeSet
+            }
+            return (nil, cs)
+        case .edit, .drop, .reopen:
+            return (nil, nil)
         case .claim:
             return try await api.call {
                 let ok = try await $0.claimBooking(
@@ -165,6 +222,39 @@ final class BookingsStore {
         // 撤回改的可能不止这一行（网页让这本书的全部查询重新取）。
         await list.load()
         await overview.load()
+    }
+
+    /// 加一项（不挂在日程项上的一件事，网页 useCreateBooking）：带幂等键；成功后「已加上 · 撤回」，清单和概览重新读。
+    /// 没加上时返回一句中文（面板里说，填的不丢）。
+    func create(_ body: Components.Schemas.NewBooking, env: AppEnvironment,
+                overview: Resource<BookOverview>) async -> String? {
+        guard let api else { return ErrorText.text(for: APIError.network, offline: true) }
+        let bookID = bookID
+        do {
+            let cs = try await api.call {
+                try await $0.createBooking(
+                    path: .init(bookId: bookID),
+                    headers: .init(xTpCsrf: APIClient.csrfFromSession, idempotencyKey: APIClient.idempotencyKey()),
+                    body: .json(body)).created.headers.xChangeSet
+            }
+            Haptics.success()
+            var undo: (@MainActor () async -> Void)?
+            if let cs { undo = { [weak self] in await self?.undo(cs, env: env, overview: overview) } }
+            env.toasts.show(Copy.bookings.toast.create, undo: undo)
+            async let l: Void = list.load()
+            async let o: Void = overview.load()
+            _ = await (l, o)
+            return nil
+        } catch {
+            return ErrorText.text(for: error, offline: !env.network.isOnline)
+        }
+    }
+
+    /// 从列表里拿掉一行（删掉之后）。
+    private func drop(_ id: String) {
+        guard var value = list.value else { return }
+        value.items.removeAll { $0.id == id }
+        list.set(value)
     }
 
     /// 把一行换成新的版本，同时更新离线副本。
