@@ -1,0 +1,10 @@
+name: iOS preflight permission check
+on:
+  workflow_dispatch:
+permissions: {}
+jobs:
+  preflight:
+    if: ${{ false }}
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo preflight
