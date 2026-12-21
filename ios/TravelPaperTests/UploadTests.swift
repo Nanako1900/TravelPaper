@@ -462,6 +462,29 @@ enum UploadSample {
         #expect(!FileManager.default.fileExists(atPath: store.url(try #require(item.file)).path))
     }
 
+    /// 选好、复制进来，还没加进队列 App 就被收回了的副本：下次启动时删掉；队列里的原件和预览留着。
+    @Test func copiesThatNeverMadeItIntoTheQueueAreRemovedAtLaunch() throws {
+        let store = UploadStore.make(inMemory: true)
+        let kept = try saved(store, owner: "me")
+        let preview = store.url(UploadStore.previewPath(kept.key))
+        try FileManager.default.createDirectory(at: preview.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try Data("jpeg".utf8).write(to: preview)
+        store.save([kept])
+        let orphan = try UploadSample.picked(store, name: "IMG_0002.JPG")
+        let old = store.url(try #require(UploadStore.folder(orphan.file)))
+        let keptFolder = store.url(try #require(kept.file.flatMap(UploadStore.folder)))
+        for folder in [old, keptFolder, preview.deletingLastPathComponent()] {
+            try FileManager.default.setAttributes([.modificationDate: Date().addingTimeInterval(-7200)], ofItemAtPath: folder.path)
+        }
+        let fresh = try UploadSample.picked(store, name: "IMG_0003.JPG") // 正在复制的：不动
+        _ = UploadSample.queue(FakeTransport(), FakeTransfer(), store: store, owner: "someone-else")
+        #expect(FileManager.default.fileExists(atPath: store.url(try #require(kept.file)).path))
+        #expect(FileManager.default.fileExists(atPath: preview.path))
+        #expect(!FileManager.default.fileExists(atPath: store.url(orphan.file).path))
+        #expect(!FileManager.default.fileExists(atPath: old.path))
+        #expect(FileManager.default.fileExists(atPath: store.url(fresh.file).path))
+    }
+
     @Test func aRestartedQueueKeepsFailedRetryableOnesAndForgetsMissingFiles() throws {
         let store = UploadStore.make(inMemory: true)
         var failed = try saved(store, owner: "me")

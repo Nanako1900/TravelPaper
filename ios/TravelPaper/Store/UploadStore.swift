@@ -73,6 +73,23 @@ final class UploadStore {
         try? FileManager.default.removeItem(at: files.appending(path: item.key))
     }
 
+    /// 一个相对路径的第一层文件夹（`<文件夹>/<名字>` 的 `<文件夹>`）。
+    nonisolated static func folder(_ path: String) -> String? {
+        path.split(separator: "/").first.map(String.init)
+    }
+
+    /// 删掉 `files/` 下不在 `keeping` 里、`before` 之前就没再动过的文件夹（选好、复制进来，还没加进队列 App 就被收回了的
+    /// 副本）。新的不删：可能正在复制、马上就要加进队列。
+    func sweep(keeping: Set<String>, before: Date) {
+        let fm = FileManager.default
+        guard let names = try? fm.contentsOfDirectory(atPath: files.path) else { return }
+        for name in names where !keeping.contains(name) {
+            let url = files.appending(path: name)
+            let changed = (try? url.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate
+            if let changed, changed < before { try? fm.removeItem(at: url) }
+        }
+    }
+
     func clearAll() {
         try? FileManager.default.removeItem(at: files)
         try? FileManager.default.removeItem(at: indexURL)

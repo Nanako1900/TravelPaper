@@ -69,6 +69,11 @@ final class UploadQueue {
             }
             return item
         }
+        // 队列里没有的副本（选好、复制到一半 App 被收回的）删掉，原件副本不会越积越多。一小时内的不动（可能正在复制）。
+        store.sweep(keeping: items.reduce(into: Set<String>()) { keep, item in
+            keep.insert(item.key)
+            if let folder = item.file.flatMap(UploadStore.folder) { keep.insert(folder) }
+        }, before: Date().addingTimeInterval(-3600))
     }
 
     /// 接上后台会话：没人等的传输结果交给 `transferFinished`。
