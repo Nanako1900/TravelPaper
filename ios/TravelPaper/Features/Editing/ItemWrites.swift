@@ -134,6 +134,7 @@ extension ItineraryEdits {
         case .failure(let e):
             if let before { day.set(before) }
             if !inSheet {
+                if e.status == 0 && e.message == Self.busyError.message { return .failed }
                 if e.isConflict, let theirs = e.current(as: Item.self), theirs.id == item.id {
                     day.update { $0 = ItineraryLogic.replacing(theirs, in: $0) }
                 }

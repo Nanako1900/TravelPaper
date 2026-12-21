@@ -116,7 +116,7 @@ struct LegEditorSheet: View {
 
     private func buttons(_ target: LegTarget, edits: ItineraryEdits) -> some View {
         let t = Copy.route.legEditor.self
-        return HStack(spacing: 8) {
+        return AdaptiveStack(spacing: 8) {
             Button { Task { await save(target) } } label: {
                 HStack(spacing: 6) {
                     if edits.busy == .saving { ProgressView().tint(.tp(.white)) }
@@ -228,6 +228,10 @@ struct EditorFooter<Buttons: View>: View {
         .frame(maxWidth: .infinity)
         .background(Color.tp(.surface))
         .overlay(alignment: .top) { if divider { TPDivider() } }
+        // 没写成的原因读屏马上念出来（焦点还在按钮上）。
+        .onChange(of: error) { _, new in
+            if let new { UIAccessibility.post(notification: .announcement, argument: new) }
+        }
     }
 }
 

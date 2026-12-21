@@ -91,7 +91,7 @@ final class ItineraryEdits {
 
     /// 跑一次写入：记下在忙什么，清掉上一次的错误。
     func perform<T: Sendable>(_ what: Busy, _ op: (APIClient) async throws -> T) async -> Result<T, APIError> {
-        guard busy == nil else { return .failure(APIError(status: 0, code: .unknown, message: "busy")) }
+        guard busy == nil else { return .failure(Self.busyError) }
         guard let api else { return .failure(.network) }
         busy = what
         error = nil
@@ -103,8 +103,12 @@ final class ItineraryEdits {
         }
     }
 
+    /// 上一次写入还没回来时又点了一次（例如时间线上连着拖）：这一次不发，也不说什么。
+    static let busyError = APIError(status: 0, code: .unknown, message: "busy")
+
     /// 没写成的原因（中文；完全没网时说「这一步需要联网」）。
     func fail(_ error: APIError, env: AppEnvironment) -> Outcome {
+        guard error.message != Self.busyError.message || error.status != 0 else { return .failed }
         self.error = ErrorText.text(for: error, offline: !env.network.isOnline)
         return .failed
     }

@@ -509,6 +509,25 @@ enum EditSample {
         #expect(s.env.toasts.current?.message == "已挪动")
     }
 
+    @Test func aSecondWriteWhileOneIsOnItsWayIsIgnoredQuietly() async throws {
+        let s = await setup()
+        let item = try #require(s.item("a"))
+        let moved = EditSample.itemJSON("a", title: "雾川博物馆", sort: "a25", version: 2, extra: EditSample.place)
+        s.t.reply("moveItem", .init(status: 200, body: moved))
+        s.t.delay = .milliseconds(300)
+        let first = Task { await s.edits.move(item, to: MoveTarget(date: "2026-12-10", afterItemId: "b"), inSheet: false, env: s.env) }
+        try await Task.sleep(for: .milliseconds(100))
+        let lunch = try #require(s.item("b"))
+        let second = await s.edits.move(lunch, to: MoveTarget(date: "2026-12-10", afterItemId: nil), inSheet: false, env: s.env)
+        #expect(second == .failed)
+        #expect(s.edits.error == nil)
+        #expect(s.env.toasts.current == nil)
+        #expect(await first.value == .done)
+        s.t.delay = .zero
+        #expect(s.t.requests.filter { $0.0.path?.hasSuffix("/move") == true }.count == 1)
+        #expect(s.day.value?.items.map(\.id) == ["b", "a", "c"])
+    }
+
     @Test func aFailedMoveFromTheTimelinePutsTheOrderBackAndSaysWhy() async throws {
         let s = await setup()
         let item = try #require(s.item("c"))

@@ -68,7 +68,7 @@ struct ItemEditorSheet: View {
     private func footer(edits: ItineraryEdits, creating: Bool) -> some View {
         let t = Copy.itinerary.editor.self
         return EditorFooter(error: edits.error) {
-            HStack(spacing: 8) {
+            AdaptiveStack(spacing: 8) {
                 Button { Task { await submit() } } label: {
                     HStack(spacing: 6) {
                         if edits.busy == .saving { ProgressView().tint(.tp(.white)) }
