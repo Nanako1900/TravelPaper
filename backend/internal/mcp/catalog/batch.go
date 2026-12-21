@@ -5,9 +5,11 @@ import (
 	"fmt"
 	"maps"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/santhosh-tekuri/jsonschema/v6"
+	"github.com/santhosh-tekuri/jsonschema/v6/kind"
 
 	"github.com/Nanako1900/TravelPaper/backend/internal/attachments"
 	"github.com/Nanako1900/TravelPaper/backend/internal/changes"
@@ -15,6 +17,24 @@ import (
 )
 
 const refName = "[A-Za-z][A-Za-z0-9_]{0,31}"
+
+// Keep the outer array position even for a nested argument error. A photo
+// count violation points to the first excess photo in the original batch.
+func invalidOperation(cause *jsonschema.ValidationError) error {
+	path := cause.InstanceLocation
+	if len(path) > 1 {
+		if i, err := strconv.Atoi(path[1]); err == nil && i >= 0 {
+			if invalidPhotoURL(cause) {
+				return changes.AtOperation(i, core.Invalid("source_url"))
+			}
+			return changes.AtOperation(i, core.Invalid("ops"))
+		}
+	}
+	if limit, ok := cause.ErrorKind.(*kind.MaxContains); ok && len(limit.Got) > limit.Want {
+		return changes.AtOperation(limit.Got[limit.Want], core.Invalid("ops"))
+	}
+	return nil
+}
 
 // Branches of the batch schema wrap the field error in allOf/anyOf.
 func invalidPhotoURL(cause *jsonschema.ValidationError) bool {
@@ -226,7 +246,7 @@ func batch(ctx context.Context, e *changes.Engine, files attachments.Transfer, r
 	for i, raw := range ops {
 		cmd, photo, err := refs.adapt(core.Object(raw), req.BookID, i)
 		if err != nil {
-			return changes.Result{}, err
+			return changes.Result{}, changes.AtOperation(i, err)
 		}
 		commands[i] = cmd
 		if photo != nil {

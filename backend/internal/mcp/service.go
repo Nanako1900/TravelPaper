@@ -161,7 +161,7 @@ func service(e *changes.Engine, files attachments.Transfer, canCreate bool) *sdk
 				if errors.Is(ctx.Err(), context.DeadlineExceeded) {
 					err = errors.Join(server.ErrUnavailable, err)
 				}
-				return failure(req.log, diagnostic.At("mcp", "call "+tool.Name, err)), nil
+				return toolFailure(req.log, tool.Name, diagnostic.At("mcp", "call "+tool.Name, err)), nil
 			}
 			reply := success(req.log, result.Result)
 			if !reply.IsError {
@@ -207,9 +207,20 @@ func intercept(next sdk.MethodHandler) sdk.MethodHandler {
 }
 
 func failure(log *slog.Logger, err error) *sdk.CallToolResult {
+	return toolFailure(log, "", err)
+}
+
+func toolFailure(log *slog.Logger, name string, err error) *sdk.CallToolResult {
 	status, problem := server.PublicError(err)
+	details := core.Object(problem["details"])
+	// A standalone upload also uses a one-command preflight internally.
+	// Only clients that supplied an ops array should see an index.
+	if name == "apply_changes" {
+		if op, ok := errors.AsType[*changes.OperationError](err); ok {
+			details["op_index"] = op.Index
+		}
+	}
 	if status == http.StatusBadRequest {
-		details := core.Object(problem["details"])
 		if fields, ok := details["fields"].([]string); ok && len(fields) == 1 && fields[0] == "source_url" {
 			details["reason"] = "source_url_not_allowed"
 			if errors.Is(err, fetch.ErrFailed) {
@@ -262,7 +273,11 @@ func message(data core.Data, bad bool) *sdk.CallToolResult {
 		panic("invalid tool result")
 	}
 	if len(raw) > outputLimit {
-		return message(core.Data{"error": core.Data{"code": core.InvalidRequest, "message": "invalid request", "details": core.Data{"fields": []string{"response_size"}}}}, true)
+		details := core.Data{"fields": []string{"response_size"}}
+		if index, ok := core.Object(core.Object(data["error"])["details"])["op_index"].(int); ok {
+			details["op_index"] = index
+		}
+		return message(core.Data{"error": core.Data{"code": core.InvalidRequest, "message": "invalid request", "details": details}}, true)
 	}
 	return encoded(raw, data, bad)
 }

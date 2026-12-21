@@ -73,8 +73,11 @@ func (item entry) run(ctx context.Context, e *changes.Engine, files attachments.
 func (item entry) arguments(args core.Data) (core.Data, error) {
 	raw := make(map[string]any, len(args))
 	for key, value := range args {
-		field, valid := normalize(value, 1)
-		if !valid {
+		field, err := normalize(value, 1)
+		if err != nil {
+			if item.Name == "apply_changes" && key == "ops" {
+				return nil, changes.KeepOperation(err, core.Invalid("ops"))
+			}
 			if core.Object(item.Input["properties"])[key] != nil {
 				return nil, core.Invalid(key)
 			}
@@ -82,8 +85,8 @@ func (item entry) arguments(args core.Data) (core.Data, error) {
 		}
 		raw[key] = field
 	}
-	if humanAction(item.Name, raw) {
-		return nil, &core.Error{Code: core.HumanOnly}
+	if err := checkHumanAction(item.Name, raw); err != nil {
+		return nil, err
 	}
 	if err := item.validator.Validate(raw); err != nil {
 		return nil, item.invalid(err)
@@ -98,8 +101,10 @@ func (item entry) invalid(err error) error {
 	if problem, ok := errors.AsType[*jsonschema.ValidationError](err); ok {
 		for _, cause := range problem.Causes {
 			if path := cause.InstanceLocation; len(path) != 0 {
-				if item.Name == "apply_changes" && invalidPhotoURL(cause) {
-					return core.Invalid("source_url")
+				if item.Name == "apply_changes" && path[0] == "ops" {
+					if opErr := invalidOperation(cause); opErr != nil {
+						return opErr
+					}
 				}
 				if core.Object(item.Input["properties"])[path[0]] != nil {
 					fields = append(fields, path[0])
@@ -125,33 +130,38 @@ func (item entry) invalid(err error) error {
 // always version, including for natural keys whose existence only it knows.
 func toolError(err error) error {
 	if problem, ok := errors.AsType[*core.Error](err); ok && problem.Code == core.InvalidRequest && slices.Contains(problem.Fields, "If-Match") {
-		return core.Invalid("version")
+		return changes.KeepOperation(err, core.Invalid("version"))
 	}
 	return err
 }
 
+var errValue = errors.New("invalid argument value")
+
 // JSON Schema treats 1.0 and 1e0 as integers. Keep the stricter money and
 // version contract, and normalize named Go maps for the schema validator.
-func normalize(value any, depth int) (any, bool) {
+func normalize(value any, depth int) (any, error) {
 	if depth > 32 {
-		return nil, false
+		return nil, errValue
 	}
 	if obj := core.Object(value); obj != nil {
 		out := make(map[string]any, len(obj))
 		for k, field := range obj {
-			child, valid := normalize(field, depth+1)
-			if !valid {
-				return nil, false
+			child, err := normalize(field, depth+1)
+			if err != nil {
+				return nil, err
 			}
 			out[k] = child
 		}
-		return out, true
+		return out, nil
 	}
 	switch v := value.(type) {
 	case nil, bool:
-		return value, true
+		return value, nil
 	case string:
-		return v, utf8.ValidString(v) && !strings.ContainsRune(v, 0)
+		if !utf8.ValidString(v) || strings.ContainsRune(v, 0) {
+			return nil, errValue
+		}
+		return v, nil
 	case []any:
 		return values(v, depth)
 	case []core.Data:
@@ -159,47 +169,58 @@ func normalize(value any, depth int) (any, bool) {
 	case []string:
 		return values(v, depth)
 	}
-	return core.Int64(value)
+	if n, ok := core.Int64(value); ok {
+		return n, nil
+	}
+	return nil, errValue
 }
 
-func values[T any](list []T, depth int) (any, bool) {
+func values[T any](list []T, depth int) (any, error) {
 	if list == nil {
-		return nil, true
+		return nil, nil
 	}
 	out := make([]any, len(list))
 	for i, elem := range list {
-		child, valid := normalize(elem, depth+1)
-		if !valid {
-			return nil, false
+		child, err := normalize(elem, depth+1)
+		if err != nil {
+			// Only the outer ops array can supply an operation index.
+			if depth == 1 {
+				return nil, changes.AtOperation(i, err)
+			}
+			return nil, err
 		}
 		out[i] = child
 	}
-	return out, true
+	return out, nil
 }
 
 // Report the same human-only refusal for a reserved action embedded in a
 // valid tool or a batch. No user text is treated as another tool call.
-func humanAction(name string, args core.Data) bool {
+func checkHumanAction(name string, args core.Data) error {
+	var denied bool
 	switch name {
 	case "create_snapshot":
-		return args["kind"] == "final" || args.Bool("final") || args.Bool("set_final") || args.Bool("is_current_final")
+		denied = args["kind"] == "final" || args.Bool("final") || args.Bool("set_final") || args.Bool("is_current_final")
 	case "restore_change":
 		_, scopes := args["scopes"]
-		return scopes || args["snapshot_id"] != nil || args["entity"] == "book" || args["entity"] == "member" ||
+		denied = scopes || args["snapshot_id"] != nil || args["entity"] == "book" || args["entity"] == "member" ||
 			args["entity"] == "transfer" && args["field"] == "status"
 	case "mark_transfer_sent":
-		return args["status"] == "confirmed" || args.Bool("confirmed") || args.Bool("confirm")
+		denied = args["status"] == "confirmed" || args.Bool("confirmed") || args.Bool("confirm")
 	case "apply_changes":
 		ops, _ := args["ops"].([]any)
-		for _, raw := range ops {
+		for i, raw := range ops {
 			op := core.Object(raw)
 			tool := op.String("tool")
-			if HumanOnly(tool) || humanAction(tool, core.Object(op["arguments"])) {
-				return true
+			if HumanOnly(tool) || checkHumanAction(tool, core.Object(op["arguments"])) != nil {
+				return changes.AtOperation(i, &core.Error{Code: core.HumanOnly})
 			}
 		}
 	}
-	return false
+	if denied {
+		return &core.Error{Code: core.HumanOnly}
+	}
+	return nil
 }
 
 func (item entry) adapt(args core.Data) changes.Command {

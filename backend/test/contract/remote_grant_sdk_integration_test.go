@@ -63,6 +63,7 @@ func TestB7SDKRemoteGrantChangeDuringDownload(t *testing.T) {
 			data := toolData(t, "apply_changes", <-done, want)
 			details := obj(t, obj(t, data["error"])["details"])
 			if mode == "write" {
+				wantFields(t, details, object{"op_index": 0})
 				wantFields(t, obj(t, details["current"]), object{"title": "团团", "version": 2, "highlight": false})
 			} else if len(details) != 0 {
 				t.Fatal("returned book data after losing authorization")

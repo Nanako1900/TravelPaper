@@ -175,33 +175,33 @@ func (s *Service) commitUploads(ctx context.Context, req changes.Request, upload
 		if err := ctx.Err(); err != nil {
 			return changes.Result{}, diagnostic.At("attachments", "commit upload", err)
 		}
-		result, err := apply()
+		result, applyErr := apply()
 		var need *changes.NeedObject
-		if !errors.As(err, &need) {
-			return result, diagnostic.At("attachments", "commit upload", err)
+		if !errors.As(applyErr, &need) {
+			return result, diagnostic.At("attachments", "commit upload", applyErr)
 		}
 		file, ok := uploads[need.UploadKey]
 		if !ok {
-			return changes.Result{}, diagnostic.At("attachments", "resolve upload", fs.ErrInvalid)
+			return changes.Result{}, changes.KeepOperation(applyErr, diagnostic.At("attachments", "resolve upload", fs.ErrInvalid))
 		}
 		cmd, raw := file.cmd, file.raw
 		if need.Key != cmd.ObjectKey {
 			ok, verifyErr := s.matches(ctx, need.Key, raw)
 			if verifyErr != nil {
-				return changes.Result{}, verifyErr
+				return changes.Result{}, changes.KeepOperation(applyErr, verifyErr)
 			}
 			cmd.ObjectChecks[need.Key] = ok
 			continue
 		}
-		if err = s.registry.Stage(ctx, req.BookID, cmd.ObjectKey, cmd.Input.String("_digest"), time.Now().UTC()); err != nil {
-			return changes.Result{}, diagnostic.At("attachments", "reserve upload", err)
+		if err := s.registry.Stage(ctx, req.BookID, cmd.ObjectKey, cmd.Input.String("_digest"), time.Now().UTC()); err != nil {
+			return changes.Result{}, changes.KeepOperation(applyErr, diagnostic.At("attachments", "reserve upload", err))
 		}
 		staged = append(staged, cmd.ObjectKey)
 		put, cancel := context.WithTimeout(ctx, 30*time.Second)
-		err = s.store.Put(put, cmd.ObjectKey, raw)
+		err := s.store.Put(put, cmd.ObjectKey, raw)
 		cancel()
 		if err != nil {
-			return changes.Result{}, diagnostic.At("attachments", "store upload", err)
+			return changes.Result{}, changes.KeepOperation(applyErr, diagnostic.At("attachments", "store upload", err))
 		}
 		cmd.ObjectChecks[cmd.ObjectKey] = true
 	}

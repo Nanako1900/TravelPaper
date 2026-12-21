@@ -306,6 +306,14 @@ func TestRemoteBatchRejectsDownloadFailuresAndRacesWithoutPartialWrites(t *testi
 				return photos[0].Data, "image/png", nil
 			}
 			_, err := s.ApplyWithPhotos(t.Context(), req, ops, "", photos)
+			op, indexed := errors.AsType[*changes.OperationError](err)
+			if fault == "revoked" {
+				if indexed {
+					t.Fatal("a grant failure belongs to the whole batch")
+				}
+			} else if !indexed || op.Index != 1 {
+				t.Fatal("lost the second photo's index on download, processing or storage failure")
+			}
 			switch fault {
 			case "oversize":
 				if !errors.Is(err, core.ErrTooLarge) {
@@ -377,6 +385,9 @@ func TestRemoteAndInlinePhotosSharePackedByteBudget(t *testing.T) {
 	}
 	if _, err = prepare(size - 1); !errors.Is(err, core.ErrTooLarge) || len(r.events)+len(r.f.Image.Groups) != 0 {
 		t.Fatal("did not enforce the combined byte limit before staging", err)
+	}
+	if op, ok := errors.AsType[*changes.OperationError](err); !ok || op.Index != 1 {
+		t.Fatal("expected the first photo exceeding the packed limit")
 	}
 }
 

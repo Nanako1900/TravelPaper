@@ -295,7 +295,7 @@ var descriptions = map[string]description{
 		"Send the entire itinerary atomically. Split only for size limits, never to avoid review.",
 		"Put ref beside tool or inside candidates[]. Use earlier labels in matching IDs. Forward references fail.",
 		inBook(`"ops":[{"tool":"add_item","ref":"a","arguments":{"date":"2026-12-01","type":"food","title":"Cafe","time":{"kind":"period","label":"noon"}}},{"tool":"add_item","ref":"b","arguments":{"date":"2026-12-01","type":"sight","title":"Park","time":{"kind":"exact","start":"14:00"}}},{"tool":"set_leg","arguments":{"date":"2026-12-01","from_item_id":"$a","to_item_id":{"ref":"b"},"mode":"walk","minutes":20}}]`),
-		"Max 2 MiB and 16 photos. Prefer source_url over data_base64 for external images. Each result reflects that step. If held, stop for website review. Once applied, run check_book and reread get_day.",
+		"Max 2 MiB and 16 photos. Prefer source_url over data_base64 for external images. Each result reflects that step. On failure, error.details.op_index is zero-based. Fix that step and retry the batch. If held, stop for website review. Once applied, run check_book and reread get_day.",
 	},
 	"describe_change": {
 		"Label and close your group.",

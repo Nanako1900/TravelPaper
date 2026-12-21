@@ -48,17 +48,17 @@ func (s *Service) photoCommands(req changes.Request, ops []changes.Command, phot
 	for i, cmd := range commands {
 		in, supplied := photos[i]
 		if cmd.Name == "uploadAttachment" || supplied != (cmd.Name == "addPhoto") {
-			return nil, core.Invalid("ops")
+			return nil, changes.AtOperation(i, core.Invalid("ops"))
 		}
 		if !supplied {
 			continue
 		}
 		if in.Remote == "" && len(in.Data) == 0 {
-			return nil, core.Invalid("data_base64")
+			return nil, changes.AtOperation(i, core.Invalid("data_base64"))
 		}
 		upload, err := s.uploadCommand(req, true, in)
 		if err != nil {
-			return nil, err
+			return nil, changes.AtOperation(i, err)
 		}
 		commands[i] = upload
 		count++
@@ -90,12 +90,12 @@ func (s *Service) preparePhotos(ctx context.Context, req changes.Request, comman
 		}
 		file, err := s.prepare(ctx, cmd, in)
 		if err != nil {
-			return nil, err
+			return nil, changes.AtOperation(i, err)
 		}
 		// A small compressed input can grow substantially on sanitization.
 		remaining -= len(file.raw)
 		if remaining < 0 {
-			return nil, core.ErrTooLarge
+			return nil, changes.AtOperation(i, core.ErrTooLarge)
 		}
 		uploads[file.cmd.ObjectKey] = file
 		commands[i] = file.cmd

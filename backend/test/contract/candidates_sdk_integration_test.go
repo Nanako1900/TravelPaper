@@ -243,6 +243,9 @@ func TestB7SDKRemoteUploadFailureAndBadReferenceLeaveNoTrip(t *testing.T) {
 		result := v.tool(t, "apply_changes", object{"book_id": v.book, "ops": ops}, "invalid_request")
 		details := obj(t, obj(t, result["error"])["details"])
 		wantFields(t, details, object{"fields": []any{field}})
+		if field == "source_url" {
+			wantFields(t, details, object{"op_index": 2, "reason": "source_fetch_failed", "hint": "try data_base64"})
+		}
 		rowsOf(t, v.tool(t, "get_day", day, ""), "items", 0)
 		b4Objects(t, v.site, 0)
 	}

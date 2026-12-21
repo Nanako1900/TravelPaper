@@ -165,6 +165,9 @@ func TestAtomicBatchChecksWholeRequestAndRollsBackOnInvalidOperation(t *testing.
 	bad := append(addItems(2), changes.Command{Name: "erase", Target: core.NewID()})
 	_, err := f.Engine.ApplyChanges(t.Context(), req, bad, "")
 	_ = expect(t, err, core.NotFound, "")
+	if op, ok := errors.AsType[*changes.OperationError](err); !ok || op.Index != 2 {
+		t.Fatal("expected the third command's original index")
+	}
 	if original != f.Image || len(f.Image.Records) != 2 || len(f.Image.Snapshots) != 0 {
 		t.Fatal("failed batch mutated state")
 	}
@@ -198,6 +201,10 @@ func TestAIRejectsInvalidBatchEnvelopeAndDescription(t *testing.T) {
 		if expect(t, err, core.InvalidRequest, "").Fields[0] != "ops" {
 			t.Fatal("wrong invalid field")
 		}
+		op, indexed := errors.AsType[*changes.OperationError](err)
+		if indexed != (len(ops) == 1) || indexed && op.Index != 0 {
+			t.Fatal("only a failed command has an index, not an invalid batch size")
+		}
 	}
 	for _, summary := range []string{" ", strings.Repeat("团", 501)} {
 		_, err := f.Engine.ApplyChanges(t.Context(), req, addItems(1), summary)
@@ -215,6 +222,9 @@ func TestAIRejectsInvalidBatchEnvelopeAndDescription(t *testing.T) {
 	})
 	_, err := f.Engine.ApplyChanges(t.Context(), req, []changes.Command{{Name: "sensitive"}}, "")
 	_ = expect(t, err, core.HumanOnly, "")
+	if op, ok := errors.AsType[*changes.OperationError](err); !ok || op.Index != 0 {
+		t.Fatal("missing first operation index for a forbidden command")
+	}
 	_, err = f.Engine.ApplyChanges(t.Context(), req, []changes.Command{{Name: "confirmChangeSet"}}, "")
 	_ = expect(t, err, core.HumanOnly, "")
 }

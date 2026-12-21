@@ -71,7 +71,7 @@ func TestGuidanceExplainsPlanningChoicesPhotosAndReview(t *testing.T) {
 		"get_album":          {"whole-book counts", "next_cursor", "without_item requires date", "no files or download links", "not_found"},
 		"use_album_photo":    {"ready album preview", "undoable", "get_album", "get_day", "separately from apply_changes", "preview_not_ready", "version_conflict", "held"},
 		"add_photo":          {"every day, stay, highlight and candidate", "even after selection", "Prefer a direct public HTTPS", "connected tools", "even in apply_changes", "For own, send data_base64", "only for small images", "20 MiB", "external and ai_generated", "shares, public APIs and exports", "Never use AI images"},
-		"apply_changes":      {"Split only for size limits", "never to avoid review", "beside tool", "candidates[]", `"$a"`, `{"ref":"b"}`, "16 photos", "Prefer source_url", "If held, stop"},
+		"apply_changes":      {"Split only for size limits", "never to avoid review", "beside tool", "candidates[]", `"$a"`, `{"ref":"b"}`, "16 photos", "Prefer source_url", "error.details.op_index is zero-based", "retry the batch", "If held, stop"},
 		"get_balances":       {"just its refund", "prevents settlement"},
 		"mark_transfer_sent": {"unclaimed", "departed", "human_only"},
 		"update_expense":     {"Correct an old excessive refund", "clear tax_refund"},

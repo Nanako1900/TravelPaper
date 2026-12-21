@@ -226,6 +226,8 @@
 
 `apply_changes` 的 `ops` 有 1 到 500 项，支持上面的行程工具（除 `reorder_day`）、账本和旅书编辑，以及 `add_photo`。每项的 `arguments` 可省略 `book_id`，若给出则必须与外层相同。传 `summary` 会结束这一组，与 `describe_change` 一样最多 500 字。
 
+能定位到具体操作时，错误保留原有的 `code`、`fields`、`rule` 或 `current` 等信息，并在 `error.details.op_index` 给出该操作在原始 `ops` 数组中从 0 开始的下标。例如 `{"code":"invalid_request","message":"invalid request","details":{"op_index":2,"fields":["source_url"],"reason":"source_fetch_failed","hint":"try data_base64"}}` 指第三条操作取图失败。先修正对应操作，再提交整批。请求体无法解析、整批权限不足、`summary` 无效等不属于单个操作的错误不带下标。单独调用工具也不带下标。
+
 新建 `add_item`、`add_candidate`、`upsert_booking`、`upsert_page` 时，可在操作的 `tool` 同级给一个批内唯一的 `ref`。日程内新建的每个候选也可带 `ref`。以英文字母开头，后接字母、数字或下划线，共 1 到 32 个字符。后续步骤中相应类型的编号可以写成 `{"ref":"名字"}` 或 `"$名字"`，包括 `after`、路段端点、关联预订、账目、配图和候选操作。版本规则不变，文本不作替换。重复定义、类型不符、未定义或向前引用使整批失败，`details.fields` 指出操作位置，编号从零开始（如 `["ops[1]"]` 指第二条）。新建时已传 `needs_booking: true` 的日程已有待订项，不要再建第二条。
 
 批内 `add_photo` 与单独提交使用相同的下载防护，整次工具请求仍受 2 MiB 限制。单次最多 16 张，清理后连同预览和封装合计不超过 29 MiB。任一张失败则整批回滚。单个地址最多下载 20 秒，不跟随跳转。单个地址不可用返回 `invalid_request`，字段为 `source_url`。从收到请求起，`apply_changes`、`add_photo` 和 `attach_file` 的处理总时限是 210 秒，超时取消处理，返回 `unavailable`。连接中断或超时时先读回旅书再决定是否重试。以下示例的 `book_id` 需替换成实际的书标识。

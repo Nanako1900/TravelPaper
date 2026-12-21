@@ -17,6 +17,7 @@ info:
 
     每次业务写入都经过改动组。网页单次保存默认开新组，传 X-Change-Set 可追加到本人在本书同一入口已生效且未撤回的组。
     越权追加返回 403，状态不允许追加返回 422 change_set_not_appendable。普通 AI 写入立即可见。只有待确认操作返回 202 和 HeldResult，确认前不改变业务实体。
+    MCP apply_changes 失败时，能定位到单项的错误在 error.details.op_index 返回从 0 开始的 ops 下标。整批错误不带下标。网页接口不返回该字段。
     所有响应带 X-Request-ID。未知路径返回 404 not_found，消息为 not found。方法不支持时返回 405 method_not_allowed，
     消息为 method not allowed，并带 Allow 头。这两类路由错误的 details 都是空对象。
     公开分享、OAuth 授权和注册按来源 IPv4 或 IPv6 /64 在单进程限流。仅直连地址在 TRUSTED_PROXIES 时，自右向左跳过 X-Forwarded-For 中的可信代理，取首个非代理地址。未配置或无法识别时使用直连地址。

@@ -195,6 +195,19 @@ func TestResultBudgetPreservesSuccessfulWriteIdentityAndHeldNotice(t *testing.T)
 	}
 }
 
+func TestOversizedBatchConflictKeepsOnlyIndexAndSizeFailure(t *testing.T) {
+	source := core.Data{"version": 2, "body": strings.Repeat("x", outputLimit)}
+	err := changes.AtOperation(3, &core.Error{Code: core.VersionConflict, Current: source})
+	answer := toolFailure(nil, "apply_changes", err)
+	problem := core.Object(core.Object(answer.StructuredContent)["error"])
+	details := core.Object(problem["details"])
+	keys, _ := details["fields"].([]string)
+	if !answer.IsError || problem["code"] != core.InvalidRequest || len(details) != 2 ||
+		details["op_index"] != 3 || len(keys) != 1 || keys[0] != "response_size" {
+		t.Fatal("truncating an oversized current projection lost the operation or leaked other fields")
+	}
+}
+
 func TestToolPanicIsRedactedAndBatchStillCharged(t *testing.T) {
 	var logs bytes.Buffer
 	access := NewAccess(nil)
