@@ -14,6 +14,9 @@ final class LocalCache {
     static let format = "1"
 
     private let container: ModelContainer
+    #if DEBUG
+    var containerForTests: ModelContainer { container }
+    #endif
     private var context: ModelContext { container.mainContext }
     private let now: @MainActor () -> Date
     private(set) var owner: String?

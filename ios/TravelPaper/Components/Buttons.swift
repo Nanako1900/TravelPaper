@@ -1,0 +1,110 @@
+import SwiftUI
+
+/// 按钮（ui.md §5–§6，reference/components/button.md）。一屏里只有一个主要按钮，其余是描边的次要按钮。
+/// 字一律是 14/21 半粗（网页实测的「控件字」），高 44。
+enum TPButtonKind: Sendable {
+    /// 墨底白字，内边距 16
+    case primary
+    /// 白底、强边线、墨字，内边距 14
+    case secondary
+    /// 白底、蓝边、蓝字
+    case accentOutline
+    /// 胶囊：白底、强边线、墨字，圆角 22（页头操作）
+    case pill
+    /// 胶囊的主要版本：墨底白字，圆角 22（路上悬浮的「记一笔」）
+    case pillPrimary
+    /// 文字链接按钮：蓝字，无边框
+    case link
+    /// 文字按钮的危险色（应付橙），例如「断开」
+    case destructiveLink
+}
+
+struct TPButtonStyle: ButtonStyle {
+    let kind: TPButtonKind
+    var fullWidth = false
+    @Environment(\.isEnabled) private var isEnabled
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .tpFont(.control, .semibold)
+            .lineLimit(1)
+            .foregroundStyle(foreground)
+            .padding(.horizontal, horizontalPadding)
+            .frame(minHeight: TPSpace.target)
+            .frame(maxWidth: fullWidth ? .infinity : nil)
+            .background(background, in: shape)
+            .overlay { if let border { shape.strokeBorder(border, lineWidth: 1) } }
+            .contentShape(shape)
+            .opacity(isEnabled ? (configuration.isPressed ? 0.75 : 1) : 0.5)
+    }
+
+    private var shape: RoundedRectangle {
+        RoundedRectangle(cornerRadius: kind == .pill || kind == .pillPrimary ? TPRadius.pill : TPRadius.control,
+                         style: .continuous)
+    }
+
+    private var horizontalPadding: CGFloat {
+        switch kind {
+        case .primary, .pillPrimary: 16
+        case .secondary, .accentOutline, .pill: 14
+        case .link: 0
+        case .destructiveLink: 8
+        }
+    }
+
+    private var foreground: Color {
+        switch kind {
+        case .primary, .pillPrimary: .tp(.white)
+        case .secondary, .pill: .tp(.ink)
+        case .accentOutline, .link: .tp(.accent)
+        case .destructiveLink: .tp(.payable)
+        }
+    }
+
+    private var background: Color {
+        switch kind {
+        case .primary, .pillPrimary: .tp(.ink)
+        case .secondary, .pill, .accentOutline: .tp(.surface)
+        case .link, .destructiveLink: .clear
+        }
+    }
+
+    private var border: Color? {
+        switch kind {
+        case .secondary, .pill: .tp(.lineStrong)
+        case .accentOutline: .tp(.accent)
+        default: nil
+        }
+    }
+}
+
+extension ButtonStyle where Self == TPButtonStyle {
+    static func tp(_ kind: TPButtonKind, fullWidth: Bool = false) -> TPButtonStyle {
+        TPButtonStyle(kind: kind, fullWidth: fullWidth)
+    }
+}
+
+/// 保存、定下、撤回这类动作带轻触感反馈（设计文档 §5）。
+enum Haptics {
+    @MainActor static func success() {
+        UINotificationFeedbackGenerator().notificationOccurred(.success)
+    }
+
+    @MainActor static func light() {
+        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+    }
+}
+
+#Preview("按钮") {
+    VStack(alignment: .leading, spacing: 12) {
+        Button("去整理") {}.buttonStyle(.tp(.primary))
+        Button("开一本") {}.buttonStyle(.tp(.primary, fullWidth: true))
+        Button("标为已订") {}.buttonStyle(.tp(.secondary))
+        Button("我来订") {}.buttonStyle(.tp(.accentOutline))
+        Button("邀请") {}.buttonStyle(.tp(.pill))
+        Button("加封面") {}.buttonStyle(.tp(.link))
+        Button("以 新朋友 的身份进入") {}.buttonStyle(.tp(.primary, fullWidth: true)).disabled(true)
+    }
+    .padding(20)
+    .background(Color.tp(.ground))
+}

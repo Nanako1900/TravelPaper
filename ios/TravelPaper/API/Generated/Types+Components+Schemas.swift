@@ -75,44 +75,25 @@ extension Components {
         ///
         /// - Remark: Generated from `#/components/schemas/NonNegativeMoney`.
         internal struct NonNegativeMoney: Codable, Hashable, Sendable {
-            /// - Remark: Generated from `#/components/schemas/NonNegativeMoney/value1`.
-            internal var value1: Components.Schemas.Money
-            /// - Remark: Generated from `#/components/schemas/NonNegativeMoney/value2`.
-            internal struct Value2Payload: Codable, Hashable, Sendable {
-                /// - Remark: Generated from `#/components/schemas/NonNegativeMoney/value2/amount`.
-                internal var amount: Components.Schemas.Amount
-                /// Creates a new `Value2Payload`.
-                ///
-                /// - Parameters:
-                ///   - amount:
-                internal init(amount: Components.Schemas.Amount) {
-                    self.amount = amount
-                }
-                internal enum CodingKeys: String, CodingKey {
-                    case amount
-                }
-            }
-            /// - Remark: Generated from `#/components/schemas/NonNegativeMoney/value2`.
-            internal var value2: Components.Schemas.NonNegativeMoney.Value2Payload
+            /// - Remark: Generated from `#/components/schemas/NonNegativeMoney/amount`.
+            internal var amount: Components.Schemas.Amount
+            /// - Remark: Generated from `#/components/schemas/NonNegativeMoney/currency`.
+            internal var currency: Components.Schemas.Currency
             /// Creates a new `NonNegativeMoney`.
             ///
             /// - Parameters:
-            ///   - value1:
-            ///   - value2:
+            ///   - amount:
+            ///   - currency:
             internal init(
-                value1: Components.Schemas.Money,
-                value2: Components.Schemas.NonNegativeMoney.Value2Payload
+                amount: Components.Schemas.Amount,
+                currency: Components.Schemas.Currency
             ) {
-                self.value1 = value1
-                self.value2 = value2
+                self.amount = amount
+                self.currency = currency
             }
-            internal init(from decoder: any Swift.Decoder) throws {
-                self.value1 = try .init(from: decoder)
-                self.value2 = try .init(from: decoder)
-            }
-            internal func encode(to encoder: any Swift.Encoder) throws {
-                try self.value1.encode(to: encoder)
-                try self.value2.encode(to: encoder)
+            internal enum CodingKeys: String, CodingKey {
+                case amount
+                case currency
             }
         }
         /// 下限不得大于上限，两者相等表示确定金额。
@@ -602,119 +583,232 @@ extension Components {
         ///
         /// - Remark: Generated from `#/components/schemas/Book`.
         internal struct Book: Codable, Hashable, Sendable {
-            /// - Remark: Generated from `#/components/schemas/Book/value1`.
-            internal var value1: Components.Schemas.Versioned
-            /// - Remark: Generated from `#/components/schemas/Book/value2`.
-            internal var value2: Components.Schemas.BookFields
+            /// - Remark: Generated from `#/components/schemas/Book/id`.
+            internal var id: Components.Schemas.Id
+            /// - Remark: Generated from `#/components/schemas/Book/book_id`.
+            internal var bookId: Components.Schemas.Id
+            /// - Remark: Generated from `#/components/schemas/Book/version`.
+            internal var version: Swift.Int
+            /// - Remark: Generated from `#/components/schemas/Book/created_at`.
+            internal var createdAt: Components.Schemas.Timestamp
+            /// - Remark: Generated from `#/components/schemas/Book/updated_at`.
+            internal var updatedAt: Components.Schemas.Timestamp
+            /// - Remark: Generated from `#/components/schemas/Book/updated_by_member_id`.
+            internal var updatedByMemberId: Components.Schemas.Id
+            /// - Remark: Generated from `#/components/schemas/Book/title`.
+            internal var title: Components.Schemas.Title
+            /// - Remark: Generated from `#/components/schemas/Book/start_date`.
+            internal var startDate: Components.Schemas.DateString
+            /// - Remark: Generated from `#/components/schemas/Book/end_date`.
+            internal var endDate: Components.Schemas.DateString
+            /// - Remark: Generated from `#/components/schemas/Book/timezone`.
+            internal var timezone: Components.Schemas.Timezone
+            /// - Remark: Generated from `#/components/schemas/Book/local_currency`.
+            internal var localCurrency: Components.Schemas.Currency
+            /// - Remark: Generated from `#/components/schemas/Book/settle_currency`.
+            internal var settleCurrency: Components.Schemas.Currency
+            /// - Remark: Generated from `#/components/schemas/Book/cover_photo_id`.
+            internal var coverPhotoId: Components.Schemas.Id?
+            /// - Remark: Generated from `#/components/schemas/Book/archived`.
+            internal var archived: Swift.Bool
+            /// - Remark: Generated from `#/components/schemas/Book/phase`.
+            internal enum PhasePayload: String, Codable, Hashable, Sendable, CaseIterable {
+                case before = "before"
+                case during = "during"
+                case after = "after"
+            }
+            /// - Remark: Generated from `#/components/schemas/Book/phase`.
+            internal var phase: Components.Schemas.Book.PhasePayload
+            /// - Remark: Generated from `#/components/schemas/Book/baseline`.
+            internal var baseline: Components.Schemas.Baseline?
+            /// - Remark: Generated from `#/components/schemas/Book/me`.
+            internal var me: Components.Schemas.Id
+            /// - Remark: Generated from `#/components/schemas/Book/pending_deletion`.
+            internal var pendingDeletion: Components.Schemas.PendingApproval?
+            /// - Remark: Generated from `#/components/schemas/Book/photo_ids`.
+            internal var photoIds: Components.Schemas.PhotoIDs?
             /// Creates a new `Book`.
             ///
             /// - Parameters:
-            ///   - value1:
-            ///   - value2:
+            ///   - id:
+            ///   - bookId:
+            ///   - version:
+            ///   - createdAt:
+            ///   - updatedAt:
+            ///   - updatedByMemberId:
+            ///   - title:
+            ///   - startDate:
+            ///   - endDate:
+            ///   - timezone:
+            ///   - localCurrency:
+            ///   - settleCurrency:
+            ///   - coverPhotoId:
+            ///   - archived:
+            ///   - phase:
+            ///   - baseline:
+            ///   - me:
+            ///   - pendingDeletion:
+            ///   - photoIds:
             internal init(
-                value1: Components.Schemas.Versioned,
-                value2: Components.Schemas.BookFields
+                id: Components.Schemas.Id,
+                bookId: Components.Schemas.Id,
+                version: Swift.Int,
+                createdAt: Components.Schemas.Timestamp,
+                updatedAt: Components.Schemas.Timestamp,
+                updatedByMemberId: Components.Schemas.Id,
+                title: Components.Schemas.Title,
+                startDate: Components.Schemas.DateString,
+                endDate: Components.Schemas.DateString,
+                timezone: Components.Schemas.Timezone,
+                localCurrency: Components.Schemas.Currency,
+                settleCurrency: Components.Schemas.Currency,
+                coverPhotoId: Components.Schemas.Id? = nil,
+                archived: Swift.Bool,
+                phase: Components.Schemas.Book.PhasePayload,
+                baseline: Components.Schemas.Baseline? = nil,
+                me: Components.Schemas.Id,
+                pendingDeletion: Components.Schemas.PendingApproval? = nil,
+                photoIds: Components.Schemas.PhotoIDs? = nil
             ) {
-                self.value1 = value1
-                self.value2 = value2
+                self.id = id
+                self.bookId = bookId
+                self.version = version
+                self.createdAt = createdAt
+                self.updatedAt = updatedAt
+                self.updatedByMemberId = updatedByMemberId
+                self.title = title
+                self.startDate = startDate
+                self.endDate = endDate
+                self.timezone = timezone
+                self.localCurrency = localCurrency
+                self.settleCurrency = settleCurrency
+                self.coverPhotoId = coverPhotoId
+                self.archived = archived
+                self.phase = phase
+                self.baseline = baseline
+                self.me = me
+                self.pendingDeletion = pendingDeletion
+                self.photoIds = photoIds
             }
-            internal init(from decoder: any Swift.Decoder) throws {
-                self.value1 = try .init(from: decoder)
-                self.value2 = try .init(from: decoder)
-            }
-            internal func encode(to encoder: any Swift.Encoder) throws {
-                try self.value1.encode(to: encoder)
-                try self.value2.encode(to: encoder)
+            internal enum CodingKeys: String, CodingKey {
+                case id
+                case bookId = "book_id"
+                case version
+                case createdAt = "created_at"
+                case updatedAt = "updated_at"
+                case updatedByMemberId = "updated_by_member_id"
+                case title
+                case startDate = "start_date"
+                case endDate = "end_date"
+                case timezone
+                case localCurrency = "local_currency"
+                case settleCurrency = "settle_currency"
+                case coverPhotoId = "cover_photo_id"
+                case archived
+                case phase
+                case baseline
+                case me
+                case pendingDeletion = "pending_deletion"
+                case photoIds = "photo_ids"
             }
         }
         /// order 是加入次序，从 1 起。active 且尚未认领的名字可以参加行程，不能发起请求。
         ///
         /// - Remark: Generated from `#/components/schemas/Member`.
         internal struct Member: Codable, Hashable, Sendable {
-            /// - Remark: Generated from `#/components/schemas/Member/value1`.
-            internal var value1: Components.Schemas.Versioned
-            /// - Remark: Generated from `#/components/schemas/Member/value2`.
-            internal struct Value2Payload: Codable, Hashable, Sendable {
-                /// - Remark: Generated from `#/components/schemas/Member/value2/name`.
-                internal var name: Components.Schemas.Name
-                /// 按加入顺序分配的头像底色序号，从 0 起。
-                ///
-                /// - Remark: Generated from `#/components/schemas/Member/value2/color`.
-                internal var color: Swift.Int
-                /// - Remark: Generated from `#/components/schemas/Member/value2/claimed`.
-                internal var claimed: Swift.Bool
-                /// - Remark: Generated from `#/components/schemas/Member/value2/avatar_url`.
-                internal var avatarUrl: Components.Schemas.HttpUrl?
-                /// - Remark: Generated from `#/components/schemas/Member/value2/status`.
-                internal enum StatusPayload: String, Codable, Hashable, Sendable, CaseIterable {
-                    case active = "active"
-                    case left = "left"
-                    case removed = "removed"
-                }
-                /// - Remark: Generated from `#/components/schemas/Member/value2/status`.
-                internal var status: Components.Schemas.Member.Value2Payload.StatusPayload
-                /// - Remark: Generated from `#/components/schemas/Member/value2/order`.
-                internal var order: Swift.Int
-                /// - Remark: Generated from `#/components/schemas/Member/value2/pending_removal`.
-                internal var pendingRemoval: Components.Schemas.PendingApproval?
-                /// Creates a new `Value2Payload`.
-                ///
-                /// - Parameters:
-                ///   - name:
-                ///   - color: 按加入顺序分配的头像底色序号，从 0 起。
-                ///   - claimed:
-                ///   - avatarUrl:
-                ///   - status:
-                ///   - order:
-                ///   - pendingRemoval:
-                internal init(
-                    name: Components.Schemas.Name,
-                    color: Swift.Int,
-                    claimed: Swift.Bool,
-                    avatarUrl: Components.Schemas.HttpUrl? = nil,
-                    status: Components.Schemas.Member.Value2Payload.StatusPayload,
-                    order: Swift.Int,
-                    pendingRemoval: Components.Schemas.PendingApproval? = nil
-                ) {
-                    self.name = name
-                    self.color = color
-                    self.claimed = claimed
-                    self.avatarUrl = avatarUrl
-                    self.status = status
-                    self.order = order
-                    self.pendingRemoval = pendingRemoval
-                }
-                internal enum CodingKeys: String, CodingKey {
-                    case name
-                    case color
-                    case claimed
-                    case avatarUrl = "avatar_url"
-                    case status
-                    case order
-                    case pendingRemoval = "pending_removal"
-                }
+            /// - Remark: Generated from `#/components/schemas/Member/id`.
+            internal var id: Components.Schemas.Id
+            /// - Remark: Generated from `#/components/schemas/Member/book_id`.
+            internal var bookId: Components.Schemas.Id
+            /// - Remark: Generated from `#/components/schemas/Member/version`.
+            internal var version: Swift.Int
+            /// - Remark: Generated from `#/components/schemas/Member/created_at`.
+            internal var createdAt: Components.Schemas.Timestamp
+            /// - Remark: Generated from `#/components/schemas/Member/updated_at`.
+            internal var updatedAt: Components.Schemas.Timestamp
+            /// - Remark: Generated from `#/components/schemas/Member/updated_by_member_id`.
+            internal var updatedByMemberId: Components.Schemas.Id
+            /// - Remark: Generated from `#/components/schemas/Member/name`.
+            internal var name: Components.Schemas.Name
+            /// 按加入顺序分配的头像底色序号，从 0 起。
+            ///
+            /// - Remark: Generated from `#/components/schemas/Member/color`.
+            internal var color: Swift.Int
+            /// - Remark: Generated from `#/components/schemas/Member/claimed`.
+            internal var claimed: Swift.Bool
+            /// - Remark: Generated from `#/components/schemas/Member/avatar_url`.
+            internal var avatarUrl: Components.Schemas.HttpUrl?
+            /// - Remark: Generated from `#/components/schemas/Member/status`.
+            internal enum StatusPayload: String, Codable, Hashable, Sendable, CaseIterable {
+                case active = "active"
+                case left = "left"
+                case removed = "removed"
             }
-            /// - Remark: Generated from `#/components/schemas/Member/value2`.
-            internal var value2: Components.Schemas.Member.Value2Payload
+            /// - Remark: Generated from `#/components/schemas/Member/status`.
+            internal var status: Components.Schemas.Member.StatusPayload
+            /// - Remark: Generated from `#/components/schemas/Member/order`.
+            internal var order: Swift.Int
+            /// - Remark: Generated from `#/components/schemas/Member/pending_removal`.
+            internal var pendingRemoval: Components.Schemas.PendingApproval?
             /// Creates a new `Member`.
             ///
             /// - Parameters:
-            ///   - value1:
-            ///   - value2:
+            ///   - id:
+            ///   - bookId:
+            ///   - version:
+            ///   - createdAt:
+            ///   - updatedAt:
+            ///   - updatedByMemberId:
+            ///   - name:
+            ///   - color: 按加入顺序分配的头像底色序号，从 0 起。
+            ///   - claimed:
+            ///   - avatarUrl:
+            ///   - status:
+            ///   - order:
+            ///   - pendingRemoval:
             internal init(
-                value1: Components.Schemas.Versioned,
-                value2: Components.Schemas.Member.Value2Payload
+                id: Components.Schemas.Id,
+                bookId: Components.Schemas.Id,
+                version: Swift.Int,
+                createdAt: Components.Schemas.Timestamp,
+                updatedAt: Components.Schemas.Timestamp,
+                updatedByMemberId: Components.Schemas.Id,
+                name: Components.Schemas.Name,
+                color: Swift.Int,
+                claimed: Swift.Bool,
+                avatarUrl: Components.Schemas.HttpUrl? = nil,
+                status: Components.Schemas.Member.StatusPayload,
+                order: Swift.Int,
+                pendingRemoval: Components.Schemas.PendingApproval? = nil
             ) {
-                self.value1 = value1
-                self.value2 = value2
+                self.id = id
+                self.bookId = bookId
+                self.version = version
+                self.createdAt = createdAt
+                self.updatedAt = updatedAt
+                self.updatedByMemberId = updatedByMemberId
+                self.name = name
+                self.color = color
+                self.claimed = claimed
+                self.avatarUrl = avatarUrl
+                self.status = status
+                self.order = order
+                self.pendingRemoval = pendingRemoval
             }
-            internal init(from decoder: any Swift.Decoder) throws {
-                self.value1 = try .init(from: decoder)
-                self.value2 = try .init(from: decoder)
-            }
-            internal func encode(to encoder: any Swift.Encoder) throws {
-                try self.value1.encode(to: encoder)
-                try self.value2.encode(to: encoder)
+            internal enum CodingKeys: String, CodingKey {
+                case id
+                case bookId = "book_id"
+                case version
+                case createdAt = "created_at"
+                case updatedAt = "updated_at"
+                case updatedByMemberId = "updated_by_member_id"
+                case name
+                case color
+                case claimed
+                case avatarUrl = "avatar_url"
+                case status
+                case order
+                case pendingRemoval = "pending_removal"
             }
         }
         /// - Remark: Generated from `#/components/schemas/MemberCard`.
@@ -764,59 +858,145 @@ extension Components {
         ///
         /// - Remark: Generated from `#/components/schemas/BookListEntry`.
         internal struct BookListEntry: Codable, Hashable, Sendable {
-            /// - Remark: Generated from `#/components/schemas/BookListEntry/value1`.
-            internal var value1: Components.Schemas.Versioned
-            /// - Remark: Generated from `#/components/schemas/BookListEntry/value2`.
-            internal var value2: Components.Schemas.BookFields
-            /// - Remark: Generated from `#/components/schemas/BookListEntry/value3`.
-            internal struct Value3Payload: Codable, Hashable, Sendable {
-                /// - Remark: Generated from `#/components/schemas/BookListEntry/value3/members`.
-                internal var members: [Components.Schemas.MemberCard]
-                /// - Remark: Generated from `#/components/schemas/BookListEntry/value3/deleted_at`.
-                internal var deletedAt: Components.Schemas.Timestamp?
-                /// Creates a new `Value3Payload`.
-                ///
-                /// - Parameters:
-                ///   - members:
-                ///   - deletedAt:
-                internal init(
-                    members: [Components.Schemas.MemberCard],
-                    deletedAt: Components.Schemas.Timestamp? = nil
-                ) {
-                    self.members = members
-                    self.deletedAt = deletedAt
-                }
-                internal enum CodingKeys: String, CodingKey {
-                    case members
-                    case deletedAt = "deleted_at"
-                }
+            /// - Remark: Generated from `#/components/schemas/BookListEntry/id`.
+            internal var id: Components.Schemas.Id
+            /// - Remark: Generated from `#/components/schemas/BookListEntry/book_id`.
+            internal var bookId: Components.Schemas.Id
+            /// - Remark: Generated from `#/components/schemas/BookListEntry/version`.
+            internal var version: Swift.Int
+            /// - Remark: Generated from `#/components/schemas/BookListEntry/created_at`.
+            internal var createdAt: Components.Schemas.Timestamp
+            /// - Remark: Generated from `#/components/schemas/BookListEntry/updated_at`.
+            internal var updatedAt: Components.Schemas.Timestamp
+            /// - Remark: Generated from `#/components/schemas/BookListEntry/updated_by_member_id`.
+            internal var updatedByMemberId: Components.Schemas.Id
+            /// - Remark: Generated from `#/components/schemas/BookListEntry/title`.
+            internal var title: Components.Schemas.Title
+            /// - Remark: Generated from `#/components/schemas/BookListEntry/start_date`.
+            internal var startDate: Components.Schemas.DateString
+            /// - Remark: Generated from `#/components/schemas/BookListEntry/end_date`.
+            internal var endDate: Components.Schemas.DateString
+            /// - Remark: Generated from `#/components/schemas/BookListEntry/timezone`.
+            internal var timezone: Components.Schemas.Timezone
+            /// - Remark: Generated from `#/components/schemas/BookListEntry/local_currency`.
+            internal var localCurrency: Components.Schemas.Currency
+            /// - Remark: Generated from `#/components/schemas/BookListEntry/settle_currency`.
+            internal var settleCurrency: Components.Schemas.Currency
+            /// - Remark: Generated from `#/components/schemas/BookListEntry/cover_photo_id`.
+            internal var coverPhotoId: Components.Schemas.Id?
+            /// - Remark: Generated from `#/components/schemas/BookListEntry/archived`.
+            internal var archived: Swift.Bool
+            /// - Remark: Generated from `#/components/schemas/BookListEntry/phase`.
+            internal enum PhasePayload: String, Codable, Hashable, Sendable, CaseIterable {
+                case before = "before"
+                case during = "during"
+                case after = "after"
             }
-            /// - Remark: Generated from `#/components/schemas/BookListEntry/value3`.
-            internal var value3: Components.Schemas.BookListEntry.Value3Payload
+            /// - Remark: Generated from `#/components/schemas/BookListEntry/phase`.
+            internal var phase: Components.Schemas.BookListEntry.PhasePayload
+            /// - Remark: Generated from `#/components/schemas/BookListEntry/baseline`.
+            internal var baseline: Components.Schemas.Baseline?
+            /// - Remark: Generated from `#/components/schemas/BookListEntry/me`.
+            internal var me: Components.Schemas.Id
+            /// - Remark: Generated from `#/components/schemas/BookListEntry/pending_deletion`.
+            internal var pendingDeletion: Components.Schemas.PendingApproval?
+            /// - Remark: Generated from `#/components/schemas/BookListEntry/photo_ids`.
+            internal var photoIds: Components.Schemas.PhotoIDs?
+            /// - Remark: Generated from `#/components/schemas/BookListEntry/members`.
+            internal var members: [Components.Schemas.MemberCard]
+            /// - Remark: Generated from `#/components/schemas/BookListEntry/deleted_at`.
+            internal var deletedAt: Components.Schemas.Timestamp?
             /// Creates a new `BookListEntry`.
             ///
             /// - Parameters:
-            ///   - value1:
-            ///   - value2:
-            ///   - value3:
+            ///   - id:
+            ///   - bookId:
+            ///   - version:
+            ///   - createdAt:
+            ///   - updatedAt:
+            ///   - updatedByMemberId:
+            ///   - title:
+            ///   - startDate:
+            ///   - endDate:
+            ///   - timezone:
+            ///   - localCurrency:
+            ///   - settleCurrency:
+            ///   - coverPhotoId:
+            ///   - archived:
+            ///   - phase:
+            ///   - baseline:
+            ///   - me:
+            ///   - pendingDeletion:
+            ///   - photoIds:
+            ///   - members:
+            ///   - deletedAt:
             internal init(
-                value1: Components.Schemas.Versioned,
-                value2: Components.Schemas.BookFields,
-                value3: Components.Schemas.BookListEntry.Value3Payload
+                id: Components.Schemas.Id,
+                bookId: Components.Schemas.Id,
+                version: Swift.Int,
+                createdAt: Components.Schemas.Timestamp,
+                updatedAt: Components.Schemas.Timestamp,
+                updatedByMemberId: Components.Schemas.Id,
+                title: Components.Schemas.Title,
+                startDate: Components.Schemas.DateString,
+                endDate: Components.Schemas.DateString,
+                timezone: Components.Schemas.Timezone,
+                localCurrency: Components.Schemas.Currency,
+                settleCurrency: Components.Schemas.Currency,
+                coverPhotoId: Components.Schemas.Id? = nil,
+                archived: Swift.Bool,
+                phase: Components.Schemas.BookListEntry.PhasePayload,
+                baseline: Components.Schemas.Baseline? = nil,
+                me: Components.Schemas.Id,
+                pendingDeletion: Components.Schemas.PendingApproval? = nil,
+                photoIds: Components.Schemas.PhotoIDs? = nil,
+                members: [Components.Schemas.MemberCard],
+                deletedAt: Components.Schemas.Timestamp? = nil
             ) {
-                self.value1 = value1
-                self.value2 = value2
-                self.value3 = value3
+                self.id = id
+                self.bookId = bookId
+                self.version = version
+                self.createdAt = createdAt
+                self.updatedAt = updatedAt
+                self.updatedByMemberId = updatedByMemberId
+                self.title = title
+                self.startDate = startDate
+                self.endDate = endDate
+                self.timezone = timezone
+                self.localCurrency = localCurrency
+                self.settleCurrency = settleCurrency
+                self.coverPhotoId = coverPhotoId
+                self.archived = archived
+                self.phase = phase
+                self.baseline = baseline
+                self.me = me
+                self.pendingDeletion = pendingDeletion
+                self.photoIds = photoIds
+                self.members = members
+                self.deletedAt = deletedAt
             }
-            internal init(from decoder: any Swift.Decoder) throws {
-                self.value1 = try .init(from: decoder)
-                self.value2 = try .init(from: decoder)
-                self.value3 = try .init(from: decoder)
-            }
-            internal func encode(to encoder: any Swift.Encoder) throws {
-                try self.value1.encode(to: encoder)
-                try self.value2.encode(to: encoder)
-                try self.value3.encode(to: encoder)
+            internal enum CodingKeys: String, CodingKey {
+                case id
+                case bookId = "book_id"
+                case version
+                case createdAt = "created_at"
+                case updatedAt = "updated_at"
+                case updatedByMemberId = "updated_by_member_id"
+                case title
+                case startDate = "start_date"
+                case endDate = "end_date"
+                case timezone
+                case localCurrency = "local_currency"
+                case settleCurrency = "settle_currency"
+                case coverPhotoId = "cover_photo_id"
+                case archived
+                case phase
+                case baseline
+                case me
+                case pendingDeletion = "pending_deletion"
+                case photoIds = "photo_ids"
+                case members
+                case deletedAt = "deleted_at"
             }
         }
         /// inbox 只统计当前账号自己的待整理图片。 bookings_total 不含 dropped。
@@ -2270,186 +2450,195 @@ extension Components {
         ///
         /// - Remark: Generated from `#/components/schemas/Item`.
         internal struct Item: Codable, Hashable, Sendable {
-            /// - Remark: Generated from `#/components/schemas/Item/value1`.
-            internal var value1: Components.Schemas.Versioned
-            /// - Remark: Generated from `#/components/schemas/Item/value2`.
-            internal struct Value2Payload: Codable, Hashable, Sendable {
-                /// - Remark: Generated from `#/components/schemas/Item/value2/date`.
-                internal var date: Components.Schemas.DateString
-                /// 服务端维护的不透明排序键，用移动接口改位置。
-                ///
-                /// - Remark: Generated from `#/components/schemas/Item/value2/sort`.
-                internal var sort: Swift.String
-                /// 设有候选时返回有序列表、undecided、chosen_candidate_id 和 decide_by。选定后仍保留完整列表，展示时收起其余候选。
-                ///
-                /// - Remark: Generated from `#/components/schemas/Item/value2/candidates`.
-                internal var candidates: [Components.Schemas.Candidate]?
-                /// - Remark: Generated from `#/components/schemas/Item/value2/undecided`.
-                internal var undecided: Swift.Bool?
-                /// - Remark: Generated from `#/components/schemas/Item/value2/chosen_candidate_id`.
-                internal var chosenCandidateId: Components.Schemas.Id?
-                /// - Remark: Generated from `#/components/schemas/Item/value2/decide_by`.
-                internal var decideBy: Components.Schemas.DateString?
-                /// - Remark: Generated from `#/components/schemas/Item/value2/title`.
-                internal var title: Components.Schemas.Title
-                /// - Remark: Generated from `#/components/schemas/Item/value2/type`.
-                internal var _type: Components.Schemas.ItemType
-                /// - Remark: Generated from `#/components/schemas/Item/value2/time`.
-                internal var time: Components.Schemas.ItemTime
-                /// - Remark: Generated from `#/components/schemas/Item/value2/note`.
-                internal var note: Swift.String?
-                /// - Remark: Generated from `#/components/schemas/Item/value2/links`.
-                internal var links: [Components.Schemas.Link]
-                /// - Remark: Generated from `#/components/schemas/Item/value2/place`.
-                internal var place: Components.Schemas.Place?
-                /// - Remark: Generated from `#/components/schemas/Item/value2/estimate`.
-                internal var estimate: Components.Schemas.MoneyRange?
-                /// - Remark: Generated from `#/components/schemas/Item/value2/estimate_per_person`.
-                internal var estimatePerPerson: Swift.Bool
-                /// 空数组表示全员，包括之后加入的同行人。
-                ///
-                /// - Remark: Generated from `#/components/schemas/Item/value2/participant_ids`.
-                internal var participantIds: [Components.Schemas.Id]
-                /// 由当前预订关联决定。单独新建、改挂、删除、恢复或撤回预订导致关联变化时，涉及的日程版本也递增。写预订后请刷新相关日程。
-                ///
-                /// - Remark: Generated from `#/components/schemas/Item/value2/needs_booking`.
-                internal var needsBooking: Swift.Bool
-                /// - Remark: Generated from `#/components/schemas/Item/value2/highlight`.
-                internal var highlight: Swift.Bool
-                /// - Remark: Generated from `#/components/schemas/Item/value2/transport`.
-                internal var transport: Components.Schemas.Transport?
-                /// - Remark: Generated from `#/components/schemas/Item/value2/stay`.
-                internal var stay: Components.Schemas.Stay?
-                /// - Remark: Generated from `#/components/schemas/Item/value2/cover_photo_id`.
-                internal var coverPhotoId: Components.Schemas.Id?
-                /// - Remark: Generated from `#/components/schemas/Item/value2/booking_id`.
-                internal var bookingId: Components.Schemas.Id?
-                /// - Remark: Generated from `#/components/schemas/Item/value2/attachment_ids`.
-                internal var attachmentIds: Components.Schemas.AttachmentIDs
-                /// - Remark: Generated from `#/components/schemas/Item/value2/photo_ids`.
-                internal var photoIds: Components.Schemas.PhotoIDs?
-                /// Creates a new `Value2Payload`.
-                ///
-                /// - Parameters:
-                ///   - date:
-                ///   - sort: 服务端维护的不透明排序键，用移动接口改位置。
-                ///   - candidates: 设有候选时返回有序列表、undecided、chosen_candidate_id 和 decide_by。选定后仍保留完整列表，展示时收起其余候选。
-                ///   - undecided:
-                ///   - chosenCandidateId:
-                ///   - decideBy:
-                ///   - title:
-                ///   - _type:
-                ///   - time:
-                ///   - note:
-                ///   - links:
-                ///   - place:
-                ///   - estimate:
-                ///   - estimatePerPerson:
-                ///   - participantIds: 空数组表示全员，包括之后加入的同行人。
-                ///   - needsBooking: 由当前预订关联决定。单独新建、改挂、删除、恢复或撤回预订导致关联变化时，涉及的日程版本也递增。写预订后请刷新相关日程。
-                ///   - highlight:
-                ///   - transport:
-                ///   - stay:
-                ///   - coverPhotoId:
-                ///   - bookingId:
-                ///   - attachmentIds:
-                ///   - photoIds:
-                internal init(
-                    date: Components.Schemas.DateString,
-                    sort: Swift.String,
-                    candidates: [Components.Schemas.Candidate]? = nil,
-                    undecided: Swift.Bool? = nil,
-                    chosenCandidateId: Components.Schemas.Id? = nil,
-                    decideBy: Components.Schemas.DateString? = nil,
-                    title: Components.Schemas.Title,
-                    _type: Components.Schemas.ItemType,
-                    time: Components.Schemas.ItemTime,
-                    note: Swift.String? = nil,
-                    links: [Components.Schemas.Link],
-                    place: Components.Schemas.Place? = nil,
-                    estimate: Components.Schemas.MoneyRange? = nil,
-                    estimatePerPerson: Swift.Bool,
-                    participantIds: [Components.Schemas.Id],
-                    needsBooking: Swift.Bool,
-                    highlight: Swift.Bool,
-                    transport: Components.Schemas.Transport? = nil,
-                    stay: Components.Schemas.Stay? = nil,
-                    coverPhotoId: Components.Schemas.Id? = nil,
-                    bookingId: Components.Schemas.Id? = nil,
-                    attachmentIds: Components.Schemas.AttachmentIDs,
-                    photoIds: Components.Schemas.PhotoIDs? = nil
-                ) {
-                    self.date = date
-                    self.sort = sort
-                    self.candidates = candidates
-                    self.undecided = undecided
-                    self.chosenCandidateId = chosenCandidateId
-                    self.decideBy = decideBy
-                    self.title = title
-                    self._type = _type
-                    self.time = time
-                    self.note = note
-                    self.links = links
-                    self.place = place
-                    self.estimate = estimate
-                    self.estimatePerPerson = estimatePerPerson
-                    self.participantIds = participantIds
-                    self.needsBooking = needsBooking
-                    self.highlight = highlight
-                    self.transport = transport
-                    self.stay = stay
-                    self.coverPhotoId = coverPhotoId
-                    self.bookingId = bookingId
-                    self.attachmentIds = attachmentIds
-                    self.photoIds = photoIds
-                }
-                internal enum CodingKeys: String, CodingKey {
-                    case date
-                    case sort
-                    case candidates
-                    case undecided
-                    case chosenCandidateId = "chosen_candidate_id"
-                    case decideBy = "decide_by"
-                    case title
-                    case _type = "type"
-                    case time
-                    case note
-                    case links
-                    case place
-                    case estimate
-                    case estimatePerPerson = "estimate_per_person"
-                    case participantIds = "participant_ids"
-                    case needsBooking = "needs_booking"
-                    case highlight
-                    case transport
-                    case stay
-                    case coverPhotoId = "cover_photo_id"
-                    case bookingId = "booking_id"
-                    case attachmentIds = "attachment_ids"
-                    case photoIds = "photo_ids"
-                }
-            }
-            /// - Remark: Generated from `#/components/schemas/Item/value2`.
-            internal var value2: Components.Schemas.Item.Value2Payload
+            /// - Remark: Generated from `#/components/schemas/Item/id`.
+            internal var id: Components.Schemas.Id
+            /// - Remark: Generated from `#/components/schemas/Item/book_id`.
+            internal var bookId: Components.Schemas.Id
+            /// - Remark: Generated from `#/components/schemas/Item/version`.
+            internal var version: Swift.Int
+            /// - Remark: Generated from `#/components/schemas/Item/created_at`.
+            internal var createdAt: Components.Schemas.Timestamp
+            /// - Remark: Generated from `#/components/schemas/Item/updated_at`.
+            internal var updatedAt: Components.Schemas.Timestamp
+            /// - Remark: Generated from `#/components/schemas/Item/updated_by_member_id`.
+            internal var updatedByMemberId: Components.Schemas.Id
+            /// - Remark: Generated from `#/components/schemas/Item/date`.
+            internal var date: Components.Schemas.DateString
+            /// 服务端维护的不透明排序键，用移动接口改位置。
+            ///
+            /// - Remark: Generated from `#/components/schemas/Item/sort`.
+            internal var sort: Swift.String
+            /// 设有候选时返回有序列表、undecided、chosen_candidate_id 和 decide_by。选定后仍保留完整列表，展示时收起其余候选。
+            ///
+            /// - Remark: Generated from `#/components/schemas/Item/candidates`.
+            internal var candidates: [Components.Schemas.Candidate]?
+            /// - Remark: Generated from `#/components/schemas/Item/undecided`.
+            internal var undecided: Swift.Bool?
+            /// - Remark: Generated from `#/components/schemas/Item/chosen_candidate_id`.
+            internal var chosenCandidateId: Components.Schemas.Id?
+            /// - Remark: Generated from `#/components/schemas/Item/decide_by`.
+            internal var decideBy: Components.Schemas.DateString?
+            /// - Remark: Generated from `#/components/schemas/Item/title`.
+            internal var title: Components.Schemas.Title
+            /// - Remark: Generated from `#/components/schemas/Item/type`.
+            internal var _type: Components.Schemas.ItemType
+            /// - Remark: Generated from `#/components/schemas/Item/time`.
+            internal var time: Components.Schemas.ItemTime
+            /// - Remark: Generated from `#/components/schemas/Item/note`.
+            internal var note: Swift.String?
+            /// - Remark: Generated from `#/components/schemas/Item/links`.
+            internal var links: [Components.Schemas.Link]
+            /// - Remark: Generated from `#/components/schemas/Item/place`.
+            internal var place: Components.Schemas.Place?
+            /// - Remark: Generated from `#/components/schemas/Item/estimate`.
+            internal var estimate: Components.Schemas.MoneyRange?
+            /// - Remark: Generated from `#/components/schemas/Item/estimate_per_person`.
+            internal var estimatePerPerson: Swift.Bool
+            /// 空数组表示全员，包括之后加入的同行人。
+            ///
+            /// - Remark: Generated from `#/components/schemas/Item/participant_ids`.
+            internal var participantIds: [Components.Schemas.Id]
+            /// 由当前预订关联决定。单独新建、改挂、删除、恢复或撤回预订导致关联变化时，涉及的日程版本也递增。写预订后请刷新相关日程。
+            ///
+            /// - Remark: Generated from `#/components/schemas/Item/needs_booking`.
+            internal var needsBooking: Swift.Bool
+            /// - Remark: Generated from `#/components/schemas/Item/highlight`.
+            internal var highlight: Swift.Bool
+            /// - Remark: Generated from `#/components/schemas/Item/transport`.
+            internal var transport: Components.Schemas.Transport?
+            /// - Remark: Generated from `#/components/schemas/Item/stay`.
+            internal var stay: Components.Schemas.Stay?
+            /// - Remark: Generated from `#/components/schemas/Item/cover_photo_id`.
+            internal var coverPhotoId: Components.Schemas.Id?
+            /// - Remark: Generated from `#/components/schemas/Item/booking_id`.
+            internal var bookingId: Components.Schemas.Id?
+            /// - Remark: Generated from `#/components/schemas/Item/attachment_ids`.
+            internal var attachmentIds: Components.Schemas.AttachmentIDs
+            /// - Remark: Generated from `#/components/schemas/Item/photo_ids`.
+            internal var photoIds: Components.Schemas.PhotoIDs?
             /// Creates a new `Item`.
             ///
             /// - Parameters:
-            ///   - value1:
-            ///   - value2:
+            ///   - id:
+            ///   - bookId:
+            ///   - version:
+            ///   - createdAt:
+            ///   - updatedAt:
+            ///   - updatedByMemberId:
+            ///   - date:
+            ///   - sort: 服务端维护的不透明排序键，用移动接口改位置。
+            ///   - candidates: 设有候选时返回有序列表、undecided、chosen_candidate_id 和 decide_by。选定后仍保留完整列表，展示时收起其余候选。
+            ///   - undecided:
+            ///   - chosenCandidateId:
+            ///   - decideBy:
+            ///   - title:
+            ///   - _type:
+            ///   - time:
+            ///   - note:
+            ///   - links:
+            ///   - place:
+            ///   - estimate:
+            ///   - estimatePerPerson:
+            ///   - participantIds: 空数组表示全员，包括之后加入的同行人。
+            ///   - needsBooking: 由当前预订关联决定。单独新建、改挂、删除、恢复或撤回预订导致关联变化时，涉及的日程版本也递增。写预订后请刷新相关日程。
+            ///   - highlight:
+            ///   - transport:
+            ///   - stay:
+            ///   - coverPhotoId:
+            ///   - bookingId:
+            ///   - attachmentIds:
+            ///   - photoIds:
             internal init(
-                value1: Components.Schemas.Versioned,
-                value2: Components.Schemas.Item.Value2Payload
+                id: Components.Schemas.Id,
+                bookId: Components.Schemas.Id,
+                version: Swift.Int,
+                createdAt: Components.Schemas.Timestamp,
+                updatedAt: Components.Schemas.Timestamp,
+                updatedByMemberId: Components.Schemas.Id,
+                date: Components.Schemas.DateString,
+                sort: Swift.String,
+                candidates: [Components.Schemas.Candidate]? = nil,
+                undecided: Swift.Bool? = nil,
+                chosenCandidateId: Components.Schemas.Id? = nil,
+                decideBy: Components.Schemas.DateString? = nil,
+                title: Components.Schemas.Title,
+                _type: Components.Schemas.ItemType,
+                time: Components.Schemas.ItemTime,
+                note: Swift.String? = nil,
+                links: [Components.Schemas.Link],
+                place: Components.Schemas.Place? = nil,
+                estimate: Components.Schemas.MoneyRange? = nil,
+                estimatePerPerson: Swift.Bool,
+                participantIds: [Components.Schemas.Id],
+                needsBooking: Swift.Bool,
+                highlight: Swift.Bool,
+                transport: Components.Schemas.Transport? = nil,
+                stay: Components.Schemas.Stay? = nil,
+                coverPhotoId: Components.Schemas.Id? = nil,
+                bookingId: Components.Schemas.Id? = nil,
+                attachmentIds: Components.Schemas.AttachmentIDs,
+                photoIds: Components.Schemas.PhotoIDs? = nil
             ) {
-                self.value1 = value1
-                self.value2 = value2
+                self.id = id
+                self.bookId = bookId
+                self.version = version
+                self.createdAt = createdAt
+                self.updatedAt = updatedAt
+                self.updatedByMemberId = updatedByMemberId
+                self.date = date
+                self.sort = sort
+                self.candidates = candidates
+                self.undecided = undecided
+                self.chosenCandidateId = chosenCandidateId
+                self.decideBy = decideBy
+                self.title = title
+                self._type = _type
+                self.time = time
+                self.note = note
+                self.links = links
+                self.place = place
+                self.estimate = estimate
+                self.estimatePerPerson = estimatePerPerson
+                self.participantIds = participantIds
+                self.needsBooking = needsBooking
+                self.highlight = highlight
+                self.transport = transport
+                self.stay = stay
+                self.coverPhotoId = coverPhotoId
+                self.bookingId = bookingId
+                self.attachmentIds = attachmentIds
+                self.photoIds = photoIds
             }
-            internal init(from decoder: any Swift.Decoder) throws {
-                self.value1 = try .init(from: decoder)
-                self.value2 = try .init(from: decoder)
-            }
-            internal func encode(to encoder: any Swift.Encoder) throws {
-                try self.value1.encode(to: encoder)
-                try self.value2.encode(to: encoder)
+            internal enum CodingKeys: String, CodingKey {
+                case id
+                case bookId = "book_id"
+                case version
+                case createdAt = "created_at"
+                case updatedAt = "updated_at"
+                case updatedByMemberId = "updated_by_member_id"
+                case date
+                case sort
+                case candidates
+                case undecided
+                case chosenCandidateId = "chosen_candidate_id"
+                case decideBy = "decide_by"
+                case title
+                case _type = "type"
+                case time
+                case note
+                case links
+                case place
+                case estimate
+                case estimatePerPerson = "estimate_per_person"
+                case participantIds = "participant_ids"
+                case needsBooking = "needs_booking"
+                case highlight
+                case transport
+                case stay
+                case coverPhotoId = "cover_photo_id"
+                case bookingId = "booking_id"
+                case attachmentIds = "attachment_ids"
+                case photoIds = "photo_ids"
             }
         }
         /// 旧值 subway、jr、shinkansen 读取或升级时依次转换为 metro、train、high_speed_rail。新写入用通用值。
@@ -2477,100 +2666,109 @@ extension Components {
         ///
         /// - Remark: Generated from `#/components/schemas/Leg`.
         internal struct Leg: Codable, Hashable, Sendable {
-            /// - Remark: Generated from `#/components/schemas/Leg/value1`.
-            internal var value1: Components.Schemas.Versioned
-            /// - Remark: Generated from `#/components/schemas/Leg/value2`.
-            internal struct Value2Payload: Codable, Hashable, Sendable {
-                /// - Remark: Generated from `#/components/schemas/Leg/value2/date`.
-                internal var date: Components.Schemas.DateString
-                /// - Remark: Generated from `#/components/schemas/Leg/value2/from_item_id`.
-                internal var fromItemId: Components.Schemas.Id?
-                /// - Remark: Generated from `#/components/schemas/Leg/value2/to_item_id`.
-                internal var toItemId: Components.Schemas.Id?
-                /// - Remark: Generated from `#/components/schemas/Leg/value2/mode`.
-                internal var mode: Components.Schemas.LegMode
-                /// - Remark: Generated from `#/components/schemas/Leg/value2/line`.
-                internal var line: Components.Schemas.LegLine?
-                /// - Remark: Generated from `#/components/schemas/Leg/value2/minutes`.
-                internal var minutes: Swift.Int?
-                /// - Remark: Generated from `#/components/schemas/Leg/value2/cost`.
-                internal var cost: Components.Schemas.NonNegativeMoney?
-                /// - Remark: Generated from `#/components/schemas/Leg/value2/cost_per_person`.
-                internal var costPerPerson: Swift.Bool
-                /// - Remark: Generated from `#/components/schemas/Leg/value2/note`.
-                internal var note: Swift.String?
-                /// - Remark: Generated from `#/components/schemas/Leg/value2/maps_url`.
-                internal var mapsUrl: Components.Schemas.HttpUrl?
-                /// Creates a new `Value2Payload`.
-                ///
-                /// - Parameters:
-                ///   - date:
-                ///   - fromItemId:
-                ///   - toItemId:
-                ///   - mode:
-                ///   - line:
-                ///   - minutes:
-                ///   - cost:
-                ///   - costPerPerson:
-                ///   - note:
-                ///   - mapsUrl:
-                internal init(
-                    date: Components.Schemas.DateString,
-                    fromItemId: Components.Schemas.Id? = nil,
-                    toItemId: Components.Schemas.Id? = nil,
-                    mode: Components.Schemas.LegMode,
-                    line: Components.Schemas.LegLine? = nil,
-                    minutes: Swift.Int? = nil,
-                    cost: Components.Schemas.NonNegativeMoney? = nil,
-                    costPerPerson: Swift.Bool,
-                    note: Swift.String? = nil,
-                    mapsUrl: Components.Schemas.HttpUrl? = nil
-                ) {
-                    self.date = date
-                    self.fromItemId = fromItemId
-                    self.toItemId = toItemId
-                    self.mode = mode
-                    self.line = line
-                    self.minutes = minutes
-                    self.cost = cost
-                    self.costPerPerson = costPerPerson
-                    self.note = note
-                    self.mapsUrl = mapsUrl
-                }
-                internal enum CodingKeys: String, CodingKey {
-                    case date
-                    case fromItemId = "from_item_id"
-                    case toItemId = "to_item_id"
-                    case mode
-                    case line
-                    case minutes
-                    case cost
-                    case costPerPerson = "cost_per_person"
-                    case note
-                    case mapsUrl = "maps_url"
-                }
-            }
-            /// - Remark: Generated from `#/components/schemas/Leg/value2`.
-            internal var value2: Components.Schemas.Leg.Value2Payload
+            /// - Remark: Generated from `#/components/schemas/Leg/id`.
+            internal var id: Components.Schemas.Id
+            /// - Remark: Generated from `#/components/schemas/Leg/book_id`.
+            internal var bookId: Components.Schemas.Id
+            /// - Remark: Generated from `#/components/schemas/Leg/version`.
+            internal var version: Swift.Int
+            /// - Remark: Generated from `#/components/schemas/Leg/created_at`.
+            internal var createdAt: Components.Schemas.Timestamp
+            /// - Remark: Generated from `#/components/schemas/Leg/updated_at`.
+            internal var updatedAt: Components.Schemas.Timestamp
+            /// - Remark: Generated from `#/components/schemas/Leg/updated_by_member_id`.
+            internal var updatedByMemberId: Components.Schemas.Id
+            /// - Remark: Generated from `#/components/schemas/Leg/date`.
+            internal var date: Components.Schemas.DateString
+            /// - Remark: Generated from `#/components/schemas/Leg/from_item_id`.
+            internal var fromItemId: Components.Schemas.Id?
+            /// - Remark: Generated from `#/components/schemas/Leg/to_item_id`.
+            internal var toItemId: Components.Schemas.Id?
+            /// - Remark: Generated from `#/components/schemas/Leg/mode`.
+            internal var mode: Components.Schemas.LegMode
+            /// - Remark: Generated from `#/components/schemas/Leg/line`.
+            internal var line: Components.Schemas.LegLine?
+            /// - Remark: Generated from `#/components/schemas/Leg/minutes`.
+            internal var minutes: Swift.Int?
+            /// - Remark: Generated from `#/components/schemas/Leg/cost`.
+            internal var cost: Components.Schemas.NonNegativeMoney?
+            /// - Remark: Generated from `#/components/schemas/Leg/cost_per_person`.
+            internal var costPerPerson: Swift.Bool
+            /// - Remark: Generated from `#/components/schemas/Leg/note`.
+            internal var note: Swift.String?
+            /// - Remark: Generated from `#/components/schemas/Leg/maps_url`.
+            internal var mapsUrl: Components.Schemas.HttpUrl?
             /// Creates a new `Leg`.
             ///
             /// - Parameters:
-            ///   - value1:
-            ///   - value2:
+            ///   - id:
+            ///   - bookId:
+            ///   - version:
+            ///   - createdAt:
+            ///   - updatedAt:
+            ///   - updatedByMemberId:
+            ///   - date:
+            ///   - fromItemId:
+            ///   - toItemId:
+            ///   - mode:
+            ///   - line:
+            ///   - minutes:
+            ///   - cost:
+            ///   - costPerPerson:
+            ///   - note:
+            ///   - mapsUrl:
             internal init(
-                value1: Components.Schemas.Versioned,
-                value2: Components.Schemas.Leg.Value2Payload
+                id: Components.Schemas.Id,
+                bookId: Components.Schemas.Id,
+                version: Swift.Int,
+                createdAt: Components.Schemas.Timestamp,
+                updatedAt: Components.Schemas.Timestamp,
+                updatedByMemberId: Components.Schemas.Id,
+                date: Components.Schemas.DateString,
+                fromItemId: Components.Schemas.Id? = nil,
+                toItemId: Components.Schemas.Id? = nil,
+                mode: Components.Schemas.LegMode,
+                line: Components.Schemas.LegLine? = nil,
+                minutes: Swift.Int? = nil,
+                cost: Components.Schemas.NonNegativeMoney? = nil,
+                costPerPerson: Swift.Bool,
+                note: Swift.String? = nil,
+                mapsUrl: Components.Schemas.HttpUrl? = nil
             ) {
-                self.value1 = value1
-                self.value2 = value2
+                self.id = id
+                self.bookId = bookId
+                self.version = version
+                self.createdAt = createdAt
+                self.updatedAt = updatedAt
+                self.updatedByMemberId = updatedByMemberId
+                self.date = date
+                self.fromItemId = fromItemId
+                self.toItemId = toItemId
+                self.mode = mode
+                self.line = line
+                self.minutes = minutes
+                self.cost = cost
+                self.costPerPerson = costPerPerson
+                self.note = note
+                self.mapsUrl = mapsUrl
             }
-            internal init(from decoder: any Swift.Decoder) throws {
-                self.value1 = try .init(from: decoder)
-                self.value2 = try .init(from: decoder)
-            }
-            internal func encode(to encoder: any Swift.Encoder) throws {
-                try self.value1.encode(to: encoder)
-                try self.value2.encode(to: encoder)
+            internal enum CodingKeys: String, CodingKey {
+                case id
+                case bookId = "book_id"
+                case version
+                case createdAt = "created_at"
+                case updatedAt = "updated_at"
+                case updatedByMemberId = "updated_by_member_id"
+                case date
+                case fromItemId = "from_item_id"
+                case toItemId = "to_item_id"
+                case mode
+                case line
+                case minutes
+                case cost
+                case costPerPerson = "cost_per_person"
+                case note
+                case mapsUrl = "maps_url"
             }
         }
         /// - Remark: Generated from `#/components/schemas/BookingStatus`.
@@ -2583,108 +2781,117 @@ extension Components {
         ///
         /// - Remark: Generated from `#/components/schemas/Booking`.
         internal struct Booking: Codable, Hashable, Sendable {
-            /// - Remark: Generated from `#/components/schemas/Booking/value1`.
-            internal var value1: Components.Schemas.Versioned
-            /// - Remark: Generated from `#/components/schemas/Booking/value2`.
-            internal struct Value2Payload: Codable, Hashable, Sendable {
-                /// - Remark: Generated from `#/components/schemas/Booking/value2/title`.
-                internal var title: Swift.String
-                /// - Remark: Generated from `#/components/schemas/Booking/value2/item_id`.
-                internal var itemId: Components.Schemas.Id?
-                /// - Remark: Generated from `#/components/schemas/Booking/value2/assignee_member_id`.
-                internal var assigneeMemberId: Components.Schemas.Id?
-                /// - Remark: Generated from `#/components/schemas/Booking/value2/due_date`.
-                internal var dueDate: Components.Schemas.DateString?
-                /// - Remark: Generated from `#/components/schemas/Booking/value2/status`.
-                internal var status: Components.Schemas.BookingStatus
-                /// - Remark: Generated from `#/components/schemas/Booking/value2/paid`.
-                internal var paid: Components.Schemas.NonNegativeMoney?
-                /// - Remark: Generated from `#/components/schemas/Booking/value2/free_cancel_until`.
-                internal var freeCancelUntil: Components.Schemas.DateString?
-                /// - Remark: Generated from `#/components/schemas/Booking/value2/confirmation_no`.
-                internal var confirmationNo: Components.Schemas.ConfirmationNo?
-                /// - Remark: Generated from `#/components/schemas/Booking/value2/note`.
-                internal var note: Swift.String?
-                /// - Remark: Generated from `#/components/schemas/Booking/value2/expense_id`.
-                internal var expenseId: Components.Schemas.Id?
-                /// 按 created_at、id 升序排列，无凭证时省略。
-                ///
-                /// - Remark: Generated from `#/components/schemas/Booking/value2/attachment_ids`.
-                internal var attachmentIds: Components.Schemas.AttachmentIDs?
-                /// Creates a new `Value2Payload`.
-                ///
-                /// - Parameters:
-                ///   - title:
-                ///   - itemId:
-                ///   - assigneeMemberId:
-                ///   - dueDate:
-                ///   - status:
-                ///   - paid:
-                ///   - freeCancelUntil:
-                ///   - confirmationNo:
-                ///   - note:
-                ///   - expenseId:
-                ///   - attachmentIds: 按 created_at、id 升序排列，无凭证时省略。
-                internal init(
-                    title: Swift.String,
-                    itemId: Components.Schemas.Id? = nil,
-                    assigneeMemberId: Components.Schemas.Id? = nil,
-                    dueDate: Components.Schemas.DateString? = nil,
-                    status: Components.Schemas.BookingStatus,
-                    paid: Components.Schemas.NonNegativeMoney? = nil,
-                    freeCancelUntil: Components.Schemas.DateString? = nil,
-                    confirmationNo: Components.Schemas.ConfirmationNo? = nil,
-                    note: Swift.String? = nil,
-                    expenseId: Components.Schemas.Id? = nil,
-                    attachmentIds: Components.Schemas.AttachmentIDs? = nil
-                ) {
-                    self.title = title
-                    self.itemId = itemId
-                    self.assigneeMemberId = assigneeMemberId
-                    self.dueDate = dueDate
-                    self.status = status
-                    self.paid = paid
-                    self.freeCancelUntil = freeCancelUntil
-                    self.confirmationNo = confirmationNo
-                    self.note = note
-                    self.expenseId = expenseId
-                    self.attachmentIds = attachmentIds
-                }
-                internal enum CodingKeys: String, CodingKey {
-                    case title
-                    case itemId = "item_id"
-                    case assigneeMemberId = "assignee_member_id"
-                    case dueDate = "due_date"
-                    case status
-                    case paid
-                    case freeCancelUntil = "free_cancel_until"
-                    case confirmationNo = "confirmation_no"
-                    case note
-                    case expenseId = "expense_id"
-                    case attachmentIds = "attachment_ids"
-                }
-            }
-            /// - Remark: Generated from `#/components/schemas/Booking/value2`.
-            internal var value2: Components.Schemas.Booking.Value2Payload
+            /// - Remark: Generated from `#/components/schemas/Booking/id`.
+            internal var id: Components.Schemas.Id
+            /// - Remark: Generated from `#/components/schemas/Booking/book_id`.
+            internal var bookId: Components.Schemas.Id
+            /// - Remark: Generated from `#/components/schemas/Booking/version`.
+            internal var version: Swift.Int
+            /// - Remark: Generated from `#/components/schemas/Booking/created_at`.
+            internal var createdAt: Components.Schemas.Timestamp
+            /// - Remark: Generated from `#/components/schemas/Booking/updated_at`.
+            internal var updatedAt: Components.Schemas.Timestamp
+            /// - Remark: Generated from `#/components/schemas/Booking/updated_by_member_id`.
+            internal var updatedByMemberId: Components.Schemas.Id
+            /// - Remark: Generated from `#/components/schemas/Booking/title`.
+            internal var title: Swift.String
+            /// - Remark: Generated from `#/components/schemas/Booking/item_id`.
+            internal var itemId: Components.Schemas.Id?
+            /// - Remark: Generated from `#/components/schemas/Booking/assignee_member_id`.
+            internal var assigneeMemberId: Components.Schemas.Id?
+            /// - Remark: Generated from `#/components/schemas/Booking/due_date`.
+            internal var dueDate: Components.Schemas.DateString?
+            /// - Remark: Generated from `#/components/schemas/Booking/status`.
+            internal var status: Components.Schemas.BookingStatus
+            /// - Remark: Generated from `#/components/schemas/Booking/paid`.
+            internal var paid: Components.Schemas.NonNegativeMoney?
+            /// - Remark: Generated from `#/components/schemas/Booking/free_cancel_until`.
+            internal var freeCancelUntil: Components.Schemas.DateString?
+            /// - Remark: Generated from `#/components/schemas/Booking/confirmation_no`.
+            internal var confirmationNo: Components.Schemas.ConfirmationNo?
+            /// - Remark: Generated from `#/components/schemas/Booking/note`.
+            internal var note: Swift.String?
+            /// - Remark: Generated from `#/components/schemas/Booking/expense_id`.
+            internal var expenseId: Components.Schemas.Id?
+            /// 按 created_at、id 升序排列，无凭证时省略。
+            ///
+            /// - Remark: Generated from `#/components/schemas/Booking/attachment_ids`.
+            internal var attachmentIds: Components.Schemas.AttachmentIDs?
             /// Creates a new `Booking`.
             ///
             /// - Parameters:
-            ///   - value1:
-            ///   - value2:
+            ///   - id:
+            ///   - bookId:
+            ///   - version:
+            ///   - createdAt:
+            ///   - updatedAt:
+            ///   - updatedByMemberId:
+            ///   - title:
+            ///   - itemId:
+            ///   - assigneeMemberId:
+            ///   - dueDate:
+            ///   - status:
+            ///   - paid:
+            ///   - freeCancelUntil:
+            ///   - confirmationNo:
+            ///   - note:
+            ///   - expenseId:
+            ///   - attachmentIds: 按 created_at、id 升序排列，无凭证时省略。
             internal init(
-                value1: Components.Schemas.Versioned,
-                value2: Components.Schemas.Booking.Value2Payload
+                id: Components.Schemas.Id,
+                bookId: Components.Schemas.Id,
+                version: Swift.Int,
+                createdAt: Components.Schemas.Timestamp,
+                updatedAt: Components.Schemas.Timestamp,
+                updatedByMemberId: Components.Schemas.Id,
+                title: Swift.String,
+                itemId: Components.Schemas.Id? = nil,
+                assigneeMemberId: Components.Schemas.Id? = nil,
+                dueDate: Components.Schemas.DateString? = nil,
+                status: Components.Schemas.BookingStatus,
+                paid: Components.Schemas.NonNegativeMoney? = nil,
+                freeCancelUntil: Components.Schemas.DateString? = nil,
+                confirmationNo: Components.Schemas.ConfirmationNo? = nil,
+                note: Swift.String? = nil,
+                expenseId: Components.Schemas.Id? = nil,
+                attachmentIds: Components.Schemas.AttachmentIDs? = nil
             ) {
-                self.value1 = value1
-                self.value2 = value2
+                self.id = id
+                self.bookId = bookId
+                self.version = version
+                self.createdAt = createdAt
+                self.updatedAt = updatedAt
+                self.updatedByMemberId = updatedByMemberId
+                self.title = title
+                self.itemId = itemId
+                self.assigneeMemberId = assigneeMemberId
+                self.dueDate = dueDate
+                self.status = status
+                self.paid = paid
+                self.freeCancelUntil = freeCancelUntil
+                self.confirmationNo = confirmationNo
+                self.note = note
+                self.expenseId = expenseId
+                self.attachmentIds = attachmentIds
             }
-            internal init(from decoder: any Swift.Decoder) throws {
-                self.value1 = try .init(from: decoder)
-                self.value2 = try .init(from: decoder)
-            }
-            internal func encode(to encoder: any Swift.Encoder) throws {
-                try self.value1.encode(to: encoder)
-                try self.value2.encode(to: encoder)
+            internal enum CodingKeys: String, CodingKey {
+                case id
+                case bookId = "book_id"
+                case version
+                case createdAt = "created_at"
+                case updatedAt = "updated_at"
+                case updatedByMemberId = "updated_by_member_id"
+                case title
+                case itemId = "item_id"
+                case assigneeMemberId = "assignee_member_id"
+                case dueDate = "due_date"
+                case status
+                case paid
+                case freeCancelUntil = "free_cancel_until"
+                case confirmationNo = "confirmation_no"
+                case note
+                case expenseId = "expense_id"
+                case attachmentIds = "attachment_ids"
             }
         }
         /// 字段改动前后的 JSON 值。金额用整数，汇率用十进制字符串。只展示当前身份可读的数据。页面和手记的正文可以清空。 内部字段以 _ 开头，不得出现。
@@ -2961,98 +3168,142 @@ extension Components {
         ///
         /// - Remark: Generated from `#/components/schemas/ChangeSet`.
         internal struct ChangeSet: Codable, Hashable, Sendable {
-            /// - Remark: Generated from `#/components/schemas/ChangeSet/value1`.
-            internal var value1: Components.Schemas.ChangeSetFields
-            /// - Remark: Generated from `#/components/schemas/ChangeSet/value2`.
-            internal struct Value2Payload: Codable, Hashable, Sendable {
-                /// - Remark: Generated from `#/components/schemas/ChangeSet/value2/ops`.
-                internal var ops: [Components.Schemas.ChangeOp]
-                /// 确认时无法生效的操作。仅有跳过时在本次确认响应里返回。全部跳过时整组为 discarded。
-                ///
-                /// - Remark: Generated from `#/components/schemas/ChangeSet/value2/skipped`.
-                internal var skipped: [Components.Schemas.SkippedOp]?
-                /// Creates a new `Value2Payload`.
-                ///
-                /// - Parameters:
-                ///   - ops:
-                ///   - skipped: 确认时无法生效的操作。仅有跳过时在本次确认响应里返回。全部跳过时整组为 discarded。
-                internal init(
-                    ops: [Components.Schemas.ChangeOp],
-                    skipped: [Components.Schemas.SkippedOp]? = nil
-                ) {
-                    self.ops = ops
-                    self.skipped = skipped
-                }
-                internal enum CodingKeys: String, CodingKey {
-                    case ops
-                    case skipped
-                }
-            }
-            /// - Remark: Generated from `#/components/schemas/ChangeSet/value2`.
-            internal var value2: Components.Schemas.ChangeSet.Value2Payload
+            /// - Remark: Generated from `#/components/schemas/ChangeSet/id`.
+            internal var id: Components.Schemas.Id
+            /// - Remark: Generated from `#/components/schemas/ChangeSet/book_id`.
+            internal var bookId: Components.Schemas.Id
+            /// - Remark: Generated from `#/components/schemas/ChangeSet/created_at`.
+            internal var createdAt: Components.Schemas.Timestamp
+            /// - Remark: Generated from `#/components/schemas/ChangeSet/actor`.
+            internal var actor: Components.Schemas.Actor
+            /// - Remark: Generated from `#/components/schemas/ChangeSet/summary`.
+            internal var summary: Swift.String?
+            /// - Remark: Generated from `#/components/schemas/ChangeSet/status`.
+            internal var status: Components.Schemas.ChangeSetStatus
+            /// - Remark: Generated from `#/components/schemas/ChangeSet/op_count`.
+            internal var opCount: Swift.Int
+            /// - Remark: Generated from `#/components/schemas/ChangeSet/pre_snapshot_id`.
+            internal var preSnapshotId: Components.Schemas.Id?
+            /// - Remark: Generated from `#/components/schemas/ChangeSet/ops`.
+            internal var ops: [Components.Schemas.ChangeOp]
+            /// 确认时无法生效的操作。仅有跳过时在本次确认响应里返回。全部跳过时整组为 discarded。
+            ///
+            /// - Remark: Generated from `#/components/schemas/ChangeSet/skipped`.
+            internal var skipped: [Components.Schemas.SkippedOp]?
             /// Creates a new `ChangeSet`.
             ///
             /// - Parameters:
-            ///   - value1:
-            ///   - value2:
+            ///   - id:
+            ///   - bookId:
+            ///   - createdAt:
+            ///   - actor:
+            ///   - summary:
+            ///   - status:
+            ///   - opCount:
+            ///   - preSnapshotId:
+            ///   - ops:
+            ///   - skipped: 确认时无法生效的操作。仅有跳过时在本次确认响应里返回。全部跳过时整组为 discarded。
             internal init(
-                value1: Components.Schemas.ChangeSetFields,
-                value2: Components.Schemas.ChangeSet.Value2Payload
+                id: Components.Schemas.Id,
+                bookId: Components.Schemas.Id,
+                createdAt: Components.Schemas.Timestamp,
+                actor: Components.Schemas.Actor,
+                summary: Swift.String? = nil,
+                status: Components.Schemas.ChangeSetStatus,
+                opCount: Swift.Int,
+                preSnapshotId: Components.Schemas.Id? = nil,
+                ops: [Components.Schemas.ChangeOp],
+                skipped: [Components.Schemas.SkippedOp]? = nil
             ) {
-                self.value1 = value1
-                self.value2 = value2
+                self.id = id
+                self.bookId = bookId
+                self.createdAt = createdAt
+                self.actor = actor
+                self.summary = summary
+                self.status = status
+                self.opCount = opCount
+                self.preSnapshotId = preSnapshotId
+                self.ops = ops
+                self.skipped = skipped
             }
-            internal init(from decoder: any Swift.Decoder) throws {
-                self.value1 = try .init(from: decoder)
-                self.value2 = try .init(from: decoder)
-            }
-            internal func encode(to encoder: any Swift.Encoder) throws {
-                try self.value1.encode(to: encoder)
-                try self.value2.encode(to: encoder)
+            internal enum CodingKeys: String, CodingKey {
+                case id
+                case bookId = "book_id"
+                case createdAt = "created_at"
+                case actor
+                case summary
+                case status
+                case opCount = "op_count"
+                case preSnapshotId = "pre_snapshot_id"
+                case ops
+                case skipped
             }
         }
         /// 列表始终包含最前面的至多 20 条操作，完整记录通过详情读取。
         ///
         /// - Remark: Generated from `#/components/schemas/ChangeSetListEntry`.
         internal struct ChangeSetListEntry: Codable, Hashable, Sendable {
-            /// - Remark: Generated from `#/components/schemas/ChangeSetListEntry/value1`.
-            internal var value1: Components.Schemas.ChangeSetFields
-            /// - Remark: Generated from `#/components/schemas/ChangeSetListEntry/value2`.
-            internal struct Value2Payload: Codable, Hashable, Sendable {
-                /// - Remark: Generated from `#/components/schemas/ChangeSetListEntry/value2/ops`.
-                internal var ops: [Components.Schemas.ChangeOp]
-                /// Creates a new `Value2Payload`.
-                ///
-                /// - Parameters:
-                ///   - ops:
-                internal init(ops: [Components.Schemas.ChangeOp]) {
-                    self.ops = ops
-                }
-                internal enum CodingKeys: String, CodingKey {
-                    case ops
-                }
-            }
-            /// - Remark: Generated from `#/components/schemas/ChangeSetListEntry/value2`.
-            internal var value2: Components.Schemas.ChangeSetListEntry.Value2Payload
+            /// - Remark: Generated from `#/components/schemas/ChangeSetListEntry/id`.
+            internal var id: Components.Schemas.Id
+            /// - Remark: Generated from `#/components/schemas/ChangeSetListEntry/book_id`.
+            internal var bookId: Components.Schemas.Id
+            /// - Remark: Generated from `#/components/schemas/ChangeSetListEntry/created_at`.
+            internal var createdAt: Components.Schemas.Timestamp
+            /// - Remark: Generated from `#/components/schemas/ChangeSetListEntry/actor`.
+            internal var actor: Components.Schemas.Actor
+            /// - Remark: Generated from `#/components/schemas/ChangeSetListEntry/summary`.
+            internal var summary: Swift.String?
+            /// - Remark: Generated from `#/components/schemas/ChangeSetListEntry/status`.
+            internal var status: Components.Schemas.ChangeSetStatus
+            /// - Remark: Generated from `#/components/schemas/ChangeSetListEntry/op_count`.
+            internal var opCount: Swift.Int
+            /// - Remark: Generated from `#/components/schemas/ChangeSetListEntry/pre_snapshot_id`.
+            internal var preSnapshotId: Components.Schemas.Id?
+            /// - Remark: Generated from `#/components/schemas/ChangeSetListEntry/ops`.
+            internal var ops: [Components.Schemas.ChangeOp]
             /// Creates a new `ChangeSetListEntry`.
             ///
             /// - Parameters:
-            ///   - value1:
-            ///   - value2:
+            ///   - id:
+            ///   - bookId:
+            ///   - createdAt:
+            ///   - actor:
+            ///   - summary:
+            ///   - status:
+            ///   - opCount:
+            ///   - preSnapshotId:
+            ///   - ops:
             internal init(
-                value1: Components.Schemas.ChangeSetFields,
-                value2: Components.Schemas.ChangeSetListEntry.Value2Payload
+                id: Components.Schemas.Id,
+                bookId: Components.Schemas.Id,
+                createdAt: Components.Schemas.Timestamp,
+                actor: Components.Schemas.Actor,
+                summary: Swift.String? = nil,
+                status: Components.Schemas.ChangeSetStatus,
+                opCount: Swift.Int,
+                preSnapshotId: Components.Schemas.Id? = nil,
+                ops: [Components.Schemas.ChangeOp]
             ) {
-                self.value1 = value1
-                self.value2 = value2
+                self.id = id
+                self.bookId = bookId
+                self.createdAt = createdAt
+                self.actor = actor
+                self.summary = summary
+                self.status = status
+                self.opCount = opCount
+                self.preSnapshotId = preSnapshotId
+                self.ops = ops
             }
-            internal init(from decoder: any Swift.Decoder) throws {
-                self.value1 = try .init(from: decoder)
-                self.value2 = try .init(from: decoder)
-            }
-            internal func encode(to encoder: any Swift.Encoder) throws {
-                try self.value1.encode(to: encoder)
-                try self.value2.encode(to: encoder)
+            internal enum CodingKeys: String, CodingKey {
+                case id
+                case bookId = "book_id"
+                case createdAt = "created_at"
+                case actor
+                case summary
+                case status
+                case opCount = "op_count"
+                case preSnapshotId = "pre_snapshot_id"
+                case ops
             }
         }
         /// - Remark: Generated from `#/components/schemas/HeldResult`.
@@ -3345,296 +3596,177 @@ extension Components {
         internal typealias Cursor = Swift.String
         /// - Remark: Generated from `#/components/schemas/AttentionList`.
         internal struct AttentionList: Codable, Hashable, Sendable {
-            /// - Remark: Generated from `#/components/schemas/AttentionList/value1`.
-            internal struct Value1Payload: Codable, Hashable, Sendable {
-                /// - Remark: Generated from `#/components/schemas/AttentionList/value1/items`.
-                internal var items: [Components.Schemas.Attention]
-                /// Creates a new `Value1Payload`.
-                ///
-                /// - Parameters:
-                ///   - items:
-                internal init(items: [Components.Schemas.Attention]) {
-                    self.items = items
-                }
-                internal enum CodingKeys: String, CodingKey {
-                    case items
-                }
-            }
-            /// - Remark: Generated from `#/components/schemas/AttentionList/value1`.
-            internal var value1: Components.Schemas.AttentionList.Value1Payload
-            /// - Remark: Generated from `#/components/schemas/AttentionList/value2`.
-            internal var value2: Components.Schemas.CursorList
+            /// - Remark: Generated from `#/components/schemas/AttentionList/items`.
+            internal var items: [Components.Schemas.Attention]
+            /// 末页为 null。
+            ///
+            /// - Remark: Generated from `#/components/schemas/AttentionList/next_cursor`.
+            internal var nextCursor: Components.Schemas.Cursor?
             /// Creates a new `AttentionList`.
             ///
             /// - Parameters:
-            ///   - value1:
-            ///   - value2:
+            ///   - items:
+            ///   - nextCursor: 末页为 null。
             internal init(
-                value1: Components.Schemas.AttentionList.Value1Payload,
-                value2: Components.Schemas.CursorList
+                items: [Components.Schemas.Attention],
+                nextCursor: Components.Schemas.Cursor? = nil
             ) {
-                self.value1 = value1
-                self.value2 = value2
+                self.items = items
+                self.nextCursor = nextCursor
             }
-            internal init(from decoder: any Swift.Decoder) throws {
-                self.value1 = try .init(from: decoder)
-                self.value2 = try .init(from: decoder)
-            }
-            internal func encode(to encoder: any Swift.Encoder) throws {
-                try self.value1.encode(to: encoder)
-                try self.value2.encode(to: encoder)
+            internal enum CodingKeys: String, CodingKey {
+                case items
+                case nextCursor = "next_cursor"
             }
         }
         /// - Remark: Generated from `#/components/schemas/BookList`.
         internal struct BookList: Codable, Hashable, Sendable {
-            /// - Remark: Generated from `#/components/schemas/BookList/value1`.
-            internal struct Value1Payload: Codable, Hashable, Sendable {
-                /// - Remark: Generated from `#/components/schemas/BookList/value1/items`.
-                internal var items: [Components.Schemas.BookListEntry]
-                /// Creates a new `Value1Payload`.
-                ///
-                /// - Parameters:
-                ///   - items:
-                internal init(items: [Components.Schemas.BookListEntry]) {
-                    self.items = items
-                }
-                internal enum CodingKeys: String, CodingKey {
-                    case items
-                }
-            }
-            /// - Remark: Generated from `#/components/schemas/BookList/value1`.
-            internal var value1: Components.Schemas.BookList.Value1Payload
-            /// - Remark: Generated from `#/components/schemas/BookList/value2`.
-            internal var value2: Components.Schemas.CursorList
+            /// - Remark: Generated from `#/components/schemas/BookList/items`.
+            internal var items: [Components.Schemas.BookListEntry]
+            /// 末页为 null。
+            ///
+            /// - Remark: Generated from `#/components/schemas/BookList/next_cursor`.
+            internal var nextCursor: Components.Schemas.Cursor?
             /// Creates a new `BookList`.
             ///
             /// - Parameters:
-            ///   - value1:
-            ///   - value2:
+            ///   - items:
+            ///   - nextCursor: 末页为 null。
             internal init(
-                value1: Components.Schemas.BookList.Value1Payload,
-                value2: Components.Schemas.CursorList
+                items: [Components.Schemas.BookListEntry],
+                nextCursor: Components.Schemas.Cursor? = nil
             ) {
-                self.value1 = value1
-                self.value2 = value2
+                self.items = items
+                self.nextCursor = nextCursor
             }
-            internal init(from decoder: any Swift.Decoder) throws {
-                self.value1 = try .init(from: decoder)
-                self.value2 = try .init(from: decoder)
-            }
-            internal func encode(to encoder: any Swift.Encoder) throws {
-                try self.value1.encode(to: encoder)
-                try self.value2.encode(to: encoder)
+            internal enum CodingKeys: String, CodingKey {
+                case items
+                case nextCursor = "next_cursor"
             }
         }
         /// - Remark: Generated from `#/components/schemas/MemberList`.
         internal struct MemberList: Codable, Hashable, Sendable {
-            /// - Remark: Generated from `#/components/schemas/MemberList/value1`.
-            internal struct Value1Payload: Codable, Hashable, Sendable {
-                /// - Remark: Generated from `#/components/schemas/MemberList/value1/items`.
-                internal var items: [Components.Schemas.Member]
-                /// Creates a new `Value1Payload`.
-                ///
-                /// - Parameters:
-                ///   - items:
-                internal init(items: [Components.Schemas.Member]) {
-                    self.items = items
-                }
-                internal enum CodingKeys: String, CodingKey {
-                    case items
-                }
-            }
-            /// - Remark: Generated from `#/components/schemas/MemberList/value1`.
-            internal var value1: Components.Schemas.MemberList.Value1Payload
-            /// - Remark: Generated from `#/components/schemas/MemberList/value2`.
-            internal var value2: Components.Schemas.CursorList
+            /// - Remark: Generated from `#/components/schemas/MemberList/items`.
+            internal var items: [Components.Schemas.Member]
+            /// 末页为 null。
+            ///
+            /// - Remark: Generated from `#/components/schemas/MemberList/next_cursor`.
+            internal var nextCursor: Components.Schemas.Cursor?
             /// Creates a new `MemberList`.
             ///
             /// - Parameters:
-            ///   - value1:
-            ///   - value2:
+            ///   - items:
+            ///   - nextCursor: 末页为 null。
             internal init(
-                value1: Components.Schemas.MemberList.Value1Payload,
-                value2: Components.Schemas.CursorList
+                items: [Components.Schemas.Member],
+                nextCursor: Components.Schemas.Cursor? = nil
             ) {
-                self.value1 = value1
-                self.value2 = value2
+                self.items = items
+                self.nextCursor = nextCursor
             }
-            internal init(from decoder: any Swift.Decoder) throws {
-                self.value1 = try .init(from: decoder)
-                self.value2 = try .init(from: decoder)
-            }
-            internal func encode(to encoder: any Swift.Encoder) throws {
-                try self.value1.encode(to: encoder)
-                try self.value2.encode(to: encoder)
+            internal enum CodingKeys: String, CodingKey {
+                case items
+                case nextCursor = "next_cursor"
             }
         }
         /// - Remark: Generated from `#/components/schemas/DayList`.
         internal struct DayList: Codable, Hashable, Sendable {
-            /// - Remark: Generated from `#/components/schemas/DayList/value1`.
-            internal struct Value1Payload: Codable, Hashable, Sendable {
-                /// - Remark: Generated from `#/components/schemas/DayList/value1/items`.
-                internal var items: [Components.Schemas.DaySummary]
-                /// Creates a new `Value1Payload`.
-                ///
-                /// - Parameters:
-                ///   - items:
-                internal init(items: [Components.Schemas.DaySummary]) {
-                    self.items = items
-                }
-                internal enum CodingKeys: String, CodingKey {
-                    case items
-                }
-            }
-            /// - Remark: Generated from `#/components/schemas/DayList/value1`.
-            internal var value1: Components.Schemas.DayList.Value1Payload
-            /// - Remark: Generated from `#/components/schemas/DayList/value2`.
-            internal var value2: Components.Schemas.CursorList
+            /// - Remark: Generated from `#/components/schemas/DayList/items`.
+            internal var items: [Components.Schemas.DaySummary]
+            /// 末页为 null。
+            ///
+            /// - Remark: Generated from `#/components/schemas/DayList/next_cursor`.
+            internal var nextCursor: Components.Schemas.Cursor?
             /// Creates a new `DayList`.
             ///
             /// - Parameters:
-            ///   - value1:
-            ///   - value2:
+            ///   - items:
+            ///   - nextCursor: 末页为 null。
             internal init(
-                value1: Components.Schemas.DayList.Value1Payload,
-                value2: Components.Schemas.CursorList
+                items: [Components.Schemas.DaySummary],
+                nextCursor: Components.Schemas.Cursor? = nil
             ) {
-                self.value1 = value1
-                self.value2 = value2
+                self.items = items
+                self.nextCursor = nextCursor
             }
-            internal init(from decoder: any Swift.Decoder) throws {
-                self.value1 = try .init(from: decoder)
-                self.value2 = try .init(from: decoder)
-            }
-            internal func encode(to encoder: any Swift.Encoder) throws {
-                try self.value1.encode(to: encoder)
-                try self.value2.encode(to: encoder)
+            internal enum CodingKeys: String, CodingKey {
+                case items
+                case nextCursor = "next_cursor"
             }
         }
         /// - Remark: Generated from `#/components/schemas/BookingList`.
         internal struct BookingList: Codable, Hashable, Sendable {
-            /// - Remark: Generated from `#/components/schemas/BookingList/value1`.
-            internal struct Value1Payload: Codable, Hashable, Sendable {
-                /// - Remark: Generated from `#/components/schemas/BookingList/value1/items`.
-                internal var items: [Components.Schemas.Booking]
-                /// Creates a new `Value1Payload`.
-                ///
-                /// - Parameters:
-                ///   - items:
-                internal init(items: [Components.Schemas.Booking]) {
-                    self.items = items
-                }
-                internal enum CodingKeys: String, CodingKey {
-                    case items
-                }
-            }
-            /// - Remark: Generated from `#/components/schemas/BookingList/value1`.
-            internal var value1: Components.Schemas.BookingList.Value1Payload
-            /// - Remark: Generated from `#/components/schemas/BookingList/value2`.
-            internal var value2: Components.Schemas.CursorList
+            /// - Remark: Generated from `#/components/schemas/BookingList/items`.
+            internal var items: [Components.Schemas.Booking]
+            /// 末页为 null。
+            ///
+            /// - Remark: Generated from `#/components/schemas/BookingList/next_cursor`.
+            internal var nextCursor: Components.Schemas.Cursor?
             /// Creates a new `BookingList`.
             ///
             /// - Parameters:
-            ///   - value1:
-            ///   - value2:
+            ///   - items:
+            ///   - nextCursor: 末页为 null。
             internal init(
-                value1: Components.Schemas.BookingList.Value1Payload,
-                value2: Components.Schemas.CursorList
+                items: [Components.Schemas.Booking],
+                nextCursor: Components.Schemas.Cursor? = nil
             ) {
-                self.value1 = value1
-                self.value2 = value2
+                self.items = items
+                self.nextCursor = nextCursor
             }
-            internal init(from decoder: any Swift.Decoder) throws {
-                self.value1 = try .init(from: decoder)
-                self.value2 = try .init(from: decoder)
-            }
-            internal func encode(to encoder: any Swift.Encoder) throws {
-                try self.value1.encode(to: encoder)
-                try self.value2.encode(to: encoder)
+            internal enum CodingKeys: String, CodingKey {
+                case items
+                case nextCursor = "next_cursor"
             }
         }
         /// - Remark: Generated from `#/components/schemas/ChangeSetList`.
         internal struct ChangeSetList: Codable, Hashable, Sendable {
-            /// - Remark: Generated from `#/components/schemas/ChangeSetList/value1`.
-            internal struct Value1Payload: Codable, Hashable, Sendable {
-                /// - Remark: Generated from `#/components/schemas/ChangeSetList/value1/items`.
-                internal var items: [Components.Schemas.ChangeSetListEntry]
-                /// Creates a new `Value1Payload`.
-                ///
-                /// - Parameters:
-                ///   - items:
-                internal init(items: [Components.Schemas.ChangeSetListEntry]) {
-                    self.items = items
-                }
-                internal enum CodingKeys: String, CodingKey {
-                    case items
-                }
-            }
-            /// - Remark: Generated from `#/components/schemas/ChangeSetList/value1`.
-            internal var value1: Components.Schemas.ChangeSetList.Value1Payload
-            /// - Remark: Generated from `#/components/schemas/ChangeSetList/value2`.
-            internal var value2: Components.Schemas.CursorList
+            /// - Remark: Generated from `#/components/schemas/ChangeSetList/items`.
+            internal var items: [Components.Schemas.ChangeSetListEntry]
+            /// 末页为 null。
+            ///
+            /// - Remark: Generated from `#/components/schemas/ChangeSetList/next_cursor`.
+            internal var nextCursor: Components.Schemas.Cursor?
             /// Creates a new `ChangeSetList`.
             ///
             /// - Parameters:
-            ///   - value1:
-            ///   - value2:
+            ///   - items:
+            ///   - nextCursor: 末页为 null。
             internal init(
-                value1: Components.Schemas.ChangeSetList.Value1Payload,
-                value2: Components.Schemas.CursorList
+                items: [Components.Schemas.ChangeSetListEntry],
+                nextCursor: Components.Schemas.Cursor? = nil
             ) {
-                self.value1 = value1
-                self.value2 = value2
+                self.items = items
+                self.nextCursor = nextCursor
             }
-            internal init(from decoder: any Swift.Decoder) throws {
-                self.value1 = try .init(from: decoder)
-                self.value2 = try .init(from: decoder)
-            }
-            internal func encode(to encoder: any Swift.Encoder) throws {
-                try self.value1.encode(to: encoder)
-                try self.value2.encode(to: encoder)
+            internal enum CodingKeys: String, CodingKey {
+                case items
+                case nextCursor = "next_cursor"
             }
         }
         /// - Remark: Generated from `#/components/schemas/TrashList`.
         internal struct TrashList: Codable, Hashable, Sendable {
-            /// - Remark: Generated from `#/components/schemas/TrashList/value1`.
-            internal struct Value1Payload: Codable, Hashable, Sendable {
-                /// - Remark: Generated from `#/components/schemas/TrashList/value1/items`.
-                internal var items: [Components.Schemas.TrashEntry]
-                /// Creates a new `Value1Payload`.
-                ///
-                /// - Parameters:
-                ///   - items:
-                internal init(items: [Components.Schemas.TrashEntry]) {
-                    self.items = items
-                }
-                internal enum CodingKeys: String, CodingKey {
-                    case items
-                }
-            }
-            /// - Remark: Generated from `#/components/schemas/TrashList/value1`.
-            internal var value1: Components.Schemas.TrashList.Value1Payload
-            /// - Remark: Generated from `#/components/schemas/TrashList/value2`.
-            internal var value2: Components.Schemas.CursorList
+            /// - Remark: Generated from `#/components/schemas/TrashList/items`.
+            internal var items: [Components.Schemas.TrashEntry]
+            /// 末页为 null。
+            ///
+            /// - Remark: Generated from `#/components/schemas/TrashList/next_cursor`.
+            internal var nextCursor: Components.Schemas.Cursor?
             /// Creates a new `TrashList`.
             ///
             /// - Parameters:
-            ///   - value1:
-            ///   - value2:
+            ///   - items:
+            ///   - nextCursor: 末页为 null。
             internal init(
-                value1: Components.Schemas.TrashList.Value1Payload,
-                value2: Components.Schemas.CursorList
+                items: [Components.Schemas.TrashEntry],
+                nextCursor: Components.Schemas.Cursor? = nil
             ) {
-                self.value1 = value1
-                self.value2 = value2
+                self.items = items
+                self.nextCursor = nextCursor
             }
-            internal init(from decoder: any Swift.Decoder) throws {
-                self.value1 = try .init(from: decoder)
-                self.value2 = try .init(from: decoder)
-            }
-            internal func encode(to encoder: any Swift.Encoder) throws {
-                try self.value1.encode(to: encoder)
-                try self.value2.encode(to: encoder)
+            internal enum CodingKeys: String, CodingKey {
+                case items
+                case nextCursor = "next_cursor"
             }
         }
         /// - Remark: Generated from `#/components/schemas/DevLoginInput`.
@@ -5597,344 +5729,314 @@ extension Components {
         }
         /// - Remark: Generated from `#/components/schemas/BookVersionConflict`.
         internal struct BookVersionConflict: Codable, Hashable, Sendable {
-            /// - Remark: Generated from `#/components/schemas/BookVersionConflict/value1`.
-            internal struct Value1Payload: Codable, Hashable, Sendable {
-                /// - Remark: Generated from `#/components/schemas/BookVersionConflict/value1/details`.
-                internal struct DetailsPayload: Codable, Hashable, Sendable {
-                    /// - Remark: Generated from `#/components/schemas/BookVersionConflict/value1/details/current`.
-                    internal var current: Components.Schemas.Book
-                    /// Creates a new `DetailsPayload`.
-                    ///
-                    /// - Parameters:
-                    ///   - current:
-                    internal init(current: Components.Schemas.Book) {
-                        self.current = current
-                    }
-                    internal enum CodingKeys: String, CodingKey {
-                        case current
-                    }
-                }
-                /// - Remark: Generated from `#/components/schemas/BookVersionConflict/value1/details`.
-                internal var details: Components.Schemas.BookVersionConflict.Value1Payload.DetailsPayload
-                /// Creates a new `Value1Payload`.
+            /// - Remark: Generated from `#/components/schemas/BookVersionConflict/details`.
+            internal struct DetailsPayload: Codable, Hashable, Sendable {
+                /// - Remark: Generated from `#/components/schemas/BookVersionConflict/details/current`.
+                internal var current: Components.Schemas.Book
+                /// Creates a new `DetailsPayload`.
                 ///
                 /// - Parameters:
-                ///   - details:
-                internal init(details: Components.Schemas.BookVersionConflict.Value1Payload.DetailsPayload) {
-                    self.details = details
+                ///   - current:
+                internal init(current: Components.Schemas.Book) {
+                    self.current = current
                 }
                 internal enum CodingKeys: String, CodingKey {
-                    case details
+                    case current
                 }
             }
-            /// - Remark: Generated from `#/components/schemas/BookVersionConflict/value1`.
-            internal var value1: Components.Schemas.BookVersionConflict.Value1Payload
-            /// - Remark: Generated from `#/components/schemas/BookVersionConflict/value2`.
-            internal var value2: Components.Schemas.VersionConflict
+            /// - Remark: Generated from `#/components/schemas/BookVersionConflict/details`.
+            internal var details: Components.Schemas.BookVersionConflict.DetailsPayload
+            /// - Remark: Generated from `#/components/schemas/BookVersionConflict/code`.
+            internal enum CodePayload: String, Codable, Hashable, Sendable, CaseIterable {
+                case versionConflict = "version_conflict"
+            }
+            /// - Remark: Generated from `#/components/schemas/BookVersionConflict/code`.
+            internal var code: Components.Schemas.BookVersionConflict.CodePayload
+            /// - Remark: Generated from `#/components/schemas/BookVersionConflict/message`.
+            internal enum MessagePayload: String, Codable, Hashable, Sendable, CaseIterable {
+                case versionConflict = "version conflict"
+            }
+            /// - Remark: Generated from `#/components/schemas/BookVersionConflict/message`.
+            internal var message: Components.Schemas.BookVersionConflict.MessagePayload
             /// Creates a new `BookVersionConflict`.
             ///
             /// - Parameters:
-            ///   - value1:
-            ///   - value2:
+            ///   - details:
+            ///   - code:
+            ///   - message:
             internal init(
-                value1: Components.Schemas.BookVersionConflict.Value1Payload,
-                value2: Components.Schemas.VersionConflict
+                details: Components.Schemas.BookVersionConflict.DetailsPayload,
+                code: Components.Schemas.BookVersionConflict.CodePayload,
+                message: Components.Schemas.BookVersionConflict.MessagePayload
             ) {
-                self.value1 = value1
-                self.value2 = value2
+                self.details = details
+                self.code = code
+                self.message = message
             }
-            internal init(from decoder: any Swift.Decoder) throws {
-                self.value1 = try .init(from: decoder)
-                self.value2 = try .init(from: decoder)
-            }
-            internal func encode(to encoder: any Swift.Encoder) throws {
-                try self.value1.encode(to: encoder)
-                try self.value2.encode(to: encoder)
+            internal enum CodingKeys: String, CodingKey {
+                case details
+                case code
+                case message
             }
         }
         /// - Remark: Generated from `#/components/schemas/MemberVersionConflict`.
         internal struct MemberVersionConflict: Codable, Hashable, Sendable {
-            /// - Remark: Generated from `#/components/schemas/MemberVersionConflict/value1`.
-            internal struct Value1Payload: Codable, Hashable, Sendable {
-                /// - Remark: Generated from `#/components/schemas/MemberVersionConflict/value1/details`.
-                internal struct DetailsPayload: Codable, Hashable, Sendable {
-                    /// - Remark: Generated from `#/components/schemas/MemberVersionConflict/value1/details/current`.
-                    internal var current: Components.Schemas.Member
-                    /// Creates a new `DetailsPayload`.
-                    ///
-                    /// - Parameters:
-                    ///   - current:
-                    internal init(current: Components.Schemas.Member) {
-                        self.current = current
-                    }
-                    internal enum CodingKeys: String, CodingKey {
-                        case current
-                    }
-                }
-                /// - Remark: Generated from `#/components/schemas/MemberVersionConflict/value1/details`.
-                internal var details: Components.Schemas.MemberVersionConflict.Value1Payload.DetailsPayload
-                /// Creates a new `Value1Payload`.
+            /// - Remark: Generated from `#/components/schemas/MemberVersionConflict/details`.
+            internal struct DetailsPayload: Codable, Hashable, Sendable {
+                /// - Remark: Generated from `#/components/schemas/MemberVersionConflict/details/current`.
+                internal var current: Components.Schemas.Member
+                /// Creates a new `DetailsPayload`.
                 ///
                 /// - Parameters:
-                ///   - details:
-                internal init(details: Components.Schemas.MemberVersionConflict.Value1Payload.DetailsPayload) {
-                    self.details = details
+                ///   - current:
+                internal init(current: Components.Schemas.Member) {
+                    self.current = current
                 }
                 internal enum CodingKeys: String, CodingKey {
-                    case details
+                    case current
                 }
             }
-            /// - Remark: Generated from `#/components/schemas/MemberVersionConflict/value1`.
-            internal var value1: Components.Schemas.MemberVersionConflict.Value1Payload
-            /// - Remark: Generated from `#/components/schemas/MemberVersionConflict/value2`.
-            internal var value2: Components.Schemas.VersionConflict
+            /// - Remark: Generated from `#/components/schemas/MemberVersionConflict/details`.
+            internal var details: Components.Schemas.MemberVersionConflict.DetailsPayload
+            /// - Remark: Generated from `#/components/schemas/MemberVersionConflict/code`.
+            internal enum CodePayload: String, Codable, Hashable, Sendable, CaseIterable {
+                case versionConflict = "version_conflict"
+            }
+            /// - Remark: Generated from `#/components/schemas/MemberVersionConflict/code`.
+            internal var code: Components.Schemas.MemberVersionConflict.CodePayload
+            /// - Remark: Generated from `#/components/schemas/MemberVersionConflict/message`.
+            internal enum MessagePayload: String, Codable, Hashable, Sendable, CaseIterable {
+                case versionConflict = "version conflict"
+            }
+            /// - Remark: Generated from `#/components/schemas/MemberVersionConflict/message`.
+            internal var message: Components.Schemas.MemberVersionConflict.MessagePayload
             /// Creates a new `MemberVersionConflict`.
             ///
             /// - Parameters:
-            ///   - value1:
-            ///   - value2:
+            ///   - details:
+            ///   - code:
+            ///   - message:
             internal init(
-                value1: Components.Schemas.MemberVersionConflict.Value1Payload,
-                value2: Components.Schemas.VersionConflict
+                details: Components.Schemas.MemberVersionConflict.DetailsPayload,
+                code: Components.Schemas.MemberVersionConflict.CodePayload,
+                message: Components.Schemas.MemberVersionConflict.MessagePayload
             ) {
-                self.value1 = value1
-                self.value2 = value2
+                self.details = details
+                self.code = code
+                self.message = message
             }
-            internal init(from decoder: any Swift.Decoder) throws {
-                self.value1 = try .init(from: decoder)
-                self.value2 = try .init(from: decoder)
-            }
-            internal func encode(to encoder: any Swift.Encoder) throws {
-                try self.value1.encode(to: encoder)
-                try self.value2.encode(to: encoder)
+            internal enum CodingKeys: String, CodingKey {
+                case details
+                case code
+                case message
             }
         }
         /// - Remark: Generated from `#/components/schemas/DayVersionConflict`.
         internal struct DayVersionConflict: Codable, Hashable, Sendable {
-            /// - Remark: Generated from `#/components/schemas/DayVersionConflict/value1`.
-            internal struct Value1Payload: Codable, Hashable, Sendable {
-                /// - Remark: Generated from `#/components/schemas/DayVersionConflict/value1/details`.
-                internal struct DetailsPayload: Codable, Hashable, Sendable {
-                    /// - Remark: Generated from `#/components/schemas/DayVersionConflict/value1/details/current`.
-                    internal var current: Components.Schemas.DaySummary
-                    /// Creates a new `DetailsPayload`.
-                    ///
-                    /// - Parameters:
-                    ///   - current:
-                    internal init(current: Components.Schemas.DaySummary) {
-                        self.current = current
-                    }
-                    internal enum CodingKeys: String, CodingKey {
-                        case current
-                    }
-                }
-                /// - Remark: Generated from `#/components/schemas/DayVersionConflict/value1/details`.
-                internal var details: Components.Schemas.DayVersionConflict.Value1Payload.DetailsPayload
-                /// Creates a new `Value1Payload`.
+            /// - Remark: Generated from `#/components/schemas/DayVersionConflict/details`.
+            internal struct DetailsPayload: Codable, Hashable, Sendable {
+                /// - Remark: Generated from `#/components/schemas/DayVersionConflict/details/current`.
+                internal var current: Components.Schemas.DaySummary
+                /// Creates a new `DetailsPayload`.
                 ///
                 /// - Parameters:
-                ///   - details:
-                internal init(details: Components.Schemas.DayVersionConflict.Value1Payload.DetailsPayload) {
-                    self.details = details
+                ///   - current:
+                internal init(current: Components.Schemas.DaySummary) {
+                    self.current = current
                 }
                 internal enum CodingKeys: String, CodingKey {
-                    case details
+                    case current
                 }
             }
-            /// - Remark: Generated from `#/components/schemas/DayVersionConflict/value1`.
-            internal var value1: Components.Schemas.DayVersionConflict.Value1Payload
-            /// - Remark: Generated from `#/components/schemas/DayVersionConflict/value2`.
-            internal var value2: Components.Schemas.VersionConflict
+            /// - Remark: Generated from `#/components/schemas/DayVersionConflict/details`.
+            internal var details: Components.Schemas.DayVersionConflict.DetailsPayload
+            /// - Remark: Generated from `#/components/schemas/DayVersionConflict/code`.
+            internal enum CodePayload: String, Codable, Hashable, Sendable, CaseIterable {
+                case versionConflict = "version_conflict"
+            }
+            /// - Remark: Generated from `#/components/schemas/DayVersionConflict/code`.
+            internal var code: Components.Schemas.DayVersionConflict.CodePayload
+            /// - Remark: Generated from `#/components/schemas/DayVersionConflict/message`.
+            internal enum MessagePayload: String, Codable, Hashable, Sendable, CaseIterable {
+                case versionConflict = "version conflict"
+            }
+            /// - Remark: Generated from `#/components/schemas/DayVersionConflict/message`.
+            internal var message: Components.Schemas.DayVersionConflict.MessagePayload
             /// Creates a new `DayVersionConflict`.
             ///
             /// - Parameters:
-            ///   - value1:
-            ///   - value2:
+            ///   - details:
+            ///   - code:
+            ///   - message:
             internal init(
-                value1: Components.Schemas.DayVersionConflict.Value1Payload,
-                value2: Components.Schemas.VersionConflict
+                details: Components.Schemas.DayVersionConflict.DetailsPayload,
+                code: Components.Schemas.DayVersionConflict.CodePayload,
+                message: Components.Schemas.DayVersionConflict.MessagePayload
             ) {
-                self.value1 = value1
-                self.value2 = value2
+                self.details = details
+                self.code = code
+                self.message = message
             }
-            internal init(from decoder: any Swift.Decoder) throws {
-                self.value1 = try .init(from: decoder)
-                self.value2 = try .init(from: decoder)
-            }
-            internal func encode(to encoder: any Swift.Encoder) throws {
-                try self.value1.encode(to: encoder)
-                try self.value2.encode(to: encoder)
+            internal enum CodingKeys: String, CodingKey {
+                case details
+                case code
+                case message
             }
         }
         /// - Remark: Generated from `#/components/schemas/ItemVersionConflict`.
         internal struct ItemVersionConflict: Codable, Hashable, Sendable {
-            /// - Remark: Generated from `#/components/schemas/ItemVersionConflict/value1`.
-            internal struct Value1Payload: Codable, Hashable, Sendable {
-                /// - Remark: Generated from `#/components/schemas/ItemVersionConflict/value1/details`.
-                internal struct DetailsPayload: Codable, Hashable, Sendable {
-                    /// - Remark: Generated from `#/components/schemas/ItemVersionConflict/value1/details/current`.
-                    internal var current: Components.Schemas.Item
-                    /// Creates a new `DetailsPayload`.
-                    ///
-                    /// - Parameters:
-                    ///   - current:
-                    internal init(current: Components.Schemas.Item) {
-                        self.current = current
-                    }
-                    internal enum CodingKeys: String, CodingKey {
-                        case current
-                    }
-                }
-                /// - Remark: Generated from `#/components/schemas/ItemVersionConflict/value1/details`.
-                internal var details: Components.Schemas.ItemVersionConflict.Value1Payload.DetailsPayload
-                /// Creates a new `Value1Payload`.
+            /// - Remark: Generated from `#/components/schemas/ItemVersionConflict/details`.
+            internal struct DetailsPayload: Codable, Hashable, Sendable {
+                /// - Remark: Generated from `#/components/schemas/ItemVersionConflict/details/current`.
+                internal var current: Components.Schemas.Item
+                /// Creates a new `DetailsPayload`.
                 ///
                 /// - Parameters:
-                ///   - details:
-                internal init(details: Components.Schemas.ItemVersionConflict.Value1Payload.DetailsPayload) {
-                    self.details = details
+                ///   - current:
+                internal init(current: Components.Schemas.Item) {
+                    self.current = current
                 }
                 internal enum CodingKeys: String, CodingKey {
-                    case details
+                    case current
                 }
             }
-            /// - Remark: Generated from `#/components/schemas/ItemVersionConflict/value1`.
-            internal var value1: Components.Schemas.ItemVersionConflict.Value1Payload
-            /// - Remark: Generated from `#/components/schemas/ItemVersionConflict/value2`.
-            internal var value2: Components.Schemas.VersionConflict
+            /// - Remark: Generated from `#/components/schemas/ItemVersionConflict/details`.
+            internal var details: Components.Schemas.ItemVersionConflict.DetailsPayload
+            /// - Remark: Generated from `#/components/schemas/ItemVersionConflict/code`.
+            internal enum CodePayload: String, Codable, Hashable, Sendable, CaseIterable {
+                case versionConflict = "version_conflict"
+            }
+            /// - Remark: Generated from `#/components/schemas/ItemVersionConflict/code`.
+            internal var code: Components.Schemas.ItemVersionConflict.CodePayload
+            /// - Remark: Generated from `#/components/schemas/ItemVersionConflict/message`.
+            internal enum MessagePayload: String, Codable, Hashable, Sendable, CaseIterable {
+                case versionConflict = "version conflict"
+            }
+            /// - Remark: Generated from `#/components/schemas/ItemVersionConflict/message`.
+            internal var message: Components.Schemas.ItemVersionConflict.MessagePayload
             /// Creates a new `ItemVersionConflict`.
             ///
             /// - Parameters:
-            ///   - value1:
-            ///   - value2:
+            ///   - details:
+            ///   - code:
+            ///   - message:
             internal init(
-                value1: Components.Schemas.ItemVersionConflict.Value1Payload,
-                value2: Components.Schemas.VersionConflict
+                details: Components.Schemas.ItemVersionConflict.DetailsPayload,
+                code: Components.Schemas.ItemVersionConflict.CodePayload,
+                message: Components.Schemas.ItemVersionConflict.MessagePayload
             ) {
-                self.value1 = value1
-                self.value2 = value2
+                self.details = details
+                self.code = code
+                self.message = message
             }
-            internal init(from decoder: any Swift.Decoder) throws {
-                self.value1 = try .init(from: decoder)
-                self.value2 = try .init(from: decoder)
-            }
-            internal func encode(to encoder: any Swift.Encoder) throws {
-                try self.value1.encode(to: encoder)
-                try self.value2.encode(to: encoder)
+            internal enum CodingKeys: String, CodingKey {
+                case details
+                case code
+                case message
             }
         }
         /// - Remark: Generated from `#/components/schemas/LegVersionConflict`.
         internal struct LegVersionConflict: Codable, Hashable, Sendable {
-            /// - Remark: Generated from `#/components/schemas/LegVersionConflict/value1`.
-            internal struct Value1Payload: Codable, Hashable, Sendable {
-                /// - Remark: Generated from `#/components/schemas/LegVersionConflict/value1/details`.
-                internal struct DetailsPayload: Codable, Hashable, Sendable {
-                    /// - Remark: Generated from `#/components/schemas/LegVersionConflict/value1/details/current`.
-                    internal var current: Components.Schemas.Leg
-                    /// Creates a new `DetailsPayload`.
-                    ///
-                    /// - Parameters:
-                    ///   - current:
-                    internal init(current: Components.Schemas.Leg) {
-                        self.current = current
-                    }
-                    internal enum CodingKeys: String, CodingKey {
-                        case current
-                    }
-                }
-                /// - Remark: Generated from `#/components/schemas/LegVersionConflict/value1/details`.
-                internal var details: Components.Schemas.LegVersionConflict.Value1Payload.DetailsPayload
-                /// Creates a new `Value1Payload`.
+            /// - Remark: Generated from `#/components/schemas/LegVersionConflict/details`.
+            internal struct DetailsPayload: Codable, Hashable, Sendable {
+                /// - Remark: Generated from `#/components/schemas/LegVersionConflict/details/current`.
+                internal var current: Components.Schemas.Leg
+                /// Creates a new `DetailsPayload`.
                 ///
                 /// - Parameters:
-                ///   - details:
-                internal init(details: Components.Schemas.LegVersionConflict.Value1Payload.DetailsPayload) {
-                    self.details = details
+                ///   - current:
+                internal init(current: Components.Schemas.Leg) {
+                    self.current = current
                 }
                 internal enum CodingKeys: String, CodingKey {
-                    case details
+                    case current
                 }
             }
-            /// - Remark: Generated from `#/components/schemas/LegVersionConflict/value1`.
-            internal var value1: Components.Schemas.LegVersionConflict.Value1Payload
-            /// - Remark: Generated from `#/components/schemas/LegVersionConflict/value2`.
-            internal var value2: Components.Schemas.VersionConflict
+            /// - Remark: Generated from `#/components/schemas/LegVersionConflict/details`.
+            internal var details: Components.Schemas.LegVersionConflict.DetailsPayload
+            /// - Remark: Generated from `#/components/schemas/LegVersionConflict/code`.
+            internal enum CodePayload: String, Codable, Hashable, Sendable, CaseIterable {
+                case versionConflict = "version_conflict"
+            }
+            /// - Remark: Generated from `#/components/schemas/LegVersionConflict/code`.
+            internal var code: Components.Schemas.LegVersionConflict.CodePayload
+            /// - Remark: Generated from `#/components/schemas/LegVersionConflict/message`.
+            internal enum MessagePayload: String, Codable, Hashable, Sendable, CaseIterable {
+                case versionConflict = "version conflict"
+            }
+            /// - Remark: Generated from `#/components/schemas/LegVersionConflict/message`.
+            internal var message: Components.Schemas.LegVersionConflict.MessagePayload
             /// Creates a new `LegVersionConflict`.
             ///
             /// - Parameters:
-            ///   - value1:
-            ///   - value2:
+            ///   - details:
+            ///   - code:
+            ///   - message:
             internal init(
-                value1: Components.Schemas.LegVersionConflict.Value1Payload,
-                value2: Components.Schemas.VersionConflict
+                details: Components.Schemas.LegVersionConflict.DetailsPayload,
+                code: Components.Schemas.LegVersionConflict.CodePayload,
+                message: Components.Schemas.LegVersionConflict.MessagePayload
             ) {
-                self.value1 = value1
-                self.value2 = value2
+                self.details = details
+                self.code = code
+                self.message = message
             }
-            internal init(from decoder: any Swift.Decoder) throws {
-                self.value1 = try .init(from: decoder)
-                self.value2 = try .init(from: decoder)
-            }
-            internal func encode(to encoder: any Swift.Encoder) throws {
-                try self.value1.encode(to: encoder)
-                try self.value2.encode(to: encoder)
+            internal enum CodingKeys: String, CodingKey {
+                case details
+                case code
+                case message
             }
         }
         /// - Remark: Generated from `#/components/schemas/BookingVersionConflict`.
         internal struct BookingVersionConflict: Codable, Hashable, Sendable {
-            /// - Remark: Generated from `#/components/schemas/BookingVersionConflict/value1`.
-            internal struct Value1Payload: Codable, Hashable, Sendable {
-                /// - Remark: Generated from `#/components/schemas/BookingVersionConflict/value1/details`.
-                internal struct DetailsPayload: Codable, Hashable, Sendable {
-                    /// - Remark: Generated from `#/components/schemas/BookingVersionConflict/value1/details/current`.
-                    internal var current: Components.Schemas.Booking
-                    /// Creates a new `DetailsPayload`.
-                    ///
-                    /// - Parameters:
-                    ///   - current:
-                    internal init(current: Components.Schemas.Booking) {
-                        self.current = current
-                    }
-                    internal enum CodingKeys: String, CodingKey {
-                        case current
-                    }
-                }
-                /// - Remark: Generated from `#/components/schemas/BookingVersionConflict/value1/details`.
-                internal var details: Components.Schemas.BookingVersionConflict.Value1Payload.DetailsPayload
-                /// Creates a new `Value1Payload`.
+            /// - Remark: Generated from `#/components/schemas/BookingVersionConflict/details`.
+            internal struct DetailsPayload: Codable, Hashable, Sendable {
+                /// - Remark: Generated from `#/components/schemas/BookingVersionConflict/details/current`.
+                internal var current: Components.Schemas.Booking
+                /// Creates a new `DetailsPayload`.
                 ///
                 /// - Parameters:
-                ///   - details:
-                internal init(details: Components.Schemas.BookingVersionConflict.Value1Payload.DetailsPayload) {
-                    self.details = details
+                ///   - current:
+                internal init(current: Components.Schemas.Booking) {
+                    self.current = current
                 }
                 internal enum CodingKeys: String, CodingKey {
-                    case details
+                    case current
                 }
             }
-            /// - Remark: Generated from `#/components/schemas/BookingVersionConflict/value1`.
-            internal var value1: Components.Schemas.BookingVersionConflict.Value1Payload
-            /// - Remark: Generated from `#/components/schemas/BookingVersionConflict/value2`.
-            internal var value2: Components.Schemas.VersionConflict
+            /// - Remark: Generated from `#/components/schemas/BookingVersionConflict/details`.
+            internal var details: Components.Schemas.BookingVersionConflict.DetailsPayload
+            /// - Remark: Generated from `#/components/schemas/BookingVersionConflict/code`.
+            internal enum CodePayload: String, Codable, Hashable, Sendable, CaseIterable {
+                case versionConflict = "version_conflict"
+            }
+            /// - Remark: Generated from `#/components/schemas/BookingVersionConflict/code`.
+            internal var code: Components.Schemas.BookingVersionConflict.CodePayload
+            /// - Remark: Generated from `#/components/schemas/BookingVersionConflict/message`.
+            internal enum MessagePayload: String, Codable, Hashable, Sendable, CaseIterable {
+                case versionConflict = "version conflict"
+            }
+            /// - Remark: Generated from `#/components/schemas/BookingVersionConflict/message`.
+            internal var message: Components.Schemas.BookingVersionConflict.MessagePayload
             /// Creates a new `BookingVersionConflict`.
             ///
             /// - Parameters:
-            ///   - value1:
-            ///   - value2:
+            ///   - details:
+            ///   - code:
+            ///   - message:
             internal init(
-                value1: Components.Schemas.BookingVersionConflict.Value1Payload,
-                value2: Components.Schemas.VersionConflict
+                details: Components.Schemas.BookingVersionConflict.DetailsPayload,
+                code: Components.Schemas.BookingVersionConflict.CodePayload,
+                message: Components.Schemas.BookingVersionConflict.MessagePayload
             ) {
-                self.value1 = value1
-                self.value2 = value2
+                self.details = details
+                self.code = code
+                self.message = message
             }
-            internal init(from decoder: any Swift.Decoder) throws {
-                self.value1 = try .init(from: decoder)
-                self.value2 = try .init(from: decoder)
-            }
-            internal func encode(to encoder: any Swift.Encoder) throws {
-                try self.value1.encode(to: encoder)
-                try self.value2.encode(to: encoder)
+            internal enum CodingKeys: String, CodingKey {
+                case details
+                case code
+                case message
             }
         }
         /// 金额均为结算货币。net 为正表示应收，为负表示应付。
@@ -6677,112 +6779,121 @@ extension Components {
         ///
         /// - Remark: Generated from `#/components/schemas/Expense`.
         internal struct Expense: Codable, Hashable, Sendable {
-            /// - Remark: Generated from `#/components/schemas/Expense/value1`.
-            internal var value1: Components.Schemas.Versioned
-            /// - Remark: Generated from `#/components/schemas/Expense/value2`.
-            internal struct Value2Payload: Codable, Hashable, Sendable {
-                /// - Remark: Generated from `#/components/schemas/Expense/value2/date`.
-                internal var date: Components.Schemas.DateString
-                /// - Remark: Generated from `#/components/schemas/Expense/value2/description`.
-                internal var description: Swift.String?
-                /// - Remark: Generated from `#/components/schemas/Expense/value2/category`.
-                internal var category: Components.Schemas.ItemType
-                /// - Remark: Generated from `#/components/schemas/Expense/value2/amount`.
-                internal var amount: Components.Schemas.PositiveMoney
-                /// - Remark: Generated from `#/components/schemas/Expense/value2/charged`.
-                internal var charged: Components.Schemas.PositiveMoney?
-                /// - Remark: Generated from `#/components/schemas/Expense/value2/payers`.
-                internal var payers: [Components.Schemas.Payer]
-                /// - Remark: Generated from `#/components/schemas/Expense/value2/split`.
-                internal var split: Components.Schemas.Split
-                /// - Remark: Generated from `#/components/schemas/Expense/value2/item_id`.
-                internal var itemId: Components.Schemas.Id?
-                /// - Remark: Generated from `#/components/schemas/Expense/value2/booking_id`.
-                internal var bookingId: Components.Schemas.Id?
-                /// - Remark: Generated from `#/components/schemas/Expense/value2/tax_refund`.
-                internal var taxRefund: Components.Schemas.TaxRefund?
-                /// - Remark: Generated from `#/components/schemas/Expense/value2/effective`.
-                internal var effective: Components.Schemas.Money?
-                /// - Remark: Generated from `#/components/schemas/Expense/value2/attachment_ids`.
-                internal var attachmentIds: Components.Schemas.AttachmentIDs
-                /// Creates a new `Value2Payload`.
-                ///
-                /// - Parameters:
-                ///   - date:
-                ///   - description:
-                ///   - category:
-                ///   - amount:
-                ///   - charged:
-                ///   - payers:
-                ///   - split:
-                ///   - itemId:
-                ///   - bookingId:
-                ///   - taxRefund:
-                ///   - effective:
-                ///   - attachmentIds:
-                internal init(
-                    date: Components.Schemas.DateString,
-                    description: Swift.String? = nil,
-                    category: Components.Schemas.ItemType,
-                    amount: Components.Schemas.PositiveMoney,
-                    charged: Components.Schemas.PositiveMoney? = nil,
-                    payers: [Components.Schemas.Payer],
-                    split: Components.Schemas.Split,
-                    itemId: Components.Schemas.Id? = nil,
-                    bookingId: Components.Schemas.Id? = nil,
-                    taxRefund: Components.Schemas.TaxRefund? = nil,
-                    effective: Components.Schemas.Money? = nil,
-                    attachmentIds: Components.Schemas.AttachmentIDs
-                ) {
-                    self.date = date
-                    self.description = description
-                    self.category = category
-                    self.amount = amount
-                    self.charged = charged
-                    self.payers = payers
-                    self.split = split
-                    self.itemId = itemId
-                    self.bookingId = bookingId
-                    self.taxRefund = taxRefund
-                    self.effective = effective
-                    self.attachmentIds = attachmentIds
-                }
-                internal enum CodingKeys: String, CodingKey {
-                    case date
-                    case description
-                    case category
-                    case amount
-                    case charged
-                    case payers
-                    case split
-                    case itemId = "item_id"
-                    case bookingId = "booking_id"
-                    case taxRefund = "tax_refund"
-                    case effective
-                    case attachmentIds = "attachment_ids"
-                }
-            }
-            /// - Remark: Generated from `#/components/schemas/Expense/value2`.
-            internal var value2: Components.Schemas.Expense.Value2Payload
+            /// - Remark: Generated from `#/components/schemas/Expense/id`.
+            internal var id: Components.Schemas.Id
+            /// - Remark: Generated from `#/components/schemas/Expense/book_id`.
+            internal var bookId: Components.Schemas.Id
+            /// - Remark: Generated from `#/components/schemas/Expense/version`.
+            internal var version: Swift.Int
+            /// - Remark: Generated from `#/components/schemas/Expense/created_at`.
+            internal var createdAt: Components.Schemas.Timestamp
+            /// - Remark: Generated from `#/components/schemas/Expense/updated_at`.
+            internal var updatedAt: Components.Schemas.Timestamp
+            /// - Remark: Generated from `#/components/schemas/Expense/updated_by_member_id`.
+            internal var updatedByMemberId: Components.Schemas.Id
+            /// - Remark: Generated from `#/components/schemas/Expense/date`.
+            internal var date: Components.Schemas.DateString
+            /// - Remark: Generated from `#/components/schemas/Expense/description`.
+            internal var description: Swift.String?
+            /// - Remark: Generated from `#/components/schemas/Expense/category`.
+            internal var category: Components.Schemas.ItemType
+            /// - Remark: Generated from `#/components/schemas/Expense/amount`.
+            internal var amount: Components.Schemas.PositiveMoney
+            /// - Remark: Generated from `#/components/schemas/Expense/charged`.
+            internal var charged: Components.Schemas.PositiveMoney?
+            /// - Remark: Generated from `#/components/schemas/Expense/payers`.
+            internal var payers: [Components.Schemas.Payer]
+            /// - Remark: Generated from `#/components/schemas/Expense/split`.
+            internal var split: Components.Schemas.Split
+            /// - Remark: Generated from `#/components/schemas/Expense/item_id`.
+            internal var itemId: Components.Schemas.Id?
+            /// - Remark: Generated from `#/components/schemas/Expense/booking_id`.
+            internal var bookingId: Components.Schemas.Id?
+            /// - Remark: Generated from `#/components/schemas/Expense/tax_refund`.
+            internal var taxRefund: Components.Schemas.TaxRefund?
+            /// - Remark: Generated from `#/components/schemas/Expense/effective`.
+            internal var effective: Components.Schemas.Money?
+            /// - Remark: Generated from `#/components/schemas/Expense/attachment_ids`.
+            internal var attachmentIds: Components.Schemas.AttachmentIDs
             /// Creates a new `Expense`.
             ///
             /// - Parameters:
-            ///   - value1:
-            ///   - value2:
+            ///   - id:
+            ///   - bookId:
+            ///   - version:
+            ///   - createdAt:
+            ///   - updatedAt:
+            ///   - updatedByMemberId:
+            ///   - date:
+            ///   - description:
+            ///   - category:
+            ///   - amount:
+            ///   - charged:
+            ///   - payers:
+            ///   - split:
+            ///   - itemId:
+            ///   - bookingId:
+            ///   - taxRefund:
+            ///   - effective:
+            ///   - attachmentIds:
             internal init(
-                value1: Components.Schemas.Versioned,
-                value2: Components.Schemas.Expense.Value2Payload
+                id: Components.Schemas.Id,
+                bookId: Components.Schemas.Id,
+                version: Swift.Int,
+                createdAt: Components.Schemas.Timestamp,
+                updatedAt: Components.Schemas.Timestamp,
+                updatedByMemberId: Components.Schemas.Id,
+                date: Components.Schemas.DateString,
+                description: Swift.String? = nil,
+                category: Components.Schemas.ItemType,
+                amount: Components.Schemas.PositiveMoney,
+                charged: Components.Schemas.PositiveMoney? = nil,
+                payers: [Components.Schemas.Payer],
+                split: Components.Schemas.Split,
+                itemId: Components.Schemas.Id? = nil,
+                bookingId: Components.Schemas.Id? = nil,
+                taxRefund: Components.Schemas.TaxRefund? = nil,
+                effective: Components.Schemas.Money? = nil,
+                attachmentIds: Components.Schemas.AttachmentIDs
             ) {
-                self.value1 = value1
-                self.value2 = value2
+                self.id = id
+                self.bookId = bookId
+                self.version = version
+                self.createdAt = createdAt
+                self.updatedAt = updatedAt
+                self.updatedByMemberId = updatedByMemberId
+                self.date = date
+                self.description = description
+                self.category = category
+                self.amount = amount
+                self.charged = charged
+                self.payers = payers
+                self.split = split
+                self.itemId = itemId
+                self.bookingId = bookingId
+                self.taxRefund = taxRefund
+                self.effective = effective
+                self.attachmentIds = attachmentIds
             }
-            internal init(from decoder: any Swift.Decoder) throws {
-                self.value1 = try .init(from: decoder)
-                self.value2 = try .init(from: decoder)
-            }
-            internal func encode(to encoder: any Swift.Encoder) throws {
-                try self.value1.encode(to: encoder)
-                try self.value2.encode(to: encoder)
+            internal enum CodingKeys: String, CodingKey {
+                case id
+                case bookId = "book_id"
+                case version
+                case createdAt = "created_at"
+                case updatedAt = "updated_at"
+                case updatedByMemberId = "updated_by_member_id"
+                case date
+                case description
+                case category
+                case amount
+                case charged
+                case payers
+                case split
+                case itemId = "item_id"
+                case bookingId = "booking_id"
+                case taxRefund = "tax_refund"
+                case effective
+                case attachmentIds = "attachment_ids"
             }
         }
         /// 按护照所属同行人分组。仅包含本人可见的退税账。按旅书当地货币合计，其他币种只列明细。departure_date 为返程日，rules 为规则资料国家代码。
@@ -7873,44 +7984,27 @@ extension Components {
         }
         /// - Remark: Generated from `#/components/schemas/ExpenseList`.
         internal struct ExpenseList: Codable, Hashable, Sendable {
-            /// - Remark: Generated from `#/components/schemas/ExpenseList/value1`.
-            internal struct Value1Payload: Codable, Hashable, Sendable {
-                /// - Remark: Generated from `#/components/schemas/ExpenseList/value1/items`.
-                internal var items: [Components.Schemas.Expense]
-                /// Creates a new `Value1Payload`.
-                ///
-                /// - Parameters:
-                ///   - items:
-                internal init(items: [Components.Schemas.Expense]) {
-                    self.items = items
-                }
-                internal enum CodingKeys: String, CodingKey {
-                    case items
-                }
-            }
-            /// - Remark: Generated from `#/components/schemas/ExpenseList/value1`.
-            internal var value1: Components.Schemas.ExpenseList.Value1Payload
-            /// - Remark: Generated from `#/components/schemas/ExpenseList/value2`.
-            internal var value2: Components.Schemas.CursorList
+            /// - Remark: Generated from `#/components/schemas/ExpenseList/items`.
+            internal var items: [Components.Schemas.Expense]
+            /// 末页为 null。
+            ///
+            /// - Remark: Generated from `#/components/schemas/ExpenseList/next_cursor`.
+            internal var nextCursor: Components.Schemas.Cursor?
             /// Creates a new `ExpenseList`.
             ///
             /// - Parameters:
-            ///   - value1:
-            ///   - value2:
+            ///   - items:
+            ///   - nextCursor: 末页为 null。
             internal init(
-                value1: Components.Schemas.ExpenseList.Value1Payload,
-                value2: Components.Schemas.CursorList
+                items: [Components.Schemas.Expense],
+                nextCursor: Components.Schemas.Cursor? = nil
             ) {
-                self.value1 = value1
-                self.value2 = value2
+                self.items = items
+                self.nextCursor = nextCursor
             }
-            internal init(from decoder: any Swift.Decoder) throws {
-                self.value1 = try .init(from: decoder)
-                self.value2 = try .init(from: decoder)
-            }
-            internal func encode(to encoder: any Swift.Encoder) throws {
-                try self.value1.encode(to: encoder)
-                try self.value2.encode(to: encoder)
+            internal enum CodingKeys: String, CodingKey {
+                case items
+                case nextCursor = "next_cursor"
             }
         }
         /// - Remark: Generated from `#/components/schemas/SetRateBody`.
@@ -7959,69 +8053,78 @@ extension Components {
         }
         /// - Remark: Generated from `#/components/schemas/StoredTransfer`.
         internal struct StoredTransfer: Codable, Hashable, Sendable {
-            /// - Remark: Generated from `#/components/schemas/StoredTransfer/value1`.
-            internal var value1: Components.Schemas.Versioned
-            /// - Remark: Generated from `#/components/schemas/StoredTransfer/value2`.
-            internal struct Value2Payload: Codable, Hashable, Sendable {
-                /// - Remark: Generated from `#/components/schemas/StoredTransfer/value2/from_member_id`.
-                internal var fromMemberId: Components.Schemas.Id
-                /// - Remark: Generated from `#/components/schemas/StoredTransfer/value2/to_member_id`.
-                internal var toMemberId: Components.Schemas.Id
-                /// - Remark: Generated from `#/components/schemas/StoredTransfer/value2/amount`.
-                internal var amount: Components.Schemas.PositiveMoney
-                /// - Remark: Generated from `#/components/schemas/StoredTransfer/value2/status`.
-                internal enum StatusPayload: String, Codable, Hashable, Sendable, CaseIterable {
-                    case sent = "sent"
-                    case confirmed = "confirmed"
-                }
-                /// - Remark: Generated from `#/components/schemas/StoredTransfer/value2/status`.
-                internal var status: Components.Schemas.StoredTransfer.Value2Payload.StatusPayload
-                /// Creates a new `Value2Payload`.
-                ///
-                /// - Parameters:
-                ///   - fromMemberId:
-                ///   - toMemberId:
-                ///   - amount:
-                ///   - status:
-                internal init(
-                    fromMemberId: Components.Schemas.Id,
-                    toMemberId: Components.Schemas.Id,
-                    amount: Components.Schemas.PositiveMoney,
-                    status: Components.Schemas.StoredTransfer.Value2Payload.StatusPayload
-                ) {
-                    self.fromMemberId = fromMemberId
-                    self.toMemberId = toMemberId
-                    self.amount = amount
-                    self.status = status
-                }
-                internal enum CodingKeys: String, CodingKey {
-                    case fromMemberId = "from_member_id"
-                    case toMemberId = "to_member_id"
-                    case amount
-                    case status
-                }
+            /// - Remark: Generated from `#/components/schemas/StoredTransfer/id`.
+            internal var id: Components.Schemas.Id
+            /// - Remark: Generated from `#/components/schemas/StoredTransfer/book_id`.
+            internal var bookId: Components.Schemas.Id
+            /// - Remark: Generated from `#/components/schemas/StoredTransfer/version`.
+            internal var version: Swift.Int
+            /// - Remark: Generated from `#/components/schemas/StoredTransfer/created_at`.
+            internal var createdAt: Components.Schemas.Timestamp
+            /// - Remark: Generated from `#/components/schemas/StoredTransfer/updated_at`.
+            internal var updatedAt: Components.Schemas.Timestamp
+            /// - Remark: Generated from `#/components/schemas/StoredTransfer/updated_by_member_id`.
+            internal var updatedByMemberId: Components.Schemas.Id
+            /// - Remark: Generated from `#/components/schemas/StoredTransfer/from_member_id`.
+            internal var fromMemberId: Components.Schemas.Id
+            /// - Remark: Generated from `#/components/schemas/StoredTransfer/to_member_id`.
+            internal var toMemberId: Components.Schemas.Id
+            /// - Remark: Generated from `#/components/schemas/StoredTransfer/amount`.
+            internal var amount: Components.Schemas.PositiveMoney
+            /// - Remark: Generated from `#/components/schemas/StoredTransfer/status`.
+            internal enum StatusPayload: String, Codable, Hashable, Sendable, CaseIterable {
+                case sent = "sent"
+                case confirmed = "confirmed"
             }
-            /// - Remark: Generated from `#/components/schemas/StoredTransfer/value2`.
-            internal var value2: Components.Schemas.StoredTransfer.Value2Payload
+            /// - Remark: Generated from `#/components/schemas/StoredTransfer/status`.
+            internal var status: Components.Schemas.StoredTransfer.StatusPayload
             /// Creates a new `StoredTransfer`.
             ///
             /// - Parameters:
-            ///   - value1:
-            ///   - value2:
+            ///   - id:
+            ///   - bookId:
+            ///   - version:
+            ///   - createdAt:
+            ///   - updatedAt:
+            ///   - updatedByMemberId:
+            ///   - fromMemberId:
+            ///   - toMemberId:
+            ///   - amount:
+            ///   - status:
             internal init(
-                value1: Components.Schemas.Versioned,
-                value2: Components.Schemas.StoredTransfer.Value2Payload
+                id: Components.Schemas.Id,
+                bookId: Components.Schemas.Id,
+                version: Swift.Int,
+                createdAt: Components.Schemas.Timestamp,
+                updatedAt: Components.Schemas.Timestamp,
+                updatedByMemberId: Components.Schemas.Id,
+                fromMemberId: Components.Schemas.Id,
+                toMemberId: Components.Schemas.Id,
+                amount: Components.Schemas.PositiveMoney,
+                status: Components.Schemas.StoredTransfer.StatusPayload
             ) {
-                self.value1 = value1
-                self.value2 = value2
+                self.id = id
+                self.bookId = bookId
+                self.version = version
+                self.createdAt = createdAt
+                self.updatedAt = updatedAt
+                self.updatedByMemberId = updatedByMemberId
+                self.fromMemberId = fromMemberId
+                self.toMemberId = toMemberId
+                self.amount = amount
+                self.status = status
             }
-            internal init(from decoder: any Swift.Decoder) throws {
-                self.value1 = try .init(from: decoder)
-                self.value2 = try .init(from: decoder)
-            }
-            internal func encode(to encoder: any Swift.Encoder) throws {
-                try self.value1.encode(to: encoder)
-                try self.value2.encode(to: encoder)
+            internal enum CodingKeys: String, CodingKey {
+                case id
+                case bookId = "book_id"
+                case version
+                case createdAt = "created_at"
+                case updatedAt = "updated_at"
+                case updatedByMemberId = "updated_by_member_id"
+                case fromMemberId = "from_member_id"
+                case toMemberId = "to_member_id"
+                case amount
+                case status
             }
         }
         /// - Remark: Generated from `#/components/schemas/BookingRule`.
@@ -8311,59 +8414,54 @@ extension Components {
         }
         /// - Remark: Generated from `#/components/schemas/ExpenseVersionConflict`.
         internal struct ExpenseVersionConflict: Codable, Hashable, Sendable {
-            /// - Remark: Generated from `#/components/schemas/ExpenseVersionConflict/value1`.
-            internal struct Value1Payload: Codable, Hashable, Sendable {
-                /// - Remark: Generated from `#/components/schemas/ExpenseVersionConflict/value1/details`.
-                internal struct DetailsPayload: Codable, Hashable, Sendable {
-                    /// - Remark: Generated from `#/components/schemas/ExpenseVersionConflict/value1/details/current`.
-                    internal var current: Components.Schemas.Expense
-                    /// Creates a new `DetailsPayload`.
-                    ///
-                    /// - Parameters:
-                    ///   - current:
-                    internal init(current: Components.Schemas.Expense) {
-                        self.current = current
-                    }
-                    internal enum CodingKeys: String, CodingKey {
-                        case current
-                    }
-                }
-                /// - Remark: Generated from `#/components/schemas/ExpenseVersionConflict/value1/details`.
-                internal var details: Components.Schemas.ExpenseVersionConflict.Value1Payload.DetailsPayload
-                /// Creates a new `Value1Payload`.
+            /// - Remark: Generated from `#/components/schemas/ExpenseVersionConflict/details`.
+            internal struct DetailsPayload: Codable, Hashable, Sendable {
+                /// - Remark: Generated from `#/components/schemas/ExpenseVersionConflict/details/current`.
+                internal var current: Components.Schemas.Expense
+                /// Creates a new `DetailsPayload`.
                 ///
                 /// - Parameters:
-                ///   - details:
-                internal init(details: Components.Schemas.ExpenseVersionConflict.Value1Payload.DetailsPayload) {
-                    self.details = details
+                ///   - current:
+                internal init(current: Components.Schemas.Expense) {
+                    self.current = current
                 }
                 internal enum CodingKeys: String, CodingKey {
-                    case details
+                    case current
                 }
             }
-            /// - Remark: Generated from `#/components/schemas/ExpenseVersionConflict/value1`.
-            internal var value1: Components.Schemas.ExpenseVersionConflict.Value1Payload
-            /// - Remark: Generated from `#/components/schemas/ExpenseVersionConflict/value2`.
-            internal var value2: Components.Schemas.VersionConflict
+            /// - Remark: Generated from `#/components/schemas/ExpenseVersionConflict/details`.
+            internal var details: Components.Schemas.ExpenseVersionConflict.DetailsPayload
+            /// - Remark: Generated from `#/components/schemas/ExpenseVersionConflict/code`.
+            internal enum CodePayload: String, Codable, Hashable, Sendable, CaseIterable {
+                case versionConflict = "version_conflict"
+            }
+            /// - Remark: Generated from `#/components/schemas/ExpenseVersionConflict/code`.
+            internal var code: Components.Schemas.ExpenseVersionConflict.CodePayload
+            /// - Remark: Generated from `#/components/schemas/ExpenseVersionConflict/message`.
+            internal enum MessagePayload: String, Codable, Hashable, Sendable, CaseIterable {
+                case versionConflict = "version conflict"
+            }
+            /// - Remark: Generated from `#/components/schemas/ExpenseVersionConflict/message`.
+            internal var message: Components.Schemas.ExpenseVersionConflict.MessagePayload
             /// Creates a new `ExpenseVersionConflict`.
             ///
             /// - Parameters:
-            ///   - value1:
-            ///   - value2:
+            ///   - details:
+            ///   - code:
+            ///   - message:
             internal init(
-                value1: Components.Schemas.ExpenseVersionConflict.Value1Payload,
-                value2: Components.Schemas.VersionConflict
+                details: Components.Schemas.ExpenseVersionConflict.DetailsPayload,
+                code: Components.Schemas.ExpenseVersionConflict.CodePayload,
+                message: Components.Schemas.ExpenseVersionConflict.MessagePayload
             ) {
-                self.value1 = value1
-                self.value2 = value2
+                self.details = details
+                self.code = code
+                self.message = message
             }
-            internal init(from decoder: any Swift.Decoder) throws {
-                self.value1 = try .init(from: decoder)
-                self.value2 = try .init(from: decoder)
-            }
-            internal func encode(to encoder: any Swift.Encoder) throws {
-                try self.value1.encode(to: encoder)
-                try self.value2.encode(to: encoder)
+            internal enum CodingKeys: String, CodingKey {
+                case details
+                case code
+                case message
             }
         }
         /// - Remark: Generated from `#/components/schemas/ExpenseConflictError`.
@@ -8418,59 +8516,54 @@ extension Components {
         }
         /// - Remark: Generated from `#/components/schemas/StoredTransferVersionConflict`.
         internal struct StoredTransferVersionConflict: Codable, Hashable, Sendable {
-            /// - Remark: Generated from `#/components/schemas/StoredTransferVersionConflict/value1`.
-            internal struct Value1Payload: Codable, Hashable, Sendable {
-                /// - Remark: Generated from `#/components/schemas/StoredTransferVersionConflict/value1/details`.
-                internal struct DetailsPayload: Codable, Hashable, Sendable {
-                    /// - Remark: Generated from `#/components/schemas/StoredTransferVersionConflict/value1/details/current`.
-                    internal var current: Components.Schemas.StoredTransfer
-                    /// Creates a new `DetailsPayload`.
-                    ///
-                    /// - Parameters:
-                    ///   - current:
-                    internal init(current: Components.Schemas.StoredTransfer) {
-                        self.current = current
-                    }
-                    internal enum CodingKeys: String, CodingKey {
-                        case current
-                    }
-                }
-                /// - Remark: Generated from `#/components/schemas/StoredTransferVersionConflict/value1/details`.
-                internal var details: Components.Schemas.StoredTransferVersionConflict.Value1Payload.DetailsPayload
-                /// Creates a new `Value1Payload`.
+            /// - Remark: Generated from `#/components/schemas/StoredTransferVersionConflict/details`.
+            internal struct DetailsPayload: Codable, Hashable, Sendable {
+                /// - Remark: Generated from `#/components/schemas/StoredTransferVersionConflict/details/current`.
+                internal var current: Components.Schemas.StoredTransfer
+                /// Creates a new `DetailsPayload`.
                 ///
                 /// - Parameters:
-                ///   - details:
-                internal init(details: Components.Schemas.StoredTransferVersionConflict.Value1Payload.DetailsPayload) {
-                    self.details = details
+                ///   - current:
+                internal init(current: Components.Schemas.StoredTransfer) {
+                    self.current = current
                 }
                 internal enum CodingKeys: String, CodingKey {
-                    case details
+                    case current
                 }
             }
-            /// - Remark: Generated from `#/components/schemas/StoredTransferVersionConflict/value1`.
-            internal var value1: Components.Schemas.StoredTransferVersionConflict.Value1Payload
-            /// - Remark: Generated from `#/components/schemas/StoredTransferVersionConflict/value2`.
-            internal var value2: Components.Schemas.VersionConflict
+            /// - Remark: Generated from `#/components/schemas/StoredTransferVersionConflict/details`.
+            internal var details: Components.Schemas.StoredTransferVersionConflict.DetailsPayload
+            /// - Remark: Generated from `#/components/schemas/StoredTransferVersionConflict/code`.
+            internal enum CodePayload: String, Codable, Hashable, Sendable, CaseIterable {
+                case versionConflict = "version_conflict"
+            }
+            /// - Remark: Generated from `#/components/schemas/StoredTransferVersionConflict/code`.
+            internal var code: Components.Schemas.StoredTransferVersionConflict.CodePayload
+            /// - Remark: Generated from `#/components/schemas/StoredTransferVersionConflict/message`.
+            internal enum MessagePayload: String, Codable, Hashable, Sendable, CaseIterable {
+                case versionConflict = "version conflict"
+            }
+            /// - Remark: Generated from `#/components/schemas/StoredTransferVersionConflict/message`.
+            internal var message: Components.Schemas.StoredTransferVersionConflict.MessagePayload
             /// Creates a new `StoredTransferVersionConflict`.
             ///
             /// - Parameters:
-            ///   - value1:
-            ///   - value2:
+            ///   - details:
+            ///   - code:
+            ///   - message:
             internal init(
-                value1: Components.Schemas.StoredTransferVersionConflict.Value1Payload,
-                value2: Components.Schemas.VersionConflict
+                details: Components.Schemas.StoredTransferVersionConflict.DetailsPayload,
+                code: Components.Schemas.StoredTransferVersionConflict.CodePayload,
+                message: Components.Schemas.StoredTransferVersionConflict.MessagePayload
             ) {
-                self.value1 = value1
-                self.value2 = value2
+                self.details = details
+                self.code = code
+                self.message = message
             }
-            internal init(from decoder: any Swift.Decoder) throws {
-                self.value1 = try .init(from: decoder)
-                self.value2 = try .init(from: decoder)
-            }
-            internal func encode(to encoder: any Swift.Encoder) throws {
-                try self.value1.encode(to: encoder)
-                try self.value2.encode(to: encoder)
+            internal enum CodingKeys: String, CodingKey {
+                case details
+                case code
+                case message
             }
         }
         /// - Remark: Generated from `#/components/schemas/StoredTransferConflictError`.
@@ -8525,59 +8618,54 @@ extension Components {
         }
         /// - Remark: Generated from `#/components/schemas/RateVersionConflict`.
         internal struct RateVersionConflict: Codable, Hashable, Sendable {
-            /// - Remark: Generated from `#/components/schemas/RateVersionConflict/value1`.
-            internal struct Value1Payload: Codable, Hashable, Sendable {
-                /// - Remark: Generated from `#/components/schemas/RateVersionConflict/value1/details`.
-                internal struct DetailsPayload: Codable, Hashable, Sendable {
-                    /// - Remark: Generated from `#/components/schemas/RateVersionConflict/value1/details/current`.
-                    internal var current: Components.Schemas.Rate
-                    /// Creates a new `DetailsPayload`.
-                    ///
-                    /// - Parameters:
-                    ///   - current:
-                    internal init(current: Components.Schemas.Rate) {
-                        self.current = current
-                    }
-                    internal enum CodingKeys: String, CodingKey {
-                        case current
-                    }
-                }
-                /// - Remark: Generated from `#/components/schemas/RateVersionConflict/value1/details`.
-                internal var details: Components.Schemas.RateVersionConflict.Value1Payload.DetailsPayload
-                /// Creates a new `Value1Payload`.
+            /// - Remark: Generated from `#/components/schemas/RateVersionConflict/details`.
+            internal struct DetailsPayload: Codable, Hashable, Sendable {
+                /// - Remark: Generated from `#/components/schemas/RateVersionConflict/details/current`.
+                internal var current: Components.Schemas.Rate
+                /// Creates a new `DetailsPayload`.
                 ///
                 /// - Parameters:
-                ///   - details:
-                internal init(details: Components.Schemas.RateVersionConflict.Value1Payload.DetailsPayload) {
-                    self.details = details
+                ///   - current:
+                internal init(current: Components.Schemas.Rate) {
+                    self.current = current
                 }
                 internal enum CodingKeys: String, CodingKey {
-                    case details
+                    case current
                 }
             }
-            /// - Remark: Generated from `#/components/schemas/RateVersionConflict/value1`.
-            internal var value1: Components.Schemas.RateVersionConflict.Value1Payload
-            /// - Remark: Generated from `#/components/schemas/RateVersionConflict/value2`.
-            internal var value2: Components.Schemas.VersionConflict
+            /// - Remark: Generated from `#/components/schemas/RateVersionConflict/details`.
+            internal var details: Components.Schemas.RateVersionConflict.DetailsPayload
+            /// - Remark: Generated from `#/components/schemas/RateVersionConflict/code`.
+            internal enum CodePayload: String, Codable, Hashable, Sendable, CaseIterable {
+                case versionConflict = "version_conflict"
+            }
+            /// - Remark: Generated from `#/components/schemas/RateVersionConflict/code`.
+            internal var code: Components.Schemas.RateVersionConflict.CodePayload
+            /// - Remark: Generated from `#/components/schemas/RateVersionConflict/message`.
+            internal enum MessagePayload: String, Codable, Hashable, Sendable, CaseIterable {
+                case versionConflict = "version conflict"
+            }
+            /// - Remark: Generated from `#/components/schemas/RateVersionConflict/message`.
+            internal var message: Components.Schemas.RateVersionConflict.MessagePayload
             /// Creates a new `RateVersionConflict`.
             ///
             /// - Parameters:
-            ///   - value1:
-            ///   - value2:
+            ///   - details:
+            ///   - code:
+            ///   - message:
             internal init(
-                value1: Components.Schemas.RateVersionConflict.Value1Payload,
-                value2: Components.Schemas.VersionConflict
+                details: Components.Schemas.RateVersionConflict.DetailsPayload,
+                code: Components.Schemas.RateVersionConflict.CodePayload,
+                message: Components.Schemas.RateVersionConflict.MessagePayload
             ) {
-                self.value1 = value1
-                self.value2 = value2
+                self.details = details
+                self.code = code
+                self.message = message
             }
-            internal init(from decoder: any Swift.Decoder) throws {
-                self.value1 = try .init(from: decoder)
-                self.value2 = try .init(from: decoder)
-            }
-            internal func encode(to encoder: any Swift.Encoder) throws {
-                try self.value1.encode(to: encoder)
-                try self.value2.encode(to: encoder)
+            internal enum CodingKeys: String, CodingKey {
+                case details
+                case code
+                case message
             }
         }
         /// - Remark: Generated from `#/components/schemas/RateConflictError`.
@@ -8752,44 +8840,27 @@ extension Components {
         }
         /// - Remark: Generated from `#/components/schemas/AIConnectionList`.
         internal struct AIConnectionList: Codable, Hashable, Sendable {
-            /// - Remark: Generated from `#/components/schemas/AIConnectionList/value1`.
-            internal struct Value1Payload: Codable, Hashable, Sendable {
-                /// - Remark: Generated from `#/components/schemas/AIConnectionList/value1/items`.
-                internal var items: [Components.Schemas.AIConnection]
-                /// Creates a new `Value1Payload`.
-                ///
-                /// - Parameters:
-                ///   - items:
-                internal init(items: [Components.Schemas.AIConnection]) {
-                    self.items = items
-                }
-                internal enum CodingKeys: String, CodingKey {
-                    case items
-                }
-            }
-            /// - Remark: Generated from `#/components/schemas/AIConnectionList/value1`.
-            internal var value1: Components.Schemas.AIConnectionList.Value1Payload
-            /// - Remark: Generated from `#/components/schemas/AIConnectionList/value2`.
-            internal var value2: Components.Schemas.CursorList
+            /// - Remark: Generated from `#/components/schemas/AIConnectionList/items`.
+            internal var items: [Components.Schemas.AIConnection]
+            /// 末页为 null。
+            ///
+            /// - Remark: Generated from `#/components/schemas/AIConnectionList/next_cursor`.
+            internal var nextCursor: Components.Schemas.Cursor?
             /// Creates a new `AIConnectionList`.
             ///
             /// - Parameters:
-            ///   - value1:
-            ///   - value2:
+            ///   - items:
+            ///   - nextCursor: 末页为 null。
             internal init(
-                value1: Components.Schemas.AIConnectionList.Value1Payload,
-                value2: Components.Schemas.CursorList
+                items: [Components.Schemas.AIConnection],
+                nextCursor: Components.Schemas.Cursor? = nil
             ) {
-                self.value1 = value1
-                self.value2 = value2
+                self.items = items
+                self.nextCursor = nextCursor
             }
-            internal init(from decoder: any Swift.Decoder) throws {
-                self.value1 = try .init(from: decoder)
-                self.value2 = try .init(from: decoder)
-            }
-            internal func encode(to encoder: any Swift.Encoder) throws {
-                try self.value1.encode(to: encoder)
-                try self.value2.encode(to: encoder)
+            internal enum CodingKeys: String, CodingKey {
+                case items
+                case nextCursor = "next_cursor"
             }
         }
         /// - Remark: Generated from `#/components/schemas/CreateSnapshotInput`.
@@ -8838,71 +8909,101 @@ extension Components {
         ///
         /// - Remark: Generated from `#/components/schemas/Snapshot`.
         internal struct Snapshot: Codable, Hashable, Sendable {
-            /// - Remark: Generated from `#/components/schemas/Snapshot/value1`.
-            internal var value1: OpenAPIRuntime.OpenAPIValueContainer
-            /// - Remark: Generated from `#/components/schemas/Snapshot/value2`.
-            internal var value2: OpenAPIRuntime.OpenAPIValueContainer
+            /// - Remark: Generated from `#/components/schemas/Snapshot/id`.
+            internal var id: Components.Schemas.Id
+            /// - Remark: Generated from `#/components/schemas/Snapshot/book_id`.
+            internal var bookId: Components.Schemas.Id
+            /// - Remark: Generated from `#/components/schemas/Snapshot/created_at`.
+            internal var createdAt: Components.Schemas.Timestamp
+            /// - Remark: Generated from `#/components/schemas/Snapshot/kind`.
+            internal enum KindPayload: String, Codable, Hashable, Sendable, CaseIterable {
+                case autoAi = "auto_ai"
+                case autoDaily = "auto_daily"
+                case autoRestore = "auto_restore"
+                case autoImport = "auto_import"
+                case manual = "manual"
+                case final = "final"
+            }
+            /// - Remark: Generated from `#/components/schemas/Snapshot/kind`.
+            internal var kind: Components.Schemas.Snapshot.KindPayload
+            /// - Remark: Generated from `#/components/schemas/Snapshot/name`.
+            internal var name: Components.Schemas.Title?
+            /// - Remark: Generated from `#/components/schemas/Snapshot/created_by_member_id`.
+            internal var createdByMemberId: Components.Schemas.Id?
+            /// - Remark: Generated from `#/components/schemas/Snapshot/change_set_id`.
+            internal var changeSetId: Components.Schemas.Id?
+            /// - Remark: Generated from `#/components/schemas/Snapshot/is_current_final`.
+            internal var isCurrentFinal: Swift.Bool
+            /// - Remark: Generated from `#/components/schemas/Snapshot/diff_to_now`.
+            internal var diffToNow: Swift.Int
             /// Creates a new `Snapshot`.
             ///
             /// - Parameters:
-            ///   - value1:
-            ///   - value2:
+            ///   - id:
+            ///   - bookId:
+            ///   - createdAt:
+            ///   - kind:
+            ///   - name:
+            ///   - createdByMemberId:
+            ///   - changeSetId:
+            ///   - isCurrentFinal:
+            ///   - diffToNow:
             internal init(
-                value1: OpenAPIRuntime.OpenAPIValueContainer,
-                value2: OpenAPIRuntime.OpenAPIValueContainer
+                id: Components.Schemas.Id,
+                bookId: Components.Schemas.Id,
+                createdAt: Components.Schemas.Timestamp,
+                kind: Components.Schemas.Snapshot.KindPayload,
+                name: Components.Schemas.Title? = nil,
+                createdByMemberId: Components.Schemas.Id? = nil,
+                changeSetId: Components.Schemas.Id? = nil,
+                isCurrentFinal: Swift.Bool,
+                diffToNow: Swift.Int
             ) {
-                self.value1 = value1
-                self.value2 = value2
+                self.id = id
+                self.bookId = bookId
+                self.createdAt = createdAt
+                self.kind = kind
+                self.name = name
+                self.createdByMemberId = createdByMemberId
+                self.changeSetId = changeSetId
+                self.isCurrentFinal = isCurrentFinal
+                self.diffToNow = diffToNow
             }
-            internal init(from decoder: any Swift.Decoder) throws {
-                self.value1 = try .init(from: decoder)
-                self.value2 = try .init(from: decoder)
-            }
-            internal func encode(to encoder: any Swift.Encoder) throws {
-                try self.value1.encode(to: encoder)
-                try self.value2.encode(to: encoder)
+            internal enum CodingKeys: String, CodingKey {
+                case id
+                case bookId = "book_id"
+                case createdAt = "created_at"
+                case kind
+                case name
+                case createdByMemberId = "created_by_member_id"
+                case changeSetId = "change_set_id"
+                case isCurrentFinal = "is_current_final"
+                case diffToNow = "diff_to_now"
             }
         }
         /// - Remark: Generated from `#/components/schemas/SnapshotList`.
         internal struct SnapshotList: Codable, Hashable, Sendable {
-            /// - Remark: Generated from `#/components/schemas/SnapshotList/value1`.
-            internal struct Value1Payload: Codable, Hashable, Sendable {
-                /// - Remark: Generated from `#/components/schemas/SnapshotList/value1/items`.
-                internal var items: [Components.Schemas.Snapshot]
-                /// Creates a new `Value1Payload`.
-                ///
-                /// - Parameters:
-                ///   - items:
-                internal init(items: [Components.Schemas.Snapshot]) {
-                    self.items = items
-                }
-                internal enum CodingKeys: String, CodingKey {
-                    case items
-                }
-            }
-            /// - Remark: Generated from `#/components/schemas/SnapshotList/value1`.
-            internal var value1: Components.Schemas.SnapshotList.Value1Payload
-            /// - Remark: Generated from `#/components/schemas/SnapshotList/value2`.
-            internal var value2: Components.Schemas.CursorList
+            /// - Remark: Generated from `#/components/schemas/SnapshotList/items`.
+            internal var items: [Components.Schemas.Snapshot]
+            /// 末页为 null。
+            ///
+            /// - Remark: Generated from `#/components/schemas/SnapshotList/next_cursor`.
+            internal var nextCursor: Components.Schemas.Cursor?
             /// Creates a new `SnapshotList`.
             ///
             /// - Parameters:
-            ///   - value1:
-            ///   - value2:
+            ///   - items:
+            ///   - nextCursor: 末页为 null。
             internal init(
-                value1: Components.Schemas.SnapshotList.Value1Payload,
-                value2: Components.Schemas.CursorList
+                items: [Components.Schemas.Snapshot],
+                nextCursor: Components.Schemas.Cursor? = nil
             ) {
-                self.value1 = value1
-                self.value2 = value2
+                self.items = items
+                self.nextCursor = nextCursor
             }
-            internal init(from decoder: any Swift.Decoder) throws {
-                self.value1 = try .init(from: decoder)
-                self.value2 = try .init(from: decoder)
-            }
-            internal func encode(to encoder: any Swift.Encoder) throws {
-                try self.value1.encode(to: encoder)
-                try self.value2.encode(to: encoder)
+            internal enum CodingKeys: String, CodingKey {
+                case items
+                case nextCursor = "next_cursor"
             }
         }
         /// 同一本旅书中的另一版，或用 now 对比当前内容。
@@ -9254,36 +9355,91 @@ extension Components {
         ///
         /// - Remark: Generated from `#/components/schemas/CompareEntry`.
         internal struct CompareEntry: Codable, Hashable, Sendable {
-            /// - Remark: Generated from `#/components/schemas/CompareEntry/value1`.
-            internal var value1: OpenAPIRuntime.OpenAPIValueContainer
-            /// - Remark: Generated from `#/components/schemas/CompareEntry/value2`.
-            internal var value2: OpenAPIRuntime.OpenAPIValueContainer
-            /// - Remark: Generated from `#/components/schemas/CompareEntry/value3`.
-            internal var value3: OpenAPIRuntime.OpenAPIValueContainer
+            /// - Remark: Generated from `#/components/schemas/CompareEntry/entity`.
+            internal var entity: Components.Schemas.HistoryEntity
+            /// - Remark: Generated from `#/components/schemas/CompareEntry/entity_id`.
+            internal var entityId: Components.Schemas.Id?
+            /// - Remark: Generated from `#/components/schemas/CompareEntry/date`.
+            internal var date: Components.Schemas.DateString?
+            /// - Remark: Generated from `#/components/schemas/CompareEntry/kind`.
+            internal enum KindPayload: String, Codable, Hashable, Sendable, CaseIterable {
+                case add = "add"
+                case remove = "remove"
+                case modify = "modify"
+            }
+            /// - Remark: Generated from `#/components/schemas/CompareEntry/kind`.
+            internal var kind: Components.Schemas.CompareEntry.KindPayload
+            /// - Remark: Generated from `#/components/schemas/CompareEntry/title`.
+            internal var title: Swift.String?
+            /// - Remark: Generated from `#/components/schemas/CompareEntry/fields`.
+            internal var fields: [Components.Schemas.FieldChange]
+            /// - Remark: Generated from `#/components/schemas/CompareEntry/count`.
+            internal var count: Swift.Int
+            /// - Remark: Generated from `#/components/schemas/CompareEntry/change_set_id`.
+            internal var changeSetId: Components.Schemas.Id?
+            /// - Remark: Generated from `#/components/schemas/CompareEntry/actor`.
+            internal var actor: Components.Schemas.Actor?
+            /// - Remark: Generated from `#/components/schemas/CompareEntry/version`.
+            internal var version: Swift.Int
+            /// - Remark: Generated from `#/components/schemas/CompareEntry/paragraphs`.
+            internal var paragraphs: [Components.Schemas.ParagraphChange]?
+            /// - Remark: Generated from `#/components/schemas/CompareEntry/balance_effects`.
+            internal var balanceEffects: [Components.Schemas.BalanceEffect]?
             /// Creates a new `CompareEntry`.
             ///
             /// - Parameters:
-            ///   - value1:
-            ///   - value2:
-            ///   - value3:
+            ///   - entity:
+            ///   - entityId:
+            ///   - date:
+            ///   - kind:
+            ///   - title:
+            ///   - fields:
+            ///   - count:
+            ///   - changeSetId:
+            ///   - actor:
+            ///   - version:
+            ///   - paragraphs:
+            ///   - balanceEffects:
             internal init(
-                value1: OpenAPIRuntime.OpenAPIValueContainer,
-                value2: OpenAPIRuntime.OpenAPIValueContainer,
-                value3: OpenAPIRuntime.OpenAPIValueContainer
+                entity: Components.Schemas.HistoryEntity,
+                entityId: Components.Schemas.Id? = nil,
+                date: Components.Schemas.DateString? = nil,
+                kind: Components.Schemas.CompareEntry.KindPayload,
+                title: Swift.String? = nil,
+                fields: [Components.Schemas.FieldChange],
+                count: Swift.Int,
+                changeSetId: Components.Schemas.Id? = nil,
+                actor: Components.Schemas.Actor? = nil,
+                version: Swift.Int,
+                paragraphs: [Components.Schemas.ParagraphChange]? = nil,
+                balanceEffects: [Components.Schemas.BalanceEffect]? = nil
             ) {
-                self.value1 = value1
-                self.value2 = value2
-                self.value3 = value3
+                self.entity = entity
+                self.entityId = entityId
+                self.date = date
+                self.kind = kind
+                self.title = title
+                self.fields = fields
+                self.count = count
+                self.changeSetId = changeSetId
+                self.actor = actor
+                self.version = version
+                self.paragraphs = paragraphs
+                self.balanceEffects = balanceEffects
             }
-            internal init(from decoder: any Swift.Decoder) throws {
-                self.value1 = try .init(from: decoder)
-                self.value2 = try .init(from: decoder)
-                self.value3 = try .init(from: decoder)
-            }
-            internal func encode(to encoder: any Swift.Encoder) throws {
-                try self.value1.encode(to: encoder)
-                try self.value2.encode(to: encoder)
-                try self.value3.encode(to: encoder)
+            internal enum CodingKeys: String, CodingKey {
+                case entity
+                case entityId = "entity_id"
+                case date
+                case kind
+                case title
+                case fields
+                case count
+                case changeSetId = "change_set_id"
+                case actor
+                case version
+                case paragraphs
+                case balanceEffects = "balance_effects"
             }
         }
         /// 按当地日期或预订、账本、页面分组。key 用于定位，label 由前端本地化。附件按目标归组，日程项和日期归入相应日期，预订凭证归入 bookings，小票归入 ledger，封面配图和未归档文件放在 pages。
@@ -9662,20 +9818,80 @@ extension Components {
         ///
         /// - Remark: Generated from `#/components/schemas/RestoreCurrent`.
         internal struct RestoreCurrent: Codable, Hashable, Sendable {
-            /// - Remark: Generated from `#/components/schemas/RestoreCurrent/value1`.
-            internal var value1: OpenAPIRuntime.OpenAPIValueContainer
+            /// - Remark: Generated from `#/components/schemas/RestoreCurrent/entity`.
+            internal var entity: Components.Schemas.HistoryEntity
+            /// - Remark: Generated from `#/components/schemas/RestoreCurrent/entity_id`.
+            internal var entityId: Components.Schemas.Id?
+            /// - Remark: Generated from `#/components/schemas/RestoreCurrent/date`.
+            internal var date: Components.Schemas.DateString?
+            /// - Remark: Generated from `#/components/schemas/RestoreCurrent/version`.
+            internal var version: Swift.Int
+            /// - Remark: Generated from `#/components/schemas/RestoreCurrent/updated_by_member_id`.
+            internal var updatedByMemberId: Components.Schemas.Id?
+            /// - Remark: Generated from `#/components/schemas/RestoreCurrent/FieldsPayload`.
+            internal struct FieldsPayloadPayload: Codable, Hashable, Sendable {
+                /// - Remark: Generated from `#/components/schemas/RestoreCurrent/FieldsPayload/name`.
+                internal var name: Swift.String
+                /// - Remark: Generated from `#/components/schemas/RestoreCurrent/FieldsPayload/before`.
+                internal var before: Components.Schemas.ChangeValue
+                /// - Remark: Generated from `#/components/schemas/RestoreCurrent/FieldsPayload/after`.
+                internal var after: Components.Schemas.ChangeValue
+                /// Creates a new `FieldsPayloadPayload`.
+                ///
+                /// - Parameters:
+                ///   - name:
+                ///   - before:
+                ///   - after:
+                internal init(
+                    name: Swift.String,
+                    before: Components.Schemas.ChangeValue,
+                    after: Components.Schemas.ChangeValue
+                ) {
+                    self.name = name
+                    self.before = before
+                    self.after = after
+                }
+                internal enum CodingKeys: String, CodingKey {
+                    case name
+                    case before
+                    case after
+                }
+            }
+            /// - Remark: Generated from `#/components/schemas/RestoreCurrent/fields`.
+            internal typealias FieldsPayload = [Components.Schemas.RestoreCurrent.FieldsPayloadPayload]
+            /// - Remark: Generated from `#/components/schemas/RestoreCurrent/fields`.
+            internal var fields: Components.Schemas.RestoreCurrent.FieldsPayload
             /// Creates a new `RestoreCurrent`.
             ///
             /// - Parameters:
-            ///   - value1:
-            internal init(value1: OpenAPIRuntime.OpenAPIValueContainer) {
-                self.value1 = value1
+            ///   - entity:
+            ///   - entityId:
+            ///   - date:
+            ///   - version:
+            ///   - updatedByMemberId:
+            ///   - fields:
+            internal init(
+                entity: Components.Schemas.HistoryEntity,
+                entityId: Components.Schemas.Id? = nil,
+                date: Components.Schemas.DateString? = nil,
+                version: Swift.Int,
+                updatedByMemberId: Components.Schemas.Id? = nil,
+                fields: Components.Schemas.RestoreCurrent.FieldsPayload
+            ) {
+                self.entity = entity
+                self.entityId = entityId
+                self.date = date
+                self.version = version
+                self.updatedByMemberId = updatedByMemberId
+                self.fields = fields
             }
-            internal init(from decoder: any Swift.Decoder) throws {
-                self.value1 = try .init(from: decoder)
-            }
-            internal func encode(to encoder: any Swift.Encoder) throws {
-                try self.value1.encode(to: encoder)
+            internal enum CodingKeys: String, CodingKey {
+                case entity
+                case entityId = "entity_id"
+                case date
+                case version
+                case updatedByMemberId = "updated_by_member_id"
+                case fields
             }
         }
         /// restored 是成功恢复的数量。没有实际改动时 change_set_id 为 null 且不返回 X-Change-Set。
@@ -9711,59 +9927,54 @@ extension Components {
         }
         /// - Remark: Generated from `#/components/schemas/AIConnectionVersionConflict`.
         internal struct AIConnectionVersionConflict: Codable, Hashable, Sendable {
-            /// - Remark: Generated from `#/components/schemas/AIConnectionVersionConflict/value1`.
-            internal struct Value1Payload: Codable, Hashable, Sendable {
-                /// - Remark: Generated from `#/components/schemas/AIConnectionVersionConflict/value1/details`.
-                internal struct DetailsPayload: Codable, Hashable, Sendable {
-                    /// - Remark: Generated from `#/components/schemas/AIConnectionVersionConflict/value1/details/current`.
-                    internal var current: Components.Schemas.AIConnection
-                    /// Creates a new `DetailsPayload`.
-                    ///
-                    /// - Parameters:
-                    ///   - current:
-                    internal init(current: Components.Schemas.AIConnection) {
-                        self.current = current
-                    }
-                    internal enum CodingKeys: String, CodingKey {
-                        case current
-                    }
-                }
-                /// - Remark: Generated from `#/components/schemas/AIConnectionVersionConflict/value1/details`.
-                internal var details: Components.Schemas.AIConnectionVersionConflict.Value1Payload.DetailsPayload
-                /// Creates a new `Value1Payload`.
+            /// - Remark: Generated from `#/components/schemas/AIConnectionVersionConflict/details`.
+            internal struct DetailsPayload: Codable, Hashable, Sendable {
+                /// - Remark: Generated from `#/components/schemas/AIConnectionVersionConflict/details/current`.
+                internal var current: Components.Schemas.AIConnection
+                /// Creates a new `DetailsPayload`.
                 ///
                 /// - Parameters:
-                ///   - details:
-                internal init(details: Components.Schemas.AIConnectionVersionConflict.Value1Payload.DetailsPayload) {
-                    self.details = details
+                ///   - current:
+                internal init(current: Components.Schemas.AIConnection) {
+                    self.current = current
                 }
                 internal enum CodingKeys: String, CodingKey {
-                    case details
+                    case current
                 }
             }
-            /// - Remark: Generated from `#/components/schemas/AIConnectionVersionConflict/value1`.
-            internal var value1: Components.Schemas.AIConnectionVersionConflict.Value1Payload
-            /// - Remark: Generated from `#/components/schemas/AIConnectionVersionConflict/value2`.
-            internal var value2: Components.Schemas.VersionConflict
+            /// - Remark: Generated from `#/components/schemas/AIConnectionVersionConflict/details`.
+            internal var details: Components.Schemas.AIConnectionVersionConflict.DetailsPayload
+            /// - Remark: Generated from `#/components/schemas/AIConnectionVersionConflict/code`.
+            internal enum CodePayload: String, Codable, Hashable, Sendable, CaseIterable {
+                case versionConflict = "version_conflict"
+            }
+            /// - Remark: Generated from `#/components/schemas/AIConnectionVersionConflict/code`.
+            internal var code: Components.Schemas.AIConnectionVersionConflict.CodePayload
+            /// - Remark: Generated from `#/components/schemas/AIConnectionVersionConflict/message`.
+            internal enum MessagePayload: String, Codable, Hashable, Sendable, CaseIterable {
+                case versionConflict = "version conflict"
+            }
+            /// - Remark: Generated from `#/components/schemas/AIConnectionVersionConflict/message`.
+            internal var message: Components.Schemas.AIConnectionVersionConflict.MessagePayload
             /// Creates a new `AIConnectionVersionConflict`.
             ///
             /// - Parameters:
-            ///   - value1:
-            ///   - value2:
+            ///   - details:
+            ///   - code:
+            ///   - message:
             internal init(
-                value1: Components.Schemas.AIConnectionVersionConflict.Value1Payload,
-                value2: Components.Schemas.VersionConflict
+                details: Components.Schemas.AIConnectionVersionConflict.DetailsPayload,
+                code: Components.Schemas.AIConnectionVersionConflict.CodePayload,
+                message: Components.Schemas.AIConnectionVersionConflict.MessagePayload
             ) {
-                self.value1 = value1
-                self.value2 = value2
+                self.details = details
+                self.code = code
+                self.message = message
             }
-            internal init(from decoder: any Swift.Decoder) throws {
-                self.value1 = try .init(from: decoder)
-                self.value2 = try .init(from: decoder)
-            }
-            internal func encode(to encoder: any Swift.Encoder) throws {
-                try self.value1.encode(to: encoder)
-                try self.value2.encode(to: encoder)
+            internal enum CodingKeys: String, CodingKey {
+                case details
+                case code
+                case message
             }
         }
         /// - Remark: Generated from `#/components/schemas/AIConnectionConflictError`.
@@ -9783,59 +9994,54 @@ extension Components {
         }
         /// - Remark: Generated from `#/components/schemas/RestoreCurrentVersionConflict`.
         internal struct RestoreCurrentVersionConflict: Codable, Hashable, Sendable {
-            /// - Remark: Generated from `#/components/schemas/RestoreCurrentVersionConflict/value1`.
-            internal struct Value1Payload: Codable, Hashable, Sendable {
-                /// - Remark: Generated from `#/components/schemas/RestoreCurrentVersionConflict/value1/details`.
-                internal struct DetailsPayload: Codable, Hashable, Sendable {
-                    /// - Remark: Generated from `#/components/schemas/RestoreCurrentVersionConflict/value1/details/current`.
-                    internal var current: Components.Schemas.RestoreCurrent
-                    /// Creates a new `DetailsPayload`.
-                    ///
-                    /// - Parameters:
-                    ///   - current:
-                    internal init(current: Components.Schemas.RestoreCurrent) {
-                        self.current = current
-                    }
-                    internal enum CodingKeys: String, CodingKey {
-                        case current
-                    }
-                }
-                /// - Remark: Generated from `#/components/schemas/RestoreCurrentVersionConflict/value1/details`.
-                internal var details: Components.Schemas.RestoreCurrentVersionConflict.Value1Payload.DetailsPayload
-                /// Creates a new `Value1Payload`.
+            /// - Remark: Generated from `#/components/schemas/RestoreCurrentVersionConflict/details`.
+            internal struct DetailsPayload: Codable, Hashable, Sendable {
+                /// - Remark: Generated from `#/components/schemas/RestoreCurrentVersionConflict/details/current`.
+                internal var current: Components.Schemas.RestoreCurrent
+                /// Creates a new `DetailsPayload`.
                 ///
                 /// - Parameters:
-                ///   - details:
-                internal init(details: Components.Schemas.RestoreCurrentVersionConflict.Value1Payload.DetailsPayload) {
-                    self.details = details
+                ///   - current:
+                internal init(current: Components.Schemas.RestoreCurrent) {
+                    self.current = current
                 }
                 internal enum CodingKeys: String, CodingKey {
-                    case details
+                    case current
                 }
             }
-            /// - Remark: Generated from `#/components/schemas/RestoreCurrentVersionConflict/value1`.
-            internal var value1: Components.Schemas.RestoreCurrentVersionConflict.Value1Payload
-            /// - Remark: Generated from `#/components/schemas/RestoreCurrentVersionConflict/value2`.
-            internal var value2: Components.Schemas.VersionConflict
+            /// - Remark: Generated from `#/components/schemas/RestoreCurrentVersionConflict/details`.
+            internal var details: Components.Schemas.RestoreCurrentVersionConflict.DetailsPayload
+            /// - Remark: Generated from `#/components/schemas/RestoreCurrentVersionConflict/code`.
+            internal enum CodePayload: String, Codable, Hashable, Sendable, CaseIterable {
+                case versionConflict = "version_conflict"
+            }
+            /// - Remark: Generated from `#/components/schemas/RestoreCurrentVersionConflict/code`.
+            internal var code: Components.Schemas.RestoreCurrentVersionConflict.CodePayload
+            /// - Remark: Generated from `#/components/schemas/RestoreCurrentVersionConflict/message`.
+            internal enum MessagePayload: String, Codable, Hashable, Sendable, CaseIterable {
+                case versionConflict = "version conflict"
+            }
+            /// - Remark: Generated from `#/components/schemas/RestoreCurrentVersionConflict/message`.
+            internal var message: Components.Schemas.RestoreCurrentVersionConflict.MessagePayload
             /// Creates a new `RestoreCurrentVersionConflict`.
             ///
             /// - Parameters:
-            ///   - value1:
-            ///   - value2:
+            ///   - details:
+            ///   - code:
+            ///   - message:
             internal init(
-                value1: Components.Schemas.RestoreCurrentVersionConflict.Value1Payload,
-                value2: Components.Schemas.VersionConflict
+                details: Components.Schemas.RestoreCurrentVersionConflict.DetailsPayload,
+                code: Components.Schemas.RestoreCurrentVersionConflict.CodePayload,
+                message: Components.Schemas.RestoreCurrentVersionConflict.MessagePayload
             ) {
-                self.value1 = value1
-                self.value2 = value2
+                self.details = details
+                self.code = code
+                self.message = message
             }
-            internal init(from decoder: any Swift.Decoder) throws {
-                self.value1 = try .init(from: decoder)
-                self.value2 = try .init(from: decoder)
-            }
-            internal func encode(to encoder: any Swift.Encoder) throws {
-                try self.value1.encode(to: encoder)
-                try self.value2.encode(to: encoder)
+            internal enum CodingKeys: String, CodingKey {
+                case details
+                case code
+                case message
             }
         }
         /// - Remark: Generated from `#/components/schemas/RestoreCurrentConflictError`.
@@ -10342,101 +10548,79 @@ extension Components {
         }
         /// - Remark: Generated from `#/components/schemas/InboxList`.
         internal struct InboxList: Codable, Hashable, Sendable {
-            /// - Remark: Generated from `#/components/schemas/InboxList/value1`.
-            internal struct Value1Payload: Codable, Hashable, Sendable {
-                /// - Remark: Generated from `#/components/schemas/InboxList/value1/items`.
-                internal var items: [Components.Schemas.Attachment]
-                /// Creates a new `Value1Payload`.
-                ///
-                /// - Parameters:
-                ///   - items:
-                internal init(items: [Components.Schemas.Attachment]) {
-                    self.items = items
-                }
-                internal enum CodingKeys: String, CodingKey {
-                    case items
-                }
-            }
-            /// - Remark: Generated from `#/components/schemas/InboxList/value1`.
-            internal var value1: Components.Schemas.InboxList.Value1Payload
-            /// - Remark: Generated from `#/components/schemas/InboxList/value2`.
-            internal var value2: Components.Schemas.CursorList
+            /// - Remark: Generated from `#/components/schemas/InboxList/items`.
+            internal var items: [Components.Schemas.Attachment]
+            /// 末页为 null。
+            ///
+            /// - Remark: Generated from `#/components/schemas/InboxList/next_cursor`.
+            internal var nextCursor: Components.Schemas.Cursor?
             /// Creates a new `InboxList`.
             ///
             /// - Parameters:
-            ///   - value1:
-            ///   - value2:
+            ///   - items:
+            ///   - nextCursor: 末页为 null。
             internal init(
-                value1: Components.Schemas.InboxList.Value1Payload,
-                value2: Components.Schemas.CursorList
+                items: [Components.Schemas.Attachment],
+                nextCursor: Components.Schemas.Cursor? = nil
             ) {
-                self.value1 = value1
-                self.value2 = value2
+                self.items = items
+                self.nextCursor = nextCursor
             }
-            internal init(from decoder: any Swift.Decoder) throws {
-                self.value1 = try .init(from: decoder)
-                self.value2 = try .init(from: decoder)
-            }
-            internal func encode(to encoder: any Swift.Encoder) throws {
-                try self.value1.encode(to: encoder)
-                try self.value2.encode(to: encoder)
+            internal enum CodingKeys: String, CodingKey {
+                case items
+                case nextCursor = "next_cursor"
             }
         }
         /// - Remark: Generated from `#/components/schemas/AttachmentVersionConflict`.
         internal struct AttachmentVersionConflict: Codable, Hashable, Sendable {
-            /// - Remark: Generated from `#/components/schemas/AttachmentVersionConflict/value1`.
-            internal struct Value1Payload: Codable, Hashable, Sendable {
-                /// - Remark: Generated from `#/components/schemas/AttachmentVersionConflict/value1/details`.
-                internal struct DetailsPayload: Codable, Hashable, Sendable {
-                    /// - Remark: Generated from `#/components/schemas/AttachmentVersionConflict/value1/details/current`.
-                    internal var current: Components.Schemas.Attachment
-                    /// Creates a new `DetailsPayload`.
-                    ///
-                    /// - Parameters:
-                    ///   - current:
-                    internal init(current: Components.Schemas.Attachment) {
-                        self.current = current
-                    }
-                    internal enum CodingKeys: String, CodingKey {
-                        case current
-                    }
-                }
-                /// - Remark: Generated from `#/components/schemas/AttachmentVersionConflict/value1/details`.
-                internal var details: Components.Schemas.AttachmentVersionConflict.Value1Payload.DetailsPayload
-                /// Creates a new `Value1Payload`.
+            /// - Remark: Generated from `#/components/schemas/AttachmentVersionConflict/details`.
+            internal struct DetailsPayload: Codable, Hashable, Sendable {
+                /// - Remark: Generated from `#/components/schemas/AttachmentVersionConflict/details/current`.
+                internal var current: Components.Schemas.Attachment
+                /// Creates a new `DetailsPayload`.
                 ///
                 /// - Parameters:
-                ///   - details:
-                internal init(details: Components.Schemas.AttachmentVersionConflict.Value1Payload.DetailsPayload) {
-                    self.details = details
+                ///   - current:
+                internal init(current: Components.Schemas.Attachment) {
+                    self.current = current
                 }
                 internal enum CodingKeys: String, CodingKey {
-                    case details
+                    case current
                 }
             }
-            /// - Remark: Generated from `#/components/schemas/AttachmentVersionConflict/value1`.
-            internal var value1: Components.Schemas.AttachmentVersionConflict.Value1Payload
-            /// - Remark: Generated from `#/components/schemas/AttachmentVersionConflict/value2`.
-            internal var value2: Components.Schemas.VersionConflict
+            /// - Remark: Generated from `#/components/schemas/AttachmentVersionConflict/details`.
+            internal var details: Components.Schemas.AttachmentVersionConflict.DetailsPayload
+            /// - Remark: Generated from `#/components/schemas/AttachmentVersionConflict/code`.
+            internal enum CodePayload: String, Codable, Hashable, Sendable, CaseIterable {
+                case versionConflict = "version_conflict"
+            }
+            /// - Remark: Generated from `#/components/schemas/AttachmentVersionConflict/code`.
+            internal var code: Components.Schemas.AttachmentVersionConflict.CodePayload
+            /// - Remark: Generated from `#/components/schemas/AttachmentVersionConflict/message`.
+            internal enum MessagePayload: String, Codable, Hashable, Sendable, CaseIterable {
+                case versionConflict = "version conflict"
+            }
+            /// - Remark: Generated from `#/components/schemas/AttachmentVersionConflict/message`.
+            internal var message: Components.Schemas.AttachmentVersionConflict.MessagePayload
             /// Creates a new `AttachmentVersionConflict`.
             ///
             /// - Parameters:
-            ///   - value1:
-            ///   - value2:
+            ///   - details:
+            ///   - code:
+            ///   - message:
             internal init(
-                value1: Components.Schemas.AttachmentVersionConflict.Value1Payload,
-                value2: Components.Schemas.VersionConflict
+                details: Components.Schemas.AttachmentVersionConflict.DetailsPayload,
+                code: Components.Schemas.AttachmentVersionConflict.CodePayload,
+                message: Components.Schemas.AttachmentVersionConflict.MessagePayload
             ) {
-                self.value1 = value1
-                self.value2 = value2
+                self.details = details
+                self.code = code
+                self.message = message
             }
-            internal init(from decoder: any Swift.Decoder) throws {
-                self.value1 = try .init(from: decoder)
-                self.value2 = try .init(from: decoder)
-            }
-            internal func encode(to encoder: any Swift.Encoder) throws {
-                try self.value1.encode(to: encoder)
-                try self.value2.encode(to: encoder)
+            internal enum CodingKeys: String, CodingKey {
+                case details
+                case code
+                case message
             }
         }
         /// - Remark: Generated from `#/components/schemas/AttachmentConflictError`.
@@ -11295,75 +11479,84 @@ extension Components {
         ///
         /// - Remark: Generated from `#/components/schemas/Page`.
         internal struct Page: Codable, Hashable, Sendable {
-            /// - Remark: Generated from `#/components/schemas/Page/value1`.
-            internal var value1: Components.Schemas.Versioned
-            /// - Remark: Generated from `#/components/schemas/Page/value2`.
-            internal struct Value2Payload: Codable, Hashable, Sendable {
-                /// - Remark: Generated from `#/components/schemas/Page/value2/title`.
-                internal var title: Components.Schemas.Title
-                /// - Remark: Generated from `#/components/schemas/Page/value2/body_md`.
-                internal var bodyMd: Swift.String
-                /// - Remark: Generated from `#/components/schemas/Page/value2/sort`.
-                internal var sort: Swift.String
-                /// - Remark: Generated from `#/components/schemas/Page/value2/kind`.
-                internal enum KindPayload: String, Codable, Hashable, Sendable, CaseIterable {
-                    case page = "page"
-                    case original = "original"
-                }
-                /// - Remark: Generated from `#/components/schemas/Page/value2/kind`.
-                internal var kind: Components.Schemas.Page.Value2Payload.KindPayload
-                /// - Remark: Generated from `#/components/schemas/Page/value2/pinned_date`.
-                internal var pinnedDate: Components.Schemas.DateString?
-                /// Creates a new `Value2Payload`.
-                ///
-                /// - Parameters:
-                ///   - title:
-                ///   - bodyMd:
-                ///   - sort:
-                ///   - kind:
-                ///   - pinnedDate:
-                internal init(
-                    title: Components.Schemas.Title,
-                    bodyMd: Swift.String,
-                    sort: Swift.String,
-                    kind: Components.Schemas.Page.Value2Payload.KindPayload,
-                    pinnedDate: Components.Schemas.DateString? = nil
-                ) {
-                    self.title = title
-                    self.bodyMd = bodyMd
-                    self.sort = sort
-                    self.kind = kind
-                    self.pinnedDate = pinnedDate
-                }
-                internal enum CodingKeys: String, CodingKey {
-                    case title
-                    case bodyMd = "body_md"
-                    case sort
-                    case kind
-                    case pinnedDate = "pinned_date"
-                }
+            /// - Remark: Generated from `#/components/schemas/Page/id`.
+            internal var id: Components.Schemas.Id
+            /// - Remark: Generated from `#/components/schemas/Page/book_id`.
+            internal var bookId: Components.Schemas.Id
+            /// - Remark: Generated from `#/components/schemas/Page/version`.
+            internal var version: Swift.Int
+            /// - Remark: Generated from `#/components/schemas/Page/created_at`.
+            internal var createdAt: Components.Schemas.Timestamp
+            /// - Remark: Generated from `#/components/schemas/Page/updated_at`.
+            internal var updatedAt: Components.Schemas.Timestamp
+            /// - Remark: Generated from `#/components/schemas/Page/updated_by_member_id`.
+            internal var updatedByMemberId: Components.Schemas.Id
+            /// - Remark: Generated from `#/components/schemas/Page/title`.
+            internal var title: Components.Schemas.Title
+            /// - Remark: Generated from `#/components/schemas/Page/body_md`.
+            internal var bodyMd: Swift.String
+            /// - Remark: Generated from `#/components/schemas/Page/sort`.
+            internal var sort: Swift.String
+            /// - Remark: Generated from `#/components/schemas/Page/kind`.
+            internal enum KindPayload: String, Codable, Hashable, Sendable, CaseIterable {
+                case page = "page"
+                case original = "original"
             }
-            /// - Remark: Generated from `#/components/schemas/Page/value2`.
-            internal var value2: Components.Schemas.Page.Value2Payload
+            /// - Remark: Generated from `#/components/schemas/Page/kind`.
+            internal var kind: Components.Schemas.Page.KindPayload
+            /// - Remark: Generated from `#/components/schemas/Page/pinned_date`.
+            internal var pinnedDate: Components.Schemas.DateString?
             /// Creates a new `Page`.
             ///
             /// - Parameters:
-            ///   - value1:
-            ///   - value2:
+            ///   - id:
+            ///   - bookId:
+            ///   - version:
+            ///   - createdAt:
+            ///   - updatedAt:
+            ///   - updatedByMemberId:
+            ///   - title:
+            ///   - bodyMd:
+            ///   - sort:
+            ///   - kind:
+            ///   - pinnedDate:
             internal init(
-                value1: Components.Schemas.Versioned,
-                value2: Components.Schemas.Page.Value2Payload
+                id: Components.Schemas.Id,
+                bookId: Components.Schemas.Id,
+                version: Swift.Int,
+                createdAt: Components.Schemas.Timestamp,
+                updatedAt: Components.Schemas.Timestamp,
+                updatedByMemberId: Components.Schemas.Id,
+                title: Components.Schemas.Title,
+                bodyMd: Swift.String,
+                sort: Swift.String,
+                kind: Components.Schemas.Page.KindPayload,
+                pinnedDate: Components.Schemas.DateString? = nil
             ) {
-                self.value1 = value1
-                self.value2 = value2
+                self.id = id
+                self.bookId = bookId
+                self.version = version
+                self.createdAt = createdAt
+                self.updatedAt = updatedAt
+                self.updatedByMemberId = updatedByMemberId
+                self.title = title
+                self.bodyMd = bodyMd
+                self.sort = sort
+                self.kind = kind
+                self.pinnedDate = pinnedDate
             }
-            internal init(from decoder: any Swift.Decoder) throws {
-                self.value1 = try .init(from: decoder)
-                self.value2 = try .init(from: decoder)
-            }
-            internal func encode(to encoder: any Swift.Encoder) throws {
-                try self.value1.encode(to: encoder)
-                try self.value2.encode(to: encoder)
+            internal enum CodingKeys: String, CodingKey {
+                case id
+                case bookId = "book_id"
+                case version
+                case createdAt = "created_at"
+                case updatedAt = "updated_at"
+                case updatedByMemberId = "updated_by_member_id"
+                case title
+                case bodyMd = "body_md"
+                case sort
+                case kind
+                case pinnedDate = "pinned_date"
             }
         }
         /// 正文默认空字符串，kind 默认 page，pinned_date 默认 null。省略 sort 时追加到末尾。
@@ -11504,58 +11697,67 @@ extension Components {
         ///
         /// - Remark: Generated from `#/components/schemas/Journal`.
         internal struct Journal: Codable, Hashable, Sendable {
-            /// - Remark: Generated from `#/components/schemas/Journal/value1`.
-            internal var value1: Components.Schemas.Versioned
-            /// - Remark: Generated from `#/components/schemas/Journal/value2`.
-            internal struct Value2Payload: Codable, Hashable, Sendable {
-                /// - Remark: Generated from `#/components/schemas/Journal/value2/member_id`.
-                internal var memberId: Components.Schemas.Id
-                /// - Remark: Generated from `#/components/schemas/Journal/value2/date`.
-                internal var date: Components.Schemas.DateString
-                /// - Remark: Generated from `#/components/schemas/Journal/value2/body_md`.
-                internal var bodyMd: Swift.String
-                /// Creates a new `Value2Payload`.
-                ///
-                /// - Parameters:
-                ///   - memberId:
-                ///   - date:
-                ///   - bodyMd:
-                internal init(
-                    memberId: Components.Schemas.Id,
-                    date: Components.Schemas.DateString,
-                    bodyMd: Swift.String
-                ) {
-                    self.memberId = memberId
-                    self.date = date
-                    self.bodyMd = bodyMd
-                }
-                internal enum CodingKeys: String, CodingKey {
-                    case memberId = "member_id"
-                    case date
-                    case bodyMd = "body_md"
-                }
-            }
-            /// - Remark: Generated from `#/components/schemas/Journal/value2`.
-            internal var value2: Components.Schemas.Journal.Value2Payload
+            /// - Remark: Generated from `#/components/schemas/Journal/id`.
+            internal var id: Components.Schemas.Id
+            /// - Remark: Generated from `#/components/schemas/Journal/book_id`.
+            internal var bookId: Components.Schemas.Id
+            /// - Remark: Generated from `#/components/schemas/Journal/version`.
+            internal var version: Swift.Int
+            /// - Remark: Generated from `#/components/schemas/Journal/created_at`.
+            internal var createdAt: Components.Schemas.Timestamp
+            /// - Remark: Generated from `#/components/schemas/Journal/updated_at`.
+            internal var updatedAt: Components.Schemas.Timestamp
+            /// - Remark: Generated from `#/components/schemas/Journal/updated_by_member_id`.
+            internal var updatedByMemberId: Components.Schemas.Id
+            /// - Remark: Generated from `#/components/schemas/Journal/member_id`.
+            internal var memberId: Components.Schemas.Id
+            /// - Remark: Generated from `#/components/schemas/Journal/date`.
+            internal var date: Components.Schemas.DateString
+            /// - Remark: Generated from `#/components/schemas/Journal/body_md`.
+            internal var bodyMd: Swift.String
             /// Creates a new `Journal`.
             ///
             /// - Parameters:
-            ///   - value1:
-            ///   - value2:
+            ///   - id:
+            ///   - bookId:
+            ///   - version:
+            ///   - createdAt:
+            ///   - updatedAt:
+            ///   - updatedByMemberId:
+            ///   - memberId:
+            ///   - date:
+            ///   - bodyMd:
             internal init(
-                value1: Components.Schemas.Versioned,
-                value2: Components.Schemas.Journal.Value2Payload
+                id: Components.Schemas.Id,
+                bookId: Components.Schemas.Id,
+                version: Swift.Int,
+                createdAt: Components.Schemas.Timestamp,
+                updatedAt: Components.Schemas.Timestamp,
+                updatedByMemberId: Components.Schemas.Id,
+                memberId: Components.Schemas.Id,
+                date: Components.Schemas.DateString,
+                bodyMd: Swift.String
             ) {
-                self.value1 = value1
-                self.value2 = value2
+                self.id = id
+                self.bookId = bookId
+                self.version = version
+                self.createdAt = createdAt
+                self.updatedAt = updatedAt
+                self.updatedByMemberId = updatedByMemberId
+                self.memberId = memberId
+                self.date = date
+                self.bodyMd = bodyMd
             }
-            internal init(from decoder: any Swift.Decoder) throws {
-                self.value1 = try .init(from: decoder)
-                self.value2 = try .init(from: decoder)
-            }
-            internal func encode(to encoder: any Swift.Encoder) throws {
-                try self.value1.encode(to: encoder)
-                try self.value2.encode(to: encoder)
+            internal enum CodingKeys: String, CodingKey {
+                case id
+                case bookId = "book_id"
+                case version
+                case createdAt = "created_at"
+                case updatedAt = "updated_at"
+                case updatedByMemberId = "updated_by_member_id"
+                case memberId = "member_id"
+                case date
+                case bodyMd = "body_md"
             }
         }
         /// - Remark: Generated from `#/components/schemas/DayJournal`.
@@ -11717,77 +11919,141 @@ extension Components {
         ///
         /// - Remark: Generated from `#/components/schemas/SharePatch`.
         internal struct SharePatch: Codable, Hashable, Sendable {
-            /// - Remark: Generated from `#/components/schemas/SharePatch/value1`.
-            internal var value1: OpenAPIRuntime.OpenAPIValueContainer
+            /// - Remark: Generated from `#/components/schemas/SharePatch/enabled`.
+            internal var enabled: Swift.Bool?
+            /// - Remark: Generated from `#/components/schemas/SharePatch/mode`.
+            internal enum ModePayload: String, Codable, Hashable, Sendable, CaseIterable {
+                case live = "live"
+                case final = "final"
+            }
+            /// - Remark: Generated from `#/components/schemas/SharePatch/mode`.
+            internal var mode: Components.Schemas.SharePatch.ModePayload?
+            /// - Remark: Generated from `#/components/schemas/SharePatch/expires_at`.
+            internal var expiresAt: Components.Schemas.Timestamp?
+            /// - Remark: Generated from `#/components/schemas/SharePatch/expires_on`.
+            internal var expiresOn: Components.Schemas.DateString?
+            /// - Remark: Generated from `#/components/schemas/SharePatch/include`.
+            internal struct IncludePayload: Codable, Hashable, Sendable {
+                /// - Remark: Generated from `#/components/schemas/SharePatch/include/stay_names`.
+                internal var stayNames: Swift.Bool?
+                /// - Remark: Generated from `#/components/schemas/SharePatch/include/ledger`.
+                internal var ledger: Swift.Bool?
+                /// - Remark: Generated from `#/components/schemas/SharePatch/include/tax_refunds`.
+                internal var taxRefunds: Swift.Bool?
+                /// - Remark: Generated from `#/components/schemas/SharePatch/include/journals`.
+                internal var journals: Swift.Bool?
+                /// Creates a new `IncludePayload`.
+                ///
+                /// - Parameters:
+                ///   - stayNames:
+                ///   - ledger:
+                ///   - taxRefunds:
+                ///   - journals:
+                internal init(
+                    stayNames: Swift.Bool? = nil,
+                    ledger: Swift.Bool? = nil,
+                    taxRefunds: Swift.Bool? = nil,
+                    journals: Swift.Bool? = nil
+                ) {
+                    self.stayNames = stayNames
+                    self.ledger = ledger
+                    self.taxRefunds = taxRefunds
+                    self.journals = journals
+                }
+                internal enum CodingKeys: String, CodingKey {
+                    case stayNames = "stay_names"
+                    case ledger
+                    case taxRefunds = "tax_refunds"
+                    case journals
+                }
+            }
+            /// - Remark: Generated from `#/components/schemas/SharePatch/include`.
+            internal var include: Components.Schemas.SharePatch.IncludePayload?
+            /// - Remark: Generated from `#/components/schemas/SharePatch/rotate`.
+            internal var rotate: Swift.Bool?
             /// Creates a new `SharePatch`.
             ///
             /// - Parameters:
-            ///   - value1:
-            internal init(value1: OpenAPIRuntime.OpenAPIValueContainer) {
-                self.value1 = value1
+            ///   - enabled:
+            ///   - mode:
+            ///   - expiresAt:
+            ///   - expiresOn:
+            ///   - include:
+            ///   - rotate:
+            internal init(
+                enabled: Swift.Bool? = nil,
+                mode: Components.Schemas.SharePatch.ModePayload? = nil,
+                expiresAt: Components.Schemas.Timestamp? = nil,
+                expiresOn: Components.Schemas.DateString? = nil,
+                include: Components.Schemas.SharePatch.IncludePayload? = nil,
+                rotate: Swift.Bool? = nil
+            ) {
+                self.enabled = enabled
+                self.mode = mode
+                self.expiresAt = expiresAt
+                self.expiresOn = expiresOn
+                self.include = include
+                self.rotate = rotate
             }
-            internal init(from decoder: any Swift.Decoder) throws {
-                self.value1 = try .init(from: decoder)
-            }
-            internal func encode(to encoder: any Swift.Encoder) throws {
-                try self.value1.encode(to: encoder)
+            internal enum CodingKeys: String, CodingKey {
+                case enabled
+                case mode
+                case expiresAt = "expires_at"
+                case expiresOn = "expires_on"
+                case include
+                case rotate
             }
         }
         /// - Remark: Generated from `#/components/schemas/PageVersionConflict`.
         internal struct PageVersionConflict: Codable, Hashable, Sendable {
-            /// - Remark: Generated from `#/components/schemas/PageVersionConflict/value1`.
-            internal struct Value1Payload: Codable, Hashable, Sendable {
-                /// - Remark: Generated from `#/components/schemas/PageVersionConflict/value1/details`.
-                internal struct DetailsPayload: Codable, Hashable, Sendable {
-                    /// - Remark: Generated from `#/components/schemas/PageVersionConflict/value1/details/current`.
-                    internal var current: Components.Schemas.Page
-                    /// Creates a new `DetailsPayload`.
-                    ///
-                    /// - Parameters:
-                    ///   - current:
-                    internal init(current: Components.Schemas.Page) {
-                        self.current = current
-                    }
-                    internal enum CodingKeys: String, CodingKey {
-                        case current
-                    }
-                }
-                /// - Remark: Generated from `#/components/schemas/PageVersionConflict/value1/details`.
-                internal var details: Components.Schemas.PageVersionConflict.Value1Payload.DetailsPayload
-                /// Creates a new `Value1Payload`.
+            /// - Remark: Generated from `#/components/schemas/PageVersionConflict/details`.
+            internal struct DetailsPayload: Codable, Hashable, Sendable {
+                /// - Remark: Generated from `#/components/schemas/PageVersionConflict/details/current`.
+                internal var current: Components.Schemas.Page
+                /// Creates a new `DetailsPayload`.
                 ///
                 /// - Parameters:
-                ///   - details:
-                internal init(details: Components.Schemas.PageVersionConflict.Value1Payload.DetailsPayload) {
-                    self.details = details
+                ///   - current:
+                internal init(current: Components.Schemas.Page) {
+                    self.current = current
                 }
                 internal enum CodingKeys: String, CodingKey {
-                    case details
+                    case current
                 }
             }
-            /// - Remark: Generated from `#/components/schemas/PageVersionConflict/value1`.
-            internal var value1: Components.Schemas.PageVersionConflict.Value1Payload
-            /// - Remark: Generated from `#/components/schemas/PageVersionConflict/value2`.
-            internal var value2: Components.Schemas.VersionConflict
+            /// - Remark: Generated from `#/components/schemas/PageVersionConflict/details`.
+            internal var details: Components.Schemas.PageVersionConflict.DetailsPayload
+            /// - Remark: Generated from `#/components/schemas/PageVersionConflict/code`.
+            internal enum CodePayload: String, Codable, Hashable, Sendable, CaseIterable {
+                case versionConflict = "version_conflict"
+            }
+            /// - Remark: Generated from `#/components/schemas/PageVersionConflict/code`.
+            internal var code: Components.Schemas.PageVersionConflict.CodePayload
+            /// - Remark: Generated from `#/components/schemas/PageVersionConflict/message`.
+            internal enum MessagePayload: String, Codable, Hashable, Sendable, CaseIterable {
+                case versionConflict = "version conflict"
+            }
+            /// - Remark: Generated from `#/components/schemas/PageVersionConflict/message`.
+            internal var message: Components.Schemas.PageVersionConflict.MessagePayload
             /// Creates a new `PageVersionConflict`.
             ///
             /// - Parameters:
-            ///   - value1:
-            ///   - value2:
+            ///   - details:
+            ///   - code:
+            ///   - message:
             internal init(
-                value1: Components.Schemas.PageVersionConflict.Value1Payload,
-                value2: Components.Schemas.VersionConflict
+                details: Components.Schemas.PageVersionConflict.DetailsPayload,
+                code: Components.Schemas.PageVersionConflict.CodePayload,
+                message: Components.Schemas.PageVersionConflict.MessagePayload
             ) {
-                self.value1 = value1
-                self.value2 = value2
+                self.details = details
+                self.code = code
+                self.message = message
             }
-            internal init(from decoder: any Swift.Decoder) throws {
-                self.value1 = try .init(from: decoder)
-                self.value2 = try .init(from: decoder)
-            }
-            internal func encode(to encoder: any Swift.Encoder) throws {
-                try self.value1.encode(to: encoder)
-                try self.value2.encode(to: encoder)
+            internal enum CodingKeys: String, CodingKey {
+                case details
+                case code
+                case message
             }
         }
         /// - Remark: Generated from `#/components/schemas/PageConflictError`.
@@ -11842,59 +12108,54 @@ extension Components {
         }
         /// - Remark: Generated from `#/components/schemas/JournalVersionConflict`.
         internal struct JournalVersionConflict: Codable, Hashable, Sendable {
-            /// - Remark: Generated from `#/components/schemas/JournalVersionConflict/value1`.
-            internal struct Value1Payload: Codable, Hashable, Sendable {
-                /// - Remark: Generated from `#/components/schemas/JournalVersionConflict/value1/details`.
-                internal struct DetailsPayload: Codable, Hashable, Sendable {
-                    /// - Remark: Generated from `#/components/schemas/JournalVersionConflict/value1/details/current`.
-                    internal var current: Components.Schemas.Journal
-                    /// Creates a new `DetailsPayload`.
-                    ///
-                    /// - Parameters:
-                    ///   - current:
-                    internal init(current: Components.Schemas.Journal) {
-                        self.current = current
-                    }
-                    internal enum CodingKeys: String, CodingKey {
-                        case current
-                    }
-                }
-                /// - Remark: Generated from `#/components/schemas/JournalVersionConflict/value1/details`.
-                internal var details: Components.Schemas.JournalVersionConflict.Value1Payload.DetailsPayload
-                /// Creates a new `Value1Payload`.
+            /// - Remark: Generated from `#/components/schemas/JournalVersionConflict/details`.
+            internal struct DetailsPayload: Codable, Hashable, Sendable {
+                /// - Remark: Generated from `#/components/schemas/JournalVersionConflict/details/current`.
+                internal var current: Components.Schemas.Journal
+                /// Creates a new `DetailsPayload`.
                 ///
                 /// - Parameters:
-                ///   - details:
-                internal init(details: Components.Schemas.JournalVersionConflict.Value1Payload.DetailsPayload) {
-                    self.details = details
+                ///   - current:
+                internal init(current: Components.Schemas.Journal) {
+                    self.current = current
                 }
                 internal enum CodingKeys: String, CodingKey {
-                    case details
+                    case current
                 }
             }
-            /// - Remark: Generated from `#/components/schemas/JournalVersionConflict/value1`.
-            internal var value1: Components.Schemas.JournalVersionConflict.Value1Payload
-            /// - Remark: Generated from `#/components/schemas/JournalVersionConflict/value2`.
-            internal var value2: Components.Schemas.VersionConflict
+            /// - Remark: Generated from `#/components/schemas/JournalVersionConflict/details`.
+            internal var details: Components.Schemas.JournalVersionConflict.DetailsPayload
+            /// - Remark: Generated from `#/components/schemas/JournalVersionConflict/code`.
+            internal enum CodePayload: String, Codable, Hashable, Sendable, CaseIterable {
+                case versionConflict = "version_conflict"
+            }
+            /// - Remark: Generated from `#/components/schemas/JournalVersionConflict/code`.
+            internal var code: Components.Schemas.JournalVersionConflict.CodePayload
+            /// - Remark: Generated from `#/components/schemas/JournalVersionConflict/message`.
+            internal enum MessagePayload: String, Codable, Hashable, Sendable, CaseIterable {
+                case versionConflict = "version conflict"
+            }
+            /// - Remark: Generated from `#/components/schemas/JournalVersionConflict/message`.
+            internal var message: Components.Schemas.JournalVersionConflict.MessagePayload
             /// Creates a new `JournalVersionConflict`.
             ///
             /// - Parameters:
-            ///   - value1:
-            ///   - value2:
+            ///   - details:
+            ///   - code:
+            ///   - message:
             internal init(
-                value1: Components.Schemas.JournalVersionConflict.Value1Payload,
-                value2: Components.Schemas.VersionConflict
+                details: Components.Schemas.JournalVersionConflict.DetailsPayload,
+                code: Components.Schemas.JournalVersionConflict.CodePayload,
+                message: Components.Schemas.JournalVersionConflict.MessagePayload
             ) {
-                self.value1 = value1
-                self.value2 = value2
+                self.details = details
+                self.code = code
+                self.message = message
             }
-            internal init(from decoder: any Swift.Decoder) throws {
-                self.value1 = try .init(from: decoder)
-                self.value2 = try .init(from: decoder)
-            }
-            internal func encode(to encoder: any Swift.Encoder) throws {
-                try self.value1.encode(to: encoder)
-                try self.value2.encode(to: encoder)
+            internal enum CodingKeys: String, CodingKey {
+                case details
+                case code
+                case message
             }
         }
         /// - Remark: Generated from `#/components/schemas/JournalConflictError`.
@@ -11949,59 +12210,54 @@ extension Components {
         }
         /// - Remark: Generated from `#/components/schemas/ShareSettingsVersionConflict`.
         internal struct ShareSettingsVersionConflict: Codable, Hashable, Sendable {
-            /// - Remark: Generated from `#/components/schemas/ShareSettingsVersionConflict/value1`.
-            internal struct Value1Payload: Codable, Hashable, Sendable {
-                /// - Remark: Generated from `#/components/schemas/ShareSettingsVersionConflict/value1/details`.
-                internal struct DetailsPayload: Codable, Hashable, Sendable {
-                    /// - Remark: Generated from `#/components/schemas/ShareSettingsVersionConflict/value1/details/current`.
-                    internal var current: Components.Schemas.ShareSettings
-                    /// Creates a new `DetailsPayload`.
-                    ///
-                    /// - Parameters:
-                    ///   - current:
-                    internal init(current: Components.Schemas.ShareSettings) {
-                        self.current = current
-                    }
-                    internal enum CodingKeys: String, CodingKey {
-                        case current
-                    }
-                }
-                /// - Remark: Generated from `#/components/schemas/ShareSettingsVersionConflict/value1/details`.
-                internal var details: Components.Schemas.ShareSettingsVersionConflict.Value1Payload.DetailsPayload
-                /// Creates a new `Value1Payload`.
+            /// - Remark: Generated from `#/components/schemas/ShareSettingsVersionConflict/details`.
+            internal struct DetailsPayload: Codable, Hashable, Sendable {
+                /// - Remark: Generated from `#/components/schemas/ShareSettingsVersionConflict/details/current`.
+                internal var current: Components.Schemas.ShareSettings
+                /// Creates a new `DetailsPayload`.
                 ///
                 /// - Parameters:
-                ///   - details:
-                internal init(details: Components.Schemas.ShareSettingsVersionConflict.Value1Payload.DetailsPayload) {
-                    self.details = details
+                ///   - current:
+                internal init(current: Components.Schemas.ShareSettings) {
+                    self.current = current
                 }
                 internal enum CodingKeys: String, CodingKey {
-                    case details
+                    case current
                 }
             }
-            /// - Remark: Generated from `#/components/schemas/ShareSettingsVersionConflict/value1`.
-            internal var value1: Components.Schemas.ShareSettingsVersionConflict.Value1Payload
-            /// - Remark: Generated from `#/components/schemas/ShareSettingsVersionConflict/value2`.
-            internal var value2: Components.Schemas.VersionConflict
+            /// - Remark: Generated from `#/components/schemas/ShareSettingsVersionConflict/details`.
+            internal var details: Components.Schemas.ShareSettingsVersionConflict.DetailsPayload
+            /// - Remark: Generated from `#/components/schemas/ShareSettingsVersionConflict/code`.
+            internal enum CodePayload: String, Codable, Hashable, Sendable, CaseIterable {
+                case versionConflict = "version_conflict"
+            }
+            /// - Remark: Generated from `#/components/schemas/ShareSettingsVersionConflict/code`.
+            internal var code: Components.Schemas.ShareSettingsVersionConflict.CodePayload
+            /// - Remark: Generated from `#/components/schemas/ShareSettingsVersionConflict/message`.
+            internal enum MessagePayload: String, Codable, Hashable, Sendable, CaseIterable {
+                case versionConflict = "version conflict"
+            }
+            /// - Remark: Generated from `#/components/schemas/ShareSettingsVersionConflict/message`.
+            internal var message: Components.Schemas.ShareSettingsVersionConflict.MessagePayload
             /// Creates a new `ShareSettingsVersionConflict`.
             ///
             /// - Parameters:
-            ///   - value1:
-            ///   - value2:
+            ///   - details:
+            ///   - code:
+            ///   - message:
             internal init(
-                value1: Components.Schemas.ShareSettingsVersionConflict.Value1Payload,
-                value2: Components.Schemas.VersionConflict
+                details: Components.Schemas.ShareSettingsVersionConflict.DetailsPayload,
+                code: Components.Schemas.ShareSettingsVersionConflict.CodePayload,
+                message: Components.Schemas.ShareSettingsVersionConflict.MessagePayload
             ) {
-                self.value1 = value1
-                self.value2 = value2
+                self.details = details
+                self.code = code
+                self.message = message
             }
-            internal init(from decoder: any Swift.Decoder) throws {
-                self.value1 = try .init(from: decoder)
-                self.value2 = try .init(from: decoder)
-            }
-            internal func encode(to encoder: any Swift.Encoder) throws {
-                try self.value1.encode(to: encoder)
-                try self.value2.encode(to: encoder)
+            internal enum CodingKeys: String, CodingKey {
+                case details
+                case code
+                case message
             }
         }
         /// - Remark: Generated from `#/components/schemas/ShareSettingsConflictError`.
@@ -12036,164 +12292,173 @@ extension Components {
         ///
         /// - Remark: Generated from `#/components/schemas/AlbumPhoto`.
         internal struct AlbumPhoto: Codable, Hashable, Sendable {
-            /// - Remark: Generated from `#/components/schemas/AlbumPhoto/value1`.
-            internal var value1: Components.Schemas.Versioned
-            /// - Remark: Generated from `#/components/schemas/AlbumPhoto/value2`.
-            internal struct Value2Payload: Codable, Hashable, Sendable {
-                /// - Remark: Generated from `#/components/schemas/AlbumPhoto/value2/uploaded_by_member_id`.
-                internal var uploadedByMemberId: Components.Schemas.Id
-                /// 登记时按文件名、声明类型、字节数和可选尺寸估算普通 8 位图片的解码预算。格式不支持或超预算时为真。为假仍可能因实际编码、色深等原因失败。预览失败时也为真，可由上传者补传 JPEG。
-                ///
-                /// - Remark: Generated from `#/components/schemas/AlbumPhoto/value2/needs_client_preview`.
-                internal var needsClientPreview: Swift.Bool
-                /// 不允许目录分隔符、控制字符或 Unicode 格式字符（Cf），包括用于改变文字显示顺序的控制符。
-                ///
-                /// - Remark: Generated from `#/components/schemas/AlbumPhoto/value2/filename`.
-                internal var filename: Swift.String
-                /// - Remark: Generated from `#/components/schemas/AlbumPhoto/value2/size`.
-                internal var size: Swift.Int
-                /// - Remark: Generated from `#/components/schemas/AlbumPhoto/value2/sha256`.
-                internal var sha256: Swift.String
-                /// - Remark: Generated from `#/components/schemas/AlbumPhoto/value2/mime`.
-                internal enum MimePayload: String, Codable, Hashable, Sendable, CaseIterable {
-                    case imageJpeg = "image/jpeg"
-                    case imageHeic = "image/heic"
-                    case imageHeif = "image/heif"
-                    case imagePng = "image/png"
-                    case imageWebp = "image/webp"
-                    case imageGif = "image/gif"
-                    case imageTiff = "image/tiff"
-                    case imageXAdobeDng = "image/x-adobe-dng"
-                    case applicationOctetStream = "application/octet-stream"
-                }
-                /// - Remark: Generated from `#/components/schemas/AlbumPhoto/value2/mime`.
-                internal var mime: Components.Schemas.AlbumPhoto.Value2Payload.MimePayload
-                /// - Remark: Generated from `#/components/schemas/AlbumPhoto/value2/taken_at`.
-                internal var takenAt: Components.Schemas.Timestamp?
-                /// - Remark: Generated from `#/components/schemas/AlbumPhoto/value2/taken_at_source`.
-                internal enum TakenAtSourcePayload: String, Codable, Hashable, Sendable, CaseIterable {
-                    case embedded = "embedded"
-                    case client = "client"
-                    case none = "none"
-                }
-                /// - Remark: Generated from `#/components/schemas/AlbumPhoto/value2/taken_at_source`.
-                internal var takenAtSource: Components.Schemas.AlbumPhoto.Value2Payload.TakenAtSourcePayload
-                /// - Remark: Generated from `#/components/schemas/AlbumPhoto/value2/date`.
-                internal var date: Components.Schemas.DateString?
-                /// - Remark: Generated from `#/components/schemas/AlbumPhoto/value2/item_id`.
-                internal var itemId: Components.Schemas.Id?
-                /// - Remark: Generated from `#/components/schemas/AlbumPhoto/value2/width`.
-                internal var width: Swift.Int?
-                /// - Remark: Generated from `#/components/schemas/AlbumPhoto/value2/height`.
-                internal var height: Swift.Int?
-                /// - Remark: Generated from `#/components/schemas/AlbumPhoto/value2/preview`.
-                internal enum PreviewPayload: String, Codable, Hashable, Sendable, CaseIterable {
-                    case pending = "pending"
-                    case ready = "ready"
-                    case none = "none"
-                }
-                /// - Remark: Generated from `#/components/schemas/AlbumPhoto/value2/preview`.
-                internal var preview: Components.Schemas.AlbumPhoto.Value2Payload.PreviewPayload
-                /// - Remark: Generated from `#/components/schemas/AlbumPhoto/value2/state`.
-                internal enum StatePayload: String, Codable, Hashable, Sendable, CaseIterable {
-                    case uploading = "uploading"
-                    case ready = "ready"
-                    case deleted = "deleted"
-                }
-                /// - Remark: Generated from `#/components/schemas/AlbumPhoto/value2/state`.
-                internal var state: Components.Schemas.AlbumPhoto.Value2Payload.StatePayload
-                /// - Remark: Generated from `#/components/schemas/AlbumPhoto/value2/deleted_at`.
-                internal var deletedAt: Components.Schemas.Timestamp?
-                /// Creates a new `Value2Payload`.
-                ///
-                /// - Parameters:
-                ///   - uploadedByMemberId:
-                ///   - needsClientPreview: 登记时按文件名、声明类型、字节数和可选尺寸估算普通 8 位图片的解码预算。格式不支持或超预算时为真。为假仍可能因实际编码、色深等原因失败。预览失败时也为真，可由上传者补传 JPEG。
-                ///   - filename: 不允许目录分隔符、控制字符或 Unicode 格式字符（Cf），包括用于改变文字显示顺序的控制符。
-                ///   - size:
-                ///   - sha256:
-                ///   - mime:
-                ///   - takenAt:
-                ///   - takenAtSource:
-                ///   - date:
-                ///   - itemId:
-                ///   - width:
-                ///   - height:
-                ///   - preview:
-                ///   - state:
-                ///   - deletedAt:
-                internal init(
-                    uploadedByMemberId: Components.Schemas.Id,
-                    needsClientPreview: Swift.Bool,
-                    filename: Swift.String,
-                    size: Swift.Int,
-                    sha256: Swift.String,
-                    mime: Components.Schemas.AlbumPhoto.Value2Payload.MimePayload,
-                    takenAt: Components.Schemas.Timestamp? = nil,
-                    takenAtSource: Components.Schemas.AlbumPhoto.Value2Payload.TakenAtSourcePayload,
-                    date: Components.Schemas.DateString? = nil,
-                    itemId: Components.Schemas.Id? = nil,
-                    width: Swift.Int? = nil,
-                    height: Swift.Int? = nil,
-                    preview: Components.Schemas.AlbumPhoto.Value2Payload.PreviewPayload,
-                    state: Components.Schemas.AlbumPhoto.Value2Payload.StatePayload,
-                    deletedAt: Components.Schemas.Timestamp? = nil
-                ) {
-                    self.uploadedByMemberId = uploadedByMemberId
-                    self.needsClientPreview = needsClientPreview
-                    self.filename = filename
-                    self.size = size
-                    self.sha256 = sha256
-                    self.mime = mime
-                    self.takenAt = takenAt
-                    self.takenAtSource = takenAtSource
-                    self.date = date
-                    self.itemId = itemId
-                    self.width = width
-                    self.height = height
-                    self.preview = preview
-                    self.state = state
-                    self.deletedAt = deletedAt
-                }
-                internal enum CodingKeys: String, CodingKey {
-                    case uploadedByMemberId = "uploaded_by_member_id"
-                    case needsClientPreview = "needs_client_preview"
-                    case filename
-                    case size
-                    case sha256
-                    case mime
-                    case takenAt = "taken_at"
-                    case takenAtSource = "taken_at_source"
-                    case date
-                    case itemId = "item_id"
-                    case width
-                    case height
-                    case preview
-                    case state
-                    case deletedAt = "deleted_at"
-                }
+            /// - Remark: Generated from `#/components/schemas/AlbumPhoto/id`.
+            internal var id: Components.Schemas.Id
+            /// - Remark: Generated from `#/components/schemas/AlbumPhoto/book_id`.
+            internal var bookId: Components.Schemas.Id
+            /// - Remark: Generated from `#/components/schemas/AlbumPhoto/version`.
+            internal var version: Swift.Int
+            /// - Remark: Generated from `#/components/schemas/AlbumPhoto/created_at`.
+            internal var createdAt: Components.Schemas.Timestamp
+            /// - Remark: Generated from `#/components/schemas/AlbumPhoto/updated_at`.
+            internal var updatedAt: Components.Schemas.Timestamp
+            /// - Remark: Generated from `#/components/schemas/AlbumPhoto/updated_by_member_id`.
+            internal var updatedByMemberId: Components.Schemas.Id
+            /// - Remark: Generated from `#/components/schemas/AlbumPhoto/uploaded_by_member_id`.
+            internal var uploadedByMemberId: Components.Schemas.Id
+            /// 登记时按文件名、声明类型、字节数和可选尺寸估算普通 8 位图片的解码预算。格式不支持或超预算时为真。为假仍可能因实际编码、色深等原因失败。预览失败时也为真，可由上传者补传 JPEG。
+            ///
+            /// - Remark: Generated from `#/components/schemas/AlbumPhoto/needs_client_preview`.
+            internal var needsClientPreview: Swift.Bool
+            /// 不允许目录分隔符、控制字符或 Unicode 格式字符（Cf），包括用于改变文字显示顺序的控制符。
+            ///
+            /// - Remark: Generated from `#/components/schemas/AlbumPhoto/filename`.
+            internal var filename: Swift.String
+            /// - Remark: Generated from `#/components/schemas/AlbumPhoto/size`.
+            internal var size: Swift.Int
+            /// - Remark: Generated from `#/components/schemas/AlbumPhoto/sha256`.
+            internal var sha256: Swift.String
+            /// - Remark: Generated from `#/components/schemas/AlbumPhoto/mime`.
+            internal enum MimePayload: String, Codable, Hashable, Sendable, CaseIterable {
+                case imageJpeg = "image/jpeg"
+                case imageHeic = "image/heic"
+                case imageHeif = "image/heif"
+                case imagePng = "image/png"
+                case imageWebp = "image/webp"
+                case imageGif = "image/gif"
+                case imageTiff = "image/tiff"
+                case imageXAdobeDng = "image/x-adobe-dng"
+                case applicationOctetStream = "application/octet-stream"
             }
-            /// - Remark: Generated from `#/components/schemas/AlbumPhoto/value2`.
-            internal var value2: Components.Schemas.AlbumPhoto.Value2Payload
+            /// - Remark: Generated from `#/components/schemas/AlbumPhoto/mime`.
+            internal var mime: Components.Schemas.AlbumPhoto.MimePayload
+            /// - Remark: Generated from `#/components/schemas/AlbumPhoto/taken_at`.
+            internal var takenAt: Components.Schemas.Timestamp?
+            /// - Remark: Generated from `#/components/schemas/AlbumPhoto/taken_at_source`.
+            internal enum TakenAtSourcePayload: String, Codable, Hashable, Sendable, CaseIterable {
+                case embedded = "embedded"
+                case client = "client"
+                case none = "none"
+            }
+            /// - Remark: Generated from `#/components/schemas/AlbumPhoto/taken_at_source`.
+            internal var takenAtSource: Components.Schemas.AlbumPhoto.TakenAtSourcePayload
+            /// - Remark: Generated from `#/components/schemas/AlbumPhoto/date`.
+            internal var date: Components.Schemas.DateString?
+            /// - Remark: Generated from `#/components/schemas/AlbumPhoto/item_id`.
+            internal var itemId: Components.Schemas.Id?
+            /// - Remark: Generated from `#/components/schemas/AlbumPhoto/width`.
+            internal var width: Swift.Int?
+            /// - Remark: Generated from `#/components/schemas/AlbumPhoto/height`.
+            internal var height: Swift.Int?
+            /// - Remark: Generated from `#/components/schemas/AlbumPhoto/preview`.
+            internal enum PreviewPayload: String, Codable, Hashable, Sendable, CaseIterable {
+                case pending = "pending"
+                case ready = "ready"
+                case none = "none"
+            }
+            /// - Remark: Generated from `#/components/schemas/AlbumPhoto/preview`.
+            internal var preview: Components.Schemas.AlbumPhoto.PreviewPayload
+            /// - Remark: Generated from `#/components/schemas/AlbumPhoto/state`.
+            internal enum StatePayload: String, Codable, Hashable, Sendable, CaseIterable {
+                case uploading = "uploading"
+                case ready = "ready"
+                case deleted = "deleted"
+            }
+            /// - Remark: Generated from `#/components/schemas/AlbumPhoto/state`.
+            internal var state: Components.Schemas.AlbumPhoto.StatePayload
+            /// - Remark: Generated from `#/components/schemas/AlbumPhoto/deleted_at`.
+            internal var deletedAt: Components.Schemas.Timestamp?
             /// Creates a new `AlbumPhoto`.
             ///
             /// - Parameters:
-            ///   - value1:
-            ///   - value2:
+            ///   - id:
+            ///   - bookId:
+            ///   - version:
+            ///   - createdAt:
+            ///   - updatedAt:
+            ///   - updatedByMemberId:
+            ///   - uploadedByMemberId:
+            ///   - needsClientPreview: 登记时按文件名、声明类型、字节数和可选尺寸估算普通 8 位图片的解码预算。格式不支持或超预算时为真。为假仍可能因实际编码、色深等原因失败。预览失败时也为真，可由上传者补传 JPEG。
+            ///   - filename: 不允许目录分隔符、控制字符或 Unicode 格式字符（Cf），包括用于改变文字显示顺序的控制符。
+            ///   - size:
+            ///   - sha256:
+            ///   - mime:
+            ///   - takenAt:
+            ///   - takenAtSource:
+            ///   - date:
+            ///   - itemId:
+            ///   - width:
+            ///   - height:
+            ///   - preview:
+            ///   - state:
+            ///   - deletedAt:
             internal init(
-                value1: Components.Schemas.Versioned,
-                value2: Components.Schemas.AlbumPhoto.Value2Payload
+                id: Components.Schemas.Id,
+                bookId: Components.Schemas.Id,
+                version: Swift.Int,
+                createdAt: Components.Schemas.Timestamp,
+                updatedAt: Components.Schemas.Timestamp,
+                updatedByMemberId: Components.Schemas.Id,
+                uploadedByMemberId: Components.Schemas.Id,
+                needsClientPreview: Swift.Bool,
+                filename: Swift.String,
+                size: Swift.Int,
+                sha256: Swift.String,
+                mime: Components.Schemas.AlbumPhoto.MimePayload,
+                takenAt: Components.Schemas.Timestamp? = nil,
+                takenAtSource: Components.Schemas.AlbumPhoto.TakenAtSourcePayload,
+                date: Components.Schemas.DateString? = nil,
+                itemId: Components.Schemas.Id? = nil,
+                width: Swift.Int? = nil,
+                height: Swift.Int? = nil,
+                preview: Components.Schemas.AlbumPhoto.PreviewPayload,
+                state: Components.Schemas.AlbumPhoto.StatePayload,
+                deletedAt: Components.Schemas.Timestamp? = nil
             ) {
-                self.value1 = value1
-                self.value2 = value2
+                self.id = id
+                self.bookId = bookId
+                self.version = version
+                self.createdAt = createdAt
+                self.updatedAt = updatedAt
+                self.updatedByMemberId = updatedByMemberId
+                self.uploadedByMemberId = uploadedByMemberId
+                self.needsClientPreview = needsClientPreview
+                self.filename = filename
+                self.size = size
+                self.sha256 = sha256
+                self.mime = mime
+                self.takenAt = takenAt
+                self.takenAtSource = takenAtSource
+                self.date = date
+                self.itemId = itemId
+                self.width = width
+                self.height = height
+                self.preview = preview
+                self.state = state
+                self.deletedAt = deletedAt
             }
-            internal init(from decoder: any Swift.Decoder) throws {
-                self.value1 = try .init(from: decoder)
-                self.value2 = try .init(from: decoder)
-            }
-            internal func encode(to encoder: any Swift.Encoder) throws {
-                try self.value1.encode(to: encoder)
-                try self.value2.encode(to: encoder)
+            internal enum CodingKeys: String, CodingKey {
+                case id
+                case bookId = "book_id"
+                case version
+                case createdAt = "created_at"
+                case updatedAt = "updated_at"
+                case updatedByMemberId = "updated_by_member_id"
+                case uploadedByMemberId = "uploaded_by_member_id"
+                case needsClientPreview = "needs_client_preview"
+                case filename
+                case size
+                case sha256
+                case mime
+                case takenAt = "taken_at"
+                case takenAtSource = "taken_at_source"
+                case date
+                case itemId = "item_id"
+                case width
+                case height
+                case preview
+                case state
+                case deletedAt = "deleted_at"
             }
         }
         /// 只统计 ready。容量按登记的原件字节计，含上传中和保留期内已删，预览不计。分组只列非零项。
@@ -12334,44 +12599,27 @@ extension Components {
         }
         /// - Remark: Generated from `#/components/schemas/AlbumPhotoList`.
         internal struct AlbumPhotoList: Codable, Hashable, Sendable {
-            /// - Remark: Generated from `#/components/schemas/AlbumPhotoList/value1`.
-            internal var value1: Components.Schemas.CursorList
-            /// - Remark: Generated from `#/components/schemas/AlbumPhotoList/value2`.
-            internal struct Value2Payload: Codable, Hashable, Sendable {
-                /// - Remark: Generated from `#/components/schemas/AlbumPhotoList/value2/items`.
-                internal var items: [Components.Schemas.AlbumPhoto]
-                /// Creates a new `Value2Payload`.
-                ///
-                /// - Parameters:
-                ///   - items:
-                internal init(items: [Components.Schemas.AlbumPhoto]) {
-                    self.items = items
-                }
-                internal enum CodingKeys: String, CodingKey {
-                    case items
-                }
-            }
-            /// - Remark: Generated from `#/components/schemas/AlbumPhotoList/value2`.
-            internal var value2: Components.Schemas.AlbumPhotoList.Value2Payload
+            /// - Remark: Generated from `#/components/schemas/AlbumPhotoList/items`.
+            internal var items: [Components.Schemas.AlbumPhoto]
+            /// 末页为 null。
+            ///
+            /// - Remark: Generated from `#/components/schemas/AlbumPhotoList/next_cursor`.
+            internal var nextCursor: Components.Schemas.Cursor?
             /// Creates a new `AlbumPhotoList`.
             ///
             /// - Parameters:
-            ///   - value1:
-            ///   - value2:
+            ///   - items:
+            ///   - nextCursor: 末页为 null。
             internal init(
-                value1: Components.Schemas.CursorList,
-                value2: Components.Schemas.AlbumPhotoList.Value2Payload
+                items: [Components.Schemas.AlbumPhoto],
+                nextCursor: Components.Schemas.Cursor? = nil
             ) {
-                self.value1 = value1
-                self.value2 = value2
+                self.items = items
+                self.nextCursor = nextCursor
             }
-            internal init(from decoder: any Swift.Decoder) throws {
-                self.value1 = try .init(from: decoder)
-                self.value2 = try .init(from: decoder)
-            }
-            internal func encode(to encoder: any Swift.Encoder) throws {
-                try self.value1.encode(to: encoder)
-                try self.value2.encode(to: encoder)
+            internal enum CodingKeys: String, CodingKey {
+                case items
+                case nextCursor = "next_cursor"
             }
         }
         /// - Remark: Generated from `#/components/schemas/AlbumActivity`.
@@ -12423,44 +12671,27 @@ extension Components {
         }
         /// - Remark: Generated from `#/components/schemas/AlbumActivityList`.
         internal struct AlbumActivityList: Codable, Hashable, Sendable {
-            /// - Remark: Generated from `#/components/schemas/AlbumActivityList/value1`.
-            internal var value1: Components.Schemas.CursorList
-            /// - Remark: Generated from `#/components/schemas/AlbumActivityList/value2`.
-            internal struct Value2Payload: Codable, Hashable, Sendable {
-                /// - Remark: Generated from `#/components/schemas/AlbumActivityList/value2/items`.
-                internal var items: [Components.Schemas.AlbumActivity]
-                /// Creates a new `Value2Payload`.
-                ///
-                /// - Parameters:
-                ///   - items:
-                internal init(items: [Components.Schemas.AlbumActivity]) {
-                    self.items = items
-                }
-                internal enum CodingKeys: String, CodingKey {
-                    case items
-                }
-            }
-            /// - Remark: Generated from `#/components/schemas/AlbumActivityList/value2`.
-            internal var value2: Components.Schemas.AlbumActivityList.Value2Payload
+            /// - Remark: Generated from `#/components/schemas/AlbumActivityList/items`.
+            internal var items: [Components.Schemas.AlbumActivity]
+            /// 末页为 null。
+            ///
+            /// - Remark: Generated from `#/components/schemas/AlbumActivityList/next_cursor`.
+            internal var nextCursor: Components.Schemas.Cursor?
             /// Creates a new `AlbumActivityList`.
             ///
             /// - Parameters:
-            ///   - value1:
-            ///   - value2:
+            ///   - items:
+            ///   - nextCursor: 末页为 null。
             internal init(
-                value1: Components.Schemas.CursorList,
-                value2: Components.Schemas.AlbumActivityList.Value2Payload
+                items: [Components.Schemas.AlbumActivity],
+                nextCursor: Components.Schemas.Cursor? = nil
             ) {
-                self.value1 = value1
-                self.value2 = value2
+                self.items = items
+                self.nextCursor = nextCursor
             }
-            internal init(from decoder: any Swift.Decoder) throws {
-                self.value1 = try .init(from: decoder)
-                self.value2 = try .init(from: decoder)
-            }
-            internal func encode(to encoder: any Swift.Encoder) throws {
-                try self.value1.encode(to: encoder)
-                try self.value2.encode(to: encoder)
+            internal enum CodingKeys: String, CodingKey {
+                case items
+                case nextCursor = "next_cursor"
             }
         }
         /// 文件名保留原文，不接受路径、控制字符、Unicode 格式字符、单点或双点。width、height 成对提供，长短边之比不得超过 20，超出时可省略两项。只用于占位，生成预览后以摆正的原件尺寸为准，采用客户端预览时改用摆正的 JPEG 实测尺寸。size 为字节，sha256 为原件小写十六进制摘要。item_id 决定日期，显式日期必须一致。缺省按拍摄时间和书时区归类。
@@ -13147,59 +13378,54 @@ extension Components {
             internal enum _ErrorPayload: Codable, Hashable, Sendable {
                 /// - Remark: Generated from `#/components/schemas/AlbumPhotoConflictError/error/case1`.
                 internal struct Case1Payload: Codable, Hashable, Sendable {
-                    /// - Remark: Generated from `#/components/schemas/AlbumPhotoConflictError/error/case1/value1`.
-                    internal var value1: Components.Schemas.VersionConflict
-                    /// - Remark: Generated from `#/components/schemas/AlbumPhotoConflictError/error/case1/value2`.
-                    internal struct Value2Payload: Codable, Hashable, Sendable {
-                        /// - Remark: Generated from `#/components/schemas/AlbumPhotoConflictError/error/case1/value2/details`.
-                        internal struct DetailsPayload: Codable, Hashable, Sendable {
-                            /// - Remark: Generated from `#/components/schemas/AlbumPhotoConflictError/error/case1/value2/details/current`.
-                            internal var current: Components.Schemas.AlbumPhoto
-                            /// Creates a new `DetailsPayload`.
-                            ///
-                            /// - Parameters:
-                            ///   - current:
-                            internal init(current: Components.Schemas.AlbumPhoto) {
-                                self.current = current
-                            }
-                            internal enum CodingKeys: String, CodingKey {
-                                case current
-                            }
-                        }
-                        /// - Remark: Generated from `#/components/schemas/AlbumPhotoConflictError/error/case1/value2/details`.
-                        internal var details: Components.Schemas.AlbumPhotoConflictError._ErrorPayload.Case1Payload.Value2Payload.DetailsPayload?
-                        /// Creates a new `Value2Payload`.
+                    /// - Remark: Generated from `#/components/schemas/AlbumPhotoConflictError/error/case1/code`.
+                    internal enum CodePayload: String, Codable, Hashable, Sendable, CaseIterable {
+                        case versionConflict = "version_conflict"
+                    }
+                    /// - Remark: Generated from `#/components/schemas/AlbumPhotoConflictError/error/case1/code`.
+                    internal var code: Components.Schemas.AlbumPhotoConflictError._ErrorPayload.Case1Payload.CodePayload
+                    /// - Remark: Generated from `#/components/schemas/AlbumPhotoConflictError/error/case1/message`.
+                    internal enum MessagePayload: String, Codable, Hashable, Sendable, CaseIterable {
+                        case versionConflict = "version conflict"
+                    }
+                    /// - Remark: Generated from `#/components/schemas/AlbumPhotoConflictError/error/case1/message`.
+                    internal var message: Components.Schemas.AlbumPhotoConflictError._ErrorPayload.Case1Payload.MessagePayload
+                    /// - Remark: Generated from `#/components/schemas/AlbumPhotoConflictError/error/case1/details`.
+                    internal struct DetailsPayload: Codable, Hashable, Sendable {
+                        /// - Remark: Generated from `#/components/schemas/AlbumPhotoConflictError/error/case1/details/current`.
+                        internal var current: Components.Schemas.AlbumPhoto
+                        /// Creates a new `DetailsPayload`.
                         ///
                         /// - Parameters:
-                        ///   - details:
-                        internal init(details: Components.Schemas.AlbumPhotoConflictError._ErrorPayload.Case1Payload.Value2Payload.DetailsPayload? = nil) {
-                            self.details = details
+                        ///   - current:
+                        internal init(current: Components.Schemas.AlbumPhoto) {
+                            self.current = current
                         }
                         internal enum CodingKeys: String, CodingKey {
-                            case details
+                            case current
                         }
                     }
-                    /// - Remark: Generated from `#/components/schemas/AlbumPhotoConflictError/error/case1/value2`.
-                    internal var value2: Components.Schemas.AlbumPhotoConflictError._ErrorPayload.Case1Payload.Value2Payload
+                    /// - Remark: Generated from `#/components/schemas/AlbumPhotoConflictError/error/case1/details`.
+                    internal var details: Components.Schemas.AlbumPhotoConflictError._ErrorPayload.Case1Payload.DetailsPayload
                     /// Creates a new `Case1Payload`.
                     ///
                     /// - Parameters:
-                    ///   - value1:
-                    ///   - value2:
+                    ///   - code:
+                    ///   - message:
+                    ///   - details:
                     internal init(
-                        value1: Components.Schemas.VersionConflict,
-                        value2: Components.Schemas.AlbumPhotoConflictError._ErrorPayload.Case1Payload.Value2Payload
+                        code: Components.Schemas.AlbumPhotoConflictError._ErrorPayload.Case1Payload.CodePayload,
+                        message: Components.Schemas.AlbumPhotoConflictError._ErrorPayload.Case1Payload.MessagePayload,
+                        details: Components.Schemas.AlbumPhotoConflictError._ErrorPayload.Case1Payload.DetailsPayload
                     ) {
-                        self.value1 = value1
-                        self.value2 = value2
+                        self.code = code
+                        self.message = message
+                        self.details = details
                     }
-                    internal init(from decoder: any Swift.Decoder) throws {
-                        self.value1 = try .init(from: decoder)
-                        self.value2 = try .init(from: decoder)
-                    }
-                    internal func encode(to encoder: any Swift.Encoder) throws {
-                        try self.value1.encode(to: encoder)
-                        try self.value2.encode(to: encoder)
+                    internal enum CodingKeys: String, CodingKey {
+                        case code
+                        case message
+                        case details
                     }
                 }
                 /// - Remark: Generated from `#/components/schemas/AlbumPhotoConflictError/error/case1`.
@@ -13254,59 +13480,54 @@ extension Components {
             internal enum _ErrorPayload: Codable, Hashable, Sendable {
                 /// - Remark: Generated from `#/components/schemas/AlbumCoverTargetConflictError/error/case1`.
                 internal struct Case1Payload: Codable, Hashable, Sendable {
-                    /// - Remark: Generated from `#/components/schemas/AlbumCoverTargetConflictError/error/case1/value1`.
-                    internal var value1: Components.Schemas.VersionConflict
-                    /// - Remark: Generated from `#/components/schemas/AlbumCoverTargetConflictError/error/case1/value2`.
-                    internal struct Value2Payload: Codable, Hashable, Sendable {
-                        /// - Remark: Generated from `#/components/schemas/AlbumCoverTargetConflictError/error/case1/value2/details`.
-                        internal struct DetailsPayload: Codable, Hashable, Sendable {
-                            /// - Remark: Generated from `#/components/schemas/AlbumCoverTargetConflictError/error/case1/value2/details/current`.
-                            internal var current: Components.Schemas.AlbumCoverTarget
-                            /// Creates a new `DetailsPayload`.
-                            ///
-                            /// - Parameters:
-                            ///   - current:
-                            internal init(current: Components.Schemas.AlbumCoverTarget) {
-                                self.current = current
-                            }
-                            internal enum CodingKeys: String, CodingKey {
-                                case current
-                            }
-                        }
-                        /// - Remark: Generated from `#/components/schemas/AlbumCoverTargetConflictError/error/case1/value2/details`.
-                        internal var details: Components.Schemas.AlbumCoverTargetConflictError._ErrorPayload.Case1Payload.Value2Payload.DetailsPayload?
-                        /// Creates a new `Value2Payload`.
+                    /// - Remark: Generated from `#/components/schemas/AlbumCoverTargetConflictError/error/case1/code`.
+                    internal enum CodePayload: String, Codable, Hashable, Sendable, CaseIterable {
+                        case versionConflict = "version_conflict"
+                    }
+                    /// - Remark: Generated from `#/components/schemas/AlbumCoverTargetConflictError/error/case1/code`.
+                    internal var code: Components.Schemas.AlbumCoverTargetConflictError._ErrorPayload.Case1Payload.CodePayload
+                    /// - Remark: Generated from `#/components/schemas/AlbumCoverTargetConflictError/error/case1/message`.
+                    internal enum MessagePayload: String, Codable, Hashable, Sendable, CaseIterable {
+                        case versionConflict = "version conflict"
+                    }
+                    /// - Remark: Generated from `#/components/schemas/AlbumCoverTargetConflictError/error/case1/message`.
+                    internal var message: Components.Schemas.AlbumCoverTargetConflictError._ErrorPayload.Case1Payload.MessagePayload
+                    /// - Remark: Generated from `#/components/schemas/AlbumCoverTargetConflictError/error/case1/details`.
+                    internal struct DetailsPayload: Codable, Hashable, Sendable {
+                        /// - Remark: Generated from `#/components/schemas/AlbumCoverTargetConflictError/error/case1/details/current`.
+                        internal var current: Components.Schemas.AlbumCoverTarget
+                        /// Creates a new `DetailsPayload`.
                         ///
                         /// - Parameters:
-                        ///   - details:
-                        internal init(details: Components.Schemas.AlbumCoverTargetConflictError._ErrorPayload.Case1Payload.Value2Payload.DetailsPayload? = nil) {
-                            self.details = details
+                        ///   - current:
+                        internal init(current: Components.Schemas.AlbumCoverTarget) {
+                            self.current = current
                         }
                         internal enum CodingKeys: String, CodingKey {
-                            case details
+                            case current
                         }
                     }
-                    /// - Remark: Generated from `#/components/schemas/AlbumCoverTargetConflictError/error/case1/value2`.
-                    internal var value2: Components.Schemas.AlbumCoverTargetConflictError._ErrorPayload.Case1Payload.Value2Payload
+                    /// - Remark: Generated from `#/components/schemas/AlbumCoverTargetConflictError/error/case1/details`.
+                    internal var details: Components.Schemas.AlbumCoverTargetConflictError._ErrorPayload.Case1Payload.DetailsPayload
                     /// Creates a new `Case1Payload`.
                     ///
                     /// - Parameters:
-                    ///   - value1:
-                    ///   - value2:
+                    ///   - code:
+                    ///   - message:
+                    ///   - details:
                     internal init(
-                        value1: Components.Schemas.VersionConflict,
-                        value2: Components.Schemas.AlbumCoverTargetConflictError._ErrorPayload.Case1Payload.Value2Payload
+                        code: Components.Schemas.AlbumCoverTargetConflictError._ErrorPayload.Case1Payload.CodePayload,
+                        message: Components.Schemas.AlbumCoverTargetConflictError._ErrorPayload.Case1Payload.MessagePayload,
+                        details: Components.Schemas.AlbumCoverTargetConflictError._ErrorPayload.Case1Payload.DetailsPayload
                     ) {
-                        self.value1 = value1
-                        self.value2 = value2
+                        self.code = code
+                        self.message = message
+                        self.details = details
                     }
-                    internal init(from decoder: any Swift.Decoder) throws {
-                        self.value1 = try .init(from: decoder)
-                        self.value2 = try .init(from: decoder)
-                    }
-                    internal func encode(to encoder: any Swift.Encoder) throws {
-                        try self.value1.encode(to: encoder)
-                        try self.value2.encode(to: encoder)
+                    internal enum CodingKeys: String, CodingKey {
+                        case code
+                        case message
+                        case details
                     }
                 }
                 /// - Remark: Generated from `#/components/schemas/AlbumCoverTargetConflictError/error/case1`.

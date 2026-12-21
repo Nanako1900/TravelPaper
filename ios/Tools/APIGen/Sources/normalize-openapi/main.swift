@@ -12,6 +12,8 @@
 //    App 不会因为多了一个键而解码失败。
 //
 // 5. 响应头一律当作可选（header 对象上的 `required: true` 去掉）。缺了某个响应头不该让整个响应解码失败。
+// 6. 只由对象组成的 `allOf` 合并成一个对象（属性按顺序合并，required 取并集）。生成器对 allOf 生成
+//    value1、value2 这样的包装，页面里很难用；合并后字段和 JSON 完全一样。含 oneOf 等的 allOf 保持原样。
 // 4. 指向别的 schema 某个属性的引用（`$ref: '#/components/schemas/A/properties/b'`）就地展开。
 //    生成器只认整个 schema 的引用，否则会把它当成不限类型。
 //
@@ -33,6 +35,54 @@ func resolvePointer(_ ref: String, in root: Node) -> Node? {
         node = next
     }
     return node
+}
+
+let annotationKeys: Set<String> = ["description", "readOnly", "writeOnly", "title", "type", "deprecated", "example", "examples"]
+
+/// 把只由对象组成的 allOf 合并成一个对象。做不到（有非对象或组合关键字）时返回 nil。
+func flattenAllOf(_ items: [Node], root: Node) -> [(Node, Node)]? {
+    var props: [(Node, Node)] = []
+    var required: [String] = []
+    for item in items {
+        var schema = item
+        if let ref = item.mapping?["$ref"]?.string {
+            guard ref.hasPrefix("#/components/schemas/"), let target = resolvePointer(ref, in: root) else { return nil }
+            schema = target
+        }
+        guard case .mapping(let m) = normalizeSchema(schema, root: root).0 else { return nil }
+        if m["oneOf"] != nil || m["anyOf"] != nil || m["allOf"] != nil { return nil }
+        if let type = m["type"]?.string, type != "object" { return nil }
+        guard let p = m["properties"]?.mapping else {
+            if Set(m.keys.compactMap(\.string)).isSubset(of: annotationKeys) { continue }
+            return nil
+        }
+        for (name, value) in p {
+            // 同名属性：allOf 要求两边都满足，留更具体的那个（引用和属性更多），一样时留先出现的。
+            if let i = props.firstIndex(where: { $0.0.string == name.string }) {
+                if specificity(value) > specificity(props[i].1) { props[i] = (name, value) }
+            } else {
+                props.append((name, value))
+            }
+        }
+        for r in m["required"]?.sequence ?? [] { if let r = r.string, !required.contains(r) { required.append(r) } }
+    }
+    var out: [(Node, Node)] = [("type", "object"), ("properties", .mapping(Node.Mapping(props)))]
+    if !required.isEmpty { out.append(("required", .sequence(Node.Sequence(required.map { Node($0) })))) }
+    return out
+}
+
+func specificity(_ node: Node) -> Int {
+    switch node {
+    case .mapping(let m):
+        return m.reduce(0) { sum, pair in
+            let own = (pair.0.string == "$ref" || pair.0.string == "properties" || pair.0.string == "enum") ? 1 : 0
+            return sum + own + specificity(pair.1)
+        }
+    case .sequence(let s):
+        return s.reduce(0) { $0 + specificity($1) }
+    default:
+        return 0
+    }
 }
 
 func isPropertyRef(_ ref: String) -> Bool {
@@ -101,6 +151,12 @@ func normalizeMapping(_ map: Node.Mapping, root: Node) -> (Node, Bool) {
             } else {
                 pairs.append((keyNode, .sequence(Node.Sequence(rest.map { normalizeSchema($0, root: root).0 }))))
             }
+        case "allOf":
+            if case .sequence(let items) = value, let flat = flattenAllOf(Array(items), root: root) {
+                merged = (merged ?? []) + flat
+            } else {
+                pairs.append((keyNode, normalizeSchema(value, root: root).0))
+            }
         case "properties":
             pairs.append((keyNode, value))
         default:
@@ -109,9 +165,23 @@ func normalizeMapping(_ map: Node.Mapping, root: Node) -> (Node, Bool) {
     }
 
     if let merged {
-        // 只剩一支时，把它的内容并进来；外层已有的键（readOnly、description 等）优先。
-        let existing = Set(pairs.compactMap { $0.0.string })
-        pairs.append(contentsOf: merged.filter { !existing.contains($0.0.string ?? "") })
+        // 并进来；外层已有的键（readOnly、description 等）优先，properties 和 required 合起来。
+        for (k, v) in merged {
+            guard let name = k.string else { continue }
+            guard let i = pairs.firstIndex(where: { $0.0.string == name }) else { pairs.append((k, v)); continue }
+            if name == "properties", case .mapping(let a) = pairs[i].1, case .mapping(let b) = v {
+                var combined = Array(b)
+                for (pk, pv) in a {
+                    if let j = combined.firstIndex(where: { $0.0.string == pk.string }) { combined[j] = (pk, pv) }
+                    else { combined.append((pk, pv)) }
+                }
+                pairs[i] = (k, .mapping(Node.Mapping(combined)))
+            } else if name == "required", case .sequence(let a) = pairs[i].1, case .sequence(let b) = v {
+                var names = Array(b)
+                for n in a where !names.contains(where: { $0.string == n.string }) { names.append(n) }
+                pairs[i] = (k, .sequence(Node.Sequence(names)))
+            }
+        }
     }
 
     // 属性：逐个规范化，可空的从 required 里去掉。

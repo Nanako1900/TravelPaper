@@ -1,0 +1,60 @@
+import Foundation
+import HTTPTypes
+import UIKit
+
+/// 读带鉴权的图片（附件的 /content、/thumb，图册的预览）。内存里缓存解好的图，按地址去重。
+/// 图片字节不进离线缓存（网页 policy.ts：附件和图片字节只在内存里）；凭证另有离线存放。
+actor ImageLoader {
+    private let api: APIClient?
+    private let cache = NSCache<NSString, UIImage>()
+    private var inFlight: [String: Task<UIImage?, Never>] = [:]
+
+    init(api: APIClient?) {
+        self.api = api
+        cache.countLimit = 300
+    }
+
+    /// `path` 是站内路径（例如 `/api/v1/books/…/attachments/…/thumb`）或完整的 https 地址。
+    func image(_ path: String) async -> UIImage? {
+        if let hit = cache.object(forKey: path as NSString) { return hit }
+        if let running = inFlight[path] { return await running.value }
+        let task = Task { await self.fetch(path) }
+        inFlight[path] = task
+        let image = await task.value
+        inFlight[path] = nil
+        if let image { cache.setObject(image, forKey: path as NSString) }
+        return image
+    }
+
+    /// 取原始字节（凭证、存回相册），不解码。
+    func data(_ path: String) async -> Data? {
+        guard let request = await request(for: path) else { return nil }
+        guard let (data, response) = try? await api?.session.data(for: request),
+              (response as? HTTPURLResponse)?.statusCode == 200 else { return nil }
+        return data
+    }
+
+    private func fetch(_ path: String) async -> UIImage? {
+        guard let data = await data(path) else { return nil }
+        return UIImage(data: data)
+    }
+
+    private func request(for path: String) async -> URLRequest? {
+        guard let api else { return nil }
+        let url: URL?
+        if path.hasPrefix("https://") || path.hasPrefix("http://") {
+            url = URL(string: path)
+        } else {
+            url = URL(string: path, relativeTo: api.serverURL)?.absoluteURL
+        }
+        guard let url else { return nil }
+        var http = HTTPRequest(method: .get, url: url)
+        // 只给自己的服务器带凭据；外部图片地址不带。
+        if url.host() == api.serverURL.host(), url.port == api.serverURL.port {
+            await api.auth.authorize(&http)
+        }
+        var request = URLRequest(url: url)
+        for field in http.headerFields { request.setValue(field.value, forHTTPHeaderField: field.name.rawName) }
+        return request
+    }
+}

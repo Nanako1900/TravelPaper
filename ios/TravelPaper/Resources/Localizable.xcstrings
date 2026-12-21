@@ -10077,6 +10077,28 @@
         }
       }
     },
+    "ios.login.notYet": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "这个版本还不能用 Nanako 登录：要等后端给 App 的登录方式上线。"
+          }
+        }
+      }
+    },
+    "ios.server.missing": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "这个版本没有配置要连的站点。"
+          }
+        }
+      }
+    },
     "itemDetail.back": {
       "extractionState": "manual",
       "localizations": {
@@ -20754,6 +20776,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "这一页没能打开"
+          }
+        }
+      }
+    },
+    "ui.avatarLabelUnclaimed": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@（还没登录）"
           }
         }
       }

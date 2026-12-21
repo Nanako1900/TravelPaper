@@ -21,7 +21,7 @@ final class APIClient: Sendable {
         let transport = transport ?? URLSessionTransport(configuration: .init(session: session))
         client = Client(
             serverURL: serverURL,
-            configuration: .init(dateTranscoder: .iso8601WithFractionalSeconds),
+            configuration: .init(dateTranscoder: FlexibleISO8601()),
             transport: transport,
             middlewares: [AuthMiddleware(auth: auth), ErrorMiddleware(network: network)]
         )
@@ -45,7 +45,10 @@ final class APIClient: Sendable {
         do {
             return try await operation(client)
         } catch {
-            throw Self.unwrap(error)
+            let e = Self.unwrap(error)
+            // 运行时会把中间件抛出的错误包一层，所以 401 在这里统一处理：清掉凭据，界面回到登录。
+            if e.code == .unauthenticated { await auth.invalidate() }
+            throw e
         }
     }
 
@@ -68,7 +71,8 @@ final class APIClient: Sendable {
     static func idempotencyKey() -> String { UUID().uuidString.lowercased() }
 }
 
-/// 给请求加凭据；看到 401 时清掉凭据，让界面回到登录。
+/// 给请求加凭据，并把响应交给鉴权层看（开发登录从这里拿到会话 cookie）。
+/// 401 时清凭据在 `APIClient.call` 里做。
 struct AuthMiddleware: ClientMiddleware {
     let auth: any AuthProvider
 
@@ -77,14 +81,9 @@ struct AuthMiddleware: ClientMiddleware {
         async throws -> (HTTPResponse, HTTPBody?) {
         var request = request
         await auth.authorize(&request)
-        do {
-            let (response, responseBody) = try await next(request, body, baseURL)
-            await auth.observe(response, for: request)
-            return (response, responseBody)
-        } catch let error as APIError where error.code == .unauthenticated {
-            await auth.invalidate()
-            throw error
-        }
+        let (response, responseBody) = try await next(request, body, baseURL)
+        await auth.observe(response, for: request)
+        return (response, responseBody)
     }
 }
 
@@ -101,7 +100,12 @@ struct ErrorMiddleware: ClientMiddleware {
         let responseBody: HTTPBody?
         do {
             (response, responseBody) = try await next(request, body, baseURL)
-        } catch let error as URLError where error.code != .cancelled {
+        } catch is CancellationError {
+            throw CancellationError()
+        } catch let error as URLError where error.code == .cancelled {
+            throw error
+        } catch {
+            // 传输层没给出任何回答（运行时会把 URLError 包一层）：当作连不上。
             await network.noteReachable(false)
             throw APIError.network
         }

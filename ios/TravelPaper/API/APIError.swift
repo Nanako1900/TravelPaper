@@ -108,12 +108,11 @@ extension Error {
 enum ErrorText {
     static func text(for error: Error, offline: Bool = false) -> String {
         let e = error.asAPIError
-        if e.code == .ruleViolation, let rule = e.rule {
-            let text = Copy.ruleMessages[rule]
-            if !text.isEmpty { return text }
+        if e.code == .ruleViolation, let rule = e.rule, let text = LIfPresent("ruleMessages.\(rule)"), !text.isEmpty {
+            return text
         }
         // 完全没有网络时：说这一步要联网（只有记一笔可以先存着）。
         if e.code == .network, offline { return Copy.offline.needsNetwork }
-        return Copy.errorMessages[e.code.rawValue]
+        return LIfPresent("errorMessages.\(e.code.rawValue)") ?? Copy.errorMessages["unknown"]
     }
 }

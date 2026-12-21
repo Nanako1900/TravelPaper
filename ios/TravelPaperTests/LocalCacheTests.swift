@@ -1,0 +1,114 @@
+import Foundation
+import Testing
+@testable import TravelPaper
+
+/// 对照网页 app/localCache/localCache.test.ts 与 policy.ts。
+@Suite @MainActor struct LocalCacheTests {
+    struct Value: Codable, Equatable, Sendable { var id: String; var csrf_token: String? }
+
+    func cache(now: @escaping @MainActor () -> Date = { Date() }) -> LocalCache {
+        let c = LocalCache.make(inMemory: true)
+        return LocalCache(container: c.containerForTests, now: now)
+    }
+
+    @Test func policyIsAnAllowList() {
+        #expect(CachePolicy.shouldPersist(.me))
+        #expect(CachePolicy.shouldPersist(.attention))
+        #expect(CachePolicy.shouldPersist(.books))
+        #expect(CachePolicy.shouldPersist(.book("b")))
+        #expect(CachePolicy.shouldPersist(.book("b", "day", "2026-12-10")))
+        #expect(CachePolicy.shouldPersist(.book("b", "ledger", "balances")))
+        #expect(CachePolicy.shouldPersist(.book("b", "changes", "feed")))
+        #expect(CachePolicy.shouldPersist(.book("b", "album", "photos")))
+        #expect(!CachePolicy.shouldPersist(.book("b", "album", "uploads")))
+        #expect(!CachePolicy.shouldPersist(.book("b", "changes", "trash")))
+        #expect(!CachePolicy.shouldPersist(.book("b", "inbox")))
+        #expect(!CachePolicy.shouldPersist(.book("b", "attachments", "x")))
+        #expect(!CachePolicy.shouldPersist(.book("b", "share")))
+        #expect(!CachePolicy.shouldPersist(["me", "ai"]))
+        #expect(!CachePolicy.shouldPersist(["public", "token"]))
+        #expect(!CachePolicy.shouldPersist(["books", "x"]))
+    }
+
+    @Test func storesOnlyForAKnownPersonAndDropsSecrets() {
+        let c = cache()
+        c.put(Value(id: "b1"), for: .books)
+        #expect((c.get(.books) as Cached<Value>?) == nil, "nobody logged in yet: nothing stored")
+        c.put(Value(id: "me1", csrf_token: "secret"), for: .me)
+        let me: Cached<Value>? = c.get(.me)
+        #expect(me?.value.id == "me1")
+        #expect(me?.value.csrf_token == nil, "csrf_token never reaches storage")
+        c.put(Value(id: "b1"), for: .books)
+        #expect((c.get(.books) as Cached<Value>?)?.value.id == "b1")
+    }
+
+    @Test func anotherPersonClearsEverything() {
+        let c = cache()
+        c.put(Value(id: "me1"), for: .me)
+        c.put(Value(id: "b1"), for: .books)
+        c.put(Value(id: "me2"), for: .me)
+        #expect((c.get(.books) as Cached<Value>?) == nil)
+        #expect((c.get(.me) as Cached<Value>?)?.value.id == "me2")
+    }
+
+    @Test func dropsAnswersOlderThanSevenDays() {
+        var now = Date(timeIntervalSince1970: 1_800_000_000)
+        let c = cache { now }
+        c.put(Value(id: "me1"), for: .me)
+        c.put(Value(id: "b1"), for: .books)
+        now = now.addingTimeInterval(7 * 24 * 3600 + 1)
+        #expect((c.get(.books) as Cached<Value>?) == nil)
+    }
+
+    @Test func ignoresKeysOutsideThePolicy() {
+        let c = cache()
+        c.put(Value(id: "me1"), for: .me)
+        c.put(Value(id: "x"), for: .book("b", "inbox"))
+        #expect((c.get(.book("b", "inbox")) as Cached<Value>?) == nil)
+    }
+
+    @Test func savedAtIsReported() {
+        let at = Date(timeIntervalSince1970: 1_800_000_000)
+        let c = cache { at }
+        c.put(Value(id: "me1"), for: .me)
+        #expect((c.get(.me) as Cached<Value>?)?.savedAt == at)
+    }
+}
+
+@Suite @MainActor struct ResourceTests {
+    struct V: Codable, Equatable, Sendable { var n: Int }
+
+    @Test func showsCachedThenFresh() async {
+        let cache = LocalCache.make(inMemory: true)
+        cache.put(LocalCacheTests.Value(id: "me"), for: .me)
+        cache.put(V(n: 1), for: .books)
+        let r = Resource<V>(key: .books, cache: cache) { () async throws(APIError) -> V in V(n: 2) }
+        await r.load()
+        #expect(r.value == V(n: 2))
+        #expect(r.savedAt == nil)
+        #expect((cache.get(.books) as Cached<V>?)?.value == V(n: 2))
+    }
+
+    @Test func keepsCachedWhenOffline() async {
+        let cache = LocalCache.make(inMemory: true)
+        cache.put(LocalCacheTests.Value(id: "me"), for: .me)
+        cache.put(V(n: 1), for: .books)
+        let r = Resource<V>(key: .books, cache: cache) { () async throws(APIError) -> V in throw APIError.network }
+        await r.load()
+        #expect(r.value == V(n: 1))
+        #expect(r.savedAt != nil)
+        #expect(r.error?.code == .network)
+    }
+
+    @Test func noAccessDropsTheCopy() async {
+        let cache = LocalCache.make(inMemory: true)
+        cache.put(LocalCacheTests.Value(id: "me"), for: .me)
+        cache.put(V(n: 1), for: .book("b"))
+        let r = Resource<V>(key: .book("b"), cache: cache) { () async throws(APIError) -> V in
+            throw APIError(status: 404, code: .notFound, message: "")
+        }
+        await r.load()
+        #expect(r.value == nil)
+        #expect((cache.get(.book("b")) as Cached<V>?) == nil)
+    }
+}

@@ -1,1 +1,6 @@
-{ "_comment": "只在 App 里用的文案。键不与网页重名。" }
+{
+  "_comment": "只在 App 里用的文案。键不与网页重名。",
+  "ios.login.notYet": "这个版本还不能用 Nanako 登录：要等后端给 App 的登录方式上线。",
+  "ios.server.missing": "这个版本没有配置要连的站点。",
+  "ui.avatarLabelUnclaimed": "%1$@（还没登录）"
+}

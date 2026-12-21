@@ -14,6 +14,8 @@ final class AppEnvironment {
     let cache: LocalCache
     /// 没有配置服务器（发布版没填 Signing.local.xcconfig）时为 nil，界面显示说明。
     let api: APIClient?
+    let images: ImageLoader
+    let toasts = ToastCenter()
 
     init(config: AppConfig, network: NetworkState, api: APIClient?, cache: LocalCache) {
         self.config = config
@@ -22,6 +24,7 @@ final class AppEnvironment {
         self.api = api
         self.cache = cache
         self.session = SessionStore(api: api, cache: cache)
+        self.images = ImageLoader(api: api)
     }
 
     static func live() -> AppEnvironment {

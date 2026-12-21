@@ -1211,6 +1211,17 @@ enum Copy {
             static var recorded: String { L("inbox.toast.recorded") }
         }
     }
+    enum ios {
+        static subscript(_ key: String) -> String { L("ios.\(key)") }
+        enum login {
+            static subscript(_ key: String) -> String { L("ios.login.\(key)") }
+            static var notYet: String { L("ios.login.notYet") }
+        }
+        enum server {
+            static subscript(_ key: String) -> String { L("ios.server.\(key)") }
+            static var missing: String { L("ios.server.missing") }
+        }
+    }
     enum itemDetail {
         static subscript(_ key: String) -> String { L("itemDetail.\(key)") }
         static var back: String { L("itemDetail.back") }
@@ -2502,6 +2513,7 @@ enum Copy {
             static var reload: String { L("ui.appError.reload") }
             static var title: String { L("ui.appError.title") }
         }
+        static func avatarLabelUnclaimed(_ a1: some CustomStringConvertible) -> String { L("ui.avatarLabelUnclaimed", a1) }
         static var dateEmpty: String { L("ui.dateEmpty") }
         static func dateFull(_ a1: some CustomStringConvertible, _ a2: some CustomStringConvertible, _ a3: some CustomStringConvertible, _ a4: some CustomStringConvertible) -> String { L("ui.dateFull", a1, a2, a3, a4) }
         static var dateStripLabel: String { L("ui.dateStripLabel") }

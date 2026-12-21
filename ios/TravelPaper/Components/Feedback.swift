@@ -1,0 +1,244 @@
+import Observation
+import SwiftUI
+
+/// 撤回提示（ui.md §6，reference/components/undo-toast.md）：保存或删除之后，底部出现几秒的「已保存 · 撤回」。
+/// 墨底、圆角 10、14/21 白字，右边「撤回」文字按钮。默认 6 秒（网页 UNDO_TOAST_DEFAULT_MS）。
+@MainActor
+@Observable
+final class ToastCenter {
+    struct Toast: Identifiable {
+        let id = UUID()
+        let message: String
+        var undo: (@MainActor () async -> Void)?
+        var duration: Duration = .seconds(6)
+    }
+
+    private(set) var current: Toast?
+    private var timer: Task<Void, Never>?
+
+    func show(_ message: String, duration: Duration = .seconds(6), undo: (@MainActor () async -> Void)? = nil) {
+        current = Toast(message: message, undo: undo, duration: duration)
+        arm(duration)
+        UIAccessibility.post(notification: .announcement, argument: message)
+    }
+
+    func dismiss() {
+        timer?.cancel()
+        current = nil
+    }
+
+    /// 读屏打开时提示停住，不自动消失（用户要有时间找到「撤回」）。
+    private func arm(_ duration: Duration) {
+        timer?.cancel()
+        guard !UIAccessibility.isVoiceOverRunning else { return }
+        timer = Task { [weak self] in
+            try? await Task.sleep(for: duration)
+            guard !Task.isCancelled else { return }
+            self?.current = nil
+        }
+    }
+
+    func performUndo() {
+        guard let undo = current?.undo else { return }
+        show(Copy.ui.undoing, duration: .seconds(15))
+        Task { await undo() }
+    }
+}
+
+struct UndoToastView: View {
+    let toast: ToastCenter.Toast
+    let onUndo: () -> Void
+
+    var body: some View {
+        HStack(spacing: 12) {
+            Text(toast.message).tpFont(.control).foregroundStyle(.tp(.white))
+                .frame(maxWidth: .infinity, alignment: .leading)
+            if toast.undo != nil {
+                Button(Copy.common.undo, action: onUndo)
+                    .tpFont(.control, .semibold)
+                    .foregroundStyle(.tp(.white))
+                    .padding(.horizontal, 12)
+                    .frame(minHeight: TPSpace.target)
+            }
+        }
+        .padding(.leading, 16)
+        .padding(.trailing, 4)
+        .padding(.vertical, 4)
+        .frame(minHeight: 52)
+        .background(Color.tp(.ink), in: RoundedRectangle(cornerRadius: TPRadius.control, style: .continuous))
+        .padding(.horizontal, TPSpace.page)
+        .accessibilityElement(children: .contain)
+    }
+}
+
+/// 把撤回提示挂在页面底部。
+struct ToastHost: ViewModifier {
+    @Environment(ToastCenter.self) private var toasts
+
+    func body(content: Content) -> some View {
+        content.overlay(alignment: .bottom) {
+            if let toast = toasts.current {
+                UndoToastView(toast: toast) { toasts.performUndo() }
+                    .padding(.bottom, 12)
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
+                    .id(toast.id)
+            }
+        }
+        .tpAnimation(TPMotion.toastIn, value: toasts.current?.id)
+    }
+}
+
+extension View {
+    func toastHost() -> some View { modifier(ToastHost()) }
+}
+
+/// 对比的一行（ui.md §6，reference/components/diff-row.md）：类型标签、标题、旧值→新值、谁改的、「恢复」。
+struct DiffRow: View {
+    enum Kind: Sendable { case add, remove, modify, move }
+
+    let kind: Kind
+    let title: String
+    var change: String?
+    var byline: String?
+    var onRestore: (() -> Void)?
+    var divider = true
+
+    var body: some View {
+        VStack(spacing: 0) {
+            HStack(alignment: .top, spacing: 10) {
+                VStack(alignment: .leading, spacing: 4) {
+                    StatusTag(text: tagText, tone: tone)
+                    Text(title).tpFont(.body, .semibold).foregroundStyle(.tp(.ink))
+                    if let change { Text(change).tpFont(.secondary, digits: true).foregroundStyle(.tp(.ink2)) }
+                    if let byline { Text(byline).tpFont(.label).foregroundStyle(.tp(.ink3)) }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                if let onRestore {
+                    Button(Copy.ui.diff.restore, action: onRestore).buttonStyle(.tp(.secondary))
+                }
+            }
+            .padding(.vertical, 12)
+            if divider { TPDivider() }
+        }
+        .accessibilityElement(children: .contain)
+    }
+
+    private var tagText: String {
+        switch kind {
+        case .add: Copy.ui.diff.add
+        case .remove: Copy.ui.diff.remove
+        case .modify: Copy.ui.diff.modify
+        case .move: Copy.ui.diff.move
+        }
+    }
+
+    private var tone: StatusTag.Tone {
+        switch kind {
+        case .add: .done
+        case .remove: .removed
+        case .modify, .move: .accent
+        }
+    }
+}
+
+/// 配图的来源（ui.md §6 配图，网页 PhotoCredit）：自己拍的不写；网上的写「来源：名字」并能点开来源页；
+/// AI 生成的先写「AI 生成 · 」。
+struct PhotoCredit: View {
+    enum Origin: String, Sendable { case own, external, aiGenerated = "ai_generated" }
+
+    let origin: Origin
+    let sourceName: String
+    let sourceURL: URL?
+
+    var body: some View {
+        if origin != .own {
+            HStack(spacing: 0) {
+                if origin == .aiGenerated {
+                    Text(Copy.common.photoCredit.ai).tpFont(.label, .semibold).foregroundStyle(.tp(.ink2))
+                    Text(Copy.common.photoCredit.separator).tpFont(.label).foregroundStyle(.tp(.ink3))
+                }
+                Text(Copy.common.photoCredit.source).tpFont(.label).foregroundStyle(.tp(.ink3))
+                if let sourceURL, ["http", "https"].contains(sourceURL.scheme ?? "") {
+                    Link(sourceName, destination: sourceURL).tpFont(.label).foregroundStyle(.tp(.accent))
+                } else {
+                    Text(sourceName).tpFont(.label).foregroundStyle(.tp(.ink3))
+                }
+            }
+            .lineLimit(1)
+        }
+    }
+}
+
+/// 底部面板的内容外壳（reference/components/bottom-sheet.md）。外框用系统 `.sheet` 和高度档位；
+/// 这里只排里面：标题行（左 20，下边分隔线，右边「关闭面板」）和可滚动的内容，左右 20。
+struct SheetContainer<Content: View, Footer: View>: View {
+    let title: String
+    @ViewBuilder var content: Content
+    @ViewBuilder var footer: Footer
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        VStack(spacing: 0) {
+            HStack {
+                Text(title).tpFont(.section, .bold).foregroundStyle(.tp(.ink))
+                    .accessibilityAddTraits(.isHeader)
+                Spacer()
+                Button { dismiss() } label: {
+                    Image(systemName: "xmark").font(.system(size: 17, weight: .semibold))
+                        .foregroundStyle(.tp(.ink2))
+                        .frame(width: 44, height: 44)
+                }
+                .accessibilityLabel(Copy.ui.sheetClose)
+            }
+            .padding(.leading, TPSpace.page)
+            .padding(.trailing, 8)
+            .padding(.vertical, 4)
+            TPDivider()
+            ScrollView {
+                VStack(alignment: .leading, spacing: 16) { content }
+                    .padding(.horizontal, TPSpace.page)
+                    .padding(.vertical, 16)
+            }
+            .scrollDismissesKeyboard(.interactively)
+            footer
+        }
+        .background(Color.tp(.surface))
+    }
+}
+
+extension SheetContainer where Footer == EmptyView {
+    init(title: String, @ViewBuilder content: () -> Content) {
+        self.init(title: title, content: content) { EmptyView() }
+    }
+}
+
+/// 路上悬浮在各页之上的「拍一张」「记一笔」（reference/components/on-the-road.md）：右下，胶囊。
+struct OnTheRoadBar: View {
+    var onCapture: (() -> Void)?
+    let onAddExpense: () -> Void
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Spacer()
+            if let onCapture {
+                Button(Copy.attachments.takePhoto, action: onCapture).buttonStyle(.tp(.pill))
+            }
+            Button(Copy.ledger.add, action: onAddExpense).buttonStyle(.tp(.pillPrimary))
+        }
+        .padding(.horizontal, TPSpace.page)
+    }
+}
+
+#Preview("反馈") {
+    VStack(spacing: 16) {
+        DiffRow(kind: .modify, title: "日程 · 竹林步道", change: "时间：14:00 → 14:30", byline: "你 · 12/1 06:00",
+                onRestore: {})
+        DiffRow(kind: .add, title: "一条路段", byline: "小禾的 AI（Claude） · 12/1 00:00", onRestore: {})
+        PhotoCredit(origin: .external, sourceName: "雾川观光协会", sourceURL: URL(string: "https://example.org"))
+        PhotoCredit(origin: .aiGenerated, sourceName: "示例工具", sourceURL: nil)
+        UndoToastView(toast: .init(message: "已保存", undo: {})) {}
+        OnTheRoadBar(onCapture: {}, onAddExpense: {})
+    }
+    .padding(.vertical, 20)
+    .background(Color.tp(.ground))
+}
