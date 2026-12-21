@@ -28,6 +28,8 @@ export const patterns = {
   bookPages: '/b/:bookId/book/pages',
   journal: '/b/:bookId/book/journal/:date',
   shareSettings: '/b/:bookId/book/share',
+  /** Milestone 8: 图册, a bottom tab of its own; `?date=` / `?item=` / `?unsorted=1` filter it. */
+  album: '/b/:bookId/album',
 } as const
 
 const b = (bookId: string) => `/b/${encodeURIComponent(bookId)}`
@@ -60,6 +62,15 @@ export const routes = {
   bookPages: (bookId: string) => `${b(bookId)}/book/pages`,
   journal: (bookId: string, date: string) => `${b(bookId)}/book/journal/${date}`,
   shareSettings: (bookId: string) => `${b(bookId)}/book/share`,
+  /** 图册, maybe only one day or one 景点 (an item, on its day); `upload` opens 传照片 at once. */
+  album: (bookId: string, q: { date?: string; item?: string; upload?: boolean } = {}) => {
+    const params = new URLSearchParams()
+    if (q.date) params.set('date', q.date)
+    if (q.item) params.set('item', q.item)
+    if (q.upload) params.set('upload', '1')
+    const qs = params.toString()
+    return `${b(bookId)}/album${qs ? `?${qs}` : ''}`
+  },
   /** The public read-only page (`patterns.share`), opened without login. */
   publicBook: (token: string) => `/s/${encodeURIComponent(token)}`,
   /** 历史 opened on a comparison: `from` a snapshot (default: the 定稿) to now, maybe one day, maybe only AI's. */

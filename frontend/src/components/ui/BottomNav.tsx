@@ -3,7 +3,7 @@ import { Link } from 'react-router'
 import { routes } from '@/app/paths'
 import { copy } from '@/copy'
 import { cn } from '@/lib/cn'
-import { BookIcon, CalendarIcon, LedgerIcon, TodayIcon } from './icons'
+import { BookIcon, CalendarIcon, LedgerIcon, PhotoIcon, TodayIcon } from './icons'
 
 // 离线 · N 笔账待同步 · 现在同步 (README "Offline"): its own chunk, kept by the service worker.
 const NavStatus = lazy(() => import('@/app/offline/NavStatus').then((m) => ({ default: m.NavStatus })))
@@ -38,7 +38,7 @@ function isActive(pathname: string, to: string, end = false): boolean {
 }
 
 /**
- * 今天 / 行程 / 账本 / 旅书. The current one is blue and bold, and has aria-current (ui.md §6).
+ * 今天 / 行程 / 账本 / 图册 / 旅书. The current one is blue and bold, and has aria-current (ui.md §6).
  * It stays put while pages change under it (its own view-transition name).
  */
 export function BottomNav({ bookId, pathname }: { bookId: string; pathname: string }) {
@@ -59,6 +59,7 @@ export function BottomNav({ bookId, pathname }: { bookId: string; pathname: stri
       alsoActive: /\/(days|bookings)(\/|$)/,
     },
     { to: routes.ledger(bookId), label: copy.nav.ledger, Icon: LedgerIcon },
+    { to: routes.album(bookId), label: copy.nav.album, Icon: PhotoIcon },
     { to: routes.book(bookId), label: copy.nav.book, Icon: BookIcon },
   ]
   return (
@@ -82,7 +83,7 @@ export function BottomNav({ bookId, pathname }: { bookId: string; pathname: stri
               scrollToTop()
             }}
             className={cn(
-              'flex min-h-12 flex-1 flex-col items-center justify-center gap-[3px] text-nav no-underline',
+              'flex min-h-12 min-w-0 flex-1 flex-col items-center justify-center gap-[3px] text-nav no-underline',
               active ? 'font-bold text-accent hover:text-accent' : 'font-medium text-ink-2 hover:text-ink',
             )}
           >

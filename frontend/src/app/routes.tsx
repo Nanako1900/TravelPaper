@@ -59,6 +59,7 @@ export const appRoutes: RouteObject[] = [
           { path: 'book/pages', lazy: lazy('bookPages') },
           { path: 'book/journal/:date', lazy: lazy('journal') },
           { path: 'book/share', lazy: lazy('shareSettings') },
+          { path: 'album', lazy: lazy('album') },
           { path: 'settings', lazy: lazy('settings') },
         ],
       },

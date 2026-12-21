@@ -1,3 +1,4 @@
+import { albumHandlers } from './album'
 import { attachmentHandlers } from './attachments'
 import { aiHandlers } from './ai'
 import { authHandlers } from './auth'
@@ -27,4 +28,5 @@ export const handlers = [
   ...bookReaderHandlers,
   ...aiHandlers,
   ...historyHandlers,
+  ...albumHandlers,
 ]

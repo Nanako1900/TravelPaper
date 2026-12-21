@@ -20,6 +20,7 @@ import { ItemEditor, type ItemEditorProps } from './ItemEditor'
 import { ItinerarySkeleton, TimelineSkeleton } from '@/features/itinerary/ItinerarySkeleton'
 import { useItemActions } from './useItemActions'
 import { useExpenseSheet } from '@/features/ledger/sheet/useExpenseSheet'
+import { AlbumEntry } from '@/features/album/AlbumEntry'
 
 const t = copy.itinerary
 
@@ -147,6 +148,7 @@ export function DayView({ book, members, dates, date, summary, wide, itemId }: P
       <Link to={routes.route(book.id, date)} className="flex min-h-target items-center text-[14px] font-medium">
         {t.day.route}
       </Link>
+      <AlbumEntry bookId={book.id} date={date} readOnly={readOnly} />
     </div>
   )
 

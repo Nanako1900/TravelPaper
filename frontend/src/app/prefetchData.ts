@@ -1,4 +1,5 @@
 import type { QueryClient } from '@tanstack/react-query'
+import { albumPhotosQuery, albumSummaryQuery } from '@/api/album'
 import { bookingsQuery } from '@/api/bookings'
 import { bookQuery, booksQuery, membersQuery } from '@/api/books'
 import { dayQuery } from '@/api/days'
@@ -53,6 +54,11 @@ export const DATA: Record<string, Warm> = {
       void c.prefetchQuery(dayQuery(id, d.date))
       void c.prefetchQuery(journalQuery(id, d.date))
     }
+  },
+  // 图册 opens on everything: the counts and the first 100 photos.
+  [patterns.album]: (c, p) => {
+    void c.prefetchQuery(albumSummaryQuery(p.bookId!))
+    void c.prefetchInfiniteQuery(albumPhotosQuery(p.bookId!, {}))
   },
   [patterns.bookPages]: (c, p) => void c.prefetchQuery(pagesQuery(p.bookId!)),
   [patterns.journal]: (c, p) => void c.prefetchQuery(journalQuery(p.bookId!, p.date!)),

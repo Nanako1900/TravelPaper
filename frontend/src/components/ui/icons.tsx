@@ -42,6 +42,15 @@ export const LedgerIcon = (p: SVGProps<SVGSVGElement>) => (
   </Svg>
 )
 
+/** 图册: a picture with a sun and a hill. */
+export const PhotoIcon = (p: SVGProps<SVGSVGElement>) => (
+  <Svg {...p}>
+    <rect x="3" y="4" width="18" height="16" rx="2" />
+    <circle cx="9" cy="10" r="1.75" />
+    <path d="m21 16-5-5-9 9" />
+  </Svg>
+)
+
 export const BookIcon = (p: SVGProps<SVGSVGElement>) => (
   <Svg {...p}>
     <path d="M4 5a2 2 0 0 1 2-2h6v18H6a2 2 0 0 1-2-2zM12 3h6a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-6" />

@@ -8,7 +8,7 @@ import { patterns } from './paths'
 /**
  * Warming pages before they are opened (README "Moving between pages"):
  *  - in a book, when the browser is idle: the code and first-screen data of
- *    the four tabs (`prefetchBookTabs`);
+ *    the five tabs (`prefetchBookTabs`);
  *  - any in-app link, the moment it is pressed: that page's code and data
  *    (`prefetchPath`, wired in RootLayout).
  * Data is only fetched when it is not already fresh in the cache. On a slow
@@ -50,6 +50,7 @@ const CODE: Partial<Record<string, PageName>> = {
   [patterns.journal]: 'journal',
   [patterns.shareSettings]: 'shareSettings',
   [patterns.settings]: 'settings',
+  [patterns.album]: 'album',
 }
 
 /** The routes prefetchData.ts has data for (kept in step by prefetch.test.ts). */
@@ -63,6 +64,7 @@ export const DATA_PATTERNS: readonly string[] = [
   patterns.ledger,
   patterns.taxRefunds,
   patterns.reader,
+  patterns.album,
   patterns.bookPages,
   patterns.journal,
 ]
@@ -83,7 +85,7 @@ export function prefetchPath(client: QueryClient, pathname: string): void {
   }
 }
 
-/** The four tabs of a book, warmed while the browser has nothing else to do. */
+/** The five tabs of a book, warmed while the browser has nothing else to do. */
 export function prefetchBookTabs(client: QueryClient, overview: BookOverview): () => void {
   if (isConstrained()) return () => undefined
   const { book: b } = overview
@@ -95,9 +97,11 @@ export function prefetchBookTabs(client: QueryClient, overview: BookOverview): (
   const run = () => {
     warmCode('itinerary')
     warmCode('ledger')
+    warmCode('album')
     warmCode('reader')
     warmData(patterns.day, client, { bookId: b.id, date })
     warmData(patterns.ledger, client, { bookId: b.id })
+    warmData(patterns.album, client, { bookId: b.id })
     warmData(patterns.reader, client, { bookId: b.id })
     // Then, quietly, the rest of the book, so it opens without a network (README "Offline").
     void import('./warmBook')

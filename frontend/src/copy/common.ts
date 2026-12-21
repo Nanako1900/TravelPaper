@@ -35,6 +35,7 @@ export const nav = {
   today: '今天',
   itinerary: '行程',
   ledger: '账本',
+  album: '图册',
   book: '旅书',
 }
 

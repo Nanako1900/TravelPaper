@@ -120,6 +120,8 @@ async function send<T>(path: string, opts: RequestOptions, base: string): Promis
   const body = await readJson(res)
   if (!res.ok) {
     const error = parseErrorEnvelope(res.status, body)
+    const retryAfter = Number(res.headers.get('Retry-After'))
+    if (retryAfter > 0) error.details.retry_after = retryAfter
     if (error.code === 'unauthenticated') setCsrfToken(null)
     throw error
   }

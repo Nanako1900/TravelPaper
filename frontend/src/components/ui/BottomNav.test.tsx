@@ -31,6 +31,8 @@ describe('BottomNav', () => {
     [`/b/${BOOK}/ledger`, '账本'],
     [`/b/${BOOK}/ledger/tax-refunds`, '账本'],
     [`/b/${BOOK}/book`, '旅书'],
+    [`/b/${BOOK}/album`, '图册'],
+    [routes.album(BOOK, { date: '2030-03-04' }).split('?')[0] ?? '', '图册'],
     [`/b/${BOOK}/settings`, '今天'],
     [routes.compare(BOOK, { from: 's1', day: '2030-03-04' }).split(/[?#]/)[0] ?? '', '今天'],
     [routes.bookPages(BOOK), '旅书'],

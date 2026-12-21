@@ -89,6 +89,10 @@ describe('what is kept on this device', () => {
     [['book', 'b', 'trash'], false],
     [['book', 'b', 'compare', {}], false],
     [['book', 'b', 'changes', 'set', 'cs'], false],
+    [['book', 'b', 'album', 'summary'], true],
+    [['book', 'b', 'album', 'photos', { date: '2027-03-02' }], true],
+    [['book', 'b', 'album', 'mine', 'uploading'], false],
+    [['book', 'b', 'album', 'mine', 'deleted'], false],
     // A hint worked out from the day: refetched when online, not shown offline.
     [['book', 'b', 'completeness', '2027-03-02'], false],
     // Only to find an item's day from a 提醒; the day itself is kept.

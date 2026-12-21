@@ -164,7 +164,8 @@ describe('ItineraryPage — add, delete, move', () => {
     const sheet = await openItem(user, '老街散步')
     await user.click(within(sheet).getByRole('button', { name: '删掉这一条' }))
     await waitFor(() => expect(screen.queryByRole('button', { name: /老街散步/ })).not.toBeInTheDocument())
-    expect(screen.getByText('已删掉')).toBeInTheDocument()
+    // The item leaves the timeline before the 撤回 note is drawn, so wait for the note.
+    expect(await screen.findByText('已删掉')).toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: '撤回' }))
     expect(await screen.findByRole('button', { name: /老街散步/ })).toBeInTheDocument()
   })
