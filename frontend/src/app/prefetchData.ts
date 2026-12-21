@@ -26,6 +26,12 @@ export const DATA: Record<string, Warm> = {
     void c.prefetchQuery(dayQuery(p.bookId!, p.date!))
     void c.prefetchQuery(bookingsQuery(p.bookId!))
   },
+  // The item detail reads its day (item, legs) and the bookings, like the day itself.
+  [patterns.item]: (c, p) => {
+    void book(c, p.bookId!)
+    void c.prefetchQuery(dayQuery(p.bookId!, p.date!))
+    void c.prefetchQuery(bookingsQuery(p.bookId!))
+  },
   [patterns.route]: (c, p) => void c.prefetchQuery(dayQuery(p.bookId!, p.date!)),
   [patterns.bookings]: (c, p) => void c.prefetchQuery(bookingsQuery(p.bookId!)),
   [patterns.ledger]: (c, p) => {

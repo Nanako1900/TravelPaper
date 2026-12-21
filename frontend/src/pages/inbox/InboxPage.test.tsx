@@ -129,7 +129,8 @@ describe('待整理', () => {
     await user.type(within(picker).getByLabelText('搜一下'), '博物馆')
     await user.click(await within(picker).findByRole('button', { name: '归到 雾川博物馆' }))
     await waitFor(() => expect(storedAttachment(A.inboxReceipt)?.target?.type).toBe('item'))
-    expect(db.items.find((i) => i.title === '雾川博物馆')?.attachment_ids).toEqual([A.inboxReceipt])
+    // Next to the museum's own ticket (the item detail's sample voucher).
+    expect(db.items.find((i) => i.title === '雾川博物馆')?.attachment_ids).toEqual([A.museumTicket, A.inboxReceipt])
   })
 
   it('records a new expense from a picture: the picture on top, filed onto it in the same change set', async () => {

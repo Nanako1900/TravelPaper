@@ -25,8 +25,6 @@ export interface ItemEditorProps {
   date: string
   dayItems: Item[]
   dates: string[]
-  /** 记这一项的花费 (product design §6.1): opens the 记一笔 sheet with this item's title and people. */
-  onRecordExpense?: (item: Item) => void
 }
 
 function theirsText(theirs: Item): string {
@@ -46,9 +44,13 @@ const MINE_LABEL: Record<ItemConflict['kind'], string> = {
   move: t.moveAnyway,
 }
 
-/** The item editor (product design §5.8): in a bottom sheet on phones, in the right column on wide screens. */
+/**
+ * The item editor (product design §5.8), the second step after the item's detail
+ * (README "Item detail"): in a bottom sheet on phones, in the right column on wide screens.
+ * 记这一项的花费 is on the detail.
+ */
 export function ItemEditor(props: ItemEditorProps) {
-  const { actions, me, members, readOnly, item, date, dayItems, dates, onRecordExpense } = props
+  const { actions, me, members, readOnly, item, date, dayItems, dates } = props
   const formId = useId()
   const active = members.filter((m) => m.status === 'active')
   const activeIds = active.map((m) => m.id)
@@ -87,11 +89,6 @@ export function ItemEditor(props: ItemEditorProps) {
       {item && <ItemPhoto item={item} readOnly={readOnly} />}
       {item && (
         <Attachments target={{ type: 'item', id: item.id }} attachmentIds={item.attachment_ids} readOnly={readOnly} />
-      )}
-      {item && !readOnly && onRecordExpense && (
-        <Button variant="accent-outline" className="self-start" onClick={() => onRecordExpense(item)}>
-          {copy.ledger.entry.fromItem}
-        </Button>
       )}
       {item && !readOnly && (
         <ItemMoveControls

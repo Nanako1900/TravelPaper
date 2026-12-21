@@ -38,7 +38,7 @@ describe('RoutePage — reading', () => {
     const legs = screen.getAllByRole('link', { name: '看这一段' })
     expect(legs).toHaveLength(2)
     const first = new URL(legs[0]?.getAttribute('href') ?? '').searchParams
-    expect(first.get('origin')).toBe('河畔旅舍')
+    expect(first.get('origin')).toBe('河畔旅舍 雾川市河畔町 2-8')
     expect(first.get('destination')).toBe('雾川老街')
     expect(first.get('travelmode')).toBe('walking')
 
@@ -49,7 +49,7 @@ describe('RoutePage — reading', () => {
     expect(new URL(nav.getAttribute('href') ?? '').searchParams.get('travelmode')).toBe('transit')
 
     const whole = new URL(screen.getByRole('link', { name: '在地图上看这一天' }).getAttribute('href') ?? '')
-    expect(whole.searchParams.get('origin')).toBe('河畔旅舍')
+    expect(whole.searchParams.get('origin')).toBe('河畔旅舍 雾川市河畔町 2-8')
     expect(whole.searchParams.get('destination')).toBe('河边食堂')
     expect(whole.searchParams.has('travelmode')).toBe(false)
   })
