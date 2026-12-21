@@ -15,6 +15,14 @@ final class AttachmentUploads {
         var status: Status
         /// 传不了、没传上的原因（中文）。
         var error: String?
+        /// 第一次发出时用的幂等键和改动组：重试时原样再用（api.md「幂等」：服务端其实收到了、只是回答没回来时，
+        /// 同一个键取回第一次的结果，不会多出一份；键一样而改动组不一样会被拒绝，所以改动组也照旧）。
+        var sent: (key: String, changeSet: String?)?
+
+        static func == (a: Entry, b: Entry) -> Bool {
+            a.id == b.id && a.file == b.file && a.status == b.status && a.error == b.error
+                && a.sent?.key == b.sent?.key && a.sent?.changeSet == b.sent?.changeSet
+        }
     }
 
     let bookID: String
@@ -76,7 +84,11 @@ final class AttachmentUploads {
     }
 
     private func upload(_ entry: Entry) async {
-        update(entry.id) { $0.status = .uploading }
+        let sent = entry.sent ?? (APIClient.idempotencyKey(), batch.changeSet)
+        update(entry.id) {
+            $0.status = .uploading
+            $0.sent = sent
+        }
         guard let api = env.api else {
             update(entry.id) {
                 $0.status = .failed
@@ -86,7 +98,7 @@ final class AttachmentUploads {
         }
         do {
             let (attachment, cs) = try await AttachmentAPI.upload(api: api, bookID: bookID, file: entry.file, target: target,
-                                                                  changeSet: batch.changeSet, key: APIClient.idempotencyKey())
+                                                                  changeSet: sent.changeSet, key: sent.key)
             entries.removeAll { $0.id == entry.id }
             if !uploaded.contains(attachment.id) { uploaded.append(attachment.id) }
             batch = (batch.changeSet ?? cs, batch.count + 1)

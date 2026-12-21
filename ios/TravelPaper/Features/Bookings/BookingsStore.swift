@@ -226,7 +226,8 @@ final class BookingsStore {
 
     /// 加一项（不挂在日程项上的一件事，网页 useCreateBooking）：带幂等键；成功后「已加上 · 撤回」，清单和概览重新读。
     /// 没加上时返回一句中文（面板里说，填的不丢）。
-    func create(_ body: Components.Schemas.NewBooking, env: AppEnvironment,
+    /// `key`：同一次加（面板里没加上再点一次）用同一个幂等键。
+    func create(_ body: Components.Schemas.NewBooking, key: String = APIClient.idempotencyKey(), env: AppEnvironment,
                 overview: Resource<BookOverview>) async -> String? {
         guard let api else { return ErrorText.text(for: APIError.network, offline: true) }
         let bookID = bookID
@@ -234,7 +235,7 @@ final class BookingsStore {
             let cs = try await api.call {
                 try await $0.createBooking(
                     path: .init(bookId: bookID),
-                    headers: .init(xTpCsrf: APIClient.csrfFromSession, idempotencyKey: APIClient.idempotencyKey()),
+                    headers: .init(xTpCsrf: APIClient.csrfFromSession, idempotencyKey: key),
                     body: .json(body)).created.headers.xChangeSet
             }
             Haptics.success()

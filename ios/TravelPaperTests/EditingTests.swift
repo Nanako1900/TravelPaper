@@ -475,11 +475,12 @@ enum EditSample {
         let created = EditSample.itemJSON("n", title: "放行李", sort: "a15", time: Sample.exact("11:00"))
         s.t.reply("createItem", .init(status: 201, body: created, headers: ["X-Change-Set": "cs-2"]))
         let item = await s.edits.add(ItemForm.createBody(v, activeIDs: EditSample.ids, date: "2026-12-10"),
-                                     date: "2026-12-10", env: s.env)
+                                     date: "2026-12-10", key: "add-1", env: s.env)
         #expect(item?.id == "n")
         #expect(s.day.value?.items.map(\.id) == ["a", "n", "b", "c"])
         let (request, raw) = try #require(s.request("/books/b/items", .post))
-        #expect(header(request, "Idempotency-Key")?.isEmpty == false)
+        // 面板给的键：没加上、没改什么再点「加上」时还是它（服务端收到过就取回第一次的那一项）。
+        #expect(header(request, "Idempotency-Key") == "add-1")
         let body = try #require(raw.flatMap { try? JSONDecoder().decode(JSONValue.self, from: Data($0.utf8)) })
         guard case .object(let o) = body else { Issue.record("not an object"); return }
         #expect(o["date"] == .string("2026-12-10"))

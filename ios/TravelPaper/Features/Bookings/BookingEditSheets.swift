@@ -11,6 +11,8 @@ struct AddBookingSheet: View {
     @State private var submitted = false
     @State private var busy = false
     @State private var failure: String?
+    /// 幂等键：没加上、什么都没改再点「加上」时用同一个（服务端其实收到了的话不会多出一项）；改了就换一个。
+    @State private var key = APIClient.idempotencyKey()
 
     var body: some View {
         let f = Copy.bookings.form.self
@@ -36,10 +38,15 @@ struct AddBookingSheet: View {
         }
         .presentationDetents([.large])
         .interactiveDismissDisabled(busy)
-        .onChange(of: values) { if submitted { errors = BookingForm.validate(values) } }
+        .onChange(of: values) {
+            key = APIClient.idempotencyKey()
+            if submitted { errors = BookingForm.validate(values) }
+        }
     }
 
     private func submit() async {
+        // 连点两下：第二下不发（按钮要等下一帧才变灰）。
+        guard !busy else { return }
         submitted = true
         errors = BookingForm.validate(values)
         guard errors.isEmpty else {
@@ -48,7 +55,8 @@ struct AddBookingSheet: View {
             return
         }
         busy = true
-        failure = await bookStore.bookings.create(BookingForm.addBody(values), env: env, overview: bookStore.overview)
+        failure = await bookStore.bookings.create(BookingForm.addBody(values), key: key, env: env,
+                                                  overview: bookStore.overview)
         busy = false
         if failure == nil { close() }
     }

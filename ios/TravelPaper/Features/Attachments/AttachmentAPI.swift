@@ -50,9 +50,10 @@ enum AttachmentAPI {
     }
 
     /// `POST /books/{id}/photos`（multipart）：`target`、`photo` 两个 JSON 部分，再是图片。不带 If-Match：加一张配图
-    /// 不改目标本身，只是加进它的 `photo_ids`（最早的一张还是主图，直到有人选别的）。
+    /// 不改目标本身，只是加进它的 `photo_ids`（最早的一张还是主图，直到有人选别的）。`key`：同一张图、同样的来源
+    /// 再点一次「加上」时用同一个（`PhotoAddSheet`），服务端收到过就取回第一次的结果，不会多出一张。
     static func addPhoto(api: APIClient, bookID: String, file: LocalFile, target: PhotoTarget,
-                         credit: Components.Schemas.PhotoSourceInput) async throws(APIError) -> (Attachment, String?) {
+                         credit: Components.Schemas.PhotoSourceInput, key: String) async throws(APIError) -> (Attachment, String?) {
         typealias Part = Operations.AddPhoto.Input.Body.MultipartFormPayload
         var headers = HTTPFields()
         headers[.contentType] = file.mime ?? "application/octet-stream"
@@ -64,7 +65,7 @@ enum AttachmentAPI {
         return try await api.call {
             let created = try await $0.addPhoto(
                 path: .init(bookId: bookID),
-                headers: .init(xTpCsrf: APIClient.csrfFromSession, idempotencyKey: APIClient.idempotencyKey()),
+                headers: .init(xTpCsrf: APIClient.csrfFromSession, idempotencyKey: key),
                 body: .multipartForm(MultipartBody(parts))).created
             return (try created.body.json, created.headers.xChangeSet)
         }

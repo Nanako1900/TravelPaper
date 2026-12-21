@@ -291,11 +291,12 @@ enum EditBSample {
         let (store, env, _) = try await loaded(t)
         t.reply("createBooking", .init(status: 201, body: BookingsStoreWriteTests.rowJSON, headers: ["X-Change-Set": "cs-a"]))
         t.reply("listBookings", .init(status: 200, body: BookingsStoreWriteTests.listJSON))
-        let failure = await store.create(BookingForm.addBody(.init(title: "办电话卡", dueDate: "2026-12-09")), env: env,
-                                         overview: overview())
+        let failure = await store.create(BookingForm.addBody(.init(title: "办电话卡", dueDate: "2026-12-09")),
+                                         key: "add-key", env: env, overview: overview())
         #expect(failure == nil)
         let (request, body) = try #require(t.requests.first { $0.0.method == .post })
-        #expect(EditBSample.header(request, "Idempotency-Key")?.isEmpty == false)
+        // 面板给的键：没加上再点一次时还是它，服务端收到过的话不会多出一项。
+        #expect(EditBSample.header(request, "Idempotency-Key") == "add-key")
         #expect(EditBSample.header(request, "X-TP-CSRF") == APIClient.csrfFromSession)
         let json = try EditBSample.json(body)
         #expect(json["title"] as? String == "办电话卡")
@@ -392,6 +393,40 @@ enum EditBSample {
         #expect(env.toasts.current?.message == "已加上")
     }
 
+    /// 传的时候断了（服务端可能其实收到了）：「重试」用同一个幂等键、同一个改动组，收到过的话取回第一次的那份，
+    /// 不会多出一份。
+    @Test func aRetryAfterALostAnswerSendsTheSameKeyAndChangeSet() async throws {
+        let t = FakeTransport()
+        let env = EditBSample.env(t)
+        // 一批两张：第一张传好了（改动组 cs-1），第二张没有回答（服务端出错）。
+        t.reply("uploadAttachment", .init(status: 201, body: EditBSample.attachment("a1"), headers: ["X-Change-Set": "cs-1"]))
+        t.reply("uploadAttachment", .init(status: 503, body: #"{"error":{"code":"internal","message":"x","details":{}}}"#))
+        let uploads = AttachmentUploads(bookID: "b", target: nil, env: env)
+        uploads.add([LocalFile(data: EditBSample.png, name: "一.png"), LocalFile(data: EditBSample.jpeg, name: "二.jpg")])
+        for _ in 0..<300 where uploads.entries.first?.status != .failed || uploads.entries.count != 1 { await Task.yield() }
+        try await Task.sleep(for: .milliseconds(20))
+        #expect(uploads.entries.first?.status == .failed)
+        // 再传一张（新的一批）之后才点「重试」：第二张还是原来的键和改动组。
+        t.reply("uploadAttachment", .init(status: 201, body: EditBSample.attachment("a3"), headers: ["X-Change-Set": "cs-2"]))
+        uploads.add([LocalFile(data: EditBSample.png, name: "三.png")])
+        for _ in 0..<300 where uploads.entries.count != 1 || uploads.uploaded.count != 2 { await Task.yield() }
+        try await Task.sleep(for: .milliseconds(20))
+        t.reply("uploadAttachment", .init(status: 201, body: EditBSample.attachment("a2"), headers: ["X-Change-Set": "cs-1"]))
+        uploads.retry(try #require(uploads.entries.first?.id))
+        for _ in 0..<300 where !uploads.entries.isEmpty { await Task.yield() }
+        try await Task.sleep(for: .milliseconds(20))
+        let sent = t.requests.filter { $0.0.method == .post }
+        #expect(sent.count == 4)
+        let key = try #require(EditBSample.header(sent[1].0, "Idempotency-Key"))
+        #expect(EditBSample.header(sent[3].0, "Idempotency-Key") == key)
+        #expect(EditBSample.header(sent[0].0, "Idempotency-Key") != key)
+        #expect(EditBSample.header(sent[2].0, "Idempotency-Key") != key)
+        #expect(EditBSample.header(sent[1].0, "X-Change-Set") == "cs-1")
+        #expect(EditBSample.header(sent[2].0, "X-Change-Set") == nil)
+        #expect(EditBSample.header(sent[3].0, "X-Change-Set") == "cs-1")
+        #expect(uploads.uploaded == ["a1", "a3", "a2"])
+    }
+
     @Test func removingSendsTheVersionSeenAndKeepsTheirsOnAConflict() async throws {
         let t = FakeTransport()
         let env = EditBSample.env(t)
@@ -418,10 +453,11 @@ enum EditBSample {
         t.reply("addPhoto", .init(status: 201, body: EditBSample.attachment(role: "photo"), headers: ["X-Change-Set": "cs-p"]))
         let credit = PhotoForm.credit(.init(origin: .external, sourceName: "示例观光协会", sourceURL: "https://example.org/a"))
         _ = try await AttachmentAPI.addPhoto(api: api, bookID: "b", file: LocalFile(data: EditBSample.jpeg, name: "湖.jpg"),
-                                             target: .init(_type: .day, id: "2026-12-10"), credit: credit)
+                                             target: .init(_type: .day, id: "2026-12-10"), credit: credit, key: "photo-key")
         let (request, body) = try #require(t.requests.first)
         #expect(EditBSample.header(request, "If-Match") == nil)
-        #expect(EditBSample.header(request, "Idempotency-Key")?.isEmpty == false)
+        // 面板给的键（没加上再点一次「加上」时还是它）。
+        #expect(EditBSample.header(request, "Idempotency-Key") == "photo-key")
         let text = try #require(body)
         let compact = text.filter { !$0.isWhitespace }.replacingOccurrences(of: "\\/", with: "/")
         #expect(compact.contains(#""type":"day""#) && compact.contains(#""id":"2026-12-10""#))

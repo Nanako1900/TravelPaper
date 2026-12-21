@@ -18,6 +18,8 @@ struct PhotoAddSheet: View {
     @State private var submitted = false
     @State private var busy = false
     @State private var failure: String?
+    /// 这一张图、这样填的幂等键：没加上再点「加上」用同一个，换了图或改了来源换一个新的（同一个键配不同的请求会被拒绝）。
+    @State private var key = APIClient.idempotencyKey()
 
     var body: some View {
         let t = Copy.photos.sheet.self
@@ -57,7 +59,11 @@ struct PhotoAddSheet: View {
         }
         .presentationDetents([.medium, .large])
         .interactiveDismissDisabled(busy)
-        .onChange(of: values) { if submitted { errors = PhotoForm.validate(values, isPlace: isPlace) } }
+        .onChange(of: values) {
+            key = APIClient.idempotencyKey()
+            if submitted { errors = PhotoForm.validate(values, isPlace: isPlace) }
+        }
+        .onChange(of: file) { key = APIClient.idempotencyKey() }
     }
 
     /// 这张图是：自己拍的、网上的照片、AI 生成（单选）。
@@ -77,6 +83,8 @@ struct PhotoAddSheet: View {
     }
 
     private func save() async {
+        // 连点两下：第二下不发（按钮要等下一帧才变灰）。
+        guard !busy else { return }
         submitted = true
         failure = nil
         errors = PhotoForm.validate(values, isPlace: isPlace)
@@ -97,7 +105,7 @@ struct PhotoAddSheet: View {
         defer { busy = false }
         do {
             let (_, cs) = try await AttachmentAPI.addPhoto(api: api, bookID: bookStore.bookID, file: file, target: target,
-                                                           credit: PhotoForm.credit(values))
+                                                           credit: PhotoForm.credit(values), key: key)
             Haptics.success()
             let book = bookStore
             env.toasts.show(Copy.photos.toast.added, undo: ChangeSets.undoAction(cs, bookID: book.bookID, env: env) {

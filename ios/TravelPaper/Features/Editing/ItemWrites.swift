@@ -3,7 +3,10 @@ import Foundation
 /// 日程项的写入（网页 api/items.ts + useItemActions）：加一项、改、删、挪。
 extension ItineraryEdits {
     /// 加一项（`POST /items`，带幂等键）。服务端按时间把它放进这一天（没写时间的最后），回来就按它的位置画上。
-    func add(_ body: [String: JSONValue], date: String, env: AppEnvironment) async -> Item? {
+    /// `key`：面板里没加上、什么都没改又点一次「加上」时是同一个（`ItemEditorSheet`）：上一次服务端其实收到了的话
+    /// 取回第一次的结果，不会多出一项。
+    func add(_ body: [String: JSONValue], date: String, key: String = APIClient.idempotencyKey(),
+             env: AppEnvironment) async -> Item? {
         let bookID = bookID
         let raw = JSONValue.data(body)
         let result = await perform(.saving) { (api) async throws -> (Item, String?) in
@@ -11,7 +14,7 @@ extension ItineraryEdits {
                 try await api.call {
                     let created = try await $0.createItem(
                         path: .init(bookId: bookID),
-                        headers: .init(xTpCsrf: APIClient.csrfFromSession, idempotencyKey: APIClient.idempotencyKey()),
+                        headers: .init(xTpCsrf: APIClient.csrfFromSession, idempotencyKey: key),
                         // 真正的请求体是上面的 `raw`（能写 null），这里只占个位置。
                         body: .json(.init(date: date, title: ""))).created
                     return (try created.body.json, created.headers.xChangeSet)

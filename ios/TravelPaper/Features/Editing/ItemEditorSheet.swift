@@ -17,6 +17,8 @@ struct ItemEditorSheet: View {
     @State private var errors: [ItemField: String] = [:]
     @State private var submitted = false
     @State private var ready = false
+    /// 加一项的幂等键：没加上、什么都没改再点「加上」时用同一个；改了什么就换一个新的。
+    @State private var addKey = APIClient.idempotencyKey()
 
     var body: some View {
         let edits = bookStore.edits
@@ -56,7 +58,10 @@ struct ItemEditorSheet: View {
         .presentationDetents([.large])
         .presentationDragIndicator(.hidden)
         .interactiveDismissDisabled(edits.busy != nil)
-        .onChange(of: values) { if submitted { errors = ItemForm.validate(values) } }
+        .onChange(of: values) {
+            addKey = APIClient.idempotencyKey()
+            if submitted { errors = ItemForm.validate(values) }
+        }
         .onAppear(perform: start)
     }
 
@@ -118,7 +123,8 @@ struct ItemEditorSheet: View {
         let fields = ItemForm.fields(values, activeIDs: activeIDs)
         if let base {
             await finish(edits.save(base, fields: fields, env: env))
-        } else if await edits.add(ItemForm.createBody(values, activeIDs: activeIDs, date: date), date: date, env: env) != nil {
+        } else if await edits.add(ItemForm.createBody(values, activeIDs: activeIDs, date: date), date: date, key: addKey,
+                                  env: env) != nil {
             close()
         }
     }
