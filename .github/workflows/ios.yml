@@ -33,7 +33,8 @@ concurrency:
 jobs:
   check:
     runs-on: macos-26
-    timeout-minutes: 60
+    # 界面测试一个一个跑（共用一个假后端），CI 的机器比本机慢几倍：一百多个要将近一个半小时。
+    timeout-minutes: 150
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
@@ -57,7 +58,7 @@ jobs:
       - name: Checks, build and tests
         run: ios/scripts/ci.sh
       - name: Test results
-        if: failure()
+        if: ${{ !success() }}
         uses: actions/upload-artifact@v5
         with:
           name: ios-test-results
