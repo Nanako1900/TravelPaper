@@ -10077,6 +10077,50 @@
         }
       }
     },
+    "ios.album.here": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "这里的照片"
+          }
+        }
+      }
+    },
+    "ios.album.hereCount": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "这里的照片 %1$@ 张"
+          }
+        }
+      }
+    },
+    "ios.album.thisDay": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "这一天的照片"
+          }
+        }
+      }
+    },
+    "ios.album.thisDayCount": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "这一天的照片 %1$@ 张"
+          }
+        }
+      }
+    },
     "ios.attention.bookingDueSoon": {
       "extractionState": "manual",
       "localizations": {
@@ -10121,6 +10165,39 @@
         }
       }
     },
+    "ios.candidates.chooseThis": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "定下这个"
+          }
+        }
+      }
+    },
+    "ios.candidates.chooseThisPlace": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "定下这家"
+          }
+        }
+      }
+    },
+    "ios.completeness.undecidedNoDate": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@还没定"
+          }
+        }
+      }
+    },
     "ios.inbox.attentionMany": {
       "extractionState": "manual",
       "localizations": {
@@ -10139,6 +10216,50 @@
           "stringUnit": {
             "state": "translated",
             "value": "待整理里有一个文件等你归档"
+          }
+        }
+      }
+    },
+    "ios.itemDetail.photoOpen": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "看大图"
+          }
+        }
+      }
+    },
+    "ios.itemDetail.photoOpenNth": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "看大图（第 %1$@ 张，共 %2$@ 张）"
+          }
+        }
+      }
+    },
+    "ios.itinerary.longTransitPlain": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "这天花在路上的时间比较长。"
+          }
+        }
+      }
+    },
+    "ios.itinerary.tightConnectionPlain": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "和前一项排得太紧，路上的时间不够。"
           }
         }
       }

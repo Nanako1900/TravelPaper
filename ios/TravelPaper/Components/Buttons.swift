@@ -5,6 +5,8 @@ import SwiftUI
 enum TPButtonKind: Sendable {
     /// 墨底白字，内边距 16
     case primary
+    /// 蓝底白字，内边距 16（网页 variant="accent"，例如「复制这句话」）
+    case accent
     /// 白底、强边线、墨字，内边距 14
     case secondary
     /// 白底、蓝边、蓝字
@@ -13,6 +15,10 @@ enum TPButtonKind: Sendable {
     case pill
     /// 胶囊的主要版本：墨底白字，圆角 22（路上悬浮的「记一笔」）
     case pillPrimary
+    /// 胶囊的强调版本：蓝底白字，圆角 22，内边距 16（日程详情的「在地图中打开」）
+    case pillAccent
+    /// 胶囊的蓝色描边版本：白底、蓝边、蓝字，圆角 22（行程页头的「加一项」）
+    case pillAccentOutline
     /// 文字链接按钮：蓝字，无边框
     case link
     /// 文字按钮的危险色（应付橙），例如「断开」
@@ -39,14 +45,20 @@ struct TPButtonStyle: ButtonStyle {
     }
 
     private var shape: RoundedRectangle {
-        RoundedRectangle(cornerRadius: kind == .pill || kind == .pillPrimary ? TPRadius.pill : TPRadius.control,
-                         style: .continuous)
+        RoundedRectangle(cornerRadius: isPill ? TPRadius.pill : TPRadius.control, style: .continuous)
+    }
+
+    private var isPill: Bool {
+        switch kind {
+        case .pill, .pillPrimary, .pillAccent, .pillAccentOutline: true
+        default: false
+        }
     }
 
     private var horizontalPadding: CGFloat {
         switch kind {
-        case .primary, .pillPrimary: 16
-        case .secondary, .accentOutline, .pill: 14
+        case .primary, .pillPrimary, .pillAccent, .accent: 16
+        case .secondary, .accentOutline, .pill, .pillAccentOutline: 14
         case .link: 0
         case .destructiveLink: 8
         }
@@ -54,9 +66,9 @@ struct TPButtonStyle: ButtonStyle {
 
     private var foreground: Color {
         switch kind {
-        case .primary, .pillPrimary: .tp(.white)
+        case .primary, .pillPrimary, .pillAccent, .accent: .tp(.white)
         case .secondary, .pill: .tp(.ink)
-        case .accentOutline, .link: .tp(.accent)
+        case .accentOutline, .pillAccentOutline, .link: .tp(.accent)
         case .destructiveLink: .tp(.payable)
         }
     }
@@ -64,7 +76,8 @@ struct TPButtonStyle: ButtonStyle {
     private var background: Color {
         switch kind {
         case .primary, .pillPrimary: .tp(.ink)
-        case .secondary, .pill, .accentOutline: .tp(.surface)
+        case .pillAccent, .accent: .tp(.accent)
+        case .secondary, .pill, .accentOutline, .pillAccentOutline: .tp(.surface)
         case .link, .destructiveLink: .clear
         }
     }
@@ -72,7 +85,7 @@ struct TPButtonStyle: ButtonStyle {
     private var border: Color? {
         switch kind {
         case .secondary, .pill: .tp(.lineStrong)
-        case .accentOutline: .tp(.accent)
+        case .accentOutline, .pillAccentOutline: .tp(.accent)
         default: nil
         }
     }

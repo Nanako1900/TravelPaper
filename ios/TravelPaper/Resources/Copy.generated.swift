@@ -1213,6 +1213,13 @@ enum Copy {
     }
     enum ios {
         static subscript(_ key: String) -> String { L("ios.\(key)") }
+        enum album {
+            static subscript(_ key: String) -> String { L("ios.album.\(key)") }
+            static var here: String { L("ios.album.here") }
+            static func hereCount(_ a1: some CustomStringConvertible) -> String { L("ios.album.hereCount", a1) }
+            static var thisDay: String { L("ios.album.thisDay") }
+            static func thisDayCount(_ a1: some CustomStringConvertible) -> String { L("ios.album.thisDayCount", a1) }
+        }
         enum attention {
             static subscript(_ key: String) -> String { L("ios.attention.\(key)") }
             static func bookingDueSoon(_ a1: some CustomStringConvertible) -> String { L("ios.attention.bookingDueSoon", a1) }
@@ -1220,10 +1227,29 @@ enum Copy {
             static func freeCancelDueSoon(_ a1: some CustomStringConvertible) -> String { L("ios.attention.freeCancelDueSoon", a1) }
             static func saleOpensSoon(_ a1: some CustomStringConvertible) -> String { L("ios.attention.saleOpensSoon", a1) }
         }
+        enum candidates {
+            static subscript(_ key: String) -> String { L("ios.candidates.\(key)") }
+            static var chooseThis: String { L("ios.candidates.chooseThis") }
+            static var chooseThisPlace: String { L("ios.candidates.chooseThisPlace") }
+        }
+        enum completeness {
+            static subscript(_ key: String) -> String { L("ios.completeness.\(key)") }
+            static func undecidedNoDate(_ a1: some CustomStringConvertible) -> String { L("ios.completeness.undecidedNoDate", a1) }
+        }
         enum inbox {
             static subscript(_ key: String) -> String { L("ios.inbox.\(key)") }
             static func attentionMany(_ a1: some CustomStringConvertible) -> String { L("ios.inbox.attentionMany", a1) }
             static var attentionOne: String { L("ios.inbox.attentionOne") }
+        }
+        enum itemDetail {
+            static subscript(_ key: String) -> String { L("ios.itemDetail.\(key)") }
+            static var photoOpen: String { L("ios.itemDetail.photoOpen") }
+            static func photoOpenNth(_ a1: some CustomStringConvertible, _ a2: some CustomStringConvertible) -> String { L("ios.itemDetail.photoOpenNth", a1, a2) }
+        }
+        enum itinerary {
+            static subscript(_ key: String) -> String { L("ios.itinerary.\(key)") }
+            static var longTransitPlain: String { L("ios.itinerary.longTransitPlain") }
+            static var tightConnectionPlain: String { L("ios.itinerary.tightConnectionPlain") }
         }
         enum login {
             static subscript(_ key: String) -> String { L("ios.login.\(key)") }

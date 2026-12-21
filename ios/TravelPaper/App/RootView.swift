@@ -33,9 +33,10 @@ struct RootView: View {
         .onChange(of: session.state) { _, state in
             if case .loggedOut = state { router.goHome() }
             #if DEBUG
-            // 界面测试直接打开某一本书：TP_OPEN_BOOK=<书的 id>。
-            if case .loggedIn = state, let id = ProcessInfo.processInfo.environment["TP_OPEN_BOOK"] {
-                router.open(book: id)
+            // 界面测试直接打开某一本书：TP_OPEN_BOOK=<书的 id>，可以再用 TP_OPEN_TAB=itinerary 指定标签。
+            let launch = ProcessInfo.processInfo.environment
+            if case .loggedIn = state, let id = launch["TP_OPEN_BOOK"] {
+                router.open(book: id, tab: launch["TP_OPEN_TAB"].flatMap(BookTab.init(rawValue:)) ?? .today)
             }
             #endif
         }

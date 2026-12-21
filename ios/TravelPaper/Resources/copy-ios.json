@@ -1,5 +1,5 @@
 {
-  "_comment": "只在 App 里用的文案。键不与网页重名。ios.today.* / ios.attention.* / ios.inbox.* 是网页里带判断、只导出了一个分支的文案函数的其他分支，逐字照抄网页（见 TodayCopy.swift）。",
+  "_comment": "只在 App 里用的文案。键不与网页重名。ios.today.* / ios.attention.* / ios.inbox.* 是网页里带判断、只导出了一个分支的文案函数的其他分支，逐字照抄网页（见 TodayCopy.swift）；ios.itinerary.* / ios.itemDetail.* / ios.candidates.* / ios.completeness.* / ios.album.* 同理（见 ItineraryCopy.swift）。",
   "ios.login.notYet": "这个版本还不能用 Nanako 登录：要等后端给 App 的登录方式上线。",
   "ios.server.missing": "这个版本没有配置要连的站点。",
   "ui.avatarLabelUnclaimed": "%1$@（还没登录）",
@@ -19,5 +19,16 @@
   "ios.attention.freeCancelDueSoon": "「%1$@」快过免费取消的期限了",
   "ios.attention.saleOpensSoon": "「%1$@」快开售了",
   "ios.inbox.attentionOne": "待整理里有一个文件等你归档",
-  "ios.inbox.attentionMany": "待整理里有 %1$@ 个文件等你归档"
+  "ios.inbox.attentionMany": "待整理里有 %1$@ 个文件等你归档",
+  "ios.itinerary.tightConnectionPlain": "和前一项排得太紧，路上的时间不够。",
+  "ios.itinerary.longTransitPlain": "这天花在路上的时间比较长。",
+  "ios.completeness.undecidedNoDate": "%1$@还没定",
+  "ios.candidates.chooseThisPlace": "定下这家",
+  "ios.candidates.chooseThis": "定下这个",
+  "ios.itemDetail.photoOpen": "看大图",
+  "ios.itemDetail.photoOpenNth": "看大图（第 %1$@ 张，共 %2$@ 张）",
+  "ios.album.thisDay": "这一天的照片",
+  "ios.album.thisDayCount": "这一天的照片 %1$@ 张",
+  "ios.album.here": "这里的照片",
+  "ios.album.hereCount": "这里的照片 %1$@ 张"
 }

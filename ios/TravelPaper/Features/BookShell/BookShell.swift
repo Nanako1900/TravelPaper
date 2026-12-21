@@ -12,9 +12,12 @@ typealias Member = Components.Schemas.Member
 final class BookStore {
     let bookID: String
     let overview: Resource<BookOverview>
+    /// 行程和日程详情的数据（各天、缺口、预订、配图），行程标签和推入的详情共用。
+    let itinerary: ItineraryStore
 
     init(bookID: String, env: AppEnvironment) {
         self.bookID = bookID
+        itinerary = ItineraryStore(bookID: bookID, env: env)
         let api = env.api
         overview = Resource(key: .book(bookID), cache: env.cache) { () async throws(APIError) -> BookOverview in
             guard let api else { throw APIError.network }
@@ -103,10 +106,16 @@ extension View {
 /// 书内可以推入的页面。
 enum BookDestination: Hashable {
     case placeholder(String)
+    /// 日程详情（行程标签里推入）。
+    case item(date: String, id: String)
+    /// 只知道项的标识（提醒里的链接）：先读出它在哪一天，再显示详情。
+    case itemByID(String)
 
     @MainActor @ViewBuilder var view: some View {
         switch self {
         case .placeholder(let title): PendingSegmentPage(title: title)
+        case .item(let date, let id): ItemDetailPage(date: date, itemID: id)
+        case .itemByID(let id): ItemByIDPage(itemID: id)
         }
     }
 }
@@ -186,7 +195,7 @@ extension PageTitle where Action == EmptyView {
 }
 
 // 各段的标签页。做完一段就把对应的换成真正的页面。
-struct ItineraryTab: View { var body: some View { PendingSegmentPage(title: Copy.nav.itinerary) } }
+struct ItineraryTab: View { var body: some View { ItineraryPage() } }
 struct LedgerTab: View { var body: some View { PendingSegmentPage(title: Copy.nav.ledger) } }
 struct AlbumTab: View { var body: some View { PendingSegmentPage(title: Copy.nav.album) } }
 struct BookReaderTab: View { var body: some View { PendingSegmentPage(title: Copy.nav.book) } }

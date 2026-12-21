@@ -13,6 +13,8 @@ struct TimelineRow<Trailing: View>: View {
     let time: Time
     let title: String
     var note: String?
+    /// 只写了时段、却排在更晚的钟点后面时，标题下的一句说明（12/17 墨 3）。
+    var timeHint: String?
     var tags: [StatusTag] = []
     var compact = false
     var thumbnail: Image?
@@ -26,6 +28,9 @@ struct TimelineRow<Trailing: View>: View {
                 Text(title)
                     .tpFont(compact ? .control : .body, compact ? .regular : .medium)
                     .foregroundStyle(.tp(.ink))
+                if let timeHint {
+                    Text(timeHint).tpFont(.label).foregroundStyle(.tp(.ink3))
+                }
                 if let note, !note.isEmpty {
                     Text(note).tpFont(.secondary).foregroundStyle(.tp(.ink3)).lineLimit(3)
                 }
@@ -74,9 +79,10 @@ struct TimelineRow<Trailing: View>: View {
 }
 
 extension TimelineRow where Trailing == EmptyView {
-    init(time: Time, title: String, note: String? = nil, tags: [StatusTag] = [], compact: Bool = false,
-         thumbnail: Image? = nil) {
-        self.init(time: time, title: title, note: note, tags: tags, compact: compact, thumbnail: thumbnail) {
+    init(time: Time, title: String, note: String? = nil, timeHint: String? = nil, tags: [StatusTag] = [],
+         compact: Bool = false, thumbnail: Image? = nil) {
+        self.init(time: time, title: title, note: note, timeHint: timeHint, tags: tags, compact: compact,
+                  thumbnail: thumbnail) {
             EmptyView()
         }
     }

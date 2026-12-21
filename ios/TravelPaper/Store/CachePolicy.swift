@@ -26,6 +26,9 @@ struct CacheKey: Hashable, Sendable, ExpressibleByArrayLiteral, CustomStringConv
     /// 不带筛选的全部明细（网页 keys.expenses(bookId, {})）。
     static func expenses(_ book: String) -> CacheKey { .book(book, "ledger", "expenses", "{}") }
     static func attachment(_ book: String, _ id: String) -> CacheKey { .book(book, "attachments", "one", id) }
+    /// 这一天还缺什么（只是提示，不存）。
+    static func completeness(_ book: String, _ date: String) -> CacheKey { .book(book, "completeness", date) }
+    static func albumSummary(_ book: String) -> CacheKey { .book(book, "album", "summary") }
 }
 
 /// 哪些答案存到手机上：白名单，逐条照抄网页 app/localCache/policy.ts 的 `shouldPersistKey`。

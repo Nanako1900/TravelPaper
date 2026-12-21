@@ -40,6 +40,8 @@ final class AppRouter {
     var homePath = NavigationPath()
     var tab: BookTab = .today
     var paths: [BookTab: NavigationPath] = [:]
+    /// 行程标签正在看哪一天（`nil`：按书的阶段选默认的一天）。书里的链接（某一天、某一项）在这里换天。
+    var itineraryDate: String?
     /// 回到我的旅书时要说的一句话（例如书已经打不开了）。
     var homeNotice: HomeNotice?
     /// 开一本的面板。
@@ -49,6 +51,7 @@ final class AppRouter {
 
     func open(book id: String, tab: BookTab = .today) {
         paths = [:]
+        itineraryDate = nil
         self.tab = tab
         place = .book(id)
     }
@@ -56,6 +59,7 @@ final class AppRouter {
     func goHome() {
         place = .home
         paths = [:]
+        itineraryDate = nil
     }
 
     /// 没有权限或不存在：回到我的旅书（ui.md §7）。登录过期另由会话处理。

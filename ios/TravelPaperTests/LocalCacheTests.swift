@@ -36,6 +36,9 @@ import Testing
         #expect(CachePolicy.shouldPersist(.expenses("b")))
         #expect(!CachePolicy.shouldPersist(.invite("b")))
         #expect(!CachePolicy.shouldPersist(.attachment("b", "a")))
+        // 行程用到的键（第 2 段 B）：缺什么只是提示，不存；图册的计数存着，离线也能显示。
+        #expect(!CachePolicy.shouldPersist(.completeness("b", "2026-12-10")))
+        #expect(CachePolicy.shouldPersist(.albumSummary("b")))
     }
 
     @Test func storesOnlyForAKnownPersonAndDropsSecrets() {
