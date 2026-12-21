@@ -112,6 +112,21 @@ class TPUITestCase: XCTestCase {
         app.buttons[s].firstMatch
     }
 
+    /// 「开一本」里选一天：点「选日期」（先填今天，回来默认跟出发同一天），再在系统的日历里点那一天，收起日历。
+    /// 时钟固定在 12/1，日历开在 2026 年 12 月。
+    @MainActor
+    func pickDate(_ field: String, day: Int, file: StaticString = #filePath, line: UInt = #line) {
+        let empty = element("date.\(field).empty")
+        if empty.exists { empty.tap() }
+        waitFor(element("date.\(field)"), file: file, line: line).tap()
+        let cell = app.buttons.matching(NSPredicate(format: "label CONTAINS %@ OR label CONTAINS %@",
+                                                    "12月\(day)日", "December \(day)")).firstMatch
+        waitFor(cell, file: file, line: line).tap()
+        // 点日历外面收起。
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.03)).tap()
+        _ = cell.waitForNonExistence(timeout: 3)
+    }
+
     /// 在假后端里把一本书归档（网页的假数据要求开发会话的 CSRF 值）。
     @MainActor
     func archiveBook(_ book: String) async throws {
