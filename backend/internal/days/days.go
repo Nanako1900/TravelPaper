@@ -2,9 +2,6 @@
 package days
 
 import (
-	"io/fs"
-	"time"
-
 	"github.com/Nanako1900/TravelPaper/backend/internal/attachments"
 	"github.com/Nanako1900/TravelPaper/backend/internal/changes"
 	"github.com/Nanako1900/TravelPaper/backend/internal/core"
@@ -25,18 +22,15 @@ func Register(e *changes.Engine) {
 
 // List includes days on which nobody has saved any content.
 func List(v *changes.View) ([]core.Data, error) {
-	b := v.Book().Data
-	first, err1 := time.Parse(time.DateOnly, b.String("start_date"))
-	last, err2 := time.Parse(time.DateOnly, b.String("end_date"))
-	if err1 != nil || err2 != nil || first.After(last) || last.After(first.AddDate(0, 0, 365)) {
-		return nil, diagnostic.At("days", "read calendar span", fs.ErrInvalid)
+	dates, err := schedule.Dates(v.Book().Data)
+	if err != nil {
+		return nil, diagnostic.At("days", "read calendar span", err)
 	}
 	items := v.List("item")
 	drift := history.Drifts(v)
-	var rows []core.Data
-	for day := first; !day.After(last); day = day.AddDate(0, 0, 1) {
-		date := day.Format(time.DateOnly)
-		rows = append(rows, summary(v, date, items, drift[date]))
+	rows := make([]core.Data, len(dates))
+	for i, date := range dates {
+		rows[i] = summary(v, date, items, drift[date])
 	}
 	return rows, nil
 }
@@ -120,10 +114,7 @@ func patch(ed *changes.Editor, c changes.Command) (changes.Result, error) {
 	} else {
 		day, err = ed.Create("day", c.Target, data, "")
 	}
-	if err != nil {
-		return changes.Result{}, diagnostic.At("days", "save metadata", err)
-	}
-	return changes.Result{Body: ed.Render(day)}, nil
+	return ed.Reply(0, day, diagnostic.At("days", "save metadata", err))
 }
 
 func guard(v *changes.View, _ *core.Record, r core.Record) error {

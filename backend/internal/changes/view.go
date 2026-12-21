@@ -2,6 +2,7 @@ package changes
 
 import (
 	"context"
+	"reflect"
 	"slices"
 	"strings"
 	"time"
@@ -22,6 +23,33 @@ func (v *View) Get(kind, id string) (core.Record, bool) {
 
 func (v *View) visible(r core.Record) bool {
 	return r.BookID == v.BookID && (r.PrivateTo == "" || r.PrivateTo == v.Actor.UserID)
+}
+
+// SharedChange limits replay to one public row of this book.
+func (v *View) SharedChange(before *core.Record, after core.Record) bool {
+	return core.ValidID(after.ID) && after.BookID == v.BookID && after.PrivateTo == "" &&
+		(before == nil || before.BookID == v.BookID && before.Key == after.Key && before.PrivateTo == "")
+}
+
+// CheckDeletion rejects a tombstone that rewrites data recoverable from trash.
+func CheckDeletion(before *core.Record, after core.Record) error {
+	if before == nil || before.DeletedAt != nil || after.DeletedAt == nil || !reflect.DeepEqual(before.Data, after.Data) {
+		return &core.Error{Code: core.Forbidden}
+	}
+	return nil
+}
+
+// StripRestore validates the optional restore marker on a detached replay
+// image before checking its complete set of business fields.
+func StripRestore(d core.Data) bool {
+	if _, ok := d["_restored_from"]; !ok {
+		return true
+	}
+	if !core.ValidID(d.String("_restored_from")) {
+		return false
+	}
+	delete(d, "_restored_from")
+	return true
 }
 
 // LiveKeys returns only the keys that Get can read, in unspecified order.

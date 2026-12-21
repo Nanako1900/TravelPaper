@@ -4,7 +4,6 @@ package legs
 import (
 	"io/fs"
 	"maps"
-	"reflect"
 	"slices"
 
 	"github.com/Nanako1900/TravelPaper/backend/internal/changes"
@@ -17,8 +16,8 @@ import (
 // Register installs the commands, common response projection and replay checks.
 func Register(e *changes.Engine) {
 	e.Register("upsertLeg", changes.Policy{History: true}, upsert)
-	e.Register("patchLeg", changes.Policy{}, patch)
-	e.Register("deleteLeg", changes.Policy{}, remove)
+	e.Register("patchLeg", changes.Policy{}, edit)
+	e.Register("deleteLeg", changes.Policy{}, edit)
 	e.Project("leg", project)
 	e.Guard("leg", guard)
 }
@@ -84,25 +83,21 @@ func normalizeStored(d core.Data) {
 }
 
 func validate(d core.Data) error {
-	if !slices.Contains(modes, d.String("mode")) {
+	_, perPerson := d["cost_per_person"].(bool)
+	switch {
+	case !slices.Contains(modes, d.String("mode")):
 		return core.Invalid("mode")
-	}
-	if d["line"] != nil && !fields.Text(d["line"], 100) {
+	case d["line"] != nil && !fields.Text(d["line"], 100):
 		return core.Invalid("line")
-	}
-	if d["minutes"] != nil && !fields.Integer(d["minutes"], 0, 1440) {
+	case d["minutes"] != nil && !fields.Integer(d["minutes"], 0, 1440):
 		return core.Invalid("minutes")
-	}
-	if d["cost"] != nil && !fields.Money(d["cost"]) {
+	case d["cost"] != nil && !fields.Money(d["cost"]):
 		return core.Invalid("cost")
-	}
-	if _, ok := d["cost_per_person"].(bool); !ok {
+	case !perPerson:
 		return core.Invalid("cost_per_person")
-	}
-	if d["note"] != nil && !fields.String(d["note"], 500) {
+	case d["note"] != nil && !fields.String(d["note"], 500):
 		return core.Invalid("note")
-	}
-	if d["maps_url"] != nil && !fields.URL(d.String("maps_url")) {
+	case d["maps_url"] != nil && !fields.URL(d.String("maps_url")):
 		return core.Invalid("maps_url")
 	}
 	return nil
@@ -153,10 +148,13 @@ func upsert(ed *changes.Editor, cmd changes.Command) (changes.Result, error) {
 	return save(ed, current, cmd.Version, data)
 }
 
-func patch(ed *changes.Editor, cmd changes.Command) (changes.Result, error) {
+func edit(ed *changes.Editor, cmd changes.Command) (changes.Result, error) {
 	current, err := ed.Check("leg", cmd.Target, cmd.Version)
 	if err != nil {
 		return changes.Result{}, diagnostic.At("legs", "check version", err)
+	}
+	if cmd.Name == "deleteLeg" {
+		return ed.Remove(cmd, current, "legs", "delete leg")
 	}
 	in := cmd.Input
 	if len(in) == 0 || !fields.Only(in, patchKeys...) {
@@ -180,59 +178,28 @@ func save(ed *changes.Editor, current core.Record, version *int64, data core.Dat
 	if err := validate(data); err != nil {
 		return changes.Result{}, err
 	}
-	var next core.Record
-	var err error
-	status := 200
 	if current.ID == "" {
-		status = 201
-		next, err = ed.Create("leg", "", data, "")
-	} else {
-		next, err = ed.Update(current, version, data)
+		next, err := ed.Create("leg", "", data, "")
+		return ed.Reply(201, next, diagnostic.At("legs", "save leg", err))
 	}
-	if err != nil {
-		return changes.Result{}, diagnostic.At("legs", "save leg", err)
-	}
-	return changes.Result{Status: status, Body: ed.Render(next)}, nil
-}
-
-func remove(ed *changes.Editor, cmd changes.Command) (changes.Result, error) {
-	current, err := ed.Check("leg", cmd.Target, cmd.Version)
-	if err != nil {
-		return changes.Result{}, diagnostic.At("legs", "check version", err)
-	}
-	if len(cmd.Input) != 0 {
-		return changes.Result{}, core.Invalid("body")
-	}
-	if err = ed.Delete(current, cmd.Version); err != nil {
-		return changes.Result{}, diagnostic.At("legs", "delete leg", err)
-	}
-	return changes.Result{Status: 204}, nil
+	next, err := ed.Update(current, version, data)
+	return ed.Reply(200, next, diagnostic.At("legs", "save leg", err))
 }
 
 // Undo, restore and held writes must still fit the current timeline. A
 // deletion may remove a displaced leg but cannot rewrite its tombstone.
 func guard(v *changes.View, before *core.Record, after core.Record) error {
 	forbidden := &core.Error{Code: core.Forbidden}
-	if !core.ValidID(after.ID) || after.BookID != v.BookID || after.PrivateTo != "" ||
-		before != nil && (before.BookID != v.BookID || before.Key != after.Key || before.PrivateTo != "") {
+	if !v.SharedChange(before, after) {
 		return forbidden
 	}
 	if after.DeletedAt != nil {
-		if before == nil || before.DeletedAt != nil || !reflect.DeepEqual(before.Data, after.Data) {
-			return forbidden
-		}
-		return nil
+		return changes.CheckDeletion(before, after)
 	}
 	d := after.Data
 	normalizeStored(d)
-	if _, restored := d["_restored_from"]; restored {
-		if !core.ValidID(d.String("_restored_from")) {
-			return forbidden
-		}
-		delete(d, "_restored_from") // The replay guard receives a detached copy.
-	}
 	key, err := identify(d)
-	if err != nil || validate(d) != nil || len(d) != len(legKeys) || !fields.Only(d, legKeys...) {
+	if !changes.StripRestore(d) || err != nil || validate(d) != nil || !fields.Exact(d, legKeys...) {
 		return forbidden
 	}
 	if before != nil {

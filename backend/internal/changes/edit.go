@@ -1,6 +1,8 @@
 package changes
 
 import (
+	"errors"
+	"io/fs"
 	"maps"
 	"reflect"
 	"slices"
@@ -10,6 +12,7 @@ import (
 	"github.com/Nanako1900/TravelPaper/backend/internal/changes/internal/journal"
 	"github.com/Nanako1900/TravelPaper/backend/internal/changes/internal/state"
 	"github.com/Nanako1900/TravelPaper/backend/internal/core"
+	"github.com/Nanako1900/TravelPaper/backend/internal/diagnostic"
 )
 
 const maxOperations = 10000
@@ -27,6 +30,38 @@ func (ed *Editor) Check(kind, id string, expected *int64) (core.Record, error) {
 		return core.Record{}, ed.Conflict(r)
 	}
 	return r, nil
+}
+
+// CheckCreate rejects client-selected IDs and versions for new resources.
+func (c Command) CheckCreate(idField string) error {
+	if c.Target != "" {
+		return core.Invalid(idField)
+	}
+	if c.Version != nil {
+		return core.Invalid("If-Match")
+	}
+	return nil
+}
+
+// CheckEdit is for resources whose projections validate the stored document.
+// A failed projection must never result in a conflict with an empty "current".
+func (ed *Editor) CheckEdit(c Command, kind, module, readStep string) (core.Record, error) {
+	row, err := ed.Check(kind, c.Target, c.Version)
+	if conflict, ok := errors.AsType[*core.Error](err); ok && conflict.Code == core.VersionConflict && core.Object(conflict.Current) == nil {
+		return core.Record{}, diagnostic.At(module, readStep, fs.ErrInvalid)
+	}
+	return row, diagnostic.At(module, "check version", err)
+}
+
+// Remove handles bodyless DELETE commands after authorization and version checks.
+func (ed *Editor) Remove(c Command, r core.Record, module, step string) (Result, error) {
+	if len(c.Input) != 0 {
+		return Result{}, core.Invalid("body")
+	}
+	if err := ed.Delete(r, c.Version); err != nil {
+		return Result{}, diagnostic.At(module, step, err)
+	}
+	return Result{Status: 204}, nil
 }
 
 // Committed projects conflicts against the book as the caller will see

@@ -17,7 +17,7 @@ func Day(v *changes.View, date string) (core.Data, error) {
 	entries := schedule.Items(v, date)
 	items := make([]core.Data, 0, len(entries))
 	for _, r := range entries {
-		row, readErr := Get(v, r.ID)
+		row, readErr := render(v, r)
 		if readErr != nil {
 			return nil, readErr
 		}

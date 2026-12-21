@@ -18,6 +18,11 @@ import (
 // MaxAmount is the largest exact amount in the web contract.
 const MaxAmount = 9007199254740991
 
+// Exact requires every listed field, including explicitly nullable ones.
+func Exact(d core.Data, keys ...string) bool {
+	return len(d) == len(keys) && Only(d, keys...)
+}
+
 // Only restricts the keys of an object. Callers decide if it may be empty.
 func Only(d core.Data, allowed ...string) bool {
 	if d == nil {
@@ -48,6 +53,26 @@ func Merge(old, patch core.Data) core.Data {
 	return out
 }
 
+// Array supports both decoded JSON and typed slices from Go callers.
+// Reject nil slices and oversize inputs before allocating a copy.
+func Array[T any](raw any, limit int) []any {
+	switch a := raw.(type) {
+	case []any:
+		if len(a) <= limit {
+			return a
+		}
+	case []T:
+		if a != nil && len(a) <= limit {
+			out := make([]any, len(a))
+			for i := range a {
+				out[i] = a[i]
+			}
+			return out
+		}
+	}
+	return nil
+}
+
 // Text validates nonblank UTF-8 text using schema character counts.
 func Text(v any, limit int) bool {
 	s, ok := v.(string)
@@ -58,6 +83,13 @@ func Text(v any, limit int) bool {
 func String(v any, limit int) bool {
 	s, ok := v.(string)
 	return ok && s != "" && utf8.ValidString(s) && !strings.ContainsRune(s, 0) && utf8.RuneCountInString(s) <= limit
+}
+
+// OptionalBool accepts an omitted flag but rejects an explicit null.
+func OptionalBool(d core.Data, key string) bool {
+	raw, present := d[key]
+	_, ok := raw.(bool)
+	return !present || ok
 }
 
 // Integer accepts JSON integers only.

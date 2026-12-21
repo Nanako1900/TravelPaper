@@ -73,7 +73,7 @@ func checkOrder(v *changes.View, c changes.Command, items, legs []core.Record) e
 
 // Match the exact set of versions. Item order matters, leg order does not.
 func matchOrder(rows []core.Record, raw any, field, key string, limit int) (bool, error) {
-	values := array[core.Data](raw, limit)
+	values := fields.Array[core.Data](raw, limit)
 	if values == nil {
 		return false, core.Invalid(field)
 	}
@@ -101,13 +101,13 @@ func matchOrder(rows []core.Record, raw any, field, key string, limit int) (bool
 func applyOrder(ed *changes.Editor, rows, legs []core.Record) error {
 	// Only the final order determines which legs survive. Log deletions
 	// first so undo restores the old positions before restoring their legs.
-	for _, leg := range legs {
-		d := leg.Data
-		if !schedule.Adjacent(rows, d.String("from_item_id"), d.String("to_item_id")) {
-			if err := ed.Delete(leg, &leg.Version); err != nil {
-				return diagnostic.At("itinerary", "remove displaced leg", err)
-			}
-		}
+	slots := schedule.Slots(rows)
+	displaced := slices.DeleteFunc(legs, func(leg core.Record) bool {
+		_, retained := slots.Position(leg.Data)
+		return retained
+	})
+	if err := deleteLegs(ed, displaced); err != nil {
+		return err
 	}
 	keys := reorderKeys(rows)
 	if keys == nil {
@@ -117,11 +117,9 @@ func applyOrder(ed *changes.Editor, rows, legs []core.Record) error {
 		if keys[i] == r.Data.String("sort") {
 			continue
 		}
-		updated, err := ed.Move(r, &r.Version, fields.Merge(r.Data, core.Data{"sort": keys[i]}))
-		if err != nil {
+		if err := setSort(ed, &rows[i], keys[i]); err != nil {
 			return diagnostic.At("itinerary", "reorder item", err)
 		}
-		rows[i] = updated
 	}
 	return nil
 }

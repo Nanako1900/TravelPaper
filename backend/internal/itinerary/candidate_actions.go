@@ -36,10 +36,7 @@ func editCandidate(ed *changes.Editor, c changes.Command) (changes.Result, error
 		}
 	}
 	next, err := ed.Update(item, c.Version, item.Data)
-	if err != nil {
-		return changes.Result{}, err
-	}
-	return saved(ed, next, nil, 200)
+	return saved(ed, next, nil, 200, err)
 }
 
 func changeCandidate(ed *changes.Editor, item core.Record, c changes.Command) error {
@@ -85,7 +82,7 @@ func changeCandidate(ed *changes.Editor, item core.Record, c changes.Command) er
 }
 
 func orderCandidates(d, input core.Data) error {
-	ids := array[string](input["candidate_ids"], 6)
+	ids := fields.Array[string](input["candidate_ids"], 6)
 	if !fields.Only(input, "candidate_ids") || len(ids) != len(candidateList(d)) {
 		return core.Invalid("candidate_ids")
 	}
