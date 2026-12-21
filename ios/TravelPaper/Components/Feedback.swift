@@ -71,13 +71,14 @@ struct UndoToastView: View {
     }
 }
 
-/// 把撤回提示挂在页面底部。
+/// 把撤回提示挂在页面底部。`enabled` 为 false 时不画（书里由各个标签自己挂，提示在标签栏上面）。
 struct ToastHost: ViewModifier {
+    var enabled = true
     @Environment(ToastCenter.self) private var toasts
 
     func body(content: Content) -> some View {
         content.overlay(alignment: .bottom) {
-            if let toast = toasts.current {
+            if enabled, let toast = toasts.current {
                 UndoToastView(toast: toast) { toasts.performUndo() }
                     .padding(.bottom, 12)
                     .transition(.move(edge: .bottom).combined(with: .opacity))
@@ -89,7 +90,7 @@ struct ToastHost: ViewModifier {
 }
 
 extension View {
-    func toastHost() -> some View { modifier(ToastHost()) }
+    func toastHost(enabled: Bool = true) -> some View { modifier(ToastHost(enabled: enabled)) }
 }
 
 /// 对比的一行（ui.md §6，reference/components/diff-row.md）：类型标签、标题、旧值→新值、谁改的、「恢复」。

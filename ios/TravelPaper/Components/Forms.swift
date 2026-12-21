@@ -77,17 +77,20 @@ struct TPField<Input: View>: View {
 
 /// 选项（ui.md §6 Choice，reference/components/choice.md）：选中墨底白字，未选中白底强边线；14/21 半粗，高 44。
 /// `radio`：单选的一组前面带一个 16 点的圆（账本「怎么看」：按天、按类别、按人，网页是原生的单选框）。
+/// `checkbox`：多选的一组前面带一个 16 点的方框（编辑日程项的「谁去」，网页是原生的复选框）。
 struct ChoiceChip: View {
     let title: String
     let selected: Bool
     var weight: TPWeight = .semibold
     var radio = false
+    var checkbox = false
     let action: () -> Void
 
     var body: some View {
         Button(action: action) {
             HStack(spacing: 8) {
                 if radio { RadioDot(selected: selected) }
+                if checkbox { CheckBox(selected: selected) }
                 Text(title)
                     .tpFont(.control, weight)
                     .foregroundStyle(selected ? .tp(.white) : .tp(.ink))
@@ -117,6 +120,24 @@ private struct RadioDot: View {
                 Circle().fill(Color.tp(.ink3)).frame(width: 6, height: 6)
             } else {
                 Circle().strokeBorder(Color.tp(.ink3), lineWidth: 1.5)
+            }
+        }
+        .frame(width: 16, height: 16)
+        .accessibilityHidden(true)
+    }
+}
+
+/// 复选的方框：没选中是一圈墨 3 的圆角方框，选中是白底里一个墨色的勾。
+private struct CheckBox: View {
+    let selected: Bool
+
+    var body: some View {
+        ZStack {
+            if selected {
+                RoundedRectangle(cornerRadius: 3, style: .continuous).fill(Color.tp(.surface))
+                Image(systemName: "checkmark").font(.system(size: 10, weight: .bold)).foregroundStyle(.tp(.ink))
+            } else {
+                RoundedRectangle(cornerRadius: 3, style: .continuous).strokeBorder(Color.tp(.ink3), lineWidth: 1.5)
             }
         }
         .frame(width: 16, height: 16)

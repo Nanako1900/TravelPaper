@@ -46,6 +46,8 @@ final class AppRouter {
     var albumScope = AlbumScope()
     /// 「传照片」：图册打开后马上去选照片（网页 `?upload=1`）。图册页看到它就交给 `AlbumStore.presentPicker` 并清掉。
     var albumWantsUpload = false
+    /// 正开着的编辑面板（加一项、改这一条、改这一天、这一段怎么走），`BookShell` 在各个标签之上打开它。
+    var edit: EditRequest?
     /// 回到我的旅书时要说的一句话（例如书已经打不开了）。
     var homeNotice: HomeNotice?
     /// 开一本的面板。
@@ -58,6 +60,7 @@ final class AppRouter {
         itineraryDate = nil
         albumScope = AlbumScope()
         albumWantsUpload = false
+        edit = nil
         self.tab = tab
         place = .book(id)
     }
@@ -68,6 +71,7 @@ final class AppRouter {
         itineraryDate = nil
         albumScope = AlbumScope()
         albumWantsUpload = false
+        edit = nil
     }
 
     /// 没有权限或不存在：回到我的旅书（ui.md §7）。登录过期另由会话处理。

@@ -26,11 +26,11 @@ enum BookLink: Hashable {
     case coverSheet
     /// 图册，只看某一天或某一项（`upload`：直接去选照片）。
     case album(date: String?, itemID: String?, upload: Bool)
-    /// 加一项（第 5 段的编辑面板）。
+    /// 加一项（编辑面板）。
     case newItem(date: String)
-    /// 改这一天（城市、标题）。第 5 段。
+    /// 改这一天（城市、标题）。
     case editDay(String)
-    /// 详情右上的「编辑」。第 5 段。
+    /// 详情右上的「编辑」。
     case editItem(date: String, id: String)
     /// 加配图、再加一张配图（这一天的）。第 5 段。
     case addDayPhoto(String)
@@ -40,8 +40,8 @@ enum BookLink: Hashable {
     case addVoucher(itemID: String)
     /// 预订清单上「传凭证」里的拍一张、选文件。第 5 段的上传。
     case addBookingVoucher(String)
-    /// 这一天怎么走的「改这一段」「加一段怎么走」（路段的编辑面板）。第 5 段。
-    case editLeg(date: String)
+    /// 这一天怎么走的「改这一段」「加一段怎么走」（路段的编辑面板）：两头的项（nil 是那晚的住处）。
+    case editLeg(date: String, from: String?, to: String?)
     /// 预订清单的「加一项」。第 5 段。
     case newBooking
     /// 预订清单一行的「改」。第 5 段。
@@ -108,6 +108,11 @@ extension AppRouter {
                 tab = .album
             }
             albumWantsUpload = upload
+        // 编辑面板（第 5 段）：在各个标签之上打开，收起后回到原来那一页。
+        case .newItem(let date): edit = .newItem(date: date)
+        case .editItem(let date, let id): edit = .item(date: date, id: id)
+        case .editDay(let date): edit = .day(date)
+        case .editLeg(let date, let from, let to): edit = .leg(date: date, from: from, to: to)
         case .bookings: push(BookDestination.bookings)
         case .voucher(let id): push(BookDestination.voucher(id))
         default: push(BookDestination.placeholder(link.placeholderTitle))

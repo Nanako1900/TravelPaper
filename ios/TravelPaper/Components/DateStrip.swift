@@ -11,6 +11,8 @@ struct DateStrip: View {
 
     let days: [Day]
     @Binding var selected: String
+    /// 拖到某一天上放下（行程：把一项拖到另一天）。拖着的文字和那一天；收下了返回 true。nil 是不收。
+    var onDrop: ((_ payload: String, _ date: String) -> Bool)?
     @State private var width: CGFloat = 0
 
     /// 每天多宽：平分可用的宽度，最少 48。
@@ -26,7 +28,7 @@ struct DateStrip: View {
                 HStack(spacing: 6) {
                     ForEach(days) { day in
                         DateStripDay(date: day.date, selected: day.date == selected,
-                                     width: Self.dayWidth(available: width, count: days.count)) {
+                                     width: Self.dayWidth(available: width, count: days.count), onDrop: onDrop) {
                             selected = day.date
                             Haptics.light()
                         }
@@ -49,9 +51,22 @@ struct DateStripDay: View {
     let date: String
     let selected: Bool
     var width: CGFloat = 65
+    var onDrop: ((_ payload: String, _ date: String) -> Bool)?
     let action: () -> Void
+    @State private var targeted = false
 
     var body: some View {
+        if let onDrop {
+            day
+                .dropDestination(for: String.self) { payloads, _ in
+                    payloads.first.map { onDrop($0, date) } ?? false
+                } isTargeted: { targeted = $0 }
+        } else {
+            day
+        }
+    }
+
+    private var day: some View {
         Button(action: action) {
             VStack(spacing: 2) {
                 Text(DateText.weekdayShort(date)).tpFont(.nav)
@@ -65,7 +80,8 @@ struct DateStripDay: View {
                         in: RoundedRectangle(cornerRadius: TPRadius.dateDay, style: .continuous))
             .overlay {
                 RoundedRectangle(cornerRadius: TPRadius.dateDay, style: .continuous)
-                    .strokeBorder(selected ? Color.tp(.ink) : Color.tp(.lineStrong), lineWidth: 1)
+                    .strokeBorder(targeted ? Color.tp(.accent) : selected ? Color.tp(.ink) : Color.tp(.lineStrong),
+                                  lineWidth: targeted ? 2 : 1)
             }
         }
         .buttonStyle(.plain)

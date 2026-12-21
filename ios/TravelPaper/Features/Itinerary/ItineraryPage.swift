@@ -46,7 +46,8 @@ struct ItineraryPage: View {
                 }
             }
             DateStrip(days: value.days.map { .init(date: $0.date) },
-                      selected: Binding(get: { date }, set: { select($0, from: date) }))
+                      selected: Binding(get: { date }, set: { select($0, from: date) }),
+                      onDrop: book.archived ? nil : { payload, day in dropOnDay(payload, day: day, from: date) })
                 .padding(.top, 12)
                 .accessibilityIdentifier("itinerary.dateStrip")
             ZStack(alignment: .top) {
@@ -67,6 +68,14 @@ struct ItineraryPage: View {
         } else {
             ItinerarySkeleton(withHeader: true)
         }
+    }
+
+    /// 把这一天的一项拖到日期条的另一天：挪到那一天的最后（和编辑面板的「挪到另一天」一样）。
+    private func dropOnDay(_ payload: String, day: String, from date: String) -> Bool {
+        guard day != date, let id = ItemDrag.id(payload),
+              let item = bookStore.itinerary.day(date).value?.items.first(where: { $0.id == id }) else { return false }
+        Task { await bookStore.edits.moveToDay(item, date: day, inSheet: false, env: env) }
+        return true
     }
 
     /// 正在看的一天：链接要的那天，或者默认的那天。

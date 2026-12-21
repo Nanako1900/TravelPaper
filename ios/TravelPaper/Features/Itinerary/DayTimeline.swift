@@ -106,6 +106,7 @@ struct DayTimeline: View {
                     }
                     .buttonStyle(.plain)
                     .accessibilityIdentifier("itinerary.item.\(item.title)")
+                    .modifier(ReorderRow(item: item, items: items, enabled: !book.archived))
                     if !own.isEmpty {
                         VStack(alignment: .leading, spacing: 8) {
                             ForEach(Array(own.enumerated()), id: \.offset) { CheckHint(check: $0.element) }

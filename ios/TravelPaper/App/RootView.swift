@@ -7,6 +7,12 @@ struct RootView: View {
     @State private var router = AppRouter()
     @Environment(\.scenePhase) private var scenePhase
 
+    /// 正在一本书里（书里的撤回提示由各个标签自己挂）。
+    private var showsBook: Bool {
+        guard env.api != nil, case .loggedIn = session.state, case .book = router.place else { return false }
+        return true
+    }
+
     var body: some View {
         @Bindable var router = router
         Group {
@@ -28,7 +34,8 @@ struct RootView: View {
                 }
             }
         }
-        .toastHost()
+        // 书里的撤回提示挂在每个标签上（在标签栏上面，网页的提示也在底部导航上面），这里只管书外面的页面。
+        .toastHost(enabled: !showsBook)
         .sheet(isPresented: $router.showNewBook) { NewBookSheet() }
         .task {
             router.onLostBook = { [vouchers = env.vouchers] id in vouchers.removeBook(id) }

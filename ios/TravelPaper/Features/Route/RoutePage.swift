@@ -146,7 +146,7 @@ private struct RouteGapView: View {
         Group {
             if let leg = gap.leg {
                 LegConnector(leg: leg, book: money, onView: mapsURL.map { url in { openURL(url) } },
-                             onEdit: archived ? nil : { router.follow(.editLeg(date: leg.date)) },
+                             onEdit: archived ? nil : { router.follow(.editLeg(date: leg.date, from: leg.fromItemId, to: leg.toItemId)) },
                              editLabel: Copy.route.editLegFor(label))
                     .padding(.vertical, 4)
                     .accessibilityElement(children: .contain)
@@ -156,7 +156,9 @@ private struct RouteGapView: View {
             } else {
                 HStack(spacing: 12) {
                     dashes.frame(height: 40)
-                    Button(Copy.route.addLeg) { router.follow(.editLeg(date: gap.to?.date ?? gap.from?.date ?? "")) }
+                    Button(Copy.route.addLeg) {
+                        router.follow(.editLeg(date: gap.to?.date ?? gap.from?.date ?? "", from: gap.from?.id, to: gap.to?.id))
+                    }
                         .buttonStyle(.tp(.link))
                         .accessibilityLabel(Copy.route.addLegFor(label))
                 }
