@@ -42,7 +42,7 @@ struct TodayPage: View {
         .task(id: bookStore.bookID) {
             if store?.bookID != bookStore.bookID {
                 store = TodayStore(bookID: bookStore.bookID, env: env, bookings: bookStore.bookings.list,
-                                   itinerary: bookStore.itinerary)
+                                   itinerary: bookStore.itinerary, ledger: bookStore.ledger)
             }
             await store?.attention.load()
         }
@@ -198,9 +198,10 @@ struct OnTheRoadActions: ViewModifier {
         let during = !bookStore.archived && bookStore.today(now: env.clock.now())?.phase == .during
         content.safeAreaInset(edge: .bottom, spacing: 0) {
             if during {
-                // TODO(第 3 段：账本)：「记一笔」打开共用的记账面板（日期默认是目的地的今天）；
-                // 「拍一张」打开相机，照片进我的待整理。现在都先推入占位页。
-                OnTheRoadBar(onCapture: { router.follow(.capture) }, onAddExpense: { router.follow(.newExpense) })
+                // 「记一笔」打开共用的记账面板（第 3 段 B：`ExpenseSheetHost`，日期默认是目的地的今天）。
+                // TODO(第 4、5 段)：「拍一张」打开相机，照片进我的待整理。现在先推入占位页。
+                OnTheRoadBar(onCapture: { router.follow(.capture) },
+                             onAddExpense: { bookStore.ledger.presentAddExpense() })
                     .accessibilityElement(children: .contain)
                     .accessibilityLabel(Copy.today.actions.label)
                     .padding(.bottom, 8)

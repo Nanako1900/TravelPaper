@@ -1,5 +1,5 @@
 {
-  "_comment": "只在 App 里用的文案。键不与网页重名。ios.today.* / ios.attention.* / ios.inbox.* 是网页里带判断、只导出了一个分支的文案函数的其他分支，逐字照抄网页（见 TodayCopy.swift）；ios.itinerary.* / ios.itemDetail.* / ios.candidates.* / ios.completeness.* / ios.album.* 同理（见 ItineraryCopy.swift）；ios.route.* / ios.bookings.* 同理（见 RouteCopy、BookingsCopy）。",
+  "_comment": "只在 App 里用的文案。键不与网页重名。ios.today.* / ios.attention.* / ios.inbox.* 是网页里带判断、只导出了一个分支的文案函数的其他分支，逐字照抄网页（见 TodayCopy.swift）；ios.itinerary.* / ios.itemDetail.* / ios.candidates.* / ios.completeness.* / ios.album.* 同理（见 ItineraryCopy.swift）；ios.route.* / ios.bookings.* 同理（见 RouteCopy、BookingsCopy）。 ios.taxRefunds.rules.* 是网页 taxRefunds.rules.items（返回数组的函数，没导出）的五条，逐字照抄（见 TaxRefundLogic.rules）。",
   "ios.login.notYet": "这个版本还不能用 Nanako 登录：要等后端给 App 的登录方式上线。",
   "ios.server.missing": "这个版本没有配置要连的站点。",
   "ui.avatarLabelUnclaimed": "%1$@（还没登录）",
@@ -39,5 +39,10 @@
   "ios.route.stay.checkInDate": "入住 %1$@",
   "ios.route.stay.checkOutDate": "退房 %1$@",
   "ios.route.stay.guests": "%1$@ 人",
-  "ios.bookings.amountWhole": "写一个整数，比如 36000"
+  "ios.bookings.amountWhole": "写一个整数，比如 36000",
+  "ios.taxRefunds.rules.item1": "日本从 2026 年 11 月 1 日起改成先付含税价、出境后退税。",
+  "ios.taxRefunds.rules.item2": "同一家店同一天不含税满 %1$@ 才能退。",
+  "ios.taxRefunds.rules.item3": "要在购买后 90 天内出境。",
+  "ios.taxRefunds.rules.item4": "出境时东西要带在身上，在托运行李之前办手续。吃掉、用掉的不能退。",
+  "ios.taxRefunds.rules.item5": "机场用退税机扫护照办理，也可以用 Visit Japan Web。"
 }

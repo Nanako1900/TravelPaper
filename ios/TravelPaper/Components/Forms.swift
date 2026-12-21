@@ -76,28 +76,91 @@ struct TPField<Input: View>: View {
 }
 
 /// 选项（ui.md §6 Choice，reference/components/choice.md）：选中墨底白字，未选中白底强边线；14/21 半粗，高 44。
+/// `radio`：单选的一组前面带一个 16 点的圆（账本「怎么看」：按天、按类别、按人，网页是原生的单选框）。
 struct ChoiceChip: View {
     let title: String
     let selected: Bool
     var weight: TPWeight = .semibold
+    var radio = false
     let action: () -> Void
 
     var body: some View {
         Button(action: action) {
-            Text(title)
-                .tpFont(.control, weight)
-                .foregroundStyle(selected ? .tp(.white) : .tp(.ink))
-                .padding(.horizontal, 12)
-                .frame(minHeight: TPSpace.target)
-                .background(selected ? Color.tp(.ink) : Color.tp(.surface),
-                            in: RoundedRectangle(cornerRadius: TPRadius.control, style: .continuous))
-                .overlay {
-                    RoundedRectangle(cornerRadius: TPRadius.control, style: .continuous)
-                        .strokeBorder(Color.tp(selected ? .ink : .lineStrong), lineWidth: 1)
-                }
+            HStack(spacing: 8) {
+                if radio { RadioDot(selected: selected) }
+                Text(title)
+                    .tpFont(.control, weight)
+                    .foregroundStyle(selected ? .tp(.white) : .tp(.ink))
+            }
+            .padding(.horizontal, 12)
+            .frame(minHeight: TPSpace.target)
+            .background(selected ? Color.tp(.ink) : Color.tp(.surface),
+                        in: RoundedRectangle(cornerRadius: TPRadius.control, style: .continuous))
+            .overlay {
+                RoundedRectangle(cornerRadius: TPRadius.control, style: .continuous)
+                    .strokeBorder(Color.tp(selected ? .ink : .lineStrong), lineWidth: 1)
+            }
         }
         .buttonStyle(.plain)
         .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+}
+
+/// 单选的圆：没选中是一圈墨 3，选中是白底里一个墨 3 的点。
+private struct RadioDot: View {
+    let selected: Bool
+
+    var body: some View {
+        ZStack {
+            if selected {
+                Circle().fill(Color.tp(.surface))
+                Circle().fill(Color.tp(.ink3)).frame(width: 6, height: 6)
+            } else {
+                Circle().strokeBorder(Color.tp(.ink3), lineWidth: 1.5)
+            }
+        }
+        .frame(width: 16, height: 16)
+        .accessibilityHidden(true)
+    }
+}
+
+/// 选择框（ui.md §6，reference/components/choice.md 3、input.md 5）：标签 13/19 中 墨 2，框高 44、
+/// 左 12 右 12、强边线、圆角 10，16/21 的字，右边一个向下的箭头。点开是系统的菜单，选中的打勾。
+struct TPSelect: View {
+    let label: String
+    let options: [(value: String, title: String)]
+    @Binding var selection: String
+    /// 界面测试找这个选择框用（加在按钮本身上，不加在标签上）。
+    var identifier: String?
+
+    var body: some View {
+        let current = options.first { $0.value == selection }?.title ?? ""
+        VStack(alignment: .leading, spacing: 6) {
+            Text(label).tpFont(.secondary, .medium).foregroundStyle(.tp(.ink2)).accessibilityHidden(true)
+            Menu {
+                Picker(label, selection: $selection) {
+                    ForEach(options, id: \.value) { Text($0.title).tag($0.value) }
+                }
+            } label: {
+                HStack(spacing: 8) {
+                    Text(current).tpFont(.emphasis).foregroundStyle(.tp(.ink)).lineLimit(1)
+                    Spacer(minLength: 0)
+                    Image(systemName: "chevron.down").font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(.tp(.ink2))
+                }
+                .padding(.horizontal, 12)
+                .frame(minHeight: TPSpace.target)
+                .background(Color.tp(.surface), in: RoundedRectangle(cornerRadius: TPRadius.control, style: .continuous))
+                .overlay {
+                    RoundedRectangle(cornerRadius: TPRadius.control, style: .continuous)
+                        .strokeBorder(Color.tp(.lineStrong), lineWidth: 1)
+                }
+                .contentShape(Rectangle())
+            }
+            .accessibilityLabel(label)
+            .accessibilityValue(current)
+            .accessibilityIdentifier(identifier ?? "")
+        }
     }
 }
 
@@ -157,6 +220,11 @@ struct FilterPill: View {
         TPField(label: "标题") { TextField("例如：示例之旅", text: $text) }
         TPField(label: "标题", error: "写一个标题") { TextField("", text: $text) }
         HStack { ChoiceChip(title: "JPY", selected: true) {}; ChoiceChip(title: "CNY", selected: false) {} }
+        HStack {
+            ChoiceChip(title: "按天", selected: true, weight: .regular, radio: true) {}
+            ChoiceChip(title: "按类别", selected: false, weight: .regular, radio: true) {}
+        }
+        TPSelect(label: "日期", options: [("", "所有日子"), ("2026-12-10", "12/10 周四")], selection: .constant(""))
         TPSegmented(options: [(0, "按天"), (1, "按景点")], selection: $seg)
         HStack { FilterPill(title: "全部", selected: true) {}; FilterPill(title: "第1天 12/10", selected: false) {} }
     }

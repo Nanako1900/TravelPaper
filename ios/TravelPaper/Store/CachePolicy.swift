@@ -23,8 +23,14 @@ struct CacheKey: Hashable, Sendable, ExpressibleByArrayLiteral, CustomStringConv
     static func balances(_ book: String) -> CacheKey { .book(book, "ledger", "balances") }
     static func settlement(_ book: String) -> CacheKey { .book(book, "ledger", "settlement") }
     static func taxRefunds(_ book: String) -> CacheKey { .book(book, "ledger", "tax-refunds") }
+    static func rates(_ book: String) -> CacheKey { .book(book, "ledger", "rates") }
+    static func budget(_ book: String) -> CacheKey { .book(book, "ledger", "budget") }
+    /// 全部同行人，包括已经离开的（网页 keys.members）。
+    static func members(_ book: String) -> CacheKey { .book(book, "members") }
     /// 不带筛选的全部明细（网页 keys.expenses(bookId, {})）。
     static func expenses(_ book: String) -> CacheKey { .book(book, "ledger", "expenses", "{}") }
+    /// 明细按筛选分页读（网页 [...keys.expenses(bookId, query), 'pages']）。`query` 是 `LedgerFilters.keyPart`。
+    static func expensePages(_ book: String, _ query: String) -> CacheKey { .book(book, "ledger", "expenses", query, "pages") }
     static func attachment(_ book: String, _ id: String) -> CacheKey { .book(book, "attachments", "one", id) }
     /// 这一天还缺什么（只是提示，不存）。
     static func completeness(_ book: String, _ date: String) -> CacheKey { .book(book, "completeness", date) }

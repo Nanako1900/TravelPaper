@@ -1280,6 +1280,17 @@ enum Copy {
             static subscript(_ key: String) -> String { L("ios.server.\(key)") }
             static var missing: String { L("ios.server.missing") }
         }
+        enum taxRefunds {
+            static subscript(_ key: String) -> String { L("ios.taxRefunds.\(key)") }
+            enum rules {
+                static subscript(_ key: String) -> String { L("ios.taxRefunds.rules.\(key)") }
+                static var item1: String { L("ios.taxRefunds.rules.item1") }
+                static func item2(_ a1: some CustomStringConvertible) -> String { L("ios.taxRefunds.rules.item2", a1) }
+                static var item3: String { L("ios.taxRefunds.rules.item3") }
+                static var item4: String { L("ios.taxRefunds.rules.item4") }
+                static var item5: String { L("ios.taxRefunds.rules.item5") }
+            }
+        }
         enum today {
             static subscript(_ key: String) -> String { L("ios.today.\(key)") }
             static var allBooked: String { L("ios.today.allBooked") }

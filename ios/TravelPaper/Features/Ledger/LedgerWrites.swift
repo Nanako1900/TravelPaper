@@ -1,0 +1,218 @@
+import Foundation
+
+/// 账本上的写入：转账（标为已转、确认收到、撤回已转）、汇率、退税往前推一步。对照网页 useTransferActions、
+/// RateSheet、useRefundActions：带看到的版本写（If-Match），成功后整本账重新读，「… · 撤回」撤回整组；
+/// 版本冲突时两边都留着由用户选；其他错误一句中文。
+extension LedgerStore {
+    enum Outcome: Equatable {
+        case saved
+        case conflict
+        case failed(String)
+        /// 已经有一次写入在路上，这次没发。
+        case busy
+    }
+
+    // MARK: - 转账
+
+    /// 写一笔转账。`key` 是这一行（冲突、按钮的忙碌状态都挂在它上面）。
+    @discardableResult
+    func transfer(_ key: String, _ write: TransferWrite, env: AppEnvironment) async -> Outcome {
+        guard pendingKey == nil else { return .busy }
+        guard let api else { return .failed(ErrorText.text(for: APIError.network, offline: true)) }
+        transferConflict = nil
+        pendingKey = key
+        defer { pendingKey = nil }
+        do {
+            let (saved, changeSet) = try await sendTransfer(write, api: api)
+            let done = saved?.status == .confirmed
+            Haptics.success()
+            // 已收到的转账是终点：服务端不会撤回它，所以不给「撤回」。
+            env.toasts.show(TransferLogic.doneMessage(write, done: done), undo: done ? nil : undo(changeSet, env: env))
+            await reload()
+            return .saved
+        } catch {
+            if error.isConflict, !write.isMark, let theirs = error.current(as: StoredTransfer.self) {
+                transferConflict = TransferConflict(key: key, write: write, theirs: LedgerTransfer(theirs))
+                return .conflict
+            }
+            let text = write.isCancel && error.code == .forbidden ? Copy.ledger.settle.toast.cancelForbidden
+                : ErrorText.text(for: error, offline: !env.network.isOnline)
+            env.toasts.show(text)
+            return .failed(text)
+        }
+    }
+
+    /// 冲突时「用对方的」：收起提示，列表里已经是新读到的。
+    func useTheirsTransfer() async {
+        transferConflict = nil
+        await reload()
+    }
+
+    /// 冲突时「还是撤回」「还是确认」：按对方的版本再写一次。
+    func useMineTransfer(env: AppEnvironment) async {
+        guard let c = transferConflict else { return }
+        await transfer(c.key, c.write.on(c.theirs), env: env)
+    }
+
+    private func sendTransfer(_ w: TransferWrite, api: APIClient) async throws(APIError) -> (StoredTransfer?, String?) {
+        let bookID = bookID
+        let csrf = APIClient.csrfFromSession
+        let x = w.transfer
+        switch w {
+        case .mark:
+            let body = Components.Schemas.NewTransfer(
+                fromMemberId: x.from, toMemberId: x.to,
+                amount: .init(amount: x.amount.amount, currency: x.amount.currency))
+            return try await api.call {
+                let ok = try await $0.markTransferSent(
+                    path: .init(bookId: bookID),
+                    headers: .init(xTpCsrf: csrf, idempotencyKey: APIClient.idempotencyKey()),
+                    body: .json(body)).created
+                return (try ok.body.json, ok.headers.xChangeSet)
+            }
+        case .confirm:
+            let path = Operations.ConfirmTransfer.Input.Path(bookId: bookID, transferId: x.id ?? "")
+            let ifMatch = APIClient.ifMatch(x.version ?? 0)
+            return try await api.call {
+                let ok = try await $0.confirmTransfer(
+                    path: path,
+                    headers: .init(xTpCsrf: csrf, ifMatch: ifMatch, idempotencyKey: APIClient.idempotencyKey()),
+                    body: .json(.init())).ok
+                return (try ok.body.json, ok.headers.xChangeSet)
+            }
+        case .cancel:
+            let path = Operations.CancelTransfer.Input.Path(bookId: bookID, transferId: x.id ?? "")
+            let ifMatch = APIClient.ifMatch(x.version ?? 0)
+            return try await api.call {
+                let done = try await $0.cancelTransfer(path: path, headers: .init(xTpCsrf: csrf, ifMatch: ifMatch)).noContent
+                return (nil, done.headers.xChangeSet)
+            }
+        }
+    }
+
+    // MARK: - 汇率
+
+    enum RateOutcome: Equatable {
+        case saved
+        /// 别人刚改过（或者同时第一次约定）：对方的汇率。
+        case conflict(Rate)
+        case failed(String)
+    }
+
+    /// 约定或者改一种外币的汇率，整本书重算。已有的带 If-Match，第一次约定不带（契约 setRate）。
+    func setRate(_ currency: String, rate: String, current: Rate?, env: AppEnvironment) async -> RateOutcome {
+        guard let api else { return .failed(ErrorText.text(for: APIError.network, offline: true)) }
+        pendingKey = "rate-\(currency)"
+        defer { pendingKey = nil }
+        let bookID = bookID
+        let ifMatch = current.map { APIClient.ifMatch($0.version) }
+        do {
+            let changeSet = try await api.call { client -> String? in
+                let out = try await client.setRate(
+                    path: .init(bookId: bookID, currency: currency),
+                    headers: .init(xTpCsrf: APIClient.csrfFromSession, ifMatch: ifMatch),
+                    body: .json(.init(rate: rate)))
+                switch out {
+                case .ok(let ok): return ok.headers.xChangeSet
+                case .created(let created): return created.headers.xChangeSet
+                default:
+                    _ = try out.ok
+                    return nil
+                }
+            }
+            Haptics.success()
+            env.toasts.show(Copy.ledger.rates.toast, undo: undo(changeSet, env: env))
+            await reload()
+            return .saved
+        } catch {
+            if error.isConflict, let theirs = error.current(as: Rate.self) { return .conflict(theirs) }
+            // 两个人同时第一次约定：没带 current 的 409，读一遍现在的汇率。
+            if error.isConflict, current == nil {
+                await rates.load()
+                if let now = rates.value?.rates.first(where: { $0.currency == currency }) { return .conflict(now) }
+            }
+            return .failed(ErrorText.text(for: error, offline: !env.network.isOnline))
+        }
+    }
+
+    // MARK: - 退税
+
+    /// 把一笔退税往前推一步：PATCH 这笔账的 `tax_refund`（带 If-Match），撤回提示，冲突留在这一行上。
+    @discardableResult
+    func refundStep(_ expense: Expense, _ step: TaxRefundLogic.Step, env: AppEnvironment) async -> Outcome {
+        guard pendingKey == nil else { return .busy }
+        guard let api else { return .failed(ErrorText.text(for: APIError.network, offline: true)) }
+        refundConflict = nil
+        pendingKey = expense.id
+        defer { pendingKey = nil }
+        let bookID = bookID
+        let patch = Components.Schemas.ExpensePatch(taxRefund: .init(
+            status: .init(rawValue: step.status.rawValue),
+            refunded: step.refunded.map { .init(amount: $0.amount, currency: $0.currency) }))
+        do {
+            let changeSet = try await api.call {
+                try await $0.patchExpense(
+                    path: .init(bookId: bookID, expenseId: expense.id),
+                    headers: .init(xTpCsrf: APIClient.csrfFromSession, ifMatch: APIClient.ifMatch(expense.version)),
+                    body: .json(patch)).ok.headers.xChangeSet
+            }
+            Haptics.success()
+            env.toasts.show(TaxRefundLogic.toast(step.status), undo: undo(changeSet, env: env))
+            await reloadAfterExpenseWrite()
+            return .saved
+        } catch {
+            if error.isConflict, let theirs = error.current(as: Expense.self) {
+                refundConflict = RefundConflict(expenseID: expense.id, step: step, theirs: theirs)
+                return .conflict
+            }
+            let text = ErrorText.text(for: error, offline: !env.network.isOnline)
+            env.toasts.show(text)
+            return .failed(text)
+        }
+    }
+
+    func useTheirsRefund() async {
+        refundConflict = nil
+        await reload()
+    }
+
+    /// 「还是用我的」：在对方的版本上再推一次。
+    func useMineRefund(env: AppEnvironment) async {
+        guard let c = refundConflict else { return }
+        await refundStep(c.theirs, c.step, env: env)
+    }
+
+    /// 写了一笔账之后（网页 useExpenseWrite）：整本账，加上预订清单（挂着这笔账的预订会显示它）。
+    func reloadAfterExpenseWrite() async {
+        await reload()
+        await bookings?.load()
+    }
+
+    // MARK: - 撤回、导出
+
+    /// 撤回整组改动的动作；没有改动组时为 nil（不给「撤回」）。
+    func undo(_ changeSet: String?, env: AppEnvironment) -> (@MainActor () async -> Void)? {
+        guard let changeSet, let api else { return nil }
+        let bookID = bookID
+        return { [weak self] in
+            do {
+                env.toasts.show(try await ChangeSets.revert(changeSet, bookID: bookID, api: api))
+            } catch {
+                env.toasts.show(ErrorText.text(for: error, offline: !env.network.isOnline))
+            }
+            // 撤回改的可能不止账本（网页让这本书的全部查询重新读）。
+            await self?.reloadAfterExpenseWrite()
+            await self?.overview?.load()
+        }
+    }
+
+    /// `GET /books/{id}/expenses.csv`：共同账和我自己的个人花费，带 BOM 的 UTF-8。
+    func exportCSV() async throws(APIError) -> Data {
+        guard let api else { throw APIError.network }
+        let bookID = bookID
+        return try await api.call {
+            let body = try await $0.exportExpensesCSV(path: .init(bookId: bookID)).ok.body.csv
+            return try await Data(collecting: body, upTo: 32 << 20)
+        }
+    }
+}

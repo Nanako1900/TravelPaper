@@ -16,6 +16,8 @@ final class BookStore {
     let bookings: BookingsStore
     /// 行程和日程详情的数据（各天、缺口、预订、配图），行程标签和推入的详情共用。
     let itinerary: ItineraryStore
+    /// 这本书的账（余额、结算、汇率、预算、明细、退税）和账上的写入；账本、退税、今天页共用。
+    let ledger: LedgerStore
 
     init(bookID: String, env: AppEnvironment) {
         self.bookID = bookID
@@ -23,10 +25,12 @@ final class BookStore {
         self.bookings = bookings
         itinerary = ItineraryStore(bookID: bookID, env: env, bookings: bookings.list)
         let api = env.api
-        overview = Resource(key: .book(bookID), cache: env.cache) { () async throws(APIError) -> BookOverview in
+        let overview = Resource(key: .book(bookID), cache: env.cache) { () async throws(APIError) -> BookOverview in
             guard let api else { throw APIError.network }
             return try await api.call { try await $0.getBook(path: .init(bookId: bookID)).ok.body.json }
         }
+        self.overview = overview
+        ledger = LedgerStore(bookID: bookID, env: env, overview: overview, bookings: bookings.list)
     }
 
     var book: Book? { overview.value?.book }
@@ -91,6 +95,10 @@ struct BookShell: View {
                     if store.archived { ArchivedBanner() }
                 }
                 .environment(store)
+                .sheet(item: Bindable(store.ledger).expenseSheet) { request in
+                    // 第 3 段 B：记一笔、改一笔的面板。在各个标签之上（网页 BookLayout 里的 ExpenseSheet）。
+                    ExpenseSheetHost(request: request).environment(store)
+                }
                 .task {
                     await store.overview.load()
                     // 书不存在、删掉了或者我已经不在里面：回到我的旅书（网页 BookLayout）。
@@ -144,6 +152,8 @@ enum BookDestination: Hashable {
     case bookings
     /// 看一张凭证。
     case voucher(String)
+    /// 退税清单（账本标签里推入）。
+    case taxRefunds
 
     @MainActor @ViewBuilder var view: some View {
         switch self {
@@ -153,6 +163,7 @@ enum BookDestination: Hashable {
         case .route(let date): RoutePage(date: date)
         case .bookings: BookingsPage()
         case .voucher(let id): VoucherPage(id: id)
+        case .taxRefunds: TaxRefundsPage()
         }
     }
 }
@@ -233,6 +244,6 @@ extension PageTitle where Action == EmptyView {
 
 // 各段的标签页。做完一段就把对应的换成真正的页面。
 struct ItineraryTab: View { var body: some View { ItineraryPage() } }
-struct LedgerTab: View { var body: some View { PendingSegmentPage(title: Copy.nav.ledger) } }
+struct LedgerTab: View { var body: some View { LedgerPage() } }
 struct AlbumTab: View { var body: some View { PendingSegmentPage(title: Copy.nav.album) } }
 struct BookReaderTab: View { var body: some View { PendingSegmentPage(title: Copy.nav.book) } }

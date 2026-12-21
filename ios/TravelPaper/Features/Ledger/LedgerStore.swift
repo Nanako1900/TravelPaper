@@ -1,0 +1,234 @@
+import Foundation
+import Observation
+
+/// 这本书的账（挂在 `BookStore.ledger` 上，账本、退税、今天页共用）：对照网页 api/ledger.ts、api/expenses.ts、
+/// api/books.ts 的 useMembers。每个接口只有一个 `Resource`，键照网页 keys.ts，都在 `CachePolicy` 的白名单里
+/// （`ledger`、`members` 是书里存到手机上的部分；个人花费只有本人读得到，存的也只是本人的）。
+///
+/// 余额、结算、预算、退税合计都是服务端算好的，这里只读不算。
+/// 写入（转账、汇率、退税的一步）在 `LedgerWrites.swift`；记一笔、改一笔、离线队列是第 3 段 B 部分，
+/// 入口是 `presentAddExpense` / `presentEdit`（见下面）。
+@MainActor
+@Observable
+final class LedgerStore {
+    let bookID: String
+    /// `GET /books/{id}/balances`：每个人、我的余额。
+    let balances: Resource<BalanceSummary>
+    /// `GET /books/{id}/settlement`：怎么结清。
+    let settlement: Resource<Settlement>
+    /// `GET /books/{id}/rates`
+    let rates: Resource<RateTable>
+    /// `GET /books/{id}/budget`
+    let budget: Resource<Budget>
+    /// 全部明细（每一页都取；别人的个人花费服务端不给）。我的一句话、筛选的日期、真的结清了吗都看它。
+    let expenses: Resource<ExpenseList>
+    /// `GET /books/{id}/tax-refunds`
+    let taxRefunds: Resource<TaxRefundOverview>
+    /// `GET /books/{id}/members`：包括已经退出、被移除的（书的概览里没有他们），给名字用。
+    let members: Resource<MemberList>
+
+    // 下面三个只由写入（LedgerWrites.swift）改。
+    /// 正在写的那一行（转账的行标识、退税的账的标识）。一次只写一行，和网页一样。
+    var pendingKey: String?
+    /// 转账的版本冲突：两边都留着，由用户选（网页 TransferConflict）。
+    var transferConflict: TransferConflict?
+    /// 退税往前推一步时的版本冲突（网页 RefundConflict）。
+    var refundConflict: RefundConflict?
+
+    /// 第 3 段 B 部分：记一笔、改一笔的面板。`BookShell` 用它弹出 `ExpenseSheetHost`（在各个标签之上）。
+    var expenseSheet: ExpenseSheetRequest?
+
+    struct TransferConflict: Equatable {
+        let key: String
+        let write: TransferWrite
+        let theirs: LedgerTransfer
+    }
+
+    struct RefundConflict: Equatable {
+        let expenseID: String
+        let step: TaxRefundLogic.Step
+        let theirs: Expense
+    }
+
+    @ObservationIgnored let api: APIClient?
+    @ObservationIgnored let cache: LocalCache
+    /// 书的概览和预订清单：撤回、写账之后跟着重新读（网页 invalidate 整本书的账，以及预订清单）。
+    @ObservationIgnored let overview: Resource<BookOverview>?
+    @ObservationIgnored let bookings: Resource<BookingList>?
+    @ObservationIgnored private var pages: [LedgerFilters: ExpensePages] = [:]
+
+    init(bookID: String, env: AppEnvironment, overview: Resource<BookOverview>? = nil,
+         bookings: Resource<BookingList>? = nil) {
+        self.bookID = bookID
+        let api = env.api
+        self.api = api
+        cache = env.cache
+        self.overview = overview
+        self.bookings = bookings
+        balances = Self.resource(.balances(bookID), env) { try await $0.listBalances(path: .init(bookId: bookID)).ok.body.json }
+        settlement = Self.resource(.settlement(bookID), env) {
+            try await $0.getSettlement(path: .init(bookId: bookID)).ok.body.json
+        }
+        rates = Self.resource(.rates(bookID), env) { try await $0.listRates(path: .init(bookId: bookID)).ok.body.json }
+        budget = Self.resource(.budget(bookID), env) { try await $0.getBudget(path: .init(bookId: bookID)).ok.body.json }
+        taxRefunds = Self.resource(.taxRefunds(bookID), env) {
+            try await $0.listTaxRefunds(path: .init(bookId: bookID)).ok.body.json
+        }
+        expenses = Resource(key: .expenses(bookID), cache: env.cache) { () async throws(APIError) -> ExpenseList in
+            guard let api else { throw APIError.network }
+            let items: [Expense] = try await TodayStore.allPages { cursor throws(APIError) in
+                let page = try await api.call {
+                    try await $0.listExpenses(path: .init(bookId: bookID), query: .init(cursor: cursor, limit: 100)).ok.body.json
+                }
+                return (page.items, page.nextCursor)
+            }
+            return ExpenseList(items: items, nextCursor: nil)
+        }
+        members = Resource(key: .members(bookID), cache: env.cache) { () async throws(APIError) -> MemberList in
+            guard let api else { throw APIError.network }
+            let items: [Member] = try await TodayStore.allPages { cursor throws(APIError) in
+                let page = try await api.call {
+                    try await $0.listMembers(path: .init(bookId: bookID), query: .init(cursor: cursor, limit: 100)).ok.body.json
+                }
+                return (page.items, page.nextCursor)
+            }
+            return MemberList(items: items, nextCursor: nil)
+        }
+    }
+
+    private static func resource<T: Codable & Sendable>(
+        _ key: CacheKey, _ env: AppEnvironment, _ get: @escaping @Sendable (Client) async throws -> T
+    ) -> Resource<T> {
+        let api = env.api
+        return Resource(key: key, cache: env.cache) { () async throws(APIError) -> T in
+            guard let api else { throw APIError.network }
+            return try await api.call(get)
+        }
+    }
+
+    /// 明细（按筛选条件，一页 30 条，「再看更多」接着取）。同样的条件只建一个。
+    func pages(_ filters: LedgerFilters) -> ExpensePages {
+        if let p = pages[filters] { return p }
+        let p = ExpensePages(bookID: bookID, filters: filters, api: api, cache: cache)
+        pages[filters] = p
+        return p
+    }
+
+    /// 账本页要的全部（网页 LedgerPage 的几个查询）。
+    func loadPage(filters: LedgerFilters) async {
+        async let a: Void = balances.load()
+        async let b: Void = settlement.load()
+        async let c: Void = rates.load()
+        async let d: Void = budget.load()
+        async let e: Void = expenses.load()
+        async let f: Void = members.load()
+        async let g: Void = pages(filters).reload()
+        _ = await (a, b, c, d, e, f, g)
+    }
+
+    /// 写了账之后：账本的每一份都重新读（网页 invalidate keys.ledger），读过的退税清单和明细也是。
+    func reload() async {
+        async let a: Void = balances.load()
+        async let b: Void = settlement.load()
+        async let c: Void = rates.load()
+        async let d: Void = budget.load()
+        async let e: Void = expenses.load()
+        _ = await (a, b, c, d, e)
+        if taxRefunds.value != nil || taxRefunds.error != nil { await taxRefunds.load() }
+        for p in pages.values { await p.reload() }
+    }
+
+    /// 页面要叫得出名字的所有人（书的概览里的，加上已经离开的）。
+    func named(_ active: [Member]) -> [Member] { LedgerLogic.named(active: active, all: members.value?.items) }
+
+    /// 真的结清了吗（useSettled）。
+    var settled: Bool { LedgerLogic.settled(server: balances.value?.settled == true, expenses: expenses.value?.items) }
+
+    // MARK: - 第 3 段 B 部分的入口
+
+    /// 记一笔（账本的按钮、路上悬浮的「记一笔」、日程详情的「记这一项的花费」、退税清单空时的「加一项」）。
+    /// B 部分在 `ExpenseSheetHost` 里做面板；这里只记下要打开什么。
+    func presentAddExpense(_ prefill: ExpensePrefill = ExpensePrefill()) { expenseSheet = .create(prefill) }
+
+    /// 点明细的一行：改这笔账（B 部分：编辑、删除、冲突）。
+    func presentEdit(_ expense: Expense) { expenseSheet = .edit(expense) }
+}
+
+/// 要打开的记账面板。
+enum ExpenseSheetRequest: Identifiable, Equatable {
+    case create(ExpensePrefill)
+    case edit(Expense)
+
+    var id: String {
+        switch self {
+        case .create: "create"
+        case .edit(let e): "edit-\(e.id)"
+        }
+    }
+}
+
+/// 记一笔时先填好的（网页 useExpenseSheet 的 prefill）。
+struct ExpensePrefill: Hashable, Sendable {
+    /// 从日程详情来：记在这一项上，日期是那一天。
+    var itemID: String?
+    var date: String?
+    /// 从退税清单来：「退税」已经打开。
+    var taxRefund = false
+}
+
+/// 明细的一种筛选：第一页走 `Resource`（存到手机上），「再看更多」往后接（网页 useExpensePages，一页 30 条）。
+@MainActor
+@Observable
+final class ExpensePages {
+    static let pageSize = 30
+
+    let first: Resource<ExpenseList>
+    private(set) var more: [Expense] = []
+    private var moreCursor: String?
+    private(set) var loadingMore = false
+    private(set) var moreError: APIError?
+
+    @ObservationIgnored private let fetch: @MainActor (String?) async throws(APIError) -> ExpenseList
+
+    init(bookID: String, filters: LedgerFilters, api: APIClient?, cache: LocalCache) {
+        let q = filters.query
+        let fetch: @MainActor (String?) async throws(APIError) -> ExpenseList = { cursor throws(APIError) in
+            guard let api else { throw APIError.network }
+            return try await api.call {
+                try await $0.listExpenses(path: .init(bookId: bookID), query: .init(
+                    date: q["date"], category: q["category"].flatMap(Components.Schemas.ItemType.init(rawValue:)),
+                    memberId: q["member_id"], taxRefund: q["tax_refund"].flatMap { Components.Parameters.ExpenseRefund(rawValue: $0) },
+                    cursor: cursor, limit: Self.pageSize)).ok.body.json
+            }
+        }
+        self.fetch = fetch
+        first = Resource(key: .expensePages(bookID, filters.keyPart), cache: cache) { () async throws(APIError) in
+            try await fetch(nil)
+        }
+    }
+
+    var items: [Expense] { (first.value?.items ?? []) + more }
+    private var cursor: String? { more.isEmpty ? first.value?.nextCursor : moreCursor }
+    var hasMore: Bool { cursor != nil }
+
+    func reload() async {
+        await first.load()
+        more = []
+        moreCursor = nil
+        moreError = nil
+    }
+
+    func loadMore() async {
+        guard let cursor, !loadingMore else { return }
+        loadingMore = true
+        defer { loadingMore = false }
+        do {
+            let page = try await fetch(cursor)
+            more += page.items
+            moreCursor = page.nextCursor
+            moreError = nil
+        } catch {
+            moreError = error
+        }
+    }
+}

@@ -39,6 +39,14 @@ import Testing
         // 行程用到的键（第 2 段 B）：缺什么只是提示，不存；图册的计数存着，离线也能显示。
         #expect(!CachePolicy.shouldPersist(.completeness("b", "2026-12-10")))
         #expect(CachePolicy.shouldPersist(.albumSummary("b")))
+        // 账本和退税用到的键（第 3 段 A）：账本的每一份和全部同行人都存（网页 policy.ts 的 ledger、members）；
+        // 别人的个人花费服务端本来就不给，存下的只有本人看得到的。
+        #expect(CachePolicy.shouldPersist(.rates("b")))
+        #expect(CachePolicy.shouldPersist(.budget("b")))
+        #expect(CachePolicy.shouldPersist(.members("b")))
+        #expect(CachePolicy.shouldPersist(.expensePages("b", "{}")))
+        #expect(CachePolicy.shouldPersist(.expensePages("b", LedgerFilters(refund: "any").keyPart)))
+        #expect(!CachePolicy.shouldPersist(["book", "b", "expenses"]))
     }
 
     @Test func storesOnlyForAKnownPersonAndDropsSecrets() {

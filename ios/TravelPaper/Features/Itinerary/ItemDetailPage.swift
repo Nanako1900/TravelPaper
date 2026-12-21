@@ -172,7 +172,9 @@ struct ItemDetail: View {
                     NextLegBlock(leg: next.leg, to: next.to, money: money)
                 }
                 if !book.archived {
-                    Button(Copy.ledger.entry.fromItem) { router.follow(.newExpense) }
+                    Button(Copy.ledger.entry.fromItem) {
+                        bookStore.ledger.presentAddExpense(.init(itemID: item.id, date: item.date))
+                    }
                         .buttonStyle(.tp(.accentOutline))
                 }
             }

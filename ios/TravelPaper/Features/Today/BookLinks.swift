@@ -20,8 +20,6 @@ enum BookLink: Hashable {
     case taxRefunds
     case reader
     case activity(held: Bool)
-    /// 路上悬浮的「记一笔」：第 3 段的面板。行程里的「记这一项的花费」也先到这里。
-    case newExpense
     /// 路上悬浮的「拍一张」：拍照进待整理。
     case capture
     /// 今天页的「加封面」「换封面」「封面来源」：封面的面板。
@@ -89,6 +87,16 @@ extension AppRouter {
                 tab = .itinerary
             }
         // 预订清单和凭证推在当前标签里，返回回到原来那一页（网页的返回也是回今天、回详情）。
+        case .taxRefunds:
+            // 网页 /ledger/tax-refunds 在账本标签下：已经在账本里就推在上面，否则换到账本再推入。
+            if tab == .ledger {
+                push(BookDestination.taxRefunds, in: .ledger)
+            } else {
+                var path = NavigationPath()
+                path.append(BookDestination.taxRefunds)
+                paths[.ledger] = path
+                tab = .ledger
+            }
         case .bookings: push(BookDestination.bookings)
         case .voucher(let id): push(BookDestination.voucher(id))
         default: push(BookDestination.placeholder(link.placeholderTitle))
@@ -113,7 +121,6 @@ private extension BookLink {
         case .taxRefunds: Copy.taxRefunds.title
         case .reader: Copy.book.reader.title
         case .activity: Copy.activity.title
-        case .newExpense: Copy.today.actions.expense
         case .capture: Copy.today.actions.photo
         case .coverSheet: Copy.photos.sheet.titleCover
         case .album: Copy.album.title

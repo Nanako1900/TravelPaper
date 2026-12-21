@@ -22,6 +22,7 @@ typealias TaxRefundOverview = Components.Schemas.TaxRefundOverview
 
 extension Booking: Identifiable {}
 extension Item: Identifiable {}
+extension Expense: Identifiable {}
 
 extension ItemTime {
     /// 有钟点的开始时刻（exact、range）；时段和没写时间的为 nil。

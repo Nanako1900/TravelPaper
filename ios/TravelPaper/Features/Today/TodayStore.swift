@@ -12,6 +12,7 @@ final class TodayStore {
     let attention: Resource<AttentionList>
     /// 和 `BookStore.bookings.list` 是同一个。
     let bookings: Resource<BookingList>
+    /// 账本的几份（和 `BookStore.ledger` 是同一个）：余额、结算、明细、退税。
     let balances: Resource<BalanceSummary>
     let settlement: Resource<Settlement>
     /// 全部明细：只在服务端说「已结清」时读，用来确认真的结清了（useSettled）。
@@ -29,7 +30,8 @@ final class TodayStore {
     /// 行程的数据（`BookStore.itinerary`）：某一天用它的，行程里定下备选之后今天页看到的是同一份。
     @ObservationIgnored private let itinerary: ItineraryStore?
 
-    init(bookID: String, env: AppEnvironment, bookings: Resource<BookingList>? = nil, itinerary: ItineraryStore? = nil) {
+    init(bookID: String, env: AppEnvironment, bookings: Resource<BookingList>? = nil, itinerary: ItineraryStore? = nil,
+         ledger: LedgerStore? = nil) {
         self.bookID = bookID
         self.itinerary = itinerary
         let api = env.api
@@ -44,28 +46,11 @@ final class TodayStore {
             return AttentionList(items: items, nextCursor: nil)
         }
         self.bookings = bookings ?? BookingsStore.listResource(bookID: bookID, env: env)
-        balances = Resource(key: .balances(bookID), cache: env.cache) { () async throws(APIError) -> BalanceSummary in
-            guard let api else { throw APIError.network }
-            return try await api.call { try await $0.listBalances(path: .init(bookId: bookID)).ok.body.json }
-        }
-        settlement = Resource(key: .settlement(bookID), cache: env.cache) { () async throws(APIError) -> Settlement in
-            guard let api else { throw APIError.network }
-            return try await api.call { try await $0.getSettlement(path: .init(bookId: bookID)).ok.body.json }
-        }
-        expenses = Resource(key: .expenses(bookID), cache: env.cache) { () async throws(APIError) -> ExpenseList in
-            guard let api else { throw APIError.network }
-            let items: [Expense] = try await Self.allPages { cursor throws(APIError) in
-                let page = try await api.call {
-                    try await $0.listExpenses(path: .init(bookId: bookID), query: .init(cursor: cursor, limit: 100)).ok.body.json
-                }
-                return (page.items, page.nextCursor)
-            }
-            return ExpenseList(items: items, nextCursor: nil)
-        }
-        taxRefunds = Resource(key: .taxRefunds(bookID), cache: env.cache) { () async throws(APIError) -> TaxRefundOverview in
-            guard let api else { throw APIError.network }
-            return try await api.call { try await $0.listTaxRefunds(path: .init(bookId: bookID)).ok.body.json }
-        }
+        let ledger = ledger ?? LedgerStore(bookID: bookID, env: env, bookings: self.bookings)
+        balances = ledger.balances
+        settlement = ledger.settlement
+        expenses = ledger.expenses
+        taxRefunds = ledger.taxRefunds
         invite = Resource(key: .invite(bookID), cache: env.cache) { () async throws(APIError) -> InviteState in
             guard let api else { throw APIError.network }
             return try await api.call { try await $0.getInvite(path: .init(bookId: bookID)).ok.body.json }
@@ -102,8 +87,7 @@ final class TodayStore {
     /// 真的结清了吗（features/ledger/useSettled.ts）：服务端说结清了，并且没有一笔共同的花费还没算进去
     /// （没有汇率也没有实际扣款）。明细还没读到时算没结清。
     var settled: Bool {
-        guard balances.value?.settled == true, let all = expenses.value else { return false }
-        return !all.items.contains { $0.split.mode != .personal && $0.effective == nil }
+        LedgerLogic.settled(server: balances.value?.settled == true, expenses: expenses.value?.items)
     }
 
     /// 邀请链接：开着并且有地址时是完整的地址；关了是 nil。
