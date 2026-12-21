@@ -14,9 +14,9 @@ import (
 // Attachments contribute a reference, never a filename, URL or storage key.
 var columns = map[string][]string{
 	"day": {"city", "photo_id", "title"},
-	"item": {"cover_photo_id", "date", "estimate", "estimate_per_person", "highlight", "links",
+	"item": {"booking_requested", "candidates", "chosen_candidate_id", "cover_photo_id", "date", "decide_by", "estimate", "estimate_per_person", "highlight", "links",
 		"note", "participant_ids", "place", "sort", "stay", "time", "title", "transport", "type"},
-	"leg":        {"cost", "cost_per_person", "date", "from_item_id", "maps_url", "minutes", "mode", "note", "to_item_id"},
+	"leg":        {"cost", "cost_per_person", "date", "from_item_id", "line", "maps_url", "minutes", "mode", "note", "to_item_id"},
 	"booking":    {"assignee_member_id", "confirmation_no", "due_date", "free_cancel_until", "item_id", "note", "paid", "status", "title"},
 	"expense":    {"amount", "booking_id", "category", "charged", "date", "description", "item_id", "payers", "split", "tax_refund"},
 	"transfer":   {"amount", "from_member_id", "status", "to_member_id"},

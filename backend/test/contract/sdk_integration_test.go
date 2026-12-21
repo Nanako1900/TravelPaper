@@ -220,9 +220,14 @@ func (v *sdkVisit) tools(t *testing.T, creator bool) []string {
 		if tool.Name == "get_book" && !tool.Annotations.ReadOnlyHint || tool.Name == "add_item" && tool.Annotations.ReadOnlyHint {
 			t.Fatal("wrong read-only hint")
 		}
+		remote := tool.Name == "attach_file" || tool.Name == "add_photo" || tool.Name == "apply_changes"
+		if tool.Annotations.OpenWorldHint == nil || *tool.Annotations.OpenWorldHint != remote {
+			t.Fatalf("wrong external access hint for %s", tool.Name)
+		}
 		names = append(names, tool.Name)
 	}
-	if len(names) != map[bool]int{false: 43, true: 44}[creator] || slices.Contains(names, "create_book") != creator || !slices.Contains(names, "apply_changes") || !slices.Contains(names, "get_book") || !slices.Contains(names, "add_item") {
+	if len(names) != map[bool]int{false: 49, true: 50}[creator] || slices.Contains(names, "create_book") != creator || !slices.Contains(names, "apply_changes") || !slices.Contains(names, "get_book") || !slices.Contains(names, "add_item") ||
+		!slices.Contains(names, "check_book") || !slices.Contains(names, "reorder_day") || !slices.Contains(names, "get_album") || !slices.Contains(names, "use_album_photo") {
 		t.Fatal("unexpected tool inventory")
 	}
 	return names

@@ -40,7 +40,7 @@ func hotel(f *testkit.Fixture) core.Record {
 
 func addDay(f *testkit.Fixture, trip, stay string) {
 	f.Seed("day", first, core.Data{"title": "星原", "city": "雾川", "drift": 3})
-	f.Seed("leg", "", core.Data{"date": first, "from_item_id": trip, "to_item_id": stay, "mode": "jr", "minutes": 50,
+	f.Seed("leg", "", core.Data{"date": first, "from_item_id": trip, "to_item_id": stay, "mode": "jr", "minutes": 50, "line": "雾川",
 		"note": "雾川", "maps_url": source + "private", "cost": amount(20, "JPY"), "cost_per_person": true})
 	f.Seed("leg", "", core.Data{"date": first, "from_item_id": nil, "to_item_id": trip, "mode": "walk", "minutes": nil,
 		"note": nil, "maps_url": source + "stay"})
@@ -133,7 +133,7 @@ func expectedDays(trip, stay string) []core.Data {
 	}
 	day["legs"] = []core.Data{
 		{"from_item_id": nil, "to_item_id": trip, "mode": "walk", "minutes": nil, "note": nil},
-		{"from_item_id": trip, "to_item_id": stay, "mode": "jr", "minutes": 50, "note": "雾川"},
+		{"from_item_id": trip, "to_item_id": stay, "mode": "train", "minutes": 50, "line": "雾川", "note": "雾川"},
 	}
 	return []core.Data{day, empty(second, true), empty(last, false)}
 }
@@ -245,7 +245,7 @@ func TestProjectionMatchesOpenAPI(t *testing.T) {
 	addPhoto(f, "day", second, "own")
 	own := addPhoto(f, "day", last, "own")
 	credit := core.Object(own.Data["photo"])
-	credit["source_url"], credit["license"] = nil, nil
+	credit["source_url"] = nil
 	addPhoto(f, "book", f.BookID, "external")
 	addPhoto(f, "item", s.ID, "external")
 	addPhoto(f, "item", r.ID, "ai_generated")
@@ -273,5 +273,29 @@ func TestProjectionMatchesOpenAPI(t *testing.T) {
 				t.Fatalf("%s flags %d: %v", mode, flags, err)
 			}
 		}
+	}
+}
+
+func TestPublicRoutesUseCommonModesAndOnlyIncludeValidLines(t *testing.T) {
+	for raw, mode := range map[string]string{"subway": "metro", "jr": "train", "shinkansen": "high_speed_rail",
+		"metro": "metro", "flight": "flight", "tram": "tram", "car": "car", "bike": "bike", "ferry": "ferry"} {
+		t.Run(raw, func(t *testing.T) {
+			f := fixture()
+			r := ticket(f)
+			leg := f.Seed("leg", "", core.Data{"date": first, "from_item_id": nil, "to_item_id": r.ID, "mode": raw, "line": "星原"})
+			finalize(t, f)
+			for _, source := range []string{"live", "final"} {
+				body, _ := project(t, f, source, nil)
+				got := list(t, list(t, body, "days")[0], "legs")
+				equalJSON(t, got, []core.Data{{"from_item_id": nil, "to_item_id": r.ID, "mode": mode, "line": "星原", "minutes": nil, "note": nil}})
+			}
+			for _, line := range []any{nil, " ", strings.Repeat("雾", 101), core.Data{"source": "星原"}} {
+				revise(f, leg.Key, func(r *core.Record) { r.Data["line"] = line })
+				body, _ := project(t, f, "live", nil)
+				if _, ok := list(t, list(t, body, "days")[0], "legs")[0]["line"]; ok {
+					t.Fatalf("published malformed line %#v", line)
+				}
+			}
+		})
 	}
 }

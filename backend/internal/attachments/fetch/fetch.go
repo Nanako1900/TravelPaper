@@ -8,6 +8,7 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"errors"
+	"fmt"
 	"io"
 	"mime"
 	"net"
@@ -22,6 +23,10 @@ import (
 
 // ErrTooLarge indicates that the declared or received file exceeds the upload limit.
 var ErrTooLarge = errors.New("attachment too large")
+
+// ErrFailed distinguishes a failed retrieval from a forbidden address.
+// Never wrap transport errors here. They may contain a URL or response data.
+var ErrFailed = fmt.Errorf("source fetch failed: %w", core.Invalid("source_url"))
 
 type client struct {
 	lookup func(context.Context, string, string) ([]netip.Addr, error)
@@ -41,22 +46,25 @@ func (c client) get(ctx context.Context, rawURL string) ([]byte, string, error) 
 	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
 	defer cancel()
 	u, ok := source(rawURL)
-	if !ok || ctx.Err() != nil {
+	if !ok {
 		return nil, "", core.Invalid("source_url")
 	}
-	ips, ok := c.resolve(ctx, u)
-	if !ok || ctx.Err() != nil {
-		return nil, "", core.Invalid("source_url")
+	if ctx.Err() != nil {
+		return nil, "", ErrFailed
+	}
+	ips, err := c.resolve(ctx, u)
+	if err != nil {
+		return nil, "", err
 	}
 	// One RoundTrip on a fresh transport. Never follow Location, forward
 	// cookies, honor proxy settings, or reuse a previous DNS decision.
 	req := &http.Request{Method: http.MethodGet, URL: u, Host: u.Host, Header: make(http.Header)}
+	req.Header.Set("User-Agent", "TravelPaper/1.0.0 (https://github.com/Nanako1900/TravelPaper)")
 	req.Header.Set("Accept-Encoding", "identity")
 	transport := c.transport(ctx, u.Hostname(), ips)
 	resp, err := transport.RoundTrip(req.WithContext(ctx))
 	if err != nil {
-		// Even a wrapped transport error may retain the URL or response.
-		return nil, "", core.Invalid("source_url")
+		return nil, "", ErrFailed
 	}
 	defer func() { _ = resp.Body.Close() }()
 	return readResponse(ctx, resp)
@@ -89,21 +97,21 @@ func (c client) transport(ctx context.Context, host string, ips []netip.Addr) *h
 					return conn, nil
 				}
 			}
-			return nil, core.Invalid("source_url")
+			return nil, ErrFailed
 		},
 	}
 }
 
 func readResponse(ctx context.Context, resp *http.Response) ([]byte, string, error) {
 	if resp.StatusCode != http.StatusOK {
-		return nil, "", core.Invalid("source_url")
+		return nil, "", ErrFailed
 	}
 	if resp.ContentLength > object.MaxFileBytes {
 		return nil, "", ErrTooLarge
 	}
 	media, ok := contentType(resp.Header)
 	if !ok {
-		return nil, "", core.Invalid("source_url")
+		return nil, "", ErrFailed
 	}
 	var buf bytes.Buffer
 	if resp.ContentLength > 0 {
@@ -114,7 +122,7 @@ func readResponse(ctx context.Context, resp *http.Response) ([]byte, string, err
 		return nil, "", ErrTooLarge
 	}
 	if err != nil || ctx.Err() != nil || n == 0 || resp.ContentLength >= 0 && n != resp.ContentLength {
-		return nil, "", core.Invalid("source_url")
+		return nil, "", ErrFailed
 	}
 	return buf.Bytes(), media, nil
 }

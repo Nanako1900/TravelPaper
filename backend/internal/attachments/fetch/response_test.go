@@ -5,13 +5,11 @@ import (
 	"errors"
 	"io"
 	"net/http"
-	"reflect"
 	"strings"
 	"testing"
 	"testing/iotest"
 
 	"github.com/Nanako1900/TravelPaper/backend/internal/attachments/object"
-	"github.com/Nanako1900/TravelPaper/backend/internal/core"
 )
 
 func TestDeclaredType(t *testing.T) {
@@ -50,7 +48,7 @@ func TestInvalidResponse(t *testing.T) {
 				Body:          io.NopCloser(strings.NewReader(tc.body)),
 			}
 			data, media, err := readResponse(t.Context(), resp)
-			if data != nil || media != "" || !reflect.DeepEqual(err, core.Invalid("source_url")) {
+			if data != nil || media != "" || !errors.Is(err, ErrFailed) {
 				t.Fatalf("expected only invalid source_url, got %d bytes and %T", len(data), err)
 			}
 		})
@@ -66,7 +64,7 @@ func TestReadErrorDiscardsPartialContent(t *testing.T) {
 		Body:          io.NopCloser(body),
 	}
 	data, media, err := readResponse(t.Context(), resp)
-	if data != nil || media != "" || !reflect.DeepEqual(err, core.Invalid("source_url")) {
+	if data != nil || media != "" || !errors.Is(err, ErrFailed) {
 		t.Fatalf("expected only invalid source_url, got %d bytes and %T", len(data), err)
 	}
 }

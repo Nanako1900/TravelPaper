@@ -66,8 +66,10 @@ func TestB6MemberInputsTrimBeforeLengthAndRejectControls(t *testing.T) {
 	wantFields(t, member.body, object{"name": name})
 	target := book + "/" + textField(t, member.body, "id")
 	for _, raw := range []string{"团\\n团", "团团\\t", "\\u200b团团", "团\\u2028团", "团团\\u2029",
+		"\\u3164", "\\ufe0f", "\\u200d \\u034f\\u3000\\u200c",
 		"\\u061c小禾", "小禾\\u200e", "团\\u202e团", "团团\\u2069", name + "树"} {
 		input := `{"name":"` + raw + `"}`
+		wantInvalid(t, s.call(t, browser{}, "devLogin", "", input, 400), "name")
 		wantInvalid(t, s.call(t, owner, "patchMember", target, input, 400, "If-Match", `"1"`), "name")
 		wantInvalid(t, s.call(t, owner, "createMember", book, input, 400), "name")
 		in := strings.TrimSuffix(exampleBook, "}") + `,"member_names":["` + raw + `"]}`
@@ -87,10 +89,12 @@ func TestB6MCPBookMemberNamesPreserveEmojiAndRejectControls(t *testing.T) {
 	if err := json.Unmarshal([]byte(exampleBook), &input); err != nil {
 		t.Fatal(err)
 	}
-	for _, name := range []string{"\t小禾", "团团\n", "小\u200b禾", "\u202e小禾"} {
+	for _, name := range []string{"\t小禾", "团团\n", "小\u200b禾", "\u202e小禾", "\u3164", "\ufe0f", "\u200d \u034f\u3000\u200c"} {
 		input["member_names"] = []string{name}
 		v.tool(t, "create_book", input, "invalid_request")
 	}
+	input["member_names"] = []string{"团\u200c团", "团团"}
+	wantRule(t, reply{body: v.tool(t, "create_book", input, "rule_violation")}, "member_name_taken")
 	input["member_names"] = []string{" 小禾❤️ ", "团团👩‍🚀"}
 	id := textField(t, v.tool(t, "create_book", input, ""), "id")
 	members := rowsOf(t, v.tool(t, "get_book", object{"book_id": id}, ""), "members", 3)

@@ -359,13 +359,13 @@ func TestB5ExportMemberDataSnapshotsAndOriginals(t *testing.T) {
 func TestMarkdownExportUsesReadingLabelsOnlyForLegs(t *testing.T) {
 	s, owner, book, _ := newItinerary(t)
 	from, to := itineraryPair(t, s, owner, book)
-	input := strings.Replace(itineraryRoute(from, to), "walk", "subway", 1)
-	input = strings.TrimSuffix(input, "}") + `,"minutes":20}`
+	input := strings.Replace(itineraryRoute(from, to), "walk", "metro", 1)
+	input = strings.TrimSuffix(input, "}") + `,"minutes":20,"line":"雾川"}`
 	leg := s.call(t, owner, "upsertLeg", book, input, 201)
-	wantFields(t, leg.body, object{"mode": "subway", "minutes": 20})
+	wantFields(t, leg.body, object{"mode": "metro", "minutes": 20, "line": "雾川"})
 	text := string(exportResponse(t, s, owner, book, "markdown", http.MethodGet, 200))
-	if !strings.Contains(text, "\n- → 地铁 · 20 分钟\n") || strings.Contains(text, "subway") || strings.Contains(text, "20 min") {
+	if !strings.Contains(text, "\n- → 地铁 · 雾川 · 20 分钟\n") || strings.Contains(text, "metro") || strings.Contains(text, "20 min") {
 		t.Fatalf("unexpected Markdown leg in %q", text)
 	}
-	t.Log("GET export?format=markdown 200, → 地铁 · 20 分钟")
+	t.Log("GET export?format=markdown 200, → 地铁 · 雾川 · 20 分钟")
 }

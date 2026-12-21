@@ -61,6 +61,10 @@ func fileSection(row core.Record, side image) string {
 	switch key.Kind {
 	case "day":
 		return key.ID
+	case "candidate":
+		if parent, ok := side.view.CandidateParent(key.ID); ok && fields.Date(parent.Data.String("date")) {
+			return parent.Data.String("date")
+		}
 	case "item":
 		if date := side.record(key).Data.String("date"); fields.Date(date) {
 			return date

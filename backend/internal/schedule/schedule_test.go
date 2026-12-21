@@ -160,3 +160,25 @@ func TestOnlyBookPhotosInThisBookAreSelectable(t *testing.T) {
 	r.BookID = core.NewID()
 	check(false)
 }
+func TestBookingMatchesOnlyTheBoundDecision(t *testing.T) {
+	first := core.Data{"chosen_candidate_id": core.NewID()}
+	secondChoice := core.Data{"chosen_candidate_id": core.NewID()}
+	d := core.Data{}
+	if !BookingMatches(d, nil) || BookingMatches(d, first) {
+		t.Fatal("an old link cannot identify a later choice")
+	}
+	BindBooking(d, first)
+	if !BookingMatches(d, first) || BookingMatches(d, nil) || BookingMatches(d, secondChoice) {
+		t.Fatal("changing the choice must invalidate the previous link")
+	}
+	BindBooking(d, nil)
+	if !BookingMatches(d, nil) || BookingMatches(d, first) {
+		t.Fatal("detaching must forget the previous choice")
+	}
+	for _, bad := range []any{nil, "", "雾川", []any{}} {
+		d["_candidate_id"] = bad
+		if BookingMatches(d, core.Data{"chosen_candidate_id": bad}) {
+			t.Fatalf("accepted invalid marker %T", bad)
+		}
+	}
+}

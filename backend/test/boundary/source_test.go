@@ -2,6 +2,8 @@
 package boundary_test
 
 import (
+	"crypto/sha256"
+	"fmt"
 	"go/ast"
 	"go/parser"
 	"go/token"
@@ -66,6 +68,13 @@ func inspectSource(t *testing.T, name string, data []byte) []string {
 		return nil
 	}
 	if strings.HasSuffix(name, ".sql") {
+		if reviewed, ok := dataMigrations[name]; ok {
+			source := strings.ReplaceAll(string(data), "\r\n", "\n")
+			if fmt.Sprintf("%x", sha256.Sum256([]byte(source))) != reviewed {
+				return []string{"data migration changed; review the SQL and update its digest"}
+			}
+			return nil
+		}
 		return sqlViolations(dir, string(data))
 	}
 	file, err := parser.ParseFile(token.NewFileSet(), name, data, parser.SkipObjectResolution)
@@ -171,4 +180,37 @@ func sqlViolations(dir, s string) []string {
 		problems = append(problems, "forbidden SQL target "+table)
 	}
 	return problems
+}
+
+// These embedded data conversions run only in the migration transaction.
+// Pin the reviewed file as well as its path. Neither a new migration, an
+// application query, nor a new statement on an existing table inherits this.
+var dataMigrations = map[string]string{
+	"migrations/0014_photo_sources_and_leg_modes.up.sql":   "6ff422542cb45bcd7186ade1e8c1dfab283c8ead17f6f087d2c7eaee18fd8cb9",
+	"migrations/0014_photo_sources_and_leg_modes.down.sql": "9b9e54cf662054f4042dbf676b9bacb30bb45736651c0eb3353435e63794d25d",
+	"migrations/0015_candidate_photos.down.sql":            "a3dc979249172eb1ac4d547499ef3851504feb904bba85ca0b4d9afec53cb42d",
+}
+
+func TestDataMigrationBoundaryChecksBothPathAndContents(t *testing.T) {
+	for name := range dataMigrations {
+		t.Run(name, func(t *testing.T) {
+			source, err := fs.ReadFile(os.DirFS("../.."), name)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if problems := inspectSource(t, name, source); len(problems) != 0 {
+				t.Fatalf("reviewed migration rejected: %v", problems)
+			}
+			for _, p := range []string{"scripts/seed.sql", "migrations/0015_copy.up.sql", "migrations/copy/" + path.Base(name)} {
+				if len(inspectSource(t, p, source)) == 0 {
+					t.Errorf("accepted a copy at %s", p)
+				}
+			}
+			for _, q := range []string{"DELETE FROM tp_operations;", "UPDATE tp_books SET version = 1;", "SELECT * FROM tp_users;"} {
+				if len(inspectSource(t, name, []byte(string(source)+"\n"+q))) == 0 || len(inspectSource(t, name, []byte(q))) == 0 {
+					t.Fatalf("unreviewed statement accepted at %s", name)
+				}
+			}
+		})
+	}
 }

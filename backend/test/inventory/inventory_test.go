@@ -2,6 +2,7 @@
 package inventory_test
 
 import (
+	"fmt"
 	"io/fs"
 	"os"
 	"path"
@@ -37,6 +38,7 @@ type schema struct {
 
 func TestOpenAPIInventory(t *testing.T) {
 	var spec struct {
+		Info       struct{ Version string }
 		Paths      map[string]pathItem
 		Components struct {
 			Schemas map[string]schema
@@ -45,6 +47,13 @@ func TestOpenAPIInventory(t *testing.T) {
 	if err := yaml.Load(readDoc(t, "openapi.yaml"), &spec); err != nil {
 		t.Fatal(err)
 	}
+	t.Run("version", func(t *testing.T) {
+		// The combined contract changes the photo shape published in 0.9.0.
+		var major, minor, patch uint
+		if _, err := fmt.Sscanf(spec.Info.Version, "%d.%d.%d", &major, &minor, &patch); err != nil || major == 0 && minor < 10 {
+			t.Fatalf("expected the combined album and itinerary contract at 0.10.0 or later, got %q", spec.Info.Version)
+		}
+	})
 	t.Run("operations", func(t *testing.T) {
 		want := documentedOperations(t)
 		for route, item := range spec.Paths {
@@ -154,6 +163,35 @@ func documentedOperations(t *testing.T) map[string]map[string]string {
 			want[route] = map[string]string{method: "5"}
 		} else if want[route][method] != "5" {
 			t.Errorf("B5 method differs in api.md for %s", route)
+		}
+	}
+	// B7 publishes the same report over MCP and REST. Keep both contracts
+	// in the inventory until api.md also lists the route.
+	const check = "/api/v1/books/{book_id}/completeness"
+	if !strings.Contains(string(readDoc(t, "mcp-tools.md")), "`GET "+check+"`") {
+		t.Error("missing REST counterpart of check_book in mcp-tools.md")
+	}
+	if want[check] == nil {
+		want[check] = map[string]string{"get": "7"}
+	} else if want[check]["get"] != "7" {
+		t.Error("B7 completeness method differs in api.md")
+	}
+	// The candidate list uses the parent version for all six mutations.
+	const item = "/api/v1/books/{book_id}/items/{item_id}"
+	for suffix, methods := range map[string]string{
+		"/candidates": "post", "/candidates/{candidate_id}": "patch delete",
+		"/candidates/order": "put", "/choice": "put delete",
+	} {
+		route := item + suffix
+		declared := want[route] != nil
+		if !declared {
+			want[route] = make(map[string]string)
+		}
+		for method := range strings.FieldsSeq(methods) {
+			if declared && want[route][method] != "7" {
+				t.Errorf("B7 method differs in api.md for %s %s", method, route)
+			}
+			want[route][method] = "7"
 		}
 	}
 	return want

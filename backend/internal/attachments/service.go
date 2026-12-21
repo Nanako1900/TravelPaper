@@ -38,28 +38,22 @@ func New(e *changes.Engine, store object.Store, log *slog.Logger) *Service {
 	return &Service{Album: album.New(e.AlbumRepository(), streams), engine: e, store: store, registry: e.FileRegistry(), log: log, uploads: make(chan struct{}, 3), remote: fetch.Get}
 }
 
-func (s *Service) authorize(ctx context.Context, req changes.Request, in *Upload) error {
+func (s *Service) authorize(ctx context.Context, req changes.Request) error {
 	return s.engine.Read(ctx, req.Actor, req.BookID, func(v *changes.View) error {
 		access := core.Access{BookID: v.BookID, Write: true, Archived: v.Book().Data.Bool("archived")}
 		// Both cookie and bearer retries must still have write access.
 		// Defer only the archive decision to Execute's exact replay check,
 		// never the separate check immediately before an external fetch.
-		access.UndoArchive = in == nil && req.IdempotencyKey != ""
-		if _, err := core.Authorize(v.Actor, access, v.List("member")); err != nil {
-			return err
-		}
-		if in != nil {
-			_, _, err := destination(v, in.Target, in.Photo, "")
-			return err
-		}
-		return nil
+		access.UndoArchive = req.IdempotencyKey != ""
+		_, err := core.Authorize(v.Actor, access, v.List("member"))
+		return err
 	})
 }
 
 // Upload checks membership before reading the stream. Execute repeats all
 // authoritative checks after external I/O under the book's write lock.
 func (s *Service) Upload(ctx context.Context, req changes.Request, photo bool, read func() (Upload, error)) (changes.Result, error) {
-	if err := s.authorize(ctx, req, nil); err != nil {
+	if err := s.authorize(ctx, req); err != nil {
 		return changes.Result{}, err
 	}
 	select {
@@ -72,19 +66,48 @@ func (s *Service) Upload(ctx context.Context, req changes.Request, photo bool, r
 	if err != nil {
 		return changes.Result{}, err
 	}
+	cmd, err := s.uploadCommand(req, photo, in)
+	if err != nil {
+		return changes.Result{}, err
+	}
+	if in.Remote != "" {
+		check := s.engine.UploadPreflight(req, []changes.Command{cmd}, "", previewUpload)
+		if err = check(ctx); err != nil {
+			return changes.Result{}, err
+		}
+	}
+	file, err := s.prepare(ctx, cmd, in)
+	if err != nil {
+		return changes.Result{}, err
+	}
+	return s.commitUploads(ctx, req, map[string]preparedUpload{file.cmd.ObjectKey: file}, func() (changes.Result, error) {
+		return s.engine.Execute(ctx, req, file.cmd)
+	})
+}
+
+type preparedUpload struct {
+	cmd changes.Command
+	raw []byte
+}
+
+func (s *Service) uploadCommand(req changes.Request, photo bool, in Upload) (changes.Command, error) {
 	cmd := changes.Command{Name: "uploadAttachment", Input: core.Data{"filename": in.Filename}}
 	if in.TakenAt != "" {
 		cmd.Input["taken_at"] = in.TakenAt
 	}
-	if err = displayInfo(cmd.Input); err != nil {
-		return changes.Result{}, err
+	if err := displayInfo(cmd.Input); err != nil {
+		return changes.Command{}, err
 	}
 	if photo {
 		if !validCreditInput(in.Photo) {
-			return changes.Result{}, core.Invalid("photo")
+			return changes.Command{}, core.Invalid("photo")
+		}
+		// An own photo can be published. A URL on it is attribution only.
+		if in.Remote != "" && in.Photo.String("origin") == "own" {
+			return changes.Command{}, core.Invalid("source_url")
 		}
 		if in.Target == nil {
-			return changes.Result{}, core.Invalid("target")
+			return changes.Command{}, core.Invalid("target")
 		}
 		cmd.Name = "addPhoto"
 		if in.albumID != "" {
@@ -94,48 +117,91 @@ func (s *Service) Upload(ctx context.Context, req changes.Request, photo bool, r
 		}
 		cmd.Input["photo"] = in.Photo
 	} else if in.Photo != nil {
-		return changes.Result{}, core.Invalid("photo")
+		return changes.Command{}, core.Invalid("photo")
 	}
 	if in.Target != nil {
 		cmd.Input["target"] = in.Target
 	}
-	if s.registry == nil || s.store == nil {
-		return changes.Result{}, diagnostic.At("attachments", "configure upload", fs.ErrInvalid)
+	if in.Remote != "" && (req.Actor.Via != core.MCP || in.Data != nil || photo && in.Remote != in.Photo.String("source_url")) {
+		return changes.Command{}, core.Invalid("source_url")
 	}
-	f, err := s.process(ctx, req, photo, in)
+	if s.registry == nil || s.store == nil {
+		return changes.Command{}, diagnostic.At("attachments", "configure upload", fs.ErrInvalid)
+	}
+	return cmd, nil
+}
+
+// Only the throwaway editor sees this reservation. Later commands must
+// see it for per-target limits, photo restrictions and target deletions.
+func previewUpload(ed *changes.Editor, cmd changes.Command) (changes.Result, error) {
+	target, photo := core.Object(cmd.Input["target"]), core.Object(cmd.Input["photo"])
+	if cmd.Name == "addPhoto" {
+		photo = creditAtUpload(ed.View, photo)
+		if !validStoredCredit(photo) {
+			return changes.Result{}, core.Invalid("photo")
+		}
+	}
+	role, owner, err := destination(ed.View, target, photo, "")
 	if err != nil {
 		return changes.Result{}, err
 	}
+	_, err = ed.Create("attachment", "", core.Data{"role": role, "target": target,
+		"visibility": visibility(owner), "photo": photo}, owner)
+	return changes.Result{}, err
+}
+
+func (s *Service) prepare(ctx context.Context, cmd changes.Command, in Upload) (preparedUpload, error) {
+	f, err := s.process(ctx, cmd.Name == "addPhoto", in)
+	if err != nil {
+		return preparedUpload{}, err
+	}
 	raw, digest, err := object.Pack(f)
 	if err != nil {
-		return changes.Result{}, diagnostic.At("attachments", "pack upload", err)
+		return preparedUpload{}, diagnostic.At("attachments", "pack upload", err)
 	}
 	cmd.ObjectKey = core.NewID()
 	cmd.Input["mime"], cmd.Input["size"], cmd.Input["_digest"] = f.MIME, len(f.Content), digest
 	cmd.ObjectChecks = make(map[string]bool)
+	return preparedUpload{cmd: cmd, raw: raw}, nil
+}
+
+// The engine requests one object at a time, after checking its target.
+// A retry replays every command against a fresh, authorized book image.
+// Any unadopted reservation is released, including on late batch failure.
+func (s *Service) commitUploads(ctx context.Context, req changes.Request, uploads map[string]preparedUpload, apply func() (changes.Result, error)) (changes.Result, error) {
+	var staged []string
+	defer func() { s.finish(ctx, staged) }()
 	for {
-		result, err := s.engine.Execute(ctx, req, cmd)
-		var need *changes.NeedObject
-		if !errors.As(err, &need) {
-			return result, diagnostic.At("attachments", "commit upload", err)
+		if err := ctx.Err(); err != nil {
+			return changes.Result{}, diagnostic.At("attachments", "commit upload", err)
 		}
+		result, applyErr := apply()
+		var need *changes.NeedObject
+		if !errors.As(applyErr, &need) {
+			return result, diagnostic.At("attachments", "commit upload", applyErr)
+		}
+		file, ok := uploads[need.UploadKey]
+		if !ok {
+			return changes.Result{}, changes.KeepOperation(applyErr, diagnostic.At("attachments", "resolve upload", fs.ErrInvalid))
+		}
+		cmd, raw := file.cmd, file.raw
 		if need.Key != cmd.ObjectKey {
 			ok, verifyErr := s.matches(ctx, need.Key, raw)
 			if verifyErr != nil {
-				return changes.Result{}, verifyErr
+				return changes.Result{}, changes.KeepOperation(applyErr, verifyErr)
 			}
 			cmd.ObjectChecks[need.Key] = ok
 			continue
 		}
-		if err = s.registry.Stage(ctx, req.BookID, cmd.ObjectKey, digest, time.Now().UTC()); err != nil {
-			return changes.Result{}, diagnostic.At("attachments", "reserve upload", err)
+		if err := s.registry.Stage(ctx, req.BookID, cmd.ObjectKey, cmd.Input.String("_digest"), time.Now().UTC()); err != nil {
+			return changes.Result{}, changes.KeepOperation(applyErr, diagnostic.At("attachments", "reserve upload", err))
 		}
-		defer s.finish(ctx, cmd.ObjectKey)
+		staged = append(staged, cmd.ObjectKey)
 		put, cancel := context.WithTimeout(ctx, 30*time.Second)
-		err = s.store.Put(put, cmd.ObjectKey, raw)
+		err := s.store.Put(put, cmd.ObjectKey, raw)
 		cancel()
 		if err != nil {
-			return changes.Result{}, diagnostic.At("attachments", "store upload", err)
+			return changes.Result{}, changes.KeepOperation(applyErr, diagnostic.At("attachments", "store upload", err))
 		}
 		cmd.ObjectChecks[cmd.ObjectKey] = true
 	}
@@ -162,16 +228,8 @@ func (s *Service) matches(ctx context.Context, key string, raw []byte) (bool, er
 	return false, nil
 }
 
-func (s *Service) process(ctx context.Context, req changes.Request, photo bool, in Upload) (object.File, error) {
+func (s *Service) process(ctx context.Context, photo bool, in Upload) (object.File, error) {
 	if in.Remote != "" {
-		if req.Actor.Via != core.MCP || in.Data != nil || photo && in.Remote != in.Photo.String("source_url") {
-			return object.File{}, core.Invalid("source_url")
-		}
-		// Check the destination before making any outbound request. An MCP
-		// client cannot use an unrelated book or an invisible receipt to fetch.
-		if err := s.authorize(ctx, req, &in); err != nil {
-			return object.File{}, err
-		}
 		data, declared, err := s.remote(ctx, in.Remote)
 		if errors.Is(err, fetch.ErrTooLarge) {
 			return object.File{}, core.ErrTooLarge
@@ -191,13 +249,18 @@ func (s *Service) process(ctx context.Context, req changes.Request, photo bool, 
 	return f, diagnostic.At("attachments", "process upload", err)
 }
 
-func (s *Service) finish(parent context.Context, key string) {
-	// Client disconnects must not cancel cleanup. On a committed upload a
-	// failed cleanup only needs a retry by Sweep, never a second business write.
-	ctx, cancel := context.WithTimeout(context.WithoutCancel(parent), 30*time.Second)
+func (s *Service) finish(parent context.Context, keys []string) {
+	if len(keys) == 0 {
+		return
+	}
+	// One budget for the whole request, even after a disconnect. Sweep
+	// retries leftover reservations without replaying the business write.
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(parent), 20*time.Second)
 	defer cancel()
-	if err := s.registry.Finish(ctx, key, s.store.Delete); err != nil {
-		diagnostic.Failure(s.log, "finish upload", diagnostic.At("attachments", "release upload", err))
+	for _, key := range keys {
+		if err := s.registry.Finish(ctx, key, s.store.Delete); err != nil {
+			diagnostic.Failure(s.log, "finish upload", diagnostic.At("attachments", "release upload", err))
+		}
 	}
 }
 

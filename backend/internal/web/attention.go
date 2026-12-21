@@ -11,6 +11,7 @@ import (
 	"github.com/Nanako1900/TravelPaper/backend/internal/changes"
 	"github.com/Nanako1900/TravelPaper/backend/internal/core"
 	"github.com/Nanako1900/TravelPaper/backend/internal/diagnostic"
+	"github.com/Nanako1900/TravelPaper/backend/internal/fields"
 	"github.com/Nanako1900/TravelPaper/backend/internal/members"
 	"github.com/Nanako1900/TravelPaper/backend/internal/rules"
 	"github.com/Nanako1900/TravelPaper/backend/internal/server"
@@ -109,17 +110,36 @@ func attentionFor(v *changes.View) ([]core.Data, error) {
 		pending["count"] = len(inbox)
 		rows = append(rows, pending)
 	}
-	bookings := v.List("booking")
-	if len(bookings) == 0 {
-		return rows, nil
+	reminders, err := upcoming(v, b.Data.String("timezone"))
+	if err != nil {
+		return nil, err
 	}
-	zone := b.Data.String("timezone")
+	return append(rows, reminders...), nil
+}
+
+func upcoming(v *changes.View, zone string) ([]core.Data, error) {
+	me := v.Actor.MemberID
+	bookings := v.List("booking")
+	decisions := slices.DeleteFunc(v.List("item"), func(r core.Record) bool {
+		return r.PrivateTo != "" || !core.Undecided(r.Data) || !fields.Date(r.Data.String("decide_by"))
+	})
+	if len(bookings) == 0 && len(decisions) == 0 {
+		return nil, nil
+	}
 	loc, err := time.LoadLocation(zone)
 	if zone == "" || err != nil {
 		return nil, diagnostic.At("web", "read reminder timezone", fs.ErrInvalid)
 	}
 	today := v.Now.In(loc)
 	first, last := today.Format(time.DateOnly), today.AddDate(0, 0, 3).Format(time.DateOnly)
+	var rows []core.Data
+	// A missed decision still needs a choice. Keep it visible until the
+	// item is decided or its deadline changes.
+	for _, item := range decisions {
+		if date := item.Data.String("decide_by"); date <= last {
+			rows = append(rows, alert(v, "decision_due", "item", item.ID, item.Data["title"], date, nil))
+		}
+	}
 	for _, booking := range bookings {
 		d := booking.Data
 		if assignee := d.String("assignee_member_id"); assignee != "" && assignee != me {

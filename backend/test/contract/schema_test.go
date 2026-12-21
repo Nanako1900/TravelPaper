@@ -9,6 +9,7 @@ import (
 	"os"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/santhosh-tekuri/jsonschema/v6"
@@ -34,18 +35,24 @@ func (noExternalRefs) Load(url string) (any, error) {
 	return nil, fmt.Errorf("external reference %q", url)
 }
 
-func load(t *testing.T) document {
-	t.Helper()
+// Parse YAML once per test binary. Several schema tests deliberately edit
+// nested examples, so keep only JSON bytes, never a shared mutable document.
+var openAPIJSON = sync.OnceValues(func() ([]byte, error) {
 	b, err := os.ReadFile("../../../docs/contract/openapi.yaml")
 	if err != nil {
-		t.Fatal(err)
+		return nil, err
 	}
 	var raw object
-	if loadErr := yaml.Load(b, &raw); loadErr != nil {
-		t.Fatal(loadErr)
+	if err := yaml.Load(b, &raw); err != nil {
+		return nil, err
 	}
-	// Use the same JSON scalar types for examples and actual HTTP responses.
-	data, err := json.Marshal(raw)
+	return json.Marshal(raw)
+})
+
+func load(t *testing.T) document {
+	t.Helper()
+	// Keep independent compilers and the same scalar types as HTTP responses.
+	data, err := openAPIJSON()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -61,6 +68,23 @@ func load(t *testing.T) document {
 		t.Fatal(err)
 	}
 	return document{root, c}
+}
+
+func TestContractLoadsShareOnlyTheEncodedSource(t *testing.T) {
+	raw, err := openAPIJSON()
+	if err != nil || len(raw) == 0 {
+		t.Fatal("missing encoded OpenAPI source")
+	}
+	first := load(t)
+	delete(obj(t, first.root["components"]), "examples")
+	second := load(t)
+	if first.c == second.c || len(obj(t, obj(t, second.root["components"])["examples"])) == 0 {
+		t.Fatal("one test mutated another test's contract or compiler")
+	}
+	again, err := openAPIJSON()
+	if err != nil || len(again) != len(raw) || &again[0] != &raw[0] {
+		t.Fatal("loading a document reparsed the source")
+	}
 }
 
 func obj(t *testing.T, v any) object {

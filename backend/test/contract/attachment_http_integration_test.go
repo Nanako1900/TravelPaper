@@ -47,7 +47,7 @@ func b4Photo(t *testing.T, kind, id string) b4Form {
 	f.target = b4Target(kind, id)
 	f.photo = object{
 		"source_name": "示例之旅", "source_url": "https://example.org/example.png",
-		"author": "阿树", "origin": "external", "license": "CC0",
+		"origin": "external",
 	}
 	return f
 }
@@ -355,7 +355,7 @@ func TestB4HTTPPhotoRequiresImageTargetAndCompleteSource(t *testing.T) {
 	missing := b4Photo(t, "book", book)
 	missing.photo = nil
 	wantInvalid(t, missing.send(t, s, a, "addPhoto", book, 400), "photo")
-	for _, key := range []string{"source_name", "source_url", "origin", "author", "license"} {
+	for _, key := range []string{"source_name", "source_url", "origin"} {
 		t.Run(key, func(t *testing.T) {
 			f := b4Photo(t, "book", book)
 			delete(f.photo, key)
@@ -364,7 +364,7 @@ func TestB4HTTPPhotoRequiresImageTargetAndCompleteSource(t *testing.T) {
 	}
 	for key, value := range map[string]string{
 		"source_name": " ", "source_url": "http://example.org/example.png", "origin": "unknown",
-		"author": " ", "license": " ",
+		"author": "阿树", "license": "CC0",
 	} {
 		f := b4Photo(t, "book", book)
 		f.photo[key] = value
@@ -381,7 +381,7 @@ func TestB4HTTPPhotoRequiresImageTargetAndCompleteSource(t *testing.T) {
 	photo := valid.send(t, s, a, "addPhoto", book, 201, "Idempotency-Key", "cover")
 	wantReplay(t, photo, valid.send(t, s, a, "addPhoto", book, 201, "Idempotency-Key", "cover"))
 	wantFields(t, photo.body, object{"photo": valid.photo, "target": valid.target, "role": "photo", "visibility": "book"})
-	valid.photo["license"] = "CC BY 4.0"
+	valid.photo["source_name"] = "团团"
 	wantRule(t, valid.send(t, s, a, "addPhoto", book, 422, "Idempotency-Key", "cover"), "idempotency_key_reused")
 	b4Objects(t, s, 1)
 }
@@ -535,4 +535,18 @@ func TestB4HTTPVoucherLimitAppliesToDirectUploadFilingAndRestore(t *testing.T) {
 	vouchers(append(ids[1:], pending.body["id"]))
 	b4Inbox(t, s, b, book)
 	b4Objects(t, s, 1)
+}
+func TestB7HTTPPhotoDefaultsNullNameFromUploaderOnly(t *testing.T) {
+	s, a, book, _ := newItinerary(t)
+	peer, _ := itineraryPeer(t, s, a, book)
+	f := b4Photo(t, "book", book)
+	f.photo = object{"origin": "own", "source_name": nil}
+	added := f.send(t, s, peer, "addPhoto", book, 201)
+	want := object{"source_name": "小禾", "source_url": nil, "origin": "own"}
+	wantFields(t, added.body, object{"photo": want})
+	wantFields(t, s.call(t, a, "getAttachment", book+"/"+textField(t, added.body, "id"), "", 200).body, object{"photo": want})
+	for _, origin := range []string{"ai_generated", "external"} {
+		f.photo = object{"origin": origin, "source_name": nil, "source_url": "https://example.org/slot.png"}
+		wantInvalid(t, f.send(t, s, peer, "addPhoto", book, 400), "photo")
+	}
 }

@@ -16,53 +16,50 @@ func addPhoto(f *testkit.Fixture, kind, id, origin string) core.Record {
 		"role": "photo", "visibility": "book", "mime": "image/jpeg", "size": 42, "filename": "private.jpg",
 		"target": core.Data{"type": kind, "id": id}, "uploaded_by_member_id": f.Actor.MemberID, "taken_at": nil,
 		"_object": core.NewID(), "_digest": fmt.Sprintf("%064x", len(f.Image.Records)),
-		"photo": core.Data{"origin": origin, "source_name": "雾川", "source_url": source, "author": "阿树", "license": "CC0"},
+		"photo": core.Data{"origin": origin, "source_name": "雾川", "source_url": source},
 		"urls":  core.Data{"content": "/api/v1/books/private"},
 	})
 }
 
 func expectedPhoto(id, origin string) core.Data {
-	return core.Data{"url": "/api/v1/public/books/" + token + "/photos/" + id, "origin": origin, "source_name": "雾川", "source_url": source, "author": "阿树", "license": "CC0"}
+	return core.Data{"url": "/api/v1/public/books/" + token + "/photos/" + id, "origin": origin, "source_name": "雾川", "source_url": source}
 }
 
 func TestOwnPhotoPublishesNullableCreditAndOnlyPermittedFiles(t *testing.T) {
-	for _, fields := range [][]string{{"source_url"}, {"license"}, {"source_url", "license"}} {
-		t.Run(strings.Join(fields, "-"), func(t *testing.T) {
-			f := fixture()
-			cover := addPhoto(f, "book", f.BookID, "own")
-			stay := addPhoto(f, "item", hotel(f).ID, "own")
-			want := expectedPhoto(cover.ID, "own")
-			for _, k := range fields {
-				core.Object(cover.Data["photo"])[k] = nil
-				core.Object(stay.Data["photo"])[k] = nil
-				want[k] = nil
-			}
-			finalize(t, f)
-			revise(f, core.Key{Kind: "member", ID: f.Actor.MemberID}, func(r *core.Record) { r.Data["name"] = "团团" })
-			for _, mode := range []string{"live", "final"} {
-				body, files := project(t, f, mode, nil)
-				equalJSON(t, body["cover_photo"], want)
-				if len(files) != 1 || files[cover.ID].ID != cover.ID || list(t, list(t, body, "days")[0], "items")[0]["photo"] != nil {
-					t.Fatal("nullable own credit changed stay visibility")
-				}
-			}
-		})
+	f := fixture()
+	cover := addPhoto(f, "book", f.BookID, "own")
+	stay := addPhoto(f, "item", hotel(f).ID, "own")
+	want := expectedPhoto(cover.ID, "own")
+	core.Object(cover.Data["photo"])["source_url"] = nil
+	core.Object(stay.Data["photo"])["source_url"] = nil
+	want["source_url"] = nil
+	finalize(t, f)
+	revise(f, core.Key{Kind: "member", ID: f.Actor.MemberID}, func(r *core.Record) { r.Data["name"] = "团团" })
+	for _, mode := range []string{"live", "final"} {
+		body, files := project(t, f, mode, nil)
+		equalJSON(t, body["cover_photo"], want)
+		if len(files) != 1 || files[cover.ID].ID != cover.ID || list(t, list(t, body, "days")[0], "items")[0]["photo"] != nil {
+			t.Fatal("nullable own credit changed stay visibility")
+		}
 	}
 }
 
-func TestPublicPhotoRejectsNullExternalAndGeneratedCredits(t *testing.T) {
+func TestBookOnlyPhotosNeverPublishEvenWithLegacyOptIn(t *testing.T) {
 	for _, origin := range []string{"external", "ai_generated"} {
-		for _, k := range []string{"source_name", "author", "source_url", "license"} {
-			t.Run(origin+"/"+k, func(t *testing.T) {
-				f := fixture()
-				cover := addPhoto(f, "book", f.BookID, origin)
-				core.Object(cover.Data["photo"])[k] = nil
-				body, files := project(t, f, "live", core.Data{"external_photos": true})
-				if len(files) != 0 || body["cover_photo"] != nil {
-					t.Fatal("incomplete attribution exposed a photo")
+		t.Run(origin, func(t *testing.T) {
+			f := fixture()
+			addPhoto(f, "book", f.BookID, origin)
+			addPhoto(f, "day", first, origin)
+			addPhoto(f, "item", ticket(f).ID, origin)
+			finalize(t, f)
+			for _, mode := range []string{"live", "final"} {
+				body, files := project(t, f, mode, core.Data{"external_photos": true, "stay_names": true})
+				day := list(t, body, "days")[0]
+				if len(files) != 0 || body["cover_photo"] != nil || day["photo"] != nil || list(t, day, "items")[0]["photo"] != nil {
+					t.Fatal("book-only illustration or file exposed")
 				}
-			})
-		}
+			}
+		})
 	}
 }
 
@@ -81,18 +78,15 @@ func TestOnlySelectedPhotosReturnTokenScopedURLsAndLiveFiles(t *testing.T) {
 	revise(f, unselected.Key, func(r *core.Record) { r.CreatedAt = visible.CreatedAt })
 	for _, external := range []bool{false, true} {
 		body, files := project(t, f, "live", core.Data{"external_photos": external})
-		expected := map[string]core.Record{day.ID: f.Image.Records[day.Key], visible.ID: f.Image.Records[visible.Key]}
-		if external {
-			expected[cover.ID] = cover
-			equalJSON(t, body["cover_photo"], expectedPhoto(cover.ID, "external"))
-		} else if body["cover_photo"] != nil {
+		expected := map[string]core.Record{visible.ID: f.Image.Records[visible.Key]}
+		if body["cover_photo"] != nil {
 			t.Fatal("external cover or replacement exposed")
 		}
 		if !reflect.DeepEqual(files, expected) || files[book.ID].ID != "" || files[unselected.ID].ID != "" {
 			t.Fatal("file map differs from selected, permitted live rows")
 		}
 		days := list(t, body, "days")
-		equalJSON(t, days[1]["photo"], expectedPhoto(day.ID, "ai_generated"))
+		equalJSON(t, days[1]["photo"], nil)
 		equalJSON(t, list(t, days[0], "items")[0]["photo"], expectedPhoto(visible.ID, "own"))
 	}
 }
@@ -119,14 +113,10 @@ func TestRejectsInvalidOrMisboundPhotos(t *testing.T) {
 		{"unsafe url", func(r *core.Record) { core.Object(r.Data["photo"])["source_url"] = "http://example.org/" }},
 		{"malformed IPv6", func(r *core.Record) { core.Object(r.Data["photo"])["source_url"] = "https://[bad:bad]/" }},
 		{"object as URL", func(r *core.Record) { core.Object(r.Data["photo"])["source_url"] = core.Data{"private": true} }},
-		{"object as author", func(r *core.Record) { core.Object(r.Data["photo"])["author"] = core.Data{"private": true} }},
-		{"object as license", func(r *core.Record) { core.Object(r.Data["photo"])["license"] = core.Data{"private": true} }},
 		{"missing URL", func(r *core.Record) { delete(core.Object(r.Data["photo"]), "source_url") }},
-		{"missing license", func(r *core.Record) { delete(core.Object(r.Data["photo"]), "license") }},
 		{"embedded credentials", func(r *core.Record) { core.Object(r.Data["photo"])["source_url"] = "https://private@example.org/" }},
 		{"object as name", func(r *core.Record) { core.Object(r.Data["photo"])["source_name"] = core.Data{"private": true} }},
 		{"control", func(r *core.Record) { core.Object(r.Data["photo"])["source_name"] = "星原\n" }},
-		{"missing attribution", func(r *core.Record) { delete(core.Object(r.Data["photo"]), "author") }},
 		{"missing metadata", func(r *core.Record) { delete(r.Data, "photo") }},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -203,7 +193,7 @@ func TestHiddenStayAlsoExcludesReusedFilesInEitherVersion(t *testing.T) {
 				f := fixture()
 				hide := hotel(f)
 				cover := addPhoto(f, "book", f.BookID, "own")
-				stay := addPhoto(f, "item", hide.ID, "external")
+				stay := addPhoto(f, "item", hide.ID, "own")
 				if version != "after" {
 					stay.Data[key] = cover.Data[key]
 				}
@@ -228,8 +218,8 @@ func TestHiddenStayAlsoExcludesReusedFilesInEitherVersion(t *testing.T) {
 				}
 				shown, files := project(t, f, mode, core.Data{"stay_names": true})
 				equalJSON(t, shown["cover_photo"], expectedPhoto(cover.ID, "own"))
-				if len(files) != 1 || files[cover.ID].ID != cover.ID {
-					t.Fatal("stay opt-in must not enable external photos")
+				if files[cover.ID].ID != cover.ID || (files[stay.ID].ID == stay.ID) != (version == "live") {
+					t.Fatal("stay opt-in should keep only matching own photos")
 				}
 			})
 		}
@@ -261,8 +251,6 @@ func TestFinalPhotoRequiresMatchingCurrentBindingAndFile(t *testing.T) {
 		{"target", func(r *core.Record) { r.Data["target"] = core.Data{"type": "book", "id": f.BookID} }},
 		{"origin", func(r *core.Record) { core.Object(r.Data["photo"])["origin"] = "external" }},
 		{"credit", func(r *core.Record) { core.Object(r.Data["photo"])["source_name"] = "星原" }},
-		{"author", func(r *core.Record) { core.Object(r.Data["photo"])["author"] = "小禾" }},
-		{"license", func(r *core.Record) { core.Object(r.Data["photo"])["license"] = nil }},
 		{"private", func(r *core.Record) { r.PrivateTo = f.Actor.UserID }},
 		{"deleted", func(r *core.Record) { r.DeletedAt = &f.Now }},
 	} {

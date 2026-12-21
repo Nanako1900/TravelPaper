@@ -55,11 +55,14 @@ func CSV(v *changes.View) ([]byte, error) {
 	return buf.Bytes(), nil
 }
 
+// CSV quoting separates columns. These escapes separate names within a column.
+var escapeName = strings.NewReplacer(`\`, `\\`, "、", `\、`)
+
 func nameCell(names map[string]string, people any) string {
 	rows, _ := people.([]any)
 	values := make([]string, len(rows))
 	for i, p := range rows {
-		values[i] = names[core.Object(p).String("member_id")]
+		values[i] = escapeName.Replace(names[core.Object(p).String("member_id")])
 	}
 	return cell(strings.Join(values, "、"))
 }

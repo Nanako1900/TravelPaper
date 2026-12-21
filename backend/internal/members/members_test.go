@@ -133,6 +133,40 @@ func TestMemberNamesPreserveEmojiAndNonBidiFormats(t *testing.T) {
 	}
 }
 
+func TestMemberNameRequiresVisibleContent(t *testing.T) {
+	for _, name := range []string{
+		"\u3164", "\ufe0f", "\u200d", "\u200c", "\u034f", "\u2060", "\ufeff", "\U000e0061",
+		"\u00ad", "\u115f", "\u1160", "\uffa0", "\u17b4", "\u180b", "\u2065", "\ufff8", "\U000e0100",
+		" \u3000\u3164\u200c \ufe0f\u200d\u00a0\U000e0fff ",
+	} {
+		if got, err := Name(name); got != "" || !reflect.DeepEqual(err, core.Invalid("name")) {
+			t.Errorf("Name(%q) accepted an invisible label or returned the wrong error", name)
+		}
+	}
+}
+
+func TestMemberNameCollisionChecksBothLabelsWithoutRewritingThem(t *testing.T) {
+	for _, separator := range []string{"\u200c", "\u2060", "\ufeff", "\u034f", "\U000e0000", "\U000e0001", "\U000e0061", "\U000e007f"} {
+		variant := "小" + separator + "禾"
+		f := newBook()
+		other := companion(f, nil)
+		taken := core.Error{Code: core.RuleViolation, Rule: "member_name_taken"}
+		reject(t, f, f.Request(), rename(self(f), variant), taken)
+		reject(t, f, f.Request(), rename(self(f), separator+" 小禾 "+separator), taken)
+		updated, err := f.Engine.Execute(t.Context(), f.Request(), rename(other, variant))
+		if err != nil || core.Object(updated.Body)["name"] != variant {
+			t.Fatalf("member should retain their own spelling %q, got %v", variant, err)
+		}
+		reject(t, f, f.Request(), rename(self(f), "小禾"), taken)
+	}
+	f := newBook()
+	other := companion(f, nil)
+	other.Data["name"] = "团团👩‍🚀"
+	if _, err := f.Engine.Execute(t.Context(), f.Request(), rename(self(f), "团团👩🚀")); err != nil {
+		t.Fatalf("emoji with and without a joiner should remain distinct, got %v", err)
+	}
+}
+
 func TestPatchRequiresExactlyOneValidName(t *testing.T) {
 	f := newBook()
 	for _, tc := range []struct {

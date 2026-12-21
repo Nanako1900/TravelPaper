@@ -80,21 +80,21 @@ func TestItineraryTimeOrderOnlyChangesOnMove(t *testing.T) {
 	late := timed(`{"kind":"exact","start":"15:00"}`)
 	early := timed(`{"kind":"range","start":"09:00","end":"10:00"}`)
 	equal := timed(`{"kind":"exact","start":"09:00"}`)
-	wantTimeline(t, s, a, day, early, equal, late, none.body, period)
+	wantTimeline(t, s, a, day, period, early, equal, late, none.body)
 	path := id + "/" + textField(t, late, "id")
 	revised := s.call(t, a, "patchItem", path, `{"time":{"start":"08:00"}}`, 200, "If-Match", `"1"`)
 	wantFields(t, revised.body, object{"sort": late["sort"], "time": object{"kind": "exact", "start": "08:00"}, "version": 2})
-	wantTimeline(t, s, a, day, early, equal, revised.body, none.body, period)
+	wantTimeline(t, s, a, day, period, early, equal, revised.body, none.body)
 	target := fmt.Sprintf(`{"date":"2026-12-01","after_item_id":%q}`, none.body["id"])
 	wantProblem(t, s.call(t, a, "moveItem", path, target, 409, "If-Match", `"1"`), "version_conflict", object{"current": revised.body})
 	moved := s.call(t, a, "moveItem", path, target, 200, "If-Match", `"2"`)
 	wantFields(t, moved.body, object{"version": 3, "time": revised.body["time"], "id": late["id"]})
-	wantTimeline(t, s, a, day, early, equal, none.body, moved.body, period)
+	wantTimeline(t, s, a, day, period, early, equal, none.body, moved.body)
 	op := rowsOf(t, itineraryChange(t, s, a, id, moved), "ops", 1)[0]
 	wantFields(t, op, object{"action": "move", "entity_id": late["id"]})
 	wantFields(t, rowsOf(t, op, "fields", 1)[0], object{"name": "sort", "before": late["sort"], "after": moved.body["sort"]})
 	front := s.call(t, a, "moveItem", path, `{"date":"2026-12-01"}`, 200, "If-Match", `"3"`)
-	wantTimeline(t, s, a, day, front.body, early, equal, none.body, period)
+	wantTimeline(t, s, a, day, front.body, period, early, equal, none.body)
 }
 
 func TestItineraryNestedPatchAndTypeSwitch(t *testing.T) {

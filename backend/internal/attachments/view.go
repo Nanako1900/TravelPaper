@@ -9,7 +9,10 @@ import (
 )
 
 func project(v *changes.View, r core.Record) core.Data {
-	d := projectCredit(r).Public()
+	d := r.Public()
+	if p := core.Object(d["photo"]); p != nil {
+		d["photo"] = core.Data{"origin": p["origin"], "source_name": p["source_name"], "source_url": p["source_url"]}
+	}
 	base := "/api/v1/books/" + v.BookID + "/attachments/" + r.ID
 	d["urls"] = core.Data{"content": base + "/content", "thumb": base + "/thumb"}
 	return d

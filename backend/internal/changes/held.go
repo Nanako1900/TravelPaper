@@ -10,6 +10,18 @@ import (
 	"github.com/Nanako1900/TravelPaper/backend/internal/fields"
 )
 
+// NoteInsertAfter remembers explicit placement only while assembling an
+// AI proposal. A later confirmation resolves the anchor against that day.
+func (ed *Editor) NoteInsertAfter(id, after string) {
+	if ed.Actor.Via != core.MCP {
+		return
+	}
+	if ed.insertAfter == nil {
+		ed.insertAfter = make(map[string]string)
+	}
+	ed.insertAfter[id] = after
+}
+
 func decide(ed *Editor, c Command) (Result, error) {
 	if len(c.Input) > 0 {
 		return Result{}, core.Invalid("body")
@@ -49,6 +61,7 @@ func decide(ed *Editor, c Command) (Result, error) {
 		// version as the basis for subsequent edits of this record.
 		blocked := make(map[core.Key]bool)
 		accepted := make(map[string]bool)
+		var order orderReplay
 		for pending := g.Pending; len(pending) > 0; {
 			op := pending[0]
 			if op.CommandID != "" {
@@ -70,6 +83,7 @@ func decide(ed *Editor, c Command) (Result, error) {
 				pending = pending[n:]
 				continue
 			}
+			check := order.view(ed, pending, 0, nil, blocked)
 			pending = pending[1:]
 			if !j.Visible(op) {
 				return Result{}, &core.Error{Code: core.NotFound}
@@ -88,7 +102,7 @@ func decide(ed *Editor, c Command) (Result, error) {
 				}
 			}
 			if !blocked[key] {
-				applied, err := ed.applyProposed(op)
+				applied, err := ed.applyProposed(op, check, nil)
 				if err != nil {
 					return Result{}, err
 				}
@@ -155,9 +169,14 @@ func (ed *Editor) applyLinkedCommand(ops []state.Operation, blocked map[core.Key
 	image.Trash = maps.Clone(image.Trash)
 	view.image = &image
 	trial.View, trial.group, trial.delta = &view, &group, &delta
-	for _, op := range ops {
-		if applied, err := trial.applyProposed(op); err != nil || !applied {
+	var order orderReplay
+	var removedLegs []core.Record
+	for i, op := range ops {
+		if applied, err := trial.applyProposed(op, order.view(&trial, ops, i, nil, blocked), removedLegs); err != nil || !applied {
 			return false, err
+		}
+		if op.After.Kind == "leg" && op.Action == "delete" {
+			removedLegs = append(removedLegs, op.After)
 		}
 	}
 	if err := trial.refreshLinks(); err != nil {
@@ -171,7 +190,10 @@ func (ed *Editor) applyLinkedCommand(ops []state.Operation, blocked map[core.Key
 
 // Pending snapshots describe intended content. No proposed timestamps,
 // actors or version numbers become authoritative at confirmation time.
-func (ed *Editor) applyProposed(op state.Operation) (bool, error) {
+func (ed *Editor) applyProposed(op state.Operation, check *View, removedLegs []core.Record) (bool, error) {
+	if op.Day != "" && !maps.Equal(op.DayVersions, ed.dayVersions(ed.image, op.Day)) {
+		return false, nil
+	}
 	if op.After.Kind == "snapshot" {
 		if op.Reverses != "" {
 			return ed.approveMarker(op)
@@ -205,6 +227,17 @@ func (ed *Editor) applyProposed(op state.Operation) (bool, error) {
 		}
 		next.Version = 0
 		next.CreatedAt = ed.Now
+		if next.Kind == "item" && !fromSnapshot && original == nil && ed.engine.itemPosition != nil {
+			// Separate held calls may have planned the same gap. Only a
+			// fresh creation should be placed again. The ordinary guard
+			// still rejects any newly displaced leg.
+			key := ed.engine.itemPosition(ed.View, next, removedLegs, op.InsertAfter)
+			if key == "" {
+				return false, nil
+			}
+			next.Data = maps.Clone(next.Data)
+			next.Data["sort"] = key
+		}
 	} else {
 		if !exists || op.Before.Key != current.Key || op.Before.Version != current.Version || !ed.visible(current) || (current.DeletedAt != nil) != (op.Before.DeletedAt != nil) {
 			return false, nil
@@ -212,6 +245,12 @@ func (ed *Editor) applyProposed(op state.Operation) (bool, error) {
 		before = &current
 		next.Version = current.Version
 		next.CreatedAt = current.CreatedAt
+		if next.Kind == "item" && op.Action == "update" && current.Data.String("sort") != next.Data.String("sort") &&
+			op.Before.Data.String("sort") == next.Data.String("sort") {
+			// A later booking projection must not restore the provisional key.
+			next.Data = maps.Clone(next.Data)
+			next.Data["sort"] = current.Data["sort"]
+		}
 	}
 	next.DeletedAt = nil
 	if op.Action == "delete" {
@@ -229,7 +268,7 @@ func (ed *Editor) applyProposed(op state.Operation) (bool, error) {
 		ed.retracted = nil
 	}
 	ed.fromSnapshot = fromSnapshot
-	_, err := ed.historical(before, next, op.Action)
+	_, err := ed.historicalAt(check, before, next, op.Action)
 	ed.fromSnapshot = false
 	ed.retracted = retracted
 	if err != nil {
@@ -242,6 +281,7 @@ func (ed *Editor) applyProposed(op state.Operation) (bool, error) {
 		ed.recreate(current)
 	}
 	// Preserve the identity users saw while the proposal was held.
+	ed.copyReorder(op)
 	ed.group.Ops[len(ed.group.Ops)-1].ID = op.ID
 	ed.delta.Ops[len(ed.delta.Ops)-1].ID = op.ID
 	if op.Restoring || original != nil {

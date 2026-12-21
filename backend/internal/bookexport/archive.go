@@ -31,6 +31,7 @@ func Prepare(v *changes.View) (*Archive, error) {
 	if err := authorize(v); err != nil {
 		return nil, err
 	}
+	v = v.ForExport()
 	a := &Archive{}
 	if err := a.prepareBook(v); err != nil {
 		return nil, diagnostic.At("bookexport", "encode book", err)

@@ -16,7 +16,7 @@ func (a API) aiRoutes(r *server.Routes) {
 		limits := server.Limits{MaxBody: mcp.BodyLimit, WriteTimeout: 2 * time.Minute}
 		if method == http.MethodPost {
 			limits.MaxBody, limits.StreamBody = mcp.UploadBodyLimit, true
-			limits.ReadTimeout, limits.WriteTimeout = 2*time.Minute, 4*time.Minute
+			limits.ReadTimeout, limits.WriteTimeout = 2*time.Minute, mcp.PostWriteTimeout
 		}
 		r.HandleRaw(method, "/mcp", transport, limits)
 	}

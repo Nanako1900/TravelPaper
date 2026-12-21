@@ -47,7 +47,7 @@ func TestAttachmentPartitionRejectsMixedVisibilityAndPhotoPDF(t *testing.T) {
 	}
 	photo := core.Clone(inbox)
 	photo["visibility"], photo["role"], photo["target"] = "book", "photo", core.Data{"type": "book", "id": f.BookID}
-	photo["photo"] = core.Data{"source_name": "雾川", "author": "小禾", "license": "CC0", "source_url": "https://example.org/", "origin": "own"}
+	photo["photo"] = core.Data{"source_name": "雾川", "source_url": "https://example.org/", "origin": "own"}
 	testdb.Require(t, put(photo, nil))
 	photo["mime"] = "application/pdf"
 	wantConstraint(t, put(photo, nil), "23514", "tp_attachments_role")

@@ -137,8 +137,9 @@ func (f *trip) refused(t *testing.T, actor core.Actor, name string, args core.Da
 }
 
 var readTools = map[string]bool{
-	"get_album": true,
-	"get_rules": true, "list_books": true, "get_book": true, "get_day": true, "list_bookings": true, "list_expenses": true,
+	"check_book": true,
+	"get_rules":  true, "list_books": true, "get_book": true, "get_day": true, "list_bookings": true, "list_expenses": true,
+	"get_album":    true,
 	"get_balances": true, "list_tax_refunds": true, "list_pages": true, "get_page": true, "get_activity": true,
 	"search": true, "list_snapshots": true, "compare_versions": true, "get_attachment": true, "list_inbox": true,
 }
@@ -146,6 +147,7 @@ var readTools = map[string]bool{
 func (f *trip) examples() map[string]core.Data {
 	id := core.NewID()
 	return map[string]core.Data{
+		"check_book": {}, "reorder_day": {"date": first, "items": []any{core.Data{"item_id": id, "version": 1}}},
 		"get_album": {}, "use_album_photo": {"photo_id": id, "target": target("item", id), "version": 1},
 		"list_books": {}, "get_book": {}, "get_day": {"date": first}, "get_balances": {}, "get_rules": {"country": "jp"},
 		"list_bookings": {}, "list_expenses": {}, "list_tax_refunds": {}, "list_pages": {}, "get_page": {"page_id": id},
@@ -154,7 +156,11 @@ func (f *trip) examples() map[string]core.Data {
 		"file_inbox_item": {"attachment_id": id, "version": 1, "target": target("expense", id)},
 		"remove_photo":    {"attachment_id": id, "version": 1},
 		"add_item":        addItem(), "set_place": {"item_id": id, "version": 1, "name": "星原"},
-		"update_item": {"item_id": id, "version": 1, "note": "星原"}, "move_item": {"item_id": id, "version": 1, "date": second},
+		"add_candidate":    {"item_id": id, "version": 1, "name": "小禾"},
+		"update_candidate": {"item_id": id, "version": 1, "candidate_id": id, "name": "小禾"},
+		"remove_candidate": {"item_id": id, "version": 1, "candidate_id": id},
+		"choose_candidate": {"item_id": id, "version": 1, "candidate_id": id},
+		"update_item":      {"item_id": id, "version": 1, "note": "星原"}, "move_item": {"item_id": id, "version": 1, "date": second},
 		"remove_item": {"item_id": id, "version": 1}, "set_leg": {"date": first, "to_item_id": id, "mode": "walk"},
 		"set_day": {"date": first, "version": 0, "city": "雾川"}, "upsert_booking": {"title": "星原"},
 		"add_expense": {"amount": cost(10)}, "update_expense": {"expense_id": id, "version": 1, "description": "星原"},
@@ -176,7 +182,7 @@ func TestDiscoveryMatchesContractAndIsDetached(t *testing.T) {
 				t.Fatalf("bad tool %s", tool.Name)
 			}
 			switch tool.Name {
-			case "remove_item", "remove_expense", "remove_photo", "file_inbox_item", "undo_change", "restore_change", "apply_changes":
+			case "remove_item", "remove_expense", "remove_photo", "file_inbox_item", "undo_change", "restore_change", "apply_changes", "reorder_day", "update_candidate", "remove_candidate", "choose_candidate":
 				if !tool.Destructive {
 					t.Error("missing destructive hint", tool.Name)
 				}

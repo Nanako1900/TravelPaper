@@ -63,7 +63,7 @@ func (f *shareExample) itinerary(t *testing.T) {
 	stay := f.call(t, f.owner, "createItem", f.book, room, 201).body
 	f.stay = textField(t, stay, "id")
 	wantFields(t, obj(t, stay["stay"]), object{"confirmation_no": "sample-confirmation", "room": "sample-room"})
-	leg := strings.TrimSuffix(itineraryRoute(f.train, f.stay), "}") + `,"minutes":13,"note":"雾川",
+	leg := strings.TrimSuffix(itineraryRoute(f.train, f.stay), "}") + `,"minutes":13,"note":"雾川","line":"星原",
         "cost":{"amount":7654,"currency":"JPY"},"cost_per_person":true,"maps_url":"https://example.org/sample-route"}`
 	route := f.call(t, f.owner, "upsertLeg", f.book, leg, 201)
 	wantFields(t, route.body, object{"maps_url": "https://example.org/sample-route"})
@@ -152,7 +152,7 @@ func (f *shareExample) publicDays(token string, include object) []any {
 		stay["place"] = object{"name": "sample-stay-name", "address": "sample-stay-address", "maps_url": "https://example.org/sample-stay-map"}
 		stay["links"] = []any{object{"label": "星原", "url": "https://example.org/sample-stay-link"}}
 	}
-	leg := object{"from_item_id": f.train, "to_item_id": f.stay, "mode": "walk", "minutes": 13.0, "note": "雾川"}
+	leg := object{"from_item_id": f.train, "to_item_id": f.stay, "mode": "walk", "minutes": 13.0, "note": "雾川", "line": "星原"}
 	var days []any
 	for i := 1; i <= 5; i++ {
 		day := object{"date": fmt.Sprintf("2026-12-%02d", i), "title": nil, "city": nil, "stay_title": nil, "stay_withheld": false,
@@ -162,9 +162,6 @@ func (f *shareExample) publicDays(token string, include object) []any {
 		}
 		if i == 1 {
 			day["city"], day["title"], day["items"], day["legs"] = "雾川", "示例之旅", []any{train, stay}, []any{leg}
-			if include["external_photos"] == true {
-				day["photo"] = f.external.public(token)
-			}
 		}
 		days = append(days, day)
 	}
@@ -205,14 +202,12 @@ func (f *shareExample) check(t *testing.T, r shareReader, token string, include 
 		t.Fatal("unexpected public book property")
 	}
 	r.allowed(t, token, f.cover)
-	for option, p := range map[string]sharePhoto{"external_photos": f.external, "stay_names": f.hotel} {
-		if include[option] == true {
+	for _, p := range []sharePhoto{f.external, f.hotel} {
+		if p.id == f.hotel.id && include["stay_names"] == true {
 			r.allowed(t, token, p)
 		} else {
-			for _, field := range []string{"license", "source_url"} {
-				if bytes.Contains(raw, []byte(textField(t, p.source, field))) {
-					t.Fatalf("hidden photo exposed %s", field)
-				}
+			if bytes.Contains(raw, []byte(textField(t, p.source, "source_url"))) {
+				t.Fatal("hidden photo exposed source URL")
 			}
 			r.read(t, token, p.id, 404)
 		}
@@ -226,7 +221,7 @@ func TestB5ShareFullBookAndEachOptIn(t *testing.T) {
 	f := fullShareBook(t)
 	opened := saveShare(t, f.site, f.owner, f.book, 0, openShare)
 	token := textField(t, opened.body, "token")
-	include := object{"ledger": false, "tax_refunds": false, "stay_names": false, "external_photos": false, "journals": false}
+	include := object{"ledger": false, "tax_refunds": false, "stay_names": false, "journals": false}
 	wantFields(t, opened.body, object{"include": include})
 	r := anonymousShare(t, f.site)
 	f.check(t, r, token, include)
@@ -242,7 +237,7 @@ func TestB5ShareFullBookAndEachOptIn(t *testing.T) {
 		withAuth.user, withAuth.headers = credentials.user, credentials.headers
 		f.check(t, withAuth, token, include)
 	}
-	for i, option := range []string{"ledger", "tax_refunds", "ledger", "external_photos", "stay_names", "ledger", "stay_names", "external_photos", "tax_refunds", "ledger"} {
+	for i, option := range []string{"ledger", "tax_refunds", "ledger", "stay_names", "ledger", "stay_names", "tax_refunds", "ledger"} {
 		include[option] = include[option] != true
 		patch := ledgerInput(t, object{"include": object{option: include[option]}})
 		saved := saveShare(t, f.site, f.peer, f.book, i+1, patch)
@@ -250,5 +245,5 @@ func TestB5ShareFullBookAndEachOptIn(t *testing.T) {
 		f.check(t, r, token, include)
 	}
 	f.cleanLogs(t)
-	shareLogs(t, f.site, append(f.private, "sample-license", token, f.member, f.peerID, f.train, f.stay, f.cover.id, f.hotel.id, f.external.id)...)
+	shareLogs(t, f.site, append(f.private, token, f.member, f.peerID, f.train, f.stay, f.cover.id, f.hotel.id, f.external.id)...)
 }

@@ -115,23 +115,50 @@ func Linked(v *changes.View, id string) (core.Record, bool) {
 	return core.Record{}, false
 }
 
+// BindBooking remembers which property or service the item represented
+// when this link was written. The item ID alone survives a change of choice.
+func BindBooking(booking, item core.Data) {
+	if chosen := item.String("chosen_candidate_id"); chosen != "" {
+		booking["_candidate_id"] = chosen
+	} else {
+		delete(booking, "_candidate_id")
+	}
+}
+
+// BookingMatches protects both directions of a historical link. Ordinary
+// items and bookings without an item have no candidate binding.
+func BookingMatches(booking, item core.Data) bool {
+	value, bound := booking["_candidate_id"]
+	if !bound {
+		return item["chosen_candidate_id"] == nil
+	}
+	id, ok := value.(string)
+	return ok && core.ValidID(id) && id == item["chosen_candidate_id"]
+}
+
 // SyncBooking translates an explicit needs_booking edit into a second
 // operation in the same group. Detaching must never erase booking details.
 func SyncBooking(ed *changes.Editor, item core.Record, need bool) error {
+	if need && core.Undecided(item.Data) {
+		return core.Rule("item_undecided")
+	}
 	b, ok := Linked(ed.View, item.ID)
 	if ok == need {
 		return nil
 	}
 	if ok {
 		b.Data["item_id"] = nil
+		BindBooking(b.Data, nil)
 		_, err := ed.Update(b, &b.Version, b.Data)
 		return err
 	}
-	_, err := ed.Create("booking", "", core.Data{
+	data := core.Data{
 		"item_id": item.ID, "title": item.Data["title"], "status": "todo",
 		"paid": nil, "free_cancel_until": nil, "assignee_member_id": nil, "due_date": nil,
 		"confirmation_no": nil, "note": nil, "expense_id": nil,
-	}, "")
+	}
+	BindBooking(data, item.Data)
+	_, err := ed.Create("booking", "", data, "")
 	return err
 }
 

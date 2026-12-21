@@ -53,13 +53,13 @@ func validAttachmentCredit(d core.Data) bool {
 	return validStoredCredit(p)
 }
 
-// The existing attachment and public photo responses still require five
-// credit fields. Supply defaults on a copy, never in stored history.
+// Supply the nullable URL for ordinary projections without expanding the
+// compact two-field credit in storage or history.
 func projectCredit(r core.Record) core.Record {
 	if r.Data.Bool("_source_only") && validAttachmentCredit(r.Data) {
 		name := core.Object(r.Data["photo"]).String("source_name")
 		r.Data = maps.Clone(r.Data)
-		r.Data["photo"] = core.Data{"origin": "own", "source_name": name, "author": name, "source_url": nil, "license": nil}
+		r.Data["photo"] = core.Data{"origin": "own", "source_name": name, "source_url": nil}
 	}
 	return r
 }

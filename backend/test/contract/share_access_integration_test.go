@@ -112,7 +112,7 @@ func TestB5ShareValidationAndConflictDoNotEditSettings(t *testing.T) {
 	s, a, book, me := newItinerary(t)
 	b, _ := itineraryPeer(t, s, a, book)
 	initial := s.call(t, a, "getShare", book, "", 200)
-	off := object{"external_photos": false, "stay_names": false, "ledger": false, "tax_refunds": false, "journals": false}
+	off := object{"stay_names": false, "ledger": false, "tax_refunds": false, "journals": false}
 	wantFields(t, initial.body, object{"enabled": false, "mode": "live", "include": off, "expires_at": nil, "expires_on": nil,
 		"version": 0, "updated_at": nil, "updated_by_member_id": nil, "token": nil, "url": nil})
 	for _, headers := range [][]string{nil, {"If-Match", "0"}, {"If-Match", `"0"`, "If-Match", `"0"`}} {
@@ -123,7 +123,7 @@ func TestB5ShareValidationAndConflictDoNotEditSettings(t *testing.T) {
 	for _, tc := range []struct{ from, to, field string }{
 		{"true", "null", "enabled"}, {`"live"`, `"draft"`, "mode"},
 		{`"rotate":false`, `"rotate":1`, "rotate"}, {`"journals":false`, `"journals":true`, "include"},
-		{"journals", "attachments", "include"}, {`"journals":false`, `"ledger":null`, "include"},
+		{"journals", "external_photos", "include"}, {"journals", "attachments", "include"}, {`"journals":false`, `"ledger":null`, "include"},
 		{"null", `"2026-02-29"`, "expires_on"}, {"expires_on", "token", "body"},
 	} {
 		bad := strings.Replace(enable, tc.from, tc.to, 1)

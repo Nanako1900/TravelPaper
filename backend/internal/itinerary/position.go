@@ -32,8 +32,11 @@ func move(ed *changes.Editor, item core.Record, input core.Data) (changes.Result
 			return changes.Result{}, err
 		}
 	}
+	if err := moveOptions(ed.View, item.Data, date); err != nil {
+		return changes.Result{}, err
+	}
 	item.Data["date"] = date
-	if err := position(ed, &item, after); err != nil {
+	if err := position(ed, &item, &after); err != nil {
 		return changes.Result{}, err
 	}
 	next, err := ed.Move(item, &item.Version, item.Data)
@@ -59,7 +62,7 @@ func shiftStay(v *changes.View, stay core.Data, date string) error {
 	return nil
 }
 
-func position(ed *changes.Editor, next *core.Record, after string) error {
+func position(ed *changes.Editor, next *core.Record, after *string) error {
 	rows := schedule.Items(ed.View, next.Data.String("date"))
 	peers := func() []core.Record {
 		return slices.DeleteFunc(slices.Clone(rows), func(r core.Record) bool { return r.ID == next.ID })
@@ -91,34 +94,58 @@ func position(ed *changes.Editor, next *core.Record, after string) error {
 	return clearDisplaced(ed, *next)
 }
 
-func insertionIndex(others []core.Record, next core.Record, after string) int {
-	if next.Version != 0 {
-		if after == "" {
+// A peer can reorder a day while an insertion waits for approval. Sort
+// keys can change or be reused. Only delete a previously checked leg if
+// its endpoints still bracket the new item, including the two open ends.
+func approvedPosition(v *changes.View, next core.Record, removed []core.Record, after *string) string {
+	date := next.Data.String("date")
+	rows := schedule.Items(v, date)
+	at := insertionIndex(rows, next, after)
+	if at < 0 {
+		return ""
+	}
+	var from, to string
+	if at > 0 {
+		from = rows[at-1].ID
+	}
+	if at < len(rows) {
+		to = rows[at].ID
+	}
+	for _, leg := range removed {
+		if leg.Data.String("date") != date || leg.Data.String("from_item_id") != from || leg.Data.String("to_item_id") != to {
+			return ""
+		}
+	}
+	return gap(rows, at)
+}
+
+func insertionIndex(others []core.Record, next core.Record, after *string) int {
+	if after != nil {
+		if *after == "" {
 			return 0
 		}
 		for i, r := range others {
-			if r.ID == after {
+			if r.ID == *after {
 				return i + 1
 			}
 		}
 		return -1
 	}
-	if start := core.Object(next.Data["time"]).String("start"); start != "" {
-		// Explicit moves and time edits can leave a later clock before a
-		// matching one. The last tie takes precedence over the first gap.
-		for i, r := range slices.Backward(others) {
-			if core.Object(r.Data["time"]).String("start") == start {
-				return i + 1
-			}
+	// A manual move can put a later clock before a matching one. The
+	// last tie takes precedence over the first gap. Custom periods follow
+	// even manually displaced clocks, and a new untimed item always appends.
+	untimed := schedule.Start(next) == ""
+	at := len(others)
+	for i, r := range slices.Backward(others) {
+		order := schedule.TimeOrder(r, next)
+		if order == 0 || untimed && order < 0 {
+			return i + 1
 		}
-		for i, r := range others {
-			other := core.Object(r.Data["time"]).String("start")
-			if other == "" || other > start {
-				return i
-			}
+		if order > 0 {
+			at = i
 		}
 	}
-	return len(others)
+	return at
 }
 
 func gap(rows []core.Record, at int) string {
@@ -180,8 +207,7 @@ func respace(ed *changes.Editor, rows []core.Record) error {
 			if old == key || (key < old) != forward {
 				continue
 			}
-			r.Data["sort"] = key
-			updated, err := ed.Move(r, &r.Version, r.Data)
+			updated, err := ed.Move(r, &r.Version, fields.Merge(r.Data, core.Data{"sort": key}))
 			if err != nil {
 				return diagnostic.At("itinerary", "space timeline keys", err)
 			}

@@ -52,6 +52,7 @@ func itineraryRequests(t *testing.T, s *site, a browser, id string) []identityRe
 	s.call(t, a, "deleteBooking", add(), "", 204, "If-Match", `"1"`)
 	trash := rowsOf(t, s.call(t, a, "listTrash", id, "", 200).body, "items", 1)[0]
 	return []identityRequest{
+		{"getCompleteness", id, "", ""},
 		{"listDays", id, "", ""}, {"getDay", id + "/2026-12-01", "", ""},
 		{"patchDay", id + "/2026-12-01", `{"city":"雾川"}`, `"0"`},
 		{"createItem", id, itineraryItem, ""}, {"getItem", item, "", ""},

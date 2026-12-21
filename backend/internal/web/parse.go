@@ -44,7 +44,7 @@ func command(r *http.Request, actor core.Actor, name, target string, match match
 
 func commandHeaders(r *http.Request, actor core.Actor, name, target string, match matchPolicy) (changes.Request, changes.Command, error) {
 	req := changes.Request{Actor: actor, BookID: r.PathValue("book_id")}
-	c := changes.Command{Name: name, Target: r.PathValue(target)}
+	c := changes.Command{Name: name, Target: r.PathValue(target), CandidateID: r.PathValue("candidate_id")}
 	if values := r.Header.Values("X-Change-Set"); len(values) > 0 {
 		if len(values) != 1 || !core.ValidID(values[0]) {
 			return req, c, core.Invalid("X-Change-Set")

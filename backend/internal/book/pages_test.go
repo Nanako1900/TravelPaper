@@ -159,3 +159,17 @@ func TestJournalReadByAllOnlyAuthorCanWriteOrUndoAndKeyKeepsVersion(t *testing.T
 	cmd.Version = nil
 	rejects(t, f, f.Request(), cmd, core.NotFound, "")
 }
+func TestPageCreationUsesOnlyServerReservations(t *testing.T) {
+	f, _ := trip()
+	cmd := changes.Command{Name: "createPage", Input: pageInput(), ReservedID: core.NewID()}
+	result := run(t, f, f.Request(), cmd, 201)
+	if core.Object(result.Body)["id"] != cmd.ReservedID {
+		t.Fatal("lost batch reference")
+	}
+	cmd.ReservedID = ""
+	cmd.Input["id"] = core.NewID()
+	_, err := f.Engine.Execute(t.Context(), f.Request(), cmd)
+	if p, ok := errors.AsType[*core.Error](err); !ok || p.Code != core.InvalidRequest {
+		t.Fatal("accepted client-selected ID")
+	}
+}

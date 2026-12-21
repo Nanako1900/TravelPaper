@@ -6,7 +6,6 @@ import (
 	"math"
 	"slices"
 	"strconv"
-	"strings"
 
 	"github.com/Nanako1900/TravelPaper/backend/internal/changes"
 	"github.com/Nanako1900/TravelPaper/backend/internal/core"
@@ -65,18 +64,21 @@ func AddSelf(ed *changes.Editor, reserved ...string) (core.Record, error) {
 	if profile == nil || profile.ID != ed.Actor.UserID {
 		return core.Record{}, diagnostic.At("members", "read account profile", fs.ErrInvalid)
 	}
-	display := cleanName(profile.DisplayName)
-	if display == "" {
-		display = "同行人"
-	}
-	runes := []rune(display)
+	runes := []rune(cleanName(profile.DisplayName))
 	for i := 1; i <= maxMembers+1; i++ {
 		suffix := ""
 		if i > 1 {
 			suffix = "·" + strconv.Itoa(i)
 		}
-		name := strings.TrimSpace(string(runes[:min(len(runes), 20-len([]rune(suffix)))])) + suffix
-		if !slices.Contains(reserved, name) && Available(ed.View, name, "") {
+		// Truncating a profile to make room for the suffix can remove its
+		// last visible character. Validate the prefix before appending it.
+		prefix := cleanName(string(runes[:min(len(runes), 20-len([]rune(suffix)))]))
+		if prefix == "" {
+			prefix = "同行人"
+		}
+		name := prefix + suffix
+		key := nameKey(name)
+		if !slices.ContainsFunc(reserved, func(s string) bool { return nameKey(s) == key }) && Available(ed.View, name, "") {
 			return add(ed, ed.Actor.MemberID, name, profile)
 		}
 	}

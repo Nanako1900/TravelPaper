@@ -70,7 +70,7 @@ func photoInput() core.Data {
 	args := fileInput()
 	args["target"] = target("day", first)
 	args["source_url"] = "https://example.invalid/file.png"
-	args["source_name"], args["origin"], args["author"], args["license"] = "星原", "external", "小禾", "CC0"
+	args["source_name"], args["origin"] = "星原", "external"
 	return args
 }
 
@@ -168,7 +168,10 @@ func TestInlinePhotoCreditRemovalAndHeldVisibility(t *testing.T) {
 	photo := f.ok(t, "add_photo", args, 201)
 	onlyMetadata(t, photo, "photo", "book")
 	credit := core.Object(photo["photo"])
-	for _, key := range []string{"author", "source_name", "license", "source_url", "origin"} {
+	if len(credit) != 3 {
+		t.Fatal("unexpected photo fields")
+	}
+	for _, key := range []string{"source_name", "source_url", "origin"} {
 		if credit[key] != args[key] {
 			t.Fatal("missing photo attribution", key)
 		}
@@ -297,7 +300,7 @@ func TestUploadSeparatesRemoteAndAttribution(t *testing.T) {
 				in.Declared != args["mime"] || in.Filename != args["filename"] || in.TakenAt != args["taken_at"] || !maps.Equal(in.Target, core.Object(args["target"])) {
 				t.Fatalf("%s upload did not preserve request fields: %v", name, err)
 			}
-			if name == "add_photo" && (len(in.Photo) != 5 || in.Photo["source_url"] != src) || name == "attach_file" && in.Photo != nil {
+			if name == "add_photo" && (len(in.Photo) != 3 || in.Photo["source_url"] != src) || name == "attach_file" && in.Photo != nil {
 				t.Fatal("wrong attribution")
 			}
 			if remote {
@@ -341,7 +344,7 @@ func TestOwnPhotoRecordsTheUploaderNameBeforeSharingWithPeers(t *testing.T) {
 	args["target"] = target("day", first)
 	args["origin"] = "own"
 	photo := f.ok(t, "add_photo", args, 201)
-	want := core.Data{"origin": "own", "source_name": "阿树", "author": "阿树", "license": nil, "source_url": nil}
+	want := core.Data{"origin": "own", "source_name": "阿树", "source_url": nil}
 	if !reflect.DeepEqual(core.Object(photo["photo"]), want) {
 		t.Fatalf("wrong credit: %v", photo["photo"])
 	}

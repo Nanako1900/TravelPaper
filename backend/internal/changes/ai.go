@@ -22,29 +22,29 @@ func (e *Engine) ApplyChanges(ctx context.Context, req Request, commands []Comma
 	if summary != "" && !fields.Text(summary, 500) {
 		return Result{}, core.Invalid("summary")
 	}
-	for _, cmd := range commands {
+	for i, cmd := range commands {
 		b, ok := e.commands[cmd.Name]
 		if b.policy.HumanOnly || b.policy.Join {
-			return Result{}, &core.Error{Code: core.HumanOnly}
+			return Result{}, AtOperation(i, &core.Error{Code: core.HumanOnly})
 		}
 		if !ok || b.policy.CreateBook || b.policy.NoAppend || b.policy.Snapshots {
-			return Result{}, core.Invalid("ops")
+			return Result{}, AtOperation(i, core.Invalid("ops"))
 		}
 	}
 	spec := Command{Name: "applyChanges", Input: core.Data{"ops": commands, "summary": summary}}
 	return e.run(ctx, req, spec, binding{policy: Policy{History: true}, handle: func(ed *Editor, _ Command) (Result, error) {
 		responses := make([]any, 0, len(commands))
-		for _, cmd := range commands {
+		for i, cmd := range commands {
 			if ed.Book().Data.Bool("archived") {
-				return Result{}, &core.Error{Code: core.BookArchived}
+				return Result{}, AtOperation(i, &core.Error{Code: core.BookArchived})
 			}
 			start := len(ed.delta.Ops)
 			result, err := e.commands[cmd.Name].handle(ed, cmd)
 			if err != nil {
-				return Result{}, err
+				return Result{}, AtOperation(i, err)
 			}
 			if err = ed.refreshLinks(); err != nil {
-				return Result{}, err
+				return Result{}, AtOperation(i, err)
 			}
 			linkCommand(ed.delta.Ops[start:])
 			responses = append(responses, result.Body)
@@ -250,6 +250,9 @@ func (ed *Editor) hold(latest *state.Group, reply *Result, restoring bool) error
 		op.Restoring = restoring
 		op.GroupID = g.ID
 		op.Seq = len(g.Pending) + 1
+		if after, ok := ed.insertAfter[op.After.ID]; ok && op.After.Kind == "item" && op.Before == nil {
+			op.InsertAfter = &after
+		}
 		g.Pending = append(g.Pending, op)
 	}
 	g.UpdatedAt = ed.Now

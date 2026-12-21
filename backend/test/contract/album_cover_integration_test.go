@@ -40,8 +40,11 @@ func TestB8CoverFromPreviewUsesOneReversibleChangeSet(t *testing.T) {
 	if err != nil || !compact {
 		t.Fatal("album cover stored extra credit fields")
 	}
-	legacy := s.call(t, s.who, "getAttachment", s.book+"/"+id, "", 200).body
-	wantFields(t, obj(t, legacy["photo"]), object{"origin": "own", "source_name": "阿树", "author": "阿树", "source_url": nil, "license": nil})
+	attachment := s.call(t, s.who, "getAttachment", s.book+"/"+id, "", 200).body
+	credit := object{"origin": "own", "source_name": "阿树", "source_url": nil}
+	if !reflect.DeepEqual(attachment["photo"], credit) {
+		t.Fatal("album cover must expose only the standard three photo fields")
+	}
 	group := s.book + "/" + cover.header.Get("X-Change-Set")
 	diff := s.call(t, peer, "getChangeSet", group, "", 200).body
 	wantFields(t, diff, object{"op_count": 2})
@@ -57,7 +60,12 @@ func TestB8CoverFromPreviewUsesOneReversibleChangeSet(t *testing.T) {
 	token := newShareToken(t, saveShare(t, s.site, s.who, s.book, 0, openShare))
 	view, raw := public.read(t, token, "", 200)
 	photo := obj(t, rowsOf(t, view, "days", 5)[0]["photo"])
-	wantFields(t, photo, object{"source_name": "阿树", "author": "阿树", "license": nil, "source_url": nil, "origin": "own"})
+	wantFields(t, photo, credit)
+	for _, field := range []string{"author", "license"} {
+		if _, found := photo[field]; found {
+			t.Fatalf("obsolete public photo field %s", field)
+		}
+	}
 	if bytes.Contains(raw, []byte(b8ID(path))) || bytes.Contains(raw, []byte("/album/")) || bytes.Contains(raw, []byte("_source_only")) {
 		t.Fatal("album metadata in derivative projection")
 	}

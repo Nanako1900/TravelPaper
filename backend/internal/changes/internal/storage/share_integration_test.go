@@ -17,7 +17,7 @@ import (
 func (f fixture) share() core.Record {
 	return f.record("share", f.BookID, core.Data{
 		"enabled": true, "mode": "live", "expires_at": nil, "expires_on": nil,
-		"include": core.Data{"ledger": false, "tax_refunds": false, "stay_names": false, "external_photos": false},
+		"include": core.Data{"ledger": false, "tax_refunds": false, "stay_names": false},
 		"_digest": strings.Repeat("a", 64), "_nonce": strings.Repeat("b", 64),
 	})
 }

@@ -28,7 +28,7 @@ func days(v *changes.View, first, last time.Time, photos *photoSet) []core.Data 
 			continue
 		}
 		items[date] = append(items[date], r)
-		if d.String("type") == "stay" && stayDates(d, end) != nil {
+		if d.String("type") == "stay" && !core.Undecided(d) && stayDates(d, end) != nil {
 			stays = append(stays, r)
 		}
 	}
@@ -87,6 +87,14 @@ func item(r core.Record, end string, photos *photoSet) core.Data {
 		"title": nil, "note": nil, "place": nil, "links": []core.Data{},
 		"transport": nil, "stay": nil, "withheld": false, "photo": nil,
 	}
+	if core.Undecided(d) {
+		out["undecided"] = true
+		out["withheld"] = kind == "stay" && !photos.showStays
+		if !out.Bool("withheld") {
+			out["title"] = d.String("title")
+		}
+		return out
+	}
 	switch kind {
 	case "stay":
 		out["stay"] = stayDates(d, end)
@@ -99,7 +107,7 @@ func item(r core.Record, end string, photos *photoSet) core.Data {
 	}
 	out["title"], out["note"] = d.String("title"), text(d["note"], 2000)
 	out["place"], out["links"] = place(core.Object(d["place"])), links(d["links"])
-	out["photo"] = photos.get(r.Key, d["cover_photo_id"])
+	out["photo"] = photos.itemPhoto(r)
 	return out
 }
 
@@ -211,14 +219,16 @@ func routes(items, rows []core.Record) []core.Data {
 			!schedule.Adjacent(items, from, to) || slots[positions[from]] != nil {
 			continue
 		}
-		switch d.String("mode") {
-		case "walk", "subway", "jr", "shinkansen", "bus", "taxi", "other":
-		default:
+		mode := schedule.LegMode(d.String("mode"))
+		if mode == "" {
 			continue
 		}
 		leg := core.Data{
-			"from_item_id": d["from_item_id"], "to_item_id": d["to_item_id"], "mode": d.String("mode"),
+			"from_item_id": d["from_item_id"], "to_item_id": d["to_item_id"], "mode": mode,
 			"minutes": nil, "note": text(d["note"], 500),
+		}
+		if fields.Text(d["line"], 100) {
+			leg["line"] = d.String("line")
 		}
 		if minutes, ok := core.Int64(d["minutes"]); ok && minutes >= 0 && minutes <= 1440 {
 			leg["minutes"] = minutes

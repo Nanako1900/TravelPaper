@@ -1,6 +1,6 @@
 # TravelPaper 后端
 
-B1 已接入[改动组引擎](docs/changes.md)、网页登录、我的旅书、同行人、邀请、移除与删书审批、行程、路段、预订、动态、撤回、确认、丢弃和回收站。B2 加入记账、汇率、分摊、结算、预算、退税和 CSV 导出。B3 加入 MCP 授权与工具、快照、定稿、对比和恢复。B4 加入待整理、附件、配图、取图和开售提醒。B5 加入自由页面、手记、只读链接、Markdown 与 ZIP 导出，以及[部署到 Coolify](#部署到-coolify) 的单镜像流程。网页接口见 [OpenAPI](../docs/contract/openapi.yaml)。
+B1 已接入[改动组引擎](docs/changes.md)、网页登录、我的旅书、同行人、邀请、移除与删书审批、行程、路段、预订、动态、撤回、确认、丢弃和回收站。B2 加入记账、汇率、分摊、结算、预算、退税和 CSV 导出。B3 加入 MCP 授权与工具、快照、定稿、对比和恢复。B4 加入待整理、附件、配图、取图和开售提醒。B5 加入自由页面、手记、只读链接、Markdown 与 ZIP 导出，以及[部署到 Coolify](#部署到-coolify) 的单镜像流程。B7 为 MCP 增加 [建书指引、批内引用、候选和完整度检查](../docs/contract/mcp-tools.md)。网页接口见 [OpenAPI](../docs/contract/openapi.yaml)。
 
 ```sh
 go test -tags=integration -race -count=1 -v ./test/contract
@@ -74,6 +74,10 @@ go build -o bin/travelpaper ./cmd/travelpaper
 
 0002 建账号、会话、登录状态、旅书和改动记录的表。0003 新增登录和退出的幂等校验表，0004 让业务重试同时核对原成员标识。过期数据在启动时和此后每小时清理一次。书删除后保留 7 天，其他回收站内容保留 30 天，期限届满即无法恢复。清理不改写存活旅书的操作历史。
 
+**唯一可靠的回路是部署前的备份。** 先暂停写入和清理，同步备份 PostgreSQL 和附件，确认备份可恢复后再升级。需要恢复旧版时，停止新实例，用同一时间点的数据库和附件备份启动原版本。切勿让两个版本同时写入。
+
+0014 把旧路段方式改为通用值，并从配图、改动历史、快照和相关回执中删除作者、许可及外部配图分享开关。无法解析的回执保留原字节。回退只能恢复旧版能读取的字段。普通配图用来源名代填作者，本人拍摄的许可为空，外部和 AI 图的许可填入 `Unknown license. No permission granted.`，外部图片分享保持关闭。代填值不能证明署名或授权。0015 支持候选配图。已有无法用旧格式表示的路段方式、线路或候选时，回退会被拒绝。
+
 ### 附件存储与清理
 
 0010 增加附件分区和文件登记表。首次写入附件前，确定这个数据库所用的存储位置。服务、清理命令和所有实例应指向同一份存储。换盘、换桶或恢复备份时，暂停写入和清理，同时迁移数据库和文件，核对后再重启。只改配置不会复制旧文件。存在附件、历史操作、待确认引用或文件登记时，0010 拒绝回退。
@@ -93,27 +97,33 @@ go build -o bin/travelpaper ./cmd/travelpaper
 | `POST /attachments` | 传一个带文件名的 `file`，可选 UTC 文本 `taken_at`。省略 `target` 就是本人的待整理。传 `application/json` 的 `target`，其中 `type` 为 `expense`、`booking` 或 `item`，`id` 为对应标识。每个目标最多 100 份凭证。 |
 | `GET /inbox` | 本人未归档文件按创建时间和标识倒序，默认每页 20 条，最多 100 条。`/api/v1/me/attention` 的 `inbox_pending` 也只面向本人。 |
 | `POST /attachments/{attachment_id}/file` | 带 `If-Match`，JSON 内的 `target` 与上传一致。归档后权限随目标，个人花费的小票保持私有。删除用同一标识的 `DELETE /attachments/{attachment_id}`，也要带版本。 |
-| `POST /photos` | 只收图片。两个 `application/json` 部分分别为 `target` 和 `photo`。目标用 `book`、`item` 或 `day`，日期用 `YYYY-MM-DD` 作 `id`。来源必填 `source_name`、`source_url`、`origin`、`author`、`license`。网页提交的原始 HTTPS 地址仅用于标注。住宿和景点拒绝 AI 生成的配图。 |
+| `POST /photos` | 只收图片。两个 `application/json` 部分分别为 `target` 和 `photo`。目标用 `book`、`item`、`candidate` 或 `day`，日期用 `YYYY-MM-DD` 作 `id`。有候选时指定对应的 `candidate`，定下后也一样。本人拍摄可只传 `origin: own`，`source_name` 省略或为 null 时取上传者的书内名。`external` 与 `ai_generated` 须给出真实的 `source_name` 和 HTTPS `source_url`。网页仍上传图片文件，地址用于标注。住宿、景点及其候选拒绝 AI 生成的配图。 |
 | `GET /attachments/{attachment_id}` | 返回元数据和站内路径。`/content` 返回处理后的图片或强制下载的 PDF，`/thumb` 返回 JPEG。两个子路径分别鉴权。 |
 
 每个目标最多 6 张配图，按创建时间和标识升序。封面和日程用 `cover_photo_id`，日期用 `photo_id`。未选或传 `null` 清除选择后显示第一张。图必须属于当前目标。
 
 单文件与处理后的文件各限 20 MiB。multipart 整体另留 64 KiB，每个元数据部分也不得超过 64 KiB。接受 JPEG、静态 PNG、单帧 GIF、静态 WebP 和未加密的 PDF。图片单边最多 16384 像素，总计最多 3200 万像素。校正方向并重新编码成 JPEG 或 PNG，不保留 EXIF。配图长边最多 2400 像素，缩略图最多 384 像素。PDF 原文保留，最多 24 页，预览取自 PDFium 的隔离 WebAssembly 实例。处理预算为 20 秒，来宾线性内存上限 128 MiB。文件上传并发上限为每个服务实例 3 个。超出字节上限返回 `413 payload_too_large`。
 
+### 用 MCP 规划行程
+
+用 `prompts/get` 取 `plan-trip` 引导。让 AI 用用户已连接的工具查住宿、票价、路线和真实图片，查不到就问用户。建书后先读 `get_book` 和 `get_day`，再按 [批量写入示例](../docs/contract/mcp-tools.md) 提交。用同批 `ref` 连接日程、路段、预订和配图。返回 `held` 时停下等待网页确认，确认后重新读书。生效后用 `check_book` 查看每天的缺项和 `issue_count`。网页可用 `GET /api/v1/books/{book_id}/completeness`，也可以用 `date` 筛选一天。
+
+还没定的住宿、用餐、交通或景点建一条日程，列 2 至 6 个候选。可写 `decide_by`，临近三天及过期未选时提醒同行人。由同行人决定或改选，定下后才能建预订。新增日程按时间和时段初排，用 `after` 指定位置。已有顺序保持不变，明确需要重排时才用 `reorder_day`。
+
 ### MCP 文件工具与开售提醒
 
 - `list_inbox` 仅查本人，`get_attachment` 返回目标等元数据及 JPEG 图片块，PDF 按页序返回。预览长边最多 1600 像素，合计最多 8 MiB。图片里的字和附带的内容都按不可信数据处理。
-- `attach_file` 在 `data_base64` 和 `source_url` 中选一项。`add_photo` 必填目标和上表所有来源字段，字段直接放在工具入参里。带 `data_base64` 时地址仅用于标注，否则服务端取图。两者都要求 `filename` 和 `mime`。只从公网 HTTPS 默认端口获取，不跟随重定向。所有解析地址均须通过校验，连接使用校验过的地址。
-- 普通 MCP 请求体最多 2 MiB。只有单独调用这两个内联上传工具时才可增至 28 MiB，解码后依然限 20 MiB。超过普通上限的请求同时最多两个。`file_inbox_item` 和 `remove_photo` 需要 `attachment_id` 和 `version`。`update_item` 与 `set_day` 可以选择或清除主图。`restore_change` 依照对比条目恢复整个附件。
+- `attach_file` 在 `data_base64` 和 `source_url` 中选一项。`add_photo` 单独和批内都优先传图片直链 `source_url`，目标和来源字段直接放在工具入参里。带 `data_base64` 时地址仅用于标注，否则服务端下载并保存。两者都要求 `filename` 和 `mime`。只从公网 HTTPS 默认端口获取，不跟随重定向。所有解析地址均须通过校验，连接使用校验过的地址。
+- 普通 MCP 请求体最多 2 MiB。只有单独调用这两个内联上传工具时才可增至 28 MiB，解码后依然限 20 MiB。超过普通上限的请求同时最多两个。`apply_changes` 仍限 2 MiB，一批最多 16 张，处理后连同预览和封装合计最多 29 MiB。单个地址最多下载 20 秒。批量写入和两个上传工具从收到请求起有 210 秒处理时间，留出清理与回执时间。超时或中断时先读回旅书，再决定是否重试。`file_inbox_item` 和 `remove_photo` 需要 `attachment_id` 和 `version`。`update_item` 与 `set_day` 可以选择或清除主图。`restore_change` 依照对比条目恢复整个附件。
 - `GET /api/v1/rules/jp` 的 `booking` 列出 `jp.ekinet`、`jp.smartex` 的常规开售、提前申请或预约规则及出处。将规则键写入交通日程的 `transport.booking_rule`。关联的待办预订指派给本人时，`sale_opens` 按售票站时区提醒从今天至第 3 天的开售窗口。
 
 ### 旅书、只读链接与导出
 
 - 自由页面和每人每天一篇的手记都经改动组写入。正文 `body_md` 是文本，允许包含 Markdown 源码。显示时禁用原始 HTML，按文本转义。读当天手记能看到全员内容，写入由会话或 AI 授权确定本人。网页清空本人已有的手记时带当前版本，传 `null` 或空串。
 - 同行人通过网页会话管理 `/api/v1/books/{book_id}/share`。第一次写用 `If-Match: "0"`，后续用设置本身的版本。`live` 跟随现在，`final` 跟随当前定稿。`expires_on` 包含指定的目的地日期，保存时换算成固定截止时刻，也可改用 `expires_at`。换链接或关闭后旧地址立即失效，不能通过撤回恢复凭证。
-- 持有链接的人无需登录。默认能看到公开的行程字段、同行人显示名和自由页面等。外部配图、住宿名、共同花费汇总、退税汇总分别选择公开。手记、账号、订单和确认号字段、凭证、个人账、待整理、明细和动态不会随链接发布。**先检查自由文本和配图**，例如写在标题或页面正文里的个人信息也会随文字公开。已被复制的内容无法收回。
+- 持有链接的人无需登录。默认能看到公开的行程字段、同行人显示名和自由页面等。住宿名、共同花费汇总、退税汇总分别选择公开。候选列表不公开，未定时只展示占位。外部和 AI 生成的配图只在书内显示，不进入分享页、公开接口或导出。已选候选符合分享条件的自摄图可作日程配图。手记、账号、订单和确认号字段、凭证、个人账、待整理、明细和动态不会随链接发布。**先检查自由文本和配图**，例如写在标题或页面正文里的个人信息也会随文字公开。已被复制的内容无法收回。
 - 公开接口按来源 IP 限流，IPv6 按 `/64` 合计，书和图片、有效和无效链接各自计数。默认只用直连地址。`/s/` 和 `/api/v1/public/` 响应禁止索引、缓存和发送来源信息。代理与 CDN 也要禁用缓存和含路径、查询、Cookie、认证头或请求体的日志，避免记录邀请、分享和授权凭证。
-- 用 `GET /api/v1/books/{book_id}/export?format=markdown` 下载可读文本。`format=archive` 下载私有 ZIP，`book.json` 含导出版本、当前数据和本人可见的快照，`history.json` 含可见动态与回收站，`attachments/` 含当前可见文件。快照只保留附件引用。JSON 元数据先在读取事务内准备，文件逐个流出。中途断流请重新下载，收到 HTTP 200 仍应检查 ZIP 能完整解压。包里可能有个人账和凭证，妥善保管。
+- 用 `GET /api/v1/books/{book_id}/export?format=markdown` 下载可读文本。`format=archive` 下载私有 ZIP，`book.json` 含导出版本、当前数据和本人可见的快照，`history.json` 含可见动态与回收站，`attachments/` 含当前可导出的文件。共用受限配图对象或与其内容相同的配图也会被过滤。快照只保留附件引用。JSON 元数据先在读取事务内准备，文件逐个流出。中途断流请重新下载，收到 HTTP 200 仍应检查 ZIP 能完整解压。包里可能有个人账和凭证，妥善保管。
 
 ## 部署到 Coolify
 
@@ -191,7 +201,7 @@ docker exec <db 容器名> pg_dump -U travelpaper -Fc travelpaper > travelpaper-
 
 1. 本地存储在 [Persistent Storage](https://coolify.io/docs/applications/configuration/persistent-storage) 添加 Volume Mount，Destination Path 填 `/data`，五个 S3 变量留空。使用空的 Docker 命名卷可以继承镜像预建目录。已有卷或主机挂载需提前保证 `/data/.local/attachments` 属于 `65532:65532`，权限 `0700`，可建立硬链接。使用 S3 时无需本地附件卷，按[附件存储与清理](#附件存储与清理)配置私有桶。
 2. 把代理的请求体上限设到至少 28 MiB，给上传和 MCP 留出 4 分钟写响应时间，ZIP 下载允许流式传送，应用写超时 30 分钟。禁用会记录完整 URL、凭证和正文的代理日志，保留响应自带的隐私头。按 [Coolify 健康检查说明](https://coolify.io/docs/applications/configuration/health-checks)关闭面板的 Healthcheck 覆盖，让 Docker 使用镜像自带的 `/travelpaper healthcheck`。最终镜像没有 shell、curl 或 wget。
-3. 升级前同步备份数据库和附件，另行保管配置和密钥。点击 Deploy。镜像默认执行 `/travelpaper deploy`，校验配置、连接数据库、初始化存储和 HTTP 路由，在一分钟时限内事务式执行 `migrate up`，成功后才监听并启动清理。无需另设迁移钩子。检查运行日志的 `migration complete` 和 `listening`，已是最新版本时 `versions` 为 `[]`。失败时查看 `steps`、迁移版本和 SQLSTATE，修复后重新部署。不要对生产库自动执行 `down`。0011 在已有分享设置或分享操作时会拒绝回退。
+3. 升级前同步备份数据库和附件，另行保管配置和密钥。点击 Deploy。镜像默认执行 `/travelpaper deploy`，校验配置、连接数据库、初始化存储和 HTTP 路由，在一分钟时限内事务式执行 `migrate up`，成功后才监听并启动清理。无需另设迁移钩子。检查运行日志的 `migration complete` 和 `listening`，已是最新版本时 `versions` 为 `[]`。失败时查看 `steps`、迁移版本和 SQLSTATE，修复后重新部署。不要对生产库自动执行 `down`。配图署名和许可无法从新版本重建，唯一可靠的回路是部署前的备份。0011 在已有分享设置或分享操作时会拒绝回退。
 4. 检查容器变为 `healthy`，浏览器访问 `/api/v1/readyz` 应返回 `{"status":"ok"}`。访问首页确认静态资源和 Nanako 登录入口，完成一次登录并确认回到原站点。健康检查只验证应用和数据库就绪。网页功能取决于所部署分支里的前端版本，待整理或只读入口仍是占位页时，可直接按接口验收。
 5. 在测试旅书验证持久化。用同源的已登录网页会话，调用 `GET /api/v1/me` 取 `csrf_token`，按[上传说明](#网页上传待整理与配图)向 `POST /api/v1/books/{book_id}/attachments` 发送带 `X-TP-CSRF` 的表单。只传 `file`，用不含个人信息的小 PNG。收到 201 后记下附件标识，访问响应里的 `urls.content` 下载处理后的文件。重新部署，用同一账号在 `GET /api/v1/books/{book_id}/inbox` 找到该标识，再下载一次，比较两份下载内容。避免将会话和 CSRF 值写进命令历史或截图。
 

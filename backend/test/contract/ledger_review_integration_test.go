@@ -42,6 +42,45 @@ func TestLedgerPeersCanCancelSentAfterPayerDeparture(t *testing.T) {
 	}
 }
 
+func TestLedgerProxyCanUndoTheirWithdrawalOfAPendingTransfer(t *testing.T) {
+	for _, state := range []string{"left", "removed"} {
+		t.Run(state, func(t *testing.T) {
+			v := visit(t)
+			// Split the expense before the third member joins.
+			v.call(t, v.owner, "createExpense", v.book, ledgerExpense, 201)
+			from, third, thirdID := v.ledgerMembers(t)
+			marked := v.call(t, v.peer, "markTransferSent", v.book, ledgerTransfer(from, v.member, 100), 201)
+			id := textField(t, marked.body, "id")
+			v.releaseLedgerPeer(t, from, third, state)
+			revert := func(change reply) reply {
+				t.Helper()
+				undo := v.call(t, third, "revertChangeSet", v.book+"/"+change.header.Get("X-Change-Set"), "", 200)
+				wantFields(t, rowsOf(t, undo.body, "results", 1)[0], object{"outcome": "reverted", "reason": nil})
+				return undo
+			}
+			var canceled reply
+			if state == "left" {
+				canceled = v.call(t, third, "cancelTransfer", v.book+"/"+id, "", 204, "If-Match", `"1"`)
+			} else {
+				canceled = revert(marked)
+			}
+			suggestion := rowsOf(t, v.call(t, v.owner, "getSettlement", v.book, "", 200).body, "transfers", 1)[0]
+			wantSuggestion(t, suggestion, from, v.member, 100)
+			wantAttention(t, v.site, v.owner)
+			revert(canceled)
+			restored := rowsOf(t, v.call(t, v.owner, "getSettlement", v.book, "", 200).body, "transfers", 1)[0]
+			wantFields(t, restored, object{
+				"id": id, "version": 3, "status": "sent", "amount": marked.body["amount"],
+				"from_member_id": from, "to_member_id": v.member, "updated_by_member_id": thirdID,
+			})
+			wantAttention(t, v.site, v.owner, transferAlert(v.book, id, thirdID))
+			receipt := v.call(t, v.owner, "confirmTransfer", v.book+"/"+id, "", 200, "If-Match", `"3"`)
+			wantFields(t, receipt.body, object{"status": "confirmed", "version": 4})
+			wantTransferRevertSkipped(t, v.site, third, v.book, receipt, "update")
+		})
+	}
+}
+
 func TestLedgerPayerDepartureCannotReopenConfirmedTransfers(t *testing.T) {
 	v := visit(t)
 	from, third, _ := v.ledgerMembers(t)

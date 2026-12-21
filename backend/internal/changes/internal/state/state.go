@@ -80,9 +80,12 @@ type Group struct {
 // timestamps, order key and deletion marker. A nil Before means creation.
 type Operation struct {
 	ID, GroupID string
-	CommandID   string `json:",omitempty"` // first op of a compound pending edit
-	Reverses    string `json:",omitempty"`
-	Restoring   bool   `json:",omitempty"`
+	CommandID   string           `json:",omitempty"` // first op of a compound pending edit
+	Reverses    string           `json:",omitempty"`
+	Restoring   bool             `json:",omitempty"`
+	Day         string           `json:",omitempty"` // held reorder precondition
+	DayVersions map[string]int64 `json:",omitempty"`
+	InsertAfter *string          `json:",omitempty"` // held insertion: nil uses time, empty means first
 	Seq         int
 	Action      string
 	Before      *core.Record

@@ -92,7 +92,7 @@ func createPage(ed *changes.Editor, c changes.Command) (changes.Result, error) {
 	if err := validatePage(ed.View, data); err != nil {
 		return changes.Result{}, err
 	}
-	row, err := ed.Create("page", "", data, "")
+	row, err := ed.Create("page", c.ReservedID, data, "")
 	if err != nil {
 		return changes.Result{}, err
 	}

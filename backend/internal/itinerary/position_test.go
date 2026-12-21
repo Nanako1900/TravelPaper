@@ -41,6 +41,11 @@ func at(t *testing.T, f *testkit.Fixture, date, start string) string {
 	return idOf(run(t, f, createInput(input)))
 }
 
+func period(t *testing.T, f *testkit.Fixture, label string) string {
+	t.Helper()
+	return idOf(run(t, f, createInput(core.Data{"time": core.Data{"kind": "period", "label": label}})))
+}
+
 func TestTimedInsertionStableTiesUntimedLastAndClockEditPreservesPosition(t *testing.T) {
 	f := fixture()
 	untimed := at(t, f, first, "")
@@ -49,14 +54,14 @@ func TestTimedInsertionStableTiesUntimedLastAndClockEditPreservesPosition(t *tes
 	period := idOf(run(t, f, createInput(core.Data{"time": core.Data{"kind": "period", "label": "雾川"}})))
 	tie := idOf(run(t, f, createInput(core.Data{"time": core.Data{"kind": "range", "start": "12:00", "end": "13:00"}})))
 	other := at(t, f, second, "00:00")
-	expectOrder(t, f, first, early, clock, tie, untimed, period)
+	expectOrder(t, f, first, early, clock, tie, period, untimed)
 	expectOrder(t, f, second, other)
 	key := itemRow(f, early).Data["sort"]
 	run(t, f, command("patchItem", early, 1, core.Data{"time": core.Data{"start": "23:00"}}))
 	if itemRow(f, early).Data["sort"] != key {
 		t.Fatal("clock edit shifted the item")
 	}
-	expectOrder(t, f, first, early, clock, tie, untimed, period)
+	expectOrder(t, f, first, early, clock, tie, period, untimed)
 }
 
 func TestInsertAfterLastTieEvenWhenTheClockOrderWasOverridden(t *testing.T) {
@@ -69,6 +74,55 @@ func TestInsertAfterLastTieEvenWhenTheClockOrderWasOverridden(t *testing.T) {
 	run(t, f, command("moveItem", middle, 1, core.Data{"date": first, "after_item_id": early}))
 	added := at(t, f, first, "09:00")
 	expectOrder(t, f, first, late, early, middle, peer, added)
+}
+
+func TestPeriodInsertionUsesLocalHintsWithoutSavingAClockAndFollowsLastManualTie(t *testing.T) {
+	f := fixture()
+	none := at(t, f, first, "")
+	custom := period(t, f, "雾川")
+	late := at(t, f, first, "23:59")
+	noon := period(t, f, " NoON ")
+	morning := period(t, f, "上午")
+	exact := at(t, f, first, "09:00")
+	span := idOf(run(t, f, createInput(core.Data{"time": core.Data{"kind": "range", "start": "09:00", "end": "13:00"}})))
+	early := period(t, f, "早上")
+	expectOrder(t, f, first, early, morning, exact, span, noon, late, custom, none)
+	equalJSON(t, itemRow(f, noon).Data["time"], core.Data{"kind": "period", "label": " NoON "})
+	run(t, f, command("moveItem", noon, 1, core.Data{"date": first, "after_item_id": exact}))
+	tie := period(t, f, "MORNING")
+	expectOrder(t, f, first, early, morning, exact, noon, span, tie, late, custom, none)
+}
+
+func TestDayReadsAndInsertionPreserveLegacyUntimedAndManualOrder(t *testing.T) {
+	f := fixture()
+	none := at(t, f, first, "")
+	custom := at(t, f, first, "")
+	late := at(t, f, first, "")
+	// Reproduce a stored timeline from before periods had ordering hints.
+	run(t, f, command("patchItem", custom, 1, core.Data{"time": core.Data{"kind": "period", "label": "雾川"}}))
+	run(t, f, command("patchItem", late, 1, core.Data{"time": core.Data{"kind": "period", "label": "晚上"}}))
+	read(t, f, func(v *changes.View) {
+		day, err := Day(v, first)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var ids []string
+		items, ok := day["items"].([]core.Data)
+		if !ok {
+			t.Fatal("day omitted items")
+		}
+		for _, row := range items {
+			ids = append(ids, row.String("id"))
+		}
+		if !slices.Equal(ids, []string{none, custom, late}) {
+			t.Fatalf("read changed the stored order: %v", ids)
+		}
+	})
+	next := period(t, f, "星原")
+	added := at(t, f, first, "")
+	run(t, f, command("moveItem", added, 1, core.Data{"date": first}))
+	lastNone := at(t, f, first, "")
+	expectOrder(t, f, first, added, none, custom, late, next, lastNone)
 }
 
 func TestMoveAfterOrFirstAcrossDaysAndRevertBothWays(t *testing.T) {
@@ -206,4 +260,23 @@ func TestExhaustedGapRespacesWithoutLosingLegsOrOriginalKeysOnUndo(t *testing.T)
 			t.Fatal("leg undo")
 		}
 	}
+}
+
+func TestMealLabelsSortWithTheirPeriodsWithoutMatchingFreeText(t *testing.T) {
+	f := fixture()
+	none := at(t, f, first, "")
+	custom := period(t, f, "午饭后")
+	dinner := at(t, f, first, "19:00")
+	tea := period(t, f, "下午茶")
+	lunch := period(t, f, "午饭")
+	noon := period(t, f, "noon")
+	breakfast := period(t, f, "BREAKFAST")
+	expectOrder(t, f, first, breakfast, lunch, noon, tea, dinner, custom, none)
+	equalJSON(t, itemRow(f, lunch).Data["time"], core.Data{"kind": "period", "label": "午饭"})
+
+	run(t, f, command("moveItem", dinner, 1, core.Data{"date": first}))
+	reordered := run(t, f, reorder(orderItems(f, dinner, breakfast, lunch, noon, tea, custom, none)))
+	expectOrder(t, f, first, breakfast, lunch, noon, tea, dinner, custom, none)
+	revert(t, f, reordered.GroupID, "reverted")
+	expectOrder(t, f, first, dinner, breakfast, lunch, noon, tea, custom, none)
 }

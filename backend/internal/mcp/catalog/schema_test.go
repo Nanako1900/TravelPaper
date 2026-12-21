@@ -37,7 +37,8 @@ func published(t *testing.T) map[string]*jsonschema.Schema {
 func TestPublishedSchemasRequireMatchingSingleAndBatchArguments(t *testing.T) {
 	f := newTrip()
 	check := published(t)
-	content := strings.Fields(`add_item update_item move_item remove_item set_place set_leg set_day upsert_booking
+	content := strings.Fields(`add_item update_item move_item remove_item set_place set_leg set_day upsert_booking add_photo
+		add_candidate update_candidate remove_candidate choose_candidate
 		add_expense update_expense remove_expense set_tax_refund set_rate mark_transfer_sent upsert_page write_journal`)
 	for name, args := range f.examples() {
 		t.Run(name, func(t *testing.T) {
@@ -69,6 +70,8 @@ func TestEmptyEditsAndMalformedNestedDocumentsAreRejected(t *testing.T) {
 	f := newTrip()
 	for name, args := range map[string]core.Data{
 		"update_item":        {"item_id": core.NewID(), "version": 1},
+		"update_candidate":   {"item_id": core.NewID(), "candidate_id": core.NewID(), "version": 1},
+		"choose_candidate":   {"item_id": core.NewID(), "version": 1},
 		"update_expense":     {"expense_id": core.NewID(), "version": 1},
 		"upsert_booking":     {"booking_id": core.NewID(), "version": 1},
 		"upsert_page":        {"page_id": core.NewID(), "version": 1},
@@ -104,7 +107,13 @@ func TestStrictActorAndOperationBoundaries(t *testing.T) {
 		if tool != "list_inbox" {
 			f.refused(t, f.me, tool, nil, core.InvalidRequest)
 		}
-		f.refused(t, f.me, "apply_changes", ops(op(tool, f.examples()[tool])), core.InvalidRequest)
+		args := f.examples()[tool]
+		if tool == "add_photo" {
+			// A batch still needs a source, just like a standalone photo.
+			delete(args, "data_base64")
+			delete(args, "source_url")
+		}
+		f.refused(t, f.me, "apply_changes", ops(op(tool, args)), core.InvalidRequest)
 	}
 	var nested any = addItem()
 	for range 33 {
@@ -176,8 +185,8 @@ func TestPublishedBookNamesAllowPaddingButRejectInvisibleControls(t *testing.T) 
 		{"小 禾", true},
 		{"小禾❤️", true}, {"团团👩‍🚀", true},
 		{"团\u034f团", true}, {"小\U000e0001禾", true},
-		{"\ufe0f", true}, {"团\u180b团", true}, {"小禾\U000e0100", true},
-		{"\u3164", true}, {"团\U000e0fff团", true}, {"团\u0301团", true}, {"小\U000f0000禾", true},
+		{"\ufe0f", false}, {"\u200c\ufe0f\u034f", false}, {"\U000e0001", false}, {"团\u180b团", true}, {"小禾\U000e0100", true},
+		{"\u3164", false}, {"团\U000e0fff团", true}, {"团\u0301团", true}, {"小\U000f0000禾", true},
 		{"　 ", false},
 		{strings.Repeat("树", 21), false},
 		{"阿树\t", false},
@@ -192,5 +201,52 @@ func TestPublishedBookNamesAllowPaddingButRejectInvisibleControls(t *testing.T) 
 		if err := schema.Validate(core.Clone[any](input)); (err == nil) != tc.valid {
 			t.Fatalf("create_book name %q expected valid=%v: %v", tc.name, tc.valid, err)
 		}
+	}
+}
+
+// Redundant book_id is allowed in a batch. It must never satisfy the
+// "at least one edit" constraint, even inside the edit branch of an upsert.
+func TestPublishedEditsRequireAChangeWithOrWithoutAnInheritedBook(t *testing.T) {
+	f := newTrip()
+	schemas := published(t)
+	id := core.NewID()
+	for _, tc := range []struct {
+		tool string
+		keys core.Data
+		edit string
+	}{
+		{"update_item", core.Data{"item_id": id, "version": 1}, "note"},
+		{"update_candidate", core.Data{"item_id": id, "candidate_id": core.NewID(), "version": 1}, "note"},
+		{"update_expense", core.Data{"expense_id": id, "version": 1}, "description"},
+		{"upsert_booking", core.Data{"booking_id": id, "version": 1}, "note"},
+		{"upsert_page", core.Data{"page_id": id, "version": 1}, "pinned_date"},
+		{"set_day", core.Data{"date": first, "version": 0}, "title"},
+	} {
+		t.Run(tc.tool, func(t *testing.T) {
+			check := func(args core.Data, valid bool) {
+				t.Helper()
+				standalone := f.args(tc.tool, args)
+				for _, path := range []struct {
+					name  string
+					input core.Data
+				}{
+					{tc.tool, standalone},
+					{"apply_changes", f.args("apply_changes", ops(op(tc.tool, args)))},
+					{"apply_changes", f.args("apply_changes", ops(op(tc.tool, standalone)))},
+				} {
+					err := schemas[path.name].Validate(core.Clone[any](path.input))
+					if (err == nil) != valid {
+						t.Fatalf("%s expected valid=%v, got %v", path.name, valid, err)
+					}
+				}
+			}
+			check(tc.keys, false)
+			tc.keys[tc.edit] = nil // Explicitly clearing a nullable property is an edit.
+			check(tc.keys, true)
+			tc.keys[tc.edit] = true
+			check(tc.keys, false)
+			tc.keys[tc.edit] = ""
+			check(tc.keys, false)
+		})
 	}
 }

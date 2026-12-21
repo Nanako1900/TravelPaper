@@ -72,21 +72,31 @@ func validate(d core.Data) error {
 	return nil
 }
 
-func references(v *changes.View, id string, d core.Data) error {
+func references(v *changes.View, id string, d core.Data, replay bool) error {
 	if memberID := d.String("assignee_member_id"); memberID != "" {
 		m, ok := v.Get("member", memberID)
 		if !ok || m.PrivateTo != "" || m.Data.String("status") != "active" {
 			return &core.Error{Code: core.NotFound}
 		}
 	}
+	var selected core.Data
 	if itemID := d.String("item_id"); itemID != "" {
 		item, ok := v.Get("item", itemID)
 		if !ok || item.PrivateTo != "" {
 			return &core.Error{Code: core.NotFound}
 		}
+		if core.Undecided(item.Data) {
+			return core.Rule("item_undecided")
+		}
 		if linked, found := schedule.Linked(v, itemID); found && linked.ID != id {
 			return core.Rule("already_exists")
 		}
+		selected = item.Data
+	}
+	if !replay {
+		schedule.BindBooking(d, selected)
+	} else if !schedule.BookingMatches(d, selected) {
+		return &core.Error{Code: core.NotFound}
 	}
 	return nil
 }
@@ -98,7 +108,7 @@ func guard(v *changes.View, before *core.Record, after core.Record) error {
 		return &core.Error{Code: core.Forbidden}
 	}
 	for key := range after.Data {
-		if key != "_restored_from" && key != "expense_id" && !slices.Contains(editable, key) {
+		if key != "_restored_from" && key != "_candidate_id" && key != "expense_id" && !slices.Contains(editable, key) {
 			return &core.Error{Code: core.Forbidden}
 		}
 	}
@@ -112,5 +122,5 @@ func guard(v *changes.View, before *core.Record, after core.Record) error {
 		}
 		return nil
 	}
-	return references(v, after.ID, after.Data)
+	return references(v, after.ID, after.Data, true)
 }

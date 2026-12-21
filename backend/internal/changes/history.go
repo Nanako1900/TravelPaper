@@ -115,6 +115,10 @@ func recoverTrash(ed *Editor, cmd Command) (Result, error) {
 // identity or invitation checks. The operation's public action can differ
 // from the presence of a before image, as in restoring a tombstone.
 func (ed *Editor) historical(current *core.Record, next core.Record, action string) (core.Record, error) {
+	return ed.historicalAt(ed.View, current, next, action)
+}
+
+func (ed *Editor) historicalAt(check *View, current *core.Record, next core.Record, action string) (core.Record, error) {
 	// A preceding operation in this same group may have re-archived the book.
 	if ed.Book().Data.Bool("archived") {
 		return core.Record{}, &core.Error{Code: core.BookArchived}
@@ -145,7 +149,7 @@ func (ed *Editor) historical(current *core.Record, next core.Record, action stri
 		}
 	}
 	if guard != nil {
-		if err := guard(ed.View, core.Clone(current), core.Clone(next)); err != nil {
+		if err := guard(check, core.Clone(current), core.Clone(next)); err != nil {
 			return core.Record{}, err
 		}
 	}

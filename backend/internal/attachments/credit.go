@@ -10,7 +10,7 @@ import (
 	"github.com/Nanako1900/TravelPaper/backend/internal/fields"
 )
 
-var creditFields = []string{"origin", "source_name", "author", "source_url", "license"}
+var creditFields = []string{"origin", "source_name", "source_url"}
 
 // Resolve defaults under the book lock on a copy. Storage retries and
 // idempotency checks must keep seeing the caller's original command.
@@ -18,43 +18,37 @@ func creditAtUpload(v *changes.View, input core.Data) core.Data {
 	if input.String("origin") != "own" {
 		return input
 	}
-	member, _ := v.Get("member", v.Actor.MemberID)
-	name := member.Data.String("name")
-	p := core.Data{"source_name": name, "author": name, "source_url": nil, "license": nil}
+	p := core.Data{"source_url": nil}
 	maps.Copy(p, input)
+	if p["source_name"] == nil {
+		member, _ := v.Get("member", v.Actor.MemberID)
+		p["source_name"] = member.Data.String("name")
+	}
 	return p
 }
 
 func validCreditInput(p core.Data) bool {
-	return fields.Only(p, creditFields...) && validCreditValues(p)
+	return fields.Only(p, creditFields...) && validCreditValues(p, true)
 }
 
 func validStoredCredit(p core.Data) bool {
 	return fields.Only(p, creditFields...) && ValidPhotoCredit(p)
 }
 
-// ValidPhotoCredit checks all five saved fields without filling in missing
-// values. Public projections must still select only the fields they expose.
+// ValidPhotoCredit requires a complete stored source, including the nullable
+// URL. Projections still whitelist individual fields instead of copying p.
 func ValidPhotoCredit(p core.Data) bool {
-	for _, key := range creditFields {
-		if _, present := p[key]; !present {
-			return false
-		}
-	}
-	return validCreditValues(p)
+	_, hasURL := p["source_url"]
+	return hasURL && validCreditValues(p, false)
 }
 
-func validCreditValues(p core.Data) bool {
+func validCreditValues(p core.Data, allowDefault bool) bool {
 	origin := p.String("origin")
 	if origin != "own" && origin != "external" && origin != "ai_generated" {
 		return false
 	}
-	for _, field := range []string{"source_name", "author", "license"} {
-		value, present := p[field]
-		if origin == "own" && (!present || field == "license" && value == nil) {
-			continue
-		}
-		if !fields.Text(value, 200) || strings.IndexFunc(p.String(field), unicode.IsControl) >= 0 {
+	if !allowDefault || origin != "own" || p["source_name"] != nil {
+		if !fields.Text(p["source_name"], 200) || strings.IndexFunc(p.String("source_name"), unicode.IsControl) >= 0 {
 			return false
 		}
 	}

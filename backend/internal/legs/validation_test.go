@@ -60,7 +60,8 @@ func TestLegWritesRejectInvalidFieldsAndUnknownKeys(t *testing.T) {
 		field string
 		bad   []any
 	}{
-		{"mode", []any{nil, "drive", "", 37}},
+		{"mode", []any{nil, "drive", "", 37, "subway", "jr", "shinkansen"}},
+		{"line", []any{"", " \t\n", 1, core.Data{}, "\x00", "\xff", strings.Repeat("星", 101)}},
 		{"minutes", []any{false, -1, 1441, json.Number("0.5"), "1"}},
 		{"cost_per_person", []any{nil, 0, "false"}},
 		{"note", []any{"", 1, "\x00", "\xff", strings.Repeat("雾", 501)}},

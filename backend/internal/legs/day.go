@@ -16,6 +16,7 @@ import (
 // stay immediately updates automatic directions, including conflict responses.
 func project(v *changes.View, leg core.Record) core.Data {
 	d := leg.Data
+	normalizeStored(d)
 	key, err := identify(d)
 	if err != nil || validate(d) != nil {
 		return nil
@@ -33,7 +34,17 @@ func project(v *changes.View, leg core.Record) core.Data {
 func (r route) place(v *changes.View, id string) core.Data {
 	var item core.Record
 	if id == "" {
-		item, _ = schedule.Night(v.List("item"), r.date)
+		night := r.date
+		if r.from == "" {
+			// Work in calendar dates so checkout mornings still start at
+			// the previous night's hotel, even when another stay starts today.
+			day, err := time.Parse(time.DateOnly, r.date)
+			if err != nil {
+				return nil
+			}
+			night = day.AddDate(0, 0, -1).Format(time.DateOnly)
+		}
+		item, _ = schedule.Night(v.List("item"), night)
 	} else {
 		item, _ = v.Get("item", id)
 		if item.Data.String("date") != r.date {
@@ -53,8 +64,10 @@ func (r route) directions(v *changes.View, mode string) any {
 	switch mode {
 	case "walk":
 		travel = "walking"
-	case "taxi":
+	case "taxi", "car":
 		travel = "driving"
+	case "bike":
+		travel = "bicycling"
 	}
 	makeURL := func(a, b string) string {
 		return "https://www.google.com/maps/dir/?api=1&origin=" + url.QueryEscape(a) +

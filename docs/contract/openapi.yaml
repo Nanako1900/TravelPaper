@@ -1,11 +1,11 @@
 openapi: '3.1.2'
 info:
   title: TravelPaper
-  version: '0.9.0'
+  version: '0.10.0'
   contact: {url: 'https://github.com/Nanako1900/TravelPaper'}
   license: {name: All rights reserved, url: 'https://github.com/Nanako1900/TravelPaper/blob/main/README.md'}
   description: |-
-    B0 实现健康检查和就绪检查。里程碑 1 至 5 的接口均已定义，x-milestone 标明后续里程碑。
+    B0 实现健康检查和就绪检查。里程碑 1 至 5 的接口均已定义。B7 增加行程自查，用 x-milestone 标明新增接口的里程碑。
 
     网页请求使用会话 cookie。除开发登录外，网页写请求必须带 X-TP-CSRF。Bearer 令牌绑定 AI 连接，不能执行仅限本人的动作。
     涉及旅书的请求先验证当前同行人和连接范围，再校验关联对象属于同一本书。主动退出后的本人在途转账撤销仅适用下述受限例外。邀请封面和接受邀请按有效邀请校验。只返回调用者可见的内容。
@@ -17,6 +17,7 @@ info:
 
     每次业务写入都经过改动组。网页单次保存默认开新组，传 X-Change-Set 可追加到本人在本书同一入口已生效且未撤回的组。
     越权追加返回 403，状态不允许追加返回 422 change_set_not_appendable。普通 AI 写入立即可见。只有待确认操作返回 202 和 HeldResult，确认前不改变业务实体。
+    MCP apply_changes 失败时，能定位到单项的错误在 error.details.op_index 返回从 0 开始的 ops 下标。整批错误不带下标。网页接口不返回该字段。
     所有响应带 X-Request-ID。未知路径返回 404 not_found，消息为 not found。方法不支持时返回 405 method_not_allowed，
     消息为 method not allowed，并带 Allow 头。这两类路由错误的 details 都是空对象。
     公开分享、OAuth 授权和注册按来源 IPv4 或 IPv6 /64 在单进程限流。仅直连地址在 TRUSTED_PROXIES 时，自右向左跳过 X-Forwarded-For 中的可信代理，取首个非代理地址。未配置或无法识别时使用直连地址。
@@ -265,7 +266,7 @@ paths:
       tags: [登录与我]
       operationId: listAttention
       summary: 列出跨旅书的个人提醒
-      description: '只展示本人的提醒。可用 book_id 在排序与分页前筛选一本书，也可筛选本人待确认的开书请求。书不存在、已删除或无权查看时返回 404。近期日期在前，无日期的排在最后，同日按目标标识排序。页大小无效或游标不属于可见列表时返回 400。预订提醒面向负责人或未分配时的全员。未归档书中，待订的 due_date 或已订的 free_cancel_until 位于当地今天到三天后（含）时列入。未归档书只提醒最近 7 天内其他同行人设立的当前定稿（final_set，指向 snapshot）和最近一次仍生效、本人可见的他人整版恢复（restored，指向 change_set）。未归档书中，本人的待整理按书合并为一条 inbox_pending，count 为数量，target.type 为 attachment，target.id 为本人最新待整理附件的标识，subject 为空。没有待整理时省略该条。对于明确指派给本人的待订交通项，订票网站当地今天到三天后（含）的提前受理和普通开售都会列为 sale_opens，目标为 item，date 为网站当地日期，subject 为日程项标题。'
+      description: '只展示本人的提醒。可用 book_id 在排序与分页前筛选一本书，也可筛选本人待确认的开书请求。书不存在、已删除或无权查看时返回 404。近期日期在前，无日期的排在最后，同日按目标标识排序。页大小无效或游标不属于可见列表时返回 400。未归档书中的未定日程若 decide_by 在旅书当地今天起三天内（含今天和第三天）或已过期，向全员发出 decision_due，目标为 item，date 为决定期限。预订提醒面向负责人或未分配时的全员。未归档书中，待订的 due_date 或已订的 free_cancel_until 位于当地今天到三天后（含）时列入。未归档书只提醒最近 7 天内其他同行人设立的当前定稿（final_set，指向 snapshot）和最近一次仍生效、本人可见的他人整版恢复（restored，指向 change_set）。未归档书中，本人的待整理按书合并为一条 inbox_pending，count 为数量，target.type 为 attachment，target.id 为本人最新待整理附件的标识，subject 为空。没有待整理时省略该条。对于明确指派给本人的待订交通项，订票网站当地今天到三天后（含）的提前受理和普通开售都会列为 sale_opens，目标为 item，date 为网站当地日期，subject 为日程项标题。'
       security: [Session: []]
       parameters: [$ref: '#/components/parameters/AttentionBook', $ref: '#/components/parameters/Cursor', $ref: '#/components/parameters/Limit']
       responses:
@@ -995,6 +996,36 @@ paths:
         '429': {$ref: '#/components/responses/RateLimited'}
         '500': {$ref: '#/components/responses/Internal'}
 
+  '/api/v1/books/{book_id}/completeness':
+    parameters: [$ref: '#/components/parameters/BookID']
+    get:
+      tags: [行程]
+      operationId: getCompleteness
+      x-milestone: 7
+      summary: 逐日检查已生效的行程
+      description: |-
+        与 MCP check_book 共用同一份只读结果。按当地日期升序，包含空白日。只列缺项代码和相关标识，不改数据。
+        可用 date 单查一天。日期在书外返回 404。待确认的内容、回收站、私人文件和手记都不参与检查。
+      security: [Session: [], Bearer: []]
+      parameters:
+        - name: date
+          in: query
+          description: 只看指定的当地日期。省略时检查整本书。
+          schema: {$ref: '#/components/schemas/DateString'}
+      responses:
+        '200':
+          description: '查询成功。'
+          headers: {X-Request-ID: {$ref: '#/components/headers/RequestID'}}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/BookCompleteness'}
+              examples: {default: {$ref: '#/components/examples/GetCompleteness200'}}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '500': {$ref: '#/components/responses/Internal'}
+
   '/api/v1/books/{book_id}/days':
     parameters: [$ref: '#/components/parameters/BookID']
     get:
@@ -1085,7 +1116,11 @@ paths:
       tags: [行程]
       operationId: createItem
       summary: 添加日程项
-      description: '新建时按起始时刻插入当天序列，无精确时刻的放在末尾。时间线最终由服务端 sort 决定。 每天至多 300 条，超过返回 422 day_item_limit。需要预订时同组创建待订项。插入、移动或删除造成不再相邻的路段同组移入回收站。 时刻相同时按加入顺序排在已有同刻项之后。'
+      description: |-
+        新建时按 ItemTime 的起始时刻或时段参考时间插入，同刻插在最后一个同刻项之后。未知时段排在有参考时间的项之后，完全无时间的排在最后。
+        已有项的相对顺序保留，读取始终按 sort。只有主动移动或显式调用 MCP reorder_day 才调整既有顺序。重排检查当天全部日程和路段的编号及版本。
+        等确认的新项按确认时的顺序初排。若需要改动未获确认的路段，或原计划删除路段但插入位置已变，跳过该次新建及其连带操作。
+        每天至多 300 条，超过返回 422 day_item_limit。需要预订时同组创建待订项。插入、移动或删除造成不再相邻的路段同组移入回收站。
       security: [{Session: [], Csrf: []}, Bearer: []]
       parameters:
         - {$ref: '#/components/parameters/CsrfForSession'}
@@ -1197,6 +1232,184 @@ paths:
       responses:
         '202': {$ref: '#/components/responses/Held'}
         '204': {$ref: '#/components/responses/Deleted'}
+        '400': {$ref: '#/components/responses/InvalidRequest'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/ItemConflict'}
+        '413': {$ref: '#/components/responses/TooLarge'}
+        '422': {$ref: '#/components/responses/RuleViolation'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '500': {$ref: '#/components/responses/Internal'}
+
+  '/api/v1/books/{book_id}/items/{item_id}/candidates':
+    parameters: [$ref: '#/components/parameters/BookID', $ref: '#/components/parameters/ItemID']
+    post:
+      tags: [行程]
+      operationId: addCandidate
+      x-milestone: 7
+      summary: 追加候选
+      description: '以所属日程的版本为准。已有两个以上候选才能追加，最多六个。首次在新建或修改日程时设置完整列表。'
+      security: [{Session: [], Csrf: []}, Bearer: []]
+      parameters:
+        - {$ref: '#/components/parameters/CsrfForSession'}
+        - {$ref: '#/components/parameters/IfMatch'}
+        - {$ref: '#/components/parameters/ChangeSet'}
+        - {$ref: '#/components/parameters/IdempotencyKey'}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/CandidateCreate'}
+            examples: {default: {$ref: '#/components/examples/CandidateCreateSample'}}
+      responses:
+        '200': {$ref: '#/components/responses/CandidateSaved'}
+        '202': {$ref: '#/components/responses/Held'}
+        '400': {$ref: '#/components/responses/InvalidRequest'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/ItemConflict'}
+        '413': {$ref: '#/components/responses/TooLarge'}
+        '422': {$ref: '#/components/responses/RuleViolation'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '500': {$ref: '#/components/responses/Internal'}
+
+  '/api/v1/books/{book_id}/items/{item_id}/candidates/{candidate_id}':
+    parameters: [$ref: '#/components/parameters/BookID', $ref: '#/components/parameters/ItemID', $ref: '#/components/parameters/CandidateID']
+    patch:
+      tags: [行程]
+      operationId: patchCandidate
+      x-milestone: 7
+      summary: 修改候选
+      description: '以所属日程的版本为准。已选候选的内容同时更新到日程。'
+      security: [{Session: [], Csrf: []}, Bearer: []]
+      parameters:
+        - {$ref: '#/components/parameters/CsrfForSession'}
+        - {$ref: '#/components/parameters/IfMatch'}
+        - {$ref: '#/components/parameters/ChangeSet'}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/CandidatePatch'}
+            examples: {default: {$ref: '#/components/examples/CandidatePatchSample'}}
+          'application/merge-patch+json':
+            schema: {$ref: '#/components/schemas/CandidatePatch'}
+            examples: {default: {$ref: '#/components/examples/CandidatePatchSample'}}
+      responses:
+        '200': {$ref: '#/components/responses/CandidateSaved'}
+        '202': {$ref: '#/components/responses/Held'}
+        '400': {$ref: '#/components/responses/InvalidRequest'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/ItemConflict'}
+        '413': {$ref: '#/components/responses/TooLarge'}
+        '422': {$ref: '#/components/responses/RuleViolation'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '500': {$ref: '#/components/responses/Internal'}
+    delete:
+      tags: [行程]
+      operationId: removeCandidate
+      x-milestone: 7
+      summary: 移除候选
+      description: '以所属日程的版本为准。至少保留两个，移除前先取消对该候选的选择。其配图一并移除，可随改动组撤回。'
+      security: [{Session: [], Csrf: []}, Bearer: []]
+      parameters:
+        - {$ref: '#/components/parameters/CsrfForSession'}
+        - {$ref: '#/components/parameters/IfMatch'}
+        - {$ref: '#/components/parameters/ChangeSet'}
+      responses:
+        '200': {$ref: '#/components/responses/CandidateSaved'}
+        '202': {$ref: '#/components/responses/Held'}
+        '400': {$ref: '#/components/responses/InvalidRequest'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/ItemConflict'}
+        '413': {$ref: '#/components/responses/TooLarge'}
+        '422': {$ref: '#/components/responses/RuleViolation'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '500': {$ref: '#/components/responses/Internal'}
+
+  '/api/v1/books/{book_id}/items/{item_id}/candidates/order':
+    parameters: [$ref: '#/components/parameters/BookID', $ref: '#/components/parameters/ItemID']
+    put:
+      tags: [行程]
+      operationId: orderCandidates
+      x-milestone: 7
+      summary: 调整候选顺序
+      description: '以所属日程的版本为准。列出所有候选编号各一次。首位不代表已定。'
+      security: [{Session: [], Csrf: []}, Bearer: []]
+      parameters:
+        - {$ref: '#/components/parameters/CsrfForSession'}
+        - {$ref: '#/components/parameters/IfMatch'}
+        - {$ref: '#/components/parameters/ChangeSet'}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/CandidateOrder'}
+            examples: {default: {$ref: '#/components/examples/CandidateOrderSample'}}
+      responses:
+        '200': {$ref: '#/components/responses/CandidateSaved'}
+        '202': {$ref: '#/components/responses/Held'}
+        '400': {$ref: '#/components/responses/InvalidRequest'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/ItemConflict'}
+        '413': {$ref: '#/components/responses/TooLarge'}
+        '422': {$ref: '#/components/responses/RuleViolation'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '500': {$ref: '#/components/responses/Internal'}
+
+  '/api/v1/books/{book_id}/items/{item_id}/choice':
+    parameters: [$ref: '#/components/parameters/BookID', $ref: '#/components/parameters/ItemID']
+    put:
+      tags: [行程]
+      operationId: chooseCandidate
+      x-milestone: 7
+      summary: 定下候选或改选
+      description: '以所属日程的版本为准。任何在书同行人都可操作。日程采用该候选的名称、地点、估价、链接、说明、配图和专属详情。改选时已有预订保留为独立记录。撤回时仅在原候选重新选中后才恢复关联，否则跳过关联并返回 changed_since。'
+      security: [{Session: [], Csrf: []}, Bearer: []]
+      parameters:
+        - {$ref: '#/components/parameters/CsrfForSession'}
+        - {$ref: '#/components/parameters/IfMatch'}
+        - {$ref: '#/components/parameters/ChangeSet'}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/CandidateChoice'}
+            examples: {default: {$ref: '#/components/examples/CandidateChoiceSample'}}
+      responses:
+        '200': {$ref: '#/components/responses/CandidateSaved'}
+        '202': {$ref: '#/components/responses/Held'}
+        '400': {$ref: '#/components/responses/InvalidRequest'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/ItemConflict'}
+        '413': {$ref: '#/components/responses/TooLarge'}
+        '422': {$ref: '#/components/responses/RuleViolation'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '500': {$ref: '#/components/responses/Internal'}
+    delete:
+      tags: [行程]
+      operationId: cancelChoice
+      x-milestone: 7
+      summary: 取消定下
+      description: '以所属日程的版本为准。恢复占位内容，保留候选列表及其顺序，解除与已有预订的关联并保留预订。'
+      security: [{Session: [], Csrf: []}, Bearer: []]
+      parameters:
+        - {$ref: '#/components/parameters/CsrfForSession'}
+        - {$ref: '#/components/parameters/IfMatch'}
+        - {$ref: '#/components/parameters/ChangeSet'}
+      responses:
+        '200': {$ref: '#/components/responses/CandidateSaved'}
+        '202': {$ref: '#/components/responses/Held'}
         '400': {$ref: '#/components/responses/InvalidRequest'}
         '401': {$ref: '#/components/responses/Unauthenticated'}
         '403': {$ref: '#/components/responses/Forbidden'}
@@ -2342,7 +2555,7 @@ paths:
       security: [Session: [], Bearer: []]
       responses:
         '200':
-          description: 'UTF-8 BOM 后首行为列名。原额、扣款和实际花费按各自币种的小数位数输出，未填的扣款和无法换算的实际花费留空。charged_currency 保留原扣款币种，settle_currency 是当前结算币种。末两列 payers、participants 按保存顺序用顿号连接付款人和分摊人的书内名字。可能触发表格公式的说明及姓名列加单引号前缀。'
+          description: 'UTF-8 BOM 后首行为列名。原额、扣款和实际花费按各自币种的小数位数输出，未填的扣款和无法换算的实际花费留空。charged_currency 保留原扣款币种，settle_currency 是当前结算币种。末两列 payers、participants 按保存顺序用顿号连接付款人和分摊人的书内名字。姓名内反斜杠写作 \\，顿号写作 \、。按从左至右的转义顺序解码，仅未转义的顿号分隔姓名。可能触发表格公式的说明及姓名列加单引号前缀。'
           headers:
             X-Request-ID: {$ref: '#/components/headers/RequestID'}
             Content-Disposition:
@@ -2911,7 +3124,7 @@ paths:
       tags: [附件与配图]
       operationId: addPhoto
       summary: '添加注明来源的配图'
-      description: '挂到本书封面、日程项或某一天。仅允许图片。每个目标最多 6 张，默认最早一张为主图。本人拍摄可只传 photo.origin=own。禁止把 ai_generated 配图挂在 stay 或 sight 日程项上。'
+      description: '挂到本书封面、日程项、候选或某一天。已有候选的日程须指定 candidate 目标（含已选定的日程），传 item 返回 400 invalid_request。仅允许图片。每个目标最多 6 张，默认最早一张为主图。本人拍摄可只传 photo.origin=own。禁止把 ai_generated 配图挂在 stay 或 sight 日程项及其候选上。'
       x-milestone: 4
       security: [{Session: [], Csrf: []}, Bearer: []]
       parameters:
@@ -2953,7 +3166,7 @@ paths:
                 default: {$ref: '#/components/examples/AddPhoto201'}
         '202': {$ref: '#/components/responses/Held'}
         '400':
-          description: '文件或字段不合要求，包括缺少来源、作者或许可。'
+          description: '文件或字段不合要求，包括来源信息缺失或不合法。'
           headers: {X-Request-ID: {$ref: '#/components/headers/RequestID'}}
           content:
             application/json:
@@ -3393,7 +3606,7 @@ paths:
       tags: [旅书与分享]
       operationId: exportBook
       summary: 导出 Markdown 或包含附件的数据包
-      description: '下载当前成员可见的 Markdown 或 ZIP。Markdown 路段只用固定词表和分钟数，例如「→ 地铁 · 20 分钟」。format 缺失、重复或无效时返回 400。ZIP 依次写入 attachments/<附件标识>-<安全文件名>、book.json、history.json。文件名移除路径分隔符和控制字符，含标识与连字符最多 255 字节。文件读取失败时，中断已经开始的下载，解压前请检查 ZIP 完整性。'
+      description: '下载当前成员可见的 Markdown 或 ZIP。外部和 AI 生成的配图、文件、标识及其历史引用不导出。同一对象或相同文件内容的其他配图一并隐藏，以已生效的记录、快照和历史为准。待确认的上传不改变现有图片的导出范围。Markdown 路段只用固定词表和分钟数，例如「→ 地铁 · 20 分钟」。format 缺失、重复或无效时返回 400。ZIP 依次写入 attachments/<附件标识>-<安全文件名>、book.json、history.json。文件名移除路径分隔符和控制字符，含标识与连字符最多 255 字节。文件读取失败时，中断已经开始的下载，解压前请检查 ZIP 完整性。'
       x-milestone: 5
       security: [Session: [], Bearer: []]
       parameters:
@@ -4383,6 +4596,12 @@ components:
       required: true
       schema: {$ref: '#/components/schemas/Id'}
       example: '0195f000-0000-7000-8000-00000000020a'
+    CandidateID:
+      name: candidate_id
+      in: path
+      required: true
+      schema: {$ref: '#/components/schemas/Id'}
+      example: '0195f000-0000-7000-8000-000000000601'
     LegID:
       name: leg_id
       in: path
@@ -5043,6 +5262,17 @@ components:
           examples:
             versionConflict: {$ref: '#/components/examples/DayConflictVersionConflict'}
             bookArchived: {$ref: '#/components/examples/BookArchived'}
+    CandidateSaved:
+      description: '改动后的完整日程项。下次修改使用返回的 version。'
+      headers:
+        X-Request-ID: {$ref: '#/components/headers/RequestID'}
+        X-Change-Set: {$ref: '#/components/headers/ChangeSetID'}
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Item'}
+          examples:
+            default: {$ref: '#/components/examples/CandidateSlot'}
+            chosen: {$ref: '#/components/examples/CandidateSelected'}
     ItemConflict:
       description: '版本已更新或旅书已归档。'
       headers: {X-Request-ID: {$ref: '#/components/headers/RequestID'}}
@@ -5108,6 +5338,7 @@ components:
             payersTotal: {$ref: '#/components/examples/PayersTotal'}
             personalIsMine: {$ref: '#/components/examples/PersonalIsMine'}
             refundedAmountRequired: {$ref: '#/components/examples/RefundedAmountRequired'}
+            excessRefund: {$ref: '#/components/examples/ExcessRefund'}
             expenseVisibilityFixed: {$ref: '#/components/examples/ExpenseVisibilityFixed'}
             invalidRefundTransition: {$ref: '#/components/examples/InvalidRefundTransition'}
     AIConnectionConflict:
@@ -5215,7 +5446,7 @@ components:
             keyReused: {$ref: '#/components/examples/IdempotencyKeyReused'}
             notAppendable: {$ref: '#/components/examples/ChangeSetNotAppendable'}
     PhotoRuleViolation:
-      description: '每个目标最多 6 张配图。住处和景点不允许使用 AI 生成的图片。'
+      description: '每个目标最多 6 张配图。住处、景点及它们的候选不允许使用 AI 生成的图片。'
       headers: {X-Request-ID: {$ref: '#/components/headers/RequestID'}}
       content:
         application/json:
@@ -5411,9 +5642,17 @@ components:
     Name: {type: string, minLength: 1, maxLength: 20, pattern: '\S'}
     NameInput:
       type: string
-      description: 去除首尾空格后须有 1 至 20 个 Unicode 码点。拒绝换行、制表、控制字符、零宽空格 U+200B 和双向控制符，即使它们位于首尾。允许表情中的变体选择符和零宽连接符。
+      description: 去除首尾空格后须有 1 至 20 个 Unicode 码点。拒绝换行、制表、控制字符、零宽空格 U+200B 和双向控制符，即使它们位于首尾。允许表情中的变体选择符和零宽连接符。去掉空白及不可见字符后必须有内容。同书重名比较还忽略 U+200C、U+2060、U+FEFF、U+034F 和 U+E0000 至 U+E007F，保留显示原文。
       pattern: "^[ \u00A0\u1680\u2000-\u200A\u202F\u205F\u3000]*[^ \u00A0\u1680\u2000-\u200A\u202F\u205F\u3000].{0,19}[ \u00A0\u1680\u2000-\u200A\u202F\u205F\u3000]*$"
-      not: {pattern: "[\\x00-\\x1F\\x7F-\\x9F\u061C\u200B\u200E\u200F\u2028-\u202E\u2066-\u2069]"}
+      not:
+        anyOf:
+          - pattern: "[\\x00-\\x1F\\x7F-\\x9F\u061C\u200B\u200E\u200F\u2028-\u202E\u2066-\u2069]"
+          # U+E0000..U+E0FFF is the intersection of the two bounds below.
+          # A literal range with two supplementary endpoints fails to
+          # compile in JS readers that validate patterns without the u flag.
+          - allOf:
+              - pattern: "^([\\p{Zs}\\p{Cf}\u034F\u115F\u1160\u17B4\u17B5\u180B-\u180F\u2065\u3164\uFE00-\uFE0F\uFFA0\uFFF0-\uFFF8]|[^\\x00-\U000DFFFF])+$"
+              - pattern: "^[\\x00-\U000E0FFF]+$"
     ConfirmationNo: {type: string, minLength: 1, maxLength: 60, pattern: '\S'}
     Amount:
       type: integer
@@ -5501,6 +5740,7 @@ components:
           type: string
           enum:
             - booking_due
+            - decision_due
             - free_cancel_due
             - sale_opens
             - transfer_to_confirm
@@ -5516,7 +5756,7 @@ components:
         date: {anyOf: [$ref: '#/components/schemas/DateString', type: 'null'], readOnly: true}
         actor_member_id: {anyOf: [$ref: '#/components/schemas/Id', type: 'null'], readOnly: true}
         count: {type: integer, minimum: 1, maximum: 2147483647, readOnly: true, description: '仅 inbox_pending 提供，表示本书中本人待整理的文件数。'}
-      description: '提醒中的 subject 只含用户写的相关标题。前端按 kind 和 target 拼提示并决定跳转地址。'
+      description: 'decision_due 指仍未决定且 decide_by 已到或距旅书当地今天不超过三天的日程，target.type 为 item，date 是决定期限。提醒中的 subject 只含用户写的相关标题。前端按 kind 和 target 拼提示并决定跳转地址。'
       if: {properties: {kind: {const: inbox_pending}}, additionalProperties: true}
       then:
         required: [count]
@@ -5750,6 +5990,79 @@ components:
         member_id: {$ref: '#/components/schemas/Id', readOnly: true}
 
     # 日期、日程项、路段与预订
+    BookCompleteness:
+      type: object
+      additionalProperties: false
+      required: [days, issue_count]
+      properties:
+        issue_count: {type: integer, minimum: 0, description: '所查各天的 issues 条数之和，不按实体去重。'}
+        days:
+          type: array
+          minItems: 1
+          maxItems: 366
+          items:
+            type: object
+            additionalProperties: false
+            required: [date, issues]
+            properties:
+              date: {$ref: '#/components/schemas/DateString'}
+              issues:
+                type: array
+                description: 空数组表示当天没有发现以下缺项。移动或补写后可再次检查。
+                items: {$ref: '#/components/schemas/CompletenessIssue'}
+    CompletenessIssue:
+      oneOf:
+        - type: object
+          additionalProperties: false
+          required: [code]
+          description: 当天缺城市、缺标题、没有日程项或没有当天配图。配图按实际挂载判断，自动选中的也算。
+          properties:
+            code: {type: string, enum: [missing_day_city, missing_day_title, empty_day, missing_day_photo]}
+        - type: object
+          additionalProperties: false
+          required: [code, item_id]
+          description: |-
+            缺时间、缺地址、重点项或住宿缺图、需要但没有预订、标题含城市或状态字样。城市只查用分隔符隔开的当日城市，状态包括首选和备选。
+            城际交通的站名写在 transport.from 和 transport.to。日程的 place.name、place.address 填当地车站名称和地址，进城用到达站，离城用出发站。仅填站名仍报 missing_address。
+            未定项只检查时间、顺序、路段和状态字样，其余检查转向候选。已定项按选定内容检查。
+            需求取显式标记 needs_booking 为 true 或 transport.booking_rule 有值。显式改为 false 可清除标记。
+            日程响应中的 needs_booking 仍反映当前关联。原来只记录关联的旧数据不推断已经解除的预订意图。
+          properties:
+            code: {type: string, enum: [missing_time, missing_address, missing_item_photo, missing_booking, title_has_city, title_has_status, too_few_candidates]}
+            item_id: {$ref: '#/components/schemas/Id'}
+        - type: object
+          additionalProperties: false
+          required: [code, item_id, decide_by]
+          description: 该日程尚未决定，未设期限时 decide_by 为 null。
+          properties:
+            code: {type: string, const: undecided_item}
+            item_id: {$ref: '#/components/schemas/Id'}
+            decide_by: {anyOf: [$ref: '#/components/schemas/DateString', type: 'null']}
+        - type: object
+          additionalProperties: false
+          required: [code, item_id, candidate_id]
+          description: 未定项的候选缺少估价、链接、地址或配图。
+          properties:
+            code: {type: string, enum: [missing_candidate_estimate, missing_candidate_link, missing_candidate_address, missing_candidate_photo]}
+            item_id: {$ref: '#/components/schemas/Id'}
+            candidate_id: {$ref: '#/components/schemas/Id'}
+        - type: object
+          additionalProperties: false
+          required: [code, from_item_id, to_item_id]
+          description: 按当前顺序查相邻日程，包括上一项到城际交通、城际交通到下一项。若前一晚有住处且首项不是进城交通（transport），另查从住处到首项。若当晚有住处且末项不是出城交通（transport），另查从末项回住处。首末交通只免与对应住处之间的路段。住处一端用 null，不查住处到自身。
+          properties:
+            code: {type: string, const: missing_leg}
+            from_item_id: {anyOf: [$ref: '#/components/schemas/Id', type: 'null']}
+            to_item_id: {anyOf: [$ref: '#/components/schemas/Id', type: 'null']}
+          not: {properties: {from_item_id: {type: 'null'}, to_item_id: {type: 'null'}}, additionalProperties: true}
+        - type: object
+          additionalProperties: false
+          required: [code, previous_item_id, item_id]
+          description: item_id 比排在它前面、参考时间最晚的 previous_item_id 更早。同刻、未知时段和无时间项不报冲突。
+          properties:
+            code: {type: string, const: time_order_conflict}
+            previous_item_id: {$ref: '#/components/schemas/Id'}
+            item_id: {$ref: '#/components/schemas/Id'}
     Day:
       type: object
       required: [date, version, updated_by_member_id, city, title, photo_id, stay_item_id, drift]
@@ -5807,6 +6120,12 @@ components:
           readOnly: true
       description: '返回当天全部内容。items 已按 sort 排好，legs 按行进顺序排列。'
     ItemTime:
+      description: |-
+        exact 和 range 用当地 start。period 的 label 去首尾空白后按下表初排，英文忽略大小写。
+        凌晨 / pre-dawn 03:00，清晨 / dawn 06:00，早上 / early 08:00，上午 / morning 09:00，
+        中午 / noon 12:00，下午 / afternoon 15:00，傍晚 / dusk 18:00，晚上 / evening 20:00，深夜 / night 23:00。
+        别名也按整段标签匹配。早晨、早饭、早餐、breakfast 按早上 08:00，午饭、午餐、lunch 按中午 12:00，下午茶按下午 15:00，黄昏按傍晚 18:00，夜、晚饭、晚餐、dinner 按晚上 20:00。例如“午饭后”属于自定义时段。
+        自定义时段排在以上及所有精确时刻之后，none 最后。参考时间仅用于插入、显式重排和顺序检查，不写回 start，不用于计算衔接。
       oneOf:
         - type: object
           required: [kind, start]
@@ -5881,6 +6200,65 @@ components:
         guests: {type: [integer, 'null'], minimum: 1, maximum: 12}
         confirmation_no: {anyOf: [$ref: '#/components/schemas/ConfirmationNo', type: 'null']}
       description: '仅住宿。入住日期等于日程项日期，退房日期晚于入住日期。'
+    Candidate:
+      type: object
+      additionalProperties: false
+      required: [id, name, place, estimate, estimate_per_person, links, note, stay, transport, photo_ids]
+      description: '按列表顺序展示，每个候选的类型与所属日程一致。候选不单独维护版本，不含投票或首选标记。'
+      properties:
+        id: {$ref: '#/components/schemas/Id', readOnly: true}
+        photo_ids: {type: array, minItems: 0, maxItems: 6, uniqueItems: true, items: {$ref: '#/components/schemas/Id'}, readOnly: true}
+        name: {$ref: '#/components/schemas/Title'}
+        place: {anyOf: [$ref: '#/components/schemas/Place', type: 'null']}
+        estimate: {anyOf: [$ref: '#/components/schemas/MoneyRange', type: 'null']}
+        estimate_per_person: {type: boolean}
+        links: {type: array, minItems: 0, maxItems: 20, items: {$ref: '#/components/schemas/Link'}}
+        note: {type: [string, 'null'], minLength: 1, maxLength: 2000}
+        stay: {anyOf: [$ref: '#/components/schemas/Stay', type: 'null']}
+        transport: {anyOf: [$ref: '#/components/schemas/Transport', type: 'null']}
+    CandidateCreate:
+      type: object
+      required: [name]
+      additionalProperties: false
+      properties:
+        name: {$ref: '#/components/schemas/Title'}
+        place: {anyOf: [$ref: '#/components/schemas/PlaceInput', type: 'null']}
+        estimate: {anyOf: [$ref: '#/components/schemas/MoneyRange', type: 'null']}
+        estimate_per_person: {type: boolean, default: false}
+        links: {type: array, minItems: 0, maxItems: 20, items: {$ref: '#/components/schemas/Link'}, default: []}
+        note: {type: [string, 'null'], minLength: 1, maxLength: 2000}
+        stay: {anyOf: [$ref: '#/components/schemas/StayInput', type: 'null']}
+        transport: {anyOf: [$ref: '#/components/schemas/TransportInput', type: 'null']}
+    CandidatePatch:
+      type: object
+      minProperties: 1
+      additionalProperties: false
+      properties:
+        name: {$ref: '#/components/schemas/Title'}
+        place: {anyOf: [$ref: '#/components/schemas/PlacePatch', type: 'null']}
+        estimate: {anyOf: [$ref: '#/components/schemas/MoneyRangePatch', type: 'null']}
+        estimate_per_person: {type: boolean}
+        links: {type: array, minItems: 0, maxItems: 20, items: {$ref: '#/components/schemas/Link'}}
+        note: {type: [string, 'null'], minLength: 1, maxLength: 2000}
+        stay: {anyOf: [$ref: '#/components/schemas/StayPatch', type: 'null']}
+        transport: {anyOf: [$ref: '#/components/schemas/TransportPatch', type: 'null']}
+    CandidateOrder:
+      type: object
+      required: [candidate_ids]
+      additionalProperties: false
+      properties:
+        candidate_ids:
+          type: array
+          minItems: 2
+          maxItems: 6
+          uniqueItems: true
+          items: {$ref: '#/components/schemas/Id'}
+    CandidateChoice:
+      type: object
+      required: [candidate_id]
+      additionalProperties: false
+      properties:
+        candidate_id: {$ref: '#/components/schemas/Id'}
     Item:
       type: object
       allOf:
@@ -5895,6 +6273,15 @@ components:
               maxLength: 256
               readOnly: true
               description: '服务端维护的不透明排序键，用移动接口改位置。'
+            candidates:
+              type: array
+              minItems: 2
+              maxItems: 6
+              items: {$ref: '#/components/schemas/Candidate'}
+              description: '设有候选时返回有序列表、undecided、chosen_candidate_id 和 decide_by。选定后仍保留完整列表，展示时收起其余候选。'
+            undecided: {type: boolean, readOnly: true}
+            chosen_candidate_id: {anyOf: [$ref: '#/components/schemas/Id', type: 'null'], readOnly: true}
+            decide_by: {anyOf: [$ref: '#/components/schemas/DateString', type: 'null']}
             title: {$ref: '#/components/schemas/Title'}
             type: {$ref: '#/components/schemas/ItemType'}
             time: {$ref: '#/components/schemas/ItemTime'}
@@ -5919,6 +6306,11 @@ components:
             attachment_ids: {$ref: '#/components/schemas/AttachmentIDs', readOnly: true}
             photo_ids: {$ref: '#/components/schemas/PhotoIDs', readOnly: true}
       unevaluatedProperties: false
+      dependentRequired:
+        candidates: [undecided, chosen_candidate_id, decide_by]
+        undecided: [candidates]
+        chosen_candidate_id: [candidates]
+        decide_by: [candidates]
       # A non-null detail object with a missing or different type is invalid.
       # Reuse these checks when creating an item, where type can be omitted.
       dependentSchemas:
@@ -5933,7 +6325,16 @@ components:
               stay: {type: object}
               type: {not: {const: stay}}
       description: 'transport 仅在 type 为 transport 时可有值，stay 仅在 type 为 stay 时可有值。标记 needs_booking 后进入预订清单。'
-    LegMode: {type: string, enum: [walk, subway, jr, shinkansen, bus, taxi, other]}
+    LegMode:
+      type: string
+      enum: [walk, metro, train, high_speed_rail, bus, tram, taxi, car, ferry, flight, bike, other]
+      description: '旧值 subway、jr、shinkansen 读取或升级时依次转换为 metro、train、high_speed_rail。新写入用通用值。'
+    LegLine:
+      type: [string, 'null']
+      minLength: 1
+      maxLength: 100
+      pattern: '\S'
+      description: '可选线路、航班或车次名。省略时更新保留原值，显式 null 清除。'
     Leg:
       type: object
       not:
@@ -5950,13 +6351,14 @@ components:
             from_item_id: {anyOf: [$ref: '#/components/schemas/Id', type: 'null']}
             to_item_id: {anyOf: [$ref: '#/components/schemas/Id', type: 'null']}
             mode: {$ref: '#/components/schemas/LegMode'}
+            line: {$ref: '#/components/schemas/LegLine'}
             minutes: {type: [integer, 'null'], minimum: 0, maximum: 1440}
             cost: {anyOf: [$ref: '#/components/schemas/NonNegativeMoney', type: 'null']}
             cost_per_person: {type: boolean}
             note: {type: [string, 'null'], minLength: 1, maxLength: 500}
             maps_url: {anyOf: [$ref: '#/components/schemas/HttpUrl', type: 'null']}
       unevaluatedProperties: false
-      description: '路段连接相邻日程项，一端为 null 表示住处。cost_per_person 表示每人费用。没有地图链接时，服务端按起终点生成。'
+      description: '路段连接相邻日程项。from_item_id 为 null 表示从前一晚的住处出发，to_item_id 为 null 表示回当晚的住处。cost_per_person 表示每人费用。服务端按起终点生成地图链接，优先使用手填的 maps_url。'
     BookingStatus: {type: string, enum: [todo, booked, dropped]}
     Booking:
       type: object
@@ -5999,6 +6401,9 @@ components:
           additionalProperties: {$ref: '#/components/schemas/ChangeValue'}
     FieldChange:
       type: object
+      description: |-
+        日程的 booking_requested 记录显式预订要求。true 表示标记过要订，null 表示没有显式要求。
+        它随行程恢复，独立于预订项的增删和关联。日程响应 needs_booking 只反映当前关联。
       required: [name, before, after]
       additionalProperties: false
       properties:
@@ -6421,6 +6826,14 @@ components:
       properties:
         date: {$ref: '#/components/schemas/DateString'}
         title: {$ref: '#/components/schemas/Title'}
+        after: {anyOf: [$ref: '#/components/schemas/Id', type: 'null'], description: '省略按时间插入，null 排第一，标识表示排在同日该项之后。'}
+        candidates:
+          type: array
+          minItems: 2
+          maxItems: 6
+          items: {$ref: '#/components/schemas/CandidateCreate'}
+          description: '仅 stay、food、transport、sight 可设候选。首次提交完整列表，后续用候选接口编辑。未定时可连路段，不能关联预订。'
+        decide_by: {anyOf: [$ref: '#/components/schemas/DateString', type: 'null'], description: '候选最晚决定日期，传 null 清除。'}
         type: {$ref: '#/components/schemas/ItemType', default: other}
         time:
           $ref: '#/components/schemas/ItemTime'
@@ -6459,6 +6872,13 @@ components:
       additionalProperties: false
       properties:
         title: {$ref: '#/components/schemas/Title'}
+        candidates:
+          type: array
+          minItems: 2
+          maxItems: 6
+          items: {$ref: '#/components/schemas/CandidateCreate'}
+          description: '仅 stay、food、transport、sight 可设候选。首次提交完整列表，后续用候选接口编辑。未定时可连路段，不能关联预订。'
+        decide_by: {anyOf: [$ref: '#/components/schemas/DateString', type: 'null'], description: '候选最晚决定日期，传 null 清除。'}
         type: {$ref: '#/components/schemas/ItemType'}
         time: {$ref: '#/components/schemas/ItemTimePatch'}
         note: {type: [string, 'null'], minLength: 1, maxLength: 2000}
@@ -6503,17 +6923,19 @@ components:
         from_item_id: {anyOf: [$ref: '#/components/schemas/Id', type: 'null']}
         to_item_id: {anyOf: [$ref: '#/components/schemas/Id', type: 'null']}
         mode: {$ref: '#/components/schemas/LegMode'}
+        line: {$ref: '#/components/schemas/LegLine'}
         minutes: {type: [integer, 'null'], minimum: 0, maximum: 1440}
         cost: {anyOf: [$ref: '#/components/schemas/NonNegativeMoney', type: 'null']}
         cost_per_person: {type: boolean, description: '仅在新建时默认为 false，更新时省略保留原值。'}
         note: {type: [string, 'null'], minLength: 1, maxLength: 500}
         maps_url: {anyOf: [$ref: '#/components/schemas/HttpUrl', type: 'null']}
-      description: '日期和两端标识共同定位。至多一端为 null。新建时省略的可空属性按 null 处理。更新时省略则保留原值，显式 null 才清空。maps_url 无手填值时按两端地点生成路线，缺少地点时返回 null。'
+      description: '日期和两端标识共同定位。至多一端为 null。空起点指前一晚住处，空终点指当晚住处。当天入住作为日程时仍用该项编号连接相邻项。新建时省略的可空属性按 null 处理。更新时省略则保留原值，显式 null 才清空。maps_url 无手填值时按两端地点生成路线，缺少地点时返回 null。'
     LegPatch:
       type: object
       additionalProperties: false
       properties:
         mode: {$ref: '#/components/schemas/LegMode'}
+        line: {$ref: '#/components/schemas/LegLine'}
         minutes: {type: [integer, 'null'], minimum: 0, maximum: 1440}
         cost: {anyOf: [$ref: '#/components/schemas/MoneyPatch', type: 'null']}
         cost_per_person: {type: boolean}
@@ -7212,6 +7634,9 @@ components:
         - attachment_limit
         - booking_already_claimed
         - booking_payment_required
+        - candidate_limit
+        - candidate_selected
+        - candidate_type
         - change_set_not_appendable
         - date_outside_book
         - day_item_limit
@@ -7223,6 +7648,7 @@ components:
         - invalid_refund_transition
         - invalid_time_range
         - item_type_details_mismatch
+        - item_undecided
         - member_already_claimed
         - member_limit
         - member_name_taken
@@ -7239,6 +7665,7 @@ components:
         - refunded_amount_required
         - settle_currency_locked
         - split_total
+        - tax_refund_exceeds_included
       description: 规则名闭集。客户端根据名称选择本地文案。
     VersionConflict:
       type: object
@@ -7389,7 +7816,7 @@ components:
         refunded: {anyOf: [$ref: '#/components/schemas/NonNegativeMoney', type: 'null']}
         refund_method: {type: [string, 'null'], minLength: 1, maxLength: 200}
       additionalProperties: false
-      description: 所有金额同原币，省略 estimated_refund 时按含税价和税率向下取整。refunded 状态须填实际到账金额，不得超过 tax_included，超出时返回 400 invalid_request（tax_refund）。其余状态该金额留空。
+      description: 所有金额同原币，省略 estimated_refund 时按含税价和税率向下取整。refunded 状态须填实际到账金额，不得超过 tax_included，超出时返回 422 rule_violation，details.rule 为 tax_refund_exceeds_included。其余状态该金额留空。
     TaxRefundPatch:
       type: object
       properties:
@@ -7407,7 +7834,7 @@ components:
         refund_method: {type: [string, 'null'], minLength: 1, maxLength: 200}
       additionalProperties: false
       minProperties: 1
-      description: 允许从待确认到海关已确认、已到账或失败，从海关已确认到已到账或失败。同一状态仍可编辑。合并后的 refunded 不得超过 tax_included。
+      description: 允许从待确认到海关已确认、已到账或失败，从海关已确认到已到账或失败。同一状态仍可编辑。合并后的 refunded 不得超过 tax_included。旧账可读。若更新后仍超出（即使只改其他字段），返回 422 rule_violation，details.rule 为 tax_refund_exceeds_included。须在同次请求改正金额或清除退税。
     NewExpense:
       type: object
       required: [amount]
@@ -7892,7 +8319,7 @@ components:
       minLength: 1
       maxLength: 128
       pattern: '^[a-z][a-z0-9_]*$'
-      description: '取对比中的可恢复字段名。只恢复这个顶层字段，省略时恢复整条。 附件只兼容 role，按整体恢复。'
+      description: '取对比中的可恢复字段名。只恢复这个顶层字段，省略时恢复整条。日程的 booking_requested 只恢复预订要求，不增删或改挂预订。恢复预订或日程时，预订关联和选定的候选须匹配，否则跳过并返回 referenced。单字段恢复会使选定的候选与日程内容不一致时返回 conflict，请恢复整条日程。旧版路段未记录 line 时按 null 恢复。附件只兼容 role，按整体恢复。'
     RestoreDifferenceInput:
       oneOf:
         - type: object
@@ -8028,16 +8455,16 @@ components:
       type: object
       required: [type, id]
       properties:
-        type: {type: string, enum: [book, item, day]}
+        type: {type: string, enum: [book, item, day, candidate]}
         id: {type: string}
       additionalProperties: false
       if: {properties: {type: {const: day}}, additionalProperties: true}
       then: {properties: {id: {$ref: '#/components/schemas/DateString'}}, additionalProperties: true}
       else: {properties: {id: {$ref: '#/components/schemas/Id'}}, additionalProperties: true}
-      description: 'book 使用路径中的 book_id，item 使用本书的日程项标识，day 使用旅书当地日期 YYYY-MM-DD。'
+      description: 'book 使用路径中的 book_id，item 使用本书的日程项标识，candidate 使用本书日程内的候选标识，day 使用旅书当地日期 YYYY-MM-DD。'
     PhotoSource:
       type: object
-      required: [source_name, source_url, origin, author, license]
+      required: [source_name, source_url, origin]
       properties:
         source_name: {type: string, minLength: 1, maxLength: 200, pattern: '\S'}
         source_url:
@@ -8048,35 +8475,30 @@ components:
           pattern: '^https://[^/\s?#@]+([/?#][^\s]*)?$'
           description: '原始 HTTPS 地址，不允许内嵌账号密码。仅用于标注来源，网页上传不按此地址取图。'
         origin: {type: string, enum: [external, own, ai_generated]}
-        author: {type: string, minLength: 1, maxLength: 200, pattern: '\S'}
-        license: {type: [string, 'null'], minLength: 1, maxLength: 200, pattern: '\S'}
       additionalProperties: false
       if: {properties: {origin: {enum: [external, ai_generated]}}, additionalProperties: true}
       then:
-        required: [source_name, source_url, author, license]
-        properties:
-          source_url: {type: string}
-          license: {type: string}
+        properties: {source_url: {type: string}}
         additionalProperties: true
-      description: '保存时的署名。本人拍摄且未提供原址或许可时，对应字段返回 null。'
+      description: '只保存来源名称、来源网址和 origin。external 与 ai_generated 仅在书内显示，不进入公开分享或导出。'
     PhotoSourceInput:
       type: object
       required: [origin]
       additionalProperties: false
       properties:
         origin: {$ref: '#/components/schemas/PhotoSource/properties/origin'}
-        source_name: {$ref: '#/components/schemas/PhotoSource/properties/source_name'}
+        source_name: {anyOf: [$ref: '#/components/schemas/PhotoSource/properties/source_name', type: 'null']}
         source_url: {$ref: '#/components/schemas/PhotoSource/properties/source_url'}
-        author: {$ref: '#/components/schemas/PhotoSource/properties/author'}
-        license: {$ref: '#/components/schemas/PhotoSource/properties/license'}
       if: {properties: {origin: {enum: [external, ai_generated]}}, additionalProperties: true}
       then:
-        required: [source_name, source_url, author, license]
+        required: [source_name, source_url]
         properties:
+          source_name: {type: string}
           source_url: {type: string}
-          license: {type: string}
         additionalProperties: true
-      description: '本人拍摄（own）可以省略 source_url 和 license，也可以传 null。省略 source_name 或 author 时分别取上传当时的书内名字。外部来源和 AI 生成仍须提供全部字段，原址须为 HTTPS。'
+      description: |-
+        本人拍摄（own）须上传图片字节，不能由服务器取图。可省略 source_url，提供时只作来源记录。source_name 省略或为 null 时取上传者当时的书内名字。外部来源与 AI 生成须提供真实来源名和 HTTPS 原址。网页上传仍传文件。
+        仅 MCP 允许代取。地址无效或受限时 invalid_request 的 details.reason 为 source_url_not_allowed，来源拒绝或取回失败时为 source_fetch_failed，后者可改用 data_base64。网页错误结构不变。
     AttachmentBinary:
       type: string
       format: binary
@@ -8091,7 +8513,7 @@ components:
         target: {$ref: '#/components/schemas/AttachmentTarget'}
         taken_at: {$ref: '#/components/schemas/Timestamp'}
       additionalProperties: false
-      description: '只上传一个 file。省略 target 进入本人的待整理，传入时使用一个 application/json 对象。taken_at 是可选的 UTC 拍摄时间。'
+      description: '只上传一个 file。省略 target 进入本人的待整理，传入时使用一个 application/json 对象。taken_at 是可选的 UTC 拍摄时间。省略时保存为 null，不从图片元数据推断。'
     AddPhotoInput:
       type: object
       required: [file, target, photo]
@@ -8101,7 +8523,7 @@ components:
         photo: {$ref: '#/components/schemas/PhotoSourceInput'}
         taken_at: {$ref: '#/components/schemas/Timestamp'}
       additionalProperties: false
-      description: '只上传一个图片文件。target 和 photo 分别是一个 application/json 对象。taken_at 是可选的 UTC 拍摄时间。'
+      description: '只上传一个图片文件。target 和 photo 分别是一个 application/json 对象。taken_at 是可选的 UTC 拍摄时间。省略时保存为 null，不从图片元数据推断。'
     FileAttachmentInput:
       type: object
       required: [target]
@@ -8278,7 +8700,7 @@ components:
       description: '仅含按加入顺序排列的 active 同行人，省略头像和账号信息。'
     PublicPhoto:
       type: object
-      required: [url, source_name, source_url, origin, author, license]
+      required: [url, source_name, source_url, origin]
       additionalProperties: false
       properties:
         url:
@@ -8289,17 +8711,8 @@ components:
           description: '只使用本次只读链接下的配图地址。'
         source_name: {$ref: '#/components/schemas/PhotoSource/properties/source_name'}
         source_url: {$ref: '#/components/schemas/PhotoSource/properties/source_url'}
-        origin: {$ref: '#/components/schemas/PhotoSource/properties/origin'}
-        author: {$ref: '#/components/schemas/PhotoSource/properties/author'}
-        license: {$ref: '#/components/schemas/PhotoSource/properties/license'}
-      if: {properties: {origin: {enum: [external, ai_generated]}}, additionalProperties: true}
-      then:
-        required: [source_name, source_url, author, license]
-        properties:
-          source_url: {type: string}
-          license: {type: string}
-        additionalProperties: true
-      description: '只公开配图，展示其来源、作者和许可。未开启 external_photos 时外部配图为 null，隐藏住处时该住宿的配图始终为 null。'
+        origin: {type: string, const: own}
+      description: '只公开本人拍摄且允许分享的配图。隐藏住处时其配图始终为 null，无法通过文件地址绕过。'
     PublicDay:
       type: object
       required: [date, city, title, stay_title, stay_withheld, photo, items, legs, journals]
@@ -8333,6 +8746,7 @@ components:
         transport: {anyOf: [$ref: '#/components/schemas/PublicTransport', type: 'null']}
         stay: {anyOf: [$ref: '#/components/schemas/PublicStay', type: 'null']}
         withheld: {type: boolean}
+        undecided: {type: boolean, const: true, description: '仅未定项返回 true。公开视图不列候选、编号或决定期限。选定后符合分享条件的本人拍摄图片可以作为日程配图展示。'}
         photo: {anyOf: [$ref: '#/components/schemas/PublicPhoto', type: 'null']}
       if: {properties: {withheld: {const: true}}, additionalProperties: true}
       then:
@@ -8418,10 +8832,11 @@ components:
         from_item_id: {anyOf: [$ref: '#/components/schemas/Id', type: 'null']}
         to_item_id: {anyOf: [$ref: '#/components/schemas/Id', type: 'null']}
         mode: {$ref: '#/components/schemas/LegMode'}
+        line: {$ref: '#/components/schemas/LegLine'}
         minutes: {type: [integer, 'null'], minimum: 0, maximum: 1440}
         note: {type: [string, 'null'], minLength: 1, maxLength: 500}
       not: {properties: {from_item_id: {type: 'null'}, to_item_id: {type: 'null'}}, additionalProperties: true}
-      description: '一端为 null 表示住处。始终省略费用和路线地图地址。'
+      description: '起点为 null 表示前一晚住处，终点为 null 表示当晚住处。始终省略费用和路线地图地址。'
     PublicPage:
       type: object
       required: [id, title, body_md, pinned_date]
@@ -8532,15 +8947,14 @@ components:
       description: '仅操作本人的手记。null 和空字符串均表示删除。'
     ShareInclude:
       type: object
-      required: [stay_names, external_photos, ledger, tax_refunds, journals]
+      required: [stay_names, ledger, tax_refunds, journals]
       properties:
         stay_names: {type: boolean}
-        external_photos: {type: boolean}
         ledger: {type: boolean}
         tax_refunds: {type: boolean}
         journals: {type: boolean, const: false}
       additionalProperties: false
-      description: '各项初始均关闭。ledger 只公开共同花费的汇总，tax_refunds 只公开共同退税汇总。手记始终不公开。'
+      description: '各项初始均关闭。ledger 只公开共同花费的汇总，tax_refunds 只公开共同退税汇总。手记始终不公开。外部和 AI 生成的配图不公开，旧的分享开关无效。'
     ShareSettings:
       type: object
       required: [enabled, mode, expires_at, expires_on, include, token, url, version, updated_at, updated_by_member_id]
@@ -8610,7 +9024,6 @@ components:
           type: object
           properties:
             stay_names: {type: boolean}
-            external_photos: {type: boolean}
             ledger: {type: boolean}
             tax_refunds: {type: boolean}
             journals: {type: boolean, const: false}
@@ -8691,7 +9104,7 @@ components:
     MarkdownExport:
       type: string
       minLength: 1
-      description: 'UTF-8 纯文本。按日期排列日程和手记，包含挂载和独立的自由页面。路段的 walk、subway、jr、shinkansen、bus、taxi、other 依次写作步行、地铁、JR、新干线、巴士、出租车、其他。时长写作数字、空格和「分钟」，未填写则省略。正文中的 HTML 和内嵌链接按文字显示，保留经过检验的结构化 HTTP(S) 链接。'
+      description: 'UTF-8 纯文本。按日期排列日程和手记，包含挂载和独立的自由页面。路段的 walk、metro、train、high_speed_rail、bus、tram、taxi、car、ferry、flight、bike、other 依次写作步行、地铁、火车、高铁、巴士、有轨电车、出租车、汽车、渡轮、飞机、骑行、其他。已填的线路或车次名写在方式后。时长写作数字、空格和「分钟」，未填写则省略。正文中的 HTML 和内嵌链接按文字显示，保留经过检验的结构化 HTTP(S) 链接。'
     BookArchive:
       type: string
       format: binary
@@ -8701,6 +9114,7 @@ components:
         当前数据包含 book、members、days、items、legs、bookings、expenses、rates、transfers、pages、journals、attachments。
         除 book 为 Book 对象以外均为数组，对应 Member、DaySummary、Item、Leg、Booking、Expense、Rate、StoredTransfer、Page、Journal、Attachment。
         snapshots 为可见 Snapshot 数组，每项另含 data，其结构与当前数据相同。创建旅书之前的快照中 book 为 null。
+        所有内容均排除外部或 AI 生成的配图、文件和关联引用，包括历史及已删除项。
         快照中的附件只保留 id、role、target，且要求现在仍可读。history.json 包含可见的 changes（ChangeSet 数组）和 trash（TrashEntry 数组）。
     # B8 共享图册
     AlbumPhoto:
@@ -9971,6 +10385,17 @@ components:
     AcceptInvite200Claimed: {value: {book_id: '0195f000-0000-7000-8000-000000000001', member_id: '0195f000-0000-7000-8000-000000000103'}}
     AcceptInvite200AlreadyJoined: {value: {book_id: '0195f000-0000-7000-8000-000000000001', member_id: '0195f000-0000-7000-8000-000000000101'}}
     AcceptInvite201: {value: {book_id: '0195f000-0000-7000-8000-000000000001', member_id: '0195f000-0000-7000-8000-000000000104'}}
+    GetCompleteness200:
+      value:
+        issue_count: 4
+        days:
+          - {date: '2026-12-01', issues: []}
+          - date: '2026-12-02'
+            issues:
+              - {code: missing_day_photo}
+              - {code: missing_address, item_id: '019b0000-0000-7000-8000-000000000001'}
+              - {code: missing_leg, from_item_id: null, to_item_id: '019b0000-0000-7000-8000-000000000001'}
+              - {code: time_order_conflict, previous_item_id: '019b0000-0000-7000-8000-000000000001', item_id: '019b0000-0000-7000-8000-000000000002'}
     ListDays200:
       value:
         items:
@@ -10196,6 +10621,72 @@ components:
         time: {kind: exact, start: '11:12'}
         transport: *sampleValue6
         needs_booking: true
+    CandidateCreateSample: {value: {name: 团团, place: {name: 团团}}}
+    CandidatePatchSample: {value: {note: 近车站}}
+    CandidateOrderSample: {value: {candidate_ids: ['0195f000-0000-7000-8000-000000000602', '0195f000-0000-7000-8000-000000000601']}}
+    CandidateChoiceSample: {value: {candidate_id: '0195f000-0000-7000-8000-000000000602'}}
+    CandidateSlot:
+      value:
+        id: '0195f000-0000-7000-8000-00000000020a'
+        book_id: '0195f000-0000-7000-8000-000000000001'
+        created_at: '2026-12-13T01:00:00Z'
+        updated_at: '2026-12-19T03:00:00Z'
+        updated_by_member_id: '0195f000-0000-7000-8000-000000000101'
+        date: '2026-12-30'
+        sort: a010
+        time: {kind: period, label: 中午}
+        type: food
+        note: null
+        links: []
+        place: null
+        estimate: null
+        estimate_per_person: false
+        participant_ids: []
+        needs_booking: false
+        highlight: false
+        transport: null
+        stay: null
+        cover_photo_id: null
+        booking_id: null
+        attachment_ids: []
+        decide_by: '2026-12-20'
+        version: 2
+        title: 雾川的午饭
+        undecided: true
+        chosen_candidate_id: null
+        candidates: &sampleCandidates
+          - {id: '0195f000-0000-7000-8000-000000000601', name: 阿树, place: null, estimate: null, estimate_per_person: false, links: [], note: null, stay: null, transport: null, photo_ids: []}
+          - {id: '0195f000-0000-7000-8000-000000000602', name: 小禾, place: null, estimate: null, estimate_per_person: false, links: [], note: null, stay: null, transport: null, photo_ids: []}
+    CandidateSelected:
+      value:
+        id: '0195f000-0000-7000-8000-00000000020a'
+        book_id: '0195f000-0000-7000-8000-000000000001'
+        created_at: '2026-12-13T01:00:00Z'
+        updated_at: '2026-12-19T03:00:00Z'
+        updated_by_member_id: '0195f000-0000-7000-8000-000000000101'
+        date: '2026-12-30'
+        sort: a010
+        time: {kind: period, label: 中午}
+        type: food
+        note: null
+        links: []
+        place: null
+        estimate: null
+        estimate_per_person: false
+        participant_ids: []
+        needs_booking: false
+        highlight: false
+        transport: null
+        stay: null
+        cover_photo_id: null
+        booking_id: null
+        attachment_ids: []
+        decide_by: '2026-12-20'
+        version: 3
+        title: 小禾
+        undecided: false
+        chosen_candidate_id: '0195f000-0000-7000-8000-000000000602'
+        candidates: *sampleCandidates
     CreateItem201:
       value: *sampleTime7
     PatchItemInput: {value: {note: 出站后去 2 号站台}}
@@ -10657,6 +11148,8 @@ components:
       value: {error: {code: rule_violation, message: rule violation, details: {rule: payers_total}}}
     PersonalIsMine:
       value: {error: {code: rule_violation, message: rule violation, details: {rule: personal_is_mine}}}
+    ExcessRefund:
+      value: {error: {code: rule_violation, message: rule violation, details: {rule: tax_refund_exceeds_included}}}
     RefundedAmountRequired:
       value: {error: {code: rule_violation, message: rule violation, details: {rule: refunded_amount_required}}}
     ListExpenses200:
@@ -11239,8 +11732,6 @@ components:
           source_name: 雾川
           source_url: https://example.org/photos/example.png
           origin: external
-          author: 小禾
-          license: CC BY 4.0
     FileAttachment:
       value:
         target: {type: expense, id: '0195f000-0000-7000-8000-000000000a01'}
@@ -11324,8 +11815,6 @@ components:
           source_name: 雾川
           source_url: https://example.org/photos/example.png
           origin: external
-          author: 小禾
-          license: CC BY 4.0
         urls:
           content: /api/v1/books/0195f000-0000-7000-8000-000000000001/attachments/0195f000-0000-7000-8000-000000000a07/content
           thumb: /api/v1/books/0195f000-0000-7000-8000-000000000001/attachments/0195f000-0000-7000-8000-000000000a07/thumb
@@ -11466,7 +11955,6 @@ components:
               expires_on: '2026-12-31'
               include:
                 stay_names: false
-                external_photos: false
                 ledger: false
                 tax_refunds: false
                 journals: false
@@ -11564,7 +12052,6 @@ components:
         expires_on: null
         include:
           stay_names: false
-          external_photos: false
           ledger: false
           tax_refunds: false
           journals: false
@@ -11585,7 +12072,6 @@ components:
         expires_on: '2026-12-31'
         include:
           stay_names: false
-          external_photos: false
           ledger: false
           tax_refunds: false
           journals: false

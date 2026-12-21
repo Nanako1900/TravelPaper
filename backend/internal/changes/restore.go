@@ -203,28 +203,28 @@ func (ed *Editor) restoreRecord(id string, key core.Key, field string, withoutPh
 	case !want:
 		action = "delete"
 		next.DeletedAt = &ed.Now
+	case key.Kind == "item" && field == "booking_requested" && old.Data[field] == nil:
+		// No entry means no explicit request, including pre-guidance versions.
+		next.Data = maps.Clone(row.Data)
+		delete(next.Data, field)
 	case field != "":
 		value, known := old.Data[field]
-		if !known {
+		if !known && (key.Kind != "leg" || field != "line") {
 			return false, core.Invalid("field")
 		}
 		next.Data = maps.Clone(row.Data)
 		next.Data[field] = value
-	default:
-		next.Data = maps.Clone(old.Data)
-		if withoutPhoto {
-			name := primaryField(key.Kind)
-			next.Data[name] = nil
-			if present {
-				next.Data[name] = row.Data[name]
+		if key.Kind == "booking" && field == "item_id" {
+			// The decision is part of the link, never a separately editable field.
+			delete(next.Data, "_candidate_id")
+			if id := old.Data.String("_candidate_id"); id != "" {
+				next.Data["_candidate_id"] = id
 			}
 		}
+	default:
+		next.Data = restoredData(row, old, withoutPhoto)
 		if key.Kind == "attachment" {
 			next.PrivateTo = old.PrivateTo
-		}
-		delete(next.Data, "_restored_from")
-		if trash := row.Data.String("_restored_from"); trash != "" {
-			next.Data["_restored_from"] = trash
 		}
 		if !present {
 			action = "create"
@@ -253,6 +253,24 @@ func (ed *Editor) restoreRecord(id string, key core.Key, field string, withoutPh
 	}
 	ed.retracted[key] = next.DeletedAt != nil
 	return true, nil
+}
+
+func restoredData(row, old core.Record, withoutPhoto bool) core.Data {
+	data := maps.Clone(old.Data)
+	if withoutPhoto {
+		name := primaryField(row.Kind)
+		data[name] = nil
+		// An explicit photo on a different choice cannot be carried across
+		// while we restore the old candidate and then its deleted photos.
+		if row.DeletedAt == nil && row.Data.String("chosen_candidate_id") == old.Data.String("chosen_candidate_id") {
+			data[name] = row.Data[name]
+		}
+	}
+	delete(data, "_restored_from")
+	if trash := row.Data.String("_restored_from"); trash != "" {
+		data["_restored_from"] = trash
+	}
+	return data
 }
 
 func (ed *Editor) recreate(deletion core.Record) {

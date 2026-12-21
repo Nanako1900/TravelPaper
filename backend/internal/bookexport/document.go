@@ -70,10 +70,7 @@ func (f files) filterLinks(d core.Data) {
 	}
 	for _, field := range []string{"photo_ids", "attachment_ids"} {
 		if ids, ok := d[field].([]any); ok {
-			ids = slices.DeleteFunc(ids, func(value any) bool {
-				id, _ := value.(string)
-				return !f.ids[id]
-			})
+			ids = f.keep(ids)
 			if len(ids) == 0 && field == "photo_ids" {
 				delete(d, field)
 			} else {
@@ -81,6 +78,22 @@ func (f files) filterLinks(d core.Data) {
 			}
 		}
 	}
+	// Candidate photo lists are required, even when all of the saved
+	// photos were subsequently deleted or excluded from the archive.
+	candidates, _ := d["candidates"].([]any)
+	for _, raw := range candidates {
+		candidate := core.Object(raw)
+		if ids, ok := candidate["photo_ids"].([]any); ok {
+			candidate["photo_ids"] = f.keep(ids)
+		}
+	}
+}
+
+func (f files) keep(ids []any) []any {
+	return slices.DeleteFunc(ids, func(value any) bool {
+		id, _ := value.(string)
+		return !f.ids[id]
+	})
 }
 
 func document(source, live *changes.View, files files) (core.Data, error) {

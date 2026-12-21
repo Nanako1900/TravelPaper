@@ -82,7 +82,7 @@ func (s Service) Read(ctx context.Context, e *changes.Engine, token string, admi
 	})
 }
 
-var choices = []string{"ledger", "tax_refunds", "stay_names", "external_photos"}
+var choices = []string{"ledger", "tax_refunds", "stay_names"}
 
 func options(d core.Data) core.Data {
 	src := core.Object(d["include"])
@@ -139,7 +139,7 @@ func update(input, data core.Data, zone string) error {
 	}
 	if raw, present := input["include"]; present {
 		patch := core.Object(raw)
-		if !fields.Only(patch, "ledger", "tax_refunds", "stay_names", "external_photos", "journals") {
+		if !fields.Only(patch, "ledger", "tax_refunds", "stay_names", "journals") {
 			return core.Invalid("include")
 		}
 		for key, value := range patch {

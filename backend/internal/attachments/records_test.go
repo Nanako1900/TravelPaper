@@ -68,7 +68,7 @@ func view(t *testing.T, f *testkit.Fixture, req changes.Request, fn func(*change
 func target(kind, id string) core.Data { return core.Data{"type": kind, "id": id} }
 
 func credit() core.Data {
-	return core.Data{"source_name": "星原", "source_url": "https://example.invalid/image", "origin": "external", "license": "CC0", "author": "阿树"}
+	return core.Data{"source_name": "星原", "source_url": "https://example.invalid/image", "origin": "external"}
 }
 
 func upload(dst core.Data, photo bool) changes.Command {
@@ -154,14 +154,14 @@ func TestPhotoRequiresCreditForEachOriginAndAnImage(t *testing.T) {
 				delete(p, k)
 				reject(t, f, f.Request(), c, core.Invalid("photo"))
 			}
-			if origin != "own" || k != "license" && k != "source_url" {
+			if origin != "own" || k == "origin" {
 				p[k] = nil
 				reject(t, f, f.Request(), c, core.Invalid("photo"))
 			}
 			p[k] = value
 		}
 	}
-	for key, bad := range map[string][]any{"origin": {"other"}, "author": {" ", "阿\n树"}, "source_name": {strings.Repeat("雾", 201)}, "license": {nil}, "source_url": {"http://example.invalid", "https://", "https://x@example.invalid/"}, "extra": {false}} {
+	for key, bad := range map[string][]any{"origin": {"other"}, "author": {"阿树", " ", "阿\n树"}, "source_name": {strings.Repeat("雾", 201)}, "license": {nil, "CC0"}, "source_url": {"http://example.invalid", "https://", "https://x@example.invalid/"}, "extra": {false}} {
 		for _, val := range bad {
 			c := upload(dst, true)
 			core.Object(c.Input["photo"])[key] = val

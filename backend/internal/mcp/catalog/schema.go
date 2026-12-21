@@ -8,6 +8,7 @@ import (
 
 	"github.com/Nanako1900/TravelPaper/backend/internal/core"
 	"github.com/Nanako1900/TravelPaper/backend/internal/fields"
+	"github.com/Nanako1900/TravelPaper/backend/internal/schedule"
 )
 
 // Tool is a data-free description suitable for MCP discovery.
@@ -38,19 +39,30 @@ func text(limit int) core.Data {
 	return core.Data{"type": "string", "minLength": 1, "maxLength": limit}
 }
 func nonblank(limit int) core.Data {
-	s := text(limit)
-	s["pattern"] = "\\S"
-	return s
+	return core.Data{"type": "string", "maxLength": limit, "pattern": "\\S"}
 }
 func enum(values ...string) core.Data { return core.Data{"type": "string", "enum": values} }
 func integer(low, high int64) core.Data {
 	return core.Data{"type": "integer", "minimum": low, "maximum": high}
 }
+
+// Strings, integers and plain records use type-specific constraints, which
+// don't apply to null. Keep ID unions explicit so batches can substitute a
+// typed reference in the non-null branch without changing nullability.
 func nullable(s core.Data) core.Data {
+	if typ := s.String("type"); typ != "" && s["format"] != "uuid" && s["enum"] == nil {
+		out := maps.Clone(s)
+		out["type"] = []string{typ, "null"}
+		return out
+	}
 	return core.Data{"anyOf": []core.Data{s, {"type": "null"}}}
 }
 func array(items core.Data, low, high int) core.Data {
-	return core.Data{"type": "array", "items": items, "minItems": low, "maxItems": high}
+	schema := core.Data{"type": "array", "items": items, "maxItems": high}
+	if low > 0 {
+		schema["minItems"] = low
+	}
+	return schema
 }
 func unique(items core.Data, low, high int) core.Data {
 	s := array(items, low, high)
@@ -131,8 +143,7 @@ func edit(target string, props core.Data, required ...string) core.Data {
 	return scoped(props, append([]string{target, "version"}, required...)...)
 }
 
-// Edits must include a business field, independently of whether the book ID
-// comes from this object or the enclosing batch.
+// A tax edit must use either the individual fields or the full refund.
 func anyField(props core.Data) []core.Data {
 	var choices []core.Data
 	for _, key := range slices.Sorted(maps.Keys(props)) {
@@ -142,27 +153,43 @@ func anyField(props core.Data) []core.Data {
 }
 
 func update(target string, props core.Data) core.Data {
-	choices := anyField(props)
 	s := edit(target, props)
-	s["anyOf"] = choices
+	s["minProperties"] = 4 // book_id, target, version and at least one edit
 	return s
 }
 
-func itemInput(patch bool) core.Data {
+func candidateFields(patch bool) core.Data {
 	link := object(core.Data{"url": httpURL, "label": nonblank(80)}, "url", "label")
 	estimate := patchable(patch, core.Data{"min": integer(0, fields.MaxAmount), "max": integer(0, fields.MaxAmount), "currency": currency}, "min", "max", "currency")
-	props := core.Data{
-		"title": nonblank(80), "type": category, "note": nullable(text(2000)),
-		"time": timeInput(patch), "links": array(link, 0, 20), "participant_ids": unique(id, 0, 12),
+	return core.Data{
+		"name": nonblank(80), "note": nullable(text(2000)), "links": array(link, 0, 20),
 		"place": nullable(patchable(patch, placeFields(), "name")), "estimate": nullable(estimate),
-		"needs_booking": boolean, "estimate_per_person": boolean, "highlight": boolean,
-		"transport": nullable(transport(patch)), "stay": nullable(stay(patch)),
+		"estimate_per_person": boolean,
+		"transport":           nullable(transport(patch)), "stay": nullable(stay(patch)),
 	}
+}
+
+func candidatePatch() core.Data {
+	props := candidateFields(true)
+	props["candidate_id"] = id
+	input := edit("item_id", props, "candidate_id")
+	input["minProperties"] = 5 // book_id, item_id, candidate_id, version and an edit
+	return input
+}
+
+func itemInput(patch bool) core.Data {
+	props := candidateFields(patch)
+	props["title"], props["type"] = props["name"], category
+	delete(props, "name")
+	props["time"], props["participant_ids"] = timeInput(patch), unique(id, 0, 12)
+	props["needs_booking"], props["highlight"] = boolean, boolean
+	props["candidates"] = array(object(candidateFields(false), "name"), 2, 6)
+	props["decide_by"] = nullable(date)
 	if patch {
 		props["cover_photo_id"] = nullable(id)
 		return update("item_id", props)
 	}
-	props["date"] = date
+	props["date"], props["after"] = date, nullable(id)
 	s := scoped(props, "date", "title")
 	s["allOf"] = []core.Data{requireType("transport"), requireType("stay")}
 	return s
@@ -175,16 +202,16 @@ func requireType(name string) core.Data {
 	}
 }
 
-func legInput() core.Data {
+func legInput(endpoint core.Data) core.Data {
 	s := scoped(core.Data{
-		"date": date, "from_item_id": nullable(id), "to_item_id": nullable(id),
-		"leg_id": id, "version": version, "mode": enum("walk", "subway", "jr", "shinkansen", "bus", "taxi", "other"),
+		"date": date, "from_item_id": nullable(endpoint), "to_item_id": nullable(endpoint),
+		"leg_id": id, "version": version, "mode": enum(schedule.LegModes()...), "line": nullable(nonblank(100)),
 		"minutes": nullable(integer(0, 1440)), "note": nullable(text(500)), "cost": nullable(money(false, 0)),
 		"cost_per_person": boolean, "maps_url": nullable(httpURL),
 	}, "date", "mode")
 	s["anyOf"] = []core.Data{
-		{"required": []string{"from_item_id"}, "properties": core.Data{"from_item_id": id}},
-		{"required": []string{"to_item_id"}, "properties": core.Data{"to_item_id": id}},
+		{"required": []string{"from_item_id"}, "properties": core.Data{"from_item_id": endpoint}},
+		{"required": []string{"to_item_id"}, "properties": core.Data{"to_item_id": endpoint}},
 	}
 	s["dependentRequired"] = core.Data{"leg_id": []string{"version"}}
 	return s
@@ -192,29 +219,27 @@ func legInput() core.Data {
 
 func dayInput() core.Data {
 	props := core.Data{"city": nullable(text(40)), "title": nullable(nonblank(80)), "photo_id": nullable(id)}
-	choices := anyField(props)
 	props["date"], props["version"] = date, initialVersion
 	s := scoped(props, "date", "version")
-	s["anyOf"] = choices
+	s["minProperties"] = 4 // book_id, date, version and an edit
 	return s
 }
 
 // IDs and versions are a pair. Omitting both creates a new entity. Supplying
 // both edits one or more fields without replacing omitted values.
 func upsert(key string, props core.Data, required ...string) core.Data {
-	choices := anyField(props)
 	props[key] = id
 	props["version"] = version
 	s := scoped(props)
 	s["if"] = core.Data{"required": []string{key}}
-	s["then"] = core.Data{"required": []string{"version"}, "anyOf": choices}
+	s["then"] = core.Data{"required": []string{"version"}, "minProperties": 4}
 	s["else"] = core.Data{"required": required, "not": core.Data{"required": []string{"version"}}}
 	return s
 }
 
-func bookingInput() core.Data {
+func bookingInput(itemID core.Data) core.Data {
 	s := upsert("booking_id", core.Data{
-		"title": nonblank(100), "item_id": nullable(id), "assignee_member_id": nullable(id),
+		"title": nonblank(100), "item_id": nullable(itemID), "assignee_member_id": nullable(id),
 		"due_date": nullable(date), "status": bookingStatus, "paid": nullable(money(true, 0)),
 		"free_cancel_until": nullable(date), "confirmation_no": nullable(nonblank(60)), "note": nullable(text(500)),
 	}, "title")
@@ -268,8 +293,16 @@ func createBookInput() core.Data {
 	// clients without Unicode space classes still accept padded names.
 	const spaces = " \u00A0\u1680\u2000-\u200A\u202F\u205F\u3000"
 	name := core.Data{"type": "string", "pattern": "^[" + spaces + "]*[^" + spaces + "].{0,19}[" + spaces + "]*$",
-		"not":         core.Data{"pattern": "[\\x00-\\x1F\\x7F-\\x9F\u061C\u200B\u200E\u200F\u2028-\u202E\u2066-\u2069]"},
-		"description": "1–20 Unicode code points after trimming spaces. No controls, line or paragraph separators, U+200B or bidi controls. Emoji joiners and variation selectors are allowed."}
+		// Match OpenAPI's U+E0000..U+E0FFF bounds without an astral-to-astral
+		// range, which some JavaScript validators parse as reversed surrogates.
+		"not": core.Data{"anyOf": []core.Data{
+			{"pattern": "[\\x00-\\x1F\\x7F-\\x9F\u061C\u200B\u200E\u200F\u2028-\u202E\u2066-\u2069]"},
+			{"allOf": []core.Data{
+				{"pattern": "^([\\p{Zs}\\p{Cf}\u034F\u115F\u1160\u17B4\u17B5\u180B-\u180F\u2065\u3164\uFE00-\uFE0F\uFFA0\uFFF0-\uFFF8]|[^\\x00-\U000DFFFF])+$"},
+				{"pattern": "^[\\x00-\U000E0FFF]+$"},
+			}},
+		}},
+		"description": "1–20 Unicode code points after trimming spaces. No controls, line or paragraph separators, U+200B or bidi controls. Include visible text or emoji. Emoji sequences may contain joiners and variation selectors."}
 	zone := core.Data{"type": "string", "maxLength": 64, "pattern": "^[A-Za-z][A-Za-z0-9_+.-]*(/[A-Za-z0-9_+.-]+)*$", "description": "IANA time zone."}
 	return object(core.Data{
 		"title": nonblank(80), "start_date": date, "end_date": date, "timezone": zone,

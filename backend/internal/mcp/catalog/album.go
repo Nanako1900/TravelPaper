@@ -3,7 +3,6 @@ package catalog
 import (
 	"context"
 	"errors"
-	"maps"
 
 	"github.com/Nanako1900/TravelPaper/backend/internal/album"
 	"github.com/Nanako1900/TravelPaper/backend/internal/attachments"
@@ -12,39 +11,17 @@ import (
 )
 
 func (c catalog) album() {
-	described := func(schema core.Data, description string) core.Data {
-		out := maps.Clone(schema)
-		out["description"] = description
-		return out
-	}
-	book := described(id, "Book ID from list_books. The connection must include this book.")
-	filters := paged(core.Data{
-		"book_id":      book,
-		"date":         described(date, "Local album date in YYYY-MM-DD form. Omit when requesting unsorted photos."),
-		"item_id":      described(id, "Itinerary item ID from get_day. Omit when requesting unsorted photos."),
-		"member_id":    described(id, "Member ID of the uploader, as shown in get_book."),
-		"without_item": described(boolean, "With date, return only photos that have no itinerary item. Omit item_id and unsorted."),
-		"unsorted":     described(boolean, "Set true to return only photos with no assigned day."),
-	})
-	filters["limit"] = described(core.Object(filters["limit"]), "Photos per page, from 1 through 100. Defaults to 20.")
-	c.read("get_album", `Find photos for a journal or a cover. Returns whole-book counts and a page of photo metadata in capture order.
-Use the same filters and next_cursor to continue. For example, pass book_id and item_id to find photos of a stop.
-Only completed photos appear. No files or download links are returned. A book outside the connection returns not_found.`, object(filters, "book_id"))
+	c.read("get_album", scoped(paged(core.Data{
+		"date": date, "item_id": id, "member_id": id, "without_item": boolean, "unsorted": boolean,
+	})))
 	dest := object(core.Data{
-		"type": described(enum("day", "item"), "Choose day for a local date or item for an itinerary entry."),
-		"id":   described(core.Data{"anyOf": []core.Data{date, id}}, "Local date for a day, or itinerary item ID for an item."),
+		"type": enum("day", "item"),
+		"id":   core.Data{"anyOf": []core.Data{date, id}},
 	}, "type", "id")
 	dest["if"] = core.Data{"properties": core.Data{"type": core.Data{"const": "day"}}}
-	dest["then"] = core.Data{"properties": core.Data{"id": described(date, "Local date in YYYY-MM-DD form.")}}
-	dest["else"] = core.Data{"properties": core.Data{"id": described(id, "Itinerary item ID from get_day.")}}
-	c.single("use_album_photo", "useAlbumPhoto", "photo_id", `Set a day or item cover from a ready album preview. This creates a separate photo in an undoable change set.
-For example, choose a photo from get_album, read the target with get_day, then pass its version. Send this tool separately from apply_changes.
-If preview_not_ready is returned, check the preview status later. On version_conflict read the target again. A held change requires human approval.`, object(core.Data{
-		"book_id":  book,
-		"photo_id": described(id, "Album photo ID from get_album with preview set to ready."),
-		"target":   described(dest, "Day or item in this book whose primary photo will change."),
-		"version":  described(initialVersion, "Current target version from get_day. Use zero for a day that has never been edited."),
-	}, "book_id", "photo_id", "target", "version"), true)
+	dest["then"] = core.Data{"properties": core.Data{"id": date}}
+	dest["else"] = core.Data{"properties": core.Data{"id": id}}
+	c.single("use_album_photo", "useAlbumPhoto", "photo_id", scoped(core.Data{"photo_id": id, "target": dest, "version": initialVersion}, "photo_id", "target", "version"), true)
 }
 
 func albumTool(ctx context.Context, e *changes.Engine, files attachments.Transfer, req changes.Request, name string, args core.Data) (Result, error) {

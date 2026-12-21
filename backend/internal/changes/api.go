@@ -15,6 +15,12 @@ type Command struct {
 	Target  string    `json:"target"`
 	Version *int64    `json:"version"`
 	Input   core.Data `json:"input"`
+	// ReservedID is reserved by the batch adapter so later operations can
+	// address a new item, booking or page. Creation never accepts a client ID.
+	ReservedID      string   `json:"-"`
+	NewCandidateIDs []string `json:"-"`
+	// CandidateID comes from a path parameter or the typed MCP adapter.
+	CandidateID string `json:"candidate_id,omitempty"`
 	// ObjectKey identifies a one-use upload. Only the stable content
 	// digest in Input participates in idempotency, never the random key.
 	ObjectKey string `json:"-"`
@@ -74,6 +80,7 @@ type Editor struct {
 	linkedThrough int
 	previous      *state.Image
 	fromSnapshot  bool
+	insertAfter   map[string]string // explicit placement intent, held creations only
 }
 
 // Handler is installed by a domain module at startup.
@@ -93,13 +100,14 @@ type binding struct {
 
 // Engine is shared across transports. Registrations finish before serving.
 type Engine struct {
-	db          state.Repository
-	now         func() time.Time
-	commands    map[string]binding
-	projections map[string]Projection
-	guards      map[string]Guard
-	links       []link
-	settled     func(*View) (bool, error)
+	db           state.Repository
+	now          func() time.Time
+	commands     map[string]binding
+	projections  map[string]Projection
+	guards       map[string]Guard
+	itemPosition func(*View, core.Record, []core.Record, *string) string
+	links        []link
+	settled      func(*View) (bool, error)
 }
 
 // NewWithRepository accepts only repositories inside this package tree.
@@ -128,6 +136,16 @@ func (e *Engine) Guard(kind string, fn Guard) {
 		panic("invalid guard registration")
 	}
 	e.guards[kind] = fn
+}
+
+// PositionNewItem supplies the initial sort key when approving a creation
+// against the live timeline and any leg deletions in the same command.
+// An empty result skips the command, including those deletions.
+func (e *Engine) PositionNewItem(fn func(*View, core.Record, []core.Record, *string) string) {
+	if fn == nil || e.itemPosition != nil {
+		panic("invalid item position registration")
+	}
+	e.itemPosition = fn
 }
 
 // Register associates one trusted policy with an operation.

@@ -144,9 +144,9 @@ func (e *Engine) run(ctx context.Context, req Request, cmd Command, b binding) (
 			return nil, startErr
 		}
 		ed.captureBefore()
-		// A named save marks a point within the ongoing AI edit, even though
-		// the website cannot select a group for a snapshot via X-Change-Set.
-		if req.Actor.Via == core.MCP && (!policy.NoAppend || cmd.Name == "createSnapshot") && !policy.CreateBook {
+		// Snapshots and day reorders must be called individually. Both
+		// remain part of the connection's ongoing edit and its review limits.
+		if req.Actor.Via == core.MCP && (!policy.NoAppend || cmd.Name == "createSnapshot" || cmd.Name == "reorderDay") && !policy.CreateBook {
 			ed.continueAIGroup()
 		}
 		reply, handleErr := b.handle(ed, cmd)
@@ -155,6 +155,9 @@ func (e *Engine) run(ctx context.Context, req Request, cmd Command, b binding) (
 		}
 		if linkErr := ed.refreshLinks(); linkErr != nil {
 			return nil, diagnostic.At("changes", "update linked versions", linkErr)
+		}
+		if cmd.Name == "reorderDay" {
+			ed.noteReorder(cmd.Target)
 		}
 		if (policy.Join || policy.CreateBook) && !view.bound() {
 			return nil, diagnostic.At("changes", "check new membership", errors.New("missing account binding"))

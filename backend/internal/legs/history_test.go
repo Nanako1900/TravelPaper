@@ -3,6 +3,7 @@ package legs
 import (
 	"encoding/json"
 	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/Nanako1900/TravelPaper/backend/internal/changes"
@@ -90,6 +91,7 @@ func TestHeldWritesMustPreserveEndpointIdentityAndValidPublicFields(t *testing.T
 		value any
 	}{
 		{"minutes", -1}, {"maps_url", "javascript:0"}, {"unrelated", 1}, {"mode", "drive"},
+		{"line", " "}, {"line", strings.Repeat("雾", 101)}, {"line", 1},
 		{"from_item_id", nil}, {"to_item_id", ""}, {"date", firstDate},
 	} {
 		id := f.Propose(row, tc.field, tc.value)
@@ -106,6 +108,50 @@ func TestHeldWritesMustPreserveEndpointIdentityAndValidPublicFields(t *testing.T
 	f.write(t, changes.Command{Name: "confirmChangeSet", Target: id}, 200)
 	if r := f.Image.Records[row.Key]; r.Version != 2 || r.Data["minutes"] != json.Number("30") {
 		t.Fatalf("valid proposal rejected: %+v", r)
+	}
+}
+
+func TestLegacyModesReadWithoutMutationAndRemainReversible(t *testing.T) {
+	for old, current := range map[string]string{"subway": "metro", "jr": "train", "shinkansen": "high_speed_rail"} {
+		t.Run(old, func(t *testing.T) {
+			f := example()
+			row := f.add(t, f.route())
+			row.Data["mode"] = old
+			delete(row.Data, "line")
+			rows, _ := f.day(t, date)
+			if len(rows) != 1 || rows[0]["mode"] != current || rows[0]["line"] != nil {
+				t.Fatal("old route did not project its canonical mode")
+			}
+			stale := row
+			stale.Version++
+			f.reject(t, f.Request(), change(stale, core.Data{"minutes": 5}), core.Error{Code: core.VersionConflict, Current: rows[0]})
+			if _, changed := f.Image.Records[row.Key].Data["line"]; changed || f.Image.Records[row.Key].Data["mode"] != old {
+				t.Fatal("read or version conflict rewrote a legacy record")
+			}
+			result := f.write(t, change(row, core.Data{"line": "星原"}), 200)
+			if data := f.Image.Records[row.Key].Data; data["mode"] != current || data["line"] != "星原" {
+				t.Fatal("editing an old route did not retain its mode and new line")
+			}
+			f.write(t, undo(result.GroupID), 200)
+			rows, _ = f.day(t, date)
+			if len(rows) != 1 || rows[0]["mode"] != current || rows[0]["line"] != nil || rows[0]["version"] != json.Number("3") {
+				t.Fatal("replay rejected the leg without a line or lost its legacy mode")
+			}
+		})
+	}
+}
+
+func TestHeldLineCanBeConfirmedAndReverted(t *testing.T) {
+	f := example()
+	row := f.add(t, f.route())
+	id := f.Propose(row, "line", "雾川")
+	res := f.write(t, changes.Command{Name: "confirmChangeSet", Target: id}, 200)
+	if current := f.Image.Records[row.Key]; current.Version != 2 || current.Data["line"] != "雾川" {
+		t.Fatal("valid line was not saved on confirmation")
+	}
+	f.write(t, undo(res.GroupID), 200)
+	if current := f.Image.Records[row.Key]; current.Version != 3 || current.Data["line"] != nil {
+		t.Fatal("revert did not restore the previous line")
 	}
 }
 

@@ -19,6 +19,17 @@ func primaryField(kind string) string {
 	return "cover_photo_id"
 }
 
+// MissingPrimary identifies a saved selection that must wait for its
+// attachment. Single restores and moves of connected items share this rule.
+func (v *View) MissingPrimary(parent core.Record) bool {
+	id := parent.Data.String(primaryField(parent.Kind))
+	if id == "" || !v.CanRestoreFiles() {
+		return false
+	}
+	_, live := v.Get("attachment", id)
+	return !live
+}
+
 // ClearPrimary releases an explicit selection via the parent's own replay
 // guard before replacing files during a snapshot restore.
 func (ed *Editor) ClearPrimary(key core.Key) (bool, error) {
@@ -43,7 +54,10 @@ func (ed *Editor) ClearPrimary(key core.Key) (bool, error) {
 
 // NeedObject aborts the transaction before a write. The upload service can
 // then verify a duplicate or store new bytes without holding the book lock.
-type NeedObject struct{ Key string }
+type NeedObject struct {
+	Key       string // object to check, possibly a duplicate
+	UploadKey string // identifies the upload within an atomic batch
+}
 
 func (*NeedObject) Error() string { return "file object needs verification" }
 
@@ -56,7 +70,7 @@ func (ed *Editor) CreateAttachment(data core.Data, upload Command, privateTo str
 	}
 	key := ed.objectKey(digest, upload)
 	if !upload.ObjectChecks[key] {
-		return core.Record{}, &NeedObject{Key: key}
+		return core.Record{}, &NeedObject{Key: key, UploadKey: upload.ObjectKey}
 	}
 	d := maps.Clone(data)
 	d["_object"] = key
@@ -159,6 +173,12 @@ func (v *View) Attached(key core.Key) []core.Record {
 // first. A selected cover is a forward reference and is restored last.
 func (ed *Editor) deleteFiles(row core.Record) (core.Record, error) {
 	files := ed.Attached(row.Key)
+	if row.Kind == "item" {
+		candidates, _ := row.Data["candidates"].([]any)
+		for _, raw := range candidates {
+			files = append(files, ed.Attached(core.Key{Kind: "candidate", ID: core.Object(raw).String("id")})...)
+		}
+	}
 	if len(files) > 0 && row.Kind == "item" && row.Data["cover_photo_id"] != nil {
 		data := maps.Clone(row.Data)
 		data["cover_photo_id"] = nil
@@ -174,4 +194,31 @@ func (ed *Editor) deleteFiles(row core.Record) (core.Record, error) {
 		}
 	}
 	return row, nil
+}
+
+// CandidateParent resolves a nested photo target only within this book.
+// A duplicate identifier would make its ownership ambiguous, so fail closed.
+func (v *View) CandidateParent(id string) (core.Record, bool) {
+	var found core.Record
+	if !core.ValidID(id) {
+		return found, false
+	}
+	for _, r := range v.image.Records {
+		if r.Kind != "item" || r.DeletedAt != nil || r.PrivateTo != "" || !v.visible(r) {
+			continue
+		}
+		rows, _ := r.Data["candidates"].([]any)
+		for _, raw := range rows {
+			if core.Object(raw).String("id") == id {
+				if found.ID != "" {
+					return core.Record{}, false
+				}
+				found = r
+			}
+		}
+	}
+	if found.ID == "" {
+		return core.Record{}, false
+	}
+	return core.Clone(found), true
 }

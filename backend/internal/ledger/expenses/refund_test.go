@@ -148,14 +148,14 @@ func TestReceivedRefundCannotExceedMergedTaxIncludedAmount(t *testing.T) {
 	tr := fields.Merge(refund(f.Actor.MemberID), received("refunded"))
 	tr["tax_included"] = yen(419)
 	// The purchase is larger than the taxable portion on this receipt.
-	f.reject(t, f.Actor, add(core.Data{"tax_refund": tr}), core.Invalid("tax_refund"))
+	f.reject(t, f.Actor, add(core.Data{"tax_refund": tr}), core.Rule("tax_refund_exceeds_included"))
 	tr["tax_included"] = yen(420)
 	id := idOf(f.run(t, f.Actor, add(core.Data{"tax_refund": tr})))
 	row := f.row(id)
 	for field, n := range map[string]int64{"refunded": 421, "tax_included": 419} {
 		change := core.Data{field: core.Data{"amount": n}}
 		cmd := patch(id, 1, core.Data{"tax_refund": change})
-		f.reject(t, f.ai(f.Actor), cmd, core.Invalid("tax_refund"))
+		f.reject(t, f.ai(f.Actor), cmd, core.Rule("tax_refund_exceeds_included"))
 		merged := fields.Merge(core.Object(row.Data["tax_refund"]), change)
 		f.decide(t, f.Propose(row, "tax_refund", merged), false)
 	}
@@ -169,7 +169,7 @@ func TestOlderExcessRefundRemainsReadableAndCanBeCorrected(t *testing.T) {
 	id := idOf(f.run(t, f.Actor, add(core.Data{"tax_refund": tr})))
 	core.Object(f.row(id).Data["tax_refund"])["refunded"] = yen(4621)
 	same(t, core.Object(f.get(t, f.peer, id)["tax_refund"])["refunded"], yen(4621))
-	f.reject(t, f.Actor, patch(id, 1, core.Data{"description": "雾川"}), core.Invalid("tax_refund"))
+	f.reject(t, f.Actor, patch(id, 1, core.Data{"description": "雾川"}), core.Rule("tax_refund_exceeds_included"))
 	correction := f.run(t, f.Actor, patch(id, 1, core.Data{"tax_refund": core.Data{"refunded": yen(420)}}))
 	revert := f.run(t, f.Actor, changes.Command{Name: "revertChangeSet", Target: correction.GroupID})
 	same(t, core.Object(revert.Body)["results"], []core.Data{{

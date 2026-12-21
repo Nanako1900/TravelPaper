@@ -25,10 +25,8 @@ func (r *restoration) applySnapshot(d difference) (string, error) {
 				return r.removePhoto(d)
 			}
 		case "item", "day":
-			if id := d.before.Data.String(primary(d.key.Kind)); id != "" {
-				if _, live := r.ed.Get("attachment", id); !live {
-					return r.deferPhoto(d)
-				}
+			if r.ed.MissingPrimary(d.before) {
+				return r.deferPhoto(d)
 			}
 		}
 	}
@@ -38,6 +36,10 @@ func (r *restoration) applySnapshot(d difference) (string, error) {
 func (r *restoration) removePhoto(d difference) (string, error) {
 	parent := fileTarget(d.after)
 	current, _ := r.ed.Get(parent.Kind, parent.ID)
+	if parent.Kind == "candidate" {
+		current, _ = r.ed.CandidateParent(parent.ID)
+		parent = current.Key
+	}
 	if current.Data.String(primary(parent.Kind)) != d.key.ID {
 		return r.apply(d, "")
 	}

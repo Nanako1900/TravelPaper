@@ -27,7 +27,7 @@ func TestAttachmentSchemasRejectAmbiguousOrMissingParameters(t *testing.T) {
 		}
 	}
 	for name, required := range map[string]string{
-		"attach_file": "filename mime", "add_photo": "filename mime source_name source_url origin author license target",
+		"attach_file": "filename mime", "add_photo": "filename mime source_name source_url origin target",
 		"file_inbox_item": "attachment_id version target", "remove_photo": "attachment_id version", "get_attachment": "attachment_id",
 	} {
 		for _, key := range strings.Fields(required) {
@@ -68,9 +68,7 @@ func TestAttachmentFieldsAndDestinationsMatchDiscovery(t *testing.T) {
 		{"file_inbox_item", "target", []any{target("book", f.BookID), core.Data{"type": "expense"}, core.Data{"type": "expense", "id": core.NewID(), "extra": true}}},
 		{"add_photo", "target", []any{target("day", f.BookID), target("book", first), target("day", "2026-02-29"), target("booking", core.NewID())}},
 		{"add_photo", "source_url", []any{"http://example.invalid/", "https://a@example.invalid/", "https://example.invalid/ "}},
-		{"add_photo", "author", []any{" ", strings.Repeat("星", 201)}},
-		{"add_photo", "license", []any{nil, ""}},
-		{"add_photo", "source_name", []any{nil, " "}},
+		{"add_photo", "source_name", []any{nil, " ", strings.Repeat("星", 201)}},
 		{"add_photo", "mime", []any{"application/pdf", "image/svg+xml"}},
 		{"add_photo", "origin", []any{"other", nil}},
 	} {
@@ -107,7 +105,7 @@ func TestAttachmentDiscoveryAcceptsSupportedTypesAndTargets(t *testing.T) {
 		if mime != "application/pdf" {
 			photo := photoInput()
 			photo["mime"] = mime
-			for _, dst := range []core.Data{target("book", f.BookID), target("item", core.NewID()), target("day", first)} {
+			for _, dst := range []core.Data{target("book", f.BookID), target("item", core.NewID()), target("candidate", core.NewID()), target("day", first)} {
 				photo["target"] = dst
 				for _, origin := range []string{"own", "external", "ai_generated"} {
 					photo["origin"] = origin
@@ -259,36 +257,42 @@ func TestDeletionPreservesCommandVersionSingleAndBatch(t *testing.T) {
 	}
 }
 
-func TestOwnPhotoSchemaAllowsOmittedCreditOnlyWithAFileSource(t *testing.T) {
+func TestOwnPhotoSchemaRequiresBytesInSingleAndBatchUploads(t *testing.T) {
 	f := newTrip()
-	schema := published(t)["add_photo"]
+	schema := published(t)
 	inspect := func(p core.Data, valid bool) {
 		t.Helper()
-		err := schema.Validate(core.Clone[any](f.args("add_photo", p)))
-		if (err == nil) != valid {
-			t.Fatalf("add_photo schema expected valid=%v: %v", valid, err)
-		}
-		if !valid {
-			f.refused(t, f.me, "add_photo", p, core.InvalidRequest)
+		for name, input := range map[string]core.Data{"add_photo": p, "apply_changes": ops(op("add_photo", p))} {
+			err := schema[name].Validate(core.Clone[any](f.args(name, input)))
+			if (err == nil) != valid {
+				t.Errorf("%s schema expected valid=%v: %v", name, valid, err)
+			}
+			if !valid {
+				f.refused(t, f.me, name, input, core.InvalidRequest)
+			}
 		}
 	}
 	own := fileInput()
 	own["target"] = target("day", first)
 	own["origin"] = "own"
 	inspect(own, true)
-	own["source_url"], own["license"] = nil, nil
+	own["source_url"], own["source_name"] = nil, nil
 	inspect(own, true)
 	delete(own, "data_base64")
 	inspect(own, false)
 	delete(own, "source_url")
 	inspect(own, false)
 	own["source_url"] = "https://example.invalid/file.png"
+	inspect(own, false)
+	own["data_base64"] = fileInput()["data_base64"]
 	inspect(own, true)
 	for _, origin := range []string{"external", "ai_generated"} {
 		p := photoInput()
 		p["origin"] = origin
 		inspect(p, true)
-		for _, k := range []string{"source_name", "author", "source_url", "license"} {
+		delete(p, "data_base64")
+		inspect(p, true)
+		for _, k := range []string{"source_name", "source_url"} {
 			without := maps.Clone(p)
 			delete(without, k)
 			inspect(without, false)

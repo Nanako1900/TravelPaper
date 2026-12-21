@@ -118,8 +118,7 @@ func checkContentDates(v *changes.View, first, last string) error {
 		}
 	}
 	for _, item := range v.List("item") {
-		stay := core.Object(item.Data["stay"])
-		if outside(item.Data.String("date")) || stay != nil && (outside(stay.String("check_in_date")) || outside(stay.String("check_out_date"))) {
+		if itemOutsideBook(item.Data, outside) {
 			return core.Rule("date_outside_book")
 		}
 	}
@@ -145,6 +144,25 @@ func checkContentDates(v *changes.View, first, last string) error {
 		}
 	}
 	return nil
+}
+
+// Switching or cancelling a choice can restore a stay that is not currently
+// visible. Keep those dates valid when the book's range shrinks.
+func itemOutsideBook(item core.Data, outside func(string) bool) bool {
+	stayOutside := func(option core.Data) bool {
+		stay := core.Object(option["stay"])
+		return stay != nil && (outside(stay.String("check_in_date")) || outside(stay.String("check_out_date")))
+	}
+	if outside(item.String("date")) || stayOutside(item) || stayOutside(core.Object(item["_slot"])) {
+		return true
+	}
+	candidates, _ := item["candidates"].([]any)
+	for _, candidate := range candidates {
+		if stayOutside(core.Object(candidate)) {
+			return true
+		}
+	}
+	return false
 }
 
 // An inverse or a held proposal can replay a settings edit or a standalone
