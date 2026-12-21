@@ -109,6 +109,11 @@ enum Haptics {
     @MainActor static func light() {
         UIImpactFeedbackGenerator(style: .light).impactOccurred()
     }
+
+    /// 表单里还有要改的地方。
+    @MainActor static func warning() {
+        UINotificationFeedbackGenerator().notificationOccurred(.warning)
+    }
 }
 
 #Preview("按钮") {

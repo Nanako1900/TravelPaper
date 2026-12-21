@@ -20,6 +20,8 @@ final class BookStore {
     let ledger: LedgerStore
     /// 图册的照片、计数（和行程共用一份）和上面的写入；图册标签和从日程项推入的图册共用。
     let album: AlbumStore
+    /// 手动编辑行程的写入（加一项、改、删、挪，改这一天，路段）。面板收起后撤回提示还要能撤回，所以放在书上。
+    let edits: ItineraryEdits
 
     init(bookID: String, env: AppEnvironment) {
         self.bookID = bookID
@@ -34,6 +36,7 @@ final class BookStore {
         self.overview = overview
         ledger = LedgerStore(bookID: bookID, env: env, overview: overview, bookings: bookings.list)
         album = AlbumStore(bookID: bookID, env: env, summary: itinerary.album)
+        edits = ItineraryEdits(bookID: bookID, env: env, itinerary: itinerary, overview: overview)
     }
 
     var book: Book? { overview.value?.book }
@@ -88,6 +91,7 @@ struct BookShell: View {
                                 .bookDestinations()
                         }
                         .onTheRoadActions()
+                        .toastHost()
                         .tabItem { Label(tab.title, systemImage: tab.systemImage) }
                         .tag(tab)
                         .accessibilityIdentifier("tab.\(tab.rawValue)")
@@ -96,6 +100,10 @@ struct BookShell: View {
                 .tint(.tp(.accent))
                 .safeAreaInset(edge: .top, spacing: 0) {
                     if store.archived { ArchivedBanner() }
+                }
+                .sheet(item: $router.edit) { request in
+                    // 加一项、改这一条、改这一天、这一段怎么走（网页各页里的 BottomSheet）。归档的书没有入口。
+                    EditSheet(request: request).environment(store)
                 }
                 .environment(store)
                 .sheet(item: Bindable(store.ledger).expenseSheet) { request in
