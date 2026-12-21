@@ -111,6 +111,7 @@ func newCatalog() catalog {
 	compiler.AssertFormat()
 	for name, item := range c {
 		item.Description, item.Input = guidance.Describe(name, item.Input)
+		compact(item.Input)
 		resource := "urn:travelpaper:tool:" + name
 		if err := compiler.AddResource(resource, core.Clone[any](item.Input)); err != nil {
 			panic(err)

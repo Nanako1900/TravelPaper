@@ -90,7 +90,21 @@ func (item entry) batchInput() core.Data {
 	}
 	required, _ := input["required"].([]string)
 	input["required"] = slices.DeleteFunc(slices.Clone(required), func(k string) bool { return k == "book_id" })
+	allowInheritedBook(input)
+	if then := core.Object(input["then"]); then["minProperties"] != nil {
+		// Only the edit branch of an upsert has a minimum.
+		input["then"] = maps.Clone(then)
+		allowInheritedBook(core.Object(input["then"]))
+	}
 	return input
+}
+
+// An optional copy of the enclosing book_id must never count as an edit.
+func allowInheritedBook(input core.Data) {
+	if minimum, ok := input["minProperties"].(int); ok {
+		input["minProperties"] = minimum - 1
+		input["dependentSchemas"] = core.Data{"book_id": core.Data{"minProperties": minimum}}
+	}
 }
 
 type binding struct{ kind, id string }

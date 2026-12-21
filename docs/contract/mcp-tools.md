@@ -33,6 +33,8 @@
 
 客户端可用 `prompts/list` 找到 `plan-trip`，用 `prompts/get` 取回上述流程的英文引导。它不接受参数，不读写任何旅书，也不调用模型。
 
+`tools/list` 的每个 `inputSchema` 都是独立的 JSON Schema（2020-12）。`apply_changes` 等工具用 `$defs` 和局部 `$ref` 复用参数定义。客户端在该工具内部解析引用，并保留引用旁的 `description`。无需向外部取 schema。完整清单按紧凑 JSON 计不超过 150,000 字节。
+
 ### 时间与顺序
 
 新建时精确时刻或时间范围取 `time.start`。时段取下表的当地参考时刻，去掉 `time.label` 两端空白，英文忽略大小写。参考时刻不写入日程，也不用来计算实际衔接时间。

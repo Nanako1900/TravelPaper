@@ -2,6 +2,7 @@ package mcp
 
 import (
 	"encoding/json"
+	"maps"
 	"slices"
 	"strings"
 	"testing"
@@ -70,8 +71,9 @@ func TestSDKToolsListDocumentsEveryFieldAndEachExampleValidates(t *testing.T) {
 			t.Fatalf("invalid %s example", tool.Name)
 		}
 		raw := core.Clone[any](tool.InputSchema)
-		checkPlanningHelp(t, tool.Name, raw)
-		n := checkProperties(t, tool.Name, raw)
+		expanded := expandToolSchema(t, core.Object(raw))
+		checkPlanningHelp(t, tool.Name, expanded)
+		n := checkProperties(t, tool.Name, expanded)
 		if n == 0 {
 			t.Fatalf("%s has no described fields", tool.Name)
 		}
@@ -98,18 +100,26 @@ func TestSDKToolsListDocumentsEveryFieldAndEachExampleValidates(t *testing.T) {
 				t.Fatal("reorder_day can move items and remove legs")
 			}
 		case "apply_changes":
-			checkBatchGuidance(t, core.Object(raw))
+			if len(core.Object(core.Object(raw)["$defs"])) == 0 {
+				t.Fatal("apply_changes must share repeated argument schemas")
+			}
+			encoded, encodeErr := json.Marshal(raw)
+			if encodeErr != nil {
+				t.Fatal(encodeErr)
+			}
+			t.Logf("apply_changes inputSchema: %d bytes", len(encoded))
+			checkBatchGuidance(t, core.Object(expanded))
 		case "set_leg":
-			checkLegGuidance(t, core.Object(raw))
+			checkLegGuidance(t, core.Object(expanded))
 		case "add_candidate", "update_candidate", "remove_candidate", "choose_candidate":
 			if tool.Annotations == nil || tool.Annotations.ReadOnlyHint {
 				t.Fatalf("%s marked read only", tool.Name)
 			}
-			checkCandidateGuidance(t, tool.Name, core.Object(raw))
+			checkCandidateGuidance(t, tool.Name, core.Object(expanded))
 		}
 	}
 	wire, err := json.Marshal(list)
-	if err != nil || len(wire) > 256<<10 {
+	if err != nil || len(wire) > 150_000 {
 		t.Fatalf("tools/list size %d, error %v", len(wire), err)
 	}
 	t.Logf("tools/list: %d tools, %d described properties, %d valid examples, descriptions %d..%d bytes, %d bytes total", len(list.Tools), fields, len(list.Tools), shortest, longest, len(wire))
@@ -295,4 +305,72 @@ func checkPlanningHelp(t *testing.T, name string, schema any) {
 			t.Errorf("%s omits refund ceiling", name)
 		}
 	}
+}
+
+// Follow local draft 2020-12 references when inspecting field guidance. The
+// actual, unexpanded schemas still have to compile and accept the examples.
+func expandToolSchema(t *testing.T, root core.Data) any {
+	t.Helper()
+	defs := core.Object(root["$defs"])
+	used := map[string]bool{}
+	var expand func(any) any
+	expand = func(v any) any {
+		switch value := v.(type) {
+		case []any:
+			list := make([]any, len(value))
+			for i, x := range value {
+				list[i] = expand(x)
+			}
+			return list
+		case map[string]any:
+			out := map[string]any{}
+			if ref, ok := value["$ref"]; ok {
+				path, _ := ref.(string)
+				id, local := strings.CutPrefix(path, "#/$defs/")
+				if !local || defs[id] == nil {
+					t.Fatalf("unresolved or cyclic reference %q", path)
+				}
+				def := defs[id]
+				delete(defs, id)
+				maps.Copy(out, core.Object(expand(def)))
+				defs[id] = def
+				used[id] = true
+			}
+			for key, child := range value {
+				if key == "$defs" || key == "$ref" {
+					continue
+				}
+				if _, overlap := out[key]; overlap {
+					t.Fatalf("ambiguous sibling of $ref: %s", key)
+				}
+				out[key] = expand(child)
+			}
+			return out
+		default:
+			return v
+		}
+	}
+	result := expand(map[string]any(root))
+	if len(used) != len(defs) {
+		t.Fatal("unreferenced tool definitions")
+	}
+	return result
+}
+
+func TestToolsListFitsClientBudgetOnWire(t *testing.T) {
+	const payload = `{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{}}`
+	grant, auth := authorized(t)
+	grant.actor.Connection.CanCreateBooks = true
+	h, _ := serveMCP(t, grant, NewAccess(grant))
+	q := bodyRequest(t, payload, int64(len(payload)))
+	q.Header.Set("Authorization", auth.Header.Get("Authorization"))
+	w := send(h, q)
+	body := w.Body.String()
+	if w.Code != 200 || !strings.Contains(body, `"name":"create_book"`) || !strings.Contains(body, `"name":"apply_changes"`) || strings.Contains(body, `"nextCursor":`) {
+		t.Fatalf("expected a full inventory for a creator, HTTP %d", w.Code)
+	}
+	if len(body) > 150_000 {
+		t.Fatalf("tools/list including JSON-RPC and streaming envelope: %d bytes", len(body))
+	}
+	t.Logf("tools/list with JSON-RPC and SSE framing: %d bytes", len(body))
 }

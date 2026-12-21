@@ -203,3 +203,50 @@ func TestPublishedBookNamesAllowPaddingButRejectInvisibleControls(t *testing.T) 
 		}
 	}
 }
+
+// Redundant book_id is allowed in a batch. It must never satisfy the
+// "at least one edit" constraint, even inside the edit branch of an upsert.
+func TestPublishedEditsRequireAChangeWithOrWithoutAnInheritedBook(t *testing.T) {
+	f := newTrip()
+	schemas := published(t)
+	id := core.NewID()
+	for _, tc := range []struct {
+		tool string
+		keys core.Data
+		edit string
+	}{
+		{"update_item", core.Data{"item_id": id, "version": 1}, "note"},
+		{"update_candidate", core.Data{"item_id": id, "candidate_id": core.NewID(), "version": 1}, "note"},
+		{"update_expense", core.Data{"expense_id": id, "version": 1}, "description"},
+		{"upsert_booking", core.Data{"booking_id": id, "version": 1}, "note"},
+		{"upsert_page", core.Data{"page_id": id, "version": 1}, "pinned_date"},
+		{"set_day", core.Data{"date": first, "version": 0}, "title"},
+	} {
+		t.Run(tc.tool, func(t *testing.T) {
+			check := func(args core.Data, valid bool) {
+				t.Helper()
+				standalone := f.args(tc.tool, args)
+				for _, path := range []struct {
+					name  string
+					input core.Data
+				}{
+					{tc.tool, standalone},
+					{"apply_changes", f.args("apply_changes", ops(op(tc.tool, args)))},
+					{"apply_changes", f.args("apply_changes", ops(op(tc.tool, standalone)))},
+				} {
+					err := schemas[path.name].Validate(core.Clone[any](path.input))
+					if (err == nil) != valid {
+						t.Fatalf("%s expected valid=%v, got %v", path.name, valid, err)
+					}
+				}
+			}
+			check(tc.keys, false)
+			tc.keys[tc.edit] = nil // Explicitly clearing a nullable property is an edit.
+			check(tc.keys, true)
+			tc.keys[tc.edit] = true
+			check(tc.keys, false)
+			tc.keys[tc.edit] = ""
+			check(tc.keys, false)
+		})
+	}
+}

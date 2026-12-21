@@ -68,7 +68,9 @@ func (l location) annotate(schema, siblings core.Data) {
 	if schema == nil {
 		return
 	}
-	if hint := l.hint(schema, siblings); hint != "" {
+	if method := schema.String("const"); l.path == "ops[].tool" && method != "" {
+		schema["description"] = "Call " + method + "."
+	} else if hint := l.hint(schema, siblings); hint != "" {
 		schema["description"] = hint + choices(schema)
 	}
 	if l.path == "ops[].arguments" && l.operation != "" {
@@ -96,10 +98,10 @@ func choices(schema core.Data) string {
 			values[i] = fmt.Sprint(option)
 		}
 		last := len(values) - 1
-		return " Choose " + strings.Join(values[:last], ", ") + " or " + values[last] + "."
+		return " " + strings.Join(values[:last], ", ") + " or " + values[last] + "."
 	}
 	if schema.String("type") == "integer" && schema["minimum"] != nil && schema["maximum"] != nil {
-		return fmt.Sprintf(" Integer %v–%v.", schema["minimum"], schema["maximum"])
+		return fmt.Sprintf(" %v–%v.", schema["minimum"], schema["maximum"])
 	}
 	return ""
 }
@@ -149,10 +151,10 @@ func (l location) fieldHelp(schema core.Data) string {
 		return l.endpoint(schema)
 	}
 	if l.tool == "add_item" && l.path == "type" && onlyChoice(schema) != "" {
-		return "The supplied detail object requires a matching activity category."
+		return "Required item type."
 	}
 	if l.tool == "add_item" && (l.path == "transport" || l.path == "stay") && schema.String("type") == "object" {
-		return "Supplying this object requires an item of type " + l.path + "."
+		return "Details for a " + l.path + " item."
 	}
 	if l.tool == "apply_changes" && l.path == "ops[].arguments" && schema["not"] != nil {
 		return "A ref labels a new record. Omit booking_id and page_id."
@@ -163,7 +165,7 @@ func (l location) fieldHelp(schema core.Data) string {
 	switch l.tool {
 	case "add_candidate", "update_candidate", "remove_candidate", "choose_candidate":
 		if l.tool == "choose_candidate" && l.path == "candidate_id" {
-			return "Candidate UUIDv7 from this item. Use null to clear the choice. Changing or clearing detaches any booking without deleting it."
+			return "Candidate UUIDv7 or null to clear."
 		}
 		if hint := candidateHelp(l.path); hint != "" {
 			return hint
@@ -178,20 +180,20 @@ func (l location) fieldHelp(schema core.Data) string {
 	return sharedFields[l.path]
 }
 
-const defineRef = `Unique 1–32 character label. Start with an ASCII letter, then letters, digits or underscores. Use $name or {"ref":"name"} later.`
+const defineRef = `Unique 1–32 ASCII letters, digits or underscores. Start with a letter. Use $name or {"ref":"name"}.`
 
 // Label declarations belong to the operation or a newly created candidate.
 // A nested ref in an ID object consumes a label and never defines another one.
 func (l location) batchHelp(hint string) string {
 	switch l.path {
 	case "ops[].arguments":
-		return "Arguments for " + l.operation + "."
+		return l.operation + " inputs."
 	case "book_id":
 		return "Optional. Match the enclosing book_id."
 	case "candidates[].ref":
-		return "Optional label for this new candidate. " + defineRef
+		return "Label for new candidate. " + defineRef
 	case "data_base64":
-		return hint + " Keep the entire request within 2 MiB."
+		return hint + " 2 MiB per request."
 	}
 	field, nested := strings.CutSuffix(l.path, ".ref")
 	var source string
@@ -212,21 +214,20 @@ func (l location) batchHelp(hint string) string {
 	if nested {
 		return "Earlier " + source + " label without $."
 	}
-	return hint + ` Use $name or {"ref":"name"} from an earlier ` + source + "."
+	return hint + ` $name or {"ref":"name"} from ` + source + "."
 }
 
 // Each endpoint may represent the overnight stay. The anyOf branches also
 // describe the non-null item required at the opposite end of that leg.
 func (l location) endpoint(schema core.Data) string {
-	hint, stay := "Starting item UUIDv7 from get_day", "from the previous night's stay to the first item"
+	hint, stay := "Starting item UUIDv7 from get_day.", "previous night's stay to first item"
 	if l.path == "to_item_id" {
-		hint, stay = "Next item UUIDv7 from get_day", "from the last item to tonight's stay"
+		hint, stay = "Next item UUIDv7 from get_day.", "last item to tonight's stay"
 	}
-	hint += ". Follow timeline order."
 	variants, _ := schema["anyOf"].([]any)
 	for _, variant := range variants {
 		if core.Object(variant).String("type") == "null" {
-			return hint + " Omit or use null only for the leg " + stay + "."
+			return hint + " Omit or use null for " + stay + "."
 		}
 	}
 	return hint

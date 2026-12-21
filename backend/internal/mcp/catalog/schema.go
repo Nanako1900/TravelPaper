@@ -39,19 +39,30 @@ func text(limit int) core.Data {
 	return core.Data{"type": "string", "minLength": 1, "maxLength": limit}
 }
 func nonblank(limit int) core.Data {
-	s := text(limit)
-	s["pattern"] = "\\S"
-	return s
+	return core.Data{"type": "string", "maxLength": limit, "pattern": "\\S"}
 }
 func enum(values ...string) core.Data { return core.Data{"type": "string", "enum": values} }
 func integer(low, high int64) core.Data {
 	return core.Data{"type": "integer", "minimum": low, "maximum": high}
 }
+
+// Strings, integers and plain records use type-specific constraints, which
+// don't apply to null. Keep ID unions explicit so batches can substitute a
+// typed reference in the non-null branch without changing nullability.
 func nullable(s core.Data) core.Data {
+	if typ := s.String("type"); typ != "" && s["format"] != "uuid" && s["enum"] == nil {
+		out := maps.Clone(s)
+		out["type"] = []string{typ, "null"}
+		return out
+	}
 	return core.Data{"anyOf": []core.Data{s, {"type": "null"}}}
 }
 func array(items core.Data, low, high int) core.Data {
-	return core.Data{"type": "array", "items": items, "minItems": low, "maxItems": high}
+	schema := core.Data{"type": "array", "items": items, "maxItems": high}
+	if low > 0 {
+		schema["minItems"] = low
+	}
+	return schema
 }
 func unique(items core.Data, low, high int) core.Data {
 	s := array(items, low, high)
@@ -132,8 +143,7 @@ func edit(target string, props core.Data, required ...string) core.Data {
 	return scoped(props, append([]string{target, "version"}, required...)...)
 }
 
-// Edits must include a business field, independently of whether the book ID
-// comes from this object or the enclosing batch.
+// A tax edit must use either the individual fields or the full refund.
 func anyField(props core.Data) []core.Data {
 	var choices []core.Data
 	for _, key := range slices.Sorted(maps.Keys(props)) {
@@ -143,9 +153,8 @@ func anyField(props core.Data) []core.Data {
 }
 
 func update(target string, props core.Data) core.Data {
-	choices := anyField(props)
 	s := edit(target, props)
-	s["anyOf"] = choices
+	s["minProperties"] = 4 // book_id, target, version and at least one edit
 	return s
 }
 
@@ -162,10 +171,9 @@ func candidateFields(patch bool) core.Data {
 
 func candidatePatch() core.Data {
 	props := candidateFields(true)
-	choices := anyField(props)
 	props["candidate_id"] = id
 	input := edit("item_id", props, "candidate_id")
-	input["anyOf"] = choices
+	input["minProperties"] = 5 // book_id, item_id, candidate_id, version and an edit
 	return input
 }
 
@@ -211,22 +219,20 @@ func legInput(endpoint core.Data) core.Data {
 
 func dayInput() core.Data {
 	props := core.Data{"city": nullable(text(40)), "title": nullable(nonblank(80)), "photo_id": nullable(id)}
-	choices := anyField(props)
 	props["date"], props["version"] = date, initialVersion
 	s := scoped(props, "date", "version")
-	s["anyOf"] = choices
+	s["minProperties"] = 4 // book_id, date, version and an edit
 	return s
 }
 
 // IDs and versions are a pair. Omitting both creates a new entity. Supplying
 // both edits one or more fields without replacing omitted values.
 func upsert(key string, props core.Data, required ...string) core.Data {
-	choices := anyField(props)
 	props[key] = id
 	props["version"] = version
 	s := scoped(props)
 	s["if"] = core.Data{"required": []string{key}}
-	s["then"] = core.Data{"required": []string{"version"}, "anyOf": choices}
+	s["then"] = core.Data{"required": []string{"version"}, "minProperties": 4}
 	s["else"] = core.Data{"required": required, "not": core.Data{"required": []string{"version"}}}
 	return s
 }
