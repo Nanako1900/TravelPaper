@@ -3,10 +3,7 @@ package session
 import (
 	"context"
 	"crypto/hmac"
-	"crypto/rand"
 	"crypto/sha256"
-	"encoding/base64"
-	"errors"
 
 	"github.com/Nanako1900/TravelPaper/backend/internal/account"
 	"github.com/Nanako1900/TravelPaper/backend/internal/core"
@@ -32,19 +29,12 @@ func (s Reader) Consume(ctx context.Context, state, browser [32]byte) (account.A
 	a := account.Attempt{StateHash: state, BrowserHash: browser}
 	err := s.pool.QueryRow(ctx, `DELETE FROM tp_login_states WHERE state_hash=$1 AND browser_hash=$2
  AND expires_at>clock_timestamp() RETURNING verifier,return_to`, state[:], browser[:]).Scan(&a.Verifier, &a.ReturnTo)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return account.Attempt{}, unauthenticated()
+	if err = credential("consume login", err); err != nil {
+		return account.Attempt{}, err
 	}
-	if err != nil {
-		return account.Attempt{}, diagnostic.At("session", "consume login", err)
-	}
-	if err = s.protect(&a, false); err != nil {
-		return account.Attempt{}, diagnostic.At("session", "read protected login attempt", err)
-	}
-	return a, nil
+	err = s.protect(&a, false)
+	return result("read protected login attempt", a, err)
 }
-
-func unauthenticated() error { return &core.Error{Code: core.Unauthenticated} }
 
 // Issue always creates a fresh cookie except on a proved development retry.
 func (s Reader) Issue(ctx context.Context, p account.Profile, key, previous string) (string, error) {
@@ -60,24 +50,16 @@ func (s Reader) Issue(ctx context.Context, p account.Profile, key, previous stri
 	if match {
 		tag, updateErr := tx.Exec(ctx, `UPDATE tp_sessions SET expires_at=clock_timestamp()+interval '720 hours'
  WHERE token_hash=$1 AND expires_at>clock_timestamp()`, ref.token[:])
-		if updateErr != nil {
-			return "", diagnostic.At("session", "renew login retry", updateErr)
+		if err = requireOne("renew login retry", tag, updateErr); err != nil {
+			return "", err
 		}
-		if tag.RowsAffected() != 1 {
-			return "", unauthenticated()
-		}
-		if err = tx.Commit(ctx); err != nil {
-			return "", diagnostic.At("session", "commit login retry", err)
-		}
-		return previous, nil
+		return result("commit login retry", previous, tx.Commit(ctx))
 	}
 	id, err := saveAccount(ctx, tx, p)
 	if err != nil {
 		return "", err
 	}
-	var entropy [32]byte
-	rand.Read(entropy[:])
-	raw := base64.RawURLEncoding.EncodeToString(entropy[:])
+	raw := core.RandomToken()
 	ref.token = sha256.Sum256([]byte(raw))
 	_, err = tx.Exec(ctx, `INSERT INTO tp_sessions(token_hash,user_id,expires_at)
  VALUES($1,$2,clock_timestamp()+interval '720 hours')`, ref.token[:], id)
@@ -87,15 +69,16 @@ func (s Reader) Issue(ctx context.Context, p account.Profile, key, previous stri
 	if err = ref.save(ctx, tx); err != nil {
 		return "", err
 	}
-	if err = tx.Commit(ctx); err != nil {
-		return "", diagnostic.At("session", "commit session", err)
-	}
-	return raw, nil
+	return result("commit session", raw, tx.Commit(ctx))
 }
 
-func saveAccount(ctx context.Context, tx pgx.Tx, p account.Profile) (string, error) {
+type accountDB interface {
+	QueryRow(context.Context, string, ...any) pgx.Row
+}
+
+func saveAccount(ctx context.Context, db accountDB, p account.Profile) (string, error) {
 	var id string
-	err := tx.QueryRow(ctx, `INSERT INTO tp_users(id,provider,subject,display_name,avatar_url)
+	err := db.QueryRow(ctx, `INSERT INTO tp_users(id,provider,subject,display_name,avatar_url)
  VALUES($1,$2,$3,$4,$5) ON CONFLICT(provider,subject) DO UPDATE
  SET display_name=CASE WHEN $6 THEN tp_users.display_name ELSE excluded.display_name END,
      avatar_url=excluded.avatar_url,updated_at=now()
@@ -109,17 +92,10 @@ func (s Reader) DevelopmentAccount(ctx context.Context, p account.Profile) (core
 	if p.Provider != "dev" || p.Subject == "" || p.Subject != p.Name || p.Picture != nil {
 		return core.Actor{}, &core.Error{Code: core.Forbidden}
 	}
-	tx, err := s.pool.Begin(ctx)
-	if err != nil {
-		return core.Actor{}, diagnostic.At("session", "begin example account", err)
-	}
-	defer func() { _ = tx.Rollback(ctx) }()
-	id, err := saveAccount(ctx, tx, p)
+	// The example account needs only the atomic upsert, not a session.
+	id, err := saveAccount(ctx, s.pool, p)
 	if err != nil {
 		return core.Actor{}, err
-	}
-	if err = tx.Commit(ctx); err != nil {
-		return core.Actor{}, diagnostic.At("session", "commit example account", err)
 	}
 	return core.Actor{Via: core.Web, UserID: id, Account: &core.User{ID: id, DisplayName: p.Name}}, nil
 }
@@ -140,11 +116,8 @@ func (s Reader) Revoke(ctx context.Context, token, csrf, key string) error {
 	}
 	if !match {
 		tag, deleteErr := tx.Exec(ctx, `DELETE FROM tp_sessions WHERE token_hash=$1 AND expires_at>clock_timestamp()`, ref.token[:])
-		if deleteErr != nil {
-			return diagnostic.At("session", "revoke session", deleteErr)
-		}
-		if tag.RowsAffected() != 1 {
-			return unauthenticated()
+		if err = requireOne("revoke session", tag, deleteErr); err != nil {
+			return err
 		}
 	}
 	// A failed proof rolls back the deletion and never saves a replay.

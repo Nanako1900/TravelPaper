@@ -12,10 +12,10 @@ import (
 	"io/fs"
 	"time"
 
+	"github.com/Nanako1900/TravelPaper/backend/internal/attachments/raster"
 	"github.com/Nanako1900/TravelPaper/backend/internal/core"
 	"github.com/gen2brain/h265/heic"
 	"golang.org/x/image/draw"
-	"golang.org/x/image/math/f64"
 	"golang.org/x/image/tiff"
 	"golang.org/x/image/webp"
 )
@@ -40,7 +40,7 @@ func clientImage(b []byte) (image.Image, error) {
 		return nil, err
 	}
 	m := inspect(io.NewSectionReader(bytes.NewReader(b), 0, int64(len(b))), "image/jpeg")
-	return orient(img, m.orientation), nil
+	return raster.Orient(img, m.orientation), nil
 }
 
 func decode(src *source) (img image.Image, tag int, err error) {
@@ -124,33 +124,12 @@ func decode(src *source) (img image.Image, tag int, err error) {
 	return img, tag, nil
 }
 
-func orient(src image.Image, tag int) image.Image {
-	if tag < 2 || tag > 8 {
-		return src
-	}
-	b := src.Bounds()
-	w, h := float64(b.Dx()), float64(b.Dy())
-	transforms := [...]f64.Aff3{2: {-1, 0, w, 0, 1, 0}, 3: {-1, 0, w, 0, -1, h}, 4: {1, 0, 0, 0, -1, h}, 5: {0, 1, 0, 1, 0, 0}, 6: {0, -1, h, 1, 0, 0}, 7: {0, -1, h, -1, 0, w}, 8: {0, 1, 0, -1, 0, w}}
-	if tag >= 5 {
-		b = image.Rect(0, 0, b.Dy(), b.Dx())
-	}
-	dst := image.NewRGBA(b)
-	draw.NearestNeighbor.Transform(dst, transforms[tag], src, src.Bounds(), draw.Src, nil)
-	return dst
-}
-
 func encode(img image.Image, edge, tag int) ([]byte, error) {
-	w, h := img.Bounds().Dx(), img.Bounds().Dy()
-	longest := max(w, h)
-	if longest > edge {
-		w = max(1, (w*edge+longest/2)/longest)
-		h = max(1, (h*edge+longest/2)/longest)
-	}
-	dst := image.NewRGBA(image.Rect(0, 0, w, h))
+	dst := image.NewRGBA(image.Rectangle{Max: raster.Fit(img.Bounds().Size(), edge)})
 	draw.Draw(dst, dst.Bounds(), image.White, image.Point{}, draw.Src)
 	draw.ApproxBiLinear.Scale(dst, dst.Bounds(), img, img.Bounds(), draw.Over, nil)
 	var buf bytes.Buffer
-	if err := jpeg.Encode(&buf, orient(dst, tag), &jpeg.Options{Quality: 86}); err != nil {
+	if err := jpeg.Encode(&buf, raster.Orient(dst, tag), &jpeg.Options{Quality: 86}); err != nil {
 		return nil, err
 	}
 	if buf.Len() > PreviewLimit {

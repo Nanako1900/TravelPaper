@@ -10,10 +10,10 @@ import (
 	"github.com/Nanako1900/TravelPaper/backend/internal/diagnostic"
 	"github.com/Nanako1900/TravelPaper/backend/internal/ledger"
 	"github.com/Nanako1900/TravelPaper/backend/internal/ledger/expenses"
-	"github.com/Nanako1900/TravelPaper/backend/internal/ledger/model"
 	"github.com/Nanako1900/TravelPaper/backend/internal/ledger/payments"
 	"github.com/Nanako1900/TravelPaper/backend/internal/rules"
 	"github.com/Nanako1900/TravelPaper/backend/internal/server"
+	"github.com/Nanako1900/TravelPaper/backend/internal/session"
 )
 
 func registerLedger(e *changes.Engine) {
@@ -29,9 +29,7 @@ func (a API) ledgerRoutes(r *server.Routes) {
 	const expense = bookPath + "/expenses/{expense_id}"
 	r.Handle("GET", bookPath+"/expenses", a.read(listExpenses))
 	r.Handle("POST", bookPath+"/expenses", a.write("createExpense", "", noMatch, requiredObject))
-	r.Handle("GET", expense, a.read(func(v *changes.View, req *http.Request) (core.Data, error) {
-		return expenses.Get(v, req.PathValue("expense_id"))
-	}))
+	r.Handle("GET", expense, a.detail("expense_id", expenses.Get))
 	r.Handle("PATCH", expense, a.write("patchExpense", "expense_id", matchRequired, requiredObject))
 	r.Handle("DELETE", expense, a.write("deleteExpense", "expense_id", matchRequired, optionalObject))
 	r.Handle("POST", bookPath+"/transfers", a.write("markTransferSent", "", noMatch, requiredObject))
@@ -42,9 +40,9 @@ func (a API) ledgerRoutes(r *server.Routes) {
 		"/balances": ledger.Balances, "/rates": payments.Rates, "/settlement": ledger.Settlement,
 		"/budget": ledger.Budget, "/tax-refunds": ledger.TaxRefunds,
 	} {
-		r.Handle("GET", bookPath+path, a.read(func(v *changes.View, _ *http.Request) (core.Data, error) { return report(v) }))
+		r.Handle("GET", bookPath+path, a.report(report))
 	}
-	r.HandleRaw("GET", bookPath+"/expenses.csv", http.HandlerFunc(a.expenseCSV), server.Limits{})
+	r.HandleRaw("GET", bookPath+"/expenses.csv", stream(a.principal, a.expenseCSV), server.Limits{})
 	r.Handle("GET", "/api/v1/rules/{country}", func(req *http.Request) (server.Result, error) {
 		if req.PathValue("country") != "jp" {
 			return server.Result{}, &core.Error{Code: core.NotFound}
@@ -75,21 +73,15 @@ func listExpenses(v *changes.View, r *http.Request) (core.Data, error) {
 	return page(r, rows, rowID)
 }
 
-func (a API) expenseCSV(w http.ResponseWriter, r *http.Request) {
-	p, err := a.principal(r)
-	if err != nil {
-		server.WriteError(w, r, err)
-		return
-	}
+func (a API) expenseCSV(w http.ResponseWriter, r *http.Request, p session.Principal) error {
 	var content []byte
-	err = a.Engine.Read(r.Context(), p.Actor, r.PathValue("book_id"), func(v *changes.View) error {
-		data, readErr := ledger.CSV(v)
-		content = data
+	err := a.Engine.Read(r.Context(), p.Actor, r.PathValue("book_id"), func(v *changes.View) error {
+		var readErr error
+		content, readErr = ledger.CSV(v)
 		return readErr
 	})
 	if err != nil {
-		server.WriteError(w, r, err)
-		return
+		return err
 	}
 	w.Header().Set("Content-Disposition", `attachment; filename="expenses.csv"`)
 	w.Header().Set("Content-Type", "text/csv; charset=utf-8")
@@ -101,21 +93,7 @@ func (a API) expenseCSV(w http.ResponseWriter, r *http.Request) {
 			diagnostic.Failure(server.Logger(r), "write response", diagnostic.At("ledger", "send CSV", err))
 		}
 	}
-}
-
-func involved(d core.Data, me string) bool {
-	e := model.Expense(d)
-	for _, p := range e.Payers {
-		if p.MemberID == me {
-			return true
-		}
-	}
-	for _, p := range e.Split.Parts {
-		if p.MemberID == me {
-			return true
-		}
-	}
-	return false
+	return nil
 }
 
 func ledgerAttention(v *changes.View) []core.Data {
@@ -129,7 +107,7 @@ func ledgerAttention(v *changes.View) []core.Data {
 	previous := v.PreviousExpenses()
 	for _, r := range v.List("expense") {
 		before := previous[r.ID]
-		if r.PrivateTo != "" || r.By == me || before == nil || !involved(before, me) && !involved(r.Data, me) {
+		if r.PrivateTo != "" || r.By == me || before == nil || !expenses.Involves(before, me) && !expenses.Involves(r.Data, me) {
 			continue
 		}
 		out = append(out, alert(v, "expense_changed", "expense", r.ID, r.Data["description"], r.Data["date"], r.By))

@@ -3,7 +3,6 @@ package album
 import (
 	"archive/zip"
 	"context"
-	"crypto/rand"
 	"crypto/sha256"
 	"encoding/base64"
 	"errors"
@@ -39,11 +38,7 @@ func (s *Service) CreateDownload(ctx context.Context, q Scope, ids []string) (re
 			}
 			seen[id] = true
 		}
-		var raw [32]byte
-		if _, e := rand.Read(raw[:]); e != nil {
-			return e
-		}
-		ticket := base64.RawURLEncoding.EncodeToString(raw[:])
+		ticket := core.RandomToken()
 		expires, e := v.Tx.Issue(sha256.Sum256([]byte(ticket)), q.SessionHash, ids)
 		if e != nil {
 			return e
@@ -253,17 +248,14 @@ func (s *Service) Zip(ctx context.Context, w io.Writer, photos []Photo, start st
 		if e == nil {
 			e = zw.Flush()
 		}
-		if e != nil {
-			_ = r.Close()
-			return e
+		if e == nil {
+			e = stream(ctx, file, r, p.Size, buf)
 		}
-		e = stream(ctx, file, r, p.Size, buf)
-		closeErr := r.Close()
+		if closeErr := r.Close(); e == nil {
+			e = closeErr
+		}
 		if e != nil {
 			return e
-		}
-		if closeErr != nil {
-			return closeErr
 		}
 	}
 	if err = ctx.Err(); err != nil {

@@ -21,10 +21,7 @@ func project(v *changes.View, leg core.Record) core.Data {
 	if err != nil || validate(d) != nil {
 		return nil
 	}
-	leg.Data = make(core.Data, len(legKeys))
-	for _, k := range legKeys {
-		leg.Data[k] = d[k]
-	}
+	leg.Data = d.Pick(legKeys...)
 	if d["maps_url"] == nil {
 		leg.Data["maps_url"] = key.directions(v, d.String("mode"))
 	}
@@ -92,18 +89,15 @@ func (r route) directions(v *changes.View, mode string) any {
 // empty slots, so a partial route still follows the item's sort order.
 func Day(v *changes.View, date string, items []core.Record) (rows, checks []core.Data, err error) {
 	rows, checks = []core.Data{}, []core.Data{}
-	positions := map[string]int{"": 0}
-	for i, item := range items {
-		positions[item.ID] = i + 1
-	}
+	positions := schedule.Slots(items)
 	slots := make([]core.Data, len(items)+1)
 	for _, leg := range v.List("leg") {
 		if leg.Data.String("date") != date {
 			continue
 		}
-		key, keyErr := identify(leg.Data)
-		slot := positions[key.from]
-		if keyErr != nil || !schedule.Adjacent(items, key.from, key.to) || slots[slot] != nil {
+		_, keyErr := identify(leg.Data)
+		slot, adjacent := positions.Position(leg.Data)
+		if keyErr != nil || !adjacent || slots[slot] != nil {
 			return rows, checks, diagnostic.At("legs", "read stored endpoints", fs.ErrInvalid)
 		}
 		slots[slot] = v.Render(leg)
@@ -157,19 +151,14 @@ func connection(items []core.Record, slot int, minutes int64) core.Data {
 // a point, while period and none cannot establish a connection deadline.
 func clock(item core.Record, end bool) (int64, bool) {
 	d := core.Object(item.Data["time"])
-	field := "start"
-	switch d.String("kind") {
-	case "range":
-		if end {
-			field = "end"
-		}
-	case "exact":
-	default:
+	kind := d.String("kind")
+	if kind != "exact" && kind != "range" {
 		return 0, false
+	}
+	field := "start"
+	if end && kind == "range" {
+		field = "end"
 	}
 	t, err := time.Parse("15:04", d.String(field))
-	if err != nil {
-		return 0, false
-	}
-	return int64(t.Hour()*60 + t.Minute()), true
+	return int64(t.Hour()*60 + t.Minute()), err == nil
 }

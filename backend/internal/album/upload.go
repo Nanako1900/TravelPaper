@@ -13,22 +13,30 @@ import (
 	"github.com/Nanako1900/TravelPaper/backend/internal/core"
 )
 
-func (s *Service) owned(ctx context.Context, q Scope, id string) (p Photo, err error) {
+// Recheck ownership inside every write transaction, including after a
+// potentially long transfer. Deletion invalidates an upload immediately.
+func (s *Service) withOwned(ctx context.Context, q Scope, id string, fn func(Session, Photo) error) error {
 	if !core.ValidID(id) {
-		return p, missing()
+		return missing()
 	}
-	err = s.access(ctx, q, Write, func(v Session) error {
-		var e error
-		p, e = v.Tx.Photo(id)
-		if e != nil {
-			return e
+	return s.access(ctx, q, Write, func(v Session) error {
+		p, err := v.Tx.Photo(id)
+		if err != nil {
+			return err
 		}
 		if p.User != v.Actor.UserID || p.State == "deleted" {
 			return missing()
 		}
+		return fn(v, p)
+	})
+}
+
+func (s *Service) owned(ctx context.Context, q Scope, id string) (p Photo, err error) {
+	err = s.withOwned(ctx, q, id, func(_ Session, row Photo) error {
+		p = row
 		return nil
 	})
-	return p, err
+	return
 }
 
 func (s *Service) startUpload(user string) error {
@@ -87,17 +95,13 @@ func (s *Service) Upload(ctx context.Context, q Scope, id string, r io.Reader) e
 		if err != nil {
 			return err
 		}
-		return s.access(ctx, q, Write, func(v Session) error {
-			current, e := v.Tx.Photo(id)
-			if e != nil {
-				return e
-			}
-			if current.User != v.Actor.UserID || current.State != "uploading" {
+		return s.withOwned(ctx, q, id, func(v Session, current Photo) error {
+			if current.State != "uploading" {
 				return missing()
 			}
 			current.MIME = typ
 			current.Received = true
-			_, e = v.Tx.Update(current)
+			_, e := v.Tx.Update(current)
 			return e
 		})
 	})
@@ -189,14 +193,7 @@ func (s *Service) ClientPreview(ctx context.Context, q Scope, id string, r io.Re
 		if err = s.Files.PutAlbum(ctx, key, bytes.NewReader(img), int64(len(img))); err != nil {
 			return err
 		}
-		return s.access(ctx, q, Write, func(v Session) error {
-			current, e := v.Tx.Photo(id)
-			if e != nil {
-				return e
-			}
-			if current.User != v.Actor.UserID || current.State == "deleted" {
-				return missing()
-			}
+		return s.withOwned(ctx, q, id, func(v Session, current Photo) error {
 			if current.State == "ready" {
 				return v.Tx.QueuePreview(id)
 			}
@@ -243,12 +240,8 @@ func (s *Service) Complete(ctx context.Context, q Scope, id string) (out Photo, 
 	src := source{ctx: ctx, files: s.Files, p: p}
 	defer src.Close()
 	meta := inspect(src.Reader(), p.MIME)
-	err = s.access(ctx, q, Write, func(v Session) error {
-		current, e := v.Tx.Photo(id)
-		if e != nil {
-			return e
-		}
-		if current.User != v.Actor.UserID || current.State == "deleted" || !current.Received {
+	err = s.withOwned(ctx, q, id, func(v Session, current Photo) error {
+		if !current.Received {
 			return missing()
 		}
 		if current.State == "ready" {

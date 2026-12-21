@@ -7,6 +7,8 @@ import (
 	"image/draw"
 	"image/jpeg"
 	"testing"
+
+	"github.com/Nanako1900/TravelPaper/backend/internal/attachments/raster"
 )
 
 // IFD0 contains orientation 6 and a GPS IFD pointer. The GPS IFD contains
@@ -80,7 +82,7 @@ func TestAllOrientationTags(t *testing.T) {
 	src := image.NewGray(image.Rect(0, 0, 3, 2))
 	copy(src.Pix, "abcdef")
 	for i, want := range []string{"abcdef", "cbafed", "fedcba", "defabc", "adbecf", "daebfc", "fcebda", "cfbead"} {
-		img := orient(src, i+1)
+		img := raster.Orient(src, i+1)
 		gray := image.NewGray(img.Bounds())
 		draw.Draw(gray, gray.Bounds(), img, image.Point{}, draw.Src)
 		if string(gray.Pix) != want {

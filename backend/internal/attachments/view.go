@@ -11,7 +11,7 @@ import (
 func project(v *changes.View, r core.Record) core.Data {
 	d := r.Public()
 	if p := core.Object(d["photo"]); p != nil {
-		d["photo"] = core.Data{"origin": p["origin"], "source_name": p["source_name"], "source_url": p["source_url"]}
+		d["photo"] = p.Pick(creditFields...)
 	}
 	base := "/api/v1/books/" + v.BookID + "/attachments/" + r.ID
 	d["urls"] = core.Data{"content": base + "/content", "thumb": base + "/thumb"}
@@ -32,7 +32,7 @@ func Read(v *changes.View, id string) (core.Record, error) {
 			return core.Record{}, missing()
 		}
 	case "photo":
-		if r.PrivateTo != "" || photoTarget(v, target.String("type"), target.String("id"), core.Object(r.Data["photo"]).String("origin")) != nil {
+		if r.PrivateTo != "" || checkPhotoTarget(v, target.String("type"), target.String("id"), core.Object(r.Data["photo"]).String("origin"), false) != nil {
 			return core.Record{}, missing()
 		}
 	case "voucher", "receipt":
@@ -56,18 +56,11 @@ func Inbox(v *changes.View) []core.Data {
 	items := v.List("attachment")
 	items = slices.DeleteFunc(items, func(r core.Record) bool { return r.Data.String("role") != "inbox" || r.PrivateTo != v.Actor.UserID })
 	slices.SortFunc(items, func(a, b core.Record) int { return chronological(b, a) })
-	result := make([]core.Data, len(items))
-	for i, r := range items {
-		result[i] = v.Render(r)
-	}
-	return result
+	return v.RenderAll(items)
 }
 
 func chronological(a, b core.Record) int {
-	if c := a.CreatedAt.Compare(b.CreatedAt); c != 0 {
-		return c
-	}
-	return cmp.Compare(a.ID, b.ID)
+	return cmp.Or(a.CreatedAt.Compare(b.CreatedAt), cmp.Compare(a.ID, b.ID))
 }
 
 // Include adds the visible reverse links. An empty explicit selection
@@ -85,10 +78,7 @@ func Include(v *changes.View, kind, id string, d core.Data) {
 	}
 	if len(photos) != 0 {
 		d["photo_ids"] = photos
-		field := "cover_photo_id"
-		if kind == "day" {
-			field = "photo_id"
-		}
+		field := changes.PrimaryField(kind)
 		if d[field] == nil {
 			d[field] = photos[0]
 		}

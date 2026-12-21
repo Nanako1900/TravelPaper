@@ -54,7 +54,7 @@ func (s *Server) token(w http.ResponseWriter, r *http.Request) {
 		problem(w, http.StatusBadRequest, code)
 		return
 	}
-	access, refresh := randomValue(), randomValue()
+	access, refresh := core.RandomToken(), core.RandomToken()
 	pair := Pair{Access: digest(access), Refresh: digest(refresh)}
 	var granted string
 	var err error

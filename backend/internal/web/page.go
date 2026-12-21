@@ -4,10 +4,11 @@ import (
 	"net/http"
 	"net/url"
 	"regexp"
-	"slices"
 	"strconv"
 
+	"github.com/Nanako1900/TravelPaper/backend/internal/changes"
 	"github.com/Nanako1900/TravelPaper/backend/internal/core"
+	"github.com/Nanako1900/TravelPaper/backend/internal/server"
 )
 
 var cursorPattern = regexp.MustCompile(`^[A-Za-z0-9._~-]{1,512}$`)
@@ -40,20 +41,29 @@ func page(r *http.Request, rows []core.Data, id func(core.Data) string) (core.Da
 	if err != nil {
 		return nil, err
 	}
-	if cursor != "" {
-		index := slices.IndexFunc(rows, func(d core.Data) bool { return id(d) == cursor })
-		if index < 0 {
-			return nil, core.Invalid("cursor")
-		}
-		rows = rows[index+1:]
-	}
-	var next any
-	if len(rows) > limit {
-		rows = rows[:limit]
-		next = id(rows[limit-1])
-	}
 	if rows == nil {
 		rows = []core.Data{}
 	}
-	return core.Data{"items": rows, "next_cursor": next}, nil
+	return core.Page(rows, cursor, limit, id)
+}
+
+// paged delegates cursor validation and slicing to the authorized view.
+func paged(list func(*changes.View, string, int) (core.Data, error)) query {
+	return func(v *changes.View, r *http.Request) (core.Data, error) {
+		cursor, limit, err := paging(r)
+		if err != nil {
+			return nil, err
+		}
+		return list(v, cursor, limit)
+	}
+}
+
+func (a API) list(rows func(*changes.View) ([]core.Data, error), key func(core.Data) string) server.Endpoint {
+	return a.read(func(v *changes.View, r *http.Request) (core.Data, error) {
+		data, err := rows(v)
+		if err != nil {
+			return nil, err
+		}
+		return page(r, data, key)
+	})
 }

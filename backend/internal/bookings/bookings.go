@@ -2,9 +2,7 @@
 package bookings
 
 import (
-	"errors"
 	"io/fs"
-	"maps"
 	"slices"
 	"strings"
 
@@ -20,11 +18,9 @@ func Register(e *changes.Engine) {
 	e.Project("booking", project)
 	e.Guard("booking", guard)
 	e.Register("createBooking", changes.Policy{}, create)
-	e.Register("patchBooking", changes.Policy{}, edit)
-	e.Register("deleteBooking", changes.Policy{}, edit)
-	e.Register("claimBooking", changes.Policy{}, edit)
-	e.Register("unclaimBooking", changes.Policy{}, edit)
-	e.Register("markBookingBooked", changes.Policy{}, edit)
+	for _, name := range []string{"patchBooking", "deleteBooking", "claimBooking", "unclaimBooking", "markBookingBooked"} {
+		e.Register(name, changes.Policy{}, edit)
+	}
 }
 
 // List returns the live reservations by deadline, undated entries last.
@@ -38,23 +34,16 @@ func List(v *changes.View) ([]core.Data, error) {
 		}
 		return strings.Compare(x, y)
 	})
-	out := make([]core.Data, 0, len(rows))
-	for _, row := range rows {
-		body := v.Render(row)
-		if body == nil {
-			return nil, diagnostic.At("bookings", "read booking", fs.ErrInvalid)
-		}
-		out = append(out, body)
+	out := v.RenderAll(rows)
+	if slices.ContainsFunc(out, func(d core.Data) bool { return d == nil }) {
+		return nil, diagnostic.At("bookings", "read booking", fs.ErrInvalid)
 	}
 	return out, nil
 }
 
 func create(ed *changes.Editor, cmd changes.Command) (changes.Result, error) {
-	if cmd.Target != "" {
-		return changes.Result{}, core.Invalid("booking_id")
-	}
-	if cmd.Version != nil {
-		return changes.Result{}, core.Invalid("If-Match")
+	if err := cmd.CheckCreate("booking_id"); err != nil {
+		return changes.Result{}, err
 	}
 	if !fields.Only(cmd.Input, editable...) {
 		return changes.Result{}, core.Invalid("body")
@@ -63,59 +52,46 @@ func create(ed *changes.Editor, cmd changes.Command) (changes.Result, error) {
 	if _, specified := cmd.Input["status"]; !specified {
 		d["status"] = "todo"
 	}
-	if err := validate(d); err != nil {
-		return changes.Result{}, err
-	}
-	if err := references(ed.View, "", d, false); err != nil {
-		return changes.Result{}, err
-	}
-	r, err := ed.Create("booking", cmd.ReservedID, d, "")
-	if err != nil {
-		return changes.Result{}, diagnostic.At("bookings", "create booking", err)
-	}
-	return changes.Result{Status: 201, Body: ed.Render(r)}, nil
+	return saveBooking(ed, cmd, core.Record{}, d)
 }
 
 func edit(ed *changes.Editor, cmd changes.Command) (changes.Result, error) {
-	r, err := ed.Check("booking", cmd.Target, cmd.Version)
+	r, err := ed.CheckEdit(cmd, "booking", "bookings", "read booking")
 	if err != nil {
-		if conflict, ok := errors.AsType[*core.Error](err); ok && conflict.Code == core.VersionConflict && core.Object(conflict.Current) == nil {
-			return changes.Result{}, diagnostic.At("bookings", "read booking", fs.ErrInvalid)
-		}
-		return changes.Result{}, diagnostic.At("bookings", "check version", err)
+		return changes.Result{}, err
 	}
 	if validate(r.Data) != nil {
 		return changes.Result{}, diagnostic.At("bookings", "read booking", fs.ErrInvalid)
 	}
 	if cmd.Name == "deleteBooking" {
-		if len(cmd.Input) != 0 {
-			return changes.Result{}, core.Invalid("body")
-		}
-		if err = ed.Delete(r, cmd.Version); err != nil {
-			return changes.Result{}, diagnostic.At("bookings", "delete booking", err)
-		}
-		return changes.Result{Status: 204}, nil
+		return ed.Remove(cmd, r, "bookings", "delete booking")
 	}
 	d, err := apply(r.Data, ed.Actor.MemberID, cmd)
 	if err != nil {
 		return changes.Result{}, err
 	}
-	if err = validate(d); err != nil {
+	return saveBooking(ed, cmd, r, d)
+}
+
+func saveBooking(ed *changes.Editor, cmd changes.Command, r core.Record, d core.Data) (changes.Result, error) {
+	if err := validate(d); err != nil {
 		return changes.Result{}, err
 	}
-	if err = references(ed.View, r.ID, d, false); err != nil {
+	if err := references(ed.View, r.ID, d, false); err != nil {
 		return changes.Result{}, err
+	}
+	if r.ID == "" {
+		created, err := ed.Create("booking", cmd.ReservedID, d, "")
+		return ed.Reply(201, created, diagnostic.At("bookings", "create booking", err))
 	}
 	next, err := ed.Update(r, cmd.Version, d)
 	if err != nil {
 		return changes.Result{}, diagnostic.At("bookings", "update booking", err)
 	}
 	if cmd.Name == "markBookingBooked" && cmd.Input.Bool("record_expense") {
-		if err = recordPayment(ed, next); err != nil {
-			return changes.Result{}, diagnostic.At("bookings", "record payment", err)
-		}
+		err = diagnostic.At("bookings", "record payment", recordPayment(ed, next))
 	}
-	return changes.Result{Body: ed.Render(next)}, nil
+	return ed.Reply(0, next, err)
 }
 
 func recordPayment(ed *changes.Editor, booking core.Record) error {
@@ -149,29 +125,28 @@ func apply(d core.Data, member string, cmd changes.Command) (core.Data, error) {
 			return nil, core.Invalid("body")
 		}
 		owner := d.String("assignee_member_id")
-		if cmd.Name == "claimBooking" {
-			if owner != "" && owner != member {
-				return nil, core.Rule("booking_already_claimed")
-			}
-			d["assignee_member_id"] = member
-		} else {
-			if owner != member {
-				return nil, &core.Error{Code: core.Forbidden}
-			}
+		switch {
+		case cmd.Name == "unclaimBooking" && owner != member:
+			return nil, &core.Error{Code: core.Forbidden}
+		case cmd.Name == "unclaimBooking":
 			d["assignee_member_id"] = nil
+		case owner != "" && owner != member:
+			return nil, core.Rule("booking_already_claimed")
+		default:
+			d["assignee_member_id"] = member
 		}
 	case "markBookingBooked":
 		if in != nil && !fields.Only(in, "paid", "confirmation_no", "record_expense") {
 			return nil, core.Invalid("body")
 		}
-		if raw, present := in["record_expense"]; present {
-			if _, ok := raw.(bool); !ok {
-				return nil, core.Invalid("record_expense")
+		if !fields.OptionalBool(in, "record_expense") {
+			return nil, core.Invalid("record_expense")
+		}
+		for _, key := range []string{"paid", "confirmation_no"} {
+			if value, present := in[key]; present {
+				d[key] = value
 			}
 		}
-		values := maps.Clone(in)
-		delete(values, "record_expense")
-		maps.Copy(d, values)
 		d["status"] = "booked"
 		if d["assignee_member_id"] == nil {
 			d["assignee_member_id"] = member

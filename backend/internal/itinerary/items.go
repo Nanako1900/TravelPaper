@@ -2,7 +2,6 @@
 package itinerary
 
 import (
-	"errors"
 	"io/fs"
 	"maps"
 	"net/url"
@@ -17,11 +16,10 @@ import (
 
 // Register binds item commands, conflict projections and history checks.
 func Register(e *changes.Engine) {
-	e.Register("createItem", changes.Policy{}, create)
-	e.Register("patchItem", changes.Policy{}, edit)
-	e.Register("moveItem", changes.Policy{}, edit)
 	e.Register("reorderDay", changes.Policy{NoAppend: true}, reorderDay)
-	e.Register("deleteItem", changes.Policy{}, edit)
+	for _, name := range []string{"createItem", "patchItem", "moveItem", "deleteItem"} {
+		e.Register(name, changes.Policy{}, writeItem)
+	}
 	for _, name := range []string{"addCandidate", "patchCandidate", "removeCandidate", "orderCandidates", "chooseCandidate", "cancelChoice"} {
 		e.Register(name, changes.Policy{}, editCandidate)
 	}
@@ -55,15 +53,11 @@ func project(v *changes.View, r core.Record) core.Data {
 	if !fields.String(r.Data["sort"], maxKeyLength) || validate(v, r.Data, false) != nil {
 		return nil
 	}
-	public := core.Data{"date": r.Data["date"], "sort": r.Data["sort"]}
-	for _, key := range properties {
-		public[key] = r.Data[key]
-	}
+	keys := itemKeys
 	if r.Data["candidates"] != nil {
-		for _, key := range []string{"candidates", "chosen_candidate_id", "decide_by"} {
-			public[key] = r.Data[key]
-		}
+		keys = choiceKeys
 	}
+	public := r.Data.Pick(keys...)
 	completeDetails(public)
 	r.Data = public
 	d := r.Public()
@@ -89,68 +83,55 @@ func mapLink(d core.Data) {
 	}
 }
 
-func create(ed *changes.Editor, c changes.Command) (changes.Result, error) {
-	if c.Target != "" {
-		return changes.Result{}, core.Invalid("item_id")
-	}
-	if c.Version != nil {
-		return changes.Result{}, core.Invalid("If-Match")
-	}
-	input := maps.Clone(c.Input)
-	delete(input, "after")
-	data, err := document(ed.View, nil, input, c.NewCandidateIDs...)
-	if err != nil {
-		return changes.Result{}, err
-	}
-	id := c.ReservedID
-	if id == "" {
-		id = core.NewID()
-	}
-	next := core.Record{Key: core.Key{Kind: "item", ID: id}, BookID: ed.BookID, Data: data}
-	if err = checkPhotos(ed.View, next.ID, data); err != nil {
-		return changes.Result{}, err
-	}
-	if err = positionNew(ed, &next, c.Input); err != nil {
-		return changes.Result{}, err
-	}
-	item, err := ed.Create("item", next.ID, next.Data, "")
-	if err != nil {
-		return changes.Result{}, diagnostic.At("itinerary", "create item", err)
-	}
-	return saved(ed, item, c.Input, 201)
-}
-
-func edit(ed *changes.Editor, c changes.Command) (changes.Result, error) {
-	item, err := ed.Check("item", c.Target, c.Version)
-	if err != nil {
-		if problem, ok := errors.AsType[*core.Error](err); ok && problem.Code == core.VersionConflict && core.Object(problem.Current) == nil {
-			return changes.Result{}, diagnostic.At("itinerary", "read item", fs.ErrInvalid)
+func writeItem(ed *changes.Editor, c changes.Command) (changes.Result, error) {
+	var item core.Record
+	var err error
+	input := c.Input
+	creating := c.Name == "createItem"
+	if creating {
+		if err = c.CheckCreate("item_id"); err != nil {
+			return changes.Result{}, err
 		}
-		return changes.Result{}, diagnostic.At("itinerary", "check version", err)
+		input = maps.Clone(input)
+		delete(input, "after")
+	} else {
+		item, err = ed.CheckEdit(c, "item", "itinerary", "read item")
+		if err != nil {
+			return changes.Result{}, err
+		}
+		switch c.Name {
+		case "deleteItem":
+			return remove(ed, item, c)
+		case "moveItem":
+			return move(ed, item, input)
+		}
 	}
-	switch c.Name {
-	case "deleteItem":
-		return remove(ed, item, c)
-	case "moveItem":
-		return move(ed, item, c.Input)
-	}
-	data, err := document(ed.View, item.Data, c.Input, c.NewCandidateIDs...)
+	item.Data, err = document(ed.View, item.Data, input, c.NewCandidateIDs...)
 	if err != nil {
 		return changes.Result{}, err
 	}
-	if core.Undecided(data) {
+	if creating {
+		item.Key, item.BookID = core.Key{Kind: "item", ID: c.ReservedID}, ed.BookID
+		if item.ID == "" {
+			item.ID = core.NewID()
+		}
+	} else if core.Undecided(item.Data) {
 		if _, linked := schedule.Linked(ed.View, item.ID); linked {
 			return changes.Result{}, core.Rule("item_undecided")
 		}
 	}
-	if err = checkPhotos(ed.View, item.ID, data); err != nil {
+	if err = checkPhotos(ed.View, item.ID, item.Data); err != nil {
 		return changes.Result{}, err
 	}
-	next, err := ed.Update(item, c.Version, data)
-	if err != nil {
-		return changes.Result{}, diagnostic.At("itinerary", "update item", err)
+	if creating {
+		if err = positionNew(ed, &item, c.Input); err != nil {
+			return changes.Result{}, err
+		}
+		next, createErr := ed.Create("item", item.ID, item.Data, "")
+		return saved(ed, next, c.Input, 201, diagnostic.At("itinerary", "create item", createErr))
 	}
-	return saved(ed, next, c.Input, 200)
+	next, err := ed.Update(item, c.Version, item.Data)
+	return saved(ed, next, c.Input, 200, diagnostic.At("itinerary", "update item", err))
 }
 
 func checkPhotos(v *changes.View, id string, d core.Data) error {
@@ -168,11 +149,12 @@ func checkPhotos(v *changes.View, id string, d core.Data) error {
 	return attachments.CheckPrimary(v, "item", id, cover, d.String("type"))
 }
 
-func saved(ed *changes.Editor, item core.Record, input core.Data, status int) (changes.Result, error) {
-	if need, ok := input["needs_booking"].(bool); ok {
-		if err := schedule.SyncBooking(ed, item, need); err != nil {
-			return changes.Result{}, diagnostic.At("itinerary", "sync booking", err)
-		}
+func saved(ed *changes.Editor, item core.Record, input core.Data, status int, err error) (changes.Result, error) {
+	if need, ok := input["needs_booking"].(bool); err == nil && ok {
+		err = diagnostic.At("itinerary", "sync booking", schedule.SyncBooking(ed, item, need))
+	}
+	if err != nil {
+		return changes.Result{}, err
 	}
 	body, err := render(ed.View, item)
 	return changes.Result{Status: status, Body: body}, err
@@ -183,7 +165,7 @@ func remove(ed *changes.Editor, item core.Record, c changes.Command) (changes.Re
 		return changes.Result{}, core.Invalid("body")
 	}
 	item.DeletedAt = &ed.Now
-	if err := clearDisplaced(ed, item); err != nil {
+	if err := deleteLegs(ed, schedule.Displaced(ed.View, item)); err != nil {
 		return changes.Result{}, err
 	}
 	if err := schedule.SyncBooking(ed, item, false); err != nil {
@@ -201,8 +183,8 @@ func remove(ed *changes.Editor, item core.Record, c changes.Command) (changes.Re
 }
 
 // Undo restores the previous timeline before it tries to restore these legs.
-func clearDisplaced(ed *changes.Editor, next core.Record) error {
-	for _, leg := range schedule.Displaced(ed.View, next) {
+func deleteLegs(ed *changes.Editor, legs []core.Record) error {
+	for _, leg := range legs {
 		if err := ed.Delete(leg, &leg.Version); err != nil {
 			return diagnostic.At("itinerary", "remove displaced leg", err)
 		}

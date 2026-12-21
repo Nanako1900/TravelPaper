@@ -2,11 +2,7 @@ package companions
 
 import (
 	"cmp"
-	"crypto/hmac"
 	"crypto/rand"
-	"crypto/sha256"
-	"encoding/base64"
-	"encoding/hex"
 	"io/fs"
 	"regexp"
 	"slices"
@@ -15,6 +11,7 @@ import (
 	"github.com/Nanako1900/TravelPaper/backend/internal/changes"
 	"github.com/Nanako1900/TravelPaper/backend/internal/core"
 	"github.com/Nanako1900/TravelPaper/backend/internal/diagnostic"
+	"github.com/Nanako1900/TravelPaper/backend/internal/fields"
 	"github.com/Nanako1900/TravelPaper/backend/internal/members"
 )
 
@@ -26,16 +23,11 @@ func Digest(token string) string {
 	if !tokenFormat.MatchString(token) {
 		return ""
 	}
-	sum := sha256.Sum256([]byte(token))
-	return hex.EncodeToString(sum[:])
+	return core.LinkDigest(token)
 }
 
-// A fresh nonce makes each activation independent of all earlier links.
-// Re-derivation lets members retrieve their URL without storing it in history.
 func (s Service) token(bookID, nonce string) string {
-	mac := hmac.New(sha256.New, []byte(s.Secret))
-	mac.Write([]byte("travelpaper/invite/v1\x00" + bookID + "\x00" + nonce))
-	return base64.RawURLEncoding.EncodeToString(mac.Sum(nil))
+	return core.LinkToken(s.Secret, "invite", bookID, nonce)
 }
 
 // Invite returns the current link only to a web member of the authorized book.
@@ -56,27 +48,16 @@ func (s Service) Invite(v *changes.View) (core.Data, error) {
 	return core.Data{"enabled": true, "url": url}, nil
 }
 
-func inviteFlags(input core.Data) (bool, bool, error) {
-	for key := range input {
-		if key != "enabled" && key != "rotate" {
-			return false, false, core.Invalid("body")
-		}
-	}
-	enabled, ok := input["enabled"].(bool)
-	if !ok {
-		return false, false, core.Invalid("enabled")
-	}
-	rotate, valid := input["rotate"].(bool)
-	if _, present := input["rotate"]; present && (!valid || rotate && !enabled) {
-		return false, false, core.Invalid("rotate")
-	}
-	return enabled, rotate, nil
-}
-
 func (s Service) setInvite(ed *changes.Editor, cmd changes.Command) (changes.Result, error) {
-	enabled, rotate, err := inviteFlags(cmd.Input)
-	if err != nil {
-		return changes.Result{}, err
+	enabled, valid := cmd.Input["enabled"].(bool)
+	rotate := cmd.Input.Bool("rotate")
+	switch {
+	case len(cmd.Input) > 0 && !fields.Only(cmd.Input, "enabled", "rotate"):
+		return changes.Result{}, core.Invalid("body")
+	case !valid:
+		return changes.Result{}, core.Invalid("enabled")
+	case !fields.OptionalBool(cmd.Input, "rotate") || rotate && !enabled:
+		return changes.Result{}, core.Invalid("rotate")
 	}
 	r, exists := ed.Get("invite", ed.BookID)
 	data := core.Data{"enabled": enabled}
@@ -92,6 +73,7 @@ func (s Service) setInvite(ed *changes.Editor, cmd changes.Command) (changes.Res
 	}
 	// PUT always has its own operation, including a repeat which keeps the
 	// same link and inviter. Only the invitation's internal version advances.
+	var err error
 	if exists {
 		_, err = ed.Update(r, &r.Version, data)
 	} else {
@@ -141,10 +123,8 @@ func Cover(i changes.Invitation) core.Data {
 // The engine has already revalidated the link and reserved the real author
 // under the book lock. A repeat never writes or claims a second name.
 func acceptInvite(ed *changes.Editor, cmd changes.Command) (changes.Result, error) {
-	for key := range cmd.Input {
-		if key != "member_id" {
-			return changes.Result{}, core.Invalid("body")
-		}
+	if len(cmd.Input) > 0 && !fields.Only(cmd.Input, "member_id") {
+		return changes.Result{}, core.Invalid("body")
 	}
 	reply := changes.Result{Body: core.Data{"book_id": ed.BookID, "member_id": ed.Actor.MemberID}}
 	m, exists := ed.Get("member", ed.Actor.MemberID)

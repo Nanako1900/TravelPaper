@@ -55,7 +55,7 @@ func (p *requests) remember(a authorization, proof string, now time.Time) string
 	if len(p.entries) >= maxPending || p.perSource > 0 && local >= p.perSource {
 		return ""
 	}
-	id := randomValue()
+	id := core.RandomToken()
 	a.proof, a.expires = digest(proof), now.Add(requestLifetime)
 	p.entries[digest(id)] = a
 	return id
@@ -201,7 +201,7 @@ func (h *endpoints) login(w http.ResponseWriter, r *http.Request, a authorizatio
 		render(w, r, page{Login: true})
 		return
 	}
-	proof := randomValue()
+	proof := core.RandomToken()
 	id := h.logins.remember(a, proof, time.Now())
 	if id == "" {
 		retryLater(w, requestLifetime)

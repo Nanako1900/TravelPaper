@@ -6,6 +6,7 @@ import (
 	"slices"
 
 	"github.com/Nanako1900/TravelPaper/backend/internal/attachments"
+	"github.com/Nanako1900/TravelPaper/backend/internal/book"
 	"github.com/Nanako1900/TravelPaper/backend/internal/changes"
 	"github.com/Nanako1900/TravelPaper/backend/internal/core"
 	"github.com/Nanako1900/TravelPaper/backend/internal/days"
@@ -138,13 +139,14 @@ func document(source, live *changes.View, files files) (core.Data, error) {
 }
 
 func ordered(v *changes.View, kind string) []core.Record {
-	if kind == "member" {
+	switch kind {
+	case "member":
 		return members.Ordered(v, false)
+	case "page":
+		return book.OrderedPages(v)
 	}
 	rows := v.List(kind)
 	switch kind {
-	case "page":
-		slices.SortFunc(rows, schedule.Order)
 	case "journal":
 		rank := make(map[string]int)
 		for i, m := range members.Ordered(v, false) {

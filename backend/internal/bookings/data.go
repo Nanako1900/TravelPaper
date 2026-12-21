@@ -1,7 +1,6 @@
 package bookings
 
 import (
-	"reflect"
 	"slices"
 
 	"github.com/Nanako1900/TravelPaper/backend/internal/attachments"
@@ -15,6 +14,8 @@ var editable = []string{
 	"title", "item_id", "assignee_member_id", "due_date", "status",
 	"paid", "free_cancel_until", "confirmation_no", "note",
 }
+
+var stored = append(slices.Clone(editable), "_restored_from", "_candidate_id", "expense_id")
 
 func project(v *changes.View, r core.Record) core.Data {
 	if validate(r.Data) != nil {
@@ -33,40 +34,31 @@ func project(v *changes.View, r core.Record) core.Data {
 
 // Keep every nullable property in the response, including omitted inputs.
 func document(d core.Data) core.Data {
-	out := core.Data{"expense_id": nil}
-	for _, key := range editable {
-		out[key] = d[key]
-	}
+	out := d.Pick(editable...)
+	out["expense_id"] = nil
 	return out
 }
 
 func validate(d core.Data) error {
-	if !fields.Text(d["title"], 100) {
+	// A booking deadline may precede the trip.
+	switch {
+	case !fields.Text(d["title"], 100):
 		return core.Invalid("title")
-	}
-	switch d.String("status") {
-	case "todo", "booked", "dropped":
-	default:
+	case !slices.Contains([]string{"todo", "booked", "dropped"}, d.String("status")):
 		return core.Invalid("status")
-	}
-	for _, key := range []string{"item_id", "assignee_member_id"} {
-		if d[key] != nil && !core.ValidID(d.String(key)) {
-			return core.Invalid(key)
-		}
-	}
-	// Deadlines commonly precede the first day of the trip.
-	for _, key := range []string{"due_date", "free_cancel_until"} {
-		if d[key] != nil && !fields.Date(d.String(key)) {
-			return core.Invalid(key)
-		}
-	}
-	if d["paid"] != nil && !fields.Money(d["paid"]) {
+	case d["item_id"] != nil && !core.ValidID(d.String("item_id")):
+		return core.Invalid("item_id")
+	case d["assignee_member_id"] != nil && !core.ValidID(d.String("assignee_member_id")):
+		return core.Invalid("assignee_member_id")
+	case d["due_date"] != nil && !fields.Date(d.String("due_date")):
+		return core.Invalid("due_date")
+	case d["free_cancel_until"] != nil && !fields.Date(d.String("free_cancel_until")):
+		return core.Invalid("free_cancel_until")
+	case d["paid"] != nil && !fields.Money(d["paid"]):
 		return core.Invalid("paid")
-	}
-	if d["confirmation_no"] != nil && !fields.Text(d["confirmation_no"], 60) {
+	case d["confirmation_no"] != nil && !fields.Text(d["confirmation_no"], 60):
 		return core.Invalid("confirmation_no")
-	}
-	if d["note"] != nil && !fields.String(d["note"], 500) {
+	case d["note"] != nil && !fields.String(d["note"], 500):
 		return core.Invalid("note")
 	}
 	return nil
@@ -107,20 +99,12 @@ func guard(v *changes.View, before *core.Record, after core.Record) error {
 	if after.PrivateTo != "" || before != nil && before.PrivateTo != "" || after.Data["expense_id"] != nil {
 		return &core.Error{Code: core.Forbidden}
 	}
-	for key := range after.Data {
-		if key != "_restored_from" && key != "_candidate_id" && key != "expense_id" && !slices.Contains(editable, key) {
-			return &core.Error{Code: core.Forbidden}
-		}
-	}
-	if validate(after.Data) != nil {
+	if !fields.Only(after.Data, stored...) || validate(after.Data) != nil {
 		return &core.Error{Code: core.Forbidden}
 	}
 	if after.DeletedAt != nil {
 		// A deletion cannot edit the booking that trash recovery will restore.
-		if before == nil || before.DeletedAt != nil || !reflect.DeepEqual(before.Data, after.Data) {
-			return &core.Error{Code: core.Forbidden}
-		}
-		return nil
+		return changes.CheckDeletion(before, after)
 	}
 	return references(v, after.ID, after.Data, true)
 }

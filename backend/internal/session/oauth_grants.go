@@ -65,10 +65,7 @@ func (s Reader) FindClient(ctx context.Context, id string) (oauth.Client, error)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return oauth.Client{}, &core.Error{Code: core.NotFound}
 	}
-	if err != nil {
-		return oauth.Client{}, diagnostic.At("session", "find public client", err)
-	}
-	return c, nil
+	return result("find public client", c, err)
 }
 
 // SaveCode binds the exact redirect URI validated by the authorization endpoint,
@@ -91,13 +88,7 @@ func (s Reader) SaveCode(ctx context.Context, hash [32]byte, g oauth.Grant) erro
 		WHERE c.id = $3 AND ($6 = 'mcp' OR c.refresh) FOR KEY SHARE OF c`,
 		hash[:], g.UserID, g.ClientID, g.RedirectURI, g.Challenge, g.Scope,
 		g.BookIDs, access, g.CanCreateBooks, g.HoldChanges, codeSeconds)
-	if err != nil {
-		return diagnostic.At("session", "save authorization code", err)
-	}
-	if tag.RowsAffected() != 1 {
-		return unauthenticated()
-	}
-	return nil
+	return requireOne("save authorization code", tag, err)
 }
 
 // Exchange consumes the bound code, creates a connection and issues its

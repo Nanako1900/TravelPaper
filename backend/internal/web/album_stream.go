@@ -4,12 +4,12 @@ import (
 	"context"
 	"errors"
 	"io"
+	"mime"
 	"net/http"
 	"time"
 
 	"github.com/Nanako1900/TravelPaper/backend/internal/album"
 	"github.com/Nanako1900/TravelPaper/backend/internal/core"
-	"github.com/Nanako1900/TravelPaper/backend/internal/server"
 )
 
 const (
@@ -40,21 +40,29 @@ func (b *albumBody) Read(p []byte) (int, error) {
 	return b.ReadCloser.Read(p)
 }
 
-func (g gallery) transfer(w http.ResponseWriter, r *http.Request) {
-	q, err := g.scope(r)
+func (g gallery) transfer(w http.ResponseWriter, r *http.Request, q album.Scope) error {
+	media, _, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
+	if err != nil || len(r.Header.Values("Content-Type")) != 1 || r.Header.Get("Content-Encoding") != "" {
+		return core.Invalid("Content-Type")
+	}
+	s, id := g.service.Album, r.PathValue("id")
+	body := &albumBody{ReadCloser: r.Body, control: http.NewResponseController(w), end: time.Now().Add(15 * time.Minute)}
+	switch {
+	case r.Pattern == albumPhoto+"/content" && media == "application/octet-stream":
+		err = s.Upload(r.Context(), q, id, body)
+	case r.Pattern == albumPhoto+"/preview" && media == "image/jpeg":
+		err = s.ClientPreview(r.Context(), q, id, body)
+	default:
+		return core.Invalid("Content-Type")
+	}
+	if errors.Is(err, album.ErrMismatch) {
+		return &core.Error{Code: "checksum_mismatch"}
+	}
 	if err == nil {
-		r.Body = &albumBody{ReadCloser: r.Body, control: http.NewResponseController(w), end: time.Now().Add(15 * time.Minute)}
-		_, err = g.put(r, q)
+		w.Header().Set("Cache-Control", "no-store")
+		w.WriteHeader(http.StatusNoContent)
 	}
-	if err != nil {
-		if errors.Is(err, album.ErrMismatch) {
-			err = &core.Error{Code: "checksum_mismatch"}
-		}
-		server.WriteError(w, r, err)
-		return
-	}
-	w.Header().Set("Cache-Control", "no-store")
-	w.WriteHeader(http.StatusNoContent)
+	return err
 }
 
 type zipResponse struct {

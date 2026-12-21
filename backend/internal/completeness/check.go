@@ -2,7 +2,7 @@
 package completeness
 
 import (
-	"io/fs"
+	"maps"
 	"slices"
 	"strings"
 	"time"
@@ -32,9 +32,14 @@ func Check(v *changes.View, date string) (core.Data, error) {
 		fromStay := date <= checkout
 		checkout = max(checkout, d.checkout)
 		slices.SortFunc(d.items, schedule.Order)
-		issues := p.dayIssues(date)
+		issues := []core.Data{}
+		report := reporter(&issues, core.Data{})
+		report("missing_day_city", strings.TrimSpace(d.meta.String("city")) == "")
+		report("missing_day_title", strings.TrimSpace(d.meta.String("title")) == "")
+		report("empty_day", len(d.items) == 0)
+		report("missing_day_photo", !p.photos[core.Key{Kind: "day", ID: date}])
 		for _, item := range d.items {
-			issues = p.itemIssues(issues, item, d.meta.String("city"))
+			p.itemIssues(&issues, item, d.meta.String("city"))
 		}
 		issues = d.missingLegs(issues, date, fromStay, date < checkout)
 		issues = conflicts(issues, d.items)
@@ -48,23 +53,17 @@ func calendar(book core.Data, date string) ([]string, error) {
 	if date != "" && (len(date) != len(time.DateOnly) || !fields.Date(date)) {
 		return nil, core.Invalid("date")
 	}
-	start, end := book.String("start_date"), book.String("end_date")
-	first, err1 := time.Parse(time.DateOnly, start)
-	last, err2 := time.Parse(time.DateOnly, end)
-	if err1 != nil || err2 != nil || last.Before(first) || last.After(first.AddDate(0, 0, 365)) {
-		return nil, diagnostic.At("completeness", "read calendar span", fs.ErrInvalid)
+	dates, err := schedule.Dates(book)
+	if err != nil {
+		return nil, diagnostic.At("completeness", "read calendar span", err)
 	}
-	if date != "" {
-		if date < start || date > end {
-			return nil, &core.Error{Code: core.NotFound}
-		}
-		return []string{date}, nil
+	if date == "" {
+		return dates, nil
 	}
-	var dates []string
-	for d := first; !d.After(last); d = d.AddDate(0, 0, 1) {
-		dates = append(dates, d.Format(time.DateOnly))
+	if date < dates[0] || date > dates[len(dates)-1] {
+		return nil, &core.Error{Code: core.NotFound}
 	}
-	return dates, nil
+	return []string{date}, nil
 }
 
 type plan struct {
@@ -152,99 +151,58 @@ func (p *plan) addItem(item core.Record, first string) {
 	}
 }
 
-func (p plan) dayIssues(date string) []core.Data {
-	d := p.days[date]
-	issues := []core.Data{}
-	if strings.TrimSpace(d.meta.String("city")) == "" {
-		issues = append(issues, core.Data{"code": "missing_day_city"})
+// Preserve the order of the checks. Each issue owns its own identifiers.
+func reporter(issues *[]core.Data, ids core.Data) func(string, bool) {
+	return func(code string, failed bool) {
+		if failed {
+			row := maps.Clone(ids)
+			row["code"] = code
+			*issues = append(*issues, row)
+		}
 	}
-	if strings.TrimSpace(d.meta.String("title")) == "" {
-		issues = append(issues, core.Data{"code": "missing_day_title"})
-	}
-	if len(d.items) == 0 {
-		issues = append(issues, core.Data{"code": "empty_day"})
-	}
-	if !p.photos[core.Key{Kind: "day", ID: date}] {
-		issues = append(issues, core.Data{"code": "missing_day_photo"})
-	}
-	return issues
 }
 
-func (p plan) itemIssues(issues []core.Data, item core.Record, city string) []core.Data {
+func (p plan) itemIssues(issues *[]core.Data, item core.Record, city string) {
 	d := item.Data
+	report := reporter(issues, core.Data{"item_id": item.ID})
 	kind := strings.TrimSpace(core.Object(d["time"]).String("kind"))
-	if kind == "" || kind == "none" {
-		issues = append(issues, core.Data{"code": "missing_time", "item_id": item.ID})
-	}
+	report("missing_time", kind == "" || kind == "none")
 	title := strings.TrimSpace(d.String("title"))
 	undecided := core.Undecided(d)
 	if !undecided {
-		issues = p.detailIssues(issues, item)
-		if cityLabel(title, strings.TrimSpace(city)) {
-			issues = append(issues, core.Data{"code": "title_has_city", "item_id": item.ID})
+		// Choosing a candidate copies its fields. Photos stay at their source.
+		target := item.Key
+		if id := d.String("chosen_candidate_id"); id != "" {
+			target = core.Key{Kind: "candidate", ID: id}
 		}
+		rule := core.Object(d["transport"]).String("booking_rule")
+		requested := d.Bool("booking_requested") || d.Bool("needs_booking") || strings.TrimSpace(rule) != ""
+		report("missing_address", missingAddress(d))
+		report("missing_item_photo", (d.Bool("highlight") || d.String("type") == "stay") && !p.photos[target])
+		report("missing_booking", requested && !p.booked[item.ID])
+		report("title_has_city", cityLabel(title, strings.TrimSpace(city)))
 	}
-	if statusLabel(title) {
-		issues = append(issues, core.Data{"code": "title_has_status", "item_id": item.ID})
+	report("title_has_status", statusLabel(title))
+	if !undecided {
+		return
 	}
-	if undecided {
-		return p.candidateIssues(issues, item)
+	*issues = append(*issues, core.Data{"code": "undecided_item", "item_id": item.ID, "decide_by": d["decide_by"]})
+	choices, _ := d["candidates"].([]any)
+	report("too_few_candidates", len(choices) < 2)
+	for _, raw := range choices {
+		c := core.Object(raw)
+		id := c.String("id")
+		check := reporter(issues, core.Data{"item_id": item.ID, "candidate_id": id})
+		links, _ := c["links"].([]any)
+		check("missing_candidate_estimate", core.Object(c["estimate"]) == nil)
+		check("missing_candidate_link", !slices.ContainsFunc(links, func(link any) bool { return fields.URL(core.Object(link).String("url")) }))
+		check("missing_candidate_address", missingAddress(c))
+		check("missing_candidate_photo", !p.photos[core.Key{Kind: "candidate", ID: id}])
 	}
-	return issues
-}
-
-func (p plan) detailIssues(issues []core.Data, item core.Record) []core.Data {
-	d := item.Data
-	if missingAddress(d) {
-		issues = append(issues, core.Data{"code": "missing_address", "item_id": item.ID})
-	}
-	// Choosing a candidate copies its fields onto the item. The pictures
-	// stay attached to their original target so a later choice can reuse them.
-	target := item.Key
-	if chosen := d.String("chosen_candidate_id"); chosen != "" {
-		target = core.Key{Kind: "candidate", ID: chosen}
-	}
-	if (d.Bool("highlight") || d.String("type") == "stay") && !p.photos[target] {
-		issues = append(issues, core.Data{"code": "missing_item_photo", "item_id": item.ID})
-	}
-	rule := core.Object(d["transport"]).String("booking_rule")
-	if (d.Bool("booking_requested") || d.Bool("needs_booking") || strings.TrimSpace(rule) != "") && !p.booked[item.ID] {
-		issues = append(issues, core.Data{"code": "missing_booking", "item_id": item.ID})
-	}
-	return issues
 }
 
 func missingAddress(d core.Data) bool {
 	return strings.TrimSpace(core.Object(d["place"]).String("address")) == ""
-}
-
-func (p plan) candidateIssues(issues []core.Data, item core.Record) []core.Data {
-	issues = append(issues, core.Data{"code": "undecided_item", "item_id": item.ID, "decide_by": item.Data["decide_by"]})
-	choices, _ := item.Data["candidates"].([]any)
-	if len(choices) < 2 {
-		issues = append(issues, core.Data{"code": "too_few_candidates", "item_id": item.ID})
-	}
-	for _, raw := range choices {
-		c := core.Object(raw)
-		id := c.String("id")
-		missing := func(code string) {
-			issues = append(issues, core.Data{"code": code, "item_id": item.ID, "candidate_id": id})
-		}
-		if core.Object(c["estimate"]) == nil {
-			missing("missing_candidate_estimate")
-		}
-		links, _ := c["links"].([]any)
-		if !slices.ContainsFunc(links, func(link any) bool { return fields.URL(core.Object(link).String("url")) }) {
-			missing("missing_candidate_link")
-		}
-		if missingAddress(c) {
-			missing("missing_candidate_address")
-		}
-		if !p.photos[core.Key{Kind: "candidate", ID: id}] {
-			missing("missing_candidate_photo")
-		}
-	}
-	return issues
 }
 
 func (d *day) missingLegs(issues []core.Data, date string, fromStay, toStay bool) []core.Data {

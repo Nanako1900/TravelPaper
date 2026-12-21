@@ -2,6 +2,7 @@ package changes
 
 import (
 	"context"
+	"reflect"
 	"slices"
 	"strings"
 	"time"
@@ -22,6 +23,33 @@ func (v *View) Get(kind, id string) (core.Record, bool) {
 
 func (v *View) visible(r core.Record) bool {
 	return r.BookID == v.BookID && (r.PrivateTo == "" || r.PrivateTo == v.Actor.UserID)
+}
+
+// SharedChange limits replay to one public row of this book.
+func (v *View) SharedChange(before *core.Record, after core.Record) bool {
+	return core.ValidID(after.ID) && after.BookID == v.BookID && after.PrivateTo == "" &&
+		(before == nil || before.BookID == v.BookID && before.Key == after.Key && before.PrivateTo == "")
+}
+
+// CheckDeletion rejects a tombstone that rewrites data recoverable from trash.
+func CheckDeletion(before *core.Record, after core.Record) error {
+	if before == nil || before.DeletedAt != nil || after.DeletedAt == nil || !reflect.DeepEqual(before.Data, after.Data) {
+		return &core.Error{Code: core.Forbidden}
+	}
+	return nil
+}
+
+// StripRestore validates the optional restore marker on a detached replay
+// image before checking its complete set of business fields.
+func StripRestore(d core.Data) bool {
+	if _, ok := d["_restored_from"]; !ok {
+		return true
+	}
+	if !core.ValidID(d.String("_restored_from")) {
+		return false
+	}
+	delete(d, "_restored_from")
+	return true
 }
 
 // LiveKeys returns only the keys that Get can read, in unspecified order.
@@ -80,6 +108,27 @@ func (v *View) Render(r core.Record) core.Data {
 	return r.Public()
 }
 
+// RenderAll preserves the caller's order and returns an empty JSON array
+// for a list with no visible records.
+func (v *View) RenderAll(rows []core.Record) []core.Data {
+	out := make([]core.Data, 0, len(rows))
+	for _, r := range rows {
+		if v.visible(r) {
+			out = append(out, v.Render(r))
+		}
+	}
+	return out
+}
+
+// Reply renders a successful write with the same projection as a conflict.
+// A failed write never publishes partial record data.
+func (v *View) Reply(status int, row core.Record, err error) (Result, error) {
+	if err != nil {
+		return Result{}, err
+	}
+	return Result{Status: status, Body: v.Render(row)}, nil
+}
+
 func (e *Engine) timeNow() time.Time { return e.now().UTC().Truncate(time.Microsecond) }
 
 func (e *Engine) view(actor core.Actor, scope state.Scope, policy Policy, img *state.Image) (*View, error) {
@@ -117,21 +166,25 @@ func (e *Engine) view(actor core.Actor, scope state.Scope, policy Policy, img *s
 
 // Read authorizes before any application callback can see data.
 func (e *Engine) Read(ctx context.Context, actor core.Actor, bookID string, fn func(*View) error) error {
-	return e.read(ctx, actor, bookID, false, false, fn)
+	return e.read(ctx, actor, bookID, Policy{}, fn)
 }
 
-func (e *Engine) read(ctx context.Context, actor core.Actor, bookID string, history, deleted bool, fn func(*View) error) error {
+func (e *Engine) read(ctx context.Context, actor core.Actor, bookID string, policy Policy, fn func(*View) error) error {
 	if err := checkRequest(actor, bookID); err != nil {
 		return err
 	}
-	scope := state.Scope{BookID: bookID, UserID: actor.UserID, Clock: e.timeNow, History: history, Recovery: deleted && actor.Via == core.Web}
+	scope := state.Scope{BookID: bookID, UserID: actor.UserID, Clock: e.timeNow,
+		History: policy.History, Snapshots: policy.Snapshots, Recovery: policy.AllowDeleted && actor.Via == core.Web}
 	err := e.db.Run(ctx, scope, func(img *state.Image) (*state.Delta, error) {
-		view, err := e.view(actor, scope, Policy{AllowDeleted: deleted}, img)
+		view, err := e.view(actor, scope, policy, img)
 		if err != nil {
 			return nil, err
 		}
 		return nil, fn(view)
 	})
+	if policy.Snapshots {
+		return diagnostic.At("changes", "read snapshots", err)
+	}
 	return diagnostic.At("changes", "read book", err)
 }
 

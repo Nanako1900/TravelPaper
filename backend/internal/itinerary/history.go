@@ -14,27 +14,18 @@ import (
 // Replays only apply the requested operation. They cannot silently delete
 // a new leg, detach someone else's booking or introduce a dangling link.
 func guard(v *changes.View, current *core.Record, next core.Record) error {
-	if !core.ValidID(next.ID) || next.BookID != v.BookID || next.PrivateTo != "" ||
-		current != nil && (current.BookID != v.BookID || current.PrivateTo != "" || current.Key != next.Key) {
+	if !v.SharedChange(current, next) {
 		return &core.Error{Code: core.Forbidden}
 	}
 	if err := protectOptions(v, current, next); err != nil {
-		// Reject partial replays whose selected option no longer matches
-		// the projected item, just like any other inconsistent item image.
-		if p, ok := errors.AsType[*core.Error](err); ok && p.Code == core.InvalidRequest {
-			return &core.Error{Code: core.Forbidden}
-		}
-		return err
+		return replayError(err)
 	}
 	if next.DeletedAt != nil {
-		_, linked := schedule.Linked(v, next.ID)
-		if linked || current == nil || current.DeletedAt != nil || !reflect.DeepEqual(current.Data, next.Data) {
+		if _, linked := schedule.Linked(v, next.ID); linked || changes.CheckDeletion(current, next) != nil {
 			return &core.Error{Code: core.Forbidden}
 		}
-	} else {
-		if err := replayDocument(v, current, next); err != nil {
-			return err
-		}
+	} else if err := replayDocument(v, current, next); err != nil {
+		return err
 	}
 	if len(schedule.Displaced(v, next)) != 0 {
 		return core.Rule("invalid_leg_endpoints")
@@ -42,49 +33,50 @@ func guard(v *changes.View, current *core.Record, next core.Record) error {
 	return nil
 }
 
-func replayDocument(v *changes.View, current *core.Record, next core.Record) error {
-	d := next.Data
-	if !fields.String(d["sort"], maxKeyLength) {
+// A malformed stored document cannot be accepted as a new user edit.
+func replayError(err error) error {
+	if p, ok := errors.AsType[*core.Error](err); ok && p.Code == core.InvalidRequest {
 		return &core.Error{Code: core.Forbidden}
 	}
-	if _, restored := d["_restored_from"]; restored {
-		if !core.ValidID(d.String("_restored_from")) {
-			return &core.Error{Code: core.Forbidden}
-		}
-		delete(d, "_restored_from") // Guard receives a detached record.
+	return err
+}
+
+func replayDocument(v *changes.View, current *core.Record, next core.Record) error {
+	d := next.Data
+	if !fields.String(d["sort"], maxKeyLength) || !changes.StripRestore(d) {
+		return &core.Error{Code: core.Forbidden}
 	}
-	keys := optionKeysForHistory(d, append(slices.Clone(properties), "date", "sort"))
+	keys := slices.Clip(itemKeys)
+	if _, ok := d["candidates"]; ok {
+		keys = slices.Clip(choiceKeys)
+		if d["chosen_candidate_id"] != nil {
+			keys = append(keys, "_slot")
+		}
+	}
 	if requested, ok := d["booking_requested"]; ok {
 		if requested != true {
 			return &core.Error{Code: core.Forbidden}
 		}
 		keys = append(keys, "booking_requested")
 	}
-	if len(d) != len(keys) || !fields.Only(d, keys...) {
+	if !fields.Exact(d, keys...) {
 		return &core.Error{Code: core.Forbidden}
 	}
 	assigned := current == nil || current.DeletedAt != nil || !reflect.DeepEqual(current.Data["participant_ids"], d["participant_ids"])
 	if err := validate(v, d, assigned); err != nil {
-		if problem, ok := errors.AsType[*core.Error](err); ok && problem.Code == core.InvalidRequest {
-			return &core.Error{Code: core.Forbidden}
-		}
-		return err
+		return replayError(err)
 	}
 	if err := checkPhotos(v, next.ID, d); err != nil {
 		return err
 	}
-	complete := core.Clone(d)
-	completeDetails(complete)
-	if !reflect.DeepEqual(d, complete) {
+	// Replay receives a detached copy. A missing nullable property still
+	// means the stored image was incomplete.
+	if completeDetails(d) {
 		return &core.Error{Code: core.Forbidden}
 	}
-	count := 0
-	for _, r := range schedule.Items(v, d.String("date")) {
-		if r.ID != next.ID {
-			count++
-		}
-	}
-	if count >= schedule.MaxItems {
+	peers := schedule.Items(v, d.String("date"))
+	peers = slices.DeleteFunc(peers, func(r core.Record) bool { return r.ID == next.ID })
+	if len(peers) >= schedule.MaxItems {
 		return core.Rule("day_item_limit")
 	}
 	return nil

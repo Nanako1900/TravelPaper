@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"html/template"
 	"net/http"
+
+	"github.com/Nanako1900/TravelPaper/backend/internal/core"
 )
 
 type page struct {
@@ -13,7 +15,7 @@ type page struct {
 }
 
 func render(w http.ResponseWriter, r *http.Request, view page) {
-	view.Nonce = randomValue()
+	view.Nonce = core.RandomToken()
 	var html bytes.Buffer
 	if err := consentPage.Execute(&html, view); err != nil {
 		failure(w, r, "render consent page", err)

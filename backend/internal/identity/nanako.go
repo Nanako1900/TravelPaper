@@ -14,6 +14,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/Nanako1900/TravelPaper/backend/internal/account"
+	"github.com/Nanako1900/TravelPaper/backend/internal/core"
 	"github.com/Nanako1900/TravelPaper/backend/internal/diagnostic"
 )
 
@@ -77,7 +78,7 @@ func (n *Nanako) Identify(ctx context.Context, credential, verifier string) (acc
 	if err != nil {
 		return account.Profile{}, err
 	}
-	return user.profile()
+	return profile(user)
 }
 
 func (n *Nanako) exchange(ctx context.Context, code, verifier string) (string, error) {
@@ -95,22 +96,18 @@ func (n *Nanako) exchange(ctx context.Context, code, verifier string) (string, e
 	if err != nil {
 		return "", err
 	}
-	access, _ := token["access_token"].(string)
-	kind, _ := token["token_type"].(string)
+	access, kind := token.String("access_token"), token.String("token_type")
 	if !opaque(access, 4096) || !strings.EqualFold(kind, "Bearer") {
 		return "", unauthorized()
 	}
 	// RFC 6749 §5.1 allows omission when the grant matches our request.
-	if raw, present := token["scope"]; present {
-		scope, ok := raw.(string)
-		if !ok || !slices.Contains(strings.Split(scope, " "), profileScope) {
-			return "", unauthorized()
-		}
+	if _, present := token["scope"]; present && !slices.Contains(strings.Split(token.String("scope"), " "), profileScope) {
+		return "", unauthorized()
 	}
 	return access, nil
 }
 
-func (n *Nanako) request(req *http.Request, step string) (fields, error) {
+func (n *Nanako) request(req *http.Request, step string) (core.Data, error) {
 	resp, err := n.client.Do(req)
 	if err != nil {
 		return nil, diagnostic.At("identity", step, err)
@@ -123,20 +120,14 @@ func (n *Nanako) request(req *http.Request, step string) (fields, error) {
 	if err != nil || len(body) > maxResponse || !utf8.Valid(body) || !json.Valid(body) {
 		return nil, unauthorized()
 	}
-	return decodeFields(body)
-}
-
-type fields map[string]any
-
-// Read exact, unique claim names. Struct decoding silently folds case and
-// accepts duplicate claims. UseNumber preserves legacy numeric subjects.
-func decodeFields(body []byte) (fields, error) {
+	// Read exact, unique claim names. Struct decoding folds case and
+	// accepts duplicates. UseNumber preserves legacy numeric subjects.
 	dec := json.NewDecoder(bytes.NewReader(body))
 	dec.UseNumber()
 	if delim, err := dec.Token(); err != nil || delim != json.Delim('{') {
 		return nil, unauthorized()
 	}
-	out := fields{}
+	out := core.Data{}
 	for dec.More() {
 		key, err := dec.Token()
 		name, ok := key.(string)
@@ -153,8 +144,8 @@ func decodeFields(body []byte) (fields, error) {
 	return out, nil
 }
 
-func (user fields) profile() (account.Profile, error) {
-	sub, _ := user["sub"].(string)
+func profile(user core.Data) (account.Profile, error) {
+	sub := user.String("sub")
 	if n, ok := user["sub"].(json.Number); ok && !strings.ContainsAny(string(n), "-+.eE") {
 		sub = string(n)
 	}

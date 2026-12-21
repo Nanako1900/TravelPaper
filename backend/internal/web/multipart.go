@@ -66,6 +66,7 @@ func readPart(p *multipart.Part, seen map[string]bool, photo bool, in *attachmen
 		return core.Invalid("body")
 	}
 	seen[name] = true
+	limit := 64 << 10
 	if name == "file" {
 		// Do not use Part.FileName: it silently discards directory components.
 		in.Filename = params["filename"]
@@ -76,25 +77,20 @@ func readPart(p *multipart.Part, seen map[string]bool, photo bool, in *attachmen
 		if in.Declared == "" && len(p.Header.Values("Content-Type")) != 0 {
 			return core.Invalid("mime")
 		}
-		in.Data, err = io.ReadAll(io.LimitReader(p, object.MaxFileBytes+1))
-		if err != nil {
-			return uploadError(err)
-		}
-		if len(in.Data) > object.MaxFileBytes {
-			return core.ErrTooLarge
-		}
-		return nil
-	}
-	if name != "target" && name != "taken_at" && (!photo || name != "photo") {
+		limit = object.MaxFileBytes
+	} else if name != "target" && name != "taken_at" && (!photo || name != "photo") {
 		return core.Invalid("body")
 	}
-	const metadataLimit = 64 << 10
-	data, err := io.ReadAll(io.LimitReader(p, metadataLimit+1))
+	data, err := io.ReadAll(io.LimitReader(p, int64(limit)+1))
 	if err != nil {
 		return uploadError(err)
 	}
-	if len(data) > metadataLimit {
+	if len(data) > limit {
 		return core.ErrTooLarge
+	}
+	if name == "file" {
+		in.Data = data
+		return nil
 	}
 	typ, _, parseErr := mime.ParseMediaType(p.Header.Get("Content-Type"))
 	if name == "taken_at" {

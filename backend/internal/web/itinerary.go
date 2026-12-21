@@ -23,16 +23,12 @@ func registerItinerary(e *changes.Engine) {
 
 func (a API) itineraryRoutes(r *server.Routes) {
 	r.Handle("GET", bookPath+"/completeness", a.read(checkBook))
-	r.Handle("GET", bookPath+"/days", a.read(listDays))
-	r.Handle("GET", bookPath+"/days/{date}", a.read(func(v *changes.View, r *http.Request) (core.Data, error) {
-		return itinerary.Day(v, r.PathValue("date"))
-	}))
+	r.Handle("GET", bookPath+"/days", a.list(days.List, func(row core.Data) string { return row.String("date") }))
+	r.Handle("GET", bookPath+"/days/{date}", a.detail("date", itinerary.Day))
 	r.Handle("PATCH", bookPath+"/days/{date}", a.write("patchDay", "date", matchRequired, requiredObject))
 	const item = bookPath + "/items/{item_id}"
 	r.Handle("POST", bookPath+"/items", a.write("createItem", "", noMatch, requiredObject))
-	r.Handle("GET", item, a.read(func(v *changes.View, r *http.Request) (core.Data, error) {
-		return itinerary.Get(v, r.PathValue("item_id"))
-	}))
+	r.Handle("GET", item, a.detail("item_id", itinerary.Get))
 	r.Handle("PATCH", item, a.write("patchItem", "item_id", matchRequired, requiredObject))
 	r.Handle("DELETE", item, a.write("deleteItem", "item_id", matchRequired, optionalObject))
 	r.Handle("POST", item+"/move", a.write("moveItem", "item_id", matchRequired, requiredObject))
@@ -48,7 +44,7 @@ func (a API) itineraryRoutes(r *server.Routes) {
 	r.Handle("PATCH", leg, a.write("patchLeg", "leg_id", matchRequired, requiredObject))
 	r.Handle("DELETE", leg, a.write("deleteLeg", "leg_id", matchRequired, optionalObject))
 	const booking = bookPath + "/bookings/{booking_id}"
-	r.Handle("GET", bookPath+"/bookings", a.read(listBookings))
+	r.Handle("GET", bookPath+"/bookings", a.list(bookings.List, rowID))
 	r.Handle("POST", bookPath+"/bookings", a.write("createBooking", "", noMatch, requiredObject))
 	r.Handle("PATCH", booking, a.write("patchBooking", "booking_id", matchRequired, requiredObject))
 	r.Handle("DELETE", booking, a.write("deleteBooking", "booking_id", matchRequired, optionalObject))
@@ -68,20 +64,4 @@ func checkBook(v *changes.View, r *http.Request) (core.Data, error) {
 		return nil, core.Invalid("date")
 	}
 	return completeness.Check(v, q.Get("date"))
-}
-
-func listBookings(v *changes.View, r *http.Request) (core.Data, error) {
-	rows, err := bookings.List(v)
-	if err != nil {
-		return nil, err
-	}
-	return page(r, rows, rowID)
-}
-
-func listDays(v *changes.View, r *http.Request) (core.Data, error) {
-	rows, err := days.List(v)
-	if err != nil {
-		return nil, err
-	}
-	return page(r, rows, func(row core.Data) string { return row.String("date") })
 }

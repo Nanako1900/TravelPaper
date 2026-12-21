@@ -3,8 +3,6 @@
 package book
 
 import (
-	"reflect"
-
 	"github.com/Nanako1900/TravelPaper/backend/internal/changes"
 	"github.com/Nanako1900/TravelPaper/backend/internal/core"
 	"github.com/Nanako1900/TravelPaper/backend/internal/fields"
@@ -15,9 +13,9 @@ import (
 func Register(e *changes.Engine) {
 	e.Register("addPage", changes.Policy{}, createPage)
 	e.Register("createPage", changes.Policy{}, createPage)
-	e.Register("patchPage", changes.Policy{}, patchPage)
-	e.Register("movePage", changes.Policy{}, movePage)
-	e.Register("deletePage", changes.Policy{}, deletePage)
+	for _, name := range []string{"patchPage", "movePage", "deletePage"} {
+		e.Register(name, changes.Policy{}, editPage)
+	}
 	e.Register("putJournal", changes.Policy{History: true}, writeJournal)
 	e.Register("writeJournal", changes.Policy{History: true}, writeJournal)
 	e.Guard("page", guardPage)
@@ -26,12 +24,7 @@ func Register(e *changes.Engine) {
 
 // ListPages orders pages by the editable key, then ID for tied positions.
 func ListPages(v *changes.View) []core.Data {
-	pages := orderedPages(v)
-	out := make([]core.Data, len(pages))
-	for i, r := range pages {
-		out[i] = v.Render(r)
-	}
-	return out
+	return v.RenderAll(OrderedPages(v))
 }
 
 // GetPage returns a live page from this book.
@@ -47,12 +40,20 @@ var pageKeys = []string{"title", "body_md", "sort", "kind", "pinned_date"}
 
 func markdown(v any) bool { return v == "" || fields.String(v, 65536) }
 
-func validatePage(v *changes.View, d core.Data) error {
+// ValidatePageText checks only the fields common to editing and reading a page.
+func ValidatePageText(d core.Data) error {
 	if !fields.Text(d["title"], 80) {
 		return core.Invalid("title")
 	}
 	if !markdown(d["body_md"]) {
 		return core.Invalid("body_md")
+	}
+	return nil
+}
+
+func validatePage(v *changes.View, d core.Data) error {
+	if err := ValidatePageText(d); err != nil {
+		return err
 	}
 	if !fields.Text(d["sort"], maxPageSort) {
 		return core.Invalid("sort")
@@ -82,7 +83,7 @@ func createPage(ed *changes.Editor, c changes.Command) (changes.Result, error) {
 	}
 	data := fields.Merge(defaults, c.Input)
 	if _, explicit := data["sort"]; !explicit {
-		pages := orderedPages(ed.View)
+		pages := OrderedPages(ed.View)
 		key, err := pagePosition(ed, pages, len(pages))
 		if err != nil {
 			return changes.Result{}, err
@@ -93,16 +94,25 @@ func createPage(ed *changes.Editor, c changes.Command) (changes.Result, error) {
 		return changes.Result{}, err
 	}
 	row, err := ed.Create("page", c.ReservedID, data, "")
-	if err != nil {
-		return changes.Result{}, err
-	}
-	return changes.Result{Status: 201, Body: ed.Render(row)}, nil
+	return ed.Reply(201, row, err)
 }
 
-func patchPage(ed *changes.Editor, c changes.Command) (changes.Result, error) {
+func editPage(ed *changes.Editor, c changes.Command) (changes.Result, error) {
 	row, err := ed.Check("page", c.Target, c.Version)
 	if err != nil {
 		return changes.Result{}, err
+	}
+	switch c.Name {
+	case "movePage":
+		return movePage(ed, c, row)
+	case "deletePage":
+		if len(c.Input) != 0 {
+			return changes.Result{}, core.Invalid("body")
+		}
+		if err = ed.Delete(row, c.Version); err != nil {
+			return changes.Result{}, err
+		}
+		return changes.Result{Status: 204}, nil
 	}
 	if len(c.Input) == 0 || !fields.Only(c.Input, pageKeys...) {
 		return changes.Result{}, core.Invalid("body")
@@ -112,24 +122,7 @@ func patchPage(ed *changes.Editor, c changes.Command) (changes.Result, error) {
 		return changes.Result{}, err
 	}
 	row, err = ed.Update(row, c.Version, data)
-	if err != nil {
-		return changes.Result{}, err
-	}
-	return changes.Result{Body: ed.Render(row)}, nil
-}
-
-func deletePage(ed *changes.Editor, c changes.Command) (changes.Result, error) {
-	row, err := ed.Check("page", c.Target, c.Version)
-	if err != nil {
-		return changes.Result{}, err
-	}
-	if len(c.Input) != 0 {
-		return changes.Result{}, core.Invalid("body")
-	}
-	if err = ed.Delete(row, c.Version); err != nil {
-		return changes.Result{}, err
-	}
-	return changes.Result{Status: 204}, nil
+	return ed.Reply(0, row, err)
 }
 
 func guardPage(v *changes.View, before *core.Record, after core.Record) error {
@@ -138,13 +131,10 @@ func guardPage(v *changes.View, before *core.Record, after core.Record) error {
 		return forbidden
 	}
 	if after.DeletedAt != nil {
-		if before == nil || before.DeletedAt != nil || !reflect.DeepEqual(before.Data, after.Data) {
-			return forbidden
-		}
-		return nil
+		return changes.CheckDeletion(before, after)
 	}
 	delete(after.Data, "_restored_from")
-	if len(after.Data) != len(pageKeys) || !fields.Only(after.Data, pageKeys...) || validatePage(v, after.Data) != nil {
+	if !fields.Exact(after.Data, pageKeys...) || validatePage(v, after.Data) != nil {
 		return forbidden
 	}
 	return nil
