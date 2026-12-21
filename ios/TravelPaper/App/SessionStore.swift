@@ -90,7 +90,11 @@ final class SessionStore {
     private func clearLocal() {
         cache.clearAll()
         vouchers.clearAll()
+        onClearLocal?()
     }
+
+    /// 清掉本机数据时一起清的别处（内存里的图）。由 `AppEnvironment` 接上。
+    var onClearLocal: (() -> Void)?
 }
 
 /// 登录的账号。`Me` 去掉了 `csrf_token`（它只放内存），可以存进离线缓存。

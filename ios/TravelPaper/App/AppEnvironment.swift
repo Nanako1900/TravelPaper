@@ -31,6 +31,7 @@ final class AppEnvironment {
         self.images = ImageLoader(api: api) { [vouchers, cache] path in
             await vouchers.file(owner: cache.owner, path: path)
         }
+        session.onClearLocal = { [images] in Task { await images.clear() } }
     }
 
     static func live() -> AppEnvironment {

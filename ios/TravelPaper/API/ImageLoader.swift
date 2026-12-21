@@ -11,6 +11,8 @@ actor ImageLoader {
     private let local: @Sendable (String) async -> URL?
     private let cache = NSCache<NSString, UIImage>()
     private var inFlight: [String: Task<UIImage?, Never>] = [:]
+    /// 每次清空加一；清空之前发出、之后才回来的图不再放进内存。
+    private var generation = 0
 
     init(api: APIClient?, local: @escaping @Sendable (String) async -> URL? = { _ in nil }) {
         self.api = api
@@ -22,13 +24,24 @@ actor ImageLoader {
     func image(_ path: String) async -> UIImage? {
         if let hit = cache.object(forKey: path as NSString) { return hit }
         if let running = inFlight[path] { return await running.value }
+        let started = generation
         let task = Task { await self.fetch(path) }
         inFlight[path] = task
         let image = await task.value
+        guard started == generation else { return nil }
         inFlight[path] = nil
         if let image { cache.setObject(image, forKey: path as NSString) }
         return image
     }
+
+    /// 退出、登录过期、换人时：内存里解码过的图一并丢掉。
+    func clear() {
+        generation += 1
+        inFlight.values.forEach { $0.cancel() }
+        inFlight = [:]
+        cache.removeAllObjects()
+    }
+
 
     /// 取原始字节（凭证、存回相册），不解码。只从网络取。
     func data(_ path: String) async -> Data? {
