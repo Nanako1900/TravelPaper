@@ -25,7 +25,7 @@ final class APIClient: Sendable {
             serverURL: serverURL,
             configuration: .init(dateTranscoder: FlexibleISO8601()),
             transport: transport,
-            middlewares: [MergePatchBodyMiddleware(), RawJSONBodyMiddleware(), MultipartNameFirstMiddleware(),
+            middlewares: [MergePatchBodyMiddleware(), RawJSONBodyMiddleware(), MultipartLikeBrowserMiddleware(),
                           HeaderValueMiddleware(), AuthMiddleware(auth: auth), ErrorMiddleware(network: network)]
         )
     }
@@ -134,10 +134,13 @@ struct RawJSONBodyMiddleware: ClientMiddleware {
     }
 }
 
-/// multipart 每一部分的 `Content-Disposition` 里把 `name` 放在 `filename` 前面。生成的代码按字母排（`filename` 在前），
-/// 规范（RFC 7578）不管次序，但有的服务端只认 `name` 在前（例如 Node 的 FormData 解析，网页的假后端就是它）。
+/// multipart 每一部分的头写成浏览器 `FormData` 的样子（网页就是这样发的）：
+/// - `Content-Disposition` 里 `name` 在 `filename` 前面。生成的代码按字母排（`filename` 在前），规范（RFC 7578）不管次序，
+///   但有的服务端只认 `name` 在前（例如 Node 的 FormData 解析，网页的假后端就是它）。
+/// - JSON 的部分（`target`、`photo`）带 `filename="blob"`：浏览器把 `Blob` 部分都这样写，Node 的解析没有文件名时
+///   把它当成普通文字、丢掉类型。Go 的服务端两种都收（backend/internal/web/multipart_test.go）。
 /// 只改每一部分开头的那几行头，文件内容原样不动；整个请求体本来就在内存里（附件最大 20 MiB）。
-struct MultipartNameFirstMiddleware: ClientMiddleware {
+struct MultipartLikeBrowserMiddleware: ClientMiddleware {
     func intercept(_ request: HTTPRequest, body: HTTPBody?, baseURL: URL, operationID: String,
                    next: @Sendable (HTTPRequest, HTTPBody?, URL) async throws -> (HTTPResponse, HTTPBody?))
         async throws -> (HTTPResponse, HTTPBody?) {
@@ -168,11 +171,24 @@ struct MultipartNameFirstMiddleware: ClientMiddleware {
             guard let headEnd = data.range(of: end, in: headStart..<data.endIndex) else { break }
             out.append(data[cursor..<headStart])
             let head = String(decoding: data[headStart..<headEnd.lowerBound], as: UTF8.self)
-            out.append(Data(head.components(separatedBy: "\r\n").map(nameFirst).joined(separator: "\r\n").utf8))
+            out.append(Data(partHead(head.components(separatedBy: "\r\n")).joined(separator: "\r\n").utf8))
             cursor = headEnd.lowerBound
         }
         out.append(data[cursor..<data.endIndex])
         return out
+    }
+
+    /// 一部分的头：`name` 挪到前面；JSON 的部分没有文件名就加 `filename="blob"`。
+    static func partHead(_ lines: [String]) -> [String] {
+        let json = lines.contains {
+            let l = $0.lowercased()
+            return l.hasPrefix("content-type:") && l.contains("application/json")
+        }
+        return lines.map { line in
+            let fixed = nameFirst(line)
+            guard json, fixed.lowercased().hasPrefix("content-disposition:"), !fixed.contains("filename") else { return fixed }
+            return fixed + #"; filename="blob""#
+        }
     }
 
     /// `content-disposition: form-data; filename="a.png"; name="file"` → `…; name="file"; filename="a.png"`。

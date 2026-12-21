@@ -41,7 +41,6 @@ struct TodayFrame<Content: View>: View {
             } else {
                 TodayHeader(book: book, members: members)
                 if !book.archived {
-                    // TODO(第 2 段 C：配图)：加封面的面板。
                     Button(Copy.photos.coverWords.add) { router.follow(.coverSheet) }
                         .buttonStyle(.tp(.link))
                         .padding(.horizontal, TPSpace.page)

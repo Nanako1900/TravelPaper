@@ -13,6 +13,8 @@ struct InboxSheet: View {
     @State private var choosing = false
     @State private var viewer: ViewerRequest?
     @State private var viewing: ViewedAttachment?
+    /// 面板的高度：大图约是屏幕高度的一半（网页 max-height: 50vh；大档的面板比屏幕矮一截状态栏）。
+    @State private var sheetHeight: CGFloat = 0
 
     var body: some View {
         Group {
@@ -30,6 +32,7 @@ struct InboxSheet: View {
                 }
             }
         }
+        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { sheetHeight = $0 }
         .presentationDetents([.large])
         .presentationDragIndicator(.hidden)
         .interactiveDismissDisabled(bookStore.inbox.busy)
@@ -60,8 +63,8 @@ struct InboxSheet: View {
                     viewer = ViewerRequest(photos: [.init(id: a.id, path: a.urls.content, label: a.filename)], index: 0)
                 } label: {
                     RemoteImage(path: a.urls.content, contentMode: .fit)
-                        .containerRelativeFrame(.vertical) { h, _ in h * 0.5 }
                         .frame(maxWidth: .infinity)
+                        .frame(height: sheetHeight > 0 ? sheetHeight * 0.53 : 320)
                         .background(Color.tp(.muted))
                         .clipShape(RoundedRectangle(cornerRadius: TPRadius.control, style: .continuous))
                 }

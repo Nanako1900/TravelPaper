@@ -344,7 +344,7 @@ enum EditBSample {
         #expect(EditBSample.header(request, "If-Match") == nil)
         let text = try #require(body)
         let compact = text.filter { !$0.isWhitespace }
-        #expect(compact.contains(#"form-data;name="target""#))
+        #expect(text.contains(#"form-data; name="target"; filename="blob""#))
         #expect(compact.contains(#"{"id":"k1","type":"booking"}"#))
         // `name` 在 `filename` 前面（有的服务端只认这个次序）。
         #expect(text.contains(#"form-data; name="file"; filename="订单.png""#))
