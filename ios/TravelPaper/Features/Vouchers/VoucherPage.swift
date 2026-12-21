@@ -93,23 +93,11 @@ struct VoucherPage: View {
             let images = env.images
             await vouchers.keepOne(attachment, bookID: bookID, owner: owner) { await images.data($0) }
             state = .ready(file: file, attachment: attachment, saved: vouchers.meta(owner: owner, id: id)?.savedAt)
-        } else if let file = await Self.temporary(data, attachment: attachment) {
+        } else if let file = await vouchers.viewOnce(data, of: attachment) {
             state = .ready(file: file, attachment: attachment, saved: nil)
         } else {
             state = .failed
         }
-    }
-
-    /// 不存的（太大、不是凭证）放进临时目录给查看器读，系统会清掉。
-    private static func temporary(_ data: Data, attachment: Attachment) async -> URL? {
-        let dir = FileManager.default.temporaryDirectory.appending(path: "voucher-view", directoryHint: .isDirectory)
-        let name = (attachment.id.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? "file")
-            + "." + Vouchers.fileExtension(attachment.mime)
-        let url = dir.appending(path: name)
-        return await Task.detached(priority: .userInitiated) { () -> URL? in
-            try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-            return (try? data.write(to: url, options: .atomic)) == nil ? nil : url
-        }.value
     }
 }
 

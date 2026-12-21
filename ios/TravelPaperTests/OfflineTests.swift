@@ -165,6 +165,35 @@ enum OfflineSample {
         #expect(v.saved(owner: "person-a") == ["v1", "v2"])
     }
 
+    /// 进书时的存凭证还在路上，人已经退出了：回来的描述和文件都不能替上一个人再存到手机上。
+    @Test func loggingOutWhileKeepingLeavesNothingOnThePhone() async throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: "vouchers-test-\(UUID().uuidString)")
+        let v = Vouchers(root: root), files = Files()
+        let attachment = try OfflineSample.att("v1")
+        await v.keep(bookID: "b", owner: "person-a", wanted: ["v1", "v2"]) { _ in
+            v.clearAll()
+            return attachment
+        } fetch: { files.fetch($0) }
+        #expect(v.index == Vouchers.Index())
+        #expect(files.fetched.isEmpty)
+        #expect(((try? FileManager.default.contentsOfDirectory(atPath: root.path)) ?? []).isEmpty)
+        #expect(Vouchers(root: root).index == Vouchers.Index())
+        // 打开一张凭证时也一样：退出之后不再替上一个人存。
+        #expect(await v.keepOne(attachment, bookID: "b", owner: "person-a") { files.fetch($0) } == false)
+        #expect(await v.keepContent(Data(count: 5), of: attachment, bookID: "b", owner: "person-a") == nil)
+        #expect(v.index == Vouchers.Index())
+        #expect(files.fetched.isEmpty)
+    }
+
+    @Test func aFileOnlyViewedOnceGoesAwayOnLogout() async throws {
+        let v = store()
+        let file = try #require(await v.viewOnce(Data(count: 5), of: try OfflineSample.att("big", size: Vouchers.maxFileBytes + 1)))
+        #expect(FileManager.default.fileExists(atPath: file.path))
+        #expect(file.pathExtension == "png")
+        v.clearAll()
+        #expect(!FileManager.default.fileExists(atPath: file.path))
+    }
+
     @Test func readsTheAttachmentIdAndKindFromAFileAddress() {
         #expect(Vouchers.parseFileURL("/api/v1/books/b1/attachments/a%201/thumb")! == ("a 1", .thumb))
         #expect(Vouchers.parseFileURL("http://x/api/v1/books/b/attachments/z/content?x=1")! == ("z", .content))

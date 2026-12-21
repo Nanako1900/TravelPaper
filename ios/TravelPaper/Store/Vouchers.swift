@@ -130,17 +130,22 @@ final class Vouchers {
         var seen = Set<String>()
         for id in wanted where seen.insert(id).inserted {
             if let have = index.entries[id], have.files.contains(.content) || have.meta.size > Self.maxFileBytes { continue }
-            guard let attachment = await meta(id) else { continue }
+            let attachment = await meta(id)
+            // 等描述的时候退出了（或者换了人）：不再替上一个人存任何东西。
+            guard index.owner == owner else { return }
+            guard let attachment else { continue }
             guard await keepOne(attachment, bookID: bookID, owner: owner, fetch: fetch) else { return }
         }
     }
 
     /// 存一张凭证的预览和文件（打开它的时候，或者整本书一起存的时候）。不是凭证的什么也不做。
-    /// 返回 false：下载失败（多半是没网）。
+    /// 只替索引现在的主人存（登录时 `SessionStore` 用 `indexFor` 认定主人）：已经退出或换了人时什么也不存，
+    /// 不会因为一次还在路上的下载把上一个人的凭证又写回手机。
+    /// 返回 false：下载失败（多半是没网），或者主人已经不是 `owner`。
     @discardableResult
     func keepOne(_ attachment: Attachment, bookID: String, owner: String, fetch: (String) async -> Data?) async -> Bool {
         guard attachment.role == .voucher else { return true }
-        indexFor(owner: owner)
+        guard index.owner == owner else { return false }
         let id = attachment.id
         var entry = index.entries[id] ?? Entry(id: id, bookID: bookID, meta: attachment, files: [], bytes: 0, savedAt: now())
         entry.meta = attachment
@@ -162,8 +167,7 @@ final class Vouchers {
 
     /// 存下已经下载好的文件本身（打开凭证时下载的）。放不下就不存。
     func keepContent(_ data: Data, of attachment: Attachment, bookID: String, owner: String) async -> URL? {
-        guard attachment.role == .voucher, data.count <= Self.maxFileBytes else { return nil }
-        indexFor(owner: owner)
+        guard attachment.role == .voucher, data.count <= Self.maxFileBytes, index.owner == owner else { return nil }
         if index.entries[attachment.id] == nil {
             index.entries[attachment.id] = Entry(id: attachment.id, bookID: bookID, meta: attachment, files: [], bytes: 0,
                                                  savedAt: now())
@@ -181,10 +185,38 @@ final class Vouchers {
         saveIndex()
     }
 
-    /// 退出、登录过期、换了人：全部删掉。
+    /// 退出、登录过期、换了人：全部删掉，连同只看一次的临时文件。
     func clearAll() {
         wipe()
         index = Index()
+    }
+
+    // MARK: - 只看这一次的
+
+    /// 不存的凭证（太大、不是凭证）打开时放在这里给查看器读；退出时和存下的一起删掉。
+    var viewOnceRoot: URL {
+        FileManager.default.temporaryDirectory
+            .appending(path: "voucher-view-\(root.lastPathComponent)", directoryHint: .isDirectory)
+    }
+
+    /// 写一份只看这一次的文件（不进索引，不进备份）。
+    func viewOnce(_ data: Data, of attachment: Attachment) async -> URL? {
+        let dir = viewOnceRoot
+        let url = dir.appending(path: (attachment.id.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? "file")
+            + "." + Self.fileExtension(attachment.mime))
+        return await Task.detached(priority: .userInitiated) { () -> URL? in
+            try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+            var values = URLResourceValues()
+            values.isExcludedFromBackup = true
+            var folder = dir
+            try? folder.setResourceValues(values)
+            do {
+                try data.write(to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+                return url
+            } catch {
+                return nil
+            }
+        }.value
     }
 
     // MARK: - 文件
@@ -210,8 +242,11 @@ final class Vouchers {
                 return false
             }
         }.value
-        // 写的时候别人（退出、换人）可能已经清掉了索引。
-        guard written, let current = index.entries[id] else { return false }
+        // 写的时候别人（退出、换人）可能已经清掉了索引：刚写下的文件也不能留下。
+        guard written, let current = index.entries[id] else {
+            if written { try? FileManager.default.removeItem(at: folder(id)) }
+            return false
+        }
         entry = current
         if !entry.files.contains(kind) {
             entry.files.append(kind)
@@ -244,6 +279,7 @@ final class Vouchers {
         for url in (try? fm.contentsOfDirectory(at: root, includingPropertiesForKeys: nil)) ?? [] {
             try? fm.removeItem(at: url)
         }
+        try? fm.removeItem(at: viewOnceRoot)
     }
 
     private var indexURL: URL { root.appending(path: "index.json") }
