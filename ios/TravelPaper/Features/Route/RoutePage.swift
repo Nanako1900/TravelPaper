@@ -17,7 +17,8 @@ struct RoutePage: View {
                 PageTitle(eyebrow: Copy.route.title, title: DateText.dayLabel(date))
                 if let overview = bookStore.overview.value {
                     if overview.days.contains(where: { $0.date == date }) {
-                        StaleNote(resource: day).padding(.horizontal, TPSpace.page).padding(.top, 8)
+                        StaleNote(resources: [bookStore.overview, day, bookStore.bookings.list])
+                            .padding(.horizontal, TPSpace.page).padding(.top, 8)
                         ResourceView(resource: day) {
                             ItinerarySkeleton(withStrip: false)
                         } content: { detail in

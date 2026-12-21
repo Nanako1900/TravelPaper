@@ -35,7 +35,8 @@ struct ItineraryPage: View {
     @ViewBuilder private func content(proxy: ScrollViewProxy) -> some View {
         let overview = bookStore.overview
         if let value = overview.value, let date = selectedDate(value) {
-            StaleNote(resource: overview).padding(.horizontal, TPSpace.page)
+            // 书的概览和这一天，一条说明（说的是更早的那一份）。
+            StaleNote(resources: [overview, bookStore.itinerary.day(date)]).padding(.horizontal, TPSpace.page)
             let book = value.book
             PageTitle(eyebrow: book.title, title: Copy.itinerary.title) {
                 if !book.archived {

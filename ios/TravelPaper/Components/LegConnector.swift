@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// 路段（ui.md §6，reference/components/leg-connector.md，网页 components/ui/LegConnector）：两条日程之间的虚线连接，
-/// 写方式、线路、时长和花费（13/19 墨 2，金额加粗），可有备注（12/17 墨 3）；下面一行是「每人」（花费按人算时）
+/// 写方式、线路、时长和花费（13/19 墨 2，金额等宽数字），可有备注（12/17 墨 3）；下面一行是「每人」（花费按人算时）
 /// 和「改这一段」；右边「看这一段」（竖向居中）。
 struct LegConnector: View {
     let modeLabel: String
@@ -28,7 +28,7 @@ struct LegConnector: View {
                 }
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 0) {
-                Text(summary).tpFont(.secondary).foregroundStyle(.tp(.ink2))
+                Text(summary).tpFont(.secondary, digits: true).foregroundStyle(.tp(.ink2))
                 if let note, !note.isEmpty {
                     Text(note).tpFont(.label).foregroundStyle(.tp(.ink3))
                 }
@@ -59,19 +59,13 @@ struct LegConnector: View {
 
     private var marker: Bool { cost != nil && perPerson }
 
-    /// 「巴士 · 3 号线 · 约 35 分钟 · **JP¥600**」
-    private var summary: AttributedString {
+    /// 「巴士 · 3 号线 · 约 35 分钟 · JP¥600」
+    private var summary: String {
         var parts = [modeLabel]
         if let line, !line.isEmpty { parts.append(line) }
         if let minutes { parts.append(Copy.ui.leg.minutes(minutes)) }
-        var text = AttributedString(parts.joined(separator: " · "))
-        if let cost {
-            text.append(AttributedString(" · "))
-            var amount = AttributedString(cost)
-            amount.inlinePresentationIntent = .stronglyEmphasized
-            text.append(amount)
-        }
-        return text
+        if let cost { parts.append(cost) }
+        return parts.joined(separator: " · ")
     }
 
     private struct Line: Shape {

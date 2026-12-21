@@ -169,7 +169,7 @@ struct VouchersBlock: View {
         let failed = entries.contains { $0.value == nil && $0.error != nil && $0.error?.code != .notFound }
         if !(archived && !pending && !failed && !loaded) {
             DetailSection(title: Copy.itemDetail.vouchers.heading) {
-                VoucherGrid(ids: ids)
+                if !ids.isEmpty { VoucherGrid(ids: ids) }
                 if !archived {
                     if !pending && !loaded {
                         Text(Copy.itemDetail.vouchers.hint).tpFont(.secondary).foregroundStyle(.tp(.ink3))

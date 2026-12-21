@@ -88,16 +88,21 @@ extension TimelineRow where Trailing == EmptyView {
     }
 }
 
-/// 换行的一排（标签、选项）。
+/// 换行的一排（标签、选项）。一个比整行还宽的（大字号时）按整行宽排，自己折行。
 struct FlowRow: Layout {
     var spacing: CGFloat = 6
     var lineSpacing: CGFloat?
+
+    private func size(of view: LayoutSubview, width: CGFloat) -> CGSize {
+        let ideal = view.sizeThatFits(.unspecified)
+        return ideal.width > width ? view.sizeThatFits(ProposedViewSize(width: width, height: nil)) : ideal
+    }
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
         let width = proposal.width ?? .infinity
         var x: CGFloat = 0, y: CGFloat = 0, lineHeight: CGFloat = 0, maxX: CGFloat = 0
         for view in subviews {
-            let size = view.sizeThatFits(.unspecified)
+            let size = size(of: view, width: width)
             if x > 0, x + size.width > width {
                 y += lineHeight + (lineSpacing ?? spacing)
                 x = 0
@@ -113,7 +118,7 @@ struct FlowRow: Layout {
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
         var x = bounds.minX, y = bounds.minY, lineHeight: CGFloat = 0
         for view in subviews {
-            let size = view.sizeThatFits(.unspecified)
+            let size = size(of: view, width: bounds.width)
             if x > bounds.minX, x + size.width > bounds.maxX {
                 y += lineHeight + (lineSpacing ?? spacing)
                 x = bounds.minX

@@ -109,15 +109,30 @@ struct ResourceView<Value: Codable & Sendable, Content: View, Skeleton: View>: V
     }
 }
 
-/// 显示旧内容时页顶的说明。放在页面内容的最上面。
-struct StaleNote<Value: Codable & Sendable>: View {
-    let resource: Resource<Value>
+/// 能说「显示的是哪一刻的内容」的东西（`Resource`）。
+@MainActor
+protocol StaleSource: AnyObject {
+    var savedAt: Date? { get }
+    var isLoading: Bool { get }
+    func load() async
+}
+
+extension Resource: StaleSource {}
+
+/// 显示旧内容时页顶的说明。放在页面内容的最上面，一页一条（网页 app/FreshnessNote 是整个 App 一条）：
+/// 页面用到几份旧内容，就说最早的那一份是哪一刻的；「重试」把它们都重新取。
+struct StaleNote: View {
+    let sources: [any StaleSource]
     @Environment(AppEnvironment.self) private var env
 
+    init<Value>(resource: Resource<Value>) { sources = [resource] }
+    init(resources: [any StaleSource]) { sources = resources }
+
     var body: some View {
-        if let savedAt = resource.savedAt {
-            FreshnessNote(savedAt: savedAt, refreshing: resource.isLoading, now: env.clock.now()) {
-                Task { await resource.load() }
+        let stale = sources.filter { $0.savedAt != nil }
+        if let savedAt = stale.compactMap(\.savedAt).min() {
+            FreshnessNote(savedAt: savedAt, refreshing: stale.contains { $0.isLoading }, now: env.clock.now()) {
+                Task { for source in stale { await source.load() } }
             }
         }
     }

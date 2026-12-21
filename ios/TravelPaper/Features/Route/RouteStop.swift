@@ -117,7 +117,7 @@ private struct TransportCard: View {
                 Text(t.pax(tr.pax)).tpFont(.secondary)
                 if let seat = tr.seatClass, !seat.isEmpty { Text(seat).tpFont(.secondary) }
                 if let fare = tr.fare {
-                    Text(fareText(fare.value)).tpFont(.secondary, digits: true)
+                    Text("\(t.farePerPerson) \(MoneyFormat.format(fare.value, book: money))").tpFont(.secondary, digits: true)
                 }
             }
             .foregroundStyle(.tp(.ink2))
@@ -164,15 +164,6 @@ private struct TransportCard: View {
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("route.ticket")
-    }
-
-    /// 「每人 **JP¥4,800**」
-    private func fareText(_ fare: MoneyValue) -> AttributedString {
-        var text = AttributedString("\(Copy.route.ticket.farePerPerson) ")
-        var amount = AttributedString(MoneyFormat.format(fare, book: money))
-        amount.inlinePresentationIntent = .stronglyEmphasized
-        text.append(amount)
-        return text
     }
 
     private func markBooked(_ b: Booking) async {

@@ -20,7 +20,6 @@ struct DayView: View {
         let summary = overview.days.first { $0.date == date }
         let archived = overview.book.archived
         VStack(alignment: .leading, spacing: 0) {
-            StaleNote(resource: day).padding(.horizontal, TPSpace.page).padding(.top, 8)
             ResourceView(resource: day) {
                 if let summary {
                     DayHeader(book: overview.book, day: summary)

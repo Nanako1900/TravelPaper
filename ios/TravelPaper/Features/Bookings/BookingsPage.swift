@@ -27,16 +27,19 @@ struct BookingsPage: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
                 PageTitle(title: Copy.bookings.title)
-                StaleNote(resource: overview).padding(.horizontal, TPSpace.page).padding(.top, 8)
-                StaleNote(resource: list).padding(.horizontal, TPSpace.page).padding(.top, 8)
+                StaleNote(resources: [overview, list]).padding(.horizontal, TPSpace.page).padding(.top, 8)
                 if let value = overview.value, let bookings = list.value {
                     BookingsContent(overview: value, bookings: bookings.items) { sheet = $0 }
-                } else if let failed = overview.value == nil ? overview.error : list.error, !failed.isNoAccess {
-                    ErrorState(error: failed, offline: !env.network.isOnline) {
-                        Task { await load() }
+                } else if let failed = overview.value == nil ? overview.error : list.error {
+                    if failed.isNoAccess {
+                        Color.clear.frame(height: 1).onAppear { router.leaveBook(because: failed) }
+                    } else {
+                        ErrorState(error: failed, offline: !env.network.isOnline) {
+                            Task { await load() }
+                        }
+                        .padding(.horizontal, TPSpace.page)
+                        .padding(.top, 16)
                     }
-                    .padding(.horizontal, TPSpace.page)
-                    .padding(.top, 16)
                 } else {
                     BookingsSkeleton()
                 }
@@ -179,7 +182,8 @@ private struct BookingListRow: View {
 
     @ViewBuilder private func actions(_ b: Booking, pending: BookingsStore.Kind?) -> some View {
         let count = b.attachmentIds?.count ?? 0
-        HStack(spacing: 8) {
+        // 辅助功能字号时上下排，按钮不截字。
+        AdaptiveStack(spacing: 8) {
             if b.status == .todo, b.assigneeMemberId == nil {
                 spinning(Copy.bookings.actions.claim, kind: .accentOutline, busy: pending != nil, spin: pending == .claim) {
                     bookStore.bookings.pin(b, me: book.me)
@@ -192,14 +196,18 @@ private struct BookingListRow: View {
                 }
             }
             Spacer(minLength: 0)
-            Button(count > 0 ? Copy.bookings.voucher.count(count) : Copy.bookings.voucher.add) { open(.vouchers(b)) }
-                .buttonStyle(.tp(.link))
-                .padding(.horizontal, 8)
-                .accessibilityLabel(Copy.bookings.voucher.label(b.title))
-            Button(Copy.bookings.actions.moreShort) { router.follow(.editBooking(b.id)) }
-                .buttonStyle(.tp(.link))
-                .padding(.horizontal, 8)
-                .accessibilityLabel(Copy.bookings.actions.more(b.title))
+            // 文字链接的可点范围左右各多 8，至少 44 宽（网页 px-2）。
+            Button { open(.vouchers(b)) } label: {
+                Text(count > 0 ? Copy.bookings.voucher.count(count) : Copy.bookings.voucher.add)
+                    .padding(.horizontal, 8).frame(minWidth: TPSpace.target)
+            }
+            .buttonStyle(.tp(.link))
+            .accessibilityLabel(Copy.bookings.voucher.label(b.title))
+            Button { router.follow(.editBooking(b.id)) } label: {
+                Text(Copy.bookings.actions.moreShort).padding(.horizontal, 8).frame(minWidth: TPSpace.target)
+            }
+            .buttonStyle(.tp(.link))
+            .accessibilityLabel(Copy.bookings.actions.more(b.title))
         }
     }
 
