@@ -9,7 +9,7 @@ struct ExportFile: Identifiable {
     func discard() { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }
 }
 
-/// 系统的「存储到文件」（`UIDocumentPickerViewController(forExporting:asCopy:)`）：人选一个文件夹，存一份进去。
+/// 系统的「存储到文件」（`UIDocumentPickerViewController(forExporting:asCopy: false)`）：人选一个文件夹，文件挪进去。
 /// 设计文档 §7「批量下载：交给系统的『文件』」；网页是浏览器自己的下载。
 struct FileExporter: UIViewControllerRepresentable {
     let file: ExportFile
@@ -19,7 +19,8 @@ struct FileExporter: UIViewControllerRepresentable {
     func makeCoordinator() -> Coordinator { Coordinator(done: done) }
 
     func makeUIViewController(context: Context) -> UIDocumentPickerViewController {
-        let picker = UIDocumentPickerViewController(forExporting: [file.url], asCopy: true)
+        // 挪过去，不复制：整本的压缩包可能有好几 GB，不在手机上占两份。
+        let picker = UIDocumentPickerViewController(forExporting: [file.url], asCopy: false)
         picker.delegate = context.coordinator
         return picker
     }

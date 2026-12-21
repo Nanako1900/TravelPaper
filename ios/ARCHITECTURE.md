@@ -43,6 +43,7 @@ final class DayStore {
   - 发：`env.outbox.run(force:)`，一次一轮、旧的在前、一笔一笔发，每一次都是同样的请求体和键；没回答就停下（后面的也会失败），按 5 秒、10 秒…最多 5 分钟再来；拒收的标成「没记上」并记下原因，接着发下一笔；401 全部停下等登录；一次发出可能在 23 小时前就到了的不自己重发（「请核对」）。账记上后小票（≤ 10 MB 才存）用 `<键>-r` 传进那笔账的改动组。什么时候跑：登录（`RootView` 看 `session.account?.id`，force）、系统网络回来（`NetworkState.systemOffline` 变 false，force）、回到前台、账本出现、刚放进去一笔、「现在同步」、到了下一次该发的时候。
   - 看：`env.outbox.mine(in: bookID)`（账本的「还没同步」和余额下的估算，`PendingExpenses.swift`）、`mine(outside:)`（我的旅书）、`count(owner:)`、`othersWaiting`、`sending`。收下一笔后 `outbox.synced[bookID]` 加一，`BookShell` 看到它变就重新读整本账。
   - 估算：`LedgerMath.pendingNetChange`（照 estimate.ts，128 位整数精确换算、按加入次序分），只用来写「算上它们估计…，同步后以账本为准」。余额和结算仍然只用服务端的。
+- 图册：照片的列表（每种筛选的第一页）和计数存着（离线能看墙，图片本身不存，格子是中性底）；我没传完的、我删掉的不存。测试 `AlbumOfflineTests`。
 - 测试：单元测试 `OfflineTests`（一个在线的环境读一遍存进同一个缓存，再用 `FakeTransport.failWith = URLError(.notConnectedToInternet)` 的环境新建仓库对象，断言值还在、`showsStale`、错误是 network）；界面测试 `RouteBookingsUITests.testOfflineRelaunchShowsWhatWasSeen`（第一次 `TP_IN_MEMORY_STORE=0` 用磁盘上的存储；重开时 `TP_SERVER_URL` 换成没人听的端口、`TP_RESET=0`）。
 - 发件箱的测试：单元测试 `OutboxSyncTests`（照 sync.test.ts，假的服务端）、`OutboxLiveTests`（真的接口客户端 + `FakeTransport.failWith`：没网连记三笔、网络回来三笔按次序各发一次、重试用原来的键、拒收、401、换人、退出）；界面测试 `ExpenseUITests.testThreeRecordedOfflineArriveOnceEachInOrder`（第一次在线存到磁盘，重开连没人听的端口记三笔，再重开连假后端，直接问假后端三笔各一次、次序、余额）。
 
@@ -53,6 +54,7 @@ final class DayStore {
 - 写完用服务端返回的新值 `resource.set(...)`，或者重新 `load()`。
 - 错误给人看：`ErrorText.text(for: error, offline: !env.network.isOnline)`。`version_conflict` 用 `ConflictNotice`（`error.current(as: Booking.self)` 解出服务端的当前版本）。**不显示服务端的英文 message。**
 - 能撤回的写入成功后 `env.toasts.show(文案) { 撤回 }`；撤回整组用 `ChangeSets.revert(响应头 X-Change-Set 的值, …)`，它返回撤回之后该说的话。例子：`Features/Today/TodayStore.swift` 的 `run`。
+- 带凭据下载文件（原图、压缩包）：`api.download(...)`（见「图册」）；只要一个带凭据的 `URLRequest`：`api.urlRequest(for:query:)`（凭据只在请求头里，只给自己的服务器带）。
 - 生成的代码会把请求头的值百分号编码，`HeaderValueMiddleware` 把契约里的几个头还原；新加的原样头要加进它的清单。
 
 ### 书里的东西
@@ -65,7 +67,7 @@ final class DayStore {
 - 推入的页面：在 `BookDestination` 里加一个 case，`router.push(BookDestination.x(...))` 或 `NavigationLink(value:)`。跨标签跳转：`router.open(book:tab:)` 换标签后 `router.push(_, in:)`。
 - 书里页面之间的链接（网页 `routes.*`）：`router.follow(BookLink.x)`（`Features/Today/BookLinks.swift`）。还没做的页面在那里推入占位页；做好一页就把它的 case 换成真正的去处，所有入口一起生效。
 - 行程的数据在 `BookStore.itinerary`（`ItineraryStore`：每一天、缺口、预订、图册计数、附件，以及定下和撤回备选），行程标签和推入的详情共用。行程正在看哪一天是 `router.itineraryDate`；`BookLink.day` / `.item` / `.itemByID` 换到行程标签再换天、推入详情（网页 `/days/…` 在行程标签下）。
-- 编辑的入口（加一项、改这一天、编辑、加配图、拍一张、传照片）现在都是 `BookLink` 里的占位去处，第 4–5 段做好面板后在 `follow` 里接上。
+- 编辑的入口（加一项、改这一天、编辑、加配图、拍一张）现在都是 `BookLink` 里的占位去处，第 5 段做好面板后在 `follow` 里接上。「这一天的照片」「这里的照片」「传照片」已经接到图册（见下面「图册」）。
 - 账本的数据在 `BookStore.ledger`（`LedgerStore`，`Features/Ledger/`）：余额、结算、汇率、预算、退税、全部明细、全部同行人（含退出的，`ledger.named(overview.members)` 合起来起名字），明细按筛选分页 `ledger.pages(LedgerFilters)`。今天页传 `ledger:` 进 `TodayStore`，读同一份。写入在 `LedgerWrites.swift`：`transfer(rowKey, .mark/.confirm/.cancel, env:)`、`setRate`、`refundStep`，冲突在 `transferConflict` / `refundConflict` 上，返回 `.saved / .conflict / .failed / .busy`；写完 `reload()` 整本账。
 - 记一笔：任何地方 `bookStore.ledger.presentAddExpense(ExpensePrefill(...))`（日程项用 `ExpensePrefill(item:)`，退税 `.init(taxRefund: true)`），点一笔账 `presentEdit(expense)`，「还没同步」里的「改一改」`presentQueued(item)`；`BookShell` 用 `.sheet(item: ledger.expenseSheet)` 打开 `ExpenseSheet`（`Features/Ledger/ExpenseSheet*.swift`、`ExpenseQuickFields`、`ExpenseMoreFields`、`ReceiptPicker`）。表单的值、校验、变成契约的字段、改一笔的补丁在 `ExpenseForm`（照网页 expenseForm.ts，纯函数，有单元测试）；面板的状态和动作在 `ExpenseSheetModel`；写入在 `ExpenseWrites.swift`（`createExpense` 经过发件箱、`editExpense`、`deleteExpense`、`uploadReceipt`、`fetchExpense`）。
 - 合并补丁（PATCH）要写 `null` 清掉字段时：生成的请求体类型写不出 null，把拼好的 JSON（`JSONValue.data(patch)`）放进 `MergePatchBodyMiddleware.$body.withValue(...)` 再调接口，这一层换掉 PATCH 的请求体（例子：`LedgerStore.editExpense`）。
@@ -74,11 +76,22 @@ final class DayStore {
 - 选择框（网页 `<select>`）：`TPSelect(label:options:selection:identifier:)`，系统菜单，样子照网页的选择框。单选的胶囊：`ChoiceChip(…, radio: true)`。行内的小链接放大可点范围：`.expandedTapTarget()`。分享文件：`ShareSheet(items:)`。
 - 契约类型的短名字（`Item`、`Booking`、`DayDetail`…）在 `API/SchemaAliases.swift`，新的也加在那里，免得两段重名。
 - 弹出的面板：系统 `.sheet`，内容用 `SheetContainer`；高度 `.presentationDetents`。`SheetContainer` 里也挂着撤回提示（内容底部、按钮上面），面板里写入后的提示不会被面板盖住。从一个面板里打开另一个面板（标为已订 → 记一笔、待同步的一笔 → 改一改）：先收起这一个，等约 0.45 秒再设下一个。
-- 看大图：`.fullScreenCover(item:)` 里放 `PhotoViewer`（左右滑、双指和双击放大，读屏有放大缩小动作）。页面里的配图左右滑（`Figure`）是自己排一行图、按手指横移，不用嵌套的横向滚动视图或 `TabView` 的分页：放在导航栏下的竖向滚动里，它们会按安全区挪动每一页。
+- 看大图：`.fullScreenCover(item:)` 里放 `PhotoViewer`（左右滑、双指和双击放大，读屏有放大缩小动作）。图册的大图另有 `AlbumViewer`（信息和操作），放大的那一层共用 `ZoomableImage`。页面里的配图左右滑（`Figure`）是自己排一行图、按手指横移，不用嵌套的横向滚动视图或 `TabView` 的分页：放在导航栏下的竖向滚动里，它们会按安全区挪动每一页。
 - 详情一类的页面：`DetailSection`（标题 15 半粗 + 内容）、`FactList`（中性底的标签和值，号码可复制）、`CopyButton`，在 `Features/Itinerary/DetailParts.swift`。没有内容的块整块不画。
 - 预订的写入一律 `BookStore.bookings.run(booking, .claim / .unclaim / .markBooked(body), env:, overview:)`，返回 `.saved / .conflict / .failed / .busy`；冲突在 `bookings.conflict` 上，页面在那一行画 `ConflictNotice`，「用对方的」`useTheirs()`，「还是…」`useMine`。「刚操作过的行留在原位」是各页自己的状态，只在那一页开着时算（和网页一样）：预订清单写之前 `BookingsLogic.pin(_:me:in:)` 钉进页面的 `@State`；今天页点过的行 `TodayStore.touch(_:)`。
 - 地图链接（Google Maps URLs）一律 `Support/Maps.swift`（照网页 lib/maps.ts，值都编码）；日程详情的「在地图中打开」仍只用这一项自己的 `maps_url`（假设 25）。
 - 凭证的方块 `VoucherGrid`（`Features/Vouchers/`），点开 `router.follow(.voucher(id))`。
+
+### 图册（`Features/Album/`，第 4 段）
+
+- 数据在 `BookStore.album`（`AlbumStore`）：计数 `summary` 就是 `BookStore.itinerary.album`（行程上的「这一天的照片 6 张」同一份）；照片按筛选分页 `album.pages(AlbumFilter)`（第一页走 `Resource`，键 `.albumPhotos(book, filter.keyPart)`，存手机；后面的在内存里，滚到底 `loadMore()`）；我没传完的 `pending`、我删掉的 `deleted`（`.albumMine`，不存）。
+- 范围（哪一天、哪个景点、未归类、按天还是按景点）是 `AlbumScope`（网页的地址）：图册标签看 `router.albumScope`；从日程项「这里的照片」推入 `BookDestination.album(scope)`（只看那个景点，系统返回回到那一项）。`router.follow(.album(date:itemID:upload:))`：有项推入，只有日期换到图册标签看那一天；`upload` 设 `router.albumWantsUpload`，图册页看到就 `presentPicker`。
+- 分组、块、名字、文件大小、文件名都是纯函数（`AlbumLogic`、`AlbumNames`、`ContentDisposition`，有单元测试）。照片墙是一串块（一天的标题、景点的标题、三列 `LazyVGrid`），放在页面的 `LazyVStack` 里（选择条是它的置顶小节头）；**不要给一串块（`ForEach`）加 padding**，会加在每一块上，用一个空的 `Color.clear.frame(height:)`。
+- 小图：`AlbumThumb` → `env.images.thumbnail(path, maxPixel:)`（ImageIO 按格子大小乘屏幕倍数缩，内存按像素计成本、上限约 150 MB），来了淡入。大图：`AlbumViewer`（`.fullScreenCover`，横向 `LazyHStack` + `.scrollTargetBehavior(.paging)` + `.scrollPosition(id:)`，每张是 `ZoomableImage(maxPixel:onZoom:)`，放大时 `.scrollDisabled`）。大图里的改归属面板、交给「文件」的面板、撤回提示（`.toastHost()`）都挂在大图自己身上（页面上的面板在全屏盖住时打不开）。
+- 写入：`album.move / delete / restore`（批量，每次最多 200 张，照片带各自的版本，只带 X-TP-CSRF），删除的撤回是恢复服务端返回的那几条；冲突一句话并重新读。改归属到未归类要写两个 `null`：`RawJSONBodyMiddleware.$override`（按操作名换 POST 的请求体，和 `MergePatchBodyMiddleware` 一个办法）。放弃没传完的登记 `album.giveUp`（`DELETE`，If-Match）。
+- 下载：`api.download(path, query:, fallbackName:, progress:)`（`API/FileDownload.swift`）用系统的下载任务写到 `tmp/Downloads/<随机>/<Content-Disposition 的名字>`，不进内存；非 2xx 读成 `APIError`，401 回登录。原图、压缩包（`album.original`、`album.zip`）交给「文件」：`.exportsFile($file, toasts:)`（`UIDocumentPickerViewController(forExporting:asCopy: false)`，挪过去不复制，大的压缩包不占两份），面板收起就删临时文件夹。
+- 存到手机：`album.saveToPhotos` → `AlbumSaver`（先要「仅添加」权限，下载原图，原样交给 `PhotoLibraryWriter`，用完删掉）。真的是 `SystemPhotoLibrary`（`PHAssetCreationRequest` 加一个 `.photo` 资源，原文件名、格式照 mime）；测试换成假的，核对交给它的文件的 SHA-256 等于服务端给的字节。
+- **第 4 段 B 接这里**：`album.presentPicker(.library / .camera, to: AlbumPlace)` 设 `album.pickerRequest`，`AlbumPage` 用 `.sheet(item:)` 打开——现在是 `AlbumPickerPlaceholder`，B 换成照片选择器；上传队列加在 `AlbumStore` 上（一本书一个），队列的行放进 `AlbumUploadPanel`（说明下面、「上次没传完」上面），传好一张调 `album.photosChanged()`；`pending`（服务端还留着的登记）去掉队列里已有的那几张（网页 leftOver）。`AlbumPlace.destinationJSON` 是登记时的归属（按拍摄时间是空的）。
 
 ### 时间、金额、名字
 

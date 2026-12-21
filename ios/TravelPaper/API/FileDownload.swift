@@ -33,6 +33,8 @@ extension APIClient {
             result = try await DownloadTask.run(request, session: session, fallbackName: fallbackName, progress: progress)
         } catch let error as APIError {
             throw error
+        } catch let error as URLError where error.code == .cancelled {
+            throw APIError(status: 0, code: .network, message: "cancelled")
         } catch is CancellationError {
             throw APIError(status: 0, code: .network, message: "cancelled")
         } catch {
