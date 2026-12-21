@@ -132,7 +132,7 @@ var descriptions = map[string]description{
 	"add_item": {
 		"Add one stop after reading get_day. Use apply_changes for a day or trip. Omit after for time order, use null for first place or a same-day item ID to follow it.",
 		"Give date, type and a name-only title. Use local time.kind exact or range for known times, period with label otherwise. Fill place.name, place.address, note in paragraphs and estimate in minor units. For transport set from, to, service, pax and any booking_rule from get_rules.",
-		inBook(`"date":"2026-12-01","title":"星原","type":"sight","time":{"kind":"period","label":"morning"},"place":{"name":"星原","address":"星原 2 号"}`),
+		inBook(`"date":"2026-12-01","title":"Botanical Garden","type":"sight","time":{"kind":"period","label":"morning"},"place":{"name":"Botanical Garden","address":"雾川 2 号"}`),
 		"For an open choice create one slot with 2 to 6 candidates, best match first, and optional decide_by. Connect legs but wait to book until chosen. needs_booking=true already creates a task. Use list_bookings before adding details.",
 	},
 	"update_item": {
@@ -144,13 +144,13 @@ var descriptions = map[string]description{
 	"add_candidate": {
 		"Append an option to an existing list for one stay, food, transport or sight item. Start a new list with add_item or update_item and 2 to 6 candidates together.",
 		"Use item_id and the item's version from get_day. Send name, place with address, estimate for the party, links, pros and cons in note, and any stay or transport details directly. Add one or two images via add_photo with target.type candidate.",
-		inBook(`"item_id":` + itemID + `,"version":1,"name":"团团"`),
+		inBook(`"item_id":` + itemID + `,"version":1,"name":"Twin room"`),
 		"Six is the limit. Look up facts with connected tools or ask. Never invent a price, vote, mark a favorite or choose for the user. Read the new item version from the result.",
 	},
 	"update_candidate": {
 		"Correct one option without replacing or rearranging the list. Editing the selected option also updates the item.",
 		"Read get_day. Send item_id, its current version, candidate_id and the changed fields directly. Replace links with the full new list. Use add_photo for images.",
-		inBook(`"item_id":` + itemID + `,"version":2,"candidate_id":` + candidateID + `,"name":"小禾"`),
+		inBook(`"item_id":` + itemID + `,"version":2,"candidate_id":` + candidateID + `,"name":"Double room"`),
 		"Candidates have no version of their own. On version_conflict reread the item. Never submit guessed prices or addresses.",
 	},
 	"remove_candidate": {
@@ -186,19 +186,19 @@ var descriptions = map[string]description{
 	"set_place": {
 		"Set a location for an existing itinerary item when the user supplies a place or map link.",
 		"Pass item_id, its version, name and any known address or maps_url directly. A name alone supports a generated map search.",
-		inBook(`"item_id":` + itemID + `,"version":1,"name":"星原","address":"星原 2 号"`),
+		inBook(`"item_id":` + itemID + `,"version":1,"name":"Botanical Garden","address":"雾川 2 号"`),
 		"A nested place object fails here. Clear a stale manual maps_url with null when changing the destination.",
 	},
 	"set_leg": {
-		"Connect every adjacent pair in saved order, including undecided slots. Also link the stay to the first stop and the last stop back, using null at the stay end (that night's stay).",
-		"Pass date, from_item_id, to_item_id, mode and optional line. Check maps or transit tools for minutes, cost in integer minor units and cost_per_person. Flag estimates in note. If departing from a different hotel after checkout, give its name in note and a verified maps_url.",
-		inBook(`"date":"2026-12-01","from_item_id":` + itemID + `,"to_item_id":` + nextItemID + `,"mode":"metro","line":"星原","minutes":15,"cost":{"amount":200,"currency":"JPY"},"cost_per_person":true`),
+		"Connect every adjacent pair in saved order, including undecided slots. Use from_item_id=null from the previous night's stay and to_item_id=null back to tonight's stay. Skip that leg if the stay is absent or the endpoint is intercity transport.",
+		"Pass date, from_item_id, to_item_id, mode and optional line. Use maps or transit tools for minutes and cost (minor units, cost_per_person). Flag estimates in note. For another starting point add a verified maps_url.",
+		inBook(`"date":"2026-12-01","from_item_id":` + itemID + `,"to_item_id":` + nextItemID + `,"mode":"metro","line":"Line 2","minutes":15,"cost":{"amount":200,"currency":"JPY"},"cost_per_person":true`),
 		"Skip self-trips. If the last item is check-in, link the previous item to its ID and stop there. Two null or nonadjacent endpoints fail. Omit leg_id and version on creation. To edit, include the current leg version and preferably leg_id. Supply mode even on updates.",
 	},
 	"set_day": {
 		"Label a trip day with its city and a short title, or select its main photo. Dates already exist within the trip.",
 		"Use book_id, local date and the day version from get_day. Send 0 for an untouched day. Choose photo_id from that day's photo_ids or use null to show the first photo.",
-		inBook(`"date":"2026-12-01","version":0,"city":"星原","title":"示例之旅"`),
+		inBook(`"date":"2026-12-01","version":0,"city":"雾川","title":"Arrival and a walk in the park"`),
 		"Book and item versions cannot substitute for a day version. On version_conflict reread get_day. Upload new day images via add_photo.",
 	},
 	"upsert_booking": {
@@ -246,13 +246,13 @@ var descriptions = map[string]description{
 	"upsert_page": {
 		"Write a free-form guide, alternatives or cautions. Use kind original to preserve a source document, or page for a regular page.",
 		"Create with title and body_md. Write Markdown without repeating the title. Prefer lists, links and tables of four columns or fewer. Pin via pinned_date. For edits include page_id and version from get_page.",
-		inBook(`"title":"示例之旅","body_md":"- 星原"`),
+		inBook(`"title":"Packing list","body_md":"- Walking shoes"`),
 		"Leaving out the ID and version creates another page. Check list_pages first. Use item candidates for a choice at a single stop. HTML renders as text. Use HTTP or HTTPS links.",
 	},
 	"write_journal": {
 		"Write the connected member's own journal entry for a local trip date. There is one entry per member per day.",
 		"Send date and body_md. For creation omit version or use 0. When editing, read the author's current version from get_day.",
-		inBook(`"date":"2026-12-01","body_md":"星原"`),
+		inBook(`"date":"2026-12-01","body_md":"Walked to the park after lunch."`),
 		"Another member's entry cannot be edited here. Empty text saves an empty entry. Null is invalid.",
 	},
 	"attach_file": {
@@ -269,7 +269,7 @@ var descriptions = map[string]description{
 	},
 	"add_photo": {
 		"Illustrate every day, stay, highlight and candidate. For items with options use target.type candidate and its ID even after selection. Use a date for day or a UUID for book, item or candidate.",
-		"Prefer a direct public HTTPS image source_url from connected tools. TravelPaper downloads and saves it even in apply_changes. Use data_base64 only for small images without a public download URL. Limit each to 20 MiB and each target to six.",
+		"Prefer a direct public HTTPS image source_url from connected tools. TravelPaper downloads and saves it even in apply_changes. For own, send data_base64. Otherwise use bytes only for small images without a public download URL. Limit each to 20 MiB and each target to six.",
 		inBook(`"target":{"type":"day","id":"2026-12-01"},"filename":"day.png","mime":"image/png","source_name":"示例之旅","source_url":"https://example.org/day.png","origin":"external"`),
 		"Use own only for the uploader's photos. For external and ai_generated supply real source_name and HTTPS source_url even with bytes. Both stay out of shares, public APIs and exports. Never use AI images for stays, sights or other real places.",
 	},
@@ -282,7 +282,7 @@ var descriptions = map[string]description{
 	"apply_changes": {
 		"Send the entire itinerary atomically. Split only for size limits, never to avoid review. One bad step rejects all. A summary closes the group.",
 		"Put ref beside tool on new items, candidates, bookings or pages, or inside candidates[]. Use $a or {\"ref\":\"a\"} in later matching IDs. Forward references fail. Add stops before legs, bookings and photos.",
-		inBook(`"ops":[{"tool":"add_item","ref":"a","arguments":{"date":"2026-12-01","type":"food","title":"小禾","time":{"kind":"period","label":"noon"}}},{"tool":"add_item","ref":"b","arguments":{"date":"2026-12-01","type":"sight","title":"星原","time":{"kind":"exact","start":"14:00"}}},{"tool":"set_leg","arguments":{"date":"2026-12-01","from_item_id":"$a","to_item_id":{"ref":"b"},"mode":"walk","minutes":20}}]`),
+		inBook(`"ops":[{"tool":"add_item","ref":"a","arguments":{"date":"2026-12-01","type":"food","title":"Cafe","time":{"kind":"period","label":"noon"}}},{"tool":"add_item","ref":"b","arguments":{"date":"2026-12-01","type":"sight","title":"Park","time":{"kind":"exact","start":"14:00"}}},{"tool":"set_leg","arguments":{"date":"2026-12-01","from_item_id":"$a","to_item_id":{"ref":"b"},"mode":"walk","minutes":20}}]`),
 		"Limit requests to 2 MiB and 16 photos. Prefer source_url over data_base64. Each result reflects that step. If held, stop for website review. Once applied, run check_book and reread get_day before further edits.",
 	},
 	"describe_change": {

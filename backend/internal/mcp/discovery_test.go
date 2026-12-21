@@ -206,7 +206,7 @@ func checkBatchGuidance(t *testing.T, schema core.Data) {
 		require(schemaField(candidate, "ref"), "new candidate", "1–32")
 	}
 	photo := args["add_photo"]
-	require(schemaField(photo, "data_base64"), "Optional", "2 MiB", "small")
+	require(schemaField(photo, "data_base64"), "Required for own", "Optional", "2 MiB", "small")
 	require(schemaField(photo, "source_url"), "Prefer", "fetches and saves", "HTTPS", "attribution")
 	require(schemaField(photo, "target"), "candidate", "even after selection")
 	targets, _ := schemaField(photo, "target")["oneOf"].([]any)
@@ -263,6 +263,7 @@ func checkPlanningHelp(t *testing.T, name string, schema any) {
 			"傍晚 / dusk 18:00", "晚上 / evening 20:00", "深夜 / night 23:00",
 			"早晨/早饭/早餐/breakfast 08:00", "午饭/午餐/lunch 12:00", "下午茶 15:00", "黄昏 18:00", "夜/晚饭/晚餐/dinner 20:00",
 			"New ties follow existing ones", "before none", "preferences in note",
+			"No city names", "transport.from and transport.to",
 		} {
 			if !strings.Contains(text, phrase) {
 				t.Errorf("%s omitted %q", name, phrase)

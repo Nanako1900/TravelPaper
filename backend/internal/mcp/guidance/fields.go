@@ -173,8 +173,8 @@ var photoFields = hints{
 	"target":      "Up to six per target. First is primary. Use candidate for items with options, even after selection.",
 	"target.type": "Part of the book to illustrate.",
 	"target.id":   "Item or candidate UUIDv7 from get_day matching target.type. Use the chosen candidate ID after selection.",
-	"origin":      "Reserve own for the uploader's photos. External and AI images stay in the book, out of shares, public APIs and exports. Never use ai_generated for a stay, sight or any real place, including candidates.",
+	"origin":      "Reserve own for uploaded bytes from the photographer. External and AI images stay in the book, out of shares, public APIs and exports. Never use ai_generated for a stay, sight or any real place, including candidates.",
 	"source_name": "Real source, 1–200 characters. Required for external and ai_generated. For own, omit or use null for uploader name.",
-	"source_url":  "Prefer a public HTTPS image, 9–2048 characters, port 443, no credentials, fragments or redirects. The server fetches and saves it. With bytes, use HTTPS for attribution. Optional only for own with bytes.",
-	"data_base64": "Optional padded base64, still image up to 20 MiB, no prefix or line breaks. Use only for small files without a public image URL. Overrides download.",
+	"source_url":  "Prefer a direct HTTPS image URL, port 443, no credentials, fragments or redirects. The server fetches and saves the image unless bytes are present. With bytes, this is attribution. Optional for own.",
+	"data_base64": "Required for own. Optional for small external or AI images. Padded base64, up to 20 MiB, no prefix or line breaks. Overrides download.",
 }

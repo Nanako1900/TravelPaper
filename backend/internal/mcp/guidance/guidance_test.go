@@ -31,6 +31,10 @@ func TestToolsGiveFourLinesAndUsableJSONExamples(t *testing.T) {
 				t.Fatal("example must be a one-line JSON object")
 			}
 			switch name {
+			case "set_leg":
+				if args.String("mode") != "metro" || args.String("line") != "Line 2" {
+					t.Fatal("use a recognizable metro line in the route example")
+				}
 			case "add_photo":
 				if args.String("origin") != "external" || args.String("source_name") == "" || args.String("source_url") != "https://example.org/day.png" || args["data_base64"] != nil {
 					t.Fatal("show a direct HTTPS download from a named source")
@@ -61,10 +65,10 @@ func TestGuidanceExplainsPlanningChoicesPhotosAndReview(t *testing.T) {
 		"update_candidate":   {"selected option also updates the item", "no version of their own", "version_conflict"},
 		"remove_candidate":   {"unselected", "photos", "candidate_limit", "candidate_selected"},
 		"choose_candidate":   {"explicit user instruction", "Any traveler", "Shares hide", "keeping alternatives", "null", "undecided", "does not create a booking", "upsert_booking", "detaches the old booking without deleting it"},
-		"set_leg":            {"every adjacent pair", "undecided", "null at the stay end", "that night's stay", "optional line", "maps or transit", "estimates in note", "different hotel after checkout", "verified maps_url", "last item is check-in", "link the previous item to its ID"},
+		"set_leg":            {"every adjacent pair", "undecided", "from_item_id=null", "previous night's stay", "to_item_id=null", "tonight's stay", "stay is absent", "intercity transport", "optional line", "maps or transit", "estimates in note", "another starting point", "verified maps_url", "last item is check-in", "link the previous item to its ID"},
 		"upsert_booking":     {"item_undecided", "one booking", "detaches", "list_bookings"},
 		"upsert_page":        {"without repeating the title", "four columns", "item candidates"},
-		"add_photo":          {"every day, stay, highlight and candidate", "even after selection", "Prefer a direct public HTTPS", "connected tools", "even in apply_changes", "only for small images", "20 MiB", "external and ai_generated", "shares, public APIs and exports", "Never use AI images"},
+		"add_photo":          {"every day, stay, highlight and candidate", "even after selection", "Prefer a direct public HTTPS", "connected tools", "even in apply_changes", "For own, send data_base64", "only for small images", "20 MiB", "external and ai_generated", "shares, public APIs and exports", "Never use AI images"},
 		"apply_changes":      {"Split only for size limits", "never to avoid review", "beside tool", "candidates[]", `"$a"`, `{"ref":"b"}`, "16 photos", "Prefer source_url", "If held, stop"},
 		"get_balances":       {"just its refund", "prevents settlement"},
 		"mark_transfer_sent": {"unclaimed", "departed", "human_only"},
@@ -278,8 +282,8 @@ func TestLegEndpointsExplainStayOnlyOnNullableBranches(t *testing.T) {
 	op := core.Object(field(batch, "ops")["items"])
 	nested := field(core.Object(op["then"]), "arguments")
 	for mode, out := range map[string]core.Data{"single": single, "batch": nested} {
-		requireHelp(t, field(out, "from_item_id"), "null", "that night's stay", "first item")
-		requireHelp(t, field(out, "to_item_id"), "null", "last item", "that night's stay")
+		requireHelp(t, field(out, "from_item_id"), "null", "previous night's stay", "first item")
+		requireHelp(t, field(out, "to_item_id"), "null", "last item", "tonight's stay")
 		requireHelp(t, field(out, "maps_url"), "verified route after checkout")
 		for i, name := range []string{"from_item_id", "to_item_id"} {
 			required := field(branch(t, out, "anyOf", i), name)
@@ -304,7 +308,7 @@ func TestUploadSourcesDescribeDirectDownloadsAndCreditRules(t *testing.T) {
 	requireHelp(t, field(photo, "source_name"), "external", "ai_generated", "own", "null", "uploader")
 	requireHelp(t, field(photo, "source_url"), "HTTPS", "attribution", "443", "redirects")
 	requireHelp(t, field(photo, "origin"), "out of shares, public APIs and exports", "candidates")
-	requireHelp(t, field(photo, "data_base64"), "small", "Overrides download")
+	requireHelp(t, field(photo, "data_base64"), "Required for own", "small", "Overrides download")
 	_, file := Describe("attach_file", properties(core.Data{
 		"source_url": field(input, "source_url"), "data_base64": field(input, "data_base64"),
 		"mime": core.Data{"enum": []string{"image/png", "application/pdf"}},
@@ -312,4 +316,15 @@ func TestUploadSourcesDescribeDirectDownloadsAndCreditRules(t *testing.T) {
 	requireHelp(t, field(file, "mime"), "image/png", "application/pdf")
 	requireHelp(t, field(file, "source_url"), "HTTPS", "443", "redirects")
 	requireHelp(t, field(file, "data_base64"), "exactly one", "20 MiB")
+}
+
+func TestItineraryLabelsAndPricesAreExplainedAtEntry(t *testing.T) {
+	for _, tool := range []string{"add_item", "update_item"} {
+		_, schema := Describe(tool, properties(core.Data{"title": core.Data{}}))
+		requireHelp(t, field(schema, "title"), "Name only", "No city names", "transport.from", "transport.to")
+	}
+	for _, tool := range []string{"add_expense", "update_expense"} {
+		_, schema := Describe(tool, properties(core.Data{"amount": properties(core.Data{"amount": core.Data{}})}))
+		requireHelp(t, field(field(schema, "amount"), "amount"), "ISO 4217", "12.00 TWD or CNY", "1200 JPY or KRW")
+	}
 }

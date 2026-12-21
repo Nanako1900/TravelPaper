@@ -11,7 +11,7 @@ var itemFields = hints{
 	"version":                  itemVersion,
 	"date":                     "Local trip day in YYYY-MM-DD format. Use the check-in date for a stay. A day holds up to 300 items.",
 	"after":                    "Omit for chronological insertion. Use null to go first or another item's UUIDv7 to follow it on the same date. Existing items keep their order.",
-	"title":                    "Name only, 1–80 characters. City on the day, preferences in note, status on the booking.",
+	"title":                    "Name only. No city names. For transport, put stations in transport.from and transport.to. Keep preferences in note and status on the booking.",
 	"type":                     "Item category, default other. Only stay, food, transport and sight allow candidates.",
 	"candidates":               "Initial list of 2 to 6 options, best match first. No favorite, voting or choosing for the user. Hidden in shares. Use candidate tools for edits.",
 	"candidates[]":             "One option. Give address, price, links, pros and cons, stay or transport details. Use add_photo for one or two candidate photos.",
@@ -95,7 +95,7 @@ var legFields = hints{
 	"cost.amount":     "Minor units. Use 0 for free travel.",
 	"cost.currency":   "Uppercase ISO 4217 fare currency.",
 	"cost_per_person": "True per person. False for group (default). Omit to preserve.",
-	"maps_url":        "HTTP(S) route URL, max 2048 characters, no credentials. Null routes via known places for this date. If leaving another hotel, supply its verified route after checkout.",
+	"maps_url":        "HTTP(S) route URL. Null restores automatic directions. Use a verified route after checkout if departing elsewhere.",
 }
 
 var bookingFields = hints{

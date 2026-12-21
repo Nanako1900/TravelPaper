@@ -8,7 +8,7 @@ var expenseFields = hints{
 	"description":             "Purchase details, 1–200 characters or null.",
 	"category":                "Ledger category. Default other.",
 	"amount":                  "Original total in positive minor units with currency.",
-	"amount.amount":           "Purchase minor units, e.g. 1200 for 12.00 CNY or 1200 JPY.",
+	"amount.amount":           "Integer ISO 4217 minor units. 1200 means 12.00 TWD or CNY and 1200 JPY or KRW.",
 	"amount.currency":         "Uppercase ISO 4217 purchase currency.",
 	"charged":                 "Actual debit for a foreign purchase. Null uses the agreed rate.",
 	"charged.amount":          "Actual debit in settlement currency minor units.",
