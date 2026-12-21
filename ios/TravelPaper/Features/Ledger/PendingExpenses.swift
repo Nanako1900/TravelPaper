@@ -137,7 +137,12 @@ private struct PendingSheet: View {
         case .failed:
             Button(t.edit) {
                 close()
-                bookStore.ledger.presentQueued(item)
+                // 等这个面板收起再开记一笔（两个面板挨着开时系统会丢掉第二个）。
+                let ledger = bookStore.ledger
+                Task {
+                    try? await Task.sleep(for: .milliseconds(450))
+                    ledger.presentQueued(item)
+                }
             }
             .buttonStyle(.tp(.primary))
             discard

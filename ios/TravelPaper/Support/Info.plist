@@ -27,6 +27,8 @@
 		<key>NSAllowsLocalNetworking</key>
 		<true/>
 	</dict>
+	<key>NSCameraUsageDescription</key>
+	<string>记一笔时拍小票要用相机。</string>
 	<key>TPDevLogin</key>
 	<string>$(TP_DEV_LOGIN)</string>
 	<key>TPServerURL</key>

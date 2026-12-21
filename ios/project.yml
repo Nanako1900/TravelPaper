@@ -64,6 +64,7 @@ targets:
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
         UIRequiresFullScreen: true
         ITSAppUsesNonExemptEncryption: false
+        NSCameraUsageDescription: 记一笔时拍小票要用相机。
         TPServerURL: $(TP_SERVER_URL)
         TPDevLogin: $(TP_DEV_LOGIN)
         NSAppTransportSecurity:

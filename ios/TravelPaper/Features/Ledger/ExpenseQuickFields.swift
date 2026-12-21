@@ -26,10 +26,10 @@ struct AmountField: View {
             TextField("", text: $model.values.amount, prompt: Text(verbatim: "0").foregroundStyle(Color.tp(.lineStrong)))
                 .keyboardType(.decimalPad)
                 .focused(focused)
-                .font(.system(size: 36, weight: .bold).monospacedDigit())
+                .tpFont(.display, .bold, digits: true)
                 .foregroundStyle(.tp(.ink))
                 .padding(.horizontal, 12)
-                .frame(height: 64)
+                .frame(minHeight: 64)
                 .background(Color.tp(.surface), in: RoundedRectangle(cornerRadius: TPRadius.control, style: .continuous))
                 .overlay {
                     RoundedRectangle(cornerRadius: TPRadius.control, style: .continuous)
