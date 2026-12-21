@@ -78,11 +78,15 @@ struct FilePickers: View {
         return imagesOnly ? images : images + [.pdf]
     }
 
-    /// 「文件」给的（带安全范围的地址）：读出原样的字节。
+    /// 「文件」给的（带安全范围的地址）：读出原样的字节。最多读到比上限多一个字节：几百 MB 的 PDF 不整个读进内存
+    /// （会被系统收掉），读到的这一截照样让上传队列说「太大了」。
     static func read(_ url: URL) -> LocalFile? {
         let scoped = url.startAccessingSecurityScopedResource()
         defer { if scoped { url.stopAccessingSecurityScopedResource() } }
-        guard let data = try? Data(contentsOf: url) else { return nil }
+        guard let handle = try? FileHandle(forReadingFrom: url) else { return nil }
+        defer { try? handle.close() }
+        // 空文件读出来是 nil（交给上传队列说「是空文件」）。
+        guard let data = try? handle.read(upToCount: FileChecks.maxBytes + 1) ?? Data() else { return nil }
         return FileChecks.local(data: data, name: url.lastPathComponent)
     }
 }

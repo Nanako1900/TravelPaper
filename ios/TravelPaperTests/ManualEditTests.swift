@@ -65,6 +65,25 @@ enum EditBSample {
         #expect(FileChecks.check(FileChecks.local(data: Data(), name: "空.png")) == "空.png 是空文件。")
     }
 
+    /// 从「文件」选了一个很大的 PDF：不整个读进内存，只读到刚好超过上限，照样说太大了。
+    @Test func aHugeFileFromFilesIsNotReadWhole() throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("tp-huge-\(UUID().uuidString).pdf")
+        var big = Data("%PDF-1.7\n".utf8)
+        big.append(Data(count: FileChecks.maxBytes + 4096))
+        try big.write(to: url)
+        defer { try? FileManager.default.removeItem(at: url) }
+        let file = try #require(FilePickers.read(url))
+        #expect(file.data.count == FileChecks.maxBytes + 1)
+        #expect(file.mime == "application/pdf")
+        #expect(FileChecks.check(file) == Copy.attachments.check.size(file.name))
+        // 小的原样读完。
+        try Data("%PDF-1.7\n".utf8).write(to: url)
+        #expect(FilePickers.read(url)?.data == Data("%PDF-1.7\n".utf8))
+        // 空文件也交出去（队列说它是空的）。
+        try Data().write(to: url)
+        #expect(FilePickers.read(url)?.data.isEmpty == true)
+    }
+
     @Test func refusesAPDFWhereOnlyAPictureWillDo() {
         #expect(FileChecks.check(LocalFile(data: EditBSample.pdf, name: "订单.pdf"), imagesOnly: true)
                 == "订单.pdf 不是图片或 PDF，传不了。")
