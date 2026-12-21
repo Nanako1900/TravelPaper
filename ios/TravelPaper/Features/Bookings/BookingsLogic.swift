@@ -40,6 +40,11 @@ enum BookingsLogic {
         return a.title.localizedStandardCompare(b.title) == .orderedAscending
     }
 
+    /// 要写一行之前把它钉在现在的组里（已经钉过的不动）。钉住的只在预订清单这一页开着时算（网页 pinned 是页面的状态）。
+    static func pin(_ b: Booking, me: String, in pinned: inout [String: BookingGroup]) {
+        if pinned[b.id] == nil { pinned[b.id] = group(of: b, me: me) }
+    }
+
     /// 分组并排好。`pinned` 里的行留在钉住的那一组，刚操作过的行不从手指底下跳走。
     static func grouped(_ list: [Booking], me: String, pinned: [String: BookingGroup] = [:]) -> [BookingGroup: [Booking]] {
         var groups: [BookingGroup: [Booking]] = [.yours: [], .others: [], .closed: []]

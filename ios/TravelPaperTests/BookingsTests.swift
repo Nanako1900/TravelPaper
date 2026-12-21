@@ -185,7 +185,6 @@ enum BookingSample {
         guard case .saved = outcome else { Issue.record("expected saved, got \(outcome)"); return }
         #expect(store.list.value?.items.first?.assigneeMemberId == "me")
         #expect(store.list.value?.items.first?.version == 4)
-        #expect(store.touched == ["k1"])
         #expect(store.pending.isEmpty)
         #expect(env.toasts.current?.message == "已认领")
         #expect(env.toasts.current?.undo != nil)
@@ -274,11 +273,23 @@ enum BookingSample {
     }
 
     @Test func pinningKeepsTheGroupTheRowWasIn() throws {
+        var pinned: [String: BookingGroup] = [:]
+        BookingsLogic.pin(try BookingSample.booking("x"), me: "me", in: &pinned)
+        BookingsLogic.pin(try BookingSample.booking("x", #","status":"booked""#), me: "me", in: &pinned)
+        #expect(pinned == ["x": .yours])
+    }
+
+    /// 在别的页（预订清单、这一天怎么走）写的一行，回到今天页时照常按「轮到你」筛：只有今天页上点过的才留在原位
+    /// （网页 MyBookings 的 touched 只算这一页的写入；预订清单的 pinned 也只在那一页开着时算）。
+    @Test func onlyTodaysOwnWritesKeepARowOnToday() async throws {
         let t = FakeTransport()
-        let store = BookingsStore(bookID: "b", env: env(t))
-        let b = try BookingSample.booking("x")
-        store.pin(b, me: "me")
-        store.pin(try BookingSample.booking("x", #","status":"booked""#), me: "me")
-        #expect(store.pinned == ["x": .yours])
+        let (store, env, booking) = try await loaded(t)
+        let today = TodayStore(bookID: "b", env: env, bookings: store.list)
+        t.reply("claimBooking", .init(status: 200, body: Self.rowJSON, headers: ["X-Change-Set": "cs-1"]))
+        await store.run(booking, .claim, env: env, overview: overview())
+        #expect(today.touched.isEmpty)
+        today.touch(booking.id)
+        #expect(today.touched == [booking.id])
+        #expect(TodayStore(bookID: "b", env: env, bookings: store.list).touched.isEmpty)
     }
 }

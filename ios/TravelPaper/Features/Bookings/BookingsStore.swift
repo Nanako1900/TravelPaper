@@ -53,11 +53,9 @@ final class BookingsStore {
     let list: Resource<BookingList>
 
     /// 正在写的行和写的是什么（不只是最后一次：点了 B 行不能让 A 行的按钮又能点）。
+    /// 「刚操作过的行留在原位」是各页自己的事（今天页的 `TodayStore.touched`、预订清单的 pinned），
+    /// 只在那一页还开着的时候算，和网页一样。
     private(set) var pending: [String: Kind] = [:]
-    /// 刚操作过的行：今天页上不再「轮到你」也留在原位。
-    private(set) var touched: Set<String> = []
-    /// 预订清单里刚操作过的行留在原来那一组，不从手指底下跳走（网页 pinned）。
-    private(set) var pinned: [String: BookingGroup] = [:]
     private(set) var conflict: Conflict?
 
     @ObservationIgnored private let api: APIClient?
@@ -83,11 +81,6 @@ final class BookingsStore {
         }
     }
 
-    /// 预订清单上要写之前：把这一行钉在它现在的组里。
-    func pin(_ booking: Booking, me: String) {
-        if pinned[booking.id] == nil { pinned[booking.id] = BookingsLogic.group(of: booking, me: me) }
-    }
-
     /// 写一行。版本冲突时两边都留在 `conflict` 里由用户选；其他错误提示一句中文。
     @discardableResult
     func run(_ booking: Booking, _ write: Write, env: AppEnvironment, overview: Resource<BookOverview>,
@@ -95,7 +88,6 @@ final class BookingsStore {
         guard pending[booking.id] == nil else { return .busy }
         guard let api else { return .failed(ErrorText.text(for: APIError.network, offline: true)) }
         conflict = nil
-        touched.insert(booking.id)
         pending[booking.id] = write.kind
         defer { pending[booking.id] = nil }
         do {

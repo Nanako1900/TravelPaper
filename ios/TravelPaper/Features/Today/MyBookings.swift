@@ -10,7 +10,7 @@ struct MyBookings: View {
 
     var body: some View {
         let book = overview.book
-        let rows = store.bookings.value.map { TodayLogic.myTurn($0.items, me: book.me, keep: bookStore.bookings.touched) } ?? []
+        let rows = store.bookings.value.map { TodayLogic.myTurn($0.items, me: book.me, keep: store.touched) } ?? []
         let left = rows.filter { $0.status == .todo }.count
         TodaySection(title: Copy.today.bookings.heading, top: 28, identifier: "today.bookings") {
             if store.bookings.value != nil {
@@ -45,6 +45,7 @@ struct BookingRow: View {
     let booking: Booking
     let book: Book
     let members: [Member]
+    @Environment(TodayStore.self) private var todayStore
     @Environment(BookStore.self) private var bookStore
     @Environment(AppEnvironment.self) private var env
 
@@ -93,6 +94,7 @@ struct BookingRow: View {
     private func actionButton(_ title: String, kind: TPButtonKind, write: BookingsStore.Write, busy: Bool,
                               spinning: Bool) -> some View {
         Button {
+            todayStore.touch(booking.id)
             Task { await bookStore.bookings.run(booking, write, env: env, overview: bookStore.overview) }
         } label: {
             Text(title).opacity(spinning ? 0 : 1)

@@ -5,6 +5,8 @@ import SwiftUI
 /// 其他错误留在面板里说。
 struct MarkBookedSheet: View {
     let booking: Booking
+    /// 写之前把这一行钉在预订清单里原来的那一组。
+    let pin: (Booking) -> Void
     let close: () -> Void
     @Environment(AppEnvironment.self) private var env
     @Environment(BookStore.self) private var bookStore
@@ -96,7 +98,7 @@ struct MarkBookedSheet: View {
         case .success(let body):
             error = nil
             let store = bookStore.bookings
-            if let me = bookStore.book?.me { store.pin(booking, me: me) }
+            pin(booking)
             let outcome = await store.run(booking, .markBooked(body), env: env, overview: bookStore.overview,
                                           message: body.recordExpense == true ? Copy.ledger.entry.recorded : nil)
             switch outcome {

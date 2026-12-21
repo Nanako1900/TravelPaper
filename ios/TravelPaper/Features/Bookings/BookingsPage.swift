@@ -8,6 +8,8 @@ struct BookingsPage: View {
     @Environment(BookStore.self) private var bookStore
     @Environment(AppRouter.self) private var router
     @State private var sheet: Sheet?
+    /// 这一页上刚操作过的行留在原来那一组；离开这一页（返回）就不再钉着（网页 BookingsPage 的 pinned）。
+    @State private var pinned: [String: BookingGroup] = [:]
 
     enum Sheet: Identifiable {
         case mark(Booking)
@@ -29,7 +31,7 @@ struct BookingsPage: View {
                 PageTitle(title: Copy.bookings.title)
                 StaleNote(resources: [overview, list]).padding(.horizontal, TPSpace.page).padding(.top, 8)
                 if let value = overview.value, let bookings = list.value {
-                    BookingsContent(overview: value, bookings: bookings.items) { sheet = $0 }
+                    BookingsContent(overview: value, bookings: bookings.items, pinned: pinned, pin: pin) { sheet = $0 }
                 } else if let failed = overview.value == nil ? overview.error : list.error {
                     if failed.isNoAccess {
                         Color.clear.frame(height: 1).onAppear { router.leaveBook(because: failed) }
@@ -63,7 +65,7 @@ struct BookingsPage: View {
         .sheet(item: $sheet) { sheet in
             switch sheet {
             case .mark(let booking):
-                MarkBookedSheet(booking: booking) { self.sheet = nil }
+                MarkBookedSheet(booking: booking, pin: pin) { self.sheet = nil }
                     .presentationDetents([.medium, .large])
             case .vouchers(let booking):
                 BookingVoucherSheet(booking: booking, archived: bookStore.archived)
@@ -71,6 +73,11 @@ struct BookingsPage: View {
             }
         }
         .accessibilityIdentifier("bookings.page")
+    }
+
+    private func pin(_ booking: Booking) {
+        guard let me = bookStore.book?.me else { return }
+        BookingsLogic.pin(booking, me: me, in: &pinned)
     }
 
     private func load() async {
@@ -84,6 +91,8 @@ struct BookingsPage: View {
 private struct BookingsContent: View {
     let overview: BookOverview
     let bookings: [Booking]
+    let pinned: [String: BookingGroup]
+    let pin: (Booking) -> Void
     let open: (BookingsPage.Sheet) -> Void
     @Environment(AppEnvironment.self) private var env
     @Environment(BookStore.self) private var bookStore
@@ -91,8 +100,7 @@ private struct BookingsContent: View {
 
     var body: some View {
         let book = overview.book
-        let store = bookStore.bookings
-        let groups = BookingsLogic.grouped(bookings, me: book.me, pinned: store.pinned)
+        let groups = BookingsLogic.grouped(bookings, me: book.me, pinned: pinned)
         let today = DateText.today(in: book.timezone, now: env.clock.now())
         if bookings.isEmpty {
             EmptyState(message: Copy.bookings.emptyBody,
@@ -108,7 +116,7 @@ private struct BookingsContent: View {
                     Card.list {
                         ForEach(Array(rows.enumerated()), id: \.element.id) { i, b in
                             BookingListRow(booking: b, book: book, members: overview.members, today: today,
-                                           open: open)
+                                           pin: pin, open: open)
                             if i < rows.count - 1 { TPDivider() }
                         }
                     }
@@ -129,6 +137,7 @@ private struct BookingListRow: View {
     let book: Book
     let members: [Member]
     let today: String
+    let pin: (Booking) -> Void
     let open: (BookingsPage.Sheet) -> Void
     @Environment(AppEnvironment.self) private var env
     @Environment(BookStore.self) private var bookStore
@@ -186,7 +195,7 @@ private struct BookingListRow: View {
         AdaptiveStack(spacing: 8) {
             if b.status == .todo, b.assigneeMemberId == nil {
                 spinning(Copy.bookings.actions.claim, kind: .accentOutline, busy: pending != nil, spin: pending == .claim) {
-                    bookStore.bookings.pin(b, me: book.me)
+                    pin(b)
                     Task { await bookStore.bookings.run(b, .claim, env: env, overview: bookStore.overview) }
                 }
             } else if b.status == .todo, b.assigneeMemberId == book.me {

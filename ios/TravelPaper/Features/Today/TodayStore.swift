@@ -19,6 +19,9 @@ final class TodayStore {
     let taxRefunds: Resource<TaxRefundOverview>
     let invite: Resource<InviteState>
 
+    /// 在今天页上刚操作过的预订：不再「轮到你」也留在原位（网页 MyBookings 的 touched，只算这一页上的写入）。
+    private(set) var touched: Set<String> = []
+
     @ObservationIgnored private var days: [String: Resource<DayDetail>] = [:]
     @ObservationIgnored private var attachments: [String: Resource<Attachment>] = [:]
     @ObservationIgnored private let api: APIClient?
@@ -106,6 +109,8 @@ final class TodayStore {
         guard let server else { return nil }
         return URL(string: open.url, relativeTo: server)?.absoluteURL
     }
+
+    func touch(_ bookingID: String) { touched.insert(bookingID) }
 
     /// 每页 100 条，接着取到末页（网页 getAllPages，最多 50 页）。
     static func allPages<T>(_ page: (String?) async throws(APIError) -> ([T], String?)) async throws(APIError) -> [T] {
