@@ -32,8 +32,9 @@ final class DayStore {
 - 一律 `api.call { … }`，抛出的都是 `APIError`。
 - 写请求：`headers: .init(xTpCsrf: APIClient.csrfFromSession, ifMatch: APIClient.ifMatch(version), idempotencyKey: APIClient.idempotencyKey())`（按契约里这个操作要哪几个头）。`X-TP-CSRF` 的真值由鉴权层填。
 - 写完用服务端返回的新值 `resource.set(...)`，或者重新 `load()`。
-- 错误给人看：`ErrorText.text(for: error, offline: !env.network.isOnline)`。`version_conflict` 用 `ConflictNotice`（`error.current` 是服务端的当前版本）。**不显示服务端的英文 message。**
-- 能撤回的写入成功后 `env.toasts.show(文案) { 撤回 }`。
+- 错误给人看：`ErrorText.text(for: error, offline: !env.network.isOnline)`。`version_conflict` 用 `ConflictNotice`（`error.current(as: Booking.self)` 解出服务端的当前版本）。**不显示服务端的英文 message。**
+- 能撤回的写入成功后 `env.toasts.show(文案) { 撤回 }`；撤回整组用 `ChangeSets.revert(响应头 X-Change-Set 的值, …)`，它返回撤回之后该说的话。例子：`Features/Today/TodayStore.swift` 的 `run`。
+- 生成的代码会把请求头的值百分号编码，`HeaderValueMiddleware` 把契约里的几个头还原；新加的原样头要加进它的清单。
 
 ### 书里的东西
 
@@ -43,6 +44,8 @@ final class DayStore {
 - 归档的书：`BookShell` 顶上已经有横条；页面里把写入口藏起来（`store.archived`）。
 - 标签的第一页在 `BookShell.swift` 末尾的 `TodayTab` / `ItineraryTab` / `LedgerTab` / `AlbumTab` / `BookReaderTab`，各段把它们换成真正的页面（放到 `Features/<段>/` 里，`BookShell.swift` 只留一行）。
 - 推入的页面：在 `BookDestination` 里加一个 case，`router.push(BookDestination.x(...))` 或 `NavigationLink(value:)`。跨标签跳转：`router.open(book:tab:)` 换标签后 `router.push(_, in:)`。
+- 书里页面之间的链接（网页 `routes.*`）：`router.follow(BookLink.x)`（`Features/Today/BookLinks.swift`）。还没做的页面在那里推入占位页；做好一页就把它的 case 换成真正的去处，所有入口一起生效。
+- 契约类型的短名字（`Item`、`Booking`、`DayDetail`…）在 `API/SchemaAliases.swift`，新的也加在那里，免得两段重名。
 - 弹出的面板：系统 `.sheet`，内容用 `SheetContainer`；高度 `.presentationDetents`。
 
 ### 时间、金额、名字
@@ -55,6 +58,7 @@ final class DayStore {
 
 - 全部来自 `Copy.*`（`Resources/Copy.generated.swift`，从网页 `frontend/src/copy/*.ts` 导出）。键名 = 网页的「导出名.路径」，函数文案在 Swift 里也是函数。
 - 网页里带判断的文案函数没导出（清单在 `Copy.generated.swift` 末尾的 `CopyNotExported`），在 Swift 里用导出的其他文案拼出同样的判断。
+- **注意**：参数在结果里都出现的带判断函数会被导出，但只有其中一个分支（例如 `today.countdown(0)` 会说「还有 0 天出发」，网页是「今天出发」）。用到文案函数之前先看网页源码；其他分支写进 `copy-ios.json`，照网页的判断拼（例子：`Features/Today/TodayCopy.swift`）。
 - 只在 App 里用的文案写进 `Resources/copy-ios.json`（键名用 `ios.` 开头），再跑 `node Tools/Copy/export-copy.mjs`。
 - 按服务端给的键找文案、可能没有的：`LIfPresent("…")`，不要用 `Copy.x[key]`（找不到会在调试版断言）。
 
@@ -67,7 +71,7 @@ final class DayStore {
 ### 无障碍
 
 - 能点的东西至少 44×44，有中文的 `accessibilityLabel`；组合起来读的卡片用 `.accessibilityElement(children: .combine)`。
-- 字号都随动态字体（`tpFont` 已经处理）；布局在最大字号下不截断要换行。
+- 字号都随动态字体（`tpFont` 已经处理）；布局在最大字号下不截断要换行。文字旁边有按钮的行用 `AdaptiveStack`（辅助功能字号时改成竖排）。
 - 界面测试要找的元素加 `accessibilityIdentifier("段.元素")`。
 
 ## 测试
