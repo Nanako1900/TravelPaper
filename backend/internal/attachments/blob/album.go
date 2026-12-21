@@ -8,7 +8,6 @@ import (
 	"io/fs"
 	"net/http"
 	"os"
-	"path/filepath"
 	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
@@ -41,7 +40,7 @@ func (s store) PutAlbum(ctx context.Context, k album.Key, r io.Reader, n int64) 
 	}
 	switch b := s.backend.(type) {
 	case *local:
-		return b.putAlbum(ctx, key, r, n)
+		return b.save(ctx, key, r, n, true)
 	case *remote:
 		_, err = b.client.PutObject(ctx, &s3.PutObjectInput{Bucket: &b.bucket, Key: &key, Body: io.LimitReader(r, n), ContentLength: &n}, albumOptions)
 		return remoteError(err)
@@ -118,44 +117,8 @@ func (s store) DeleteAlbum(ctx context.Context, k album.Key) error {
 	return s.backend.Delete(ctx, key)
 }
 
-func (s *local) putAlbum(ctx context.Context, key string, r io.Reader, n int64) error {
-	root, err := s.open()
-	if err != nil {
-		return err
-	}
-	defer func() { _ = root.Close() }()
-	if err = root.MkdirAll(filepath.Dir(key), 0700); err != nil {
-		return err
-	}
-	tmp := key + ".part"
-	if err = root.Remove(tmp); err != nil && !errors.Is(err, fs.ErrNotExist) {
-		return err
-	}
-	f, err := root.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
-	if err != nil {
-		return err
-	}
-	defer func() { _ = root.Remove(tmp) }()
-	if _, err = io.CopyN(f, r, n); err == nil {
-		err = f.Sync()
-	}
-	if err = errors.Join(err, f.Close(), ctx.Err()); err != nil {
-		return err
-	}
-	return root.Rename(tmp, key)
-}
-
 func (s *local) openAlbum(key string, off, n int64) (io.ReadCloser, error) {
-	root, err := s.open()
-	if err != nil {
-		return nil, err
-	}
-	defer func() { _ = root.Close() }()
-	info, err := regular(root, key)
-	if err != nil {
-		return nil, err
-	}
-	f, err := root.Open(key)
+	f, info, err := s.openRegular(key)
 	if err != nil {
 		return nil, err
 	}

@@ -80,10 +80,7 @@ func heifHeader(r *io.SectionReader) (heifLayout, bool) {
 					return info, false
 				}
 				data := make([]byte, next-off-4)
-				if _, err := r.ReadAt(data, off+4); err != nil {
-					return info, false
-				}
-				if !info.parseMeta(data, r.Size()) {
+				if _, err := r.ReadAt(data, off+4); err != nil || !info.parseMeta(data, r.Size()) {
 					return info, false
 				}
 			}
@@ -100,10 +97,7 @@ func heifBoxes(data []byte, visit func(string, []byte) bool) bool {
 			return false
 		}
 		size := binary.BigEndian.Uint32(data)
-		if size < 8 || int64(size) > int64(len(data)) {
-			return false
-		}
-		if !visit(string(data[4:8]), data[8:size]) {
+		if size < 8 || int64(size) > int64(len(data)) || !visit(string(data[4:8]), data[8:size]) {
 			return false
 		}
 		data = data[size:]
@@ -119,33 +113,20 @@ func (h *heifLayout) parseMeta(b []byte, fileSize int64) bool {
 		case "idat":
 			h.idat = data
 		case "iloc":
-			if h.lengths != nil {
-				return false
-			}
-			return h.locations(data, fileSize)
-		case "iinf":
+			return h.lengths == nil && h.locations(data, fileSize)
+		case "iinf", "pitm":
 			if len(data) < 6 {
 				return false
 			}
-			n := 6
-			if data[0] != 0 {
-				n = 8
-			}
-			if len(data) < n {
+			fields := data[4:]
+			value := readField[uint32](&fields, idWidth(data[0] != 0))
+			if fields == nil {
 				return false
 			}
-			return heifBoxes(data[n:], h.itemInfo)
-		case "pitm":
-			if len(data) < 6 {
-				return false
+			if kind == "iinf" {
+				return heifBoxes(fields, h.itemInfo)
 			}
-			if data[0] == 0 {
-				primary = uint32(binary.BigEndian.Uint16(data[4:]))
-			} else if len(data) >= 8 {
-				primary = binary.BigEndian.Uint32(data[4:])
-			} else {
-				return false
-			}
+			primary = value
 		case "iprp":
 			if properties != nil {
 				return false
@@ -162,20 +143,40 @@ func (h *heifLayout) itemInfo(kind string, item []byte) bool {
 	if kind != "infe" || len(item) < 12 || item[0] < 2 {
 		return true
 	}
-	id, typ := uint64(binary.BigEndian.Uint16(item[4:])), string(item[8:12])
-	if item[0] > 2 {
-		if len(item) < 14 {
-			return false
-		}
-		id, typ = uint64(binary.BigEndian.Uint32(item[4:])), string(item[10:14])
+	fields := item[4:]
+	id := readField[uint64](&fields, idWidth(item[0] > 2))
+	if len(fields) < 6 {
+		return false
 	}
-	switch typ {
+	switch string(fields[2:6]) {
 	case "Exif":
 		h.exif = append(h.exif, id)
 	case "hvc1", "hvc2":
 		h.coded = append(h.coded, id)
 	}
 	return len(h.exif)+len(h.coded) <= maxHEIFEntries
+}
+
+// A short read invalidates the rest of the box. A non-nil, empty slice
+// marks a successful read ending exactly at the box boundary.
+func readField[T uint16 | uint32 | uint64](f *[]byte, n int) T {
+	if len(*f) < n {
+		*f = nil
+		return 0
+	}
+	var v T
+	for _, x := range (*f)[:n] {
+		v = v<<8 | T(x)
+	}
+	*f = (*f)[n:]
+	return v
+}
+
+func idWidth(wide bool) int {
+	if wide {
+		return 4
+	}
+	return 2
 }
 
 // iloc versions 0, 1 and 2 use variable-width, big-endian integers.
@@ -193,24 +194,9 @@ func (h *heifLayout) locations(data []byte, fileSize int64) bool {
 			return false
 		}
 	}
-	data = data[6:]
-	truncated := false
-	read := func(n int) uint64 {
-		if len(data) < n {
-			truncated = true
-			return 0
-		}
-		var v uint64
-		for _, x := range data[:n] {
-			v = v<<8 | uint64(x)
-		}
-		data = data[n:]
-		return v
-	}
-	key := 2
-	if version == 2 {
-		key = 4
-	}
+	fields := data[6:]
+	read := func(n int) uint64 { return readField[uint64](&fields, n) }
+	key := idWidth(version == 2)
 	count := read(key)
 	if count == 0 || count > maxHEIFEntries {
 		return false
@@ -231,7 +217,7 @@ func (h *heifLayout) locations(data []byte, fileSize int64) bool {
 		read(2)
 		start := read(base)
 		n := read(2)
-		if n > remaining || truncated {
+		if n > remaining || fields == nil {
 			return false
 		}
 		remaining -= n
@@ -246,7 +232,7 @@ func (h *heifLayout) locations(data []byte, fileSize int64) bool {
 			if span == 0 {
 				span = uint64(fileSize)
 			}
-			if truncated || span > maxHEIFItem-h.lengths[id] || span > uint64(fileSize) {
+			if fields == nil || span > maxHEIFItem-h.lengths[id] || span > uint64(fileSize) {
 				return false
 			}
 			h.lengths[id] += span
@@ -256,17 +242,14 @@ func (h *heifLayout) locations(data []byte, fileSize int64) bool {
 			}
 		}
 	}
-	return !truncated
+	return true
 }
 
 func (h heifLayout) canReadExif() bool {
-	if len(h.exif) == 0 {
-		return false
-	}
 	for _, id := range h.exif {
 		if h.lengths[id] == 0 || h.lengths[id] > maxHEIFHeader {
 			return false
 		}
 	}
-	return true
+	return len(h.exif) > 0
 }

@@ -11,6 +11,7 @@ import (
 	"golang.org/x/image/draw"
 
 	"github.com/Nanako1900/TravelPaper/backend/internal/attachments/object"
+	"github.com/Nanako1900/TravelPaper/backend/internal/attachments/raster"
 	"github.com/Nanako1900/TravelPaper/backend/internal/core"
 	"github.com/Nanako1900/TravelPaper/backend/internal/diagnostic"
 )
@@ -55,12 +56,10 @@ func encode(ctx context.Context, src image.Image, quality, limit int) ([]byte, e
 }
 
 func shrink(src image.Image, edge int) image.Image {
-	size := src.Bounds().Size()
-	long := max(size.X, size.Y)
-	if long <= edge {
+	size := raster.Fit(src.Bounds().Size(), edge)
+	if size == src.Bounds().Size() {
 		return src
 	}
-	scale := func(n int) int { return max(1, (n*edge+long/2)/long) }
 	// Halve in stages so thin receipt strokes do not fall between sample
 	// points. No full source-height resampling buffer is needed.
 	resize := func(w, h int) image.Image {
@@ -71,7 +70,7 @@ func shrink(src image.Image, edge int) image.Image {
 	for max(src.Bounds().Dx(), src.Bounds().Dy()) > 2*edge {
 		src = resize((src.Bounds().Dx()+1)/2, (src.Bounds().Dy()+1)/2)
 	}
-	return resize(scale(size.X), scale(size.Y))
+	return resize(size.X, size.Y)
 }
 
 func opaque(src image.Image) bool {

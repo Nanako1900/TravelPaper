@@ -18,15 +18,10 @@ func (s *Service) ApplyWithPhotos(ctx context.Context, req changes.Request, ops 
 	if req.Actor.Via != core.MCP || len(ops) > 500 || len(photos) == 0 || len(photos) > MaxBatchPhotos {
 		return changes.Result{}, core.Invalid("ops")
 	}
-	if err := s.authorize(ctx, req); err != nil {
+	if err := s.beginUpload(ctx, req); err != nil {
 		return changes.Result{}, err
 	}
-	select {
-	case s.uploads <- struct{}{}:
-		defer func() { <-s.uploads }()
-	default:
-		return changes.Result{}, &core.Error{Code: core.RateLimited}
-	}
+	defer func() { <-s.uploads }()
 
 	commands, err := s.photoCommands(req, ops, photos)
 	if err != nil {

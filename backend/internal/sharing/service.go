@@ -6,7 +6,6 @@ import (
 	"context"
 	"crypto/hmac"
 	"crypto/rand"
-	"crypto/sha256"
 	"encoding/base64"
 	"encoding/hex"
 	"io/fs"
@@ -27,17 +26,6 @@ func (s Service) Register(e *changes.Engine) {
 	e.Register("setShare", changes.Policy{HumanOnly: true, Unarchive: true}, s.save)
 }
 
-func digest(token string) string {
-	sum := sha256.Sum256([]byte(token))
-	return hex.EncodeToString(sum[:])
-}
-
-func (s Service) token(bookID, nonce string) string {
-	mac := hmac.New(sha256.New, []byte(s.Secret))
-	mac.Write([]byte("travelpaper/share/v1\x00" + bookID + "\x00" + nonce))
-	return base64.RawURLEncoding.EncodeToString(mac.Sum(nil))
-}
-
 func (s Service) configured() bool {
 	return len(strings.TrimSpace(s.Secret)) >= 32 && strings.TrimSpace(s.PublicURL) != ""
 }
@@ -48,8 +36,8 @@ func (s Service) current(bookID string, data core.Data) string {
 	if !s.configured() || !data.Bool("enabled") || data.String("_nonce") == "" {
 		return ""
 	}
-	token := s.token(bookID, data.String("_nonce"))
-	if digest(token) != data.String("_digest") {
+	token := core.LinkToken(s.Secret, "share", bookID, data.String("_nonce"))
+	if core.LinkDigest(token) != data.String("_digest") {
 		return ""
 	}
 	return token
@@ -74,7 +62,7 @@ func (s Service) Read(ctx context.Context, e *changes.Engine, token string, admi
 		}
 		return nil
 	}
-	return e.ReadShared(ctx, digest(token), check, func(v *changes.View, grant core.Data) error {
+	return e.ReadShared(ctx, core.LinkDigest(token), check, func(v *changes.View, grant core.Data) error {
 		if !hmac.Equal([]byte(token), []byte(s.current(v.BookID, grant))) {
 			return invalid
 		}
@@ -82,13 +70,13 @@ func (s Service) Read(ctx context.Context, e *changes.Engine, token string, admi
 	})
 }
 
-var choices = []string{"ledger", "tax_refunds", "stay_names"}
+var choices = []string{"ledger", "tax_refunds", "stay_names", "journals"}
 
 func options(d core.Data) core.Data {
 	src := core.Object(d["include"])
-	out := core.Data{"journals": false}
+	out := core.Data{}
 	for _, key := range choices {
-		out[key] = src.Bool(key)
+		out[key] = key != "journals" && src.Bool(key)
 	}
 	return out
 }
@@ -118,17 +106,13 @@ func update(input, data core.Data, zone string) error {
 	if !fields.Only(input, "enabled", "mode", "rotate", "include", "expires_at", "expires_on") {
 		return core.Invalid("body")
 	}
-	for _, key := range []string{"enabled", "rotate"} {
-		if raw, present := input[key]; present {
-			if _, ok := raw.(bool); !ok {
-				return core.Invalid(key)
-			}
-			if key == "enabled" {
-				data[key] = raw
-			}
-		}
+	if !fields.OptionalBool(input, "enabled") {
+		return core.Invalid("enabled")
 	}
-	if input.Bool("rotate") && !data.Bool("enabled") {
+	if enabled, ok := input["enabled"]; ok {
+		data["enabled"] = enabled
+	}
+	if !fields.OptionalBool(input, "rotate") || input.Bool("rotate") && !data.Bool("enabled") {
 		return core.Invalid("rotate")
 	}
 	if mode, present := input["mode"]; present {
@@ -139,7 +123,7 @@ func update(input, data core.Data, zone string) error {
 	}
 	if raw, present := input["include"]; present {
 		patch := core.Object(raw)
-		if !fields.Only(patch, "ledger", "tax_refunds", "stay_names", "journals") {
+		if !fields.Only(patch, choices...) {
 			return core.Invalid("include")
 		}
 		for key, value := range patch {
@@ -189,7 +173,7 @@ func (s Service) save(ed *changes.Editor, cmd changes.Command) (changes.Result, 
 			nonce = hex.EncodeToString(random[:])
 		}
 		data["_nonce"] = nonce
-		data["_digest"] = digest(s.token(ed.BookID, nonce))
+		data["_digest"] = core.LinkDigest(core.LinkToken(s.Secret, "share", ed.BookID, nonce))
 	}
 	var err error
 	if exists {

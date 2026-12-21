@@ -13,8 +13,8 @@ import (
 // Register installs the write policies and the checks used to replay history.
 func Register(e *changes.Engine) {
 	e.Register("markTransferSent", changes.Policy{}, mark)
-	e.Register("confirmTransfer", changes.Policy{HumanOnly: true}, confirm)
-	e.Register("cancelTransfer", changes.Policy{HumanOnly: true, History: true}, cancel)
+	e.Register("confirmTransfer", changes.Policy{HumanOnly: true}, changeTransfer)
+	e.Register("cancelTransfer", changes.Policy{HumanOnly: true, History: true}, changeTransfer)
 	e.Register("setRate", changes.Policy{History: true}, setRate)
 	e.Guard("transfer", guardTransfer)
 	e.Guard("rate", guardRate)
@@ -25,21 +25,17 @@ func mark(ed *changes.Editor, cmd changes.Command) (changes.Result, error) {
 	if !fields.Only(cmd.Input, "from_member_id", "to_member_id", "amount") {
 		return changes.Result{}, core.Invalid("body")
 	}
-	if _, present := cmd.Input["from_member_id"]; !present && ed.Actor.Via == core.MCP && cmd.Input != nil {
-		cmd.Input = maps.Clone(cmd.Input)
-		cmd.Input["from_member_id"] = ed.Actor.MemberID
+	data := maps.Clone(cmd.Input)
+	if _, present := data["from_member_id"]; !present && ed.Actor.Via == core.MCP {
+		data["from_member_id"] = ed.Actor.MemberID
 	}
-	status, err := initialStatus(ed.View, cmd.Input)
+	status, err := initialStatus(ed.View, data)
 	if err != nil {
 		return changes.Result{}, err
 	}
-	data := maps.Clone(cmd.Input)
 	data["status"] = status
 	record, err := ed.Create("transfer", "", data, "")
-	if err != nil {
-		return changes.Result{}, err
-	}
-	return changes.Result{Status: 201, Body: ed.Render(record)}, nil
+	return ed.Reply(201, record, err)
 }
 
 func initialStatus(v *changes.View, d core.Data) (string, error) {
@@ -63,13 +59,12 @@ func initialStatus(v *changes.View, d core.Data) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if !recipient && v.Actor.Via != core.Web {
+	switch {
+	case !recipient && v.Actor.Via != core.Web:
 		return "", &core.Error{Code: core.HumanOnly}
-	}
-	if from != v.Actor.MemberID && payer {
+	case from != v.Actor.MemberID && payer:
 		return "", &core.Error{Code: core.Forbidden}
-	}
-	if !recipient {
+	case !recipient:
 		return "confirmed", nil
 	}
 	return "sent", nil
@@ -132,60 +127,43 @@ func confirmStatus(v *changes.View, r core.Record) (string, error) {
 
 // Check the actor before exposing a conflict, then the version before the
 // business rule so authorized callers can refresh a stale transfer.
-func checkTransfer(ed *changes.Editor, cmd changes.Command, allowed func(*changes.View, core.Record) (string, error), rule string) (core.Record, error) {
+func changeTransfer(ed *changes.Editor, cmd changes.Command) (changes.Result, error) {
 	r, ok := ed.Get("transfer", cmd.Target)
 	if !ok {
-		return core.Record{}, &core.Error{Code: core.NotFound}
+		return changes.Result{}, &core.Error{Code: core.NotFound}
+	}
+	cancel := cmd.Name == "cancelTransfer"
+	allowed, rule := confirmStatus, "not_sent"
+	if cancel {
+		allowed, rule = cancelStatus, "already_confirmed"
 	}
 	status, err := allowed(ed.View, r)
 	if err != nil {
-		return core.Record{}, err
+		return changes.Result{}, err
 	}
 	if _, err = ed.Check("transfer", r.ID, cmd.Version); err != nil {
-		return core.Record{}, err
-	}
-	if len(cmd.Input) != 0 {
-		return core.Record{}, core.Invalid("body")
-	}
-	if r.Data.String("status") != status {
-		return core.Record{}, core.Rule(rule)
-	}
-	return r, nil
-}
-
-func confirm(ed *changes.Editor, cmd changes.Command) (changes.Result, error) {
-	r, err := checkTransfer(ed, cmd, confirmStatus, "not_sent")
-	if err != nil {
 		return changes.Result{}, err
+	}
+	switch {
+	case len(cmd.Input) != 0:
+		return changes.Result{}, core.Invalid("body")
+	case r.Data.String("status") != status:
+		return changes.Result{}, core.Rule(rule)
+	case cancel:
+		if err = ed.Delete(r, cmd.Version); err != nil {
+			return changes.Result{}, err
+		}
+		return changes.Result{Status: 204}, nil
 	}
 	r.Data["status"] = "confirmed"
 	next, err := ed.Update(r, cmd.Version, r.Data)
-	if err != nil {
-		return changes.Result{}, err
-	}
-	return changes.Result{Body: ed.Render(next)}, nil
-}
-
-func cancel(ed *changes.Editor, cmd changes.Command) (changes.Result, error) {
-	r, err := checkTransfer(ed, cmd, cancelStatus, "already_confirmed")
-	if err != nil {
-		return changes.Result{}, err
-	}
-	if err = ed.Delete(r, cmd.Version); err != nil {
-		return changes.Result{}, err
-	}
-	return changes.Result{Status: 204}, nil
-}
-
-func shared(v *changes.View, before *core.Record, after core.Record) bool {
-	return core.ValidID(after.ID) && after.BookID == v.BookID && after.PrivateTo == "" &&
-		(before == nil || before.Key == after.Key && before.BookID == v.BookID && before.PrivateTo == "")
+	return ed.Reply(0, next, err)
 }
 
 // Recheck both parties when approving a proposal or restoring a mark.
 func guardTransfer(v *changes.View, before *core.Record, after core.Record) error {
 	forbidden := &core.Error{Code: core.Forbidden}
-	if !shared(v, before, after) {
+	if !v.SharedChange(before, after) {
 		return forbidden
 	}
 	if before == nil {

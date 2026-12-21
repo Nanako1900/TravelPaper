@@ -27,12 +27,7 @@ func move(ed *changes.Editor, item core.Record, input core.Data) (changes.Result
 	if input["after_item_id"] != nil && !core.ValidID(after) {
 		return changes.Result{}, core.Invalid("after_item_id")
 	}
-	if stay := core.Object(item.Data["stay"]); stay != nil {
-		if err := shiftStay(ed.View, stay, date); err != nil {
-			return changes.Result{}, err
-		}
-	}
-	if err := moveOptions(ed.View, item.Data, date); err != nil {
+	if err := moveStays(ed.View, item.Data, date); err != nil {
 		return changes.Result{}, err
 	}
 	item.Data["date"] = date
@@ -40,25 +35,38 @@ func move(ed *changes.Editor, item core.Record, input core.Data) (changes.Result
 		return changes.Result{}, err
 	}
 	next, err := ed.Move(item, &item.Version, item.Data)
-	if err != nil {
-		return changes.Result{}, diagnostic.At("itinerary", "move item", err)
-	}
-	return saved(ed, next, nil, 200)
+	return saved(ed, next, nil, 200, diagnostic.At("itinerary", "move item", err))
 }
 
-func shiftStay(v *changes.View, stay core.Data, date string) error {
-	// Count calendar nights at UTC midnight, independent of DST and device zone.
-	in, inErr := time.Parse(time.DateOnly, stay.String("check_in_date"))
-	out, outErr := time.Parse(time.DateOnly, stay.String("check_out_date"))
-	start, startErr := time.Parse(time.DateOnly, date)
-	if inErr != nil || outErr != nil || startErr != nil || !in.Before(out) || out.After(in.AddDate(0, 0, 365)) {
+// A choice can be reversed. Shift the live stay, every alternative and
+// the original slot by the same number of nights.
+func moveStays(v *changes.View, item core.Data, date string) error {
+	options := []any{item}
+	if rows := candidateList(item); len(rows) > 0 {
+		options = slices.Concat(options, rows, []any{item["_slot"]})
+	}
+	// The destination was checked before moving. UTC calendar arithmetic
+	// preserves night counts across daylight saving changes.
+	start, err := time.Parse(time.DateOnly, date)
+	if err != nil {
 		return diagnostic.At("itinerary", "read stay dates", fs.ErrInvalid)
 	}
-	end := start.Add(out.Sub(in)).Format(time.DateOnly)
-	if !schedule.InBook(v, end) {
-		return core.Rule("date_outside_book")
+	for _, raw := range options {
+		stay := core.Object(core.Object(raw)["stay"])
+		if stay == nil {
+			continue
+		}
+		in, inErr := time.Parse(time.DateOnly, stay.String("check_in_date"))
+		out, outErr := time.Parse(time.DateOnly, stay.String("check_out_date"))
+		if inErr != nil || outErr != nil || !in.Before(out) || out.After(in.AddDate(0, 0, 365)) {
+			return diagnostic.At("itinerary", "read stay dates", fs.ErrInvalid)
+		}
+		end := start.Add(out.Sub(in)).Format(time.DateOnly)
+		if !schedule.InBook(v, end) {
+			return core.Rule("date_outside_book")
+		}
+		stay["check_in_date"], stay["check_out_date"] = date, end
 	}
-	stay["check_in_date"], stay["check_out_date"] = date, end
 	return nil
 }
 
@@ -91,7 +99,7 @@ func position(ed *changes.Editor, next *core.Record, after *string) error {
 		key = gap(peers(), at)
 	}
 	next.Data["sort"] = key
-	return clearDisplaced(ed, *next)
+	return deleteLegs(ed, schedule.Displaced(ed.View, *next))
 }
 
 // A peer can reorder a day while an insertion waits for approval. Sort
@@ -104,19 +112,13 @@ func approvedPosition(v *changes.View, next core.Record, removed []core.Record, 
 	if at < 0 {
 		return ""
 	}
-	var from, to string
-	if at > 0 {
-		from = rows[at-1].ID
-	}
-	if at < len(rows) {
-		to = rows[at].ID
-	}
+	left, right := neighbors(rows, at)
 	for _, leg := range removed {
-		if leg.Data.String("date") != date || leg.Data.String("from_item_id") != from || leg.Data.String("to_item_id") != to {
+		if leg.Data.String("date") != date || leg.Data.String("from_item_id") != left.ID || leg.Data.String("to_item_id") != right.ID {
 			return ""
 		}
 	}
-	return gap(rows, at)
+	return between(left.Data.String("sort"), right.Data.String("sort"))
 }
 
 func insertionIndex(others []core.Record, next core.Record, after *string) int {
@@ -148,15 +150,19 @@ func insertionIndex(others []core.Record, next core.Record, after *string) int {
 	return at
 }
 
-func gap(rows []core.Record, at int) string {
-	var lo, hi string
+func neighbors(rows []core.Record, at int) (left, right core.Record) {
 	if at > 0 {
-		lo = rows[at-1].Data.String("sort")
+		left = rows[at-1]
 	}
 	if at < len(rows) {
-		hi = rows[at].Data.String("sort")
+		right = rows[at]
 	}
-	return between(lo, hi)
+	return left, right
+}
+
+func gap(rows []core.Record, at int) string {
+	left, right := neighbors(rows, at)
+	return between(left.Data.String("sort"), right.Data.String("sort"))
 }
 
 // Choose the first base-36 digit with room on both sides. When bounds
@@ -207,12 +213,18 @@ func respace(ed *changes.Editor, rows []core.Record) error {
 			if old == key || (key < old) != forward {
 				continue
 			}
-			updated, err := ed.Move(r, &r.Version, fields.Merge(r.Data, core.Data{"sort": key}))
-			if err != nil {
+			if err := setSort(ed, &rows[i], key); err != nil {
 				return diagnostic.At("itinerary", "space timeline keys", err)
 			}
-			rows[i] = updated
 		}
 	}
 	return nil
+}
+
+// All rows come from a detached timeline. The editor keeps its own before-image.
+func setSort(ed *changes.Editor, r *core.Record, key string) error {
+	r.Data["sort"] = key
+	next, err := ed.Move(*r, &r.Version, r.Data)
+	*r = next
+	return err
 }

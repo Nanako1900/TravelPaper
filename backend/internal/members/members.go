@@ -10,6 +10,7 @@ import (
 	"github.com/Nanako1900/TravelPaper/backend/internal/changes"
 	"github.com/Nanako1900/TravelPaper/backend/internal/core"
 	"github.com/Nanako1900/TravelPaper/backend/internal/diagnostic"
+	"github.com/Nanako1900/TravelPaper/backend/internal/fields"
 )
 
 // Register installs the rename command and the shared read/conflict projection.
@@ -27,16 +28,9 @@ func Project(v *changes.View, r core.Record) core.Data {
 	if v != nil {
 		avatar = v.MemberAvatar(r)
 	}
-	r.Data = core.Data{
-		"name": d["name"], "status": d["status"], "order": d["order"], "color": d["color"],
-		"claimed": d["_user_id"] != nil, "avatar_url": avatar, "pending_removal": nil,
-	}
-	if p := core.Object(d["pending_removal"]); p != nil {
-		r.Data["pending_removal"] = core.Data{
-			"requested_by_member_id": p["requested_by_member_id"],
-			"requested_at":           p["requested_at"],
-		}
-	}
+	r.Data = d.Pick("name", "status", "order", "color")
+	r.Data["claimed"], r.Data["avatar_url"] = d["_user_id"] != nil, avatar
+	r.Data["pending_removal"] = Approval(d["pending_removal"])
 	return r.Public()
 }
 
@@ -93,18 +87,23 @@ func Available(v *changes.View, name, exceptID string) bool {
 	return true
 }
 
+func checkAvailable(v *changes.View, name, id string) error {
+	if !Available(v, name, id) {
+		return core.Rule("member_name_taken")
+	}
+	return nil
+}
+
 func canRename(v *changes.View, target core.Record) error {
-	if target.Data.String("status") != "active" {
-		return &core.Error{Code: core.NotFound}
-	}
-	if target.Data["_user_id"] == nil {
-		return nil
-	}
 	owner := target.Data.String("_user_id")
-	if !core.ValidID(owner) {
+	switch {
+	case target.Data.String("status") != "active":
+		return &core.Error{Code: core.NotFound}
+	case target.Data["_user_id"] == nil:
+		return nil
+	case !core.ValidID(owner):
 		return diagnostic.At("members", "read account binding", fs.ErrInvalid)
-	}
-	if target.ID != v.Actor.MemberID || owner != v.Actor.UserID {
+	case target.ID != v.Actor.MemberID || owner != v.Actor.UserID:
 		return &core.Error{Code: core.Forbidden}
 	}
 	return nil
@@ -112,10 +111,7 @@ func canRename(v *changes.View, target core.Record) error {
 
 func patchMember(ed *changes.Editor, cmd changes.Command) (changes.Result, error) {
 	// Check edit rights before returning a conflict or validating the input.
-	target, ok := ed.Get("member", cmd.Target)
-	if !ok {
-		return changes.Result{}, &core.Error{Code: core.NotFound}
-	}
+	target, _ := ed.Get("member", cmd.Target)
 	if err := canRename(ed.View, target); err != nil {
 		return changes.Result{}, err
 	}
@@ -123,22 +119,17 @@ func patchMember(ed *changes.Editor, cmd changes.Command) (changes.Result, error
 	if err != nil {
 		return changes.Result{}, diagnostic.At("members", "check version", err)
 	}
-	for key := range cmd.Input {
-		if key != "name" {
-			return changes.Result{}, core.Invalid("body")
-		}
+	if len(cmd.Input) > 0 && !fields.Only(cmd.Input, "name") {
+		return changes.Result{}, core.Invalid("body")
 	}
 	name, err := Name(cmd.Input["name"])
 	if err != nil {
 		return changes.Result{}, err
 	}
-	if !Available(ed.View, name, current.ID) {
-		return changes.Result{}, core.Rule("member_name_taken")
+	if err = checkAvailable(ed.View, name, current.ID); err != nil {
+		return changes.Result{}, err
 	}
 	current.Data["name"] = name
 	next, err := ed.Update(current, cmd.Version, current.Data)
-	if err != nil {
-		return changes.Result{}, diagnostic.At("members", "update name", err)
-	}
-	return changes.Result{Body: ed.Render(next)}, nil
+	return ed.Reply(0, next, diagnostic.At("members", "update name", err))
 }

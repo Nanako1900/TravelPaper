@@ -1,5 +1,7 @@
 package core
 
+import "slices"
+
 // BookOnlyPhoto identifies illustrations excluded from every public view
 // and every export. An absent or unknown origin must fail closed.
 func BookOnlyPhoto(r Record) bool {
@@ -10,4 +12,10 @@ func BookOnlyPhoto(r Record) bool {
 // Ordinary items do not have a candidate list.
 func Undecided(item Data) bool {
 	return item["candidates"] != nil && item.String("chosen_candidate_id") == ""
+}
+
+// CandidateIndex looks up a candidate only within its owning item.
+func (d Data) CandidateIndex(id string) int {
+	rows, _ := d["candidates"].([]any)
+	return slices.IndexFunc(rows, func(raw any) bool { return Object(raw).String("id") == id })
 }

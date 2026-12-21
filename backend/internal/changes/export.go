@@ -91,7 +91,7 @@ func (ids hiddenPhotos) records(rows map[core.Key]core.Record) map[core.Key]core
 	var out map[core.Key]core.Record
 	for k, r := range rows {
 		remove := k.Kind == "attachment" && ids[k.ID]
-		field := primaryField(k.Kind)
+		field := PrimaryField(k.Kind)
 		if !remove && !ids[r.Data.String(field)] {
 			continue
 		}

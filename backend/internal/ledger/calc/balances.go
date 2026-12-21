@@ -1,10 +1,6 @@
 package calc
 
-import (
-	"math/big"
-
-	"github.com/Nanako1900/TravelPaper/backend/internal/core"
-)
+import "math/big"
 
 // An intermediate total can exceed the wire limit before an offsetting
 // refund or transfer. Check only the final fields, independently of row order.
@@ -51,8 +47,8 @@ func (a accounts) expense(e Expense, in Input, everyone []string) error {
 func (v *totals) balance(id string) (Balance, error) {
 	net := new(big.Int).Sub(&v.paid, &v.owed)
 	net.Add(net, &v.moved)
-	if !fitsAmount(&v.paid) || !fitsAmount(&v.owed) || !fitsAmount(net) || !fitsAmount(&v.pending) {
-		return Balance{}, core.Rule("amount_out_of_range")
+	if err := CheckTotals(&v.paid, &v.owed, net, &v.pending); err != nil {
+		return Balance{}, err
 	}
 	return Balance{
 		MemberID: id, Paid: v.paid.Int64(), Owed: v.owed.Int64(),
@@ -60,16 +56,23 @@ func (v *totals) balance(id string) (Balance, error) {
 	}, nil
 }
 
+// Active preserves the input order and excludes former members only
+// for allocations which do not already name their participants.
+func Active(members []Member) []string {
+	ids := make([]string, 0, len(members))
+	for _, m := range members {
+		if m.Status == "active" {
+			ids = append(ids, m.ID)
+		}
+	}
+	return ids
+}
+
 // Balances returns every member's shared totals in input order. Historical
 // splits can still reference members who have left. Only confirmed transfers
 // change net balances.
 func Balances(in Input) ([]Balance, error) {
-	everyone := make([]string, 0, len(in.Members))
-	for _, m := range in.Members {
-		if m.Status == "active" {
-			everyone = append(everyone, m.ID)
-		}
-	}
+	everyone := Active(in.Members)
 	a := make(accounts, len(in.Members))
 	for _, e := range in.Expenses {
 		if err := a.expense(e, in, everyone); err != nil {

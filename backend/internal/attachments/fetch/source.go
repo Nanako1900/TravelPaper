@@ -5,6 +5,7 @@ import (
 	"net/netip"
 	"net/url"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
@@ -122,10 +123,5 @@ func public(ip netip.Addr) bool {
 }
 
 func contains(ranges []netip.Prefix, ip netip.Addr) bool {
-	for _, block := range ranges {
-		if block.Contains(ip) {
-			return true
-		}
-	}
-	return false
+	return slices.ContainsFunc(ranges, func(block netip.Prefix) bool { return block.Contains(ip) })
 }

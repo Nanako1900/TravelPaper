@@ -13,12 +13,13 @@ var bookingRule = regexp.MustCompile(`^[a-z0-9_]+(\.[a-z0-9_]+)*$`)
 
 // Complete nullable fields only after validating the merged values. Required
 // inputs such as pax and check_out_date never have inferred defaults.
-func completeDetails(d core.Data) {
+func completeDetails(d core.Data) (changed bool) {
 	fill := func(key string, names ...string) {
 		if obj := core.Object(d[key]); obj != nil {
 			for _, name := range names {
 				if _, ok := obj[name]; !ok {
 					obj[name] = nil
+					changed = true
 				}
 			}
 		}
@@ -26,11 +27,12 @@ func completeDetails(d core.Data) {
 	fill("place", "address", "maps_url")
 	fill("transport", "number", "depart_time", "arrive_time", "seat_class", "fare", "booking_rule", "reservation_no", "seats", "pickup")
 	fill("stay", "check_in_time", "check_out_time", "room", "guests", "confirmation_no")
+	return changed
 }
 
-func details(v *changes.View, d core.Data) error {
+func details(v *changes.View, parent, d core.Data) error {
 	for _, key := range []string{"stay", "transport"} {
-		if d[key] != nil && d.String("type") != key {
+		if d[key] != nil && parent.String("type") != key {
 			return core.Rule("item_type_details_mismatch")
 		}
 	}
@@ -38,7 +40,7 @@ func details(v *changes.View, d core.Data) error {
 		return core.Invalid("transport")
 	}
 	if d["stay"] != nil {
-		return checkStay(v, d.String("date"), core.Object(d["stay"]))
+		return checkStay(v, parent.String("date"), core.Object(d["stay"]))
 	}
 	return nil
 }

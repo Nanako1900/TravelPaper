@@ -29,7 +29,7 @@ var (
 	boolean        = core.Data{"type": "boolean"}
 	version        = integer(1, 999999999999999)
 	initialVersion = integer(0, 999999999999999)
-	category       = enum("transport", "stay", "food", "sight", "shop", "other")
+	category       = enum(fields.Categories()...)
 	bookingStatus  = enum("todo", "booked", "dropped")
 	refundStatus   = enum("pending_customs", "customs_confirmed", "refunded", "failed")
 	markdown       = core.Data{"type": "string", "maxLength": 65536}

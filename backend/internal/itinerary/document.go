@@ -16,28 +16,28 @@ var properties = []string{
 	"participant_ids", "highlight", "transport", "stay", "cover_photo_id",
 }
 
+var (
+	itemKeys   = append(slices.Clone(properties), "date", "sort")
+	choiceKeys = append(slices.Clone(itemKeys), "candidates", "chosen_candidate_id", "decide_by")
+	patchKeys  = append(slices.Clone(properties), "needs_booking", "candidates", "decide_by")
+	createKeys = append(slices.Clone(patchKeys), "date")
+)
+
 func document(v *changes.View, old, input core.Data, ids ...string) (core.Data, error) {
-	creating := old == nil
-	if len(input) == 0 {
+	keys := patchKeys
+	if old == nil {
+		keys = createKeys
+	}
+	if len(input) == 0 || !fields.Only(input, keys...) {
 		return nil, core.Invalid("body")
 	}
-	for key := range input {
-		if key == "needs_booking" || key == "candidates" || key == "decide_by" || creating && key == "date" {
-			continue
-		}
-		if !slices.Contains(properties, key) {
-			return nil, core.Invalid("body")
-		}
-	}
-	if need, present := input["needs_booking"]; present {
-		if _, ok := need.(bool); !ok {
-			return nil, core.Invalid("needs_booking")
-		}
+	if !fields.OptionalBool(input, "needs_booking") {
+		return nil, core.Invalid("needs_booking")
 	}
 	if err := nonemptyObjects(input); err != nil {
 		return nil, err
 	}
-	if creating {
+	if old == nil {
 		old = core.Data{
 			"type": "other", "note": nil, "links": []any{}, "place": nil,
 			"estimate": nil, "estimate_per_person": false, "participant_ids": []any{},
@@ -50,12 +50,10 @@ func document(v *changes.View, old, input core.Data, ids ...string) (core.Data, 
 	d := fields.Merge(old, input)
 	// Public needs_booking follows the live link. Keep an explicit request
 	// for the planner even if that booking is later deleted or reassigned.
-	if need, supplied := input["needs_booking"].(bool); supplied {
-		if need {
-			d["booking_requested"] = true
-		} else {
-			delete(d, "booking_requested")
-		}
+	if need, supplied := input["needs_booking"].(bool); need {
+		d["booking_requested"] = true
+	} else if supplied {
+		delete(d, "booking_requested")
 	}
 	delete(d, "needs_booking")
 	if change := core.Object(input["time"]); change != nil {
@@ -88,15 +86,13 @@ func validate(v *changes.View, d core.Data, assigned bool) error {
 	if err := checkDate(v, d.String("date")); err != nil {
 		return err
 	}
-	if !fields.Text(d["title"], 80) {
+	_, highlight := d["highlight"].(bool)
+	switch {
+	case !fields.Text(d["title"], 80):
 		return core.Invalid("title")
-	}
-	switch d.String("type") {
-	case "other", "food", "shop", "sight", "stay", "transport":
-	default:
+	case !fields.Category(d.String("type")):
 		return core.Invalid("type")
-	}
-	if _, ok := d["highlight"].(bool); !ok {
+	case !highlight:
 		return core.Invalid("highlight")
 	}
 	if err := checkTime(core.Object(d["time"])); err != nil {
@@ -136,29 +132,11 @@ func switchTimeKind(old, patch, merged core.Data) {
 }
 
 func checkTime(d core.Data) error {
-	switch d.String("kind") {
-	case "none":
-		if fields.Only(d, "kind") {
-			return nil
-		}
-	case "period":
-		if fields.Only(d, "kind", "label") && fields.Text(d["label"], 10) {
-			return nil
-		}
-	case "exact":
-		if fields.Only(d, "kind", "start") && fields.Clock(d.String("start")) {
-			return nil
-		}
-	case "range":
-		start, end := d.String("start"), d.String("end")
-		if fields.Only(d, "kind", "start", "end") && fields.Clock(start) && fields.Clock(end) {
-			if start >= end {
-				return core.Rule("invalid_time_range")
-			}
-			return nil
-		}
+	keys, err := schedule.TimeFields(d)
+	if !fields.Only(d, keys...) {
+		return core.Invalid("time")
 	}
-	return core.Invalid("time")
+	return err
 }
 
 func validEstimate(d core.Data) bool {
@@ -175,7 +153,7 @@ func validPlace(d core.Data) bool {
 }
 
 func validLinks(raw any) bool {
-	links := array[core.Data](raw, 20)
+	links := fields.Array[core.Data](raw, 20)
 	if links == nil {
 		return false
 	}
@@ -188,27 +166,8 @@ func validLinks(raw any) bool {
 	return true
 }
 
-// Support both decoded JSON arrays and the typed slices used by Go callers.
-func array[T any](raw any, limit int) []any {
-	switch a := raw.(type) {
-	case []any:
-		if len(a) <= limit {
-			return a
-		}
-	case []T:
-		if a != nil && len(a) <= limit {
-			out := make([]any, len(a))
-			for i := range a {
-				out[i] = a[i]
-			}
-			return out
-		}
-	}
-	return nil
-}
-
 func references(v *changes.View, d core.Data, assigned bool) error {
-	ids := array[string](d["participant_ids"], 12)
+	ids := fields.Array[string](d["participant_ids"], 12)
 	if ids == nil {
 		return core.Invalid("participant_ids")
 	}

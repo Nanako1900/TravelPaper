@@ -3,11 +3,11 @@ package sharing
 import (
 	"io/fs"
 	"regexp"
+	"sort"
 	"time"
 
 	"github.com/Nanako1900/TravelPaper/backend/internal/core"
 	"github.com/Nanako1900/TravelPaper/backend/internal/diagnostic"
-	"github.com/Nanako1900/TravelPaper/backend/internal/fields"
 )
 
 var timestamp = regexp.MustCompile(`^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\.[0-9]{1,9})?Z$`)
@@ -23,23 +23,21 @@ func location(zone string) (*time.Location, error) {
 // An inclusive date ends as soon as the local calendar advances. A day may
 // not last 24 hours and some zones even skip midnight. Find the boundary
 // in absolute seconds and persist it once, independent of later zone edits.
-func endOfDay(day string, loc *time.Location) (time.Time, error) {
+func endOfDay(day, zone string) (time.Time, error) {
 	base, err := time.Parse(time.DateOnly, day)
 	if err != nil {
 		return time.Time{}, core.Invalid("expires_on")
 	}
-	next := base.AddDate(0, 0, 1).Unix()
-	lo, hi := next-24*60*60, next+24*60*60
-	for lo+1 < hi {
-		mid := lo + (hi-lo)/2
-		y, m, d := time.Unix(mid, 0).In(loc).Date()
-		if !time.Date(y, m, d, 0, 0, 0, 0, time.UTC).After(base) {
-			lo = mid
-		} else {
-			hi = mid
-		}
+	loc, err := location(zone)
+	if err != nil {
+		return time.Time{}, err
 	}
-	end := time.Unix(hi, 0).UTC()
+	// Every possible midnight lies within one day of the UTC boundary.
+	seconds := sort.Search(48*60*60, func(i int) bool {
+		y, m, d := base.Add(time.Duration(i) * time.Second).In(loc).Date()
+		return time.Date(y, m, d, 0, 0, 0, 0, time.UTC).After(base)
+	})
+	end := base.Add(time.Duration(seconds) * time.Second)
 	if end.Year() > 9999 || end.Add(-time.Second).In(loc).Format(time.DateOnly) != day {
 		return time.Time{}, core.Invalid("expires_on")
 	}
@@ -70,15 +68,7 @@ func deadline(data, input core.Data, zone string) error {
 			return core.Invalid("expires_at")
 		}
 	case calendar && on != nil:
-		day := input.String("expires_on")
-		if !fields.Date(day) {
-			return core.Invalid("expires_on")
-		}
-		loc, err := location(zone)
-		if err != nil {
-			return err
-		}
-		end, err := endOfDay(day, loc)
+		end, err := endOfDay(input.String("expires_on"), zone)
 		if err != nil {
 			return err
 		}

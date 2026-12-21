@@ -30,10 +30,7 @@ func Allocate(total int64, weights []int64) []int64 {
 		}
 	}
 	// Each truncation loses less than one unit. One pass always suffices.
-	unit := int64(1)
-	if total < 0 {
-		unit = -1
-	}
+	unit := int64(cmp.Compare(total, 0))
 	for i, w := range weights {
 		if left == 0 {
 			break
@@ -59,17 +56,17 @@ func OwedShares(e Expense, total int64, members []Member, everyone []string) map
 		weights[e.Payers[0].MemberID] = 1
 	}
 	for _, p := range e.Split.Parts {
+		var weight int64
 		switch e.Split.Mode {
 		case "equal", "subset":
-			weights[p.MemberID] = 1
+			weight = 1
 		case "shares":
-			if p.Shares > 0 {
-				weights[p.MemberID] = p.Shares
-			}
+			weight = p.Shares
 		case "exact":
-			if p.Amount > 0 {
-				weights[p.MemberID] = p.Amount
-			}
+			weight = p.Amount
+		}
+		if weight > 0 {
+			weights[p.MemberID] = weight
 		}
 	}
 	return splitByWeight(total, weights, members)
@@ -85,6 +82,8 @@ func PaidShares(e Expense, total int64, members []Member) map[string]int64 {
 	return splitByWeight(total, weights, members)
 }
 
+// Both callers supply a fresh map. Replace each weight with its final share
+// only after computing the complete allocation.
 func splitByWeight(total int64, weights map[string]int64, members []Member) map[string]int64 {
 	order := make(map[string]int64, len(members))
 	for _, m := range members {
@@ -93,23 +92,21 @@ func splitByWeight(total int64, weights map[string]int64, members []Member) map[
 	ids := slices.SortedFunc(maps.Keys(weights), func(a, b string) int {
 		x, knownA := order[a]
 		y, knownB := order[b]
-		switch {
-		case knownA && !knownB:
-			return -1
-		case knownB && !knownA:
+		if knownA != knownB {
+			if knownA {
+				return -1
+			}
 			return 1
-		default:
-			return cmp.Or(cmp.Compare(x, y), cmp.Compare(a, b))
 		}
+		return cmp.Or(cmp.Compare(x, y), cmp.Compare(a, b))
 	})
 	values := make([]int64, len(ids))
 	for i, id := range ids {
 		values[i] = weights[id]
 	}
 	shares := Allocate(total, values)
-	out := make(map[string]int64, len(ids))
 	for i, id := range ids {
-		out[id] = shares[i]
+		weights[id] = shares[i]
 	}
-	return out
+	return weights
 }

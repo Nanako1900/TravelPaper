@@ -258,7 +258,7 @@ func (ed *Editor) restoreRecord(id string, key core.Key, field string, withoutPh
 func restoredData(row, old core.Record, withoutPhoto bool) core.Data {
 	data := maps.Clone(old.Data)
 	if withoutPhoto {
-		name := primaryField(row.Kind)
+		name := PrimaryField(row.Kind)
 		data[name] = nil
 		// An explicit photo on a different choice cannot be carried across
 		// while we restore the old candidate and then its deleted photos.

@@ -13,36 +13,12 @@ import (
 func (a API) snapshotRoutes(r *server.Routes) {
 	const snapshots = bookPath + "/snapshots"
 	const target = snapshots + "/{snapshot_id}"
-	r.Handle("GET", snapshots, a.snapshotQuery(listSnapshots))
+	r.Handle("GET", snapshots, a.query(a.Engine.ReadSnapshots, paged(history.List)))
 	r.Handle("POST", snapshots, a.write("createSnapshot", "", noMatch, requiredObject))
 	r.Handle("POST", target+"/set-final", a.write("setFinalSnapshot", "snapshot_id", noMatch, optionalObject))
 	r.Handle("POST", target+"/restore", a.write("restoreSnapshot", "snapshot_id", noMatch, optionalObject))
-	r.Handle("GET", bookPath+"/compare", a.snapshotQuery(compareVersions))
+	r.Handle("GET", bookPath+"/compare", a.query(a.Engine.ReadSnapshots, compareVersions))
 	r.Handle("POST", bookPath+"/compare/restore", a.write("restoreDifference", "", matchOptional, requiredObject))
-}
-
-func (a API) snapshotQuery(fn query) server.Endpoint {
-	return func(r *http.Request) (server.Result, error) {
-		p, err := a.principal(r)
-		if err != nil {
-			return server.Result{}, err
-		}
-		var result server.Result
-		err = a.Engine.ReadSnapshots(r.Context(), p.Actor, r.PathValue("book_id"), func(v *changes.View) error {
-			data, queryErr := fn(v, r)
-			result.Body = data
-			return queryErr
-		})
-		return result, err
-	}
-}
-
-func listSnapshots(v *changes.View, r *http.Request) (core.Data, error) {
-	cursor, limit, err := paging(r)
-	if err != nil {
-		return nil, err
-	}
-	return history.List(v, cursor, limit)
 }
 
 func compareVersions(v *changes.View, r *http.Request) (core.Data, error) {

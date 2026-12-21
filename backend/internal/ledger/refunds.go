@@ -5,15 +5,28 @@ import (
 
 	"github.com/Nanako1900/TravelPaper/backend/internal/changes"
 	"github.com/Nanako1900/TravelPaper/backend/internal/core"
+	"github.com/Nanako1900/TravelPaper/backend/internal/ledger/calc"
 	"github.com/Nanako1900/TravelPaper/backend/internal/ledger/expenses"
 	"github.com/Nanako1900/TravelPaper/backend/internal/ledger/model"
 	"github.com/Nanako1900/TravelPaper/backend/internal/rules"
 )
 
 type passport struct {
-	id                  string
 	expenses            []core.Data
 	estimated, refunded sum
+}
+
+// Refunds always includes the three reportable statuses, even with no purchases.
+func (t Totals) Refunds(currency string) (core.Data, error) {
+	out := core.Data{}
+	for _, status := range []string{"pending_customs", "customs_confirmed", "refunded"} {
+		n, err := t.Amount(status)
+		if err != nil {
+			return nil, err
+		}
+		out[status] = money(n, currency)
+	}
+	return out, nil
 }
 
 // TaxRefunds lists every visible purchase. Only amounts in the local
@@ -26,14 +39,14 @@ func TaxRefunds(v *changes.View) (core.Data, error) {
 	slices.Reverse(rows)
 	data := v.Book().Data
 	cur := data.String("local_currency")
-	amounts := map[string]*sum{"pending_customs": {}, "customs_confirmed": {}, "refunded": {}}
+	amounts := Totals{}
 	groups := map[string]*passport{}
 	for _, row := range rows {
 		tr := core.Object(row["tax_refund"])
 		id := tr.String("passport_member_id")
 		group := groups[id]
 		if group == nil {
-			group = &passport{id: id}
+			group = &passport{}
 			groups[id] = group
 		}
 		group.expenses = append(group.expenses, row)
@@ -41,27 +54,23 @@ func TaxRefunds(v *changes.View) (core.Data, error) {
 		if status == "failed" {
 			continue
 		}
-		est := model.Money(tr["estimated_refund"])
-		if est.Currency == cur {
-			group.estimated.add(est.Amount)
+		value := model.Money(tr["estimated_refund"])
+		if value.Currency == cur {
+			group.estimated.add(value.Amount)
 		}
 		if status == "refunded" {
-			back := model.Money(tr["refunded"])
-			if back.Currency == cur {
-				group.refunded.add(back.Amount)
-				amounts[status].add(back.Amount)
+			value = model.Money(tr["refunded"])
+			if value.Currency == cur {
+				group.refunded.add(value.Amount)
 			}
-		} else if est.Currency == cur {
-			amounts[status].add(est.Amount)
+		}
+		if value.Currency == cur {
+			amounts.Add(status, value.Amount)
 		}
 	}
-	totals := core.Data{}
-	for key, a := range amounts {
-		n, e := a.checked()
-		if e != nil {
-			return nil, e
-		}
-		totals[key] = money(n, cur)
+	totals, err := amounts.Refunds(cur)
+	if err != nil {
+		return nil, err
 	}
 	ordered := make([]core.Data, 0, len(groups))
 	for _, m := range model.Members(v) {
@@ -69,15 +78,10 @@ func TaxRefunds(v *changes.View) (core.Data, error) {
 		if g == nil {
 			continue
 		}
-		est, e := g.estimated.checked()
-		if e != nil {
-			return nil, e
+		if err := calc.CheckTotals(&g.estimated.Int, &g.refunded.Int); err != nil {
+			return nil, err
 		}
-		back, e := g.refunded.checked()
-		if e != nil {
-			return nil, e
-		}
-		ordered = append(ordered, core.Data{"passport_member_id": g.id, "expenses": g.expenses, "estimated": money(est, cur), "refunded": money(back, cur)})
+		ordered = append(ordered, core.Data{"passport_member_id": m.ID, "expenses": g.expenses, "estimated": money(g.estimated.Int64(), cur), "refunded": money(g.refunded.Int64(), cur)})
 	}
 	return core.Data{"totals": totals, "groups": ordered, "departure_date": data["end_date"], "rules": rules.Japan().Country}, nil
 }

@@ -1,82 +1,58 @@
 package books
 
 import (
+	"maps"
 	"reflect"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 	_ "time/tzdata" // Keep IANA zones available in images without a zoneinfo directory.
-	"unicode/utf8"
-
-	"golang.org/x/text/currency"
 
 	"github.com/Nanako1900/TravelPaper/backend/internal/attachments"
 	"github.com/Nanako1900/TravelPaper/backend/internal/changes"
 	"github.com/Nanako1900/TravelPaper/backend/internal/core"
+	"github.com/Nanako1900/TravelPaper/backend/internal/fields"
 )
 
-func setting(key string) bool {
-	switch key {
-	case "title", "start_date", "end_date", "timezone", "local_currency", "settle_currency":
-		return true
-	}
-	return false
-}
+var settings = []string{"title", "start_date", "end_date", "timezone", "local_currency", "settle_currency"}
 
-// Keep calendar labels at UTC midnight for arithmetic. Only the conversion
-// from the current instant to a local date depends on the destination zone.
-type calendar struct {
-	zone *time.Location
-}
+var editable = append(slices.Clone(settings), "cover_photo_id")
+var creation = append(slices.Clone(settings), "member_names")
 
 var zoneName = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9_+.-]*(/[A-Za-z0-9_+.-]+)*$`)
 
-func validate(data core.Data) (calendar, error) {
-	title := data.String("title")
-	if strings.TrimSpace(title) == "" || !utf8.ValidString(title) || strings.ContainsRune(title, 0) || utf8.RuneCountInString(title) > 80 {
-		return calendar{}, core.Invalid("title")
+// ValidateSettings checks the required metadata shared by all book readers.
+func ValidateSettings(data core.Data) (*time.Location, error) {
+	if !fields.Text(data["title"], 80) {
+		return nil, core.Invalid("title")
 	}
-	first, err := time.Parse(time.DateOnly, data.String("start_date"))
-	if err != nil {
-		return calendar{}, core.Invalid("start_date")
-	}
-	last, err := time.Parse(time.DateOnly, data.String("end_date"))
-	if err != nil {
-		return calendar{}, core.Invalid("end_date")
-	}
-	if last.Before(first) || last.After(first.AddDate(0, 0, 365)) {
-		return calendar{}, core.Rule("invalid_date_range")
+	if _, _, err := fields.BookDates(data); err != nil {
+		return nil, err
 	}
 	zone := data.String("timezone")
 	if len(zone) > 64 || !zoneName.MatchString(zone) || strings.Contains(zone, "/.") || zone == "Local" || zone == "localtime" ||
 		zone == "posixrules" || strings.HasPrefix(zone, "right/") || strings.HasPrefix(zone, "posix/") {
-		return calendar{}, core.Invalid("timezone")
+		return nil, core.Invalid("timezone")
 	}
 	loc, err := time.LoadLocation(zone)
 	if err != nil {
-		return calendar{}, core.Invalid("timezone")
+		return nil, core.Invalid("timezone")
 	}
 	for _, key := range []string{"local_currency", "settle_currency"} {
-		code := data.String(key)
-		unit, parseErr := currency.ParseISO(code)
-		if parseErr != nil || unit.String() != code {
-			return calendar{}, core.Invalid(key)
+		if !fields.Currency(data.String(key)) {
+			return nil, core.Invalid(key)
 		}
 	}
-	return calendar{zone: loc}, nil
+	return loc, nil
 }
 
 func patch(v *changes.View, data, input core.Data) error {
-	if len(input) == 0 {
+	if len(input) == 0 || !fields.Only(input, editable...) {
 		return core.Invalid("body")
 	}
-	for key, value := range input {
-		if !setting(key) && key != "cover_photo_id" {
-			return core.Invalid("body")
-		}
-		data[key] = value
-	}
-	if _, err := validate(data); err != nil {
+	maps.Copy(data, input)
+	if _, err := ValidateSettings(data); err != nil {
 		return err
 	}
 	return references(v, data)
@@ -111,39 +87,35 @@ func references(v *changes.View, data core.Data) error {
 
 func checkContentDates(v *changes.View, first, last string) error {
 	outside := func(date string) bool { return date < first || date > last }
-	for _, file := range v.List("attachment") {
-		t := core.Object(file.Data["target"])
-		if t.String("type") == "day" && outside(t.String("id")) {
-			return core.Rule("date_outside_book")
-		}
-	}
-	for _, item := range v.List("item") {
-		if itemOutsideBook(item.Data, outside) {
-			return core.Rule("date_outside_book")
-		}
-	}
-	for _, leg := range v.List("leg") {
-		if outside(leg.Data.String("date")) {
-			return core.Rule("date_outside_book")
-		}
-	}
-	for _, day := range v.List("day") {
-		// Undo of a first edit leaves an empty day with a nonzero version.
-		if outside(day.ID) && (day.Data["city"] != nil || day.Data["title"] != nil || day.Data["photo_id"] != nil) {
-			return core.Rule("date_outside_book")
-		}
-	}
-	for _, journal := range v.List("journal") {
-		if date := journal.Data.String("date"); date != "" && outside(date) {
-			return core.Rule("date_outside_book")
-		}
-	}
-	for _, page := range v.List("page") {
-		if date := page.Data.String("pinned_date"); date != "" && outside(date) {
-			return core.Rule("date_outside_book")
+	for _, kind := range []string{"attachment", "item", "leg", "journal", "page", "day"} {
+		for _, row := range v.List(kind) {
+			if outsideRow(row, outside) {
+				return core.Rule("date_outside_book")
+			}
 		}
 	}
 	return nil
+}
+
+func outsideRow(row core.Record, outside func(string) bool) bool {
+	d := row.Data
+	switch row.Kind {
+	case "attachment":
+		target := core.Object(d["target"])
+		return target.String("type") == "day" && outside(target.String("id"))
+	case "item":
+		return itemOutsideBook(d, outside)
+	case "leg":
+		return outside(d.String("date"))
+	case "journal":
+		return d.String("date") != "" && outside(d.String("date"))
+	case "page":
+		return d.String("pinned_date") != "" && outside(d.String("pinned_date"))
+	case "day":
+		// Undo can leave an empty day with a nonzero version.
+		return outside(row.ID) && (d["city"] != nil || d["title"] != nil || d["photo_id"] != nil)
+	}
+	return false
 }
 
 // Switching or cancelling a choice can restore a stay that is not currently
@@ -186,14 +158,11 @@ func guard(v *changes.View, before *core.Record, after core.Record) error {
 		if key == "archived" || reflect.DeepEqual(old, value) {
 			continue
 		}
-		if toggle || archived || !setting(key) && key != "cover_photo_id" {
+		if toggle || archived || !slices.Contains(editable, key) {
 			return &core.Error{Code: core.Forbidden}
 		}
 	}
-	if _, err := validate(after.Data); err != nil {
-		return &core.Error{Code: core.Forbidden}
-	}
-	if err := references(v, after.Data); err != nil {
+	if _, err := ValidateSettings(after.Data); err != nil || references(v, after.Data) != nil {
 		return &core.Error{Code: core.Forbidden}
 	}
 	return nil

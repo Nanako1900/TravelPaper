@@ -2,7 +2,6 @@ package session
 
 import (
 	"context"
-	"errors"
 
 	"github.com/Nanako1900/TravelPaper/backend/internal/core"
 	"github.com/Nanako1900/TravelPaper/backend/internal/diagnostic"
@@ -25,10 +24,7 @@ func issueTokens(ctx context.Context, tx pgx.Tx, id, scope string, pair oauth.Pa
 	if err != nil {
 		return "", diagnostic.At("session", "save issued tokens", err)
 	}
-	if err = tx.Commit(ctx); err != nil {
-		return "", diagnostic.At("session", "commit issued tokens", err)
-	}
-	return scope, nil
+	return result("commit issued tokens", scope, tx.Commit(ctx))
 }
 
 // The old consent page allowed an ineffective "create" flag with read
@@ -56,11 +52,8 @@ func (s Reader) Rotate(ctx context.Context, clientID string, digest [32]byte, pa
 		WHERE t.token_hash = $1 AND t.kind = 'refresh' AND c.client_id = $2
 		AND c.scope = $3 AND c.expires_at > clock_timestamp() FOR UPDATE OF c`,
 		digest[:], clientID, offlineScope).Scan(&id)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return "", unauthenticated()
-	}
-	if err != nil {
-		return "", diagnostic.At("session", "lock refresh grant", err)
+	if err = credential("lock refresh grant", err); err != nil {
+		return "", err
 	}
 	tag, err := tx.Exec(ctx, `UPDATE tp_oauth_tokens SET used_at = clock_timestamp()
 		WHERE connection_id = $1 AND token_hash = $2 AND used_at IS NULL AND expires_at > clock_timestamp()`,
@@ -119,11 +112,8 @@ func (s Reader) ResolveToken(ctx context.Context, digest [32]byte) (core.Actor, 
 			c.access = 'write', c.can_create_books, c.hold_changes`, digest[:]).Scan(
 		&user.ID, &user.DisplayName, &user.AvatarURL, &id, &grant.ClientName, &grant.BookIDs,
 		&grant.Write, &grant.CanCreateBooks, &grant.HoldChanges)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return core.Actor{}, unauthenticated()
-	}
-	if err != nil {
-		return core.Actor{}, diagnostic.At("session", "resolve access token", err)
+	if err = credential("resolve access token", err); err != nil {
+		return core.Actor{}, err
 	}
 	return core.Actor{UserID: user.ID, Account: &user, Via: core.MCP, AIConnectionID: id, Connection: &grant}, nil
 }

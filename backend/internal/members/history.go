@@ -7,100 +7,88 @@ import (
 
 	"github.com/Nanako1900/TravelPaper/backend/internal/changes"
 	"github.com/Nanako1900/TravelPaper/backend/internal/core"
+	"github.com/Nanako1900/TravelPaper/backend/internal/fields"
 )
 
-// guard applies today's permissions to historical images. A rename must leave
-// the binding, approvals and every other field exactly as they are now.
+// guard allows a rename, the status-only removal of an unclaimed name,
+// or the addition/deletion of an unreferenced placeholder. Votes and
+// account bindings cannot be changed by replay.
 func guard(v *changes.View, before *core.Record, after core.Record) error {
 	if after.PrivateTo != "" || before != nil && before.PrivateTo != "" {
 		return &core.Error{Code: core.Forbidden}
 	}
-	liveUpdate := before != nil && before.DeletedAt == nil && after.DeletedAt == nil
+	d := after.Data
+	live := before != nil && before.DeletedAt == nil && after.DeletedAt == nil
 	switch {
-	case liveUpdate && before.Data.String("status") != after.Data.String("status"):
-		return guardRemoval(v, *before, after)
-	case after.Data.String("status") != "active":
+	case live && before.Data.String("status") != d.String("status"):
+		return replayRemoval(v, *before, after)
+	case d.String("status") != "active":
 		return &core.Error{Code: core.Forbidden}
-	case !liveUpdate:
-		if err := guardPresence(v, before, after); err != nil || after.DeletedAt != nil {
-			return err
-		}
-	default:
+	case live:
 		if err := canRename(v, *before); err != nil {
 			return err
 		}
-		renamed := maps.Clone(before.Data)
-		renamed["name"] = after.Data["name"]
-		if !reflect.DeepEqual(renamed, after.Data) {
+		if !onlyChange(before.Data, d, "name") {
 			return &core.Error{Code: core.Forbidden}
 		}
+	default:
+		if err := replayPresence(v, before, after); err != nil || after.DeletedAt != nil {
+			return err
+		}
 	}
-	name, err := Name(after.Data["name"])
-	if err != nil || name != after.Data.String("name") {
+	if name, err := Name(d["name"]); err != nil || name != d.String("name") {
 		return &core.Error{Code: core.Forbidden}
 	}
-	if !Available(v, name, after.ID) {
-		return core.Rule("member_name_taken")
-	}
-	return nil
+	return checkAvailable(v, d.String("name"), after.ID)
 }
 
-// Replaying removal keeps the member row and every historical reference.
-// Neither direction may bind an account, change a vote or revive a leaver.
-func guardRemoval(v *changes.View, before, after core.Record) error {
-	if v.Actor.Via != core.Web {
-		return &core.Error{Code: core.HumanOnly}
-	}
+func onlyChange(before, after core.Data, key string) bool {
+	expected := maps.Clone(before)
+	expected[key] = after[key]
+	return reflect.DeepEqual(expected, after)
+}
+
+func unclaimed(d core.Data) bool {
+	return d["_user_id"] == nil && d["pending_removal"] == nil && d["avatar_url"] == nil
+}
+
+// A status transition preserves historical references, including legacy
+// labels which do not have to pass today's new-name validation.
+func replayRemoval(v *changes.View, before, after core.Record) error {
 	from, to := before.Data.String("status"), after.Data.String("status")
-	remove := from == "active" && to == "removed"
-	restore := from == "removed" && to == "active"
-	if !remove && !restore ||
-		before.Data["_user_id"] != nil || before.Data["pending_removal"] != nil || before.Data["avatar_url"] != nil {
+	switch {
+	case v.Actor.Via != core.Web:
+		return &core.Error{Code: core.HumanOnly}
+	case !unclaimed(before.Data) || !onlyChange(before.Data, after.Data, "status"):
 		return &core.Error{Code: core.Forbidden}
-	}
-	want := maps.Clone(before.Data)
-	want["status"] = to
-	if !reflect.DeepEqual(want, after.Data) {
+	case from == "active" && to == "removed":
+		return nil
+	case from != "removed" || to != "active":
 		return &core.Error{Code: core.Forbidden}
+	case len(Ordered(v, true)) >= maxMembers:
+		return core.Rule("member_limit")
 	}
-	if restore {
-		// Only status changed. Recheck current constraints without treating
-		// an existing legacy label as a new name or a rename.
-		if len(Ordered(v, true)) >= maxMembers {
-			return core.Rule("member_limit")
-		}
-		if !Available(v, after.Data.String("name"), after.ID) {
-			return core.Rule("member_name_taken")
-		}
-	}
-	return nil
+	return checkAvailable(v, after.Data.String("name"), after.ID)
 }
 
-// Undoing an addition can actually hide the member row. References must
-// continue to block that operation even though they allow a status change.
-func guardPresence(v *changes.View, before *core.Record, after core.Record) error {
-	if v.Actor.Via != core.Web {
-		return &core.Error{Code: core.HumanOnly}
-	}
+func replayPresence(v *changes.View, before *core.Record, after core.Record) error {
 	d := after.Data
-	if d["_user_id"] != nil || d["pending_removal"] != nil || d["avatar_url"] != nil ||
-		before != nil && !reflect.DeepEqual(before.Data, d) {
+	switch {
+	case v.Actor.Via != core.Web:
+		return &core.Error{Code: core.HumanOnly}
+	case !unclaimed(d) || before != nil && !reflect.DeepEqual(before.Data, d):
 		return &core.Error{Code: core.Forbidden}
-	}
-	if after.DeletedAt != nil {
+	case after.DeletedAt != nil:
 		if before == nil || before.DeletedAt != nil || v.MemberReferenced(after.ID) {
 			return &core.Error{Code: core.Forbidden}
 		}
 		return nil
-	}
-	if len(Ordered(v, true)) >= maxMembers {
+	case len(Ordered(v, true)) >= maxMembers:
 		return core.Rule("member_limit")
 	}
-	// A fresh proposal may have lost its reserved position to another
-	// addition. A restored tombstone keeps its original order.
-	order, okOrder := core.Int64(d["order"])
-	color, okColor := core.Int64(d["color"])
-	if !okOrder || order < 1 || order > math.MaxInt32 || !okColor || color < 0 || color > math.MaxInt32 ||
+	// A restored name keeps its order. A new proposal must still be next.
+	order, ok := core.Int64(d["order"])
+	if !ok || order < 1 || order > math.MaxInt32 || !fields.Integer(d["color"], 0, math.MaxInt32) ||
 		before == nil && order != v.NextMemberOrder() {
 		return &core.Error{Code: core.Forbidden}
 	}

@@ -3,11 +3,8 @@
 package attachments
 
 import (
-	"crypto/sha256"
-	"encoding/hex"
 	"errors"
 	"maps"
-	"reflect"
 	"strings"
 	"time"
 	"unicode"
@@ -72,10 +69,7 @@ func create(ed *changes.Editor, c changes.Command) (changes.Result, error) {
 		}
 	}
 	row, err := ed.CreateAttachment(d, c, owner)
-	if err != nil {
-		return changes.Result{}, err
-	}
-	return changes.Result{Status: 201, Body: ed.Render(row)}, nil
+	return ed.Reply(201, row, err)
 }
 
 func visibility(owner string) string {
@@ -103,8 +97,7 @@ func metadata(d core.Data) error {
 	if err := displayInfo(d); err != nil {
 		return err
 	}
-	hash, err := hex.DecodeString(d.String("_digest"))
-	if err != nil || len(hash) != sha256.Size || hex.EncodeToString(hash) != d.String("_digest") || !fields.Integer(d["size"], 1, object.MaxFileBytes) {
+	if !fields.Digest(d.String("_digest")) || !fields.Integer(d["size"], 1, object.MaxFileBytes) {
 		return core.Invalid("file")
 	}
 	switch d.String("mime") {
@@ -130,10 +123,7 @@ func file(ed *changes.Editor, c changes.Command) (changes.Result, error) {
 		return changes.Result{}, err
 	}
 	updated, err := ed.FileInbox(c.Target, c.Version, target)
-	if err != nil {
-		return changes.Result{}, err
-	}
-	return changes.Result{Body: ed.Render(updated)}, nil
+	return ed.Reply(0, updated, err)
 }
 
 func remove(ed *changes.Editor, c changes.Command) (changes.Result, error) {
@@ -162,14 +152,8 @@ func selected(v *changes.View, r core.Record) (core.Record, string, bool) {
 	if r.Data.String("role") != "photo" || target == nil {
 		return core.Record{}, "", false
 	}
-	parent, ok := v.Get(target.String("type"), target.String("id"))
-	if target.String("type") == "candidate" {
-		parent, ok = v.CandidateParent(target.String("id"))
-	}
-	field := "cover_photo_id"
-	if parent.Kind == "day" {
-		field = "photo_id"
-	}
+	parent, ok := parentOfPhoto(v, target.String("type"), target.String("id"))
+	field := changes.PrimaryField(parent.Kind)
 	return parent, field, ok && parent.Data.String(field) == r.ID
 }
 
@@ -182,12 +166,8 @@ func guard(v *changes.View, before *core.Record, after core.Record) error {
 		if d.String("uploaded_by_member_id") != v.Actor.MemberID {
 			return denied()
 		}
-	} else {
-		for _, key := range []string{"_object", "_digest", "mime", "size", "filename", "taken_at", "uploaded_by_member_id", "photo", "_source_only"} {
-			if !reflect.DeepEqual(before.Data[key], d[key]) {
-				return denied()
-			}
-		}
+	} else if !before.Data.SameFields(d, "_object", "_digest", "mime", "size", "filename", "taken_at", "uploaded_by_member_id", "photo", "_source_only") {
+		return denied()
 	}
 	if after.DeletedAt != nil {
 		if _, _, used := selected(v, after); used || before == nil || before.DeletedAt != nil {

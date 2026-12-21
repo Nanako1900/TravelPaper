@@ -4,7 +4,9 @@ package schedule
 
 import (
 	"cmp"
+	"io/fs"
 	"slices"
+	"time"
 
 	"github.com/Nanako1900/TravelPaper/backend/internal/changes"
 	"github.com/Nanako1900/TravelPaper/backend/internal/core"
@@ -13,6 +15,19 @@ import (
 
 // MaxItems is the maximum size of a DayDetail timeline.
 const MaxItems = 300
+
+// Dates enumerates an already stored book's calendar in ascending order.
+func Dates(book core.Data) ([]string, error) {
+	first, last, err := fields.BookDates(book)
+	if err != nil {
+		return nil, fs.ErrInvalid
+	}
+	dates := make([]string, int(last.Sub(first)/(24*time.Hour))+1)
+	for i := range dates {
+		dates[i] = first.AddDate(0, 0, i).Format(time.DateOnly)
+	}
+	return dates, nil
+}
 
 // InBook checks the inclusive span of local date labels.
 func InBook(v *changes.View, date string) bool {
@@ -61,42 +76,55 @@ func Night(all []core.Record, date string) (core.Record, bool) {
 	return chosen, chosen.ID != ""
 }
 
-// Adjacent accepts one open end only at a timeline boundary. A stay
-// need not have been booked before someone starts planning their route.
-func Adjacent(items []core.Record, from, to string) bool {
-	if len(items) == 0 || from == to {
-		return false
-	}
-	if from == "" {
-		return to == items[0].ID
-	}
-	if to == "" {
-		return from == items[len(items)-1].ID
-	}
-	for i := 1; i < len(items); i++ {
-		if items[i-1].ID == from && items[i].ID == to {
-			return true
+// LegSlots maps each adjacent pair of IDs to its position on the day.
+// Empty IDs refer to the two open ends. An empty day has no route.
+type LegSlots map[[2]string]int
+
+// Slots builds the index once for all leg lookups on a timeline.
+func Slots(items []core.Record) LegSlots {
+	slots := make(LegSlots, len(items)+1)
+	previous := ""
+	for i, item := range items {
+		if previous != item.ID {
+			slots[[2]string{previous, item.ID}] = i
 		}
+		previous = item.ID
 	}
-	return false
+	if previous != "" {
+		slots[[2]string{previous, ""}] = len(items)
+	}
+	return slots
+}
+
+// Position returns the index of a leg and whether its endpoints are adjacent.
+func (s LegSlots) Position(d core.Data) (int, bool) {
+	i, ok := s[[2]string{d.String("from_item_id"), d.String("to_item_id")}]
+	return i, ok
+}
+
+// Adjacent permits one open end at a timeline boundary.
+func Adjacent(items []core.Record, from, to string) bool {
+	_, ok := Slots(items)[[2]string{from, to}]
+	return ok
 }
 
 // Displaced returns legs whose endpoints would no longer be adjacent.
 // Their deletion must precede the item operation so undo restores the
 // timeline before it checks each leg.
 func Displaced(v *changes.View, next core.Record) []core.Record {
-	dates := map[string][]core.Record{next.Data.String("date"): nil}
+	dates := map[string]LegSlots{next.Data.String("date"): nil}
 	if old, ok := v.Get("item", next.ID); ok {
 		dates[old.Data.String("date")] = nil
 	}
 	all := v.List("item")
 	for d := range dates {
-		dates[d] = timeline(all, d, next)
+		dates[d] = Slots(timeline(all, d, next))
 	}
 	var bad []core.Record
 	for _, leg := range v.List("leg") {
 		d := leg.Data
-		if rows, ok := dates[d.String("date")]; ok && !Adjacent(rows, d.String("from_item_id"), d.String("to_item_id")) {
+		slots := dates[d.String("date")]
+		if _, ok := slots.Position(d); slots != nil && !ok {
 			bad = append(bad, leg)
 		}
 	}

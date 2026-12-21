@@ -12,7 +12,8 @@ import (
 // destination and attribution. History must otherwise leave attachments alone.
 func (v *View) CanRestoreFiles() bool { return v.engine.guards["attachment"] != nil }
 
-func primaryField(kind string) string {
+// PrimaryField names the selected photo in both live and historical records.
+func PrimaryField(kind string) string {
 	if kind == "day" {
 		return "photo_id"
 	}
@@ -22,7 +23,7 @@ func primaryField(kind string) string {
 // MissingPrimary identifies a saved selection that must wait for its
 // attachment. Single restores and moves of connected items share this rule.
 func (v *View) MissingPrimary(parent core.Record) bool {
-	id := parent.Data.String(primaryField(parent.Kind))
+	id := parent.Data.String(PrimaryField(parent.Kind))
 	if id == "" || !v.CanRestoreFiles() {
 		return false
 	}
@@ -41,7 +42,7 @@ func (ed *Editor) ClearPrimary(key core.Key) (bool, error) {
 	if !ok || key.Kind == "book" && key.ID != ed.BookID {
 		return false, &core.Error{Code: core.NotFound}
 	}
-	field := primaryField(key.Kind)
+	field := PrimaryField(key.Kind)
 	if row.Data[field] == nil {
 		return false, nil
 	}

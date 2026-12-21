@@ -1,8 +1,7 @@
 package publicbook
 
 import (
-	"reflect"
-	"regexp"
+	"maps"
 
 	"github.com/Nanako1900/TravelPaper/backend/internal/attachments"
 	"github.com/Nanako1900/TravelPaper/backend/internal/attachments/object"
@@ -11,8 +10,6 @@ import (
 	"github.com/Nanako1900/TravelPaper/backend/internal/fields"
 	"github.com/Nanako1900/TravelPaper/backend/internal/schedule"
 )
-
-var digest = regexp.MustCompile(`^[a-f0-9]{64}$`)
 
 type photoSet struct {
 	source, live *changes.View
@@ -33,11 +30,7 @@ func selectPhotos(source, live *changes.View, include core.Data, token string) *
 	p.chosen = publicChoices(source, p.showStays)
 	if source != live {
 		current := publicChoices(live, p.showStays)
-		for id, item := range p.chosen {
-			if current[id] != item {
-				delete(p.chosen, id)
-			}
-		}
+		maps.DeleteFunc(p.chosen, func(id, item string) bool { return current[id] != item })
 	}
 	p.index(source)
 	if source != live {
@@ -53,15 +46,11 @@ func publicChoices(v *changes.View, showStays bool) map[string]string {
 	for _, item := range v.List("item") {
 		d := item.Data
 		id, kind := d.String("chosen_candidate_id"), d.String("type")
-		if !core.ValidID(id) || !itemType(kind) || !showStays && kind == "stay" || !schedule.InBook(v, d.String("date")) {
+		if !core.ValidID(id) || !fields.Category(kind) || !showStays && kind == "stay" || !schedule.InBook(v, d.String("date")) {
 			continue
 		}
-		candidates, _ := d["candidates"].([]any)
-		for _, option := range candidates {
-			if core.Object(option).String("id") == id {
-				out[id] = item.ID
-				break
-			}
+		if d.CandidateIndex(id) >= 0 {
+			out[id] = item.ID
 		}
 	}
 	return out
@@ -149,7 +138,7 @@ func readPhoto(v *changes.View, id string, key core.Key, showStays bool) (core.R
 	t := core.Object(d["target"])
 	if err != nil || r.ID != id || r.Kind != "attachment" || d.String("role") != "photo" || core.BookOnlyPhoto(r) ||
 		t.String("type") != key.Kind || t.String("id") != key.ID ||
-		!core.ValidID(d.String("_object")) || !digest.MatchString(d.String("_digest")) ||
+		!core.ValidID(d.String("_object")) || !fields.Digest(d.String("_digest")) ||
 		!fields.Integer(d["size"], 1, object.MaxFileBytes) || d.String("mime") != "image/jpeg" && d.String("mime") != "image/png" {
 		return core.Record{}, false
 	}
@@ -157,7 +146,7 @@ func readPhoto(v *changes.View, id string, key core.Key, showStays bool) (core.R
 	case "item":
 		item, ok := v.Get("item", key.ID)
 		kind := item.Data.String("type")
-		if !ok || !itemType(kind) || !showStays && kind == "stay" || !schedule.InBook(v, item.Data.String("date")) {
+		if !ok || !fields.Category(kind) || !showStays && kind == "stay" || !schedule.InBook(v, item.Data.String("date")) {
 			return core.Record{}, false
 		}
 	case "candidate":
@@ -180,10 +169,5 @@ func readPhoto(v *changes.View, id string, key core.Key, showStays bool) (core.R
 // A new version counter alone need not invalidate a restored photo. Check
 // the binding, original file and attribution independently of that counter.
 func samePhoto(a, b core.Data) bool {
-	for _, field := range []string{"role", "target", "visibility", "photo", "_object", "_digest", "mime", "size", "filename", "taken_at", "uploaded_by_member_id"} {
-		if !reflect.DeepEqual(a[field], b[field]) {
-			return false
-		}
-	}
-	return true
+	return a.SameFields(b, "role", "target", "visibility", "photo", "_object", "_digest", "mime", "size", "filename", "taken_at", "uploaded_by_member_id")
 }

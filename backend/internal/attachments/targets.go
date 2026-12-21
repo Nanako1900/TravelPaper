@@ -13,7 +13,7 @@ func destination(v *changes.View, target, photo core.Data, exclude string) (stri
 		return "inbox", v.Actor.UserID, nil
 	}
 	kind, id := target.String("type"), target.String("id")
-	if !fields.Only(target, "type", "id") || len(target) != 2 {
+	if !fields.Exact(target, "type", "id") {
 		return "", "", core.Invalid("target")
 	}
 	if photo != nil {
@@ -57,8 +57,11 @@ func reached(v *changes.View, target core.Data, exclude string, photo bool) bool
 	return false
 }
 
-func photoTarget(v *changes.View, kind, id, origin string) error {
-	return checkPhotoTarget(v, kind, id, origin, false)
+func parentOfPhoto(v *changes.View, kind, id string) (core.Record, bool) {
+	if kind == "candidate" {
+		return v.CandidateParent(id)
+	}
+	return v.Get(kind, id)
 }
 
 func checkPhotoTarget(v *changes.View, kind, id, origin string, uploading bool) error {
@@ -75,10 +78,7 @@ func checkPhotoTarget(v *changes.View, kind, id, origin string, uploading bool) 
 	if !core.ValidID(id) || kind != "book" && kind != "item" && kind != "candidate" {
 		return core.Invalid("target")
 	}
-	row, ok := v.Get(kind, id)
-	if kind == "candidate" {
-		row, ok = v.CandidateParent(id)
-	}
+	row, ok := parentOfPhoto(v, kind, id)
 	if !ok || row.PrivateTo != "" {
 		return missing()
 	}

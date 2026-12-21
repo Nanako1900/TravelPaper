@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"github.com/Nanako1900/TravelPaper/backend/internal/core"
+	"github.com/Nanako1900/TravelPaper/backend/internal/fields"
 )
 
 // Start returns a local HH:MM ordering hint. Never use a period's hint
@@ -54,4 +55,32 @@ func TimeOrder(a, b core.Record) int {
 	ac, at := classify(a)
 	bc, bt := classify(b)
 	return cmp.Or(cmp.Compare(ac, bc), cmp.Compare(at, bt))
+}
+
+// TimeFields validates the clock and returns the fields of its time kind.
+// Writers reject extra keys before range errors. Anonymous readers copy only
+// these fields, and never publish an invalid clock.
+func TimeFields(d core.Data) ([]string, error) {
+	switch d.String("kind") {
+	case "none":
+		return []string{"kind"}, nil
+	case "period":
+		if fields.Text(d["label"], 10) {
+			return []string{"kind", "label"}, nil
+		}
+	case "exact":
+		if fields.Clock(d.String("start")) {
+			return []string{"kind", "start"}, nil
+		}
+	case "range":
+		start, end := d.String("start"), d.String("end")
+		if fields.Clock(start) && fields.Clock(end) {
+			keys := []string{"kind", "start", "end"}
+			if start >= end {
+				return keys, core.Rule("invalid_time_range")
+			}
+			return keys, nil
+		}
+	}
+	return nil, core.Invalid("time")
 }

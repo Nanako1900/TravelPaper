@@ -3,37 +3,25 @@
 package model
 
 import (
-	"cmp"
-	"slices"
-
 	"github.com/Nanako1900/TravelPaper/backend/internal/changes"
 	"github.com/Nanako1900/TravelPaper/backend/internal/core"
 	"github.com/Nanako1900/TravelPaper/backend/internal/ledger/calc"
+	"github.com/Nanako1900/TravelPaper/backend/internal/members"
 )
 
 // Members includes departed members so existing allocations stay intact.
 func Members(v *changes.View) []calc.Member {
-	members := make([]calc.Member, 0)
-	for _, row := range v.List("member") {
+	rows := members.Ordered(v, false)
+	out := make([]calc.Member, len(rows))
+	for i, row := range rows {
 		order, _ := core.Int64(row.Data["order"])
-		members = append(members, calc.Member{ID: row.ID, Order: order, Status: row.Data.String("status")})
+		out[i] = calc.Member{ID: row.ID, Order: order, Status: row.Data.String("status")}
 	}
-	slices.SortFunc(members, func(a, b calc.Member) int {
-		return cmp.Or(cmp.Compare(a.Order, b.Order), cmp.Compare(a.ID, b.ID))
-	})
-	return members
+	return out
 }
 
 // Active selects members for newly created equal splits.
-func Active(members []calc.Member) []string {
-	ids := make([]string, 0, len(members))
-	for _, m := range members {
-		if m.Status == "active" {
-			ids = append(ids, m.ID)
-		}
-	}
-	return ids
-}
+func Active(members []calc.Member) []string { return calc.Active(members) }
 
 // Rates reads the current agreements for this book.
 func Rates(v *changes.View) calc.Rates {

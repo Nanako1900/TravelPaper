@@ -12,19 +12,13 @@ import (
 
 const browserCookie = "tp_login"
 
-func cookieValue(r *http.Request, name string) string {
-	cookies := r.CookiesNamed(name)
-	if len(cookies) != 1 || len(cookies[0].Value) > 256 {
-		return ""
-	}
-	return cookies[0].Value
-}
 func privateCookie(name, value, path string, maxAge int) *http.Cookie {
 	if value == "" {
 		maxAge = -1
 	}
 	return &http.Cookie{Name: name, Value: value, Path: path, HttpOnly: true, Secure: true, SameSite: http.SameSiteLaxMode, MaxAge: maxAge}
 }
+
 func sessionCookie(token string) *http.Cookie {
 	return privateCookie(session.Cookie, token, "/", 30*24*3600)
 }
@@ -39,36 +33,35 @@ func redirect(location string, cookies ...*http.Cookie) server.Result {
 	return server.Result{Status: http.StatusFound, Header: header}
 }
 
-func (a API) login(r *http.Request) (server.Result, error) {
-	if a.Development || a.Login.Store == nil {
-		return server.Result{}, &core.Error{Code: core.NotFound}
+// Both browser routes reject bearer credentials before parsing the query.
+func (a API) browserAuth(callback bool) server.Endpoint {
+	return func(r *http.Request) (server.Result, error) {
+		if a.Development || a.Login.Store == nil {
+			return server.Result{}, &core.Error{Code: core.NotFound}
+		}
+		if len(r.Header.Values("Authorization")) != 0 {
+			return server.Result{}, &core.Error{Code: core.HumanOnly}
+		}
+		q, err := url.ParseQuery(r.URL.RawQuery)
+		if callback {
+			if err != nil {
+				return server.Result{}, &core.Error{Code: core.Unauthenticated}
+			}
+			return a.callback(r, q)
+		}
+		if err != nil || q.Has("return_to") && (q.Get("return_to") == "" || len(q["return_to"]) != 1) {
+			return server.Result{}, core.Invalid("return_to")
+		}
+		target, browser, err := a.Login.Begin(r.Context(), q.Get("return_to"))
+		if err != nil {
+			return server.Result{}, err
+		}
+		return redirect(target, privateCookie(browserCookie, browser, "/auth/callback", 600)), nil
 	}
-	if len(r.Header.Values("Authorization")) != 0 {
-		return server.Result{}, &core.Error{Code: core.HumanOnly}
-	}
-	q, err := url.ParseQuery(r.URL.RawQuery)
-	if err != nil || q.Has("return_to") && (q.Get("return_to") == "" || len(q["return_to"]) != 1) {
-		return server.Result{}, core.Invalid("return_to")
-	}
-	target, browser, err := a.Login.Begin(r.Context(), q.Get("return_to"))
-	if err != nil {
-		return server.Result{}, err
-	}
-	return redirect(target, privateCookie(browserCookie, browser, "/auth/callback", 600)), nil
 }
 
-func (a API) callback(r *http.Request) (server.Result, error) {
-	if a.Development || a.Login.Store == nil {
-		return server.Result{}, &core.Error{Code: core.NotFound}
-	}
-	if len(r.Header.Values("Authorization")) != 0 {
-		return server.Result{}, &core.Error{Code: core.HumanOnly}
-	}
-	q, err := url.ParseQuery(r.URL.RawQuery)
-	if err != nil {
-		return server.Result{}, &core.Error{Code: core.Unauthenticated}
-	}
-	target, token, err := a.Login.Callback(r.Context(), q, cookieValue(r, browserCookie))
+func (a API) callback(r *http.Request, q url.Values) (server.Result, error) {
+	target, token, err := a.Login.Callback(r.Context(), q, session.CookieValue(r, browserCookie))
 	if err != nil {
 		return server.Result{}, err
 	}
@@ -79,76 +72,55 @@ func (a API) callback(r *http.Request) (server.Result, error) {
 	return redirect(target, sessionCookie(token), clearLogin), nil
 }
 
-func sessionRequest(r *http.Request) (string, error) {
-	if len(r.Header.Values("Authorization")) != 0 {
-		return "", &core.Error{Code: core.HumanOnly}
+func (a API) changeSession(login bool) server.Endpoint {
+	return func(r *http.Request) (server.Result, error) {
+		previous := session.CookieValue(r, session.Cookie)
+		keys := r.Header.Values("Idempotency-Key")
+		switch {
+		case login && (!a.Development || a.Login.Store == nil):
+			return server.Result{}, &core.Error{Code: core.NotFound}
+		case !login && (previous == "" || a.Login.Store == nil):
+			return server.Result{}, &core.Error{Code: core.Unauthenticated}
+		case len(r.Header.Values("Authorization")) != 0:
+			return server.Result{}, &core.Error{Code: core.HumanOnly}
+		case len(keys) > 1 || len(keys) == 1 && !keyPattern.MatchString(keys[0]):
+			return server.Result{}, core.Invalid("Idempotency-Key")
+		case len(r.Header.Values("X-Change-Set")) != 0:
+			return server.Result{}, core.Invalid("X-Change-Set")
+		}
+		policy, size := optionalObject, 0
+		if login {
+			policy, size = requiredObject, 1
+		}
+		input, err := readObject(r, policy)
+		if err != nil {
+			return server.Result{}, err
+		}
+		if len(input) != size {
+			return server.Result{}, core.Invalid("body")
+		}
+		key := r.Header.Get("Idempotency-Key")
+		var token string
+		if login {
+			profile, identifyErr := a.Login.Provider.Identify(r.Context(), input.String("name"), "")
+			if identifyErr != nil {
+				return server.Result{}, identifyErr
+			}
+			token, err = a.Login.Store.Issue(r.Context(), profile, key, previous)
+			if err != nil {
+				return server.Result{}, diagnostic.At("identity", "issue local session", err)
+			}
+		} else {
+			var csrf string
+			if values := r.Header.Values("X-TP-CSRF"); len(values) == 1 {
+				csrf = values[0]
+			}
+			if err = a.Login.Store.Revoke(r.Context(), previous, csrf, key); err != nil {
+				return server.Result{}, diagnostic.At("identity", "log out", err)
+			}
+		}
+		return server.Result{Status: http.StatusNoContent, Header: http.Header{"Set-Cookie": {sessionCookie(token).String()}}}, nil
 	}
-	keys := r.Header.Values("Idempotency-Key")
-	if len(keys) > 1 || len(keys) == 1 && !keyPattern.MatchString(keys[0]) {
-		return "", core.Invalid("Idempotency-Key")
-	}
-	if len(r.Header.Values("X-Change-Set")) != 0 {
-		return "", core.Invalid("X-Change-Set")
-	}
-	return r.Header.Get("Idempotency-Key"), nil
-}
-
-func completed(token string) server.Result {
-	h := make(http.Header)
-	h.Add("Set-Cookie", sessionCookie(token).String())
-	return server.Result{Status: http.StatusNoContent, Header: h}
-}
-
-func (a API) devLogin(r *http.Request) (server.Result, error) {
-	if !a.Development || a.Login.Store == nil {
-		return server.Result{}, &core.Error{Code: core.NotFound}
-	}
-	key, err := sessionRequest(r)
-	if err != nil {
-		return server.Result{}, err
-	}
-	input, err := readObject(r, requiredObject)
-	if err != nil {
-		return server.Result{}, err
-	}
-	if len(input) != 1 {
-		return server.Result{}, core.Invalid("body")
-	}
-	profile, err := a.Login.Provider.Identify(r.Context(), input.String("name"), "")
-	if err != nil {
-		return server.Result{}, err
-	}
-	token, err := a.Login.Store.Issue(r.Context(), profile, key, cookieValue(r, session.Cookie))
-	if err != nil {
-		return server.Result{}, diagnostic.At("identity", "issue local session", err)
-	}
-	return completed(token), nil
-}
-
-func (a API) logout(r *http.Request) (server.Result, error) {
-	token := cookieValue(r, session.Cookie)
-	if a.Login.Store == nil || token == "" {
-		return server.Result{}, &core.Error{Code: core.Unauthenticated}
-	}
-	key, err := sessionRequest(r)
-	if err != nil {
-		return server.Result{}, err
-	}
-	input, err := readObject(r, optionalObject)
-	if err != nil {
-		return server.Result{}, err
-	}
-	if len(input) > 0 {
-		return server.Result{}, core.Invalid("body")
-	}
-	var csrf string
-	if len(r.Header.Values("X-TP-CSRF")) == 1 {
-		csrf = r.Header.Get("X-TP-CSRF")
-	}
-	if err = a.Login.Store.Revoke(r.Context(), token, csrf, key); err != nil {
-		return server.Result{}, diagnostic.At("identity", "log out", err)
-	}
-	return completed(""), nil
 }
 
 func (a API) me(r *http.Request) (server.Result, error) {

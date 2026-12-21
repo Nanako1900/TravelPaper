@@ -65,7 +65,7 @@ func checkFilter(filter core.Data) error {
 	if _, ok := filter["date"]; ok && !date(filter.String("date")) {
 		return core.Invalid("date")
 	}
-	if _, ok := filter["category"]; ok && !category(filter.String("category")) {
+	if _, ok := filter["category"]; ok && !fields.Category(filter.String("category")) {
 		return core.Invalid("category")
 	}
 	for _, key := range []string{"member_id", "item_id"} {
@@ -85,7 +85,7 @@ func matches(d, filter core.Data) bool {
 			return false
 		}
 	}
-	if member := filter.String("member_id"); member != "" && !includes(people(d, "payers"), member) && !includes(people(d, "parts"), member) {
+	if member := filter.String("member_id"); member != "" && !Involves(d, member) {
 		return false
 	}
 	want := filter.String("tax_refund")
@@ -144,11 +144,7 @@ func (p projection) expense(r core.Record) core.Data {
 	if personal(r.Data) != (r.PrivateTo != "") || validate(r.Data) != nil {
 		return nil
 	}
-	public := core.Data{}
-	for _, key := range editable {
-		public[key] = r.Data[key]
-	}
-	r.Data = public
+	r.Data = r.Data.Pick(editable...)
 	d := r.Public()
 	d["effective"] = nil
 	attachments.Include(p.view, "expense", r.ID, d)
