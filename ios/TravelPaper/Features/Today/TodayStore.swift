@@ -127,7 +127,7 @@ final class TodayStore {
     }
 
     /// 邀请链接：开着并且有地址时是完整的地址；关了是 nil。
-    static func inviteURL(_ state: InviteState, server: URL?) -> URL? {
+    nonisolated static func inviteURL(_ state: InviteState, server: URL?) -> URL? {
         guard case .case1(let open) = state, open.enabled else { return nil }
         if let url = URL(string: open.url), url.scheme != nil { return url }
         guard let server else { return nil }

@@ -95,11 +95,15 @@ struct HeroBackdrop: View {
             .clipped()
         picture
         if !reduceTransparency {
-            picture.blur(radius: 3, opaque: true).mask(Self.ramp(at(0.22, h), at(0.40, h)))
-            picture.blur(radius: 8, opaque: true).mask(Self.ramp(at(0.34, h), at(0.54, h)))
-            picture.blur(radius: 18, opaque: true).mask(Self.ramp(at(0.46, h), at(0.66, h)))
+            picture.blur(radius: Self.blur(3), opaque: true).mask(Self.ramp(at(0.22, h), at(0.40, h)))
+            picture.blur(radius: Self.blur(8), opaque: true).mask(Self.ramp(at(0.34, h), at(0.54, h)))
+            picture.blur(radius: Self.blur(18), opaque: true).mask(Self.ramp(at(0.46, h), at(0.66, h)))
         }
     }
+
+    /// CSS 的 blur(px) 和 SwiftUI 的模糊半径都是高斯的标准差，照数用。
+    /// （网页参考图是无头 WebKit 截的，backdrop-filter 画得比 CSS 写的轻，这里照 CSS。）
+    static func blur(_ cssPixels: CGFloat) -> CGFloat { cssPixels }
 
     /// 从透明到不透明的竖向渐变（CSS 的 mask-image: linear-gradient(transparent a, #000 b)）。
     static func ramp(_ a: CGFloat, _ b: CGFloat) -> LinearGradient {

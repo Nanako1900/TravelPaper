@@ -103,7 +103,7 @@ struct BookingRow: View {
     }
 
     /// 「还没人认领 · 最晚 12/4 订 · 备注」，订好的是「小禾订好了 · 可以顺手记到账本」（网页 metaLine）。
-    static func metaLine(_ b: Booking, me: String, members: [Member]) -> String {
+    nonisolated static func metaLine(_ b: Booking, me: String, members: [Member]) -> String {
         let name = TodayLogic.name(of: b.assigneeMemberId, me: me, members: members)
         let t = Copy.today.bookings.self
         if b.status == .booked { return "\(t.bookedBy(name ?? "")) · \(t.recordHint)" }

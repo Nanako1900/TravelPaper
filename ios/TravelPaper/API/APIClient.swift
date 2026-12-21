@@ -25,7 +25,7 @@ final class APIClient: Sendable {
             serverURL: serverURL,
             configuration: .init(dateTranscoder: FlexibleISO8601()),
             transport: transport,
-            middlewares: [AuthMiddleware(auth: auth), ErrorMiddleware(network: network)]
+            middlewares: [HeaderValueMiddleware(), AuthMiddleware(auth: auth), ErrorMiddleware(network: network)]
         )
     }
 
@@ -74,6 +74,25 @@ final class APIClient: Sendable {
 
     /// 每次写入一个新的幂等键。重试同一次写入时复用同一个键。
     static func idempotencyKey() -> String { UUID().uuidString.lowercased() }
+}
+
+/// 生成的代码按 URI 的规矩给请求头的值做百分号编码：`If-Match: "3"` 会发成 `%223%22`。
+/// 契约里这几个头的值本来就是原样的文字（api.md「并发」），在这里还原。
+struct HeaderValueMiddleware: ClientMiddleware {
+    static let names: [HTTPField.Name] = ["If-Match", "X-TP-CSRF", "Idempotency-Key", "X-Change-Set"]
+        .compactMap { HTTPField.Name($0) }
+
+    func intercept(_ request: HTTPRequest, body: HTTPBody?, baseURL: URL, operationID: String,
+                   next: @Sendable (HTTPRequest, HTTPBody?, URL) async throws -> (HTTPResponse, HTTPBody?))
+        async throws -> (HTTPResponse, HTTPBody?) {
+        var request = request
+        for name in Self.names {
+            if let value = request.headerFields[name], let plain = value.removingPercentEncoding, plain != value {
+                request.headerFields[name] = plain
+            }
+        }
+        return try await next(request, body, baseURL)
+    }
 }
 
 /// 给请求加凭据，并把响应交给鉴权层看（开发登录从这里拿到会话 cookie）。
