@@ -36,6 +36,15 @@ func (f *b8BlockedOriginal) OpenAlbum(ctx context.Context, k album.Key, off, n i
 }
 
 func TestB8CompleteDoesNotWaitForBusyWorker(t *testing.T) {
+	b8CompleteWithBusyWorker(t, false)
+}
+
+func TestB8ClientPreviewAndCompleteDoNotWaitForBusyWorker(t *testing.T) {
+	b8CompleteWithBusyWorker(t, true)
+}
+
+func b8CompleteWithBusyWorker(t *testing.T, withPreview bool) {
+	t.Helper()
 	s := b8Book(t)
 	slow := s.upload(t, b4PNG(t).file, "雾川.png", nil)
 	data := b4CameraJPEG(t)
@@ -67,6 +76,17 @@ func TestB8CompleteDoesNotWaitForBusyWorker(t *testing.T) {
 	// Do not release the worker until the independent completion returns.
 	deadline, stop := context.WithTimeout(ctx, 3*time.Second)
 	defer stop()
+	if withPreview {
+		preview := s.request(t, s.who, "uploadAlbumPreview", path, "", "Content-Type", "image/jpeg").WithContext(deadline)
+		preview.Body = io.NopCloser(bytes.NewReader(data))
+		preview.ContentLength = int64(len(data))
+		response := httptest.NewRecorder()
+		s.handler.ServeHTTP(response, preview)
+		if deadline.Err() != nil {
+			t.Fatal("client JPEG queued behind a different photo")
+		}
+		s.check(t, "uploadAlbumPreview", response, 204)
+	}
 	req := s.request(t, s.who, "completeAlbumPhoto", path, "").WithContext(deadline)
 	w := httptest.NewRecorder()
 	s.handler.ServeHTTP(w, req)

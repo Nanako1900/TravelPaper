@@ -206,10 +206,17 @@ func (s *Service) ClientPreview(ctx context.Context, q Scope, id string, r io.Re
 }
 
 func (s *Service) sanitizedClientJPEG(ctx context.Context, raw []byte) ([]byte, error) {
-	if err := s.enterDecoder(ctx); err != nil {
+	// A bounded client JPEG may precede every completion. Serialize these
+	// separately so an expensive original cannot stall the upload queue.
+	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	defer s.leaveDecoder()
+	select {
+	case s.clientDecoder <- struct{}{}:
+		defer func() { <-s.clientDecoder }()
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
 	img, err := clientImage(raw)
 	if err != nil {
 		return nil, err

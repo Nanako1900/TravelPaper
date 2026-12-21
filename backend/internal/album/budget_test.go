@@ -7,6 +7,7 @@ import (
 	"image/color"
 	"strconv"
 	"testing"
+	"time"
 
 	"github.com/Nanako1900/TravelPaper/backend/internal/core"
 )
@@ -88,7 +89,20 @@ func TestAlbumDecoderGateHonorsCancellation(t *testing.T) {
 	defer s.leaveDecoder()
 	ctx, stop := context.WithCancel(t.Context())
 	stop()
+	if err := s.enterDecoder(ctx); !errors.Is(err, context.Canceled) {
+		t.Fatal("worker did not cancel while waiting for the original decoder")
+	}
+	if cap(s.clientDecoder) != 1 || s.clientDecoder == s.decoder {
+		t.Fatal("client JPEGs need a single independent slot")
+	}
+	s.clientDecoder <- struct{}{}
+	defer func() { <-s.clientDecoder }()
 	if _, err := s.sanitizedClientJPEG(ctx, nil); !errors.Is(err, context.Canceled) {
-		t.Fatal("preview did not wait for the shared decoder")
+		t.Fatal("preview did not cancel while waiting for the client decoder")
+	}
+	waiting, cancel := context.WithTimeout(t.Context(), 50*time.Millisecond)
+	defer cancel()
+	if _, err := s.sanitizedClientJPEG(waiting, nil); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatal("a second client JPEG did not honor its queue deadline")
 	}
 }

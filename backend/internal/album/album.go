@@ -151,14 +151,15 @@ type Repository interface {
 
 // Service coordinates the book repository, object store and bounded transfer slots.
 type Service struct {
-	DB         Repository
-	Files      Files
-	Max, Quota int64
-	downloads  chan struct{}
-	uploads    chan struct{}
-	mu         sync.Mutex
-	uploading  map[string]int
-	decoder    chan struct{}
+	DB            Repository
+	Files         Files
+	Max, Quota    int64
+	downloads     chan struct{}
+	uploads       chan struct{}
+	mu            sync.Mutex
+	uploading     map[string]int
+	decoder       chan struct{}
+	clientDecoder chan struct{}
 }
 
 // New connects a private album to its existing attachment storage backend.
@@ -166,7 +167,9 @@ func New(db Repository, files Files) *Service {
 	return &Service{
 		DB: db, Files: files, Max: DefaultMax, Quota: DefaultQuota,
 		downloads: make(chan struct{}, 8), uploads: make(chan struct{}, 8),
-		uploading: make(map[string]int), decoder: make(chan struct{}, 1),
+		uploading:     make(map[string]int),
+		decoder:       make(chan struct{}, 1),
+		clientDecoder: make(chan struct{}, 1),
 	}
 }
 
