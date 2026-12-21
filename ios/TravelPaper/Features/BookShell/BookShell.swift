@@ -18,6 +18,8 @@ final class BookStore {
     let itinerary: ItineraryStore
     /// 这本书的账（余额、结算、汇率、预算、明细、退税）和账上的写入；账本、退税、今天页共用。
     let ledger: LedgerStore
+    /// 图册的照片、计数（和行程共用一份）和上面的写入；图册标签和从日程项推入的图册共用。
+    let album: AlbumStore
 
     init(bookID: String, env: AppEnvironment) {
         self.bookID = bookID
@@ -31,6 +33,7 @@ final class BookStore {
         }
         self.overview = overview
         ledger = LedgerStore(bookID: bookID, env: env, overview: overview, bookings: bookings.list)
+        album = AlbumStore(bookID: bookID, env: env, summary: itinerary.album)
     }
 
     var book: Book? { overview.value?.book }
@@ -156,6 +159,8 @@ enum BookDestination: Hashable {
     case voucher(String)
     /// 退税清单（账本标签里推入）。
     case taxRefunds
+    /// 只看一个景点的图册（从日程详情的「这里的照片」推入，返回回到这一项；网页的 backTo）。
+    case album(AlbumScope)
 
     @MainActor @ViewBuilder var view: some View {
         switch self {
@@ -166,6 +171,7 @@ enum BookDestination: Hashable {
         case .bookings: BookingsPage()
         case .voucher(let id): VoucherPage(id: id)
         case .taxRefunds: TaxRefundsPage()
+        case .album(let scope): AlbumPage(pushed: scope)
         }
     }
 }
@@ -247,5 +253,5 @@ extension PageTitle where Action == EmptyView {
 // 各段的标签页。做完一段就把对应的换成真正的页面。
 struct ItineraryTab: View { var body: some View { ItineraryPage() } }
 struct LedgerTab: View { var body: some View { LedgerPage() } }
-struct AlbumTab: View { var body: some View { PendingSegmentPage(title: Copy.nav.album) } }
+struct AlbumTab: View { var body: some View { AlbumPage() } }
 struct BookReaderTab: View { var body: some View { PendingSegmentPage(title: Copy.nav.book) } }

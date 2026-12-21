@@ -24,7 +24,7 @@ enum BookLink: Hashable {
     case capture
     /// 今天页的「加封面」「换封面」「封面来源」：封面的面板。
     case coverSheet
-    /// 图册，只看某一天或某一项（`upload`：直接传照片）。第 4 段。
+    /// 图册，只看某一天或某一项（`upload`：直接去选照片）。
     case album(date: String?, itemID: String?, upload: Bool)
     /// 加一项（第 5 段的编辑面板）。
     case newItem(date: String)
@@ -97,6 +97,17 @@ extension AppRouter {
                 paths[.ledger] = path
                 tab = .ledger
             }
+        case .album(let date, let itemID, let upload):
+            // 网页 /album?item=&date= 带「返回」回到这一项：App 把只看这个景点的图册推在当前这一页上面。
+            // 某一天、整本：换到图册标签，看那一天（网页 /album?date=，图册标签自己的筛选）。
+            if let itemID {
+                push(BookDestination.album(AlbumScope(date: date, itemID: itemID)))
+            } else {
+                albumScope = AlbumScope(date: date, view: albumScope.view)
+                paths[.album] = NavigationPath()
+                tab = .album
+            }
+            albumWantsUpload = upload
         case .bookings: push(BookDestination.bookings)
         case .voucher(let id): push(BookDestination.voucher(id))
         default: push(BookDestination.placeholder(link.placeholderTitle))

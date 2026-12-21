@@ -54,10 +54,13 @@ struct PhotoViewer: View {
 }
 
 /// 一张可以放大的图：双指缩放（1–4 倍），双击在原大小和 2 倍之间换，放大后可以拖。
-/// 读屏用「放大」「缩小」两个动作。
-private struct ZoomableImage: View {
+/// 读屏用「放大」「缩小」两个动作。`maxPixel`：只解到这么大（ImageIO 缩略图，图册的大图）；
+/// `onZoom`：放大了没有（图册的大图放大时不再左右翻页）。
+struct ZoomableImage: View {
     let path: String
     let label: String
+    var maxPixel: Int?
+    var onZoom: ((Bool) -> Void)?
     @Environment(AppEnvironment.self) private var env
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var image: UIImage?
@@ -83,7 +86,14 @@ private struct ZoomableImage: View {
             .simultaneousGesture(scale > 1 ? pan : nil)
             .onTapGesture(count: 2) { zoom(to: scale > 1 ? 1 : 2) }
         }
-        .task(id: path) { image = await env.images.image(path) }
+        .task(id: path) {
+            if let maxPixel {
+                image = await env.images.thumbnail(path, maxPixel: maxPixel)
+            } else {
+                image = await env.images.image(path)
+            }
+        }
+        .onChange(of: scale > 1) { _, zoomed in onZoom?(zoomed) }
         .accessibilityElement()
         .accessibilityLabel(label)
         .accessibilityAddTraits(.isImage)

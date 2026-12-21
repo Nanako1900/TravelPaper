@@ -35,6 +35,10 @@ struct CacheKey: Hashable, Sendable, ExpressibleByArrayLiteral, CustomStringConv
     /// 这一天还缺什么（只是提示，不存）。
     static func completeness(_ book: String, _ date: String) -> CacheKey { .book(book, "completeness", date) }
     static func albumSummary(_ book: String) -> CacheKey { .book(book, "album", "summary") }
+    /// 图册的照片，按筛选（网页 keys.albumPhotos(bookId, filter)）。`filter` 是 `AlbumFilter.keyPart`。
+    static func albumPhotos(_ book: String, _ filter: String) -> CacheKey { .book(book, "album", "photos", filter) }
+    /// 我没传完的、我删掉的（网页 keys.albumMine）：不存。
+    static func albumMine(_ book: String, _ state: String) -> CacheKey { .book(book, "album", "mine", state) }
 }
 
 /// 哪些答案存到手机上：白名单，逐条照抄网页 app/localCache/policy.ts 的 `shouldPersistKey`。

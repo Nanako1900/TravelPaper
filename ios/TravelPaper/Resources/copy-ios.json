@@ -1,5 +1,5 @@
 {
-  "_comment": "只在 App 里用的文案。键不与网页重名。ios.today.* / ios.attention.* / ios.inbox.* 是网页里带判断、只导出了一个分支的文案函数的其他分支，逐字照抄网页（见 TodayCopy.swift）；ios.itinerary.* / ios.itemDetail.* / ios.candidates.* / ios.completeness.* / ios.album.* 同理（见 ItineraryCopy.swift）；ios.route.* / ios.bookings.* 同理（见 RouteCopy、BookingsCopy）。 ios.taxRefunds.rules.* 是网页 taxRefunds.rules.items（返回数组的函数，没导出）的五条，逐字照抄（见 TaxRefundLogic.rules）。",
+  "_comment": "只在 App 里用的文案。键不与网页重名。ios.today.* / ios.attention.* / ios.inbox.* 是网页里带判断、只导出了一个分支的文案函数的其他分支，逐字照抄网页（见 TodayCopy.swift）；ios.itinerary.* / ios.itemDetail.* / ios.candidates.* / ios.completeness.* / ios.album.* 同理（见 ItineraryCopy.swift、AlbumCopy）；ios.route.* / ios.bookings.* 同理（见 RouteCopy、BookingsCopy）。 ios.taxRefunds.rules.* 是网页 taxRefunds.rules.items（返回数组的函数，没导出）的五条，逐字照抄（见 TaxRefundLogic.rules）。",
   "ios.login.notYet": "这个版本还不能用 Nanako 登录：要等后端给 App 的登录方式上线。",
   "ios.server.missing": "这个版本没有配置要连的站点。",
   "ui.avatarLabelUnclaimed": "%1$@（还没登录）",
@@ -47,5 +47,14 @@
   "ios.taxRefunds.rules.item5": "机场用退税机扫护照办理，也可以用 Visit Japan Web。",
   "ios.ledger.amountWhole": "写一个整数，比如 3300",
   "ios.ledger.sharerIn": "算在内",
-  "ios.ledger.sharerOut": "不算在内"
+  "ios.ledger.sharerOut": "不算在内",
+  "ios.album.selectCount": "已选 %1$@ 张",
+  "ios.album.selectNone": "点照片来选",
+  "ios.album.saved": "已存到相册（原图原文件）",
+  "ios.album.saveDenied": "没有存到相册的权限。可以在「设置 › 旅书 › 照片」里选「仅添加照片」。",
+  "ios.album.saveFailed": "相册没收下这个文件（可能是相册不认的格式）。可以用「下载原图」存到「文件」。",
+  "ios.album.exported": "已存到「文件」",
+  "ios.album.zipping": "正在下载压缩包…",
+  "ios.album.pickerSoon": "选照片和上传在下一版接上：从相册取原始文件，不转码，切到后台也接着传。",
+  "ios.album.tileLabel": "%1$@，%2$@，%3$@，%4$@ %5$@"
 }

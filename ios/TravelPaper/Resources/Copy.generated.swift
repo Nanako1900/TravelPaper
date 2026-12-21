@@ -1215,10 +1215,19 @@ enum Copy {
         static subscript(_ key: String) -> String { L("ios.\(key)") }
         enum album {
             static subscript(_ key: String) -> String { L("ios.album.\(key)") }
+            static var exported: String { L("ios.album.exported") }
             static var here: String { L("ios.album.here") }
             static func hereCount(_ a1: some CustomStringConvertible) -> String { L("ios.album.hereCount", a1) }
+            static var pickerSoon: String { L("ios.album.pickerSoon") }
+            static var saveDenied: String { L("ios.album.saveDenied") }
+            static var saveFailed: String { L("ios.album.saveFailed") }
+            static var saved: String { L("ios.album.saved") }
+            static func selectCount(_ a1: some CustomStringConvertible) -> String { L("ios.album.selectCount", a1) }
+            static var selectNone: String { L("ios.album.selectNone") }
             static var thisDay: String { L("ios.album.thisDay") }
             static func thisDayCount(_ a1: some CustomStringConvertible) -> String { L("ios.album.thisDayCount", a1) }
+            static func tileLabel(_ a1: some CustomStringConvertible, _ a2: some CustomStringConvertible, _ a3: some CustomStringConvertible, _ a4: some CustomStringConvertible, _ a5: some CustomStringConvertible) -> String { L("ios.album.tileLabel", a1, a2, a3, a4, a5) }
+            static var zipping: String { L("ios.album.zipping") }
         }
         enum attention {
             static subscript(_ key: String) -> String { L("ios.attention.\(key)") }

@@ -47,6 +47,11 @@ import Testing
         #expect(CachePolicy.shouldPersist(.expensePages("b", "{}")))
         #expect(CachePolicy.shouldPersist(.expensePages("b", LedgerFilters(refund: "any").keyPart)))
         #expect(!CachePolicy.shouldPersist(["book", "b", "expenses"]))
+        // 图册（第 4 段 A）：照片的列表（每种筛选）和计数存着，离线也能看墙；我没传完的、我删掉的不存（网页 policy.ts）。
+        #expect(CachePolicy.shouldPersist(.albumPhotos("b", AlbumFilter().keyPart)))
+        #expect(CachePolicy.shouldPersist(.albumPhotos("b", AlbumFilter(date: "2026-12-10").keyPart)))
+        #expect(!CachePolicy.shouldPersist(.albumMine("b", "uploading")))
+        #expect(!CachePolicy.shouldPersist(.albumMine("b", "deleted")))
     }
 
     @Test func storesOnlyForAKnownPersonAndDropsSecrets() {

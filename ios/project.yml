@@ -65,6 +65,7 @@ targets:
         UIRequiresFullScreen: true
         ITSAppUsesNonExemptEncryption: false
         NSCameraUsageDescription: 记一笔时拍小票要用相机。
+        NSPhotoLibraryAddUsageDescription: 在图册里点「存到手机」时，把原图原样存进你的相册。只往相册里加，不读你的相册。
         TPServerURL: $(TP_SERVER_URL)
         TPDevLogin: $(TP_DEV_LOGIN)
         NSAppTransportSecurity:

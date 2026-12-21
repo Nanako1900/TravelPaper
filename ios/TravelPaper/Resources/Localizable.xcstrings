@@ -10077,6 +10077,17 @@
         }
       }
     },
+    "ios.album.exported": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已存到「文件」"
+          }
+        }
+      }
+    },
     "ios.album.here": {
       "extractionState": "manual",
       "localizations": {
@@ -10099,6 +10110,72 @@
         }
       }
     },
+    "ios.album.pickerSoon": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "选照片和上传在下一版接上：从相册取原始文件，不转码，切到后台也接着传。"
+          }
+        }
+      }
+    },
+    "ios.album.saveDenied": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "没有存到相册的权限。可以在「设置 › 旅书 › 照片」里选「仅添加照片」。"
+          }
+        }
+      }
+    },
+    "ios.album.saveFailed": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "相册没收下这个文件（可能是相册不认的格式）。可以用「下载原图」存到「文件」。"
+          }
+        }
+      }
+    },
+    "ios.album.saved": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已存到相册（原图原文件）"
+          }
+        }
+      }
+    },
+    "ios.album.selectCount": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已选 %1$@ 张"
+          }
+        }
+      }
+    },
+    "ios.album.selectNone": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "点照片来选"
+          }
+        }
+      }
+    },
     "ios.album.thisDay": {
       "extractionState": "manual",
       "localizations": {
@@ -10117,6 +10194,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "这一天的照片 %1$@ 张"
+          }
+        }
+      }
+    },
+    "ios.album.tileLabel": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@，%2$@，%3$@，%4$@ %5$@"
+          }
+        }
+      }
+    },
+    "ios.album.zipping": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在下载压缩包…"
           }
         }
       }

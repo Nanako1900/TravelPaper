@@ -164,22 +164,31 @@ struct TPSelect: View {
     }
 }
 
-/// 分段切换（reference/components/segmented.md）：中性底 4 像素内边距，选中的一段白底。
+/// 分段切换（reference/components/segmented.md）：中性底 4 像素内边距、两段之间 4，选中的一段白底加一圈强边线。
 struct TPSegmented<Value: Hashable>: View {
     let options: [(Value, String)]
     @Binding var selection: Value
 
     var body: some View {
-        HStack(spacing: 0) {
+        HStack(spacing: 4) {
             ForEach(options, id: \.0) { value, title in
                 let selected = value == selection
                 Button { selection = value } label: {
                     Text(title)
                         .tpFont(.control, selected ? .semibold : .regular)
                         .foregroundStyle(selected ? .tp(.ink) : .tp(.ink2))
+                        .padding(.horizontal, 12)
                         .frame(maxWidth: .infinity, minHeight: TPSpace.target)
                         .background(selected ? Color.tp(.surface) : .clear,
                                     in: RoundedRectangle(cornerRadius: TPRadius.control, style: .continuous))
+                        // 选中的一段外面一圈强边线（segmented.md 2 的 0 0 0 1px 阴影）。
+                        .overlay {
+                            if selected {
+                                RoundedRectangle(cornerRadius: TPRadius.control, style: .continuous)
+                                    .strokeBorder(Color.tp(.lineStrong), lineWidth: 1)
+                            }
+                        }
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .accessibilityAddTraits(selected ? .isSelected : [])

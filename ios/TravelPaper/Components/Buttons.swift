@@ -9,6 +9,8 @@ enum TPButtonKind: Sendable {
     case accent
     /// 白底、强边线、墨字，内边距 14
     case secondary
+    /// 白底、强边线、删除色的字（图册里的「删除」，网页 Button + text-removed）
+    case secondaryRemoved
     /// 白底、蓝边、蓝字
     case accentOutline
     /// 胶囊：白底、强边线、墨字，圆角 22（页头操作）
@@ -58,7 +60,7 @@ struct TPButtonStyle: ButtonStyle {
     private var horizontalPadding: CGFloat {
         switch kind {
         case .primary, .pillPrimary, .pillAccent, .accent: 16
-        case .secondary, .accentOutline, .pill, .pillAccentOutline: 14
+        case .secondary, .secondaryRemoved, .accentOutline, .pill, .pillAccentOutline: 14
         case .link: 0
         case .destructiveLink: 8
         }
@@ -68,6 +70,7 @@ struct TPButtonStyle: ButtonStyle {
         switch kind {
         case .primary, .pillPrimary, .pillAccent, .accent: .tp(.white)
         case .secondary, .pill: .tp(.ink)
+        case .secondaryRemoved: .tp(.removed)
         case .accentOutline, .pillAccentOutline, .link: .tp(.accent)
         case .destructiveLink: .tp(.payable)
         }
@@ -77,14 +80,14 @@ struct TPButtonStyle: ButtonStyle {
         switch kind {
         case .primary, .pillPrimary: .tp(.ink)
         case .pillAccent, .accent: .tp(.accent)
-        case .secondary, .pill, .accentOutline, .pillAccentOutline: .tp(.surface)
+        case .secondary, .secondaryRemoved, .pill, .accentOutline, .pillAccentOutline: .tp(.surface)
         case .link, .destructiveLink: .clear
         }
     }
 
     private var border: Color? {
         switch kind {
-        case .secondary, .pill: .tp(.lineStrong)
+        case .secondary, .secondaryRemoved, .pill: .tp(.lineStrong)
         case .accentOutline, .pillAccentOutline: .tp(.accent)
         default: nil
         }

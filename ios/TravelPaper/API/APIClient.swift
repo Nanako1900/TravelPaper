@@ -25,7 +25,7 @@ final class APIClient: Sendable {
             serverURL: serverURL,
             configuration: .init(dateTranscoder: FlexibleISO8601()),
             transport: transport,
-            middlewares: [MergePatchBodyMiddleware(), HeaderValueMiddleware(), AuthMiddleware(auth: auth),
+            middlewares: [MergePatchBodyMiddleware(), RawJSONBodyMiddleware(), HeaderValueMiddleware(), AuthMiddleware(auth: auth),
                           ErrorMiddleware(network: network)]
         )
     }
@@ -110,6 +110,27 @@ struct MergePatchBodyMiddleware: ClientMiddleware {
         request.headerFields[.contentType] = "application/json; charset=utf-8"
         request.headerFields[.contentLength] = String(raw.count)
         return try await next(request, HTTPBody(raw), baseURL)
+    }
+}
+
+/// 生成的请求体类型同样写不出 `null` 的 POST：图册改归属到「未归类」要发 `"destination":{"date":null,"item_id":null}`。
+/// 把拼好的 JSON 和操作名放进 `RawJSONBodyMiddleware.$override`，这一层只换那一个操作的请求体（例子：`AlbumStore.move`）。
+struct RawJSONBodyMiddleware: ClientMiddleware {
+    struct Override: Sendable {
+        let operationID: String
+        let data: Data
+    }
+
+    @TaskLocal static var override: Override?
+
+    func intercept(_ request: HTTPRequest, body: HTTPBody?, baseURL: URL, operationID: String,
+                   next: @Sendable (HTTPRequest, HTTPBody?, URL) async throws -> (HTTPResponse, HTTPBody?))
+        async throws -> (HTTPResponse, HTTPBody?) {
+        guard let o = Self.override, o.operationID == operationID else { return try await next(request, body, baseURL) }
+        var request = request
+        request.headerFields[.contentType] = "application/json; charset=utf-8"
+        request.headerFields[.contentLength] = String(o.data.count)
+        return try await next(request, HTTPBody(o.data), baseURL)
     }
 }
 
