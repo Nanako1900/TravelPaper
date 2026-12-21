@@ -20,7 +20,7 @@ struct AmountField: View {
         VStack(alignment: .leading, spacing: 4) {
             AdaptiveRow(spacing: 8) {
                 Text(t.amount).tpFont(.secondary, .medium).foregroundStyle(.tp(.ink2)).accessibilityHidden(true)
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                Spacer(minLength: 0)
                 CurrencyPicker(model: model, rates: rates)
             }
             TextField("", text: $model.values.amount, prompt: Text(verbatim: "0").foregroundStyle(Color.tp(.lineStrong)))

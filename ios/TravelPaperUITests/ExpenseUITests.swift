@@ -28,6 +28,18 @@ final class ExpenseUITests: TPUITestCase {
         waitFor(element("expense.amount"))
     }
 
+    /// 数字键盘没有「完成」键：先往上滑一点，再从面板中间往下拖进键盘（面板的内容是「拖动时收起键盘」）。
+    /// 直接往下拖会把面板拖走。
+    @MainActor
+    func hideKeyboard() {
+        app.swipeUp()
+        let from = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        let to = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.95))
+        from.press(forDuration: 0.05, thenDragTo: to, withVelocity: .slow, thenHoldForDuration: 0.1)
+        XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 5), "键盘没收起")
+        XCTAssertTrue(element("expense.amount").waitForExistence(timeout: 5), "面板被拖走了")
+    }
+
     /// 写金额和说明，点「记下」。金额框一打开就有焦点（数字键盘）。
     @MainActor
     func record(_ amount: String, _ description: String) {
@@ -51,7 +63,10 @@ final class ExpenseUITests: TPUITestCase {
         XCTAssertTrue(element("expense.sharer.小禾").isSelected)
         XCTAssertTrue(text("分法、多人付款、实际扣款、退税、日期").exists)
         XCTAssertEqual(element("expense.amount").value(forKey: "hasKeyboardFocus") as? Bool, true)
+        // 参考图是在没有屏幕键盘的浏览器里截的：收起键盘再截，才对照得上（键盘盖住了面板的下半）。
+        hideKeyboard()
         snap("ledger", "ledger--add-expense")
+        element("expense.amount").tap()
 
         // 没写金额就记下：一句中文，面板留着。
         element("expense.submit").tap()
