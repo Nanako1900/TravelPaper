@@ -20,7 +20,7 @@ struct DayView: View {
         let summary = overview.days.first { $0.date == date }
         let archived = overview.book.archived
         VStack(alignment: .leading, spacing: 0) {
-            ResourceView(resource: day) {
+            ResourceView(resource: day, scope: .part) {
                 if let summary {
                     DayHeader(book: overview.book, day: summary)
                     TimelineSkeleton()

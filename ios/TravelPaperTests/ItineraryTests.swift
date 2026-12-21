@@ -333,6 +333,19 @@ enum ItinerarySample {
         #expect(ItineraryLogic.defaultDate(dates: [], requested: nil, today: nil, during: false) == nil)
     }
 
+    /// 一天不在了（日期改了）只是这一天读不到；书本身读不到才回到我的旅书（那时还会清掉这本书存下的凭证）。
+    @Test func aMissingDayDoesNotCloseTheBook() {
+        let notFound = APIError(status: 404, code: .notFound, message: "x")
+        let forbidden = APIError(status: 403, code: .forbidden, message: "x")
+        let network = APIError.network
+        #expect(ResourceScope.book.leavesBook(on: notFound))
+        #expect(ResourceScope.book.leavesBook(on: forbidden))
+        #expect(!ResourceScope.book.leavesBook(on: network))
+        #expect(!ResourceScope.part.leavesBook(on: notFound))
+        #expect(ResourceScope.part.leavesBook(on: forbidden))
+        #expect(!ResourceScope.part.leavesBook(on: network))
+    }
+
     @Test func aChoiceReadsAsTheOptionAtOnce() throws {
         let item = try ItinerarySample.item("s", title: "最后一晚住哪", type: "stay", extra: ItinerarySample.candidates)
         let chosen = ItineraryLogic.optimisticChoice(item, item.candidates?.first)

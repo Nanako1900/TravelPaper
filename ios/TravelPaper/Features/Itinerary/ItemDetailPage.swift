@@ -19,7 +19,7 @@ struct ItemDetailPage: View {
                 VStack(alignment: .leading, spacing: 0) {
                     StaleNote(resource: day).padding(.horizontal, TPSpace.page).padding(.bottom, 8)
                     if let overview = bookStore.overview.value {
-                        ResourceView(resource: day) {
+                        ResourceView(resource: day, scope: .part) {
                             DetailSkeleton()
                         } content: { detail in
                             if let item = detail.items.first(where: { $0.id == itemID }) {

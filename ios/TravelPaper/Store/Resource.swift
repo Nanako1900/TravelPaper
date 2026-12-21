@@ -84,6 +84,10 @@ final class Resource<Value: Codable & Sendable> {
 /// 没有权限或不存在（回到我的旅书）、显示旧内容时的说明。空和归档由页面自己按内容判断。
 struct ResourceView<Value: Codable & Sendable, Content: View, Skeleton: View>: View {
     let resource: Resource<Value>
+    /// 读的是整本书（书的概览、我的旅书）：没有权限或不存在时回到我的旅书。书里的一部分（某一天）不在了，
+    /// 只说这一份读不到，可以重试（网页只在 BookLayout 里因为书本身回到我的旅书；某一天是 ErrorState）。
+    /// 回到我的旅书时还会清掉手机上这本书的凭证，所以不能因为一天不在了就走。
+    var scope: ResourceScope = .book
     @ViewBuilder var skeleton: Skeleton
     @ViewBuilder var content: (Value) -> Content
     @Environment(AppEnvironment.self) private var env
@@ -94,7 +98,7 @@ struct ResourceView<Value: Codable & Sendable, Content: View, Skeleton: View>: V
             if let value = resource.value {
                 content(value)
             } else if let error = resource.error {
-                if error.isNoAccess {
+                if scope.leavesBook(on: error) {
                     Color.clear.onAppear { router.leaveBook(because: error) }
                 } else {
                     // 外边距由页面给：ResourceView 放在页面已经留好页边距的位置。
@@ -105,6 +109,21 @@ struct ResourceView<Value: Codable & Sendable, Content: View, Skeleton: View>: V
             } else {
                 skeleton
             }
+        }
+    }
+}
+
+/// 读不到时要不要离开这本书（并清掉手机上这本书的凭证）。
+enum ResourceScope: Sendable {
+    /// 书本身（或者书的列表）：没有权限、不存在就是这本书打不开了。
+    case book
+    /// 书里的一部分（某一天）：不存在只是这一份没有了（日期改了），书还在；没有权限才是书打不开了。
+    case part
+
+    func leavesBook(on error: APIError) -> Bool {
+        switch self {
+        case .book: error.isNoAccess
+        case .part: error.code == .forbidden
         }
     }
 }
