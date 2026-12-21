@@ -36,15 +36,18 @@ func TestCheckOvernightLegsOnCheckInFollowingNightAndCheckOut(t *testing.T) {
 	s := stay(f, first, third, "b")
 	a := item(f, first, "a", nil)
 	b := item(f, second, "a", nil)
-	item(f, third, "a", nil)
-	one := result(first, missingLeg(nil, a.ID), missingLeg(a.ID, s.ID))
+	c := item(f, third, "a", nil)
+	one := result(first, missingLeg(a.ID, s.ID))
 	two := result(second, missingLeg(nil, b.ID), missingLeg(b.ID, nil))
-	checkDays(t, f, "", one, two, result(third))
-	checkDays(t, f, second, two)
-	route(f, first, nil, a.ID)
+	three := result(third, missingLeg(nil, c.ID))
+	checkDays(t, f, "", one, two, three)
+	for _, expected := range []core.Data{one, two, three} {
+		checkDays(t, f, expected.String("date"), expected)
+	}
 	route(f, first, a.ID, s.ID)
 	route(f, second, nil, b.ID)
 	route(f, second, b.ID, nil)
+	route(f, third, nil, c.ID)
 	checkDays(t, f, "", result(first), result(second), result(third))
 }
 
@@ -58,10 +61,68 @@ func TestCheckOverlappingStaysUseLatestArrivalAndKeepLongerStay(t *testing.T) {
 	later := stay(f, second, third, "b")
 	earlier := stay(f, second, third, "a")
 	a := item(f, third, "a", nil)
-	checkDays(t, f, "", result(first),
-		result(second, missingLeg(earlier.ID, later.ID), missingLeg(later.ID, nil)),
+	change := result(second, missingLeg(nil, earlier.ID), missingLeg(earlier.ID, later.ID), missingLeg(later.ID, nil))
+	checkDays(t, f, "", result(first), change,
 		result(third, missingLeg(nil, a.ID), missingLeg(a.ID, nil)), result(fourth, core.Data{"code": "empty_day"}))
+	checkDays(t, f, second, change)
 	checkDays(t, f, third, result(third, missingLeg(nil, a.ID), missingLeg(a.ID, nil)))
+}
+
+func TestCheckSeparateNightsAcrossNewYearAndGap(t *testing.T) {
+	const before, change, checkout, gap, next = "2026-12-31", "2027-01-01", "2027-01-02", "2027-01-03", "2027-01-04"
+	f := fixture(before, next)
+	for _, date := range []string{before, change, checkout, gap, next} {
+		describeDay(f, date)
+	}
+	stay(f, before, change, "a")
+	newHotel := stay(f, change, checkout, "a")
+	firstStop := item(f, checkout, "a", nil)
+	hotel := stay(f, gap, next, "a")
+	lastStop := item(f, gap, "b", nil)
+	route(f, gap, hotel.ID, lastStop.ID)
+	want := []core.Data{
+		result(before),
+		result(change, missingLeg(nil, newHotel.ID)),
+		result(checkout, missingLeg(nil, firstStop.ID)),
+		result(gap, missingLeg(lastStop.ID, nil)),
+		result(next, core.Data{"code": "empty_day"}),
+	}
+	checkDays(t, f, "", want...)
+	for _, expected := range want {
+		checkDays(t, f, expected.String("date"), expected)
+	}
+}
+
+func TestCheckTransportOnlyExemptsItsOwnStayBoundary(t *testing.T) {
+	for _, tc := range []struct {
+		name               string
+		arrival, departure bool
+	}{
+		{"arriving", true, false}, {"leaving", false, true}, {"both", true, true}, {"neither", false, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := fixture(first, third)
+			stay(f, first, third, "a")
+			describeDay(f, second)
+			a := item(f, second, "a", nil)
+			b := item(f, second, "b", core.Data{"type": "transport"})
+			c := item(f, second, "c", nil)
+			var issues []core.Data
+			if tc.arrival {
+				a.Data["type"] = "transport"
+				a.Data["transport"] = core.Data{"from": "雾川", "to": "星原", "service": "高铁", "pax": 2}
+			} else {
+				issues = append(issues, missingLeg(nil, a.ID))
+			}
+			issues = append(issues, missingLeg(a.ID, b.ID), missingLeg(b.ID, c.ID))
+			if tc.departure {
+				c.Data["type"] = "transport"
+			} else {
+				issues = append(issues, missingLeg(c.ID, nil))
+			}
+			checkDays(t, f, second, result(second, issues...))
+		})
+	}
 }
 
 func TestCheckDoesNotCreateLegsOnAnEmptyOvernightDay(t *testing.T) {

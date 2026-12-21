@@ -24,16 +24,19 @@ func Check(v *changes.View, date string) (core.Data, error) {
 	p := collect(v, dates)
 	days := make([]core.Data, 0, len(dates))
 	count := 0
-	var checkout string
+	checkout := p.priorCheckout
 	for _, date := range dates {
 		d := p.days[date]
+		// A checkout today still supplies this morning's origin. Today's
+		// arrivals only count for tonight and subsequent mornings.
+		fromStay := date <= checkout
 		checkout = max(checkout, d.checkout)
 		slices.SortFunc(d.items, schedule.Order)
 		issues := p.dayIssues(date)
 		for _, item := range d.items {
 			issues = p.itemIssues(issues, item, d.meta.String("city"))
 		}
-		issues = d.missingLegs(issues, date, date < checkout)
+		issues = d.missingLegs(issues, date, fromStay, date < checkout)
 		issues = conflicts(issues, d.items)
 		count += len(issues)
 		days = append(days, core.Data{"date": date, "issues": issues})
@@ -65,9 +68,10 @@ func calendar(book core.Data, date string) ([]string, error) {
 }
 
 type plan struct {
-	days   map[string]*day
-	photos map[core.Key]bool
-	booked map[string]bool
+	days          map[string]*day
+	photos        map[core.Key]bool
+	booked        map[string]bool
+	priorCheckout string
 }
 
 type day struct {
@@ -131,16 +135,19 @@ func (d *day) addLeg(data core.Data) {
 	d.legs[leg{data.String("from_item_id"), data.String("to_item_id")}] = true
 }
 
-func (p plan) addItem(item core.Record, first string) {
+func (p *plan) addItem(item core.Record, first string) {
 	if d := p.days[item.Data.String("date")]; d != nil {
 		d.items = append(d.items, item)
 	}
 	stay := core.Object(item.Data["stay"])
 	if item.Data.String("type") == "stay" && stay != nil {
-		// A stay may have started before a single-day query. Keeping the
-		// latest checkout also handles a shorter stay overlapping a long one.
-		if arrival := p.days[max(first, stay.String("check_in_date"))]; arrival != nil {
-			arrival.checkout = max(arrival.checkout, stay.String("check_out_date"))
+		// Seed a filtered calendar with earlier arrivals. Keeping the latest
+		// checkout preserves long stays even when shorter ones overlap.
+		in, out := stay.String("check_in_date"), stay.String("check_out_date")
+		if in < first {
+			p.priorCheckout = max(p.priorCheckout, out)
+		} else if arrival := p.days[in]; arrival != nil {
+			arrival.checkout = max(arrival.checkout, out)
 		}
 	}
 }
@@ -240,7 +247,7 @@ func (p plan) candidateIssues(issues []core.Data, item core.Record) []core.Data 
 	return issues
 }
 
-func (d *day) missingLegs(issues []core.Data, date string, overnight bool) []core.Data {
+func (d *day) missingLegs(issues []core.Data, date string, fromStay, toStay bool) []core.Data {
 	if len(d.items) == 0 {
 		return issues
 	}
@@ -249,18 +256,20 @@ func (d *day) missingLegs(issues []core.Data, date string, overnight bool) []cor
 			issues = append(issues, core.Data{"code": "missing_leg", "from_item_id": endpoint(from), "to_item_id": endpoint(to)})
 		}
 	}
-	// Only a same-day arrival can itself be a timeline endpoint. Night
-	// prefers those over earlier arrivals, whose identity is otherwise null.
-	stay, _ := schedule.Night(d.items, date)
-	first, last := d.items[0].ID, d.items[len(d.items)-1].ID
-	if overnight && first != stay.ID {
-		check("", first)
+	// A stay is on its check-in day's timeline, so yesterday's stay
+	// can never be today's first item. A hotel change still needs a leg.
+	first, last := d.items[0], d.items[len(d.items)-1]
+	if fromStay && first.Data.String("type") != "transport" {
+		check("", first.ID)
 	}
 	for i := 1; i < len(d.items); i++ {
 		check(d.items[i-1].ID, d.items[i].ID)
 	}
-	if overnight && last != stay.ID {
-		check(last, "")
+	if toStay && last.Data.String("type") != "transport" {
+		// Only a same-day check-in can be a trip back to itself.
+		if stay, _ := schedule.Night(d.items, date); stay.ID != last.ID {
+			check(last.ID, "")
+		}
 	}
 	return issues
 }

@@ -54,7 +54,7 @@ func oneDayBatch(t *testing.T, book string) object {
 	obj(t, view["arguments"])["highlight"] = true
 	ride := planItem(planDate, "ride", "transport", "阿树", object{"kind": "exact", "start": "09:00"})
 	info := obj(t, ride["arguments"])
-	info["transport"] = object{"from": "雾川", "to": "星原", "service": "星原", "number": "星原", "pax": 2, "booking_rule": "jp.smartex"}
+	info["transport"] = object{"from": "雾川", "to": "星原", "service": "Express", "number": "E12", "pax": 2, "booking_rule": "jp.smartex"}
 	info["needs_booking"] = true
 	page := planOp("upsert_page", object{"title": "星原", "body_md": "雾川\n\n星原", "pinned_date": planDate})
 	return object{"book_id": book, "summary": "示例之旅", "ops": []any{
@@ -343,7 +343,7 @@ func TestB7SDKSevenDaysWithOvernightRoutesBecomeCompleteOnOneApproval(t *testing
 			ops = append(ops, stay, planPhoto(t, v.book, "item", "$stay"))
 		}
 		link := func(from, to any) { ops = append(ops, planLeg(date, from, to)) }
-		if date != checkout {
+		if date != planDate {
 			link(nil, "$visit"+n)
 		}
 		link("$visit"+n, "$lunch"+n)
@@ -377,7 +377,7 @@ func TestB7SDKSevenDaysWithOvernightRoutesBecomeCompleteOnOneApproval(t *testing
 		date        string
 		items, legs int
 	}{
-		{planDate, 3, 3}, {"2026-12-02", 2, 3}, {checkout, 2, 1},
+		{planDate, 3, 2}, {"2026-12-02", 2, 3}, {checkout, 2, 2},
 	} {
 		day := v.tool(t, "get_day", object{"book_id": v.book, "date": expected.date}, "")
 		rowsOf(t, day, "items", expected.items)

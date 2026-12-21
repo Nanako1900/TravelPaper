@@ -81,22 +81,22 @@ func threeDayInput(t *testing.T, book string) object {
 	obj(t, sight["arguments"])["highlight"] = true
 	metro := planLeg(planDate, object{"ref": "view"}, "$food")
 	route := obj(t, metro["arguments"])
-	route["mode"], route["line"], route["cost"] = "metro", "星原", object{"currency": "JPY", "amount": 150}
+	route["mode"], route["line"], route["cost"] = "metro", "Line 2", object{"currency": "JPY", "amount": 150}
 	booking := planOp("upsert_booking", object{"item_id": object{"ref": "view"}, "title": "星原", "due_date": "2026-11-30"})
 	booking["ref"] = "ticket"
 	stay := planItem(secondDay, "stay", "stay", "团团", clock("18:00"))
 	obj(t, stay["arguments"])["stay"] = object{"check_in_date": secondDay, "check_out_date": lastDay, "guests": 2}
 	ride := planItem(lastDay, "ride", "transport", "星原", clock("17:00"))
-	obj(t, ride["arguments"])["transport"] = object{"from": "雾川", "to": "星原", "service": "星原", "pax": 2, "depart_time": "17:00", "arrive_time": "18:00"}
+	obj(t, ride["arguments"])["transport"] = object{"from": "雾川", "to": "星原", "service": "Express", "pax": 2, "depart_time": "17:00", "arrive_time": "18:00"}
 	return object{"book_id": book, "summary": "示例之旅", "ops": []any{
 		day(planDate), candidateSlot(), sight, planItem(planDate, "food", "food", "星原", noon),
-		planLeg(planDate, nil, "$view"), metro, planLeg(planDate, "$food", "$slot"), booking,
+		metro, planLeg(planDate, "$food", "$slot"), booking,
 		linkedPhoto("day", planDate, "day1"), linkedPhoto("item", "$view", "view"),
 		linkedPhoto("candidate", "$a", "a"), linkedPhoto("candidate", object{"ref": "b"}, "b"), linkedPhoto("candidate", "$c", "c"),
 		day(secondDay), planItem(secondDay, "food2", "food", "星原", noon), stay,
 		planLeg(secondDay, nil, "$food2"), planLeg(secondDay, "$food2", "$stay"),
 		linkedPhoto("day", secondDay, "day2"), linkedPhoto("item", "$stay", "stay"),
-		day(lastDay), ride, planItem(lastDay, "food3", "food", "星原", noon), planLeg(lastDay, "$food3", "$ride"), linkedPhoto("day", lastDay, "day3"),
+		day(lastDay), ride, planItem(lastDay, "food3", "food", "星原", noon), planLeg(lastDay, nil, "$food3"), planLeg(lastDay, "$food3", "$ride"), linkedPhoto("day", lastDay, "day3"),
 	}}
 }
 
@@ -148,10 +148,10 @@ func TestB7SDKThreeDaysOneBatchThreeStaysChooseSecondThenUndo(t *testing.T) {
 	for i, date := range []string{planDate, secondDay, lastDay} {
 		day := v.tool(t, "get_day", object{"book_id": v.book, "date": date}, "")
 		rowsOf(t, day, "items", []int{3, 2, 2}[i])
-		rowsOf(t, day, "legs", []int{3, 2, 1}[i])
+		rowsOf(t, day, "legs", 2)
 	}
-	wantFields(t, results[5], object{"mode": "metro", "line": "星原", "from_item_id": results[2]["id"], "to_item_id": results[3]["id"]})
-	wantFields(t, results[7], object{"item_id": results[2]["id"]})
+	wantFields(t, results[4], object{"mode": "metro", "line": "Line 2", "from_item_id": results[2]["id"], "to_item_id": results[3]["id"]})
+	wantFields(t, results[6], object{"item_id": results[2]["id"]})
 	if seen.Load() != 8 {
 		t.Fatalf("got %d downloads, want 8", seen.Load())
 	}
@@ -160,7 +160,7 @@ func TestB7SDKThreeDaysOneBatchThreeStaysChooseSecondThenUndo(t *testing.T) {
 	options := rowsOf(t, first, "candidates", 3)
 	wantFields(t, first, object{"undecided": true, "chosen_candidate_id": nil, "version": 1})
 	for i, opt := range options {
-		photo := results[i+10]
+		photo := results[i+9]
 		wantFields(t, opt, object{"photo_ids": []any{photo["id"]}})
 		wantFields(t, obj(t, photo["target"]), object{"type": "candidate", "id": opt["id"]})
 		v.readImages(t, textField(t, photo, "id"), photo, 1)
@@ -170,7 +170,7 @@ func TestB7SDKThreeDaysOneBatchThreeStaysChooseSecondThenUndo(t *testing.T) {
 	token := textField(t, share.body, "token")
 	checkPrivateSlot(t, v, token, options, false)
 	picked := v.tool(t, "choose_candidate", object{"book_id": v.book, "item_id": slot, "candidate_id": options[1]["id"], "version": 1}, "")
-	wantFields(t, picked, object{"undecided": false, "title": "小禾", "chosen_candidate_id": options[1]["id"], "version": 2, "cover_photo_id": results[11]["id"]})
+	wantFields(t, picked, object{"undecided": false, "title": "小禾", "chosen_candidate_id": options[1]["id"], "version": 2, "cover_photo_id": results[10]["id"]})
 	for _, key := range strings.Fields("place estimate estimate_per_person links photo_ids note stay transport") {
 		wantFields(t, picked, object{key: options[1][key]})
 	}
@@ -214,10 +214,10 @@ func TestB7SDKCheckoutRoutesUseVerifiedMapsAcrossHotelChanges(t *testing.T) {
 		}
 		leg := read()
 		if trip.date == secondDay {
-			// A null endpoint uses the stay on this date, even on a hotel change.
-			wantDirections(t, leg, "团团 雾川 1 号", "星原 雾川 1 号", "walking")
+			// Even on a hotel change, the morning route starts at the previous hotel.
+			wantDirections(t, leg, "小禾 雾川 1 号", "星原 雾川 1 号", "walking")
 		} else {
-			wantFields(t, leg, object{"maps_url": nil})
+			wantDirections(t, leg, "团团 雾川 1 号", "雾川 雾川 1 号", "walking")
 		}
 		v.tool(t, "set_leg", object{
 			"book_id": v.book, "date": trip.date, "leg_id": leg["id"], "version": leg["version"],

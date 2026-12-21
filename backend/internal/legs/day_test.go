@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"github.com/Nanako1900/TravelPaper/backend/internal/changes"
+	"github.com/Nanako1900/TravelPaper/backend/internal/changes/testkit"
 	"github.com/Nanako1900/TravelPaper/backend/internal/core"
 	"github.com/Nanako1900/TravelPaper/backend/internal/diagnostic"
 	"github.com/Nanako1900/TravelPaper/backend/internal/schedule"
@@ -175,6 +176,80 @@ func TestDirectionsResolveBothStayBoundariesAcrossNightsAndRespectMissingPlaces(
 	f.Image.Records[f.last.Key].Data["place"] = nil
 	if rows, _ = f.day(t, date); rows[0]["maps_url"] != nil || rows[1]["maps_url"] != nil {
 		t.Fatalf("unexpected directions without item locations: %+v", rows)
+	}
+}
+
+func (f *trip) hotel(arrival, checkout, sort, name string) core.Record {
+	return f.Seed("item", "", core.Data{
+		"date": arrival, "sort": sort, "type": "stay",
+		"stay":  core.Data{"check_in_date": arrival, "check_out_date": checkout},
+		"place": core.Data{"name": name, "address": "雾川 1 号"},
+	})
+}
+
+func TestDirectionsUseDifferentHotelsWhenChangingStays(t *testing.T) {
+	f := example()
+	f.hotel(firstDate, date, "B", "团团")
+	f.hotel(firstDate, date, "A", "小禾")
+	f.hotel(date, lastDate, "B", "阿树")
+	start := core.Object(f.write(t, put(nil, f.first.ID), 201).Body)
+	end := core.Object(f.write(t, put(f.last.ID, nil), 201).Body)
+	assertDirections(t, start["maps_url"], "小禾 雾川 1 号", "雾川", "transit")
+	assertDirections(t, end["maps_url"], "星原", "阿树 雾川 1 号", "transit")
+	rows, _ := f.day(t, date)
+	if !reflect.DeepEqual(rows, []core.Data{start, end}) {
+		t.Fatal("day and write disagree about overnight endpoints")
+	}
+}
+
+func TestDirectionsNoPreviousNightDoesNotFallBackToTonight(t *testing.T) {
+	f := example()
+	f.hotel(date, lastDate, "B", "阿树")
+	f.add(t, put(nil, f.first.ID))
+	f.add(t, put(f.last.ID, nil))
+	rows, _ := f.day(t, date)
+	if rows[0]["maps_url"] != nil {
+		t.Fatal("arrival routed from a hotel not yet checked into")
+	}
+	assertDirections(t, rows[1]["maps_url"], "星原", "阿树 雾川 1 号", "transit")
+}
+
+func TestDirectionsCheckoutHonorsOverrideUntilExplicitlyCleared(t *testing.T) {
+	f := example()
+	f.hotel(firstDate, date, "A", "小禾")
+	cmd := put(nil, f.first.ID)
+	cmd.Input["maps_url"] = override
+	leg := f.add(t, cmd)
+	row := core.Object(f.write(t, change(leg, core.Data{"minutes": 25}), 200).Body)
+	rows, _ := f.day(t, date)
+	if row["maps_url"] != override || rows[0]["maps_url"] != override {
+		t.Fatal("checkout lost manual directions")
+	}
+	clearLink := change(f.Image.Records[leg.Key], core.Data{"maps_url": nil})
+	auto := core.Object(f.write(t, clearLink, 200).Body)
+	assertDirections(t, auto["maps_url"], "小禾 雾川 1 号", "雾川", "transit")
+	f.reject(t, f.Request(), clearLink, core.Error{Code: core.VersionConflict, Current: auto})
+	f.add(t, put(f.last.ID, nil))
+	rows, _ = f.day(t, date)
+	if !reflect.DeepEqual(rows[0], auto) || rows[1]["maps_url"] != nil {
+		t.Fatal("checkout should have an origin only")
+	}
+}
+
+func TestDirectionsResolvePriorNightAcrossCalendarBoundaries(t *testing.T) {
+	for _, pair := range [][2]string{{"2026-12-31", "2027-01-01"}, {"2028-02-29", "2028-03-01"}, {"2027-02-28", "2027-03-01"}} {
+		t.Run(pair[1], func(t *testing.T) {
+			f := &trip{Fixture: testkit.New()}
+			Register(f.Engine)
+			f.Seed("book", f.BookID, core.Data{"title": "示例之旅", "start_date": pair[0], "end_date": pair[1]})
+			f.hotel(pair[0], pair[1], "A", "小禾")
+			visit := f.Seed("item", "", core.Data{"date": pair[1], "sort": "A", "place": core.Data{"name": "星原"}})
+			cmd := put(nil, visit.ID)
+			cmd.Input["date"] = pair[1]
+			f.add(t, cmd)
+			rows, _ := f.day(t, pair[1])
+			assertDirections(t, rows[0]["maps_url"], "小禾 雾川 1 号", "星原", "transit")
+		})
 	}
 }
 

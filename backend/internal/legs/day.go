@@ -34,7 +34,17 @@ func project(v *changes.View, leg core.Record) core.Data {
 func (r route) place(v *changes.View, id string) core.Data {
 	var item core.Record
 	if id == "" {
-		item, _ = schedule.Night(v.List("item"), r.date)
+		night := r.date
+		if r.from == "" {
+			// Work in calendar dates so checkout mornings still start at
+			// the previous night's hotel, even when another stay starts today.
+			day, err := time.Parse(time.DateOnly, r.date)
+			if err != nil {
+				return nil
+			}
+			night = day.AddDate(0, 0, -1).Format(time.DateOnly)
+		}
+		item, _ = schedule.Night(v.List("item"), night)
 	} else {
 		item, _ = v.Get("item", id)
 		if item.Data.String("date") != r.date {

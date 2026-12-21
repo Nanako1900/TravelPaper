@@ -62,6 +62,48 @@ func candidate(id string) core.Data {
 	}
 }
 
+func TestCheckUsesSlotDatesWithoutGuessingWhichHotelWillBeChosen(t *testing.T) {
+	f := fixture(first, third)
+	describeDay(f, first)
+	describeDay(f, second)
+	a, b := candidate(core.NewID()), candidate(core.NewID())
+	a["stay"] = core.Data{"check_in_date": first, "check_out_date": second}
+	b["stay"] = core.Data{"check_in_date": first, "check_out_date": third}
+	for _, c := range []core.Data{a, b} {
+		photo(f, "candidate", c.String("id"))
+	}
+	slot := item(f, first, "a", core.Data{"type": "stay", "place": nil, "candidates": []any{a, b}})
+	stop := item(f, second, "a", nil)
+	checkDays(t, f, first, result(first, core.Data{"code": "undecided_item", "item_id": slot.ID, "decide_by": nil}))
+	checkDays(t, f, second, result(second))
+	slot.Data["stay"] = a["stay"]
+	checkDays(t, f, second, result(second, missingLeg(nil, stop.ID)))
+	slot.Data["stay"], slot.Data["chosen_candidate_id"] = b["stay"], b["id"]
+	checkDays(t, f, second, result(second, missingLeg(nil, stop.ID), missingLeg(stop.ID, nil)))
+}
+
+func TestCheckUndecidedTransportStillNeedsAllInternalConnections(t *testing.T) {
+	f := fixture(first, third)
+	describeDay(f, second)
+	stay(f, first, third, "a")
+	slot := func(sort string) core.Record {
+		a, b := core.NewID(), core.NewID()
+		photo(f, "candidate", a)
+		photo(f, "candidate", b)
+		return item(f, second, sort, core.Data{
+			"type": "transport", "place": nil, "candidates": []any{candidate(a), candidate(b)},
+		})
+	}
+	in, out := slot("a"), slot("c")
+	stop := item(f, second, "b", nil)
+	firstIssue := core.Data{"code": "undecided_item", "item_id": in.ID, "decide_by": nil}
+	lastIssue := core.Data{"code": "undecided_item", "item_id": out.ID, "decide_by": nil}
+	checkDays(t, f, second, result(second, firstIssue, lastIssue, missingLeg(in.ID, stop.ID), missingLeg(stop.ID, out.ID)))
+	route(f, second, in.ID, stop.ID)
+	route(f, second, stop.ID, out.ID)
+	checkDays(t, f, second, result(second, firstIssue, lastIssue))
+}
+
 func TestCheckUndecidedSlotChecksEachCandidateInOrderInsteadOfPlaceholder(t *testing.T) {
 	f := fixture(first, first)
 	describeDay(f, first)
