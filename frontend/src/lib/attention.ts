@@ -44,6 +44,8 @@ export function attentionText(a: AttentionLine, nameOf: (memberId: string) => st
   switch (a.kind) {
     case 'booking_due':
       return t.booking_due(subject, date)
+    case 'decision_due':
+      return t.decision_due(subject, date)
     case 'free_cancel_due':
       return t.free_cancel_due(subject, date)
     case 'sale_opens':
@@ -72,6 +74,8 @@ export function attentionPath(a: Attention): string {
     case 'booking':
       return routes.bookings(book)
     case 'item':
+      // decision_due's date is the deadline, not the item's day: open the item wherever it is.
+      if (a.kind === 'decision_due') return routes.itemById(book, a.target.id)
       return a.date ? routes.day(book, a.date) : routes.itinerary(book)
     case 'transfer':
     case 'expense':

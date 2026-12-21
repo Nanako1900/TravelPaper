@@ -10,24 +10,27 @@ export interface PhotoFormValues {
   origin: PhotoOrigin
   sourceName: string
   sourceUrl: string
-  author: string
-  license: string
 }
 
-/** openapi PhotoSource: source name, author and licence 1–200 characters each. */
+/** openapi PhotoSource: the source name 1–200 characters. */
 const MAX = 200
 const HTTPS = /^https:\/\/[^\s/@]+(\/\S*)?$/i
 
-/** Which fields a kind of picture asks for. A picture I took needs no web address (PM decision). */
-export function fieldsFor(origin: PhotoOrigin): { sourceUrl: boolean } {
-  return { sourceUrl: origin !== 'own' }
+/**
+ * Which fields a kind of picture asks for. A picture of our own asks for
+ * nothing: the server credits the uploader and nobody sees a source under it.
+ * One from elsewhere or made by an AI needs its source's name and its HTTPS
+ * address (openapi PhotoSourceInput, 0.10.0).
+ */
+export function fieldsFor(origin: PhotoOrigin): { source: boolean } {
+  return { source: origin !== 'own' }
 }
 
 /**
- * Every 配图 carries its source (product design §8.6, openapi PhotoSource):
- * a source name, an author and a licence always; the original HTTPS address
- * for a picture from the web or from an AI. An AI picture is not passed off as
- * the real stay or sight (`isPlace`, rule `photo_origin_restricted`).
+ * The credit of a 配图 (openapi PhotoSourceInput 0.10.0): `origin`, and for
+ * a picture from elsewhere or an AI its source's name and HTTPS address. An
+ * AI picture is not passed off as the real stay or sight (`isPlace`, rule
+ * `photo_origin_restricted`).
  */
 export function photoSchema(isPlace: boolean) {
   return z
@@ -35,62 +38,29 @@ export function photoSchema(isPlace: boolean) {
       origin: z.enum(['external', 'own', 'ai_generated']),
       sourceName: z.string(),
       sourceUrl: z.string(),
-      author: z.string(),
-      license: z.string(),
     })
     .superRefine((v, ctx) => {
       const issue = (path: keyof PhotoFormValues, message: string) =>
         ctx.addIssue({ code: 'custom', path: [path], message })
-      const required = (path: 'sourceName' | 'author' | 'license', missing: string) => {
-        const value = v[path].trim()
-        if (!value) issue(path, missing)
-        else if ([...value].length > MAX) issue(path, t.tooLong)
-      }
-      required('sourceName', t.sourceNameRequired)
-      required('author', t.authorRequired)
-      required('license', t.licenseRequired)
-      const url = v.sourceUrl.trim()
-      if (fieldsFor(v.origin).sourceUrl && !url) issue('sourceUrl', t.sourceUrlRequired)
-      else if (url && !HTTPS.test(url)) issue('sourceUrl', t.sourceUrlInvalid)
       if (isPlace && v.origin === 'ai_generated') issue('origin', t.aiOnPlace)
+      if (!fieldsFor(v.origin).source) return
+      const name = v.sourceName.trim()
+      if (!name) issue('sourceName', t.sourceNameRequired)
+      else if ([...name].length > MAX) issue('sourceName', t.tooLong)
+      const url = v.sourceUrl.trim()
+      if (!url) issue('sourceUrl', t.sourceUrlRequired)
+      else if (!HTTPS.test(url)) issue('sourceUrl', t.sourceUrlInvalid)
     })
 }
 
-/** What a picture of my own starts with: credited to me, all rights mine. */
-export function ownDefaults(myName: string): Omit<PhotoFormValues, 'origin' | 'sourceUrl'> {
-  return { sourceName: t.ownSource(myName), author: myName, license: t.ownLicense }
+export function blankPhotoValues(): PhotoFormValues {
+  return { origin: 'own', sourceName: '', sourceUrl: '' }
 }
 
-export function blankPhotoValues(myName: string): PhotoFormValues {
-  return { origin: 'own', sourceUrl: '', ...ownDefaults(myName) }
-}
-
-/**
- * The credit fields after switching kind: my own defaults go when the picture
- * is not mine, and come back when it is and nothing else was typed.
- */
-export function valuesForOrigin(v: PhotoFormValues, origin: PhotoOrigin, myName: string): PhotoFormValues {
-  const own = ownDefaults(myName)
-  const keys = ['sourceName', 'author', 'license'] as const
-  const next = { ...v, origin }
-  for (const k of keys) {
-    if (origin !== 'own' && v[k] === own[k]) next[k] = ''
-    if (origin === 'own' && !v[k].trim()) next[k] = own[k]
-  }
-  return next
-}
-
-/** The `target` and `photo` JSON parts of POST /photos, trimmed. */
+/** The `target` and `photo` JSON parts of POST /photos, trimmed. Our own picture sends only its origin. */
 export function toPhotoParts(v: PhotoFormValues, target: PhotoTarget): PhotoUploadParts {
-  const url = v.sourceUrl.trim()
-  return {
-    target: { type: target.type, id: target.id },
-    photo: {
-      origin: v.origin,
-      source_name: v.sourceName.trim(),
-      author: v.author.trim(),
-      license: v.license.trim(),
-      ...(url ? { source_url: url } : {}),
-    },
-  }
+  const photo: PhotoUploadParts['photo'] = fieldsFor(v.origin).source
+    ? { origin: v.origin, source_name: v.sourceName.trim(), source_url: v.sourceUrl.trim() }
+    : { origin: v.origin }
+  return { target: { type: target.type, id: target.id }, photo }
 }

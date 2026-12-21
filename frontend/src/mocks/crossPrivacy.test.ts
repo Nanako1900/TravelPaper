@@ -35,13 +35,18 @@ const coat = () => {
 }
 
 describe('the read-only link and pictures', () => {
-  it('shows a picture from elsewhere only when allowed, and serves only what it shows', async () => {
-    share().include.external_photos = false
-    const off = await fetchPublic()
-    expect(off.days[0]?.photo).toBeNull()
-    expect((await publicPhoto(A.day1Photo)).status).toBe(404)
+  it('never shows a picture from elsewhere or an AI picture; serves only our own ones it shows', async () => {
+    const photo = db.attachments.find((a) => a.id === A.day1Photo) as Attachment
+    share().include = { stay_names: true, journals: false, ledger: true, tax_refunds: true }
+    for (const origin of ['external', 'ai_generated'] as const) {
+      photo.photo = { origin, source_name: '雾川观光协会', source_url: 'https://example.org/wuchuan' }
+      const off = await fetchPublic()
+      expect(off.days[0]?.photo).toBeNull()
+      expect(JSON.stringify(off)).not.toContain(A.day1Photo)
+      expect((await publicPhoto(A.day1Photo)).status).toBe(404)
+    }
 
-    share().include.external_photos = true
+    photo.photo = { origin: 'own', source_name: '小禾', source_url: null }
     const on = await fetchPublic()
     expect(on.days[0]?.photo?.url).toBe(`/api/v1/public/books/${SAMPLE_BOOK.shareToken}/photos/${A.day1Photo}`)
     const res = await publicPhoto(A.day1Photo)
@@ -50,7 +55,7 @@ describe('the read-only link and pictures', () => {
   })
 
   it('never serves a receipt, a voucher or anything in 待整理, whoever owns it', async () => {
-    share().include = { stay_names: true, external_photos: true, journals: false, ledger: true, tax_refunds: true }
+    share().include = { stay_names: true, journals: false, ledger: true, tax_refunds: true }
     for (const id of [A.coatReceipt, A.lunchReceipt, A.hotelVoucher, A.trainPdf, A.inboxReceipt, A.heInbox]) {
       expect((await publicPhoto(id)).status).toBe(404)
     }
@@ -64,10 +69,14 @@ describe('the read-only link and pictures', () => {
     const stay = db.items.find((i) => i.book_id === SAMPLE.bookId && i.type === 'stay')
     if (!stay) throw new Error('fixture stay')
     const photo = db.attachments.find((a) => a.id === A.day1Photo) as Attachment
-    db.attachments.push({ ...photo, id: 'stay-photo', target: { type: 'item', id: stay.id } })
+    db.attachments.push({
+      ...photo,
+      id: 'stay-photo',
+      target: { type: 'item', id: stay.id },
+      photo: { origin: 'own', source_name: '小禾', source_url: null },
+    })
     db.files.set('stay-photo', db.files.get(A.day1Photo) ?? { bytes: new Uint8Array(), mime: 'image/png' })
     stay.cover_photo_id = 'stay-photo'
-    share().include.external_photos = true
 
     share().include.stay_names = false
     const hidden = await fetchPublic()
@@ -102,6 +111,18 @@ describe('the export', () => {
     const theirs = new TextDecoder().decode(bookArchive(book()))
     expect(theirs).not.toContain(A.coatReceipt)
     expect(theirs).not.toContain(coat().id)
+  })
+
+  it('leaves out pictures from elsewhere and AI pictures, and every pointer to them', () => {
+    // The day-1 picture (from a website) and the inn's picture (from its site) are not ours.
+    const ids = exportedAttachments(book()).map((a) => a.id)
+    expect(ids).not.toContain(A.day1Photo)
+    expect(ids).not.toContain(A.innPhoto)
+    expect(ids).toContain(A.innRoomPhoto)
+    const zip = new TextDecoder().decode(bookArchive(book()))
+    expect(zip).not.toContain(A.day1Photo)
+    expect(zip).not.toContain(A.innPhoto)
+    expect(zip).toContain(A.innRoomPhoto)
   })
 })
 

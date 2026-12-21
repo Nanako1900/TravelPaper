@@ -2,7 +2,9 @@
  * GET /books/{id}/export for the mock: a Markdown file to read, or a zip with
  * the whole book as data (book.json) plus attachments/ (api.md 里程碑 5).
  * Both contain only what the viewer may see: someone else's personal expense
- * and its receipts never go in, nor anyone else's inbox.
+ * and its receipts never go in, nor anyone else's inbox. A 配图 from elsewhere
+ * or made by an AI never goes in either, nor any reference to it (openapi
+ * 0.10.0 BookArchive).
  */
 import type { Attachment, Book, Item } from '@/api/types'
 import { dateRange, formatDayLabel, formatItemTime } from '@/lib/time'
@@ -44,9 +46,25 @@ export function bookMarkdown(book: Book): string {
   return `${out.join('\n').trimEnd()}\n`
 }
 
-/** The attachments the viewer may see (my own 待整理 included, nobody else's). */
+const notOurs = (a: Attachment) => a.role === 'photo' && a.photo !== null && a.photo.origin !== 'own'
+
+/** The attachments the viewer may see (my own 待整理 included, nobody else's), without others' pictures. */
 export function exportedAttachments(book: Book): Attachment[] {
-  return db.attachments.filter((a) => a.book_id === book.id && canSeeAttachment(a, book.me)).map(viewAttachment)
+  return db.attachments
+    .filter((a) => a.book_id === book.id && canSeeAttachment(a, book.me) && !notOurs(a))
+    .map(viewAttachment)
+}
+
+/** Drops every pointer to a picture that is not exported. */
+function scrubPhotos<T extends object>(value: T, left: Set<string>): T {
+  const v = value as Record<string, unknown>
+  const out: Record<string, unknown> = { ...v }
+  for (const k of ['cover_photo_id', 'photo_id'] as const) {
+    if (typeof v[k] === 'string' && left.has(v[k])) out[k] = null
+  }
+  if (Array.isArray(v.photo_ids)) out.photo_ids = v.photo_ids.filter((id) => !left.has(id as string))
+  if (Array.isArray(v.candidates)) out.candidates = v.candidates.map((c: object) => scrubPhotos(c, left))
+  return out as T
 }
 
 /** Where an attachment's file sits in the zip: `attachments/<id>-<its name, without slashes>`. */
@@ -64,13 +82,14 @@ export function bookArchive(book: Book): Uint8Array {
 /** Everything the viewer can see, as data. */
 export function bookArchiveJson(book: Book): string {
   const of = <T extends { book_id: string }>(list: T[]) => list.filter((x) => x.book_id === book.id)
+  const left = new Set(db.attachments.filter((a) => a.book_id === book.id && notOurs(a)).map((a) => a.id))
   const data = {
     export_version: 1,
     exported_at: new Date().toISOString(),
-    book,
+    book: scrubPhotos(book, left),
     members: bookMembers(book.id),
-    days: dateRange(book.start_date, book.end_date).map((d) => daySummary(book.id, d)),
-    items: of(db.items),
+    days: dateRange(book.start_date, book.end_date).map((d) => scrubPhotos(daySummary(book.id, d), left)),
+    items: of(db.items).map((i) => scrubPhotos(i, left)),
     legs: of(db.legs),
     bookings: of(db.bookings),
     expenses: bookExpenses(book.id).filter((e) => canSee(e, book.me)),

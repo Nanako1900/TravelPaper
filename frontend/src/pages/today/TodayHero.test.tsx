@@ -12,7 +12,7 @@ import { TodaySkeleton } from './TodaySkeleton'
 const path = routes.today(SAMPLE.bookId)
 const alt = '示例之旅的封面'
 
-/** Give the sample book `n` cover pictures (copies of the day-1 placeholder, own photos), the first one main. */
+/** Give the sample book `n` cover pictures (copies of the day-1 placeholder, from a website), the first one main. */
 function seedCover(n: number): string[] {
   const base = db.attachments.find((a) => a.id === A.day1Photo) as Attachment
   const ids = Array.from({ length: n }, (_, i) => {
@@ -25,7 +25,7 @@ function seedCover(n: number): string[] {
       updated_at: at,
       filename: `cover${i}.png`,
       target: { type: 'book', id: SAMPLE.bookId },
-      photo: { origin: 'own', source_name: '阿树拍的', source_url: null, author: '阿树', license: '保留所有权利' },
+      photo: { origin: 'external', source_name: '星原摄影社', source_url: 'https://example.org/xingyuan' },
       urls: {
         content: `/api/v1/books/${SAMPLE.bookId}/attachments/${id}/content`,
         thumb: `/api/v1/books/${SAMPLE.bookId}/attachments/${id}/thumb`,
@@ -71,8 +71,10 @@ describe('今天 with a cover', () => {
     const { user } = renderApp(path)
     await user.click(await screen.findByRole('button', { name: '换封面' }))
     const sheet = await screen.findByRole('dialog', { name: '封面' })
-    expect(await within(sheet).findByText('来源：阿树拍的')).toBeInTheDocument()
-    expect(within(sheet).getByText('作者：阿树')).toBeInTheDocument()
+    expect(await within(sheet).findByRole('link', { name: '星原摄影社' })).toHaveAttribute(
+      'href',
+      'https://example.org/xingyuan',
+    )
     expect(within(sheet).getByText('主图')).toBeInTheDocument()
 
     await user.click(await within(sheet).findByRole('button', { name: '把第 2 张设为主图' }))
@@ -98,7 +100,7 @@ describe('今天 with a cover', () => {
     const { user } = renderApp(path)
     await user.click(await screen.findByRole('button', { name: '封面来源' }))
     const sheet = await screen.findByRole('dialog', { name: '封面' })
-    expect(await within(sheet).findByText('来源：阿树拍的')).toBeInTheDocument()
+    expect(await within(sheet).findByRole('link', { name: '星原摄影社' })).toBeInTheDocument()
     expect(within(sheet).queryByRole('button', { name: /删掉|设为主图|再加/ })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '邀请' })).not.toBeInTheDocument()
   })

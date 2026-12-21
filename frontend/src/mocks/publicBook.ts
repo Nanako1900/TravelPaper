@@ -47,22 +47,20 @@ const isStay = (i: Item) => i.type === 'stay'
 
 /**
  * A 配图 as the read-only link shows it, or null. Only attachments whose role
- * is `photo` ever come out (never a receipt, voucher or anything in 待整理);
- * a picture from elsewhere only with `include.external_photos`. Its file is
- * served under the same token.
+ * is `photo` ever come out (never a receipt, voucher or anything in 待整理),
+ * and only our own pictures: one from elsewhere or made by an AI never does
+ * (openapi 0.10.0). Its file is served under the same token.
  */
 function publicPhoto(book: Book, share: StoredShare, id: Id | null): PublicPhoto | null {
   if (!id || !share.token) return null
   const a = db.attachments.find((x) => x.id === id && x.book_id === book.id && x.role === 'photo')
   if (!a?.photo) return null
-  if (a.photo.origin === 'external' && !share.include.external_photos) return null
+  if (a.photo.origin !== 'own') return null
   return {
     url: `/api/v1/public/books/${encodeURIComponent(share.token)}/photos/${a.id}`,
     source_name: a.photo.source_name,
     source_url: a.photo.source_url,
-    origin: a.photo.origin,
-    author: a.photo.author,
-    license: a.photo.license,
+    origin: 'own',
   }
 }
 
@@ -89,13 +87,22 @@ function publicItem(i: Item, showStay: boolean, photo: (id: Id | null) => Public
       : null,
     stay: i.stay ? { check_in_date: i.stay.check_in_date, check_out_date: i.stay.check_out_date } : null,
     withheld,
+    // Undecided: only the placeholder and the flag; never the options or the deadline.
+    ...(i.undecided ? { undecided: true as const } : {}),
     // A withheld stay shows no picture either: it could give the place away.
     photo: withheld ? null : photo(i.cover_photo_id),
   }
 }
 
 function publicLeg(l: Leg): PublicLeg {
-  return { from_item_id: l.from_item_id, to_item_id: l.to_item_id, mode: l.mode, minutes: l.minutes, note: l.note }
+  return {
+    from_item_id: l.from_item_id,
+    to_item_id: l.to_item_id,
+    mode: l.mode,
+    ...(l.line ? { line: l.line } : {}),
+    minutes: l.minutes,
+    note: l.note,
+  }
 }
 
 function publicDay(book: Book, date: string, share: StoredShare): PublicDay {

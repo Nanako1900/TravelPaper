@@ -132,7 +132,7 @@ export function buildSampleShare(now: Date): StoredShare {
     expires_on: null,
     expires_at: null,
     mode: 'live',
-    include: { stay_names: false, external_photos: false, journals: false, ledger: false, tax_refunds: false },
+    include: { stay_names: false, journals: false, ledger: false, tax_refunds: false },
     version: 1,
     updated_at: stamp(now, 1440),
     updated_by_member_id: SAMPLE.members.he,

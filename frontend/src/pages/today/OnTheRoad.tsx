@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react'
-import { Link } from 'react-router'
+import { Link, useNavigate } from 'react-router'
 import { useBookings } from '@/api/bookings'
 import { useDay } from '@/api/books'
 import type { Book, DayDetail, DaySummary } from '@/api/types'
@@ -60,6 +60,8 @@ export function OnTheRoad({ book, today, days, top }: Props) {
 }
 
 function DayOnTheRoad({ book, today, detail }: { book: Book; today: string; detail: DayDetail }) {
+  const navigate = useNavigate()
+  const open = (itemId: string) => navigate(routes.item(book.id, today, itemId))
   const bookings = useBookings(book.id)
   const { items, legs } = detail
   const { currentId, nextId } = nowAndNext(items, clockIn(book.timezone))
@@ -71,7 +73,13 @@ function DayOnTheRoad({ book, today, detail }: { book: Book; today: string; deta
 
   return (
     <>
-      <NextStop book={book} next={next} leg={next ? legTo(legs, items, next.id) : null} allDone={allDone} />
+      <NextStop
+        book={book}
+        next={next}
+        leg={next ? legTo(legs, items, next.id) : null}
+        allDone={allDone}
+        onOpen={open}
+      />
       <section aria-labelledby="timeline-h" className="flex flex-col gap-3 px-page pt-6">
         <SectionHeading
           id="timeline-h"
@@ -95,11 +103,14 @@ function DayOnTheRoad({ book, today, detail }: { book: Book; today: string; deta
                 title={it.title}
                 note={it.place?.name}
                 selected={it.id === currentId}
+                onOpen={() => open(it.id)}
                 tags={
                   it.id === currentId ? (
                     <StatusTag tone="accent">{t.now}</StatusTag>
                   ) : it.id === nextId ? (
                     <StatusTag tone="neutral">{t.next}</StatusTag>
+                  ) : it.undecided ? (
+                    <StatusTag tone="attention">{t.undecided}</StatusTag>
                   ) : undefined
                 }
               />

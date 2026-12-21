@@ -208,6 +208,17 @@ describe('RoutePage — editing legs', () => {
     expect(legBetween('河边晚饭', '')).toBeUndefined()
   })
 
+  it('saves the line of a ride in one of the general modes', async () => {
+    const { user } = renderApp(routePath(0))
+    await user.click(await screen.findByRole('button', { name: '加一段怎么走：河边晚饭 → 河畔旅舍' }))
+    const sheet = await screen.findByRole('dialog', { name: '这一段怎么走' })
+    await user.selectOptions(within(sheet).getByRole('combobox', { name: '方式' }), '有轨电车')
+    await user.type(within(sheet).getByRole('textbox', { name: '线路或车次' }), '河岸线')
+    await user.click(within(sheet).getByRole('button', { name: '保存' }))
+    await screen.findByText(/^有轨电车 · 河岸线/)
+    expect(legBetween('河边晚饭', '')).toMatchObject({ mode: 'tram', line: '河岸线' })
+  })
+
   it('edits an existing leg with If-Match', async () => {
     const seen: (string | null)[] = []
     server.events.on('request:start', ({ request }) => {

@@ -28,11 +28,14 @@ export function NextStop({
   next,
   leg,
   allDone,
+  onOpen,
 }: {
   book: Book
   next: Item | null
   leg: Leg | null
   allDone: boolean
+  /** Opens the item's detail. */
+  onOpen: (itemId: string) => void
 }) {
   return (
     <section aria-labelledby="next-h" className="flex flex-col gap-3 px-page pt-5">
@@ -41,7 +44,13 @@ export function NextStop({
         {!next && <p className="m-0 text-body text-ink-2">{allDone ? t.allDone : t.noTimeNext}</p>}
         {next && (
           <>
-            <TimelineRow time={next.time} title={next.title} note={next.place?.name} density="compact" />
+            <TimelineRow
+              time={next.time}
+              title={next.title}
+              note={next.place?.name}
+              density="compact"
+              onOpen={() => onOpen(next.id)}
+            />
             {leg ? (
               <LegConnector leg={leg} book={book} />
             ) : (

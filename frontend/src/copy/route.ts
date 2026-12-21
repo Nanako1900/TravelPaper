@@ -21,6 +21,9 @@ export const route = {
   legEditor: {
     title: '这一段怎么走',
     mode: '方式',
+    line: '线路或车次',
+    lineHint: '例如 3 号线、某趟航班，可不填',
+    lineTooLong: '线路或车次最多 100 字',
     minutes: '大约几分钟',
     minutesInvalid: '填 0 到 1440 之间的整数',
     cost: (currency: string) => `多少钱（${currency}）`,
@@ -29,7 +32,7 @@ export const route = {
     perPerson: '每人',
     total: '合计',
     note: '备注',
-    noteHint: '坐哪条线，哪站换乘',
+    noteHint: '哪站上车，哪站换乘',
     noteTooLong: '备注最多 500 字',
     save: '保存',
     delete: '删掉这一段',

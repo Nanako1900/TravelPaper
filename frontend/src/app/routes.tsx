@@ -1,6 +1,7 @@
 import type { RouteObject } from 'react-router'
 import { BookLayout } from '@/layouts/BookLayout'
 import { DaysIndexRedirect } from '@/layouts/DaysIndexRedirect'
+import { ItemByIdRedirect } from '@/layouts/ItemByIdRedirect'
 import { RootLayout, type RouteHandle } from '@/layouts/RootLayout'
 // The two first screens load with the app: 我的旅书 and a book's 今天.
 import { HomePage } from '@/pages/home/HomePage'
@@ -47,6 +48,7 @@ export const appRoutes: RouteObject[] = [
             children: [{ path: 'items/:itemId', element: null }],
           },
           { path: 'days/:date/route', lazy: lazy('route') },
+          { path: 'items/:itemId', element: <ItemByIdRedirect /> },
           { path: 'bookings', lazy: lazy('bookings') },
           { path: 'activity', lazy: lazy('activity') },
           { path: 'ledger', lazy: lazy('ledger') },

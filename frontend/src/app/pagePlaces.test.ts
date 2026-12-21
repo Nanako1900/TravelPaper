@@ -11,6 +11,8 @@ describe('page transitions: which way a move goes', () => {
     expect(transitionKind(routes.day(B, '2027-03-02'), routes.route(B, '2027-03-02'), null)).toBe('forward')
     expect(transitionKind(routes.home(), routes.today(B), null)).toBe('forward')
     expect(transitionKind(routes.today(B), routes.home(), null)).toBe('back')
+    // A 提醒 that names only an item opens it as a subpage too (it then replaces itself with the item).
+    expect(transitionKind(routes.today(B), routes.itemById(B, 'item-1'), null)).toBe('forward')
   })
 
   it('cross-fades between the five tabs, either way', () => {

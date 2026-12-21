@@ -29,4 +29,9 @@ describe('LegConnector', () => {
     render(<LegConnector leg={bus} book={book} perPerson="每人 · 共 3 人" />)
     expect(screen.getByText('每人 · 共 3 人')).toBeInTheDocument()
   })
+
+  it('names the line after the mode, for the new general modes too', () => {
+    render(<LegConnector leg={{ ...bus, mode: 'high_speed_rail', line: '星风 3 号' }} book={book} />)
+    expect(screen.getByText(/高铁 · 星风 3 号 · 约 35 分钟/)).toBeInTheDocument()
+  })
 })

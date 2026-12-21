@@ -25,14 +25,8 @@ async function post(path: string, parts: Part[], headers: Record<string, string>
   return fetch(`${base}${path}`, { method: 'POST', body: form, headers: { 'X-TP-CSRF': SAMPLE.csrfToken, ...headers } })
 }
 
-const own = { origin: 'own', source_name: '阿树拍的', author: '阿树', license: '保留所有权利' }
-const web = {
-  origin: 'external',
-  source_name: '示例站',
-  source_url: 'https://example.org/p',
-  author: '示例站',
-  license: 'CC BY 4.0',
-}
+const own = { origin: 'own' }
+const web = { origin: 'external', source_name: '示例站', source_url: 'https://example.org/p' }
 
 describe('mock uploads follow the multipart contract', () => {
   it('takes the target as one JSON part; flat target fields are refused', async () => {
@@ -81,16 +75,14 @@ describe('mock uploads follow the multipart contract', () => {
     expect(after.photo_id).toBe(before.photo_id)
   })
 
-  it('needs a full credit; a picture of my own may leave the address out (PM decision)', async () => {
+  it('needs a source for a picture from elsewhere; our own needs only its origin and is credited to me', async () => {
     const target = { type: 'book', id: SAMPLE.bookId }
-    expect(
-      (
-        await post('/photos', [
-          ['target', target],
-          ['photo', own],
-        ])
-      ).status,
-    ).toBe(201)
+    const mine = await post('/photos', [
+      ['target', target],
+      ['photo', own],
+    ])
+    expect(mine.status).toBe(201)
+    expect(((await mine.json()) as Attachment).photo).toEqual({ origin: 'own', source_name: '阿树', source_url: null })
     const { source_url: _url, ...noUrl } = web
     void _url
     const missing = await post('/photos', [
@@ -104,11 +96,16 @@ describe('mock uploads follow the multipart contract', () => {
       ['photo', { ...web, source_url: 'http://example.org' }],
     ])
     expect(http.status).toBe(400)
-    const noAuthor = await post('/photos', [
+    const noName = await post('/photos', [
       ['target', target],
-      ['photo', { ...own, author: '' }],
+      ['photo', { ...web, source_name: null }],
     ])
-    expect(noAuthor.status).toBe(400)
+    expect(noName.status).toBe(400)
+    const oldCredit = await post('/photos', [
+      ['target', target],
+      ['photo', { ...web, author: '示例站', license: 'CC BY 4.0' }],
+    ])
+    expect(oldCredit.status).toBe(400)
   })
 
   it('keeps at most 6 pictures on a target, and no AI picture on a stay', async () => {

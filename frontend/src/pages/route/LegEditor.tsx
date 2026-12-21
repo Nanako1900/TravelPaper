@@ -69,6 +69,9 @@ export function LegEditor({ actions, gap, date, currency, me, members }: Props) 
             </select>
           )}
         </Field>
+        <Field label={t.line} hint={t.lineHint} error={err.line?.message}>
+          {(f) => <input {...f} autoComplete="off" className={inputClass} {...register('line')} />}
+        </Field>
         <Field label={t.minutes} error={err.minutes?.message}>
           {(f) => (
             <input {...f} inputMode="numeric" autoComplete="off" className={inputClass} {...register('minutes')} />

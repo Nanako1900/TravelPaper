@@ -1,6 +1,41 @@
 import type { ItemTime } from '@/api/types'
 
 /**
+ * The reference time of a period label (openapi ItemTime, 0.10.0): the whole
+ * label, trimmed, English ignoring case. Anything else is a custom period.
+ */
+const PERIOD_REFERENCE: [string[], string][] = [
+  [['凌晨', 'pre-dawn'], '03:00'],
+  [['清晨', 'dawn'], '06:00'],
+  [['早上', 'early', '早晨', '早饭', '早餐', 'breakfast'], '08:00'],
+  [['上午', 'morning'], '09:00'],
+  [['中午', 'noon', '午饭', '午餐', 'lunch'], '12:00'],
+  [['下午', 'afternoon', '下午茶'], '15:00'],
+  [['傍晚', 'dusk', '黄昏'], '18:00'],
+  [['晚上', 'evening', '夜', '晚饭', '晚餐', 'dinner'], '20:00'],
+  [['深夜', 'night'], '23:00'],
+]
+
+export function periodReference(label: string): string | null {
+  const key = label.trim().toLowerCase()
+  return PERIOD_REFERENCE.find(([words]) => words.includes(key))?.[1] ?? null
+}
+
+/**
+ * Where an item's time puts it in a day, as a string that sorts: a clock time
+ * or a known period at its time, then custom periods, then no time. Used when
+ * an item is added (the server places it the same way); not written back.
+ */
+export function timeOrderKey(time: ItemTime): string {
+  if (time.kind === 'exact' || time.kind === 'range') return `0 ${time.start}`
+  if (time.kind === 'period') {
+    const ref = periodReference(time.label)
+    return ref ? `0 ${ref}` : '1'
+  }
+  return '2'
+}
+
+/**
  * When a period of the day ends, by the words a period label usually has.
  * Checked in order, so the more specific words come first.
  */

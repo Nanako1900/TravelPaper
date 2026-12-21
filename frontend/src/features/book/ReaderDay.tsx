@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react'
-import type { ReaderDay as DayData, PublicItem, PublicLeg, PublicMember, PublicPage } from '@/api/book.types'
+import type { ReaderDay as DayData, ReaderItem, PublicLeg, PublicMember, PublicPage } from '@/api/book.types'
 import { MemberAvatar } from '@/components/ui'
 import { copy } from '@/copy'
 import { periodsOutOfOrder } from '@/features/itinerary/timeOrder'
@@ -14,7 +14,7 @@ const r = copy.book.reader
 
 const clockOf = (t: string | undefined) => (t ? formatClock(t) : undefined)
 
-function ItemTimeCell({ item }: { item: PublicItem }) {
+function ItemTimeCell({ item }: { item: ReaderItem }) {
   const t = formatItemTime(item.time)
   return (
     <div className="w-12 flex-none pt-0.5 text-[14px] font-semibold text-ink-2 tabular">
@@ -24,7 +24,7 @@ function ItemTimeCell({ item }: { item: PublicItem }) {
   )
 }
 
-function ItemDetails({ item }: { item: PublicItem }) {
+function ItemDetails({ item }: { item: ReaderItem }) {
   const maps = safeHttpUrl(item.place?.maps_url)
   const links = item.links.map((l) => ({ ...l, href: safeHttpUrl(l.url) })).filter((l) => l.href)
   const tr = item.transport
@@ -84,7 +84,7 @@ function ItemDetails({ item }: { item: PublicItem }) {
 
 const TAG = 'ml-1.5 inline-block rounded-tag px-1.5 align-[2px] text-label font-medium whitespace-nowrap'
 
-function ItemEntry({ item, earlierThan }: { item: PublicItem; earlierThan?: string }) {
+function ItemEntry({ item, earlierThan }: { item: ReaderItem; earlierThan?: string }) {
   return (
     <li className="flex gap-3 break-inside-avoid">
       <ItemTimeCell item={item} />
@@ -93,6 +93,7 @@ function ItemEntry({ item, earlierThan }: { item: PublicItem; earlierThan?: stri
           {item.withheld ? r.stayWithheld : item.title}
           <span className={cn(TAG, 'bg-muted text-ink-2')}>{copy.itinerary.types[item.type]}</span>
           {item.highlight && <span className={cn(TAG, 'bg-accent-soft text-accent')}>{r.highlight}</span>}
+          {item.undecided && <span className={cn(TAG, 'bg-attention-soft text-attention')}>{r.undecided}</span>}
         </h3>
         {earlierThan && item.time.kind === 'period' && (
           <p className="m-0 text-label text-ink-3">{copy.itinerary.periodEarlier(item.time.label, earlierThan)}</p>
@@ -104,7 +105,7 @@ function ItemEntry({ item, earlierThan }: { item: PublicItem; earlierThan?: stri
 }
 
 function LegLine({ leg, from, to }: { leg: PublicLeg; from: 'stay' | 'item'; to: 'stay' | 'item' }) {
-  const mode = copy.ui.leg.modes[leg.mode]
+  const mode = leg.line ? `${copy.ui.leg.modes[leg.mode]} · ${leg.line}` : copy.ui.leg.modes[leg.mode]
   const minutes = leg.minutes === null ? null : copy.ui.leg.minutes(leg.minutes)
   const end = from === 'stay' ? r.fromStay : to === 'stay' ? r.toStay : null
   return (

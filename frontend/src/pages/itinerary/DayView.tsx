@@ -8,9 +8,10 @@ import { BottomSheet, Button, Card, EmptyState, ErrorState, LoadingRegion } from
 import { copy } from '@/copy'
 import { itemDetail } from '@/copy/itemDetail'
 import { cn } from '@/lib/cn'
-import { formatDayLabel } from '@/lib/time'
+import { formatDayLabel, todayIn } from '@/lib/time'
 import { AskAiSheet } from './AskAiSheet'
 import { DayEditor } from './DayEditor'
+import { DayGaps } from './DayGaps'
 import { DayHeader, DayStrip } from './DayHeader'
 import { DayTimeline } from './DayTimeline'
 import { expensePrefill } from './detailFacts'
@@ -139,6 +140,7 @@ export function DayView({ book, members, dates, date, summary, wide, itemId }: P
           me={book.me}
           members={members}
           selectedId={wide ? (selected?.id ?? null) : null}
+          today={todayIn(book.timezone)}
           onOpen={(item) => openItem(item.id, wide && itemId !== null)}
         />
       )}
@@ -157,6 +159,15 @@ export function DayView({ book, members, dates, date, summary, wide, itemId }: P
           {strip}
           <div className="tp-day-content flex flex-col">
             <DayHeader book={book} day={day.data.day} readOnly={readOnly} onEditDay={() => setDayEditorOpen(true)} />
+            {!readOnly && (
+              <DayGaps
+                bookId={book.id}
+                date={date}
+                items={items}
+                onEditDay={() => setDayEditorOpen(true)}
+                onAddItem={() => setParams({ item: 'new' }, { replace: true })}
+              />
+            )}
             {timeline}
           </div>
         </div>
