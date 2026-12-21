@@ -9,6 +9,8 @@ struct ExportCSVButton: View {
     @Environment(BookStore.self) private var bookStore
     @State private var busy = false
     @State private var file: CSVFile?
+    /// 写出去的那个文件。和 `file` 分开记：面板收起时系统先把 `file` 清成 nil，再调 `onDismiss`。
+    @State private var written: URL?
 
     struct CSVFile: Identifiable {
         let url: URL
@@ -41,6 +43,8 @@ struct ExportCSVButton: View {
             try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
             let url = dir.appending(path: Self.fileName(book.title))
             try data.write(to: url, options: [.atomic, .completeFileProtection])
+            cleanUp()
+            written = url
             file = CSVFile(url: url)
         } catch let error as APIError {
             env.toasts.show(ErrorText.text(for: error, offline: !env.network.isOnline))
@@ -50,9 +54,14 @@ struct ExportCSVButton: View {
     }
 
     private func cleanUp() {
-        guard let url = file?.url else { return }
+        Self.remove(written)
+        written = nil
+    }
+
+    /// 删掉导出时建的那个临时文件夹（账里有个人花费，不留在手机上）。
+    nonisolated static func remove(_ url: URL?) {
+        guard let url else { return }
         try? FileManager.default.removeItem(at: url.deletingLastPathComponent())
-        file = nil
     }
 
     /// 文件名里去掉文件系统不认的字符（网页 ExportCsvLink 的 fileName）。

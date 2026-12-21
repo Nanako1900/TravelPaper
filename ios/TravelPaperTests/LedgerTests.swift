@@ -382,4 +382,14 @@ enum LedgerSample {
         #expect(ExportCSVButton.fileName("a/b:c") == "a b c-账本.csv")
         #expect(ExportCSVButton.fileName("//") == "旅书-账本.csv")
     }
+
+    @Test func theExportedCSVAndItsFolderAreRemoved() throws {
+        let dir = FileManager.default.temporaryDirectory.appending(path: "csv-test-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let url = dir.appending(path: "示例之旅-账本.csv")
+        try Data("a,b".utf8).write(to: url)
+        ExportCSVButton.remove(url)
+        #expect(!FileManager.default.fileExists(atPath: dir.path(percentEncoded: false)))
+        ExportCSVButton.remove(nil)
+    }
 }
