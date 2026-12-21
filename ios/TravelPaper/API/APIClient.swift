@@ -25,7 +25,8 @@ final class APIClient: Sendable {
             serverURL: serverURL,
             configuration: .init(dateTranscoder: FlexibleISO8601()),
             transport: transport,
-            middlewares: [HeaderValueMiddleware(), AuthMiddleware(auth: auth), ErrorMiddleware(network: network)]
+            middlewares: [MergePatchBodyMiddleware(), HeaderValueMiddleware(), AuthMiddleware(auth: auth),
+                          ErrorMiddleware(network: network)]
         )
     }
 
@@ -92,6 +93,23 @@ struct HeaderValueMiddleware: ClientMiddleware {
             }
         }
         return try await next(request, body, baseURL)
+    }
+}
+
+/// 合并补丁（PATCH，RFC 7396）要能写 `null` 清掉一个字段，而生成的请求体类型里没有的值不会写出来。
+/// 要发这种补丁时把拼好的 JSON 放进 `MergePatchBodyMiddleware.$body`，这一层把请求体换成它（只换 PATCH）。
+/// 例子：`LedgerStore.editExpense`。
+struct MergePatchBodyMiddleware: ClientMiddleware {
+    @TaskLocal static var body: Data?
+
+    func intercept(_ request: HTTPRequest, body: HTTPBody?, baseURL: URL, operationID: String,
+                   next: @Sendable (HTTPRequest, HTTPBody?, URL) async throws -> (HTTPResponse, HTTPBody?))
+        async throws -> (HTTPResponse, HTTPBody?) {
+        guard let raw = Self.body, request.method == .patch else { return try await next(request, body, baseURL) }
+        var request = request
+        request.headerFields[.contentType] = "application/json; charset=utf-8"
+        request.headerFields[.contentLength] = String(raw.count)
+        return try await next(request, HTTPBody(raw), baseURL)
     }
 }
 

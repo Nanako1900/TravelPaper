@@ -188,7 +188,7 @@ struct ExpenseSheetHost: View {
 
     private var title: String {
         switch request {
-        case .create: Copy.ledger.sheet.addTitle
+        case .create, .queued: Copy.ledger.sheet.addTitle
         case .edit: Copy.ledger.sheet.editTitle
         }
     }

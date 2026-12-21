@@ -14,12 +14,15 @@ final class AppEnvironment {
     let cache: LocalCache
     /// 存在手机上的凭证（离线可开）。
     let vouchers: Vouchers
+    /// 没网时记的账（发件箱）。只发现在登录的人的。
+    let outbox: Outbox
     /// 没有配置服务器（发布版没填 Signing.local.xcconfig）时为 nil，界面显示说明。
     let api: APIClient?
     let images: ImageLoader
     let toasts = ToastCenter()
 
-    init(config: AppConfig, network: NetworkState, api: APIClient?, cache: LocalCache, vouchers: Vouchers? = nil) {
+    init(config: AppConfig, network: NetworkState, api: APIClient?, cache: LocalCache, vouchers: Vouchers? = nil,
+         outbox: OutboxStore? = nil) {
         self.config = config
         self.clock = AppClock(fixed: config.fixedNow)
         self.network = network
@@ -27,7 +30,11 @@ final class AppEnvironment {
         self.cache = cache
         let vouchers = vouchers ?? Vouchers.make(inMemory: true)
         self.vouchers = vouchers
-        self.session = SessionStore(api: api, cache: cache, vouchers: vouchers)
+        let session = SessionStore(api: api, cache: cache, vouchers: vouchers)
+        self.session = session
+        let outbox = Outbox(store: outbox ?? OutboxStore.make(inMemory: true), api: api, network: network)
+        outbox.owner = { [weak session] in session?.account?.id }
+        self.outbox = outbox
         self.images = ImageLoader(api: api) { [vouchers, cache] path in
             await vouchers.file(owner: cache.owner, path: path)
         }
@@ -40,10 +47,12 @@ final class AppEnvironment {
         let keychain = Keychain()
         let cache = LocalCache.make(inMemory: config.inMemoryStore)
         let vouchers = Vouchers.make(inMemory: config.inMemoryStore)
+        let outbox = OutboxStore.make(inMemory: config.inMemoryStore)
         if config.resetState {
             keychain.remove("dev-session-cookie")
             cache.clearAll()
             vouchers.clearAll()
+            outbox.clearAll()
         }
         var api: APIClient?
         if let url = config.serverURL {
@@ -52,6 +61,7 @@ final class AppEnvironment {
             let auth = DevSessionAuth(serverURL: url, session: session, keychain: keychain)
             api = APIClient(serverURL: url, auth: auth, session: session, network: network)
         }
-        return AppEnvironment(config: config, network: network, api: api, cache: cache, vouchers: vouchers)
+        return AppEnvironment(config: config, network: network, api: api, cache: cache, vouchers: vouchers,
+                              outbox: outbox)
     }
 }

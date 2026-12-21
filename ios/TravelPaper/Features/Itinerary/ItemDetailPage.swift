@@ -173,7 +173,7 @@ struct ItemDetail: View {
                 }
                 if !book.archived {
                     Button(Copy.ledger.entry.fromItem) {
-                        bookStore.ledger.presentAddExpense(.init(itemID: item.id, date: item.date))
+                        bookStore.ledger.presentAddExpense(ExpensePrefill(item: item))
                     }
                         .buttonStyle(.tp(.accentOutline))
                 }

@@ -44,5 +44,6 @@
   "ios.taxRefunds.rules.item2": "同一家店同一天不含税满 %1$@ 才能退。",
   "ios.taxRefunds.rules.item3": "要在购买后 90 天内出境。",
   "ios.taxRefunds.rules.item4": "出境时东西要带在身上，在托运行李之前办手续。吃掉、用掉的不能退。",
-  "ios.taxRefunds.rules.item5": "机场用退税机扫护照办理，也可以用 Visit Japan Web。"
+  "ios.taxRefunds.rules.item5": "机场用退税机扫护照办理，也可以用 Visit Japan Web。",
+  "ios.ledger.amountWhole": "写一个整数，比如 3300"
 }

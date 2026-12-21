@@ -10275,6 +10275,17 @@
         }
       }
     },
+    "ios.ledger.amountWhole": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "写一个整数，比如 3300"
+          }
+        }
+      }
+    },
     "ios.login.notYet": {
       "extractionState": "manual",
       "localizations": {

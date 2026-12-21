@@ -6,8 +6,8 @@ import Observation
 /// （`ledger`、`members` 是书里存到手机上的部分；个人花费只有本人读得到，存的也只是本人的）。
 ///
 /// 余额、结算、预算、退税合计都是服务端算好的，这里只读不算。
-/// 写入（转账、汇率、退税的一步）在 `LedgerWrites.swift`；记一笔、改一笔、离线队列是第 3 段 B 部分，
-/// 入口是 `presentAddExpense` / `presentEdit`（见下面）。
+/// 写入（转账、汇率、退税的一步）在 `LedgerWrites.swift`；记一笔、改一笔、删一笔在 `ExpenseWrites.swift`，
+/// 面板的入口是 `presentAddExpense` / `presentEdit`（见下面），没网时记的账在 `AppEnvironment.outbox`。
 @MainActor
 @Observable
 final class LedgerStore {
@@ -35,7 +35,7 @@ final class LedgerStore {
     /// 退税往前推一步时的版本冲突（网页 RefundConflict）。
     var refundConflict: RefundConflict?
 
-    /// 第 3 段 B 部分：记一笔、改一笔的面板。`BookShell` 用它弹出 `ExpenseSheetHost`（在各个标签之上）。
+    /// 记一笔、改一笔的面板。`BookShell` 用它弹出 `ExpenseSheet`（在各个标签之上）。
     var expenseSheet: ExpenseSheetRequest?
 
     struct TransferConflict: Equatable {
@@ -147,33 +147,28 @@ final class LedgerStore {
     // MARK: - 第 3 段 B 部分的入口
 
     /// 记一笔（账本的按钮、路上悬浮的「记一笔」、日程详情的「记这一项的花费」、退税清单空时的「加一项」）。
-    /// B 部分在 `ExpenseSheetHost` 里做面板；这里只记下要打开什么。
     func presentAddExpense(_ prefill: ExpensePrefill = ExpensePrefill()) { expenseSheet = .create(prefill) }
 
-    /// 点明细的一行：改这笔账（B 部分：编辑、删除、冲突）。
+    /// 点明细的一行、标为已订时记到账本的那一笔：改这笔账（编辑、删除、冲突）。
     func presentEdit(_ expense: Expense) { expenseSheet = .edit(expense) }
+
+    /// 「还没同步」里的一笔「改一改」：从它开始记，记下（或者又存起来）之后原来那笔丢掉。
+    func presentQueued(_ item: QueuedExpense) { expenseSheet = .queued(key: item.key, body: item.body) }
 }
 
 /// 要打开的记账面板。
 enum ExpenseSheetRequest: Identifiable, Equatable {
     case create(ExpensePrefill)
     case edit(Expense)
+    case queued(key: String, body: ExpenseFields)
 
     var id: String {
         switch self {
         case .create: "create"
         case .edit(let e): "edit-\(e.id)"
+        case .queued(let key, _): "queued-\(key)"
         }
     }
-}
-
-/// 记一笔时先填好的（网页 useExpenseSheet 的 prefill）。
-struct ExpensePrefill: Hashable, Sendable {
-    /// 从日程详情来：记在这一项上，日期是那一天。
-    var itemID: String?
-    var date: String?
-    /// 从退税清单来：「退税」已经打开。
-    var taxRefund = false
 }
 
 /// 明细的一种筛选：第一页走 `Resource`（存到手机上），「再看更多」往后接（网页 useExpensePages，一页 30 条）。

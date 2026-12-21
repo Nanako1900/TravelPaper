@@ -1255,6 +1255,10 @@ enum Copy {
             static var longTransitPlain: String { L("ios.itinerary.longTransitPlain") }
             static var tightConnectionPlain: String { L("ios.itinerary.tightConnectionPlain") }
         }
+        enum ledger {
+            static subscript(_ key: String) -> String { L("ios.ledger.\(key)") }
+            static var amountWhole: String { L("ios.ledger.amountWhole") }
+        }
         enum login {
             static subscript(_ key: String) -> String { L("ios.login.\(key)") }
             static var notYet: String { L("ios.login.notYet") }
