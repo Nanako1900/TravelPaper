@@ -46,21 +46,36 @@ GPT 读不到仓库时，把 `00-lead.md` 和当次任务书的全文依次贴�
 
 | 文件 | 是什么 | 什么时候用 |
 |---|---|---|
-| [ios/00-lead.md](ios/00-lead.md) | 长期提示词：角色、先读什么、外观怎么对齐、质量门槛、交付格式 | 每次开新的 iOS 会话 |
-| [ios/I0-foundation.md](ios/I0-foundation.md) | 里程碑 I0：工程、主题与组件库、接口客户端、登录、我的旅书、CI | [B9](backend/B9-app-session.md) 合并之后 |
+| [ios/00-lead.md](ios/00-lead.md) | 长期提示词：角色、先读什么、外观怎么对齐、质量门槛、不要做的事 | 每次开新的 iOS 会话 |
+| [ios/01-preflight.md](ios/01-preflight.md) | 环境自检：工具链、编译和模拟器、本机后端、长时间命令、GitHub 权限 | 正式开工前跑一次 |
+| [ios/02-build-all.md](ios/02-build-all.md) | 一次做完整个 App：八段，连续执行，一个分支一个 PR | 自检全部通过之后 |
 
-设计和里程碑表见 [原生 iOS App](../design/2026-12-21-ios-app.md)。I1 之后的任务书在上一个里程碑评审完后再写。
+设计见 [原生 iOS App](../design/2026-12-21-ios-app.md)。Codex 要在装有 Xcode 的 Mac 上运行，审批设为不询问，允许联网和执行命令。
 
-Codex 要在装有 Xcode 的 Mac 上运行。发下面这段，把 `I0-foundation` 换成当次的任务书：
+第一步，自检：
+
+```
+你是 TravelPaper 原生 iOS App 的负责人。仓库：https://github.com/Nanako1900/TravelPaper
+请完整阅读并执行 docs/prompts/ios/01-preflight.md。只做自检，不写功能。最后按它要求的格式用中文报告。
+```
+
+自检全部通过后，第二步，连续做完：
 
 ```
 你是 TravelPaper 原生 iOS App 的负责人。仓库：https://github.com/Nanako1900/TravelPaper
 
 请先完整阅读 docs/prompts/ios/00-lead.md，按它"开工前先读"列出的顺序读完相关文档，
-然后执行 docs/prompts/ios/I0-foundation.md 这份任务书。
+然后执行 docs/prompts/ios/02-build-all.md。这是连续执行的任务：按八段顺序一路做完，
+不要停下来等评审或等回答，进度写在 ios/PROGRESS.md。
 
-完成后在仓库里开一个 PR，并用中文向我简短汇报：做完了什么，有哪些假设需要我确认，
-哪些要我在真机上看，下一步建议做什么。
+全部做完后把 PR 转为正式，并用中文向我汇报总的状态。
+```
+
+会话中断后接续，发这一段：
+
+```
+继续 TravelPaper 原生 iOS App 的工作。先读 docs/prompts/ios/00-lead.md、docs/prompts/ios/02-build-all.md
+和 ios/PROGRESS.md，看 git log 和 PR 上的新评论，然后从 PROGRESS.md 记着的地方接着做。
 ```
 
 ## 前端（给 Claude 的子代理）
@@ -76,4 +91,4 @@ Codex 要在装有 Xcode 的 Mac 上运行。发下面这段，把 `I0-foundatio
 | 2026-12-19 | 第一次的 B0（PR #3）没有合并，后端从头重做。`00-lead.md` 升到 v2，加了"工作纪律"；`B0-foundation.md` 升到 v2，把评审里发现的问题写成了具体的验收项 |
 | 2026-12-19 | B1 升到 v2：B0 评审（PR #13）留下的事放在开头；否决 AI 私有暂存；Issue #10 的结论；分三个 PR 交；验收加上和前端联调 |
 | 2026-12-19 | 写了 B2 到 B5。`00-lead.md` 加"连续执行"：后端一路做完，不在 PR 之间等评审。B1 升到 v3：Nanako 登录是 OAuth 2.0 不是 OIDC，写明接入方式和配置 |
-| 2026-12-21 | 加 iOS：`ios/00-lead.md`、`ios/I0-foundation.md`；后端加 `B9-app-session.md`（给原生 App 的会话和通用链接） |
+| 2026-12-21 | 加 iOS：`ios/00-lead.md`、`ios/01-preflight.md`（环境自检）、`ios/02-build-all.md`（不分阶段，连续做完）；后端加 `B9-app-session.md`（给原生 App 的会话和通用链接） |
