@@ -62,7 +62,10 @@ struct PhotoSlot: View {
         let entries = ids.map { bookStore.itinerary.attachment($0) }
         let photos = entries.compactMap(\.value)
         let pending = photos.isEmpty && entries.contains { $0.value == nil && $0.error == nil }
-        let failed = entries.first { $0.value == nil && $0.error != nil && $0.error?.code != .notFound }
+        // 没连上网时不说「配图没加载出来」：配图的字节本来就不存手机（页顶已经说了没网），和以前一样整块不画。
+        let failed = entries.first {
+            $0.value == nil && $0.error != nil && $0.error?.code != .notFound && $0.error?.code != .network
+        }
         let main = photos.first { $0.id == primaryID } ?? photos.first
         return VStack(alignment: .leading, spacing: 8) {
             if pending { SkeletonBlock(height: min(width * 2 / 3, maxHeight), radius: TPRadius.control) }
@@ -135,8 +138,7 @@ struct PhotoSlot: View {
                     }
                     if !locked {
                         Button(t.removeShort) { Task { await removal?.remove(photo, message: t.toast.removed) } }
-                            .buttonStyle(.tp(.link))
-                            .foregroundStyle(.tp(.removed))
+                            .buttonStyle(.tp(.removedLink))
                             .frame(minHeight: TPSpace.target)
                             .disabled(busy)
                             .accessibilityLabel(t.removeNamed(i + 1))

@@ -79,8 +79,7 @@ struct AttachmentsSection: View {
                         .accessibilityIdentifier("voucher.tile.\(a.filename)")
                     if !locked {
                         Button(t.remove) { Task { await removal?.remove(a) } }
-                            .buttonStyle(.tp(.link))
-                            .foregroundStyle(.tp(.removed))
+                            .buttonStyle(.tp(.removedLink))
                             .frame(maxWidth: .infinity)
                             .disabled(removal?.busy == true)
                             .accessibilityLabel(t.removeNamed(a.filename))

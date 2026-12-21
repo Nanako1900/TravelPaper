@@ -67,11 +67,11 @@ final class DayStore {
 - 推入的页面：在 `BookDestination` 里加一个 case，`router.push(BookDestination.x(...))` 或 `NavigationLink(value:)`。跨标签跳转：`router.open(book:tab:)` 换标签后 `router.push(_, in:)`。
 - 书里页面之间的链接（网页 `routes.*`）：`router.follow(BookLink.x)`（`Features/Today/BookLinks.swift`）。还没做的页面在那里推入占位页；做好一页就把它的 case 换成真正的去处，所有入口一起生效。
 - 行程的数据在 `BookStore.itinerary`（`ItineraryStore`：每一天、缺口、预订、图册计数、附件，以及定下和撤回备选），行程标签和推入的详情共用。行程正在看哪一天是 `router.itineraryDate`；`BookLink.day` / `.item` / `.itemByID` 换到行程标签再换天、推入详情（网页 `/days/…` 在行程标签下）。
-- 编辑的入口：加一项、改这一条、改这一天、这一段怎么走已经接到编辑面板（见下面「手动编辑」）；加配图、拍一张、选文件、预订的加一项和改还是 `BookLink` 里的占位去处（第 5 段 B）。「这一天的照片」「这里的照片」「传照片」已经接到图册（见下面「图册」）。
+- 编辑的入口：加一项、改这一条、改这一天、这一段怎么走、封面（`router.edit`，见下面「手动编辑」）；待整理 `BookDestination.inbox`。`BookLink` 里只剩第 6 段的占位去处。「这一天的照片」「这里的照片」「传照片」已经接到图册（见下面「图册」）。
 - 账本的数据在 `BookStore.ledger`（`LedgerStore`，`Features/Ledger/`）：余额、结算、汇率、预算、退税、全部明细、全部同行人（含退出的，`ledger.named(overview.members)` 合起来起名字），明细按筛选分页 `ledger.pages(LedgerFilters)`。今天页传 `ledger:` 进 `TodayStore`，读同一份。写入在 `LedgerWrites.swift`：`transfer(rowKey, .mark/.confirm/.cancel, env:)`、`setRate`、`refundStep`，冲突在 `transferConflict` / `refundConflict` 上，返回 `.saved / .conflict / .failed / .busy`；写完 `reload()` 整本账。
 - 记一笔：任何地方 `bookStore.ledger.presentAddExpense(ExpensePrefill(...))`（日程项用 `ExpensePrefill(item:)`，退税 `.init(taxRefund: true)`），点一笔账 `presentEdit(expense)`，「还没同步」里的「改一改」`presentQueued(item)`；`BookShell` 用 `.sheet(item: ledger.expenseSheet)` 打开 `ExpenseSheet`（`Features/Ledger/ExpenseSheet*.swift`、`ExpenseQuickFields`、`ExpenseMoreFields`、`ReceiptPicker`）。表单的值、校验、变成契约的字段、改一笔的补丁在 `ExpenseForm`（照网页 expenseForm.ts，纯函数，有单元测试）；面板的状态和动作在 `ExpenseSheetModel`；写入在 `ExpenseWrites.swift`（`createExpense` 经过发件箱、`editExpense`、`deleteExpense`、`uploadReceipt`、`fetchExpense`）。
 - 合并补丁（PATCH）要写 `null` 清掉字段时：生成的请求体类型写不出 null，把拼好的 JSON（`JSONValue.data(patch)`）放进 `MergePatchBodyMiddleware.$body.withValue(...)` 再调接口，这一层换掉 PATCH 的请求体（例子：`LedgerStore.editExpense`）。
-- 上传文件（multipart）：生成的代码给文件那一部分写 `text/plain`，服务端按这一部分的类型收；文件部分用 `.undocumented(MultipartRawPart(name: "file", filename:, headerFields: [Content-Type], body:))` 自己拼（例子：`Outbox.upload`）。
+- 上传文件（multipart）：生成的代码给文件那一部分写 `text/plain`，服务端按这一部分的类型收；文件部分用 `.undocumented(MultipartRawPart(name: "file", filename:, headerFields: [Content-Type], body:))` 自己拼（例子：`Outbox.upload`、`AttachmentAPI.upload`）。`MultipartLikeBrowserMiddleware` 把每一部分的头写成浏览器 `FormData` 的样子（`name` 在前，JSON 部分带 `filename="blob"`）。
 - 退税清单：`BookDestination.taxRefunds`，`router.follow(.taxRefunds)` 换到账本标签再推入。
 - 选择框（网页 `<select>`）：`TPSelect(label:options:selection:identifier:)`，系统菜单，样子照网页的选择框。单选的胶囊：`ChoiceChip(…, radio: true)`。行内的小链接放大可点范围：`.expandedTapTarget()`。分享文件：`ShareSheet(items:)`。
 - 契约类型的短名字（`Item`、`Booking`、`DayDetail`…）在 `API/SchemaAliases.swift`，新的也加在那里，免得两段重名。
@@ -109,6 +109,10 @@ final class DayStore {
 - 时间线上直接挪：`ReorderRow`（拖到另一条上、长按菜单和读屏动作的上移下移、编辑），日期条的 `onDrop` 收拖过来的一项挪到那一天（`ItemDrag` 的前缀文字）。都走 `edits.move(…, inSheet: false)`：冲突时换上最新的并说一句。
 - 面板的样子：`SheetContainer` + 底部 `EditorFooter`（错误一句 + 按钮，`divider`）；多行输入 `NoteField`；多选的胶囊 `ChoiceChip(checkbox: true)`。
 - 撤回提示在书里挂在每个标签的导航栈上（标签栏上面），根上的只管书外面的页面（`toastHost(enabled:)`）。
+- **预订**：加一项 `AddBookingSheet` → `bookings.create(body, env:, overview:)`（Idempotency-Key，撤回）；「改」`EditBookingSheet(bookingID:pin:)` 在预订清单页自己的 `.sheet` 里，表单 `BookingForm`（`editDefaults` / `editPatch` 只发改了的 / `otherWrites` 按状态给放弃认领、不用了、改回待订、删除），写入还是 `bookings.run(b, .edit(patch) / .drop / .reopen / .delete, quiet: true)`，删除返回 `.removed`。连上的账变了（`expenseId`）时 `bookings.expenseChanged` 重读账本。
+- **附件**（`Features/Attachments/`）：`AttachmentsSection(target:ids:readOnly:personal:)` 一块画好（方块、删掉、拍一张 / 选文件、上传列表、冲突），放在预订的「改」面板、凭证面板、编辑面板「改这一条」、改一笔账里。`FilePickers` 是两个按钮（相机或相册、相册或「文件」），交出 `[LocalFile]`；`FileChecks` 照 fileChecks.ts。上传 `AttachmentUploads`（一张一张、第一张的改动组给后面的、失败能重试），删 `AttachmentRemoval`；请求都在 `AttachmentAPI`。写完 `bookStore.refreshAfterAttachments()`（概览、预订、读过的那几天、读过的账本和待整理）。
+- **配图和封面**（`Features/Photos/`）：`PhotoSlot(target:photoIDs:primaryID:version:alt:isPlace:readOnly:cover:)`（主图和来源、每一张的设为主图和删掉、再加一张），这一天的 `DayPhoto`、编辑面板里的日程项、封面面板 `CoverSheet` 都用它。加一张 `PhotoAddSheet`（`PhotoForm` 照 photoForm.ts：来源三种、校验、`credit`）；设为主图是 PATCH 书 `cover_photo_id` / 这一天 `photo_id` / 日程项 `cover_photo_id`（If-Match）。
+- **待整理**（`Features/Inbox/`）：`BookStore.inbox`（`InboxStore`：只有本人的列表，不存手机；上传、归、删、冲突）。`InboxPage` 推入，点开一张 `InboxSheet`：记成一笔账 `ledger.presentFromAttachment(a) { expense, changeSet in … }`（记好以后归到那笔账上，同一组改动）、归到… `FileTargetSheet`（`InboxTargets` 照 targets.ts）、删掉。今天页的「拍一张」「选文件」也传进 `bookStore.inbox.uploads`。
 
 ### 时间、金额、名字
 

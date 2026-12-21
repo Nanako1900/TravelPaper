@@ -23,6 +23,8 @@ enum TPButtonKind: Sendable {
     case pillAccentOutline
     /// 文字链接按钮：蓝字，无边框
     case link
+    /// 文字按钮的删除色（橙字，无边框），例如配图和附件下面的「删掉」（网页 variant="link" + text-removed）
+    case removedLink
     /// 文字按钮的危险色（应付橙），例如「断开」
     case destructiveLink
 }
@@ -61,7 +63,7 @@ struct TPButtonStyle: ButtonStyle {
         switch kind {
         case .primary, .pillPrimary, .pillAccent, .accent: 16
         case .secondary, .secondaryRemoved, .accentOutline, .pill, .pillAccentOutline: 14
-        case .link: 0
+        case .link, .removedLink: 0
         case .destructiveLink: 8
         }
     }
@@ -70,7 +72,7 @@ struct TPButtonStyle: ButtonStyle {
         switch kind {
         case .primary, .pillPrimary, .pillAccent, .accent: .tp(.white)
         case .secondary, .pill: .tp(.ink)
-        case .secondaryRemoved: .tp(.removed)
+        case .secondaryRemoved, .removedLink: .tp(.removed)
         case .accentOutline, .pillAccentOutline, .link: .tp(.accent)
         case .destructiveLink: .tp(.payable)
         }
@@ -81,7 +83,7 @@ struct TPButtonStyle: ButtonStyle {
         case .primary, .pillPrimary: .tp(.ink)
         case .pillAccent, .accent: .tp(.accent)
         case .secondary, .secondaryRemoved, .pill, .accentOutline, .pillAccentOutline: .tp(.surface)
-        case .link, .destructiveLink: .clear
+        case .link, .removedLink, .destructiveLink: .clear
         }
     }
 
