@@ -36,19 +36,7 @@ extension UploadDeps {
         return UploadDeps(
             hash: { url in try await UploadFiles.sha256(of: url) },
             facts: { original, preview in await UploadFiles.facts(of: original, previewTo: preview) },
-            register: { book, body throws(APIError) in
-                guard let api else { throw APIError.network }
-                return try await api.call {
-                    let out = try await $0.registerAlbumPhoto(path: .init(bookId: book),
-                                                              headers: .init(xTpCsrf: APIClient.csrfFromSession),
-                                                              body: .json(body))
-                    switch out {
-                    case .ok(let ok): return (try ok.body.json, true)
-                    case .created(let created): return (try created.body.json, false)
-                    default: throw APIError(status: 0, code: .unknown, message: "unexpected response")
-                    }
-                }
-            },
+            register: { book, body throws(APIError) in try await register(api, book: book, body: body) },
             putContent: { book, id, tag, file, progress throws(APIError) in
                 guard let api else { throw APIError.network }
                 try await api.putFile("\(photos(book))/\(pathPart(id))/content", file: file,
@@ -86,6 +74,22 @@ extension UploadDeps {
                 return { task.cancel() }
             },
             changed: { _ in })
+    }
+
+    /// `POST …/album/photos`：201 是新的登记，200 是我登记过同样的字节（`existing`）。
+    private static func register(_ api: APIClient?, book: String, body: AlbumRegisterBody)
+        async throws(APIError) -> (photo: AlbumPhoto, existing: Bool) {
+        guard let api else { throw APIError.network }
+        return try await api.call {
+            let out = try await $0.registerAlbumPhoto(path: .init(bookId: book),
+                                                      headers: .init(xTpCsrf: APIClient.csrfFromSession),
+                                                      body: .json(body))
+            switch out {
+            case .ok(let ok): return (try ok.body.json, true)
+            case .created(let created): return (try created.body.json, false)
+            default: throw APIError(status: 0, code: .unknown, message: "unexpected response")
+            }
+        }
     }
 
     private static func pathPart(_ s: String) -> String {
