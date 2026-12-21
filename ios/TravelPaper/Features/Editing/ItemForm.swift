@@ -159,6 +159,13 @@ enum ItemForm {
         return patch
     }
 
+    /// 两个版本里面板管的字段（做什么、时间、类型、备注、地点、谁去、要预订、重点）是不是一样
+    /// （只差配图、版本这些面板不管的）。
+    static func sameFormFields(_ a: Item, _ b: Item, activeIDs: [String]) -> Bool {
+        fields(values(a, activeIDs: activeIDs), activeIDs: activeIDs).mapValues(\.withoutNulls)
+            == fields(values(b, activeIDs: activeIDs), activeIDs: activeIDs).mapValues(\.withoutNulls)
+    }
+
     /// 先画出来的样子：把改的字段放到这一项上（保存时这一天和详情马上变，服务端不同意再放回）。
     static func applying(_ fields: [String: JSONValue], to item: Item) -> Item {
         var next = item

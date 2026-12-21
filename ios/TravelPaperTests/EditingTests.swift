@@ -71,6 +71,22 @@ enum EditSample {
         #expect(ItemForm.diff(item, fields).isEmpty)
     }
 
+    /// 面板开着时我换了主图（版本、配图变了）：面板管的字段没变，接着用新的版本。别人这期间改了名字：不换
+    /// （换了的话表单里旧的名字会被当成我的改动发出去，悄悄盖掉别人的）。
+    @Test func rebasesOnlyWhenTheFieldsInTheSheetAreUnchanged() throws {
+        let opened = try EditSample.item(EditSample.museum)
+        let myPhoto = try EditSample.item(EditSample.itemJSON("a", title: "雾川博物馆", sort: "a1", version: 2,
+                                                             extra: EditSample.place)
+            .replacingOccurrences(of: #""cover_photo_id":null"#, with: #""cover_photo_id":"p1""#))
+        #expect(ItemForm.sameFormFields(opened, myPhoto, activeIDs: ids))
+        let theirTitle = try EditSample.item(EditSample.itemJSON("a", title: "雾川美术馆", sort: "a1", version: 3,
+                                                                extra: EditSample.place))
+        #expect(!ItemForm.sameFormFields(opened, theirTitle, activeIDs: ids))
+        var theirNote = opened
+        theirNote.note = "十点开门"
+        #expect(!ItemForm.sameFormFields(opened, theirNote, activeIDs: ids))
+    }
+
     @Test func clearsTransportOrStayThatNoLongerMatchANewType() throws {
         let train = try EditSample.item(EditSample.train)
         var v = ItemForm.values(train, activeIDs: ids)

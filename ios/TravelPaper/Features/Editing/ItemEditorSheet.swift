@@ -139,11 +139,11 @@ struct ItemEditorSheet: View {
     }
 
     /// 我在面板里换了主图、删了配图（这一项的版本跟着变了）：接着改的是最新的这一项，填的不动。
-    /// 只在自己的这几种写入之后换，别人的改动仍然会在保存时成为冲突。
+    /// 重新读到的这一项里面板管的字段要是和打开时不一样，是别人这期间也改过：不换，保存时成为冲突由人选
+    /// （换了的话，表单里还是打开时的值，会被当成我的改动发出去，悄悄盖掉别人的）。
     private func rebase() {
-        guard let base, let now = bookStore.itinerary.day(base.date).value?.items.first(where: { $0.id == base.id }) else {
-            return
-        }
+        guard let base, let now = bookStore.itinerary.day(base.date).value?.items.first(where: { $0.id == base.id }),
+              ItemForm.sameFormFields(base, now, activeIDs: activeIDs) else { return }
         self.base = now
     }
 
