@@ -127,6 +127,7 @@ enum MoneyFormat {
     }
 }
 
-private extension Character {
+extension Character {
+    /// 0–9（全角数字、别的文字里的数字不算）。金额、钟点、分钟数的输入都只认它。
     var isASCIIDigit: Bool { ("0"..."9").contains(self) }
 }

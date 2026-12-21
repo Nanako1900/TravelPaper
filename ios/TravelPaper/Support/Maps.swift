@@ -79,4 +79,18 @@ enum Maps {
 
     /// 只有 http(s) 的地址会画成链接（AGENTS.md 红线 7）。
     static func safeHTTPURL(_ raw: String?) -> URL? { DetailFacts.safeHTTPURL(raw) }
+
+    /// 贴进来的是不是 Google 地图的链接（网页 isGoogleMapsUrl）：google.…/maps…、maps.google.…、
+    /// maps.app.goo.gl/…、goo.gl/maps/…。编辑日程项的「Google 地图链接」用它校验。
+    static func isGoogleMapsURL(_ raw: String) -> Bool {
+        guard let url = safeHTTPURL(raw) else { return false }
+        let host = (url.host() ?? "").lowercased()
+        let path = url.path(percentEncoded: true)
+        if host == "maps.app.goo.gl" { return true }
+        if host == "goo.gl" { return path.hasPrefix("/maps") }
+        guard host.wholeMatch(of: #/(?:(?:www|maps)\.)?google\.(?:com|[a-z]{2})(?:\.[a-z]{2})?/#) != nil else {
+            return false
+        }
+        return host.hasPrefix("maps.") || path.hasPrefix("/maps")
+    }
 }

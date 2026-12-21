@@ -10341,6 +10341,17 @@
         }
       }
     },
+    "ios.dayEditor.noTitle": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "没有标题"
+          }
+        }
+      }
+    },
     "ios.inbox.attentionMany": {
       "extractionState": "manual",
       "localizations": {
