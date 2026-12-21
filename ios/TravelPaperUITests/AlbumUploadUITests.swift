@@ -60,6 +60,25 @@ final class AlbumUploadUITests: TPUITestCase {
         XCTAssertFalse(element("album.queue").exists)
     }
 
+    /// 点选择器里的一张。选择器在另一个进程里画，有的系统版本上界面测试算不出它的点击位置
+    /// （CI 上见过 "hit point {-1, -1}"），这时按坐标点它的中心；第一次遇到时把界面树打到日志里，方便查。
+    @MainActor
+    private func pick(_ tile: XCUIElement) {
+        if tile.isHittable {
+            tile.tap()
+            return
+        }
+        if !loggedPickerTree {
+            loggedPickerTree = true
+            print("选择器里的格子点不到，界面树：\n\(app.debugDescription)")
+        }
+        let frame = tile.frame
+        XCTAssertTrue(app.frame.contains(CGPoint(x: frame.midX, y: frame.midY)), "\(tile) 不在屏幕上")
+        tile.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+    }
+
+    private var loggedPickerTree = false
+
     /// 做完的标准：选十张上传，中途把 App 切到后台再回来，十张都在且各一条。
     @MainActor
     func testTenPickedPhotosArriveOnceEachAcrossTheBackground() async throws {
@@ -68,7 +87,7 @@ final class AlbumUploadUITests: TPUITestCase {
         // 相册里最新的十张是示例图（拍摄于 2026-12-11，比模拟器自带的照片都新，排在最前面）。
         let grid = app.images.matching(identifier: "PXGGridLayout-Info")
         waitFor(grid.firstMatch, 20)
-        for i in 0..<10 { grid.element(boundBy: i).tap() }
+        for i in 0..<10 { pick(grid.element(boundBy: i)) }
         let done = app.buttons.matching(NSPredicate(format: "label IN %@", ["Done", "完成", "Add", "添加"])).firstMatch
         XCTAssertTrue(done.isEnabled)
         done.tap()
