@@ -105,14 +105,15 @@ final class DayStore {
 - 写入在 `BookStore.edits`（`ItineraryEdits` + `ItemWrites.swift`、`DayLegWrites.swift`），面板收起后撤回提示还要能撤回。每个写入返回 `.done / .conflict / .failed`：`.done` 面板收起；`.conflict` 时 `itemConflict` / `dayConflict` / `legConflict` 上是服务端现在的版本，面板顶上 `ConflictNotice`，「用对方的」`useTheirs…()` 返回对方的版本给面板重填表单，「还是用我的」`useMine…(env:)` 带对方的版本再发我的；`.failed` 时原因在 `edits.error`（面板底部，填的不丢）。`busy` 是在做什么（按钮转圈、都不能点）。
 - 先画出来再发：改一项、同一天里挪、改这一天、改或删一段路先改 `itinerary.day(date)`（和概览里这一天的摘要），不成就放回原来的；加一项、删一项等服务端回答。成功后 `done(...)` 出撤回提示（`ChangeSets.revert` 整组撤回，再重读那几天），`refresh(dates)` 重读概览、那几天、预订清单、缺口。
 - 请求体：PATCH 用 `MergePatchBodyMiddleware.$body`，POST 新的一项和 PUT 路段用 `RawJSONBodyMiddleware.$override`（操作名 `createItem` / `upsertLeg`），生成的请求体只占位。头照契约：改、删、挪带 If-Match（看到的版本；这一天从没改过是 "0"），加一项、挪带 Idempotency-Key，都带 X-TP-CSRF；路段已经有的带 If-Match 和 `leg_id`。
-- 面板打开时记下看到的那一项（`base`），保存时和它比、带它的版本：面板开着时别人改了就是冲突，不会悄悄盖掉。面板里上移、下移成功后 `base` 换成挪过之后的（版本变了）。
+- 面板打开时记下看到的那一项（`base`），保存时和它比、带它的版本：面板开着时别人改了就是冲突，不会悄悄盖掉。面板里上移、下移成功后 `base` 换成挪过之后的（版本变了）。在面板里换主图、删主图后 `base` 只在面板管的字段没被别人改过时换成新的（`ItemForm.sameFormFields`）。冲突出现时 `SheetContainer(revealTop:)` 滚回最上面。
+- 幂等键：会重试的「加」在面板里留一个键（`@State`，请求体变了才换新的），传给 `edits.add(…, key:)`、`bookings.create(…, key:)`、`AttachmentAPI.addPhoto(…, key:)`；附件上传的每一项记着第一次发出的键和改动组（`AttachmentUploads.Entry.sent`），重试原样再用。
 - 时间线上直接挪：`ReorderRow`（拖到另一条上、长按菜单和读屏动作的上移下移、编辑），日期条的 `onDrop` 收拖过来的一项挪到那一天（`ItemDrag` 的前缀文字）。都走 `edits.move(…, inSheet: false)`：冲突时换上最新的并说一句。
 - 面板的样子：`SheetContainer` + 底部 `EditorFooter`（错误一句 + 按钮，`divider`）；多行输入 `NoteField`；多选的胶囊 `ChoiceChip(checkbox: true)`。
 - 撤回提示在书里挂在每个标签的导航栈上（标签栏上面），根上的只管书外面的页面（`toastHost(enabled:)`）。
 - **预订**：加一项 `AddBookingSheet` → `bookings.create(body, env:, overview:)`（Idempotency-Key，撤回）；「改」`EditBookingSheet(bookingID:pin:)` 在预订清单页自己的 `.sheet` 里，表单 `BookingForm`（`editDefaults` / `editPatch` 只发改了的 / `otherWrites` 按状态给放弃认领、不用了、改回待订、删除），写入还是 `bookings.run(b, .edit(patch) / .drop / .reopen / .delete, quiet: true)`，删除返回 `.removed`。连上的账变了（`expenseId`）时 `bookings.expenseChanged` 重读账本。
 - **附件**（`Features/Attachments/`）：`AttachmentsSection(target:ids:readOnly:personal:)` 一块画好（方块、删掉、拍一张 / 选文件、上传列表、冲突），放在预订的「改」面板、凭证面板、编辑面板「改这一条」、改一笔账里。`FilePickers` 是两个按钮（相机或相册、相册或「文件」），交出 `[LocalFile]`；`FileChecks` 照 fileChecks.ts。上传 `AttachmentUploads`（一张一张、第一张的改动组给后面的、失败能重试），删 `AttachmentRemoval`；请求都在 `AttachmentAPI`。写完 `bookStore.refreshAfterAttachments()`（概览、预订、读过的那几天、读过的账本和待整理）。
 - **配图和封面**（`Features/Photos/`）：`PhotoSlot(target:photoIDs:primaryID:version:alt:isPlace:readOnly:cover:)`（主图和来源、每一张的设为主图和删掉、再加一张），这一天的 `DayPhoto`、编辑面板里的日程项、封面面板 `CoverSheet` 都用它。加一张 `PhotoAddSheet`（`PhotoForm` 照 photoForm.ts：来源三种、校验、`credit`）；设为主图是 PATCH 书 `cover_photo_id` / 这一天 `photo_id` / 日程项 `cover_photo_id`（If-Match）。
-- **待整理**（`Features/Inbox/`）：`BookStore.inbox`（`InboxStore`：只有本人的列表，不存手机；上传、归、删、冲突）。`InboxPage` 推入，点开一张 `InboxSheet`：记成一笔账 `ledger.presentFromAttachment(a) { expense, changeSet in … }`（记好以后归到那笔账上，同一组改动）、归到… `FileTargetSheet`（`InboxTargets` 照 targets.ts）、删掉。今天页的「拍一张」「选文件」也传进 `bookStore.inbox.uploads`。
+- **待整理**（`Features/Inbox/`）：`BookStore.inbox`（`InboxStore`：只有本人的列表，不存手机；上传、归、删、冲突）。`InboxPage` 推入，点开一张 `InboxSheet`：记成一笔账先收起这个面板，`InboxPage` 在面板的 onDismiss 里 `ledger.presentFromAttachment(a) { expense, changeSet in … }`（记好以后归到那笔账上，同一组改动）、归到… `FileTargetSheet`（`InboxTargets` 照 targets.ts）、删掉。今天页的「拍一张」「选文件」也传进 `bookStore.inbox.uploads`。
 
 ### 时间、金额、名字
 

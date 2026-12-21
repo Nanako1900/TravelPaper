@@ -44,8 +44,11 @@ struct ReorderRow: ViewModifier {
                         router.follow(.editItem(date: item.date, id: item.id))
                     }
                 }
-                .accessibilityAction(named: t.up) { if let up { send(item, up) } }
-                .accessibilityAction(named: t.down) { if let down { send(item, down) } }
+                // 第一条没有「上移」、最后一条没有「下移」（读屏不列出点了没反应的动作）。
+                .accessibilityActions {
+                    if let up { Button(t.up) { send(item, up) } }
+                    if let down { Button(t.down) { send(item, down) } }
+                }
         } else {
             content
         }
