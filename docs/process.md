@@ -10,11 +10,13 @@
 | PM | Claude | 产品设计、契约、里程碑、提示词；评审后端 PR 是否符合契约；带前端 |
 | 后端 | GPT，带若干子代理 | `backend/` 的全部代码；把契约落成 `openapi.yaml` |
 | 前端 | Claude 的子代理 | `frontend/` 的全部代码 |
+| iOS | Codex | `ios/` 的全部代码。设计和里程碑见 [原生 iOS App](design/2026-12-21-ios-app.md) |
 
 | 目录 | 谁可以改 |
 |---|---|
 | `backend/`、`.github/workflows/backend*.yml` | 后端 |
 | `frontend/`、`.github/workflows/frontend*.yml` | 前端 |
+| `ios/`、`.github/workflows/ios*.yml` | iOS |
 | `docs/contract/openapi.yaml` | 后端写，PM 评审。前端可以提改动请求 |
 | `docs/contract/` 的其余文件、`docs/design/`、`docs/architecture.md`、`docs/process.md`、`docs/prompts/`、`AGENTS.md` | PM。别人想改就在 PR 里提出来 |
 | `rules/` | PM 写资料，后端读 |
@@ -22,7 +24,7 @@
 ## 一切经过 GitHub
 
 - `main` 只通过 PR 进入。不直接往 `main` 推代码。
-- 分支名：`backend/<里程碑>-<主题>`、`frontend/<里程碑>-<主题>`、`docs/<主题>`。例如 `backend/b1-core`。
+- 分支名：`backend/<里程碑>-<主题>`、`frontend/<里程碑>-<主题>`、`ios/<里程碑>-<主题>`、`docs/<主题>`。例如 `backend/b1-core`。
 - 一个里程碑一个 PR；太大就拆成几个，每个都能独立通过检查。
 - 提交信息：`<type>: <description>`，`type` 取 `feat` `fix` `refactor` `docs` `test` `chore` `perf` `ci` 之一。
 - 有问题就开 issue，标签 `question`。不要停下来等回答：按最合理的假设继续做，并把假设写进 PR。
