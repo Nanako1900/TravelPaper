@@ -96,35 +96,99 @@ extension View {
     func toastHost(enabled: Bool = true) -> some View { modifier(ToastHost(enabled: enabled)) }
 }
 
-/// 对比的一行（ui.md §6，reference/components/diff-row.md）：类型标签、标题、旧值→新值、谁改的、「恢复」。
-struct DiffRow: View {
-    enum Kind: Sendable { case add, remove, modify, move }
+/// 对比的一行的类型（ui.md §6）：契约的新增、删除、修改，加上只改了日期或次序的「移动」。
+enum DiffKind: String, Sendable, Equatable {
+    case add, remove, modify, move
+}
 
-    let kind: Kind
+/// 对比的一行（ui.md §6，reference/components/diff-row.md，网页 DiffRow）：类型标签（符号和字）、
+/// 「日程 · 竹林步道」（删除的划掉）、每个改了的字段「时间：14:00 → 14:30」、谁改的、「恢复」。
+/// 动态里一组的每一处也用它（可以勾选、已撤回的标签、跳过了的说明）。上面一条分隔线。
+struct DiffRow: View {
+    /// 下面那行说明的样子：琥珀半粗（跳过了），或者普通的次要文字（换了顺序）。
+    enum NoteStyle { case attention, plain }
+
+    struct Selection {
+        let checked: Bool
+        let label: String
+        let toggle: () -> Void
+    }
+
+    let kind: DiffKind
     let title: String
-    var change: String?
+    /// 是什么东西，写在标题前面（「日程 · 」）。
+    var context: String?
+    /// 修改和移动时改了的字段，每个一行（已经说成话）。
+    var fields: [String] = []
+    /// 谁改的。列表本身已经说了是谁（一组里面）时不写。
     var byline: String?
+    /// 类型后面再加的中性标签（已撤回）。
+    var tags: [String] = []
+    /// 下面一行说明（这一处跳过了、换了顺序）。
+    var note: String?
+    var noteStyle: NoteStyle = .attention
+    var select: Selection?
     var onRestore: (() -> Void)?
+    var restoreLabel = Copy.ui.diff.restore
+    var restoreAccessibilityLabel: String?
+    var restoreDisabled = false
     var divider = true
 
     var body: some View {
         VStack(spacing: 0) {
+            if divider { TPDivider() }
             HStack(alignment: .top, spacing: 10) {
+                if let select {
+                    Button(action: select.toggle) {
+                        Image(systemName: select.checked ? "checkmark.square.fill" : "square")
+                            .font(.system(size: 20))
+                            .foregroundStyle(.tp(select.checked ? .accent : .ink3))
+                            .frame(width: TPSpace.target, height: TPSpace.target)
+                    }
+                    .padding(.leading, -8)
+                    .accessibilityLabel(select.label)
+                    .accessibilityAddTraits(select.checked ? .isSelected : [])
+                }
                 VStack(alignment: .leading, spacing: 4) {
-                    StatusTag(text: tagText, tone: tone)
-                    Text(title).tpFont(.body, .semibold).foregroundStyle(.tp(.ink))
-                    if let change { Text(change).tpFont(.secondary, digits: true).foregroundStyle(.tp(.ink2)) }
+                    FlowRow(spacing: 6) {
+                        StatusTag(text: tagText, tone: tone)
+                        ForEach(tags, id: \.self) { StatusTag(text: $0) }
+                    }
+                    titleText.tpFont(.body, .semibold).foregroundStyle(.tp(.ink))
+                    if kind == .modify || kind == .move {
+                        ForEach(Array(fields.enumerated()), id: \.offset) { _, line in
+                            Text(line).tpFont(.secondary, digits: true).foregroundStyle(.tp(.ink2))
+                        }
+                    }
                     if let byline { Text(byline).tpFont(.label).foregroundStyle(.tp(.ink3)) }
+                    if let note {
+                        switch noteStyle {
+                        case .attention: Text(note).tpFont(.label, .semibold).foregroundStyle(.tp(.attention))
+                        case .plain: Text(note).tpFont(.secondary).foregroundStyle(.tp(.ink2))
+                        }
+                    }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
+                .accessibilityElement(children: .combine)
                 if let onRestore {
-                    Button(Copy.ui.diff.restore, action: onRestore).buttonStyle(.tp(.secondary))
+                    Button(restoreLabel, action: onRestore)
+                        .buttonStyle(.tp(.secondary))
+                        .disabled(restoreDisabled)
+                        .accessibilityLabel(restoreAccessibilityLabel ?? restoreLabel)
                 }
             }
             .padding(.vertical, 12)
-            if divider { TPDivider() }
         }
         .accessibilityElement(children: .contain)
+    }
+
+    private var titleText: Text {
+        var text = Text(title)
+        if let context {
+            text = Text(context + Copy.ui.diff.contextSeparator).fontWeight(.regular).foregroundStyle(Color.tp(.ink3))
+                + text
+        }
+        return kind == .remove ? text.strikethrough() : text
     }
 
     private var tagText: String {
@@ -140,7 +204,8 @@ struct DiffRow: View {
         switch kind {
         case .add: .done
         case .remove: .removed
-        case .modify, .move: .accent
+        case .modify: .accent
+        case .move: .neutral
         }
     }
 }
@@ -251,8 +316,8 @@ struct OnTheRoadBar: View {
 
 #Preview("反馈") {
     VStack(spacing: 16) {
-        DiffRow(kind: .modify, title: "日程 · 竹林步道", change: "时间：14:00 → 14:30", byline: "你 · 12/1 06:00",
-                onRestore: {})
+        DiffRow(kind: .modify, title: "竹林步道", context: "日程", fields: ["时间：14:00 → 14:30"],
+                byline: "你 · 12/1 06:00", onRestore: {})
         DiffRow(kind: .add, title: "一条路段", byline: "小禾的 AI（Claude） · 12/1 00:00", onRestore: {})
         PhotoCredit(origin: .external, sourceName: "雾川观光协会", sourceURL: URL(string: "https://example.org"))
         PhotoCredit(origin: .aiGenerated, sourceName: "示例工具", sourceURL: nil)

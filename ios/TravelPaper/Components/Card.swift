@@ -6,6 +6,8 @@ struct Card<Content: View>: View {
                                          bottom: TPSpace.card, trailing: TPSpace.card)
     var background: TPColor = .surface
     var dashed = false
+    /// 边线的颜色（等确认的那张卡片是琥珀底色的边，网页 border-attention-soft）。
+    var border: TPColor = .line
     @ViewBuilder var content: Content
 
     var body: some View {
@@ -15,7 +17,7 @@ struct Card<Content: View>: View {
             .background(Color.tp(background), in: RoundedRectangle(cornerRadius: TPRadius.card, style: .continuous))
             .overlay {
                 RoundedRectangle(cornerRadius: TPRadius.card, style: .continuous)
-                    .strokeBorder(Color.tp(dashed ? .lineStrong : .line),
+                    .strokeBorder(Color.tp(dashed ? .lineStrong : border),
                                   style: StrokeStyle(lineWidth: 1, dash: dashed ? [4, 3] : []))
             }
     }
@@ -23,8 +25,9 @@ struct Card<Content: View>: View {
 
 extension Card {
     /// 列表卡片：行自带内边距（每行 14/16/14/16，行与行之间 1 像素分隔线）。
-    static func list(background: TPColor = .surface, @ViewBuilder content: () -> Content) -> Card {
-        Card(padding: EdgeInsets(), background: background, content: content)
+    static func list(background: TPColor = .surface, border: TPColor = .line,
+                     @ViewBuilder content: () -> Content) -> Card {
+        Card(padding: EdgeInsets(), background: background, border: border, content: content)
     }
 }
 

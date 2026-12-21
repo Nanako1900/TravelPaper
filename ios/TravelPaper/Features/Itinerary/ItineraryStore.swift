@@ -60,6 +60,16 @@ final class ItineraryStore {
         }
     }
 
+    /// 读过的每一天和它们的缺口重新读（撤回、恢复一组改动之后：改的可能是任何一天）。
+    func reloadLoaded() async {
+        let loaded = days.values.filter { $0.value != nil }
+        let loadedGaps = gaps.values.filter { $0.value != nil }
+        await withTaskGroup(of: Void.self) { group in
+            for r in loaded { group.addTask { await r.load() } }
+            for r in loadedGaps { group.addTask { await r.load() } }
+        }
+    }
+
     /// 这一天还缺什么（`GET /books/{id}/completeness?date=`）。只是提示：不存在手机上，离线时不显示。
     func completeness(_ date: String) -> Resource<BookCompleteness> {
         if let r = gaps[date] { return r }

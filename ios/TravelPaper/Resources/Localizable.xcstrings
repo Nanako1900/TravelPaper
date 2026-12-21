@@ -10077,6 +10077,50 @@
         }
       }
     },
+    "ios.activity.phraseCount": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "改了 %1$@ 处"
+          }
+        }
+      }
+    },
+    "ios.activity.phraseDayPlain": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ %2$@ 这一天"
+          }
+        }
+      }
+    },
+    "ios.activity.phraseList": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "改了 %1$@ 处：%2$@"
+          }
+        }
+      }
+    },
+    "ios.activity.phraseListMore": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "改了 %1$@ 处：%2$@等"
+          }
+        }
+      }
+    },
     "ios.album.exported": {
       "extractionState": "manual",
       "localizations": {
@@ -10392,6 +10436,94 @@
           "stringUnit": {
             "state": "translated",
             "value": "清除%1$@"
+          }
+        }
+      }
+    },
+    "ios.history.changedAi": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "之后改了 %1$@ 处，其中 %2$@ 处经 AI"
+          }
+        }
+      }
+    },
+    "ios.history.changedManual": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "之后改了 %1$@ 处，都是手动改的"
+          }
+        }
+      }
+    },
+    "ios.history.diffSame": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "和现在一样"
+          }
+        }
+      }
+    },
+    "ios.history.finalOnPlain": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "定稿于 %1$@"
+          }
+        }
+      }
+    },
+    "ios.history.restoredNone": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "一处都没有恢复。"
+          }
+        }
+      }
+    },
+    "ios.history.restoredSome": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "恢复了 %1$@ 处。"
+          }
+        }
+      }
+    },
+    "ios.history.summary": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "一共 %1$@ 处"
+          }
+        }
+      }
+    },
+    "ios.history.summaryAi": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "一共 %1$@ 处，其中 %2$@ 处经 AI"
           }
         }
       }
@@ -10810,6 +10942,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "前后两项的时间排得太紧。"
+          }
+        }
+      }
+    },
+    "ios.ui.diffByAi": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ · 经 AI"
           }
         }
       }

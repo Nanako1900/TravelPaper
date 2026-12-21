@@ -105,6 +105,11 @@ extension AppRouter {
         case .bookings: push(BookDestination.bookings)
         case .inbox: push(BookDestination.inbox)
         case .voucher(let id): push(BookDestination.voucher(id))
+        // 动态、历史（第 6 段）：推在当前标签里，返回回到点进来的那一页（网页的「返回」回到今天）。
+        case .activity(let held): push(BookDestination.activity(held: held))
+        case .history: push(BookDestination.history(nil))
+        case .compare(let from): push(BookDestination.history(CompareParams(from: from)))
+        case .compareDay(let date): push(BookDestination.history(CompareParams(day: date)))
         default: push(BookDestination.placeholder(link.placeholderTitle))
         }
     }

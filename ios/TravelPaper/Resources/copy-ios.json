@@ -1,5 +1,5 @@
 {
-  "_comment": "只在 App 里用的文案。键不与网页重名。ios.today.* / ios.attention.* / ios.inbox.* 是网页里带判断、只导出了一个分支的文案函数的其他分支，逐字照抄网页（见 TodayCopy.swift）；ios.itinerary.* / ios.itemDetail.* / ios.candidates.* / ios.completeness.* / ios.album.* 同理（见 ItineraryCopy.swift、AlbumCopy）；ios.route.* / ios.bookings.* 同理（见 RouteCopy、BookingsCopy）。 ios.taxRefunds.rules.* 是网页 taxRefunds.rules.items（返回数组的函数，没导出）的五条，逐字照抄（见 TaxRefundLogic.rules）。",
+  "_comment": "只在 App 里用的文案。键不与网页重名。ios.today.* / ios.attention.* / ios.inbox.* 是网页里带判断、只导出了一个分支的文案函数的其他分支，逐字照抄网页（见 TodayCopy.swift）；ios.itinerary.* / ios.itemDetail.* / ios.candidates.* / ios.completeness.* / ios.album.* 同理（见 ItineraryCopy.swift、AlbumCopy）；ios.route.* / ios.bookings.* 同理（见 RouteCopy、BookingsCopy）。 ios.taxRefunds.rules.* 是网页 taxRefunds.rules.items（返回数组的函数，没导出）的五条，逐字照抄（见 TaxRefundLogic.rules）。 ios.activity.* / ios.history.* / ios.ui.diffByAi 是网页 activity.phrase.many、activity.phrase.day（没有字段时）、history.baseline.finalOn（不知道是谁时）、history.baseline.changed、history.compare.summary、history.outcome.restored、history.versions.diff（为 0 时）、ui.diff.by（经 AI 时）的其他分支（见 ChangeDescribe、HistoryLogic）。ios.activity.ops* 是动态一组的读屏说明。",
   "ios.login.notYet": "这个版本还不能用 Nanako 登录：要等后端给 App 的登录方式上线。",
   "ios.server.missing": "这个版本没有配置要连的站点。",
   "ui.avatarLabelUnclaimed": "%1$@（还没登录）",
@@ -67,5 +67,18 @@
   "ios.photos.repick": "换一张",
   "ios.photos.picked": "已选：%1$@",
   "ios.form.clearDate": "清除%1$@",
-  "ios.attachments.uploadedInboxMany": "%1$@ 张放进待整理了"
+  "ios.attachments.uploadedInboxMany": "%1$@ 张放进待整理了",
+  "ios.activity.phraseCount": "改了 %1$@ 处",
+  "ios.activity.phraseList": "改了 %1$@ 处：%2$@",
+  "ios.activity.phraseListMore": "改了 %1$@ 处：%2$@等",
+  "ios.activity.phraseDayPlain": "%1$@ %2$@ 这一天",
+  "ios.history.finalOnPlain": "定稿于 %1$@",
+  "ios.history.changedAi": "之后改了 %1$@ 处，其中 %2$@ 处经 AI",
+  "ios.history.changedManual": "之后改了 %1$@ 处，都是手动改的",
+  "ios.history.summaryAi": "一共 %1$@ 处，其中 %2$@ 处经 AI",
+  "ios.history.summary": "一共 %1$@ 处",
+  "ios.history.restoredSome": "恢复了 %1$@ 处。",
+  "ios.history.restoredNone": "一处都没有恢复。",
+  "ios.history.diffSame": "和现在一样",
+  "ios.ui.diffByAi": "%1$@ · 经 AI"
 }

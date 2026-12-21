@@ -24,6 +24,10 @@ final class BookStore {
     let edits: ItineraryEdits
     /// 我的待整理（只有我看得到）和上面的写入；待整理页和路上的「拍一张」共用。
     let inbox: InboxStore
+    /// 动态（改动组、等确认、回收站）和上面的写入。
+    let activity: ActivityStore
+    /// 历史（各版、对比、恢复、存一版）和上面的写入。
+    let history: HistoryStore
 
     init(bookID: String, env: AppEnvironment) {
         self.bookID = bookID
@@ -40,7 +44,11 @@ final class BookStore {
         album = AlbumStore(bookID: bookID, env: env, summary: itinerary.album)
         edits = ItineraryEdits(bookID: bookID, env: env, itinerary: itinerary, overview: overview)
         inbox = InboxStore(bookID: bookID, env: env)
+        activity = ActivityStore(bookID: bookID, env: env)
+        history = HistoryStore(bookID: bookID, env: env)
         inbox.refresh = { [weak self] in await self?.refreshAfterAttachments() }
+        activity.refresh = { [weak self] in await self?.refreshAfterChange() }
+        history.refresh = { [weak self] in await self?.refreshAfterChange() }
         bookings.expenseChanged = { [weak self] in
             guard let ledger = self?.ledger, ledger.expenses.value != nil else { return }
             await ledger.reload()
@@ -56,6 +64,20 @@ final class BookStore {
         _ = await (o, b, d)
         if ledger.expenses.value != nil { await ledger.reload() }
         if inbox.list.value != nil { await inbox.reload() }
+    }
+
+    /// 撤回、恢复、生效一组改动之后（网页 invalidate keys.book：这本书的查询都重新取）：概览、预订清单、读过的每一天
+    /// 和它的缺口、读过的账、图册、待整理、动态、历史。改动可能落在书里的任何地方。
+    func refreshAfterChange() async {
+        async let o: Void = overview.load()
+        async let b: Void = bookings.list.load()
+        async let d: Void = itinerary.reloadLoaded()
+        async let a: Void = activity.reload()
+        _ = await (o, b, d, a)
+        if ledger.balances.value != nil || ledger.expenses.value != nil { await ledger.reload() }
+        if album.summary.value != nil { await album.reloadAll() }
+        if inbox.list.value != nil { await inbox.reload() }
+        if history.snapshots.value != nil { await history.reload() }
     }
 
     var book: Book? { overview.value?.book }
@@ -190,6 +212,10 @@ enum BookDestination: Hashable {
     case album(AlbumScope)
     /// 我的待整理（今天页的提醒、待整理入口推入）。
     case inbox
+    /// 动态（`held`：从「等确认」的提醒进来，滚到等确认的组）。
+    case activity(held: Bool)
+    /// 历史（带着对比条件进来时滚到对比）。
+    case history(CompareParams?)
 
     @MainActor @ViewBuilder var view: some View {
         switch self {
@@ -202,6 +228,8 @@ enum BookDestination: Hashable {
         case .taxRefunds: TaxRefundsPage()
         case .album(let scope): AlbumPage(pushed: scope)
         case .inbox: InboxPage()
+        case .activity(let held): ActivityPage(scrollToHeld: held)
+        case .history(let params): HistoryPage(initial: params)
         }
     }
 }

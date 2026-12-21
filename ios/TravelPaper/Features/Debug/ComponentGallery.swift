@@ -101,7 +101,7 @@ struct ComponentGallery: View {
                     ConflictNotice(by: "小禾", theirs: "10:30 出发", useTheirs: {}, keepMine: {})
                     Card.list {
                         DiffRow(kind: .add, title: "星原美术馆", byline: "阿树 · 10:02")
-                        DiffRow(kind: .modify, title: "雾川站集合", change: "9:30 → 10:00")
+                        DiffRow(kind: .modify, title: "雾川站集合", fields: ["时间：9:30 → 10:00"])
                     }
                 }
                 group("Undo toast / On the road") {

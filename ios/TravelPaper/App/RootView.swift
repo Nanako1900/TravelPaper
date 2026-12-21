@@ -60,6 +60,12 @@ struct RootView: View {
             let launch = ProcessInfo.processInfo.environment
             if case .loggedIn = state, let id = launch["TP_OPEN_BOOK"] {
                 router.open(book: id, tab: launch["TP_OPEN_TAB"].flatMap(BookTab.init(rawValue:)) ?? .today)
+                // TP_OPEN_LINK=activity / history：再推入那一页。
+                switch launch["TP_OPEN_LINK"] {
+                case "activity": router.follow(.activity(held: false))
+                case "history": router.follow(.history)
+                default: break
+                }
             }
             #endif
         }

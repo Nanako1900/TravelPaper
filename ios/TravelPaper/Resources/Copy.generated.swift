@@ -1213,6 +1213,13 @@ enum Copy {
     }
     enum ios {
         static subscript(_ key: String) -> String { L("ios.\(key)") }
+        enum activity {
+            static subscript(_ key: String) -> String { L("ios.activity.\(key)") }
+            static func phraseCount(_ a1: some CustomStringConvertible) -> String { L("ios.activity.phraseCount", a1) }
+            static func phraseDayPlain(_ a1: some CustomStringConvertible, _ a2: some CustomStringConvertible) -> String { L("ios.activity.phraseDayPlain", a1, a2) }
+            static func phraseList(_ a1: some CustomStringConvertible, _ a2: some CustomStringConvertible) -> String { L("ios.activity.phraseList", a1, a2) }
+            static func phraseListMore(_ a1: some CustomStringConvertible, _ a2: some CustomStringConvertible) -> String { L("ios.activity.phraseListMore", a1, a2) }
+        }
         enum album {
             static subscript(_ key: String) -> String { L("ios.album.\(key)") }
             static var exported: String { L("ios.album.exported") }
@@ -1268,6 +1275,17 @@ enum Copy {
         enum form {
             static subscript(_ key: String) -> String { L("ios.form.\(key)") }
             static func clearDate(_ a1: some CustomStringConvertible) -> String { L("ios.form.clearDate", a1) }
+        }
+        enum history {
+            static subscript(_ key: String) -> String { L("ios.history.\(key)") }
+            static func changedAi(_ a1: some CustomStringConvertible, _ a2: some CustomStringConvertible) -> String { L("ios.history.changedAi", a1, a2) }
+            static func changedManual(_ a1: some CustomStringConvertible) -> String { L("ios.history.changedManual", a1) }
+            static var diffSame: String { L("ios.history.diffSame") }
+            static func finalOnPlain(_ a1: some CustomStringConvertible) -> String { L("ios.history.finalOnPlain", a1) }
+            static var restoredNone: String { L("ios.history.restoredNone") }
+            static func restoredSome(_ a1: some CustomStringConvertible) -> String { L("ios.history.restoredSome", a1) }
+            static func summary(_ a1: some CustomStringConvertible) -> String { L("ios.history.summary", a1) }
+            static func summaryAi(_ a1: some CustomStringConvertible, _ a2: some CustomStringConvertible) -> String { L("ios.history.summaryAi", a1, a2) }
         }
         enum inbox {
             static subscript(_ key: String) -> String { L("ios.inbox.\(key)") }
@@ -1345,6 +1363,10 @@ enum Copy {
             static var duringHeadingPlain: String { L("ios.today.duringHeadingPlain") }
             static var longTransitPlain: String { L("ios.today.longTransitPlain") }
             static var tightConnectionPlain: String { L("ios.today.tightConnectionPlain") }
+        }
+        enum ui {
+            static subscript(_ key: String) -> String { L("ios.ui.\(key)") }
+            static func diffByAi(_ a1: some CustomStringConvertible) -> String { L("ios.ui.diffByAi", a1) }
         }
     }
     enum itemDetail {

@@ -92,6 +92,8 @@ extension TimelineRow where Trailing == EmptyView {
 struct FlowRow: Layout {
     var spacing: CGFloat = 6
     var lineSpacing: CGFloat?
+    /// 一行里竖直居中（默认顶对齐）。
+    var centered = false
 
     private func size(of view: LayoutSubview, width: CGFloat) -> CGSize {
         let ideal = view.sizeThatFits(.unspecified)
@@ -116,17 +118,28 @@ struct FlowRow: Layout {
     }
 
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
-        var x = bounds.minX, y = bounds.minY, lineHeight: CGFloat = 0
+        // 先分行，再按行放：`centered` 时一行里的高矮不一的（文字和标签）竖直居中（网页 items-center）。
+        var lines: [[(LayoutSubview, CGSize)]] = [[]]
+        var x = bounds.minX
         for view in subviews {
             let size = size(of: view, width: bounds.width)
             if x > bounds.minX, x + size.width > bounds.maxX {
-                y += lineHeight + (lineSpacing ?? spacing)
+                lines.append([])
                 x = bounds.minX
-                lineHeight = 0
             }
-            view.place(at: CGPoint(x: x, y: y), proposal: ProposedViewSize(size))
+            lines[lines.count - 1].append((view, size))
             x += size.width + spacing
-            lineHeight = max(lineHeight, size.height)
+        }
+        var y = bounds.minY
+        for line in lines {
+            let lineHeight = line.map(\.1.height).max() ?? 0
+            var x = bounds.minX
+            for (view, size) in line {
+                let dy = centered ? (lineHeight - size.height) / 2 : 0
+                view.place(at: CGPoint(x: x, y: y + dy), proposal: ProposedViewSize(size))
+                x += size.width + spacing
+            }
+            y += lineHeight + (lineSpacing ?? spacing)
         }
     }
 }

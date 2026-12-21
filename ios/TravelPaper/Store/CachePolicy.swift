@@ -41,6 +41,15 @@ struct CacheKey: Hashable, Sendable, ExpressibleByArrayLiteral, CustomStringConv
     static func albumPhotos(_ book: String, _ filter: String) -> CacheKey { .book(book, "album", "photos", filter) }
     /// 我没传完的、我删掉的（网页 keys.albumMine）：不存。
     static func albumMine(_ book: String, _ state: String) -> CacheKey { .book(book, "album", "mine", state) }
+    /// 动态：改动组的第一页、等确认的组（网页 keys.changeFeed、keys.heldChanges），存手机。
+    static func changeFeed(_ book: String) -> CacheKey { .book(book, "changes", "feed") }
+    static func heldChanges(_ book: String) -> CacheKey { .book(book, "changes", "held") }
+    /// 回收站（网页 keys.trash）：不存。
+    static func trash(_ book: String) -> CacheKey { .book(book, "trash") }
+    /// 历史的各版（网页 keys.snapshots），存手机。
+    static func snapshots(_ book: String) -> CacheKey { .book(book, "snapshots") }
+    /// 一次对比（网页 keys.compare(bookId, params)）：不存。`params` 是 `CompareParams.keyPart`。
+    static func compare(_ book: String, _ params: String) -> CacheKey { .book(book, "compare", params) }
 }
 
 /// 哪些答案存到手机上：白名单，逐条照抄网页 app/localCache/policy.ts 的 `shouldPersistKey`。
