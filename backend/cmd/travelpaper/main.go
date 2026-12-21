@@ -89,7 +89,10 @@ func run(ctx context.Context, args []string, get func(string) string, out io.Wri
 		diagnostic.Failure(logger, "configure attachments", err)
 		return 1
 	}
-	job := maintenanceJob{purge: engine.Purge, registry: engine.FileRegistry(), files: files, logger: logger}
+	transfers := attachments.New(engine, files, logger)
+	gallery := transfers.Album
+	gallery.Max, gallery.Quota = cfg.AlbumMax, cfg.AlbumQuota
+	job := maintenanceJob{album: gallery.Clean, purge: engine.Purge, registry: engine.FileRegistry(), files: files, logger: logger}
 	if manual {
 		if _, err = job.run(ctx); err != nil {
 			diagnostic.Failure(logger, "expire data", diagnostic.At("changes", "purge expired data", err))
@@ -98,7 +101,7 @@ func run(ctx context.Context, args []string, get func(string) string, out io.Wri
 		return 0
 	}
 	api := web.New(engine, session.New(pool, cfg.SessionSecret), cfg)
-	api.Files = attachments.New(engine, files, logger)
+	api.Files = transfers
 	srv, err := server.New(cfg.ListenAddr, cfg.StaticDir, logger, pool, api.Register)
 	if err != nil {
 		diagnostic.Failure(logger, "configure HTTP server", err)
@@ -123,7 +126,14 @@ func run(ctx context.Context, args []string, get func(string) string, out io.Wri
 	maintenance, stopMaintenance := context.WithCancel(ctx)
 	done := make(chan struct{})
 	go func() { defer close(done); cleanup(maintenance, logger, job.run, time.Hour) }()
-	defer func() { stopMaintenance(); <-done }()
+	previewsDone := make(chan struct{})
+	go func() {
+		defer close(previewsDone)
+		gallery.Run(maintenance, func(err error) {
+			diagnostic.Failure(logger, "album preview", diagnostic.At("album", "generate preview", err))
+		})
+	}()
+	defer func() { stopMaintenance(); <-done; <-previewsDone }()
 	if err := serve(ctx, srv, listener, logger); err != nil {
 		diagnostic.Failure(logger, "serve HTTP", err)
 		return 1

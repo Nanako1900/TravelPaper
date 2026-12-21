@@ -47,6 +47,11 @@ func processImage(ctx context.Context, data []byte, actual string, photo bool) (
 }
 
 func decodeImage(data []byte, actual string) (image.Image, int) {
+	// Importing the album decoder registers HEIF with image globally.
+	// Keep the ordinary attachment path out of that decoder entirely.
+	if actual == "image/heic" || actual == "image/heif" || len(data) >= 12 && string(data[4:8]) == "ftyp" {
+		return nil, 0
+	}
 	cfg, kind, err := image.DecodeConfig(bytes.NewReader(data))
 	if err != nil || actual != "image/"+kind || !validSize(cfg.Width, cfg.Height) {
 		return nil, 0

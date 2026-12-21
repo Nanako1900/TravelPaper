@@ -65,6 +65,11 @@ func save(ctx context.Context, tx pgx.Tx, s state.Scope, d *state.Delta) error {
 			return diagnostic.At("storage", "validate entity", errors.New("wrong book"))
 		}
 		w.record(r, d.Recreate[r.Key] == r.Version)
+		if r.Kind == "item" && r.DeletedAt != nil {
+			if err := detachAlbum(ctx, tx, r.BookID, r.ID, r.By, r.UpdatedAt); err != nil {
+				return diagnostic.At("storage", "detach album photos", err)
+			}
+		}
 	}
 	for _, g := range d.Groups {
 		if g.BookID != s.BookID {

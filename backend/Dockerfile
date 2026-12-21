@@ -14,7 +14,7 @@ RUN go mod download
 COPY backend/cmd ./cmd
 COPY backend/internal ./internal
 COPY backend/migrations ./migrations
-RUN CGO_ENABLED=0 go build -trimpath -o /out/travelpaper ./cmd/travelpaper
+RUN CGO_ENABLED=0 go build -tags noasm -trimpath -o /out/travelpaper ./cmd/travelpaper
 RUN mkdir -p /data/.local/attachments && chmod 0700 /data/.local/attachments
 
 FROM scratch

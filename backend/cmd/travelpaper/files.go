@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"io/fs"
 	"log/slog"
 	"os"
@@ -79,6 +80,7 @@ func separateRoots(a, b string) error {
 }
 
 type maintenanceJob struct {
+	album    func(context.Context) error
 	purge    func(context.Context) (int64, error)
 	registry object.Registry
 	files    object.Store
@@ -89,12 +91,18 @@ type maintenanceJob struct {
 // reference under the book lock and retries any interrupted file deletions.
 func (j maintenanceJob) run(ctx context.Context) (int64, error) {
 	rows, err := j.purge(ctx)
-	if err != nil {
-		return 0, err
+	var removed int64
+	if err == nil {
+		removed, err = j.registry.Sweep(ctx, time.Now().UTC(), j.files.Delete)
+		err = diagnostic.At("attachments", "reclaim unused files", err)
 	}
-	removed, err := j.registry.Sweep(ctx, time.Now().UTC(), j.files.Delete)
+	// The album owns its own reservations and durable deletion queue.
+	// A broken attachment must not keep uploads above quota indefinitely.
+	if j.album != nil {
+		err = errors.Join(err, diagnostic.At("album", "remove expired files", j.album(ctx)))
+	}
 	if err != nil {
-		return rows, diagnostic.At("attachments", "reclaim unused files", err)
+		return rows, err
 	}
 	j.logger.Info("cleanup complete", "rows", rows, "objects", removed)
 	return rows, nil

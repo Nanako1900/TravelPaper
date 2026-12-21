@@ -39,6 +39,9 @@ func Call(ctx context.Context, e *changes.Engine, files attachments.Transfer, ac
 		return Result{}, err
 	}
 	req := changes.Request{Actor: actor, BookID: args.String("book_id")}
+	if name == "get_album" || name == "use_album_photo" {
+		return albumTool(ctx, e, files, req, name, args)
+	}
 	if IsUpload(name) || name == "get_attachment" {
 		return transfer(ctx, files, req, name, args)
 	}

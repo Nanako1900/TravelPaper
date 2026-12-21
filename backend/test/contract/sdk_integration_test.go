@@ -222,7 +222,7 @@ func (v *sdkVisit) tools(t *testing.T, creator bool) []string {
 		}
 		names = append(names, tool.Name)
 	}
-	if len(names) != map[bool]int{false: 41, true: 42}[creator] || slices.Contains(names, "create_book") != creator || !slices.Contains(names, "apply_changes") || !slices.Contains(names, "get_book") || !slices.Contains(names, "add_item") {
+	if len(names) != map[bool]int{false: 43, true: 44}[creator] || slices.Contains(names, "create_book") != creator || !slices.Contains(names, "apply_changes") || !slices.Contains(names, "get_book") || !slices.Contains(names, "add_item") {
 		t.Fatal("unexpected tool inventory")
 	}
 	return names

@@ -134,7 +134,7 @@ func TestMaintenanceCommitsPurgeBeforeReclaimAndReportsErrors(t *testing.T) {
 	for _, failure := range []string{"purge", "delete", ""} {
 		probe := &jobProbe{t: t, key: core.NewID(), fail: failure}
 		var log bytes.Buffer
-		job := maintenanceJob{probe.purge, probe, probe, diagnostic.New(&log, slog.LevelInfo, "", "")}
+		job := maintenanceJob{purge: probe.purge, registry: probe, files: probe, logger: diagnostic.New(&log, slog.LevelInfo, "", "")}
 		n, err := job.run(t.Context())
 		calls := strings.Join(probe.calls, " ")
 		if failure == "purge" {
@@ -176,5 +176,21 @@ func TestCleanupRejectsExtraArgumentsAndReportsFailedPurge(t *testing.T) {
 	cancel()
 	if code := run(ctx, []string{"cleanup"}, get, &out); code != 1 || !strings.Contains(out.String(), "purge expired data") || !strings.Contains(out.String(), "begin cleanup") {
 		t.Fatalf("exit=%d log=%s", code, &out)
+	}
+}
+
+func TestAlbumCleanupIndependentFromAttachmentReclamation(t *testing.T) {
+	for _, failure := range []string{"purge", "delete", ""} {
+		probe := &jobProbe{t: t, key: core.NewID(), fail: failure}
+		albumErr := errors.New("album cleanup")
+		job := maintenanceJob{purge: probe.purge, registry: probe, files: probe, album: func(context.Context) error {
+			probe.calls = append(probe.calls, "album")
+			return albumErr
+		}}
+		_, err := job.run(t.Context())
+		if !errors.Is(err, albumErr) || probe.calls[len(probe.calls)-1] != "album" ||
+			failure == "delete" && !errors.Is(err, fs.ErrPermission) || failure == "purge" && !errors.Is(err, fs.ErrInvalid) {
+			t.Fatal("maintenance did not attempt both cleanup paths or lost an error")
+		}
 	}
 }

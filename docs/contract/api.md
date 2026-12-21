@@ -190,3 +190,50 @@ MCP 服务在 `/mcp`，授权相关的端点在 `/oauth` 和 `/.well-known` 下�
 | GET | `/public/books/{token}` | 不用登录，不看 cookie，不要 CSRF。返回 `PublicBook`，由服务端按白名单拼出来。链接关了、换过、过期、从来不存在，一律返回同样的 404。响应禁止索引和缓存 |
 | GET | `/public/books/{token}/photos/{photo_id}` | 只读链接里的配图文件，只对此刻出现在这本 `PublicBook` 里的配图有效，其余 404 |
 | GET | `/books/{book_id}/export` | 文件下载。`format=markdown` 或 `format=archive`（ZIP：`attachments/` 下的文件、`book.json`、`history.json`）。只含本人能看到的内容。Markdown 里的路段写成固定的词和分钟数，例如"→ 地铁 · 20 分钟"。`format` 缺失、重复或不对返回 400 |
+
+### 共享图册（里程碑 8）
+
+仅限已认领名字的同行人的网页会话。非同行人统一返回 404，分享链接和 Bearer 无权读取。非 GET 请求仍须带 X-TP-CSRF。只有设为配图使用改动组和可选的 Idempotency-Key。便携导出（`format=archive`）不含图册。原件和 ZIP 均为 private, no-store。两档预览均为 private, max-age=31536000, immutable，带 ETag，匹配 If-None-Match 时仍先鉴权再返回 304。两档预览的 200 和 304 都带 `Vary: Cookie, Authorization`，按会话和认证头隔离浏览器缓存。
+
+| 方法 | 路径 | 作用 |
+|---|---|---|
+| GET | `/books/{book_id}/album` | 查看图册概况。按天、景点、上传人统计，返回未归类张数、已用容量和两个上限。 |
+| GET | `/books/{book_id}/album/activity` | 分页查看上传动态。同一上传人同一归属相邻上传间隔不超过十分钟合并，按最后上传时间倒序。前端按时间并入动态，不可撤回。 |
+| GET | `/books/{book_id}/album/photos` | 分页列出照片。默认只列 ready。date、item_id、member_id、unsorted、without_item 取交集。state=uploading 只看自己未完成的登记，state=deleted 只看自己可恢复的照片。原 deleted=true 仍可用，不能与 state 同传。按日期、拍摄时间、登记时间、编号升序，空值排最后。 |
+| POST | `/books/{book_id}/album/photos` | 登记原件并预留容量。同书同账号同摘要返回原记录和 200，不覆盖归属或自动恢复。新记录返回 201。未完成登记 24 小时后清理。按书加锁后检查容量计数器并预留字节。可成对传 width、height 供预览前占位，各为 1 至 16384 的整数，长短边之比不超过 20。超过时省略两项。可传 declared_mime，视频声明或常见视频扩展名返回 422 video_not_supported。 |
+| PUT | `/books/{book_id}/album/photos/{id}/content` | 上传原件字节。仅上传者，其他同行人 404。以 application/octet-stream 传完整原件。核验大小和 SHA-256 后返回 204，重试不会替换已收齐的原件。内容识别为视频返回 422 video_not_supported，未知格式仅允许下列图片或 RAW 扩展名。 |
+| PUT | `/books/{book_id}/album/photos/{id}/preview` | 客户端预览。仅上传者，其他同行人 404。完成前或完成后 preview 尚未 ready 时可传长边不超过 2048 像素、长短边之比不超过 20 的 JPEG，最多 8 MiB。preview=none 时补传会重新排队。服务端重编码，仅在原件无法生成预览时采用。生成中重复传输不覆盖已接收的预览。已就绪时直接返回 204，预览不再改变。 |
+| POST | `/books/{book_id}/album/photos/{id}/complete` | 完成上传。仅上传者，其他同行人 404。校验通过转 ready，预览异步生成。缺少完整原件返回 422。重复完成返回当前记录，不重复记动态。 |
+| GET | `/books/{book_id}/album/photos/{id}` | 读取元数据。上传中和保留期内已删除的记录仅上传者可见。 |
+| GET | `/books/{book_id}/album/photos/{id}/thumb` | 读取长边至多 400 像素的预览。仅 ready 且预览就绪时可取，其他情况返回 404。JPEG 已按方向摆正且不带拍摄信息。 |
+| GET | `/books/{book_id}/album/photos/{id}/preview` | 读取长边至多 2048 像素的预览。仅 ready 且预览就绪时可取，其他情况返回 404。JPEG 已按方向摆正且不带拍摄信息。 |
+| GET | `/books/{book_id}/album/photos/{id}/original` | 下载原件。始终以附件返回原始字节，非 ASCII 原文件名使用 filename*=UTF-8'' 加百分号编码，ASCII 名使用 filename。支持单段 Range，忽略多段、格式错误和未知单位，返回 200。 |
+| PATCH | `/books/{book_id}/album/photos/{id}` | 修改归属。所有同行人可改，If-Match 传照片版本。 |
+| POST | `/books/{book_id}/album/photos/move` | 批量修改归属。最多 200 张，逐张提供版本，原子提交，按请求顺序返回。 |
+| POST | `/books/{book_id}/album/photos/delete` | 批量删除本人已完成的照片。1 至 200 张，逐张提供版本，原子提交，按请求顺序返回。 |
+| POST | `/books/{book_id}/album/photos/restore` | 批量恢复本人保留期内的照片。1 至 200 张，逐张提供版本，原子提交，按请求顺序返回。 |
+| DELETE | `/books/{book_id}/album/photos/{id}` | 删除照片或取消登记。仅上传者，If-Match 传照片版本。ready 返回删除后的记录，保留 30 天。uploading 硬删除并立即释放容量，返回 204。 |
+| POST | `/books/{book_id}/album/photos/{id}/restore` | 恢复照片。仅上传者，If-Match 传已删除版本。保留期满返回 404。 |
+| POST | `/books/{book_id}/album/photos/{id}/use-as-cover` | 设为某天或日程项主图。传目标的 If-Match，未编辑的日期传 0。需要 ready 大图，未就绪返回 409 preview_not_ready。由预览生成独立配图并选为主图，同组可撤回。 |
+| POST | `/books/{book_id}/album/downloads` | 登记勾选下载。提交 1 至 10000 个不同编号，任一不可见返回 404。归档后仍可用。返回 selection 和 expires_at，五分钟内由当前会话直接 GET 下载。使用 32 字节随机值的无填充 base64url 编码，每个账号跨书最多持有 10 个未过期且未使用的编号。 |
+| GET | `/books/{book_id}/album/download` | 批量下载原件。传 selection 或列表归属筛选，不能混用。省略时下载整本书。编号绑定本书、账号及会话，GET 原子消费一次，过期、重用或越权返回 404，HEAD 不消费。只打包 ready 原件，ZIP64 流式存储不压缩。路径为 第N天 MM-DD/景点名/上传人/原文件名，无景点省略景点层，未归类为 未归类/上传人/原文件名。各段按 NFC 规范化，控制符、双向格式符、斜杠、反斜杠及系统保留符替换为下划线，去除首尾空格和点，空段及 .. 用下划线，保留名加下划线前缀。每段最多 225 个 UTF-8 字节，重名在扩展名前另加 (2)、(3) 等序号。修改时间按书时区取拍摄时间，缺失时用登记时间。存储中已不存在的原件跳过，在包末 missing.txt 每行列出一个缺失的照片编号。每账号同时限一包，冲突返回 409 download_in_progress。 |
+
+#### 续传准备、浏览和整理
+
+- 登记前先计算整份文件的 SHA-256，按小写十六进制提交。[SubtleCrypto.digest](https://developer.mozilla.org/en-US/docs/Web/API/SubtleCrypto/digest) 需要一次提供全部字节，浏览器处理 100 MB 文件时建议分块输入增量哈希实现，不能把各块的摘要拼接起来。原件仍用一个完整 PUT 发送。刷新后以 `state=uploading` 找到未完成登记，核对摘要后重传或逐张取消。
+- 前端对所有能在本地解码的照片都应在 `complete` 前上传 JPEG 预览。`needs_client_preview` 按文件名、声明类型、字节数和可选尺寸估算普通 8 位图片的解码预算。格式不支持或超预算时为真，为假也不能保证解码成功。能从原件生成预览时以原件为准，宽高取摆正后的原件尺寸。采用客户端 JPEG 时以其摆正后的实测尺寸替换登记值。完成后若 `preview=none`，上传者可补传预览再轮询。补传只更新预览，原图和动态不变。
+- `date` 配合 `without_item=true` 只取该日还没有景点的照片，可加上传人筛选。此时必须提供日期，不能加 `item_id` 或 `unsorted=true`。列表和 ZIP 都支持。分页时原样带回 `next_cursor` 和相同筛选。照片与动态游标记录排序值，即使上一页末项被删除、被移走或合并，仍可继续。分页期间内容可变化。
+- 已退出上传人的显示名用 `uploaded_by_member_id` 在 `GET /books/{book_id}/members` 的成员列表中逐页查找。批量删除与恢复都只接收 `photos` 数组，每项给出 `id` 和 `version`，编号不重复。任一照片不可操作或版本冲突则整个批次回滚。
+- 原名不允许路径、控制字符或 Unicode Cf 格式字符。按内容识别不了的文件仅接受以下扩展名，不区分大小写。`jpg jpeg jpe png gif webp tif tiff heic heif avif jxl bmp dng raw cr2 cr3 nef nrw arw orf raf rw2 pef srw crw 3fr iiq erf mrw x3f sr2 kdc`。允许的未知文件仍用 `application/octet-stream`，文件名和内容始终当作不可信输入。
+
+#### 图册错误码补充
+
+- 413 `payload_too_large` 表示登记的单文件超限，409 `album_full` 表示本书容量不足。前者用 `details.size` 给出本次文件大小，后者用 `details.used_bytes` 给出本书占用，`details.limit_bytes` 是相应上限。
+- 422 `checksum_mismatch` 表示大小或摘要不符。可在同一编号下重传原件并重新完成。
+- 422 `video_not_supported` 表示不支持视频，409 `preview_not_ready` 表示暂无可用大图，409 `download_in_progress` 表示已有 ZIP 下载。
+- 416 无正文，`Content-Range` 给出原件总长度。
+- 409 `version_conflict` 的 `details.current` 在整理和删除时为照片，设为配图时为目标日期或日程项。
+- 400 `invalid_request` 包括批量下载的参数格式错误、混用编号与筛选、冲突的列表筛选和游标无效。
+- 409 `upload_reservation_limit` 表示本人在本书尚未完成的登记达到 50 条或预留总量超限。默认上限 2 GB。若管理员提高单件上限到 2 GB 以上，至少允许登记一件。前端应边传边登记，完成或取消后再登记下一批，避免一次登记数百张照片。
+- 422 `unsupported_album_file` 表示内容未识别且扩展名不在上述清单中。登记仍在，需更正文件名时先取消原登记。
+- 429 传输限流附 `Retry-After` 秒数。`upload_in_progress` 表示同一照片正在传输或此账号已有两个并行 PUT，`album_busy` 表示服务器的同类名额已满，`download_limit` 表示此账号待用的勾选下载编号已满。上传和 ZIP 各有独立的名额，读写无进展 60 秒时断开。单次 PUT 最长 15 分钟，单次 ZIP 下载最长 6 小时。客户端应重用已登记的编号。

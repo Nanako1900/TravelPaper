@@ -25,6 +25,7 @@ const (
 // Register installs the same commands and projections for HTTP and MCP.
 func Register(e *changes.Engine) {
 	e.Register("uploadAttachment", changes.Policy{History: true}, create)
+	e.Register("useAlbumPhoto", changes.Policy{History: true}, useAlbumPhoto)
 	e.Register("addPhoto", changes.Policy{History: true}, create)
 	e.Register("fileAttachment", changes.Policy{}, file)
 	e.Register("deleteAttachment", changes.Policy{}, remove)
@@ -44,15 +45,18 @@ func create(ed *changes.Editor, c changes.Command) (changes.Result, error) {
 	if value, provided := d["target"]; provided && core.Object(value) == nil {
 		return changes.Result{}, core.Invalid("target")
 	}
-	if c.Name == "addPhoto" {
+	if c.Name == "addPhoto" || c.Name == "useAlbumPhoto" {
 		if d.String("mime") == "application/pdf" {
 			return changes.Result{}, core.Invalid("file")
 		}
-		credit := creditAtUpload(ed.View, core.Object(d["photo"]))
-		if !validStoredCredit(credit) {
+		if c.Name == "useAlbumPhoto" {
+			d["_source_only"] = true
+		} else {
+			d["photo"] = creditAtUpload(ed.View, core.Object(d["photo"]))
+		}
+		if !validAttachmentCredit(d) {
 			return changes.Result{}, core.Invalid("photo")
 		}
-		d["photo"] = credit
 	} else if _, supplied := d["photo"]; supplied {
 		return changes.Result{}, core.Invalid("photo")
 	}
@@ -175,7 +179,7 @@ func guard(v *changes.View, before *core.Record, after core.Record) error {
 			return denied()
 		}
 	} else {
-		for _, key := range []string{"_object", "_digest", "mime", "size", "filename", "taken_at", "uploaded_by_member_id", "photo"} {
+		for _, key := range []string{"_object", "_digest", "mime", "size", "filename", "taken_at", "uploaded_by_member_id", "photo", "_source_only"} {
 			if !reflect.DeepEqual(before.Data[key], d[key]) {
 				return denied()
 			}
@@ -188,7 +192,7 @@ func guard(v *changes.View, before *core.Record, after core.Record) error {
 		return nil
 	}
 	photo := core.Object(d["photo"])
-	if photo != nil && (!validStoredCredit(photo) || d.String("mime") == "application/pdf") {
+	if photo != nil && (!validAttachmentCredit(d) || d.String("mime") == "application/pdf") {
 		return denied()
 	}
 	role, owner, err := destination(v, core.Object(d["target"]), photo, after.ID)

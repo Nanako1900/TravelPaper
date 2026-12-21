@@ -51,6 +51,11 @@ func (d document) actual(t *testing.T, method, path string, w *httptest.Response
 	if obj(t, resp["content"])[media] == nil {
 		t.Fatalf("%s %s undocumented media type %q", method, path, media)
 	}
+	if strings.HasPrefix(path, routeBook+"/album/") && media != "application/json" {
+		checkAlbumBinary(t, w, media)
+		d.check(t, ref+"/content/"+pointer(media)+"/schema", w.Body.String())
+		return nil
+	}
 	if media == "application/zip" {
 		d.checkArchive(t, w.Body.Bytes())
 		d.check(t, ref+"/content/"+pointer(media)+"/schema", w.Body.String())

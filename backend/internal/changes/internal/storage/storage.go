@@ -42,6 +42,16 @@ func (r *repository) Run(ctx context.Context, scope state.Scope, fn func(*state.
 			return err
 		}
 	}
+	if scope.AlbumID != "" {
+		var live bool
+		err = tx.QueryRow(ctx, "SELECT EXISTS(SELECT FROM album_photos WHERE book_id=$1 AND id=$2 AND state='ready' AND preview='ready')", scope.BookID, scope.AlbumID).Scan(&live)
+		if err != nil {
+			return err
+		}
+		if !live {
+			return &core.Error{Code: core.NotFound}
+		}
+	}
 	if scope.Clock != nil {
 		scope.Now = scope.Clock()
 	}
