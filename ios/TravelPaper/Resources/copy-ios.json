@@ -58,5 +58,6 @@
   "ios.album.queue.albumFull": "图册满了，删掉一些再传。",
   "ios.album.queue.tooLarge": "这张太大了，超过了单张的上限。",
   "ios.album.queue.keepsGoing": "切到别的 App 或者锁屏也会接着传。",
+  "ios.album.queue.livePhoto": "实况照片只传静态的那一张，视频部分图册不收。",
   "ios.album.tileLabel": "%1$@，%2$@，%3$@，%4$@ %5$@"
 }

@@ -66,6 +66,7 @@
 | `TP_RESET=1` | 启动时清掉钥匙串里的会话、离线缓存和存在手机上的凭证 |
 | `TP_IN_MEMORY_STORE=1` | 离线缓存只放内存，凭证放临时目录（断网重开的界面测试不设它） |
 | `TP_OPEN_BOOK` | 登录后直接打开这本书（书的 id） |
+| `TP_PICKER_SAMPLES` | 图册「从相册选」不开系统选择器，直接上传画出来的几张图，例如 `示例-湖.png:120,170,210`（界面测试的参考图用） |
 
 ### 真机和发布版
 
@@ -89,7 +90,9 @@ ios/scripts/ci.sh
 | 单元测试 | `ios/scripts/build.sh test -only-testing:TravelPaperTests` |
 | 界面测试（需要假数据后端在跑） | `ios/scripts/build.sh test -only-testing:TravelPaperUITests` |
 
-`build.sh` 默认用 `iPhone 17e` 模拟器（390 点宽，和规格截图一样），可以用 `TP_DESTINATION` 换。
+`build.sh` 默认用 `iPhone 17e` 模拟器（390 点宽，和规格截图一样），可以用 `TP_DESTINATION` 换。跑测试前它还会把十张画出来的示例风景（`scripts/sample-photos.swift`，没有人）放进那台模拟器的相册（已经有了就不放），图册「选十张上传」的界面测试要用。
+
+只有真机能验的（锁屏、App 被系统收回、弱网、真实 HEIC 和 ProRAW、相机）列在 `DEVICE-CHECKLIST.md`。
 
 ## 契约或网页文案变了以后
 

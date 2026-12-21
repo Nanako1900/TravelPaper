@@ -123,6 +123,8 @@ struct UploadItem: Codable, Equatable, Sendable, Identifiable {
     var retryable: Bool?
     /// 跳过是因为我删过同一张（可以恢复）。
     var wasDeleted = false
+    /// 是实况照片：只传了静态的那一张（视频部分后端不收，设计文档 §7）。
+    var livePhoto = false
     var attempts = 0
 
     var id: String { key }
@@ -156,6 +158,8 @@ struct PickedFile: Equatable, Sendable {
     let name: String
     let size: Int
     let mime: String?
+    /// 相册里是实况照片（这里只有静态的那一张）。
+    var livePhoto = false
 }
 
 /// 加进队列时的设置（网页 AddOptions）。

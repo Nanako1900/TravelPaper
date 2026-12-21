@@ -86,7 +86,9 @@ enum PickedImport {
                 store.removeFile(folderPath)
                 continue
             }
-            out.append(PickedFile(file: "\(folderPath)/\(copied.name)", name: copied.name, size: copied.size, mime: type.preferredMIMEType))
+            out.append(PickedFile(file: "\(folderPath)/\(copied.name)", name: copied.name, size: copied.size,
+                                  mime: type.preferredMIMEType,
+                                  livePhoto: provider.hasItemConformingToTypeIdentifier(UTType.livePhoto.identifier)))
         }
         return out
     }

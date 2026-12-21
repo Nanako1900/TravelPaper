@@ -102,6 +102,7 @@ final class UploadQueue {
             }
             var item = UploadItem(key: Self.newKey(), bookID: opts.bookID, owner: opts.owner, file: file.file,
                                   name: file.name, size: file.size, destination: opts.destination, mime: file.mime)
+            item.livePhoto = file.livePhoto
             if let refusal {
                 item.status = .failed
                 item.error = refusal

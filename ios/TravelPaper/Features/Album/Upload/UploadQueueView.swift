@@ -81,6 +81,10 @@ struct UploadQueueList: View {
                         .accessibilityIdentifier("album.queue.clearDone")
                 }
             }
+            if items.contains(where: \.livePhoto) {
+                Text(Copy.ios.album.queue.livePhoto).tpFont(.secondary).foregroundStyle(.tp(.ink3))
+                    .fixedSize(horizontal: false, vertical: true)
+            }
             if working {
                 Text(Copy.ios.album.queue.keepsGoing).tpFont(.secondary).foregroundStyle(.tp(.ink3))
                     .fixedSize(horizontal: false, vertical: true)

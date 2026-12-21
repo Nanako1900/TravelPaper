@@ -10132,6 +10132,17 @@
         }
       }
     },
+    "ios.album.queue.livePhoto": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "实况照片只传静态的那一张，视频部分图册不收。"
+          }
+        }
+      }
+    },
     "ios.album.queue.tooLarge": {
       "extractionState": "manual",
       "localizations": {

@@ -1222,6 +1222,7 @@ enum Copy {
                 static subscript(_ key: String) -> String { L("ios.album.queue.\(key)") }
                 static var albumFull: String { L("ios.album.queue.albumFull") }
                 static var keepsGoing: String { L("ios.album.queue.keepsGoing") }
+                static var livePhoto: String { L("ios.album.queue.livePhoto") }
                 static var tooLarge: String { L("ios.album.queue.tooLarge") }
             }
             static var saveDenied: String { L("ios.album.saveDenied") }

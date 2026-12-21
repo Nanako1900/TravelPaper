@@ -5,8 +5,9 @@
 
 ## 现在
 
-- 做完：第 4 段「图册」的 A 部分（选照片和上传以外的全部：照片墙、大图、多选、改归属、删除与恢复、下载原图和压缩包、存到手机、行程里的入口、离线）。
-- 下一步：第 4 段 B「上传」（PHPicker 取原始文件、上传队列的状态机、后台 URLSession、预览、十张图的做完标准）。接口在 `AlbumStore.presentPicker` / `pickerRequest` / `photosChanged()`，见 ARCHITECTURE.md「图册」。B 做完后第 4 段整段自我评审。
+- 做完：第 4 段「图册」A、B 两部分（B：PHPicker 取原始文件、上传队列照网页 uploadQueue.ts、后台 URLSession、ImageIO 预览、队列的界面、十张图切后台的做完标准）。等第 4 段整段自我评审。
+- 下一步：第 4 段自我评审（换上下文读 A、B 的 diff，对照做完的标准，模拟器里点一遍），然后第 5 段「手动编辑」。
+- 只有真机能验的：`ios/DEVICE-CHECKLIST.md`。
 
 ## 八段
 
@@ -79,10 +80,12 @@
 - [x] A 离线：照片列表（每种筛选的第一页）和计数存手机（网页 policy.ts 的 album summary / photos），我没传完的、我删掉的不存
 - [x] A 单元测试（`AlbumTests`：照 grouping.test.ts 和 AlbumPage.test 的分组、范围、筛选、谁能删、文件大小、名字、墙的块、读屏标签、下载文件名；`AlbumStoreTests`：改归属到未归类的请求体和头、删除后撤回用删除后的版本、冲突、分批 200、放弃登记、分页、凭据下载压缩包、已经有一个在下载、交给相册的字节和原图 SHA-256 一致、没权限不下载、相册不收、原图 404；`AlbumOfflineTests`；`LocalCacheTests` 加了图册的键）
 - [x] A 界面测试与截图（`AlbumUITests`，`Screenshots/album/` 9 个状态对参考图）：另有删除自己的两张后撤回、放弃没传完的、恢复删掉的、从相册选打开占位面板、行程里的两个入口（返回回到那一项）、大图里改归属到未归类
-- [ ] B 选照片（PHPicker，取原始文件，不转码；字节和相册原文件相同的测试）
-- [ ] B 上传队列（登记、传原件、传预览、complete、限流、配额、重复、登记过期、重试与退避；照 uploadQueue.test.ts），存在本地，重启后接着传
-- [ ] B 后台 URLSession、预览（ImageIO，按契约上限编码）、上传队列的界面（`album--upload-queue`）
-- [ ] B 做完的标准：选十张上传，中途切到后台再回来，十张都在且各一条
+- [x] B 选照片（`Features/Album/Upload/PhotoPicker.swift`）：`PHPickerViewController`（多选、只要图片、`.current` 不转码），`loadFileRepresentation` 取第一个图片类型的原文件，在回调里复制进队列自己的文件夹；拍照（`UIImagePickerController`，有相机时）写成带拍摄信息的 JPEG；实况照片只传静态图并说一句
+- [x] B 上传队列（`UploadQueue.swift`、`UploadErrors.swift`、`UploadTypes.swift`，照 uploadQueue.ts / uploadErrors.ts）：登记 → 传原件 → 传预览 → complete，一次两张、按次序；限流和忙（Retry-After，不算次数）、配额、单张上限和视频（先拒）、重复（跳过 / 我删过的）、我没传完的登记接着传、登记过期（重新登记）、摘要不符（再传）、退避 2/5/15/30/60 秒后「重试」、没网等网络、登记名额等空位；重试、放弃（取消登记）、清掉已传完的；存在 Application Support/Uploads（`Store/UploadStore.swift`，不进备份，文件保护到第一次解锁，按人、按书；退出、过期、换人全部删掉），重开后接着传
+- [x] B 后台 URLSession（`API/BackgroundTransfer.swift`）：原件和预览从文件上传，`taskDescription` 是传输的名字，重开后按名字接上，不认识的停掉；`AppDelegate` 接 `handleEventsForBackgroundURLSession`；凭据只在请求头里；有照片在传时要一点后台时间。预览（`UploadFiles.swift`）：ImageIO 缩略图（摆正）长边 ≤ 2048、JPEG ≤ 8 MiB、不带拍摄信息，解不开、超过 20:1 不传；流式 SHA-256（CryptoKit）；EXIF 带时区的拍摄时刻
+- [x] B 上传队列的界面（`UploadQueueView.swift`，放在上传面板的说明下面、「上次没传完」上面）：已传几张、清掉已传完的、每张的名字和大小、进度条、那一步（等几秒倒数）、失败原因（中文）、重试、放弃 / 移除；「上次没传完」去掉队列里已有的；传好一张图册重新读；截图 `album/album--upload-queue` 对参考图
+- [x] B 单元测试：`UploadQueueTests`（uploadQueue.test.ts 每一条、registerBody、uploadErrors 和 uploadText）、`UploadTests`（相册文件 → 复制 → 后台会话传出的字节和原文件 SHA-256 相同、也和登记的摘要相同；预览的尺寸、格式、方向、不放大、解不开和太长不传；分块的 SHA-256；文件名；重开时按名字接上不重传、没有在跑的用同一个登记再传、不认识的传输停掉；后台的 429 和 401；按人隔离、换人和过期清掉；「上次没传完」去掉排队的、传好后图册重新读）
+- [x] B 做完的标准（`AlbumUploadUITests.testTenPickedPhotosArriveOnceEachAcrossTheBackground`）：真的系统选择器里选十张（`scripts/build.sh` 跑测试前用 `simctl addmedia` 放进模拟器相册，`scripts/sample-photos.swift` 画的风景），传到一半按 Home 切到后台、5 秒后回来；队列「已传 10 / 10 张」每张一行，图册 25 张，直接问假后端正好多了这十张、每张一条，墙上的未归类里十张都在
 - [ ] 第 4 段自我评审
 
 ### 5. 手动编辑
@@ -117,7 +120,10 @@
 - 假后端把示例的 SVG 配图转成 PNG 时，有几张底下多出一条白边（例如湖畔小木屋），App 照图画出来；网页直接画 SVG，没有这条。
 - 有封面时封面一直画到状态栏后面，比网页多出状态栏那一截，图看起来放大约 1.14 倍；状态栏在没往下滚时用白字。
 
-- 图册：「从相册选」「拍照」和行程上的「传照片」现在打开一个占位面板（第 4 段 B 接上照片选择器和上传队列）。
+- 图册上传：后台会话「App 被系统收回后在后台重开、传完」、锁屏、弱网、真实 HEIC / ProRAW / 实况照片、相机只能在真机上验（`DEVICE-CHECKLIST.md`）。界面测试按 Home 之后 App 还有一点后台时间，剩下的几张可能在后台就传完了，也可能回来后才传完，测试只核对结果。
+- 图册上传：模拟器的选择器交出的 JPEG 文件扩展名是 `.jpeg`，所以名字是 `tp-sample-01.jpeg`（相册里的原名 `.jpg` 要读 PHAsset，得申请相册权限，设计文档 §7 不申请）。真机上 HEIC 的名字待核对。
+- 图册上传：传好一张图册就整份重新读（网页 invalidate 一样），一次传十张会重读十次。进度只在 App 在前台时更新。
+- 图册上传：`album--upload-queue` 的两张图用调试版的 `TP_PICKER_SAMPLES` 交给选照片之后的同一个入口（名字要和网页规格一样，系统选择器给不了）；做完的标准那条用真的系统选择器。
 - 图册：上传动态（`listAlbumActivity`）在第 6 段的动态里接；「设为主图」（`useAlbumPhoto`）在第 5 段的配图里接。
 - 图册：存到手机、交给「文件」没在真机上验过（权限弹窗、相册收不收 HEIC / DNG / ProRAW 原件）。假后端的「原图」是 SVG 的字节，模拟器上存到相册会被拒（App 说一句「相册没收下这个文件」）。
 - 图册：假后端把竖的示例图（300×400 的 SVG）转成 PNG 时下半截被裁掉（同上面封面的白边，qlmanage 按方形画），格子和大图照 PNG 画，看起来和网页的不一样。
@@ -215,4 +221,15 @@
 73. **改归属在大图里点时，面板叠在大图上**（全屏的大图盖住了页面，页面上的面板打不开）。改归属面板一打开选中照片现在的归属；没有日期的照片选「未归类」（网页什么都不选，「移过去」会发出空的归属，契约不收）。
 74. **大图**：放大时不左右翻页（拖的是图）；翻到已经读到的最后三张时接着取下一页；这一张不在了（删掉、移出这个筛选）就关掉。状态栏留着。
 75. **分段切换**（`TPSegmented`）照 reference/components/segmented.md 改了：两段之间 4，选中的一段外面一圈强边线（以前没有，只在组件总览里用过）。按钮加了一种 `secondaryRemoved`（白底、强边线、删除色的字），图册的「删除」用它。
+76. **上传队列整个 App 一个**（`env.uploads`，照网页 albumUploads 的单例），`AlbumStore` 只看这本书里我的（`uploads`、`leftOver`、`add`）。任务书写「放在 AlbumStore 上（一本书一个）」，但离开图册、换一本书、系统在后台重开 App（那时没有打开的书）时，登记和 complete 也要接着做。
+77. **原件复制一份**到 Application Support/Uploads（网页只记名字和大小，重开后要人重新选）：相册给的文件是临时的，复制下来重开 App 后能直接接着传。传好、跳过、不能重试的失败、放弃时马上删副本。
+78. **退出登录、登录过期、换人时上传队列整个删掉**（和发件箱不同，发件箱留着）：任务书这样要求；原件还在相册里，服务端的登记在「上次没传完」里，可以重新选（同一个登记接着传）或放弃。归属用账号（网页用这本书里的成员），只传现在登录的人的。
+79. **原件和预览都走后台会话**（预览小，但 complete 要等它，一样的路子）；登记、complete、放弃用普通的接口客户端；有照片在传时向系统要一点后台时间（`beginBackgroundTask`），切走时正在做的登记和 complete 能做完。
+80. **文件名**：选择器的 `suggestedName` 加它交出的文件的扩展名，去掉契约不收的字符；拿不到相册里的原名（要申请相册权限）。拍照的叫 `IMG_年月日_时分秒.jpg`。
+81. **拍摄时刻**只在 EXIF 有 `DateTimeOriginal` 和 `OffsetTimeOriginal` 时发（iPhone 都写），没有时区不猜，交给服务端按书的时区；网页发的是文件的修改时间。
+82. **预览**：ImageIO 缩略图（按 EXIF 摆正）长边 ≤ 2048、不放大，JPEG 质量 0.85 / 0.7 / 0.5 压到 ≤ 8 MiB，不带拍摄信息；超过 20:1 或解不开不传（网页一样）。登记时的占位尺寸用原件摆正后的尺寸。预览传过一次就记下，重试时不再传（网页每次都传，服务端对重复的回 204）。
+83. **「传完前别关掉这个页面」换成「切到别的 App 或者锁屏也会接着传」**（`ios.album.queue.keepsGoing`）；实况照片多一句（设计文档 §7「在界面上说明」）。
+84. **拍照**：没有原文件，相机给的图和拍摄信息写成 JPEG；没有相机的设备上「拍照」打开相册（按钮照网页一直在）。
+85. **重开 App 时**，系统说还在跑、但不是队列里要传的后台传输停掉（上一次启动留下的、放弃了的、界面测试上一次的）。
+86. **界面测试的相册样本**：`scripts/build.sh test` 前数一数模拟器相册里的 `tp-sample-*`，不够十张就画出来放进去（同样的字节放两次会选到重复的）。CI 的新模拟器第一次会放。
 

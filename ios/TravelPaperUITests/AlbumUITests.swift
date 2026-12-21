@@ -244,15 +244,6 @@ final class AlbumUITests: TPUITestCase {
         XCTAssertTrue(element("album.deleted").waitForNonExistence(timeout: 10))
     }
 
-    /// 「从相册选」现在打开占位面板（第 4 段 B 接上照片选择器）。
-    @MainActor
-    func testPickerHookOpensPlaceholder() async throws {
-        try await open()
-        waitForWall()
-        element("album.upload.library").tap()
-        waitFor(element("album.picker.placeholder"))
-    }
-
     /// 行程里的入口：这一天的照片 → 图册标签只看那一天；这里的照片 → 推入只看那个景点，返回回到那一项，
     /// 传照片传到那里（网页「shows 这一天的照片 on a day and 这里的照片 on an item」）。
     @MainActor
