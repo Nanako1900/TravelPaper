@@ -92,7 +92,7 @@ describe('legUrl', () => {
     const b = { name: 'B', address: null }
     expect(params(legUrl(a, b, 'walk')).get('travelmode')).toBe('walking')
     expect(params(legUrl(a, b, 'taxi')).get('travelmode')).toBe('driving')
-    expect(params(legUrl(a, b, 'shinkansen')).get('travelmode')).toBe('transit')
+    expect(params(legUrl(a, b, 'high_speed_rail')).get('travelmode')).toBe('transit')
     expect(params(legUrl(a, b, 'bus')).get('origin')).toBe('A')
   })
 })

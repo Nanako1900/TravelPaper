@@ -33,7 +33,7 @@ import { newId } from '../ids'
 import { idempotent } from '../idempotency'
 
 const FILING: FilingType[] = ['expense', 'booking', 'item']
-const PHOTO_TARGETS = ['item', 'day', 'book'] as const
+const PHOTO_TARGETS = ['item', 'day', 'book', 'candidate'] as const
 type PhotoTarget = (typeof PHOTO_TARGETS)[number]
 const ORIGINS = ['external', 'own', 'ai_generated'] as const
 
@@ -266,8 +266,13 @@ function pointerOp(book: Book, photo: Attachment, next: string | null): OpRecord
   return null
 }
 
-/** Does the book cover, day or item exist; and, for an item, what kind of place it is. */
+/** Does the book cover, day, item or candidate exist; and, for an item, what kind of place it is. */
 function photoTargetOk(book: Book, type: PhotoTarget, id: string): { item?: Item } | null {
+  if (type === 'candidate') {
+    // A candidate is the same kind of place as its item.
+    const item = db.items.find((i) => i.book_id === book.id && i.candidates?.some((c) => c.id === id))
+    return item ? { item } : null
+  }
   if (type === 'item') {
     const item = db.items.find((i) => i.id === id && i.book_id === book.id)
     return item ? { item } : null
@@ -276,34 +281,31 @@ function photoTargetOk(book: Book, type: PhotoTarget, id: string): { item?: Item
   return dateRange(book.start_date, book.end_date).includes(id) ? {} : null
 }
 
-const CREDIT_KEYS = ['source_name', 'source_url', 'origin', 'author', 'license']
+const CREDIT_KEYS = ['source_name', 'source_url', 'origin']
 const creditText = (v: unknown) =>
   typeof v === 'string' && v.trim() !== '' && [...v].length <= 200 && !/\p{Cc}/u.test(v)
 
 /**
- * The `photo` part (openapi PhotoSourceInput, 0.7.0). From the web or an AI:
- * source name, https original address, author and licence, all required. A
- * picture of my own (`own`) may leave out (or send null for) the address and
- * the licence; a left-out source name or author becomes my name in the book.
- * `source_name` and `author` are never null.
+ * The `photo` part (openapi PhotoSourceInput, 0.10.0): only `origin`, the
+ * source's name and its address. A picture from elsewhere (`external`) or
+ * made by an AI (`ai_generated`) needs both, the address https. A picture of
+ * my own may leave out the address (kept only as a record when given) and the
+ * name, which then becomes my name in the book.
  */
 function readCredit(raw: Record<string, unknown> | undefined, myName: string): NonNullable<Attachment['photo']> | null {
   if (!raw || Object.keys(raw).some((k) => !CREDIT_KEYS.includes(k))) return null
   const origin = raw.origin as (typeof ORIGINS)[number]
   if (!ORIGINS.includes(origin)) return null
   const own = origin === 'own'
-  const text = (k: string) => (own && raw[k] === undefined) || creditText(raw[k])
-  const optional = (k: string) => (own && (raw[k] === undefined || raw[k] === null)) || creditText(raw[k])
-  if (!text('source_name') || !text('author') || !optional('license')) return null
+  const name = raw.source_name
+  if (!creditText(name) && !(own && (name === undefined || name === null))) return null
   const url = raw.source_url
   const urlOk = typeof url === 'string' && /^https:\/\/[^\s/@]+(\/\S*)?$/i.test(url)
   if (!urlOk && !(own && (url === undefined || url === null))) return null
   return {
     origin,
-    source_name: typeof raw.source_name === 'string' ? raw.source_name : myName,
+    source_name: typeof name === 'string' ? name : myName,
     source_url: typeof url === 'string' ? url : null,
-    author: typeof raw.author === 'string' ? raw.author : myName,
-    license: typeof raw.license === 'string' ? raw.license : null,
   }
 }
 

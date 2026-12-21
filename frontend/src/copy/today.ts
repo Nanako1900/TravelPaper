@@ -74,6 +74,8 @@ export const today = {
     dayTitle: (title: string) => title,
     empty: '今天还没有安排。',
     seeDay: '看这一天的行程',
+    /** An item whose options are not decided yet (the deadline is in 和你有关). */
+    undecided: '待定',
     route: '这一天怎么走',
     now: '现在',
     next: '下一站',

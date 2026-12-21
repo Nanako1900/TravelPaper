@@ -4,7 +4,7 @@
  * `Journal` stay in types.ts.
  */
 import type { components } from './schema.gen'
-import type { Id, Journal, Page } from './types'
+import type { Id, Journal, Page, PhotoOrigin } from './types'
 
 type S = components['schemas']
 
@@ -82,8 +82,22 @@ export interface ReaderJournal {
   body_md: string
 }
 
-export type ReaderDay = Omit<PublicDay, 'journals'> & { journals: ReaderJournal[] }
-export type ReaderBook = Omit<PublicBook, 'days'> & { days: ReaderDay[] }
+/**
+ * A 配图 in the reading view. The public page only ever gets pictures of our
+ * own (`origin: 'own'`); members reading in the app also see pictures from
+ * elsewhere and AI pictures, with their source.
+ */
+export type ReaderPhoto = Omit<PublicPhoto, 'origin'> & { origin: PhotoOrigin }
+export type ReaderItem = Omit<PublicItem, 'photo'> & { photo: ReaderPhoto | null }
+export type ReaderDay = Omit<PublicDay, 'journals' | 'photo' | 'items'> & {
+  journals: ReaderJournal[]
+  photo: ReaderPhoto | null
+  items: ReaderItem[]
+}
+export type ReaderBook = Omit<PublicBook, 'days' | 'cover_photo'> & {
+  days: ReaderDay[]
+  cover_photo: ReaderPhoto | null
+}
 
 export type ExportFormat = 'markdown' | 'archive'
 

@@ -6,6 +6,9 @@
 export const attention = {
   booking_due: (subject: string, date: string | null) =>
     date ? `「${subject}」最晚 ${date} 要订` : `「${subject}」该订了`,
+  /** An item with several options, none chosen; `date` is when it was to be decided by. */
+  decision_due: (subject: string, date: string | null) =>
+    date ? `「${subject}」还没定下选哪个，最晚 ${date} 要定` : `「${subject}」还没定下选哪个`,
   free_cancel_due: (subject: string, date: string | null) =>
     date ? `「${subject}」${date} 前可以免费取消` : `「${subject}」快过免费取消的期限了`,
   sale_opens: (subject: string, date: string | null) =>

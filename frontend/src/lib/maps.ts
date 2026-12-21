@@ -86,11 +86,16 @@ export function dayRouteUrl(places: PlaceLike[]): string | null {
 
 const LEG_TRAVEL_MODE: Record<LegMode, TravelMode> = {
   walk: 'walking',
-  subway: 'transit',
-  jr: 'transit',
-  shinkansen: 'transit',
+  metro: 'transit',
+  train: 'transit',
+  high_speed_rail: 'transit',
   bus: 'transit',
+  tram: 'transit',
   taxi: 'driving',
+  car: 'driving',
+  ferry: 'transit',
+  flight: 'transit',
+  bike: 'bicycling',
   other: 'transit',
 }
 

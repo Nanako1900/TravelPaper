@@ -1,5 +1,6 @@
 import { HttpResponse, http } from 'msw'
 import type { Item, Leg } from '@/api/types'
+import { timeOrderKey } from '@/features/itinerary/timeOrder'
 import { dateRange } from '@/lib/time'
 import {
   bumped,
@@ -13,7 +14,9 @@ import {
   type OpRecord,
 } from '../db'
 import { api, apiError, guardBook, guardSession, guardVersion, guardWrite, latency, readBody, written } from '../http'
+import { dayIssues } from '../completeness'
 import { newId } from '../ids'
+import { CANDIDATE_TYPES, readCandidate } from './candidates'
 
 const DATE = /^\d{4}-\d{2}-\d{2}$/
 const ITEM_FIELDS = [
@@ -31,10 +34,24 @@ const ITEM_FIELDS = [
   'transport',
   'stay',
   'cover_photo_id',
+  'decide_by',
 ]
-const LEG_FIELDS = ['mode', 'minutes', 'cost', 'cost_per_person', 'note', 'maps_url']
+const LEG_FIELDS = ['mode', 'line', 'minutes', 'cost', 'cost_per_person', 'note', 'maps_url']
 
-const LEG_MODES = ['walk', 'subway', 'jr', 'shinkansen', 'bus', 'taxi', 'other']
+const LEG_MODES: Leg['mode'][] = [
+  'walk',
+  'metro',
+  'train',
+  'high_speed_rail',
+  'bus',
+  'tram',
+  'taxi',
+  'car',
+  'ferry',
+  'flight',
+  'bike',
+  'other',
+]
 
 function optionalText(v: unknown, max: number): string | null | undefined | false {
   if (v === undefined) return undefined
@@ -61,21 +78,41 @@ export function sortBetween(a: string, b: string | null): string {
   }
 }
 
-const clockOf = (t: Item['time']): string | null => (t.kind === 'exact' || t.kind === 'range' ? t.start : null)
-
 /**
- * Contract: on create, a timed item goes before the first item of the day that
- * starts later; an untimed one goes last. Later time edits do not move it.
+ * Contract (openapi ItemTime, 0.10.0): on create, an item goes before the
+ * first item of the day that comes later by its reference time — a clock
+ * time, or a known period's (中午 12:00…); custom periods after every time,
+ * untimed ones last. Later time edits do not move it.
  */
 function placeNew(day: Item[], time: Item['time']): string {
-  const start = clockOf(time)
-  const at = start === null ? -1 : day.findIndex((i) => (clockOf(i.time) ?? '') > start)
+  const key = timeOrderKey(time)
+  const at = day.findIndex((i) => timeOrderKey(i.time) > key)
   if (at < 0) return sortBetween(day.at(-1)?.sort ?? '', null)
   return sortBetween(day[at - 1]?.sort ?? '', day[at]?.sort ?? null)
 }
 
 function pick<T>(body: Record<string, unknown>, keys: string[]): Partial<T> {
   return Object.fromEntries(Object.entries(body).filter(([k]) => keys.includes(k))) as Partial<T>
+}
+
+/** `candidates` on a new item: 2–6 of them, only on a stay, meal, ride or sight; it starts undecided. */
+function withCandidates(item: Item, body: Record<string, unknown>): Partial<Item> | Response {
+  if (body.candidates === undefined) {
+    if (item.decide_by !== undefined) return apiError('invalid_request', { fields: ['decide_by'] })
+    return {}
+  }
+  const raw = body.candidates
+  if (!Array.isArray(raw)) return apiError('invalid_request', { fields: ['candidates'] })
+  if (!CANDIDATE_TYPES.includes(item.type)) return apiError('rule_violation', { rule: 'candidate_type' })
+  if (raw.length < 2 || raw.length > 6) return apiError('rule_violation', { rule: 'candidate_limit' })
+  const candidates = raw.map(readCandidate)
+  if (candidates.some((c) => c === null)) return apiError('invalid_request', { fields: ['candidates'] })
+  return {
+    candidates: candidates as NonNullable<Item['candidates']>,
+    undecided: true,
+    chosen_candidate_id: null,
+    decide_by: item.decide_by ?? null,
+  }
 }
 
 function itemsOn(bookId: string, date: string): Item[] {
@@ -107,6 +144,21 @@ export const itineraryHandlers = [
       legs: db.legs.filter((l) => l.book_id === r.book.id && l.date === date),
       checks: db.checks[date] ?? [],
     })
+  }),
+
+  // The same check as MCP check_book: every day (or one) with what is still missing.
+  http.get(api('/books/:bookId/completeness'), async ({ params, request }) => {
+    await latency()
+    const blocked = guardSession()
+    if (blocked) return blocked
+    const r = guardBook(String(params.bookId))
+    if ('error' in r) return r.error
+    const only = new URL(request.url).searchParams.get('date')
+    if (only !== null && (!DATE.test(only) || only < r.book.start_date || only > r.book.end_date))
+      return apiError('not_found')
+    const dates = only ? [only] : dateRange(r.book.start_date, r.book.end_date)
+    const days = dates.map((date) => ({ date, issues: dayIssues(r.book.id, date) }))
+    return HttpResponse.json({ issue_count: days.reduce((n, d) => n + d.issues.length, 0), days })
   }),
 
   http.patch(api('/books/:bookId/days/:date'), async ({ params, request }) => {
@@ -179,6 +231,9 @@ export const itineraryHandlers = [
       attachment_ids: [],
       ...pick<Item>(body, ITEM_FIELDS),
     }
+    const options = withCandidates(item, body)
+    if (options instanceof Response) return options
+    Object.assign(item, options)
     item.sort = placeNew(itemsOn(r.book.id, date), item.time)
     const cs = commit(r.book.id, [{ collection: 'items', id: item.id, action: 'create', before: null, after: item }], {
       join: request.headers.get('X-Change-Set'),
@@ -205,6 +260,7 @@ export const itineraryHandlers = [
     const patch = pick<Item>(await readBody(request), ITEM_FIELDS)
     if ('title' in patch && (typeof patch.title !== 'string' || !patch.title.trim() || patch.title.length > 80))
       return apiError('invalid_request', { fields: ['title'] })
+    if ('decide_by' in patch && !item.candidates) return apiError('invalid_request', { fields: ['decide_by'] })
     const next = bumped(item, patch, r.book.me)
     // Like the backend (itinerary/details.go): transport details only on a transport, stay only on a stay.
     if ((next.transport && next.type !== 'transport') || (next.stay && next.type !== 'stay'))
@@ -266,7 +322,9 @@ export const itineraryHandlers = [
     const date = String(body.date ?? '')
     if (!DATE.test(date)) return apiError('invalid_request', { fields: ['date'] })
     // PUT needs `mode` even on updates (backend legs.go).
-    if (!LEG_MODES.includes(String(body.mode))) return apiError('invalid_request', { fields: ['mode'] })
+    if (!LEG_MODES.includes(body.mode as Leg['mode'])) return apiError('invalid_request', { fields: ['mode'] })
+    if (body.line !== undefined && body.line !== null && (typeof body.line !== 'string' || [...body.line].length > 100))
+      return apiError('invalid_request', { fields: ['line'] })
     const legId = body.leg_id
     if (legId !== undefined && typeof legId !== 'string') return apiError('invalid_request', { fields: ['leg_id'] })
     const existing = db.legs.find(

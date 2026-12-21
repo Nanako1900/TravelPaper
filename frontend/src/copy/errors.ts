@@ -44,6 +44,9 @@ export const ruleMessages: Record<RuleName, string> = {
   attachment_limit: '这里的文件已经够多了，先删掉几个再传。',
   booking_already_claimed: '这项预订已经有人认领了。',
   booking_payment_required: '标为已订时要填付了多少钱。',
+  candidate_limit: '备选最少 2 个、最多 6 个。',
+  candidate_selected: '这个备选已经定下了，先撤回决定再删。',
+  candidate_type: '只有住宿、吃饭、交通和景点能放几个备选。',
   change_set_not_appendable: '这组改动已经结束，不能再往里加了。',
   date_outside_book: '日期不在这趟旅行的日子里。',
   day_item_limit: '这一天的安排已经满了，先删掉几项再加。',
@@ -55,6 +58,7 @@ export const ruleMessages: Record<RuleName, string> = {
   invalid_refund_transition: '退税状态不能这样改。',
   invalid_time_range: '结束时间不能早于开始时间。',
   item_type_details_mismatch: '类型和详情对不上：改类型时要清掉原来的交通或住宿信息。',
+  item_undecided: '这一项还没定下选哪个，定下之后才能订。',
   member_already_claimed: '这个名字已经有人认领了。',
   member_limit: '同行人已经满 12 位了。',
   member_name_taken: '已经有同名的同行人了，换个名字。',
@@ -71,4 +75,5 @@ export const ruleMessages: Record<RuleName, string> = {
   refunded_amount_required: '标为已退时要填退回了多少钱。',
   settle_currency_locked: '已经记过账，结算货币不能再改。',
   split_total: '各人分摊的钱加起来要等于总额。',
+  tax_refund_exceeds_included: '到账的退税不能超过含税金额，改一下金额或清掉退税。',
 }

@@ -54,6 +54,9 @@ function maybeRace(booking: Booking): void {
 
 type Action = 'claim' | 'unclaim' | 'mark-booked'
 
+/** An undecided item can have legs but no booking (openapi ItemCreate.candidates). */
+const onUndecided = (b: Booking) => db.items.some((i) => i.id === b.item_id && i.undecided)
+
 /**
  * Milestone 2: mark-booked with `record_expense: true` records the paid amount
  * as an expense in the same change set (api.md), with the usual defaults:
@@ -144,6 +147,7 @@ export const bookingHandlers = [
       expense_id: null,
       ...pick(body),
     }
+    if (onUndecided(b)) return apiError('rule_violation', { rule: 'item_undecided' })
     const cs = commit(r.book.id, [{ collection: 'bookings', id: b.id, action: 'create', before: null, after: b }], {
       join: request.headers.get('X-Change-Set'),
     })
@@ -160,6 +164,7 @@ export const bookingHandlers = [
     const conflict = guardVersion(request, b, true)
     if (conflict) return conflict
     const next = bumped(b, pick(await readBody(request)), r.book.me)
+    if (next.item_id !== b.item_id && onUndecided(next)) return apiError('rule_violation', { rule: 'item_undecided' })
     const cs = commit(r.book.id, [{ collection: 'bookings', id: b.id, action: 'update', before: b, after: next }], {
       join: request.headers.get('X-Change-Set'),
     })

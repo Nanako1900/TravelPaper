@@ -213,9 +213,49 @@ export interface Item extends Versioned {
   attachment_ids: Id[]
   /** computed: every 配图, oldest first; left out when there is none (openapi PhotoIDs). */
   photo_ids?: Id[]
+  /**
+   * 2–6 places still being weighed (a stay, a meal…), in their order; only
+   * on an item that has them. Once one is chosen the list stays, and the
+   * item carries the chosen one's name, place, estimate, links, note and 配图.
+   */
+  candidates?: Candidate[]
+  /** computed: true while none is chosen (present with `candidates`). */
+  undecided?: boolean
+  /** computed: the chosen candidate; null while undecided. */
+  chosen_candidate_id?: Id | null
+  /** The last day to decide by; null when none is set. */
+  decide_by?: DateString | null
 }
 
-export type LegMode = 'walk' | 'subway' | 'jr' | 'shinkansen' | 'bus' | 'taxi' | 'other'
+/** One option of an undecided item (openapi Candidate). No version of its own: writes use the item's. */
+export interface Candidate {
+  id: Id
+  name: string
+  place: Place | null
+  estimate: MoneyRange | null
+  estimate_per_person: boolean
+  links: Link[]
+  note: string | null
+  stay: Stay | null
+  transport: Transport | null
+  /** computed: its 配图, oldest first. */
+  photo_ids: Id[]
+}
+
+/** Old `subway`, `jr`, `shinkansen` come back as `metro`, `train`, `high_speed_rail`. */
+export type LegMode =
+  | 'walk'
+  | 'metro'
+  | 'train'
+  | 'high_speed_rail'
+  | 'bus'
+  | 'tram'
+  | 'taxi'
+  | 'car'
+  | 'ferry'
+  | 'flight'
+  | 'bike'
+  | 'other'
 
 export interface Leg extends Versioned {
   date: DateString
@@ -224,6 +264,8 @@ export interface Leg extends Versioned {
   /** null = that night's stay */
   to_item_id: Id | null
   mode: LegMode
+  /** The line, flight or train name; left out or null when there is none. */
+  line?: string | null
   minutes: number | null
   cost: Money | null
   cost_per_person: boolean
@@ -361,7 +403,10 @@ export interface Transfer {
 }
 
 export type AttachmentRole = 'inbox' | 'voucher' | 'receipt' | 'photo'
-export type AttachmentTargetType = 'expense' | 'booking' | 'item' | 'day' | 'book'
+export type AttachmentTargetType = 'expense' | 'booking' | 'item' | 'day' | 'book' | 'candidate'
+
+/** Where a 配图 comes from: my own, someone else's (named, with its address) or made by an AI. */
+export type PhotoOrigin = 'own' | 'external' | 'ai_generated'
 
 export interface Attachment extends Versioned {
   role: AttachmentRole
@@ -376,11 +421,8 @@ export interface Attachment extends Versioned {
   photo: {
     source_name: string
     source_url: string | null
-    origin: 'external' | 'own' | 'ai_generated'
-    /** Who took or made it (always there: the uploader's name in the book when left out of an own picture). */
-    author: string
-    /** Under what licence; null for a picture of my own uploaded without one (openapi 0.7.0). */
-    license: string | null
+    /** `external` and `ai_generated` are shown inside the book only, never shared or exported. */
+    origin: PhotoOrigin
   } | null
   /** computed */
   urls: { content: string; thumb: string }
@@ -498,12 +540,13 @@ export interface ShareLink {
     ledger: boolean
     tax_refunds: boolean
     stay_names: boolean
-    external_photos: boolean
   }
 }
 
 export type AttentionKind =
   | 'booking_due'
+  /** An undecided item whose `decide_by` is past or within three days; `date` is that day. */
+  | 'decision_due'
   | 'free_cancel_due'
   | 'sale_opens'
   | 'transfer_to_confirm'

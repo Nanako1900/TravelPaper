@@ -15,6 +15,9 @@ interface Props {
   onEditDay: () => void
 }
 
+/** The day's head, where 这一天还缺什么 scrolls to for the day's 配图. */
+export const DAY_HEAD_ID = 'day-head'
+
 /** The row of days. It stays put while the day under it changes (README "Page transitions"). */
 export function DayStrip(props: { dates: string[]; date: string; onSelectDate: (date: string) => void }) {
   return (
@@ -28,7 +31,7 @@ export function DayStrip(props: { dates: string[]; date: string; onSelectDate: (
 export function DayHeader({ book, day, readOnly, onEditDay }: Props) {
   return (
     <>
-      <section aria-labelledby="day-h" className="flex flex-col gap-1 px-page pt-4">
+      <section id={DAY_HEAD_ID} aria-labelledby="day-h" className="flex flex-col gap-1 px-page pt-4">
         <DayPhoto day={day} readOnly={readOnly} />
         <h2 id="day-h" className="m-0 text-section font-bold">
           {t.heading(formatDayLabel(day.date), day.title)}

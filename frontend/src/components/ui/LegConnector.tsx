@@ -6,7 +6,7 @@ import { Money } from './Money'
 import { NoteText } from './NoteText'
 
 interface LegConnectorProps {
-  leg: Pick<Leg, 'mode' | 'minutes' | 'cost' | 'cost_per_person' | 'note' | 'maps_url'>
+  leg: Pick<Leg, 'mode' | 'line' | 'minutes' | 'cost' | 'cost_per_person' | 'note' | 'maps_url'>
   /** The book's currencies, for the cost. */
   book: MoneyBook
   /** E.g. an "改这一段" button; sits on the line under the leg. */
@@ -30,6 +30,7 @@ export function LegConnector({ leg, book, action, perPerson = copy.ui.leg.perPer
       <div className="flex min-w-0 flex-1 flex-col text-secondary text-ink-2">
         <span>
           {copy.ui.leg.modes[leg.mode]}
+          {leg.line && ` · ${leg.line}`}
           {leg.minutes !== null && ` · ${copy.ui.leg.minutes(leg.minutes)}`}
           {leg.cost && (
             <>

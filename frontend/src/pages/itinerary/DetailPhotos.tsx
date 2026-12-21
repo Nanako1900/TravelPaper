@@ -1,13 +1,12 @@
 import { useState } from 'react'
 import { useAttachmentsById } from '@/api/attachments'
 import type { Item } from '@/api/types'
-import { Skeleton } from '@/components/ui'
+import { PhotoCredit, Skeleton } from '@/components/ui'
 import { copy } from '@/copy'
 import { itemDetail } from '@/copy/itemDetail'
 import { AuthImage, useOpenAttachment } from '@/features/attachments'
 import { cn } from '@/lib/cn'
 import { errorCode } from '@/lib/errors'
-import { safeHttpUrl } from '@/lib/maps'
 import { orderedPhotoIds } from './detailFacts'
 
 const t = itemDetail.photos
@@ -16,8 +15,8 @@ const t = itemDetail.photos
  * The item's 配图 at the top of its detail: one large picture, swiped
  * sideways when there are several (scroll snapping, no script), each opening
  * full screen with zoom. Draws nothing without pictures, so the detail starts
- * with its title instead of an empty box. The credit of the picture in view
- * is under it (product design §8.6).
+ * with its title instead of an empty box. Where the picture in view comes
+ * from is under it, unless it is our own.
  */
 export function DetailPhotos({
   bookId,
@@ -40,7 +39,6 @@ export function DetailPhotos({
   if (shown.length === 0) return null
   const current = shown[Math.min(index, shown.length - 1)]?.query.data
   const credit = current?.photo
-  const sourceUrl = safeHttpUrl(credit?.source_url)
   const alt = copy.photos.itemAlt(item.title)
 
   return (
@@ -81,20 +79,9 @@ export function DetailPhotos({
           </span>
         )}
       </div>
-      {credit && (
-        <p className={cn('m-0 flex flex-wrap gap-x-2 text-label text-ink-3', edgeToEdge && 'px-page')}>
-          <span>{copy.photos.origin[credit.origin]}</span>
-          <span>
-            {sourceUrl ? (
-              <a href={sourceUrl} target="_blank" rel="noopener noreferrer">
-                {copy.photos.credit.source(credit.source_name)}
-              </a>
-            ) : (
-              copy.photos.credit.source(credit.source_name)
-            )}
-          </span>
-          {credit.author && <span>{copy.photos.credit.author(credit.author)}</span>}
-          {credit.license && <span>{copy.photos.credit.license(credit.license)}</span>}
+      {credit && credit.origin !== 'own' && (
+        <p className={cn('m-0', edgeToEdge && 'px-page')}>
+          <PhotoCredit credit={credit} />
         </p>
       )}
       {viewer.element}

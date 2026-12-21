@@ -1,5 +1,5 @@
 /** Pure helpers for the reading view: what the cover, the overview and each day show. */
-import type { ReaderBook, ReaderDay, PublicItem, PublicLeg, PublicPage } from '@/api/book.types'
+import type { ReaderBook, ReaderDay, ReaderItem, PublicLeg, PublicPage } from '@/api/book.types'
 import { daysBetween } from '@/lib/time'
 
 /** Nights between the first and the last day. */
@@ -25,7 +25,7 @@ export function staysByNight(days: ReaderDay[]): NightStay[] {
 }
 
 export type DayEntry =
-  { kind: 'item'; item: PublicItem } | { kind: 'leg'; leg: PublicLeg; from: 'stay' | 'item'; to: 'stay' | 'item' }
+  { kind: 'item'; item: ReaderItem } | { kind: 'leg'; leg: PublicLeg; from: 'stay' | 'item'; to: 'stay' | 'item' }
 
 /**
  * The day as it is read: items in order, with how we get from one to the

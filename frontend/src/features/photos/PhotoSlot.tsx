@@ -111,7 +111,6 @@ export function PhotoSlot(props: PhotoSlotProps) {
   const [open, setOpen] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const locked = readOnly || Boolean(overview.data?.book.archived)
-  const myName = members.find((m) => m.id === me)?.name ?? copy.common.you
   const main = list.photos.find((p) => p.id === primaryId) ?? list.photos[0]
   const words = cover ? t.coverWords : t.photoWords
 
@@ -191,7 +190,6 @@ export function PhotoSlot(props: PhotoSlotProps) {
             title={cover ? t.sheet.titleCover : t.sheet.titleAdd}
             target={target}
             isPlace={isPlace}
-            myName={myName}
             busy={add.isPending}
             error={error}
             onSubmit={save}

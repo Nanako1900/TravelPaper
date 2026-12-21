@@ -1,4 +1,4 @@
-/** 配图 (product design §8.6): credit always shown, a source always required. */
+/** 配图: our own pictures carry no credit; others show their source (openapi 0.10.0). */
 export const photos = {
   photoWords: { add: '加配图', addMore: '再加一张配图', remove: '删配图' },
   coverWords: { add: '加封面', addMore: '再加一张封面图', remove: '删封面图' },
@@ -19,7 +19,7 @@ export const photos = {
   full: (max: number) => `最多放 ${max} 张，删掉一张才能再加。`,
   theirs: '对方刚换过这里的主图。',
   loadFailed: '配图没加载出来。',
-  creditRefused: '来源信息没通过检查，看一下来源网址、作者和许可。',
+  creditRefused: '来源信息没通过检查，看一下来源名字和网址。',
   rule: {
     photo_limit: '这里已经有 6 张配图了，删掉一张才能再加。',
     photo_origin_restricted: 'AI 生成的图不能当作住处或景点的实景照片。',
@@ -28,11 +28,6 @@ export const photos = {
     external: '网上的照片',
     own: '自己拍的',
     ai_generated: 'AI 生成',
-  },
-  credit: {
-    source: (name: string) => `来源：${name}`,
-    author: (name: string) => `作者：${name}`,
-    license: (name: string) => `许可：${name}`,
   },
   sheet: {
     titleAdd: '加配图',
@@ -43,7 +38,7 @@ export const photos = {
     origin: '这张图是',
     sourceName: '来源名字',
     sourceNameHint: {
-      own: '例如谁拍的。',
+      own: '',
       external: '例如官网或网站的名字。',
       ai_generated: '用的哪个 AI 工具。',
     },
@@ -52,17 +47,11 @@ export const photos = {
     sourceUrlHint: '图片原来所在的网页，要以 https:// 开头。',
     sourceUrlRequired: '这类图要写来源网址',
     sourceUrlInvalid: '网址要以 https:// 开头',
-    author: '作者',
-    authorRequired: '写上作者',
-    license: '许可',
-    licenseRequired: '写上许可，例如 CC BY 4.0',
-    ownLicense: '保留所有权利',
     tooLong: '最多 200 个字',
     aiOnPlace: 'AI 生成的图不能当作住处或景点的实景照片。',
-    externalNote: '网上的照片版权在原作者，只给同行人看。',
-    aiNote: 'AI 生成的图会标明是 AI 生成。',
+    externalNote: '网上的照片版权在原作者，只给同行人看，不会出现在分享链接和导出里。',
+    aiNote: 'AI 生成的图会标明是 AI 生成，只给同行人看，不会出现在分享链接和导出里。',
     save: '保存',
-    ownSource: (name: string) => `${name}拍的`,
   },
   toast: {
     added: '配图已加上',

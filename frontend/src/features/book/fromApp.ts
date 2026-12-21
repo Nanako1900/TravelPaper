@@ -3,18 +3,16 @@
  * day, pages, each day's journal) and lays it out with the same ReadingView
  * as the public page. Members see everything, so nothing is withheld here.
  */
-import type { DayJournal, ReaderBook, ReaderDay, PublicItem, PublicPhoto } from '@/api/book.types'
+import type { DayJournal, ReaderBook, ReaderDay, ReaderItem, ReaderPhoto } from '@/api/book.types'
 import type { Attachment, BookOverview, DayDetail, Item, Page } from '@/api/types'
 
-export function photoOf(a: Attachment | null | undefined): PublicPhoto | null {
+export function photoOf(a: Attachment | null | undefined): ReaderPhoto | null {
   if (!a?.photo) return null
   return {
     url: a.urls.content,
     source_name: a.photo.source_name,
     source_url: a.photo.source_url,
     origin: a.photo.origin,
-    author: a.photo.author,
-    license: a.photo.license,
   }
 }
 
@@ -32,7 +30,7 @@ export function readerPhotoIds(overview: BookOverview, days: DayDetail[]): strin
   return [...new Set(ids.filter((x): x is string => Boolean(x)))]
 }
 
-function readerItem(i: Item, photos: Photos): PublicItem {
+function readerItem(i: Item, photos: Photos): ReaderItem {
   return {
     id: i.id,
     time: i.time,
@@ -45,6 +43,7 @@ function readerItem(i: Item, photos: Photos): PublicItem {
     transport: i.transport,
     stay: i.stay ? { check_in_date: i.stay.check_in_date, check_out_date: i.stay.check_out_date } : null,
     withheld: false,
+    ...(i.undecided ? { undecided: true as const } : {}),
     photo: photoById(photos, i.cover_photo_id),
   }
 }
@@ -75,6 +74,7 @@ export function readerBookFromApp({ overview, days, pages, journals, photos }: A
         from_item_id: l.from_item_id,
         to_item_id: l.to_item_id,
         mode: l.mode,
+        ...(l.line ? { line: l.line } : {}),
         minutes: l.minutes,
         note: l.note,
       })),

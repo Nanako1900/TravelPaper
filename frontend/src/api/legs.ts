@@ -11,6 +11,8 @@ export interface LegUpsert {
   from_item_id: Id | null
   to_item_id: Id | null
   mode: Leg['mode']
+  /** Line, flight or train name; null clears it. */
+  line: string | null
   minutes: number | null
   cost: Leg['cost']
   cost_per_person: boolean

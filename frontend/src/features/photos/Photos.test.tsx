@@ -38,16 +38,32 @@ async function addPhoto(user: User, button: string, fill?: (sheet: HTMLElement) 
 describe('配图', () => {
   useFetchUploads()
 
-  it('shows a day’s photo in the day header with its full credit', async () => {
+  it('shows a day’s photo from a website with its source, which opens the source', async () => {
     renderApp(routes.day(SAMPLE.bookId, tripDay(0)))
     const img = await screen.findByRole('img', { name: dayAlt() })
     const figure = img.closest('figure') as HTMLElement
-    expect(within(figure).getByText('网上的照片')).toBeInTheDocument()
-    expect(within(figure).getByRole('link', { name: '来源：雾川观光协会' })).toHaveAttribute(
+    expect(within(figure).getByText(/来源：/)).toBeInTheDocument()
+    expect(within(figure).getByRole('link', { name: '雾川观光协会' })).toHaveAttribute(
       'href',
       'https://example.org/wuchuan',
     )
-    expect(within(figure).getByText('许可：CC BY 4.0')).toBeInTheDocument()
+    expect(within(figure).queryByText(/作者|许可/)).not.toBeInTheDocument()
+  })
+
+  it('writes nothing under our own picture, and says an AI picture is AI-made', async () => {
+    const photo = db.attachments.find((a) => a.id === A.day1Photo) as Attachment
+    photo.photo = { origin: 'own', source_name: '小禾', source_url: null }
+    const { unmount } = renderApp(routes.day(SAMPLE.bookId, tripDay(0)))
+    const own = (await screen.findByRole('img', { name: dayAlt() })).closest('figure') as HTMLElement
+    expect(own.querySelector('figcaption')).toBeNull()
+    expect(within(own).queryByText(/小禾/)).not.toBeInTheDocument()
+    unmount()
+
+    photo.photo = { origin: 'ai_generated', source_name: '示例绘图', source_url: 'https://example.org/ai' }
+    renderApp(routes.day(SAMPLE.bookId, tripDay(0)))
+    const ai = (await screen.findByRole('img', { name: dayAlt() })).closest('figure') as HTMLElement
+    expect(within(ai).getByText('AI 生成')).toBeInTheDocument()
+    expect(within(ai).getByRole('link', { name: '示例绘图' })).toHaveAttribute('href', 'https://example.org/ai')
   })
 
   it('adds another picture without replacing the main one; a web picture needs its https address', async () => {
@@ -60,12 +76,11 @@ describe('配图', () => {
     })
     expect(await within(sheet).findByText('写上来源，没有来源不能保存')).toBeInTheDocument()
     expect(within(sheet).getByText('这类图要写来源网址')).toBeInTheDocument()
-    expect(within(sheet).getByText('写上作者')).toBeInTheDocument()
+    expect(within(sheet).queryByLabelText('作者')).not.toBeInTheDocument()
+    expect(within(sheet).queryByLabelText('许可')).not.toBeInTheDocument()
 
     await user.type(within(sheet).getByLabelText('来源名字'), '星原旅游网')
     await user.type(within(sheet).getByLabelText('来源网址'), 'http://example.org/day1')
-    await user.type(within(sheet).getByLabelText('作者'), '星原旅游网')
-    await user.type(within(sheet).getByLabelText('许可'), 'CC BY 4.0')
     await user.click(within(sheet).getByRole('button', { name: '保存' }))
     expect(await within(sheet).findByText('网址要以 https:// 开头')).toBeInTheDocument()
     await user.clear(within(sheet).getByLabelText('来源网址'))
@@ -167,8 +182,8 @@ describe('配图', () => {
     const { user } = renderApp(routes.today(SAMPLE.bookId))
     await screen.findByRole('button', { name: '加封面' })
     const sheet = await addPhoto(user, '加封面', async (s) => {
-      expect(within(s).getByLabelText('来源名字')).toHaveValue('阿树拍的')
-      expect(within(s).getByLabelText('作者')).toHaveValue('阿树')
+      // Our own picture asks for nothing but the file.
+      expect(within(s).queryByLabelText('来源名字')).not.toBeInTheDocument()
       expect(within(s).queryByLabelText('来源网址')).not.toBeInTheDocument()
     })
     await waitFor(() => expect(sheet).not.toBeInTheDocument())
@@ -178,17 +193,9 @@ describe('配图', () => {
     const manage = await screen.findByRole('dialog', { name: '封面' })
     const img = await within(manage).findByRole('img', { name: '示例之旅的封面' })
     const figure = img.closest('figure') as HTMLElement
-    expect(within(figure).getByText('自己拍的')).toBeInTheDocument()
-    expect(within(figure).getByText('来源：阿树拍的')).toBeInTheDocument()
-    expect(within(figure).getByText('作者：阿树')).toBeInTheDocument()
+    expect(figure.querySelector('figcaption')).toBeNull()
     const cover = db.attachments.find((a) => a.target?.type === 'book')
-    expect(cover?.photo).toEqual({
-      origin: 'own',
-      source_name: '阿树拍的',
-      source_url: null,
-      author: '阿树',
-      license: '保留所有权利',
-    })
+    expect(cover?.photo).toEqual({ origin: 'own', source_name: '阿树', source_url: null })
 
     await user.click(screen.getByRole('button', { name: '删掉第 1 张配图' }))
     await waitFor(() => expect(screen.queryByRole('img', { name: '示例之旅的封面' })).not.toBeInTheDocument())

@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest'
-import type { ReaderDay, PublicItem, PublicLeg } from '@/api/book.types'
+import type { ReaderDay, ReaderItem, PublicLeg } from '@/api/book.types'
 import { daySequence, nightsOf, routeOf, splitPages, staysByNight } from './readerLogic'
 
-const item = (id: string): PublicItem => ({
+const item = (id: string): ReaderItem => ({
   id,
   time: { kind: 'none' },
   type: 'sight',

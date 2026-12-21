@@ -25,7 +25,7 @@ import { pageHandlers } from './bookPages'
 const DATE = /^\d{4}-\d{2}-\d{2}$/
 /** openapi Journal body: up to 65536 characters. */
 export const JOURNAL_LIMIT = 65536
-const INCLUDE_KEYS: ShareIncludeKey[] = ['stay_names', 'external_photos', 'ledger', 'tax_refunds']
+const INCLUDE_KEYS: ShareIncludeKey[] = ['stay_names', 'ledger', 'tax_refunds']
 const SHARE_KEYS = ['enabled', 'mode', 'rotate', 'include', 'expires_at', 'expires_on']
 
 function inTrip(book: Book, date: string): boolean {
@@ -125,7 +125,7 @@ function shareOf(bookId: string): StoredShare {
     expires_on: null,
     expires_at: null,
     mode: 'live',
-    include: { stay_names: false, external_photos: false, journals: false, ledger: false, tax_refunds: false },
+    include: { stay_names: false, journals: false, ledger: false, tax_refunds: false },
     version: 0,
     updated_at: null,
     updated_by_member_id: null,

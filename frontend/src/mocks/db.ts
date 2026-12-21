@@ -506,7 +506,7 @@ export function takeFromTrash(name: Collection, id: string): void {
 // --- milestone 4: attachments on other entities ----------------------------------
 
 /** The 配图 on a book cover, a day or an item, oldest first (openapi PhotoIDs). */
-function photoIdsOn(state: MockDb, bookId: string, type: 'book' | 'day' | 'item', id: string): string[] {
+function photoIdsOn(state: MockDb, bookId: string, type: 'book' | 'day' | 'item' | 'candidate', id: string): string[] {
   return state.attachments
     .filter((a) => a.book_id === bookId && a.role === 'photo' && a.target?.type === type && a.target.id === id)
     .sort((a, b) => a.created_at.localeCompare(b.created_at) || a.id.localeCompare(b.id))
@@ -539,16 +539,25 @@ function syncAttachmentIds(state: MockDb): void {
     (a ?? []).length === (b ?? []).length && (a ?? []).every((x, i) => x === b?.[i])
   state.items.forEach((it, i) => {
     const ids = on('item', it.id)
-    const photos = photoFields(photoIdsOn(state, it.book_id, 'item', it.id), it.cover_photo_id, 'cover_photo_id')
+    // Each candidate's own pictures; a chosen one's pictures become the item's too (openapi chooseCandidate).
+    const candidates = it.candidates?.map((c) => ({
+      ...c,
+      photo_ids: photoIdsOn(state, it.book_id, 'candidate', c.id),
+    }))
+    const chosen = candidates?.find((c) => c.id === it.chosen_candidate_id)?.photo_ids ?? []
+    const all = [...photoIdsOn(state, it.book_id, 'item', it.id), ...chosen]
+    const photos = photoFields(all, it.cover_photo_id, 'cover_photo_id')
+    const sameCandidates = (it.candidates ?? []).every((c, k) => same(c.photo_ids, candidates?.[k]?.photo_ids))
     if (
       same(ids, it.attachment_ids) &&
       same(photos.photo_ids, it.photo_ids) &&
-      photos.cover_photo_id === it.cover_photo_id
+      photos.cover_photo_id === it.cover_photo_id &&
+      sameCandidates
     )
       return
     const { photo_ids: _old, ...rest } = it
     void _old
-    state.items[i] = { ...rest, attachment_ids: ids, ...photos }
+    state.items[i] = { ...rest, attachment_ids: ids, ...photos, ...(candidates ? { candidates } : {}) }
   })
   // openapi Booking: attachment_ids is left out when there is none.
   state.bookings.forEach((b, i) => {
