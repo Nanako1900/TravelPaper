@@ -14,6 +14,17 @@ export const API_ERROR_CODES = [
   'rate_limited',
   'internal',
   'unavailable',
+  // 共享图册 (openapi 0.10.0)
+  'album_full',
+  'upload_reservation_limit',
+  'checksum_mismatch',
+  'video_not_supported',
+  'unsupported_album_file',
+  'preview_not_ready',
+  'download_in_progress',
+  'upload_in_progress',
+  'album_busy',
+  'download_limit',
 ] as const
 
 export type ServerErrorCode = (typeof API_ERROR_CODES)[number]
@@ -27,6 +38,8 @@ export interface ApiErrorDetails {
   current?: unknown
   /** rule_violation */
   rule?: string
+  /** 429: the `Retry-After` header in seconds, when the answer had one (added by the client). */
+  retry_after?: number
   [key: string]: unknown
 }
 

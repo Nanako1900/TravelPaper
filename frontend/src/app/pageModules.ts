@@ -23,6 +23,7 @@ export const pageModules = {
   publicBook: () => import('@/pages/public/PublicBookPage').then((m) => m.PublicBookPage),
   connectAi: () => import('@/pages/connect-ai/ConnectAiPage').then((m) => m.ConnectAiPage),
   history: () => import('@/pages/history/HistoryPage').then((m) => m.HistoryPage),
+  album: () => import('@/pages/album/AlbumPage').then((m) => m.AlbumPage),
 } satisfies Record<string, () => Promise<ComponentType>>
 
 export type PageName = keyof typeof pageModules

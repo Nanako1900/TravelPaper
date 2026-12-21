@@ -45,4 +45,11 @@ export const keys = {
   snapshots: (bookId: string) => ['book', bookId, 'snapshots'] as const,
   compare: (bookId: string, params: Record<string, string>) => ['book', bookId, 'compare', params] as const,
   aiConnections: ['me', 'ai-connections'] as const,
+  /** Milestone 8: 共享图册. Every album read starts with this. */
+  album: (bookId: string) => ['book', bookId, 'album'] as const,
+  albumSummary: (bookId: string) => ['book', bookId, 'album', 'summary'] as const,
+  /** Ready photos for one filter (paged). */
+  albumPhotos: (bookId: string, filter: Record<string, string>) => ['book', bookId, 'album', 'photos', filter] as const,
+  /** My unfinished registrations (`state=uploading`) and my deleted photos I can still restore. */
+  albumMine: (bookId: string, state: 'uploading' | 'deleted') => ['book', bookId, 'album', 'mine', state] as const,
 }

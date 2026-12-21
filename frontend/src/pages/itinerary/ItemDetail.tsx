@@ -1,6 +1,7 @@
 import { Link } from 'react-router'
 import type { Book, Booking, Item, Leg, Member } from '@/api/types'
 import { routes } from '@/app/paths'
+import { AlbumEntry } from '@/features/album/AlbumEntry'
 import { Button, buttonClass, Money, MoneyRange, StatusTag } from '@/components/ui'
 import { copy } from '@/copy'
 import { itemDetail } from '@/copy/itemDetail'
@@ -245,6 +246,7 @@ export function ItemDetail(props: ItemDetailProps) {
         )}
         {booking && <BookingBlock booking={booking} level={level} book={book} members={members} />}
         <DetailVouchers bookId={book.id} vouchers={vouchers} readOnly={readOnly} level={level} />
+        <AlbumEntry bookId={book.id} date={item.date} itemId={item.id} readOnly={readOnly} />
         <MoreBlocks props={props} level={level} />
         <NextLegLine props={props} level={level} />
         {!readOnly && onRecordExpense && (

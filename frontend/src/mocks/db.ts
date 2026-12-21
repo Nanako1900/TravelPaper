@@ -37,6 +37,7 @@ import {
   type StoredSnapshot,
 } from './fixtures/sampleHistory'
 import { buildSampleTrip, SAMPLE, TIMEZONE } from './fixtures/sampleTrip'
+import { buildSampleAlbum, type AlbumFiles, type StoredAlbumPhoto } from './fixtures/sampleAlbum'
 import { newId, resetIds } from './ids'
 
 export type Collection =
@@ -153,6 +154,11 @@ export interface MockDb {
   transferMarks: Map<string, { marker: string; oneStep: boolean }>
   /** 0.7.0: book id → the member whose leaving deleted it (the last claimed one); only they restore it. */
   lastDeparture: Map<string, string>
+  /** Milestone 8: 图册 (handlers/album.ts). Outside change sets, like the backend. */
+  albumPhotos: StoredAlbumPhoto[]
+  albumFiles: Map<string, AlbumFiles>
+  /** Download tickets (`selection`): book, owner, photo ids, when they expire, whether used. */
+  albumTickets: Map<string, { bookId: string; member: string; ids: string[]; expires: number; used: boolean }>
 }
 
 export const dayKey = (bookId: string, date: string) => `${bookId}:${date}`
@@ -284,6 +290,9 @@ function seed(now: Date): MockDb {
     aiConnections: sampleAiConnections(book.id, now),
     transferMarks: new Map(),
     lastDeparture: new Map(),
+    albumPhotos: buildSampleAlbum(trip.startDate, now),
+    albumFiles: new Map(),
+    albumTickets: new Map(),
   }
   installHistory(db)
   syncAttachmentIds(db)

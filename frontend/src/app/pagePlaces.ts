@@ -13,8 +13,8 @@ import { patterns } from './paths'
  */
 export type TransitionKind = 'forward' | 'back' | 'tab' | 'day-forward' | 'day-back' | 'panel'
 
-/** The four bottom tabs' own pages, and 我的旅书. Their scroll position is kept per path. */
-const TAB_ROOTS = [patterns.book, patterns.day, patterns.ledger, patterns.reader] as const
+/** The five bottom tabs' own pages, and 我的旅书. Their scroll position is kept per path. */
+const TAB_ROOTS = [patterns.book, patterns.day, patterns.ledger, patterns.album, patterns.reader] as const
 
 interface Place {
   /** 0: 我的旅书; 1: a tab of a book or a top-level page; 2+: a page inside those. */

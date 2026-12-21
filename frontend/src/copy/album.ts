@@ -1,0 +1,181 @@
+/**
+ * 图册 (milestone 8). Outside `copy` on purpose: only lazy chunks show these
+ * (the album page, and the entries on a day, an item and the 旅书), so they
+ * stay out of the entry chunk. Import it directly.
+ */
+const mb = (bytes: number) => {
+  if (bytes < 100_000) return `${Math.max(1, Math.round(bytes / 1000))} KB`
+  const v = bytes / 1_000_000
+  return v >= 100 ? `${Math.round(v)} MB` : `${Number(v.toFixed(1))} MB`
+}
+/** Decimal like the server's limits (api.md: GB and MB are decimal). */
+export const formatBytes = (bytes: number) =>
+  bytes >= 1_000_000_000 ? `${Number((bytes / 1e9).toFixed(1))} GB` : mb(bytes)
+
+export const album = {
+  title: '图册',
+  eyebrow: (book: string) => book,
+  count: (n: number) => `${n} 张`,
+  usage: (used: string, quota: string) => `已用 ${used}，共 ${quota}`,
+  entry: {
+    here: (n: number) => (n > 0 ? `这里的照片 ${n} 张` : '这里的照片'),
+    thisDay: (n: number) => (n > 0 ? `这一天的照片 ${n} 张` : '这一天的照片'),
+    book: (n: number) => (n > 0 ? `图册 · ${n} 张` : '图册'),
+    bookHint: '大家拍的原图，按天和景点放好',
+    upload: '传照片',
+    uploading: (n: number) => `正在传 ${n} 张`,
+  },
+  filter: {
+    label: '看哪些照片',
+    all: '全部',
+    unsorted: '未归类',
+    day: (n: number, label: string) => `第${n}天 ${label}`,
+    place: (title: string) => title,
+    clearPlace: (title: string) => `不再只看${title}`,
+  },
+  view: {
+    label: '分组方式',
+    byDay: '按天',
+    byPlace: '按景点',
+  },
+  group: {
+    day: (n: number, label: string) => `第${n}天 · ${label}`,
+    otherDay: (label: string) => label,
+    unsorted: '未归类',
+    noPlace: '没归到景点',
+    goneItem: '已删除的日程项',
+  },
+  tile: {
+    open: (name: string) => `看大图：${name}`,
+    select: (name: string) => `选中 ${name}`,
+    pending: '预览生成中',
+    none: '没有预览',
+    kind: (ext: string) => ext.toUpperCase(),
+  },
+  empty: '还没有照片。拍了照就传上来，大家都能看到原图。',
+  emptyFiltered: '这里还没有照片。',
+  loadMore: '再加载一些',
+  upload: {
+    heading: '传照片',
+    fromLibrary: '从相册选',
+    camera: '拍照',
+    to: '传到',
+    change: '换个地方',
+    auto: '按拍摄时间自动归到那一天',
+    destDay: (label: string) => label,
+    destPlace: (day: string, place: string) => `${day} · ${place}`,
+    original: '传的是原图原文件，不压缩、不转格式。',
+    archived: '这本书已归档，不能再传照片。',
+  },
+  dest: {
+    title: '传到哪里',
+    moveTitle: (n: number) => `把 ${n} 张移到`,
+    auto: '按拍摄时间',
+    unsorted: '未归类',
+    dayOnly: '只归到这一天',
+    pickDay: '哪一天',
+    pickPlace: '哪个景点',
+    loadingPlaces: '正在读这一天的安排…',
+    confirm: '就放这里',
+    move: '移过去',
+  },
+  queue: {
+    heading: '上传',
+    summary: (done: number, total: number) => `已传 ${done} / ${total} 张`,
+    keepOpen: '传完前别关掉这个页面。',
+    clearDone: '清掉已传完的',
+    retry: '重试',
+    remove: '移除',
+    giveUp: '放弃',
+    pickAgain: '重新选这张照片就会接着传。',
+    status: {
+      queued: '排队中',
+      preparing: '正在读取…',
+      registering: '正在登记…',
+      uploading: (pct: number) => `正在上传 ${pct}%`,
+      finishing: '快好了…',
+      done: '已传好',
+      skipped: '图册里已经有这张，跳过了',
+      skippedDeleted: '这张你删过，已跳过。可以在「我删掉的」里恢复',
+      needsFile: '上次没传完',
+    },
+    wait: {
+      offline: '没有网络，连上后自动接着传',
+      network: (s: number) => `没连上，${s} 秒后再试`,
+      busy: (s: number) => `服务器忙，${s} 秒后再试`,
+      reservation: '等前面几张传完再登记',
+    },
+    error: {
+      album_full: (used?: string, limit?: string) =>
+        used && limit ? `图册满了（已用 ${used}，上限 ${limit}），删掉一些再传。` : '图册满了，删掉一些再传。',
+      payload_too_large: (size?: string, limit?: string) =>
+        size && limit ? `这张有 ${size}，超过了单张 ${limit} 的上限。` : '这张太大了，超过了单张的上限。',
+      video_not_supported: '图册暂时不收视频。',
+      unsupported_album_file: '不是能识别的照片格式，没有保存。',
+      checksum_mismatch: '传了几次都不完整，重试一下。',
+      upload_reservation_limit: '没传完的照片太多了，先放弃下面「上次没传完」的几张。',
+      book_archived: '这本书已归档，不能再传照片。',
+    },
+  },
+  pending: {
+    heading: '上次没传完',
+    hint: '在相册里重新选这几张，就会从登记处接着传。用不上的可以放弃，空间马上还回来。',
+    row: (size: string) => `${size} · 还没传完`,
+  },
+  deleted: {
+    heading: '我删掉的',
+    hint: '30 天内可以恢复，之后连原图一起清掉。',
+    restore: '恢复',
+  },
+  select: {
+    start: '选择',
+    done: '完成',
+    count: (n: number) => (n > 0 ? `已选 ${n} 张` : '点照片来选'),
+    all: '全选',
+    none: '全不选',
+    download: '下载',
+    move: '改归属',
+    delete: '删除',
+    notMine: '只能删除自己传的照片',
+    deleted: (n: number) => `已删除 ${n} 张`,
+    restored: (n: number) => `已恢复 ${n} 张`,
+    moved: (n: number) => `已移动 ${n} 张`,
+    tooMany: '一次最多 10000 张，少选一些。',
+  },
+  viewer: {
+    label: (name: string) => `照片：${name}`,
+    close: '关闭',
+    prev: '上一张',
+    next: '下一张',
+    position: (i: number, n: number) => `${i} / ${n}`,
+    by: (name: string) => `${name} 拍的`,
+    taken: (when: string) => `拍摄于 ${when}`,
+    uploaded: (when: string) => `传于 ${when}`,
+    noTime: '不知道拍摄时间',
+    where: '归在',
+    unsorted: '未归类',
+    download: '下载原图',
+    save: '存到手机',
+    saving: (pct: number) => `正在取原图 ${pct}%`,
+    share: '分享或存到相册',
+    shareHint: '原图已取好，点下面的按钮存到相册或文件。',
+    move: '改归属',
+    delete: '删除',
+    pendingPreview: '预览还在生成，可以先下载原图。',
+    noPreview: '这个格式出不了预览，可以下载原图。',
+    original: (kind: string, size: string) => `原图 ${kind} · ${size}`,
+    left: '已退出',
+  },
+  download: {
+    heading: '下载原图',
+    day: '下载这一天',
+    place: '下载这个景点',
+    unsorted: '下载未归类',
+    all: '整本下载',
+    hint: '打包成一个压缩包，里面按 第几天 / 景点 / 谁拍的 放好原图。',
+    standalone:
+      '在主屏幕打开的旅书里，大压缩包可能下不完整。照片多时，请在电脑或 Safari 里打开旅书下载；存几张到相册，用照片里的「存到手机」。',
+    started: '已开始下载，看浏览器的下载列表。',
+    checking: '正在准备…',
+  },
+} as const

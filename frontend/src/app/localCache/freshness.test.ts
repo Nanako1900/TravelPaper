@@ -89,6 +89,10 @@ describe('what is kept on this device', () => {
     [['book', 'b', 'trash'], false],
     [['book', 'b', 'compare', {}], false],
     [['book', 'b', 'changes', 'set', 'cs'], false],
+    [['book', 'b', 'album', 'summary'], true],
+    [['book', 'b', 'album', 'photos', { date: '2027-03-02' }], true],
+    [['book', 'b', 'album', 'mine', 'uploading'], false],
+    [['book', 'b', 'album', 'mine', 'deleted'], false],
   ])('%j → %s', (key, kept) => {
     expect(shouldPersistKey(key)).toBe(kept)
   })

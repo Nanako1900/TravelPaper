@@ -13,8 +13,11 @@ describe('page transitions: which way a move goes', () => {
     expect(transitionKind(routes.today(B), routes.home(), null)).toBe('back')
   })
 
-  it('cross-fades between the four tabs, either way', () => {
+  it('cross-fades between the five tabs, either way', () => {
     expect(transitionKind(routes.today(B), routes.ledger(B), null)).toBe('tab')
+    expect(transitionKind(routes.ledger(B), routes.album(B), null)).toBe('tab')
+    expect(transitionKind(routes.album(B), routes.book(B), true)).toBe('tab')
+    expect(isTabRoot(routes.album(B))).toBe(true)
     expect(transitionKind(routes.ledger(B), routes.day(B, '2027-03-02'), null)).toBe('tab')
     expect(transitionKind(routes.book(B), routes.today(B), true)).toBe('tab')
   })

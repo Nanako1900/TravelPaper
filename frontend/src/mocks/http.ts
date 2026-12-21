@@ -24,6 +24,16 @@ const STATUS: Record<ServerErrorCode, number> = {
   payload_too_large: 413,
   internal: 500,
   unavailable: 503,
+  album_full: 409,
+  upload_reservation_limit: 409,
+  checksum_mismatch: 422,
+  video_not_supported: 422,
+  unsupported_album_file: 422,
+  preview_not_ready: 409,
+  download_in_progress: 409,
+  upload_in_progress: 429,
+  album_busy: 429,
+  download_limit: 429,
 }
 
 /** openapi's closed set of 422 `rule_violation` rule names. */
