@@ -45,8 +45,12 @@ final class DayStore {
 - 标签的第一页在 `BookShell.swift` 末尾的 `TodayTab` / `ItineraryTab` / `LedgerTab` / `AlbumTab` / `BookReaderTab`，各段把它们换成真正的页面（放到 `Features/<段>/` 里，`BookShell.swift` 只留一行）。
 - 推入的页面：在 `BookDestination` 里加一个 case，`router.push(BookDestination.x(...))` 或 `NavigationLink(value:)`。跨标签跳转：`router.open(book:tab:)` 换标签后 `router.push(_, in:)`。
 - 书里页面之间的链接（网页 `routes.*`）：`router.follow(BookLink.x)`（`Features/Today/BookLinks.swift`）。还没做的页面在那里推入占位页；做好一页就把它的 case 换成真正的去处，所有入口一起生效。
+- 行程的数据在 `BookStore.itinerary`（`ItineraryStore`：每一天、缺口、预订、图册计数、附件，以及定下和撤回备选），行程标签和推入的详情共用。行程正在看哪一天是 `router.itineraryDate`；`BookLink.day` / `.item` / `.itemByID` 换到行程标签再换天、推入详情（网页 `/days/…` 在行程标签下）。
+- 编辑的入口（加一项、改这一天、编辑、加配图、拍一张、传照片、记这一项的花费）现在都是 `BookLink` 里的占位去处，第 3–5 段做好面板后在 `follow` 里接上。
 - 契约类型的短名字（`Item`、`Booking`、`DayDetail`…）在 `API/SchemaAliases.swift`，新的也加在那里，免得两段重名。
 - 弹出的面板：系统 `.sheet`，内容用 `SheetContainer`；高度 `.presentationDetents`。
+- 看大图：`.fullScreenCover(item:)` 里放 `PhotoViewer`（左右滑、双指和双击放大，读屏有放大缩小动作）。页面里的配图左右滑（`Figure`）是自己排一行图、按手指横移，不用嵌套的横向滚动视图或 `TabView` 的分页：放在导航栏下的竖向滚动里，它们会按安全区挪动每一页。
+- 详情一类的页面：`DetailSection`（标题 15 半粗 + 内容）、`FactList`（中性底的标签和值，号码可复制）、`CopyButton`，在 `Features/Itinerary/DetailParts.swift`。没有内容的块整块不画。
 
 ### 时间、金额、名字
 
