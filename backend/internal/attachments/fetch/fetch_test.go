@@ -81,6 +81,23 @@ func TestPinnedTLSRequest(t *testing.T) {
 	}
 }
 
+func TestFetchIdentifiesTravelPaperToImageSource(t *testing.T) {
+	const want = "TravelPaper/1.0.0 (https://github.com/Nanako1900/TravelPaper)"
+	c := localClient(t, func(w http.ResponseWriter, r *http.Request) {
+		if got := r.Header.Values("User-Agent"); len(got) != 1 || got[0] != want {
+			t.Errorf("source received User-Agent %q, want only %q", got, want)
+			w.WriteHeader(http.StatusForbidden)
+			return
+		}
+		w.Header().Set("Content-Type", "image/png")
+		_, _ = io.WriteString(w, "example")
+	})
+	data, media, err := c.get(t.Context(), exampleURL+"?ref=example")
+	if err != nil || media != "image/png" || string(data) != "example" {
+		t.Fatalf("identified fetch = %d bytes, %q, %v", len(data), media, err)
+	}
+}
+
 func TestTLSRejectsWrongHost(t *testing.T) {
 	c := localClient(t, func(http.ResponseWriter, *http.Request) { t.Error("unexpected HTTP request") })
 	requireInvalid(t, c, "https://example.org/photos/example.png")

@@ -51,6 +51,7 @@ func (c client) get(ctx context.Context, rawURL string) ([]byte, string, error) 
 	// One RoundTrip on a fresh transport. Never follow Location, forward
 	// cookies, honor proxy settings, or reuse a previous DNS decision.
 	req := &http.Request{Method: http.MethodGet, URL: u, Host: u.Host, Header: make(http.Header)}
+	req.Header.Set("User-Agent", "TravelPaper/1.0.0 (https://github.com/Nanako1900/TravelPaper)")
 	req.Header.Set("Accept-Encoding", "identity")
 	transport := c.transport(ctx, u.Hostname(), ips)
 	resp, err := transport.RoundTrip(req.WithContext(ctx))
