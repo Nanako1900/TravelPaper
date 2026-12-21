@@ -63,8 +63,8 @@
 |---|---|
 | `TP_SERVER_URL` | 换后端地址，例如假数据后端 `http://127.0.0.1:5318` |
 | `TP_FIXED_NOW` | 固定「现在」，ISO 8601，例如 `2026-12-01T10:00:00+09:00` |
-| `TP_RESET=1` | 启动时清掉钥匙串里的会话和离线缓存 |
-| `TP_IN_MEMORY_STORE=1` | 离线缓存只放内存 |
+| `TP_RESET=1` | 启动时清掉钥匙串里的会话、离线缓存和存在手机上的凭证 |
+| `TP_IN_MEMORY_STORE=1` | 离线缓存只放内存，凭证放临时目录（断网重开的界面测试不设它） |
 | `TP_OPEN_BOOK` | 登录后直接打开这本书（书的 id） |
 
 ### 真机和发布版
@@ -114,7 +114,7 @@ swift ios/scripts/side-by-side.swift foundation /tmp/side-by-side
 |---|---|
 | `TravelPaper/App` | 入口、环境、配置、会话、导航 |
 | `TravelPaper/API` | 生成的接口代码、客户端封装、鉴权层、错误结构 |
-| `TravelPaper/Store` | 离线缓存（SwiftData）、读取状态 |
+| `TravelPaper/Store` | 离线缓存（SwiftData）、读取状态、存在手机上的凭证 |
 | `TravelPaper/Theme` | 颜色、字号、间距、圆角（照 `frontend/src/styles/index.css`） |
 | `TravelPaper/Components` | ui.md §6 的组件 |
 | `TravelPaper/Features` | 各页 |

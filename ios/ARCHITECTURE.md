@@ -26,6 +26,16 @@ final class DayStore {
 - 视图里：`StaleNote(resource:)` 放在内容最上面（显示「没连上网络 · 显示的是…的内容」）；`ResourceView(resource:) { 骨架 } content: { value in … }` 处理加载、出错（带重试）、没有权限（回到我的旅书）。**空**和**归档**由页面按内容判断（ui.md §7 的六种状态）。
 - 缓存键照网页的 React Query 键（`frontend/src/api/keys.ts`）写成 `CacheKey`，白名单在 `Store/CachePolicy.swift`（照 `app/localCache/policy.ts`）。新的键要先在白名单里加，并在 `LocalCacheTests.policyIsAnAllowList` 里加一行。
 - 页面出现时 `.task { await store.x.load() }`；下拉刷新 `.refreshable`。
+- 同一个接口在书里只建一个 `Resource`：预订清单在 `BookStore.bookings.list`（今天、行程、详情、这一天怎么走、预订清单共用），某一天在 `BookStore.itinerary.day(date)`。新的仓库对象要用它们时在 init 里传进去，不要自己再建一个同键的（两个对象各自在内存里，写完一个另一个不变）。
+
+### 离线
+
+- **读过的**：只要走 `Resource`、键在 `CachePolicy` 白名单里，就自动存在手机上（SwiftData，按人归属，七天）。重开 App 没网时 `SessionStore` 用存下的账号，`Resource.load()` 先拿出副本、取新的失败时留着它并记下 `savedAt`；页面顶上的 `StaleNote` 说「没连上网络 · 显示的是…的内容」。不在白名单的（缺口提示、邀请、附件描述、单独读一项）离线时就是出错或不显示，和网页一样。
+- **凭证**（`Store/Vouchers.swift`，照网页 features/vouchers）：只存 `role: voucher` 的附件。文件放在 Application Support/Vouchers（不进 iCloud 备份），一张一个文件夹（`thumb`、`content.<pdf|png|jpg>`），旁边 `index.json` 记着是谁的（`owner` = 登录的人）、哪本书、多大、什么时候存的、服务端的描述。规则：预览都存，文件本身不超过 8 MB 且总共不超过 60 MB（放不下时最久没更新的书让位）；换了人整个删掉；退出、登录过期（`SessionStore.clearLocal`）全部删掉；书打不开了（`AppRouter.leaveBook` → `onLostBook`）删掉那本书的；不在任何预订和看过的日程项上的删掉。
+  - 什么时候存：进一本书时在线读到新的预订清单后（`BookStore.keepVouchers`，预订清单上的和手机上存着的每一天里各项的）；凭证的方块读到描述时（`VoucherGrid`）；打开一张时（`VoucherPage`）。
+  - 怎么用：附件的描述 `ItineraryStore.attachment(id)` 的 `Resource` 带 `local:`，没网时从 `Vouchers` 拿（也带 `savedAt`）；图片 `ImageLoader` 先找手机上存着的文件；打开用系统的 QuickLook（`VoucherPage`），显示「已存到手机」，离线时再加 `FreshnessNote`。方块上「已存到手机」：`env.vouchers.saved(owner:)`。
+  - 凭据只在请求头里，文件按附件的标识存，地址和日志里都没有凭据。
+- 测试：单元测试 `OfflineTests`（一个在线的环境读一遍存进同一个缓存，再用 `FakeTransport.failWith = URLError(.notConnectedToInternet)` 的环境新建仓库对象，断言值还在、`showsStale`、错误是 network）；界面测试 `RouteBookingsUITests.testOfflineRelaunchShowsWhatWasSeen`（第一次 `TP_IN_MEMORY_STORE=0` 用磁盘上的存储；重开时 `TP_SERVER_URL` 换成没人听的端口、`TP_RESET=0`）。
 
 ### 写数据
 
@@ -51,6 +61,9 @@ final class DayStore {
 - 弹出的面板：系统 `.sheet`，内容用 `SheetContainer`；高度 `.presentationDetents`。
 - 看大图：`.fullScreenCover(item:)` 里放 `PhotoViewer`（左右滑、双指和双击放大，读屏有放大缩小动作）。页面里的配图左右滑（`Figure`）是自己排一行图、按手指横移，不用嵌套的横向滚动视图或 `TabView` 的分页：放在导航栏下的竖向滚动里，它们会按安全区挪动每一页。
 - 详情一类的页面：`DetailSection`（标题 15 半粗 + 内容）、`FactList`（中性底的标签和值，号码可复制）、`CopyButton`，在 `Features/Itinerary/DetailParts.swift`。没有内容的块整块不画。
+- 预订的写入一律 `BookStore.bookings.run(booking, .claim / .unclaim / .markBooked(body), env:, overview:)`，返回 `.saved / .conflict / .failed / .busy`；冲突在 `bookings.conflict` 上，页面在那一行画 `ConflictNotice`，「用对方的」`useTheirs()`，「还是…」`useMine`。预订清单上写之前 `pin(_:me:)`，让这一行留在原来那一组。
+- 地图链接（Google Maps URLs）一律 `Support/Maps.swift`（照网页 lib/maps.ts，值都编码）；日程详情的「在地图中打开」仍只用这一项自己的 `maps_url`（假设 25）。
+- 凭证的方块 `VoucherGrid`（`Features/Vouchers/`），点开 `router.follow(.voucher(id))`。
 
 ### 时间、金额、名字
 
