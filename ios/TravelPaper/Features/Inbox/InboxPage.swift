@@ -8,6 +8,8 @@ struct InboxPage: View {
     @Environment(BookStore.self) private var bookStore
     @Environment(AppRouter.self) private var router
     @State private var open: InboxSheetRequest?
+    /// 点了「记成一笔账」的那一张：这一张的面板收好以后再开记一笔（两个面板不能同时在动）。
+    @State private var recording: Attachment?
 
     var body: some View {
         let inbox = bookStore.inbox
@@ -36,11 +38,25 @@ struct InboxPage: View {
         .navigationBarTitleDisplayMode(.inline)
         .refreshable { await load() }
         .task { await load() }
-        .sheet(item: $open) { request in
-            InboxSheet(attachmentID: request.id) { open = nil }
-                .environment(bookStore)
+        .sheet(item: $open, onDismiss: recordAfterClose) { request in
+            InboxSheet(attachmentID: request.id, close: { open = nil }) { a in
+                recording = a
+                open = nil
+            }
+            .environment(bookStore)
         }
         .accessibilityIdentifier("inbox.page")
+    }
+
+    /// 记成一笔账：打开记一笔（上面是这张图）；记上后把这张图挂到那笔账上，和账在同一组改动里（网页 recordExpense）。
+    private func recordAfterClose() {
+        guard let a = recording else { return }
+        recording = nil
+        let inbox = bookStore.inbox
+        bookStore.ledger.presentFromAttachment(a) { expense, changeSet in
+            await inbox.file(a, to: .init(_type: .expense, id: expense.id), changeSet: changeSet,
+                             message: Copy.inbox.toast.recorded)
+        }
     }
 
     private func load() async {

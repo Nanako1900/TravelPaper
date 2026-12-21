@@ -6,6 +6,8 @@ import SwiftUI
 struct InboxSheet: View {
     let attachmentID: String
     let close: () -> Void
+    /// 「记成一笔账」：收起这个面板，收好了再打开记一笔（`InboxPage` 在面板的 onDismiss 里开）。
+    let record: (Attachment) -> Void
     @Environment(AppEnvironment.self) private var env
     @Environment(BookStore.self) private var bookStore
     /// 打开时的这一张（归好、删掉之后列表里就没有了，面板收起前还要画它）。
@@ -99,7 +101,7 @@ struct InboxSheet: View {
         let inbox = bookStore.inbox
         return EditorFooter(error: nil) {
             AdaptiveStack(spacing: 8) {
-                Button(t.newExpense) { recordExpense(a) }
+                Button(t.newExpense) { record(a) }
                     .buttonStyle(.tp(.primary, fullWidth: true))
                     .accessibilityIdentifier("inbox.newExpense")
                 Button(t.fileTo) { inbox.reset(); choosing = true }
@@ -115,20 +117,6 @@ struct InboxSheet: View {
                 .accessibilityIdentifier("inbox.delete")
             }
             .disabled(inbox.busy)
-        }
-    }
-
-    /// 记成一笔账：收起这个面板，打开记一笔（图在上面）；记上后把这张图挂到那笔账上，和账在同一组改动里
-    /// （网页 recordExpense）。等这个面板收起来再开下一个。
-    private func recordExpense(_ a: Attachment) {
-        let ledger = bookStore.ledger, inbox = bookStore.inbox
-        close()
-        Task {
-            try? await Task.sleep(for: .milliseconds(450))
-            ledger.presentFromAttachment(a) { expense, changeSet in
-                await inbox.file(a, to: .init(_type: .expense, id: expense.id), changeSet: changeSet,
-                                 message: Copy.inbox.toast.recorded)
-            }
         }
     }
 }
