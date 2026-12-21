@@ -26,9 +26,12 @@ final class TodayStore {
     @ObservationIgnored private var attachments: [String: Resource<Attachment>] = [:]
     @ObservationIgnored private let api: APIClient?
     @ObservationIgnored private let cache: LocalCache
+    /// 行程的数据（`BookStore.itinerary`）：某一天用它的，行程里定下备选之后今天页看到的是同一份。
+    @ObservationIgnored private let itinerary: ItineraryStore?
 
-    init(bookID: String, env: AppEnvironment, bookings: Resource<BookingList>? = nil) {
+    init(bookID: String, env: AppEnvironment, bookings: Resource<BookingList>? = nil, itinerary: ItineraryStore? = nil) {
         self.bookID = bookID
+        self.itinerary = itinerary
         let api = env.api
         self.api = api
         cache = env.cache
@@ -69,8 +72,9 @@ final class TodayStore {
         }
     }
 
-    /// 某一天的详情（`GET /books/{id}/days/{date}`）。同一天只建一个。
+    /// 某一天的详情（`GET /books/{id}/days/{date}`）。同一天只建一个，和行程共用（ARCHITECTURE「同一个接口只建一个」）。
     func day(_ date: String) -> Resource<DayDetail> {
+        if let itinerary { return itinerary.day(date) }
         if let r = days[date] { return r }
         let api = api, bookID = bookID
         let r = Resource(key: .day(bookID, date), cache: cache) { () async throws(APIError) -> DayDetail in

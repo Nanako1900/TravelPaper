@@ -40,7 +40,10 @@ struct TodayPage: View {
         .toolbar(.hidden, for: .navigationBar)
         .toolbarColorScheme(coverOnTop ? .dark : nil, for: .navigationBar)
         .task(id: bookStore.bookID) {
-            if store?.bookID != bookStore.bookID { store = TodayStore(bookID: bookStore.bookID, env: env, bookings: bookStore.bookings.list) }
+            if store?.bookID != bookStore.bookID {
+                store = TodayStore(bookID: bookStore.bookID, env: env, bookings: bookStore.bookings.list,
+                                   itinerary: bookStore.itinerary)
+            }
             await store?.attention.load()
         }
     }

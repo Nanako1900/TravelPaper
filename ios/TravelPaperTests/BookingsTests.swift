@@ -292,4 +292,13 @@ enum BookingSample {
         #expect(today.touched == [booking.id])
         #expect(TodayStore(bookID: "b", env: env, bookings: store.list).touched.isEmpty)
     }
+
+    /// 今天页和行程读同一天时是同一个对象：行程里定下一个备选，今天页的「下一站」马上跟着变。
+    @Test func todayAndTheItineraryShareTheDay() async throws {
+        let e = env(FakeTransport())
+        let book = BookStore(bookID: "b", env: e)
+        let today = TodayStore(bookID: "b", env: e, bookings: book.bookings.list, itinerary: book.itinerary)
+        #expect(today.day("2026-12-13") === book.itinerary.day("2026-12-13"))
+        #expect(today.bookings === book.itinerary.bookings)
+    }
 }
