@@ -9,6 +9,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/Nanako1900/TravelPaper/backend/internal/core"
@@ -22,11 +23,14 @@ const (
 	exampleV6  = "2606:2800:220:1:248:1893:25c8:1946"
 )
 
-func requireInvalid(t *testing.T, c client, raw string) {
+func requireFailure(t *testing.T, c client, raw string, want error) {
 	t.Helper()
 	data, media, err := c.get(t.Context(), raw)
-	if data != nil || media != "" || !reflect.DeepEqual(err, core.Invalid("source_url")) {
-		t.Fatalf("want only invalid_request for source_url, got %d bytes and %T", len(data), err)
+	if data != nil || media != "" || !reflect.DeepEqual(err, want) {
+		t.Fatalf("want only %v, got %d bytes and %T", want, len(data), err)
+	}
+	if problem, ok := errors.AsType[*core.Error](err); !ok || !reflect.DeepEqual(problem, core.Invalid("source_url")) {
+		t.Error("lost the public source_url validation error")
 	}
 }
 
@@ -62,7 +66,7 @@ func TestInvalidSourceBeforeLookup(t *testing.T) {
 		"bracketed v4": "https://[" + exampleV4 + "]/", "loopback": "https://[::1]/",
 		"reserved": "https://192.0.2.1/", "zone": "https://[" + exampleV6 + "%25example]/",
 	} {
-		t.Run(name, func(t *testing.T) { requireInvalid(t, offline(t), raw) })
+		t.Run(name, func(t *testing.T) { requireFailure(t, offline(t), raw, core.Invalid("source_url")) })
 	}
 }
 
@@ -75,8 +79,8 @@ func TestPublicLiteralsWithoutDNS(t *testing.T) {
 		if !ok {
 			t.Fatal("valid literal rejected")
 		}
-		ips, ok := offline(t).resolve(t.Context(), u)
-		if !ok || len(ips) != 1 || ips[0].String() != want {
+		ips, err := offline(t).resolve(t.Context(), u)
+		if err != nil || len(ips) != 1 || ips[0].String() != want {
 			t.Fatal("literal was not pinned")
 		}
 	}
@@ -88,8 +92,8 @@ func TestPublicLiteralsWithoutDNS(t *testing.T) {
 func TestResolveRequiresIPv6BracketsOnly(t *testing.T) {
 	// Exercise the resolver's own authority checks independently of url.Parse.
 	for _, host := range []string{"[example.com]", "[" + exampleV4 + "]"} {
-		ips, ok := offline(t).resolve(t.Context(), &url.URL{Scheme: "https", Host: host})
-		if ok || ips != nil {
+		ips, err := offline(t).resolve(t.Context(), &url.URL{Scheme: "https", Host: host})
+		if !reflect.DeepEqual(err, core.Invalid("source_url")) || ips != nil {
 			t.Error("accepted bracketed non-IPv6 host")
 		}
 	}
@@ -140,9 +144,28 @@ func TestRejectEntireDNSAnswerBeforeDial(t *testing.T) {
 				t.Error("dialed a rejected answer set")
 				return nil, errors.New("example dial error")
 			}}
-			requireInvalid(t, c, exampleURL)
+			want := core.Invalid("source_url")
+			if name == "empty" || name == "error" {
+				want = ErrFailed
+			}
+			requireFailure(t, c, exampleURL, want)
 		})
 	}
+}
+
+func TestResolutionTimeoutIsFetchFailureWithoutDial(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		c := offline(t)
+		c.lookup = func(ctx context.Context, _, _ string) ([]netip.Addr, error) {
+			<-ctx.Done()
+			return nil, ctx.Err()
+		}
+		start := time.Now()
+		requireFailure(t, c, exampleURL, ErrFailed)
+		if elapsed := time.Since(start); elapsed != 3*time.Second {
+			t.Fatalf("DNS timeout after %v", elapsed)
+		}
+	})
 }
 
 func requireDeadline(ctx context.Context, t *testing.T, maxDuration time.Duration) {

@@ -16,6 +16,7 @@ import (
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/Nanako1900/TravelPaper/backend/internal/attachments"
+	"github.com/Nanako1900/TravelPaper/backend/internal/attachments/fetch"
 	"github.com/Nanako1900/TravelPaper/backend/internal/changes"
 	"github.com/Nanako1900/TravelPaper/backend/internal/core"
 	"github.com/Nanako1900/TravelPaper/backend/internal/diagnostic"
@@ -207,6 +208,15 @@ func intercept(next sdk.MethodHandler) sdk.MethodHandler {
 
 func failure(log *slog.Logger, err error) *sdk.CallToolResult {
 	status, problem := server.PublicError(err)
+	if status == http.StatusBadRequest {
+		details := core.Object(problem["details"])
+		if fields, ok := details["fields"].([]string); ok && len(fields) == 1 && fields[0] == "source_url" {
+			details["reason"] = "source_url_not_allowed"
+			if errors.Is(err, fetch.ErrFailed) {
+				details["reason"], details["hint"] = "source_fetch_failed", "try data_base64"
+			}
+		}
+	}
 	if status >= 500 && log != nil {
 		diagnostic.Failure(log, "handle tool", err)
 	}

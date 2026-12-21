@@ -299,6 +299,12 @@ func TestLegEndpointsExplainStayOnlyOnNullableBranches(t *testing.T) {
 }
 
 func TestUploadSourcesDescribeDirectDownloadsAndCreditRules(t *testing.T) {
+	for _, tool := range []string{"attach_file", "add_photo"} {
+		text, _ := Describe(tool, core.Data{})
+		if !strings.Contains(text, "source_fetch_failed") || !strings.Contains(text, "try data_base64") {
+			t.Errorf("%s does not explain how to recover from a failed fetch", tool)
+		}
+	}
 	input := properties(core.Data{
 		"source_url":  core.Data{"type": "string"},
 		"data_base64": core.Data{"type": "string"},

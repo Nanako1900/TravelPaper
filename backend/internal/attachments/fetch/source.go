@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Nanako1900/TravelPaper/backend/internal/core"
 	"github.com/Nanako1900/TravelPaper/backend/internal/fields"
 )
 
@@ -22,32 +23,35 @@ func source(raw string) (*url.URL, bool) {
 	return u, true
 }
 
-func (c client) resolve(ctx context.Context, u *url.URL) ([]netip.Addr, bool) {
+func (c client) resolve(ctx context.Context, u *url.URL) ([]netip.Addr, error) {
 	host := u.Hostname()
 	if ip, err := netip.ParseAddr(host); err == nil {
 		if ip.Is6() != strings.HasPrefix(u.Host, "[") || !public(ip) {
-			return nil, false
+			return nil, core.Invalid("source_url")
 		}
-		return []netip.Addr{ip}, true
+		return []netip.Addr{ip}, nil
 	}
 	host = strings.TrimSuffix(host, ".")
 	if strings.ContainsAny(u.Host, "[]") || !domain(host) {
-		return nil, false
+		return nil, core.Invalid("source_url")
 	}
 	// An absolute lookup prevents appending local search suffixes. Reject
 	// the entire answer set before dialing if any result is unsuitable.
 	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
 	defer cancel()
 	ips, err := c.lookup(ctx, "ip", host+".")
-	if err != nil || ctx.Err() != nil || len(ips) == 0 || len(ips) > 32 {
-		return nil, false
+	if err != nil || ctx.Err() != nil || len(ips) == 0 {
+		return nil, ErrFailed
+	}
+	if len(ips) > 32 {
+		return nil, core.Invalid("source_url")
 	}
 	for _, ip := range ips {
 		if !public(ip) {
-			return nil, false
+			return nil, core.Invalid("source_url")
 		}
 	}
-	return ips, true
+	return ips, nil
 }
 
 var (

@@ -98,6 +98,9 @@ func (item entry) invalid(err error) error {
 	if problem, ok := errors.AsType[*jsonschema.ValidationError](err); ok {
 		for _, cause := range problem.Causes {
 			if path := cause.InstanceLocation; len(path) != 0 {
+				if item.Name == "apply_changes" && invalidPhotoURL(cause) {
+					return core.Invalid("source_url")
+				}
 				if core.Object(item.Input["properties"])[path[0]] != nil {
 					fields = append(fields, path[0])
 				}

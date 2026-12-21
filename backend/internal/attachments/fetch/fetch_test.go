@@ -100,7 +100,7 @@ func TestFetchIdentifiesTravelPaperToImageSource(t *testing.T) {
 
 func TestTLSRejectsWrongHost(t *testing.T) {
 	c := localClient(t, func(http.ResponseWriter, *http.Request) { t.Error("unexpected HTTP request") })
-	requireInvalid(t, c, "https://example.org/photos/example.png")
+	requireFailure(t, c, "https://example.org/photos/example.png", ErrFailed)
 }
 
 func TestSingleResponseOnly(t *testing.T) {
@@ -122,7 +122,7 @@ func TestSingleResponseOnly(t *testing.T) {
 				w.WriteHeader(status)
 				_, _ = io.WriteString(w, "example")
 			})
-			requireInvalid(t, c, exampleURL)
+			requireFailure(t, c, exampleURL, ErrFailed)
 			if requests.Load() != 1 {
 				t.Error("expected exactly one request")
 			}
@@ -164,7 +164,7 @@ func TestDialBoundAndCancellation(t *testing.T) {
 		tr := c.transport(ctx, "example.com", ips)
 		conn, err := tr.DialContext(t.Context(), "tcp", "example.com:443")
 		cancel()
-		if calls != want || conn != nil || !reflect.DeepEqual(err, core.Invalid("source_url")) {
+		if calls != want || conn != nil || !errors.Is(err, ErrFailed) {
 			t.Errorf("expected sanitized failure after %d attempts, got %d and %T", want, calls, err)
 		}
 	}
@@ -181,7 +181,7 @@ func TestCancellation(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
 	data, media, err := offline(t).get(ctx, exampleURL)
-	if data != nil || media != "" || !reflect.DeepEqual(err, core.Invalid("source_url")) {
+	if data != nil || media != "" || !errors.Is(err, ErrFailed) {
 		t.Error("expected cancellation before lookup")
 	}
 	ctx, cancel = context.WithCancel(t.Context())
@@ -193,7 +193,7 @@ func TestCancellation(t *testing.T) {
 		cancel()
 	})
 	data, media, err = c.get(ctx, exampleURL)
-	if data != nil || media != "" || !reflect.DeepEqual(err, core.Invalid("source_url")) {
+	if data != nil || media != "" || !errors.Is(err, ErrFailed) {
 		t.Error("returned partial response after cancellation")
 	}
 }

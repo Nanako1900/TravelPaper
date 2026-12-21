@@ -11,6 +11,7 @@ import (
 	fileobject "github.com/Nanako1900/TravelPaper/backend/internal/attachments/object"
 	"github.com/Nanako1900/TravelPaper/backend/internal/changes"
 	"github.com/Nanako1900/TravelPaper/backend/internal/core"
+	"github.com/Nanako1900/TravelPaper/backend/internal/fields"
 )
 
 func (c catalog) attachments() {
@@ -126,6 +127,11 @@ func upload(args core.Data, photo bool) (attachments.Upload, error) {
 	encoded, local := args["data_base64"].(string)
 	if !local {
 		in.Remote = args.String("source_url")
+		// Catch malformed escapes before a photo's source is validated as
+		// a whole. DNS and destination policy still run after authorization.
+		if !fields.URL(in.Remote) {
+			return attachments.Upload{}, core.Invalid("source_url")
+		}
 		return in, nil
 	}
 	// Strict still ignores CR and LF. A final base64 quartet can represent

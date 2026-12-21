@@ -8494,7 +8494,9 @@ components:
           source_name: {type: string}
           source_url: {type: string}
         additionalProperties: true
-      description: '本人拍摄（own）须上传图片字节，不能由服务器取图。可省略 source_url，提供时只作来源记录。source_name 省略或为 null 时取上传者当时的书内名字。外部来源与 AI 生成须提供真实来源名和 HTTPS 原址。网页上传仍传文件。'
+      description: |-
+        本人拍摄（own）须上传图片字节，不能由服务器取图。可省略 source_url，提供时只作来源记录。source_name 省略或为 null 时取上传者当时的书内名字。外部来源与 AI 生成须提供真实来源名和 HTTPS 原址。网页上传仍传文件。
+        仅 MCP 允许代取。地址无效或受限时 invalid_request 的 details.reason 为 source_url_not_allowed，来源拒绝或取回失败时为 source_fetch_failed，后者可改用 data_base64。网页错误结构不变。
     AttachmentBinary:
       type: string
       format: binary

@@ -7,12 +7,23 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/santhosh-tekuri/jsonschema/v6"
+
 	"github.com/Nanako1900/TravelPaper/backend/internal/attachments"
 	"github.com/Nanako1900/TravelPaper/backend/internal/changes"
 	"github.com/Nanako1900/TravelPaper/backend/internal/core"
 )
 
 const refName = "[A-Za-z][A-Za-z0-9_]{0,31}"
+
+// Branches of the batch schema wrap the field error in allOf/anyOf.
+func invalidPhotoURL(cause *jsonschema.ValidationError) bool {
+	path := cause.InstanceLocation
+	if len(path) == 4 && path[0] == "ops" && path[2] == "arguments" && path[3] == "source_url" {
+		return true
+	}
+	return slices.ContainsFunc(cause.Causes, invalidPhotoURL)
+}
 
 func refField() core.Data { return core.Data{"type": "string", "pattern": "^" + refName + "$"} }
 

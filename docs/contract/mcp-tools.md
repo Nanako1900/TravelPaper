@@ -197,6 +197,11 @@
 - `add_photo` 单独和批内都优先传可下载的 `source_url`，旅书会保存副本。没有公开下载地址时可传 `data_base64`（标准 Base64，原文件最多 20 MiB）。两者同传时用提供的字节，网址仅标明来源。本人拍摄的图（`origin: own`）单独和批内都必须传 `data_base64`，只给网址会被拒绝，`source_name` 缺省或为 null 取上传者在书内的名字。外部和 AI 生成的图必须有真实来源名和 HTTPS 来源页，只在书内显示，不进入分享、公开接口或导出。同一份图片也曾以受限来源保存时，不能另标为本人拍摄绕过限制。导出核对当前数据、快照和已生效的历史。仅在待确认提案中出现的图片不影响已生效的本人配图。
 - `set_day.photo_id` 和 `update_item.cover_photo_id` 可选同一目标下的配图，传 null 清除选择。恢复对比中的 `attachment` 时，`restore_change` 按整条附件记录恢复，省略 `field`。
 
+代取请求以 TravelPaper 和项目仓库地址标识自己，不转发客户端凭据。`add_photo`（含批内）和 `attach_file` 代取失败时保留 `invalid_request` 和 `details.fields: ["source_url"]`，不回显网址、响应或网络错误详情。
+
+- `details.reason: "source_url_not_allowed"` 表示地址格式无效或被安全规则拦截。请改用允许的公开 HTTPS 文件直链。
+- `details.reason: "source_fetch_failed"` 表示域名解析、连接或读取失败，来源拒绝、跳转、超时或响应不可用。此时有 `details.hint: "try data_base64"`。有权使用且已取得文件时可改传字节，外部配图仍要填真实来源，`attach_file` 改传字节时省略网址。超出文件大小限制仍返回 `payload_too_large`。
+
 已知拍摄时间时用 `taken_at` 明确传入以 `Z` 结尾的 UTC 时间，省略则为 `null`。服务端不从图片元数据推断拍摄时间。
 
 ## 开书

@@ -271,7 +271,7 @@ var descriptions = map[string]description{
 		"Save a receipt, ticket or PDF.",
 		"Give filename, mime and either data_base64 or a public HTTPS source_url.",
 		inBook(`"filename":"receipt.png","mime":"image/png","data_base64":"` + samplePNG + `"`),
-		"Omit target for a private inbox upload. Use add_photo for illustrations.",
+		"Omit target for a private inbox upload. Use add_photo for illustrations. On source_fetch_failed, try data_base64 instead of the URL.",
 	},
 	"file_inbox_item": {
 		"File an inbox upload.",
@@ -283,7 +283,7 @@ var descriptions = map[string]description{
 		"Illustrate every day, stay, highlight and candidate. For items with options use candidate even after selection.",
 		"Prefer a direct public HTTPS image from connected tools in source_url, even in apply_changes. For own, send data_base64. Otherwise use bytes only for small images. Max 20 MiB.",
 		inBook(`"target":{"type":"day","id":"2026-12-01"},"filename":"day.png","mime":"image/png","source_name":"示例之旅","source_url":"https://example.org/day.png","origin":"external"`),
-		"For external and ai_generated give real source_name and source_url. Both stay out of shares, public APIs and exports. Never use AI images for real places.",
+		"On source_fetch_failed, try data_base64. For external and ai_generated give real source_name and source_url. Both stay out of shares, public APIs and exports. Never use AI images for real places.",
 	},
 	"remove_photo": {
 		"Trash an unwanted illustration.",
