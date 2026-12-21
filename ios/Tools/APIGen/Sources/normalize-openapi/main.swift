@@ -16,6 +16,9 @@
 //    value1、value2 这样的包装，页面里很难用；合并后字段和 JSON 完全一样。含 oneOf 等的 allOf 保持原样。
 // 4. 指向别的 schema 某个属性的引用（`$ref: '#/components/schemas/A/properties/b'`）就地展开。
 //    生成器只认整个 schema 的引用，否则会把它当成不限类型。
+// 7. 「任何 JSON 值」（`oneOf` 里同时有 `null`、数组和对象，例如 ChangeValue）改成不限类型的 schema
+//    （生成 `OpenAPIValueContainer`）。生成器把它做成五选一的枚举时，`null`、数组里的 `null`、
+//    对象里值为 `null` 的键都解不出来，整个列表跟着失败（新增的一处 `before` 就是 `null`）。
 //
 // 输出保持原来的键顺序，同样的输入每次得到同样的输出。
 import Foundation
@@ -106,7 +109,18 @@ func normalizeSchema(_ node: Node, root: Node) -> (Node, Bool) {
     }
 }
 
+/// `oneOf` / `anyOf` 里有 `null`、数组和对象：可以是任何 JSON 值（规则 7）。
+func isAnyJSONValue(_ map: Node.Mapping) -> Bool {
+    guard let options = (map["oneOf"] ?? map["anyOf"])?.sequence else { return false }
+    let types = Set(options.compactMap { $0.mapping?["type"]?.string })
+    return types.isSuperset(of: ["null", "array", "object"])
+}
+
 func normalizeMapping(_ map: Node.Mapping, root: Node) -> (Node, Bool) {
+    if isAnyJSONValue(map) {
+        let kept = map.filter { $0.0.string == "description" }
+        return (.mapping(Node.Mapping(Array(kept))), true)
+    }
     var nullable = false
     var pairs: [(Node, Node)] = []
     var merged: [(Node, Node)]?
