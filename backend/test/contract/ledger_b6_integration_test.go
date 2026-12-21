@@ -118,9 +118,9 @@ func (v *sdkVisit) rejectImmediateAIMarks(t *testing.T, peer string) {
 			{"tool": "add_expense", "arguments": object{"amount": amount}},
 			{"tool": "mark_transfer_sent", "arguments": object{"to_member_id": peer, "amount": amount}},
 		}}
-		wantProblem(t, reply{body: v.tool(t, "apply_changes", args, "human_only")}, "human_only", nil)
+		wantProblem(t, reply{body: v.tool(t, "apply_changes", args, "human_only")}, "human_only", object{"op_index": float64(1)})
 		rowsOf(t, v.call(t, v.owner, "listExpenses", v.book, "", 200).body, "items", 0)
-		t.Log("SDK apply_changes returned human_only and rolled back the earlier expense")
+		t.Log("SDK apply_changes returned human_only at op_index=1 and rolled back the earlier expense")
 	})
 	wantFields(t, v.call(t, v.owner, "listChanges", v.book, "", 200).body, before)
 	wantFields(t, v.call(t, v.owner, "getSettlement", v.book, "", 200).body, settlement)
