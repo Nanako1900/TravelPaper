@@ -130,7 +130,10 @@ final class ItineraryEdits {
         } catch {
             env.toasts.show(ErrorText.text(for: error, offline: !env.network.isOnline))
         }
-        await refresh(dates)
+        // 撤回删掉的一项时，它在图册里的那一组也回来了（删的时候也重新读了图册的计数）。
+        async let days: Void = refresh(dates)
+        async let album: Void = itinerary.album.load()
+        _ = await (days, album)
     }
 
     /// 一次写入之后，书里跟着变的都重新读：概览（每天的摘要、计数）、那几天、预订清单、缺口。

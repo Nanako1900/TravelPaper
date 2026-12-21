@@ -327,6 +327,27 @@ enum EditBSample {
         await store.run(saved, .edit(["note": .string("x")]), env: env, overview: overview())
         #expect(reloaded == 1)
     }
+
+    /// 撤回「标为已订并记到账本」：那笔账也撤了，账要重新读（网页撤回后这本书的查询都重新取）。
+    @Test func undoingMarkBookedWithAnExpenseReadsTheLedgerAgain() async throws {
+        let t = FakeTransport()
+        let (store, env, booking) = try await loaded(t)
+        var reloaded = 0
+        store.expenseChanged = { reloaded += 1 }
+        t.reply("markBookingBooked", .init(status: 200, body: BookingsStoreWriteTests.rowJSON
+            .replacingOccurrences(of: #""status":"todo""#, with: #""status":"booked","expense_id":"e9""#),
+            headers: ["X-Change-Set": "cs-m"]))
+        var form = BookingsLogic.MarkForm(currency: "JPY")
+        form.amount = "3000"
+        form.recordExpense = true
+        _ = await store.run(booking, .markBooked(try form.validate().get()), env: env, overview: overview())
+        #expect(reloaded == 1)
+        t.reply("revertChangeSet", .init(status: 200, body: #"{"change_set":null,"results":[{"op_id":"o1","outcome":"reverted","reason":null}]}"#))
+        t.reply("listBookings", .init(status: 200, body: BookingsStoreWriteTests.listJSON))
+        await env.toasts.current?.undo?()
+        #expect(t.requests.contains { $0.0.path?.hasSuffix("/changes/cs-m/revert") == true })
+        #expect(reloaded == 2)
+    }
 }
 
 /// 附件和配图的写入（Attachments.test.tsx、InboxPage.test.tsx、Photos.test.tsx 的请求部分）。

@@ -499,10 +499,15 @@ enum EditSample {
         let (request, _) = try #require(s.request("/items/b", .delete))
         #expect(header(request, "If-Match") == "\"1\"")
         #expect(s.env.toasts.current?.message == "已删掉")
+        let albumReads = { s.t.requests.filter { $0.0.path?.hasSuffix("/album") == true }.count }
+        for _ in 0..<500 where albumReads() == 0 { await Task.yield() }
+        #expect(albumReads() == 1)
         s.t.reply("revertChangeSet", .init(status: 200, body: #"{"change_set":null,"results":[{"op_id":"o1","outcome":"reverted","reason":null}]}"#))
         s.t.reply("getDay", .init(status: 200, body: EditSample.day([EditSample.museum, EditSample.lunch, EditSample.train])))
         await s.env.toasts.current?.undo?()
         #expect(s.t.requests.contains { $0.0.path?.hasSuffix("/changes/cs-3/revert") == true })
+        // 删的时候图册的计数重新读过，撤回之后也要再读（那一项又回来了）。
+        #expect(albumReads() == 2)
     }
 
     @Test func movingReordersAtOnceAndSendsTheTarget() async throws {

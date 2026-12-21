@@ -219,9 +219,10 @@ final class BookingsStore {
         } catch {
             env.toasts.show(ErrorText.text(for: error, offline: !env.network.isOnline))
         }
-        // 撤回改的可能不止这一行（网页让这本书的全部查询重新取）。
+        // 撤回改的可能不止这一行（网页让这本书的全部查询重新取）：标为已订时记的那笔账也一起撤了，账也重新读。
         await list.load()
         await overview.load()
+        await expenseChanged?()
     }
 
     /// 加一项（不挂在日程项上的一件事，网页 useCreateBooking）：带幂等键；成功后「已加上 · 撤回」，清单和概览重新读。
