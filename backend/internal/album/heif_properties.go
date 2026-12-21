@@ -4,7 +4,7 @@ import "encoding/binary"
 
 // ipma maps item IDs to one-based property indices. Both widths vary
 // independently. The high bit of each index marks an essential property.
-func primaryProperties(data []byte, primary uint32, chosen map[uint16]bool) bool {
+func heifAssociations(data []byte, visit func(uint32, uint16)) bool {
 	if len(data) < 8 {
 		return false
 	}
@@ -33,13 +33,13 @@ func primaryProperties(data []byte, primary uint32, chosen map[uint16]bool) bool
 		if len(data) < n {
 			return false
 		}
-		if primary != 0 && id == primary {
-			for i := 0; i < n; i += propBytes {
-				if propBytes == 2 {
-					chosen[binary.BigEndian.Uint16(data[i:])&0x7fff] = true
-				} else {
-					chosen[uint16(data[i]&0x7f)] = true
-				}
+		for i := 0; i < n; i += propBytes {
+			idx := uint16(data[i] & 0x7f)
+			if propBytes == 2 {
+				idx = binary.BigEndian.Uint16(data[i:]) & 0x7fff
+			}
+			if idx != 0 {
+				visit(id, idx)
 			}
 		}
 		data = data[n:]
@@ -53,7 +53,15 @@ func (h *heifLayout) properties(data []byte, primary uint32) bool {
 	if !heifBoxes(data, func(kind string, b []byte) bool {
 		switch kind {
 		case "ipma":
-			return primaryProperties(b, primary, chosen)
+			if len(h.associations) >= maxHEIFEntries {
+				return false
+			}
+			h.associations = append(h.associations, b)
+			return heifAssociations(b, func(id uint32, idx uint16) {
+				if primary != 0 && primary == id {
+					chosen[idx] = true
+				}
+			})
 		case "ipco":
 			if container != nil {
 				return false
@@ -75,10 +83,11 @@ func (h *heifLayout) properties(data []byte, primary uint32) bool {
 		// The primary item may be a grid. Count deep tiles even when
 		// their depth properties aren't attached to the grid itself.
 		case "hvcC":
-			if len(v) < 19 {
-				return false
+			if h.configs == nil {
+				h.configs = make(map[uint16][]byte)
 			}
-			h.deep = h.deep || v[17]&7 > 0 || v[18]&7 > 0
+			h.configs[index] = v
+			h.deep = h.deep || len(v) < 19 || v[17]&7 > 0 || v[18]&7 > 0
 		case "pixi":
 			if len(v) < 5 || len(v)-5 < int(v[4]) {
 				return false

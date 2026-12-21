@@ -72,6 +72,9 @@ func decode(src *source) (img image.Image, tag int, err error) {
 		if !ok {
 			return nil, 0, fs.ErrInvalid
 		}
+		if err = layout.checkHEVC(src.Reader()); err != nil {
+			return nil, 0, err
+		}
 		config = heic.DecodeConfig
 		read = func(r io.Reader) (image.Image, error) {
 			return heifImage(r, limit)

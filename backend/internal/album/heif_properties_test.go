@@ -39,7 +39,7 @@ func TestHEIFOnlyTransformsPrimaryImage(t *testing.T) {
 				t.Fatalf("got orientation %d, want %d", info.orientation, tc.tag)
 			}
 			for n := range len(tc.associations) {
-				if primaryProperties(tc.associations[:n], 1, map[uint16]bool{}) {
+				if heifAssociations(tc.associations[:n], func(uint32, uint16) {}) {
 					t.Errorf("accepted %d-byte prefix", n)
 				}
 			}

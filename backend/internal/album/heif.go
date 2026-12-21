@@ -15,12 +15,25 @@ const (
 	maxHEIFEntries = 4096
 )
 
+// Keep file ranges, not the compressed samples. Metadata inspection at
+// completion never opens them. The preview worker checks their SPS later.
+type heifExtent struct{ off, size uint64 }
+type heifItem struct {
+	method uint64
+	spans  []heifExtent
+}
+
 type heifLayout struct {
-	lengths     map[uint64]uint64
-	total       uint64
-	exif        []uint64
-	orientation int
-	deep        bool
+	items        map[uint64]*heifItem
+	coded        []uint64
+	idat         []byte
+	configs      map[uint16][]byte
+	associations [][]byte
+	lengths      map[uint64]uint64
+	total        uint64
+	exif         []uint64
+	orientation  int
+	deep         bool
 }
 
 func heifHeader(r *io.SectionReader) (heifLayout, bool) {
@@ -103,6 +116,8 @@ func (h *heifLayout) parseMeta(b []byte, fileSize int64) bool {
 	var properties []byte
 	ok := heifBoxes(b, func(kind string, data []byte) bool {
 		switch kind {
+		case "idat":
+			h.idat = data
 		case "iloc":
 			if h.lengths != nil {
 				return false
@@ -119,17 +134,7 @@ func (h *heifLayout) parseMeta(b []byte, fileSize int64) bool {
 			if len(data) < n {
 				return false
 			}
-			return heifBoxes(data[n:], func(k string, item []byte) bool {
-				if k != "infe" || len(item) < 12 || item[0] < 2 {
-					return true
-				}
-				if item[0] == 2 && string(item[8:12]) == "Exif" {
-					h.exif = append(h.exif, uint64(binary.BigEndian.Uint16(item[4:])))
-				} else if item[0] > 2 && len(item) >= 14 && string(item[10:14]) == "Exif" {
-					h.exif = append(h.exif, uint64(binary.BigEndian.Uint32(item[4:])))
-				}
-				return true
-			})
+			return heifBoxes(data[n:], h.itemInfo)
 		case "pitm":
 			if len(data) < 6 {
 				return false
@@ -151,6 +156,26 @@ func (h *heifLayout) parseMeta(b []byte, fileSize int64) bool {
 	})
 	// pitm may follow iprp. Only the primary item's transforms apply.
 	return ok && h.properties(properties, primary)
+}
+
+func (h *heifLayout) itemInfo(kind string, item []byte) bool {
+	if kind != "infe" || len(item) < 12 || item[0] < 2 {
+		return true
+	}
+	id, typ := uint64(binary.BigEndian.Uint16(item[4:])), string(item[8:12])
+	if item[0] > 2 {
+		if len(item) < 14 {
+			return false
+		}
+		id, typ = uint64(binary.BigEndian.Uint32(item[4:])), string(item[10:14])
+	}
+	switch typ {
+	case "Exif":
+		h.exif = append(h.exif, id)
+	case "hvc1", "hvc2":
+		h.coded = append(h.coded, id)
+	}
+	return len(h.exif)+len(h.coded) <= maxHEIFEntries
 }
 
 // iloc versions 0, 1 and 2 use variable-width, big-endian integers.
@@ -191,14 +216,20 @@ func (h *heifLayout) locations(data []byte, fileSize int64) bool {
 		return false
 	}
 	h.lengths = make(map[uint64]uint64)
+	h.items = make(map[uint64]*heifItem)
 	remaining := uint64(maxHEIFEntries)
 	for range count {
 		id := read(key)
+		if h.items[id] != nil {
+			return false
+		}
+		item := new(heifItem)
+		h.items[id] = item
 		if version >= 1 {
-			read(2)
+			item.method = read(2) & 15
 		}
 		read(2)
-		read(base)
+		start := read(base)
 		n := read(2)
 		if n > remaining || truncated {
 			return false
@@ -206,8 +237,12 @@ func (h *heifLayout) locations(data []byte, fileSize int64) bool {
 		remaining -= n
 		for range n {
 			read(index)
-			read(offset)
+			off := read(offset)
+			if start > uint64(fileSize) || off > uint64(fileSize)-start {
+				return false
+			}
 			span := read(length)
+			item.spans = append(item.spans, heifExtent{start + off, span})
 			if span == 0 {
 				span = uint64(fileSize)
 			}
