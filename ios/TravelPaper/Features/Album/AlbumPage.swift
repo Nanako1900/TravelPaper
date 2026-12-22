@@ -214,7 +214,8 @@ struct AlbumPage: View {
             let store = bookStore.album
             let place = currentUploadPlace
             AlbumUploadPanel(
-                destination: names.placeLabel(place), uploads: store.uploads, pending: store.leftOver,
+                destination: names.placeLabel(place), uploads: store.uploads,
+                pickFailed: store.pickFailed, onPickFailedSeen: { store.clearPickFailed() }, pending: store.leftOver,
                 givingUp: store.givingUp, pendingError: store.pendingError, offline: !env.network.isOnline,
                 highlight: highlight,
                 onChange: { sheet = .destination(place) },

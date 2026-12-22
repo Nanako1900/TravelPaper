@@ -42,13 +42,10 @@ struct RootView: View {
         .onChange(of: session.account?.id) { _, id in if id != nil { Task { await env.outbox.run(force: true) } } }
         .onChange(of: env.network.systemOffline) { _, offline in if !offline { Task { await env.outbox.run(force: true) } } }
         .onChange(of: scenePhase) { _, phase in if phase == .active { Task { await env.outbox.run() } } }
-        // 图册的上传队列：换了人登录时上一个人的全部删掉；登录了、网络回来、回到前台时接着传。
-        .onChange(of: session.account?.id, initial: true) { _, id in
-            if let id { env.uploads.keepOnly(owner: id) }
-            env.uploads.wake()
-        }
-        .onChange(of: env.network.systemOffline) { _, offline in if !offline { env.uploads.wake() } }
-        .onChange(of: scenePhase) { _, phase in if phase == .active { env.uploads.wake() } }
+        // 图册和附件的待传队列：换了人登录时上一个人的停下（留着，不显示不发）；登录了、网络回来、回到前台时接着传。
+        .onChange(of: session.account?.id, initial: true) { env.wakeUploads() }
+        .onChange(of: env.network.systemOffline) { _, offline in if !offline { env.wakeUploads() } }
+        .onChange(of: scenePhase) { _, phase in if phase == .active { env.wakeUploads() } }
         // 回到前台：今天是哪天、「现在」马上更新，正在看的页面重读（`pageRefresh`）。开着时「现在」每分钟往前走。
         .onChange(of: scenePhase) { _, phase in foreground.phaseChanged(to: phase, clock: env.clock) }
         .task(id: scenePhase == .background) { if scenePhase != .background { await env.clock.run() } }

@@ -36,6 +36,15 @@ enum EditBSample {
                               cache: LocalCache.make(inMemory: true))
     }
 
+    /// 登录着的（上传只发登录的人的）。
+    @MainActor
+    static func signedIn(_ t: FakeTransport) async -> AppEnvironment {
+        t.reply("getMe", .init(status: 200, body: PhotoSample.me()))
+        let env = env(t)
+        await env.session.refresh()
+        return env
+    }
+
     static func header(_ request: HTTPRequest, _ name: String) -> String? {
         request.headerFields[HTTPField.Name(name)!]
     }
@@ -394,7 +403,7 @@ enum EditBSample {
 
     @Test func aBatchIsOneChangeSetAndRefusedFilesNeverLeave() async throws {
         let t = FakeTransport()
-        let env = EditBSample.env(t)
+        let env = await EditBSample.signedIn(t)
         t.reply("uploadAttachment", .init(status: 201, body: EditBSample.attachment("a1"), headers: ["X-Change-Set": "cs-1"]))
         t.reply("uploadAttachment", .init(status: 201, body: EditBSample.attachment("a2"), headers: ["X-Change-Set": "cs-1"]))
         let uploads = AttachmentUploads(bookID: "b", target: nil, env: env)
@@ -403,8 +412,7 @@ enum EditBSample {
         uploads.add([LocalFile(data: EditBSample.png, name: "一.png"), LocalFile(data: Data("x".utf8), name: "说明.txt"),
                      LocalFile(data: EditBSample.jpeg, name: "二.jpg")])
         #expect(uploads.entries.first { $0.file.name == "说明.txt" }?.status == .rejected)
-        for _ in 0..<200 where uploads.entries.contains(where: { $0.status != .rejected }) { await Task.yield() }
-        try await Task.sleep(for: .milliseconds(50))
+        await eventually { uploads.uploaded.count == 2 && refreshed == 2 }
         let sent = t.requests.filter { $0.0.method == .post }
         #expect(sent.count == 2)
         #expect(EditBSample.header(sent[0].0, "X-Change-Set") == nil)
@@ -417,18 +425,16 @@ enum EditBSample {
 
     @Test func aFailedUploadKeepsItsReasonAndRetries() async throws {
         let t = FakeTransport()
-        let env = EditBSample.env(t)
+        let env = await EditBSample.signedIn(t)
         t.reply("uploadAttachment", .init(status: 422, body: #"{"error":{"code":"rule_violation","message":"x","details":{"rule":"attachment_limit"}}}"#))
         let uploads = AttachmentUploads(bookID: "b", target: .init(_type: .item, id: "i1"), env: env)
         uploads.add([LocalFile(data: EditBSample.png, name: "一.png")])
-        for _ in 0..<200 where uploads.entries.first?.status != .failed { await Task.yield() }
-        try await Task.sleep(for: .milliseconds(20))
+        await eventually { uploads.entries.first?.status == .failed }
         #expect(uploads.entries.first?.status == .failed)
         #expect(uploads.entries.first?.error == "这里已经放满 100 份附件了。")
         t.reply("uploadAttachment", .init(status: 201, body: EditBSample.attachment(role: "voucher")))
         uploads.retry(try #require(uploads.entries.first?.id))
-        for _ in 0..<200 where !uploads.entries.isEmpty { await Task.yield() }
-        try await Task.sleep(for: .milliseconds(20))
+        await eventually { uploads.entries.isEmpty && env.toasts.current != nil }
         #expect(uploads.entries.isEmpty)
         #expect(env.toasts.current?.message == "已加上")
     }
@@ -437,24 +443,21 @@ enum EditBSample {
     /// 不会多出一份。
     @Test func aRetryAfterALostAnswerSendsTheSameKeyAndChangeSet() async throws {
         let t = FakeTransport()
-        let env = EditBSample.env(t)
+        let env = await EditBSample.signedIn(t)
         // 一批两张：第一张传好了（改动组 cs-1），第二张没有回答（服务端出错）。
         t.reply("uploadAttachment", .init(status: 201, body: EditBSample.attachment("a1"), headers: ["X-Change-Set": "cs-1"]))
         t.reply("uploadAttachment", .init(status: 503, body: #"{"error":{"code":"internal","message":"x","details":{}}}"#))
         let uploads = AttachmentUploads(bookID: "b", target: nil, env: env)
         uploads.add([LocalFile(data: EditBSample.png, name: "一.png"), LocalFile(data: EditBSample.jpeg, name: "二.jpg")])
-        for _ in 0..<300 where uploads.entries.first?.status != .failed || uploads.entries.count != 1 { await Task.yield() }
-        try await Task.sleep(for: .milliseconds(20))
+        await eventually { uploads.entries.first?.status == .failed && uploads.entries.count == 1 }
         #expect(uploads.entries.first?.status == .failed)
         // 再传一张（新的一批）之后才点「重试」：第二张还是原来的键和改动组。
         t.reply("uploadAttachment", .init(status: 201, body: EditBSample.attachment("a3"), headers: ["X-Change-Set": "cs-2"]))
         uploads.add([LocalFile(data: EditBSample.png, name: "三.png")])
-        for _ in 0..<300 where uploads.entries.count != 1 || uploads.uploaded.count != 2 { await Task.yield() }
-        try await Task.sleep(for: .milliseconds(20))
+        await eventually { uploads.entries.count == 1 && uploads.uploaded.count == 2 }
         t.reply("uploadAttachment", .init(status: 201, body: EditBSample.attachment("a2"), headers: ["X-Change-Set": "cs-1"]))
         uploads.retry(try #require(uploads.entries.first?.id))
-        for _ in 0..<300 where !uploads.entries.isEmpty { await Task.yield() }
-        try await Task.sleep(for: .milliseconds(20))
+        await eventually { uploads.entries.isEmpty && uploads.uploaded.count == 3 }
         let sent = t.requests.filter { $0.0.method == .post }
         #expect(sent.count == 4)
         let key = try #require(EditBSample.header(sent[1].0, "Idempotency-Key"))

@@ -1397,6 +1397,30 @@ enum Copy {
             static var notice: String { L("ios.unknown.notice") }
             static var value: String { L("ios.unknown.value") }
         }
+        enum uploads {
+            static subscript(_ key: String) -> String { L("ios.uploads.\(key)") }
+            static var check: String { L("ios.uploads.check") }
+            static var discard: String { L("ios.uploads.discard") }
+            static func discardNamed(_ a1: some CustomStringConvertible) -> String { L("ios.uploads.discardNamed", a1) }
+            static var diskFull: String { L("ios.uploads.diskFull") }
+            static var elsewhere: String { L("ios.uploads.elsewhere") }
+            static var fileMissing: String { L("ios.uploads.fileMissing") }
+            static var keepElsewhere: String { L("ios.uploads.keepElsewhere") }
+            static func keepElsewhereNamed(_ a1: some CustomStringConvertible) -> String { L("ios.uploads.keepElsewhereNamed", a1) }
+            static var keepsTrying: String { L("ios.uploads.keepsTrying") }
+            static var notSaved: String { L("ios.uploads.notSaved") }
+            static var othersWaiting: String { L("ios.uploads.othersWaiting") }
+            static func pickFailed(_ a1: some CustomStringConvertible) -> String { L("ios.uploads.pickFailed", a1) }
+            static var saved: String { L("ios.uploads.saved") }
+            static var saving: String { L("ios.uploads.saving") }
+            static var seen: String { L("ios.uploads.seen") }
+            static var sendAgain: String { L("ios.uploads.sendAgain") }
+            static func signOutBoth(_ a1: some CustomStringConvertible, _ a2: some CustomStringConvertible) -> String { L("ios.uploads.signOutBoth", a1, a2) }
+            static func signOutPhotos(_ a1: some CustomStringConvertible) -> String { L("ios.uploads.signOutPhotos", a1) }
+            static var toInbox: String { L("ios.uploads.toInbox") }
+            static var unreachableBody: String { L("ios.uploads.unreachableBody") }
+            static var unreachableHeading: String { L("ios.uploads.unreachableHeading") }
+        }
     }
     enum itemDetail {
         static subscript(_ key: String) -> String { L("itemDetail.\(key)") }

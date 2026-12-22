@@ -33,6 +33,10 @@ struct LoginView: View {
                         Text(Copy.offline.loggedOutPending).tpFont(.secondary).foregroundStyle(.tp(.attention))
                             .accessibilityIdentifier("login.othersWaiting")
                     }
+                    if env.uploads.othersWaiting || env.attachments.othersWaiting {
+                        Text(Copy.ios.uploads.othersWaiting).tpFont(.secondary).foregroundStyle(.tp(.attention))
+                            .accessibilityIdentifier("login.othersPhotos")
+                    }
                     if unreachable {
                         ErrorState(error: session.lastError ?? APIError.network, offline: !env.network.isOnline) {
                             Task { await session.refresh() }

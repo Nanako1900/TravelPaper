@@ -165,6 +165,8 @@ struct AlbumDeletedSection: View {
 struct AlbumUploadPanel: View {
     let destination: String
     let uploads: [UploadItem]
+    let pickFailed: Int
+    let onPickFailedSeen: () -> Void
     let pending: [AlbumPhoto]
     let givingUp: String?
     let pendingError: APIError?
@@ -193,6 +195,7 @@ struct AlbumUploadPanel: View {
                 Button(Copy.album.upload.camera) { onPick(.camera) }.buttonStyle(.tp(.secondary))
             }
             Text(Copy.album.upload.original).tpFont(.label).foregroundStyle(.tp(.ink3))
+            if pickFailed > 0 { PickFailedNote(count: pickFailed, dismiss: onPickFailedSeen) }
             UploadQueueList(items: uploads, onRetry: onRetry, onRemove: onRemove, onClearDone: onClearDone)
             if !pending.isEmpty { pendingList }
         }

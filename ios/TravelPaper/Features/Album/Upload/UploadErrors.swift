@@ -41,7 +41,8 @@ enum UploadErrors {
         switch err.code {
         case .network:
             return online ? transient() : .wait(.offline, seconds: nil, countsAsTry: false)
-        case .internal, .unavailable, .unknown:
+        case .internal, .unavailable, .unknown, .unauthenticated:
+            // 登录过期：会话回到登录页，队列跟着停下（`UploadQueue.pause`），同一个人再登录就接着传，不算停下的失败。
             return transient()
         case .rateLimited, .albumBusy, .uploadInProgress:
             let s = min(err.retryAfter.flatMap { $0 > 0 ? $0 : nil } ?? busyDefault, busyMax)

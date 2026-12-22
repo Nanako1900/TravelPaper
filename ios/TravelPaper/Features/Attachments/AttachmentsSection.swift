@@ -139,41 +139,50 @@ struct AttachmentViewerSheet: View {
     }
 }
 
-/// 在路上的文件（网页 UploadList）：名字、等着传 / 正在传、没传上的原因和「重试」「不传了」。
+/// 在路上的文件（网页 UploadList）：有几张没取出来，和每一份的名字、存没存到手机上、正在传、没传上的原因和「重试」「不传了」。
 struct UploadList: View {
     let uploads: AttachmentUploads
 
     var body: some View {
-        let t = Copy.attachments.upload.self
-        if !uploads.entries.isEmpty {
+        if !uploads.isEmpty {
             VStack(alignment: .leading, spacing: 8) {
-                ForEach(uploads.entries) { e in
-                    VStack(alignment: .leading, spacing: 6) {
-                        HStack(spacing: 8) {
-                            Text(e.file.name).tpFont(.secondary, .medium).foregroundStyle(.tp(.ink))
-                                .lineLimit(1).truncationMode(.middle)
-                            Spacer(minLength: 0)
-                            if e.status == .waiting {
-                                Text(t.waiting).tpFont(.label).foregroundStyle(.tp(.ink3))
-                            }
-                        }
-                        if e.status == .uploading {
-                            ProgressView().progressViewStyle(.linear).tint(.tp(.accent))
-                                .accessibilityLabel(t.progress(e.file.name))
-                        }
-                        if e.status == .failed || e.status == .rejected {
-                            Text(e.status == .failed ? "\(t.failed) · \(e.error ?? "")" : e.error ?? "")
-                                .tpFont(.secondary).foregroundStyle(.tp(.payable))
-                            HStack(spacing: 8) {
-                                if e.status == .failed {
-                                    Button(t.retry) { uploads.retry(e.id) }.buttonStyle(.tp(.secondary))
-                                }
-                                Button(t.dismiss) { uploads.dismiss(e.id) }
-                                    .buttonStyle(.tp(.link))
-                                    .accessibilityLabel(t.dismissNamed(e.file.name))
-                            }
-                        }
-                    }
+                if uploads.pickFailed > 0 {
+                    PickFailedNote(count: uploads.pickFailed) { uploads.clearPickFailed() }
+                }
+                UploadRows(uploads: uploads, entries: uploads.entries)
+            }
+            .accessibilityElement(children: .contain)
+            .accessibilityLabel(Copy.attachments.upload.heading)
+            .accessibilityIdentifier("uploads")
+        }
+    }
+}
+
+/// 选的里有几张没取出来：不能悄悄少几张。
+struct PickFailedNote: View {
+    let count: Int
+    let dismiss: () -> Void
+
+    var body: some View {
+        AdaptiveStack(spacing: 8) {
+            Text(Copy.ios.uploads.pickFailed(count)).tpFont(.secondary).foregroundStyle(.tp(.payable))
+                .fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 0)
+            Button(Copy.ios.uploads.seen, action: dismiss).buttonStyle(.tp(.link))
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("uploads.pickFailed")
+    }
+}
+
+struct UploadRows: View {
+    let uploads: AttachmentUploads
+    let entries: [AttachmentUploads.Entry]
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            ForEach(entries) { e in
+                row(e)
                     .padding(.horizontal, 12)
                     .padding(.vertical, 8)
                     .background(Color.tp(.surface), in: RoundedRectangle(cornerRadius: TPRadius.control, style: .continuous))
@@ -182,11 +191,43 @@ struct UploadList: View {
                             .strokeBorder(Color.tp(.line), lineWidth: 1)
                     }
                     .accessibilityElement(children: .contain)
+            }
+        }
+    }
+
+    private func row(_ e: AttachmentUploads.Entry) -> some View {
+        let t = Copy.attachments.upload.self
+        return VStack(alignment: .leading, spacing: 6) {
+            Text(e.file.name).tpFont(.secondary, .medium).foregroundStyle(.tp(.ink))
+                .lineLimit(1).truncationMode(.middle)
+            if e.status == .uploading {
+                ProgressView().progressViewStyle(.linear).tint(.tp(.accent)).accessibilityLabel(t.progress(e.file.name))
+            }
+            if let error = e.error {
+                Text(e.status == .failed ? "\(t.failed) · \(error)" : error)
+                    .tpFont(.secondary).foregroundStyle(.tp(.payable))
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            if let note = e.note {
+                Text(note).tpFont(e.unsaved ? .secondary : .label).foregroundStyle(.tp(e.unsaved ? .payable : .ink3))
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("uploads.note")
+            }
+            if e.canDismiss {
+                AdaptiveStack(spacing: 8) {
+                    if e.canRetry {
+                        Button(e.status == .check ? Copy.ios.uploads.sendAgain : t.retry) { uploads.retry(e.id) }
+                            .buttonStyle(.tp(.secondary))
+                    }
+                    if e.canMoveToInbox {
+                        Button(Copy.ios.uploads.toInbox) { uploads.moveToInbox(e.id) }.buttonStyle(.tp(.secondary))
+                    }
+                    Button(t.dismiss) { uploads.dismiss(e.id) }
+                        .buttonStyle(.tp(.link))
+                        .accessibilityLabel(t.dismissNamed(e.file.name))
                 }
             }
-            .accessibilityElement(children: .contain)
-            .accessibilityLabel(t.heading)
-            .accessibilityIdentifier("uploads")
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 }

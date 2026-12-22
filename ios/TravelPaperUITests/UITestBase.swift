@@ -49,6 +49,8 @@ class TPUITestCase: XCTestCase {
         var tripDay: String?
         var cover: String?
         var now: String?
+        /// 传附件一律回答 503，直到 `letUploadsThrough()`。
+        var uploadsDown: Bool?
     }
 
     /// 恢复假后端，启动 App。`tripDay` 例如 "1 16:00"：时钟放到行程第 2 天（从 0 数）16:00。

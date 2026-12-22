@@ -48,7 +48,11 @@ final class UploadQueue {
     @ObservationIgnored var owner: () -> String? = { nil }
     /// 有没有在传的变了（App 层借它向系统要一点后台时间）。
     @ObservationIgnored var onBusy: ((Bool) -> Void)?
-    @ObservationIgnored private var tasks: [String: Task<Void, Never>] = [:]
+    /// 正在走的那几张。带着是第几次开始的：停下又接着传时，前一次收尾不会碰到新的这一次。
+    @ObservationIgnored private var tasks: [String: (run: Int, task: Task<Void, Never>)] = [:]
+    @ObservationIgnored private var runs = 0
+    /// 清单还读不出来时，系统说还在跑的后台传输先不处理（`start`），读出来了再说。
+    @ObservationIgnored private var pendingStart: (() -> Void)?
     @ObservationIgnored private var cancelTimer: (() -> Void)?
     @ObservationIgnored private var listeners: [String: @MainActor () async -> Void] = [:]
     @ObservationIgnored private var busy = false
@@ -56,8 +60,14 @@ final class UploadQueue {
     init(store: UploadStore, deps: UploadDeps) {
         self.store = store
         self.deps = deps
-        // 上次的：文件还在就接着传（正在做的那一步从头再做，服务端认得登记和收齐的原件），文件没了就等重新选。
-        items = store.load().map { saved in
+        restore()
+    }
+
+    /// 读回上次的：文件还在就接着传（正在做的那一步从头再做，服务端认得登记和收齐的原件），文件没了就等重新选。
+    /// 清单在、但这会儿读不出来（手机重启后还没解锁）时先空着，什么也不删，`wake()` 再读。
+    private func restore() {
+        guard let saved = store.load() else { return }
+        let back = saved.filter { get($0.key) == nil }.map { saved in
             var item = saved
             item.wait = nil
             item.loaded = 0
@@ -69,6 +79,7 @@ final class UploadQueue {
             }
             return item
         }
+        items = back + items
         // 队列里没有的副本（选好、复制到一半 App 被收回的）删掉，原件副本不会越积越多。一小时内的不动（可能正在复制）。
         store.sweep(keeping: items.reduce(into: Set<String>()) { keep, item in
             keep.insert(item.key)
@@ -177,32 +188,59 @@ final class UploadQueue {
         emit()
     }
 
-    /// 网络回来了、回到前台：接着传。
-    func wake() { pump() }
+    /// 登录了、网络回来了、回到前台、手机解锁了：上次读不出来的再读一次，接着传。
+    func wake() {
+        if store.unreadable {
+            restore()
+            if !store.unreadable {
+                emit()
+                pendingStart?()
+                pendingStart = nil
+            }
+        }
+        pump()
+    }
 
-    /// 退出登录、登录过期：全部停下、删掉（原件还在相册里；服务端的登记下次在「上次没传完」里）。
-    func clearAll() {
-        for item in items { stop(item) }
-        items = []
-        store.clearAll()
+    /// 登录过期、退出了、换了人：不是 `owner` 的全部停下，原件和走到哪一步都留着，等那个人再登录时接着传（iOS 03 第 2 条）。
+    func pause(except owner: String?) {
+        for item in items where item.owner != owner && item.isWorking {
+            stop(item)
+            update(item.key, persist: false) {
+                $0.status = .queued
+                $0.wait = nil
+                $0.loaded = 0
+            }
+        }
         emit()
     }
 
-    /// 换了一个人登录：上一个人的全部停下、删掉，不会用这个人的身份替他传。
-    func keepOnly(owner: String) {
-        let others = items.filter { $0.owner != owner }
-        guard !others.isEmpty else { return }
-        for item in others {
-            stop(item)
-            store.removeFiles(of: item)
-        }
-        items.removeAll { $0.owner != owner }
+    /// 一个人还有几张没传完、原件在这台手机上（退出登录前提醒）。
+    func unsent(owner: String) -> [UploadItem] {
+        items.filter { $0.owner == owner && !$0.isFinished && $0.file != nil }
+    }
+
+    /// 这台手机上有别人（现在没登录的人）没传完的。
+    var othersWaiting: Bool {
+        let me = owner()
+        return items.contains { $0.owner != me && !$0.isFinished && $0.file != nil }
+    }
+
+    /// 确认退出登录：这个人的全部停下、删掉，和提醒里说的一样（服务端的登记下次在「上次没传完」里）。
+    func discardOwner(_ owner: String) {
+        let mine = items.filter { $0.owner == owner }
+        for item in mine { stop(item) }
+        items.removeAll { $0.owner == owner }
         emit()
+        for item in mine { store.removeFiles(of: item) }
     }
 
     /// App 启动时：系统说还在跑的后台传输里，不是队列里要传的（上一次启动留下的、已经放弃的）停掉；然后开始传。
     /// 队列里那几张的传输按名字接上（`FileTransfer.put` 同名时等它），不再传一次。
-    func start(running tags: [String], stop: (String) -> Void) {
+    func start(running tags: [String], stop: @escaping (String) -> Void) {
+        guard !store.unreadable else {
+            pendingStart = { [weak self] in self?.start(running: tags, stop: stop) }
+            return
+        }
         for tag in tags {
             guard let key = Self.key(ofTag: tag), let item = get(key), !item.isFinished, item.status != .failed,
                   item.status != .needsFile else {
@@ -281,7 +319,7 @@ final class UploadQueue {
     }
 
     private func stop(_ item: UploadItem) {
-        tasks[item.key]?.cancel()
+        tasks[item.key]?.task.cancel()
         tasks[item.key] = nil
         deps.stopTransfer(Self.tag(item.key, "content"))
         deps.stopTransfer(Self.tag(item.key, "preview"))
@@ -317,14 +355,18 @@ final class UploadQueue {
                 $0.error = nil
             }
             let key = item.key
-            tasks[key] = Task { await self.run(key) }
+            runs += 1
+            let run = runs
+            tasks[key] = (run, Task { await self.run(key, run) })
         }
         schedule()
     }
 
-    private func run(_ key: String) async {
+    private func run(_ key: String, _ run: Int) async {
         let outcome = await attempt(key)
         if let outcome, !Task.isCancelled { await settle(key, outcome) }
+        // 停下过、已经重新开始了：这一次什么也不收尾。
+        guard tasks[key]?.run == run else { return pump() }
         tasks[key] = nil
         // 空出一个位子：等登记名额的可以走了。
         if let me = get(key), me.isFinished || me.status == .failed {
@@ -357,6 +399,7 @@ final class UploadQueue {
             try alive(key)
             try await registerIfNeeded(key)
             guard let item = get(key), item.status != .skipped, let photo = item.photo else { return nil }
+            try alive(key)
             try await sendContent(key, photo: photo)
             try alive(key)
             update(key, persist: false) { $0.status = .finishing }

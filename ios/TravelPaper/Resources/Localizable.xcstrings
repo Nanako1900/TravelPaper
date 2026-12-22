@@ -11111,6 +11111,237 @@
         }
       }
     },
+    "ios.uploads.check": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "一天前传过一次，没等到回答，可能已经传上去了。先看看有没有，再决定。"
+          }
+        }
+      }
+    },
+    "ios.uploads.discard": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "不要了"
+          }
+        }
+      }
+    },
+    "ios.uploads.discardNamed": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "不要 %1$@ 了"
+          }
+        }
+      }
+    },
+    "ios.uploads.diskFull": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "手机空间不够，没存下来。传好之前别关掉 App。"
+          }
+        }
+      }
+    },
+    "ios.uploads.elsewhere": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "要放到别处、没传上的"
+          }
+        }
+      }
+    },
+    "ios.uploads.fileMissing": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "手机上的文件没有了，请重新选。"
+          }
+        }
+      }
+    },
+    "ios.uploads.keepElsewhere": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "存到别处"
+          }
+        }
+      }
+    },
+    "ios.uploads.keepElsewhereNamed": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "把 %1$@ 存到别处"
+          }
+        }
+      }
+    },
+    "ios.uploads.keepsTrying": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已存到手机，会自己接着传。"
+          }
+        }
+      }
+    },
+    "ios.uploads.notSaved": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "没能存到手机。传好之前别关掉 App。"
+          }
+        }
+      }
+    },
+    "ios.uploads.othersWaiting": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "这台手机上有没传完的照片，原来的人登录后会接着传。"
+          }
+        }
+      }
+    },
+    "ios.uploads.pickFailed": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "有 %1$@ 张没取出来，没加进来。请再选一次。"
+          }
+        }
+      }
+    },
+    "ios.uploads.saved": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已存到手机，待上传"
+          }
+        }
+      }
+    },
+    "ios.uploads.saving": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在存到手机"
+          }
+        }
+      }
+    },
+    "ios.uploads.seen": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "知道了"
+          }
+        }
+      }
+    },
+    "ios.uploads.sendAgain": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "再传一次"
+          }
+        }
+      }
+    },
+    "ios.uploads.signOutBoth": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "还有 %1$@ 份照片或文件没传完、%2$@ 笔账没同步，退出后会从这台手机上删掉。"
+          }
+        }
+      }
+    },
+    "ios.uploads.signOutPhotos": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "还有 %1$@ 份照片或文件没传完，退出后会从这台手机上删掉。"
+          }
+        }
+      }
+    },
+    "ios.uploads.toInbox": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "放进待整理"
+          }
+        }
+      }
+    },
+    "ios.uploads.unreachableBody": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "这几份要传到的旅书现在打不开了。要留着的先存到别处，再点「不要了」。"
+          }
+        }
+      }
+    },
+    "ios.uploads.unreachableHeading": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "传不上去的照片"
+          }
+        }
+      }
+    },
     "itemDetail.back": {
       "extractionState": "manual",
       "localizations": {
