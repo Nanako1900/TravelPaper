@@ -17,7 +17,7 @@ func (a accounts) member(id string) *totals {
 	return a[id]
 }
 
-func (a accounts) expense(e Expense, in Input, everyone []string) error {
+func (a accounts) expense(e Expense, in Input, everyone []string, withEstimates bool) error {
 	if e.Split.Mode == "personal" {
 		return nil
 	}
@@ -32,6 +32,9 @@ func (a accounts) expense(e Expense, in Input, everyone []string) error {
 	for id, n := range PaidShares(e, cost.Amount, in.Members) {
 		v := a.member(id)
 		v.paid.Add(&v.paid, big.NewInt(n))
+	}
+	if !withEstimates {
+		return nil
 	}
 	pending, err := PendingRefund(e, in.Settle, in.Rates)
 	if err != nil || pending == nil {
@@ -70,12 +73,23 @@ func Active(members []Member) []string {
 
 // Balances returns every member's shared totals in input order. Historical
 // splits can still reference members who have left. Only confirmed transfers
-// change net balances.
+// change net balances. PendingRefunds uses raw status, without a store or
+// passport threshold. Viewer-specific reports must apply their own scopes.
 func Balances(in Input) ([]Balance, error) {
+	return balances(in, true)
+}
+
+// CostBalances excludes estimates so their conversion and aggregate limits
+// can never affect net balances, transfers or settlement.
+func CostBalances(in Input) ([]Balance, error) {
+	return balances(in, false)
+}
+
+func balances(in Input, withEstimates bool) ([]Balance, error) {
 	everyone := Active(in.Members)
 	a := make(accounts, len(in.Members))
 	for _, e := range in.Expenses {
-		if err := a.expense(e, in, everyone); err != nil {
+		if err := a.expense(e, in, everyone, withEstimates); err != nil {
 			return nil, err
 		}
 	}

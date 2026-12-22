@@ -12,7 +12,7 @@ import (
 	"github.com/Nanako1900/TravelPaper/backend/internal/testdb"
 )
 
-// The reference is frontend/src/mocks/fixtures/sampleLedger.ts. Exercise
+// Use the sampleLedger.ts purchases with B11 refund eligibility. Exercise
 // the actual seed commands and the responses seen by two separate accounts.
 func TestSeededLedgerMatchesReferenceAmountsSharesRefundsAndTransfers(t *testing.T) {
 	s := devSite(t)
@@ -33,15 +33,19 @@ func TestSeededLedgerMatchesReferenceAmountsSharesRefundsAndTransfers(t *testing
 	wantFields(t, report, object{"suggested_payer_member_id": guest, "settled": false})
 	wantMoney(t, report, "my_spent", "CNY", 303644)
 	wantMoney(t, report, "my_net", "CNY", -114202)
-	wantMoney(t, report, "pending_refunds", "CNY", 19012)
+	wantMoney(t, report, "pending_refunds", "CNY", 16975)
+	refunds := obj(t, report["refund_summary"])
+	wantMoney(t, obj(t, refunds["shared"]), "below_threshold", "CNY", 2037)
+	wantMoney(t, obj(t, refunds["shared"]), "in_transit", "CNY", 7275)
+	wantMoney(t, obj(t, refunds["mine"]), "in_transit", "CNY", 9700)
 	balances := rowsOf(t, report, "balances", 3)
-	wantLedgerBalance(t, balances[0], me, 82742, 196944, -114202, 2037)
+	wantLedgerBalance(t, balances[0], me, 82742, 196944, -114202, 0)
 	wantLedgerBalance(t, balances[1], peer, 325192, 130934, 194258, 7275)
 	wantLedgerBalance(t, balances[2], guest, 61110, 141166, -80056, 0)
 	other := s.call(t, b, "listBalances", id, "", 200).body
 	wantFields(t, other, object{"balances": report["balances"]})
 	wantMoney(t, other, "my_spent", "CNY", 130934)
-	wantMoney(t, other, "pending_refunds", "CNY", 9312)
+	wantMoney(t, other, "pending_refunds", "CNY", 7275)
 	transfers := rowsOf(t, s.call(t, a, "getSettlement", id, "", 200).body, "transfers", 2)
 	for i, from := range []string{me, guest} {
 		wantFields(t, transfers[i], object{"from_member_id": from, "to_member_id": peer, "id": nil, "status": "suggested"})

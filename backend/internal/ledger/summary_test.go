@@ -78,7 +78,8 @@ func TestSharedAndPersonalCostsUseDifferentScopes(t *testing.T) {
 		t.Fatal(summary)
 	}
 	equal(t, summary["my_spent"], cny(5335))
-	equal(t, summary["pending_refunds"], cny(485))
+	equal(t, summary["pending_refunds"], cny(0))
+	equal(t, summary["refund_summary"], core.Data{"shared": wantAmounts(0, 0, 0, 0), "mine": wantAmounts(0, 485, 0, 0)})
 	f.add(t, f.Actor, core.Data{"amount": cny(101)})
 	f.add(t, f.peer, core.Data{"amount": money(100, "USD")})
 	f.add(t, f.peer, core.Data{"amount": yen(110), "tax_refund": refund(peer, "customs_confirmed", 10)})
@@ -86,9 +87,11 @@ func TestSharedAndPersonalCostsUseDifferentScopes(t *testing.T) {
 		{"member_id": me, "paid": cny(101), "owed": cny(318), "net": cny(-217), "pending_refunds": cny(0)},
 		{"member_id": peer, "paid": cny(534), "owed": cny(317), "net": cny(217), "pending_refunds": cny(49)},
 	}
-	want := core.Data{"balances": rows, "my_net": cny(-217), "my_spent": cny(5653), "pending_refunds": cny(534), "suggested_payer_member_id": me, "settled": false}
+	want := core.Data{"balances": rows, "my_net": cny(-217), "my_spent": cny(5653), "pending_refunds": cny(49), "suggested_payer_member_id": me, "settled": false,
+		"refund_summary": core.Data{"shared": wantAmounts(49, 0, 0, 0), "mine": wantAmounts(0, 485, 0, 0)}}
 	equal(t, f.read(t, f.Actor, Balances), want)
-	want["my_net"], want["my_spent"], want["pending_refunds"] = cny(217), cny(317), cny(49)
+	want["my_net"], want["my_spent"] = cny(217), cny(317)
+	core.Object(want["refund_summary"])["mine"] = wantAmounts(49, 0, 0, 0)
 	equal(t, f.read(t, f.peer, Balances), want)
 }
 
