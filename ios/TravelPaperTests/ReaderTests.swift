@@ -67,6 +67,69 @@ import UIKit
     }
 }
 
+/// markdownParse.ts 的其余情况（编辑预览、手记、列表摘要也用同一份解析）。
+@Suite struct MarkdownBlocksTests {
+    @Test func readsTheSmallSetOfBlocks() {
+        let blocks = Markdown.parse("""
+        # 大标题
+        第一行
+        第二行
+
+        > 引用
+        - 甲
+          接着甲
+        - 乙
+
+        3. 丙
+        4. 丁
+
+        | 名字 | 时间 |
+        | --- | :---: |
+        | 雾川 | 10:00 |
+        """)
+        #expect(blocks == [
+            .heading(level: 1, [.text("大标题")]),
+            .paragraph([.text("第一行"), .lineBreak, .text("第二行")]),
+            .quote([.text("引用")]),
+            .list(ordered: false, start: 1, items: [[.text("甲"), .lineBreak, .text("接着甲")], [.text("乙")]]),
+            .list(ordered: true, start: 3, items: [[.text("丙")], [.text("丁")]]),
+            .table(head: [[.text("名字")], [.text("时间")]], rows: [[[.text("雾川")], [.text("10:00")]]]),
+        ])
+    }
+
+    /// 表头下面那一行每格至少三个横线（网页 TABLE_RULE 的 `-{3,}`）：`:-:` 不算，两行都是字。
+    @Test func aRuleNeedsThreeDashes() {
+        #expect(Markdown.parse("| 名字 |\n| :-: |") == [.paragraph([.text("| 名字 |"), .lineBreak, .text("| :-: |")])])
+        for rule in ["|---|", "| :--- |", "| ---: |", "---"] {
+            #expect(Markdown.parse("| 名字 |\n\(rule)") == [.table(head: [[.text("名字")]], rows: [])], "\(rule)")
+        }
+    }
+
+    @Test func htmlIsTextAndOnlyWebLinksAreLinks() throws {
+        #expect(Markdown.parse("<b>粗</b>") == [.paragraph([.text("<b>粗</b>")])])
+        #expect(Markdown.parseInline("[点](javascript:alert(1))").allSatisfy {
+            if case .link = $0 { return false }
+            return true
+        })
+        let url = try #require(URL(string: "https://example.invalid/a"))
+        #expect(Markdown.parseInline("看**[这里](https://example.invalid/a)**")
+                == [.text("看"), .strong([.link(url, [.text("这里")])])])
+    }
+
+    @Test func onlyAHeadingThatRepeatsTheTitleIsDropped() {
+        #expect(Markdown.stripLeadingTitle("# 带什么！\n雨衣", title: "带什么") == "雨衣")
+        #expect(Markdown.stripLeadingTitle("# 别的\n雨衣", title: "带什么") == "# 别的\n雨衣")
+        #expect(Markdown.stripLeadingTitle("带什么\n雨衣", title: "带什么") == "带什么\n雨衣")
+    }
+
+    @Test func oddInputNeverHangsOrCrashes() {
+        for source in ["", "\n\n", "#", "-", "|", "|\n|", ">", "**", "[a](", "1.", "| a |\n| --- |", "\r\n- a\r\n"] {
+            _ = Markdown.plainText(source)
+        }
+        #expect(Markdown.plainText("\r\n- a\r\n- b") == "a b")
+    }
+}
+
 /// features/book/Markdown.test.tsx：画出来的字、粗细和链接。
 @Suite @MainActor struct MarkdownTextTests {
     func attributed(_ source: String) -> AttributedString {
@@ -180,7 +243,7 @@ import UIKit
     func leg(_ from: String?, _ to: String?) throws -> Leg {
         try decodeSchema("""
         {"id":"\(from ?? "-")\(to ?? "-")",\(Sample.stamp),"date":"2026-12-13","from_item_id":\(ItinerarySample.q(from)),
-         "to_item_id":\(ItinerarySample.q(to)),"mode":"walk","minutes":5,"line":null,"note":null}
+         "to_item_id":\(ItinerarySample.q(to)),"mode":"walk","minutes":5,"line":null,"note":null,"cost":null,"cost_per_person":false}
         """)
     }
 
@@ -462,6 +525,7 @@ enum ReaderSample {
         #expect(pdf.page(at: 0)?.bounds(for: .mediaBox).size == ReaderPrinter.paper)
         let text = (0..<pdf.pageCount).map { pdf.page(at: $0)?.string ?? "" }
         #expect(text[0].contains("示例之旅"))
+        print("PDFDBG", text[1].unicodeScalars.map { String($0.value, radix: 16) }.joined(separator: " "))
         #expect(text[1].contains("雾川博物馆") && text[1].contains("车晚了十分钟"))
         #expect(text[2].contains("退税单"))
         // 纸上没有「在地图上看」、目录和按钮。

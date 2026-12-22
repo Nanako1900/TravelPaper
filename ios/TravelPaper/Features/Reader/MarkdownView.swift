@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// 画一页的正文或一段手记（网页 features/book/Markdown.tsx）。用户写的每一个字都只当文字画，只有 http(s) 的链接能点
-/// （`Markdown` 解析时已经去掉别的）。自由页面的预览和手记也可以用它。
+/// （`Markdown` 解析时已经去掉别的）。阅读页、页面的预览、手记都用它。
 struct MarkdownView: View {
     let source: String
     /// 这一页的名字：正文第一行只是重复它时不再写一遍。
@@ -122,4 +122,24 @@ struct ReaderText: View {
             }
         }
     }
+}
+
+/// 正文里指向自己站点的链接在 App 里打开（和通用链接同一个入口），只读分享页和别的地址交给系统浏览器。
+private struct BookLinksModifier: ViewModifier {
+    @Environment(AppEnvironment.self) private var env
+    @Environment(AppRouter.self) private var router
+
+    func body(content: Content) -> some View {
+        content.environment(\.openURL, OpenURLAction { url in
+            guard let link = DeepLink.parse(url, hosts: env.config.linkHosts) else { return .systemAction }
+            if case .share = link { return .systemAction }
+            router.handle(link, loggedIn: true)
+            return .handled
+        })
+    }
+}
+
+extension View {
+    /// 阅读页、手记、页面预览里用户写的链接怎么打开。
+    func opensBookLinks() -> some View { modifier(BookLinksModifier()) }
 }

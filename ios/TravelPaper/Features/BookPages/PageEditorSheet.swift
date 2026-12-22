@@ -74,7 +74,8 @@ struct PageEditorSheet: View {
             if empty {
                 Text(Copy.book.pages.editor.previewEmpty).tpFont(.body).foregroundStyle(.tp(.ink3))
             } else {
-                PageMarkdownView(source: values.body)
+                MarkdownView(source: values.body, style: .note)
+                    .opensBookLinks()
             }
         }
         .padding(12)

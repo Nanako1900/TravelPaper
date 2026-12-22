@@ -115,7 +115,7 @@ enum ShareSample {
     /// 链接就是钥匙：读过、写过都不落在离线缓存里。
     @Test func theLinkIsNeverWrittenToTheOfflineStore() async throws {
         let (store, env) = make()
-        env.cache.put(try decodeSchema(#"{"id":"u1","display_name":"阿树","avatar_url":null}"#) as Me, for: .me)
+        env.cache.put(try decodeSchema(#"{"id":"u1","display_name":"阿树","avatar_url":null,"csrf_token":"x"}"#) as Me, for: .me)
         #expect(env.cache.owner == "u1")
         t.reply("getShare", .init(status: 200, body: ShareSample.json()))
         await store.settings.load()

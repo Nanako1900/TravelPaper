@@ -51,6 +51,18 @@ final class BookPagesUITests: TPUITestCase {
         snap("book", "journal--default")
     }
 
+    /// 读不到时一句中文和「重试」，不是空白；三页各看一次。
+    @MainActor
+    func testErrorsCanBeRetried() async throws {
+        for path in ["pages", "journal/2026-12-10", "share"] {
+            try await launch(.init(scenario: "error"),
+                             extraEnv: ["TP_OPEN_LINK": "\(Self.mockURL)/b/\(Self.book)/book/\(path)"])
+            waitFor(button("重试"))
+            XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS '服务器出了点问题'")).firstMatch.exists, path)
+            app.terminate()
+        }
+    }
+
     // MARK: - 流程
 
     @MainActor

@@ -31,6 +31,7 @@ struct JournalPage: View {
         .navigationTitle("")
         .navigationBarTitleDisplayMode(.inline)
         .onAppear { if date == nil { date = router.journalDate } }
+        .opensBookLinks()
         .accessibilityIdentifier("journal.page")
     }
 
@@ -101,7 +102,7 @@ private struct JournalDay: View {
                             }
                             Text(name).tpFont(.control, .semibold).foregroundStyle(.tp(.ink))
                         }
-                        PageMarkdownView(source: entry.bodyMd)
+                        MarkdownView(source: entry.bodyMd, style: .note, ground: .surface)
                     }
                 }
                 .accessibilityElement(children: .contain)
@@ -146,14 +147,14 @@ private struct MyJournalCard: View {
             VStack(alignment: .leading, spacing: 12) {
                 if book.archived {
                     if let mine {
-                        PageMarkdownView(source: mine.bodyMd)
+                        MarkdownView(source: mine.bodyMd, style: .note, ground: .surface)
                     } else {
                         Text(j.nothingYet).tpFont(.body).foregroundStyle(.tp(.ink3))
                     }
                 } else {
                     if let theirs = store.conflicts[date] {
                         ConflictNotice(by: Copy.common.you,
-                                       theirs: String(PageMarkdown.plainText(theirs.bodyMd).prefix(120)),
+                                       theirs: String(Markdown.plainText(theirs.bodyMd).prefix(120)),
                                        useTheirs: { store.useTheirs(date) },
                                        keepMine: { Task { await store.useMine(date, me: book.me) } })
                             .disabled(store.saving != nil)

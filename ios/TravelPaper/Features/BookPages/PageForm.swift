@@ -73,8 +73,8 @@ enum PageForm {
     /// 列表里标题下面的两行摘要：去掉标记，开头只是重复标题的那一行不算。
     static func excerpt(_ page: Page) -> String {
         // 摘要只要 80 个字，长的正文不用全部解析。
-        let start = String(PageMarkdown.stripLeadingTitle(page.bodyMd, title: page.title).prefix(4000))
-        return String(PageMarkdown.plainText(start).prefix(80))
+        let start = String(Markdown.stripLeadingTitle(page.bodyMd, title: page.title).prefix(4000))
+        return String(Markdown.plainText(start).prefix(80))
     }
 
     private static func trimmed(_ s: String) -> String { s.trimmingCharacters(in: .whitespacesAndNewlines) }

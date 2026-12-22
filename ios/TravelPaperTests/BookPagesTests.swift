@@ -86,62 +86,6 @@ enum PagesSample {
     }
 }
 
-// MARK: - markdownParse.ts
-
-@Suite struct PageMarkdownTests {
-    @Test func readsTheSmallSetOfBlocks() {
-        let blocks = PageMarkdown.parse("""
-        # 大标题
-        第一行
-        第二行
-
-        > 引用
-        - 甲
-          接着甲
-        - 乙
-
-        3. 丙
-        4. 丁
-
-        | 名字 | 时间 |
-        | --- | :-: |
-        | 雾川 | 10:00 |
-        """)
-        #expect(blocks == [
-            .heading(level: 1, [.text("大标题")]),
-            .paragraph([.text("第一行"), .lineBreak, .text("第二行")]),
-            .quote([.text("引用")]),
-            .list(ordered: false, start: 1, items: [[.text("甲"), .lineBreak, .text("接着甲")], [.text("乙")]]),
-            .list(ordered: true, start: 3, items: [[.text("丙")], [.text("丁")]]),
-            .table(head: [[.text("名字")], [.text("时间")]], rows: [[[.text("雾川")], [.text("10:00")]]]),
-        ])
-    }
-
-    @Test func htmlIsTextAndOnlyWebLinksAreLinks() throws {
-        #expect(PageMarkdown.parse("<b>粗</b>") == [.paragraph([.text("<b>粗</b>")])])
-        #expect(PageMarkdown.parseInline("[点](javascript:alert(1))").allSatisfy {
-            if case .link = $0 { return false }
-            return true
-        })
-        let url = try #require(URL(string: "https://example.invalid/a"))
-        #expect(PageMarkdown.parseInline("看**[这里](https://example.invalid/a)**")
-                == [.text("看"), .strong([.link(url, [.text("这里")])])])
-    }
-
-    @Test func onlyAHeadingThatRepeatsTheTitleIsDropped() {
-        #expect(PageMarkdown.stripLeadingTitle("# 带什么！\n雨衣", title: "带什么") == "雨衣")
-        #expect(PageMarkdown.stripLeadingTitle("# 别的\n雨衣", title: "带什么") == "# 别的\n雨衣")
-        #expect(PageMarkdown.stripLeadingTitle("带什么\n雨衣", title: "带什么") == "带什么\n雨衣")
-    }
-
-    @Test func oddInputNeverHangsOrCrashes() {
-        for source in ["", "\n\n", "#", "-", "|", "|\n|", ">", "**", "[a](", "1.", "| a |\n| --- |", "\r\n- a\r\n"] {
-            _ = PageMarkdown.plainText(source)
-        }
-        #expect(PageMarkdown.plainText("\r\n- a\r\n- b") == "a b")
-    }
-}
-
 // MARK: - 自由页面的写入（PagesPage.test、usePageActions）
 
 @Suite @MainActor struct BookPagesStoreTests {
