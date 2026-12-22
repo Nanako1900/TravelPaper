@@ -10341,6 +10341,17 @@
         }
       }
     },
+    "ios.attention.bookingOverdue": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "「%1$@」%2$@ 就该订好，还没订"
+          }
+        }
+      }
+    },
     "ios.attention.decisionDueOpen": {
       "extractionState": "manual",
       "localizations": {
@@ -10370,6 +10381,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "「%1$@」快开售了"
+          }
+        }
+      }
+    },
+    "ios.attention.transferReceived": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@确认收到你的转账了"
           }
         }
       }
@@ -10436,6 +10458,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "没有标题"
+          }
+        }
+      }
+    },
+    "ios.errors.transfer_already_sent": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已经有一笔转账在等确认，先看看最新的结算。"
           }
         }
       }
@@ -10858,6 +10891,17 @@
         }
       }
     },
+    "ios.refunds.incomplete": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "有的退税缺汇率，或者不知道够不够退税门槛，没算进去。"
+          }
+        }
+      }
+    },
     "ios.route.stay.checkInDate": {
       "extractionState": "manual",
       "localizations": {
@@ -10942,6 +10986,39 @@
           "stringUnit": {
             "state": "translated",
             "value": "照着填：%1$@ · %2$@ → %3$@ · %4$@ 人"
+          }
+        }
+      }
+    },
+    "ios.rules.receipt_exceeds_balance": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "超过了现在还差的钱，先看看最新的结算。"
+          }
+        }
+      }
+    },
+    "ios.rules.storage_quota_exceeded": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "存储空间不够了，这个文件传不上去。删掉一些不要的，或者找站点的管理员。"
+          }
+        }
+      }
+    },
+    "ios.rules.tax_included_exceeds_amount": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "含税金额不能超过这笔账的金额。"
           }
         }
       }

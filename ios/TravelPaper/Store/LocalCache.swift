@@ -11,7 +11,7 @@ import SwiftData
 final class LocalCache {
     static let maxAge: TimeInterval = 7 * 24 * 60 * 60
     /// 存的是接口类型的 JSON。接口类型改了（重新生成）就换这个数，旧的整体丢掉。
-    static let format = "2"
+    static let format = "3"
 
     private var container: ModelContainer
     /// 磁盘上的那一份这次没打开（重启后还没解锁）时，再打开它；打开了、或者本来就只在内存里是 nil。

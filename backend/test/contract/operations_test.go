@@ -73,8 +73,9 @@ func TestGETOperationsOmitRequestBodyErrors(t *testing.T) {
 		if get["requestBody"] != nil || responses["413"] != nil {
 			t.Errorf("GET %s must not accept a body or return a payload-size error", path)
 		}
-		// Only the B8 list, activity and ZIP endpoints declare query validation.
-		query := get["operationId"] == "listAlbumPhotos" || get["operationId"] == "listAlbumActivity" || get["operationId"] == "downloadAlbum"
+		// B8 and B9 declare query validation on these endpoints.
+		id, _ := get["operationId"].(string)
+		query := slices.Contains([]string{"listAlbumPhotos", "listAlbumActivity", "downloadAlbum", "login", "listAppSessions"}, id)
 		if (responses["400"] != nil) != query || query && obj(t, responses["400"])["$ref"] != "#/components/responses/InvalidRequest" {
 			t.Errorf("GET %s unexpected query error policy", path)
 		}
@@ -166,18 +167,22 @@ func (d document) checkParameters(t *testing.T, item, op object, method, id stri
 			}
 		}
 	}
-	if (headers["X-TP-CSRF"] != nil) != (method != "get" && id != "devLogin") {
+	if (headers["X-TP-CSRF"] != nil) != (method != "get" && id != "devLogin" && id != "exchangeAppSession") {
 		t.Error("unexpected CSRF parameter policy")
 	}
 	album := op["x-milestone"] == 8.0
-	if (headers["Idempotency-Key"] != nil) != (method == "post" && (!album || id == "useAlbumPhoto")) {
+	if (headers["Idempotency-Key"] != nil) != (method == "post" && id != "exchangeAppSession" && (!album || id == "useAlbumPhoto")) {
 		t.Error("unexpected POST idempotency policy")
+	}
+	if key := headers["Idempotency-Key"]; key != nil && key["required"] != (id == "recordTransferReceived") {
+		t.Error("only recording a receipt requires an idempotency key")
 	}
 	checkVersionPolicy(t, op, id, headers["If-Match"], refs["version_conflict"])
 	if method != "get" {
 		checkWritePolicy(t, op, id, headers)
 		archivable := id != "createAlbumDownload" && id != "devLogin" && id != "logout" && id != "createBook" &&
-			id != "patchAIConnection" && id != "deleteAIConnection" && id != "setShare"
+			id != "patchAIConnection" && id != "deleteAIConnection" && id != "setShare" &&
+			id != "exchangeAppSession" && id != "revokeAppSession"
 		if _, ok := refs["book_archived"]; ok != archivable {
 			t.Errorf("book_archived declared = %v, want %v", ok, archivable)
 		}
@@ -246,31 +251,33 @@ func checkWritePolicy(t *testing.T, op object, id string, headers map[string]obj
 	if !ok {
 		t.Fatal("expected an explicit security policy")
 	}
-	if id == "devLogin" {
+	if id == "devLogin" || id == "exchangeAppSession" {
 		if len(security) != 0 {
-			t.Error("dev login has no previous session")
+			t.Error("issuing a session cannot require a previous session")
 		}
 		return
 	}
-	var web, bearer bool
+	var web, app, bearer bool
 	for _, raw := range security {
 		s := obj(t, raw)
 		switch {
 		case len(s) == 2 && s["Session"] != nil && s["Csrf"] != nil:
 			web = true
+		case len(s) == 1 && s["AppSession"] != nil:
+			app = true
 		case len(s) == 1 && s["Bearer"] != nil:
 			bearer = true
 		default:
 			t.Errorf("unexpected authentication alternative: %v", s)
 		}
 	}
-	if !web || headers["X-TP-CSRF"]["required"] != !bearer {
+	if !web || !app || headers["X-TP-CSRF"]["required"] != false {
 		t.Error("web writes require session and CSRF together, Bearer writes omit CSRF")
 	}
 	switch id {
-	case "logout", "requestBookDeletion", "cancelBookDeletion", "approveBookDeletion",
+	case "logout", "revokeAppSession", "createMember", "unclaimMember", "leaveBook", "requestBookDeletion", "cancelBookDeletion", "approveBookDeletion",
 		"requestMemberRemoval", "approveMemberRemoval", "cancelMemberRemoval", "setInvite", "acceptInvite",
-		"confirmChangeSet", "discardChangeSet", "confirmTransfer", "cancelTransfer",
+		"confirmChangeSet", "discardChangeSet", "confirmTransfer", "cancelTransfer", "recordTransferReceived",
 		"patchAIConnection", "deleteAIConnection", "setFinalSnapshot", "restoreSnapshot", "setShare":
 		if bearer {
 			t.Error("a web-only action allows Bearer")
@@ -297,11 +304,14 @@ func (d document) checkExample(t *testing.T, media object) {
 
 func (d document) checkResponses(t *testing.T, op object, method, path string) map[string]string {
 	t.Helper()
-	account := strings.HasPrefix(path, "/api/v1/me/ai-connections")
+	account := strings.HasPrefix(path, "/api/v1/me/ai-connections") || strings.HasPrefix(path, "/api/v1/me/app-sessions")
 	album := strings.HasPrefix(path, "/api/v1/books/{book_id}/album") && op["operationId"] != "useAlbumPhoto"
 	businessWrite := method != "get" && !strings.HasPrefix(path, "/auth/") && !account && !album
 	responses := obj(t, op["responses"])
-	required := []string{"429", "500"}
+	required := []string{"500"}
+	if path != "/.well-known/apple-app-site-association" {
+		required = append(required, "429")
+	}
 	if method != "get" {
 		required = append(required, "400", "413")
 	}
@@ -425,7 +435,8 @@ func (d document) checkErrors(t *testing.T, status string, media object, found m
 			status == "422" && (code == "unsupported_album_file" && schema == schemas+"AlbumContentError" ||
 				code == "checksum_mismatch" && (schema == schemas+"AlbumMismatchError" || schema == schemas+"AlbumContentError") ||
 				code == "video_not_supported" && (schema == schemas+"AlbumVideoError" || schema == schemas+"AlbumContentError"))
-		if !albumError && !slices.Contains(codes[status], code) {
+		duplicate := status == "422" && code == "transfer_already_sent" && schema == schemas+"MarkTransferError"
+		if !albumError && !duplicate && !slices.Contains(codes[status], code) {
 			t.Errorf("HTTP %s cannot return %q", status, code)
 		}
 		if (code == "version_conflict") != (target != "") {

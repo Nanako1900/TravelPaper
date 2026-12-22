@@ -66,7 +66,24 @@ func (d document) checkArchive(t *testing.T, data []byte) {
 		id, _ := obj(t, val)["id"].(string)
 		files[id] = true
 	}
+	listed := false
 	for _, f := range z.File {
+		if f.Name == "missing.json" {
+			list := read(f.Name)
+			ids := exportArray(t, list, "attachment_ids")
+			if listed || len(ids) == 0 || len(list) != 1 {
+				t.Fatal("invalid missing list")
+			}
+			listed = true
+			for _, raw := range ids {
+				id, ok := raw.(string)
+				if !ok || !files[id] {
+					t.Fatal("unexpected, repeated or inaccessible missing ID")
+				}
+				delete(files, id)
+			}
+			continue
+		}
 		if f.Name == "book.json" || f.Name == "history.json" {
 			continue
 		}

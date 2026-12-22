@@ -9,6 +9,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/Nanako1900/TravelPaper/backend/internal/account"
 	"github.com/Nanako1900/TravelPaper/backend/internal/core"
 )
 
@@ -72,16 +73,21 @@ func (a *Access) allow(id string) bool {
 // Authenticate re-reads the grant for every request, including JSON-RPC
 // discovery. Quotas use the grant ID and survive a token refresh.
 func (a *Access) Authenticate(r *http.Request) (core.Actor, error) {
-	headers := r.Header.Values("Authorization")
+	raw, ok := account.Bearer(r)
+	if !ok {
+		return core.Actor{}, &core.Error{Code: core.Unauthenticated}
+	}
+	return a.AuthenticateToken(r.Context(), raw)
+}
+
+// AuthenticateToken applies the same connection checks and quota to a REST
+// Bearer parsed by the shared header reader. No native token reaches the AI store.
+func (a *Access) AuthenticateToken(ctx context.Context, raw string) (core.Actor, error) {
 	invalid := &core.Error{Code: core.Unauthenticated}
-	if len(headers) != 1 || r.URL.Query().Has("access_token") {
+	if raw == "" || strings.HasPrefix(raw, account.AppTokenPrefix) {
 		return core.Actor{}, invalid
 	}
-	typ, raw, ok := strings.Cut(headers[0], " ")
-	if !ok || !strings.EqualFold(typ, "Bearer") || raw == "" || len(raw) > 512 || strings.ContainsAny(raw, " \t\r\n,") {
-		return core.Actor{}, invalid
-	}
-	actor, err := a.store.ResolveToken(r.Context(), sha256.Sum256([]byte(raw)))
+	actor, err := a.store.ResolveToken(ctx, sha256.Sum256([]byte(raw)))
 	if err != nil {
 		return core.Actor{}, err
 	}

@@ -33,9 +33,12 @@ struct UploadFailure: Codable, Equatable, Sendable {
     var used: Int?
     var limit: Int?
     var size: Int?
+    /// `rule_violation` 的规则名（例如存储空间不够）。
+    var rule: String?
 
-    init(_ code: APIErrorCode, used: Int? = nil, limit: Int? = nil, size: Int? = nil) {
+    init(_ code: APIErrorCode, used: Int? = nil, limit: Int? = nil, size: Int? = nil, rule: String? = nil) {
         self.code = code.rawValue
+        self.rule = rule
         self.used = used
         self.limit = limit
         self.size = size

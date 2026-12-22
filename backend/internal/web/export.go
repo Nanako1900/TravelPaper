@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Nanako1900/TravelPaper/backend/internal/attachments"
 	"github.com/Nanako1900/TravelPaper/backend/internal/attachments/object"
 	"github.com/Nanako1900/TravelPaper/backend/internal/bookexport"
 	"github.com/Nanako1900/TravelPaper/backend/internal/changes"
@@ -35,6 +36,14 @@ func (a API) exportBook(w http.ResponseWriter, r *http.Request, p session.Princi
 	var archive *bookexport.Archive
 	read := a.Engine.Read
 	if format == "archive" {
+		var release func()
+		ctx, release, err = attachments.WithArchive(ctx)
+		if err != nil {
+			// Preserve 404 for a non-member even when another book is
+			// exporting. Check access without loading the entire journal.
+			return a.Engine.Read(ctx, p.Actor, id, func(*changes.View) error { return err })
+		}
+		defer release()
 		read = a.Engine.ReadSnapshots
 	}
 	err = read(ctx, p.Actor, id, func(v *changes.View) error {

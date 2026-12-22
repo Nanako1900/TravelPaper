@@ -8,7 +8,9 @@ import (
 	"sync"
 	"time"
 
+	"github.com/Nanako1900/TravelPaper/backend/internal/capacity"
 	"github.com/Nanako1900/TravelPaper/backend/internal/core"
+	"github.com/Nanako1900/TravelPaper/backend/internal/imagebudget"
 )
 
 // Storage parts and default limits. Only the original counts against quota.
@@ -151,6 +153,7 @@ type Repository interface {
 
 // Service coordinates the book repository, object store and bounded transfer slots.
 type Service struct {
+	Disk          *capacity.Disk
 	DB            Repository
 	Files         Files
 	Max, Quota    int64
@@ -168,7 +171,7 @@ func New(db Repository, files Files) *Service {
 		DB: db, Files: files, Max: DefaultMax, Quota: DefaultQuota,
 		downloads: make(chan struct{}, 8), uploads: make(chan struct{}, 8),
 		uploading:     make(map[string]int),
-		decoder:       make(chan struct{}, 1),
+		decoder:       imagebudget.DecoderSlot(),
 		clientDecoder: make(chan struct{}, 1),
 	}
 }

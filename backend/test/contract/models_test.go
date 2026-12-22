@@ -25,7 +25,7 @@ func TestRequiredResponseFields(t *testing.T) {
 		"Member":          versioned + "name claimed status color avatar_url order pending_removal",
 		"Day":             day, "DaySummary": day + " stay_title item_count", "DayDetail": "day items legs checks",
 		"DayCheck": "kind item_id minutes", "AttentionTarget": "book_id type id",
-		"Attention":          "kind target subject date actor_member_id count?",
+		"Attention":          "kind target subject date actor_member_id count? assignee_member_id? overdue?",
 		"Baseline":           "snapshot_id set_at set_by_member_id changes_since ai_changes_since highlights",
 		"BaselineHighlight":  "change_set_id actor summary op_count",
 		"InviteCover":        "title start_date end_date invited_by members unclaimed my_book_id",
@@ -43,9 +43,10 @@ func TestRequiredResponseFields(t *testing.T) {
 		"ChangeOp": "id entity entity_id date? action title fields reverted", "FieldChange": "name before after",
 		"HeldResult": "change_set_id status", "TrashEntry": "entity id entity_id title deleted_at expires_at deleted_by_member_id",
 		"Money": "amount currency", "MoneyRange": "min max currency",
-		"BalanceSummary": "balances my_net my_spent pending_refunds suggested_payer_member_id settled",
+		"BalanceSummary": "balances my_net my_spent pending_refunds refund_summary suggested_payer_member_id settled",
 		"Settlement":     "transfers settled", "RateTable": "settle_currency rates missing",
-		"Budget": "total by_day by_category by_member", "TaxRefundOverview": "totals groups departure_date rules",
+		"Budget": "total by_day by_category by_member", "TaxRefundOverview": "totals groups departure_date rules refund_summary",
+		"RefundSummary": "shared mine", "RefundAmounts": "in_transit below_threshold missing_rate_count unknown_threshold_count",
 	} {
 		t.Run(name, func(t *testing.T) {
 			checkFields(t, d, obj(t, models[name]), strings.Fields(fields))

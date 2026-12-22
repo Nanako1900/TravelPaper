@@ -89,7 +89,13 @@ type nanakoAttempt struct {
 
 func newNanakoSite(t *testing.T) *nanakoSite {
 	t.Helper()
+	return nanakoWithApp(t, nil)
+}
+
+func nanakoWithApp(t *testing.T, app *config.App) *nanakoSite {
+	t.Helper()
 	s := &nanakoSite{cfg: config.Config{
+		App:      app,
 		AuthMode: "nanako", PublicURL: "https://example.org", NanakoClientID: rand.Text(),
 		NanakoClientSecret: rand.Text() + "=", SessionSecret: rand.Text() + rand.Text(),
 	}}
@@ -140,7 +146,15 @@ func newNanakoSite(t *testing.T) *nanakoSite {
 
 func (s *nanakoSite) begin(t *testing.T, edit func(token, user object)) *nanakoAttempt {
 	t.Helper()
-	init := s.call(t, browser{}, "login", "?return_to=%2Fjoin%2Fsample%2Fclaim", "", 302)
+	return s.beginQuery(t, "?return_to=%2Fjoin%2Fsample%2Fclaim", edit)
+}
+
+func (s *nanakoSite) beginQuery(t *testing.T, query string, edit func(token, user object)) *nanakoAttempt {
+	t.Helper()
+	init := s.call(t, browser{}, "login", query, "", 302)
+	if len(init.header.Values("Set-Cookie")) != 1 {
+		t.Fatal("only a browser binding may be set before sign-in")
+	}
 	u, err := url.Parse(init.header.Get("Location"))
 	if err != nil || u.Scheme+"://"+u.Host+u.Path != s.cfg.NanakoBaseURL+"/oauth/authorize" ||
 		u.Query().Get("scope") != "profile" || u.Query().Get("code_challenge_method") != "S256" ||

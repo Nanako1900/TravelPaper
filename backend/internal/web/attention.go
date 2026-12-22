@@ -52,13 +52,9 @@ func (a API) attention(r *http.Request) (server.Result, error) {
 		rows = append(rows, alerts...)
 		return nil
 	}
-	switch {
-	case filter == "":
-		err = a.Engine.Books(r.Context(), p.Actor, true, collect)
-	case len(rows) == 0:
-		// An opening belongs to its proposer and has no book yet. For
-		// anything else, check membership before loading that book alone.
-		err = a.Engine.ReadHistory(r.Context(), p.Actor, filter, collect)
+	// Proposed openings are visible to their author without membership.
+	if filter == "" || len(rows) == 0 {
+		err = a.Engine.ReadAttention(r.Context(), p.Actor, filter, collect)
 	}
 	if err != nil {
 		return server.Result{}, err
@@ -80,22 +76,24 @@ func alert(v *changes.View, kind, target, id string, subject, date, actor any) c
 }
 
 func attentionFor(v *changes.View) ([]core.Data, error) {
+	b := v.Book()
+	if b.Data.Bool("archived") {
+		return nil, nil
+	}
 	var rows []core.Data
 	me := v.Actor.MemberID
 	for _, id := range v.MyHeld() {
 		rows = append(rows, alert(v, "held_change_set", "change_set", id, nil, nil, me))
 	}
-	b := v.Book()
 	if person := core.Object(b.Data["pending_deletion"]).String("requested_by_member_id"); person != "" && person != me {
 		rows = append(rows, alert(v, "approval_needed", "book", v.BookID, b.Data["title"], nil, person))
 	}
+	recipients := alertRecipients{me: me, claimed: make(map[string]bool)}
 	for _, m := range members.Ordered(v, true) {
+		recipients.claimed[m.ID] = core.ValidID(m.Data.String("_user_id"))
 		if person := core.Object(m.Data["pending_removal"]).String("requested_by_member_id"); person != "" && person != me && m.ID != me {
 			rows = append(rows, alert(v, "approval_needed", "member", m.ID, m.Data["name"], nil, person))
 		}
-	}
-	if b.Data.Bool("archived") {
-		return rows, nil
 	}
 	final, restored, by := v.RecentHistory()
 	if final.ID != "" {
@@ -104,21 +102,41 @@ func attentionFor(v *changes.View) ([]core.Data, error) {
 	if restored != "" {
 		rows = append(rows, alert(v, "restored", "change_set", restored, nil, nil, by))
 	}
-	rows = append(rows, ledgerAttention(v)...)
+	rows = append(rows, ledgerAttention(v, recipients)...)
 	if inbox := attachments.Inbox(v); len(inbox) > 0 {
 		pending := alert(v, "inbox_pending", "attachment", inbox[0].String("id"), nil, nil, nil)
 		pending["count"] = len(inbox)
 		rows = append(rows, pending)
 	}
-	reminders, err := upcoming(v, b.Data.String("timezone"))
+	reminders, err := upcoming(v, b.Data, recipients)
 	if err != nil {
 		return nil, err
 	}
 	return append(rows, reminders...), nil
 }
 
-func upcoming(v *changes.View, zone string) ([]core.Data, error) {
-	me := v.Actor.MemberID
+type alertRecipients struct {
+	me      string
+	claimed map[string]bool // Only active members are included.
+}
+
+// The viewer is already authorized. If the intended recipient cannot
+// act, tell every viewer whom the task originally belonged to.
+func (a alertRecipients) assign(rows []core.Data, id string, row core.Data) []core.Data {
+	if id == a.me {
+		return append(rows, row)
+	}
+	if a.claimed[id] {
+		return rows
+	}
+	row["assignee_member_id"] = nil
+	if id != "" {
+		row["assignee_member_id"] = id
+	}
+	return append(rows, row)
+}
+
+func upcoming(v *changes.View, book core.Data, recipients alertRecipients) ([]core.Data, error) {
 	bookings := v.List("booking")
 	decisions := slices.DeleteFunc(v.List("item"), func(r core.Record) bool {
 		return r.PrivateTo != "" || !core.Undecided(r.Data) || !fields.Date(r.Data.String("decide_by"))
@@ -126,57 +144,58 @@ func upcoming(v *changes.View, zone string) ([]core.Data, error) {
 	if len(bookings) == 0 && len(decisions) == 0 {
 		return nil, nil
 	}
+	zone := book.String("timezone")
 	loc, err := time.LoadLocation(zone)
 	if zone == "" || err != nil {
 		return nil, diagnostic.At("web", "read reminder timezone", fs.ErrInvalid)
 	}
-	today := v.Now.In(loc)
+	// Count date labels, independent of gaps and folds in local wall time.
+	y, m, d := v.Now.In(loc).Date()
+	today := time.Date(y, m, d, 0, 0, 0, 0, time.UTC)
 	first, last := today.Format(time.DateOnly), today.AddDate(0, 0, 3).Format(time.DateOnly)
+	if end := book.String("end_date"); end != "" && end < first {
+		return nil, nil
+	}
 	var rows []core.Data
-	// A missed decision still needs a choice. Keep it visible until the
-	// item is decided or its deadline changes.
 	for _, item := range decisions {
-		if date := item.Data.String("decide_by"); date <= last {
+		if date := item.Data.String("decide_by"); date <= last && item.Data.String("date") >= first {
 			rows = append(rows, alert(v, "decision_due", "item", item.ID, item.Data["title"], date, nil))
 		}
 	}
 	for _, booking := range bookings {
-		d := booking.Data
-		if assignee := d.String("assignee_member_id"); assignee != "" && assignee != me {
-			continue
-		}
-		kind, date := "booking_due", d.String("due_date")
-		switch d.String("status") {
+		data := booking.Data
+		assignee := data.String("assignee_member_id")
+		switch data.String("status") {
 		case "booked":
-			kind, date = "free_cancel_due", d.String("free_cancel_until")
-		case "todo":
-			if d.String("assignee_member_id") == me {
-				if sale := saleAlert(v, d.String("item_id")); sale != nil {
-					rows = append(rows, sale)
-				}
+			if date := data.String("free_cancel_until"); date >= first && date <= last {
+				row := alert(v, "free_cancel_due", "booking", booking.ID, data["title"], date, nil)
+				rows = recipients.assign(rows, assignee, row)
 			}
-		default:
-			continue
-		}
-		if date >= first && date <= last {
-			rows = append(rows, alert(v, kind, "booking", booking.ID, d["title"], date, nil))
+		case "todo":
+			if sale := saleAlert(v, data.String("item_id"), loc, first, last); sale != nil {
+				rows = recipients.assign(rows, assignee, sale)
+			}
+			if date := data.String("due_date"); fields.Date(date) && date <= last {
+				row := alert(v, "booking_due", "booking", booking.ID, data["title"], date, nil)
+				row["overdue"] = date < first
+				rows = recipients.assign(rows, assignee, row)
+			}
 		}
 	}
 	return rows, nil
 }
 
-// The ticket site defines the calendar day, even when the trip spans zones.
+// The ticket site defines the opening instant. The book defines the date.
 // The advance and regular windows are more than three days apart.
-func saleAlert(v *changes.View, id string) core.Data {
+func saleAlert(v *changes.View, id string, loc *time.Location, first, last string) core.Data {
 	item, ok := v.Get("item", id)
 	if !ok || item.Data.String("type") != "transport" {
 		return nil
 	}
 	key := core.Object(item.Data["transport"]).String("booking_rule")
 	for _, opening := range rules.SaleOpenings(key, item.Data.String("date")) {
-		local := v.Now.In(opening.Location())
-		date := opening.Format(time.DateOnly)
-		if date >= local.Format(time.DateOnly) && date <= local.AddDate(0, 0, 3).Format(time.DateOnly) {
+		date := opening.In(loc).Format(time.DateOnly)
+		if date >= first && date <= last {
 			return alert(v, "sale_opens", "item", item.ID, item.Data["title"], date, nil)
 		}
 	}

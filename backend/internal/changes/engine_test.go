@@ -202,6 +202,23 @@ func TestAtomicCreateUpdateDeleteAndCommitFailure(t *testing.T) {
 	}
 }
 
+func TestRequiredIdempotencyRejectsMissingKeyBeforeEdit(t *testing.T) {
+	f := testkit.New()
+	r, c := moving(f)
+	c.Name = "keyed"
+	f.Engine.Register(c.Name, changes.Policy{HumanOnly: true, RequireIdempotency: true}, editItem)
+	req := f.Request()
+	_, err := f.Engine.Execute(t.Context(), req, c)
+	problem := expect(t, err, core.InvalidRequest, "")
+	if !reflect.DeepEqual(problem.Fields, []string{"Idempotency-Key"}) || len(f.Image.Groups) != 0 || f.Image.Records[r.Key].Version != 1 {
+		t.Fatal("unkeyed edit changed state or did not identify the required header")
+	}
+	req.IdempotencyKey = "sample"
+	if _, err = f.Engine.Execute(t.Context(), req, c); err != nil || f.Image.Records[r.Key].Version != 2 {
+		t.Fatalf("keyed edit not applied: %v", err)
+	}
+}
+
 func TestIdempotentReplayIncludesGroupAndAuthorization(t *testing.T) {
 	f := testkit.New()
 	r, c := moving(f)

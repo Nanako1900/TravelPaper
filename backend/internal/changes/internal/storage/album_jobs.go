@@ -54,7 +54,7 @@ func (r *repository) AlbumPreview(ctx context.Context, render func(context.Conte
 		w, h, state, e := render(ctx, p)
 		if e != nil {
 			state = "none"
-			if attempts < 3 && !errors.Is(e, album.ErrDecodeBudget) {
+			if attempts < 3 && !album.PermanentPreviewError(e) {
 				state = "pending"
 			}
 		}

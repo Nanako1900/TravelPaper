@@ -207,11 +207,11 @@ extension Components {
                 case avatarUrl = "avatar_url"
             }
         }
-        /// 会话绑定的防跨站请求值。保存在内存，登录状态变化后重新读取。
+        /// 网页会话绑定的防跨站请求值。App 会话固定返回 app，不用于鉴权。
         ///
         /// - Remark: Generated from `#/components/schemas/CsrfToken`.
         internal typealias CsrfToken = Swift.String
-        /// 当前网页会话的账号资料。
+        /// 当前网页或 App 会话的账号资料。
         ///
         /// - Remark: Generated from `#/components/schemas/Me`.
         internal struct Me: Codable, Hashable, Sendable {
@@ -292,7 +292,7 @@ extension Components {
                 case id
             }
         }
-        /// decision_due 指仍未决定且 decide_by 已到或距旅书当地今天不超过三天的日程，target.type 为 item，date 是决定期限。提醒中的 subject 只含用户写的相关标题。前端按 kind 和 target 拼提示并决定跳转地址。
+        /// decision_due 只用于旅行及日程日尚未结束的未定日程，target.type 为 item，date 是决定期限。transfer_received 的 target.type 为 transfer，actor_member_id 为收款人。提醒中的 subject 只含用户写的相关标题。前端按 kind 和 target 拼提示并决定跳转地址。
         ///
         /// - Remark: Generated from `#/components/schemas/Attention`.
         internal struct Attention: Codable, Hashable, Sendable {
@@ -303,6 +303,7 @@ extension Components {
                 case freeCancelDue = "free_cancel_due"
                 case saleOpens = "sale_opens"
                 case transferToConfirm = "transfer_to_confirm"
+                case transferReceived = "transfer_received"
                 case expenseChanged = "expense_changed"
                 case heldChangeSet = "held_change_set"
                 case restored = "restored"
@@ -321,6 +322,14 @@ extension Components {
             internal var date: Components.Schemas.DateString?
             /// - Remark: Generated from `#/components/schemas/Attention/actor_member_id`.
             internal var actorMemberId: Components.Schemas.Id?
+            /// 转全员时提供原负责人或原收款人，未指派为 null。actor_member_id 仍是触发者。
+            ///
+            /// - Remark: Generated from `#/components/schemas/Attention/assignee_member_id`.
+            internal var assigneeMemberId: Components.Schemas.Id?
+            /// booking_due 返回。due_date 早于旅书当地今天时为 true。
+            ///
+            /// - Remark: Generated from `#/components/schemas/Attention/overdue`.
+            internal var overdue: Swift.Bool?
             /// 仅 inbox_pending 提供，表示本书中本人待整理的文件数。
             ///
             /// - Remark: Generated from `#/components/schemas/Attention/count`.
@@ -333,6 +342,8 @@ extension Components {
             ///   - subject:
             ///   - date:
             ///   - actorMemberId:
+            ///   - assigneeMemberId: 转全员时提供原负责人或原收款人，未指派为 null。actor_member_id 仍是触发者。
+            ///   - overdue: booking_due 返回。due_date 早于旅书当地今天时为 true。
             ///   - count: 仅 inbox_pending 提供，表示本书中本人待整理的文件数。
             internal init(
                 kind: Components.Schemas.Attention.KindPayload,
@@ -340,6 +351,8 @@ extension Components {
                 subject: Swift.String? = nil,
                 date: Components.Schemas.DateString? = nil,
                 actorMemberId: Components.Schemas.Id? = nil,
+                assigneeMemberId: Components.Schemas.Id? = nil,
+                overdue: Swift.Bool? = nil,
                 count: Swift.Int? = nil
             ) {
                 self.kind = kind
@@ -347,6 +360,8 @@ extension Components {
                 self.subject = subject
                 self.date = date
                 self.actorMemberId = actorMemberId
+                self.assigneeMemberId = assigneeMemberId
+                self.overdue = overdue
                 self.count = count
             }
             internal enum CodingKeys: String, CodingKey {
@@ -355,10 +370,12 @@ extension Components {
                 case subject
                 case date
                 case actorMemberId = "actor_member_id"
+                case assigneeMemberId = "assignee_member_id"
+                case overdue
                 case count
             }
         }
-        /// 网页操作的两个 AI 字段为 null。通过 AI 连接操作时只返回连接标识与客户端名称。
+        /// 本人操作的两个 AI 字段为 null。通过 AI 连接操作时只返回连接标识与客户端名称。
         ///
         /// - Remark: Generated from `#/components/schemas/Actor`.
         internal struct Actor: Codable, Hashable, Sendable {
@@ -3055,7 +3072,7 @@ extension Components {
             case discarded = "discarded"
             case unknownValue = "__unknown__"
         }
-        /// 网页操作的 summary 为 null，AI 提供的说明按原文返回。op_count 是整组操作数。改动历史只追加，组没有 version。
+        /// 本人操作的 summary 为 null，AI 提供的说明按原文返回。op_count 是整组操作数。改动历史只追加，组没有 version。
         ///
         /// - Remark: Generated from `#/components/schemas/ChangeSetFields`.
         internal struct ChangeSetFields: Codable, Hashable, Sendable {
@@ -3328,15 +3345,16 @@ extension Components {
             }
             /// - Remark: Generated from `#/components/schemas/SkippedOp/outcome`.
             internal var outcome: Components.Schemas.SkippedOp.OutcomePayload
-            /// settled 表示待确认的恢复操作涉及已经结清的公共账本。
+            /// anchor_missing 表示移动的锚点已不在目标日。settled 表示待确认的恢复操作涉及已经结清的公共账本。
             ///
             /// - Remark: Generated from `#/components/schemas/SkippedOp/reason`.
             internal enum ReasonPayload: String, Codable, Hashable, Sendable, CaseIterable, TolerantEnum {
                 case changedSince = "changed_since"
                 case settled = "settled"
+                case anchorMissing = "anchor_missing"
                 case unknownValue = "__unknown__"
             }
-            /// settled 表示待确认的恢复操作涉及已经结清的公共账本。
+            /// anchor_missing 表示移动的锚点已不在目标日。settled 表示待确认的恢复操作涉及已经结清的公共账本。
             ///
             /// - Remark: Generated from `#/components/schemas/SkippedOp/reason`.
             internal var reason: Components.Schemas.SkippedOp.ReasonPayload
@@ -3345,7 +3363,7 @@ extension Components {
             /// - Parameters:
             ///   - opId:
             ///   - outcome:
-            ///   - reason: settled 表示待确认的恢复操作涉及已经结清的公共账本。
+            ///   - reason: anchor_missing 表示移动的锚点已不在目标日。settled 表示待确认的恢复操作涉及已经结清的公共账本。
             internal init(
                 opId: Components.Schemas.Id,
                 outcome: Components.Schemas.SkippedOp.OutcomePayload,
@@ -3733,19 +3751,261 @@ extension Components {
                 case nextCursor = "next_cursor"
             }
         }
+        /// 32 字节的无填充 base64url 编码。
+        ///
+        /// - Remark: Generated from `#/components/schemas/AppCode`.
+        internal typealias AppCode = Swift.String
+        /// 设备名须有非空格字符，禁用控制、格式、行分隔和段落分隔字符。
+        ///
+        /// - Remark: Generated from `#/components/schemas/DeviceName`.
+        internal typealias DeviceName = Swift.String
+        /// - Remark: Generated from `#/components/schemas/AppExchangeInput`.
+        internal struct AppExchangeInput: Codable, Hashable, Sendable {
+            /// - Remark: Generated from `#/components/schemas/AppExchangeInput/client`.
+            internal enum ClientPayload: String, Codable, Hashable, Sendable, CaseIterable {
+                case ios = "ios"
+            }
+            /// - Remark: Generated from `#/components/schemas/AppExchangeInput/client`.
+            internal var client: Components.Schemas.AppExchangeInput.ClientPayload
+            /// - Remark: Generated from `#/components/schemas/AppExchangeInput/code`.
+            internal var code: Components.Schemas.AppCode
+            /// - Remark: Generated from `#/components/schemas/AppExchangeInput/code_verifier`.
+            internal var codeVerifier: Swift.String
+            /// - Remark: Generated from `#/components/schemas/AppExchangeInput/device_name`.
+            internal var deviceName: Components.Schemas.DeviceName
+            /// Creates a new `AppExchangeInput`.
+            ///
+            /// - Parameters:
+            ///   - client:
+            ///   - code:
+            ///   - codeVerifier:
+            ///   - deviceName:
+            internal init(
+                client: Components.Schemas.AppExchangeInput.ClientPayload,
+                code: Components.Schemas.AppCode,
+                codeVerifier: Swift.String,
+                deviceName: Components.Schemas.DeviceName
+            ) {
+                self.client = client
+                self.code = code
+                self.codeVerifier = codeVerifier
+                self.deviceName = deviceName
+            }
+            internal enum CodingKeys: String, CodingKey {
+                case client
+                case code
+                case codeVerifier = "code_verifier"
+                case deviceName = "device_name"
+            }
+        }
+        /// - Remark: Generated from `#/components/schemas/AppLoginResult`.
+        internal struct AppLoginResult: Codable, Hashable, Sendable {
+            /// App 专用不透明令牌，仅在签发时提供。
+            ///
+            /// - Remark: Generated from `#/components/schemas/AppLoginResult/token`.
+            internal var token: Swift.String
+            /// Creates a new `AppLoginResult`.
+            ///
+            /// - Parameters:
+            ///   - token: App 专用不透明令牌，仅在签发时提供。
+            internal init(token: Swift.String) {
+                self.token = token
+            }
+            internal enum CodingKeys: String, CodingKey {
+                case token
+            }
+        }
+        /// - Remark: Generated from `#/components/schemas/AppSessionInfo`.
+        internal struct AppSessionInfo: Codable, Hashable, Sendable {
+            /// 仅供撤销的公开编号，不能用作凭据。
+            ///
+            /// - Remark: Generated from `#/components/schemas/AppSessionInfo/id`.
+            internal var id: Components.Schemas.Id
+            /// - Remark: Generated from `#/components/schemas/AppSessionInfo/client`.
+            internal enum ClientPayload: String, Codable, Hashable, Sendable, CaseIterable {
+                case ios = "ios"
+            }
+            /// - Remark: Generated from `#/components/schemas/AppSessionInfo/client`.
+            internal var client: Components.Schemas.AppSessionInfo.ClientPayload
+            /// - Remark: Generated from `#/components/schemas/AppSessionInfo/device_name`.
+            internal var deviceName: Components.Schemas.DeviceName
+            /// - Remark: Generated from `#/components/schemas/AppSessionInfo/created_at`.
+            internal var createdAt: Components.Schemas.Timestamp
+            /// 签发时等于创建时间。
+            ///
+            /// - Remark: Generated from `#/components/schemas/AppSessionInfo/last_used_at`.
+            internal var lastUsedAt: Components.Schemas.Timestamp
+            /// - Remark: Generated from `#/components/schemas/AppSessionInfo/expires_at`.
+            internal var expiresAt: Components.Schemas.Timestamp
+            /// - Remark: Generated from `#/components/schemas/AppSessionInfo/current`.
+            internal var current: Swift.Bool
+            /// Creates a new `AppSessionInfo`.
+            ///
+            /// - Parameters:
+            ///   - id: 仅供撤销的公开编号，不能用作凭据。
+            ///   - client:
+            ///   - deviceName:
+            ///   - createdAt:
+            ///   - lastUsedAt: 签发时等于创建时间。
+            ///   - expiresAt:
+            ///   - current:
+            internal init(
+                id: Components.Schemas.Id,
+                client: Components.Schemas.AppSessionInfo.ClientPayload,
+                deviceName: Components.Schemas.DeviceName,
+                createdAt: Components.Schemas.Timestamp,
+                lastUsedAt: Components.Schemas.Timestamp,
+                expiresAt: Components.Schemas.Timestamp,
+                current: Swift.Bool
+            ) {
+                self.id = id
+                self.client = client
+                self.deviceName = deviceName
+                self.createdAt = createdAt
+                self.lastUsedAt = lastUsedAt
+                self.expiresAt = expiresAt
+                self.current = current
+            }
+            internal enum CodingKeys: String, CodingKey {
+                case id
+                case client
+                case deviceName = "device_name"
+                case createdAt = "created_at"
+                case lastUsedAt = "last_used_at"
+                case expiresAt = "expires_at"
+                case current
+            }
+        }
+        /// - Remark: Generated from `#/components/schemas/AppSessionList`.
+        internal struct AppSessionList: Codable, Hashable, Sendable {
+            /// - Remark: Generated from `#/components/schemas/AppSessionList/items`.
+            internal var items: [Components.Schemas.AppSessionInfo]
+            /// - Remark: Generated from `#/components/schemas/AppSessionList/next_cursor`.
+            internal var nextCursor: Components.Schemas.Cursor?
+            /// Creates a new `AppSessionList`.
+            ///
+            /// - Parameters:
+            ///   - items:
+            ///   - nextCursor:
+            internal init(
+                items: [Components.Schemas.AppSessionInfo],
+                nextCursor: Components.Schemas.Cursor? = nil
+            ) {
+                self.items = items
+                self.nextCursor = nextCursor
+            }
+            internal enum CodingKeys: String, CodingKey {
+                case items
+                case nextCursor = "next_cursor"
+            }
+        }
+        /// - Remark: Generated from `#/components/schemas/AppleAssociation`.
+        internal struct AppleAssociation: Codable, Hashable, Sendable {
+            /// - Remark: Generated from `#/components/schemas/AppleAssociation/applinks`.
+            internal struct ApplinksPayload: Codable, Hashable, Sendable {
+                /// - Remark: Generated from `#/components/schemas/AppleAssociation/applinks/DetailsPayload`.
+                internal struct DetailsPayloadPayload: Codable, Hashable, Sendable {
+                    /// - Remark: Generated from `#/components/schemas/AppleAssociation/applinks/DetailsPayload/appIDs`.
+                    internal var appIDs: [Swift.String]
+                    /// - Remark: Generated from `#/components/schemas/AppleAssociation/applinks/DetailsPayload/ComponentsPayload`.
+                    internal struct ComponentsPayloadPayload: Codable, Hashable, Sendable {
+                        /// - Remark: Generated from `#/components/schemas/AppleAssociation/applinks/DetailsPayload/ComponentsPayload//`.
+                        internal enum _sol_Payload: String, Codable, Hashable, Sendable, CaseIterable {
+                            case _sol_join_ast_ = "/join/*"
+                        }
+                        /// - Remark: Generated from `#/components/schemas/AppleAssociation/applinks/DetailsPayload/ComponentsPayload//`.
+                        internal var _sol_: Components.Schemas.AppleAssociation.ApplinksPayload.DetailsPayloadPayload.ComponentsPayloadPayload._sol_Payload
+                        /// Creates a new `ComponentsPayloadPayload`.
+                        ///
+                        /// - Parameters:
+                        ///   - _sol_:
+                        internal init(_sol_: Components.Schemas.AppleAssociation.ApplinksPayload.DetailsPayloadPayload.ComponentsPayloadPayload._sol_Payload) {
+                            self._sol_ = _sol_
+                        }
+                        internal enum CodingKeys: String, CodingKey {
+                            case _sol_ = "/"
+                        }
+                    }
+                    /// - Remark: Generated from `#/components/schemas/AppleAssociation/applinks/DetailsPayload/components`.
+                    internal typealias ComponentsPayload = [Components.Schemas.AppleAssociation.ApplinksPayload.DetailsPayloadPayload.ComponentsPayloadPayload]
+                    /// - Remark: Generated from `#/components/schemas/AppleAssociation/applinks/DetailsPayload/components`.
+                    internal var components: Components.Schemas.AppleAssociation.ApplinksPayload.DetailsPayloadPayload.ComponentsPayload
+                    /// Creates a new `DetailsPayloadPayload`.
+                    ///
+                    /// - Parameters:
+                    ///   - appIDs:
+                    ///   - components:
+                    internal init(
+                        appIDs: [Swift.String],
+                        components: Components.Schemas.AppleAssociation.ApplinksPayload.DetailsPayloadPayload.ComponentsPayload
+                    ) {
+                        self.appIDs = appIDs
+                        self.components = components
+                    }
+                    internal enum CodingKeys: String, CodingKey {
+                        case appIDs
+                        case components
+                    }
+                }
+                /// - Remark: Generated from `#/components/schemas/AppleAssociation/applinks/details`.
+                internal typealias DetailsPayload = [Components.Schemas.AppleAssociation.ApplinksPayload.DetailsPayloadPayload]
+                /// - Remark: Generated from `#/components/schemas/AppleAssociation/applinks/details`.
+                internal var details: Components.Schemas.AppleAssociation.ApplinksPayload.DetailsPayload
+                /// Creates a new `ApplinksPayload`.
+                ///
+                /// - Parameters:
+                ///   - details:
+                internal init(details: Components.Schemas.AppleAssociation.ApplinksPayload.DetailsPayload) {
+                    self.details = details
+                }
+                internal enum CodingKeys: String, CodingKey {
+                    case details
+                }
+            }
+            /// - Remark: Generated from `#/components/schemas/AppleAssociation/applinks`.
+            internal var applinks: Components.Schemas.AppleAssociation.ApplinksPayload
+            /// Creates a new `AppleAssociation`.
+            ///
+            /// - Parameters:
+            ///   - applinks:
+            internal init(applinks: Components.Schemas.AppleAssociation.ApplinksPayload) {
+                self.applinks = applinks
+            }
+            internal enum CodingKeys: String, CodingKey {
+                case applinks
+            }
+        }
         /// - Remark: Generated from `#/components/schemas/DevLoginInput`.
         internal struct DevLoginInput: Codable, Hashable, Sendable {
             /// - Remark: Generated from `#/components/schemas/DevLoginInput/name`.
             internal var name: Components.Schemas.NameInput
+            /// - Remark: Generated from `#/components/schemas/DevLoginInput/client`.
+            internal enum ClientPayload: String, Codable, Hashable, Sendable, CaseIterable {
+                case ios = "ios"
+            }
+            /// - Remark: Generated from `#/components/schemas/DevLoginInput/client`.
+            internal var client: Components.Schemas.DevLoginInput.ClientPayload?
+            /// - Remark: Generated from `#/components/schemas/DevLoginInput/device_name`.
+            internal var deviceName: Components.Schemas.DeviceName?
             /// Creates a new `DevLoginInput`.
             ///
             /// - Parameters:
             ///   - name:
-            internal init(name: Components.Schemas.NameInput) {
+            ///   - client:
+            ///   - deviceName:
+            internal init(
+                name: Components.Schemas.NameInput,
+                client: Components.Schemas.DevLoginInput.ClientPayload? = nil,
+                deviceName: Components.Schemas.DeviceName? = nil
+            ) {
                 self.name = name
+                self.client = client
+                self.deviceName = deviceName
             }
             internal enum CodingKeys: String, CodingKey {
                 case name
+                case client
+                case deviceName = "device_name"
             }
         }
         /// 无参数的动作可以不发正文，也可以发送空对象。
@@ -5483,56 +5743,234 @@ extension Components {
                 case error
             }
         }
-        /// - Remark: Generated from `#/components/schemas/RuleViolationError`.
-        internal struct RuleViolationError: Codable, Hashable, Sendable {
-            /// - Remark: Generated from `#/components/schemas/RuleViolationError/error`.
-            internal struct _ErrorPayload: Codable, Hashable, Sendable {
-                /// - Remark: Generated from `#/components/schemas/RuleViolationError/error/code`.
-                internal enum CodePayload: String, Codable, Hashable, Sendable, CaseIterable {
-                    case ruleViolation = "rule_violation"
+        /// - Remark: Generated from `#/components/schemas/MarkTransferError`.
+        internal struct MarkTransferError: Codable, Hashable, Sendable {
+            /// - Remark: Generated from `#/components/schemas/MarkTransferError/error`.
+            internal enum _ErrorPayload: Codable, Hashable, Sendable {
+                /// - Remark: Generated from `#/components/schemas/MarkTransferError/error/case1`.
+                case RuleProblem(Components.Schemas.RuleProblem)
+                /// - Remark: Generated from `#/components/schemas/MarkTransferError/error/case2`.
+                internal struct Case2Payload: Codable, Hashable, Sendable {
+                    /// - Remark: Generated from `#/components/schemas/MarkTransferError/error/case2/code`.
+                    internal enum CodePayload: String, Codable, Hashable, Sendable, CaseIterable {
+                        case transferAlreadySent = "transfer_already_sent"
+                    }
+                    /// - Remark: Generated from `#/components/schemas/MarkTransferError/error/case2/code`.
+                    internal var code: Components.Schemas.MarkTransferError._ErrorPayload.Case2Payload.CodePayload
+                    /// - Remark: Generated from `#/components/schemas/MarkTransferError/error/case2/message`.
+                    internal enum MessagePayload: String, Codable, Hashable, Sendable, CaseIterable {
+                        case transferAlreadySent = "transfer already sent"
+                    }
+                    /// - Remark: Generated from `#/components/schemas/MarkTransferError/error/case2/message`.
+                    internal var message: Components.Schemas.MarkTransferError._ErrorPayload.Case2Payload.MessagePayload
+                    /// - Remark: Generated from `#/components/schemas/MarkTransferError/error/case2/details`.
+                    internal struct DetailsPayload: Codable, Hashable, Sendable {
+                        /// - Remark: Generated from `#/components/schemas/MarkTransferError/error/case2/details/current`.
+                        internal struct CurrentPayload: Codable, Hashable, Sendable {
+                            /// - Remark: Generated from `#/components/schemas/MarkTransferError/error/case2/details/current/id`.
+                            internal var id: Components.Schemas.Id
+                            /// - Remark: Generated from `#/components/schemas/MarkTransferError/error/case2/details/current/book_id`.
+                            internal var bookId: Components.Schemas.Id
+                            /// - Remark: Generated from `#/components/schemas/MarkTransferError/error/case2/details/current/version`.
+                            internal var version: Swift.Int
+                            /// - Remark: Generated from `#/components/schemas/MarkTransferError/error/case2/details/current/created_at`.
+                            internal var createdAt: Components.Schemas.Timestamp
+                            /// - Remark: Generated from `#/components/schemas/MarkTransferError/error/case2/details/current/updated_at`.
+                            internal var updatedAt: Components.Schemas.Timestamp
+                            /// - Remark: Generated from `#/components/schemas/MarkTransferError/error/case2/details/current/updated_by_member_id`.
+                            internal var updatedByMemberId: Components.Schemas.Id
+                            /// - Remark: Generated from `#/components/schemas/MarkTransferError/error/case2/details/current/from_member_id`.
+                            internal var fromMemberId: Components.Schemas.Id
+                            /// - Remark: Generated from `#/components/schemas/MarkTransferError/error/case2/details/current/to_member_id`.
+                            internal var toMemberId: Components.Schemas.Id
+                            /// - Remark: Generated from `#/components/schemas/MarkTransferError/error/case2/details/current/amount`.
+                            internal var amount: Components.Schemas.PositiveMoney
+                            /// - Remark: Generated from `#/components/schemas/MarkTransferError/error/case2/details/current/status`.
+                            internal enum StatusPayload: String, Codable, Hashable, Sendable, CaseIterable {
+                                case sent = "sent"
+                                case confirmed = "confirmed"
+                            }
+                            /// - Remark: Generated from `#/components/schemas/MarkTransferError/error/case2/details/current/status`.
+                            internal var status: Components.Schemas.MarkTransferError._ErrorPayload.Case2Payload.DetailsPayload.CurrentPayload.StatusPayload
+                            /// Creates a new `CurrentPayload`.
+                            ///
+                            /// - Parameters:
+                            ///   - id:
+                            ///   - bookId:
+                            ///   - version:
+                            ///   - createdAt:
+                            ///   - updatedAt:
+                            ///   - updatedByMemberId:
+                            ///   - fromMemberId:
+                            ///   - toMemberId:
+                            ///   - amount:
+                            ///   - status:
+                            internal init(
+                                id: Components.Schemas.Id,
+                                bookId: Components.Schemas.Id,
+                                version: Swift.Int,
+                                createdAt: Components.Schemas.Timestamp,
+                                updatedAt: Components.Schemas.Timestamp,
+                                updatedByMemberId: Components.Schemas.Id,
+                                fromMemberId: Components.Schemas.Id,
+                                toMemberId: Components.Schemas.Id,
+                                amount: Components.Schemas.PositiveMoney,
+                                status: Components.Schemas.MarkTransferError._ErrorPayload.Case2Payload.DetailsPayload.CurrentPayload.StatusPayload
+                            ) {
+                                self.id = id
+                                self.bookId = bookId
+                                self.version = version
+                                self.createdAt = createdAt
+                                self.updatedAt = updatedAt
+                                self.updatedByMemberId = updatedByMemberId
+                                self.fromMemberId = fromMemberId
+                                self.toMemberId = toMemberId
+                                self.amount = amount
+                                self.status = status
+                            }
+                            internal enum CodingKeys: String, CodingKey {
+                                case id
+                                case bookId = "book_id"
+                                case version
+                                case createdAt = "created_at"
+                                case updatedAt = "updated_at"
+                                case updatedByMemberId = "updated_by_member_id"
+                                case fromMemberId = "from_member_id"
+                                case toMemberId = "to_member_id"
+                                case amount
+                                case status
+                            }
+                        }
+                        /// - Remark: Generated from `#/components/schemas/MarkTransferError/error/case2/details/current`.
+                        internal var current: Components.Schemas.MarkTransferError._ErrorPayload.Case2Payload.DetailsPayload.CurrentPayload
+                        /// Creates a new `DetailsPayload`.
+                        ///
+                        /// - Parameters:
+                        ///   - current:
+                        internal init(current: Components.Schemas.MarkTransferError._ErrorPayload.Case2Payload.DetailsPayload.CurrentPayload) {
+                            self.current = current
+                        }
+                        internal enum CodingKeys: String, CodingKey {
+                            case current
+                        }
+                    }
+                    /// - Remark: Generated from `#/components/schemas/MarkTransferError/error/case2/details`.
+                    internal var details: Components.Schemas.MarkTransferError._ErrorPayload.Case2Payload.DetailsPayload
+                    /// Creates a new `Case2Payload`.
+                    ///
+                    /// - Parameters:
+                    ///   - code:
+                    ///   - message:
+                    ///   - details:
+                    internal init(
+                        code: Components.Schemas.MarkTransferError._ErrorPayload.Case2Payload.CodePayload,
+                        message: Components.Schemas.MarkTransferError._ErrorPayload.Case2Payload.MessagePayload,
+                        details: Components.Schemas.MarkTransferError._ErrorPayload.Case2Payload.DetailsPayload
+                    ) {
+                        self.code = code
+                        self.message = message
+                        self.details = details
+                    }
+                    internal enum CodingKeys: String, CodingKey {
+                        case code
+                        case message
+                        case details
+                    }
                 }
-                /// - Remark: Generated from `#/components/schemas/RuleViolationError/error/code`.
-                internal var code: Components.Schemas.RuleViolationError._ErrorPayload.CodePayload
-                /// - Remark: Generated from `#/components/schemas/RuleViolationError/error/message`.
-                internal enum MessagePayload: String, Codable, Hashable, Sendable, CaseIterable {
-                    case ruleViolation = "rule violation"
+                /// - Remark: Generated from `#/components/schemas/MarkTransferError/error/case2`.
+                case case2(Components.Schemas.MarkTransferError._ErrorPayload.Case2Payload)
+                internal init(from decoder: any Swift.Decoder) throws {
+                    var errors: [any Swift.Error] = []
+                    do {
+                        self = .RuleProblem(try .init(from: decoder))
+                        return
+                    } catch {
+                        errors.append(error)
+                    }
+                    do {
+                        self = .case2(try .init(from: decoder))
+                        return
+                    } catch {
+                        errors.append(error)
+                    }
+                    throw Swift.DecodingError.failedToDecodeOneOfSchema(
+                        type: Self.self,
+                        codingPath: decoder.codingPath,
+                        errors: errors
+                    )
                 }
-                /// - Remark: Generated from `#/components/schemas/RuleViolationError/error/message`.
-                internal var message: Components.Schemas.RuleViolationError._ErrorPayload.MessagePayload
-                /// - Remark: Generated from `#/components/schemas/RuleViolationError/error/details`.
-                internal var details: Components.Schemas.RuleDetails
-                /// Creates a new `_ErrorPayload`.
-                ///
-                /// - Parameters:
-                ///   - code:
-                ///   - message:
-                ///   - details:
-                internal init(
-                    code: Components.Schemas.RuleViolationError._ErrorPayload.CodePayload,
-                    message: Components.Schemas.RuleViolationError._ErrorPayload.MessagePayload,
-                    details: Components.Schemas.RuleDetails
-                ) {
-                    self.code = code
-                    self.message = message
-                    self.details = details
-                }
-                internal enum CodingKeys: String, CodingKey {
-                    case code
-                    case message
-                    case details
+                internal func encode(to encoder: any Swift.Encoder) throws {
+                    switch self {
+                    case let .RuleProblem(value):
+                        try value.encode(to: encoder)
+                    case let .case2(value):
+                        try value.encode(to: encoder)
+                    }
                 }
             }
-            /// - Remark: Generated from `#/components/schemas/RuleViolationError/error`.
-            internal var error: Components.Schemas.RuleViolationError._ErrorPayload
-            /// Creates a new `RuleViolationError`.
+            /// - Remark: Generated from `#/components/schemas/MarkTransferError/error`.
+            internal var error: Components.Schemas.MarkTransferError._ErrorPayload
+            /// Creates a new `MarkTransferError`.
             ///
             /// - Parameters:
             ///   - error:
-            internal init(error: Components.Schemas.RuleViolationError._ErrorPayload) {
+            internal init(error: Components.Schemas.MarkTransferError._ErrorPayload) {
                 self.error = error
             }
             internal enum CodingKeys: String, CodingKey {
                 case error
+            }
+        }
+        /// - Remark: Generated from `#/components/schemas/RuleViolationError`.
+        internal struct RuleViolationError: Codable, Hashable, Sendable {
+            /// - Remark: Generated from `#/components/schemas/RuleViolationError/error`.
+            internal var error: Components.Schemas.RuleProblem
+            /// Creates a new `RuleViolationError`.
+            ///
+            /// - Parameters:
+            ///   - error:
+            internal init(error: Components.Schemas.RuleProblem) {
+                self.error = error
+            }
+            internal enum CodingKeys: String, CodingKey {
+                case error
+            }
+        }
+        /// - Remark: Generated from `#/components/schemas/RuleProblem`.
+        internal struct RuleProblem: Codable, Hashable, Sendable {
+            /// - Remark: Generated from `#/components/schemas/RuleProblem/code`.
+            internal enum CodePayload: String, Codable, Hashable, Sendable, CaseIterable {
+                case ruleViolation = "rule_violation"
+            }
+            /// - Remark: Generated from `#/components/schemas/RuleProblem/code`.
+            internal var code: Components.Schemas.RuleProblem.CodePayload
+            /// - Remark: Generated from `#/components/schemas/RuleProblem/message`.
+            internal enum MessagePayload: String, Codable, Hashable, Sendable, CaseIterable {
+                case ruleViolation = "rule violation"
+            }
+            /// - Remark: Generated from `#/components/schemas/RuleProblem/message`.
+            internal var message: Components.Schemas.RuleProblem.MessagePayload
+            /// - Remark: Generated from `#/components/schemas/RuleProblem/details`.
+            internal var details: Components.Schemas.RuleDetails
+            /// Creates a new `RuleProblem`.
+            ///
+            /// - Parameters:
+            ///   - code:
+            ///   - message:
+            ///   - details:
+            internal init(
+                code: Components.Schemas.RuleProblem.CodePayload,
+                message: Components.Schemas.RuleProblem.MessagePayload,
+                details: Components.Schemas.RuleDetails
+            ) {
+                self.code = code
+                self.message = message
+                self.details = details
+            }
+            internal enum CodingKeys: String, CodingKey {
+                case code
+                case message
+                case details
             }
         }
         /// - Remark: Generated from `#/components/schemas/RateLimitedError`.
@@ -6015,6 +6453,8 @@ extension Components {
             internal var owed: Components.Schemas.Money
             /// - Remark: Generated from `#/components/schemas/Balance/net`.
             internal var net: Components.Schemas.Money
+            /// 共同账中此人付款份额的在途退税，已排除未达门槛的购买。
+            ///
             /// - Remark: Generated from `#/components/schemas/Balance/pending_refunds`.
             internal var pendingRefunds: Components.Schemas.NonNegativeMoney
             /// Creates a new `Balance`.
@@ -6024,7 +6464,7 @@ extension Components {
             ///   - paid:
             ///   - owed:
             ///   - net:
-            ///   - pendingRefunds:
+            ///   - pendingRefunds: 共同账中此人付款份额的在途退税，已排除未达门槛的购买。
             internal init(
                 memberId: Components.Schemas.Id,
                 paid: Components.Schemas.Money,
@@ -6046,6 +6486,80 @@ extension Components {
                 case pendingRefunds = "pending_refunds"
             }
         }
+        /// 均为结算币。已到账及失败的消费不计。海关已确认的预计退税无须再判门槛。
+        ///
+        /// - Remark: Generated from `#/components/schemas/RefundAmounts`.
+        internal struct RefundAmounts: Codable, Hashable, Sendable {
+            /// 已达门槛待出境确认及已确认未到账的预计退税额。
+            ///
+            /// - Remark: Generated from `#/components/schemas/RefundAmounts/in_transit`.
+            internal var inTransit: Components.Schemas.NonNegativeMoney
+            /// 待出境但未达门槛的预计退税额，不计入 in_transit。
+            ///
+            /// - Remark: Generated from `#/components/schemas/RefundAmounts/below_threshold`.
+            internal var belowThreshold: Components.Schemas.NonNegativeMoney
+            /// 以上两类中因缺少结算汇率未计入金额的消费笔数，每个口径每笔最多计一次。
+            ///
+            /// - Remark: Generated from `#/components/schemas/RefundAmounts/missing_rate_count`.
+            internal var missingRateCount: Swift.Int
+            /// 没有对应币种门槛规则的待出境消费笔数，不推断达标，不重复计入缺汇率笔数。
+            ///
+            /// - Remark: Generated from `#/components/schemas/RefundAmounts/unknown_threshold_count`.
+            internal var unknownThresholdCount: Swift.Int
+            /// Creates a new `RefundAmounts`.
+            ///
+            /// - Parameters:
+            ///   - inTransit: 已达门槛待出境确认及已确认未到账的预计退税额。
+            ///   - belowThreshold: 待出境但未达门槛的预计退税额，不计入 in_transit。
+            ///   - missingRateCount: 以上两类中因缺少结算汇率未计入金额的消费笔数，每个口径每笔最多计一次。
+            ///   - unknownThresholdCount: 没有对应币种门槛规则的待出境消费笔数，不推断达标，不重复计入缺汇率笔数。
+            internal init(
+                inTransit: Components.Schemas.NonNegativeMoney,
+                belowThreshold: Components.Schemas.NonNegativeMoney,
+                missingRateCount: Swift.Int,
+                unknownThresholdCount: Swift.Int
+            ) {
+                self.inTransit = inTransit
+                self.belowThreshold = belowThreshold
+                self.missingRateCount = missingRateCount
+                self.unknownThresholdCount = unknownThresholdCount
+            }
+            internal enum CodingKeys: String, CodingKey {
+                case inTransit = "in_transit"
+                case belowThreshold = "below_threshold"
+                case missingRateCount = "missing_rate_count"
+                case unknownThresholdCount = "unknown_threshold_count"
+            }
+        }
+        /// 同护照、同店、同购买日合计每笔去税取整金额，排除失败记录。多人付款时先将预计退税换算到结算币，再按付款比例和既有分摊规则分配。
+        ///
+        /// - Remark: Generated from `#/components/schemas/RefundSummary`.
+        internal struct RefundSummary: Codable, Hashable, Sendable {
+            /// 全部共同账，只用共同购买判断门槛。
+            ///
+            /// - Remark: Generated from `#/components/schemas/RefundSummary/shared`.
+            internal var shared: Components.Schemas.RefundAmounts
+            /// 我付款的共同份额和我的个人购买，用本人可见购买判断门槛。与 shared 有重叠，不可相加。
+            ///
+            /// - Remark: Generated from `#/components/schemas/RefundSummary/mine`.
+            internal var mine: Components.Schemas.RefundAmounts
+            /// Creates a new `RefundSummary`.
+            ///
+            /// - Parameters:
+            ///   - shared: 全部共同账，只用共同购买判断门槛。
+            ///   - mine: 我付款的共同份额和我的个人购买，用本人可见购买判断门槛。与 shared 有重叠，不可相加。
+            internal init(
+                shared: Components.Schemas.RefundAmounts,
+                mine: Components.Schemas.RefundAmounts
+            ) {
+                self.shared = shared
+                self.mine = mine
+            }
+            internal enum CodingKeys: String, CodingKey {
+                case shared
+                case mine
+            }
+        }
         /// 每位同行人各一项。my_spent 包含本人的个人花费。汇总排除他人的个人花费及相关退税。
         ///
         /// - Remark: Generated from `#/components/schemas/BalanceSummary`.
@@ -6056,8 +6570,12 @@ extension Components {
             internal var myNet: Components.Schemas.Money
             /// - Remark: Generated from `#/components/schemas/BalanceSummary/my_spent`.
             internal var mySpent: Components.Schemas.Money
+            /// 本人可见的在途退税总额，含共同与本人个人购买。已排除未达门槛的购买。分开显示请使用 refund_summary。
+            ///
             /// - Remark: Generated from `#/components/schemas/BalanceSummary/pending_refunds`.
             internal var pendingRefunds: Components.Schemas.NonNegativeMoney
+            /// - Remark: Generated from `#/components/schemas/BalanceSummary/refund_summary`.
+            internal var refundSummary: Components.Schemas.RefundSummary
             /// - Remark: Generated from `#/components/schemas/BalanceSummary/suggested_payer_member_id`.
             internal var suggestedPayerMemberId: Components.Schemas.Id?
             /// 有共同账且每笔 effective 均非 null、没有到账退税因缺汇率未计入、所有净额为零、没有在途转账时为 true。个人花费不影响结清。
@@ -6070,7 +6588,8 @@ extension Components {
             ///   - balances:
             ///   - myNet:
             ///   - mySpent:
-            ///   - pendingRefunds:
+            ///   - pendingRefunds: 本人可见的在途退税总额，含共同与本人个人购买。已排除未达门槛的购买。分开显示请使用 refund_summary。
+            ///   - refundSummary:
             ///   - suggestedPayerMemberId:
             ///   - settled: 有共同账且每笔 effective 均非 null、没有到账退税因缺汇率未计入、所有净额为零、没有在途转账时为 true。个人花费不影响结清。
             internal init(
@@ -6078,6 +6597,7 @@ extension Components {
                 myNet: Components.Schemas.Money,
                 mySpent: Components.Schemas.Money,
                 pendingRefunds: Components.Schemas.NonNegativeMoney,
+                refundSummary: Components.Schemas.RefundSummary,
                 suggestedPayerMemberId: Components.Schemas.Id? = nil,
                 settled: Swift.Bool
             ) {
@@ -6085,6 +6605,7 @@ extension Components {
                 self.myNet = myNet
                 self.mySpent = mySpent
                 self.pendingRefunds = pendingRefunds
+                self.refundSummary = refundSummary
                 self.suggestedPayerMemberId = suggestedPayerMemberId
                 self.settled = settled
             }
@@ -6093,6 +6614,7 @@ extension Components {
                 case myNet = "my_net"
                 case mySpent = "my_spent"
                 case pendingRefunds = "pending_refunds"
+                case refundSummary = "refund_summary"
                 case suggestedPayerMemberId = "suggested_payer_member_id"
                 case settled
             }
@@ -6883,7 +7405,7 @@ extension Components {
                 case attachmentIds = "attachment_ids"
             }
         }
-        /// 按护照所属同行人分组。仅包含本人可见的退税账。按旅书当地货币合计，其他币种只列明细。departure_date 为返程日，rules 为规则资料国家代码。
+        /// 按护照所属同行人分组，只包含本人可见的退税账。refund_summary 与余额使用同一结算币口径。兼容原 totals 和护照分组金额，按旅书当地币和登记状态统计，含未达门槛的购买，不可当作在途金额。departure_date 为返程日，rules 为规则资料国家代码。
         ///
         /// - Remark: Generated from `#/components/schemas/TaxRefundOverview`.
         internal struct TaxRefundOverview: Codable, Hashable, Sendable {
@@ -6961,6 +7483,8 @@ extension Components {
             internal var departureDate: Components.Schemas.DateString
             /// - Remark: Generated from `#/components/schemas/TaxRefundOverview/rules`.
             internal var rules: Swift.String
+            /// - Remark: Generated from `#/components/schemas/TaxRefundOverview/refund_summary`.
+            internal var refundSummary: Components.Schemas.RefundSummary
             /// Creates a new `TaxRefundOverview`.
             ///
             /// - Parameters:
@@ -6968,22 +7492,26 @@ extension Components {
             ///   - groups:
             ///   - departureDate:
             ///   - rules:
+            ///   - refundSummary:
             internal init(
                 totals: Components.Schemas.TaxRefundOverview.TotalsPayload,
                 groups: Components.Schemas.TaxRefundOverview.GroupsPayload,
                 departureDate: Components.Schemas.DateString,
-                rules: Swift.String
+                rules: Swift.String,
+                refundSummary: Components.Schemas.RefundSummary
             ) {
                 self.totals = totals
                 self.groups = groups
                 self.departureDate = departureDate
                 self.rules = rules
+                self.refundSummary = refundSummary
             }
             internal enum CodingKeys: String, CodingKey {
                 case totals
                 case groups
                 case departureDate = "departure_date"
                 case rules
+                case refundSummary = "refund_summary"
             }
         }
         /// - Remark: Generated from `#/components/schemas/PendingApproval`.
@@ -7048,9 +7576,12 @@ extension Components {
             case personalIsMine = "personal_is_mine"
             case photoLimit = "photo_limit"
             case photoOriginRestricted = "photo_origin_restricted"
+            case receiptExceedsBalance = "receipt_exceeds_balance"
             case refundedAmountRequired = "refunded_amount_required"
             case settleCurrencyLocked = "settle_currency_locked"
             case splitTotal = "split_total"
+            case storageQuotaExceeded = "storage_quota_exceeded"
+            case taxIncludedExceedsAmount = "tax_included_exceeds_amount"
             case taxRefundExceedsIncluded = "tax_refund_exceeds_included"
         }
         /// - Remark: Generated from `#/components/schemas/VersionConflict`.
@@ -7665,7 +8196,7 @@ extension Components {
                 case parts
             }
         }
-        /// 所有金额同原币，省略 estimated_refund 时按含税价和税率向下取整。refunded 状态须填实际到账金额，不得超过 tax_included，超出时返回 422 rule_violation，details.rule 为 tax_refund_exceeds_included。其余状态该金额留空。
+        /// 所有金额同原币。tax_included 不得大于该笔账的 amount，超出时返回 422 rule_violation，details.rule 为 tax_included_exceeds_amount。省略 estimated_refund 时按含税价和税率向下取整。refunded 状态须填实际到账金额，不得超过 tax_included，超出时返回 422 rule_violation，details.rule 为 tax_refund_exceeds_included。其余状态该金额留空。
         ///
         /// - Remark: Generated from `#/components/schemas/TaxRefundInput`.
         internal struct TaxRefundInput: Codable, Hashable, Sendable {
@@ -7744,7 +8275,7 @@ extension Components {
                 case refundMethod = "refund_method"
             }
         }
-        /// 允许从待确认到海关已确认、已到账或失败，从海关已确认到已到账或失败。同一状态仍可编辑。合并后的 refunded 不得超过 tax_included。旧账可读。若更新后仍超出（即使只改其他字段），返回 422 rule_violation，details.rule 为 tax_refund_exceeds_included。须在同次请求改正金额或清除退税。
+        /// 允许从待确认到海关已确认、已到账或失败，从海关已确认到已到账或失败。同一状态仍可编辑。合并后的 tax_included 不得大于账款原币金额，违反时返回 422 rule_violation，details.rule 为 tax_included_exceeds_amount。refunded 不得超过 tax_included。旧账可读。若更新后仍超出（即使只改其他字段），返回 422 rule_violation，details.rule 为 tax_refund_exceeds_included。须在同次请求改正金额或清除退税。
         ///
         /// - Remark: Generated from `#/components/schemas/TaxRefundPatch`.
         internal struct TaxRefundPatch: Codable, Hashable, Sendable {
@@ -8859,7 +9390,7 @@ extension Components {
         internal struct CreateSnapshotInput: Codable, Hashable, Sendable {
             /// - Remark: Generated from `#/components/schemas/CreateSnapshotInput/name`.
             internal var name: Components.Schemas.Title
-            /// 仅网页可以传 true，同时设为当前定稿。
+            /// 仅本人会话可以传 true，同时设为当前定稿。
             ///
             /// - Remark: Generated from `#/components/schemas/CreateSnapshotInput/final`.
             internal var final: Swift.Bool?
@@ -8867,7 +9398,7 @@ extension Components {
             ///
             /// - Parameters:
             ///   - name:
-            ///   - final: 仅网页可以传 true，同时设为当前定稿。
+            ///   - final: 仅本人会话可以传 true，同时设为当前定稿。
             internal init(
                 name: Components.Schemas.Title,
                 final: Swift.Bool? = nil
@@ -8897,7 +9428,7 @@ extension Components {
                 case name
             }
         }
-        /// 只读快照的元数据。自动快照没有名字。change_set_id 可关联 AI 改动组或整版恢复组。is_current_final 和当前身份可见的差异数 diff_to_now 随查询计算。
+        /// 只读快照的元数据。自动快照没有名字。auto_daily 的创建者始终为 null，个人内容和仅因个人改动生成的自动快照仅本人可见。change_set_id 可关联 AI 改动组或整版恢复组。is_current_final 和当前身份可见的差异数 diff_to_now 随查询计算。
         ///
         /// - Remark: Generated from `#/components/schemas/Snapshot`.
         internal struct Snapshot: Codable, Hashable, Sendable {
@@ -9519,7 +10050,7 @@ extension Components {
                 case entries
             }
         }
-        /// created_at 是建组时间。与动态详情一致，网页操作、未填写说明或包含查看者无权读取的操作时，summary 为 null。
+        /// created_at 是建组时间。与动态详情一致，网页或 App 操作、未填写说明或包含查看者无权读取的操作时，summary 为 null。
         ///
         /// - Remark: Generated from `#/components/schemas/CompareChangeSet`.
         internal struct CompareChangeSet: Codable, Hashable, Sendable {
@@ -12310,6 +12841,7 @@ extension Components {
         /// snapshots 为可见 Snapshot 数组，每项另含 data，其结构与当前数据相同。创建旅书之前的快照中 book 为 null。
         /// 所有内容均排除外部或 AI 生成的配图、文件和关联引用，包括历史及已删除项。
         /// 快照中的附件只保留 id、role、target，且要求现在仍可读。history.json 包含可见的 changes（ChangeSet 数组）和 trash（TrashEntry 数组）。
+        /// 若有文件丢失，缺件仍保留在 attachments 元数据中，missing.json 的 attachment_ids 数组按导出顺序列出标识，各出现一次。
         ///
         /// - Remark: Generated from `#/components/schemas/BookArchive`.
         internal typealias BookArchive = Swift.String
@@ -13655,40 +14187,75 @@ extension Components {
         /// - Remark: Generated from `#/components/schemas/AlbumVideoError`.
         internal struct AlbumVideoError: Codable, Hashable, Sendable {
             /// - Remark: Generated from `#/components/schemas/AlbumVideoError/error`.
-            internal struct _ErrorPayload: Codable, Hashable, Sendable {
-                /// - Remark: Generated from `#/components/schemas/AlbumVideoError/error/code`.
-                internal enum CodePayload: String, Codable, Hashable, Sendable, CaseIterable {
-                    case videoNotSupported = "video_not_supported"
+            internal enum _ErrorPayload: Codable, Hashable, Sendable {
+                /// - Remark: Generated from `#/components/schemas/AlbumVideoError/error/case1`.
+                case RuleProblem(Components.Schemas.RuleProblem)
+                /// - Remark: Generated from `#/components/schemas/AlbumVideoError/error/case2`.
+                internal struct Case2Payload: Codable, Hashable, Sendable {
+                    /// - Remark: Generated from `#/components/schemas/AlbumVideoError/error/case2/code`.
+                    internal enum CodePayload: String, Codable, Hashable, Sendable, CaseIterable {
+                        case videoNotSupported = "video_not_supported"
+                    }
+                    /// - Remark: Generated from `#/components/schemas/AlbumVideoError/error/case2/code`.
+                    internal var code: Components.Schemas.AlbumVideoError._ErrorPayload.Case2Payload.CodePayload
+                    /// - Remark: Generated from `#/components/schemas/AlbumVideoError/error/case2/message`.
+                    internal enum MessagePayload: String, Codable, Hashable, Sendable, CaseIterable {
+                        case videoNotSupported = "video not supported"
+                    }
+                    /// - Remark: Generated from `#/components/schemas/AlbumVideoError/error/case2/message`.
+                    internal var message: Components.Schemas.AlbumVideoError._ErrorPayload.Case2Payload.MessagePayload
+                    /// - Remark: Generated from `#/components/schemas/AlbumVideoError/error/case2/details`.
+                    internal var details: Components.Schemas.NoDetails
+                    /// Creates a new `Case2Payload`.
+                    ///
+                    /// - Parameters:
+                    ///   - code:
+                    ///   - message:
+                    ///   - details:
+                    internal init(
+                        code: Components.Schemas.AlbumVideoError._ErrorPayload.Case2Payload.CodePayload,
+                        message: Components.Schemas.AlbumVideoError._ErrorPayload.Case2Payload.MessagePayload,
+                        details: Components.Schemas.NoDetails
+                    ) {
+                        self.code = code
+                        self.message = message
+                        self.details = details
+                    }
+                    internal enum CodingKeys: String, CodingKey {
+                        case code
+                        case message
+                        case details
+                    }
                 }
-                /// - Remark: Generated from `#/components/schemas/AlbumVideoError/error/code`.
-                internal var code: Components.Schemas.AlbumVideoError._ErrorPayload.CodePayload
-                /// - Remark: Generated from `#/components/schemas/AlbumVideoError/error/message`.
-                internal enum MessagePayload: String, Codable, Hashable, Sendable, CaseIterable {
-                    case videoNotSupported = "video not supported"
+                /// - Remark: Generated from `#/components/schemas/AlbumVideoError/error/case2`.
+                case case2(Components.Schemas.AlbumVideoError._ErrorPayload.Case2Payload)
+                internal init(from decoder: any Swift.Decoder) throws {
+                    var errors: [any Swift.Error] = []
+                    do {
+                        self = .RuleProblem(try .init(from: decoder))
+                        return
+                    } catch {
+                        errors.append(error)
+                    }
+                    do {
+                        self = .case2(try .init(from: decoder))
+                        return
+                    } catch {
+                        errors.append(error)
+                    }
+                    throw Swift.DecodingError.failedToDecodeOneOfSchema(
+                        type: Self.self,
+                        codingPath: decoder.codingPath,
+                        errors: errors
+                    )
                 }
-                /// - Remark: Generated from `#/components/schemas/AlbumVideoError/error/message`.
-                internal var message: Components.Schemas.AlbumVideoError._ErrorPayload.MessagePayload
-                /// - Remark: Generated from `#/components/schemas/AlbumVideoError/error/details`.
-                internal var details: Components.Schemas.NoDetails
-                /// Creates a new `_ErrorPayload`.
-                ///
-                /// - Parameters:
-                ///   - code:
-                ///   - message:
-                ///   - details:
-                internal init(
-                    code: Components.Schemas.AlbumVideoError._ErrorPayload.CodePayload,
-                    message: Components.Schemas.AlbumVideoError._ErrorPayload.MessagePayload,
-                    details: Components.Schemas.NoDetails
-                ) {
-                    self.code = code
-                    self.message = message
-                    self.details = details
-                }
-                internal enum CodingKeys: String, CodingKey {
-                    case code
-                    case message
-                    case details
+                internal func encode(to encoder: any Swift.Encoder) throws {
+                    switch self {
+                    case let .RuleProblem(value):
+                        try value.encode(to: encoder)
+                    case let .case2(value):
+                        try value.encode(to: encoder)
+                    }
                 }
             }
             /// - Remark: Generated from `#/components/schemas/AlbumVideoError/error`.
@@ -14098,7 +14665,7 @@ extension Components {
                 case error
             }
         }
-        /// 32 字节随机值，按无填充 base64url 编码。只在五分钟内对原网页会话有效。
+        /// 32 字节随机值，按无填充 base64url 编码。只在五分钟内对原网页或 App 会话有效。
         ///
         /// - Remark: Generated from `#/components/schemas/AlbumSelectionToken`.
         internal typealias AlbumSelectionToken = Swift.String

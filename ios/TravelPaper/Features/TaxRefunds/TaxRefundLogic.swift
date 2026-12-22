@@ -97,3 +97,10 @@ enum TaxRefundLogic {
         let message: String
     }
 }
+
+extension Components.Schemas.RefundSummary {
+    /// 有的消费没算进在途金额：缺汇率，或者没有这个币种的门槛规则。两个口径有重叠，笔数不能相加，所以只说有没有。
+    var incomplete: Bool {
+        [shared, mine].contains { $0.missingRateCount > 0 || $0.unknownThresholdCount > 0 }
+    }
+}

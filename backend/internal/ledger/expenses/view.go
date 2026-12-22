@@ -101,31 +101,61 @@ func keyFor(tr core.Data) storeDay {
 	return storeDay{tr.String("passport_member_id"), tr.String("store"), tr.String("purchase_date")}
 }
 
+type storeTotals struct{ shared, visible int64 }
+
+// StoreDays holds both thresholds for one authorized view. A private receipt
+// may change the owner's hints and totals but never the shared figures.
+type StoreDays map[storeDay]storeTotals
+
+// Add counts each non-failed receipt once, truncating before summing.
+// Capping each total at the threshold bounds the sum even on large books.
+func (days StoreDays) Add(d core.Data) {
+	tr := core.Object(d["tax_refund"])
+	if tr == nil || tr.String("status") == "failed" {
+		return
+	}
+	included := model.Money(tr["tax_included"])
+	threshold := japan.Threshold
+	if included.Currency != threshold.Currency {
+		return
+	}
+	key := keyFor(tr)
+	total := days[key]
+	private := personal(d)
+	if total.shared >= threshold.Amount || private && total.visible >= threshold.Amount {
+		return
+	}
+	if n := calc.TaxExcluded(included, tr.String("tax_rate")); n != nil {
+		total.visible = min(threshold.Amount, total.visible+n.Amount)
+		if !private {
+			total.shared = min(threshold.Amount, total.shared+n.Amount)
+		}
+		days[key] = total
+	}
+}
+
+// MeetsThreshold distinguishes an unknown currency rule from a shortfall.
+func (days StoreDays) MeetsThreshold(tr core.Data) (shared, visible, known bool) {
+	t := japan.Threshold
+	if core.Object(tr["tax_included"]).String("currency") != t.Currency {
+		return false, false, false
+	}
+	total := days[keyFor(tr)]
+	return total.shared >= t.Amount, total.visible >= t.Amount, true
+}
+
 type projection struct {
 	view   *changes.View
 	settle string
 	rates  calc.Rates
-	totals map[storeDay]int64
+	totals StoreDays
 }
 
 func newProjection(v *changes.View, rows []core.Record) projection {
-	p := projection{view: v, settle: v.Book().Data.String("settle_currency"), rates: model.Rates(v), totals: map[storeDay]int64{}}
+	p := projection{view: v, settle: v.Book().Data.String("settle_currency"), rates: model.Rates(v), totals: StoreDays{}}
 	for _, r := range rows {
-		tr := core.Object(r.Data["tax_refund"])
-		if tr == nil || tr.String("status") == "failed" || personal(r.Data) != (r.PrivateTo != "") {
-			continue
-		}
-		included := model.Money(tr["tax_included"])
-		if included.Currency != japan.Threshold.Currency {
-			continue
-		}
-		key := keyFor(tr)
-		// Totals above the threshold are never displayed. Stop early to
-		// bound the sum even for many maximum-size amounts.
-		if p.totals[key] < japan.Threshold.Amount {
-			if n := calc.TaxExcluded(included, tr.String("tax_rate")); n != nil {
-				p.totals[key] += n.Amount
-			}
+		if personal(r.Data) == (r.PrivateTo != "") {
+			p.totals.Add(r.Data)
 		}
 	}
 	return p
@@ -166,9 +196,9 @@ func (p projection) hints(tr core.Data, category string) []any {
 	if tr.String("status") != "pending_customs" {
 		return hints
 	}
-	t := japan.Threshold
-	total := p.totals[keyFor(tr)]
-	if core.Object(tr["tax_included"]).String("currency") == t.Currency && total < t.Amount {
+	if _, visible, known := p.totals.MeetsThreshold(tr); known && !visible {
+		t := japan.Threshold
+		total := p.totals[keyFor(tr)].visible
 		hints = append(hints, core.Data{
 			"kind":            "below_threshold",
 			"store_day_total": money(calc.Money{Amount: total, Currency: t.Currency}),

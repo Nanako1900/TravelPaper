@@ -3,6 +3,7 @@ package media
 import (
 	"bytes"
 	"context"
+	"errors"
 	"image"
 	"image/gif"
 
@@ -13,14 +14,15 @@ import (
 	"github.com/Nanako1900/TravelPaper/backend/internal/attachments/raster"
 	"github.com/Nanako1900/TravelPaper/backend/internal/core"
 	"github.com/Nanako1900/TravelPaper/backend/internal/diagnostic"
+	"github.com/Nanako1900/TravelPaper/backend/internal/imagebudget"
 )
 
 func processImage(ctx context.Context, data []byte, actual string, photo bool) (object.File, error) {
-	src, orientation := decodeImage(data, actual)
-	if src == nil {
-		return object.File{}, core.Invalid("file")
+	src, orientation, err := decodeImage(data, actual)
+	if err != nil {
+		return object.File{}, err
 	}
-	if err := ctx.Err(); err != nil {
+	if err = ctx.Err(); err != nil {
 		return object.File{}, diagnostic.At("media", "decode image", err)
 	}
 	if photo {
@@ -41,24 +43,35 @@ func processImage(ctx context.Context, data []byte, actual string, photo bool) (
 		return object.File{}, err
 	}
 	f.Content = content
-	if err := addPreview(ctx, &f, src); err != nil {
+	if err = addPreview(ctx, &f, src); err != nil {
 		return object.File{}, err
 	}
 	return f, nil
 }
 
-func decodeImage(data []byte, actual string) (image.Image, int) {
+func decodeImage(data []byte, actual string) (image.Image, int, error) {
 	// Importing the album decoder registers HEIF with image globally.
 	// Keep the ordinary attachment path out of that decoder entirely.
 	if actual == "image/heic" || actual == "image/heif" || len(data) >= 12 && string(data[4:8]) == "ftyp" {
-		return nil, 0
+		return nil, 0, core.Invalid("file")
 	}
 	cfg, kind, err := image.DecodeConfig(bytes.NewReader(data))
 	if err != nil || actual != "image/"+kind || !validSize(cfg.Width, cfg.Height) {
-		return nil, 0
+		return nil, 0, core.Invalid("file")
+	}
+	limit := imagebudget.FrameLimit(actual, cfg.ColorModel)
+	if err = imagebudget.Check(bytes.NewReader(data), actual, cfg, limit); err != nil {
+		if errors.Is(err, imagebudget.ErrExceeded) {
+			return nil, 0, ErrTooLarge
+		}
+		return nil, 0, core.Invalid("file")
 	}
 	if kind == "gif" {
-		return singleGIF(data, cfg), 1
+		src := singleGIF(data, cfg)
+		if src == nil {
+			return nil, 0, core.Invalid("file")
+		}
+		return src, 1, nil
 	}
 	orientation := 1
 	switch kind {
@@ -70,17 +83,17 @@ func decodeImage(data []byte, actual string) (image.Image, int) {
 		orientation = webpOrientation(data)
 	}
 	if orientation == 0 {
-		return nil, 0
+		return nil, 0, core.Invalid("file")
 	}
 	src, decodedKind, err := image.Decode(bytes.NewReader(data))
 	if err != nil || decodedKind != kind || src.Bounds() != image.Rect(0, 0, cfg.Width, cfg.Height) {
-		return nil, 0
+		return nil, 0, core.Invalid("file")
 	}
-	return src, orientation
+	return src, orientation, nil
 }
 
 func validSize(w, h int) bool {
-	return w > 0 && h > 0 && w <= 16384 && h <= 16384 && w*h <= 32_000_000
+	return imagebudget.Fits(w, h, imagebudget.CameraPixels)
 }
 
 func singleGIF(data []byte, cfg image.Config) image.Image {

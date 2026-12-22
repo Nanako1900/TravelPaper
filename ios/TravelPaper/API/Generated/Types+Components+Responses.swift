@@ -72,6 +72,66 @@ extension Components {
                 self.body = body
             }
         }
+        internal struct AppLoggedIn: Sendable, Hashable {
+            /// - Remark: Generated from `#/components/responses/AppLoggedIn/headers`.
+            internal struct Headers: Sendable, Hashable {
+                /// 服务端生成，与本次请求的日志标识一致。
+                ///
+                /// - Remark: Generated from `#/components/responses/AppLoggedIn/headers/X-Request-ID`.
+                internal var xRequestID: Components.Headers.RequestID?
+                /// - Remark: Generated from `#/components/headers/NoStore`.
+                internal enum NoStore: String, Codable, Hashable, Sendable, CaseIterable {
+                    case noStore = "no-store"
+                }
+                /// - Remark: Generated from `#/components/responses/AppLoggedIn/headers/Cache-Control`.
+                internal var cacheControl: Components.Headers.NoStore?
+                /// Creates a new `Headers`.
+                ///
+                /// - Parameters:
+                ///   - xRequestID: 服务端生成，与本次请求的日志标识一致。
+                ///   - cacheControl:
+                internal init(
+                    xRequestID: Components.Headers.RequestID? = nil,
+                    cacheControl: Components.Headers.NoStore? = nil
+                ) {
+                    self.xRequestID = xRequestID
+                    self.cacheControl = cacheControl
+                }
+            }
+            /// Received HTTP response headers
+            internal var headers: Components.Responses.AppLoggedIn.Headers
+            /// - Remark: Generated from `#/components/responses/AppLoggedIn/content`.
+            internal enum Body: Sendable, Hashable {
+                /// - Remark: Generated from `#/components/responses/AppLoggedIn/content/application\/json`.
+                case json(Components.Schemas.AppLoginResult)
+                /// The associated value of the enum case if `self` is `.json`.
+                ///
+                /// - Throws: An error if `self` is not `.json`.
+                /// - SeeAlso: `.json`.
+                internal var json: Components.Schemas.AppLoginResult {
+                    get throws {
+                        switch self {
+                        case let .json(body):
+                            return body
+                        }
+                    }
+                }
+            }
+            /// Received HTTP response body
+            internal var body: Components.Responses.AppLoggedIn.Body
+            /// Creates a new `AppLoggedIn`.
+            ///
+            /// - Parameters:
+            ///   - headers: Received HTTP response headers
+            ///   - body: Received HTTP response body
+            internal init(
+                headers: Components.Responses.AppLoggedIn.Headers = .init(),
+                body: Components.Responses.AppLoggedIn.Body
+            ) {
+                self.headers = headers
+                self.body = body
+            }
+        }
         internal struct LoggedIn: Sendable, Hashable {
             /// - Remark: Generated from `#/components/responses/LoggedIn/headers`.
             internal struct Headers: Sendable, Hashable {
@@ -113,7 +173,7 @@ extension Components {
                 ///
                 /// - Remark: Generated from `#/components/responses/LoggedOut/headers/X-Request-ID`.
                 internal var xRequestID: Components.Headers.RequestID?
-                /// 清除浏览器中的会话。
+                /// 网页注销时清除浏览器会话。App 注销不返回此头。
                 ///
                 /// - Remark: Generated from `#/components/responses/LoggedOut/headers/Set-Cookie`.
                 internal var setCookie: Components.Headers.ClearSessionCookie?
@@ -121,7 +181,7 @@ extension Components {
                 ///
                 /// - Parameters:
                 ///   - xRequestID: 服务端生成，与本次请求的日志标识一致。
-                ///   - setCookie: 清除浏览器中的会话。
+                ///   - setCookie: 网页注销时清除浏览器会话。App 注销不返回此头。
                 internal init(
                     xRequestID: Components.Headers.RequestID? = nil,
                     setCookie: Components.Headers.ClearSessionCookie? = nil
@@ -805,6 +865,66 @@ extension Components {
                 self.body = body
             }
         }
+        internal struct StorageUnavailable: Sendable, Hashable {
+            /// - Remark: Generated from `#/components/responses/StorageUnavailable/headers`.
+            internal struct Headers: Sendable, Hashable {
+                /// 服务端生成，与本次请求的日志标识一致。
+                ///
+                /// - Remark: Generated from `#/components/responses/StorageUnavailable/headers/X-Request-ID`.
+                internal var xRequestID: Components.Headers.RequestID?
+                /// - Remark: Generated from `#/components/responses/StorageUnavailable/headers/Retry-After`.
+                internal enum RetryAfterPayload: String, Codable, Hashable, Sendable, CaseIterable {
+                    case _30 = "30"
+                }
+                /// - Remark: Generated from `#/components/responses/StorageUnavailable/headers/Retry-After`.
+                internal var retryAfter: Components.Responses.StorageUnavailable.Headers.RetryAfterPayload?
+                /// Creates a new `Headers`.
+                ///
+                /// - Parameters:
+                ///   - xRequestID: 服务端生成，与本次请求的日志标识一致。
+                ///   - retryAfter:
+                internal init(
+                    xRequestID: Components.Headers.RequestID? = nil,
+                    retryAfter: Components.Responses.StorageUnavailable.Headers.RetryAfterPayload? = nil
+                ) {
+                    self.xRequestID = xRequestID
+                    self.retryAfter = retryAfter
+                }
+            }
+            /// Received HTTP response headers
+            internal var headers: Components.Responses.StorageUnavailable.Headers
+            /// - Remark: Generated from `#/components/responses/StorageUnavailable/content`.
+            internal enum Body: Sendable, Hashable {
+                /// - Remark: Generated from `#/components/responses/StorageUnavailable/content/application\/json`.
+                case json(Components.Schemas.UnavailableError)
+                /// The associated value of the enum case if `self` is `.json`.
+                ///
+                /// - Throws: An error if `self` is not `.json`.
+                /// - SeeAlso: `.json`.
+                internal var json: Components.Schemas.UnavailableError {
+                    get throws {
+                        switch self {
+                        case let .json(body):
+                            return body
+                        }
+                    }
+                }
+            }
+            /// Received HTTP response body
+            internal var body: Components.Responses.StorageUnavailable.Body
+            /// Creates a new `StorageUnavailable`.
+            ///
+            /// - Parameters:
+            ///   - headers: Received HTTP response headers
+            ///   - body: Received HTTP response body
+            internal init(
+                headers: Components.Responses.StorageUnavailable.Headers = .init(),
+                body: Components.Responses.StorageUnavailable.Body
+            ) {
+                self.headers = headers
+                self.body = body
+            }
+        }
         internal struct RateLimited: Sendable, Hashable {
             /// - Remark: Generated from `#/components/responses/RateLimited/headers`.
             internal struct Headers: Sendable, Hashable {
@@ -812,12 +932,19 @@ extension Components {
                 ///
                 /// - Remark: Generated from `#/components/responses/RateLimited/headers/X-Request-ID`.
                 internal var xRequestID: Components.Headers.RequestID?
+                /// - Remark: Generated from `#/components/responses/RateLimited/headers/Retry-After`.
+                internal var retryAfter: Swift.String?
                 /// Creates a new `Headers`.
                 ///
                 /// - Parameters:
                 ///   - xRequestID: 服务端生成，与本次请求的日志标识一致。
-                internal init(xRequestID: Components.Headers.RequestID? = nil) {
+                ///   - retryAfter:
+                internal init(
+                    xRequestID: Components.Headers.RequestID? = nil,
+                    retryAfter: Swift.String? = nil
+                ) {
                     self.xRequestID = xRequestID
+                    self.retryAfter = retryAfter
                 }
             }
             /// Received HTTP response headers

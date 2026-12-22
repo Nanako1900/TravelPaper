@@ -4,6 +4,7 @@ import (
 	"net/http"
 	"net/url"
 	"strconv"
+	"time"
 
 	"github.com/Nanako1900/TravelPaper/backend/internal/changes"
 	"github.com/Nanako1900/TravelPaper/backend/internal/core"
@@ -33,6 +34,7 @@ func (a API) ledgerRoutes(r *server.Routes) {
 	r.Handle("PATCH", expense, a.write("patchExpense", "expense_id", matchRequired, requiredObject))
 	r.Handle("DELETE", expense, a.write("deleteExpense", "expense_id", matchRequired, optionalObject))
 	r.Handle("POST", bookPath+"/transfers", a.write("markTransferSent", "", noMatch, requiredObject))
+	r.Handle("POST", bookPath+"/transfers/received", a.write("recordTransferReceived", "", noMatch, requiredObject))
 	r.Handle("POST", bookPath+"/transfers/{transfer_id}/confirm", a.write("confirmTransfer", "transfer_id", matchRequired, optionalObject))
 	r.Handle("DELETE", bookPath+"/transfers/{transfer_id}", a.write("cancelTransfer", "transfer_id", matchRequired, optionalObject))
 	r.Handle("PUT", bookPath+"/rates/{currency}", a.write("setRate", "currency", matchOptional, requiredObject))
@@ -96,12 +98,20 @@ func (a API) expenseCSV(w http.ResponseWriter, r *http.Request, p session.Princi
 	return nil
 }
 
-func ledgerAttention(v *changes.View) []core.Data {
+func ledgerAttention(v *changes.View, recipients alertRecipients) []core.Data {
 	me := v.Actor.MemberID
+	since := v.Now.Add(-7 * 24 * time.Hour)
 	var out []core.Data
 	for _, r := range v.List("transfer") {
-		if r.Data.String("status") == "sent" && r.Data.String("to_member_id") == me {
-			out = append(out, alert(v, "transfer_to_confirm", "transfer", r.ID, nil, nil, r.By))
+		to := r.Data.String("to_member_id")
+		switch r.Data.String("status") {
+		case "sent":
+			row := alert(v, "transfer_to_confirm", "transfer", r.ID, nil, nil, r.By)
+			out = recipients.assign(out, to, row)
+		case "confirmed":
+			if r.Data.String("from_member_id") == me && r.By == to && r.UpdatedAt.After(since) && !r.UpdatedAt.After(v.Now) {
+				out = append(out, alert(v, "transfer_received", "transfer", r.ID, nil, nil, to))
+			}
 		}
 	}
 	previous := v.PreviousExpenses()

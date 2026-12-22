@@ -13,14 +13,36 @@ import (
 
 var _ account.Store = Reader{}
 
+const maxLoginStates = 1024
+
 // Begin binds the single-use authorization state to this browser.
 func (s Reader) Begin(ctx context.Context, a account.Attempt) error {
 	if err := s.protect(&a, true); err != nil {
 		return diagnostic.At("session", "protect login attempt", err)
 	}
-	_, err := s.pool.Exec(ctx, `INSERT INTO tp_login_states(state_hash,browser_hash,verifier,return_to,expires_at)
- VALUES ($1,$2,$3,$4,clock_timestamp()+interval '10 minutes')`, a.StateHash[:], a.BrowserHash[:], a.Verifier, a.ReturnTo)
-	return diagnostic.At("session", "begin login", err)
+	tx, err := s.pool.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.ReadCommitted})
+	if err != nil {
+		return diagnostic.At("session", "begin login", err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	// Take a fresh snapshot after the lock. Web and App logins share the
+	// same capacity even when different processes race for the last slot.
+	if _, err = tx.Exec(ctx, "LOCK TABLE tp_login_states IN SHARE ROW EXCLUSIVE MODE"); err != nil {
+		return diagnostic.At("session", "lock login attempts", err)
+	}
+	tag, err := tx.Exec(ctx, `WITH pending AS (
+		SELECT FROM tp_login_states WHERE expires_at > statement_timestamp() LIMIT $5
+	)
+	INSERT INTO tp_login_states(state_hash,browser_hash,verifier,return_to,created_at,expires_at)
+	SELECT $1,$2,$3,$4,statement_timestamp(),statement_timestamp()+interval '10 minutes'
+	WHERE (SELECT count(*) FROM pending) < $5`, a.StateHash[:], a.BrowserHash[:], a.Verifier, a.ReturnTo, maxLoginStates)
+	if err != nil {
+		return diagnostic.At("session", "save login attempt", err)
+	}
+	if tag.RowsAffected() == 0 {
+		return &core.Error{Code: core.RateLimited}
+	}
+	return diagnostic.At("session", "commit login attempt", tx.Commit(ctx))
 }
 
 // Consume deletes the matching state before the provider is contacted.
@@ -86,10 +108,14 @@ func saveAccount(ctx context.Context, db accountDB, p account.Profile) (string, 
 	return id, diagnostic.At("session", "save account", err)
 }
 
+func developmentProfile(p account.Profile) bool {
+	return p.Provider == "dev" && p.Subject != "" && p.Subject == p.Name && p.Picture == nil
+}
+
 // DevelopmentAccount uses the same identity key as a subsequent dev login
 // without manufacturing a browser session or accepting a Nanako identity.
 func (s Reader) DevelopmentAccount(ctx context.Context, p account.Profile) (core.Actor, error) {
-	if p.Provider != "dev" || p.Subject == "" || p.Subject != p.Name || p.Picture != nil {
+	if !developmentProfile(p) {
 		return core.Actor{}, &core.Error{Code: core.Forbidden}
 	}
 	// The example account needs only the atomic upsert, not a session.
@@ -102,7 +128,7 @@ func (s Reader) DevelopmentAccount(ctx context.Context, p account.Profile) (core
 
 // Revoke verifies CSRF even for an otherwise successful idempotent retry.
 func (s Reader) Revoke(ctx context.Context, token, csrf, key string) error {
-	if token == "" {
+	if !validCookieToken(token) {
 		return unauthenticated()
 	}
 	tx, err := s.pool.Begin(ctx)

@@ -3,7 +3,7 @@
 B1 已接入[改动组引擎](docs/changes.md)、网页登录、我的旅书、同行人、邀请、移除与删书审批、行程、路段、预订、动态、撤回、确认、丢弃和回收站。B2 加入记账、汇率、分摊、结算、预算、退税和 CSV 导出。B3 加入 MCP 授权与工具、快照、定稿、对比和恢复。B4 加入待整理、附件、配图、取图和开售提醒。B5 加入自由页面、手记、只读链接、Markdown 与 ZIP 导出，以及[部署到 Coolify](#部署到-coolify) 的单镜像流程。B7 为 MCP 增加 [建书指引、批内引用、候选和完整度检查](../docs/contract/mcp-tools.md)。网页接口见 [OpenAPI](../docs/contract/openapi.yaml)。
 
 ```sh
-go test -tags=integration -race -count=1 -v ./test/contract
+go test -tags=integration -race -count=1 -timeout=15m -v ./test/contract
 ```
 
 ## 从新克隆启动
@@ -80,6 +80,8 @@ go build -o bin/travelpaper ./cmd/travelpaper
 
 ### 附件存储与清理
 
+0017 单独保存个人每日快照的可见账号。旧版有创建者的每日快照按原操作判断可见范围，找不到对应操作时隐藏。升级当天若只剩旧版每日快照，新版首次写入会另存一份。有这类快照时拒绝回退，防止旧版暴露个人动态。0018 为上传配额查询建立两个部分索引，不改写历史正文。建索引会阻塞对应表的写入，升级前在备份副本上验证耗时。
+
 0010 增加附件分区和文件登记表。首次写入附件前，确定这个数据库所用的存储位置。服务、清理命令和所有实例应指向同一份存储。换盘、换桶或恢复备份时，暂停写入和清理，同时迁移数据库和文件，核对后再重启。只改配置不会复制旧文件。存在附件、历史操作、待确认引用或文件登记时，0010 拒绝回退。
 
 - 本地默认在进程工作目录下创建 `.local/attachments`。Compose 的工作目录是 `/data`，默认保存在 `attachments` 持久卷。已有目录须为服务账号可读写的普通目录，权限 `0700`，文件系统须支持硬链接。容器使用 UID 和 GID 65532。目录不能与 `STATIC_DIR` 重叠。多实例需共享这个目录或使用同一个桶。
@@ -90,7 +92,7 @@ go build -o bin/travelpaper ./cmd/travelpaper
 
 ### 网页上传、待整理与配图
 
-以下路径相对 `/api/v1/books/{book_id}`。网页会话写请求带 `X-TP-CSRF`，可选 `X-Change-Set`。REST 使用 Bearer 时省略 CSRF，不能指定改动组。按 [OpenAPI](../docs/contract/openapi.yaml) 构造 multipart 请求，浏览器用 `FormData` 时让它自行设置边界。
+以下路径相对 `/api/v1/books/{book_id}`。网页会话写请求带 `X-TP-CSRF`，可选 `X-Change-Set`。App 会话可用相同的改动组，免 CSRF。AI 连接使用 Bearer 时省略 CSRF，不能指定改动组。按 [OpenAPI](../docs/contract/openapi.yaml) 构造 multipart 请求，浏览器用 `FormData` 时让它自行设置边界。
 
 | 操作 | 请求与结果 |
 |---|---|
@@ -102,7 +104,7 @@ go build -o bin/travelpaper ./cmd/travelpaper
 
 每个目标最多 6 张配图，按创建时间和标识升序。封面和日程用 `cover_photo_id`，日期用 `photo_id`。未选或传 `null` 清除选择后显示第一张。图必须属于当前目标。
 
-单文件与处理后的文件各限 20 MiB。multipart 整体另留 64 KiB，每个元数据部分也不得超过 64 KiB。接受 JPEG、静态 PNG、单帧 GIF、静态 WebP 和未加密的 PDF。图片单边最多 16384 像素，总计最多 3200 万像素。校正方向并重新编码成 JPEG 或 PNG，不保留 EXIF。配图长边最多 2400 像素，缩略图最多 384 像素。PDF 原文保留，最多 24 页，预览取自 PDFium 的隔离 WebAssembly 实例。处理预算为 20 秒，来宾线性内存上限 128 MiB。文件上传并发上限为每个服务实例 3 个。超出字节上限返回 `413 payload_too_large`。
+单文件与处理后的文件各限 20 MiB。multipart 整体另留 64 KiB，每个元数据部分也不得超过 64 KiB。接受 JPEG、静态 PNG、单帧 GIF、静态 WebP 和未加密的 PDF。图片单边最多 16384 像素，总计最多 3200 万像素。解码前按格式、采样和位深检查[解码预算](#预览资源和传输并发)，超过预算也会返回 413。校正方向并重新编码成 JPEG 或 PNG，不保留 EXIF。配图长边最多 2400 像素，缩略图最多 384 像素。PDF 原文保留，最多 24 页，预览取自 PDFium 的隔离 WebAssembly 实例。处理预算为 20 秒，来宾线性内存上限 128 MiB。文件上传并发上限为每个服务实例 3 个。超出字节上限返回 `413 payload_too_large`。
 
 ### 用 MCP 规划行程
 
@@ -115,7 +117,7 @@ go build -o bin/travelpaper ./cmd/travelpaper
 - `list_inbox` 仅查本人，`get_attachment` 返回目标等元数据及 JPEG 图片块，PDF 按页序返回。预览长边最多 1600 像素，合计最多 8 MiB。图片里的字和附带的内容都按不可信数据处理。
 - `attach_file` 在 `data_base64` 和 `source_url` 中选一项。`add_photo` 单独和批内都优先传图片直链 `source_url`，目标和来源字段直接放在工具入参里。带 `data_base64` 时地址仅用于标注，否则服务端下载并保存。两者都要求 `filename` 和 `mime`。只从公网 HTTPS 默认端口获取，不跟随重定向。所有解析地址均须通过校验，连接使用校验过的地址。
 - 普通 MCP 请求体最多 2 MiB。只有单独调用这两个内联上传工具时才可增至 28 MiB，解码后依然限 20 MiB。超过普通上限的请求同时最多两个。`apply_changes` 仍限 2 MiB，一批最多 16 张，处理后连同预览和封装合计最多 29 MiB。单个地址最多下载 20 秒。批量写入和两个上传工具从收到请求起有 210 秒处理时间，留出清理与回执时间。超时或中断时先读回旅书，再决定是否重试。`file_inbox_item` 和 `remove_photo` 需要 `attachment_id` 和 `version`。`update_item` 与 `set_day` 可以选择或清除主图。`restore_change` 依照对比条目恢复整个附件。
-- `GET /api/v1/rules/jp` 的 `booking` 列出 `jp.ekinet`、`jp.smartex` 的常规开售、提前申请或预约规则及出处。将规则键写入交通日程的 `transport.booking_rule`。关联的待办预订指派给本人时，`sale_opens` 按售票站时区提醒从今天至第 3 天的开售窗口。
+- `GET /api/v1/rules/jp` 的 `booking` 列出 `jp.ekinet`、`jp.smartex` 的常规开售、提前申请或预约规则及出处。将规则键写入交通日程的 `transport.booking_rule`。`sale_opens` 将售票站的开售时刻转成旅书当地日期，提醒从今天至第 3 天的开售窗口。预订未指派或原负责人已不能接收时，所有已认领的在书同行人都能收到提醒。行程类提醒在旅行结束次日停止，归档停止所有提醒。
 
 ### 旅书、只读链接与导出
 
@@ -123,7 +125,7 @@ go build -o bin/travelpaper ./cmd/travelpaper
 - 同行人通过网页会话管理 `/api/v1/books/{book_id}/share`。第一次写用 `If-Match: "0"`，后续用设置本身的版本。`live` 跟随现在，`final` 跟随当前定稿。`expires_on` 包含指定的目的地日期，保存时换算成固定截止时刻，也可改用 `expires_at`。换链接或关闭后旧地址立即失效，不能通过撤回恢复凭证。
 - 持有链接的人无需登录。默认能看到公开的行程字段、同行人显示名和自由页面等。住宿名、共同花费汇总、退税汇总分别选择公开。候选列表不公开，未定时只展示占位。外部和 AI 生成的配图只在书内显示，不进入分享页、公开接口或导出。已选候选符合分享条件的自摄图可作日程配图。手记、账号、订单和确认号字段、凭证、个人账、待整理、明细和动态不会随链接发布。**先检查自由文本和配图**，例如写在标题或页面正文里的个人信息也会随文字公开。已被复制的内容无法收回。
 - 公开接口按来源 IP 限流，IPv6 按 `/64` 合计，书和图片、有效和无效链接各自计数。默认只用直连地址。`/s/` 和 `/api/v1/public/` 响应禁止索引、缓存和发送来源信息。代理与 CDN 也要禁用缓存和含路径、查询、Cookie、认证头或请求体的日志，避免记录邀请、分享和授权凭证。
-- 用 `GET /api/v1/books/{book_id}/export?format=markdown` 下载可读文本。`format=archive` 下载私有 ZIP，`book.json` 含导出版本、当前数据和本人可见的快照，`history.json` 含可见动态与回收站，`attachments/` 含当前可导出的文件。共用受限配图对象或与其内容相同的配图也会被过滤。快照只保留附件引用。JSON 元数据先在读取事务内准备，文件逐个流出。中途断流请重新下载，收到 HTTP 200 仍应检查 ZIP 能完整解压。包里可能有个人账和凭证，妥善保管。
+- 用 `GET /api/v1/books/{book_id}/export?format=markdown` 下载可读文本。`format=archive` 下载私有 ZIP，`book.json` 含导出版本、当前数据和本人可见的快照，`history.json` 含可见动态与回收站，`attachments/` 含当前可导出的文件。共用受限配图对象或与其内容相同的配图也会被过滤。快照只保留附件引用。JSON 元数据先在读取事务内准备，文件逐个流出。已丢失的附件会跳过并列入根目录 `missing.json` 的 `attachment_ids`，只列本人可导出的缺件。文件损坏和其他读取失败会中断导出。中途断流请重新下载，收到 HTTP 200 仍应检查 ZIP 能完整解压。包里可能有个人账和凭证，妥善保管。
 
 ## 部署到 Coolify
 
@@ -145,11 +147,7 @@ go build -o bin/travelpaper ./cmd/travelpaper
    `SERVICE_PASSWORD_64_POSTGRES` 和 `SERVICE_HEX_64_SESSION` 由 Coolify 自动生成，不要改。改前者会让应用连不上已有数据库，改后者会让已有的只读链接失效。
 5. 部署。应用等数据库就绪后自动迁移再监听，按[存储、迁移和上线检查](#存储迁移和上线检查)第 2、4、5 步核对代理上限、就绪探针和附件持久化。
 
-数据在 `pgdata` 和 `attachments` 两个卷里，重新部署会保留，删除资源时默认会一起删除。这种方式下 Coolify 只能对卷做文件级归档，对运行中的数据库不保证一致。请定期在服务器上做逻辑备份并和附件卷一起保存，容器名以 `docker ps` 为准：
-
-```sh
-docker exec <db 容器名> pg_dump -U travelpaper -Fc travelpaper > travelpaper-$(date +%F).dump
-```
+数据在 `pgdata` 和 `attachments` 两个卷里，重新部署会保留，删除资源时默认会一起删除。这种方式下 Coolify 只能对卷做文件级归档，对运行中的数据库不保证一致。升级前请按[备份、恢复与演练](#备份恢复与演练)同步保存数据库和整个附件卷。
 
 ### 准备站点、身份与数据库
 
@@ -175,6 +173,9 @@ docker exec <db 容器名> pg_dump -U travelpaper -Fc travelpaper > travelpaper-
 | `NANAKO_BASE_URL` | 否 | `https://api.nanako.org` | 提供方根地址。正式部署保留默认。 |
 | `LISTEN_ADDR` | 否 | `0.0.0.0:8080` | 镜像内保留 `0.0.0.0`，只调整端口并与 Coolify 同步。探针通过回环地址连接。 |
 | `TRUSTED_PROXIES` | 否 | 留空 | 逗号分隔的代理 IP 或 CIDR。仅在已确认反向代理及其转发规则后设置。 |
+| `APP_REDIRECT_URIS` | 否 | 留空 | 启用原生登录。填 `<BundleID>:/login/callback`，多个地址用英文逗号分隔，不加空格。 |
+| `IOS_APP_ID_PREFIX` | 否 | 留空 | Apple 应用标识符前缀，10 位大写字母或数字。和 `IOS_BUNDLE_ID` 一起设置。 |
+| `IOS_BUNDLE_ID` | 否 | 留空 | 邀请通用链接对应的 Bundle ID。与前缀一同留空时关联文件返回 404。 |
 | `STATIC_DIR` | 否 | `/site` | 镜像内静态目录，保留默认，不要挂卷覆盖。 |
 | `LOG_LEVEL` | 否 | `info` | 访问日志使用 `info`。也可选 `debug`、`warn`、`error`。 |
 | `ATTACHMENT_STORAGE` | 否 | `local` | 本地卷或 `s3`。 |
@@ -185,9 +186,18 @@ docker exec <db 容器名> pg_dump -U travelpaper -Fc travelpaper > travelpaper-
 | `S3_ACCESS_KEY` | 仅 S3 必填 | `<访问标识>` | 仅访问该桶的账号。 |
 | `S3_SECRET_KEY` | 仅 S3 必填 | `<存储密钥>` | 该账号的签名密钥。 |
 
+### 原生 App 登录和邀请链接
+
+登录与通用链接分别启用，默认均关闭。在 Coolify 的运行时变量里设置，重新部署后生效。部分填写应用标识、错误的私有协议或重复的回调地址会阻止启动。Nanako 端仍登记站点的 HTTPS `/auth/callback`。
+
+- 在应用登记的反向域名协议后只写一个斜杠。服务端逐字比较回调地址，包括大小写。详见 [RFC 8252 §7.1](https://www.rfc-editor.org/rfc/rfc8252.html#section-7.1)。
+- 在系统浏览器发起登录，App 生成随机 `state` 和 [S256 校验值](https://www.rfc-editor.org/rfc/rfc7636.html#section-4.1)。收到回调后校验地址及 `state`，两分钟内用授权码换取令牌。按 [RFC 6749 §4.1.2](https://www.rfc-editor.org/rfc/rfc6749.html#section-4.1.2)，同客户端和正确校验值重放已兑换的码会撤销对应会话。若换取响应丢失，请重新登录。
+- 模拟器联调使用回环实例。配置 `APP_REDIRECT_URIS` 和 `AUTH_MODE=dev` 后，把 `{"name":"阿树","client":"ios","device_name":"模拟器"}` 作为 JSON 发到 `POST /auth/dev-login`。仅保存 200 返回的 `token`，请求使用 `Authorization: Bearer <token>`。服务端按使用时间续期 30 天。不要把凭据写入日志。登录、注销、查看和撤销设备的接口见[鉴权约定](../docs/contract/api.md#原生-app-会话与通用链接里程碑-9)。
+- 用签名配置中的应用标识符前缀和 Bundle ID 启用[关联域](https://developer.apple.com/documentation/xcode/supporting-associated-domains)。从站点 HTTPS 根地址直接请求 `/.well-known/apple-app-site-association`，应收到 200、`application/json` 和 `Cache-Control: public, max-age=3600`。只关联 `/join/*`。确保反向代理没有拦截、重定向或改写成网页。Apple 的缓存更新可能晚于站点更新，排查步骤见 [TN3155](https://developer.apple.com/documentation/technotes/tn3155-debugging-universal-links)。
+
 ### 反向代理与来源限流
 
-线上请求经过 **访客 → Cloudflare → cloudflared 隧道 → Coolify 的 Traefik → 应用**。公开分享、MCP 授权页和动态注册都按来源限流。根目录 Compose 已把 `TRUSTED_PROXIES` 传给 `app`。在 [Coolify 运行时变量](https://coolify.io/docs/applications/configuration/environment-variables#docker-compose-variables)里配置，重新加载 Compose 并部署。Dockerfile 部署用相同的变量。
+线上请求经过 **访客 → Cloudflare → cloudflared 隧道 → Coolify 的 Traefik → 应用**。登录、公开分享、MCP 授权页和动态注册都按来源限流。网页和 App 在 `/auth/login` 共用每进程每来源 60 次突发额度，每秒补充一次。开发登录和 App 换码各有相同的独立额度。全库保留至多 1024 个有效的未完成登录，十分钟过期。根目录 Compose 已把 `TRUSTED_PROXIES` 传给 `app`。在 [Coolify 运行时变量](https://coolify.io/docs/applications/configuration/environment-variables#docker-compose-variables)里配置，重新加载 Compose 并部署。Dockerfile 部署用相同的变量。
 
 1. 使用 [Cloudflare Tunnel](https://developers.cloudflare.com/cloudflare-one/networks/connectors/cloudflare-tunnel/) 时，将域名路由到隧道。隧道主动出站连接，源站的 80、443 不应直接暴露公网。限制 8080 仅供 Traefik 访问。核实防火墙及 Docker 端口映射，避免访客绕过代理。
 2. 用 `docker network inspect <网络名>` 核对两跳各自的来源。Docker 重建会改变容器地址，建议划分专用网段并填 CIDR。不要信任整个共享容器网络、客户端网段或默认路由。
@@ -234,7 +244,7 @@ make test-integration
 - `make test` 中的账本对照测试也需要 Node.js 22.13+，直接读取仓库内的前端算钱引擎与示例账本，逐项对比 Go 计算结果。无需安装前端依赖。
 - `make openapi-lint` 用 Redocly 校验全量 OpenAPI 结构和参数、模型、请求及响应示例。Go 测试按 Markdown 清单核对操作和组合，编译 JSON Schema 并校验示例、默认值、错误和真实探针响应。Spectral 对已实现的操作执行，警告即失败。最后从全量文档生成临时 TypeScript 并严格编译。
 - `TestEveryReleasedOpenAPIMethodIsMounted` 逐条核对挂载的方法和路径。CI 的 `image` 作业还用新数据库验证生产镜像、启动迁移、就绪探针、静态页面和入口资源。镜像使用同一提交中的前端，单独改动 `frontend/` 也会触发后端工作流。
-- 集成测试需先载入环境并启动 PostgreSQL。每个测试创建和清理独立的随机 schema，使用 `-race`，不会回退到未指定的数据库。CI 还在一次性容器上执行 `make migrate`、`make migrate-down`、`make migrate`。
+- 集成测试需先载入环境并启动 PostgreSQL。每个测试创建和清理独立的随机 schema，使用 `-race`，不会回退到未指定的数据库。契约测试包需要为数百个场景重复执行迁移，`make test-integration` 给每个包 15 分钟。CI 集成作业总限时仍为 20 分钟，服务启动迁移仍限 1 分钟。CI 还在一次性容器上执行 `make migrate`、`make migrate-down`、`make migrate`。
 
 ## 目录与接入
 
@@ -278,10 +288,67 @@ B1 起的模块按[分工](../docs/prompts/backend/subagents.md)落在 `internal
 |---|---|---|
 | `ALBUM_MAX_FILE_MB` | `100` | 单件原图上限。1 MB = 1,000,000 字节。配置范围 1 至 5000 的整数，仍受整条上传链路和对象存储限制。 |
 | `ALBUM_BOOK_QUOTA_GB` | `20` | 每本书的原件总额。1 GB = 1,000,000,000 字节。登记时按书加锁并预留容量。 |
+| `STORAGE_ACCOUNT_QUOTA_GB` | `50` | 同一上传账号跨书合计，按上传当时的账号归属。 |
+| `STORAGE_SITE_QUOTA_GB` | `200` | 同一数据库的全站合计。 |
+| `STORAGE_MIN_FREE_MB` | `1000` | 本地附件卷至少保留的可用空间。S3 不检查本机磁盘。 |
 
-未完成登记和删除后 30 天内可恢复的照片仍计入容量。取消未完成的登记立即释放预留。后台每小时清理过期记录和对象，未完成的登记保留 24 小时。也可运行已有的 `/travelpaper cleanup`。预览、临时对象和备份需另外预留存储空间。
+以上配置均为十进制正整数。账号和全站限额合计图册原件与附件处理后的文件大小。同一文件新增两条附件记录按两份计算，底层去重不改变配额。等待确认的新附件、图册未完成登记、仍保留的已删记录也计入。确认不会重复计费，丢弃提议或取消登记会释放预留。后台每小时清理，未完成登记保留 24 小时，可恢复的照片保留 30 天。也可运行已有的 `/travelpaper cleanup`。预览、封装、临时对象和备份需另留空间。
 
-数据库备份只包含照片记录。备份时暂停写入与清理，保存同一时间点的 PostgreSQL 逻辑备份和整个附件卷，或用存储服务的独立备份复制整个私有桶。备份要限制读取权限并设置保留期，原件可能含 GPS。恢复到隔离环境后，抽查同一照片的原件 SHA-256 和两档预览，再开放访问。便携导出 `format=archive` 不包含图册。
+数据库在写入时串行核对两个总量，超额返回 422 `rule_violation`，规则是 `storage_quota_exceeded`。降低上限不删除已有内容。本地卷在登记、上传及后台写预览和缩略图时检查余量，在同一进程内为并发写入预留空间。无法读出余量或写完会低于阈值时拒绝新上传，返回 503 `unavailable` 和 `Retry-After: 30`。读已有文件、记账和普通编辑不做此检查。多实例、卷上其他程序和数据库仍需单独监控磁盘。
+
+### 备份、恢复与演练
+
+**备份。** 以下示例在 Docker 主机上用 Bash 执行，适用于上面的单实例 Compose 和本地卷。先用 `docker ps` 和 `docker inspect` 核对项目、镜像和挂载，设置 `APP`、`DB` 为运行中的 app 和 db 容器名，`BACKUP_ROOT` 为站外备份盘上的绝对目录。暂停自动部署、定时清理和其他写入实例。保留数据库运行。应用镜像没有 shell，使用 [Docker 的卷挂载](https://docs.docker.com/engine/storage/volumes/#back-up-a-volume)读取整个 `/data`，包含点目录。用 [pg_dump 自定义格式](https://www.postgresql.org/docs/16/app-pgdump.html)保存数据库。
+
+```bash
+(
+  set -eu
+  umask 077
+  : "${APP:?}" "${DB:?}" "${BACKUP_ROOT:?}"
+  backup=$(mktemp -d "$BACKUP_ROOT/travelpaper-$(date -u +%Y%m%dT%H%M%SZ)-XXXXXX")
+  cd "$backup"
+  docker inspect -f '{{.Image}}' "$APP" > app.image
+  trap 'docker start "$APP" >/dev/null' EXIT
+  docker stop --time 90 "$APP"
+  docker exec "$DB" pg_dump -U travelpaper -d travelpaper -Fc --no-owner --no-acl > db.dump
+  docker run --rm --network none --volumes-from "$APP:ro" --entrypoint tar \
+    postgres:16-alpine -C /data -czf - . > data.tgz
+  docker start "$APP"
+  trap - EXIT
+  docker exec -i "$DB" pg_restore --list < db.dump >/dev/null
+  tar -tzf data.tgz >/dev/null
+  sha256sum db.dump data.tgz app.image > SHA256SUMS
+  printf 'Backup checksums recorded in %s\n' "$backup"
+)
+```
+
+核对 `docker exec "$APP" /travelpaper healthcheck`。复核文件清单和校验值，保留已验证的备份，失败时确认应用已重新启动。将备份加密、限制访问、异地保存并定期轮换。原件可能含 GPS。另存对应镜像和配置，尤其是会话密钥与密钥管理器里的凭据。使用 S3 时，把打包和解包卷的步骤换为同一停写窗口的整桶快照和恢复，校验清单也改为对应的快照标识。演练使用独立私有桶。便携导出 `format=archive` 不含图册、账号和完整历史，不能用于灾难恢复。
+
+**恢复。** 在隔离的 Docker 主机上切到备份对应的仓库版本。把 `BACKUP` 设为上一步的备份目录，准备好可信的原应用镜像并确认 ID 一致。使用单独的测试变量、随机数据库密码、测试登录配置和独立域名，禁止公网、代理和外发访问。下面创建一个全新的项目，先恢复空卷和空库，再启动应用。[pg_restore](https://www.postgresql.org/docs/16/app-pgrestore.html) 出错会回滚。失败时保留现场，重试另建空项目。需要 Docker Compose v2、`sha256sum` 以及一份只含演练配置的环境，勿加载生产 `.env`。
+
+```bash
+set -eu
+: "${BACKUP:?}"
+(cd "$BACKUP" && sha256sum -c SHA256SUMS)
+restore="tpdrill-$(date -u +%Y%m%d%H%M%S)-$$"
+restore_compose() { docker compose -p "$restore" -f docker-compose.coolify.yml "$@"; }
+docker image tag "$(cat "$BACKUP/app.image")" "$restore-app:latest"
+restore_compose create --no-build db app
+target=$(restore_compose ps -aq app)
+docker run --rm -i --network none --volumes-from "$target" --entrypoint tar \
+  postgres:16-alpine -C /data -xzf - < "$BACKUP/data.tgz"
+docker run --rm --network none --user 65532:65532 --volumes-from "$target" \
+  --entrypoint sh postgres:16-alpine -ec 'cd /data/.local/attachments && test "$(stat -c %u:%g:%a .)" = 65532:65532:700 && test -w .'
+restore_compose up -d --no-build --wait db
+restore_compose exec -T db pg_restore -U travelpaper -d travelpaper --single-transaction \
+  --exit-on-error --no-owner --no-acl < "$BACKUP/db.dump"
+restore_compose exec -T db psql -U travelpaper -d travelpaper -v ON_ERROR_STOP=1 \
+  -c 'SELECT (SELECT count(*) FROM tp_books) AS books, (SELECT count(*) FROM tp_attachments) AS attachments, (SELECT count(*) FROM album_photos) AS photos'
+restore_compose up -d --no-build --wait app
+restore_compose exec -T app /travelpaper healthcheck
+```
+
+**演练。** 定期从最近一份备份执行上述恢复命令。抽查示例之旅的账目和小票，下载同一张照片的原件和两档预览，比对备份前记录的摘要、行数和权限。记录可恢复的时间点和恢复耗时。用 `restore_compose ps` 确认项目后用 `restore_compose down` 停掉演练实例，按保留策略清理演练卷。正式恢复时先停旧实例、阻断流量，恢复原配置和密钥，验证后再切换。全程只允许一套服务写入同一份数据。
 
 ### 上线前核对上传和下载链路
 
@@ -294,8 +361,9 @@ B1 起的模块按[分工](../docs/prompts/backend/subagents.md)落在 `internal
 ### 预览资源和传输并发
 
 - 生产镜像用 `CGO_ENABLED=0 go build -tags noasm -trimpath -o /out/travelpaper ./cmd/travelpaper`，固定纯 Go 的 HEIC 解码器版本，禁用其手写汇编。手动构建服务也请加 `-tags noasm`。
-- 建议先给应用容器 **1 GiB** 内存上限，并将 Go 运行时自带的 `GOMEMLIMIT` 设为 `768MiB`，观察实际常驻内存和 GC 开销后再调。这是[运行时软限制](https://go.dev/doc/gc-guide#Memory_limit)，进程总用量可能更高。不要把数据库、代理的内存算在这 1 GiB 里。部署文件没有新增运行时参数。
-- 每个应用实例同时最多解码一张图册原件、重编码一张客户端 JPEG 预览。两者各用一个独立名额。`complete` 单独读取限量的拍摄信息，无需等待解码。按编码、色深及中间副本估算每张原件的开销，预算 192 MiB，单边至多 16384 像素，最多 5000 万像素。JPEG 与 HEIC/HEIF 另限 3200 万像素，普通 8 位照片可处理 2400 万像素。渐进式 JPEG、隔行 PNG 和高位深 HEIC 按较高开销估算，TIFF 另限 400 万像素。后台解码 HEIC 前检查 `hvcC` 和各图像项内的 SPS。亮度位深、色度位深或色度格式与声明不一致，或无法确认时，停止原件解码，改用客户端预览。超过预算的原件仍可下载。
+- Coolify Compose 给 app 设 [`mem_limit`](https://docs.docker.com/reference/compose-file/container-spec/#mem_limit) **2 GiB**，其中 Go 的[运行时软限制](https://go.dev/doc/gc-guide#Memory_limit)为 `GOMEMLIMIT=1536MiB`。粗估一张原图的解码工作区 192 MiB、一个 PDF 实例的线性内存 128 MiB、五份在读文件封装最多 145 MiB、三路附件上传的原始及封装数据约 147 MiB，合计约 612 MiB。其余供变换和重编码、客户端预览、MCP、数据库结果、导出清单、GC 与运行时使用。大书的正文和历史长度可变，这个估算不能保证峰值。观察常驻内存和 GC 后再调整，数据库与代理单独配置。
+- 每个进程允许 4 路普通附件读取（含缩略图、公开配图与 MCP）和 1 路整书 ZIP，直到响应发送完毕。ZIP 逐件读取。名额已满时 HTTP 返回 429 `rate_limited` 和 `Retry-After: 5`。
+- 附件和图册原件共用一个重型图片解码名额。客户端 JPEG 预览和 PDF 各有独立名额。`complete` 单独读取限量的拍摄信息。图册按编码、色深及中间副本估算每张原件的开销，预算 192 MiB，单边至多 16384 像素，最多 5000 万像素。JPEG 与 HEIC/HEIF 另限 3200 万像素，普通 8 位照片可处理 2400 万像素。渐进式 JPEG、隔行 PNG 和高位深 HEIC 按较高开销估算，TIFF 另限 400 万像素。后台解码 HEIC 前检查 `hvcC` 和各图像项内的 SPS。亮度位深、色度位深或色度格式与声明不一致，或无法确认时，停止原件解码，改用客户端预览。不支持的 HEIC 颜色矩阵也直接改用客户端预览，缺少时标成 `preview=none`，无需等待三次重试。超过预算的图册原件仍可下载。
 - 前端对所有能在本地解码的图片都应在 `complete` 前上传 JPEG 预览，长边至多 2048 像素，长短边之比不超过 20，文件至多 8 MiB。服务端重新编码，优先采用原件生成的预览。上传人可在 `preview=none` 后补传。
-- 每实例分别有 8 个上传名额和 8 个 ZIP 名额。每账号在同一实例最多并行上传 2 份，跨实例同时只能打一个包。原件和预览 PUT 每次最长 15 分钟，ZIP 最长 6 小时，PUT 读取及 ZIP 写入连续 60 秒无进展会断开。打包用跨实例的短租约，异常退出后最长约两分钟自动释放。
+- 图册传输另有每实例 8 个上传名额和 8 个图册 ZIP 名额。每账号在同一实例最多并行上传 2 份，跨实例同时只能打一个包。原件和预览 PUT 每次最长 15 分钟，ZIP 最长 6 小时，PUT 读取及 ZIP 写入连续 60 秒无进展会断开。打包用跨实例的短租约，异常退出后最长约两分钟自动释放。
 - 每账号在同一本书最多保留 50 条未完成登记，合计上限取 2 GB 和单文件上限中的较大值。每账号最多持有 10 个尚未使用且未过期的勾选下载编号。限流时按 `Retry-After` 等待，再用原登记重试。

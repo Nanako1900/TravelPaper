@@ -158,6 +158,11 @@ func (s *Service) Register(ctx context.Context, q Scope, in core.Data) (out Phot
 				return e
 			}
 		}
+		release, e := s.Disk.Reserve(p.Size)
+		if e != nil {
+			return e
+		}
+		release() // The later PUT reserves actual disk space for its duration.
 		out, e = v.Tx.Insert(p)
 		created = e == nil
 		return e

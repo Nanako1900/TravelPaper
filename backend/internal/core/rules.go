@@ -40,9 +40,12 @@ var rules = []string{
 	"personal_is_mine",
 	"photo_limit",
 	"photo_origin_restricted",
+	"receipt_exceeds_balance",
 	"refunded_amount_required",
 	"settle_currency_locked",
 	"split_total",
+	"storage_quota_exceeded",
+	"tax_included_exceeds_amount",
 	"tax_refund_exceeds_included",
 }
 

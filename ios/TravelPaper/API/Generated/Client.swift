@@ -4,7 +4,11 @@ import Foundation
 import HTTPTypes
 /// B0 实现健康检查和就绪检查。里程碑 1 至 5 的接口均已定义。B7 增加行程自查，用 x-milestone 标明新增接口的里程碑。
 ///
-/// 网页请求使用会话 cookie。除开发登录外，网页写请求必须带 X-TP-CSRF。Bearer 令牌绑定 AI 连接，不能执行仅限本人的动作。
+/// 网页会话使用 tp_session，除开发登录外，网页写请求必须带 X-TP-CSRF。所有支持网页会话的接口也接受 AppSession。
+/// AppSession 和 AI 连接均使用 Authorization: Bearer。前者以本人身份操作（via=web），不带 cookie 或 CSRF，后者按 AI 连接收窄权限，不能执行仅限本人的动作。
+/// 同一请求不可同时携带 App 令牌和 tp_session。有 Authorization 时不回退到 cookie。App 令牌不能访问 /mcp 或批准 /oauth/authorize。
+/// 旅书写入的幂等作用域使用账号和入口，App 与网页相同，注销重新登录不改变幂等键的作用域。
+/// 发起登录按来源 IPv4 或 IPv6 /64 限流，网页和 App 共用每进程每来源容量 60、每秒补充 1 次的额度。未完成的登录全库至多 1024 个，十分钟失效。换取 App 会话和开发登录各自另计同样的来源额度。
 /// 涉及旅书的请求先验证当前同行人和连接范围，再校验关联对象属于同一本书。主动退出后的本人在途转账撤销仅适用下述受限例外。邀请封面和接受邀请按有效邀请校验。只返回调用者可见的内容。
 ///
 /// 时间按旅书所在地解释，时间戳使用 UTC。字符串长度按 Unicode 码点计，没有值时用 null。只读属性标记 readOnly，写入以请求模型为准。
@@ -12,7 +16,7 @@ import HTTPTypes
 /// PATCH 的两种媒体类型都按 JSON Merge Patch 处理。省略属性保留原值，null 只清空可空属性，数组整体替换，合并结果重新校验。
 /// GET 查询参数校验失败时使用 x-routing-errors 中的 400 invalid_request 结构。列表使用 cursor 和 limit。下一页用原筛选条件和返回的 next_cursor 请求，null 表示结束。
 ///
-/// 每次业务写入都经过改动组。网页单次保存默认开新组，传 X-Change-Set 可追加到本人在本书同一入口已生效且未撤回的组。
+/// 每次业务写入都经过改动组。网页和 App 单次保存默认开新组，传 X-Change-Set 可追加到本人在本书同一入口已生效且未撤回的组。
 /// 越权追加返回 403，状态不允许追加返回 422 change_set_not_appendable。普通 AI 写入立即可见。只有待确认操作返回 202 和 HeldResult，确认前不改变业务实体。
 /// MCP apply_changes 失败时，能定位到单项的错误在 error.details.op_index 返回从 0 开始的 ops 下标。整批错误不带下标。网页接口不返回该字段。
 /// 所有响应带 X-Request-ID。未知路径返回 404 not_found，消息为 not found。方法不支持时返回 405 method_not_allowed，
@@ -20,7 +24,7 @@ import HTTPTypes
 /// 公开分享、OAuth 授权和注册按来源 IPv4 或 IPv6 /64 在单进程限流。仅直连地址在 TRUSTED_PROXIES 时，自右向左跳过 X-Forwarded-For 中的可信代理，取首个非代理地址。未配置或无法识别时使用直连地址。
 /// 已配置可信代理时，OAuth 授权页与同意提交每来源合用每秒补充 1 次、容量 60 的额度。未登录的待续请求每来源最多 16 个。未配置可信代理时，忽略转发头，授权页与同意提交按直连来源每秒补充 60 次、容量 4096，待续请求不设每来源上限。两种配置下，未登录待续请求和已登录同意页各自每进程最多 1024 个，保留 10 分钟。动态注册每来源每 6 秒补充 1 次、容量 12。无授权码及连接的注册满 4096 时暂停注册，创建满 24 小时后可清理。超限返回 429 temporarily_unavailable。
 /// 同意页不接受只读并允许开书。重复使用已兑换的授权码且绑定校验通过时，返回 invalid_grant 并撤销由该码签发的整组令牌，包括已轮换的令牌。
-/// 请求体默认上限 1 MiB。上传附件与添加配图时，完整请求体上限为 20 MiB + 64 KiB。超过上限返回 413 payload_too_large。就绪检查无法连接数据库时返回 503 unavailable。
+/// 请求体默认上限 1 MiB。上传附件与添加配图时，完整请求体上限为 20 MiB + 64 KiB。附件图片超出按格式估算的解码预算也按超限处理。超过上限返回 413 payload_too_large。附件、独立配图和图册登记共用上传账号及全站存储额度，超限返回 422 rule_violation，details.rule 为 storage_quota_exceeded。本地磁盘余量不足时新上传返回 503 unavailable。就绪检查无法连接数据库时返回 503 unavailable。
 internal struct Client: APIProtocol {
     /// The underlying HTTP client.
     private let client: UniversalClient
@@ -280,7 +284,9 @@ internal struct Client: APIProtocol {
     }
     /// 前往 Nanako 登录
     ///
-    /// 浏览器通过顶层导航发起登录。仅接受同源站内返回路径，校验失败时拒绝跳转。非法 return_to 返回 400。发起授权时设置只在回调路径发送、十分钟有效的浏览器校验 cookie。
+    /// 网页只接受站内 return_to，可省略。App 必须恰好各传一次 client、code_challenge、code_challenge_method、redirect_uri、state，不可混用 return_to。
+    /// App 未启用、地址未逐字匹配、参数缺失或无效均直接返回 400，不跳转，不降级到网页登录。
+    /// 两种方式均通过系统浏览器前往 Nanako，仅设置十分钟有效的回调校验 cookie。上游使用独立的 state 和 PKCE。
     ///
     /// - Remark: HTTP `GET /auth/login`.
     /// - Remark: Generated from `#/paths//auth/login/get(login)`.
@@ -304,6 +310,41 @@ internal struct Client: APIProtocol {
                     explode: true,
                     name: "return_to",
                     value: input.query.returnTo
+                )
+                try converter.setQueryItemAsURI(
+                    in: &request,
+                    style: .form,
+                    explode: true,
+                    name: "client",
+                    value: input.query.client
+                )
+                try converter.setQueryItemAsURI(
+                    in: &request,
+                    style: .form,
+                    explode: true,
+                    name: "code_challenge",
+                    value: input.query.codeChallenge
+                )
+                try converter.setQueryItemAsURI(
+                    in: &request,
+                    style: .form,
+                    explode: true,
+                    name: "code_challenge_method",
+                    value: input.query.codeChallengeMethod
+                )
+                try converter.setQueryItemAsURI(
+                    in: &request,
+                    style: .form,
+                    explode: true,
+                    name: "redirect_uri",
+                    value: input.query.redirectUri
+                )
+                try converter.setQueryItemAsURI(
+                    in: &request,
+                    style: .form,
+                    explode: true,
+                    name: "state",
+                    value: input.query.state
                 )
                 converter.setAcceptHeader(
                     in: &request.headerFields,
@@ -332,6 +373,36 @@ internal struct Client: APIProtocol {
                         )
                     )
                     return .found(.init(headers: headers))
+                case 400:
+                    let headers: Components.Responses.InvalidRequest.Headers = .init(xRequestID: try converter.getOptionalHeaderFieldAsURI(
+                        in: response.headerFields,
+                        name: "X-Request-ID",
+                        as: Components.Headers.RequestID.self
+                    ))
+                    let contentType = converter.extractContentTypeIfPresent(in: response.headerFields)
+                    let body: Components.Responses.InvalidRequest.Body
+                    let chosenContentType = try converter.bestContentType(
+                        received: contentType,
+                        options: [
+                            "application/json"
+                        ]
+                    )
+                    switch chosenContentType {
+                    case "application/json":
+                        body = try await converter.getResponseBodyAsJSON(
+                            Components.Schemas.InvalidRequestError.self,
+                            from: responseBody,
+                            transforming: { value in
+                                .json(value)
+                            }
+                        )
+                    default:
+                        preconditionFailure("bestContentType chose an invalid content type.")
+                    }
+                    return .badRequest(.init(
+                        headers: headers,
+                        body: body
+                    ))
                 case 403:
                     let headers: Components.Responses.WebOnly.Headers = .init(xRequestID: try converter.getOptionalHeaderFieldAsURI(
                         in: response.headerFields,
@@ -393,11 +464,18 @@ internal struct Client: APIProtocol {
                         body: body
                     ))
                 case 429:
-                    let headers: Components.Responses.RateLimited.Headers = .init(xRequestID: try converter.getOptionalHeaderFieldAsURI(
-                        in: response.headerFields,
-                        name: "X-Request-ID",
-                        as: Components.Headers.RequestID.self
-                    ))
+                    let headers: Components.Responses.RateLimited.Headers = .init(
+                        xRequestID: try converter.getOptionalHeaderFieldAsURI(
+                            in: response.headerFields,
+                            name: "X-Request-ID",
+                            as: Components.Headers.RequestID.self
+                        ),
+                        retryAfter: try converter.getOptionalHeaderFieldAsURI(
+                            in: response.headerFields,
+                            name: "Retry-After",
+                            as: Swift.String.self
+                        )
+                    )
                     let contentType = converter.extractContentTypeIfPresent(in: response.headerFields)
                     let body: Components.Responses.RateLimited.Body
                     let chosenContentType = try converter.bestContentType(
@@ -466,9 +544,11 @@ internal struct Client: APIProtocol {
     }
     /// 处理授权码回调
     ///
-    /// 先校验与浏览器绑定的单次 state。用户拒绝授权（access_denied）时回到 /。
+    /// 先校验与浏览器绑定的单次上游 state。网页用户拒绝授权（access_denied）时回到 /。
     /// 其他授权错误回到 /?login_error=server_error、/?login_error=temporarily_unavailable 或 /?login_error=authorization_failed（其余错误）。
-    /// 302 均清除临时校验 cookie。授权错误不签发会话，不回显上游详情。回调参数无效、state 校验失败或身份验证失败仍返回 401。
+    /// App 回调地址只从服务端登录状态取得，再次核对登记。成功带 code 和 App 原始 state，失败带 login_error 和 App 原始 state。
+    /// 拒绝授权为 access_denied，其余错误沿用网页的三种分类。App 不签发网页会话。
+    /// 302 均清除临时校验 cookie。不回显上游错误详情。上游 state 或浏览器校验失败、回调参数无效、网页身份验证失败返回 401。
     /// Nanako 的 token_type 按大小写不敏感的 Bearer 校验。scope 可以省略，提供时必须按空格分词包含 profile。
     /// 账号以 sub 标识。上游缺少显示名或显示名为空时保留已有名称，新账号使用「同行人」。不从账号标识推导名字。
     ///
@@ -541,7 +621,7 @@ internal struct Client: APIProtocol {
                         location: try converter.getOptionalHeaderFieldAsURI(
                             in: response.headerFields,
                             name: "Location",
-                            as: Swift.String.self
+                            as: Operations.LoginCallback.Output.Found.Headers.LocationPayload.self
                         ),
                         setCookie: try converter.getOptionalHeaderFieldAsURI(
                             in: response.headerFields,
@@ -641,11 +721,18 @@ internal struct Client: APIProtocol {
                         body: body
                     ))
                 case 429:
-                    let headers: Components.Responses.RateLimited.Headers = .init(xRequestID: try converter.getOptionalHeaderFieldAsURI(
-                        in: response.headerFields,
-                        name: "X-Request-ID",
-                        as: Components.Headers.RequestID.self
-                    ))
+                    let headers: Components.Responses.RateLimited.Headers = .init(
+                        xRequestID: try converter.getOptionalHeaderFieldAsURI(
+                            in: response.headerFields,
+                            name: "X-Request-ID",
+                            as: Components.Headers.RequestID.self
+                        ),
+                        retryAfter: try converter.getOptionalHeaderFieldAsURI(
+                            in: response.headerFields,
+                            name: "Retry-After",
+                            as: Swift.String.self
+                        )
+                    )
                     let contentType = converter.extractContentTypeIfPresent(in: response.headerFields)
                     let body: Components.Responses.RateLimited.Body
                     let chosenContentType = try converter.bestContentType(
@@ -712,9 +799,9 @@ internal struct Client: APIProtocol {
             }
         )
     }
-    /// 注销当前网页会话
+    /// 注销当前网页或 App 会话
     ///
-    /// 只注销会话，不操作旅书，不产生改动组。24 小时内只有同键、同一原会话及原 CSRF 校验均匹配的重试可重复返回 204 并清除 cookie。缺少原会话凭据返回 401。
+    /// 只注销当前会话，不产生改动组。网页须带原 cookie 和 CSRF，成功清除 cookie。App 只带 Bearer 令牌，响应不设 cookie。24 小时内同键、同一原凭据的重试可重复返回 204。缺少原凭据返回 401。
     ///
     /// - Remark: HTTP `POST /auth/logout`.
     /// - Remark: Generated from `#/paths//auth/logout/post(logout)`.
@@ -915,11 +1002,18 @@ internal struct Client: APIProtocol {
                         body: body
                     ))
                 case 429:
-                    let headers: Components.Responses.RateLimited.Headers = .init(xRequestID: try converter.getOptionalHeaderFieldAsURI(
-                        in: response.headerFields,
-                        name: "X-Request-ID",
-                        as: Components.Headers.RequestID.self
-                    ))
+                    let headers: Components.Responses.RateLimited.Headers = .init(
+                        xRequestID: try converter.getOptionalHeaderFieldAsURI(
+                            in: response.headerFields,
+                            name: "X-Request-ID",
+                            as: Components.Headers.RequestID.self
+                        ),
+                        retryAfter: try converter.getOptionalHeaderFieldAsURI(
+                            in: response.headerFields,
+                            name: "Retry-After",
+                            as: Swift.String.self
+                        )
+                    )
                     let contentType = converter.extractContentTypeIfPresent(in: response.headerFields)
                     let body: Components.Responses.RateLimited.Body
                     let chosenContentType = try converter.bestContentType(
@@ -988,7 +1082,7 @@ internal struct Client: APIProtocol {
     }
     /// 使用开发模式登录
     ///
-    /// 仅限 AUTH_MODE=dev 的本地实例，其余环境返回 404。此接口免交 X-TP-CSRF。只创建会话，不产生改动组。24 小时内同键同名重试仅在携带首次创建且仍有效的会话时重用该会话。缺少原会话凭据返回 401，应使用新键重新登录。幂等键不能用于领回 cookie。
+    /// 仅限 AUTH_MODE=dev 的回环实例，其余环境返回 404。参数只放在 JSON 正文，带查询参数返回 400。免交 X-TP-CSRF，不产生改动组。配置了 APP_REDIRECT_URIS 时，可同时传 client=ios 和 device_name，返回 200 和 App 令牌，不接受幂等键或会话 cookie。仅传 name 仍创建网页会话，返回 204。24 小时内同键同名重试仅在携带首次创建且仍有效的会话时重用该会话。缺少原会话凭据返回 401，应使用新键重新登录。幂等键不能用于领回 cookie。
     ///
     /// - Remark: HTTP `POST /auth/dev-login`.
     /// - Remark: Generated from `#/paths//auth/dev-login/post(devLogin)`.
@@ -1028,6 +1122,43 @@ internal struct Client: APIProtocol {
             },
             deserializer: { response, responseBody in
                 switch response.status.code {
+                case 200:
+                    let headers: Components.Responses.AppLoggedIn.Headers = .init(
+                        xRequestID: try converter.getOptionalHeaderFieldAsURI(
+                            in: response.headerFields,
+                            name: "X-Request-ID",
+                            as: Components.Headers.RequestID.self
+                        ),
+                        cacheControl: try converter.getOptionalHeaderFieldAsURI(
+                            in: response.headerFields,
+                            name: "Cache-Control",
+                            as: Components.Headers.NoStore.self
+                        )
+                    )
+                    let contentType = converter.extractContentTypeIfPresent(in: response.headerFields)
+                    let body: Components.Responses.AppLoggedIn.Body
+                    let chosenContentType = try converter.bestContentType(
+                        received: contentType,
+                        options: [
+                            "application/json"
+                        ]
+                    )
+                    switch chosenContentType {
+                    case "application/json":
+                        body = try await converter.getResponseBodyAsJSON(
+                            Components.Schemas.AppLoginResult.self,
+                            from: responseBody,
+                            transforming: { value in
+                                .json(value)
+                            }
+                        )
+                    default:
+                        preconditionFailure("bestContentType chose an invalid content type.")
+                    }
+                    return .ok(.init(
+                        headers: headers,
+                        body: body
+                    ))
                 case 204:
                     let headers: Components.Responses.LoggedIn.Headers = .init(
                         xRequestID: try converter.getOptionalHeaderFieldAsURI(
@@ -1223,11 +1354,18 @@ internal struct Client: APIProtocol {
                         body: body
                     ))
                 case 429:
-                    let headers: Components.Responses.RateLimited.Headers = .init(xRequestID: try converter.getOptionalHeaderFieldAsURI(
-                        in: response.headerFields,
-                        name: "X-Request-ID",
-                        as: Components.Headers.RequestID.self
-                    ))
+                    let headers: Components.Responses.RateLimited.Headers = .init(
+                        xRequestID: try converter.getOptionalHeaderFieldAsURI(
+                            in: response.headerFields,
+                            name: "X-Request-ID",
+                            as: Components.Headers.RequestID.self
+                        ),
+                        retryAfter: try converter.getOptionalHeaderFieldAsURI(
+                            in: response.headerFields,
+                            name: "Retry-After",
+                            as: Swift.String.self
+                        )
+                    )
                     let contentType = converter.extractContentTypeIfPresent(in: response.headerFields)
                     let body: Components.Responses.RateLimited.Body
                     let chosenContentType = try converter.bestContentType(
@@ -1294,9 +1432,963 @@ internal struct Client: APIProtocol {
             }
         )
     }
+    /// 用一次性授权码和 PKCE 原值换取 App 会话
+    ///
+    /// 仅接受 JSON，不使用上游授权码、幂等键或其他凭据。未配置 App 登录返回 404。
+    /// 本站生成的授权码有效两分钟，绑定客户端、已登记回调和 S256。客户端、授权码或校验值缺失或不匹配、过期和重放统一返回 401 unauthenticated。
+    /// 同客户端携带匹配的校验值重放时撤销由此码签发的会话。响应丢失时须重新发起登录。
+    ///
+    /// - Remark: HTTP `POST /auth/app-sessions`.
+    /// - Remark: Generated from `#/paths//auth/app-sessions/post(exchangeAppSession)`.
+    internal func exchangeAppSession(_ input: Operations.ExchangeAppSession.Input) async throws -> Operations.ExchangeAppSession.Output {
+        try await client.send(
+            input: input,
+            forOperation: Operations.ExchangeAppSession.id,
+            serializer: { input in
+                let path = try converter.renderedPath(
+                    template: "/auth/app-sessions",
+                    parameters: []
+                )
+                var request: HTTPTypes.HTTPRequest = .init(
+                    soar_path: path,
+                    method: .post
+                )
+                suppressMutabilityWarning(&request)
+                converter.setAcceptHeader(
+                    in: &request.headerFields,
+                    contentTypes: input.headers.accept
+                )
+                let body: OpenAPIRuntime.HTTPBody?
+                switch input.body {
+                case let .json(value):
+                    body = try converter.setRequiredRequestBodyAsJSON(
+                        value,
+                        headerFields: &request.headerFields,
+                        contentType: "application/json; charset=utf-8"
+                    )
+                }
+                return (request, body)
+            },
+            deserializer: { response, responseBody in
+                switch response.status.code {
+                case 200:
+                    let headers: Components.Responses.AppLoggedIn.Headers = .init(
+                        xRequestID: try converter.getOptionalHeaderFieldAsURI(
+                            in: response.headerFields,
+                            name: "X-Request-ID",
+                            as: Components.Headers.RequestID.self
+                        ),
+                        cacheControl: try converter.getOptionalHeaderFieldAsURI(
+                            in: response.headerFields,
+                            name: "Cache-Control",
+                            as: Components.Headers.NoStore.self
+                        )
+                    )
+                    let contentType = converter.extractContentTypeIfPresent(in: response.headerFields)
+                    let body: Components.Responses.AppLoggedIn.Body
+                    let chosenContentType = try converter.bestContentType(
+                        received: contentType,
+                        options: [
+                            "application/json"
+                        ]
+                    )
+                    switch chosenContentType {
+                    case "application/json":
+                        body = try await converter.getResponseBodyAsJSON(
+                            Components.Schemas.AppLoginResult.self,
+                            from: responseBody,
+                            transforming: { value in
+                                .json(value)
+                            }
+                        )
+                    default:
+                        preconditionFailure("bestContentType chose an invalid content type.")
+                    }
+                    return .ok(.init(
+                        headers: headers,
+                        body: body
+                    ))
+                case 400:
+                    let headers: Components.Responses.InvalidRequest.Headers = .init(xRequestID: try converter.getOptionalHeaderFieldAsURI(
+                        in: response.headerFields,
+                        name: "X-Request-ID",
+                        as: Components.Headers.RequestID.self
+                    ))
+                    let contentType = converter.extractContentTypeIfPresent(in: response.headerFields)
+                    let body: Components.Responses.InvalidRequest.Body
+                    let chosenContentType = try converter.bestContentType(
+                        received: contentType,
+                        options: [
+                            "application/json"
+                        ]
+                    )
+                    switch chosenContentType {
+                    case "application/json":
+                        body = try await converter.getResponseBodyAsJSON(
+                            Components.Schemas.InvalidRequestError.self,
+                            from: responseBody,
+                            transforming: { value in
+                                .json(value)
+                            }
+                        )
+                    default:
+                        preconditionFailure("bestContentType chose an invalid content type.")
+                    }
+                    return .badRequest(.init(
+                        headers: headers,
+                        body: body
+                    ))
+                case 401:
+                    let headers: Components.Responses.Unauthenticated.Headers = .init(xRequestID: try converter.getOptionalHeaderFieldAsURI(
+                        in: response.headerFields,
+                        name: "X-Request-ID",
+                        as: Components.Headers.RequestID.self
+                    ))
+                    let contentType = converter.extractContentTypeIfPresent(in: response.headerFields)
+                    let body: Components.Responses.Unauthenticated.Body
+                    let chosenContentType = try converter.bestContentType(
+                        received: contentType,
+                        options: [
+                            "application/json"
+                        ]
+                    )
+                    switch chosenContentType {
+                    case "application/json":
+                        body = try await converter.getResponseBodyAsJSON(
+                            Components.Schemas.UnauthenticatedError.self,
+                            from: responseBody,
+                            transforming: { value in
+                                .json(value)
+                            }
+                        )
+                    default:
+                        preconditionFailure("bestContentType chose an invalid content type.")
+                    }
+                    return .unauthorized(.init(
+                        headers: headers,
+                        body: body
+                    ))
+                case 404:
+                    let headers: Components.Responses.NotFound.Headers = .init(xRequestID: try converter.getOptionalHeaderFieldAsURI(
+                        in: response.headerFields,
+                        name: "X-Request-ID",
+                        as: Components.Headers.RequestID.self
+                    ))
+                    let contentType = converter.extractContentTypeIfPresent(in: response.headerFields)
+                    let body: Components.Responses.NotFound.Body
+                    let chosenContentType = try converter.bestContentType(
+                        received: contentType,
+                        options: [
+                            "application/json"
+                        ]
+                    )
+                    switch chosenContentType {
+                    case "application/json":
+                        body = try await converter.getResponseBodyAsJSON(
+                            Components.Schemas.NotFoundError.self,
+                            from: responseBody,
+                            transforming: { value in
+                                .json(value)
+                            }
+                        )
+                    default:
+                        preconditionFailure("bestContentType chose an invalid content type.")
+                    }
+                    return .notFound(.init(
+                        headers: headers,
+                        body: body
+                    ))
+                case 413:
+                    let headers: Components.Responses.TooLarge.Headers = .init(xRequestID: try converter.getOptionalHeaderFieldAsURI(
+                        in: response.headerFields,
+                        name: "X-Request-ID",
+                        as: Components.Headers.RequestID.self
+                    ))
+                    let contentType = converter.extractContentTypeIfPresent(in: response.headerFields)
+                    let body: Components.Responses.TooLarge.Body
+                    let chosenContentType = try converter.bestContentType(
+                        received: contentType,
+                        options: [
+                            "application/json"
+                        ]
+                    )
+                    switch chosenContentType {
+                    case "application/json":
+                        body = try await converter.getResponseBodyAsJSON(
+                            Components.Schemas.TooLargeError.self,
+                            from: responseBody,
+                            transforming: { value in
+                                .json(value)
+                            }
+                        )
+                    default:
+                        preconditionFailure("bestContentType chose an invalid content type.")
+                    }
+                    return .contentTooLarge(.init(
+                        headers: headers,
+                        body: body
+                    ))
+                case 429:
+                    let headers: Components.Responses.RateLimited.Headers = .init(
+                        xRequestID: try converter.getOptionalHeaderFieldAsURI(
+                            in: response.headerFields,
+                            name: "X-Request-ID",
+                            as: Components.Headers.RequestID.self
+                        ),
+                        retryAfter: try converter.getOptionalHeaderFieldAsURI(
+                            in: response.headerFields,
+                            name: "Retry-After",
+                            as: Swift.String.self
+                        )
+                    )
+                    let contentType = converter.extractContentTypeIfPresent(in: response.headerFields)
+                    let body: Components.Responses.RateLimited.Body
+                    let chosenContentType = try converter.bestContentType(
+                        received: contentType,
+                        options: [
+                            "application/json"
+                        ]
+                    )
+                    switch chosenContentType {
+                    case "application/json":
+                        body = try await converter.getResponseBodyAsJSON(
+                            Components.Schemas.RateLimitedError.self,
+                            from: responseBody,
+                            transforming: { value in
+                                .json(value)
+                            }
+                        )
+                    default:
+                        preconditionFailure("bestContentType chose an invalid content type.")
+                    }
+                    return .tooManyRequests(.init(
+                        headers: headers,
+                        body: body
+                    ))
+                case 500:
+                    let headers: Components.Responses.Internal.Headers = .init(xRequestID: try converter.getOptionalHeaderFieldAsURI(
+                        in: response.headerFields,
+                        name: "X-Request-ID",
+                        as: Components.Headers.RequestID.self
+                    ))
+                    let contentType = converter.extractContentTypeIfPresent(in: response.headerFields)
+                    let body: Components.Responses.Internal.Body
+                    let chosenContentType = try converter.bestContentType(
+                        received: contentType,
+                        options: [
+                            "application/json"
+                        ]
+                    )
+                    switch chosenContentType {
+                    case "application/json":
+                        body = try await converter.getResponseBodyAsJSON(
+                            Components.Schemas.InternalError.self,
+                            from: responseBody,
+                            transforming: { value in
+                                .json(value)
+                            }
+                        )
+                    default:
+                        preconditionFailure("bestContentType chose an invalid content type.")
+                    }
+                    return .internalServerError(.init(
+                        headers: headers,
+                        body: body
+                    ))
+                default:
+                    return .undocumented(
+                        statusCode: response.status.code,
+                        .init(
+                            headerFields: response.headerFields,
+                            body: responseBody
+                        )
+                    )
+                }
+            }
+        )
+    }
+    /// 列出本人的有效 App 会话
+    ///
+    /// 按创建时间从新到旧分页。不返回凭据或摘要。网页访问时 current 全为 false。未启用时返回 404。
+    ///
+    /// - Remark: HTTP `GET /api/v1/me/app-sessions`.
+    /// - Remark: Generated from `#/paths//api/v1/me/app-sessions/get(listAppSessions)`.
+    internal func listAppSessions(_ input: Operations.ListAppSessions.Input) async throws -> Operations.ListAppSessions.Output {
+        try await client.send(
+            input: input,
+            forOperation: Operations.ListAppSessions.id,
+            serializer: { input in
+                let path = try converter.renderedPath(
+                    template: "/api/v1/me/app-sessions",
+                    parameters: []
+                )
+                var request: HTTPTypes.HTTPRequest = .init(
+                    soar_path: path,
+                    method: .get
+                )
+                suppressMutabilityWarning(&request)
+                try converter.setQueryItemAsURI(
+                    in: &request,
+                    style: .form,
+                    explode: true,
+                    name: "cursor",
+                    value: input.query.cursor
+                )
+                try converter.setQueryItemAsURI(
+                    in: &request,
+                    style: .form,
+                    explode: true,
+                    name: "limit",
+                    value: input.query.limit
+                )
+                converter.setAcceptHeader(
+                    in: &request.headerFields,
+                    contentTypes: input.headers.accept
+                )
+                return (request, nil)
+            },
+            deserializer: { response, responseBody in
+                switch response.status.code {
+                case 200:
+                    let headers: Operations.ListAppSessions.Output.Ok.Headers = .init(xRequestID: try converter.getOptionalHeaderFieldAsURI(
+                        in: response.headerFields,
+                        name: "X-Request-ID",
+                        as: Components.Headers.RequestID.self
+                    ))
+                    let contentType = converter.extractContentTypeIfPresent(in: response.headerFields)
+                    let body: Operations.ListAppSessions.Output.Ok.Body
+                    let chosenContentType = try converter.bestContentType(
+                        received: contentType,
+                        options: [
+                            "application/json"
+                        ]
+                    )
+                    switch chosenContentType {
+                    case "application/json":
+                        body = try await converter.getResponseBodyAsJSON(
+                            Components.Schemas.AppSessionList.self,
+                            from: responseBody,
+                            transforming: { value in
+                                .json(value)
+                            }
+                        )
+                    default:
+                        preconditionFailure("bestContentType chose an invalid content type.")
+                    }
+                    return .ok(.init(
+                        headers: headers,
+                        body: body
+                    ))
+                case 400:
+                    let headers: Components.Responses.InvalidRequest.Headers = .init(xRequestID: try converter.getOptionalHeaderFieldAsURI(
+                        in: response.headerFields,
+                        name: "X-Request-ID",
+                        as: Components.Headers.RequestID.self
+                    ))
+                    let contentType = converter.extractContentTypeIfPresent(in: response.headerFields)
+                    let body: Components.Responses.InvalidRequest.Body
+                    let chosenContentType = try converter.bestContentType(
+                        received: contentType,
+                        options: [
+                            "application/json"
+                        ]
+                    )
+                    switch chosenContentType {
+                    case "application/json":
+                        body = try await converter.getResponseBodyAsJSON(
+                            Components.Schemas.InvalidRequestError.self,
+                            from: responseBody,
+                            transforming: { value in
+                                .json(value)
+                            }
+                        )
+                    default:
+                        preconditionFailure("bestContentType chose an invalid content type.")
+                    }
+                    return .badRequest(.init(
+                        headers: headers,
+                        body: body
+                    ))
+                case 401:
+                    let headers: Components.Responses.Unauthenticated.Headers = .init(xRequestID: try converter.getOptionalHeaderFieldAsURI(
+                        in: response.headerFields,
+                        name: "X-Request-ID",
+                        as: Components.Headers.RequestID.self
+                    ))
+                    let contentType = converter.extractContentTypeIfPresent(in: response.headerFields)
+                    let body: Components.Responses.Unauthenticated.Body
+                    let chosenContentType = try converter.bestContentType(
+                        received: contentType,
+                        options: [
+                            "application/json"
+                        ]
+                    )
+                    switch chosenContentType {
+                    case "application/json":
+                        body = try await converter.getResponseBodyAsJSON(
+                            Components.Schemas.UnauthenticatedError.self,
+                            from: responseBody,
+                            transforming: { value in
+                                .json(value)
+                            }
+                        )
+                    default:
+                        preconditionFailure("bestContentType chose an invalid content type.")
+                    }
+                    return .unauthorized(.init(
+                        headers: headers,
+                        body: body
+                    ))
+                case 403:
+                    let headers: Components.Responses.WebOnly.Headers = .init(xRequestID: try converter.getOptionalHeaderFieldAsURI(
+                        in: response.headerFields,
+                        name: "X-Request-ID",
+                        as: Components.Headers.RequestID.self
+                    ))
+                    let contentType = converter.extractContentTypeIfPresent(in: response.headerFields)
+                    let body: Components.Responses.WebOnly.Body
+                    let chosenContentType = try converter.bestContentType(
+                        received: contentType,
+                        options: [
+                            "application/json"
+                        ]
+                    )
+                    switch chosenContentType {
+                    case "application/json":
+                        body = try await converter.getResponseBodyAsJSON(
+                            Components.Responses.WebOnly.Body.JsonPayload.self,
+                            from: responseBody,
+                            transforming: { value in
+                                .json(value)
+                            }
+                        )
+                    default:
+                        preconditionFailure("bestContentType chose an invalid content type.")
+                    }
+                    return .forbidden(.init(
+                        headers: headers,
+                        body: body
+                    ))
+                case 404:
+                    let headers: Components.Responses.NotFound.Headers = .init(xRequestID: try converter.getOptionalHeaderFieldAsURI(
+                        in: response.headerFields,
+                        name: "X-Request-ID",
+                        as: Components.Headers.RequestID.self
+                    ))
+                    let contentType = converter.extractContentTypeIfPresent(in: response.headerFields)
+                    let body: Components.Responses.NotFound.Body
+                    let chosenContentType = try converter.bestContentType(
+                        received: contentType,
+                        options: [
+                            "application/json"
+                        ]
+                    )
+                    switch chosenContentType {
+                    case "application/json":
+                        body = try await converter.getResponseBodyAsJSON(
+                            Components.Schemas.NotFoundError.self,
+                            from: responseBody,
+                            transforming: { value in
+                                .json(value)
+                            }
+                        )
+                    default:
+                        preconditionFailure("bestContentType chose an invalid content type.")
+                    }
+                    return .notFound(.init(
+                        headers: headers,
+                        body: body
+                    ))
+                case 429:
+                    let headers: Components.Responses.RateLimited.Headers = .init(
+                        xRequestID: try converter.getOptionalHeaderFieldAsURI(
+                            in: response.headerFields,
+                            name: "X-Request-ID",
+                            as: Components.Headers.RequestID.self
+                        ),
+                        retryAfter: try converter.getOptionalHeaderFieldAsURI(
+                            in: response.headerFields,
+                            name: "Retry-After",
+                            as: Swift.String.self
+                        )
+                    )
+                    let contentType = converter.extractContentTypeIfPresent(in: response.headerFields)
+                    let body: Components.Responses.RateLimited.Body
+                    let chosenContentType = try converter.bestContentType(
+                        received: contentType,
+                        options: [
+                            "application/json"
+                        ]
+                    )
+                    switch chosenContentType {
+                    case "application/json":
+                        body = try await converter.getResponseBodyAsJSON(
+                            Components.Schemas.RateLimitedError.self,
+                            from: responseBody,
+                            transforming: { value in
+                                .json(value)
+                            }
+                        )
+                    default:
+                        preconditionFailure("bestContentType chose an invalid content type.")
+                    }
+                    return .tooManyRequests(.init(
+                        headers: headers,
+                        body: body
+                    ))
+                case 500:
+                    let headers: Components.Responses.Internal.Headers = .init(xRequestID: try converter.getOptionalHeaderFieldAsURI(
+                        in: response.headerFields,
+                        name: "X-Request-ID",
+                        as: Components.Headers.RequestID.self
+                    ))
+                    let contentType = converter.extractContentTypeIfPresent(in: response.headerFields)
+                    let body: Components.Responses.Internal.Body
+                    let chosenContentType = try converter.bestContentType(
+                        received: contentType,
+                        options: [
+                            "application/json"
+                        ]
+                    )
+                    switch chosenContentType {
+                    case "application/json":
+                        body = try await converter.getResponseBodyAsJSON(
+                            Components.Schemas.InternalError.self,
+                            from: responseBody,
+                            transforming: { value in
+                                .json(value)
+                            }
+                        )
+                    default:
+                        preconditionFailure("bestContentType chose an invalid content type.")
+                    }
+                    return .internalServerError(.init(
+                        headers: headers,
+                        body: body
+                    ))
+                default:
+                    return .undocumented(
+                        statusCode: response.status.code,
+                        .init(
+                            headerFields: response.headerFields,
+                            body: responseBody
+                        )
+                    )
+                }
+            }
+        )
+    }
+    /// 立即撤销本人的一个 App 会话
+    ///
+    /// 按不可复用的会话编号撤销，可撤销自己当前的会话。不属于旅书改动，不带 If-Match。未启用、他人、已过期或不存在的会话均返回 404。
+    ///
+    /// - Remark: HTTP `DELETE /api/v1/me/app-sessions/{session_id}`.
+    /// - Remark: Generated from `#/paths//api/v1/me/app-sessions/{session_id}/delete(revokeAppSession)`.
+    internal func revokeAppSession(_ input: Operations.RevokeAppSession.Input) async throws -> Operations.RevokeAppSession.Output {
+        try await client.send(
+            input: input,
+            forOperation: Operations.RevokeAppSession.id,
+            serializer: { input in
+                let path = try converter.renderedPath(
+                    template: "/api/v1/me/app-sessions/{}",
+                    parameters: [
+                        input.path.sessionId
+                    ]
+                )
+                var request: HTTPTypes.HTTPRequest = .init(
+                    soar_path: path,
+                    method: .delete
+                )
+                suppressMutabilityWarning(&request)
+                try converter.setHeaderFieldAsURI(
+                    in: &request.headerFields,
+                    name: "X-TP-CSRF",
+                    value: input.headers.xTpCsrf
+                )
+                converter.setAcceptHeader(
+                    in: &request.headerFields,
+                    contentTypes: input.headers.accept
+                )
+                return (request, nil)
+            },
+            deserializer: { response, responseBody in
+                switch response.status.code {
+                case 204:
+                    let headers: Operations.RevokeAppSession.Output.NoContent.Headers = .init(xRequestID: try converter.getOptionalHeaderFieldAsURI(
+                        in: response.headerFields,
+                        name: "X-Request-ID",
+                        as: Components.Headers.RequestID.self
+                    ))
+                    return .noContent(.init(headers: headers))
+                case 400:
+                    let headers: Components.Responses.InvalidRequest.Headers = .init(xRequestID: try converter.getOptionalHeaderFieldAsURI(
+                        in: response.headerFields,
+                        name: "X-Request-ID",
+                        as: Components.Headers.RequestID.self
+                    ))
+                    let contentType = converter.extractContentTypeIfPresent(in: response.headerFields)
+                    let body: Components.Responses.InvalidRequest.Body
+                    let chosenContentType = try converter.bestContentType(
+                        received: contentType,
+                        options: [
+                            "application/json"
+                        ]
+                    )
+                    switch chosenContentType {
+                    case "application/json":
+                        body = try await converter.getResponseBodyAsJSON(
+                            Components.Schemas.InvalidRequestError.self,
+                            from: responseBody,
+                            transforming: { value in
+                                .json(value)
+                            }
+                        )
+                    default:
+                        preconditionFailure("bestContentType chose an invalid content type.")
+                    }
+                    return .badRequest(.init(
+                        headers: headers,
+                        body: body
+                    ))
+                case 401:
+                    let headers: Components.Responses.Unauthenticated.Headers = .init(xRequestID: try converter.getOptionalHeaderFieldAsURI(
+                        in: response.headerFields,
+                        name: "X-Request-ID",
+                        as: Components.Headers.RequestID.self
+                    ))
+                    let contentType = converter.extractContentTypeIfPresent(in: response.headerFields)
+                    let body: Components.Responses.Unauthenticated.Body
+                    let chosenContentType = try converter.bestContentType(
+                        received: contentType,
+                        options: [
+                            "application/json"
+                        ]
+                    )
+                    switch chosenContentType {
+                    case "application/json":
+                        body = try await converter.getResponseBodyAsJSON(
+                            Components.Schemas.UnauthenticatedError.self,
+                            from: responseBody,
+                            transforming: { value in
+                                .json(value)
+                            }
+                        )
+                    default:
+                        preconditionFailure("bestContentType chose an invalid content type.")
+                    }
+                    return .unauthorized(.init(
+                        headers: headers,
+                        body: body
+                    ))
+                case 403:
+                    let headers: Components.Responses.WebOnly.Headers = .init(xRequestID: try converter.getOptionalHeaderFieldAsURI(
+                        in: response.headerFields,
+                        name: "X-Request-ID",
+                        as: Components.Headers.RequestID.self
+                    ))
+                    let contentType = converter.extractContentTypeIfPresent(in: response.headerFields)
+                    let body: Components.Responses.WebOnly.Body
+                    let chosenContentType = try converter.bestContentType(
+                        received: contentType,
+                        options: [
+                            "application/json"
+                        ]
+                    )
+                    switch chosenContentType {
+                    case "application/json":
+                        body = try await converter.getResponseBodyAsJSON(
+                            Components.Responses.WebOnly.Body.JsonPayload.self,
+                            from: responseBody,
+                            transforming: { value in
+                                .json(value)
+                            }
+                        )
+                    default:
+                        preconditionFailure("bestContentType chose an invalid content type.")
+                    }
+                    return .forbidden(.init(
+                        headers: headers,
+                        body: body
+                    ))
+                case 404:
+                    let headers: Components.Responses.NotFound.Headers = .init(xRequestID: try converter.getOptionalHeaderFieldAsURI(
+                        in: response.headerFields,
+                        name: "X-Request-ID",
+                        as: Components.Headers.RequestID.self
+                    ))
+                    let contentType = converter.extractContentTypeIfPresent(in: response.headerFields)
+                    let body: Components.Responses.NotFound.Body
+                    let chosenContentType = try converter.bestContentType(
+                        received: contentType,
+                        options: [
+                            "application/json"
+                        ]
+                    )
+                    switch chosenContentType {
+                    case "application/json":
+                        body = try await converter.getResponseBodyAsJSON(
+                            Components.Schemas.NotFoundError.self,
+                            from: responseBody,
+                            transforming: { value in
+                                .json(value)
+                            }
+                        )
+                    default:
+                        preconditionFailure("bestContentType chose an invalid content type.")
+                    }
+                    return .notFound(.init(
+                        headers: headers,
+                        body: body
+                    ))
+                case 413:
+                    let headers: Components.Responses.TooLarge.Headers = .init(xRequestID: try converter.getOptionalHeaderFieldAsURI(
+                        in: response.headerFields,
+                        name: "X-Request-ID",
+                        as: Components.Headers.RequestID.self
+                    ))
+                    let contentType = converter.extractContentTypeIfPresent(in: response.headerFields)
+                    let body: Components.Responses.TooLarge.Body
+                    let chosenContentType = try converter.bestContentType(
+                        received: contentType,
+                        options: [
+                            "application/json"
+                        ]
+                    )
+                    switch chosenContentType {
+                    case "application/json":
+                        body = try await converter.getResponseBodyAsJSON(
+                            Components.Schemas.TooLargeError.self,
+                            from: responseBody,
+                            transforming: { value in
+                                .json(value)
+                            }
+                        )
+                    default:
+                        preconditionFailure("bestContentType chose an invalid content type.")
+                    }
+                    return .contentTooLarge(.init(
+                        headers: headers,
+                        body: body
+                    ))
+                case 429:
+                    let headers: Components.Responses.RateLimited.Headers = .init(
+                        xRequestID: try converter.getOptionalHeaderFieldAsURI(
+                            in: response.headerFields,
+                            name: "X-Request-ID",
+                            as: Components.Headers.RequestID.self
+                        ),
+                        retryAfter: try converter.getOptionalHeaderFieldAsURI(
+                            in: response.headerFields,
+                            name: "Retry-After",
+                            as: Swift.String.self
+                        )
+                    )
+                    let contentType = converter.extractContentTypeIfPresent(in: response.headerFields)
+                    let body: Components.Responses.RateLimited.Body
+                    let chosenContentType = try converter.bestContentType(
+                        received: contentType,
+                        options: [
+                            "application/json"
+                        ]
+                    )
+                    switch chosenContentType {
+                    case "application/json":
+                        body = try await converter.getResponseBodyAsJSON(
+                            Components.Schemas.RateLimitedError.self,
+                            from: responseBody,
+                            transforming: { value in
+                                .json(value)
+                            }
+                        )
+                    default:
+                        preconditionFailure("bestContentType chose an invalid content type.")
+                    }
+                    return .tooManyRequests(.init(
+                        headers: headers,
+                        body: body
+                    ))
+                case 500:
+                    let headers: Components.Responses.Internal.Headers = .init(xRequestID: try converter.getOptionalHeaderFieldAsURI(
+                        in: response.headerFields,
+                        name: "X-Request-ID",
+                        as: Components.Headers.RequestID.self
+                    ))
+                    let contentType = converter.extractContentTypeIfPresent(in: response.headerFields)
+                    let body: Components.Responses.Internal.Body
+                    let chosenContentType = try converter.bestContentType(
+                        received: contentType,
+                        options: [
+                            "application/json"
+                        ]
+                    )
+                    switch chosenContentType {
+                    case "application/json":
+                        body = try await converter.getResponseBodyAsJSON(
+                            Components.Schemas.InternalError.self,
+                            from: responseBody,
+                            transforming: { value in
+                                .json(value)
+                            }
+                        )
+                    default:
+                        preconditionFailure("bestContentType chose an invalid content type.")
+                    }
+                    return .internalServerError(.init(
+                        headers: headers,
+                        body: body
+                    ))
+                default:
+                    return .undocumented(
+                        statusCode: response.status.code,
+                        .init(
+                            headerFields: response.headerFields,
+                            body: responseBody
+                        )
+                    )
+                }
+            }
+        )
+    }
+    /// 提供邀请链接的 Apple 关联文件
+    ///
+    /// 公开 JSON，仅声明 /join/*。不读写会话，不重定向，未配置应用关联时返回 404。
+    ///
+    /// - Remark: HTTP `GET /.well-known/apple-app-site-association`.
+    /// - Remark: Generated from `#/paths//.well-known/apple-app-site-association/get(appleAppSiteAssociation)`.
+    internal func appleAppSiteAssociation(_ input: Operations.AppleAppSiteAssociation.Input) async throws -> Operations.AppleAppSiteAssociation.Output {
+        try await client.send(
+            input: input,
+            forOperation: Operations.AppleAppSiteAssociation.id,
+            serializer: { input in
+                let path = try converter.renderedPath(
+                    template: "/.well-known/apple-app-site-association",
+                    parameters: []
+                )
+                var request: HTTPTypes.HTTPRequest = .init(
+                    soar_path: path,
+                    method: .get
+                )
+                suppressMutabilityWarning(&request)
+                converter.setAcceptHeader(
+                    in: &request.headerFields,
+                    contentTypes: input.headers.accept
+                )
+                return (request, nil)
+            },
+            deserializer: { response, responseBody in
+                switch response.status.code {
+                case 200:
+                    let headers: Operations.AppleAppSiteAssociation.Output.Ok.Headers = .init(
+                        xRequestID: try converter.getOptionalHeaderFieldAsURI(
+                            in: response.headerFields,
+                            name: "X-Request-ID",
+                            as: Components.Headers.RequestID.self
+                        ),
+                        cacheControl: try converter.getOptionalHeaderFieldAsURI(
+                            in: response.headerFields,
+                            name: "Cache-Control",
+                            as: Operations.AppleAppSiteAssociation.Output.Ok.Headers.CacheControlPayload.self
+                        )
+                    )
+                    let contentType = converter.extractContentTypeIfPresent(in: response.headerFields)
+                    let body: Operations.AppleAppSiteAssociation.Output.Ok.Body
+                    let chosenContentType = try converter.bestContentType(
+                        received: contentType,
+                        options: [
+                            "application/json"
+                        ]
+                    )
+                    switch chosenContentType {
+                    case "application/json":
+                        body = try await converter.getResponseBodyAsJSON(
+                            Components.Schemas.AppleAssociation.self,
+                            from: responseBody,
+                            transforming: { value in
+                                .json(value)
+                            }
+                        )
+                    default:
+                        preconditionFailure("bestContentType chose an invalid content type.")
+                    }
+                    return .ok(.init(
+                        headers: headers,
+                        body: body
+                    ))
+                case 404:
+                    let headers: Components.Responses.NotFound.Headers = .init(xRequestID: try converter.getOptionalHeaderFieldAsURI(
+                        in: response.headerFields,
+                        name: "X-Request-ID",
+                        as: Components.Headers.RequestID.self
+                    ))
+                    let contentType = converter.extractContentTypeIfPresent(in: response.headerFields)
+                    let body: Components.Responses.NotFound.Body
+                    let chosenContentType = try converter.bestContentType(
+                        received: contentType,
+                        options: [
+                            "application/json"
+                        ]
+                    )
+                    switch chosenContentType {
+                    case "application/json":
+                        body = try await converter.getResponseBodyAsJSON(
+                            Components.Schemas.NotFoundError.self,
+                            from: responseBody,
+                            transforming: { value in
+                                .json(value)
+                            }
+                        )
+                    default:
+                        preconditionFailure("bestContentType chose an invalid content type.")
+                    }
+                    return .notFound(.init(
+                        headers: headers,
+                        body: body
+                    ))
+                case 500:
+                    let headers: Components.Responses.Internal.Headers = .init(xRequestID: try converter.getOptionalHeaderFieldAsURI(
+                        in: response.headerFields,
+                        name: "X-Request-ID",
+                        as: Components.Headers.RequestID.self
+                    ))
+                    let contentType = converter.extractContentTypeIfPresent(in: response.headerFields)
+                    let body: Components.Responses.Internal.Body
+                    let chosenContentType = try converter.bestContentType(
+                        received: contentType,
+                        options: [
+                            "application/json"
+                        ]
+                    )
+                    switch chosenContentType {
+                    case "application/json":
+                        body = try await converter.getResponseBodyAsJSON(
+                            Components.Schemas.InternalError.self,
+                            from: responseBody,
+                            transforming: { value in
+                                .json(value)
+                            }
+                        )
+                    default:
+                        preconditionFailure("bestContentType chose an invalid content type.")
+                    }
+                    return .internalServerError(.init(
+                        headers: headers,
+                        body: body
+                    ))
+                default:
+                    return .undocumented(
+                        statusCode: response.status.code,
+                        .init(
+                            headerFields: response.headerFields,
+                            body: responseBody
+                        )
+                    )
+                }
+            }
+        )
+    }
     /// 获取本人账号与防跨站请求值
     ///
-    /// 仅本人网页会话可取。未登录返回 401。写请求使用当前会话返回的 csrf_token。
+    /// 仅本人可取。未登录返回 401。网页写请求使用当前会话返回的 csrf_token。App 的 csrf_token 固定为 app，仅为兼容解码，不作为凭据。
     ///
     /// - Remark: HTTP `GET /api/v1/me`.
     /// - Remark: Generated from `#/paths//api/v1/me/get(getMe)`.
@@ -1413,11 +2505,18 @@ internal struct Client: APIProtocol {
                         body: body
                     ))
                 case 429:
-                    let headers: Components.Responses.RateLimited.Headers = .init(xRequestID: try converter.getOptionalHeaderFieldAsURI(
-                        in: response.headerFields,
-                        name: "X-Request-ID",
-                        as: Components.Headers.RequestID.self
-                    ))
+                    let headers: Components.Responses.RateLimited.Headers = .init(
+                        xRequestID: try converter.getOptionalHeaderFieldAsURI(
+                            in: response.headerFields,
+                            name: "X-Request-ID",
+                            as: Components.Headers.RequestID.self
+                        ),
+                        retryAfter: try converter.getOptionalHeaderFieldAsURI(
+                            in: response.headerFields,
+                            name: "Retry-After",
+                            as: Swift.String.self
+                        )
+                    )
                     let contentType = converter.extractContentTypeIfPresent(in: response.headerFields)
                     let body: Components.Responses.RateLimited.Body
                     let chosenContentType = try converter.bestContentType(
@@ -1486,7 +2585,11 @@ internal struct Client: APIProtocol {
     }
     /// 列出跨旅书的个人提醒
     ///
-    /// 只展示本人的提醒。可用 book_id 在排序与分页前筛选一本书，也可筛选本人待确认的开书请求。书不存在、已删除或无权查看时返回 404。近期日期在前，无日期的排在最后，同日按目标标识排序。页大小无效或游标不属于可见列表时返回 400。未归档书中的未定日程若 decide_by 在旅书当地今天起三天内（含今天和第三天）或已过期，向全员发出 decision_due，目标为 item，date 为决定期限。预订提醒面向负责人或未分配时的全员。未归档书中，待订的 due_date 或已订的 free_cancel_until 位于当地今天到三天后（含）时列入。未归档书只提醒最近 7 天内其他同行人设立的当前定稿（final_set，指向 snapshot）和最近一次仍生效、本人可见的他人整版恢复（restored，指向 change_set）。未归档书中，本人的待整理按书合并为一条 inbox_pending，count 为数量，target.type 为 attachment，target.id 为本人最新待整理附件的标识，subject 为空。没有待整理时省略该条。对于明确指派给本人的待订交通项，订票网站当地今天到三天后（含）的提前受理和普通开售都会列为 sale_opens，目标为 item，date 为网站当地日期，subject 为日程项标题。
+    /// 只展示本人的提醒。可用 book_id 在排序与分页前筛选一本书，也可筛选本人待确认的开书请求。书不存在、已删除或无权查看时返回 404。日期升序，无日期的排在最后，同日按目标标识排序。页大小无效或游标不属于可见列表时返回 400。
+    /// 归档的书停止全部提醒。日期按旅书时区，含今天和第三天。旅行结束次日起停止下列行程提醒。
+    /// 待订预订到期前 3 天起提示 booking_due，逾期继续并标 overdue，直至订好、放弃或改期。已订预订的 free_cancel_due、待订交通的 sale_opens 从今天到三天后显示，开售时刻先换到旅书时区。未定备选从 decide_by 前 3 天起向全员发 decision_due，直到选定或日程日结束。
+    /// 预订、免费取消和开售只提醒已认领且在书的负责人，transfer_to_confirm 只提醒已认领且在书的收款人。未指派、未认领、已退出或被移除则转给全部已认领的在书同行人，并带 assignee_member_id。由收款人本人确认的转账在 7 天内向付款人发 transfer_received，撤销后消失。
+    /// 只提醒最近 7 天内其他同行人设立的当前定稿 final_set 和最近一次仍生效、本人可见的他人整版恢复 restored。本人的待整理按书合并为一条 inbox_pending，count 为数量，target 指向本人最新待整理附件，subject 为空。没有待整理时省略该条。
     ///
     /// - Remark: HTTP `GET /api/v1/me/attention`.
     /// - Remark: Generated from `#/paths//api/v1/me/attention/get(listAttention)`.
@@ -1654,11 +2757,18 @@ internal struct Client: APIProtocol {
                         body: body
                     ))
                 case 429:
-                    let headers: Components.Responses.RateLimited.Headers = .init(xRequestID: try converter.getOptionalHeaderFieldAsURI(
-                        in: response.headerFields,
-                        name: "X-Request-ID",
-                        as: Components.Headers.RequestID.self
-                    ))
+                    let headers: Components.Responses.RateLimited.Headers = .init(
+                        xRequestID: try converter.getOptionalHeaderFieldAsURI(
+                            in: response.headerFields,
+                            name: "X-Request-ID",
+                            as: Components.Headers.RequestID.self
+                        ),
+                        retryAfter: try converter.getOptionalHeaderFieldAsURI(
+                            in: response.headerFields,
+                            name: "Retry-After",
+                            as: Swift.String.self
+                        )
+                    )
                     let contentType = converter.extractContentTypeIfPresent(in: response.headerFields)
                     let body: Components.Responses.RateLimited.Body
                     let chosenContentType = try converter.bestContentType(
@@ -1858,11 +2968,18 @@ internal struct Client: APIProtocol {
                         body: body
                     ))
                 case 429:
-                    let headers: Components.Responses.RateLimited.Headers = .init(xRequestID: try converter.getOptionalHeaderFieldAsURI(
-                        in: response.headerFields,
-                        name: "X-Request-ID",
-                        as: Components.Headers.RequestID.self
-                    ))
+                    let headers: Components.Responses.RateLimited.Headers = .init(
+                        xRequestID: try converter.getOptionalHeaderFieldAsURI(
+                            in: response.headerFields,
+                            name: "X-Request-ID",
+                            as: Components.Headers.RequestID.self
+                        ),
+                        retryAfter: try converter.getOptionalHeaderFieldAsURI(
+                            in: response.headerFields,
+                            name: "Retry-After",
+                            as: Swift.String.self
+                        )
+                    )
                     let contentType = converter.extractContentTypeIfPresent(in: response.headerFields)
                     let body: Components.Responses.RateLimited.Body
                     let chosenContentType = try converter.bestContentType(
@@ -2231,11 +3348,18 @@ internal struct Client: APIProtocol {
                         body: body
                     ))
                 case 429:
-                    let headers: Components.Responses.RateLimited.Headers = .init(xRequestID: try converter.getOptionalHeaderFieldAsURI(
-                        in: response.headerFields,
-                        name: "X-Request-ID",
-                        as: Components.Headers.RequestID.self
-                    ))
+                    let headers: Components.Responses.RateLimited.Headers = .init(
+                        xRequestID: try converter.getOptionalHeaderFieldAsURI(
+                            in: response.headerFields,
+                            name: "X-Request-ID",
+                            as: Components.Headers.RequestID.self
+                        ),
+                        retryAfter: try converter.getOptionalHeaderFieldAsURI(
+                            in: response.headerFields,
+                            name: "Retry-After",
+                            as: Swift.String.self
+                        )
+                    )
                     let contentType = converter.extractContentTypeIfPresent(in: response.headerFields)
                     let body: Components.Responses.RateLimited.Body
                     let chosenContentType = try converter.bestContentType(
@@ -2453,11 +3577,18 @@ internal struct Client: APIProtocol {
                         body: body
                     ))
                 case 429:
-                    let headers: Components.Responses.RateLimited.Headers = .init(xRequestID: try converter.getOptionalHeaderFieldAsURI(
-                        in: response.headerFields,
-                        name: "X-Request-ID",
-                        as: Components.Headers.RequestID.self
-                    ))
+                    let headers: Components.Responses.RateLimited.Headers = .init(
+                        xRequestID: try converter.getOptionalHeaderFieldAsURI(
+                            in: response.headerFields,
+                            name: "X-Request-ID",
+                            as: Components.Headers.RequestID.self
+                        ),
+                        retryAfter: try converter.getOptionalHeaderFieldAsURI(
+                            in: response.headerFields,
+                            name: "Retry-After",
+                            as: Swift.String.self
+                        )
+                    )
                     let contentType = converter.extractContentTypeIfPresent(in: response.headerFields)
                     let body: Components.Responses.RateLimited.Body
                     let chosenContentType = try converter.bestContentType(
@@ -2869,11 +4000,18 @@ internal struct Client: APIProtocol {
                         body: body
                     ))
                 case 429:
-                    let headers: Components.Responses.RateLimited.Headers = .init(xRequestID: try converter.getOptionalHeaderFieldAsURI(
-                        in: response.headerFields,
-                        name: "X-Request-ID",
-                        as: Components.Headers.RequestID.self
-                    ))
+                    let headers: Components.Responses.RateLimited.Headers = .init(
+                        xRequestID: try converter.getOptionalHeaderFieldAsURI(
+                            in: response.headerFields,
+                            name: "X-Request-ID",
+                            as: Components.Headers.RequestID.self
+                        ),
+                        retryAfter: try converter.getOptionalHeaderFieldAsURI(
+                            in: response.headerFields,
+                            name: "Retry-After",
+                            as: Swift.String.self
+                        )
+                    )
                     let contentType = converter.extractContentTypeIfPresent(in: response.headerFields)
                     let body: Components.Responses.RateLimited.Body
                     let chosenContentType = try converter.bestContentType(
@@ -3286,11 +4424,18 @@ internal struct Client: APIProtocol {
                         body: body
                     ))
                 case 429:
-                    let headers: Components.Responses.RateLimited.Headers = .init(xRequestID: try converter.getOptionalHeaderFieldAsURI(
-                        in: response.headerFields,
-                        name: "X-Request-ID",
-                        as: Components.Headers.RequestID.self
-                    ))
+                    let headers: Components.Responses.RateLimited.Headers = .init(
+                        xRequestID: try converter.getOptionalHeaderFieldAsURI(
+                            in: response.headerFields,
+                            name: "X-Request-ID",
+                            as: Components.Headers.RequestID.self
+                        ),
+                        retryAfter: try converter.getOptionalHeaderFieldAsURI(
+                            in: response.headerFields,
+                            name: "Retry-After",
+                            as: Swift.String.self
+                        )
+                    )
                     let contentType = converter.extractContentTypeIfPresent(in: response.headerFields)
                     let body: Components.Responses.RateLimited.Body
                     let chosenContentType = try converter.bestContentType(
@@ -3703,11 +4848,18 @@ internal struct Client: APIProtocol {
                         body: body
                     ))
                 case 429:
-                    let headers: Components.Responses.RateLimited.Headers = .init(xRequestID: try converter.getOptionalHeaderFieldAsURI(
-                        in: response.headerFields,
-                        name: "X-Request-ID",
-                        as: Components.Headers.RequestID.self
-                    ))
+                    let headers: Components.Responses.RateLimited.Headers = .init(
+                        xRequestID: try converter.getOptionalHeaderFieldAsURI(
+                            in: response.headerFields,
+                            name: "X-Request-ID",
+                            as: Components.Headers.RequestID.self
+                        ),
+                        retryAfter: try converter.getOptionalHeaderFieldAsURI(
+                            in: response.headerFields,
+                            name: "Retry-After",
+                            as: Swift.String.self
+                        )
+                    )
                     let contentType = converter.extractContentTypeIfPresent(in: response.headerFields)
                     let body: Components.Responses.RateLimited.Body
                     let chosenContentType = try converter.bestContentType(
@@ -4083,11 +5235,18 @@ internal struct Client: APIProtocol {
                         body: body
                     ))
                 case 429:
-                    let headers: Components.Responses.RateLimited.Headers = .init(xRequestID: try converter.getOptionalHeaderFieldAsURI(
-                        in: response.headerFields,
-                        name: "X-Request-ID",
-                        as: Components.Headers.RequestID.self
-                    ))
+                    let headers: Components.Responses.RateLimited.Headers = .init(
+                        xRequestID: try converter.getOptionalHeaderFieldAsURI(
+                            in: response.headerFields,
+                            name: "X-Request-ID",
+                            as: Components.Headers.RequestID.self
+                        ),
+                        retryAfter: try converter.getOptionalHeaderFieldAsURI(
+                            in: response.headerFields,
+                            name: "Retry-After",
+                            as: Swift.String.self
+                        )
+                    )
                     let contentType = converter.extractContentTypeIfPresent(in: response.headerFields)
                     let body: Components.Responses.RateLimited.Body
                     let chosenContentType = try converter.bestContentType(
@@ -4447,11 +5606,18 @@ internal struct Client: APIProtocol {
                         body: body
                     ))
                 case 429:
-                    let headers: Components.Responses.RateLimited.Headers = .init(xRequestID: try converter.getOptionalHeaderFieldAsURI(
-                        in: response.headerFields,
-                        name: "X-Request-ID",
-                        as: Components.Headers.RequestID.self
-                    ))
+                    let headers: Components.Responses.RateLimited.Headers = .init(
+                        xRequestID: try converter.getOptionalHeaderFieldAsURI(
+                            in: response.headerFields,
+                            name: "X-Request-ID",
+                            as: Components.Headers.RequestID.self
+                        ),
+                        retryAfter: try converter.getOptionalHeaderFieldAsURI(
+                            in: response.headerFields,
+                            name: "Retry-After",
+                            as: Swift.String.self
+                        )
+                    )
                     let contentType = converter.extractContentTypeIfPresent(in: response.headerFields)
                     let body: Components.Responses.RateLimited.Body
                     let chosenContentType = try converter.bestContentType(
@@ -4827,11 +5993,18 @@ internal struct Client: APIProtocol {
                         body: body
                     ))
                 case 429:
-                    let headers: Components.Responses.RateLimited.Headers = .init(xRequestID: try converter.getOptionalHeaderFieldAsURI(
-                        in: response.headerFields,
-                        name: "X-Request-ID",
-                        as: Components.Headers.RequestID.self
-                    ))
+                    let headers: Components.Responses.RateLimited.Headers = .init(
+                        xRequestID: try converter.getOptionalHeaderFieldAsURI(
+                            in: response.headerFields,
+                            name: "X-Request-ID",
+                            as: Components.Headers.RequestID.self
+                        ),
+                        retryAfter: try converter.getOptionalHeaderFieldAsURI(
+                            in: response.headerFields,
+                            name: "Retry-After",
+                            as: Swift.String.self
+                        )
+                    )
                     let contentType = converter.extractContentTypeIfPresent(in: response.headerFields)
                     let body: Components.Responses.RateLimited.Body
                     let chosenContentType = try converter.bestContentType(
@@ -5063,11 +6236,18 @@ internal struct Client: APIProtocol {
                         body: body
                     ))
                 case 429:
-                    let headers: Components.Responses.RateLimited.Headers = .init(xRequestID: try converter.getOptionalHeaderFieldAsURI(
-                        in: response.headerFields,
-                        name: "X-Request-ID",
-                        as: Components.Headers.RequestID.self
-                    ))
+                    let headers: Components.Responses.RateLimited.Headers = .init(
+                        xRequestID: try converter.getOptionalHeaderFieldAsURI(
+                            in: response.headerFields,
+                            name: "X-Request-ID",
+                            as: Components.Headers.RequestID.self
+                        ),
+                        retryAfter: try converter.getOptionalHeaderFieldAsURI(
+                            in: response.headerFields,
+                            name: "Retry-After",
+                            as: Swift.String.self
+                        )
+                    )
                     let contentType = converter.extractContentTypeIfPresent(in: response.headerFields)
                     let body: Components.Responses.RateLimited.Body
                     let chosenContentType = try converter.bestContentType(
@@ -5436,11 +6616,18 @@ internal struct Client: APIProtocol {
                         body: body
                     ))
                 case 429:
-                    let headers: Components.Responses.RateLimited.Headers = .init(xRequestID: try converter.getOptionalHeaderFieldAsURI(
-                        in: response.headerFields,
-                        name: "X-Request-ID",
-                        as: Components.Headers.RequestID.self
-                    ))
+                    let headers: Components.Responses.RateLimited.Headers = .init(
+                        xRequestID: try converter.getOptionalHeaderFieldAsURI(
+                            in: response.headerFields,
+                            name: "X-Request-ID",
+                            as: Components.Headers.RequestID.self
+                        ),
+                        retryAfter: try converter.getOptionalHeaderFieldAsURI(
+                            in: response.headerFields,
+                            name: "Retry-After",
+                            as: Swift.String.self
+                        )
+                    )
                     let contentType = converter.extractContentTypeIfPresent(in: response.headerFields)
                     let body: Components.Responses.RateLimited.Body
                     let chosenContentType = try converter.bestContentType(
@@ -5853,11 +7040,18 @@ internal struct Client: APIProtocol {
                         body: body
                     ))
                 case 429:
-                    let headers: Components.Responses.RateLimited.Headers = .init(xRequestID: try converter.getOptionalHeaderFieldAsURI(
-                        in: response.headerFields,
-                        name: "X-Request-ID",
-                        as: Components.Headers.RequestID.self
-                    ))
+                    let headers: Components.Responses.RateLimited.Headers = .init(
+                        xRequestID: try converter.getOptionalHeaderFieldAsURI(
+                            in: response.headerFields,
+                            name: "X-Request-ID",
+                            as: Components.Headers.RequestID.self
+                        ),
+                        retryAfter: try converter.getOptionalHeaderFieldAsURI(
+                            in: response.headerFields,
+                            name: "Retry-After",
+                            as: Swift.String.self
+                        )
+                    )
                     let contentType = converter.extractContentTypeIfPresent(in: response.headerFields)
                     let body: Components.Responses.RateLimited.Body
                     let chosenContentType = try converter.bestContentType(
@@ -6234,11 +7428,18 @@ internal struct Client: APIProtocol {
                         body: body
                     ))
                 case 429:
-                    let headers: Components.Responses.RateLimited.Headers = .init(xRequestID: try converter.getOptionalHeaderFieldAsURI(
-                        in: response.headerFields,
-                        name: "X-Request-ID",
-                        as: Components.Headers.RequestID.self
-                    ))
+                    let headers: Components.Responses.RateLimited.Headers = .init(
+                        xRequestID: try converter.getOptionalHeaderFieldAsURI(
+                            in: response.headerFields,
+                            name: "X-Request-ID",
+                            as: Components.Headers.RequestID.self
+                        ),
+                        retryAfter: try converter.getOptionalHeaderFieldAsURI(
+                            in: response.headerFields,
+                            name: "Retry-After",
+                            as: Swift.String.self
+                        )
+                    )
                     let contentType = converter.extractContentTypeIfPresent(in: response.headerFields)
                     let body: Components.Responses.RateLimited.Body
                     let chosenContentType = try converter.bestContentType(
@@ -6614,11 +7815,18 @@ internal struct Client: APIProtocol {
                         body: body
                     ))
                 case 429:
-                    let headers: Components.Responses.RateLimited.Headers = .init(xRequestID: try converter.getOptionalHeaderFieldAsURI(
-                        in: response.headerFields,
-                        name: "X-Request-ID",
-                        as: Components.Headers.RequestID.self
-                    ))
+                    let headers: Components.Responses.RateLimited.Headers = .init(
+                        xRequestID: try converter.getOptionalHeaderFieldAsURI(
+                            in: response.headerFields,
+                            name: "X-Request-ID",
+                            as: Components.Headers.RequestID.self
+                        ),
+                        retryAfter: try converter.getOptionalHeaderFieldAsURI(
+                            in: response.headerFields,
+                            name: "Retry-After",
+                            as: Swift.String.self
+                        )
+                    )
                     let contentType = converter.extractContentTypeIfPresent(in: response.headerFields)
                     let body: Components.Responses.RateLimited.Body
                     let chosenContentType = try converter.bestContentType(
@@ -6995,11 +8203,18 @@ internal struct Client: APIProtocol {
                         body: body
                     ))
                 case 429:
-                    let headers: Components.Responses.RateLimited.Headers = .init(xRequestID: try converter.getOptionalHeaderFieldAsURI(
-                        in: response.headerFields,
-                        name: "X-Request-ID",
-                        as: Components.Headers.RequestID.self
-                    ))
+                    let headers: Components.Responses.RateLimited.Headers = .init(
+                        xRequestID: try converter.getOptionalHeaderFieldAsURI(
+                            in: response.headerFields,
+                            name: "X-Request-ID",
+                            as: Components.Headers.RequestID.self
+                        ),
+                        retryAfter: try converter.getOptionalHeaderFieldAsURI(
+                            in: response.headerFields,
+                            name: "Retry-After",
+                            as: Swift.String.self
+                        )
+                    )
                     let contentType = converter.extractContentTypeIfPresent(in: response.headerFields)
                     let body: Components.Responses.RateLimited.Body
                     let chosenContentType = try converter.bestContentType(
@@ -7337,11 +8552,18 @@ internal struct Client: APIProtocol {
                         body: body
                     ))
                 case 429:
-                    let headers: Components.Responses.RateLimited.Headers = .init(xRequestID: try converter.getOptionalHeaderFieldAsURI(
-                        in: response.headerFields,
-                        name: "X-Request-ID",
-                        as: Components.Headers.RequestID.self
-                    ))
+                    let headers: Components.Responses.RateLimited.Headers = .init(
+                        xRequestID: try converter.getOptionalHeaderFieldAsURI(
+                            in: response.headerFields,
+                            name: "X-Request-ID",
+                            as: Components.Headers.RequestID.self
+                        ),
+                        retryAfter: try converter.getOptionalHeaderFieldAsURI(
+                            in: response.headerFields,
+                            name: "Retry-After",
+                            as: Swift.String.self
+                        )
+                    )
                     let contentType = converter.extractContentTypeIfPresent(in: response.headerFields)
                     let body: Components.Responses.RateLimited.Body
                     let chosenContentType = try converter.bestContentType(
@@ -7718,11 +8940,18 @@ internal struct Client: APIProtocol {
                         body: body
                     ))
                 case 429:
-                    let headers: Components.Responses.RateLimited.Headers = .init(xRequestID: try converter.getOptionalHeaderFieldAsURI(
-                        in: response.headerFields,
-                        name: "X-Request-ID",
-                        as: Components.Headers.RequestID.self
-                    ))
+                    let headers: Components.Responses.RateLimited.Headers = .init(
+                        xRequestID: try converter.getOptionalHeaderFieldAsURI(
+                            in: response.headerFields,
+                            name: "X-Request-ID",
+                            as: Components.Headers.RequestID.self
+                        ),
+                        retryAfter: try converter.getOptionalHeaderFieldAsURI(
+                            in: response.headerFields,
+                            name: "Retry-After",
+                            as: Swift.String.self
+                        )
+                    )
                     let contentType = converter.extractContentTypeIfPresent(in: response.headerFields)
                     let body: Components.Responses.RateLimited.Body
                     let chosenContentType = try converter.bestContentType(
@@ -7940,11 +9169,18 @@ internal struct Client: APIProtocol {
                         body: body
                     ))
                 case 429:
-                    let headers: Components.Responses.RateLimited.Headers = .init(xRequestID: try converter.getOptionalHeaderFieldAsURI(
-                        in: response.headerFields,
-                        name: "X-Request-ID",
-                        as: Components.Headers.RequestID.self
-                    ))
+                    let headers: Components.Responses.RateLimited.Headers = .init(
+                        xRequestID: try converter.getOptionalHeaderFieldAsURI(
+                            in: response.headerFields,
+                            name: "X-Request-ID",
+                            as: Components.Headers.RequestID.self
+                        ),
+                        retryAfter: try converter.getOptionalHeaderFieldAsURI(
+                            in: response.headerFields,
+                            name: "Retry-After",
+                            as: Swift.String.self
+                        )
+                    )
                     let contentType = converter.extractContentTypeIfPresent(in: response.headerFields)
                     let body: Components.Responses.RateLimited.Body
                     let chosenContentType = try converter.bestContentType(
@@ -8308,11 +9544,18 @@ internal struct Client: APIProtocol {
                         body: body
                     ))
                 case 429:
-                    let headers: Components.Responses.RateLimited.Headers = .init(xRequestID: try converter.getOptionalHeaderFieldAsURI(
-                        in: response.headerFields,
-                        name: "X-Request-ID",
-                        as: Components.Headers.RequestID.self
-                    ))
+                    let headers: Components.Responses.RateLimited.Headers = .init(
+                        xRequestID: try converter.getOptionalHeaderFieldAsURI(
+                            in: response.headerFields,
+                            name: "X-Request-ID",
+                            as: Components.Headers.RequestID.self
+                        ),
+                        retryAfter: try converter.getOptionalHeaderFieldAsURI(
+                            in: response.headerFields,
+                            name: "Retry-After",
+                            as: Swift.String.self
+                        )
+                    )
                     let contentType = converter.extractContentTypeIfPresent(in: response.headerFields)
                     let body: Components.Responses.RateLimited.Body
                     let chosenContentType = try converter.bestContentType(
@@ -8381,7 +9624,7 @@ internal struct Client: APIProtocol {
     }
     /// 读取邀请封面
     ///
-    /// 可以匿名访问。无效或已关闭的链接返回 404。已登录且已加入时才返回 my_book_id。
+    /// 可以匿名访问。显式提交失效的 Authorization 返回 401。无效或已关闭的链接返回 404。已登录且已加入时才返回 my_book_id。
     ///
     /// - Remark: HTTP `GET /api/v1/invites/{token}`.
     /// - Remark: Generated from `#/paths//api/v1/invites/{token}/get(getInviteCover)`.
@@ -8439,6 +9682,36 @@ internal struct Client: APIProtocol {
                         headers: headers,
                         body: body
                     ))
+                case 401:
+                    let headers: Components.Responses.Unauthenticated.Headers = .init(xRequestID: try converter.getOptionalHeaderFieldAsURI(
+                        in: response.headerFields,
+                        name: "X-Request-ID",
+                        as: Components.Headers.RequestID.self
+                    ))
+                    let contentType = converter.extractContentTypeIfPresent(in: response.headerFields)
+                    let body: Components.Responses.Unauthenticated.Body
+                    let chosenContentType = try converter.bestContentType(
+                        received: contentType,
+                        options: [
+                            "application/json"
+                        ]
+                    )
+                    switch chosenContentType {
+                    case "application/json":
+                        body = try await converter.getResponseBodyAsJSON(
+                            Components.Schemas.UnauthenticatedError.self,
+                            from: responseBody,
+                            transforming: { value in
+                                .json(value)
+                            }
+                        )
+                    default:
+                        preconditionFailure("bestContentType chose an invalid content type.")
+                    }
+                    return .unauthorized(.init(
+                        headers: headers,
+                        body: body
+                    ))
                 case 404:
                     let headers: Components.Responses.NotFound.Headers = .init(xRequestID: try converter.getOptionalHeaderFieldAsURI(
                         in: response.headerFields,
@@ -8470,11 +9743,18 @@ internal struct Client: APIProtocol {
                         body: body
                     ))
                 case 429:
-                    let headers: Components.Responses.RateLimited.Headers = .init(xRequestID: try converter.getOptionalHeaderFieldAsURI(
-                        in: response.headerFields,
-                        name: "X-Request-ID",
-                        as: Components.Headers.RequestID.self
-                    ))
+                    let headers: Components.Responses.RateLimited.Headers = .init(
+                        xRequestID: try converter.getOptionalHeaderFieldAsURI(
+                            in: response.headerFields,
+                            name: "X-Request-ID",
+                            as: Components.Headers.RequestID.self
+                        ),
+                        retryAfter: try converter.getOptionalHeaderFieldAsURI(
+                            in: response.headerFields,
+                            name: "Retry-After",
+                            as: Swift.String.self
+                        )
+                    )
                     let contentType = converter.extractContentTypeIfPresent(in: response.headerFields)
                     let body: Components.Responses.RateLimited.Body
                     let chosenContentType = try converter.bestContentType(
@@ -8877,11 +10157,18 @@ internal struct Client: APIProtocol {
                         body: body
                     ))
                 case 429:
-                    let headers: Components.Responses.RateLimited.Headers = .init(xRequestID: try converter.getOptionalHeaderFieldAsURI(
-                        in: response.headerFields,
-                        name: "X-Request-ID",
-                        as: Components.Headers.RequestID.self
-                    ))
+                    let headers: Components.Responses.RateLimited.Headers = .init(
+                        xRequestID: try converter.getOptionalHeaderFieldAsURI(
+                            in: response.headerFields,
+                            name: "X-Request-ID",
+                            as: Components.Headers.RequestID.self
+                        ),
+                        retryAfter: try converter.getOptionalHeaderFieldAsURI(
+                            in: response.headerFields,
+                            name: "Retry-After",
+                            as: Swift.String.self
+                        )
+                    )
                     let contentType = converter.extractContentTypeIfPresent(in: response.headerFields)
                     let body: Components.Responses.RateLimited.Body
                     let chosenContentType = try converter.bestContentType(
@@ -9107,11 +10394,18 @@ internal struct Client: APIProtocol {
                         body: body
                     ))
                 case 429:
-                    let headers: Components.Responses.RateLimited.Headers = .init(xRequestID: try converter.getOptionalHeaderFieldAsURI(
-                        in: response.headerFields,
-                        name: "X-Request-ID",
-                        as: Components.Headers.RequestID.self
-                    ))
+                    let headers: Components.Responses.RateLimited.Headers = .init(
+                        xRequestID: try converter.getOptionalHeaderFieldAsURI(
+                            in: response.headerFields,
+                            name: "X-Request-ID",
+                            as: Components.Headers.RequestID.self
+                        ),
+                        retryAfter: try converter.getOptionalHeaderFieldAsURI(
+                            in: response.headerFields,
+                            name: "Retry-After",
+                            as: Swift.String.self
+                        )
+                    )
                     let contentType = converter.extractContentTypeIfPresent(in: response.headerFields)
                     let body: Components.Responses.RateLimited.Body
                     let chosenContentType = try converter.bestContentType(
@@ -9343,11 +10637,18 @@ internal struct Client: APIProtocol {
                         body: body
                     ))
                 case 429:
-                    let headers: Components.Responses.RateLimited.Headers = .init(xRequestID: try converter.getOptionalHeaderFieldAsURI(
-                        in: response.headerFields,
-                        name: "X-Request-ID",
-                        as: Components.Headers.RequestID.self
-                    ))
+                    let headers: Components.Responses.RateLimited.Headers = .init(
+                        xRequestID: try converter.getOptionalHeaderFieldAsURI(
+                            in: response.headerFields,
+                            name: "X-Request-ID",
+                            as: Components.Headers.RequestID.self
+                        ),
+                        retryAfter: try converter.getOptionalHeaderFieldAsURI(
+                            in: response.headerFields,
+                            name: "Retry-After",
+                            as: Swift.String.self
+                        )
+                    )
                     let contentType = converter.extractContentTypeIfPresent(in: response.headerFields)
                     let body: Components.Responses.RateLimited.Body
                     let chosenContentType = try converter.bestContentType(
@@ -9566,11 +10867,18 @@ internal struct Client: APIProtocol {
                         body: body
                     ))
                 case 429:
-                    let headers: Components.Responses.RateLimited.Headers = .init(xRequestID: try converter.getOptionalHeaderFieldAsURI(
-                        in: response.headerFields,
-                        name: "X-Request-ID",
-                        as: Components.Headers.RequestID.self
-                    ))
+                    let headers: Components.Responses.RateLimited.Headers = .init(
+                        xRequestID: try converter.getOptionalHeaderFieldAsURI(
+                            in: response.headerFields,
+                            name: "X-Request-ID",
+                            as: Components.Headers.RequestID.self
+                        ),
+                        retryAfter: try converter.getOptionalHeaderFieldAsURI(
+                            in: response.headerFields,
+                            name: "Retry-After",
+                            as: Swift.String.self
+                        )
+                    )
                     let contentType = converter.extractContentTypeIfPresent(in: response.headerFields)
                     let body: Components.Responses.RateLimited.Body
                     let chosenContentType = try converter.bestContentType(
@@ -9983,11 +11291,18 @@ internal struct Client: APIProtocol {
                         body: body
                     ))
                 case 429:
-                    let headers: Components.Responses.RateLimited.Headers = .init(xRequestID: try converter.getOptionalHeaderFieldAsURI(
-                        in: response.headerFields,
-                        name: "X-Request-ID",
-                        as: Components.Headers.RequestID.self
-                    ))
+                    let headers: Components.Responses.RateLimited.Headers = .init(
+                        xRequestID: try converter.getOptionalHeaderFieldAsURI(
+                            in: response.headerFields,
+                            name: "X-Request-ID",
+                            as: Components.Headers.RequestID.self
+                        ),
+                        retryAfter: try converter.getOptionalHeaderFieldAsURI(
+                            in: response.headerFields,
+                            name: "Retry-After",
+                            as: Swift.String.self
+                        )
+                    )
                     let contentType = converter.extractContentTypeIfPresent(in: response.headerFields)
                     let body: Components.Responses.RateLimited.Body
                     let chosenContentType = try converter.bestContentType(
@@ -10396,11 +11711,18 @@ internal struct Client: APIProtocol {
                         body: body
                     ))
                 case 429:
-                    let headers: Components.Responses.RateLimited.Headers = .init(xRequestID: try converter.getOptionalHeaderFieldAsURI(
-                        in: response.headerFields,
-                        name: "X-Request-ID",
-                        as: Components.Headers.RequestID.self
-                    ))
+                    let headers: Components.Responses.RateLimited.Headers = .init(
+                        xRequestID: try converter.getOptionalHeaderFieldAsURI(
+                            in: response.headerFields,
+                            name: "X-Request-ID",
+                            as: Components.Headers.RequestID.self
+                        ),
+                        retryAfter: try converter.getOptionalHeaderFieldAsURI(
+                            in: response.headerFields,
+                            name: "Retry-After",
+                            as: Swift.String.self
+                        )
+                    )
                     let contentType = converter.extractContentTypeIfPresent(in: response.headerFields)
                     let body: Components.Responses.RateLimited.Body
                     let chosenContentType = try converter.bestContentType(
@@ -10619,11 +11941,18 @@ internal struct Client: APIProtocol {
                         body: body
                     ))
                 case 429:
-                    let headers: Components.Responses.RateLimited.Headers = .init(xRequestID: try converter.getOptionalHeaderFieldAsURI(
-                        in: response.headerFields,
-                        name: "X-Request-ID",
-                        as: Components.Headers.RequestID.self
-                    ))
+                    let headers: Components.Responses.RateLimited.Headers = .init(
+                        xRequestID: try converter.getOptionalHeaderFieldAsURI(
+                            in: response.headerFields,
+                            name: "X-Request-ID",
+                            as: Components.Headers.RequestID.self
+                        ),
+                        retryAfter: try converter.getOptionalHeaderFieldAsURI(
+                            in: response.headerFields,
+                            name: "Retry-After",
+                            as: Swift.String.self
+                        )
+                    )
                     let contentType = converter.extractContentTypeIfPresent(in: response.headerFields)
                     let body: Components.Responses.RateLimited.Body
                     let chosenContentType = try converter.bestContentType(
@@ -11036,11 +12365,18 @@ internal struct Client: APIProtocol {
                         body: body
                     ))
                 case 429:
-                    let headers: Components.Responses.RateLimited.Headers = .init(xRequestID: try converter.getOptionalHeaderFieldAsURI(
-                        in: response.headerFields,
-                        name: "X-Request-ID",
-                        as: Components.Headers.RequestID.self
-                    ))
+                    let headers: Components.Responses.RateLimited.Headers = .init(
+                        xRequestID: try converter.getOptionalHeaderFieldAsURI(
+                            in: response.headerFields,
+                            name: "X-Request-ID",
+                            as: Components.Headers.RequestID.self
+                        ),
+                        retryAfter: try converter.getOptionalHeaderFieldAsURI(
+                            in: response.headerFields,
+                            name: "Retry-After",
+                            as: Swift.String.self
+                        )
+                    )
                     let contentType = converter.extractContentTypeIfPresent(in: response.headerFields)
                     let body: Components.Responses.RateLimited.Body
                     let chosenContentType = try converter.bestContentType(
@@ -11415,11 +12751,18 @@ internal struct Client: APIProtocol {
                         body: body
                     ))
                 case 429:
-                    let headers: Components.Responses.RateLimited.Headers = .init(xRequestID: try converter.getOptionalHeaderFieldAsURI(
-                        in: response.headerFields,
-                        name: "X-Request-ID",
-                        as: Components.Headers.RequestID.self
-                    ))
+                    let headers: Components.Responses.RateLimited.Headers = .init(
+                        xRequestID: try converter.getOptionalHeaderFieldAsURI(
+                            in: response.headerFields,
+                            name: "X-Request-ID",
+                            as: Components.Headers.RequestID.self
+                        ),
+                        retryAfter: try converter.getOptionalHeaderFieldAsURI(
+                            in: response.headerFields,
+                            name: "Retry-After",
+                            as: Swift.String.self
+                        )
+                    )
                     let contentType = converter.extractContentTypeIfPresent(in: response.headerFields)
                     let body: Components.Responses.RateLimited.Body
                     let chosenContentType = try converter.bestContentType(
@@ -11831,11 +13174,18 @@ internal struct Client: APIProtocol {
                         body: body
                     ))
                 case 429:
-                    let headers: Components.Responses.RateLimited.Headers = .init(xRequestID: try converter.getOptionalHeaderFieldAsURI(
-                        in: response.headerFields,
-                        name: "X-Request-ID",
-                        as: Components.Headers.RequestID.self
-                    ))
+                    let headers: Components.Responses.RateLimited.Headers = .init(
+                        xRequestID: try converter.getOptionalHeaderFieldAsURI(
+                            in: response.headerFields,
+                            name: "X-Request-ID",
+                            as: Components.Headers.RequestID.self
+                        ),
+                        retryAfter: try converter.getOptionalHeaderFieldAsURI(
+                            in: response.headerFields,
+                            name: "Retry-After",
+                            as: Swift.String.self
+                        )
+                    )
                     let contentType = converter.extractContentTypeIfPresent(in: response.headerFields)
                     let body: Components.Responses.RateLimited.Body
                     let chosenContentType = try converter.bestContentType(
@@ -12249,11 +13599,18 @@ internal struct Client: APIProtocol {
                         body: body
                     ))
                 case 429:
-                    let headers: Components.Responses.RateLimited.Headers = .init(xRequestID: try converter.getOptionalHeaderFieldAsURI(
-                        in: response.headerFields,
-                        name: "X-Request-ID",
-                        as: Components.Headers.RequestID.self
-                    ))
+                    let headers: Components.Responses.RateLimited.Headers = .init(
+                        xRequestID: try converter.getOptionalHeaderFieldAsURI(
+                            in: response.headerFields,
+                            name: "X-Request-ID",
+                            as: Components.Headers.RequestID.self
+                        ),
+                        retryAfter: try converter.getOptionalHeaderFieldAsURI(
+                            in: response.headerFields,
+                            name: "Retry-After",
+                            as: Swift.String.self
+                        )
+                    )
                     let contentType = converter.extractContentTypeIfPresent(in: response.headerFields)
                     let body: Components.Responses.RateLimited.Body
                     let chosenContentType = try converter.bestContentType(
@@ -12652,11 +14009,18 @@ internal struct Client: APIProtocol {
                         body: body
                     ))
                 case 429:
-                    let headers: Components.Responses.RateLimited.Headers = .init(xRequestID: try converter.getOptionalHeaderFieldAsURI(
-                        in: response.headerFields,
-                        name: "X-Request-ID",
-                        as: Components.Headers.RequestID.self
-                    ))
+                    let headers: Components.Responses.RateLimited.Headers = .init(
+                        xRequestID: try converter.getOptionalHeaderFieldAsURI(
+                            in: response.headerFields,
+                            name: "X-Request-ID",
+                            as: Components.Headers.RequestID.self
+                        ),
+                        retryAfter: try converter.getOptionalHeaderFieldAsURI(
+                            in: response.headerFields,
+                            name: "Retry-After",
+                            as: Swift.String.self
+                        )
+                    )
                     let contentType = converter.extractContentTypeIfPresent(in: response.headerFields)
                     let body: Components.Responses.RateLimited.Body
                     let chosenContentType = try converter.bestContentType(
@@ -13063,11 +14427,18 @@ internal struct Client: APIProtocol {
                         body: body
                     ))
                 case 429:
-                    let headers: Components.Responses.RateLimited.Headers = .init(xRequestID: try converter.getOptionalHeaderFieldAsURI(
-                        in: response.headerFields,
-                        name: "X-Request-ID",
-                        as: Components.Headers.RequestID.self
-                    ))
+                    let headers: Components.Responses.RateLimited.Headers = .init(
+                        xRequestID: try converter.getOptionalHeaderFieldAsURI(
+                            in: response.headerFields,
+                            name: "X-Request-ID",
+                            as: Components.Headers.RequestID.self
+                        ),
+                        retryAfter: try converter.getOptionalHeaderFieldAsURI(
+                            in: response.headerFields,
+                            name: "Retry-After",
+                            as: Swift.String.self
+                        )
+                    )
                     let contentType = converter.extractContentTypeIfPresent(in: response.headerFields)
                     let body: Components.Responses.RateLimited.Body
                     let chosenContentType = try converter.bestContentType(
@@ -13474,11 +14845,18 @@ internal struct Client: APIProtocol {
                         body: body
                     ))
                 case 429:
-                    let headers: Components.Responses.RateLimited.Headers = .init(xRequestID: try converter.getOptionalHeaderFieldAsURI(
-                        in: response.headerFields,
-                        name: "X-Request-ID",
-                        as: Components.Headers.RequestID.self
-                    ))
+                    let headers: Components.Responses.RateLimited.Headers = .init(
+                        xRequestID: try converter.getOptionalHeaderFieldAsURI(
+                            in: response.headerFields,
+                            name: "X-Request-ID",
+                            as: Components.Headers.RequestID.self
+                        ),
+                        retryAfter: try converter.getOptionalHeaderFieldAsURI(
+                            in: response.headerFields,
+                            name: "Retry-After",
+                            as: Swift.String.self
+                        )
+                    )
                     let contentType = converter.extractContentTypeIfPresent(in: response.headerFields)
                     let body: Components.Responses.RateLimited.Body
                     let chosenContentType = try converter.bestContentType(
@@ -13876,11 +15254,18 @@ internal struct Client: APIProtocol {
                         body: body
                     ))
                 case 429:
-                    let headers: Components.Responses.RateLimited.Headers = .init(xRequestID: try converter.getOptionalHeaderFieldAsURI(
-                        in: response.headerFields,
-                        name: "X-Request-ID",
-                        as: Components.Headers.RequestID.self
-                    ))
+                    let headers: Components.Responses.RateLimited.Headers = .init(
+                        xRequestID: try converter.getOptionalHeaderFieldAsURI(
+                            in: response.headerFields,
+                            name: "X-Request-ID",
+                            as: Components.Headers.RequestID.self
+                        ),
+                        retryAfter: try converter.getOptionalHeaderFieldAsURI(
+                            in: response.headerFields,
+                            name: "Retry-After",
+                            as: Swift.String.self
+                        )
+                    )
                     let contentType = converter.extractContentTypeIfPresent(in: response.headerFields)
                     let body: Components.Responses.RateLimited.Body
                     let chosenContentType = try converter.bestContentType(
@@ -14292,11 +15677,18 @@ internal struct Client: APIProtocol {
                         body: body
                     ))
                 case 429:
-                    let headers: Components.Responses.RateLimited.Headers = .init(xRequestID: try converter.getOptionalHeaderFieldAsURI(
-                        in: response.headerFields,
-                        name: "X-Request-ID",
-                        as: Components.Headers.RequestID.self
-                    ))
+                    let headers: Components.Responses.RateLimited.Headers = .init(
+                        xRequestID: try converter.getOptionalHeaderFieldAsURI(
+                            in: response.headerFields,
+                            name: "X-Request-ID",
+                            as: Components.Headers.RequestID.self
+                        ),
+                        retryAfter: try converter.getOptionalHeaderFieldAsURI(
+                            in: response.headerFields,
+                            name: "Retry-After",
+                            as: Swift.String.self
+                        )
+                    )
                     let contentType = converter.extractContentTypeIfPresent(in: response.headerFields)
                     let body: Components.Responses.RateLimited.Body
                     let chosenContentType = try converter.bestContentType(
@@ -14739,11 +16131,18 @@ internal struct Client: APIProtocol {
                         body: body
                     ))
                 case 429:
-                    let headers: Components.Responses.RateLimited.Headers = .init(xRequestID: try converter.getOptionalHeaderFieldAsURI(
-                        in: response.headerFields,
-                        name: "X-Request-ID",
-                        as: Components.Headers.RequestID.self
-                    ))
+                    let headers: Components.Responses.RateLimited.Headers = .init(
+                        xRequestID: try converter.getOptionalHeaderFieldAsURI(
+                            in: response.headerFields,
+                            name: "X-Request-ID",
+                            as: Components.Headers.RequestID.self
+                        ),
+                        retryAfter: try converter.getOptionalHeaderFieldAsURI(
+                            in: response.headerFields,
+                            name: "Retry-After",
+                            as: Swift.String.self
+                        )
+                    )
                     let contentType = converter.extractContentTypeIfPresent(in: response.headerFields)
                     let body: Components.Responses.RateLimited.Body
                     let chosenContentType = try converter.bestContentType(
@@ -15156,11 +16555,18 @@ internal struct Client: APIProtocol {
                         body: body
                     ))
                 case 429:
-                    let headers: Components.Responses.RateLimited.Headers = .init(xRequestID: try converter.getOptionalHeaderFieldAsURI(
-                        in: response.headerFields,
-                        name: "X-Request-ID",
-                        as: Components.Headers.RequestID.self
-                    ))
+                    let headers: Components.Responses.RateLimited.Headers = .init(
+                        xRequestID: try converter.getOptionalHeaderFieldAsURI(
+                            in: response.headerFields,
+                            name: "X-Request-ID",
+                            as: Components.Headers.RequestID.self
+                        ),
+                        retryAfter: try converter.getOptionalHeaderFieldAsURI(
+                            in: response.headerFields,
+                            name: "Retry-After",
+                            as: Swift.String.self
+                        )
+                    )
                     let contentType = converter.extractContentTypeIfPresent(in: response.headerFields)
                     let body: Components.Responses.RateLimited.Body
                     let chosenContentType = try converter.bestContentType(
@@ -15535,11 +16941,18 @@ internal struct Client: APIProtocol {
                         body: body
                     ))
                 case 429:
-                    let headers: Components.Responses.RateLimited.Headers = .init(xRequestID: try converter.getOptionalHeaderFieldAsURI(
-                        in: response.headerFields,
-                        name: "X-Request-ID",
-                        as: Components.Headers.RequestID.self
-                    ))
+                    let headers: Components.Responses.RateLimited.Headers = .init(
+                        xRequestID: try converter.getOptionalHeaderFieldAsURI(
+                            in: response.headerFields,
+                            name: "X-Request-ID",
+                            as: Components.Headers.RequestID.self
+                        ),
+                        retryAfter: try converter.getOptionalHeaderFieldAsURI(
+                            in: response.headerFields,
+                            name: "Retry-After",
+                            as: Swift.String.self
+                        )
+                    )
                     let contentType = converter.extractContentTypeIfPresent(in: response.headerFields)
                     let body: Components.Responses.RateLimited.Body
                     let chosenContentType = try converter.bestContentType(
@@ -15771,11 +17184,18 @@ internal struct Client: APIProtocol {
                         body: body
                     ))
                 case 429:
-                    let headers: Components.Responses.RateLimited.Headers = .init(xRequestID: try converter.getOptionalHeaderFieldAsURI(
-                        in: response.headerFields,
-                        name: "X-Request-ID",
-                        as: Components.Headers.RequestID.self
-                    ))
+                    let headers: Components.Responses.RateLimited.Headers = .init(
+                        xRequestID: try converter.getOptionalHeaderFieldAsURI(
+                            in: response.headerFields,
+                            name: "X-Request-ID",
+                            as: Components.Headers.RequestID.self
+                        ),
+                        retryAfter: try converter.getOptionalHeaderFieldAsURI(
+                            in: response.headerFields,
+                            name: "Retry-After",
+                            as: Swift.String.self
+                        )
+                    )
                     let contentType = converter.extractContentTypeIfPresent(in: response.headerFields)
                     let body: Components.Responses.RateLimited.Body
                     let chosenContentType = try converter.bestContentType(
@@ -16181,11 +17601,18 @@ internal struct Client: APIProtocol {
                         body: body
                     ))
                 case 429:
-                    let headers: Components.Responses.RateLimited.Headers = .init(xRequestID: try converter.getOptionalHeaderFieldAsURI(
-                        in: response.headerFields,
-                        name: "X-Request-ID",
-                        as: Components.Headers.RequestID.self
-                    ))
+                    let headers: Components.Responses.RateLimited.Headers = .init(
+                        xRequestID: try converter.getOptionalHeaderFieldAsURI(
+                            in: response.headerFields,
+                            name: "X-Request-ID",
+                            as: Components.Headers.RequestID.self
+                        ),
+                        retryAfter: try converter.getOptionalHeaderFieldAsURI(
+                            in: response.headerFields,
+                            name: "Retry-After",
+                            as: Swift.String.self
+                        )
+                    )
                     let contentType = converter.extractContentTypeIfPresent(in: response.headerFields)
                     let body: Components.Responses.RateLimited.Body
                     let chosenContentType = try converter.bestContentType(
@@ -16598,11 +18025,18 @@ internal struct Client: APIProtocol {
                         body: body
                     ))
                 case 429:
-                    let headers: Components.Responses.RateLimited.Headers = .init(xRequestID: try converter.getOptionalHeaderFieldAsURI(
-                        in: response.headerFields,
-                        name: "X-Request-ID",
-                        as: Components.Headers.RequestID.self
-                    ))
+                    let headers: Components.Responses.RateLimited.Headers = .init(
+                        xRequestID: try converter.getOptionalHeaderFieldAsURI(
+                            in: response.headerFields,
+                            name: "X-Request-ID",
+                            as: Components.Headers.RequestID.self
+                        ),
+                        retryAfter: try converter.getOptionalHeaderFieldAsURI(
+                            in: response.headerFields,
+                            name: "Retry-After",
+                            as: Swift.String.self
+                        )
+                    )
                     let contentType = converter.extractContentTypeIfPresent(in: response.headerFields)
                     let body: Components.Responses.RateLimited.Body
                     let chosenContentType = try converter.bestContentType(
@@ -16977,11 +18411,18 @@ internal struct Client: APIProtocol {
                         body: body
                     ))
                 case 429:
-                    let headers: Components.Responses.RateLimited.Headers = .init(xRequestID: try converter.getOptionalHeaderFieldAsURI(
-                        in: response.headerFields,
-                        name: "X-Request-ID",
-                        as: Components.Headers.RequestID.self
-                    ))
+                    let headers: Components.Responses.RateLimited.Headers = .init(
+                        xRequestID: try converter.getOptionalHeaderFieldAsURI(
+                            in: response.headerFields,
+                            name: "X-Request-ID",
+                            as: Components.Headers.RequestID.self
+                        ),
+                        retryAfter: try converter.getOptionalHeaderFieldAsURI(
+                            in: response.headerFields,
+                            name: "Retry-After",
+                            as: Swift.String.self
+                        )
+                    )
                     let contentType = converter.extractContentTypeIfPresent(in: response.headerFields)
                     let body: Components.Responses.RateLimited.Body
                     let chosenContentType = try converter.bestContentType(
@@ -17395,11 +18836,18 @@ internal struct Client: APIProtocol {
                         body: body
                     ))
                 case 429:
-                    let headers: Components.Responses.RateLimited.Headers = .init(xRequestID: try converter.getOptionalHeaderFieldAsURI(
-                        in: response.headerFields,
-                        name: "X-Request-ID",
-                        as: Components.Headers.RequestID.self
-                    ))
+                    let headers: Components.Responses.RateLimited.Headers = .init(
+                        xRequestID: try converter.getOptionalHeaderFieldAsURI(
+                            in: response.headerFields,
+                            name: "X-Request-ID",
+                            as: Components.Headers.RequestID.self
+                        ),
+                        retryAfter: try converter.getOptionalHeaderFieldAsURI(
+                            in: response.headerFields,
+                            name: "Retry-After",
+                            as: Swift.String.self
+                        )
+                    )
                     let contentType = converter.extractContentTypeIfPresent(in: response.headerFields)
                     let body: Components.Responses.RateLimited.Body
                     let chosenContentType = try converter.bestContentType(
@@ -17813,11 +19261,18 @@ internal struct Client: APIProtocol {
                         body: body
                     ))
                 case 429:
-                    let headers: Components.Responses.RateLimited.Headers = .init(xRequestID: try converter.getOptionalHeaderFieldAsURI(
-                        in: response.headerFields,
-                        name: "X-Request-ID",
-                        as: Components.Headers.RequestID.self
-                    ))
+                    let headers: Components.Responses.RateLimited.Headers = .init(
+                        xRequestID: try converter.getOptionalHeaderFieldAsURI(
+                            in: response.headerFields,
+                            name: "X-Request-ID",
+                            as: Components.Headers.RequestID.self
+                        ),
+                        retryAfter: try converter.getOptionalHeaderFieldAsURI(
+                            in: response.headerFields,
+                            name: "Retry-After",
+                            as: Swift.String.self
+                        )
+                    )
                     let contentType = converter.extractContentTypeIfPresent(in: response.headerFields)
                     let body: Components.Responses.RateLimited.Body
                     let chosenContentType = try converter.bestContentType(
@@ -18231,11 +19686,18 @@ internal struct Client: APIProtocol {
                         body: body
                     ))
                 case 429:
-                    let headers: Components.Responses.RateLimited.Headers = .init(xRequestID: try converter.getOptionalHeaderFieldAsURI(
-                        in: response.headerFields,
-                        name: "X-Request-ID",
-                        as: Components.Headers.RequestID.self
-                    ))
+                    let headers: Components.Responses.RateLimited.Headers = .init(
+                        xRequestID: try converter.getOptionalHeaderFieldAsURI(
+                            in: response.headerFields,
+                            name: "X-Request-ID",
+                            as: Components.Headers.RequestID.self
+                        ),
+                        retryAfter: try converter.getOptionalHeaderFieldAsURI(
+                            in: response.headerFields,
+                            name: "Retry-After",
+                            as: Swift.String.self
+                        )
+                    )
                     let contentType = converter.extractContentTypeIfPresent(in: response.headerFields)
                     let body: Components.Responses.RateLimited.Body
                     let chosenContentType = try converter.bestContentType(
@@ -18474,11 +19936,18 @@ internal struct Client: APIProtocol {
                         body: body
                     ))
                 case 429:
-                    let headers: Components.Responses.RateLimited.Headers = .init(xRequestID: try converter.getOptionalHeaderFieldAsURI(
-                        in: response.headerFields,
-                        name: "X-Request-ID",
-                        as: Components.Headers.RequestID.self
-                    ))
+                    let headers: Components.Responses.RateLimited.Headers = .init(
+                        xRequestID: try converter.getOptionalHeaderFieldAsURI(
+                            in: response.headerFields,
+                            name: "X-Request-ID",
+                            as: Components.Headers.RequestID.self
+                        ),
+                        retryAfter: try converter.getOptionalHeaderFieldAsURI(
+                            in: response.headerFields,
+                            name: "Retry-After",
+                            as: Swift.String.self
+                        )
+                    )
                     let contentType = converter.extractContentTypeIfPresent(in: response.headerFields)
                     let body: Components.Responses.RateLimited.Body
                     let chosenContentType = try converter.bestContentType(
@@ -18697,11 +20166,18 @@ internal struct Client: APIProtocol {
                         body: body
                     ))
                 case 429:
-                    let headers: Components.Responses.RateLimited.Headers = .init(xRequestID: try converter.getOptionalHeaderFieldAsURI(
-                        in: response.headerFields,
-                        name: "X-Request-ID",
-                        as: Components.Headers.RequestID.self
-                    ))
+                    let headers: Components.Responses.RateLimited.Headers = .init(
+                        xRequestID: try converter.getOptionalHeaderFieldAsURI(
+                            in: response.headerFields,
+                            name: "X-Request-ID",
+                            as: Components.Headers.RequestID.self
+                        ),
+                        retryAfter: try converter.getOptionalHeaderFieldAsURI(
+                            in: response.headerFields,
+                            name: "Retry-After",
+                            as: Swift.String.self
+                        )
+                    )
                     let contentType = converter.extractContentTypeIfPresent(in: response.headerFields)
                     let body: Components.Responses.RateLimited.Body
                     let chosenContentType = try converter.bestContentType(
@@ -18770,7 +20246,7 @@ internal struct Client: APIProtocol {
     }
     /// 撤回整组或部分操作
     ///
-    /// 组没有版本。根据每条操作生效后的版本判断能否撤回。跳过之后被修改的内容，逆操作另开新组，撤回产生的组也可撤回。撤回手动快照或定稿会隐藏该版本，撤回这个隐藏操作后可重新看到它。定稿的撤回与重做都只能本人操作。未确认的转账标记与 DELETE 撤销权限一致，付款人本人或原标记人可在网页撤回。付款人已退出或被移除时，任一在书同行人都能撤销未确认标记。主动退出的原付款人可在网页撤销本人标记且仍在途的转账。仅可按编号和当前版本单独删除，或不传 op_ids 撤回本人只含这条标记的原组。不能借此读书、追加改动或操作他人的标记。非在书账号不满足这些条件时均返回 404 not_found，包括版本过时、已确认、已撤销后的重试、已移除、已归档及已删除的情况。标记时一步确认的例外只允许原标记人撤回。对在书同行人，收款已单独确认后，标记操作的版本已变，确认操作本身也不可逆，两者均跳过并返回 skipped 和 changed_since。全部跳过时 change_set 为 null，不返回 X-Change-Set。
+    /// 组没有版本。根据每条操作生效后的版本判断能否撤回。跳过之后被修改的内容，逆操作另开新组，撤回产生的组也可撤回。撤回手动快照或定稿会隐藏该版本，撤回这个隐藏操作后可重新看到它。定稿的撤回与重做都只能本人操作。未确认的转账标记与 DELETE 撤销权限一致，付款人本人或原标记人可在网页或 App 撤回。付款人已退出或被移除时，任一在书同行人都能撤销未确认标记。主动退出的原付款人可在网页或 App 撤销本人标记且仍在途的转账。仅可按编号和当前版本单独删除，或不传 op_ids 撤回本人只含这条标记的原组。不能借此读书、追加改动或操作他人的标记。非在书账号不满足这些条件时均返回 404 not_found，包括版本过时、已确认、已撤销后的重试、已移除、已归档及已删除的情况。标记时一步确认的例外只允许原标记人撤回。对在书同行人，收款已单独确认后，标记操作的版本已变，确认操作本身也不可逆，两者均跳过并返回 skipped 和 changed_since。全部跳过时 change_set 为 null，不返回 X-Change-Set。
     ///
     /// - Remark: HTTP `POST /api/v1/books/{book_id}/changes/{change_set_id}/revert`.
     /// - Remark: Generated from `#/paths//api/v1/books/{book_id}/changes/{change_set_id}/revert/post(revertChangeSet)`.
@@ -19105,11 +20581,18 @@ internal struct Client: APIProtocol {
                         body: body
                     ))
                 case 429:
-                    let headers: Components.Responses.RateLimited.Headers = .init(xRequestID: try converter.getOptionalHeaderFieldAsURI(
-                        in: response.headerFields,
-                        name: "X-Request-ID",
-                        as: Components.Headers.RequestID.self
-                    ))
+                    let headers: Components.Responses.RateLimited.Headers = .init(
+                        xRequestID: try converter.getOptionalHeaderFieldAsURI(
+                            in: response.headerFields,
+                            name: "X-Request-ID",
+                            as: Components.Headers.RequestID.self
+                        ),
+                        retryAfter: try converter.getOptionalHeaderFieldAsURI(
+                            in: response.headerFields,
+                            name: "Retry-After",
+                            as: Swift.String.self
+                        )
+                    )
                     let contentType = converter.extractContentTypeIfPresent(in: response.headerFields)
                     let body: Components.Responses.RateLimited.Body
                     let chosenContentType = try converter.bestContentType(
@@ -19178,7 +20661,7 @@ internal struct Client: APIProtocol {
     }
     /// 确认本人 AI 待确认的改动
     ///
-    /// 仅该组的授权人可在网页操作。其他同行人返回 403 forbidden，AI 返回 403 human_only。逐项检查版本，跳过已变化的目标，其余操作按序生效。
+    /// 仅该组的授权人可在网页或 App 操作。其他同行人返回 403 forbidden，AI 返回 403 human_only。同组连续修改按序合并，组外改动仍跳过。移动按确认时的目标日顺序重算。锚点已删除或不在目标日时跳过该命令，返回 anchor_missing。
     ///
     /// - Remark: HTTP `POST /api/v1/books/{book_id}/changes/{change_set_id}/confirm`.
     /// - Remark: Generated from `#/paths//api/v1/books/{book_id}/changes/{change_set_id}/confirm/post(confirmChangeSet)`.
@@ -19476,11 +20959,18 @@ internal struct Client: APIProtocol {
                         body: body
                     ))
                 case 429:
-                    let headers: Components.Responses.RateLimited.Headers = .init(xRequestID: try converter.getOptionalHeaderFieldAsURI(
-                        in: response.headerFields,
-                        name: "X-Request-ID",
-                        as: Components.Headers.RequestID.self
-                    ))
+                    let headers: Components.Responses.RateLimited.Headers = .init(
+                        xRequestID: try converter.getOptionalHeaderFieldAsURI(
+                            in: response.headerFields,
+                            name: "X-Request-ID",
+                            as: Components.Headers.RequestID.self
+                        ),
+                        retryAfter: try converter.getOptionalHeaderFieldAsURI(
+                            in: response.headerFields,
+                            name: "Retry-After",
+                            as: Swift.String.self
+                        )
+                    )
                     let contentType = converter.extractContentTypeIfPresent(in: response.headerFields)
                     let body: Components.Responses.RateLimited.Body
                     let chosenContentType = try converter.bestContentType(
@@ -19549,7 +21039,7 @@ internal struct Client: APIProtocol {
     }
     /// 丢弃本人 AI 待确认的改动
     ///
-    /// 仅该组的授权人可在网页操作。其他同行人返回 403 forbidden，AI 返回 403 human_only。丢弃整组，实体保持不变。
+    /// 仅该组的授权人可在网页或 App 操作。其他同行人返回 403 forbidden，AI 返回 403 human_only。丢弃整组，实体保持不变。
     ///
     /// - Remark: HTTP `POST /api/v1/books/{book_id}/changes/{change_set_id}/discard`.
     /// - Remark: Generated from `#/paths//api/v1/books/{book_id}/changes/{change_set_id}/discard/post(discardChangeSet)`.
@@ -19847,11 +21337,18 @@ internal struct Client: APIProtocol {
                         body: body
                     ))
                 case 429:
-                    let headers: Components.Responses.RateLimited.Headers = .init(xRequestID: try converter.getOptionalHeaderFieldAsURI(
-                        in: response.headerFields,
-                        name: "X-Request-ID",
-                        as: Components.Headers.RequestID.self
-                    ))
+                    let headers: Components.Responses.RateLimited.Headers = .init(
+                        xRequestID: try converter.getOptionalHeaderFieldAsURI(
+                            in: response.headerFields,
+                            name: "X-Request-ID",
+                            as: Components.Headers.RequestID.self
+                        ),
+                        retryAfter: try converter.getOptionalHeaderFieldAsURI(
+                            in: response.headerFields,
+                            name: "Retry-After",
+                            as: Swift.String.self
+                        )
+                    )
                     let contentType = converter.extractContentTypeIfPresent(in: response.headerFields)
                     let body: Components.Responses.RateLimited.Body
                     let chosenContentType = try converter.bestContentType(
@@ -20083,11 +21580,18 @@ internal struct Client: APIProtocol {
                         body: body
                     ))
                 case 429:
-                    let headers: Components.Responses.RateLimited.Headers = .init(xRequestID: try converter.getOptionalHeaderFieldAsURI(
-                        in: response.headerFields,
-                        name: "X-Request-ID",
-                        as: Components.Headers.RequestID.self
-                    ))
+                    let headers: Components.Responses.RateLimited.Headers = .init(
+                        xRequestID: try converter.getOptionalHeaderFieldAsURI(
+                            in: response.headerFields,
+                            name: "X-Request-ID",
+                            as: Components.Headers.RequestID.self
+                        ),
+                        retryAfter: try converter.getOptionalHeaderFieldAsURI(
+                            in: response.headerFields,
+                            name: "Retry-After",
+                            as: Swift.String.self
+                        )
+                    )
                     let contentType = converter.extractContentTypeIfPresent(in: response.headerFields)
                     let body: Components.Responses.RateLimited.Body
                     let chosenContentType = try converter.bestContentType(
@@ -20496,11 +22000,18 @@ internal struct Client: APIProtocol {
                         body: body
                     ))
                 case 429:
-                    let headers: Components.Responses.RateLimited.Headers = .init(xRequestID: try converter.getOptionalHeaderFieldAsURI(
-                        in: response.headerFields,
-                        name: "X-Request-ID",
-                        as: Components.Headers.RequestID.self
-                    ))
+                    let headers: Components.Responses.RateLimited.Headers = .init(
+                        xRequestID: try converter.getOptionalHeaderFieldAsURI(
+                            in: response.headerFields,
+                            name: "X-Request-ID",
+                            as: Components.Headers.RequestID.self
+                        ),
+                        retryAfter: try converter.getOptionalHeaderFieldAsURI(
+                            in: response.headerFields,
+                            name: "Retry-After",
+                            as: Swift.String.self
+                        )
+                    )
                     let contentType = converter.extractContentTypeIfPresent(in: response.headerFields)
                     let body: Components.Responses.RateLimited.Body
                     let chosenContentType = try converter.bestContentType(
@@ -20767,11 +22278,18 @@ internal struct Client: APIProtocol {
                         body: body
                     ))
                 case 429:
-                    let headers: Components.Responses.RateLimited.Headers = .init(xRequestID: try converter.getOptionalHeaderFieldAsURI(
-                        in: response.headerFields,
-                        name: "X-Request-ID",
-                        as: Components.Headers.RequestID.self
-                    ))
+                    let headers: Components.Responses.RateLimited.Headers = .init(
+                        xRequestID: try converter.getOptionalHeaderFieldAsURI(
+                            in: response.headerFields,
+                            name: "X-Request-ID",
+                            as: Components.Headers.RequestID.self
+                        ),
+                        retryAfter: try converter.getOptionalHeaderFieldAsURI(
+                            in: response.headerFields,
+                            name: "Retry-After",
+                            as: Swift.String.self
+                        )
+                    )
                     let contentType = converter.extractContentTypeIfPresent(in: response.headerFields)
                     let body: Components.Responses.RateLimited.Body
                     let chosenContentType = try converter.bestContentType(
@@ -21177,11 +22695,18 @@ internal struct Client: APIProtocol {
                         body: body
                     ))
                 case 429:
-                    let headers: Components.Responses.RateLimited.Headers = .init(xRequestID: try converter.getOptionalHeaderFieldAsURI(
-                        in: response.headerFields,
-                        name: "X-Request-ID",
-                        as: Components.Headers.RequestID.self
-                    ))
+                    let headers: Components.Responses.RateLimited.Headers = .init(
+                        xRequestID: try converter.getOptionalHeaderFieldAsURI(
+                            in: response.headerFields,
+                            name: "X-Request-ID",
+                            as: Components.Headers.RequestID.self
+                        ),
+                        retryAfter: try converter.getOptionalHeaderFieldAsURI(
+                            in: response.headerFields,
+                            name: "Retry-After",
+                            as: Swift.String.self
+                        )
+                    )
                     let contentType = converter.extractContentTypeIfPresent(in: response.headerFields)
                     let body: Components.Responses.RateLimited.Body
                     let chosenContentType = try converter.bestContentType(
@@ -21400,11 +22925,18 @@ internal struct Client: APIProtocol {
                         body: body
                     ))
                 case 429:
-                    let headers: Components.Responses.RateLimited.Headers = .init(xRequestID: try converter.getOptionalHeaderFieldAsURI(
-                        in: response.headerFields,
-                        name: "X-Request-ID",
-                        as: Components.Headers.RequestID.self
-                    ))
+                    let headers: Components.Responses.RateLimited.Headers = .init(
+                        xRequestID: try converter.getOptionalHeaderFieldAsURI(
+                            in: response.headerFields,
+                            name: "X-Request-ID",
+                            as: Components.Headers.RequestID.self
+                        ),
+                        retryAfter: try converter.getOptionalHeaderFieldAsURI(
+                            in: response.headerFields,
+                            name: "Retry-After",
+                            as: Swift.String.self
+                        )
+                    )
                     let contentType = converter.extractContentTypeIfPresent(in: response.headerFields)
                     let body: Components.Responses.RateLimited.Body
                     let chosenContentType = try converter.bestContentType(
@@ -21817,11 +23349,18 @@ internal struct Client: APIProtocol {
                         body: body
                     ))
                 case 429:
-                    let headers: Components.Responses.RateLimited.Headers = .init(xRequestID: try converter.getOptionalHeaderFieldAsURI(
-                        in: response.headerFields,
-                        name: "X-Request-ID",
-                        as: Components.Headers.RequestID.self
-                    ))
+                    let headers: Components.Responses.RateLimited.Headers = .init(
+                        xRequestID: try converter.getOptionalHeaderFieldAsURI(
+                            in: response.headerFields,
+                            name: "X-Request-ID",
+                            as: Components.Headers.RequestID.self
+                        ),
+                        retryAfter: try converter.getOptionalHeaderFieldAsURI(
+                            in: response.headerFields,
+                            name: "Retry-After",
+                            as: Swift.String.self
+                        )
+                    )
                     let contentType = converter.extractContentTypeIfPresent(in: response.headerFields)
                     let body: Components.Responses.RateLimited.Body
                     let chosenContentType = try converter.bestContentType(
@@ -22196,11 +23735,18 @@ internal struct Client: APIProtocol {
                         body: body
                     ))
                 case 429:
-                    let headers: Components.Responses.RateLimited.Headers = .init(xRequestID: try converter.getOptionalHeaderFieldAsURI(
-                        in: response.headerFields,
-                        name: "X-Request-ID",
-                        as: Components.Headers.RequestID.self
-                    ))
+                    let headers: Components.Responses.RateLimited.Headers = .init(
+                        xRequestID: try converter.getOptionalHeaderFieldAsURI(
+                            in: response.headerFields,
+                            name: "X-Request-ID",
+                            as: Components.Headers.RequestID.self
+                        ),
+                        retryAfter: try converter.getOptionalHeaderFieldAsURI(
+                            in: response.headerFields,
+                            name: "Retry-After",
+                            as: Swift.String.self
+                        )
+                    )
                     let contentType = converter.extractContentTypeIfPresent(in: response.headerFields)
                     let body: Components.Responses.RateLimited.Body
                     let chosenContentType = try converter.bestContentType(
@@ -22418,11 +23964,18 @@ internal struct Client: APIProtocol {
                         body: body
                     ))
                 case 429:
-                    let headers: Components.Responses.RateLimited.Headers = .init(xRequestID: try converter.getOptionalHeaderFieldAsURI(
-                        in: response.headerFields,
-                        name: "X-Request-ID",
-                        as: Components.Headers.RequestID.self
-                    ))
+                    let headers: Components.Responses.RateLimited.Headers = .init(
+                        xRequestID: try converter.getOptionalHeaderFieldAsURI(
+                            in: response.headerFields,
+                            name: "X-Request-ID",
+                            as: Components.Headers.RequestID.self
+                        ),
+                        retryAfter: try converter.getOptionalHeaderFieldAsURI(
+                            in: response.headerFields,
+                            name: "Retry-After",
+                            as: Swift.String.self
+                        )
+                    )
                     let contentType = converter.extractContentTypeIfPresent(in: response.headerFields)
                     let body: Components.Responses.RateLimited.Body
                     let chosenContentType = try converter.bestContentType(
@@ -22670,11 +24223,18 @@ internal struct Client: APIProtocol {
                         body: body
                     ))
                 case 429:
-                    let headers: Components.Responses.RateLimited.Headers = .init(xRequestID: try converter.getOptionalHeaderFieldAsURI(
-                        in: response.headerFields,
-                        name: "X-Request-ID",
-                        as: Components.Headers.RequestID.self
-                    ))
+                    let headers: Components.Responses.RateLimited.Headers = .init(
+                        xRequestID: try converter.getOptionalHeaderFieldAsURI(
+                            in: response.headerFields,
+                            name: "X-Request-ID",
+                            as: Components.Headers.RequestID.self
+                        ),
+                        retryAfter: try converter.getOptionalHeaderFieldAsURI(
+                            in: response.headerFields,
+                            name: "Retry-After",
+                            as: Swift.String.self
+                        )
+                    )
                     let contentType = converter.extractContentTypeIfPresent(in: response.headerFields)
                     let body: Components.Responses.RateLimited.Body
                     let chosenContentType = try converter.bestContentType(
@@ -22773,7 +24333,7 @@ internal struct Client: APIProtocol {
     }
     /// 标记已转账
     ///
-    /// 使用结算货币。付款人标记已转。付款人未认领、已退出或被移除时，在书同行人可以代标。收款人未认领、已退出或被移除时，仅网页可标，直接成为 confirmed，AI 返回 403 human_only。其他转账先为 sent。
+    /// 使用结算货币。付款人标记已转。付款人未认领、已退出或被移除时，在书同行人可以代标。收款人未认领、已退出或被移除时，仅本人会话可标，直接成为 confirmed，AI 返回 403 human_only。其他转账先为 sent。同书、同付款人和收款人、同金额已有 sent 时返回 422 transfer_already_sent，details.current 给出现有转账。已确认或已撤销后可再次标记。
     ///
     /// - Remark: HTTP `POST /api/v1/books/{book_id}/transfers`.
     /// - Remark: Generated from `#/paths//api/v1/books/{book_id}/transfers/post(markTransferSent)`.
@@ -23080,13 +24640,13 @@ internal struct Client: APIProtocol {
                         body: body
                     ))
                 case 422:
-                    let headers: Components.Responses.RuleViolation.Headers = .init(xRequestID: try converter.getOptionalHeaderFieldAsURI(
+                    let headers: Operations.MarkTransferSent.Output.UnprocessableContent.Headers = .init(xRequestID: try converter.getOptionalHeaderFieldAsURI(
                         in: response.headerFields,
                         name: "X-Request-ID",
                         as: Components.Headers.RequestID.self
                     ))
                     let contentType = converter.extractContentTypeIfPresent(in: response.headerFields)
-                    let body: Components.Responses.RuleViolation.Body
+                    let body: Operations.MarkTransferSent.Output.UnprocessableContent.Body
                     let chosenContentType = try converter.bestContentType(
                         received: contentType,
                         options: [
@@ -23096,7 +24656,7 @@ internal struct Client: APIProtocol {
                     switch chosenContentType {
                     case "application/json":
                         body = try await converter.getResponseBodyAsJSON(
-                            Components.Schemas.RuleViolationError.self,
+                            Components.Schemas.MarkTransferError.self,
                             from: responseBody,
                             transforming: { value in
                                 .json(value)
@@ -23110,11 +24670,18 @@ internal struct Client: APIProtocol {
                         body: body
                     ))
                 case 429:
-                    let headers: Components.Responses.RateLimited.Headers = .init(xRequestID: try converter.getOptionalHeaderFieldAsURI(
-                        in: response.headerFields,
-                        name: "X-Request-ID",
-                        as: Components.Headers.RequestID.self
-                    ))
+                    let headers: Components.Responses.RateLimited.Headers = .init(
+                        xRequestID: try converter.getOptionalHeaderFieldAsURI(
+                            in: response.headerFields,
+                            name: "X-Request-ID",
+                            as: Components.Headers.RequestID.self
+                        ),
+                        retryAfter: try converter.getOptionalHeaderFieldAsURI(
+                            in: response.headerFields,
+                            name: "Retry-After",
+                            as: Swift.String.self
+                        )
+                    )
                     let contentType = converter.extractContentTypeIfPresent(in: response.headerFields)
                     let body: Components.Responses.RateLimited.Body
                     let chosenContentType = try converter.bestContentType(
@@ -23181,9 +24748,428 @@ internal struct Client: APIProtocol {
             }
         )
     }
-    /// 在网页上确认收到转账
+    /// 收款人本人记录已收到转账
     ///
-    /// 收款人本人在网页确认 sent 转账，须带转账版本。收款人已退出、被移除或不再被认领时，在书同行人都可代为确认。其他无权者收到 403 forbidden，AI 收到 403 human_only。
+    /// 只限网页或 App，AI 返回 403 human_only。to_member_id 必须是本人，不接受代收。正金额使用结算货币。必带 Idempotency-Key，不带 If-Match。
+    /// 同付款人和收款人有 sent 时，只确认金额相同的原记录，返回 200，沿用两步确认不可撤销的规则。旧数据同金额多笔时取标识最小的一笔。只有不同金额时返回 422 transfer_already_sent，details.current 为同方向标识最小的在途记录。
+    /// 没有在途记录时直接创建 confirmed，返回 201。金额不得超过当前付款人净欠额和收款人净应收额的较小值，超出返回 422 rule_violation，details.rule 为 receipt_exceeds_balance。只有记录账号能撤销这笔一步确认。两种成功结果都会提醒付款人。
+    ///
+    /// - Remark: HTTP `POST /api/v1/books/{book_id}/transfers/received`.
+    /// - Remark: Generated from `#/paths//api/v1/books/{book_id}/transfers/received/post(recordTransferReceived)`.
+    internal func recordTransferReceived(_ input: Operations.RecordTransferReceived.Input) async throws -> Operations.RecordTransferReceived.Output {
+        try await client.send(
+            input: input,
+            forOperation: Operations.RecordTransferReceived.id,
+            serializer: { input in
+                let path = try converter.renderedPath(
+                    template: "/api/v1/books/{}/transfers/received",
+                    parameters: [
+                        input.path.bookId
+                    ]
+                )
+                var request: HTTPTypes.HTTPRequest = .init(
+                    soar_path: path,
+                    method: .post
+                )
+                suppressMutabilityWarning(&request)
+                try converter.setHeaderFieldAsURI(
+                    in: &request.headerFields,
+                    name: "X-TP-CSRF",
+                    value: input.headers.xTpCsrf
+                )
+                try converter.setHeaderFieldAsURI(
+                    in: &request.headerFields,
+                    name: "X-Change-Set",
+                    value: input.headers.xChangeSet
+                )
+                try converter.setHeaderFieldAsURI(
+                    in: &request.headerFields,
+                    name: "Idempotency-Key",
+                    value: input.headers.idempotencyKey
+                )
+                converter.setAcceptHeader(
+                    in: &request.headerFields,
+                    contentTypes: input.headers.accept
+                )
+                let body: OpenAPIRuntime.HTTPBody?
+                switch input.body {
+                case let .json(value):
+                    body = try converter.setRequiredRequestBodyAsJSON(
+                        value,
+                        headerFields: &request.headerFields,
+                        contentType: "application/json; charset=utf-8"
+                    )
+                }
+                return (request, body)
+            },
+            deserializer: { response, responseBody in
+                switch response.status.code {
+                case 200:
+                    let headers: Operations.RecordTransferReceived.Output.Ok.Headers = .init(
+                        xRequestID: try converter.getOptionalHeaderFieldAsURI(
+                            in: response.headerFields,
+                            name: "X-Request-ID",
+                            as: Components.Headers.RequestID.self
+                        ),
+                        xChangeSet: try converter.getOptionalHeaderFieldAsURI(
+                            in: response.headerFields,
+                            name: "X-Change-Set",
+                            as: Components.Headers.ChangeSetID.self
+                        )
+                    )
+                    let contentType = converter.extractContentTypeIfPresent(in: response.headerFields)
+                    let body: Operations.RecordTransferReceived.Output.Ok.Body
+                    let chosenContentType = try converter.bestContentType(
+                        received: contentType,
+                        options: [
+                            "application/json"
+                        ]
+                    )
+                    switch chosenContentType {
+                    case "application/json":
+                        body = try await converter.getResponseBodyAsJSON(
+                            Components.Schemas.StoredTransfer.self,
+                            from: responseBody,
+                            transforming: { value in
+                                .json(value)
+                            }
+                        )
+                    default:
+                        preconditionFailure("bestContentType chose an invalid content type.")
+                    }
+                    return .ok(.init(
+                        headers: headers,
+                        body: body
+                    ))
+                case 201:
+                    let headers: Operations.RecordTransferReceived.Output.Created.Headers = .init(
+                        xRequestID: try converter.getOptionalHeaderFieldAsURI(
+                            in: response.headerFields,
+                            name: "X-Request-ID",
+                            as: Components.Headers.RequestID.self
+                        ),
+                        xChangeSet: try converter.getOptionalHeaderFieldAsURI(
+                            in: response.headerFields,
+                            name: "X-Change-Set",
+                            as: Components.Headers.ChangeSetID.self
+                        )
+                    )
+                    let contentType = converter.extractContentTypeIfPresent(in: response.headerFields)
+                    let body: Operations.RecordTransferReceived.Output.Created.Body
+                    let chosenContentType = try converter.bestContentType(
+                        received: contentType,
+                        options: [
+                            "application/json"
+                        ]
+                    )
+                    switch chosenContentType {
+                    case "application/json":
+                        body = try await converter.getResponseBodyAsJSON(
+                            Components.Schemas.StoredTransfer.self,
+                            from: responseBody,
+                            transforming: { value in
+                                .json(value)
+                            }
+                        )
+                    default:
+                        preconditionFailure("bestContentType chose an invalid content type.")
+                    }
+                    return .created(.init(
+                        headers: headers,
+                        body: body
+                    ))
+                case 400:
+                    let headers: Components.Responses.InvalidRequest.Headers = .init(xRequestID: try converter.getOptionalHeaderFieldAsURI(
+                        in: response.headerFields,
+                        name: "X-Request-ID",
+                        as: Components.Headers.RequestID.self
+                    ))
+                    let contentType = converter.extractContentTypeIfPresent(in: response.headerFields)
+                    let body: Components.Responses.InvalidRequest.Body
+                    let chosenContentType = try converter.bestContentType(
+                        received: contentType,
+                        options: [
+                            "application/json"
+                        ]
+                    )
+                    switch chosenContentType {
+                    case "application/json":
+                        body = try await converter.getResponseBodyAsJSON(
+                            Components.Schemas.InvalidRequestError.self,
+                            from: responseBody,
+                            transforming: { value in
+                                .json(value)
+                            }
+                        )
+                    default:
+                        preconditionFailure("bestContentType chose an invalid content type.")
+                    }
+                    return .badRequest(.init(
+                        headers: headers,
+                        body: body
+                    ))
+                case 401:
+                    let headers: Components.Responses.Unauthenticated.Headers = .init(xRequestID: try converter.getOptionalHeaderFieldAsURI(
+                        in: response.headerFields,
+                        name: "X-Request-ID",
+                        as: Components.Headers.RequestID.self
+                    ))
+                    let contentType = converter.extractContentTypeIfPresent(in: response.headerFields)
+                    let body: Components.Responses.Unauthenticated.Body
+                    let chosenContentType = try converter.bestContentType(
+                        received: contentType,
+                        options: [
+                            "application/json"
+                        ]
+                    )
+                    switch chosenContentType {
+                    case "application/json":
+                        body = try await converter.getResponseBodyAsJSON(
+                            Components.Schemas.UnauthenticatedError.self,
+                            from: responseBody,
+                            transforming: { value in
+                                .json(value)
+                            }
+                        )
+                    default:
+                        preconditionFailure("bestContentType chose an invalid content type.")
+                    }
+                    return .unauthorized(.init(
+                        headers: headers,
+                        body: body
+                    ))
+                case 403:
+                    let headers: Components.Responses.WebOnly.Headers = .init(xRequestID: try converter.getOptionalHeaderFieldAsURI(
+                        in: response.headerFields,
+                        name: "X-Request-ID",
+                        as: Components.Headers.RequestID.self
+                    ))
+                    let contentType = converter.extractContentTypeIfPresent(in: response.headerFields)
+                    let body: Components.Responses.WebOnly.Body
+                    let chosenContentType = try converter.bestContentType(
+                        received: contentType,
+                        options: [
+                            "application/json"
+                        ]
+                    )
+                    switch chosenContentType {
+                    case "application/json":
+                        body = try await converter.getResponseBodyAsJSON(
+                            Components.Responses.WebOnly.Body.JsonPayload.self,
+                            from: responseBody,
+                            transforming: { value in
+                                .json(value)
+                            }
+                        )
+                    default:
+                        preconditionFailure("bestContentType chose an invalid content type.")
+                    }
+                    return .forbidden(.init(
+                        headers: headers,
+                        body: body
+                    ))
+                case 404:
+                    let headers: Components.Responses.NotFound.Headers = .init(xRequestID: try converter.getOptionalHeaderFieldAsURI(
+                        in: response.headerFields,
+                        name: "X-Request-ID",
+                        as: Components.Headers.RequestID.self
+                    ))
+                    let contentType = converter.extractContentTypeIfPresent(in: response.headerFields)
+                    let body: Components.Responses.NotFound.Body
+                    let chosenContentType = try converter.bestContentType(
+                        received: contentType,
+                        options: [
+                            "application/json"
+                        ]
+                    )
+                    switch chosenContentType {
+                    case "application/json":
+                        body = try await converter.getResponseBodyAsJSON(
+                            Components.Schemas.NotFoundError.self,
+                            from: responseBody,
+                            transforming: { value in
+                                .json(value)
+                            }
+                        )
+                    default:
+                        preconditionFailure("bestContentType chose an invalid content type.")
+                    }
+                    return .notFound(.init(
+                        headers: headers,
+                        body: body
+                    ))
+                case 409:
+                    let headers: Components.Responses.BookArchived.Headers = .init(xRequestID: try converter.getOptionalHeaderFieldAsURI(
+                        in: response.headerFields,
+                        name: "X-Request-ID",
+                        as: Components.Headers.RequestID.self
+                    ))
+                    let contentType = converter.extractContentTypeIfPresent(in: response.headerFields)
+                    let body: Components.Responses.BookArchived.Body
+                    let chosenContentType = try converter.bestContentType(
+                        received: contentType,
+                        options: [
+                            "application/json"
+                        ]
+                    )
+                    switch chosenContentType {
+                    case "application/json":
+                        body = try await converter.getResponseBodyAsJSON(
+                            Components.Schemas.BookArchivedError.self,
+                            from: responseBody,
+                            transforming: { value in
+                                .json(value)
+                            }
+                        )
+                    default:
+                        preconditionFailure("bestContentType chose an invalid content type.")
+                    }
+                    return .conflict(.init(
+                        headers: headers,
+                        body: body
+                    ))
+                case 413:
+                    let headers: Components.Responses.TooLarge.Headers = .init(xRequestID: try converter.getOptionalHeaderFieldAsURI(
+                        in: response.headerFields,
+                        name: "X-Request-ID",
+                        as: Components.Headers.RequestID.self
+                    ))
+                    let contentType = converter.extractContentTypeIfPresent(in: response.headerFields)
+                    let body: Components.Responses.TooLarge.Body
+                    let chosenContentType = try converter.bestContentType(
+                        received: contentType,
+                        options: [
+                            "application/json"
+                        ]
+                    )
+                    switch chosenContentType {
+                    case "application/json":
+                        body = try await converter.getResponseBodyAsJSON(
+                            Components.Schemas.TooLargeError.self,
+                            from: responseBody,
+                            transforming: { value in
+                                .json(value)
+                            }
+                        )
+                    default:
+                        preconditionFailure("bestContentType chose an invalid content type.")
+                    }
+                    return .contentTooLarge(.init(
+                        headers: headers,
+                        body: body
+                    ))
+                case 422:
+                    let headers: Operations.RecordTransferReceived.Output.UnprocessableContent.Headers = .init(xRequestID: try converter.getOptionalHeaderFieldAsURI(
+                        in: response.headerFields,
+                        name: "X-Request-ID",
+                        as: Components.Headers.RequestID.self
+                    ))
+                    let contentType = converter.extractContentTypeIfPresent(in: response.headerFields)
+                    let body: Operations.RecordTransferReceived.Output.UnprocessableContent.Body
+                    let chosenContentType = try converter.bestContentType(
+                        received: contentType,
+                        options: [
+                            "application/json"
+                        ]
+                    )
+                    switch chosenContentType {
+                    case "application/json":
+                        body = try await converter.getResponseBodyAsJSON(
+                            Components.Schemas.MarkTransferError.self,
+                            from: responseBody,
+                            transforming: { value in
+                                .json(value)
+                            }
+                        )
+                    default:
+                        preconditionFailure("bestContentType chose an invalid content type.")
+                    }
+                    return .unprocessableContent(.init(
+                        headers: headers,
+                        body: body
+                    ))
+                case 429:
+                    let headers: Components.Responses.RateLimited.Headers = .init(
+                        xRequestID: try converter.getOptionalHeaderFieldAsURI(
+                            in: response.headerFields,
+                            name: "X-Request-ID",
+                            as: Components.Headers.RequestID.self
+                        ),
+                        retryAfter: try converter.getOptionalHeaderFieldAsURI(
+                            in: response.headerFields,
+                            name: "Retry-After",
+                            as: Swift.String.self
+                        )
+                    )
+                    let contentType = converter.extractContentTypeIfPresent(in: response.headerFields)
+                    let body: Components.Responses.RateLimited.Body
+                    let chosenContentType = try converter.bestContentType(
+                        received: contentType,
+                        options: [
+                            "application/json"
+                        ]
+                    )
+                    switch chosenContentType {
+                    case "application/json":
+                        body = try await converter.getResponseBodyAsJSON(
+                            Components.Schemas.RateLimitedError.self,
+                            from: responseBody,
+                            transforming: { value in
+                                .json(value)
+                            }
+                        )
+                    default:
+                        preconditionFailure("bestContentType chose an invalid content type.")
+                    }
+                    return .tooManyRequests(.init(
+                        headers: headers,
+                        body: body
+                    ))
+                case 500:
+                    let headers: Components.Responses.Internal.Headers = .init(xRequestID: try converter.getOptionalHeaderFieldAsURI(
+                        in: response.headerFields,
+                        name: "X-Request-ID",
+                        as: Components.Headers.RequestID.self
+                    ))
+                    let contentType = converter.extractContentTypeIfPresent(in: response.headerFields)
+                    let body: Components.Responses.Internal.Body
+                    let chosenContentType = try converter.bestContentType(
+                        received: contentType,
+                        options: [
+                            "application/json"
+                        ]
+                    )
+                    switch chosenContentType {
+                    case "application/json":
+                        body = try await converter.getResponseBodyAsJSON(
+                            Components.Schemas.InternalError.self,
+                            from: responseBody,
+                            transforming: { value in
+                                .json(value)
+                            }
+                        )
+                    default:
+                        preconditionFailure("bestContentType chose an invalid content type.")
+                    }
+                    return .internalServerError(.init(
+                        headers: headers,
+                        body: body
+                    ))
+                default:
+                    return .undocumented(
+                        statusCode: response.status.code,
+                        .init(
+                            headerFields: response.headerFields,
+                            body: responseBody
+                        )
+                    )
+                }
+            }
+        )
+    }
+    /// 确认收到转账
+    ///
+    /// 收款人本人在网页或 App 确认 sent 转账，须带转账版本。收款人已退出、被移除或不再被认领时，在书同行人都可代为确认。其他无权者收到 403 forbidden，AI 收到 403 human_only。
     ///
     /// - Remark: HTTP `POST /api/v1/books/{book_id}/transfers/{transfer_id}/confirm`.
     /// - Remark: Generated from `#/paths//api/v1/books/{book_id}/transfers/{transfer_id}/confirm/post(confirmTransfer)`.
@@ -23491,11 +25477,18 @@ internal struct Client: APIProtocol {
                         body: body
                     ))
                 case 429:
-                    let headers: Components.Responses.RateLimited.Headers = .init(xRequestID: try converter.getOptionalHeaderFieldAsURI(
-                        in: response.headerFields,
-                        name: "X-Request-ID",
-                        as: Components.Headers.RequestID.self
-                    ))
+                    let headers: Components.Responses.RateLimited.Headers = .init(
+                        xRequestID: try converter.getOptionalHeaderFieldAsURI(
+                            in: response.headerFields,
+                            name: "X-Request-ID",
+                            as: Components.Headers.RequestID.self
+                        ),
+                        retryAfter: try converter.getOptionalHeaderFieldAsURI(
+                            in: response.headerFields,
+                            name: "Retry-After",
+                            as: Swift.String.self
+                        )
+                    )
                     let contentType = converter.extractContentTypeIfPresent(in: response.headerFields)
                     let body: Components.Responses.RateLimited.Body
                     let chosenContentType = try converter.bestContentType(
@@ -23562,9 +25555,9 @@ internal struct Client: APIProtocol {
             }
         )
     }
-    /// 在网页上撤销转账标记
+    /// 撤销转账标记
     ///
-    /// 未确认时付款人本人或原标记人可撤销。付款人已退出或被移除时，任一在书同行人都能撤销未确认标记。主动退出的原付款人可在网页撤销本人标记且仍在途的转账。仅可按编号和当前版本单独删除，或不传 op_ids 撤回本人只含这条标记的原组。不能借此读书、追加改动或操作他人的标记。非在书账号不满足这些条件时均返回 404 not_found，包括版本过时、已确认、已撤销后的重试、已移除、已归档及已删除的情况。标记时一步确认的转账仅原标记人可撤销。撤销要带版本，经改动组。分两步确认的转账不能撤销，纠错另记反向转账。无权的在书同行人收到 403 forbidden，AI 收到 403 human_only。
+    /// 未确认时付款人本人或原标记人可撤销。付款人已退出或被移除时，任一在书同行人都能撤销未确认标记。主动退出的原付款人可在网页或 App 撤销本人标记且仍在途的转账。仅可按编号和当前版本单独删除，或不传 op_ids 撤回本人只含这条标记的原组。不能借此读书、追加改动或操作他人的标记。非在书账号不满足这些条件时均返回 404 not_found，包括版本过时、已确认、已撤销后的重试、已移除、已归档及已删除的情况。标记时一步确认的转账仅原标记人可撤销。撤销要带版本，经改动组。分两步确认的转账不能撤销，纠错另记反向转账。无权的在书同行人收到 403 forbidden，AI 收到 403 human_only。
     ///
     /// - Remark: HTTP `DELETE /api/v1/books/{book_id}/transfers/{transfer_id}`.
     /// - Remark: Generated from `#/paths//api/v1/books/{book_id}/transfers/{transfer_id}/delete(cancelTransfer)`.
@@ -23833,11 +25826,18 @@ internal struct Client: APIProtocol {
                         body: body
                     ))
                 case 429:
-                    let headers: Components.Responses.RateLimited.Headers = .init(xRequestID: try converter.getOptionalHeaderFieldAsURI(
-                        in: response.headerFields,
-                        name: "X-Request-ID",
-                        as: Components.Headers.RequestID.self
-                    ))
+                    let headers: Components.Responses.RateLimited.Headers = .init(
+                        xRequestID: try converter.getOptionalHeaderFieldAsURI(
+                            in: response.headerFields,
+                            name: "X-Request-ID",
+                            as: Components.Headers.RequestID.self
+                        ),
+                        retryAfter: try converter.getOptionalHeaderFieldAsURI(
+                            in: response.headerFields,
+                            name: "Retry-After",
+                            as: Swift.String.self
+                        )
+                    )
                     let contentType = converter.extractContentTypeIfPresent(in: response.headerFields)
                     let body: Components.Responses.RateLimited.Body
                     let chosenContentType = try converter.bestContentType(
@@ -24055,11 +26055,18 @@ internal struct Client: APIProtocol {
                         body: body
                     ))
                 case 429:
-                    let headers: Components.Responses.RateLimited.Headers = .init(xRequestID: try converter.getOptionalHeaderFieldAsURI(
-                        in: response.headerFields,
-                        name: "X-Request-ID",
-                        as: Components.Headers.RequestID.self
-                    ))
+                    let headers: Components.Responses.RateLimited.Headers = .init(
+                        xRequestID: try converter.getOptionalHeaderFieldAsURI(
+                            in: response.headerFields,
+                            name: "X-Request-ID",
+                            as: Components.Headers.RequestID.self
+                        ),
+                        retryAfter: try converter.getOptionalHeaderFieldAsURI(
+                            in: response.headerFields,
+                            name: "Retry-After",
+                            as: Swift.String.self
+                        )
+                    )
                     let contentType = converter.extractContentTypeIfPresent(in: response.headerFields)
                     let body: Components.Responses.RateLimited.Body
                     let chosenContentType = try converter.bestContentType(
@@ -24503,11 +26510,18 @@ internal struct Client: APIProtocol {
                         body: body
                     ))
                 case 429:
-                    let headers: Components.Responses.RateLimited.Headers = .init(xRequestID: try converter.getOptionalHeaderFieldAsURI(
-                        in: response.headerFields,
-                        name: "X-Request-ID",
-                        as: Components.Headers.RequestID.self
-                    ))
+                    let headers: Components.Responses.RateLimited.Headers = .init(
+                        xRequestID: try converter.getOptionalHeaderFieldAsURI(
+                            in: response.headerFields,
+                            name: "X-Request-ID",
+                            as: Components.Headers.RequestID.self
+                        ),
+                        retryAfter: try converter.getOptionalHeaderFieldAsURI(
+                            in: response.headerFields,
+                            name: "Retry-After",
+                            as: Swift.String.self
+                        )
+                    )
                     let contentType = converter.extractContentTypeIfPresent(in: response.headerFields)
                     let body: Components.Responses.RateLimited.Body
                     let chosenContentType = try converter.bestContentType(
@@ -24725,11 +26739,18 @@ internal struct Client: APIProtocol {
                         body: body
                     ))
                 case 429:
-                    let headers: Components.Responses.RateLimited.Headers = .init(xRequestID: try converter.getOptionalHeaderFieldAsURI(
-                        in: response.headerFields,
-                        name: "X-Request-ID",
-                        as: Components.Headers.RequestID.self
-                    ))
+                    let headers: Components.Responses.RateLimited.Headers = .init(
+                        xRequestID: try converter.getOptionalHeaderFieldAsURI(
+                            in: response.headerFields,
+                            name: "X-Request-ID",
+                            as: Components.Headers.RequestID.self
+                        ),
+                        retryAfter: try converter.getOptionalHeaderFieldAsURI(
+                            in: response.headerFields,
+                            name: "Retry-After",
+                            as: Swift.String.self
+                        )
+                    )
                     let contentType = converter.extractContentTypeIfPresent(in: response.headerFields)
                     let body: Components.Responses.RateLimited.Body
                     let chosenContentType = try converter.bestContentType(
@@ -24977,11 +26998,18 @@ internal struct Client: APIProtocol {
                         body: body
                     ))
                 case 429:
-                    let headers: Components.Responses.RateLimited.Headers = .init(xRequestID: try converter.getOptionalHeaderFieldAsURI(
-                        in: response.headerFields,
-                        name: "X-Request-ID",
-                        as: Components.Headers.RequestID.self
-                    ))
+                    let headers: Components.Responses.RateLimited.Headers = .init(
+                        xRequestID: try converter.getOptionalHeaderFieldAsURI(
+                            in: response.headerFields,
+                            name: "X-Request-ID",
+                            as: Components.Headers.RequestID.self
+                        ),
+                        retryAfter: try converter.getOptionalHeaderFieldAsURI(
+                            in: response.headerFields,
+                            name: "Retry-After",
+                            as: Swift.String.self
+                        )
+                    )
                     let contentType = converter.extractContentTypeIfPresent(in: response.headerFields)
                     let body: Components.Responses.RateLimited.Body
                     let chosenContentType = try converter.bestContentType(
@@ -25236,11 +27264,18 @@ internal struct Client: APIProtocol {
                         body: body
                     ))
                 case 429:
-                    let headers: Components.Responses.RateLimited.Headers = .init(xRequestID: try converter.getOptionalHeaderFieldAsURI(
-                        in: response.headerFields,
-                        name: "X-Request-ID",
-                        as: Components.Headers.RequestID.self
-                    ))
+                    let headers: Components.Responses.RateLimited.Headers = .init(
+                        xRequestID: try converter.getOptionalHeaderFieldAsURI(
+                            in: response.headerFields,
+                            name: "X-Request-ID",
+                            as: Components.Headers.RequestID.self
+                        ),
+                        retryAfter: try converter.getOptionalHeaderFieldAsURI(
+                            in: response.headerFields,
+                            name: "Retry-After",
+                            as: Swift.String.self
+                        )
+                    )
                     let contentType = converter.extractContentTypeIfPresent(in: response.headerFields)
                     let body: Components.Responses.RateLimited.Body
                     let chosenContentType = try converter.bestContentType(
@@ -25309,7 +27344,7 @@ internal struct Client: APIProtocol {
     }
     /// 列出本人的 AI 连接
     ///
-    /// 按游标分页列出本人授权的连接。只有本人能在网页上查看和管理连接。
+    /// 按游标分页列出本人授权的连接。只有本人能在网页或 App 查看和管理连接。
     ///
     /// - Remark: HTTP `GET /api/v1/me/ai-connections`.
     /// - Remark: Generated from `#/paths//api/v1/me/ai-connections/get(listAIConnections)`.
@@ -25440,11 +27475,18 @@ internal struct Client: APIProtocol {
                         body: body
                     ))
                 case 429:
-                    let headers: Components.Responses.RateLimited.Headers = .init(xRequestID: try converter.getOptionalHeaderFieldAsURI(
-                        in: response.headerFields,
-                        name: "X-Request-ID",
-                        as: Components.Headers.RequestID.self
-                    ))
+                    let headers: Components.Responses.RateLimited.Headers = .init(
+                        xRequestID: try converter.getOptionalHeaderFieldAsURI(
+                            in: response.headerFields,
+                            name: "X-Request-ID",
+                            as: Components.Headers.RequestID.self
+                        ),
+                        retryAfter: try converter.getOptionalHeaderFieldAsURI(
+                            in: response.headerFields,
+                            name: "Retry-After",
+                            as: Swift.String.self
+                        )
+                    )
                     let contentType = converter.extractContentTypeIfPresent(in: response.headerFields)
                     let body: Components.Responses.RateLimited.Body
                     let chosenContentType = try converter.bestContentType(
@@ -25777,11 +27819,18 @@ internal struct Client: APIProtocol {
                         body: body
                     ))
                 case 429:
-                    let headers: Components.Responses.RateLimited.Headers = .init(xRequestID: try converter.getOptionalHeaderFieldAsURI(
-                        in: response.headerFields,
-                        name: "X-Request-ID",
-                        as: Components.Headers.RequestID.self
-                    ))
+                    let headers: Components.Responses.RateLimited.Headers = .init(
+                        xRequestID: try converter.getOptionalHeaderFieldAsURI(
+                            in: response.headerFields,
+                            name: "X-Request-ID",
+                            as: Components.Headers.RequestID.self
+                        ),
+                        retryAfter: try converter.getOptionalHeaderFieldAsURI(
+                            in: response.headerFields,
+                            name: "Retry-After",
+                            as: Swift.String.self
+                        )
+                    )
                     let contentType = converter.extractContentTypeIfPresent(in: response.headerFields)
                     let body: Components.Responses.RateLimited.Body
                     let chosenContentType = try converter.bestContentType(
@@ -26076,11 +28125,18 @@ internal struct Client: APIProtocol {
                         body: body
                     ))
                 case 429:
-                    let headers: Components.Responses.RateLimited.Headers = .init(xRequestID: try converter.getOptionalHeaderFieldAsURI(
-                        in: response.headerFields,
-                        name: "X-Request-ID",
-                        as: Components.Headers.RequestID.self
-                    ))
+                    let headers: Components.Responses.RateLimited.Headers = .init(
+                        xRequestID: try converter.getOptionalHeaderFieldAsURI(
+                            in: response.headerFields,
+                            name: "X-Request-ID",
+                            as: Components.Headers.RequestID.self
+                        ),
+                        retryAfter: try converter.getOptionalHeaderFieldAsURI(
+                            in: response.headerFields,
+                            name: "Retry-After",
+                            as: Swift.String.self
+                        )
+                    )
                     let contentType = converter.extractContentTypeIfPresent(in: response.headerFields)
                     let body: Components.Responses.RateLimited.Body
                     let chosenContentType = try converter.bestContentType(
@@ -26312,11 +28368,18 @@ internal struct Client: APIProtocol {
                         body: body
                     ))
                 case 429:
-                    let headers: Components.Responses.RateLimited.Headers = .init(xRequestID: try converter.getOptionalHeaderFieldAsURI(
-                        in: response.headerFields,
-                        name: "X-Request-ID",
-                        as: Components.Headers.RequestID.self
-                    ))
+                    let headers: Components.Responses.RateLimited.Headers = .init(
+                        xRequestID: try converter.getOptionalHeaderFieldAsURI(
+                            in: response.headerFields,
+                            name: "X-Request-ID",
+                            as: Components.Headers.RequestID.self
+                        ),
+                        retryAfter: try converter.getOptionalHeaderFieldAsURI(
+                            in: response.headerFields,
+                            name: "Retry-After",
+                            as: Swift.String.self
+                        )
+                    )
                     let contentType = converter.extractContentTypeIfPresent(in: response.headerFields)
                     let body: Components.Responses.RateLimited.Body
                     let chosenContentType = try converter.bestContentType(
@@ -26385,7 +28448,7 @@ internal struct Client: APIProtocol {
     }
     /// 存一版快照，可同时设为定稿
     ///
-    /// 使用给定的名字保存本书当前内容。final 省略或为 false 时创建手动快照。仅网页可传 final 为 true，直接保存为一版定稿，一个改动组内完成，不额外创建手动副本。撤回该组恢复上一版定稿。AI 尝试定稿返回 403 human_only。
+    /// 使用给定的名字保存本书当前内容。final 省略或为 false 时创建手动快照。仅本人会话可传 final 为 true，直接保存为一版定稿，一个改动组内完成，不额外创建手动副本。撤回该组恢复上一版定稿。AI 尝试定稿返回 403 human_only。
     ///
     /// - Remark: HTTP `POST /api/v1/books/{book_id}/snapshots`.
     /// - Remark: Generated from `#/paths//api/v1/books/{book_id}/snapshots/post(createSnapshot)`.
@@ -26717,11 +28780,18 @@ internal struct Client: APIProtocol {
                         body: body
                     ))
                 case 429:
-                    let headers: Components.Responses.RateLimited.Headers = .init(xRequestID: try converter.getOptionalHeaderFieldAsURI(
-                        in: response.headerFields,
-                        name: "X-Request-ID",
-                        as: Components.Headers.RequestID.self
-                    ))
+                    let headers: Components.Responses.RateLimited.Headers = .init(
+                        xRequestID: try converter.getOptionalHeaderFieldAsURI(
+                            in: response.headerFields,
+                            name: "X-Request-ID",
+                            as: Components.Headers.RequestID.self
+                        ),
+                        retryAfter: try converter.getOptionalHeaderFieldAsURI(
+                            in: response.headerFields,
+                            name: "Retry-After",
+                            as: Swift.String.self
+                        )
+                    )
                     let contentType = converter.extractContentTypeIfPresent(in: response.headerFields)
                     let body: Components.Responses.RateLimited.Body
                     let chosenContentType = try converter.bestContentType(
@@ -26790,7 +28860,7 @@ internal struct Client: APIProtocol {
     }
     /// 本人将此快照设为定稿
     ///
-    /// 仅本人在网页上操作。复制所选快照的内容并创建新的定稿，保留源快照和旧定稿。省略 name 时继承原名，源快照无名时须提供 name，否则返回 400。AI 开书前的空快照可用于对比，不能设为定稿，返回 400，fields 包含 snapshot_id。
+    /// 仅本人在网页或 App 操作。复制所选快照的内容并创建新的定稿，保留源快照和旧定稿。省略 name 时继承原名，源快照无名时须提供 name，否则返回 400。AI 开书前的空快照可用于对比，不能设为定稿，返回 400，fields 包含 snapshot_id。
     ///
     /// - Remark: HTTP `POST /api/v1/books/{book_id}/snapshots/{snapshot_id}/set-final`.
     /// - Remark: Generated from `#/paths//api/v1/books/{book_id}/snapshots/{snapshot_id}/set-final/post(setFinalSnapshot)`.
@@ -27088,11 +29158,18 @@ internal struct Client: APIProtocol {
                         body: body
                     ))
                 case 429:
-                    let headers: Components.Responses.RateLimited.Headers = .init(xRequestID: try converter.getOptionalHeaderFieldAsURI(
-                        in: response.headerFields,
-                        name: "X-Request-ID",
-                        as: Components.Headers.RequestID.self
-                    ))
+                    let headers: Components.Responses.RateLimited.Headers = .init(
+                        xRequestID: try converter.getOptionalHeaderFieldAsURI(
+                            in: response.headerFields,
+                            name: "X-Request-ID",
+                            as: Components.Headers.RequestID.self
+                        ),
+                        retryAfter: try converter.getOptionalHeaderFieldAsURI(
+                            in: response.headerFields,
+                            name: "Retry-After",
+                            as: Swift.String.self
+                        )
+                    )
                     let contentType = converter.extractContentTypeIfPresent(in: response.headerFields)
                     let body: Components.Responses.RateLimited.Body
                     let chosenContentType = try converter.bestContentType(
@@ -27361,11 +29438,18 @@ internal struct Client: APIProtocol {
                         body: body
                     ))
                 case 429:
-                    let headers: Components.Responses.RateLimited.Headers = .init(xRequestID: try converter.getOptionalHeaderFieldAsURI(
-                        in: response.headerFields,
-                        name: "X-Request-ID",
-                        as: Components.Headers.RequestID.self
-                    ))
+                    let headers: Components.Responses.RateLimited.Headers = .init(
+                        xRequestID: try converter.getOptionalHeaderFieldAsURI(
+                            in: response.headerFields,
+                            name: "X-Request-ID",
+                            as: Components.Headers.RequestID.self
+                        ),
+                        retryAfter: try converter.getOptionalHeaderFieldAsURI(
+                            in: response.headerFields,
+                            name: "Retry-After",
+                            as: Swift.String.self
+                        )
+                    )
                     let contentType = converter.extractContentTypeIfPresent(in: response.headerFields)
                     let body: Components.Responses.RateLimited.Body
                     let chosenContentType = try converter.bestContentType(
@@ -27434,7 +29518,7 @@ internal struct Client: APIProtocol {
     }
     /// 本人选择范围并整版恢复
     ///
-    /// 仅本人在网页上操作。恢复前自动存一版。可选择行程和路段、预订、账本、页面。默认不恢复账本，已结清的账始终跳过。
+    /// 仅本人在网页或 App 操作。恢复前自动存一版。可选择行程和路段、预订、账本、页面。默认不恢复账本，已结清的账始终跳过。
     ///
     /// - Remark: HTTP `POST /api/v1/books/{book_id}/snapshots/{snapshot_id}/restore`.
     /// - Remark: Generated from `#/paths//api/v1/books/{book_id}/snapshots/{snapshot_id}/restore/post(restoreSnapshot)`.
@@ -27732,11 +29816,18 @@ internal struct Client: APIProtocol {
                         body: body
                     ))
                 case 429:
-                    let headers: Components.Responses.RateLimited.Headers = .init(xRequestID: try converter.getOptionalHeaderFieldAsURI(
-                        in: response.headerFields,
-                        name: "X-Request-ID",
-                        as: Components.Headers.RequestID.self
-                    ))
+                    let headers: Components.Responses.RateLimited.Headers = .init(
+                        xRequestID: try converter.getOptionalHeaderFieldAsURI(
+                            in: response.headerFields,
+                            name: "X-Request-ID",
+                            as: Components.Headers.RequestID.self
+                        ),
+                        retryAfter: try converter.getOptionalHeaderFieldAsURI(
+                            in: response.headerFields,
+                            name: "Retry-After",
+                            as: Swift.String.self
+                        )
+                    )
                     let contentType = converter.extractContentTypeIfPresent(in: response.headerFields)
                     let body: Components.Responses.RateLimited.Body
                     let chosenContentType = try converter.bestContentType(
@@ -28142,11 +30233,18 @@ internal struct Client: APIProtocol {
                         body: body
                     ))
                 case 429:
-                    let headers: Components.Responses.RateLimited.Headers = .init(xRequestID: try converter.getOptionalHeaderFieldAsURI(
-                        in: response.headerFields,
-                        name: "X-Request-ID",
-                        as: Components.Headers.RequestID.self
-                    ))
+                    let headers: Components.Responses.RateLimited.Headers = .init(
+                        xRequestID: try converter.getOptionalHeaderFieldAsURI(
+                            in: response.headerFields,
+                            name: "X-Request-ID",
+                            as: Components.Headers.RequestID.self
+                        ),
+                        retryAfter: try converter.getOptionalHeaderFieldAsURI(
+                            in: response.headerFields,
+                            name: "Retry-After",
+                            as: Swift.String.self
+                        )
+                    )
                     let contentType = converter.extractContentTypeIfPresent(in: response.headerFields)
                     let body: Components.Responses.RateLimited.Body
                     let chosenContentType = try converter.bestContentType(
@@ -28610,11 +30708,18 @@ internal struct Client: APIProtocol {
                         body: body
                     ))
                 case 429:
-                    let headers: Components.Responses.RateLimited.Headers = .init(xRequestID: try converter.getOptionalHeaderFieldAsURI(
-                        in: response.headerFields,
-                        name: "X-Request-ID",
-                        as: Components.Headers.RequestID.self
-                    ))
+                    let headers: Components.Responses.RateLimited.Headers = .init(
+                        xRequestID: try converter.getOptionalHeaderFieldAsURI(
+                            in: response.headerFields,
+                            name: "X-Request-ID",
+                            as: Components.Headers.RequestID.self
+                        ),
+                        retryAfter: try converter.getOptionalHeaderFieldAsURI(
+                            in: response.headerFields,
+                            name: "Retry-After",
+                            as: Swift.String.self
+                        )
+                    )
                     let contentType = converter.extractContentTypeIfPresent(in: response.headerFields)
                     let body: Components.Responses.RateLimited.Body
                     let chosenContentType = try converter.bestContentType(
@@ -28666,6 +30771,43 @@ internal struct Client: APIProtocol {
                         preconditionFailure("bestContentType chose an invalid content type.")
                     }
                     return .internalServerError(.init(
+                        headers: headers,
+                        body: body
+                    ))
+                case 503:
+                    let headers: Components.Responses.StorageUnavailable.Headers = .init(
+                        xRequestID: try converter.getOptionalHeaderFieldAsURI(
+                            in: response.headerFields,
+                            name: "X-Request-ID",
+                            as: Components.Headers.RequestID.self
+                        ),
+                        retryAfter: try converter.getOptionalHeaderFieldAsURI(
+                            in: response.headerFields,
+                            name: "Retry-After",
+                            as: Components.Responses.StorageUnavailable.Headers.RetryAfterPayload.self
+                        )
+                    )
+                    let contentType = converter.extractContentTypeIfPresent(in: response.headerFields)
+                    let body: Components.Responses.StorageUnavailable.Body
+                    let chosenContentType = try converter.bestContentType(
+                        received: contentType,
+                        options: [
+                            "application/json"
+                        ]
+                    )
+                    switch chosenContentType {
+                    case "application/json":
+                        body = try await converter.getResponseBodyAsJSON(
+                            Components.Schemas.UnavailableError.self,
+                            from: responseBody,
+                            transforming: { value in
+                                .json(value)
+                            }
+                        )
+                    default:
+                        preconditionFailure("bestContentType chose an invalid content type.")
+                    }
+                    return .serviceUnavailable(.init(
                         headers: headers,
                         body: body
                     ))
@@ -28846,11 +30988,18 @@ internal struct Client: APIProtocol {
                         body: body
                     ))
                 case 429:
-                    let headers: Components.Responses.RateLimited.Headers = .init(xRequestID: try converter.getOptionalHeaderFieldAsURI(
-                        in: response.headerFields,
-                        name: "X-Request-ID",
-                        as: Components.Headers.RequestID.self
-                    ))
+                    let headers: Components.Responses.RateLimited.Headers = .init(
+                        xRequestID: try converter.getOptionalHeaderFieldAsURI(
+                            in: response.headerFields,
+                            name: "X-Request-ID",
+                            as: Components.Headers.RequestID.self
+                        ),
+                        retryAfter: try converter.getOptionalHeaderFieldAsURI(
+                            in: response.headerFields,
+                            name: "Retry-After",
+                            as: Swift.String.self
+                        )
+                    )
                     let contentType = converter.extractContentTypeIfPresent(in: response.headerFields)
                     let body: Components.Responses.RateLimited.Body
                     let chosenContentType = try converter.bestContentType(
@@ -29069,11 +31218,18 @@ internal struct Client: APIProtocol {
                         body: body
                     ))
                 case 429:
-                    let headers: Components.Responses.RateLimited.Headers = .init(xRequestID: try converter.getOptionalHeaderFieldAsURI(
-                        in: response.headerFields,
-                        name: "X-Request-ID",
-                        as: Components.Headers.RequestID.self
-                    ))
+                    let headers: Components.Responses.RateLimited.Headers = .init(
+                        xRequestID: try converter.getOptionalHeaderFieldAsURI(
+                            in: response.headerFields,
+                            name: "X-Request-ID",
+                            as: Components.Headers.RequestID.self
+                        ),
+                        retryAfter: try converter.getOptionalHeaderFieldAsURI(
+                            in: response.headerFields,
+                            name: "Retry-After",
+                            as: Swift.String.self
+                        )
+                    )
                     let contentType = converter.extractContentTypeIfPresent(in: response.headerFields)
                     let body: Components.Responses.RateLimited.Body
                     let chosenContentType = try converter.bestContentType(
@@ -29448,11 +31604,18 @@ internal struct Client: APIProtocol {
                         body: body
                     ))
                 case 429:
-                    let headers: Components.Responses.RateLimited.Headers = .init(xRequestID: try converter.getOptionalHeaderFieldAsURI(
-                        in: response.headerFields,
-                        name: "X-Request-ID",
-                        as: Components.Headers.RequestID.self
-                    ))
+                    let headers: Components.Responses.RateLimited.Headers = .init(
+                        xRequestID: try converter.getOptionalHeaderFieldAsURI(
+                            in: response.headerFields,
+                            name: "X-Request-ID",
+                            as: Components.Headers.RequestID.self
+                        ),
+                        retryAfter: try converter.getOptionalHeaderFieldAsURI(
+                            in: response.headerFields,
+                            name: "Retry-After",
+                            as: Swift.String.self
+                        )
+                    )
                     let contentType = converter.extractContentTypeIfPresent(in: response.headerFields)
                     let body: Components.Responses.RateLimited.Body
                     let chosenContentType = try converter.bestContentType(
@@ -29706,11 +31869,18 @@ internal struct Client: APIProtocol {
                         body: body
                     ))
                 case 429:
-                    let headers: Components.Responses.RateLimited.Headers = .init(xRequestID: try converter.getOptionalHeaderFieldAsURI(
-                        in: response.headerFields,
-                        name: "X-Request-ID",
-                        as: Components.Headers.RequestID.self
-                    ))
+                    let headers: Components.Responses.RateLimited.Headers = .init(
+                        xRequestID: try converter.getOptionalHeaderFieldAsURI(
+                            in: response.headerFields,
+                            name: "X-Request-ID",
+                            as: Components.Headers.RequestID.self
+                        ),
+                        retryAfter: try converter.getOptionalHeaderFieldAsURI(
+                            in: response.headerFields,
+                            name: "Retry-After",
+                            as: Swift.String.self
+                        )
+                    )
                     let contentType = converter.extractContentTypeIfPresent(in: response.headerFields)
                     let body: Components.Responses.RateLimited.Body
                     let chosenContentType = try converter.bestContentType(
@@ -29946,11 +32116,18 @@ internal struct Client: APIProtocol {
                         body: body
                     ))
                 case 429:
-                    let headers: Components.Responses.RateLimited.Headers = .init(xRequestID: try converter.getOptionalHeaderFieldAsURI(
-                        in: response.headerFields,
-                        name: "X-Request-ID",
-                        as: Components.Headers.RequestID.self
-                    ))
+                    let headers: Components.Responses.RateLimited.Headers = .init(
+                        xRequestID: try converter.getOptionalHeaderFieldAsURI(
+                            in: response.headerFields,
+                            name: "X-Request-ID",
+                            as: Components.Headers.RequestID.self
+                        ),
+                        retryAfter: try converter.getOptionalHeaderFieldAsURI(
+                            in: response.headerFields,
+                            name: "Retry-After",
+                            as: Swift.String.self
+                        )
+                    )
                     let contentType = converter.extractContentTypeIfPresent(in: response.headerFields)
                     let body: Components.Responses.RateLimited.Body
                     let chosenContentType = try converter.bestContentType(
@@ -30362,11 +32539,18 @@ internal struct Client: APIProtocol {
                         body: body
                     ))
                 case 429:
-                    let headers: Components.Responses.RateLimited.Headers = .init(xRequestID: try converter.getOptionalHeaderFieldAsURI(
-                        in: response.headerFields,
-                        name: "X-Request-ID",
-                        as: Components.Headers.RequestID.self
-                    ))
+                    let headers: Components.Responses.RateLimited.Headers = .init(
+                        xRequestID: try converter.getOptionalHeaderFieldAsURI(
+                            in: response.headerFields,
+                            name: "X-Request-ID",
+                            as: Components.Headers.RequestID.self
+                        ),
+                        retryAfter: try converter.getOptionalHeaderFieldAsURI(
+                            in: response.headerFields,
+                            name: "Retry-After",
+                            as: Swift.String.self
+                        )
+                    )
                     let contentType = converter.extractContentTypeIfPresent(in: response.headerFields)
                     let body: Components.Responses.RateLimited.Body
                     let chosenContentType = try converter.bestContentType(
@@ -30845,11 +33029,18 @@ internal struct Client: APIProtocol {
                         body: body
                     ))
                 case 429:
-                    let headers: Components.Responses.RateLimited.Headers = .init(xRequestID: try converter.getOptionalHeaderFieldAsURI(
-                        in: response.headerFields,
-                        name: "X-Request-ID",
-                        as: Components.Headers.RequestID.self
-                    ))
+                    let headers: Components.Responses.RateLimited.Headers = .init(
+                        xRequestID: try converter.getOptionalHeaderFieldAsURI(
+                            in: response.headerFields,
+                            name: "X-Request-ID",
+                            as: Components.Headers.RequestID.self
+                        ),
+                        retryAfter: try converter.getOptionalHeaderFieldAsURI(
+                            in: response.headerFields,
+                            name: "Retry-After",
+                            as: Swift.String.self
+                        )
+                    )
                     let contentType = converter.extractContentTypeIfPresent(in: response.headerFields)
                     let body: Components.Responses.RateLimited.Body
                     let chosenContentType = try converter.bestContentType(
@@ -30901,6 +33092,43 @@ internal struct Client: APIProtocol {
                         preconditionFailure("bestContentType chose an invalid content type.")
                     }
                     return .internalServerError(.init(
+                        headers: headers,
+                        body: body
+                    ))
+                case 503:
+                    let headers: Components.Responses.StorageUnavailable.Headers = .init(
+                        xRequestID: try converter.getOptionalHeaderFieldAsURI(
+                            in: response.headerFields,
+                            name: "X-Request-ID",
+                            as: Components.Headers.RequestID.self
+                        ),
+                        retryAfter: try converter.getOptionalHeaderFieldAsURI(
+                            in: response.headerFields,
+                            name: "Retry-After",
+                            as: Components.Responses.StorageUnavailable.Headers.RetryAfterPayload.self
+                        )
+                    )
+                    let contentType = converter.extractContentTypeIfPresent(in: response.headerFields)
+                    let body: Components.Responses.StorageUnavailable.Body
+                    let chosenContentType = try converter.bestContentType(
+                        received: contentType,
+                        options: [
+                            "application/json"
+                        ]
+                    )
+                    switch chosenContentType {
+                    case "application/json":
+                        body = try await converter.getResponseBodyAsJSON(
+                            Components.Schemas.UnavailableError.self,
+                            from: responseBody,
+                            transforming: { value in
+                                .json(value)
+                            }
+                        )
+                    default:
+                        preconditionFailure("bestContentType chose an invalid content type.")
+                    }
+                    return .serviceUnavailable(.init(
                         headers: headers,
                         body: body
                     ))
@@ -31007,11 +33235,18 @@ internal struct Client: APIProtocol {
                         body: body
                     ))
                 case 429:
-                    let headers: Components.Responses.RateLimited.Headers = .init(xRequestID: try converter.getOptionalHeaderFieldAsURI(
-                        in: response.headerFields,
-                        name: "X-Request-ID",
-                        as: Components.Headers.RequestID.self
-                    ))
+                    let headers: Components.Responses.RateLimited.Headers = .init(
+                        xRequestID: try converter.getOptionalHeaderFieldAsURI(
+                            in: response.headerFields,
+                            name: "X-Request-ID",
+                            as: Components.Headers.RequestID.self
+                        ),
+                        retryAfter: try converter.getOptionalHeaderFieldAsURI(
+                            in: response.headerFields,
+                            name: "Retry-After",
+                            as: Swift.String.self
+                        )
+                    )
                     let contentType = converter.extractContentTypeIfPresent(in: response.headerFields)
                     let body: Components.Responses.RateLimited.Body
                     let chosenContentType = try converter.bestContentType(
@@ -31229,11 +33464,18 @@ internal struct Client: APIProtocol {
                         body: body
                     ))
                 case 429:
-                    let headers: Components.Responses.RateLimited.Headers = .init(xRequestID: try converter.getOptionalHeaderFieldAsURI(
-                        in: response.headerFields,
-                        name: "X-Request-ID",
-                        as: Components.Headers.RequestID.self
-                    ))
+                    let headers: Components.Responses.RateLimited.Headers = .init(
+                        xRequestID: try converter.getOptionalHeaderFieldAsURI(
+                            in: response.headerFields,
+                            name: "X-Request-ID",
+                            as: Components.Headers.RequestID.self
+                        ),
+                        retryAfter: try converter.getOptionalHeaderFieldAsURI(
+                            in: response.headerFields,
+                            name: "Retry-After",
+                            as: Swift.String.self
+                        )
+                    )
                     let contentType = converter.extractContentTypeIfPresent(in: response.headerFields)
                     let body: Components.Responses.RateLimited.Body
                     let chosenContentType = try converter.bestContentType(
@@ -31639,11 +33881,18 @@ internal struct Client: APIProtocol {
                         body: body
                     ))
                 case 429:
-                    let headers: Components.Responses.RateLimited.Headers = .init(xRequestID: try converter.getOptionalHeaderFieldAsURI(
-                        in: response.headerFields,
-                        name: "X-Request-ID",
-                        as: Components.Headers.RequestID.self
-                    ))
+                    let headers: Components.Responses.RateLimited.Headers = .init(
+                        xRequestID: try converter.getOptionalHeaderFieldAsURI(
+                            in: response.headerFields,
+                            name: "X-Request-ID",
+                            as: Components.Headers.RequestID.self
+                        ),
+                        retryAfter: try converter.getOptionalHeaderFieldAsURI(
+                            in: response.headerFields,
+                            name: "Retry-After",
+                            as: Swift.String.self
+                        )
+                    )
                     let contentType = converter.extractContentTypeIfPresent(in: response.headerFields)
                     let body: Components.Responses.RateLimited.Body
                     let chosenContentType = try converter.bestContentType(
@@ -31862,11 +34111,18 @@ internal struct Client: APIProtocol {
                         body: body
                     ))
                 case 429:
-                    let headers: Components.Responses.RateLimited.Headers = .init(xRequestID: try converter.getOptionalHeaderFieldAsURI(
-                        in: response.headerFields,
-                        name: "X-Request-ID",
-                        as: Components.Headers.RequestID.self
-                    ))
+                    let headers: Components.Responses.RateLimited.Headers = .init(
+                        xRequestID: try converter.getOptionalHeaderFieldAsURI(
+                            in: response.headerFields,
+                            name: "X-Request-ID",
+                            as: Components.Headers.RequestID.self
+                        ),
+                        retryAfter: try converter.getOptionalHeaderFieldAsURI(
+                            in: response.headerFields,
+                            name: "Retry-After",
+                            as: Swift.String.self
+                        )
+                    )
                     let contentType = converter.extractContentTypeIfPresent(in: response.headerFields)
                     let body: Components.Responses.RateLimited.Body
                     let chosenContentType = try converter.bestContentType(
@@ -32279,11 +34535,18 @@ internal struct Client: APIProtocol {
                         body: body
                     ))
                 case 429:
-                    let headers: Components.Responses.RateLimited.Headers = .init(xRequestID: try converter.getOptionalHeaderFieldAsURI(
-                        in: response.headerFields,
-                        name: "X-Request-ID",
-                        as: Components.Headers.RequestID.self
-                    ))
+                    let headers: Components.Responses.RateLimited.Headers = .init(
+                        xRequestID: try converter.getOptionalHeaderFieldAsURI(
+                            in: response.headerFields,
+                            name: "X-Request-ID",
+                            as: Components.Headers.RequestID.self
+                        ),
+                        retryAfter: try converter.getOptionalHeaderFieldAsURI(
+                            in: response.headerFields,
+                            name: "Retry-After",
+                            as: Swift.String.self
+                        )
+                    )
                     let contentType = converter.extractContentTypeIfPresent(in: response.headerFields)
                     let body: Components.Responses.RateLimited.Body
                     let chosenContentType = try converter.bestContentType(
@@ -32658,11 +34921,18 @@ internal struct Client: APIProtocol {
                         body: body
                     ))
                 case 429:
-                    let headers: Components.Responses.RateLimited.Headers = .init(xRequestID: try converter.getOptionalHeaderFieldAsURI(
-                        in: response.headerFields,
-                        name: "X-Request-ID",
-                        as: Components.Headers.RequestID.self
-                    ))
+                    let headers: Components.Responses.RateLimited.Headers = .init(
+                        xRequestID: try converter.getOptionalHeaderFieldAsURI(
+                            in: response.headerFields,
+                            name: "X-Request-ID",
+                            as: Components.Headers.RequestID.self
+                        ),
+                        retryAfter: try converter.getOptionalHeaderFieldAsURI(
+                            in: response.headerFields,
+                            name: "Retry-After",
+                            as: Swift.String.self
+                        )
+                    )
                     let contentType = converter.extractContentTypeIfPresent(in: response.headerFields)
                     let body: Components.Responses.RateLimited.Body
                     let chosenContentType = try converter.bestContentType(
@@ -33074,11 +35344,18 @@ internal struct Client: APIProtocol {
                         body: body
                     ))
                 case 429:
-                    let headers: Components.Responses.RateLimited.Headers = .init(xRequestID: try converter.getOptionalHeaderFieldAsURI(
-                        in: response.headerFields,
-                        name: "X-Request-ID",
-                        as: Components.Headers.RequestID.self
-                    ))
+                    let headers: Components.Responses.RateLimited.Headers = .init(
+                        xRequestID: try converter.getOptionalHeaderFieldAsURI(
+                            in: response.headerFields,
+                            name: "X-Request-ID",
+                            as: Components.Headers.RequestID.self
+                        ),
+                        retryAfter: try converter.getOptionalHeaderFieldAsURI(
+                            in: response.headerFields,
+                            name: "Retry-After",
+                            as: Swift.String.self
+                        )
+                    )
                     let contentType = converter.extractContentTypeIfPresent(in: response.headerFields)
                     let body: Components.Responses.RateLimited.Body
                     let chosenContentType = try converter.bestContentType(
@@ -33297,11 +35574,18 @@ internal struct Client: APIProtocol {
                         body: body
                     ))
                 case 429:
-                    let headers: Components.Responses.RateLimited.Headers = .init(xRequestID: try converter.getOptionalHeaderFieldAsURI(
-                        in: response.headerFields,
-                        name: "X-Request-ID",
-                        as: Components.Headers.RequestID.self
-                    ))
+                    let headers: Components.Responses.RateLimited.Headers = .init(
+                        xRequestID: try converter.getOptionalHeaderFieldAsURI(
+                            in: response.headerFields,
+                            name: "X-Request-ID",
+                            as: Components.Headers.RequestID.self
+                        ),
+                        retryAfter: try converter.getOptionalHeaderFieldAsURI(
+                            in: response.headerFields,
+                            name: "Retry-After",
+                            as: Swift.String.self
+                        )
+                    )
                     let contentType = converter.extractContentTypeIfPresent(in: response.headerFields)
                     let body: Components.Responses.RateLimited.Body
                     let chosenContentType = try converter.bestContentType(
@@ -33708,11 +35992,18 @@ internal struct Client: APIProtocol {
                         body: body
                     ))
                 case 429:
-                    let headers: Components.Responses.RateLimited.Headers = .init(xRequestID: try converter.getOptionalHeaderFieldAsURI(
-                        in: response.headerFields,
-                        name: "X-Request-ID",
-                        as: Components.Headers.RequestID.self
-                    ))
+                    let headers: Components.Responses.RateLimited.Headers = .init(
+                        xRequestID: try converter.getOptionalHeaderFieldAsURI(
+                            in: response.headerFields,
+                            name: "X-Request-ID",
+                            as: Components.Headers.RequestID.self
+                        ),
+                        retryAfter: try converter.getOptionalHeaderFieldAsURI(
+                            in: response.headerFields,
+                            name: "Retry-After",
+                            as: Swift.String.self
+                        )
+                    )
                     let contentType = converter.extractContentTypeIfPresent(in: response.headerFields)
                     let body: Components.Responses.RateLimited.Body
                     let chosenContentType = try converter.bestContentType(
@@ -33781,7 +36072,7 @@ internal struct Client: APIProtocol {
     }
     /// 读取只读链接设置
     ///
-    /// 仅网页同行人可读取当前设置。归档后仍可管理访问权限。
+    /// 仅同行人本人可读取当前设置。归档后仍可管理访问权限。
     ///
     /// - Remark: HTTP `GET /api/v1/books/{book_id}/share`.
     /// - Remark: Generated from `#/paths//api/v1/books/{book_id}/share/get(getShare)`.
@@ -33937,11 +36228,18 @@ internal struct Client: APIProtocol {
                         body: body
                     ))
                 case 429:
-                    let headers: Components.Responses.RateLimited.Headers = .init(xRequestID: try converter.getOptionalHeaderFieldAsURI(
-                        in: response.headerFields,
-                        name: "X-Request-ID",
-                        as: Components.Headers.RequestID.self
-                    ))
+                    let headers: Components.Responses.RateLimited.Headers = .init(
+                        xRequestID: try converter.getOptionalHeaderFieldAsURI(
+                            in: response.headerFields,
+                            name: "X-Request-ID",
+                            as: Components.Headers.RequestID.self
+                        ),
+                        retryAfter: try converter.getOptionalHeaderFieldAsURI(
+                            in: response.headerFields,
+                            name: "Retry-After",
+                            as: Swift.String.self
+                        )
+                    )
                     let contentType = converter.extractContentTypeIfPresent(in: response.headerFields)
                     let body: Components.Responses.RateLimited.Body
                     let chosenContentType = try converter.bestContentType(
@@ -34010,7 +36308,7 @@ internal struct Client: APIProtocol {
     }
     /// 修改只读链接设置
     ///
-    /// 使用设置自己的版本。仅网页本人可修改，归档后也可操作。新开、重新开启、过期续期或轮换时签发新链接。设置 final 模式需有包含旅书的定稿，否则返回 422 no_final。动态只记录 share_enabled，撤回不能恢复旧凭证。
+    /// 使用设置自己的版本。仅本人可修改，归档后也可操作。新开、重新开启、过期续期或轮换时签发新链接。设置 final 模式需有包含旅书的定稿，否则返回 422 no_final。动态只记录 share_enabled，撤回不能恢复旧凭证。
     ///
     /// - Remark: HTTP `PUT /api/v1/books/{book_id}/share`.
     /// - Remark: Generated from `#/paths//api/v1/books/{book_id}/share/put(setShare)`.
@@ -34315,11 +36613,18 @@ internal struct Client: APIProtocol {
                         body: body
                     ))
                 case 429:
-                    let headers: Components.Responses.RateLimited.Headers = .init(xRequestID: try converter.getOptionalHeaderFieldAsURI(
-                        in: response.headerFields,
-                        name: "X-Request-ID",
-                        as: Components.Headers.RequestID.self
-                    ))
+                    let headers: Components.Responses.RateLimited.Headers = .init(
+                        xRequestID: try converter.getOptionalHeaderFieldAsURI(
+                            in: response.headerFields,
+                            name: "X-Request-ID",
+                            as: Components.Headers.RequestID.self
+                        ),
+                        retryAfter: try converter.getOptionalHeaderFieldAsURI(
+                            in: response.headerFields,
+                            name: "Retry-After",
+                            as: Swift.String.self
+                        )
+                    )
                     let contentType = converter.extractContentTypeIfPresent(in: response.headerFields)
                     let body: Components.Responses.RateLimited.Body
                     let chosenContentType = try converter.bestContentType(
@@ -34494,11 +36799,18 @@ internal struct Client: APIProtocol {
                         body: body
                     ))
                 case 429:
-                    let headers: Components.Responses.RateLimited.Headers = .init(xRequestID: try converter.getOptionalHeaderFieldAsURI(
-                        in: response.headerFields,
-                        name: "X-Request-ID",
-                        as: Components.Headers.RequestID.self
-                    ))
+                    let headers: Components.Responses.RateLimited.Headers = .init(
+                        xRequestID: try converter.getOptionalHeaderFieldAsURI(
+                            in: response.headerFields,
+                            name: "X-Request-ID",
+                            as: Components.Headers.RequestID.self
+                        ),
+                        retryAfter: try converter.getOptionalHeaderFieldAsURI(
+                            in: response.headerFields,
+                            name: "Retry-After",
+                            as: Swift.String.self
+                        )
+                    )
                     let contentType = converter.extractContentTypeIfPresent(in: response.headerFields)
                     let body: Components.Responses.RateLimited.Body
                     let chosenContentType = try converter.bestContentType(
@@ -34688,11 +37000,18 @@ internal struct Client: APIProtocol {
                         body: body
                     ))
                 case 429:
-                    let headers: Components.Responses.RateLimited.Headers = .init(xRequestID: try converter.getOptionalHeaderFieldAsURI(
-                        in: response.headerFields,
-                        name: "X-Request-ID",
-                        as: Components.Headers.RequestID.self
-                    ))
+                    let headers: Components.Responses.RateLimited.Headers = .init(
+                        xRequestID: try converter.getOptionalHeaderFieldAsURI(
+                            in: response.headerFields,
+                            name: "X-Request-ID",
+                            as: Components.Headers.RequestID.self
+                        ),
+                        retryAfter: try converter.getOptionalHeaderFieldAsURI(
+                            in: response.headerFields,
+                            name: "Retry-After",
+                            as: Swift.String.self
+                        )
+                    )
                     let contentType = converter.extractContentTypeIfPresent(in: response.headerFields)
                     let body: Components.Responses.RateLimited.Body
                     let chosenContentType = try converter.bestContentType(
@@ -34761,7 +37080,7 @@ internal struct Client: APIProtocol {
     }
     /// 导出 Markdown 或包含附件的数据包
     ///
-    /// 下载当前成员可见的 Markdown 或 ZIP。外部和 AI 生成的配图、文件、标识及其历史引用不导出。同一对象或相同文件内容的其他配图一并隐藏，以已生效的记录、快照和历史为准。待确认的上传不改变现有图片的导出范围。Markdown 路段只用固定词表和分钟数，例如「→ 地铁 · 20 分钟」。format 缺失、重复或无效时返回 400。ZIP 依次写入 attachments/<附件标识>-<安全文件名>、book.json、history.json。文件名移除路径分隔符和控制字符，含标识与连字符最多 255 字节。文件读取失败时，中断已经开始的下载，解压前请检查 ZIP 完整性。
+    /// 下载当前成员可见的 Markdown 或 ZIP。外部和 AI 生成的配图、文件、标识及其历史引用不导出。同一对象或相同文件内容的其他配图一并隐藏，以已生效的记录、快照和历史为准。待确认的上传不改变现有图片的导出范围。Markdown 路段只用固定词表和分钟数，例如「→ 地铁 · 20 分钟」。format 缺失、重复或无效时返回 400。ZIP 依次写入 attachments/<附件标识>-<安全文件名>、book.json、history.json。文件名移除路径分隔符和控制字符，含标识与连字符最多 255 字节。缺失文件跳过，在 ZIP 末尾追加 missing.json，仅含按导出顺序排列的可见缺件标识数组 attachment_ids。没有缺件时不写清单。其余存储、校验或传输错误仍中断下载。
     ///
     /// - Remark: HTTP `GET /api/v1/books/{book_id}/export`.
     /// - Remark: Generated from `#/paths//api/v1/books/{book_id}/export/get(exportBook)`.
@@ -34943,11 +37262,18 @@ internal struct Client: APIProtocol {
                         body: body
                     ))
                 case 429:
-                    let headers: Components.Responses.RateLimited.Headers = .init(xRequestID: try converter.getOptionalHeaderFieldAsURI(
-                        in: response.headerFields,
-                        name: "X-Request-ID",
-                        as: Components.Headers.RequestID.self
-                    ))
+                    let headers: Components.Responses.RateLimited.Headers = .init(
+                        xRequestID: try converter.getOptionalHeaderFieldAsURI(
+                            in: response.headerFields,
+                            name: "X-Request-ID",
+                            as: Components.Headers.RequestID.self
+                        ),
+                        retryAfter: try converter.getOptionalHeaderFieldAsURI(
+                            in: response.headerFields,
+                            name: "Retry-After",
+                            as: Swift.String.self
+                        )
+                    )
                     let contentType = converter.extractContentTypeIfPresent(in: response.headerFields)
                     let body: Components.Responses.RateLimited.Body
                     let chosenContentType = try converter.bestContentType(
@@ -35165,11 +37491,18 @@ internal struct Client: APIProtocol {
                         body: body
                     ))
                 case 429:
-                    let headers: Components.Responses.RateLimited.Headers = .init(xRequestID: try converter.getOptionalHeaderFieldAsURI(
-                        in: response.headerFields,
-                        name: "X-Request-ID",
-                        as: Components.Headers.RequestID.self
-                    ))
+                    let headers: Components.Responses.RateLimited.Headers = .init(
+                        xRequestID: try converter.getOptionalHeaderFieldAsURI(
+                            in: response.headerFields,
+                            name: "X-Request-ID",
+                            as: Components.Headers.RequestID.self
+                        ),
+                        retryAfter: try converter.getOptionalHeaderFieldAsURI(
+                            in: response.headerFields,
+                            name: "Retry-After",
+                            as: Swift.String.self
+                        )
+                    )
                     let contentType = converter.extractContentTypeIfPresent(in: response.headerFields)
                     let body: Components.Responses.RateLimited.Body
                     let chosenContentType = try converter.bestContentType(
@@ -35431,11 +37764,18 @@ internal struct Client: APIProtocol {
                         body: body
                     ))
                 case 429:
-                    let headers: Components.Responses.RateLimited.Headers = .init(xRequestID: try converter.getOptionalHeaderFieldAsURI(
-                        in: response.headerFields,
-                        name: "X-Request-ID",
-                        as: Components.Headers.RequestID.self
-                    ))
+                    let headers: Components.Responses.RateLimited.Headers = .init(
+                        xRequestID: try converter.getOptionalHeaderFieldAsURI(
+                            in: response.headerFields,
+                            name: "X-Request-ID",
+                            as: Components.Headers.RequestID.self
+                        ),
+                        retryAfter: try converter.getOptionalHeaderFieldAsURI(
+                            in: response.headerFields,
+                            name: "Retry-After",
+                            as: Swift.String.self
+                        )
+                    )
                     let contentType = converter.extractContentTypeIfPresent(in: response.headerFields)
                     let body: Components.Responses.RateLimited.Body
                     let chosenContentType = try converter.bestContentType(
@@ -35746,11 +38086,18 @@ internal struct Client: APIProtocol {
                         body: body
                     ))
                 case 429:
-                    let headers: Components.Responses.RateLimited.Headers = .init(xRequestID: try converter.getOptionalHeaderFieldAsURI(
-                        in: response.headerFields,
-                        name: "X-Request-ID",
-                        as: Components.Headers.RequestID.self
-                    ))
+                    let headers: Components.Responses.RateLimited.Headers = .init(
+                        xRequestID: try converter.getOptionalHeaderFieldAsURI(
+                            in: response.headerFields,
+                            name: "X-Request-ID",
+                            as: Components.Headers.RequestID.self
+                        ),
+                        retryAfter: try converter.getOptionalHeaderFieldAsURI(
+                            in: response.headerFields,
+                            name: "Retry-After",
+                            as: Swift.String.self
+                        )
+                    )
                     let contentType = converter.extractContentTypeIfPresent(in: response.headerFields)
                     let body: Components.Responses.RateLimited.Body
                     let chosenContentType = try converter.bestContentType(
@@ -36132,11 +38479,18 @@ internal struct Client: APIProtocol {
                         body: body
                     ))
                 case 429:
-                    let headers: Components.Responses.RateLimited.Headers = .init(xRequestID: try converter.getOptionalHeaderFieldAsURI(
-                        in: response.headerFields,
-                        name: "X-Request-ID",
-                        as: Components.Headers.RequestID.self
-                    ))
+                    let headers: Components.Responses.RateLimited.Headers = .init(
+                        xRequestID: try converter.getOptionalHeaderFieldAsURI(
+                            in: response.headerFields,
+                            name: "X-Request-ID",
+                            as: Components.Headers.RequestID.self
+                        ),
+                        retryAfter: try converter.getOptionalHeaderFieldAsURI(
+                            in: response.headerFields,
+                            name: "Retry-After",
+                            as: Swift.String.self
+                        )
+                    )
                     let contentType = converter.extractContentTypeIfPresent(in: response.headerFields)
                     let body: Components.Responses.RateLimited.Body
                     let chosenContentType = try converter.bestContentType(
@@ -36188,6 +38542,43 @@ internal struct Client: APIProtocol {
                         preconditionFailure("bestContentType chose an invalid content type.")
                     }
                     return .internalServerError(.init(
+                        headers: headers,
+                        body: body
+                    ))
+                case 503:
+                    let headers: Components.Responses.StorageUnavailable.Headers = .init(
+                        xRequestID: try converter.getOptionalHeaderFieldAsURI(
+                            in: response.headerFields,
+                            name: "X-Request-ID",
+                            as: Components.Headers.RequestID.self
+                        ),
+                        retryAfter: try converter.getOptionalHeaderFieldAsURI(
+                            in: response.headerFields,
+                            name: "Retry-After",
+                            as: Components.Responses.StorageUnavailable.Headers.RetryAfterPayload.self
+                        )
+                    )
+                    let contentType = converter.extractContentTypeIfPresent(in: response.headerFields)
+                    let body: Components.Responses.StorageUnavailable.Body
+                    let chosenContentType = try converter.bestContentType(
+                        received: contentType,
+                        options: [
+                            "application/json"
+                        ]
+                    )
+                    switch chosenContentType {
+                    case "application/json":
+                        body = try await converter.getResponseBodyAsJSON(
+                            Components.Schemas.UnavailableError.self,
+                            from: responseBody,
+                            transforming: { value in
+                                .json(value)
+                            }
+                        )
+                    default:
+                        preconditionFailure("bestContentType chose an invalid content type.")
+                    }
+                    return .serviceUnavailable(.init(
                         headers: headers,
                         body: body
                     ))
@@ -36532,6 +38923,43 @@ internal struct Client: APIProtocol {
                         headers: headers,
                         body: body
                     ))
+                case 503:
+                    let headers: Components.Responses.StorageUnavailable.Headers = .init(
+                        xRequestID: try converter.getOptionalHeaderFieldAsURI(
+                            in: response.headerFields,
+                            name: "X-Request-ID",
+                            as: Components.Headers.RequestID.self
+                        ),
+                        retryAfter: try converter.getOptionalHeaderFieldAsURI(
+                            in: response.headerFields,
+                            name: "Retry-After",
+                            as: Components.Responses.StorageUnavailable.Headers.RetryAfterPayload.self
+                        )
+                    )
+                    let contentType = converter.extractContentTypeIfPresent(in: response.headerFields)
+                    let body: Components.Responses.StorageUnavailable.Body
+                    let chosenContentType = try converter.bestContentType(
+                        received: contentType,
+                        options: [
+                            "application/json"
+                        ]
+                    )
+                    switch chosenContentType {
+                    case "application/json":
+                        body = try await converter.getResponseBodyAsJSON(
+                            Components.Schemas.UnavailableError.self,
+                            from: responseBody,
+                            transforming: { value in
+                                .json(value)
+                            }
+                        )
+                    default:
+                        preconditionFailure("bestContentType chose an invalid content type.")
+                    }
+                    return .serviceUnavailable(.init(
+                        headers: headers,
+                        body: body
+                    ))
                 default:
                     return .undocumented(
                         statusCode: response.status.code,
@@ -36757,11 +39185,18 @@ internal struct Client: APIProtocol {
                         body: body
                     ))
                 case 429:
-                    let headers: Components.Responses.RateLimited.Headers = .init(xRequestID: try converter.getOptionalHeaderFieldAsURI(
-                        in: response.headerFields,
-                        name: "X-Request-ID",
-                        as: Components.Headers.RequestID.self
-                    ))
+                    let headers: Components.Responses.RateLimited.Headers = .init(
+                        xRequestID: try converter.getOptionalHeaderFieldAsURI(
+                            in: response.headerFields,
+                            name: "X-Request-ID",
+                            as: Components.Headers.RequestID.self
+                        ),
+                        retryAfter: try converter.getOptionalHeaderFieldAsURI(
+                            in: response.headerFields,
+                            name: "Retry-After",
+                            as: Swift.String.self
+                        )
+                    )
                     let contentType = converter.extractContentTypeIfPresent(in: response.headerFields)
                     let body: Components.Responses.RateLimited.Body
                     let chosenContentType = try converter.bestContentType(
@@ -37127,6 +39562,43 @@ internal struct Client: APIProtocol {
                         headers: headers,
                         body: body
                     ))
+                case 503:
+                    let headers: Components.Responses.StorageUnavailable.Headers = .init(
+                        xRequestID: try converter.getOptionalHeaderFieldAsURI(
+                            in: response.headerFields,
+                            name: "X-Request-ID",
+                            as: Components.Headers.RequestID.self
+                        ),
+                        retryAfter: try converter.getOptionalHeaderFieldAsURI(
+                            in: response.headerFields,
+                            name: "Retry-After",
+                            as: Components.Responses.StorageUnavailable.Headers.RetryAfterPayload.self
+                        )
+                    )
+                    let contentType = converter.extractContentTypeIfPresent(in: response.headerFields)
+                    let body: Components.Responses.StorageUnavailable.Body
+                    let chosenContentType = try converter.bestContentType(
+                        received: contentType,
+                        options: [
+                            "application/json"
+                        ]
+                    )
+                    switch chosenContentType {
+                    case "application/json":
+                        body = try await converter.getResponseBodyAsJSON(
+                            Components.Schemas.UnavailableError.self,
+                            from: responseBody,
+                            transforming: { value in
+                                .json(value)
+                            }
+                        )
+                    default:
+                        preconditionFailure("bestContentType chose an invalid content type.")
+                    }
+                    return .serviceUnavailable(.init(
+                        headers: headers,
+                        body: body
+                    ))
                 default:
                     return .undocumented(
                         statusCode: response.status.code,
@@ -37427,11 +39899,18 @@ internal struct Client: APIProtocol {
                         body: body
                     ))
                 case 429:
-                    let headers: Components.Responses.RateLimited.Headers = .init(xRequestID: try converter.getOptionalHeaderFieldAsURI(
-                        in: response.headerFields,
-                        name: "X-Request-ID",
-                        as: Components.Headers.RequestID.self
-                    ))
+                    let headers: Components.Responses.RateLimited.Headers = .init(
+                        xRequestID: try converter.getOptionalHeaderFieldAsURI(
+                            in: response.headerFields,
+                            name: "X-Request-ID",
+                            as: Components.Headers.RequestID.self
+                        ),
+                        retryAfter: try converter.getOptionalHeaderFieldAsURI(
+                            in: response.headerFields,
+                            name: "Retry-After",
+                            as: Swift.String.self
+                        )
+                    )
                     let contentType = converter.extractContentTypeIfPresent(in: response.headerFields)
                     let body: Components.Responses.RateLimited.Body
                     let chosenContentType = try converter.bestContentType(
@@ -37650,11 +40129,18 @@ internal struct Client: APIProtocol {
                         body: body
                     ))
                 case 429:
-                    let headers: Components.Responses.RateLimited.Headers = .init(xRequestID: try converter.getOptionalHeaderFieldAsURI(
-                        in: response.headerFields,
-                        name: "X-Request-ID",
-                        as: Components.Headers.RequestID.self
-                    ))
+                    let headers: Components.Responses.RateLimited.Headers = .init(
+                        xRequestID: try converter.getOptionalHeaderFieldAsURI(
+                            in: response.headerFields,
+                            name: "X-Request-ID",
+                            as: Components.Headers.RequestID.self
+                        ),
+                        retryAfter: try converter.getOptionalHeaderFieldAsURI(
+                            in: response.headerFields,
+                            name: "Retry-After",
+                            as: Swift.String.self
+                        )
+                    )
                     let contentType = converter.extractContentTypeIfPresent(in: response.headerFields)
                     let body: Components.Responses.RateLimited.Body
                     let chosenContentType = try converter.bestContentType(
@@ -37988,11 +40474,18 @@ internal struct Client: APIProtocol {
                         body: body
                     ))
                 case 429:
-                    let headers: Components.Responses.RateLimited.Headers = .init(xRequestID: try converter.getOptionalHeaderFieldAsURI(
-                        in: response.headerFields,
-                        name: "X-Request-ID",
-                        as: Components.Headers.RequestID.self
-                    ))
+                    let headers: Components.Responses.RateLimited.Headers = .init(
+                        xRequestID: try converter.getOptionalHeaderFieldAsURI(
+                            in: response.headerFields,
+                            name: "X-Request-ID",
+                            as: Components.Headers.RequestID.self
+                        ),
+                        retryAfter: try converter.getOptionalHeaderFieldAsURI(
+                            in: response.headerFields,
+                            name: "Retry-After",
+                            as: Swift.String.self
+                        )
+                    )
                     let contentType = converter.extractContentTypeIfPresent(in: response.headerFields)
                     let body: Components.Responses.RateLimited.Body
                     let chosenContentType = try converter.bestContentType(
@@ -38318,11 +40811,18 @@ internal struct Client: APIProtocol {
                         body: body
                     ))
                 case 429:
-                    let headers: Components.Responses.RateLimited.Headers = .init(xRequestID: try converter.getOptionalHeaderFieldAsURI(
-                        in: response.headerFields,
-                        name: "X-Request-ID",
-                        as: Components.Headers.RequestID.self
-                    ))
+                    let headers: Components.Responses.RateLimited.Headers = .init(
+                        xRequestID: try converter.getOptionalHeaderFieldAsURI(
+                            in: response.headerFields,
+                            name: "X-Request-ID",
+                            as: Components.Headers.RequestID.self
+                        ),
+                        retryAfter: try converter.getOptionalHeaderFieldAsURI(
+                            in: response.headerFields,
+                            name: "Retry-After",
+                            as: Swift.String.self
+                        )
+                    )
                     let contentType = converter.extractContentTypeIfPresent(in: response.headerFields)
                     let body: Components.Responses.RateLimited.Body
                     let chosenContentType = try converter.bestContentType(
@@ -38602,11 +41102,18 @@ internal struct Client: APIProtocol {
                         body: body
                     ))
                 case 429:
-                    let headers: Components.Responses.RateLimited.Headers = .init(xRequestID: try converter.getOptionalHeaderFieldAsURI(
-                        in: response.headerFields,
-                        name: "X-Request-ID",
-                        as: Components.Headers.RequestID.self
-                    ))
+                    let headers: Components.Responses.RateLimited.Headers = .init(
+                        xRequestID: try converter.getOptionalHeaderFieldAsURI(
+                            in: response.headerFields,
+                            name: "X-Request-ID",
+                            as: Components.Headers.RequestID.self
+                        ),
+                        retryAfter: try converter.getOptionalHeaderFieldAsURI(
+                            in: response.headerFields,
+                            name: "Retry-After",
+                            as: Swift.String.self
+                        )
+                    )
                     let contentType = converter.extractContentTypeIfPresent(in: response.headerFields)
                     let body: Components.Responses.RateLimited.Body
                     let chosenContentType = try converter.bestContentType(
@@ -38943,11 +41450,18 @@ internal struct Client: APIProtocol {
                     )
                     return .rangeNotSatisfiable(.init(headers: headers))
                 case 429:
-                    let headers: Components.Responses.RateLimited.Headers = .init(xRequestID: try converter.getOptionalHeaderFieldAsURI(
-                        in: response.headerFields,
-                        name: "X-Request-ID",
-                        as: Components.Headers.RequestID.self
-                    ))
+                    let headers: Components.Responses.RateLimited.Headers = .init(
+                        xRequestID: try converter.getOptionalHeaderFieldAsURI(
+                            in: response.headerFields,
+                            name: "X-Request-ID",
+                            as: Components.Headers.RequestID.self
+                        ),
+                        retryAfter: try converter.getOptionalHeaderFieldAsURI(
+                            in: response.headerFields,
+                            name: "Retry-After",
+                            as: Swift.String.self
+                        )
+                    )
                     let contentType = converter.extractContentTypeIfPresent(in: response.headerFields)
                     let body: Components.Responses.RateLimited.Body
                     let chosenContentType = try converter.bestContentType(
@@ -39269,11 +41783,18 @@ internal struct Client: APIProtocol {
                         body: body
                     ))
                 case 429:
-                    let headers: Components.Responses.RateLimited.Headers = .init(xRequestID: try converter.getOptionalHeaderFieldAsURI(
-                        in: response.headerFields,
-                        name: "X-Request-ID",
-                        as: Components.Headers.RequestID.self
-                    ))
+                    let headers: Components.Responses.RateLimited.Headers = .init(
+                        xRequestID: try converter.getOptionalHeaderFieldAsURI(
+                            in: response.headerFields,
+                            name: "X-Request-ID",
+                            as: Components.Headers.RequestID.self
+                        ),
+                        retryAfter: try converter.getOptionalHeaderFieldAsURI(
+                            in: response.headerFields,
+                            name: "Retry-After",
+                            as: Swift.String.self
+                        )
+                    )
                     let contentType = converter.extractContentTypeIfPresent(in: response.headerFields)
                     let body: Components.Responses.RateLimited.Body
                     let chosenContentType = try converter.bestContentType(
@@ -39595,11 +42116,18 @@ internal struct Client: APIProtocol {
                         body: body
                     ))
                 case 429:
-                    let headers: Components.Responses.RateLimited.Headers = .init(xRequestID: try converter.getOptionalHeaderFieldAsURI(
-                        in: response.headerFields,
-                        name: "X-Request-ID",
-                        as: Components.Headers.RequestID.self
-                    ))
+                    let headers: Components.Responses.RateLimited.Headers = .init(
+                        xRequestID: try converter.getOptionalHeaderFieldAsURI(
+                            in: response.headerFields,
+                            name: "X-Request-ID",
+                            as: Components.Headers.RequestID.self
+                        ),
+                        retryAfter: try converter.getOptionalHeaderFieldAsURI(
+                            in: response.headerFields,
+                            name: "Retry-After",
+                            as: Swift.String.self
+                        )
+                    )
                     let contentType = converter.extractContentTypeIfPresent(in: response.headerFields)
                     let body: Components.Responses.RateLimited.Body
                     let chosenContentType = try converter.bestContentType(
@@ -39921,11 +42449,18 @@ internal struct Client: APIProtocol {
                         body: body
                     ))
                 case 429:
-                    let headers: Components.Responses.RateLimited.Headers = .init(xRequestID: try converter.getOptionalHeaderFieldAsURI(
-                        in: response.headerFields,
-                        name: "X-Request-ID",
-                        as: Components.Headers.RequestID.self
-                    ))
+                    let headers: Components.Responses.RateLimited.Headers = .init(
+                        xRequestID: try converter.getOptionalHeaderFieldAsURI(
+                            in: response.headerFields,
+                            name: "X-Request-ID",
+                            as: Components.Headers.RequestID.self
+                        ),
+                        retryAfter: try converter.getOptionalHeaderFieldAsURI(
+                            in: response.headerFields,
+                            name: "Retry-After",
+                            as: Swift.String.self
+                        )
+                    )
                     let contentType = converter.extractContentTypeIfPresent(in: response.headerFields)
                     let body: Components.Responses.RateLimited.Body
                     let chosenContentType = try converter.bestContentType(
@@ -40255,11 +42790,18 @@ internal struct Client: APIProtocol {
                         body: body
                     ))
                 case 429:
-                    let headers: Components.Responses.RateLimited.Headers = .init(xRequestID: try converter.getOptionalHeaderFieldAsURI(
-                        in: response.headerFields,
-                        name: "X-Request-ID",
-                        as: Components.Headers.RequestID.self
-                    ))
+                    let headers: Components.Responses.RateLimited.Headers = .init(
+                        xRequestID: try converter.getOptionalHeaderFieldAsURI(
+                            in: response.headerFields,
+                            name: "X-Request-ID",
+                            as: Components.Headers.RequestID.self
+                        ),
+                        retryAfter: try converter.getOptionalHeaderFieldAsURI(
+                            in: response.headerFields,
+                            name: "Retry-After",
+                            as: Swift.String.self
+                        )
+                    )
                     let contentType = converter.extractContentTypeIfPresent(in: response.headerFields)
                     let body: Components.Responses.RateLimited.Body
                     let chosenContentType = try converter.bestContentType(
@@ -40634,11 +43176,18 @@ internal struct Client: APIProtocol {
                         body: body
                     ))
                 case 429:
-                    let headers: Components.Responses.RateLimited.Headers = .init(xRequestID: try converter.getOptionalHeaderFieldAsURI(
-                        in: response.headerFields,
-                        name: "X-Request-ID",
-                        as: Components.Headers.RequestID.self
-                    ))
+                    let headers: Components.Responses.RateLimited.Headers = .init(
+                        xRequestID: try converter.getOptionalHeaderFieldAsURI(
+                            in: response.headerFields,
+                            name: "X-Request-ID",
+                            as: Components.Headers.RequestID.self
+                        ),
+                        retryAfter: try converter.getOptionalHeaderFieldAsURI(
+                            in: response.headerFields,
+                            name: "Retry-After",
+                            as: Swift.String.self
+                        )
+                    )
                     let contentType = converter.extractContentTypeIfPresent(in: response.headerFields)
                     let body: Components.Responses.RateLimited.Body
                     let chosenContentType = try converter.bestContentType(
@@ -40690,6 +43239,43 @@ internal struct Client: APIProtocol {
                         preconditionFailure("bestContentType chose an invalid content type.")
                     }
                     return .internalServerError(.init(
+                        headers: headers,
+                        body: body
+                    ))
+                case 503:
+                    let headers: Components.Responses.StorageUnavailable.Headers = .init(
+                        xRequestID: try converter.getOptionalHeaderFieldAsURI(
+                            in: response.headerFields,
+                            name: "X-Request-ID",
+                            as: Components.Headers.RequestID.self
+                        ),
+                        retryAfter: try converter.getOptionalHeaderFieldAsURI(
+                            in: response.headerFields,
+                            name: "Retry-After",
+                            as: Components.Responses.StorageUnavailable.Headers.RetryAfterPayload.self
+                        )
+                    )
+                    let contentType = converter.extractContentTypeIfPresent(in: response.headerFields)
+                    let body: Components.Responses.StorageUnavailable.Body
+                    let chosenContentType = try converter.bestContentType(
+                        received: contentType,
+                        options: [
+                            "application/json"
+                        ]
+                    )
+                    switch chosenContentType {
+                    case "application/json":
+                        body = try await converter.getResponseBodyAsJSON(
+                            Components.Schemas.UnavailableError.self,
+                            from: responseBody,
+                            transforming: { value in
+                                .json(value)
+                            }
+                        )
+                    default:
+                        preconditionFailure("bestContentType chose an invalid content type.")
+                    }
+                    return .serviceUnavailable(.init(
                         headers: headers,
                         body: body
                     ))

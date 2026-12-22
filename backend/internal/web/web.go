@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/hmac"
 	"net/http"
+	"strings"
 
 	"github.com/Nanako1900/TravelPaper/backend/internal/account"
 	"github.com/Nanako1900/TravelPaper/backend/internal/attachments"
@@ -45,6 +46,8 @@ type API struct {
 	Shares         sharing.Service
 	Access         *mcp.Access
 	OAuth          *oauth.Server
+	apps           appStore
+	associationID  string
 }
 
 // New wires the same domain commands into the application and HTTP tests.
@@ -74,11 +77,19 @@ func New(e *changes.Engine, sessions session.Reader, cfg config.Config) API {
 			return p.Actor, p.CSRF, err
 		},
 	}
-	return API{
+	api := API{
 		Engine: e, Access: mcp.NewAccess(sessions), OAuth: grant, Resolve: sessions.Resolve,
 		Login: identity.Flow{Store: sessions, Provider: provider}, Development: cfg.AuthMode == "dev",
 		Invites: i, Shares: links, TrustedProxies: cfg.TrustedProxies,
 	}
+	if cfg.App != nil {
+		api.associationID = cfg.App.AssociationID
+		if len(cfg.App.Redirects) > 0 {
+			api.apps, api.Login.AppCodes = sessions, sessions
+			api.Login.AppRedirects = cfg.App.Redirects
+		}
+	}
+	return api
 }
 
 // stream resolves the route's own credentials before parsing its body or
@@ -115,12 +126,30 @@ func (a API) Register(r *server.Routes) {
 	}
 }
 
+// bearer selects one credential store. Logout also uses this decision before
+// looking up a revoked token's retry proof.
+func (a API) bearer(req *http.Request) (token string, native bool, err error) {
+	token, ok := account.Bearer(req)
+	if !ok {
+		return "", false, &core.Error{Code: core.Unauthenticated}
+	}
+	native = strings.HasPrefix(token, account.AppTokenPrefix)
+	if native && (a.apps == nil || hasSessionCookie(req)) || !native && a.Access == nil {
+		return "", false, &core.Error{Code: core.Unauthenticated}
+	}
+	return token, native, nil
+}
+
 func (a API) principal(req *http.Request) (session.Principal, error) {
 	if len(req.Header.Values("Authorization")) != 0 {
-		if a.Access == nil {
-			return session.Principal{}, &core.Error{Code: core.Unauthenticated}
+		token, native, err := a.bearer(req)
+		if err != nil {
+			return session.Principal{}, err
 		}
-		actor, err := a.Access.Authenticate(req)
+		if native {
+			return a.apps.ResolveApp(req.Context(), token)
+		}
+		actor, err := a.Access.AuthenticateToken(req.Context(), token)
 		return session.Principal{Actor: actor}, err
 	}
 	p, err := a.Resolve(req)

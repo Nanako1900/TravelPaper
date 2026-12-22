@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/Nanako1900/TravelPaper/backend/internal/core"
+	"github.com/Nanako1900/TravelPaper/backend/internal/pkce"
 )
 
 const (
@@ -188,7 +189,7 @@ func (s *Server) checkAuthorization(g Grant, q url.Values) string {
 		return "invalid_target"
 	case g.Scope == "":
 		return "invalid_scope"
-	case q.Get("code_challenge_method") != "S256" || !validChallenge(g.Challenge):
+	case q.Get("code_challenge_method") != "S256" || !pkce.ValidChallenge(g.Challenge):
 		return invalidRequest
 	case len(q.Get("state")) > 1024 || !stateText.MatchString(q.Get("state")):
 		return invalidRequest

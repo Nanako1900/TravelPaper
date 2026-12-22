@@ -14,6 +14,7 @@ import (
 	"github.com/Nanako1900/TravelPaper/backend/internal/attachments/fetch"
 	"github.com/Nanako1900/TravelPaper/backend/internal/attachments/media"
 	"github.com/Nanako1900/TravelPaper/backend/internal/attachments/object"
+	"github.com/Nanako1900/TravelPaper/backend/internal/capacity"
 	"github.com/Nanako1900/TravelPaper/backend/internal/changes"
 	"github.com/Nanako1900/TravelPaper/backend/internal/core"
 	"github.com/Nanako1900/TravelPaper/backend/internal/diagnostic"
@@ -22,6 +23,7 @@ import (
 // Service separates the short book transactions from reading a request,
 // fetching an external file, decoding it and contacting private storage.
 type Service struct {
+	disk     *capacity.Disk
 	Album    *album.Service
 	engine   *changes.Engine
 	store    object.Store
@@ -36,6 +38,13 @@ type Service struct {
 func New(e *changes.Engine, store object.Store, log *slog.Logger) *Service {
 	streams, _ := store.(album.Files)
 	return &Service{Album: album.New(e.AlbumRepository(), streams), engine: e, store: store, registry: e.FileRegistry(), log: log, uploads: make(chan struct{}, 3), remote: fetch.Get}
+}
+
+// SetLocalSpace shares local headroom between all upload paths. Configure
+// only during startup, before registering the service with HTTP or MCP.
+func (s *Service) SetLocalSpace(path string, minimum int64) {
+	s.disk = capacity.Local(path, minimum)
+	s.Album.Disk = s.disk
 }
 
 func (s *Service) beginUpload(ctx context.Context, req changes.Request) error {
@@ -189,7 +198,12 @@ func (s *Service) commitUploads(ctx context.Context, req changes.Request, upload
 			return changes.Result{}, changes.KeepOperation(applyErr, diagnostic.At("attachments", "resolve upload", fs.ErrInvalid))
 		}
 		cmd, raw := file.cmd, file.raw
+		release, spaceErr := s.disk.Reserve(int64(len(raw)))
+		if spaceErr != nil {
+			return changes.Result{}, changes.KeepOperation(applyErr, spaceErr)
+		}
 		if need.Key != cmd.ObjectKey {
+			release()
 			ok, verifyErr := s.matches(ctx, need.Key, raw)
 			if verifyErr != nil {
 				return changes.Result{}, changes.KeepOperation(applyErr, verifyErr)
@@ -198,12 +212,14 @@ func (s *Service) commitUploads(ctx context.Context, req changes.Request, upload
 			continue
 		}
 		if err := s.registry.Stage(ctx, req.BookID, cmd.ObjectKey, cmd.Input.String("_digest"), time.Now().UTC()); err != nil {
+			release()
 			return changes.Result{}, changes.KeepOperation(applyErr, diagnostic.At("attachments", "reserve upload", err))
 		}
 		staged = append(staged, cmd.ObjectKey)
 		put, cancel := context.WithTimeout(ctx, 30*time.Second)
 		err := s.store.Put(put, cmd.ObjectKey, raw)
 		cancel()
+		release()
 		if err != nil {
 			return changes.Result{}, changes.KeepOperation(applyErr, diagnostic.At("attachments", "store upload", err))
 		}
@@ -298,6 +314,11 @@ func (s *Service) Open(ctx context.Context, row core.Record) (object.File, error
 	if s.store == nil || row.Kind != "attachment" || row.DeletedAt != nil || !core.ValidID(key) {
 		return object.File{}, diagnostic.At("attachments", "check file reference", fs.ErrInvalid)
 	}
+	release, err := acquireFile(ctx)
+	if err != nil {
+		return object.File{}, err
+	}
+	defer release()
 	raw, err := s.store.Get(ctx, key)
 	if err != nil {
 		return object.File{}, diagnostic.At("attachments", "load file", err)

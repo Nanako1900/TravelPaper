@@ -1,6 +1,8 @@
 package album
 
 import (
+	"errors"
+	"fmt"
 	"image"
 	"image/color"
 	"io"
@@ -8,12 +10,33 @@ import (
 	"github.com/gen2brain/h265/heic"
 )
 
+// ErrUnsupportedMatrix identifies a color conversion we cannot perform on
+// this HEIC. Other decoder and storage failures keep their own retry policy.
+var ErrUnsupportedMatrix = fmt.Errorf("unsupported heic color matrix: %w", heic.ErrUnsupported)
+
 func heifImage(r io.Reader, limit int) (image.Image, error) {
 	img, ci, err := heic.DecodeColor(r, heic.Options{ToYCbCr: true, Threads: 1, FrameSizeLimit: limit, MaxFrames: 1})
 	if err != nil {
+		// For deep frames h265 converts the colors itself and returns the
+		// color description on conversion failure. Other unsupported HEIC
+		// features can produce the same error without a matrix.
+		if errors.Is(err, heic.ErrUnsupported) && unsupportedCodecMatrix(ci) {
+			return nil, ErrUnsupportedMatrix
+		}
 		return nil, err
 	}
 	return displayPlanes(img, ci)
+}
+
+func unsupportedCodecMatrix(ci heic.ColorInfo) bool {
+	switch ci.Matrix {
+	case 3, 10, 11, 12, 13, 14:
+		return true
+	case 8:
+		return !ci.FullRange // h265 can convert full-range YCgCo.
+	default:
+		return false
+	}
 }
 
 // Go's image.YCbCr assumes full-range BT.601. Keep the native planes but
@@ -41,7 +64,7 @@ func displayPlanes(img image.Image, ci heic.ColorInfo) (image.Image, error) {
 	switch ci.Matrix {
 	case 0:
 		if p.planes.SubsampleRatio == image.YCbCrSubsampleRatio444 {
-			return nil, heic.ErrUnsupported // GBR, not a subsampled YCbCr frame.
+			return nil, ErrUnsupportedMatrix // GBR, not a subsampled YCbCr frame.
 		}
 	case 1:
 		kr, kb = 0.2126, 0.0722
@@ -56,7 +79,7 @@ func displayPlanes(img image.Image, ci heic.ColorInfo) (image.Image, error) {
 	case 9:
 		kr, kb = 0.2627, 0.0593
 	default:
-		return nil, heic.ErrUnsupported
+		return nil, ErrUnsupportedMatrix
 	}
 	uv := 1.0
 	if !ci.FullRange {

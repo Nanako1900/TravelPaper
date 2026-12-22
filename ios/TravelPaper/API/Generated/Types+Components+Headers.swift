@@ -20,7 +20,7 @@ extension Components {
         ///
         /// - Remark: Generated from `#/components/headers/SessionCookie`.
         internal typealias SessionCookie = Swift.String
-        /// 清除浏览器中的会话。
+        /// 网页注销时清除浏览器会话。App 注销不返回此头。
         ///
         /// - Remark: Generated from `#/components/headers/ClearSessionCookie`.
         internal typealias ClearSessionCookie = Swift.String

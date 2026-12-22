@@ -3,6 +3,8 @@ package config
 import (
 	"errors"
 	"strconv"
+
+	"github.com/Nanako1900/TravelPaper/backend/internal/capacity"
 )
 
 // Decimal units match the advertised request and book limits.
@@ -14,6 +16,9 @@ func (c *Config) album(get func(string) string) error {
 	}{
 		{"ALBUM_MAX_FILE_MB", 1_000_000, 100, 5000, &c.AlbumMax},
 		{"ALBUM_BOOK_QUOTA_GB", 1_000_000_000, 20, 9_007_199, &c.AlbumQuota},
+		{"STORAGE_ACCOUNT_QUOTA_GB", 1_000_000_000, capacity.DefaultAccountGB, 9_007_199, &c.UploadQuotas.Account},
+		{"STORAGE_SITE_QUOTA_GB", 1_000_000_000, capacity.DefaultSiteGB, 9_007_199, &c.UploadQuotas.Site},
+		{"STORAGE_MIN_FREE_MB", 1_000_000, capacity.DefaultFreeMB, 9_007_199_254, &c.StorageMinFree},
 	} {
 		n := v.fallback
 		if raw := get(v.name); raw != "" {

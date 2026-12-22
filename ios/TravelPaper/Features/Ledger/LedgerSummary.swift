@@ -33,6 +33,9 @@ struct MySummary: View {
                     Text(t.pending(MoneyFormat.format(summary.pendingRefunds.value, book: money)))
                         .tpFont(.secondary).foregroundStyle(.tp(.ink2))
                 }
+                if summary.refundSummary.incomplete {
+                    Text(Copy.ios.refunds.incomplete).tpFont(.secondary).foregroundStyle(.tp(.attention))
+                }
                 if unconverted > 0 {
                     FlowRow(spacing: 6) {
                         Text(t.unconverted(unconverted)).tpFont(.secondary).foregroundStyle(.tp(.attention))

@@ -20,6 +20,10 @@ func (v *View) Book() core.Record {
 // Books rechecks membership and connection scope in each read transaction.
 // A concurrent departure between the index and the read simply hides that book.
 func (e *Engine) Books(ctx context.Context, actor core.Actor, history bool, visit func(*View) error) error {
+	return e.visitBooks(ctx, actor, Policy{History: history, AllowDeleted: true}, visit)
+}
+
+func (e *Engine) visitBooks(ctx context.Context, actor core.Actor, policy Policy, visit func(*View) error) error {
 	if !core.ValidID(actor.UserID) || actor.Via != core.Web && actor.Via != core.MCP ||
 		actor.Via == core.MCP && (actor.Connection == nil || actor.AIConnectionID == "") ||
 		actor.Via == core.Web && (actor.Connection != nil || actor.AIConnectionID != "") {
@@ -29,7 +33,6 @@ func (e *Engine) Books(ctx context.Context, actor core.Actor, history bool, visi
 	if err != nil {
 		return diagnostic.At("changes", "list accessible books", err)
 	}
-	policy := Policy{History: history, AllowDeleted: true}
 	for _, id := range ids {
 		if actor.Via == core.MCP && !slices.Contains(actor.Connection.BookIDs, id) {
 			continue

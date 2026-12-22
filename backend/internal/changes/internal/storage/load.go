@@ -18,6 +18,9 @@ func load(ctx context.Context, tx pgx.Tx, s state.Scope) (*state.Image, error) {
 		}
 	}
 	img := state.NewImage()
+	if !s.Write && s.ReadPlan != (state.ReadPlan{}) {
+		return img, loadProjection(ctx, tx, s, img)
+	}
 	if err := loadRows(ctx, tx, s.BookID, img, recordsSQL, readRecord); err != nil {
 		return nil, diagnostic.At("storage", "load entities", err)
 	}

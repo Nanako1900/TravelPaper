@@ -19,6 +19,25 @@ func (v *View) journal() journal.View {
 	return journal.View{Image: v.image, Actor: v.Actor, BookID: v.BookID, Now: v.Now}
 }
 
+// ListChanges reads only this reader's page of operation previews. Both
+// the SQL projection and the in-memory repository use journal's visibility,
+// ordering and cursor checks.
+func (e *Engine) ListChanges(ctx context.Context, actor core.Actor, book, cursor string, limit int, status string) (core.Data, error) {
+	plan := state.ReadPlan{Activity: &state.Activity{Cursor: cursor, Limit: limit, Status: status}}
+	var body core.Data
+	err := e.read(ctx, actor, book, Policy{readPlan: plan}, func(v *View) error {
+		var err error
+		body, err = v.Changes(cursor, limit, status)
+		return err
+	})
+	return body, err
+}
+
+// ReadTrash authorizes on the same snapshot as the deletion headers.
+func (e *Engine) ReadTrash(ctx context.Context, actor core.Actor, book string, fn func(*View) error) error {
+	return e.read(ctx, actor, book, Policy{readPlan: state.ReadPlan{Trash: true}}, fn)
+}
+
 // Changes returns a visible page. Use within ReadHistory.
 func (v *View) Changes(cursor string, limit int, status string) (core.Data, error) {
 	j := v.journal()

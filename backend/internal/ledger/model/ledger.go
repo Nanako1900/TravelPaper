@@ -73,13 +73,28 @@ func Expense(d core.Data) calc.Expense {
 
 // Input uses one authorized view for all parts of the calculation.
 func Input(v *changes.View) calc.Input {
+	in, _ := InputAndRefunds(v)
+	return in
+}
+
+// InputAndRefunds retains the receipt fields needed for store-day thresholds
+// without fetching a second copy of all the viewer's expenses.
+func InputAndRefunds(v *changes.View) (calc.Input, []core.Data) {
 	in := calc.Input{Members: Members(v), Settle: v.Book().Data.String("settle_currency"), Rates: Rates(v)}
+	var receipts []core.Data
 	for _, r := range v.List("expense") {
-		in.Expenses = append(in.Expenses, Expense(r.Data))
+		e := Expense(r.Data)
+		if (e.Split.Mode == "personal") != (r.PrivateTo != "") {
+			continue
+		}
+		in.Expenses = append(in.Expenses, e)
+		if e.TaxRefund != nil {
+			receipts = append(receipts, r.Data)
+		}
 	}
 	for _, r := range v.List("transfer") {
 		d := r.Data
 		in.Transfers = append(in.Transfers, calc.Transfer{From: d.String("from_member_id"), To: d.String("to_member_id"), Amount: Money(d["amount"]), Status: d.String("status")})
 	}
-	return in
+	return in, receipts
 }

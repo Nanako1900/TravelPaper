@@ -1,6 +1,8 @@
 package changes
 
 import (
+	"reflect"
+
 	"github.com/Nanako1900/TravelPaper/backend/internal/changes/internal/state"
 	"github.com/Nanako1900/TravelPaper/backend/internal/core"
 )
@@ -18,7 +20,22 @@ func (v *View) TransferMark(id string) (byCaller, oneStep bool) {
 	if g == nil {
 		return false, false
 	}
-	return g.UserID == v.Actor.UserID, op.After.Data.String("status") == "confirmed"
+	oneStep = op.After.Data.String("status") == "confirmed"
+	// No AI creation is proof of an authorized one-step confirmation.
+	return g.UserID == v.Actor.UserID && (!oneStep || g.Via == core.Web), oneStep
+}
+
+// RecordedReceipt identifies a one-step receipt from the immutable creation.
+// A live binding alone cannot distinguish it from someone marking a payment
+// to an unclaimed name. Authorization still requires TransferMark and the
+// current recipient's membership.
+func (v *View) RecordedReceipt(id string) bool {
+	g, op := v.transferOrigin(id)
+	if g == nil || g.Via != core.Web || g.MemberID == "" || g.MemberID != op.After.By ||
+		g.MemberID != op.After.Data.String("to_member_id") || op.After.Data.String("status") != "confirmed" {
+		return false
+	}
+	return reflect.DeepEqual(v.image.Records[op.After.Key].Data, op.After.Data)
 }
 
 func (v *View) transferOrigin(id string) (*state.Group, *state.Operation) {
@@ -106,17 +123,25 @@ func (ed *Editor) CreateRate(currency string, data core.Data) (core.Record, erro
 func (v *View) PreviousExpenses() map[string]core.Data {
 	out := map[string]core.Data{}
 	j := v.journal()
-	for _, g := range v.image.Groups {
-		if g.BookID != v.BookID {
-			continue
+	add := func(op state.Operation) {
+		if op.Action != "update" || op.After.Kind != "expense" || op.Before == nil || op.Before.PrivateTo != "" || op.After.PrivateTo != "" || !j.Visible(op) {
+			return
 		}
-		for _, op := range g.Ops {
-			if op.Action != "update" || op.After.Kind != "expense" || op.Before == nil || op.Before.PrivateTo != "" || op.After.PrivateTo != "" || !j.Visible(op) {
-				continue
-			}
-			row, ok := v.image.Records[op.After.Key]
-			if ok && row.Version == op.After.Version && row.DeletedAt == nil && row.PrivateTo == "" {
-				out[row.ID] = core.Clone(op.Before.Data)
+		row, ok := v.image.Records[op.After.Key]
+		if ok && row.Version == op.After.Version && row.DeletedAt == nil && row.PrivateTo == "" {
+			out[row.ID] = core.Clone(op.Before.Data)
+		}
+	}
+	if v.image.ExpenseEdits != nil {
+		for _, op := range v.image.ExpenseEdits {
+			add(op)
+		}
+		return out
+	}
+	for _, g := range v.image.Groups {
+		if g.BookID == v.BookID {
+			for _, op := range g.Ops {
+				add(op)
 			}
 		}
 	}

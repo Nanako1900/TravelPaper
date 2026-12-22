@@ -242,7 +242,9 @@ internal enum Operations {
     }
     /// 前往 Nanako 登录
     ///
-    /// 浏览器通过顶层导航发起登录。仅接受同源站内返回路径，校验失败时拒绝跳转。非法 return_to 返回 400。发起授权时设置只在回调路径发送、十分钟有效的浏览器校验 cookie。
+    /// 网页只接受站内 return_to，可省略。App 必须恰好各传一次 client、code_challenge、code_challenge_method、redirect_uri、state，不可混用 return_to。
+    /// App 未启用、地址未逐字匹配、参数缺失或无效均直接返回 400，不跳转，不降级到网页登录。
+    /// 两种方式均通过系统浏览器前往 Nanako，仅设置十分钟有效的回调校验 cookie。上游使用独立的 state 和 PKCE。
     ///
     /// - Remark: HTTP `GET /auth/login`.
     /// - Remark: Generated from `#/paths//auth/login/get(login)`.
@@ -255,12 +257,55 @@ internal enum Operations {
                 ///
                 /// - Remark: Generated from `#/paths/auth/login/GET/query/return_to`.
                 internal var returnTo: Swift.String?
+                /// - Remark: Generated from `#/paths/auth/login/GET/query/client`.
+                internal enum ClientPayload: String, Codable, Hashable, Sendable, CaseIterable {
+                    case ios = "ios"
+                }
+                /// 原生 App 客户端标识。
+                ///
+                /// - Remark: Generated from `#/paths/auth/login/GET/query/client`.
+                internal var client: Operations.Login.Input.Query.ClientPayload?
+                /// code_verifier 的 SHA-256 摘要，无填充 base64url 编码。
+                ///
+                /// - Remark: Generated from `#/paths/auth/login/GET/query/code_challenge`.
+                internal var codeChallenge: Components.Schemas.AppCode?
+                /// - Remark: Generated from `#/paths/auth/login/GET/query/code_challenge_method`.
+                internal enum CodeChallengeMethodPayload: String, Codable, Hashable, Sendable, CaseIterable {
+                    case s256 = "S256"
+                }
+                /// - Remark: Generated from `#/paths/auth/login/GET/query/code_challenge_method`.
+                internal var codeChallengeMethod: Operations.Login.Input.Query.CodeChallengeMethodPayload?
+                /// 与 APP_REDIRECT_URIS 中的一项逐字匹配。私有协议后只有一个斜杠。
+                ///
+                /// - Remark: Generated from `#/paths/auth/login/GET/query/redirect_uri`.
+                internal var redirectUri: Swift.String?
+                /// App 生成的随机值，成功和失败均原样返回，App 须校验。
+                ///
+                /// - Remark: Generated from `#/paths/auth/login/GET/query/state`.
+                internal var state: Swift.String?
                 /// Creates a new `Query`.
                 ///
                 /// - Parameters:
                 ///   - returnTo: 登录成功后返回的站内路径，默认首页。
-                internal init(returnTo: Swift.String? = nil) {
+                ///   - client: 原生 App 客户端标识。
+                ///   - codeChallenge: code_verifier 的 SHA-256 摘要，无填充 base64url 编码。
+                ///   - codeChallengeMethod:
+                ///   - redirectUri: 与 APP_REDIRECT_URIS 中的一项逐字匹配。私有协议后只有一个斜杠。
+                ///   - state: App 生成的随机值，成功和失败均原样返回，App 须校验。
+                internal init(
+                    returnTo: Swift.String? = nil,
+                    client: Operations.Login.Input.Query.ClientPayload? = nil,
+                    codeChallenge: Components.Schemas.AppCode? = nil,
+                    codeChallengeMethod: Operations.Login.Input.Query.CodeChallengeMethodPayload? = nil,
+                    redirectUri: Swift.String? = nil,
+                    state: Swift.String? = nil
+                ) {
                     self.returnTo = returnTo
+                    self.client = client
+                    self.codeChallenge = codeChallenge
+                    self.codeChallengeMethod = codeChallengeMethod
+                    self.redirectUri = redirectUri
+                    self.state = state
                 }
             }
             internal var query: Operations.Login.Input.Query
@@ -352,6 +397,29 @@ internal enum Operations {
                     }
                 }
             }
+            /// 字段、参数或必需的请求头无效。fields 只列字段名。
+            ///
+            /// - Remark: Generated from `#/paths//auth/login/get(login)/responses/400`.
+            ///
+            /// HTTP response code: `400 badRequest`.
+            case badRequest(Components.Responses.InvalidRequest)
+            /// The associated value of the enum case if `self` is `.badRequest`.
+            ///
+            /// - Throws: An error if `self` is not `.badRequest`.
+            /// - SeeAlso: `.badRequest`.
+            internal var badRequest: Components.Responses.InvalidRequest {
+                get throws {
+                    switch self {
+                    case let .badRequest(response):
+                        return response
+                    default:
+                        try throwUnexpectedResponseStatus(
+                            expectedStatus: "badRequest",
+                            response: self
+                        )
+                    }
+                }
+            }
             /// 其他同行人或权限不足时返回 forbidden。AI 调用本人专属动作返回 human_only。
             ///
             /// - Remark: Generated from `#/paths//auth/login/get(login)/responses/403`.
@@ -398,7 +466,7 @@ internal enum Operations {
                     }
                 }
             }
-            /// 请求过于频繁。
+            /// 请求过于频繁。附件内容、缩略图、公开配图及旅书 ZIP 的并发名额用完时按 Retry-After 重试。
             ///
             /// - Remark: Generated from `#/paths//auth/login/get(login)/responses/429`.
             ///
@@ -477,9 +545,11 @@ internal enum Operations {
     }
     /// 处理授权码回调
     ///
-    /// 先校验与浏览器绑定的单次 state。用户拒绝授权（access_denied）时回到 /。
+    /// 先校验与浏览器绑定的单次上游 state。网页用户拒绝授权（access_denied）时回到 /。
     /// 其他授权错误回到 /?login_error=server_error、/?login_error=temporarily_unavailable 或 /?login_error=authorization_failed（其余错误）。
-    /// 302 均清除临时校验 cookie。授权错误不签发会话，不回显上游详情。回调参数无效、state 校验失败或身份验证失败仍返回 401。
+    /// App 回调地址只从服务端登录状态取得，再次核对登记。成功带 code 和 App 原始 state，失败带 login_error 和 App 原始 state。
+    /// 拒绝授权为 access_denied，其余错误沿用网页的三种分类。App 不签发网页会话。
+    /// 302 均清除临时校验 cookie。不回显上游错误详情。上游 state 或浏览器校验失败、回调参数无效、网页身份验证失败返回 401。
     /// Nanako 的 token_type 按大小写不敏感的 Bearer 校验。scope 可以省略，提供时必须按空格分词包含 profile。
     /// 账号以 sub 标识。上游缺少显示名或显示名为空时保留已有名称，新账号使用「同行人」。不从账号标识推导名字。
     ///
@@ -565,8 +635,43 @@ internal enum Operations {
                     /// - Remark: Generated from `#/paths/auth/callback/GET/responses/302/headers/X-Request-ID`.
                     internal var xRequestID: Components.Headers.RequestID?
                     /// - Remark: Generated from `#/paths/auth/callback/GET/responses/302/headers/Location`.
-                    internal var location: Swift.String?
-                    /// 清除临时浏览器校验 cookie。成功登录时还会设置本地会话 cookie。
+                    internal enum LocationPayload: Codable, Hashable, Sendable {
+                        /// - Remark: Generated from `#/paths/auth/callback/GET/responses/302/headers/Location/case1`.
+                        case case1(Swift.String)
+                        /// - Remark: Generated from `#/paths/auth/callback/GET/responses/302/headers/Location/case2`.
+                        case case2(Swift.String)
+                        internal init(from decoder: any Swift.Decoder) throws {
+                            var errors: [any Swift.Error] = []
+                            do {
+                                self = .case1(try decoder.decodeFromSingleValueContainer())
+                                return
+                            } catch {
+                                errors.append(error)
+                            }
+                            do {
+                                self = .case2(try decoder.decodeFromSingleValueContainer())
+                                return
+                            } catch {
+                                errors.append(error)
+                            }
+                            throw Swift.DecodingError.failedToDecodeOneOfSchema(
+                                type: Self.self,
+                                codingPath: decoder.codingPath,
+                                errors: errors
+                            )
+                        }
+                        internal func encode(to encoder: any Swift.Encoder) throws {
+                            switch self {
+                            case let .case1(value):
+                                try encoder.encodeToSingleValueContainer(value)
+                            case let .case2(value):
+                                try encoder.encodeToSingleValueContainer(value)
+                            }
+                        }
+                    }
+                    /// - Remark: Generated from `#/paths/auth/callback/GET/responses/302/headers/Location`.
+                    internal var location: Operations.LoginCallback.Output.Found.Headers.LocationPayload?
+                    /// 清除临时浏览器校验 cookie。仅网页成功登录时还会设置本地会话 cookie。
                     ///
                     /// - Remark: Generated from `#/paths/auth/callback/GET/responses/302/headers/Set-Cookie`.
                     internal var setCookie: Swift.String?
@@ -575,10 +680,10 @@ internal enum Operations {
                     /// - Parameters:
                     ///   - xRequestID: 服务端生成，与本次请求的日志标识一致。
                     ///   - location:
-                    ///   - setCookie: 清除临时浏览器校验 cookie。成功登录时还会设置本地会话 cookie。
+                    ///   - setCookie: 清除临时浏览器校验 cookie。仅网页成功登录时还会设置本地会话 cookie。
                     internal init(
                         xRequestID: Components.Headers.RequestID? = nil,
-                        location: Swift.String? = nil,
+                        location: Operations.LoginCallback.Output.Found.Headers.LocationPayload? = nil,
                         setCookie: Swift.String? = nil
                     ) {
                         self.xRequestID = xRequestID
@@ -596,7 +701,7 @@ internal enum Operations {
                     self.headers = headers
                 }
             }
-            /// 成功时建立本地会话并跳回站内路径，用户拒绝时回到 /，其他授权错误回到带 login_error 的首页。
+            /// 网页成功建立会话后跳回站内路径，失败回首页。App 成功或授权失败均跳到登记的回调地址。
             ///
             /// - Remark: Generated from `#/paths//auth/callback/get(loginCallback)/responses/302`.
             ///
@@ -688,7 +793,7 @@ internal enum Operations {
                     }
                 }
             }
-            /// 请求过于频繁。
+            /// 请求过于频繁。附件内容、缩略图、公开配图及旅书 ZIP 的并发名额用完时按 Retry-After 重试。
             ///
             /// - Remark: Generated from `#/paths//auth/callback/get(loginCallback)/responses/429`.
             ///
@@ -765,9 +870,9 @@ internal enum Operations {
             }
         }
     }
-    /// 注销当前网页会话
+    /// 注销当前网页或 App 会话
     ///
-    /// 只注销会话，不操作旅书，不产生改动组。24 小时内只有同键、同一原会话及原 CSRF 校验均匹配的重试可重复返回 204 并清除 cookie。缺少原会话凭据返回 401。
+    /// 只注销当前会话，不产生改动组。网页须带原 cookie 和 CSRF，成功清除 cookie。App 只带 Bearer 令牌，响应不设 cookie。24 小时内同键、同一原凭据的重试可重复返回 204。缺少原凭据返回 401。
     ///
     /// - Remark: HTTP `POST /auth/logout`.
     /// - Remark: Generated from `#/paths//auth/logout/post(logout)`.
@@ -776,10 +881,10 @@ internal enum Operations {
         internal struct Input: Sendable, Hashable {
             /// - Remark: Generated from `#/paths/auth/logout/POST/header`.
             internal struct Headers: Sendable, Hashable {
-                /// 网页写入必传，值取自同一会话的 GET /api/v1/me。
+                /// 使用会话 cookie 时必传，使用 Bearer 时省略。
                 ///
                 /// - Remark: Generated from `#/paths/auth/logout/POST/header/X-TP-CSRF`.
-                internal var xTpCsrf: Components.Parameters.Csrf
+                internal var xTpCsrf: Components.Parameters.CsrfForSession?
                 /// 24 小时内，同一行动者仍有访问权时，以同键重发相同请求可取回首次结果。替换目标、请求体、版本或分组返回 422 idempotency_key_reused。会话操作还需证明持有原会话。
                 ///
                 /// - Remark: Generated from `#/paths/auth/logout/POST/header/Idempotency-Key`.
@@ -788,11 +893,11 @@ internal enum Operations {
                 /// Creates a new `Headers`.
                 ///
                 /// - Parameters:
-                ///   - xTpCsrf: 网页写入必传，值取自同一会话的 GET /api/v1/me。
+                ///   - xTpCsrf: 使用会话 cookie 时必传，使用 Bearer 时省略。
                 ///   - idempotencyKey: 24 小时内，同一行动者仍有访问权时，以同键重发相同请求可取回首次结果。替换目标、请求体、版本或分组返回 422 idempotency_key_reused。会话操作还需证明持有原会话。
                 ///   - accept:
                 internal init(
-                    xTpCsrf: Components.Parameters.Csrf,
+                    xTpCsrf: Components.Parameters.CsrfForSession? = nil,
                     idempotencyKey: Components.Parameters.IdempotencyKey? = nil,
                     accept: [OpenAPIRuntime.AcceptHeaderContentType<Operations.Logout.AcceptableContentType>] = .defaultValues()
                 ) {
@@ -806,7 +911,7 @@ internal enum Operations {
             ///
             /// - Parameters:
             ///   - headers:
-            internal init(headers: Operations.Logout.Input.Headers) {
+            internal init(headers: Operations.Logout.Input.Headers = .init()) {
                 self.headers = headers
             }
         }
@@ -998,7 +1103,7 @@ internal enum Operations {
                     }
                 }
             }
-            /// 请求过于频繁。
+            /// 请求过于频繁。附件内容、缩略图、公开配图及旅书 ZIP 的并发名额用完时按 Retry-After 重试。
             ///
             /// - Remark: Generated from `#/paths//auth/logout/post(logout)/responses/429`.
             ///
@@ -1077,7 +1182,7 @@ internal enum Operations {
     }
     /// 使用开发模式登录
     ///
-    /// 仅限 AUTH_MODE=dev 的本地实例，其余环境返回 404。此接口免交 X-TP-CSRF。只创建会话，不产生改动组。24 小时内同键同名重试仅在携带首次创建且仍有效的会话时重用该会话。缺少原会话凭据返回 401，应使用新键重新登录。幂等键不能用于领回 cookie。
+    /// 仅限 AUTH_MODE=dev 的回环实例，其余环境返回 404。参数只放在 JSON 正文，带查询参数返回 400。免交 X-TP-CSRF，不产生改动组。配置了 APP_REDIRECT_URIS 时，可同时传 client=ios 和 device_name，返回 200 和 App 令牌，不接受幂等键或会话 cookie。仅传 name 仍创建网页会话，返回 204。24 小时内同键同名重试仅在携带首次创建且仍有效的会话时重用该会话。缺少原会话凭据返回 401，应使用新键重新登录。幂等键不能用于领回 cookie。
     ///
     /// - Remark: HTTP `POST /auth/dev-login`.
     /// - Remark: Generated from `#/paths//auth/dev-login/post(devLogin)`.
@@ -1125,6 +1230,29 @@ internal enum Operations {
             }
         }
         internal enum Output: Sendable, Hashable {
+            /// 返回一次 App 令牌，不重定向、不设 cookie。
+            ///
+            /// - Remark: Generated from `#/paths//auth/dev-login/post(devLogin)/responses/200`.
+            ///
+            /// HTTP response code: `200 ok`.
+            case ok(Components.Responses.AppLoggedIn)
+            /// The associated value of the enum case if `self` is `.ok`.
+            ///
+            /// - Throws: An error if `self` is not `.ok`.
+            /// - SeeAlso: `.ok`.
+            internal var ok: Components.Responses.AppLoggedIn {
+                get throws {
+                    switch self {
+                    case let .ok(response):
+                        return response
+                    default:
+                        try throwUnexpectedResponseStatus(
+                            expectedStatus: "ok",
+                            response: self
+                        )
+                    }
+                }
+            }
             /// 已创建开发会话，无正文。
             ///
             /// - Remark: Generated from `#/paths//auth/dev-login/post(devLogin)/responses/204`.
@@ -1335,7 +1463,7 @@ internal enum Operations {
                     }
                 }
             }
-            /// 请求过于频繁。
+            /// 请求过于频繁。附件内容、缩略图、公开配图及旅书 ZIP 的并发名额用完时按 Retry-After 重试。
             ///
             /// - Remark: Generated from `#/paths//auth/dev-login/post(devLogin)/responses/429`.
             ///
@@ -1412,9 +1540,1031 @@ internal enum Operations {
             }
         }
     }
+    /// 用一次性授权码和 PKCE 原值换取 App 会话
+    ///
+    /// 仅接受 JSON，不使用上游授权码、幂等键或其他凭据。未配置 App 登录返回 404。
+    /// 本站生成的授权码有效两分钟，绑定客户端、已登记回调和 S256。客户端、授权码或校验值缺失或不匹配、过期和重放统一返回 401 unauthenticated。
+    /// 同客户端携带匹配的校验值重放时撤销由此码签发的会话。响应丢失时须重新发起登录。
+    ///
+    /// - Remark: HTTP `POST /auth/app-sessions`.
+    /// - Remark: Generated from `#/paths//auth/app-sessions/post(exchangeAppSession)`.
+    internal enum ExchangeAppSession {
+        internal static let id: Swift.String = "exchangeAppSession"
+        internal struct Input: Sendable, Hashable {
+            /// - Remark: Generated from `#/paths/auth/app-sessions/POST/header`.
+            internal struct Headers: Sendable, Hashable {
+                internal var accept: [OpenAPIRuntime.AcceptHeaderContentType<Operations.ExchangeAppSession.AcceptableContentType>]
+                /// Creates a new `Headers`.
+                ///
+                /// - Parameters:
+                ///   - accept:
+                internal init(accept: [OpenAPIRuntime.AcceptHeaderContentType<Operations.ExchangeAppSession.AcceptableContentType>] = .defaultValues()) {
+                    self.accept = accept
+                }
+            }
+            internal var headers: Operations.ExchangeAppSession.Input.Headers
+            /// - Remark: Generated from `#/paths/auth/app-sessions/POST/requestBody`.
+            internal enum Body: Sendable, Hashable {
+                /// - Remark: Generated from `#/paths/auth/app-sessions/POST/requestBody/content/application\/json`.
+                case json(Components.Schemas.AppExchangeInput)
+            }
+            internal var body: Operations.ExchangeAppSession.Input.Body
+            /// Creates a new `Input`.
+            ///
+            /// - Parameters:
+            ///   - headers:
+            ///   - body:
+            internal init(
+                headers: Operations.ExchangeAppSession.Input.Headers = .init(),
+                body: Operations.ExchangeAppSession.Input.Body
+            ) {
+                self.headers = headers
+                self.body = body
+            }
+        }
+        internal enum Output: Sendable, Hashable {
+            /// 返回一次 App 令牌，不重定向、不设 cookie。
+            ///
+            /// - Remark: Generated from `#/paths//auth/app-sessions/post(exchangeAppSession)/responses/200`.
+            ///
+            /// HTTP response code: `200 ok`.
+            case ok(Components.Responses.AppLoggedIn)
+            /// The associated value of the enum case if `self` is `.ok`.
+            ///
+            /// - Throws: An error if `self` is not `.ok`.
+            /// - SeeAlso: `.ok`.
+            internal var ok: Components.Responses.AppLoggedIn {
+                get throws {
+                    switch self {
+                    case let .ok(response):
+                        return response
+                    default:
+                        try throwUnexpectedResponseStatus(
+                            expectedStatus: "ok",
+                            response: self
+                        )
+                    }
+                }
+            }
+            /// 字段、参数或必需的请求头无效。fields 只列字段名。
+            ///
+            /// - Remark: Generated from `#/paths//auth/app-sessions/post(exchangeAppSession)/responses/400`.
+            ///
+            /// HTTP response code: `400 badRequest`.
+            case badRequest(Components.Responses.InvalidRequest)
+            /// The associated value of the enum case if `self` is `.badRequest`.
+            ///
+            /// - Throws: An error if `self` is not `.badRequest`.
+            /// - SeeAlso: `.badRequest`.
+            internal var badRequest: Components.Responses.InvalidRequest {
+                get throws {
+                    switch self {
+                    case let .badRequest(response):
+                        return response
+                    default:
+                        try throwUnexpectedResponseStatus(
+                            expectedStatus: "badRequest",
+                            response: self
+                        )
+                    }
+                }
+            }
+            /// 没有有效的登录会话或 AI 连接。
+            ///
+            /// - Remark: Generated from `#/paths//auth/app-sessions/post(exchangeAppSession)/responses/401`.
+            ///
+            /// HTTP response code: `401 unauthorized`.
+            case unauthorized(Components.Responses.Unauthenticated)
+            /// The associated value of the enum case if `self` is `.unauthorized`.
+            ///
+            /// - Throws: An error if `self` is not `.unauthorized`.
+            /// - SeeAlso: `.unauthorized`.
+            internal var unauthorized: Components.Responses.Unauthenticated {
+                get throws {
+                    switch self {
+                    case let .unauthorized(response):
+                        return response
+                    default:
+                        try throwUnexpectedResponseStatus(
+                            expectedStatus: "unauthorized",
+                            response: self
+                        )
+                    }
+                }
+            }
+            /// 内容不存在，或请求者无权得知它存在。
+            ///
+            /// - Remark: Generated from `#/paths//auth/app-sessions/post(exchangeAppSession)/responses/404`.
+            ///
+            /// HTTP response code: `404 notFound`.
+            case notFound(Components.Responses.NotFound)
+            /// The associated value of the enum case if `self` is `.notFound`.
+            ///
+            /// - Throws: An error if `self` is not `.notFound`.
+            /// - SeeAlso: `.notFound`.
+            internal var notFound: Components.Responses.NotFound {
+                get throws {
+                    switch self {
+                    case let .notFound(response):
+                        return response
+                    default:
+                        try throwUnexpectedResponseStatus(
+                            expectedStatus: "notFound",
+                            response: self
+                        )
+                    }
+                }
+            }
+            /// 请求体超过该操作的大小上限，默认 1 MiB。
+            ///
+            /// - Remark: Generated from `#/paths//auth/app-sessions/post(exchangeAppSession)/responses/413`.
+            ///
+            /// HTTP response code: `413 contentTooLarge`.
+            case contentTooLarge(Components.Responses.TooLarge)
+            /// The associated value of the enum case if `self` is `.contentTooLarge`.
+            ///
+            /// - Throws: An error if `self` is not `.contentTooLarge`.
+            /// - SeeAlso: `.contentTooLarge`.
+            internal var contentTooLarge: Components.Responses.TooLarge {
+                get throws {
+                    switch self {
+                    case let .contentTooLarge(response):
+                        return response
+                    default:
+                        try throwUnexpectedResponseStatus(
+                            expectedStatus: "contentTooLarge",
+                            response: self
+                        )
+                    }
+                }
+            }
+            /// 请求过于频繁。附件内容、缩略图、公开配图及旅书 ZIP 的并发名额用完时按 Retry-After 重试。
+            ///
+            /// - Remark: Generated from `#/paths//auth/app-sessions/post(exchangeAppSession)/responses/429`.
+            ///
+            /// HTTP response code: `429 tooManyRequests`.
+            case tooManyRequests(Components.Responses.RateLimited)
+            /// The associated value of the enum case if `self` is `.tooManyRequests`.
+            ///
+            /// - Throws: An error if `self` is not `.tooManyRequests`.
+            /// - SeeAlso: `.tooManyRequests`.
+            internal var tooManyRequests: Components.Responses.RateLimited {
+                get throws {
+                    switch self {
+                    case let .tooManyRequests(response):
+                        return response
+                    default:
+                        try throwUnexpectedResponseStatus(
+                            expectedStatus: "tooManyRequests",
+                            response: self
+                        )
+                    }
+                }
+            }
+            /// 服务端内部错误。
+            ///
+            /// - Remark: Generated from `#/paths//auth/app-sessions/post(exchangeAppSession)/responses/500`.
+            ///
+            /// HTTP response code: `500 internalServerError`.
+            case internalServerError(Components.Responses.Internal)
+            /// The associated value of the enum case if `self` is `.internalServerError`.
+            ///
+            /// - Throws: An error if `self` is not `.internalServerError`.
+            /// - SeeAlso: `.internalServerError`.
+            internal var internalServerError: Components.Responses.Internal {
+                get throws {
+                    switch self {
+                    case let .internalServerError(response):
+                        return response
+                    default:
+                        try throwUnexpectedResponseStatus(
+                            expectedStatus: "internalServerError",
+                            response: self
+                        )
+                    }
+                }
+            }
+            /// Undocumented response.
+            ///
+            /// A response with a code that is not documented in the OpenAPI document.
+            case undocumented(statusCode: Swift.Int, OpenAPIRuntime.UndocumentedPayload)
+        }
+        internal enum AcceptableContentType: AcceptableProtocol {
+            case json
+            case other(Swift.String)
+            internal init?(rawValue: Swift.String) {
+                switch rawValue.lowercased() {
+                case "application/json":
+                    self = .json
+                default:
+                    self = .other(rawValue)
+                }
+            }
+            internal var rawValue: Swift.String {
+                switch self {
+                case let .other(string):
+                    return string
+                case .json:
+                    return "application/json"
+                }
+            }
+            internal static var allCases: [Self] {
+                [
+                    .json
+                ]
+            }
+        }
+    }
+    /// 列出本人的有效 App 会话
+    ///
+    /// 按创建时间从新到旧分页。不返回凭据或摘要。网页访问时 current 全为 false。未启用时返回 404。
+    ///
+    /// - Remark: HTTP `GET /api/v1/me/app-sessions`.
+    /// - Remark: Generated from `#/paths//api/v1/me/app-sessions/get(listAppSessions)`.
+    internal enum ListAppSessions {
+        internal static let id: Swift.String = "listAppSessions"
+        internal struct Input: Sendable, Hashable {
+            /// - Remark: Generated from `#/paths/api/v1/me/app-sessions/GET/query`.
+            internal struct Query: Sendable, Hashable {
+                /// 首页省略。继续请求时传入上一页的 next_cursor。
+                ///
+                /// - Remark: Generated from `#/paths/api/v1/me/app-sessions/GET/query/cursor`.
+                internal var cursor: Components.Parameters.Cursor?
+                /// 每页条数。
+                ///
+                /// - Remark: Generated from `#/paths/api/v1/me/app-sessions/GET/query/limit`.
+                internal var limit: Components.Parameters.Limit?
+                /// Creates a new `Query`.
+                ///
+                /// - Parameters:
+                ///   - cursor: 首页省略。继续请求时传入上一页的 next_cursor。
+                ///   - limit: 每页条数。
+                internal init(
+                    cursor: Components.Parameters.Cursor? = nil,
+                    limit: Components.Parameters.Limit? = nil
+                ) {
+                    self.cursor = cursor
+                    self.limit = limit
+                }
+            }
+            internal var query: Operations.ListAppSessions.Input.Query
+            /// - Remark: Generated from `#/paths/api/v1/me/app-sessions/GET/header`.
+            internal struct Headers: Sendable, Hashable {
+                internal var accept: [OpenAPIRuntime.AcceptHeaderContentType<Operations.ListAppSessions.AcceptableContentType>]
+                /// Creates a new `Headers`.
+                ///
+                /// - Parameters:
+                ///   - accept:
+                internal init(accept: [OpenAPIRuntime.AcceptHeaderContentType<Operations.ListAppSessions.AcceptableContentType>] = .defaultValues()) {
+                    self.accept = accept
+                }
+            }
+            internal var headers: Operations.ListAppSessions.Input.Headers
+            /// Creates a new `Input`.
+            ///
+            /// - Parameters:
+            ///   - query:
+            ///   - headers:
+            internal init(
+                query: Operations.ListAppSessions.Input.Query = .init(),
+                headers: Operations.ListAppSessions.Input.Headers = .init()
+            ) {
+                self.query = query
+                self.headers = headers
+            }
+        }
+        internal enum Output: Sendable, Hashable {
+            internal struct Ok: Sendable, Hashable {
+                /// - Remark: Generated from `#/paths/api/v1/me/app-sessions/GET/responses/200/headers`.
+                internal struct Headers: Sendable, Hashable {
+                    /// 服务端生成，与本次请求的日志标识一致。
+                    ///
+                    /// - Remark: Generated from `#/paths/api/v1/me/app-sessions/GET/responses/200/headers/X-Request-ID`.
+                    internal var xRequestID: Components.Headers.RequestID?
+                    /// Creates a new `Headers`.
+                    ///
+                    /// - Parameters:
+                    ///   - xRequestID: 服务端生成，与本次请求的日志标识一致。
+                    internal init(xRequestID: Components.Headers.RequestID? = nil) {
+                        self.xRequestID = xRequestID
+                    }
+                }
+                /// Received HTTP response headers
+                internal var headers: Operations.ListAppSessions.Output.Ok.Headers
+                /// - Remark: Generated from `#/paths/api/v1/me/app-sessions/GET/responses/200/content`.
+                internal enum Body: Sendable, Hashable {
+                    /// - Remark: Generated from `#/paths/api/v1/me/app-sessions/GET/responses/200/content/application\/json`.
+                    case json(Components.Schemas.AppSessionList)
+                    /// The associated value of the enum case if `self` is `.json`.
+                    ///
+                    /// - Throws: An error if `self` is not `.json`.
+                    /// - SeeAlso: `.json`.
+                    internal var json: Components.Schemas.AppSessionList {
+                        get throws {
+                            switch self {
+                            case let .json(body):
+                                return body
+                            }
+                        }
+                    }
+                }
+                /// Received HTTP response body
+                internal var body: Operations.ListAppSessions.Output.Ok.Body
+                /// Creates a new `Ok`.
+                ///
+                /// - Parameters:
+                ///   - headers: Received HTTP response headers
+                ///   - body: Received HTTP response body
+                internal init(
+                    headers: Operations.ListAppSessions.Output.Ok.Headers = .init(),
+                    body: Operations.ListAppSessions.Output.Ok.Body
+                ) {
+                    self.headers = headers
+                    self.body = body
+                }
+            }
+            /// 本人的有效 App 会话。
+            ///
+            /// - Remark: Generated from `#/paths//api/v1/me/app-sessions/get(listAppSessions)/responses/200`.
+            ///
+            /// HTTP response code: `200 ok`.
+            case ok(Operations.ListAppSessions.Output.Ok)
+            /// The associated value of the enum case if `self` is `.ok`.
+            ///
+            /// - Throws: An error if `self` is not `.ok`.
+            /// - SeeAlso: `.ok`.
+            internal var ok: Operations.ListAppSessions.Output.Ok {
+                get throws {
+                    switch self {
+                    case let .ok(response):
+                        return response
+                    default:
+                        try throwUnexpectedResponseStatus(
+                            expectedStatus: "ok",
+                            response: self
+                        )
+                    }
+                }
+            }
+            /// 字段、参数或必需的请求头无效。fields 只列字段名。
+            ///
+            /// - Remark: Generated from `#/paths//api/v1/me/app-sessions/get(listAppSessions)/responses/400`.
+            ///
+            /// HTTP response code: `400 badRequest`.
+            case badRequest(Components.Responses.InvalidRequest)
+            /// The associated value of the enum case if `self` is `.badRequest`.
+            ///
+            /// - Throws: An error if `self` is not `.badRequest`.
+            /// - SeeAlso: `.badRequest`.
+            internal var badRequest: Components.Responses.InvalidRequest {
+                get throws {
+                    switch self {
+                    case let .badRequest(response):
+                        return response
+                    default:
+                        try throwUnexpectedResponseStatus(
+                            expectedStatus: "badRequest",
+                            response: self
+                        )
+                    }
+                }
+            }
+            /// 没有有效的登录会话或 AI 连接。
+            ///
+            /// - Remark: Generated from `#/paths//api/v1/me/app-sessions/get(listAppSessions)/responses/401`.
+            ///
+            /// HTTP response code: `401 unauthorized`.
+            case unauthorized(Components.Responses.Unauthenticated)
+            /// The associated value of the enum case if `self` is `.unauthorized`.
+            ///
+            /// - Throws: An error if `self` is not `.unauthorized`.
+            /// - SeeAlso: `.unauthorized`.
+            internal var unauthorized: Components.Responses.Unauthenticated {
+                get throws {
+                    switch self {
+                    case let .unauthorized(response):
+                        return response
+                    default:
+                        try throwUnexpectedResponseStatus(
+                            expectedStatus: "unauthorized",
+                            response: self
+                        )
+                    }
+                }
+            }
+            /// 其他同行人或权限不足时返回 forbidden。AI 调用本人专属动作返回 human_only。
+            ///
+            /// - Remark: Generated from `#/paths//api/v1/me/app-sessions/get(listAppSessions)/responses/403`.
+            ///
+            /// HTTP response code: `403 forbidden`.
+            case forbidden(Components.Responses.WebOnly)
+            /// The associated value of the enum case if `self` is `.forbidden`.
+            ///
+            /// - Throws: An error if `self` is not `.forbidden`.
+            /// - SeeAlso: `.forbidden`.
+            internal var forbidden: Components.Responses.WebOnly {
+                get throws {
+                    switch self {
+                    case let .forbidden(response):
+                        return response
+                    default:
+                        try throwUnexpectedResponseStatus(
+                            expectedStatus: "forbidden",
+                            response: self
+                        )
+                    }
+                }
+            }
+            /// 内容不存在，或请求者无权得知它存在。
+            ///
+            /// - Remark: Generated from `#/paths//api/v1/me/app-sessions/get(listAppSessions)/responses/404`.
+            ///
+            /// HTTP response code: `404 notFound`.
+            case notFound(Components.Responses.NotFound)
+            /// The associated value of the enum case if `self` is `.notFound`.
+            ///
+            /// - Throws: An error if `self` is not `.notFound`.
+            /// - SeeAlso: `.notFound`.
+            internal var notFound: Components.Responses.NotFound {
+                get throws {
+                    switch self {
+                    case let .notFound(response):
+                        return response
+                    default:
+                        try throwUnexpectedResponseStatus(
+                            expectedStatus: "notFound",
+                            response: self
+                        )
+                    }
+                }
+            }
+            /// 请求过于频繁。附件内容、缩略图、公开配图及旅书 ZIP 的并发名额用完时按 Retry-After 重试。
+            ///
+            /// - Remark: Generated from `#/paths//api/v1/me/app-sessions/get(listAppSessions)/responses/429`.
+            ///
+            /// HTTP response code: `429 tooManyRequests`.
+            case tooManyRequests(Components.Responses.RateLimited)
+            /// The associated value of the enum case if `self` is `.tooManyRequests`.
+            ///
+            /// - Throws: An error if `self` is not `.tooManyRequests`.
+            /// - SeeAlso: `.tooManyRequests`.
+            internal var tooManyRequests: Components.Responses.RateLimited {
+                get throws {
+                    switch self {
+                    case let .tooManyRequests(response):
+                        return response
+                    default:
+                        try throwUnexpectedResponseStatus(
+                            expectedStatus: "tooManyRequests",
+                            response: self
+                        )
+                    }
+                }
+            }
+            /// 服务端内部错误。
+            ///
+            /// - Remark: Generated from `#/paths//api/v1/me/app-sessions/get(listAppSessions)/responses/500`.
+            ///
+            /// HTTP response code: `500 internalServerError`.
+            case internalServerError(Components.Responses.Internal)
+            /// The associated value of the enum case if `self` is `.internalServerError`.
+            ///
+            /// - Throws: An error if `self` is not `.internalServerError`.
+            /// - SeeAlso: `.internalServerError`.
+            internal var internalServerError: Components.Responses.Internal {
+                get throws {
+                    switch self {
+                    case let .internalServerError(response):
+                        return response
+                    default:
+                        try throwUnexpectedResponseStatus(
+                            expectedStatus: "internalServerError",
+                            response: self
+                        )
+                    }
+                }
+            }
+            /// Undocumented response.
+            ///
+            /// A response with a code that is not documented in the OpenAPI document.
+            case undocumented(statusCode: Swift.Int, OpenAPIRuntime.UndocumentedPayload)
+        }
+        internal enum AcceptableContentType: AcceptableProtocol {
+            case json
+            case other(Swift.String)
+            internal init?(rawValue: Swift.String) {
+                switch rawValue.lowercased() {
+                case "application/json":
+                    self = .json
+                default:
+                    self = .other(rawValue)
+                }
+            }
+            internal var rawValue: Swift.String {
+                switch self {
+                case let .other(string):
+                    return string
+                case .json:
+                    return "application/json"
+                }
+            }
+            internal static var allCases: [Self] {
+                [
+                    .json
+                ]
+            }
+        }
+    }
+    /// 立即撤销本人的一个 App 会话
+    ///
+    /// 按不可复用的会话编号撤销，可撤销自己当前的会话。不属于旅书改动，不带 If-Match。未启用、他人、已过期或不存在的会话均返回 404。
+    ///
+    /// - Remark: HTTP `DELETE /api/v1/me/app-sessions/{session_id}`.
+    /// - Remark: Generated from `#/paths//api/v1/me/app-sessions/{session_id}/delete(revokeAppSession)`.
+    internal enum RevokeAppSession {
+        internal static let id: Swift.String = "revokeAppSession"
+        internal struct Input: Sendable, Hashable {
+            /// - Remark: Generated from `#/paths/api/v1/me/app-sessions/{session_id}/DELETE/path`.
+            internal struct Path: Sendable, Hashable {
+                /// - Remark: Generated from `#/paths/api/v1/me/app-sessions/{session_id}/DELETE/path/session_id`.
+                internal var sessionId: Components.Schemas.Id
+                /// Creates a new `Path`.
+                ///
+                /// - Parameters:
+                ///   - sessionId:
+                internal init(sessionId: Components.Schemas.Id) {
+                    self.sessionId = sessionId
+                }
+            }
+            internal var path: Operations.RevokeAppSession.Input.Path
+            /// - Remark: Generated from `#/paths/api/v1/me/app-sessions/{session_id}/DELETE/header`.
+            internal struct Headers: Sendable, Hashable {
+                /// 使用会话 cookie 时必传，使用 Bearer 时省略。
+                ///
+                /// - Remark: Generated from `#/paths/api/v1/me/app-sessions/{session_id}/DELETE/header/X-TP-CSRF`.
+                internal var xTpCsrf: Components.Parameters.CsrfForSession?
+                internal var accept: [OpenAPIRuntime.AcceptHeaderContentType<Operations.RevokeAppSession.AcceptableContentType>]
+                /// Creates a new `Headers`.
+                ///
+                /// - Parameters:
+                ///   - xTpCsrf: 使用会话 cookie 时必传，使用 Bearer 时省略。
+                ///   - accept:
+                internal init(
+                    xTpCsrf: Components.Parameters.CsrfForSession? = nil,
+                    accept: [OpenAPIRuntime.AcceptHeaderContentType<Operations.RevokeAppSession.AcceptableContentType>] = .defaultValues()
+                ) {
+                    self.xTpCsrf = xTpCsrf
+                    self.accept = accept
+                }
+            }
+            internal var headers: Operations.RevokeAppSession.Input.Headers
+            /// Creates a new `Input`.
+            ///
+            /// - Parameters:
+            ///   - path:
+            ///   - headers:
+            internal init(
+                path: Operations.RevokeAppSession.Input.Path,
+                headers: Operations.RevokeAppSession.Input.Headers = .init()
+            ) {
+                self.path = path
+                self.headers = headers
+            }
+        }
+        internal enum Output: Sendable, Hashable {
+            internal struct NoContent: Sendable, Hashable {
+                /// - Remark: Generated from `#/paths/api/v1/me/app-sessions/{session_id}/DELETE/responses/204/headers`.
+                internal struct Headers: Sendable, Hashable {
+                    /// 服务端生成，与本次请求的日志标识一致。
+                    ///
+                    /// - Remark: Generated from `#/paths/api/v1/me/app-sessions/{session_id}/DELETE/responses/204/headers/X-Request-ID`.
+                    internal var xRequestID: Components.Headers.RequestID?
+                    /// Creates a new `Headers`.
+                    ///
+                    /// - Parameters:
+                    ///   - xRequestID: 服务端生成，与本次请求的日志标识一致。
+                    internal init(xRequestID: Components.Headers.RequestID? = nil) {
+                        self.xRequestID = xRequestID
+                    }
+                }
+                /// Received HTTP response headers
+                internal var headers: Operations.RevokeAppSession.Output.NoContent.Headers
+                /// Creates a new `NoContent`.
+                ///
+                /// - Parameters:
+                ///   - headers: Received HTTP response headers
+                internal init(headers: Operations.RevokeAppSession.Output.NoContent.Headers = .init()) {
+                    self.headers = headers
+                }
+            }
+            /// 该 App 会话已失效。
+            ///
+            /// - Remark: Generated from `#/paths//api/v1/me/app-sessions/{session_id}/delete(revokeAppSession)/responses/204`.
+            ///
+            /// HTTP response code: `204 noContent`.
+            case noContent(Operations.RevokeAppSession.Output.NoContent)
+            /// The associated value of the enum case if `self` is `.noContent`.
+            ///
+            /// - Throws: An error if `self` is not `.noContent`.
+            /// - SeeAlso: `.noContent`.
+            internal var noContent: Operations.RevokeAppSession.Output.NoContent {
+                get throws {
+                    switch self {
+                    case let .noContent(response):
+                        return response
+                    default:
+                        try throwUnexpectedResponseStatus(
+                            expectedStatus: "noContent",
+                            response: self
+                        )
+                    }
+                }
+            }
+            /// 字段、参数或必需的请求头无效。fields 只列字段名。
+            ///
+            /// - Remark: Generated from `#/paths//api/v1/me/app-sessions/{session_id}/delete(revokeAppSession)/responses/400`.
+            ///
+            /// HTTP response code: `400 badRequest`.
+            case badRequest(Components.Responses.InvalidRequest)
+            /// The associated value of the enum case if `self` is `.badRequest`.
+            ///
+            /// - Throws: An error if `self` is not `.badRequest`.
+            /// - SeeAlso: `.badRequest`.
+            internal var badRequest: Components.Responses.InvalidRequest {
+                get throws {
+                    switch self {
+                    case let .badRequest(response):
+                        return response
+                    default:
+                        try throwUnexpectedResponseStatus(
+                            expectedStatus: "badRequest",
+                            response: self
+                        )
+                    }
+                }
+            }
+            /// 没有有效的登录会话或 AI 连接。
+            ///
+            /// - Remark: Generated from `#/paths//api/v1/me/app-sessions/{session_id}/delete(revokeAppSession)/responses/401`.
+            ///
+            /// HTTP response code: `401 unauthorized`.
+            case unauthorized(Components.Responses.Unauthenticated)
+            /// The associated value of the enum case if `self` is `.unauthorized`.
+            ///
+            /// - Throws: An error if `self` is not `.unauthorized`.
+            /// - SeeAlso: `.unauthorized`.
+            internal var unauthorized: Components.Responses.Unauthenticated {
+                get throws {
+                    switch self {
+                    case let .unauthorized(response):
+                        return response
+                    default:
+                        try throwUnexpectedResponseStatus(
+                            expectedStatus: "unauthorized",
+                            response: self
+                        )
+                    }
+                }
+            }
+            /// 其他同行人或权限不足时返回 forbidden。AI 调用本人专属动作返回 human_only。
+            ///
+            /// - Remark: Generated from `#/paths//api/v1/me/app-sessions/{session_id}/delete(revokeAppSession)/responses/403`.
+            ///
+            /// HTTP response code: `403 forbidden`.
+            case forbidden(Components.Responses.WebOnly)
+            /// The associated value of the enum case if `self` is `.forbidden`.
+            ///
+            /// - Throws: An error if `self` is not `.forbidden`.
+            /// - SeeAlso: `.forbidden`.
+            internal var forbidden: Components.Responses.WebOnly {
+                get throws {
+                    switch self {
+                    case let .forbidden(response):
+                        return response
+                    default:
+                        try throwUnexpectedResponseStatus(
+                            expectedStatus: "forbidden",
+                            response: self
+                        )
+                    }
+                }
+            }
+            /// 内容不存在，或请求者无权得知它存在。
+            ///
+            /// - Remark: Generated from `#/paths//api/v1/me/app-sessions/{session_id}/delete(revokeAppSession)/responses/404`.
+            ///
+            /// HTTP response code: `404 notFound`.
+            case notFound(Components.Responses.NotFound)
+            /// The associated value of the enum case if `self` is `.notFound`.
+            ///
+            /// - Throws: An error if `self` is not `.notFound`.
+            /// - SeeAlso: `.notFound`.
+            internal var notFound: Components.Responses.NotFound {
+                get throws {
+                    switch self {
+                    case let .notFound(response):
+                        return response
+                    default:
+                        try throwUnexpectedResponseStatus(
+                            expectedStatus: "notFound",
+                            response: self
+                        )
+                    }
+                }
+            }
+            /// 请求体超过该操作的大小上限，默认 1 MiB。
+            ///
+            /// - Remark: Generated from `#/paths//api/v1/me/app-sessions/{session_id}/delete(revokeAppSession)/responses/413`.
+            ///
+            /// HTTP response code: `413 contentTooLarge`.
+            case contentTooLarge(Components.Responses.TooLarge)
+            /// The associated value of the enum case if `self` is `.contentTooLarge`.
+            ///
+            /// - Throws: An error if `self` is not `.contentTooLarge`.
+            /// - SeeAlso: `.contentTooLarge`.
+            internal var contentTooLarge: Components.Responses.TooLarge {
+                get throws {
+                    switch self {
+                    case let .contentTooLarge(response):
+                        return response
+                    default:
+                        try throwUnexpectedResponseStatus(
+                            expectedStatus: "contentTooLarge",
+                            response: self
+                        )
+                    }
+                }
+            }
+            /// 请求过于频繁。附件内容、缩略图、公开配图及旅书 ZIP 的并发名额用完时按 Retry-After 重试。
+            ///
+            /// - Remark: Generated from `#/paths//api/v1/me/app-sessions/{session_id}/delete(revokeAppSession)/responses/429`.
+            ///
+            /// HTTP response code: `429 tooManyRequests`.
+            case tooManyRequests(Components.Responses.RateLimited)
+            /// The associated value of the enum case if `self` is `.tooManyRequests`.
+            ///
+            /// - Throws: An error if `self` is not `.tooManyRequests`.
+            /// - SeeAlso: `.tooManyRequests`.
+            internal var tooManyRequests: Components.Responses.RateLimited {
+                get throws {
+                    switch self {
+                    case let .tooManyRequests(response):
+                        return response
+                    default:
+                        try throwUnexpectedResponseStatus(
+                            expectedStatus: "tooManyRequests",
+                            response: self
+                        )
+                    }
+                }
+            }
+            /// 服务端内部错误。
+            ///
+            /// - Remark: Generated from `#/paths//api/v1/me/app-sessions/{session_id}/delete(revokeAppSession)/responses/500`.
+            ///
+            /// HTTP response code: `500 internalServerError`.
+            case internalServerError(Components.Responses.Internal)
+            /// The associated value of the enum case if `self` is `.internalServerError`.
+            ///
+            /// - Throws: An error if `self` is not `.internalServerError`.
+            /// - SeeAlso: `.internalServerError`.
+            internal var internalServerError: Components.Responses.Internal {
+                get throws {
+                    switch self {
+                    case let .internalServerError(response):
+                        return response
+                    default:
+                        try throwUnexpectedResponseStatus(
+                            expectedStatus: "internalServerError",
+                            response: self
+                        )
+                    }
+                }
+            }
+            /// Undocumented response.
+            ///
+            /// A response with a code that is not documented in the OpenAPI document.
+            case undocumented(statusCode: Swift.Int, OpenAPIRuntime.UndocumentedPayload)
+        }
+        internal enum AcceptableContentType: AcceptableProtocol {
+            case json
+            case other(Swift.String)
+            internal init?(rawValue: Swift.String) {
+                switch rawValue.lowercased() {
+                case "application/json":
+                    self = .json
+                default:
+                    self = .other(rawValue)
+                }
+            }
+            internal var rawValue: Swift.String {
+                switch self {
+                case let .other(string):
+                    return string
+                case .json:
+                    return "application/json"
+                }
+            }
+            internal static var allCases: [Self] {
+                [
+                    .json
+                ]
+            }
+        }
+    }
+    /// 提供邀请链接的 Apple 关联文件
+    ///
+    /// 公开 JSON，仅声明 /join/*。不读写会话，不重定向，未配置应用关联时返回 404。
+    ///
+    /// - Remark: HTTP `GET /.well-known/apple-app-site-association`.
+    /// - Remark: Generated from `#/paths//.well-known/apple-app-site-association/get(appleAppSiteAssociation)`.
+    internal enum AppleAppSiteAssociation {
+        internal static let id: Swift.String = "appleAppSiteAssociation"
+        internal struct Input: Sendable, Hashable {
+            /// - Remark: Generated from `#/paths/.well-known/apple-app-site-association/GET/header`.
+            internal struct Headers: Sendable, Hashable {
+                internal var accept: [OpenAPIRuntime.AcceptHeaderContentType<Operations.AppleAppSiteAssociation.AcceptableContentType>]
+                /// Creates a new `Headers`.
+                ///
+                /// - Parameters:
+                ///   - accept:
+                internal init(accept: [OpenAPIRuntime.AcceptHeaderContentType<Operations.AppleAppSiteAssociation.AcceptableContentType>] = .defaultValues()) {
+                    self.accept = accept
+                }
+            }
+            internal var headers: Operations.AppleAppSiteAssociation.Input.Headers
+            /// Creates a new `Input`.
+            ///
+            /// - Parameters:
+            ///   - headers:
+            internal init(headers: Operations.AppleAppSiteAssociation.Input.Headers = .init()) {
+                self.headers = headers
+            }
+        }
+        internal enum Output: Sendable, Hashable {
+            internal struct Ok: Sendable, Hashable {
+                /// - Remark: Generated from `#/paths/.well-known/apple-app-site-association/GET/responses/200/headers`.
+                internal struct Headers: Sendable, Hashable {
+                    /// 服务端生成，与本次请求的日志标识一致。
+                    ///
+                    /// - Remark: Generated from `#/paths/.well-known/apple-app-site-association/GET/responses/200/headers/X-Request-ID`.
+                    internal var xRequestID: Components.Headers.RequestID?
+                    /// - Remark: Generated from `#/paths/.well-known/apple-app-site-association/GET/responses/200/headers/Cache-Control`.
+                    internal enum CacheControlPayload: String, Codable, Hashable, Sendable, CaseIterable {
+                        case public_comma_MaxAge_equals_3600 = "public, max-age=3600"
+                    }
+                    /// - Remark: Generated from `#/paths/.well-known/apple-app-site-association/GET/responses/200/headers/Cache-Control`.
+                    internal var cacheControl: Operations.AppleAppSiteAssociation.Output.Ok.Headers.CacheControlPayload?
+                    /// Creates a new `Headers`.
+                    ///
+                    /// - Parameters:
+                    ///   - xRequestID: 服务端生成，与本次请求的日志标识一致。
+                    ///   - cacheControl:
+                    internal init(
+                        xRequestID: Components.Headers.RequestID? = nil,
+                        cacheControl: Operations.AppleAppSiteAssociation.Output.Ok.Headers.CacheControlPayload? = nil
+                    ) {
+                        self.xRequestID = xRequestID
+                        self.cacheControl = cacheControl
+                    }
+                }
+                /// Received HTTP response headers
+                internal var headers: Operations.AppleAppSiteAssociation.Output.Ok.Headers
+                /// - Remark: Generated from `#/paths/.well-known/apple-app-site-association/GET/responses/200/content`.
+                internal enum Body: Sendable, Hashable {
+                    /// - Remark: Generated from `#/paths/.well-known/apple-app-site-association/GET/responses/200/content/application\/json`.
+                    case json(Components.Schemas.AppleAssociation)
+                    /// The associated value of the enum case if `self` is `.json`.
+                    ///
+                    /// - Throws: An error if `self` is not `.json`.
+                    /// - SeeAlso: `.json`.
+                    internal var json: Components.Schemas.AppleAssociation {
+                        get throws {
+                            switch self {
+                            case let .json(body):
+                                return body
+                            }
+                        }
+                    }
+                }
+                /// Received HTTP response body
+                internal var body: Operations.AppleAppSiteAssociation.Output.Ok.Body
+                /// Creates a new `Ok`.
+                ///
+                /// - Parameters:
+                ///   - headers: Received HTTP response headers
+                ///   - body: Received HTTP response body
+                internal init(
+                    headers: Operations.AppleAppSiteAssociation.Output.Ok.Headers = .init(),
+                    body: Operations.AppleAppSiteAssociation.Output.Ok.Body
+                ) {
+                    self.headers = headers
+                    self.body = body
+                }
+            }
+            /// 仅关联已配置的 iOS 应用和邀请路径。
+            ///
+            /// - Remark: Generated from `#/paths//.well-known/apple-app-site-association/get(appleAppSiteAssociation)/responses/200`.
+            ///
+            /// HTTP response code: `200 ok`.
+            case ok(Operations.AppleAppSiteAssociation.Output.Ok)
+            /// The associated value of the enum case if `self` is `.ok`.
+            ///
+            /// - Throws: An error if `self` is not `.ok`.
+            /// - SeeAlso: `.ok`.
+            internal var ok: Operations.AppleAppSiteAssociation.Output.Ok {
+                get throws {
+                    switch self {
+                    case let .ok(response):
+                        return response
+                    default:
+                        try throwUnexpectedResponseStatus(
+                            expectedStatus: "ok",
+                            response: self
+                        )
+                    }
+                }
+            }
+            /// 内容不存在，或请求者无权得知它存在。
+            ///
+            /// - Remark: Generated from `#/paths//.well-known/apple-app-site-association/get(appleAppSiteAssociation)/responses/404`.
+            ///
+            /// HTTP response code: `404 notFound`.
+            case notFound(Components.Responses.NotFound)
+            /// The associated value of the enum case if `self` is `.notFound`.
+            ///
+            /// - Throws: An error if `self` is not `.notFound`.
+            /// - SeeAlso: `.notFound`.
+            internal var notFound: Components.Responses.NotFound {
+                get throws {
+                    switch self {
+                    case let .notFound(response):
+                        return response
+                    default:
+                        try throwUnexpectedResponseStatus(
+                            expectedStatus: "notFound",
+                            response: self
+                        )
+                    }
+                }
+            }
+            /// 服务端内部错误。
+            ///
+            /// - Remark: Generated from `#/paths//.well-known/apple-app-site-association/get(appleAppSiteAssociation)/responses/500`.
+            ///
+            /// HTTP response code: `500 internalServerError`.
+            case internalServerError(Components.Responses.Internal)
+            /// The associated value of the enum case if `self` is `.internalServerError`.
+            ///
+            /// - Throws: An error if `self` is not `.internalServerError`.
+            /// - SeeAlso: `.internalServerError`.
+            internal var internalServerError: Components.Responses.Internal {
+                get throws {
+                    switch self {
+                    case let .internalServerError(response):
+                        return response
+                    default:
+                        try throwUnexpectedResponseStatus(
+                            expectedStatus: "internalServerError",
+                            response: self
+                        )
+                    }
+                }
+            }
+            /// Undocumented response.
+            ///
+            /// A response with a code that is not documented in the OpenAPI document.
+            case undocumented(statusCode: Swift.Int, OpenAPIRuntime.UndocumentedPayload)
+        }
+        internal enum AcceptableContentType: AcceptableProtocol {
+            case json
+            case other(Swift.String)
+            internal init?(rawValue: Swift.String) {
+                switch rawValue.lowercased() {
+                case "application/json":
+                    self = .json
+                default:
+                    self = .other(rawValue)
+                }
+            }
+            internal var rawValue: Swift.String {
+                switch self {
+                case let .other(string):
+                    return string
+                case .json:
+                    return "application/json"
+                }
+            }
+            internal static var allCases: [Self] {
+                [
+                    .json
+                ]
+            }
+        }
+    }
     /// 获取本人账号与防跨站请求值
     ///
-    /// 仅本人网页会话可取。未登录返回 401。写请求使用当前会话返回的 csrf_token。
+    /// 仅本人可取。未登录返回 401。网页写请求使用当前会话返回的 csrf_token。App 的 csrf_token 固定为 app，仅为兼容解码，不作为凭据。
     ///
     /// - Remark: HTTP `GET /api/v1/me`.
     /// - Remark: Generated from `#/paths//api/v1/me/get(getMe)`.
@@ -1560,7 +2710,7 @@ internal enum Operations {
                     }
                 }
             }
-            /// 请求过于频繁。
+            /// 请求过于频繁。附件内容、缩略图、公开配图及旅书 ZIP 的并发名额用完时按 Retry-After 重试。
             ///
             /// - Remark: Generated from `#/paths//api/v1/me/get(getMe)/responses/429`.
             ///
@@ -1639,7 +2789,11 @@ internal enum Operations {
     }
     /// 列出跨旅书的个人提醒
     ///
-    /// 只展示本人的提醒。可用 book_id 在排序与分页前筛选一本书，也可筛选本人待确认的开书请求。书不存在、已删除或无权查看时返回 404。近期日期在前，无日期的排在最后，同日按目标标识排序。页大小无效或游标不属于可见列表时返回 400。未归档书中的未定日程若 decide_by 在旅书当地今天起三天内（含今天和第三天）或已过期，向全员发出 decision_due，目标为 item，date 为决定期限。预订提醒面向负责人或未分配时的全员。未归档书中，待订的 due_date 或已订的 free_cancel_until 位于当地今天到三天后（含）时列入。未归档书只提醒最近 7 天内其他同行人设立的当前定稿（final_set，指向 snapshot）和最近一次仍生效、本人可见的他人整版恢复（restored，指向 change_set）。未归档书中，本人的待整理按书合并为一条 inbox_pending，count 为数量，target.type 为 attachment，target.id 为本人最新待整理附件的标识，subject 为空。没有待整理时省略该条。对于明确指派给本人的待订交通项，订票网站当地今天到三天后（含）的提前受理和普通开售都会列为 sale_opens，目标为 item，date 为网站当地日期，subject 为日程项标题。
+    /// 只展示本人的提醒。可用 book_id 在排序与分页前筛选一本书，也可筛选本人待确认的开书请求。书不存在、已删除或无权查看时返回 404。日期升序，无日期的排在最后，同日按目标标识排序。页大小无效或游标不属于可见列表时返回 400。
+    /// 归档的书停止全部提醒。日期按旅书时区，含今天和第三天。旅行结束次日起停止下列行程提醒。
+    /// 待订预订到期前 3 天起提示 booking_due，逾期继续并标 overdue，直至订好、放弃或改期。已订预订的 free_cancel_due、待订交通的 sale_opens 从今天到三天后显示，开售时刻先换到旅书时区。未定备选从 decide_by 前 3 天起向全员发 decision_due，直到选定或日程日结束。
+    /// 预订、免费取消和开售只提醒已认领且在书的负责人，transfer_to_confirm 只提醒已认领且在书的收款人。未指派、未认领、已退出或被移除则转给全部已认领的在书同行人，并带 assignee_member_id。由收款人本人确认的转账在 7 天内向付款人发 transfer_received，撤销后消失。
+    /// 只提醒最近 7 天内其他同行人设立的当前定稿 final_set 和最近一次仍生效、本人可见的他人整版恢复 restored。本人的待整理按书合并为一条 inbox_pending，count 为数量，target 指向本人最新待整理附件，subject 为空。没有待整理时省略该条。
     ///
     /// - Remark: HTTP `GET /api/v1/me/attention`.
     /// - Remark: Generated from `#/paths//api/v1/me/attention/get(listAttention)`.
@@ -1844,7 +2998,7 @@ internal enum Operations {
                     }
                 }
             }
-            /// 请求过于频繁。
+            /// 请求过于频繁。附件内容、缩略图、公开配图及旅书 ZIP 的并发名额用完时按 Retry-After 重试。
             ///
             /// - Remark: Generated from `#/paths//api/v1/me/attention/get(listAttention)/responses/429`.
             ///
@@ -2098,7 +3252,7 @@ internal enum Operations {
                     }
                 }
             }
-            /// 请求过于频繁。
+            /// 请求过于频繁。附件内容、缩略图、公开配图及旅书 ZIP 的并发名额用完时按 Retry-After 重试。
             ///
             /// - Remark: Generated from `#/paths//api/v1/books/get(listBooks)/responses/429`.
             ///
@@ -2523,7 +3677,7 @@ internal enum Operations {
                     }
                 }
             }
-            /// 请求过于频繁。
+            /// 请求过于频繁。附件内容、缩略图、公开配图及旅书 ZIP 的并发名额用完时按 Retry-After 重试。
             ///
             /// - Remark: Generated from `#/paths//api/v1/books/post(createBook)/responses/429`.
             ///
@@ -2789,7 +3943,7 @@ internal enum Operations {
                     }
                 }
             }
-            /// 请求过于频繁。
+            /// 请求过于频繁。附件内容、缩略图、公开配图及旅书 ZIP 的并发名额用完时按 Retry-After 重试。
             ///
             /// - Remark: Generated from `#/paths//api/v1/books/{book_id}/get(getBook)/responses/429`.
             ///
@@ -3213,7 +4367,7 @@ internal enum Operations {
                     }
                 }
             }
-            /// 请求过于频繁。
+            /// 请求过于频繁。附件内容、缩略图、公开配图及旅书 ZIP 的并发名额用完时按 Retry-After 重试。
             ///
             /// - Remark: Generated from `#/paths//api/v1/books/{book_id}/patch(patchBook)/responses/429`.
             ///
@@ -3642,7 +4796,7 @@ internal enum Operations {
                     }
                 }
             }
-            /// 请求过于频繁。
+            /// 请求过于频繁。附件内容、缩略图、公开配图及旅书 ZIP 的并发名额用完时按 Retry-After 重试。
             ///
             /// - Remark: Generated from `#/paths//api/v1/books/{book_id}/archive/post(archiveBook)/responses/429`.
             ///
@@ -4071,7 +5225,7 @@ internal enum Operations {
                     }
                 }
             }
-            /// 请求过于频繁。
+            /// 请求过于频繁。附件内容、缩略图、公开配图及旅书 ZIP 的并发名额用完时按 Retry-After 重试。
             ///
             /// - Remark: Generated from `#/paths//api/v1/books/{book_id}/unarchive/post(unarchiveBook)/responses/429`.
             ///
@@ -4172,10 +5326,10 @@ internal enum Operations {
             internal var path: Operations.RequestBookDeletion.Input.Path
             /// - Remark: Generated from `#/paths/api/v1/books/{book_id}/deletion/POST/header`.
             internal struct Headers: Sendable, Hashable {
-                /// 网页写入必传，值取自同一会话的 GET /api/v1/me。
+                /// 使用会话 cookie 时必传，使用 Bearer 时省略。
                 ///
                 /// - Remark: Generated from `#/paths/api/v1/books/{book_id}/deletion/POST/header/X-TP-CSRF`.
-                internal var xTpCsrf: Components.Parameters.Csrf
+                internal var xTpCsrf: Components.Parameters.CsrfForSession?
                 /// 目标实体的已读版本。缺失或格式不符返回 400，版本过时返回 409。
                 ///
                 /// - Remark: Generated from `#/paths/api/v1/books/{book_id}/deletion/POST/header/If-Match`.
@@ -4192,13 +5346,13 @@ internal enum Operations {
                 /// Creates a new `Headers`.
                 ///
                 /// - Parameters:
-                ///   - xTpCsrf: 网页写入必传，值取自同一会话的 GET /api/v1/me。
+                ///   - xTpCsrf: 使用会话 cookie 时必传，使用 Bearer 时省略。
                 ///   - ifMatch: 目标实体的已读版本。缺失或格式不符返回 400，版本过时返回 409。
                 ///   - xChangeSet: 仅允许同书、同一账号和同行人、同来源及同一 AI 连接追加到已生效且未撤回的组。
                 ///   - idempotencyKey: 24 小时内，同一行动者仍有访问权时，以同键重发相同请求可取回首次结果。替换目标、请求体、版本或分组返回 422 idempotency_key_reused。会话操作还需证明持有原会话。
                 ///   - accept:
                 internal init(
-                    xTpCsrf: Components.Parameters.Csrf,
+                    xTpCsrf: Components.Parameters.CsrfForSession? = nil,
                     ifMatch: Components.Parameters.IfMatch,
                     xChangeSet: Components.Parameters.ChangeSet? = nil,
                     idempotencyKey: Components.Parameters.IdempotencyKey? = nil,
@@ -4477,7 +5631,7 @@ internal enum Operations {
                     }
                 }
             }
-            /// 请求过于频繁。
+            /// 请求过于频繁。附件内容、缩略图、公开配图及旅书 ZIP 的并发名额用完时按 Retry-After 重试。
             ///
             /// - Remark: Generated from `#/paths//api/v1/books/{book_id}/deletion/post(requestBookDeletion)/responses/429`.
             ///
@@ -4578,10 +5732,10 @@ internal enum Operations {
             internal var path: Operations.CancelBookDeletion.Input.Path
             /// - Remark: Generated from `#/paths/api/v1/books/{book_id}/deletion/DELETE/header`.
             internal struct Headers: Sendable, Hashable {
-                /// 网页写入必传，值取自同一会话的 GET /api/v1/me。
+                /// 使用会话 cookie 时必传，使用 Bearer 时省略。
                 ///
                 /// - Remark: Generated from `#/paths/api/v1/books/{book_id}/deletion/DELETE/header/X-TP-CSRF`.
-                internal var xTpCsrf: Components.Parameters.Csrf
+                internal var xTpCsrf: Components.Parameters.CsrfForSession?
                 /// 仅撤销待批准申请时必填。恢复已删除的书时省略。
                 ///
                 /// - Remark: Generated from `#/paths/api/v1/books/{book_id}/deletion/DELETE/header/If-Match`.
@@ -4594,12 +5748,12 @@ internal enum Operations {
                 /// Creates a new `Headers`.
                 ///
                 /// - Parameters:
-                ///   - xTpCsrf: 网页写入必传，值取自同一会话的 GET /api/v1/me。
+                ///   - xTpCsrf: 使用会话 cookie 时必传，使用 Bearer 时省略。
                 ///   - ifMatch: 仅撤销待批准申请时必填。恢复已删除的书时省略。
                 ///   - xChangeSet: 仅允许同书、同一账号和同行人、同来源及同一 AI 连接追加到已生效且未撤回的组。
                 ///   - accept:
                 internal init(
-                    xTpCsrf: Components.Parameters.Csrf,
+                    xTpCsrf: Components.Parameters.CsrfForSession? = nil,
                     ifMatch: Components.Parameters.IfMatchPendingDeletion? = nil,
                     xChangeSet: Components.Parameters.ChangeSet? = nil,
                     accept: [OpenAPIRuntime.AcceptHeaderContentType<Operations.CancelBookDeletion.AcceptableContentType>] = .defaultValues()
@@ -4618,7 +5772,7 @@ internal enum Operations {
             ///   - headers:
             internal init(
                 path: Operations.CancelBookDeletion.Input.Path,
-                headers: Operations.CancelBookDeletion.Input.Headers
+                headers: Operations.CancelBookDeletion.Input.Headers = .init()
             ) {
                 self.path = path
                 self.headers = headers
@@ -4809,7 +5963,7 @@ internal enum Operations {
                     }
                 }
             }
-            /// 请求过于频繁。
+            /// 请求过于频繁。附件内容、缩略图、公开配图及旅书 ZIP 的并发名额用完时按 Retry-After 重试。
             ///
             /// - Remark: Generated from `#/paths//api/v1/books/{book_id}/deletion/delete(cancelBookDeletion)/responses/429`.
             ///
@@ -4910,10 +6064,10 @@ internal enum Operations {
             internal var path: Operations.ApproveBookDeletion.Input.Path
             /// - Remark: Generated from `#/paths/api/v1/books/{book_id}/deletion/approve/POST/header`.
             internal struct Headers: Sendable, Hashable {
-                /// 网页写入必传，值取自同一会话的 GET /api/v1/me。
+                /// 使用会话 cookie 时必传，使用 Bearer 时省略。
                 ///
                 /// - Remark: Generated from `#/paths/api/v1/books/{book_id}/deletion/approve/POST/header/X-TP-CSRF`.
-                internal var xTpCsrf: Components.Parameters.Csrf
+                internal var xTpCsrf: Components.Parameters.CsrfForSession?
                 /// 目标实体的已读版本。缺失或格式不符返回 400，版本过时返回 409。
                 ///
                 /// - Remark: Generated from `#/paths/api/v1/books/{book_id}/deletion/approve/POST/header/If-Match`.
@@ -4930,13 +6084,13 @@ internal enum Operations {
                 /// Creates a new `Headers`.
                 ///
                 /// - Parameters:
-                ///   - xTpCsrf: 网页写入必传，值取自同一会话的 GET /api/v1/me。
+                ///   - xTpCsrf: 使用会话 cookie 时必传，使用 Bearer 时省略。
                 ///   - ifMatch: 目标实体的已读版本。缺失或格式不符返回 400，版本过时返回 409。
                 ///   - xChangeSet: 仅允许同书、同一账号和同行人、同来源及同一 AI 连接追加到已生效且未撤回的组。
                 ///   - idempotencyKey: 24 小时内，同一行动者仍有访问权时，以同键重发相同请求可取回首次结果。替换目标、请求体、版本或分组返回 422 idempotency_key_reused。会话操作还需证明持有原会话。
                 ///   - accept:
                 internal init(
-                    xTpCsrf: Components.Parameters.Csrf,
+                    xTpCsrf: Components.Parameters.CsrfForSession? = nil,
                     ifMatch: Components.Parameters.IfMatch,
                     xChangeSet: Components.Parameters.ChangeSet? = nil,
                     idempotencyKey: Components.Parameters.IdempotencyKey? = nil,
@@ -5206,7 +6360,7 @@ internal enum Operations {
                     }
                 }
             }
-            /// 请求过于频繁。
+            /// 请求过于频繁。附件内容、缩略图、公开配图及旅书 ZIP 的并发名额用完时按 Retry-After 重试。
             ///
             /// - Remark: Generated from `#/paths//api/v1/books/{book_id}/deletion/approve/post(approveBookDeletion)/responses/429`.
             ///
@@ -5499,7 +6653,7 @@ internal enum Operations {
                     }
                 }
             }
-            /// 请求过于频繁。
+            /// 请求过于频繁。附件内容、缩略图、公开配图及旅书 ZIP 的并发名额用完时按 Retry-After 重试。
             ///
             /// - Remark: Generated from `#/paths//api/v1/books/{book_id}/members/get(listMembers)/responses/429`.
             ///
@@ -5600,10 +6754,10 @@ internal enum Operations {
             internal var path: Operations.CreateMember.Input.Path
             /// - Remark: Generated from `#/paths/api/v1/books/{book_id}/members/POST/header`.
             internal struct Headers: Sendable, Hashable {
-                /// 网页写入必传，值取自同一会话的 GET /api/v1/me。
+                /// 使用会话 cookie 时必传，使用 Bearer 时省略。
                 ///
                 /// - Remark: Generated from `#/paths/api/v1/books/{book_id}/members/POST/header/X-TP-CSRF`.
-                internal var xTpCsrf: Components.Parameters.Csrf
+                internal var xTpCsrf: Components.Parameters.CsrfForSession?
                 /// 仅允许同书、同一账号和同行人、同来源及同一 AI 连接追加到已生效且未撤回的组。
                 ///
                 /// - Remark: Generated from `#/paths/api/v1/books/{book_id}/members/POST/header/X-Change-Set`.
@@ -5616,12 +6770,12 @@ internal enum Operations {
                 /// Creates a new `Headers`.
                 ///
                 /// - Parameters:
-                ///   - xTpCsrf: 网页写入必传，值取自同一会话的 GET /api/v1/me。
+                ///   - xTpCsrf: 使用会话 cookie 时必传，使用 Bearer 时省略。
                 ///   - xChangeSet: 仅允许同书、同一账号和同行人、同来源及同一 AI 连接追加到已生效且未撤回的组。
                 ///   - idempotencyKey: 24 小时内，同一行动者仍有访问权时，以同键重发相同请求可取回首次结果。替换目标、请求体、版本或分组返回 422 idempotency_key_reused。会话操作还需证明持有原会话。
                 ///   - accept:
                 internal init(
-                    xTpCsrf: Components.Parameters.Csrf,
+                    xTpCsrf: Components.Parameters.CsrfForSession? = nil,
                     xChangeSet: Components.Parameters.ChangeSet? = nil,
                     idempotencyKey: Components.Parameters.IdempotencyKey? = nil,
                     accept: [OpenAPIRuntime.AcceptHeaderContentType<Operations.CreateMember.AcceptableContentType>] = .defaultValues()
@@ -5647,7 +6801,7 @@ internal enum Operations {
             ///   - body:
             internal init(
                 path: Operations.CreateMember.Input.Path,
-                headers: Operations.CreateMember.Input.Headers,
+                headers: Operations.CreateMember.Input.Headers = .init(),
                 body: Operations.CreateMember.Input.Body
             ) {
                 self.path = path
@@ -5947,7 +7101,7 @@ internal enum Operations {
                     }
                 }
             }
-            /// 请求过于频繁。
+            /// 请求过于频繁。附件内容、缩略图、公开配图及旅书 ZIP 的并发名额用完时按 Retry-After 重试。
             ///
             /// - Remark: Generated from `#/paths//api/v1/books/{book_id}/members/post(createMember)/responses/429`.
             ///
@@ -6378,7 +7532,7 @@ internal enum Operations {
                     }
                 }
             }
-            /// 请求过于频繁。
+            /// 请求过于频繁。附件内容、缩略图、公开配图及旅书 ZIP 的并发名额用完时按 Retry-After 重试。
             ///
             /// - Remark: Generated from `#/paths//api/v1/books/{book_id}/members/{member_id}/patch(patchMember)/responses/429`.
             ///
@@ -6486,10 +7640,10 @@ internal enum Operations {
             internal var path: Operations.UnclaimMember.Input.Path
             /// - Remark: Generated from `#/paths/api/v1/books/{book_id}/members/{member_id}/unclaim/POST/header`.
             internal struct Headers: Sendable, Hashable {
-                /// 网页写入必传，值取自同一会话的 GET /api/v1/me。
+                /// 使用会话 cookie 时必传，使用 Bearer 时省略。
                 ///
                 /// - Remark: Generated from `#/paths/api/v1/books/{book_id}/members/{member_id}/unclaim/POST/header/X-TP-CSRF`.
-                internal var xTpCsrf: Components.Parameters.Csrf
+                internal var xTpCsrf: Components.Parameters.CsrfForSession?
                 /// 目标实体的已读版本。缺失或格式不符返回 400，版本过时返回 409。
                 ///
                 /// - Remark: Generated from `#/paths/api/v1/books/{book_id}/members/{member_id}/unclaim/POST/header/If-Match`.
@@ -6506,13 +7660,13 @@ internal enum Operations {
                 /// Creates a new `Headers`.
                 ///
                 /// - Parameters:
-                ///   - xTpCsrf: 网页写入必传，值取自同一会话的 GET /api/v1/me。
+                ///   - xTpCsrf: 使用会话 cookie 时必传，使用 Bearer 时省略。
                 ///   - ifMatch: 目标实体的已读版本。缺失或格式不符返回 400，版本过时返回 409。
                 ///   - xChangeSet: 仅允许同书、同一账号和同行人、同来源及同一 AI 连接追加到已生效且未撤回的组。
                 ///   - idempotencyKey: 24 小时内，同一行动者仍有访问权时，以同键重发相同请求可取回首次结果。替换目标、请求体、版本或分组返回 422 idempotency_key_reused。会话操作还需证明持有原会话。
                 ///   - accept:
                 internal init(
-                    xTpCsrf: Components.Parameters.Csrf,
+                    xTpCsrf: Components.Parameters.CsrfForSession? = nil,
                     ifMatch: Components.Parameters.IfMatch,
                     xChangeSet: Components.Parameters.ChangeSet? = nil,
                     idempotencyKey: Components.Parameters.IdempotencyKey? = nil,
@@ -6791,7 +7945,7 @@ internal enum Operations {
                     }
                 }
             }
-            /// 请求过于频繁。
+            /// 请求过于频繁。附件内容、缩略图、公开配图及旅书 ZIP 的并发名额用完时按 Retry-After 重试。
             ///
             /// - Remark: Generated from `#/paths//api/v1/books/{book_id}/members/{member_id}/unclaim/post(unclaimMember)/responses/429`.
             ///
@@ -6892,10 +8046,10 @@ internal enum Operations {
             internal var path: Operations.LeaveBook.Input.Path
             /// - Remark: Generated from `#/paths/api/v1/books/{book_id}/members/me/leave/POST/header`.
             internal struct Headers: Sendable, Hashable {
-                /// 网页写入必传，值取自同一会话的 GET /api/v1/me。
+                /// 使用会话 cookie 时必传，使用 Bearer 时省略。
                 ///
                 /// - Remark: Generated from `#/paths/api/v1/books/{book_id}/members/me/leave/POST/header/X-TP-CSRF`.
-                internal var xTpCsrf: Components.Parameters.Csrf
+                internal var xTpCsrf: Components.Parameters.CsrfForSession?
                 /// 目标实体的已读版本。缺失或格式不符返回 400，版本过时返回 409。
                 ///
                 /// - Remark: Generated from `#/paths/api/v1/books/{book_id}/members/me/leave/POST/header/If-Match`.
@@ -6912,13 +8066,13 @@ internal enum Operations {
                 /// Creates a new `Headers`.
                 ///
                 /// - Parameters:
-                ///   - xTpCsrf: 网页写入必传，值取自同一会话的 GET /api/v1/me。
+                ///   - xTpCsrf: 使用会话 cookie 时必传，使用 Bearer 时省略。
                 ///   - ifMatch: 目标实体的已读版本。缺失或格式不符返回 400，版本过时返回 409。
                 ///   - xChangeSet: 仅允许同书、同一账号和同行人、同来源及同一 AI 连接追加到已生效且未撤回的组。
                 ///   - idempotencyKey: 24 小时内，同一行动者仍有访问权时，以同键重发相同请求可取回首次结果。替换目标、请求体、版本或分组返回 422 idempotency_key_reused。会话操作还需证明持有原会话。
                 ///   - accept:
                 internal init(
-                    xTpCsrf: Components.Parameters.Csrf,
+                    xTpCsrf: Components.Parameters.CsrfForSession? = nil,
                     ifMatch: Components.Parameters.IfMatch,
                     xChangeSet: Components.Parameters.ChangeSet? = nil,
                     idempotencyKey: Components.Parameters.IdempotencyKey? = nil,
@@ -7197,7 +8351,7 @@ internal enum Operations {
                     }
                 }
             }
-            /// 请求过于频繁。
+            /// 请求过于频繁。附件内容、缩略图、公开配图及旅书 ZIP 的并发名额用完时按 Retry-After 重试。
             ///
             /// - Remark: Generated from `#/paths//api/v1/books/{book_id}/members/me/leave/post(leaveBook)/responses/429`.
             ///
@@ -7305,10 +8459,10 @@ internal enum Operations {
             internal var path: Operations.RequestMemberRemoval.Input.Path
             /// - Remark: Generated from `#/paths/api/v1/books/{book_id}/members/{member_id}/removal/POST/header`.
             internal struct Headers: Sendable, Hashable {
-                /// 网页写入必传，值取自同一会话的 GET /api/v1/me。
+                /// 使用会话 cookie 时必传，使用 Bearer 时省略。
                 ///
                 /// - Remark: Generated from `#/paths/api/v1/books/{book_id}/members/{member_id}/removal/POST/header/X-TP-CSRF`.
-                internal var xTpCsrf: Components.Parameters.Csrf
+                internal var xTpCsrf: Components.Parameters.CsrfForSession?
                 /// 目标实体的已读版本。缺失或格式不符返回 400，版本过时返回 409。
                 ///
                 /// - Remark: Generated from `#/paths/api/v1/books/{book_id}/members/{member_id}/removal/POST/header/If-Match`.
@@ -7325,13 +8479,13 @@ internal enum Operations {
                 /// Creates a new `Headers`.
                 ///
                 /// - Parameters:
-                ///   - xTpCsrf: 网页写入必传，值取自同一会话的 GET /api/v1/me。
+                ///   - xTpCsrf: 使用会话 cookie 时必传，使用 Bearer 时省略。
                 ///   - ifMatch: 目标实体的已读版本。缺失或格式不符返回 400，版本过时返回 409。
                 ///   - xChangeSet: 仅允许同书、同一账号和同行人、同来源及同一 AI 连接追加到已生效且未撤回的组。
                 ///   - idempotencyKey: 24 小时内，同一行动者仍有访问权时，以同键重发相同请求可取回首次结果。替换目标、请求体、版本或分组返回 422 idempotency_key_reused。会话操作还需证明持有原会话。
                 ///   - accept:
                 internal init(
-                    xTpCsrf: Components.Parameters.Csrf,
+                    xTpCsrf: Components.Parameters.CsrfForSession? = nil,
                     ifMatch: Components.Parameters.IfMatch,
                     xChangeSet: Components.Parameters.ChangeSet? = nil,
                     idempotencyKey: Components.Parameters.IdempotencyKey? = nil,
@@ -7610,7 +8764,7 @@ internal enum Operations {
                     }
                 }
             }
-            /// 请求过于频繁。
+            /// 请求过于频繁。附件内容、缩略图、公开配图及旅书 ZIP 的并发名额用完时按 Retry-After 重试。
             ///
             /// - Remark: Generated from `#/paths//api/v1/books/{book_id}/members/{member_id}/removal/post(requestMemberRemoval)/responses/429`.
             ///
@@ -7718,10 +8872,10 @@ internal enum Operations {
             internal var path: Operations.CancelMemberRemoval.Input.Path
             /// - Remark: Generated from `#/paths/api/v1/books/{book_id}/members/{member_id}/removal/DELETE/header`.
             internal struct Headers: Sendable, Hashable {
-                /// 网页写入必传，值取自同一会话的 GET /api/v1/me。
+                /// 使用会话 cookie 时必传，使用 Bearer 时省略。
                 ///
                 /// - Remark: Generated from `#/paths/api/v1/books/{book_id}/members/{member_id}/removal/DELETE/header/X-TP-CSRF`.
-                internal var xTpCsrf: Components.Parameters.Csrf
+                internal var xTpCsrf: Components.Parameters.CsrfForSession?
                 /// 目标实体的已读版本。缺失或格式不符返回 400，版本过时返回 409。
                 ///
                 /// - Remark: Generated from `#/paths/api/v1/books/{book_id}/members/{member_id}/removal/DELETE/header/If-Match`.
@@ -7734,12 +8888,12 @@ internal enum Operations {
                 /// Creates a new `Headers`.
                 ///
                 /// - Parameters:
-                ///   - xTpCsrf: 网页写入必传，值取自同一会话的 GET /api/v1/me。
+                ///   - xTpCsrf: 使用会话 cookie 时必传，使用 Bearer 时省略。
                 ///   - ifMatch: 目标实体的已读版本。缺失或格式不符返回 400，版本过时返回 409。
                 ///   - xChangeSet: 仅允许同书、同一账号和同行人、同来源及同一 AI 连接追加到已生效且未撤回的组。
                 ///   - accept:
                 internal init(
-                    xTpCsrf: Components.Parameters.Csrf,
+                    xTpCsrf: Components.Parameters.CsrfForSession? = nil,
                     ifMatch: Components.Parameters.IfMatch,
                     xChangeSet: Components.Parameters.ChangeSet? = nil,
                     accept: [OpenAPIRuntime.AcceptHeaderContentType<Operations.CancelMemberRemoval.AcceptableContentType>] = .defaultValues()
@@ -7983,7 +9137,7 @@ internal enum Operations {
                     }
                 }
             }
-            /// 请求过于频繁。
+            /// 请求过于频繁。附件内容、缩略图、公开配图及旅书 ZIP 的并发名额用完时按 Retry-After 重试。
             ///
             /// - Remark: Generated from `#/paths//api/v1/books/{book_id}/members/{member_id}/removal/delete(cancelMemberRemoval)/responses/429`.
             ///
@@ -8091,10 +9245,10 @@ internal enum Operations {
             internal var path: Operations.ApproveMemberRemoval.Input.Path
             /// - Remark: Generated from `#/paths/api/v1/books/{book_id}/members/{member_id}/removal/approve/POST/header`.
             internal struct Headers: Sendable, Hashable {
-                /// 网页写入必传，值取自同一会话的 GET /api/v1/me。
+                /// 使用会话 cookie 时必传，使用 Bearer 时省略。
                 ///
                 /// - Remark: Generated from `#/paths/api/v1/books/{book_id}/members/{member_id}/removal/approve/POST/header/X-TP-CSRF`.
-                internal var xTpCsrf: Components.Parameters.Csrf
+                internal var xTpCsrf: Components.Parameters.CsrfForSession?
                 /// 目标实体的已读版本。缺失或格式不符返回 400，版本过时返回 409。
                 ///
                 /// - Remark: Generated from `#/paths/api/v1/books/{book_id}/members/{member_id}/removal/approve/POST/header/If-Match`.
@@ -8111,13 +9265,13 @@ internal enum Operations {
                 /// Creates a new `Headers`.
                 ///
                 /// - Parameters:
-                ///   - xTpCsrf: 网页写入必传，值取自同一会话的 GET /api/v1/me。
+                ///   - xTpCsrf: 使用会话 cookie 时必传，使用 Bearer 时省略。
                 ///   - ifMatch: 目标实体的已读版本。缺失或格式不符返回 400，版本过时返回 409。
                 ///   - xChangeSet: 仅允许同书、同一账号和同行人、同来源及同一 AI 连接追加到已生效且未撤回的组。
                 ///   - idempotencyKey: 24 小时内，同一行动者仍有访问权时，以同键重发相同请求可取回首次结果。替换目标、请求体、版本或分组返回 422 idempotency_key_reused。会话操作还需证明持有原会话。
                 ///   - accept:
                 internal init(
-                    xTpCsrf: Components.Parameters.Csrf,
+                    xTpCsrf: Components.Parameters.CsrfForSession? = nil,
                     ifMatch: Components.Parameters.IfMatch,
                     xChangeSet: Components.Parameters.ChangeSet? = nil,
                     idempotencyKey: Components.Parameters.IdempotencyKey? = nil,
@@ -8445,7 +9599,7 @@ internal enum Operations {
                     }
                 }
             }
-            /// 请求过于频繁。
+            /// 请求过于频繁。附件内容、缩略图、公开配图及旅书 ZIP 的并发名额用完时按 Retry-After 重试。
             ///
             /// - Remark: Generated from `#/paths//api/v1/books/{book_id}/members/{member_id}/removal/approve/post(approveMemberRemoval)/responses/429`.
             ///
@@ -8711,7 +9865,7 @@ internal enum Operations {
                     }
                 }
             }
-            /// 请求过于频繁。
+            /// 请求过于频繁。附件内容、缩略图、公开配图及旅书 ZIP 的并发名额用完时按 Retry-After 重试。
             ///
             /// - Remark: Generated from `#/paths//api/v1/books/{book_id}/invite/get(getInvite)/responses/429`.
             ///
@@ -8812,10 +9966,10 @@ internal enum Operations {
             internal var path: Operations.SetInvite.Input.Path
             /// - Remark: Generated from `#/paths/api/v1/books/{book_id}/invite/PUT/header`.
             internal struct Headers: Sendable, Hashable {
-                /// 网页写入必传，值取自同一会话的 GET /api/v1/me。
+                /// 使用会话 cookie 时必传，使用 Bearer 时省略。
                 ///
                 /// - Remark: Generated from `#/paths/api/v1/books/{book_id}/invite/PUT/header/X-TP-CSRF`.
-                internal var xTpCsrf: Components.Parameters.Csrf
+                internal var xTpCsrf: Components.Parameters.CsrfForSession?
                 /// 仅允许同书、同一账号和同行人、同来源及同一 AI 连接追加到已生效且未撤回的组。
                 ///
                 /// - Remark: Generated from `#/paths/api/v1/books/{book_id}/invite/PUT/header/X-Change-Set`.
@@ -8824,11 +9978,11 @@ internal enum Operations {
                 /// Creates a new `Headers`.
                 ///
                 /// - Parameters:
-                ///   - xTpCsrf: 网页写入必传，值取自同一会话的 GET /api/v1/me。
+                ///   - xTpCsrf: 使用会话 cookie 时必传，使用 Bearer 时省略。
                 ///   - xChangeSet: 仅允许同书、同一账号和同行人、同来源及同一 AI 连接追加到已生效且未撤回的组。
                 ///   - accept:
                 internal init(
-                    xTpCsrf: Components.Parameters.Csrf,
+                    xTpCsrf: Components.Parameters.CsrfForSession? = nil,
                     xChangeSet: Components.Parameters.ChangeSet? = nil,
                     accept: [OpenAPIRuntime.AcceptHeaderContentType<Operations.SetInvite.AcceptableContentType>] = .defaultValues()
                 ) {
@@ -8852,7 +10006,7 @@ internal enum Operations {
             ///   - body:
             internal init(
                 path: Operations.SetInvite.Input.Path,
-                headers: Operations.SetInvite.Input.Headers,
+                headers: Operations.SetInvite.Input.Headers = .init(),
                 body: Operations.SetInvite.Input.Body
             ) {
                 self.path = path
@@ -9045,7 +10199,7 @@ internal enum Operations {
                     }
                 }
             }
-            /// 请求过于频繁。
+            /// 请求过于频繁。附件内容、缩略图、公开配图及旅书 ZIP 的并发名额用完时按 Retry-After 重试。
             ///
             /// - Remark: Generated from `#/paths//api/v1/books/{book_id}/invite/put(setInvite)/responses/429`.
             ///
@@ -9124,7 +10278,7 @@ internal enum Operations {
     }
     /// 读取邀请封面
     ///
-    /// 可以匿名访问。无效或已关闭的链接返回 404。已登录且已加入时才返回 my_book_id。
+    /// 可以匿名访问。显式提交失效的 Authorization 返回 401。无效或已关闭的链接返回 404。已登录且已加入时才返回 my_book_id。
     ///
     /// - Remark: HTTP `GET /api/v1/invites/{token}`.
     /// - Remark: Generated from `#/paths//api/v1/invites/{token}/get(getInviteCover)`.
@@ -9244,6 +10398,29 @@ internal enum Operations {
                     }
                 }
             }
+            /// 没有有效的登录会话或 AI 连接。
+            ///
+            /// - Remark: Generated from `#/paths//api/v1/invites/{token}/get(getInviteCover)/responses/401`.
+            ///
+            /// HTTP response code: `401 unauthorized`.
+            case unauthorized(Components.Responses.Unauthenticated)
+            /// The associated value of the enum case if `self` is `.unauthorized`.
+            ///
+            /// - Throws: An error if `self` is not `.unauthorized`.
+            /// - SeeAlso: `.unauthorized`.
+            internal var unauthorized: Components.Responses.Unauthenticated {
+                get throws {
+                    switch self {
+                    case let .unauthorized(response):
+                        return response
+                    default:
+                        try throwUnexpectedResponseStatus(
+                            expectedStatus: "unauthorized",
+                            response: self
+                        )
+                    }
+                }
+            }
             /// 内容不存在，或请求者无权得知它存在。
             ///
             /// - Remark: Generated from `#/paths//api/v1/invites/{token}/get(getInviteCover)/responses/404`.
@@ -9267,7 +10444,7 @@ internal enum Operations {
                     }
                 }
             }
-            /// 请求过于频繁。
+            /// 请求过于频繁。附件内容、缩略图、公开配图及旅书 ZIP 的并发名额用完时按 Retry-After 重试。
             ///
             /// - Remark: Generated from `#/paths//api/v1/invites/{token}/get(getInviteCover)/responses/429`.
             ///
@@ -9370,10 +10547,10 @@ internal enum Operations {
             internal var path: Operations.AcceptInvite.Input.Path
             /// - Remark: Generated from `#/paths/api/v1/invites/{token}/accept/POST/header`.
             internal struct Headers: Sendable, Hashable {
-                /// 网页写入必传，值取自同一会话的 GET /api/v1/me。
+                /// 使用会话 cookie 时必传，使用 Bearer 时省略。
                 ///
                 /// - Remark: Generated from `#/paths/api/v1/invites/{token}/accept/POST/header/X-TP-CSRF`.
-                internal var xTpCsrf: Components.Parameters.Csrf
+                internal var xTpCsrf: Components.Parameters.CsrfForSession?
                 /// 24 小时内，同一行动者仍有访问权时，以同键重发相同请求可取回首次结果。替换目标、请求体、版本或分组返回 422 idempotency_key_reused。会话操作还需证明持有原会话。
                 ///
                 /// - Remark: Generated from `#/paths/api/v1/invites/{token}/accept/POST/header/Idempotency-Key`.
@@ -9382,11 +10559,11 @@ internal enum Operations {
                 /// Creates a new `Headers`.
                 ///
                 /// - Parameters:
-                ///   - xTpCsrf: 网页写入必传，值取自同一会话的 GET /api/v1/me。
+                ///   - xTpCsrf: 使用会话 cookie 时必传，使用 Bearer 时省略。
                 ///   - idempotencyKey: 24 小时内，同一行动者仍有访问权时，以同键重发相同请求可取回首次结果。替换目标、请求体、版本或分组返回 422 idempotency_key_reused。会话操作还需证明持有原会话。
                 ///   - accept:
                 internal init(
-                    xTpCsrf: Components.Parameters.Csrf,
+                    xTpCsrf: Components.Parameters.CsrfForSession? = nil,
                     idempotencyKey: Components.Parameters.IdempotencyKey? = nil,
                     accept: [OpenAPIRuntime.AcceptHeaderContentType<Operations.AcceptInvite.AcceptableContentType>] = .defaultValues()
                 ) {
@@ -9410,7 +10587,7 @@ internal enum Operations {
             ///   - body:
             internal init(
                 path: Operations.AcceptInvite.Input.Path,
-                headers: Operations.AcceptInvite.Input.Headers,
+                headers: Operations.AcceptInvite.Input.Headers = .init(),
                 body: Operations.AcceptInvite.Input.Body? = nil
             ) {
                 self.path = path
@@ -9742,7 +10919,7 @@ internal enum Operations {
                     }
                 }
             }
-            /// 请求过于频繁。
+            /// 请求过于频繁。附件内容、缩略图、公开配图及旅书 ZIP 的并发名额用完时按 Retry-After 重试。
             ///
             /// - Remark: Generated from `#/paths//api/v1/invites/{token}/accept/post(acceptInvite)/responses/429`.
             ///
@@ -10027,7 +11204,7 @@ internal enum Operations {
                     }
                 }
             }
-            /// 请求过于频繁。
+            /// 请求过于频繁。附件内容、缩略图、公开配图及旅书 ZIP 的并发名额用完时按 Retry-After 重试。
             ///
             /// - Remark: Generated from `#/paths//api/v1/books/{book_id}/completeness/get(getCompleteness)/responses/429`.
             ///
@@ -10320,7 +11497,7 @@ internal enum Operations {
                     }
                 }
             }
-            /// 请求过于频繁。
+            /// 请求过于频繁。附件内容、缩略图、公开配图及旅书 ZIP 的并发名额用完时按 Retry-After 重试。
             ///
             /// - Remark: Generated from `#/paths//api/v1/books/{book_id}/days/get(listDays)/responses/429`.
             ///
@@ -10593,7 +11770,7 @@ internal enum Operations {
                     }
                 }
             }
-            /// 请求过于频繁。
+            /// 请求过于频繁。附件内容、缩略图、公开配图及旅书 ZIP 的并发名额用完时按 Retry-After 重试。
             ///
             /// - Remark: Generated from `#/paths//api/v1/books/{book_id}/days/{date}/get(getDay)/responses/429`.
             ///
@@ -11024,7 +12201,7 @@ internal enum Operations {
                     }
                 }
             }
-            /// 请求过于频繁。
+            /// 请求过于频繁。附件内容、缩略图、公开配图及旅书 ZIP 的并发名额用完时按 Retry-After 重试。
             ///
             /// - Remark: Generated from `#/paths//api/v1/books/{book_id}/days/{date}/patch(patchDay)/responses/429`.
             ///
@@ -11449,7 +12626,7 @@ internal enum Operations {
                     }
                 }
             }
-            /// 请求过于频繁。
+            /// 请求过于频繁。附件内容、缩略图、公开配图及旅书 ZIP 的并发名额用完时按 Retry-After 重试。
             ///
             /// - Remark: Generated from `#/paths//api/v1/books/{book_id}/items/post(createItem)/responses/429`.
             ///
@@ -11722,7 +12899,7 @@ internal enum Operations {
                     }
                 }
             }
-            /// 请求过于频繁。
+            /// 请求过于频繁。附件内容、缩略图、公开配图及旅书 ZIP 的并发名额用完时按 Retry-After 重试。
             ///
             /// - Remark: Generated from `#/paths//api/v1/books/{book_id}/items/{item_id}/get(getItem)/responses/429`.
             ///
@@ -12202,7 +13379,7 @@ internal enum Operations {
                     }
                 }
             }
-            /// 请求过于频繁。
+            /// 请求过于频繁。附件内容、缩略图、公开配图及旅书 ZIP 的并发名额用完时按 Retry-After 重试。
             ///
             /// - Remark: Generated from `#/paths//api/v1/books/{book_id}/items/{item_id}/patch(patchItem)/responses/429`.
             ///
@@ -12564,7 +13741,7 @@ internal enum Operations {
                     }
                 }
             }
-            /// 请求过于频繁。
+            /// 请求过于频繁。附件内容、缩略图、公开配图及旅书 ZIP 的并发名额用完时按 Retry-After 重试。
             ///
             /// - Remark: Generated from `#/paths//api/v1/books/{book_id}/items/{item_id}/delete(deleteItem)/responses/429`.
             ///
@@ -12942,7 +14119,7 @@ internal enum Operations {
                     }
                 }
             }
-            /// 请求过于频繁。
+            /// 请求过于频繁。附件内容、缩略图、公开配图及旅书 ZIP 的并发名额用完时按 Retry-After 重试。
             ///
             /// - Remark: Generated from `#/paths//api/v1/books/{book_id}/items/{item_id}/candidates/post(addCandidate)/responses/429`.
             ///
@@ -13320,7 +14497,7 @@ internal enum Operations {
                     }
                 }
             }
-            /// 请求过于频繁。
+            /// 请求过于频繁。附件内容、缩略图、公开配图及旅书 ZIP 的并发名额用完时按 Retry-After 重试。
             ///
             /// - Remark: Generated from `#/paths//api/v1/books/{book_id}/items/{item_id}/candidates/{candidate_id}/patch(patchCandidate)/responses/429`.
             ///
@@ -13687,7 +14864,7 @@ internal enum Operations {
                     }
                 }
             }
-            /// 请求过于频繁。
+            /// 请求过于频繁。附件内容、缩略图、公开配图及旅书 ZIP 的并发名额用完时按 Retry-After 重试。
             ///
             /// - Remark: Generated from `#/paths//api/v1/books/{book_id}/items/{item_id}/candidates/{candidate_id}/delete(removeCandidate)/responses/429`.
             ///
@@ -14058,7 +15235,7 @@ internal enum Operations {
                     }
                 }
             }
-            /// 请求过于频繁。
+            /// 请求过于频繁。附件内容、缩略图、公开配图及旅书 ZIP 的并发名额用完时按 Retry-After 重试。
             ///
             /// - Remark: Generated from `#/paths//api/v1/books/{book_id}/items/{item_id}/candidates/order/put(orderCandidates)/responses/429`.
             ///
@@ -14429,7 +15606,7 @@ internal enum Operations {
                     }
                 }
             }
-            /// 请求过于频繁。
+            /// 请求过于频繁。附件内容、缩略图、公开配图及旅书 ZIP 的并发名额用完时按 Retry-After 重试。
             ///
             /// - Remark: Generated from `#/paths//api/v1/books/{book_id}/items/{item_id}/choice/put(chooseCandidate)/responses/429`.
             ///
@@ -14791,7 +15968,7 @@ internal enum Operations {
                     }
                 }
             }
-            /// 请求过于频繁。
+            /// 请求过于频繁。附件内容、缩略图、公开配图及旅书 ZIP 的并发名额用完时按 Retry-After 重试。
             ///
             /// - Remark: Generated from `#/paths//api/v1/books/{book_id}/items/{item_id}/choice/delete(cancelChoice)/responses/429`.
             ///
@@ -15227,7 +16404,7 @@ internal enum Operations {
                     }
                 }
             }
-            /// 请求过于频繁。
+            /// 请求过于频繁。附件内容、缩略图、公开配图及旅书 ZIP 的并发名额用完时按 Retry-After 重试。
             ///
             /// - Remark: Generated from `#/paths//api/v1/books/{book_id}/items/{item_id}/move/post(moveItem)/responses/429`.
             ///
@@ -15779,7 +16956,7 @@ internal enum Operations {
                     }
                 }
             }
-            /// 请求过于频繁。
+            /// 请求过于频繁。附件内容、缩略图、公开配图及旅书 ZIP 的并发名额用完时按 Retry-After 重试。
             ///
             /// - Remark: Generated from `#/paths//api/v1/books/{book_id}/legs/put(upsertLeg)/responses/429`.
             ///
@@ -16210,7 +17387,7 @@ internal enum Operations {
                     }
                 }
             }
-            /// 请求过于频繁。
+            /// 请求过于频繁。附件内容、缩略图、公开配图及旅书 ZIP 的并发名额用完时按 Retry-After 重试。
             ///
             /// - Remark: Generated from `#/paths//api/v1/books/{book_id}/legs/{leg_id}/patch(patchLeg)/responses/429`.
             ///
@@ -16572,7 +17749,7 @@ internal enum Operations {
                     }
                 }
             }
-            /// 请求过于频繁。
+            /// 请求过于频繁。附件内容、缩略图、公开配图及旅书 ZIP 的并发名额用完时按 Retry-After 重试。
             ///
             /// - Remark: Generated from `#/paths//api/v1/books/{book_id}/legs/{leg_id}/delete(deleteLeg)/responses/429`.
             ///
@@ -16865,7 +18042,7 @@ internal enum Operations {
                     }
                 }
             }
-            /// 请求过于频繁。
+            /// 请求过于频繁。附件内容、缩略图、公开配图及旅书 ZIP 的并发名额用完时按 Retry-After 重试。
             ///
             /// - Remark: Generated from `#/paths//api/v1/books/{book_id}/bookings/get(listBookings)/responses/429`.
             ///
@@ -17287,7 +18464,7 @@ internal enum Operations {
                     }
                 }
             }
-            /// 请求过于频繁。
+            /// 请求过于频繁。附件内容、缩略图、公开配图及旅书 ZIP 的并发名额用完时按 Retry-After 重试。
             ///
             /// - Remark: Generated from `#/paths//api/v1/books/{book_id}/bookings/post(createBooking)/responses/429`.
             ///
@@ -17660,7 +18837,7 @@ internal enum Operations {
                     }
                 }
             }
-            /// 请求过于频繁。
+            /// 请求过于频繁。附件内容、缩略图、公开配图及旅书 ZIP 的并发名额用完时按 Retry-After 重试。
             ///
             /// - Remark: Generated from `#/paths//api/v1/books/{book_id}/bookings/{booking_id}/patch(patchBooking)/responses/429`.
             ///
@@ -18022,7 +19199,7 @@ internal enum Operations {
                     }
                 }
             }
-            /// 请求过于频繁。
+            /// 请求过于频繁。附件内容、缩略图、公开配图及旅书 ZIP 的并发名额用完时按 Retry-After 重试。
             ///
             /// - Remark: Generated from `#/paths//api/v1/books/{book_id}/bookings/{booking_id}/delete(deleteBooking)/responses/429`.
             ///
@@ -18458,7 +19635,7 @@ internal enum Operations {
                     }
                 }
             }
-            /// 请求过于频繁。
+            /// 请求过于频繁。附件内容、缩略图、公开配图及旅书 ZIP 的并发名额用完时按 Retry-After 重试。
             ///
             /// - Remark: Generated from `#/paths//api/v1/books/{book_id}/bookings/{booking_id}/claim/post(claimBooking)/responses/429`.
             ///
@@ -18894,7 +20071,7 @@ internal enum Operations {
                     }
                 }
             }
-            /// 请求过于频繁。
+            /// 请求过于频繁。附件内容、缩略图、公开配图及旅书 ZIP 的并发名额用完时按 Retry-After 重试。
             ///
             /// - Remark: Generated from `#/paths//api/v1/books/{book_id}/bookings/{booking_id}/unclaim/post(unclaimBooking)/responses/429`.
             ///
@@ -19330,7 +20507,7 @@ internal enum Operations {
                     }
                 }
             }
-            /// 请求过于频繁。
+            /// 请求过于频繁。附件内容、缩略图、公开配图及旅书 ZIP 的并发名额用完时按 Retry-After 重试。
             ///
             /// - Remark: Generated from `#/paths//api/v1/books/{book_id}/bookings/{booking_id}/mark-booked/post(markBookingBooked)/responses/429`.
             ///
@@ -19630,7 +20807,7 @@ internal enum Operations {
                     }
                 }
             }
-            /// 请求过于频繁。
+            /// 请求过于频繁。附件内容、缩略图、公开配图及旅书 ZIP 的并发名额用完时按 Retry-After 重试。
             ///
             /// - Remark: Generated from `#/paths//api/v1/books/{book_id}/changes/get(listChanges)/responses/429`.
             ///
@@ -19903,7 +21080,7 @@ internal enum Operations {
                     }
                 }
             }
-            /// 请求过于频繁。
+            /// 请求过于频繁。附件内容、缩略图、公开配图及旅书 ZIP 的并发名额用完时按 Retry-After 重试。
             ///
             /// - Remark: Generated from `#/paths//api/v1/books/{book_id}/changes/{change_set_id}/get(getChangeSet)/responses/429`.
             ///
@@ -19982,7 +21159,7 @@ internal enum Operations {
     }
     /// 撤回整组或部分操作
     ///
-    /// 组没有版本。根据每条操作生效后的版本判断能否撤回。跳过之后被修改的内容，逆操作另开新组，撤回产生的组也可撤回。撤回手动快照或定稿会隐藏该版本，撤回这个隐藏操作后可重新看到它。定稿的撤回与重做都只能本人操作。未确认的转账标记与 DELETE 撤销权限一致，付款人本人或原标记人可在网页撤回。付款人已退出或被移除时，任一在书同行人都能撤销未确认标记。主动退出的原付款人可在网页撤销本人标记且仍在途的转账。仅可按编号和当前版本单独删除，或不传 op_ids 撤回本人只含这条标记的原组。不能借此读书、追加改动或操作他人的标记。非在书账号不满足这些条件时均返回 404 not_found，包括版本过时、已确认、已撤销后的重试、已移除、已归档及已删除的情况。标记时一步确认的例外只允许原标记人撤回。对在书同行人，收款已单独确认后，标记操作的版本已变，确认操作本身也不可逆，两者均跳过并返回 skipped 和 changed_since。全部跳过时 change_set 为 null，不返回 X-Change-Set。
+    /// 组没有版本。根据每条操作生效后的版本判断能否撤回。跳过之后被修改的内容，逆操作另开新组，撤回产生的组也可撤回。撤回手动快照或定稿会隐藏该版本，撤回这个隐藏操作后可重新看到它。定稿的撤回与重做都只能本人操作。未确认的转账标记与 DELETE 撤销权限一致，付款人本人或原标记人可在网页或 App 撤回。付款人已退出或被移除时，任一在书同行人都能撤销未确认标记。主动退出的原付款人可在网页或 App 撤销本人标记且仍在途的转账。仅可按编号和当前版本单独删除，或不传 op_ids 撤回本人只含这条标记的原组。不能借此读书、追加改动或操作他人的标记。非在书账号不满足这些条件时均返回 404 not_found，包括版本过时、已确认、已撤销后的重试、已移除、已归档及已删除的情况。标记时一步确认的例外只允许原标记人撤回。对在书同行人，收款已单独确认后，标记操作的版本已变，确认操作本身也不可逆，两者均跳过并返回 skipped 和 changed_since。全部跳过时 change_set 为 null，不返回 X-Change-Set。
     ///
     /// - Remark: HTTP `POST /api/v1/books/{book_id}/changes/{change_set_id}/revert`.
     /// - Remark: Generated from `#/paths//api/v1/books/{book_id}/changes/{change_set_id}/revert/post(revertChangeSet)`.
@@ -20374,7 +21551,7 @@ internal enum Operations {
                     }
                 }
             }
-            /// 请求过于频繁。
+            /// 请求过于频繁。附件内容、缩略图、公开配图及旅书 ZIP 的并发名额用完时按 Retry-After 重试。
             ///
             /// - Remark: Generated from `#/paths//api/v1/books/{book_id}/changes/{change_set_id}/revert/post(revertChangeSet)/responses/429`.
             ///
@@ -20453,7 +21630,7 @@ internal enum Operations {
     }
     /// 确认本人 AI 待确认的改动
     ///
-    /// 仅该组的授权人可在网页操作。其他同行人返回 403 forbidden，AI 返回 403 human_only。逐项检查版本，跳过已变化的目标，其余操作按序生效。
+    /// 仅该组的授权人可在网页或 App 操作。其他同行人返回 403 forbidden，AI 返回 403 human_only。同组连续修改按序合并，组外改动仍跳过。移动按确认时的目标日顺序重算。锚点已删除或不在目标日时跳过该命令，返回 anchor_missing。
     ///
     /// - Remark: HTTP `POST /api/v1/books/{book_id}/changes/{change_set_id}/confirm`.
     /// - Remark: Generated from `#/paths//api/v1/books/{book_id}/changes/{change_set_id}/confirm/post(confirmChangeSet)`.
@@ -20482,10 +21659,10 @@ internal enum Operations {
             internal var path: Operations.ConfirmChangeSet.Input.Path
             /// - Remark: Generated from `#/paths/api/v1/books/{book_id}/changes/{change_set_id}/confirm/POST/header`.
             internal struct Headers: Sendable, Hashable {
-                /// 网页写入必传，值取自同一会话的 GET /api/v1/me。
+                /// 使用会话 cookie 时必传，使用 Bearer 时省略。
                 ///
                 /// - Remark: Generated from `#/paths/api/v1/books/{book_id}/changes/{change_set_id}/confirm/POST/header/X-TP-CSRF`.
-                internal var xTpCsrf: Components.Parameters.Csrf
+                internal var xTpCsrf: Components.Parameters.CsrfForSession?
                 /// 24 小时内，同一行动者仍有访问权时，以同键重发相同请求可取回首次结果。替换目标、请求体、版本或分组返回 422 idempotency_key_reused。会话操作还需证明持有原会话。
                 ///
                 /// - Remark: Generated from `#/paths/api/v1/books/{book_id}/changes/{change_set_id}/confirm/POST/header/Idempotency-Key`.
@@ -20494,11 +21671,11 @@ internal enum Operations {
                 /// Creates a new `Headers`.
                 ///
                 /// - Parameters:
-                ///   - xTpCsrf: 网页写入必传，值取自同一会话的 GET /api/v1/me。
+                ///   - xTpCsrf: 使用会话 cookie 时必传，使用 Bearer 时省略。
                 ///   - idempotencyKey: 24 小时内，同一行动者仍有访问权时，以同键重发相同请求可取回首次结果。替换目标、请求体、版本或分组返回 422 idempotency_key_reused。会话操作还需证明持有原会话。
                 ///   - accept:
                 internal init(
-                    xTpCsrf: Components.Parameters.Csrf,
+                    xTpCsrf: Components.Parameters.CsrfForSession? = nil,
                     idempotencyKey: Components.Parameters.IdempotencyKey? = nil,
                     accept: [OpenAPIRuntime.AcceptHeaderContentType<Operations.ConfirmChangeSet.AcceptableContentType>] = .defaultValues()
                 ) {
@@ -20522,7 +21699,7 @@ internal enum Operations {
             ///   - body:
             internal init(
                 path: Operations.ConfirmChangeSet.Input.Path,
-                headers: Operations.ConfirmChangeSet.Input.Headers,
+                headers: Operations.ConfirmChangeSet.Input.Headers = .init(),
                 body: Operations.ConfirmChangeSet.Input.Body? = nil
             ) {
                 self.path = path
@@ -20822,7 +21999,7 @@ internal enum Operations {
                     }
                 }
             }
-            /// 请求过于频繁。
+            /// 请求过于频繁。附件内容、缩略图、公开配图及旅书 ZIP 的并发名额用完时按 Retry-After 重试。
             ///
             /// - Remark: Generated from `#/paths//api/v1/books/{book_id}/changes/{change_set_id}/confirm/post(confirmChangeSet)/responses/429`.
             ///
@@ -20901,7 +22078,7 @@ internal enum Operations {
     }
     /// 丢弃本人 AI 待确认的改动
     ///
-    /// 仅该组的授权人可在网页操作。其他同行人返回 403 forbidden，AI 返回 403 human_only。丢弃整组，实体保持不变。
+    /// 仅该组的授权人可在网页或 App 操作。其他同行人返回 403 forbidden，AI 返回 403 human_only。丢弃整组，实体保持不变。
     ///
     /// - Remark: HTTP `POST /api/v1/books/{book_id}/changes/{change_set_id}/discard`.
     /// - Remark: Generated from `#/paths//api/v1/books/{book_id}/changes/{change_set_id}/discard/post(discardChangeSet)`.
@@ -20930,10 +22107,10 @@ internal enum Operations {
             internal var path: Operations.DiscardChangeSet.Input.Path
             /// - Remark: Generated from `#/paths/api/v1/books/{book_id}/changes/{change_set_id}/discard/POST/header`.
             internal struct Headers: Sendable, Hashable {
-                /// 网页写入必传，值取自同一会话的 GET /api/v1/me。
+                /// 使用会话 cookie 时必传，使用 Bearer 时省略。
                 ///
                 /// - Remark: Generated from `#/paths/api/v1/books/{book_id}/changes/{change_set_id}/discard/POST/header/X-TP-CSRF`.
-                internal var xTpCsrf: Components.Parameters.Csrf
+                internal var xTpCsrf: Components.Parameters.CsrfForSession?
                 /// 24 小时内，同一行动者仍有访问权时，以同键重发相同请求可取回首次结果。替换目标、请求体、版本或分组返回 422 idempotency_key_reused。会话操作还需证明持有原会话。
                 ///
                 /// - Remark: Generated from `#/paths/api/v1/books/{book_id}/changes/{change_set_id}/discard/POST/header/Idempotency-Key`.
@@ -20942,11 +22119,11 @@ internal enum Operations {
                 /// Creates a new `Headers`.
                 ///
                 /// - Parameters:
-                ///   - xTpCsrf: 网页写入必传，值取自同一会话的 GET /api/v1/me。
+                ///   - xTpCsrf: 使用会话 cookie 时必传，使用 Bearer 时省略。
                 ///   - idempotencyKey: 24 小时内，同一行动者仍有访问权时，以同键重发相同请求可取回首次结果。替换目标、请求体、版本或分组返回 422 idempotency_key_reused。会话操作还需证明持有原会话。
                 ///   - accept:
                 internal init(
-                    xTpCsrf: Components.Parameters.Csrf,
+                    xTpCsrf: Components.Parameters.CsrfForSession? = nil,
                     idempotencyKey: Components.Parameters.IdempotencyKey? = nil,
                     accept: [OpenAPIRuntime.AcceptHeaderContentType<Operations.DiscardChangeSet.AcceptableContentType>] = .defaultValues()
                 ) {
@@ -20970,7 +22147,7 @@ internal enum Operations {
             ///   - body:
             internal init(
                 path: Operations.DiscardChangeSet.Input.Path,
-                headers: Operations.DiscardChangeSet.Input.Headers,
+                headers: Operations.DiscardChangeSet.Input.Headers = .init(),
                 body: Operations.DiscardChangeSet.Input.Body? = nil
             ) {
                 self.path = path
@@ -21270,7 +22447,7 @@ internal enum Operations {
                     }
                 }
             }
-            /// 请求过于频繁。
+            /// 请求过于频繁。附件内容、缩略图、公开配图及旅书 ZIP 的并发名额用完时按 Retry-After 重试。
             ///
             /// - Remark: Generated from `#/paths//api/v1/books/{book_id}/changes/{change_set_id}/discard/post(discardChangeSet)/responses/429`.
             ///
@@ -21563,7 +22740,7 @@ internal enum Operations {
                     }
                 }
             }
-            /// 请求过于频繁。
+            /// 请求过于频繁。附件内容、缩略图、公开配图及旅书 ZIP 的并发名额用完时按 Retry-After 重试。
             ///
             /// - Remark: Generated from `#/paths//api/v1/books/{book_id}/trash/get(listTrash)/responses/429`.
             ///
@@ -22116,7 +23293,7 @@ internal enum Operations {
                     }
                 }
             }
-            /// 请求过于频繁。
+            /// 请求过于频繁。附件内容、缩略图、公开配图及旅书 ZIP 的并发名额用完时按 Retry-After 重试。
             ///
             /// - Remark: Generated from `#/paths//api/v1/books/{book_id}/trash/{trash_id}/restore/post(restoreTrashEntry)/responses/429`.
             ///
@@ -22452,7 +23629,7 @@ internal enum Operations {
                     }
                 }
             }
-            /// 请求过于频繁。
+            /// 请求过于频繁。附件内容、缩略图、公开配图及旅书 ZIP 的并发名额用完时按 Retry-After 重试。
             ///
             /// - Remark: Generated from `#/paths//api/v1/books/{book_id}/expenses/get(listExpenses)/responses/429`.
             ///
@@ -22874,7 +24051,7 @@ internal enum Operations {
                     }
                 }
             }
-            /// 请求过于频繁。
+            /// 请求过于频繁。附件内容、缩略图、公开配图及旅书 ZIP 的并发名额用完时按 Retry-After 重试。
             ///
             /// - Remark: Generated from `#/paths//api/v1/books/{book_id}/expenses/post(createExpense)/responses/429`.
             ///
@@ -23149,7 +24326,7 @@ internal enum Operations {
                     }
                 }
             }
-            /// 请求过于频繁。
+            /// 请求过于频繁。附件内容、缩略图、公开配图及旅书 ZIP 的并发名额用完时按 Retry-After 重试。
             ///
             /// - Remark: Generated from `#/paths//api/v1/books/{book_id}/expenses/{expense_id}/get(getExpense)/responses/429`.
             ///
@@ -23582,7 +24759,7 @@ internal enum Operations {
                     }
                 }
             }
-            /// 请求过于频繁。
+            /// 请求过于频繁。附件内容、缩略图、公开配图及旅书 ZIP 的并发名额用完时按 Retry-After 重试。
             ///
             /// - Remark: Generated from `#/paths//api/v1/books/{book_id}/expenses/{expense_id}/patch(patchExpense)/responses/429`.
             ///
@@ -23946,7 +25123,7 @@ internal enum Operations {
                     }
                 }
             }
-            /// 请求过于频繁。
+            /// 请求过于频繁。附件内容、缩略图、公开配图及旅书 ZIP 的并发名额用完时按 Retry-After 重试。
             ///
             /// - Remark: Generated from `#/paths//api/v1/books/{book_id}/expenses/{expense_id}/delete(deleteExpense)/responses/429`.
             ///
@@ -24212,7 +25389,7 @@ internal enum Operations {
                     }
                 }
             }
-            /// 请求过于频繁。
+            /// 请求过于频繁。附件内容、缩略图、公开配图及旅书 ZIP 的并发名额用完时按 Retry-After 重试。
             ///
             /// - Remark: Generated from `#/paths//api/v1/books/{book_id}/balances/get(listBalances)/responses/429`.
             ///
@@ -24501,7 +25678,7 @@ internal enum Operations {
                     }
                 }
             }
-            /// 请求过于频繁。
+            /// 请求过于频繁。附件内容、缩略图、公开配图及旅书 ZIP 的并发名额用完时按 Retry-After 重试。
             ///
             /// - Remark: Generated from `#/paths//api/v1/books/{book_id}/settlement/get(getSettlement)/responses/429`.
             ///
@@ -24603,7 +25780,7 @@ internal enum Operations {
     }
     /// 标记已转账
     ///
-    /// 使用结算货币。付款人标记已转。付款人未认领、已退出或被移除时，在书同行人可以代标。收款人未认领、已退出或被移除时，仅网页可标，直接成为 confirmed，AI 返回 403 human_only。其他转账先为 sent。
+    /// 使用结算货币。付款人标记已转。付款人未认领、已退出或被移除时，在书同行人可以代标。收款人未认领、已退出或被移除时，仅本人会话可标，直接成为 confirmed，AI 返回 403 human_only。其他转账先为 sent。同书、同付款人和收款人、同金额已有 sent 时返回 422 transfer_already_sent，details.current 给出现有转账。已确认或已撤销后可再次标记。
     ///
     /// - Remark: HTTP `POST /api/v1/books/{book_id}/transfers`.
     /// - Remark: Generated from `#/paths//api/v1/books/{book_id}/transfers/post(markTransferSent)`.
@@ -24923,17 +26100,66 @@ internal enum Operations {
                     }
                 }
             }
-            /// 违反业务规则。rule 是稳定的规则名。
+            internal struct UnprocessableContent: Sendable, Hashable {
+                /// - Remark: Generated from `#/paths/api/v1/books/{book_id}/transfers/POST/responses/422/headers`.
+                internal struct Headers: Sendable, Hashable {
+                    /// 服务端生成，与本次请求的日志标识一致。
+                    ///
+                    /// - Remark: Generated from `#/paths/api/v1/books/{book_id}/transfers/POST/responses/422/headers/X-Request-ID`.
+                    internal var xRequestID: Components.Headers.RequestID?
+                    /// Creates a new `Headers`.
+                    ///
+                    /// - Parameters:
+                    ///   - xRequestID: 服务端生成，与本次请求的日志标识一致。
+                    internal init(xRequestID: Components.Headers.RequestID? = nil) {
+                        self.xRequestID = xRequestID
+                    }
+                }
+                /// Received HTTP response headers
+                internal var headers: Operations.MarkTransferSent.Output.UnprocessableContent.Headers
+                /// - Remark: Generated from `#/paths/api/v1/books/{book_id}/transfers/POST/responses/422/content`.
+                internal enum Body: Sendable, Hashable {
+                    /// - Remark: Generated from `#/paths/api/v1/books/{book_id}/transfers/POST/responses/422/content/application\/json`.
+                    case json(Components.Schemas.MarkTransferError)
+                    /// The associated value of the enum case if `self` is `.json`.
+                    ///
+                    /// - Throws: An error if `self` is not `.json`.
+                    /// - SeeAlso: `.json`.
+                    internal var json: Components.Schemas.MarkTransferError {
+                        get throws {
+                            switch self {
+                            case let .json(body):
+                                return body
+                            }
+                        }
+                    }
+                }
+                /// Received HTTP response body
+                internal var body: Operations.MarkTransferSent.Output.UnprocessableContent.Body
+                /// Creates a new `UnprocessableContent`.
+                ///
+                /// - Parameters:
+                ///   - headers: Received HTTP response headers
+                ///   - body: Received HTTP response body
+                internal init(
+                    headers: Operations.MarkTransferSent.Output.UnprocessableContent.Headers = .init(),
+                    body: Operations.MarkTransferSent.Output.UnprocessableContent.Body
+                ) {
+                    self.headers = headers
+                    self.body = body
+                }
+            }
+            /// 同方向同金额已有在途转账，或违反其他业务规则。
             ///
             /// - Remark: Generated from `#/paths//api/v1/books/{book_id}/transfers/post(markTransferSent)/responses/422`.
             ///
             /// HTTP response code: `422 unprocessableContent`.
-            case unprocessableContent(Components.Responses.RuleViolation)
+            case unprocessableContent(Operations.MarkTransferSent.Output.UnprocessableContent)
             /// The associated value of the enum case if `self` is `.unprocessableContent`.
             ///
             /// - Throws: An error if `self` is not `.unprocessableContent`.
             /// - SeeAlso: `.unprocessableContent`.
-            internal var unprocessableContent: Components.Responses.RuleViolation {
+            internal var unprocessableContent: Operations.MarkTransferSent.Output.UnprocessableContent {
                 get throws {
                     switch self {
                     case let .unprocessableContent(response):
@@ -24946,7 +26172,7 @@ internal enum Operations {
                     }
                 }
             }
-            /// 请求过于频繁。
+            /// 请求过于频繁。附件内容、缩略图、公开配图及旅书 ZIP 的并发名额用完时按 Retry-After 重试。
             ///
             /// - Remark: Generated from `#/paths//api/v1/books/{book_id}/transfers/post(markTransferSent)/responses/429`.
             ///
@@ -25023,9 +26249,540 @@ internal enum Operations {
             }
         }
     }
-    /// 在网页上确认收到转账
+    /// 收款人本人记录已收到转账
     ///
-    /// 收款人本人在网页确认 sent 转账，须带转账版本。收款人已退出、被移除或不再被认领时，在书同行人都可代为确认。其他无权者收到 403 forbidden，AI 收到 403 human_only。
+    /// 只限网页或 App，AI 返回 403 human_only。to_member_id 必须是本人，不接受代收。正金额使用结算货币。必带 Idempotency-Key，不带 If-Match。
+    /// 同付款人和收款人有 sent 时，只确认金额相同的原记录，返回 200，沿用两步确认不可撤销的规则。旧数据同金额多笔时取标识最小的一笔。只有不同金额时返回 422 transfer_already_sent，details.current 为同方向标识最小的在途记录。
+    /// 没有在途记录时直接创建 confirmed，返回 201。金额不得超过当前付款人净欠额和收款人净应收额的较小值，超出返回 422 rule_violation，details.rule 为 receipt_exceeds_balance。只有记录账号能撤销这笔一步确认。两种成功结果都会提醒付款人。
+    ///
+    /// - Remark: HTTP `POST /api/v1/books/{book_id}/transfers/received`.
+    /// - Remark: Generated from `#/paths//api/v1/books/{book_id}/transfers/received/post(recordTransferReceived)`.
+    internal enum RecordTransferReceived {
+        internal static let id: Swift.String = "recordTransferReceived"
+        internal struct Input: Sendable, Hashable {
+            /// - Remark: Generated from `#/paths/api/v1/books/{book_id}/transfers/received/POST/path`.
+            internal struct Path: Sendable, Hashable {
+                /// - Remark: Generated from `#/paths/api/v1/books/{book_id}/transfers/received/POST/path/book_id`.
+                internal var bookId: Components.Parameters.BookID
+                /// Creates a new `Path`.
+                ///
+                /// - Parameters:
+                ///   - bookId:
+                internal init(bookId: Components.Parameters.BookID) {
+                    self.bookId = bookId
+                }
+            }
+            internal var path: Operations.RecordTransferReceived.Input.Path
+            /// - Remark: Generated from `#/paths/api/v1/books/{book_id}/transfers/received/POST/header`.
+            internal struct Headers: Sendable, Hashable {
+                /// 使用会话 cookie 时必传，使用 Bearer 时省略。
+                ///
+                /// - Remark: Generated from `#/paths/api/v1/books/{book_id}/transfers/received/POST/header/X-TP-CSRF`.
+                internal var xTpCsrf: Components.Parameters.CsrfForSession?
+                /// 仅允许同书、同一账号和同行人、同来源及同一 AI 连接追加到已生效且未撤回的组。
+                ///
+                /// - Remark: Generated from `#/paths/api/v1/books/{book_id}/transfers/received/POST/header/X-Change-Set`.
+                internal var xChangeSet: Components.Parameters.ChangeSet?
+                /// 每次收款生成新键，重试复用。24 小时内同一行动者仍有访问权时同键同请求返回首次结果。不同请求返回 422 idempotency_key_reused。缺失、重复头或格式错误返回 400。
+                ///
+                /// - Remark: Generated from `#/paths/api/v1/books/{book_id}/transfers/received/POST/header/Idempotency-Key`.
+                internal var idempotencyKey: Components.Parameters.RequiredIdempotencyKey
+                internal var accept: [OpenAPIRuntime.AcceptHeaderContentType<Operations.RecordTransferReceived.AcceptableContentType>]
+                /// Creates a new `Headers`.
+                ///
+                /// - Parameters:
+                ///   - xTpCsrf: 使用会话 cookie 时必传，使用 Bearer 时省略。
+                ///   - xChangeSet: 仅允许同书、同一账号和同行人、同来源及同一 AI 连接追加到已生效且未撤回的组。
+                ///   - idempotencyKey: 每次收款生成新键，重试复用。24 小时内同一行动者仍有访问权时同键同请求返回首次结果。不同请求返回 422 idempotency_key_reused。缺失、重复头或格式错误返回 400。
+                ///   - accept:
+                internal init(
+                    xTpCsrf: Components.Parameters.CsrfForSession? = nil,
+                    xChangeSet: Components.Parameters.ChangeSet? = nil,
+                    idempotencyKey: Components.Parameters.RequiredIdempotencyKey,
+                    accept: [OpenAPIRuntime.AcceptHeaderContentType<Operations.RecordTransferReceived.AcceptableContentType>] = .defaultValues()
+                ) {
+                    self.xTpCsrf = xTpCsrf
+                    self.xChangeSet = xChangeSet
+                    self.idempotencyKey = idempotencyKey
+                    self.accept = accept
+                }
+            }
+            internal var headers: Operations.RecordTransferReceived.Input.Headers
+            /// - Remark: Generated from `#/paths/api/v1/books/{book_id}/transfers/received/POST/requestBody`.
+            internal enum Body: Sendable, Hashable {
+                /// - Remark: Generated from `#/paths/api/v1/books/{book_id}/transfers/received/POST/requestBody/content/application\/json`.
+                case json(Components.Schemas.NewTransfer)
+            }
+            internal var body: Operations.RecordTransferReceived.Input.Body
+            /// Creates a new `Input`.
+            ///
+            /// - Parameters:
+            ///   - path:
+            ///   - headers:
+            ///   - body:
+            internal init(
+                path: Operations.RecordTransferReceived.Input.Path,
+                headers: Operations.RecordTransferReceived.Input.Headers,
+                body: Operations.RecordTransferReceived.Input.Body
+            ) {
+                self.path = path
+                self.headers = headers
+                self.body = body
+            }
+        }
+        internal enum Output: Sendable, Hashable {
+            internal struct Ok: Sendable, Hashable {
+                /// - Remark: Generated from `#/paths/api/v1/books/{book_id}/transfers/received/POST/responses/200/headers`.
+                internal struct Headers: Sendable, Hashable {
+                    /// 服务端生成，与本次请求的日志标识一致。
+                    ///
+                    /// - Remark: Generated from `#/paths/api/v1/books/{book_id}/transfers/received/POST/responses/200/headers/X-Request-ID`.
+                    internal var xRequestID: Components.Headers.RequestID?
+                    /// 本次写入所属的改动组标识。
+                    ///
+                    /// - Remark: Generated from `#/paths/api/v1/books/{book_id}/transfers/received/POST/responses/200/headers/X-Change-Set`.
+                    internal var xChangeSet: Components.Headers.ChangeSetID?
+                    /// Creates a new `Headers`.
+                    ///
+                    /// - Parameters:
+                    ///   - xRequestID: 服务端生成，与本次请求的日志标识一致。
+                    ///   - xChangeSet: 本次写入所属的改动组标识。
+                    internal init(
+                        xRequestID: Components.Headers.RequestID? = nil,
+                        xChangeSet: Components.Headers.ChangeSetID? = nil
+                    ) {
+                        self.xRequestID = xRequestID
+                        self.xChangeSet = xChangeSet
+                    }
+                }
+                /// Received HTTP response headers
+                internal var headers: Operations.RecordTransferReceived.Output.Ok.Headers
+                /// - Remark: Generated from `#/paths/api/v1/books/{book_id}/transfers/received/POST/responses/200/content`.
+                internal enum Body: Sendable, Hashable {
+                    /// - Remark: Generated from `#/paths/api/v1/books/{book_id}/transfers/received/POST/responses/200/content/application\/json`.
+                    case json(Components.Schemas.StoredTransfer)
+                    /// The associated value of the enum case if `self` is `.json`.
+                    ///
+                    /// - Throws: An error if `self` is not `.json`.
+                    /// - SeeAlso: `.json`.
+                    internal var json: Components.Schemas.StoredTransfer {
+                        get throws {
+                            switch self {
+                            case let .json(body):
+                                return body
+                            }
+                        }
+                    }
+                }
+                /// Received HTTP response body
+                internal var body: Operations.RecordTransferReceived.Output.Ok.Body
+                /// Creates a new `Ok`.
+                ///
+                /// - Parameters:
+                ///   - headers: Received HTTP response headers
+                ///   - body: Received HTTP response body
+                internal init(
+                    headers: Operations.RecordTransferReceived.Output.Ok.Headers = .init(),
+                    body: Operations.RecordTransferReceived.Output.Ok.Body
+                ) {
+                    self.headers = headers
+                    self.body = body
+                }
+            }
+            /// 已确认现有的在途记录。
+            ///
+            /// - Remark: Generated from `#/paths//api/v1/books/{book_id}/transfers/received/post(recordTransferReceived)/responses/200`.
+            ///
+            /// HTTP response code: `200 ok`.
+            case ok(Operations.RecordTransferReceived.Output.Ok)
+            /// The associated value of the enum case if `self` is `.ok`.
+            ///
+            /// - Throws: An error if `self` is not `.ok`.
+            /// - SeeAlso: `.ok`.
+            internal var ok: Operations.RecordTransferReceived.Output.Ok {
+                get throws {
+                    switch self {
+                    case let .ok(response):
+                        return response
+                    default:
+                        try throwUnexpectedResponseStatus(
+                            expectedStatus: "ok",
+                            response: self
+                        )
+                    }
+                }
+            }
+            internal struct Created: Sendable, Hashable {
+                /// - Remark: Generated from `#/paths/api/v1/books/{book_id}/transfers/received/POST/responses/201/headers`.
+                internal struct Headers: Sendable, Hashable {
+                    /// 服务端生成，与本次请求的日志标识一致。
+                    ///
+                    /// - Remark: Generated from `#/paths/api/v1/books/{book_id}/transfers/received/POST/responses/201/headers/X-Request-ID`.
+                    internal var xRequestID: Components.Headers.RequestID?
+                    /// 本次写入所属的改动组标识。
+                    ///
+                    /// - Remark: Generated from `#/paths/api/v1/books/{book_id}/transfers/received/POST/responses/201/headers/X-Change-Set`.
+                    internal var xChangeSet: Components.Headers.ChangeSetID?
+                    /// Creates a new `Headers`.
+                    ///
+                    /// - Parameters:
+                    ///   - xRequestID: 服务端生成，与本次请求的日志标识一致。
+                    ///   - xChangeSet: 本次写入所属的改动组标识。
+                    internal init(
+                        xRequestID: Components.Headers.RequestID? = nil,
+                        xChangeSet: Components.Headers.ChangeSetID? = nil
+                    ) {
+                        self.xRequestID = xRequestID
+                        self.xChangeSet = xChangeSet
+                    }
+                }
+                /// Received HTTP response headers
+                internal var headers: Operations.RecordTransferReceived.Output.Created.Headers
+                /// - Remark: Generated from `#/paths/api/v1/books/{book_id}/transfers/received/POST/responses/201/content`.
+                internal enum Body: Sendable, Hashable {
+                    /// - Remark: Generated from `#/paths/api/v1/books/{book_id}/transfers/received/POST/responses/201/content/application\/json`.
+                    case json(Components.Schemas.StoredTransfer)
+                    /// The associated value of the enum case if `self` is `.json`.
+                    ///
+                    /// - Throws: An error if `self` is not `.json`.
+                    /// - SeeAlso: `.json`.
+                    internal var json: Components.Schemas.StoredTransfer {
+                        get throws {
+                            switch self {
+                            case let .json(body):
+                                return body
+                            }
+                        }
+                    }
+                }
+                /// Received HTTP response body
+                internal var body: Operations.RecordTransferReceived.Output.Created.Body
+                /// Creates a new `Created`.
+                ///
+                /// - Parameters:
+                ///   - headers: Received HTTP response headers
+                ///   - body: Received HTTP response body
+                internal init(
+                    headers: Operations.RecordTransferReceived.Output.Created.Headers = .init(),
+                    body: Operations.RecordTransferReceived.Output.Created.Body
+                ) {
+                    self.headers = headers
+                    self.body = body
+                }
+            }
+            /// 已创建一步确认的收款记录。
+            ///
+            /// - Remark: Generated from `#/paths//api/v1/books/{book_id}/transfers/received/post(recordTransferReceived)/responses/201`.
+            ///
+            /// HTTP response code: `201 created`.
+            case created(Operations.RecordTransferReceived.Output.Created)
+            /// The associated value of the enum case if `self` is `.created`.
+            ///
+            /// - Throws: An error if `self` is not `.created`.
+            /// - SeeAlso: `.created`.
+            internal var created: Operations.RecordTransferReceived.Output.Created {
+                get throws {
+                    switch self {
+                    case let .created(response):
+                        return response
+                    default:
+                        try throwUnexpectedResponseStatus(
+                            expectedStatus: "created",
+                            response: self
+                        )
+                    }
+                }
+            }
+            /// 字段、参数或必需的请求头无效。fields 只列字段名。
+            ///
+            /// - Remark: Generated from `#/paths//api/v1/books/{book_id}/transfers/received/post(recordTransferReceived)/responses/400`.
+            ///
+            /// HTTP response code: `400 badRequest`.
+            case badRequest(Components.Responses.InvalidRequest)
+            /// The associated value of the enum case if `self` is `.badRequest`.
+            ///
+            /// - Throws: An error if `self` is not `.badRequest`.
+            /// - SeeAlso: `.badRequest`.
+            internal var badRequest: Components.Responses.InvalidRequest {
+                get throws {
+                    switch self {
+                    case let .badRequest(response):
+                        return response
+                    default:
+                        try throwUnexpectedResponseStatus(
+                            expectedStatus: "badRequest",
+                            response: self
+                        )
+                    }
+                }
+            }
+            /// 没有有效的登录会话或 AI 连接。
+            ///
+            /// - Remark: Generated from `#/paths//api/v1/books/{book_id}/transfers/received/post(recordTransferReceived)/responses/401`.
+            ///
+            /// HTTP response code: `401 unauthorized`.
+            case unauthorized(Components.Responses.Unauthenticated)
+            /// The associated value of the enum case if `self` is `.unauthorized`.
+            ///
+            /// - Throws: An error if `self` is not `.unauthorized`.
+            /// - SeeAlso: `.unauthorized`.
+            internal var unauthorized: Components.Responses.Unauthenticated {
+                get throws {
+                    switch self {
+                    case let .unauthorized(response):
+                        return response
+                    default:
+                        try throwUnexpectedResponseStatus(
+                            expectedStatus: "unauthorized",
+                            response: self
+                        )
+                    }
+                }
+            }
+            /// 其他同行人或权限不足时返回 forbidden。AI 调用本人专属动作返回 human_only。
+            ///
+            /// - Remark: Generated from `#/paths//api/v1/books/{book_id}/transfers/received/post(recordTransferReceived)/responses/403`.
+            ///
+            /// HTTP response code: `403 forbidden`.
+            case forbidden(Components.Responses.WebOnly)
+            /// The associated value of the enum case if `self` is `.forbidden`.
+            ///
+            /// - Throws: An error if `self` is not `.forbidden`.
+            /// - SeeAlso: `.forbidden`.
+            internal var forbidden: Components.Responses.WebOnly {
+                get throws {
+                    switch self {
+                    case let .forbidden(response):
+                        return response
+                    default:
+                        try throwUnexpectedResponseStatus(
+                            expectedStatus: "forbidden",
+                            response: self
+                        )
+                    }
+                }
+            }
+            /// 内容不存在，或请求者无权得知它存在。
+            ///
+            /// - Remark: Generated from `#/paths//api/v1/books/{book_id}/transfers/received/post(recordTransferReceived)/responses/404`.
+            ///
+            /// HTTP response code: `404 notFound`.
+            case notFound(Components.Responses.NotFound)
+            /// The associated value of the enum case if `self` is `.notFound`.
+            ///
+            /// - Throws: An error if `self` is not `.notFound`.
+            /// - SeeAlso: `.notFound`.
+            internal var notFound: Components.Responses.NotFound {
+                get throws {
+                    switch self {
+                    case let .notFound(response):
+                        return response
+                    default:
+                        try throwUnexpectedResponseStatus(
+                            expectedStatus: "notFound",
+                            response: self
+                        )
+                    }
+                }
+            }
+            /// 旅书已归档，当前操作只允许在可写状态下执行。
+            ///
+            /// - Remark: Generated from `#/paths//api/v1/books/{book_id}/transfers/received/post(recordTransferReceived)/responses/409`.
+            ///
+            /// HTTP response code: `409 conflict`.
+            case conflict(Components.Responses.BookArchived)
+            /// The associated value of the enum case if `self` is `.conflict`.
+            ///
+            /// - Throws: An error if `self` is not `.conflict`.
+            /// - SeeAlso: `.conflict`.
+            internal var conflict: Components.Responses.BookArchived {
+                get throws {
+                    switch self {
+                    case let .conflict(response):
+                        return response
+                    default:
+                        try throwUnexpectedResponseStatus(
+                            expectedStatus: "conflict",
+                            response: self
+                        )
+                    }
+                }
+            }
+            /// 请求体超过该操作的大小上限，默认 1 MiB。
+            ///
+            /// - Remark: Generated from `#/paths//api/v1/books/{book_id}/transfers/received/post(recordTransferReceived)/responses/413`.
+            ///
+            /// HTTP response code: `413 contentTooLarge`.
+            case contentTooLarge(Components.Responses.TooLarge)
+            /// The associated value of the enum case if `self` is `.contentTooLarge`.
+            ///
+            /// - Throws: An error if `self` is not `.contentTooLarge`.
+            /// - SeeAlso: `.contentTooLarge`.
+            internal var contentTooLarge: Components.Responses.TooLarge {
+                get throws {
+                    switch self {
+                    case let .contentTooLarge(response):
+                        return response
+                    default:
+                        try throwUnexpectedResponseStatus(
+                            expectedStatus: "contentTooLarge",
+                            response: self
+                        )
+                    }
+                }
+            }
+            internal struct UnprocessableContent: Sendable, Hashable {
+                /// - Remark: Generated from `#/paths/api/v1/books/{book_id}/transfers/received/POST/responses/422/headers`.
+                internal struct Headers: Sendable, Hashable {
+                    /// 服务端生成，与本次请求的日志标识一致。
+                    ///
+                    /// - Remark: Generated from `#/paths/api/v1/books/{book_id}/transfers/received/POST/responses/422/headers/X-Request-ID`.
+                    internal var xRequestID: Components.Headers.RequestID?
+                    /// Creates a new `Headers`.
+                    ///
+                    /// - Parameters:
+                    ///   - xRequestID: 服务端生成，与本次请求的日志标识一致。
+                    internal init(xRequestID: Components.Headers.RequestID? = nil) {
+                        self.xRequestID = xRequestID
+                    }
+                }
+                /// Received HTTP response headers
+                internal var headers: Operations.RecordTransferReceived.Output.UnprocessableContent.Headers
+                /// - Remark: Generated from `#/paths/api/v1/books/{book_id}/transfers/received/POST/responses/422/content`.
+                internal enum Body: Sendable, Hashable {
+                    /// - Remark: Generated from `#/paths/api/v1/books/{book_id}/transfers/received/POST/responses/422/content/application\/json`.
+                    case json(Components.Schemas.MarkTransferError)
+                    /// The associated value of the enum case if `self` is `.json`.
+                    ///
+                    /// - Throws: An error if `self` is not `.json`.
+                    /// - SeeAlso: `.json`.
+                    internal var json: Components.Schemas.MarkTransferError {
+                        get throws {
+                            switch self {
+                            case let .json(body):
+                                return body
+                            }
+                        }
+                    }
+                }
+                /// Received HTTP response body
+                internal var body: Operations.RecordTransferReceived.Output.UnprocessableContent.Body
+                /// Creates a new `UnprocessableContent`.
+                ///
+                /// - Parameters:
+                ///   - headers: Received HTTP response headers
+                ///   - body: Received HTTP response body
+                internal init(
+                    headers: Operations.RecordTransferReceived.Output.UnprocessableContent.Headers = .init(),
+                    body: Operations.RecordTransferReceived.Output.UnprocessableContent.Body
+                ) {
+                    self.headers = headers
+                    self.body = body
+                }
+            }
+            /// 超出可收金额、同方向在途金额不符或其他业务规则不允许。
+            ///
+            /// - Remark: Generated from `#/paths//api/v1/books/{book_id}/transfers/received/post(recordTransferReceived)/responses/422`.
+            ///
+            /// HTTP response code: `422 unprocessableContent`.
+            case unprocessableContent(Operations.RecordTransferReceived.Output.UnprocessableContent)
+            /// The associated value of the enum case if `self` is `.unprocessableContent`.
+            ///
+            /// - Throws: An error if `self` is not `.unprocessableContent`.
+            /// - SeeAlso: `.unprocessableContent`.
+            internal var unprocessableContent: Operations.RecordTransferReceived.Output.UnprocessableContent {
+                get throws {
+                    switch self {
+                    case let .unprocessableContent(response):
+                        return response
+                    default:
+                        try throwUnexpectedResponseStatus(
+                            expectedStatus: "unprocessableContent",
+                            response: self
+                        )
+                    }
+                }
+            }
+            /// 请求过于频繁。附件内容、缩略图、公开配图及旅书 ZIP 的并发名额用完时按 Retry-After 重试。
+            ///
+            /// - Remark: Generated from `#/paths//api/v1/books/{book_id}/transfers/received/post(recordTransferReceived)/responses/429`.
+            ///
+            /// HTTP response code: `429 tooManyRequests`.
+            case tooManyRequests(Components.Responses.RateLimited)
+            /// The associated value of the enum case if `self` is `.tooManyRequests`.
+            ///
+            /// - Throws: An error if `self` is not `.tooManyRequests`.
+            /// - SeeAlso: `.tooManyRequests`.
+            internal var tooManyRequests: Components.Responses.RateLimited {
+                get throws {
+                    switch self {
+                    case let .tooManyRequests(response):
+                        return response
+                    default:
+                        try throwUnexpectedResponseStatus(
+                            expectedStatus: "tooManyRequests",
+                            response: self
+                        )
+                    }
+                }
+            }
+            /// 服务端内部错误。
+            ///
+            /// - Remark: Generated from `#/paths//api/v1/books/{book_id}/transfers/received/post(recordTransferReceived)/responses/500`.
+            ///
+            /// HTTP response code: `500 internalServerError`.
+            case internalServerError(Components.Responses.Internal)
+            /// The associated value of the enum case if `self` is `.internalServerError`.
+            ///
+            /// - Throws: An error if `self` is not `.internalServerError`.
+            /// - SeeAlso: `.internalServerError`.
+            internal var internalServerError: Components.Responses.Internal {
+                get throws {
+                    switch self {
+                    case let .internalServerError(response):
+                        return response
+                    default:
+                        try throwUnexpectedResponseStatus(
+                            expectedStatus: "internalServerError",
+                            response: self
+                        )
+                    }
+                }
+            }
+            /// Undocumented response.
+            ///
+            /// A response with a code that is not documented in the OpenAPI document.
+            case undocumented(statusCode: Swift.Int, OpenAPIRuntime.UndocumentedPayload)
+        }
+        internal enum AcceptableContentType: AcceptableProtocol {
+            case json
+            case other(Swift.String)
+            internal init?(rawValue: Swift.String) {
+                switch rawValue.lowercased() {
+                case "application/json":
+                    self = .json
+                default:
+                    self = .other(rawValue)
+                }
+            }
+            internal var rawValue: Swift.String {
+                switch self {
+                case let .other(string):
+                    return string
+                case .json:
+                    return "application/json"
+                }
+            }
+            internal static var allCases: [Self] {
+                [
+                    .json
+                ]
+            }
+        }
+    }
+    /// 确认收到转账
+    ///
+    /// 收款人本人在网页或 App 确认 sent 转账，须带转账版本。收款人已退出、被移除或不再被认领时，在书同行人都可代为确认。其他无权者收到 403 forbidden，AI 收到 403 human_only。
     ///
     /// - Remark: HTTP `POST /api/v1/books/{book_id}/transfers/{transfer_id}/confirm`.
     /// - Remark: Generated from `#/paths//api/v1/books/{book_id}/transfers/{transfer_id}/confirm/post(confirmTransfer)`.
@@ -25056,10 +26813,10 @@ internal enum Operations {
             internal var path: Operations.ConfirmTransfer.Input.Path
             /// - Remark: Generated from `#/paths/api/v1/books/{book_id}/transfers/{transfer_id}/confirm/POST/header`.
             internal struct Headers: Sendable, Hashable {
-                /// 网页写入必传，值取自同一会话的 GET /api/v1/me。
+                /// 使用会话 cookie 时必传，使用 Bearer 时省略。
                 ///
                 /// - Remark: Generated from `#/paths/api/v1/books/{book_id}/transfers/{transfer_id}/confirm/POST/header/X-TP-CSRF`.
-                internal var xTpCsrf: Components.Parameters.Csrf
+                internal var xTpCsrf: Components.Parameters.CsrfForSession?
                 /// 目标实体的已读版本。缺失或格式不符返回 400，版本过时返回 409。
                 ///
                 /// - Remark: Generated from `#/paths/api/v1/books/{book_id}/transfers/{transfer_id}/confirm/POST/header/If-Match`.
@@ -25076,13 +26833,13 @@ internal enum Operations {
                 /// Creates a new `Headers`.
                 ///
                 /// - Parameters:
-                ///   - xTpCsrf: 网页写入必传，值取自同一会话的 GET /api/v1/me。
+                ///   - xTpCsrf: 使用会话 cookie 时必传，使用 Bearer 时省略。
                 ///   - ifMatch: 目标实体的已读版本。缺失或格式不符返回 400，版本过时返回 409。
                 ///   - xChangeSet: 仅允许同书、同一账号和同行人、同来源及同一 AI 连接追加到已生效且未撤回的组。
                 ///   - idempotencyKey: 24 小时内，同一行动者仍有访问权时，以同键重发相同请求可取回首次结果。替换目标、请求体、版本或分组返回 422 idempotency_key_reused。会话操作还需证明持有原会话。
                 ///   - accept:
                 internal init(
-                    xTpCsrf: Components.Parameters.Csrf,
+                    xTpCsrf: Components.Parameters.CsrfForSession? = nil,
                     ifMatch: Components.Parameters.IfMatch,
                     xChangeSet: Components.Parameters.ChangeSet? = nil,
                     idempotencyKey: Components.Parameters.IdempotencyKey? = nil,
@@ -25410,7 +27167,7 @@ internal enum Operations {
                     }
                 }
             }
-            /// 请求过于频繁。
+            /// 请求过于频繁。附件内容、缩略图、公开配图及旅书 ZIP 的并发名额用完时按 Retry-After 重试。
             ///
             /// - Remark: Generated from `#/paths//api/v1/books/{book_id}/transfers/{transfer_id}/confirm/post(confirmTransfer)/responses/429`.
             ///
@@ -25487,9 +27244,9 @@ internal enum Operations {
             }
         }
     }
-    /// 在网页上撤销转账标记
+    /// 撤销转账标记
     ///
-    /// 未确认时付款人本人或原标记人可撤销。付款人已退出或被移除时，任一在书同行人都能撤销未确认标记。主动退出的原付款人可在网页撤销本人标记且仍在途的转账。仅可按编号和当前版本单独删除，或不传 op_ids 撤回本人只含这条标记的原组。不能借此读书、追加改动或操作他人的标记。非在书账号不满足这些条件时均返回 404 not_found，包括版本过时、已确认、已撤销后的重试、已移除、已归档及已删除的情况。标记时一步确认的转账仅原标记人可撤销。撤销要带版本，经改动组。分两步确认的转账不能撤销，纠错另记反向转账。无权的在书同行人收到 403 forbidden，AI 收到 403 human_only。
+    /// 未确认时付款人本人或原标记人可撤销。付款人已退出或被移除时，任一在书同行人都能撤销未确认标记。主动退出的原付款人可在网页或 App 撤销本人标记且仍在途的转账。仅可按编号和当前版本单独删除，或不传 op_ids 撤回本人只含这条标记的原组。不能借此读书、追加改动或操作他人的标记。非在书账号不满足这些条件时均返回 404 not_found，包括版本过时、已确认、已撤销后的重试、已移除、已归档及已删除的情况。标记时一步确认的转账仅原标记人可撤销。撤销要带版本，经改动组。分两步确认的转账不能撤销，纠错另记反向转账。无权的在书同行人收到 403 forbidden，AI 收到 403 human_only。
     ///
     /// - Remark: HTTP `DELETE /api/v1/books/{book_id}/transfers/{transfer_id}`.
     /// - Remark: Generated from `#/paths//api/v1/books/{book_id}/transfers/{transfer_id}/delete(cancelTransfer)`.
@@ -25520,10 +27277,10 @@ internal enum Operations {
             internal var path: Operations.CancelTransfer.Input.Path
             /// - Remark: Generated from `#/paths/api/v1/books/{book_id}/transfers/{transfer_id}/DELETE/header`.
             internal struct Headers: Sendable, Hashable {
-                /// 网页写入必传，值取自同一会话的 GET /api/v1/me。
+                /// 使用会话 cookie 时必传，使用 Bearer 时省略。
                 ///
                 /// - Remark: Generated from `#/paths/api/v1/books/{book_id}/transfers/{transfer_id}/DELETE/header/X-TP-CSRF`.
-                internal var xTpCsrf: Components.Parameters.Csrf
+                internal var xTpCsrf: Components.Parameters.CsrfForSession?
                 /// 目标实体的已读版本。缺失或格式不符返回 400，版本过时返回 409。
                 ///
                 /// - Remark: Generated from `#/paths/api/v1/books/{book_id}/transfers/{transfer_id}/DELETE/header/If-Match`.
@@ -25536,12 +27293,12 @@ internal enum Operations {
                 /// Creates a new `Headers`.
                 ///
                 /// - Parameters:
-                ///   - xTpCsrf: 网页写入必传，值取自同一会话的 GET /api/v1/me。
+                ///   - xTpCsrf: 使用会话 cookie 时必传，使用 Bearer 时省略。
                 ///   - ifMatch: 目标实体的已读版本。缺失或格式不符返回 400，版本过时返回 409。
                 ///   - xChangeSet: 仅允许同书、同一账号和同行人、同来源及同一 AI 连接追加到已生效且未撤回的组。
                 ///   - accept:
                 internal init(
-                    xTpCsrf: Components.Parameters.Csrf,
+                    xTpCsrf: Components.Parameters.CsrfForSession? = nil,
                     ifMatch: Components.Parameters.IfMatch,
                     xChangeSet: Components.Parameters.ChangeSet? = nil,
                     accept: [OpenAPIRuntime.AcceptHeaderContentType<Operations.CancelTransfer.AcceptableContentType>] = .defaultValues()
@@ -25834,7 +27591,7 @@ internal enum Operations {
                     }
                 }
             }
-            /// 请求过于频繁。
+            /// 请求过于频繁。附件内容、缩略图、公开配图及旅书 ZIP 的并发名额用完时按 Retry-After 重试。
             ///
             /// - Remark: Generated from `#/paths//api/v1/books/{book_id}/transfers/{transfer_id}/delete(cancelTransfer)/responses/429`.
             ///
@@ -26100,7 +27857,7 @@ internal enum Operations {
                     }
                 }
             }
-            /// 请求过于频繁。
+            /// 请求过于频繁。附件内容、缩略图、公开配图及旅书 ZIP 的并发名额用完时按 Retry-After 重试。
             ///
             /// - Remark: Generated from `#/paths//api/v1/books/{book_id}/rates/get(listRates)/responses/429`.
             ///
@@ -26612,7 +28369,7 @@ internal enum Operations {
                     }
                 }
             }
-            /// 请求过于频繁。
+            /// 请求过于频繁。附件内容、缩略图、公开配图及旅书 ZIP 的并发名额用完时按 Retry-After 重试。
             ///
             /// - Remark: Generated from `#/paths//api/v1/books/{book_id}/rates/{currency}/put(setRate)/responses/429`.
             ///
@@ -26878,7 +28635,7 @@ internal enum Operations {
                     }
                 }
             }
-            /// 请求过于频繁。
+            /// 请求过于频繁。附件内容、缩略图、公开配图及旅书 ZIP 的并发名额用完时按 Retry-After 重试。
             ///
             /// - Remark: Generated from `#/paths//api/v1/books/{book_id}/budget/get(getBudget)/responses/429`.
             ///
@@ -27167,7 +28924,7 @@ internal enum Operations {
                     }
                 }
             }
-            /// 请求过于频繁。
+            /// 请求过于频繁。附件内容、缩略图、公开配图及旅书 ZIP 的并发名额用完时按 Retry-After 重试。
             ///
             /// - Remark: Generated from `#/paths//api/v1/books/{book_id}/tax-refunds/get(listTaxRefunds)/responses/429`.
             ///
@@ -27469,7 +29226,7 @@ internal enum Operations {
                     }
                 }
             }
-            /// 请求过于频繁。
+            /// 请求过于频繁。附件内容、缩略图、公开配图及旅书 ZIP 的并发名额用完时按 Retry-After 重试。
             ///
             /// - Remark: Generated from `#/paths//api/v1/books/{book_id}/expenses.csv/get(exportExpensesCSV)/responses/429`.
             ///
@@ -27554,7 +29311,7 @@ internal enum Operations {
     }
     /// 列出本人的 AI 连接
     ///
-    /// 按游标分页列出本人授权的连接。只有本人能在网页上查看和管理连接。
+    /// 按游标分页列出本人授权的连接。只有本人能在网页或 App 查看和管理连接。
     ///
     /// - Remark: HTTP `GET /api/v1/me/ai-connections`.
     /// - Remark: Generated from `#/paths//api/v1/me/ai-connections/get(listAIConnections)`.
@@ -27729,7 +29486,7 @@ internal enum Operations {
                     }
                 }
             }
-            /// 请求过于频繁。
+            /// 请求过于频繁。附件内容、缩略图、公开配图及旅书 ZIP 的并发名额用完时按 Retry-After 重试。
             ///
             /// - Remark: Generated from `#/paths//api/v1/me/ai-connections/get(listAIConnections)/responses/429`.
             ///
@@ -27832,10 +29589,10 @@ internal enum Operations {
             internal var path: Operations.PatchAIConnection.Input.Path
             /// - Remark: Generated from `#/paths/api/v1/me/ai-connections/{connection_id}/PATCH/header`.
             internal struct Headers: Sendable, Hashable {
-                /// 网页写入必传，值取自同一会话的 GET /api/v1/me。
+                /// 使用会话 cookie 时必传，使用 Bearer 时省略。
                 ///
                 /// - Remark: Generated from `#/paths/api/v1/me/ai-connections/{connection_id}/PATCH/header/X-TP-CSRF`.
-                internal var xTpCsrf: Components.Parameters.Csrf
+                internal var xTpCsrf: Components.Parameters.CsrfForSession?
                 /// 目标实体的已读版本。缺失或格式不符返回 400，版本过时返回 409。
                 ///
                 /// - Remark: Generated from `#/paths/api/v1/me/ai-connections/{connection_id}/PATCH/header/If-Match`.
@@ -27844,11 +29601,11 @@ internal enum Operations {
                 /// Creates a new `Headers`.
                 ///
                 /// - Parameters:
-                ///   - xTpCsrf: 网页写入必传，值取自同一会话的 GET /api/v1/me。
+                ///   - xTpCsrf: 使用会话 cookie 时必传，使用 Bearer 时省略。
                 ///   - ifMatch: 目标实体的已读版本。缺失或格式不符返回 400，版本过时返回 409。
                 ///   - accept:
                 internal init(
-                    xTpCsrf: Components.Parameters.Csrf,
+                    xTpCsrf: Components.Parameters.CsrfForSession? = nil,
                     ifMatch: Components.Parameters.IfMatch,
                     accept: [OpenAPIRuntime.AcceptHeaderContentType<Operations.PatchAIConnection.AcceptableContentType>] = .defaultValues()
                 ) {
@@ -28142,7 +29899,7 @@ internal enum Operations {
                     }
                 }
             }
-            /// 请求过于频繁。
+            /// 请求过于频繁。附件内容、缩略图、公开配图及旅书 ZIP 的并发名额用完时按 Retry-After 重试。
             ///
             /// - Remark: Generated from `#/paths//api/v1/me/ai-connections/{connection_id}/patch(patchAIConnection)/responses/429`.
             ///
@@ -28245,10 +30002,10 @@ internal enum Operations {
             internal var path: Operations.DeleteAIConnection.Input.Path
             /// - Remark: Generated from `#/paths/api/v1/me/ai-connections/{connection_id}/DELETE/header`.
             internal struct Headers: Sendable, Hashable {
-                /// 网页写入必传，值取自同一会话的 GET /api/v1/me。
+                /// 使用会话 cookie 时必传，使用 Bearer 时省略。
                 ///
                 /// - Remark: Generated from `#/paths/api/v1/me/ai-connections/{connection_id}/DELETE/header/X-TP-CSRF`.
-                internal var xTpCsrf: Components.Parameters.Csrf
+                internal var xTpCsrf: Components.Parameters.CsrfForSession?
                 /// 目标实体的已读版本。缺失或格式不符返回 400，版本过时返回 409。
                 ///
                 /// - Remark: Generated from `#/paths/api/v1/me/ai-connections/{connection_id}/DELETE/header/If-Match`.
@@ -28257,11 +30014,11 @@ internal enum Operations {
                 /// Creates a new `Headers`.
                 ///
                 /// - Parameters:
-                ///   - xTpCsrf: 网页写入必传，值取自同一会话的 GET /api/v1/me。
+                ///   - xTpCsrf: 使用会话 cookie 时必传，使用 Bearer 时省略。
                 ///   - ifMatch: 目标实体的已读版本。缺失或格式不符返回 400，版本过时返回 409。
                 ///   - accept:
                 internal init(
-                    xTpCsrf: Components.Parameters.Csrf,
+                    xTpCsrf: Components.Parameters.CsrfForSession? = nil,
                     ifMatch: Components.Parameters.IfMatch,
                     accept: [OpenAPIRuntime.AcceptHeaderContentType<Operations.DeleteAIConnection.AcceptableContentType>] = .defaultValues()
                 ) {
@@ -28471,7 +30228,7 @@ internal enum Operations {
                     }
                 }
             }
-            /// 请求过于频繁。
+            /// 请求过于频繁。附件内容、缩略图、公开配图及旅书 ZIP 的并发名额用完时按 Retry-After 重试。
             ///
             /// - Remark: Generated from `#/paths//api/v1/me/ai-connections/{connection_id}/delete(deleteAIConnection)/responses/429`.
             ///
@@ -28764,7 +30521,7 @@ internal enum Operations {
                     }
                 }
             }
-            /// 请求过于频繁。
+            /// 请求过于频繁。附件内容、缩略图、公开配图及旅书 ZIP 的并发名额用完时按 Retry-After 重试。
             ///
             /// - Remark: Generated from `#/paths//api/v1/books/{book_id}/snapshots/get(listSnapshots)/responses/429`.
             ///
@@ -28843,7 +30600,7 @@ internal enum Operations {
     }
     /// 存一版快照，可同时设为定稿
     ///
-    /// 使用给定的名字保存本书当前内容。final 省略或为 false 时创建手动快照。仅网页可传 final 为 true，直接保存为一版定稿，一个改动组内完成，不额外创建手动副本。撤回该组恢复上一版定稿。AI 尝试定稿返回 403 human_only。
+    /// 使用给定的名字保存本书当前内容。final 省略或为 false 时创建手动快照。仅本人会话可传 final 为 true，直接保存为一版定稿，一个改动组内完成，不额外创建手动副本。撤回该组恢复上一版定稿。AI 尝试定稿返回 403 human_only。
     ///
     /// - Remark: HTTP `POST /api/v1/books/{book_id}/snapshots`.
     /// - Remark: Generated from `#/paths//api/v1/books/{book_id}/snapshots/post(createSnapshot)`.
@@ -29179,7 +30936,7 @@ internal enum Operations {
                     }
                 }
             }
-            /// 请求过于频繁。
+            /// 请求过于频繁。附件内容、缩略图、公开配图及旅书 ZIP 的并发名额用完时按 Retry-After 重试。
             ///
             /// - Remark: Generated from `#/paths//api/v1/books/{book_id}/snapshots/post(createSnapshot)/responses/429`.
             ///
@@ -29258,7 +31015,7 @@ internal enum Operations {
     }
     /// 本人将此快照设为定稿
     ///
-    /// 仅本人在网页上操作。复制所选快照的内容并创建新的定稿，保留源快照和旧定稿。省略 name 时继承原名，源快照无名时须提供 name，否则返回 400。AI 开书前的空快照可用于对比，不能设为定稿，返回 400，fields 包含 snapshot_id。
+    /// 仅本人在网页或 App 操作。复制所选快照的内容并创建新的定稿，保留源快照和旧定稿。省略 name 时继承原名，源快照无名时须提供 name，否则返回 400。AI 开书前的空快照可用于对比，不能设为定稿，返回 400，fields 包含 snapshot_id。
     ///
     /// - Remark: HTTP `POST /api/v1/books/{book_id}/snapshots/{snapshot_id}/set-final`.
     /// - Remark: Generated from `#/paths//api/v1/books/{book_id}/snapshots/{snapshot_id}/set-final/post(setFinalSnapshot)`.
@@ -29289,10 +31046,10 @@ internal enum Operations {
             internal var path: Operations.SetFinalSnapshot.Input.Path
             /// - Remark: Generated from `#/paths/api/v1/books/{book_id}/snapshots/{snapshot_id}/set-final/POST/header`.
             internal struct Headers: Sendable, Hashable {
-                /// 网页写入必传，值取自同一会话的 GET /api/v1/me。
+                /// 使用会话 cookie 时必传，使用 Bearer 时省略。
                 ///
                 /// - Remark: Generated from `#/paths/api/v1/books/{book_id}/snapshots/{snapshot_id}/set-final/POST/header/X-TP-CSRF`.
-                internal var xTpCsrf: Components.Parameters.Csrf
+                internal var xTpCsrf: Components.Parameters.CsrfForSession?
                 /// 24 小时内，同一行动者仍有访问权时，以同键重发相同请求可取回首次结果。替换目标、请求体、版本或分组返回 422 idempotency_key_reused。会话操作还需证明持有原会话。
                 ///
                 /// - Remark: Generated from `#/paths/api/v1/books/{book_id}/snapshots/{snapshot_id}/set-final/POST/header/Idempotency-Key`.
@@ -29301,11 +31058,11 @@ internal enum Operations {
                 /// Creates a new `Headers`.
                 ///
                 /// - Parameters:
-                ///   - xTpCsrf: 网页写入必传，值取自同一会话的 GET /api/v1/me。
+                ///   - xTpCsrf: 使用会话 cookie 时必传，使用 Bearer 时省略。
                 ///   - idempotencyKey: 24 小时内，同一行动者仍有访问权时，以同键重发相同请求可取回首次结果。替换目标、请求体、版本或分组返回 422 idempotency_key_reused。会话操作还需证明持有原会话。
                 ///   - accept:
                 internal init(
-                    xTpCsrf: Components.Parameters.Csrf,
+                    xTpCsrf: Components.Parameters.CsrfForSession? = nil,
                     idempotencyKey: Components.Parameters.IdempotencyKey? = nil,
                     accept: [OpenAPIRuntime.AcceptHeaderContentType<Operations.SetFinalSnapshot.AcceptableContentType>] = .defaultValues()
                 ) {
@@ -29329,7 +31086,7 @@ internal enum Operations {
             ///   - body:
             internal init(
                 path: Operations.SetFinalSnapshot.Input.Path,
-                headers: Operations.SetFinalSnapshot.Input.Headers,
+                headers: Operations.SetFinalSnapshot.Input.Headers = .init(),
                 body: Operations.SetFinalSnapshot.Input.Body? = nil
             ) {
                 self.path = path
@@ -29580,7 +31337,7 @@ internal enum Operations {
                     }
                 }
             }
-            /// 请求过于频繁。
+            /// 请求过于频繁。附件内容、缩略图、公开配图及旅书 ZIP 的并发名额用完时按 Retry-After 重试。
             ///
             /// - Remark: Generated from `#/paths//api/v1/books/{book_id}/snapshots/{snapshot_id}/set-final/post(setFinalSnapshot)/responses/429`.
             ///
@@ -29903,7 +31660,7 @@ internal enum Operations {
                     }
                 }
             }
-            /// 请求过于频繁。
+            /// 请求过于频繁。附件内容、缩略图、公开配图及旅书 ZIP 的并发名额用完时按 Retry-After 重试。
             ///
             /// - Remark: Generated from `#/paths//api/v1/books/{book_id}/compare/get(compareVersions)/responses/429`.
             ///
@@ -29982,7 +31739,7 @@ internal enum Operations {
     }
     /// 本人选择范围并整版恢复
     ///
-    /// 仅本人在网页上操作。恢复前自动存一版。可选择行程和路段、预订、账本、页面。默认不恢复账本，已结清的账始终跳过。
+    /// 仅本人在网页或 App 操作。恢复前自动存一版。可选择行程和路段、预订、账本、页面。默认不恢复账本，已结清的账始终跳过。
     ///
     /// - Remark: HTTP `POST /api/v1/books/{book_id}/snapshots/{snapshot_id}/restore`.
     /// - Remark: Generated from `#/paths//api/v1/books/{book_id}/snapshots/{snapshot_id}/restore/post(restoreSnapshot)`.
@@ -30013,10 +31770,10 @@ internal enum Operations {
             internal var path: Operations.RestoreSnapshot.Input.Path
             /// - Remark: Generated from `#/paths/api/v1/books/{book_id}/snapshots/{snapshot_id}/restore/POST/header`.
             internal struct Headers: Sendable, Hashable {
-                /// 网页写入必传，值取自同一会话的 GET /api/v1/me。
+                /// 使用会话 cookie 时必传，使用 Bearer 时省略。
                 ///
                 /// - Remark: Generated from `#/paths/api/v1/books/{book_id}/snapshots/{snapshot_id}/restore/POST/header/X-TP-CSRF`.
-                internal var xTpCsrf: Components.Parameters.Csrf
+                internal var xTpCsrf: Components.Parameters.CsrfForSession?
                 /// 24 小时内，同一行动者仍有访问权时，以同键重发相同请求可取回首次结果。替换目标、请求体、版本或分组返回 422 idempotency_key_reused。会话操作还需证明持有原会话。
                 ///
                 /// - Remark: Generated from `#/paths/api/v1/books/{book_id}/snapshots/{snapshot_id}/restore/POST/header/Idempotency-Key`.
@@ -30025,11 +31782,11 @@ internal enum Operations {
                 /// Creates a new `Headers`.
                 ///
                 /// - Parameters:
-                ///   - xTpCsrf: 网页写入必传，值取自同一会话的 GET /api/v1/me。
+                ///   - xTpCsrf: 使用会话 cookie 时必传，使用 Bearer 时省略。
                 ///   - idempotencyKey: 24 小时内，同一行动者仍有访问权时，以同键重发相同请求可取回首次结果。替换目标、请求体、版本或分组返回 422 idempotency_key_reused。会话操作还需证明持有原会话。
                 ///   - accept:
                 internal init(
-                    xTpCsrf: Components.Parameters.Csrf,
+                    xTpCsrf: Components.Parameters.CsrfForSession? = nil,
                     idempotencyKey: Components.Parameters.IdempotencyKey? = nil,
                     accept: [OpenAPIRuntime.AcceptHeaderContentType<Operations.RestoreSnapshot.AcceptableContentType>] = .defaultValues()
                 ) {
@@ -30053,7 +31810,7 @@ internal enum Operations {
             ///   - body:
             internal init(
                 path: Operations.RestoreSnapshot.Input.Path,
-                headers: Operations.RestoreSnapshot.Input.Headers,
+                headers: Operations.RestoreSnapshot.Input.Headers = .init(),
                 body: Operations.RestoreSnapshot.Input.Body? = nil
             ) {
                 self.path = path
@@ -30295,7 +32052,7 @@ internal enum Operations {
                     }
                 }
             }
-            /// 请求过于频繁。
+            /// 请求过于频繁。附件内容、缩略图、公开配图及旅书 ZIP 的并发名额用完时按 Retry-After 重试。
             ///
             /// - Remark: Generated from `#/paths//api/v1/books/{book_id}/snapshots/{snapshot_id}/restore/post(restoreSnapshot)/responses/429`.
             ///
@@ -30708,7 +32465,7 @@ internal enum Operations {
                     }
                 }
             }
-            /// 请求过于频繁。
+            /// 请求过于频繁。附件内容、缩略图、公开配图及旅书 ZIP 的并发名额用完时按 Retry-After 重试。
             ///
             /// - Remark: Generated from `#/paths//api/v1/books/{book_id}/compare/restore/post(restoreDifference)/responses/429`.
             ///
@@ -31170,7 +32927,7 @@ internal enum Operations {
                     }
                 }
             }
-            /// 请求过于频繁。
+            /// 请求过于频繁。附件内容、缩略图、公开配图及旅书 ZIP 的并发名额用完时按 Retry-After 重试。
             ///
             /// - Remark: Generated from `#/paths//api/v1/books/{book_id}/attachments/post(uploadAttachment)/responses/429`.
             ///
@@ -31211,6 +32968,29 @@ internal enum Operations {
                     default:
                         try throwUnexpectedResponseStatus(
                             expectedStatus: "internalServerError",
+                            response: self
+                        )
+                    }
+                }
+            }
+            /// 本地存储可用空间不足或无法检查余量。按 Retry-After 的秒数等待后重试。
+            ///
+            /// - Remark: Generated from `#/paths//api/v1/books/{book_id}/attachments/post(uploadAttachment)/responses/503`.
+            ///
+            /// HTTP response code: `503 serviceUnavailable`.
+            case serviceUnavailable(Components.Responses.StorageUnavailable)
+            /// The associated value of the enum case if `self` is `.serviceUnavailable`.
+            ///
+            /// - Throws: An error if `self` is not `.serviceUnavailable`.
+            /// - SeeAlso: `.serviceUnavailable`.
+            internal var serviceUnavailable: Components.Responses.StorageUnavailable {
+                get throws {
+                    switch self {
+                    case let .serviceUnavailable(response):
+                        return response
+                    default:
+                        try throwUnexpectedResponseStatus(
+                            expectedStatus: "serviceUnavailable",
                             response: self
                         )
                     }
@@ -31463,7 +33243,7 @@ internal enum Operations {
                     }
                 }
             }
-            /// 请求过于频繁。
+            /// 请求过于频繁。附件内容、缩略图、公开配图及旅书 ZIP 的并发名额用完时按 Retry-After 重试。
             ///
             /// - Remark: Generated from `#/paths//api/v1/books/{book_id}/inbox/get(listInbox)/responses/429`.
             ///
@@ -31738,7 +33518,7 @@ internal enum Operations {
                     }
                 }
             }
-            /// 请求过于频繁。
+            /// 请求过于频繁。附件内容、缩略图、公开配图及旅书 ZIP 的并发名额用完时按 Retry-After 重试。
             ///
             /// - Remark: Generated from `#/paths//api/v1/books/{book_id}/attachments/{attachment_id}/get(getAttachment)/responses/429`.
             ///
@@ -32102,7 +33882,7 @@ internal enum Operations {
                     }
                 }
             }
-            /// 请求过于频繁。
+            /// 请求过于频繁。附件内容、缩略图、公开配图及旅书 ZIP 的并发名额用完时按 Retry-After 重试。
             ///
             /// - Remark: Generated from `#/paths//api/v1/books/{book_id}/attachments/{attachment_id}/delete(deleteAttachment)/responses/429`.
             ///
@@ -32453,7 +34233,7 @@ internal enum Operations {
                     }
                 }
             }
-            /// 请求过于频繁。
+            /// 请求过于频繁。附件内容、缩略图、公开配图及旅书 ZIP 的并发名额用完时按 Retry-After 重试。
             ///
             /// - Remark: Generated from `#/paths//api/v1/books/{book_id}/attachments/{attachment_id}/content/get(getAttachmentContent)/responses/429`.
             ///
@@ -32775,7 +34555,7 @@ internal enum Operations {
                     }
                 }
             }
-            /// 请求过于频繁。
+            /// 请求过于频繁。附件内容、缩略图、公开配图及旅书 ZIP 的并发名额用完时按 Retry-After 重试。
             ///
             /// - Remark: Generated from `#/paths//api/v1/books/{book_id}/attachments/{attachment_id}/thumb/get(getAttachmentThumbnail)/responses/429`.
             ///
@@ -33219,7 +34999,7 @@ internal enum Operations {
                     }
                 }
             }
-            /// 请求过于频繁。
+            /// 请求过于频繁。附件内容、缩略图、公开配图及旅书 ZIP 的并发名额用完时按 Retry-After 重试。
             ///
             /// - Remark: Generated from `#/paths//api/v1/books/{book_id}/attachments/{attachment_id}/file/post(fileAttachment)/responses/429`.
             ///
@@ -33742,7 +35522,7 @@ internal enum Operations {
                     }
                 }
             }
-            /// 请求过于频繁。
+            /// 请求过于频繁。附件内容、缩略图、公开配图及旅书 ZIP 的并发名额用完时按 Retry-After 重试。
             ///
             /// - Remark: Generated from `#/paths//api/v1/books/{book_id}/photos/post(addPhoto)/responses/429`.
             ///
@@ -33783,6 +35563,29 @@ internal enum Operations {
                     default:
                         try throwUnexpectedResponseStatus(
                             expectedStatus: "internalServerError",
+                            response: self
+                        )
+                    }
+                }
+            }
+            /// 本地存储可用空间不足或无法检查余量。按 Retry-After 的秒数等待后重试。
+            ///
+            /// - Remark: Generated from `#/paths//api/v1/books/{book_id}/photos/post(addPhoto)/responses/503`.
+            ///
+            /// HTTP response code: `503 serviceUnavailable`.
+            case serviceUnavailable(Components.Responses.StorageUnavailable)
+            /// The associated value of the enum case if `self` is `.serviceUnavailable`.
+            ///
+            /// - Throws: An error if `self` is not `.serviceUnavailable`.
+            /// - SeeAlso: `.serviceUnavailable`.
+            internal var serviceUnavailable: Components.Responses.StorageUnavailable {
+                get throws {
+                    switch self {
+                    case let .serviceUnavailable(response):
+                        return response
+                    default:
+                        try throwUnexpectedResponseStatus(
+                            expectedStatus: "serviceUnavailable",
                             response: self
                         )
                     }
@@ -33962,7 +35765,7 @@ internal enum Operations {
                     }
                 }
             }
-            /// 请求过于频繁。
+            /// 请求过于频繁。附件内容、缩略图、公开配图及旅书 ZIP 的并发名额用完时按 Retry-After 重试。
             ///
             /// - Remark: Generated from `#/paths//api/v1/rules/{country}/get(getRules)/responses/429`.
             ///
@@ -34228,7 +36031,7 @@ internal enum Operations {
                     }
                 }
             }
-            /// 请求过于频繁。
+            /// 请求过于频繁。附件内容、缩略图、公开配图及旅书 ZIP 的并发名额用完时按 Retry-After 重试。
             ///
             /// - Remark: Generated from `#/paths//api/v1/books/{book_id}/pages/get(listPages)/responses/429`.
             ///
@@ -34650,7 +36453,7 @@ internal enum Operations {
                     }
                 }
             }
-            /// 请求过于频繁。
+            /// 请求过于频繁。附件内容、缩略图、公开配图及旅书 ZIP 的并发名额用完时按 Retry-After 重试。
             ///
             /// - Remark: Generated from `#/paths//api/v1/books/{book_id}/pages/post(createPage)/responses/429`.
             ///
@@ -34923,7 +36726,7 @@ internal enum Operations {
                     }
                 }
             }
-            /// 请求过于频繁。
+            /// 请求过于频繁。附件内容、缩略图、公开配图及旅书 ZIP 的并发名额用完时按 Retry-After 重试。
             ///
             /// - Remark: Generated from `#/paths//api/v1/books/{book_id}/pages/{page_id}/get(getPage)/responses/429`.
             ///
@@ -35354,7 +37157,7 @@ internal enum Operations {
                     }
                 }
             }
-            /// 请求过于频繁。
+            /// 请求过于频繁。附件内容、缩略图、公开配图及旅书 ZIP 的并发名额用完时按 Retry-After 重试。
             ///
             /// - Remark: Generated from `#/paths//api/v1/books/{book_id}/pages/{page_id}/patch(patchPage)/responses/429`.
             ///
@@ -35716,7 +37519,7 @@ internal enum Operations {
                     }
                 }
             }
-            /// 请求过于频繁。
+            /// 请求过于频繁。附件内容、缩略图、公开配图及旅书 ZIP 的并发名额用完时按 Retry-After 重试。
             ///
             /// - Remark: Generated from `#/paths//api/v1/books/{book_id}/pages/{page_id}/delete(deletePage)/responses/429`.
             ///
@@ -36152,7 +37955,7 @@ internal enum Operations {
                     }
                 }
             }
-            /// 请求过于频繁。
+            /// 请求过于频繁。附件内容、缩略图、公开配图及旅书 ZIP 的并发名额用完时按 Retry-After 重试。
             ///
             /// - Remark: Generated from `#/paths//api/v1/books/{book_id}/pages/{page_id}/move/post(movePage)/responses/429`.
             ///
@@ -36425,7 +38228,7 @@ internal enum Operations {
                     }
                 }
             }
-            /// 请求过于频繁。
+            /// 请求过于频繁。附件内容、缩略图、公开配图及旅书 ZIP 的并发名额用完时按 Retry-After 重试。
             ///
             /// - Remark: Generated from `#/paths//api/v1/books/{book_id}/journal/{date}/get(listJournals)/responses/429`.
             ///
@@ -36854,7 +38657,7 @@ internal enum Operations {
                     }
                 }
             }
-            /// 请求过于频繁。
+            /// 请求过于频繁。附件内容、缩略图、公开配图及旅书 ZIP 的并发名额用完时按 Retry-After 重试。
             ///
             /// - Remark: Generated from `#/paths//api/v1/books/{book_id}/journal/{date}/put(writeJournal)/responses/429`.
             ///
@@ -36933,7 +38736,7 @@ internal enum Operations {
     }
     /// 读取只读链接设置
     ///
-    /// 仅网页同行人可读取当前设置。归档后仍可管理访问权限。
+    /// 仅同行人本人可读取当前设置。归档后仍可管理访问权限。
     ///
     /// - Remark: HTTP `GET /api/v1/books/{book_id}/share`.
     /// - Remark: Generated from `#/paths//api/v1/books/{book_id}/share/get(getShare)`.
@@ -37131,7 +38934,7 @@ internal enum Operations {
                     }
                 }
             }
-            /// 请求过于频繁。
+            /// 请求过于频繁。附件内容、缩略图、公开配图及旅书 ZIP 的并发名额用完时按 Retry-After 重试。
             ///
             /// - Remark: Generated from `#/paths//api/v1/books/{book_id}/share/get(getShare)/responses/429`.
             ///
@@ -37210,7 +39013,7 @@ internal enum Operations {
     }
     /// 修改只读链接设置
     ///
-    /// 使用设置自己的版本。仅网页本人可修改，归档后也可操作。新开、重新开启、过期续期或轮换时签发新链接。设置 final 模式需有包含旅书的定稿，否则返回 422 no_final。动态只记录 share_enabled，撤回不能恢复旧凭证。
+    /// 使用设置自己的版本。仅本人可修改，归档后也可操作。新开、重新开启、过期续期或轮换时签发新链接。设置 final 模式需有包含旅书的定稿，否则返回 422 no_final。动态只记录 share_enabled，撤回不能恢复旧凭证。
     ///
     /// - Remark: HTTP `PUT /api/v1/books/{book_id}/share`.
     /// - Remark: Generated from `#/paths//api/v1/books/{book_id}/share/put(setShare)`.
@@ -37232,10 +39035,10 @@ internal enum Operations {
             internal var path: Operations.SetShare.Input.Path
             /// - Remark: Generated from `#/paths/api/v1/books/{book_id}/share/PUT/header`.
             internal struct Headers: Sendable, Hashable {
-                /// 网页写入必传，值取自同一会话的 GET /api/v1/me。
+                /// 使用会话 cookie 时必传，使用 Bearer 时省略。
                 ///
                 /// - Remark: Generated from `#/paths/api/v1/books/{book_id}/share/PUT/header/X-TP-CSRF`.
-                internal var xTpCsrf: Components.Parameters.Csrf
+                internal var xTpCsrf: Components.Parameters.CsrfForSession?
                 /// 填写当前 ShareSettings.version，从未保存时传 "0"。
                 ///
                 /// - Remark: Generated from `#/paths/api/v1/books/{book_id}/share/PUT/header/If-Match`.
@@ -37248,12 +39051,12 @@ internal enum Operations {
                 /// Creates a new `Headers`.
                 ///
                 /// - Parameters:
-                ///   - xTpCsrf: 网页写入必传，值取自同一会话的 GET /api/v1/me。
+                ///   - xTpCsrf: 使用会话 cookie 时必传，使用 Bearer 时省略。
                 ///   - ifMatch: 填写当前 ShareSettings.version，从未保存时传 "0"。
                 ///   - xChangeSet: 仅允许同书、同一账号和同行人、同来源及同一 AI 连接追加到已生效且未撤回的组。
                 ///   - accept:
                 internal init(
-                    xTpCsrf: Components.Parameters.Csrf,
+                    xTpCsrf: Components.Parameters.CsrfForSession? = nil,
                     ifMatch: Components.Parameters.IfMatchShare,
                     xChangeSet: Components.Parameters.ChangeSet? = nil,
                     accept: [OpenAPIRuntime.AcceptHeaderContentType<Operations.SetShare.AcceptableContentType>] = .defaultValues()
@@ -37539,7 +39342,7 @@ internal enum Operations {
                     }
                 }
             }
-            /// 请求过于频繁。
+            /// 请求过于频繁。附件内容、缩略图、公开配图及旅书 ZIP 的并发名额用完时按 Retry-After 重试。
             ///
             /// - Remark: Generated from `#/paths//api/v1/books/{book_id}/share/put(setShare)/responses/429`.
             ///
@@ -37788,7 +39591,7 @@ internal enum Operations {
                     }
                 }
             }
-            /// 请求过于频繁。
+            /// 请求过于频繁。附件内容、缩略图、公开配图及旅书 ZIP 的并发名额用完时按 Retry-After 重试。
             ///
             /// - Remark: Generated from `#/paths//api/v1/public/books/{token}/get(getPublicBook)/responses/429`.
             ///
@@ -38079,7 +39882,7 @@ internal enum Operations {
                     }
                 }
             }
-            /// 请求过于频繁。
+            /// 请求过于频繁。附件内容、缩略图、公开配图及旅书 ZIP 的并发名额用完时按 Retry-After 重试。
             ///
             /// - Remark: Generated from `#/paths//api/v1/public/books/{token}/photos/{photo_id}/get(getPublicPhoto)/responses/429`.
             ///
@@ -38170,7 +39973,7 @@ internal enum Operations {
     }
     /// 导出 Markdown 或包含附件的数据包
     ///
-    /// 下载当前成员可见的 Markdown 或 ZIP。外部和 AI 生成的配图、文件、标识及其历史引用不导出。同一对象或相同文件内容的其他配图一并隐藏，以已生效的记录、快照和历史为准。待确认的上传不改变现有图片的导出范围。Markdown 路段只用固定词表和分钟数，例如「→ 地铁 · 20 分钟」。format 缺失、重复或无效时返回 400。ZIP 依次写入 attachments/<附件标识>-<安全文件名>、book.json、history.json。文件名移除路径分隔符和控制字符，含标识与连字符最多 255 字节。文件读取失败时，中断已经开始的下载，解压前请检查 ZIP 完整性。
+    /// 下载当前成员可见的 Markdown 或 ZIP。外部和 AI 生成的配图、文件、标识及其历史引用不导出。同一对象或相同文件内容的其他配图一并隐藏，以已生效的记录、快照和历史为准。待确认的上传不改变现有图片的导出范围。Markdown 路段只用固定词表和分钟数，例如「→ 地铁 · 20 分钟」。format 缺失、重复或无效时返回 400。ZIP 依次写入 attachments/<附件标识>-<安全文件名>、book.json、history.json。文件名移除路径分隔符和控制字符，含标识与连字符最多 255 字节。缺失文件跳过，在 ZIP 末尾追加 missing.json，仅含按导出顺序排列的可见缺件标识数组 attachment_ids。没有缺件时不写清单。其余存储、校验或传输错误仍中断下载。
     ///
     /// - Remark: HTTP `GET /api/v1/books/{book_id}/export`.
     /// - Remark: Generated from `#/paths//api/v1/books/{book_id}/export/get(exportBook)`.
@@ -38427,7 +40230,7 @@ internal enum Operations {
                     }
                 }
             }
-            /// 请求过于频繁。
+            /// 请求过于频繁。附件内容、缩略图、公开配图及旅书 ZIP 的并发名额用完时按 Retry-After 重试。
             ///
             /// - Remark: Generated from `#/paths//api/v1/books/{book_id}/export/get(exportBook)/responses/429`.
             ///
@@ -38705,7 +40508,7 @@ internal enum Operations {
                     }
                 }
             }
-            /// 请求过于频繁。
+            /// 请求过于频繁。附件内容、缩略图、公开配图及旅书 ZIP 的并发名额用完时按 Retry-After 重试。
             ///
             /// - Remark: Generated from `#/paths//api/v1/books/{book_id}/album/get(getAlbum)/responses/429`.
             ///
@@ -39021,7 +40824,7 @@ internal enum Operations {
                     }
                 }
             }
-            /// 请求过于频繁。
+            /// 请求过于频繁。附件内容、缩略图、公开配图及旅书 ZIP 的并发名额用完时按 Retry-After 重试。
             ///
             /// - Remark: Generated from `#/paths//api/v1/books/{book_id}/album/activity/get(listAlbumActivity)/responses/429`.
             ///
@@ -39392,7 +41195,7 @@ internal enum Operations {
                     }
                 }
             }
-            /// 请求过于频繁。
+            /// 请求过于频繁。附件内容、缩略图、公开配图及旅书 ZIP 的并发名额用完时按 Retry-After 重试。
             ///
             /// - Remark: Generated from `#/paths//api/v1/books/{book_id}/album/photos/get(listAlbumPhotos)/responses/429`.
             ///
@@ -39493,18 +41296,18 @@ internal enum Operations {
             internal var path: Operations.RegisterAlbumPhoto.Input.Path
             /// - Remark: Generated from `#/paths/api/v1/books/{book_id}/album/photos/POST/header`.
             internal struct Headers: Sendable, Hashable {
-                /// 网页写入必传，值取自同一会话的 GET /api/v1/me。
+                /// 使用会话 cookie 时必传，使用 Bearer 时省略。
                 ///
                 /// - Remark: Generated from `#/paths/api/v1/books/{book_id}/album/photos/POST/header/X-TP-CSRF`.
-                internal var xTpCsrf: Components.Parameters.Csrf
+                internal var xTpCsrf: Components.Parameters.CsrfForSession?
                 internal var accept: [OpenAPIRuntime.AcceptHeaderContentType<Operations.RegisterAlbumPhoto.AcceptableContentType>]
                 /// Creates a new `Headers`.
                 ///
                 /// - Parameters:
-                ///   - xTpCsrf: 网页写入必传，值取自同一会话的 GET /api/v1/me。
+                ///   - xTpCsrf: 使用会话 cookie 时必传，使用 Bearer 时省略。
                 ///   - accept:
                 internal init(
-                    xTpCsrf: Components.Parameters.Csrf,
+                    xTpCsrf: Components.Parameters.CsrfForSession? = nil,
                     accept: [OpenAPIRuntime.AcceptHeaderContentType<Operations.RegisterAlbumPhoto.AcceptableContentType>] = .defaultValues()
                 ) {
                     self.xTpCsrf = xTpCsrf
@@ -39526,7 +41329,7 @@ internal enum Operations {
             ///   - body:
             internal init(
                 path: Operations.RegisterAlbumPhoto.Input.Path,
-                headers: Operations.RegisterAlbumPhoto.Input.Headers,
+                headers: Operations.RegisterAlbumPhoto.Input.Headers = .init(),
                 body: Operations.RegisterAlbumPhoto.Input.Body
             ) {
                 self.path = path
@@ -39817,7 +41620,7 @@ internal enum Operations {
                     }
                 }
             }
-            /// 文件名或声明为视频，不支持视频登记。
+            /// 文件名或声明为视频，或账号、全站存储额度不足。
             ///
             /// - Remark: Generated from `#/paths//api/v1/books/{book_id}/album/photos/post(registerAlbumPhoto)/responses/422`.
             ///
@@ -39840,7 +41643,7 @@ internal enum Operations {
                     }
                 }
             }
-            /// 请求过于频繁。
+            /// 请求过于频繁。附件内容、缩略图、公开配图及旅书 ZIP 的并发名额用完时按 Retry-After 重试。
             ///
             /// - Remark: Generated from `#/paths//api/v1/books/{book_id}/album/photos/post(registerAlbumPhoto)/responses/429`.
             ///
@@ -39881,6 +41684,29 @@ internal enum Operations {
                     default:
                         try throwUnexpectedResponseStatus(
                             expectedStatus: "internalServerError",
+                            response: self
+                        )
+                    }
+                }
+            }
+            /// 本地存储可用空间不足或无法检查余量。按 Retry-After 的秒数等待后重试。
+            ///
+            /// - Remark: Generated from `#/paths//api/v1/books/{book_id}/album/photos/post(registerAlbumPhoto)/responses/503`.
+            ///
+            /// HTTP response code: `503 serviceUnavailable`.
+            case serviceUnavailable(Components.Responses.StorageUnavailable)
+            /// The associated value of the enum case if `self` is `.serviceUnavailable`.
+            ///
+            /// - Throws: An error if `self` is not `.serviceUnavailable`.
+            /// - SeeAlso: `.serviceUnavailable`.
+            internal var serviceUnavailable: Components.Responses.StorageUnavailable {
+                get throws {
+                    switch self {
+                    case let .serviceUnavailable(response):
+                        return response
+                    default:
+                        try throwUnexpectedResponseStatus(
+                            expectedStatus: "serviceUnavailable",
                             response: self
                         )
                     }
@@ -39950,18 +41776,18 @@ internal enum Operations {
             internal var path: Operations.UploadAlbumContent.Input.Path
             /// - Remark: Generated from `#/paths/api/v1/books/{book_id}/album/photos/{id}/content/PUT/header`.
             internal struct Headers: Sendable, Hashable {
-                /// 网页写入必传，值取自同一会话的 GET /api/v1/me。
+                /// 使用会话 cookie 时必传，使用 Bearer 时省略。
                 ///
                 /// - Remark: Generated from `#/paths/api/v1/books/{book_id}/album/photos/{id}/content/PUT/header/X-TP-CSRF`.
-                internal var xTpCsrf: Components.Parameters.Csrf
+                internal var xTpCsrf: Components.Parameters.CsrfForSession?
                 internal var accept: [OpenAPIRuntime.AcceptHeaderContentType<Operations.UploadAlbumContent.AcceptableContentType>]
                 /// Creates a new `Headers`.
                 ///
                 /// - Parameters:
-                ///   - xTpCsrf: 网页写入必传，值取自同一会话的 GET /api/v1/me。
+                ///   - xTpCsrf: 使用会话 cookie 时必传，使用 Bearer 时省略。
                 ///   - accept:
                 internal init(
-                    xTpCsrf: Components.Parameters.Csrf,
+                    xTpCsrf: Components.Parameters.CsrfForSession? = nil,
                     accept: [OpenAPIRuntime.AcceptHeaderContentType<Operations.UploadAlbumContent.AcceptableContentType>] = .defaultValues()
                 ) {
                     self.xTpCsrf = xTpCsrf
@@ -39983,7 +41809,7 @@ internal enum Operations {
             ///   - body:
             internal init(
                 path: Operations.UploadAlbumContent.Input.Path,
-                headers: Operations.UploadAlbumContent.Input.Headers,
+                headers: Operations.UploadAlbumContent.Input.Headers = .init(),
                 body: Operations.UploadAlbumContent.Input.Body
             ) {
                 self.path = path
@@ -40242,6 +42068,29 @@ internal enum Operations {
                     default:
                         try throwUnexpectedResponseStatus(
                             expectedStatus: "internalServerError",
+                            response: self
+                        )
+                    }
+                }
+            }
+            /// 本地存储可用空间不足或无法检查余量。按 Retry-After 的秒数等待后重试。
+            ///
+            /// - Remark: Generated from `#/paths//api/v1/books/{book_id}/album/photos/{id}/content/put(uploadAlbumContent)/responses/503`.
+            ///
+            /// HTTP response code: `503 serviceUnavailable`.
+            case serviceUnavailable(Components.Responses.StorageUnavailable)
+            /// The associated value of the enum case if `self` is `.serviceUnavailable`.
+            ///
+            /// - Throws: An error if `self` is not `.serviceUnavailable`.
+            /// - SeeAlso: `.serviceUnavailable`.
+            internal var serviceUnavailable: Components.Responses.StorageUnavailable {
+                get throws {
+                    switch self {
+                    case let .serviceUnavailable(response):
+                        return response
+                    default:
+                        try throwUnexpectedResponseStatus(
+                            expectedStatus: "serviceUnavailable",
                             response: self
                         )
                     }
@@ -40606,7 +42455,7 @@ internal enum Operations {
                     }
                 }
             }
-            /// 请求过于频繁。
+            /// 请求过于频繁。附件内容、缩略图、公开配图及旅书 ZIP 的并发名额用完时按 Retry-After 重试。
             ///
             /// - Remark: Generated from `#/paths//api/v1/books/{book_id}/album/photos/{id}/preview/get(getAlbumPreview)/responses/429`.
             ///
@@ -40722,18 +42571,18 @@ internal enum Operations {
             internal var path: Operations.UploadAlbumPreview.Input.Path
             /// - Remark: Generated from `#/paths/api/v1/books/{book_id}/album/photos/{id}/preview/PUT/header`.
             internal struct Headers: Sendable, Hashable {
-                /// 网页写入必传，值取自同一会话的 GET /api/v1/me。
+                /// 使用会话 cookie 时必传，使用 Bearer 时省略。
                 ///
                 /// - Remark: Generated from `#/paths/api/v1/books/{book_id}/album/photos/{id}/preview/PUT/header/X-TP-CSRF`.
-                internal var xTpCsrf: Components.Parameters.Csrf
+                internal var xTpCsrf: Components.Parameters.CsrfForSession?
                 internal var accept: [OpenAPIRuntime.AcceptHeaderContentType<Operations.UploadAlbumPreview.AcceptableContentType>]
                 /// Creates a new `Headers`.
                 ///
                 /// - Parameters:
-                ///   - xTpCsrf: 网页写入必传，值取自同一会话的 GET /api/v1/me。
+                ///   - xTpCsrf: 使用会话 cookie 时必传，使用 Bearer 时省略。
                 ///   - accept:
                 internal init(
-                    xTpCsrf: Components.Parameters.Csrf,
+                    xTpCsrf: Components.Parameters.CsrfForSession? = nil,
                     accept: [OpenAPIRuntime.AcceptHeaderContentType<Operations.UploadAlbumPreview.AcceptableContentType>] = .defaultValues()
                 ) {
                     self.xTpCsrf = xTpCsrf
@@ -40755,7 +42604,7 @@ internal enum Operations {
             ///   - body:
             internal init(
                 path: Operations.UploadAlbumPreview.Input.Path,
-                headers: Operations.UploadAlbumPreview.Input.Headers,
+                headers: Operations.UploadAlbumPreview.Input.Headers = .init(),
                 body: Operations.UploadAlbumPreview.Input.Body
             ) {
                 self.path = path
@@ -40996,6 +42845,29 @@ internal enum Operations {
                     }
                 }
             }
+            /// 本地存储可用空间不足或无法检查余量。按 Retry-After 的秒数等待后重试。
+            ///
+            /// - Remark: Generated from `#/paths//api/v1/books/{book_id}/album/photos/{id}/preview/put(uploadAlbumPreview)/responses/503`.
+            ///
+            /// HTTP response code: `503 serviceUnavailable`.
+            case serviceUnavailable(Components.Responses.StorageUnavailable)
+            /// The associated value of the enum case if `self` is `.serviceUnavailable`.
+            ///
+            /// - Throws: An error if `self` is not `.serviceUnavailable`.
+            /// - SeeAlso: `.serviceUnavailable`.
+            internal var serviceUnavailable: Components.Responses.StorageUnavailable {
+                get throws {
+                    switch self {
+                    case let .serviceUnavailable(response):
+                        return response
+                    default:
+                        try throwUnexpectedResponseStatus(
+                            expectedStatus: "serviceUnavailable",
+                            response: self
+                        )
+                    }
+                }
+            }
             /// Undocumented response.
             ///
             /// A response with a code that is not documented in the OpenAPI document.
@@ -41060,18 +42932,18 @@ internal enum Operations {
             internal var path: Operations.CompleteAlbumPhoto.Input.Path
             /// - Remark: Generated from `#/paths/api/v1/books/{book_id}/album/photos/{id}/complete/POST/header`.
             internal struct Headers: Sendable, Hashable {
-                /// 网页写入必传，值取自同一会话的 GET /api/v1/me。
+                /// 使用会话 cookie 时必传，使用 Bearer 时省略。
                 ///
                 /// - Remark: Generated from `#/paths/api/v1/books/{book_id}/album/photos/{id}/complete/POST/header/X-TP-CSRF`.
-                internal var xTpCsrf: Components.Parameters.Csrf
+                internal var xTpCsrf: Components.Parameters.CsrfForSession?
                 internal var accept: [OpenAPIRuntime.AcceptHeaderContentType<Operations.CompleteAlbumPhoto.AcceptableContentType>]
                 /// Creates a new `Headers`.
                 ///
                 /// - Parameters:
-                ///   - xTpCsrf: 网页写入必传，值取自同一会话的 GET /api/v1/me。
+                ///   - xTpCsrf: 使用会话 cookie 时必传，使用 Bearer 时省略。
                 ///   - accept:
                 internal init(
-                    xTpCsrf: Components.Parameters.Csrf,
+                    xTpCsrf: Components.Parameters.CsrfForSession? = nil,
                     accept: [OpenAPIRuntime.AcceptHeaderContentType<Operations.CompleteAlbumPhoto.AcceptableContentType>] = .defaultValues()
                 ) {
                     self.xTpCsrf = xTpCsrf
@@ -41093,7 +42965,7 @@ internal enum Operations {
             ///   - body:
             internal init(
                 path: Operations.CompleteAlbumPhoto.Input.Path,
-                headers: Operations.CompleteAlbumPhoto.Input.Headers,
+                headers: Operations.CompleteAlbumPhoto.Input.Headers = .init(),
                 body: Operations.CompleteAlbumPhoto.Input.Body? = nil
             ) {
                 self.path = path
@@ -41335,7 +43207,7 @@ internal enum Operations {
                     }
                 }
             }
-            /// 请求过于频繁。
+            /// 请求过于频繁。附件内容、缩略图、公开配图及旅书 ZIP 的并发名额用完时按 Retry-After 重试。
             ///
             /// - Remark: Generated from `#/paths//api/v1/books/{book_id}/album/photos/{id}/complete/post(completeAlbumPhoto)/responses/429`.
             ///
@@ -41610,7 +43482,7 @@ internal enum Operations {
                     }
                 }
             }
-            /// 请求过于频繁。
+            /// 请求过于频繁。附件内容、缩略图、公开配图及旅书 ZIP 的并发名额用完时按 Retry-After 重试。
             ///
             /// - Remark: Generated from `#/paths//api/v1/books/{book_id}/album/photos/{id}/get(getAlbumPhoto)/responses/429`.
             ///
@@ -41720,10 +43592,10 @@ internal enum Operations {
             internal var path: Operations.PatchAlbumPhoto.Input.Path
             /// - Remark: Generated from `#/paths/api/v1/books/{book_id}/album/photos/{id}/PATCH/header`.
             internal struct Headers: Sendable, Hashable {
-                /// 网页写入必传，值取自同一会话的 GET /api/v1/me。
+                /// 使用会话 cookie 时必传，使用 Bearer 时省略。
                 ///
                 /// - Remark: Generated from `#/paths/api/v1/books/{book_id}/album/photos/{id}/PATCH/header/X-TP-CSRF`.
-                internal var xTpCsrf: Components.Parameters.Csrf
+                internal var xTpCsrf: Components.Parameters.CsrfForSession?
                 /// 目标实体的已读版本。缺失或格式不符返回 400，版本过时返回 409。
                 ///
                 /// - Remark: Generated from `#/paths/api/v1/books/{book_id}/album/photos/{id}/PATCH/header/If-Match`.
@@ -41732,11 +43604,11 @@ internal enum Operations {
                 /// Creates a new `Headers`.
                 ///
                 /// - Parameters:
-                ///   - xTpCsrf: 网页写入必传，值取自同一会话的 GET /api/v1/me。
+                ///   - xTpCsrf: 使用会话 cookie 时必传，使用 Bearer 时省略。
                 ///   - ifMatch: 目标实体的已读版本。缺失或格式不符返回 400，版本过时返回 409。
                 ///   - accept:
                 internal init(
-                    xTpCsrf: Components.Parameters.Csrf,
+                    xTpCsrf: Components.Parameters.CsrfForSession? = nil,
                     ifMatch: Components.Parameters.IfMatch,
                     accept: [OpenAPIRuntime.AcceptHeaderContentType<Operations.PatchAlbumPhoto.AcceptableContentType>] = .defaultValues()
                 ) {
@@ -41981,7 +43853,7 @@ internal enum Operations {
                     }
                 }
             }
-            /// 请求过于频繁。
+            /// 请求过于频繁。附件内容、缩略图、公开配图及旅书 ZIP 的并发名额用完时按 Retry-After 重试。
             ///
             /// - Remark: Generated from `#/paths//api/v1/books/{book_id}/album/photos/{id}/patch(patchAlbumPhoto)/responses/429`.
             ///
@@ -42091,10 +43963,10 @@ internal enum Operations {
             internal var path: Operations.DeleteAlbumPhoto.Input.Path
             /// - Remark: Generated from `#/paths/api/v1/books/{book_id}/album/photos/{id}/DELETE/header`.
             internal struct Headers: Sendable, Hashable {
-                /// 网页写入必传，值取自同一会话的 GET /api/v1/me。
+                /// 使用会话 cookie 时必传，使用 Bearer 时省略。
                 ///
                 /// - Remark: Generated from `#/paths/api/v1/books/{book_id}/album/photos/{id}/DELETE/header/X-TP-CSRF`.
-                internal var xTpCsrf: Components.Parameters.Csrf
+                internal var xTpCsrf: Components.Parameters.CsrfForSession?
                 /// 目标实体的已读版本。缺失或格式不符返回 400，版本过时返回 409。
                 ///
                 /// - Remark: Generated from `#/paths/api/v1/books/{book_id}/album/photos/{id}/DELETE/header/If-Match`.
@@ -42103,11 +43975,11 @@ internal enum Operations {
                 /// Creates a new `Headers`.
                 ///
                 /// - Parameters:
-                ///   - xTpCsrf: 网页写入必传，值取自同一会话的 GET /api/v1/me。
+                ///   - xTpCsrf: 使用会话 cookie 时必传，使用 Bearer 时省略。
                 ///   - ifMatch: 目标实体的已读版本。缺失或格式不符返回 400，版本过时返回 409。
                 ///   - accept:
                 internal init(
-                    xTpCsrf: Components.Parameters.Csrf,
+                    xTpCsrf: Components.Parameters.CsrfForSession? = nil,
                     ifMatch: Components.Parameters.IfMatch,
                     accept: [OpenAPIRuntime.AcceptHeaderContentType<Operations.DeleteAlbumPhoto.AcceptableContentType>] = .defaultValues()
                 ) {
@@ -42389,7 +44261,7 @@ internal enum Operations {
                     }
                 }
             }
-            /// 请求过于频繁。
+            /// 请求过于频繁。附件内容、缩略图、公开配图及旅书 ZIP 的并发名额用完时按 Retry-After 重试。
             ///
             /// - Remark: Generated from `#/paths//api/v1/books/{book_id}/album/photos/{id}/delete(deleteAlbumPhoto)/responses/429`.
             ///
@@ -42794,7 +44666,7 @@ internal enum Operations {
                     }
                 }
             }
-            /// 请求过于频繁。
+            /// 请求过于频繁。附件内容、缩略图、公开配图及旅书 ZIP 的并发名额用完时按 Retry-After 重试。
             ///
             /// - Remark: Generated from `#/paths//api/v1/books/{book_id}/album/photos/{id}/thumb/get(getAlbumThumb)/responses/429`.
             ///
@@ -43320,7 +45192,7 @@ internal enum Operations {
                     }
                 }
             }
-            /// 请求过于频繁。
+            /// 请求过于频繁。附件内容、缩略图、公开配图及旅书 ZIP 的并发名额用完时按 Retry-After 重试。
             ///
             /// - Remark: Generated from `#/paths//api/v1/books/{book_id}/album/photos/{id}/original/get(downloadAlbumOriginal)/responses/429`.
             ///
@@ -43427,18 +45299,18 @@ internal enum Operations {
             internal var path: Operations.DeleteAlbumPhotos.Input.Path
             /// - Remark: Generated from `#/paths/api/v1/books/{book_id}/album/photos/delete/POST/header`.
             internal struct Headers: Sendable, Hashable {
-                /// 网页写入必传，值取自同一会话的 GET /api/v1/me。
+                /// 使用会话 cookie 时必传，使用 Bearer 时省略。
                 ///
                 /// - Remark: Generated from `#/paths/api/v1/books/{book_id}/album/photos/delete/POST/header/X-TP-CSRF`.
-                internal var xTpCsrf: Components.Parameters.Csrf
+                internal var xTpCsrf: Components.Parameters.CsrfForSession?
                 internal var accept: [OpenAPIRuntime.AcceptHeaderContentType<Operations.DeleteAlbumPhotos.AcceptableContentType>]
                 /// Creates a new `Headers`.
                 ///
                 /// - Parameters:
-                ///   - xTpCsrf: 网页写入必传，值取自同一会话的 GET /api/v1/me。
+                ///   - xTpCsrf: 使用会话 cookie 时必传，使用 Bearer 时省略。
                 ///   - accept:
                 internal init(
-                    xTpCsrf: Components.Parameters.Csrf,
+                    xTpCsrf: Components.Parameters.CsrfForSession? = nil,
                     accept: [OpenAPIRuntime.AcceptHeaderContentType<Operations.DeleteAlbumPhotos.AcceptableContentType>] = .defaultValues()
                 ) {
                     self.xTpCsrf = xTpCsrf
@@ -43460,7 +45332,7 @@ internal enum Operations {
             ///   - body:
             internal init(
                 path: Operations.DeleteAlbumPhotos.Input.Path,
-                headers: Operations.DeleteAlbumPhotos.Input.Headers,
+                headers: Operations.DeleteAlbumPhotos.Input.Headers = .init(),
                 body: Operations.DeleteAlbumPhotos.Input.Body
             ) {
                 self.path = path
@@ -43679,7 +45551,7 @@ internal enum Operations {
                     }
                 }
             }
-            /// 请求过于频繁。
+            /// 请求过于频繁。附件内容、缩略图、公开配图及旅书 ZIP 的并发名额用完时按 Retry-After 重试。
             ///
             /// - Remark: Generated from `#/paths//api/v1/books/{book_id}/album/photos/delete/post(deleteAlbumPhotos)/responses/429`.
             ///
@@ -43780,18 +45652,18 @@ internal enum Operations {
             internal var path: Operations.RestoreAlbumPhotos.Input.Path
             /// - Remark: Generated from `#/paths/api/v1/books/{book_id}/album/photos/restore/POST/header`.
             internal struct Headers: Sendable, Hashable {
-                /// 网页写入必传，值取自同一会话的 GET /api/v1/me。
+                /// 使用会话 cookie 时必传，使用 Bearer 时省略。
                 ///
                 /// - Remark: Generated from `#/paths/api/v1/books/{book_id}/album/photos/restore/POST/header/X-TP-CSRF`.
-                internal var xTpCsrf: Components.Parameters.Csrf
+                internal var xTpCsrf: Components.Parameters.CsrfForSession?
                 internal var accept: [OpenAPIRuntime.AcceptHeaderContentType<Operations.RestoreAlbumPhotos.AcceptableContentType>]
                 /// Creates a new `Headers`.
                 ///
                 /// - Parameters:
-                ///   - xTpCsrf: 网页写入必传，值取自同一会话的 GET /api/v1/me。
+                ///   - xTpCsrf: 使用会话 cookie 时必传，使用 Bearer 时省略。
                 ///   - accept:
                 internal init(
-                    xTpCsrf: Components.Parameters.Csrf,
+                    xTpCsrf: Components.Parameters.CsrfForSession? = nil,
                     accept: [OpenAPIRuntime.AcceptHeaderContentType<Operations.RestoreAlbumPhotos.AcceptableContentType>] = .defaultValues()
                 ) {
                     self.xTpCsrf = xTpCsrf
@@ -43813,7 +45685,7 @@ internal enum Operations {
             ///   - body:
             internal init(
                 path: Operations.RestoreAlbumPhotos.Input.Path,
-                headers: Operations.RestoreAlbumPhotos.Input.Headers,
+                headers: Operations.RestoreAlbumPhotos.Input.Headers = .init(),
                 body: Operations.RestoreAlbumPhotos.Input.Body
             ) {
                 self.path = path
@@ -44032,7 +45904,7 @@ internal enum Operations {
                     }
                 }
             }
-            /// 请求过于频繁。
+            /// 请求过于频繁。附件内容、缩略图、公开配图及旅书 ZIP 的并发名额用完时按 Retry-After 重试。
             ///
             /// - Remark: Generated from `#/paths//api/v1/books/{book_id}/album/photos/restore/post(restoreAlbumPhotos)/responses/429`.
             ///
@@ -44133,18 +46005,18 @@ internal enum Operations {
             internal var path: Operations.MoveAlbumPhotos.Input.Path
             /// - Remark: Generated from `#/paths/api/v1/books/{book_id}/album/photos/move/POST/header`.
             internal struct Headers: Sendable, Hashable {
-                /// 网页写入必传，值取自同一会话的 GET /api/v1/me。
+                /// 使用会话 cookie 时必传，使用 Bearer 时省略。
                 ///
                 /// - Remark: Generated from `#/paths/api/v1/books/{book_id}/album/photos/move/POST/header/X-TP-CSRF`.
-                internal var xTpCsrf: Components.Parameters.Csrf
+                internal var xTpCsrf: Components.Parameters.CsrfForSession?
                 internal var accept: [OpenAPIRuntime.AcceptHeaderContentType<Operations.MoveAlbumPhotos.AcceptableContentType>]
                 /// Creates a new `Headers`.
                 ///
                 /// - Parameters:
-                ///   - xTpCsrf: 网页写入必传，值取自同一会话的 GET /api/v1/me。
+                ///   - xTpCsrf: 使用会话 cookie 时必传，使用 Bearer 时省略。
                 ///   - accept:
                 internal init(
-                    xTpCsrf: Components.Parameters.Csrf,
+                    xTpCsrf: Components.Parameters.CsrfForSession? = nil,
                     accept: [OpenAPIRuntime.AcceptHeaderContentType<Operations.MoveAlbumPhotos.AcceptableContentType>] = .defaultValues()
                 ) {
                     self.xTpCsrf = xTpCsrf
@@ -44166,7 +46038,7 @@ internal enum Operations {
             ///   - body:
             internal init(
                 path: Operations.MoveAlbumPhotos.Input.Path,
-                headers: Operations.MoveAlbumPhotos.Input.Headers,
+                headers: Operations.MoveAlbumPhotos.Input.Headers = .init(),
                 body: Operations.MoveAlbumPhotos.Input.Body
             ) {
                 self.path = path
@@ -44385,7 +46257,7 @@ internal enum Operations {
                     }
                 }
             }
-            /// 请求过于频繁。
+            /// 请求过于频繁。附件内容、缩略图、公开配图及旅书 ZIP 的并发名额用完时按 Retry-After 重试。
             ///
             /// - Remark: Generated from `#/paths//api/v1/books/{book_id}/album/photos/move/post(moveAlbumPhotos)/responses/429`.
             ///
@@ -44495,10 +46367,10 @@ internal enum Operations {
             internal var path: Operations.RestoreAlbumPhoto.Input.Path
             /// - Remark: Generated from `#/paths/api/v1/books/{book_id}/album/photos/{id}/restore/POST/header`.
             internal struct Headers: Sendable, Hashable {
-                /// 网页写入必传，值取自同一会话的 GET /api/v1/me。
+                /// 使用会话 cookie 时必传，使用 Bearer 时省略。
                 ///
                 /// - Remark: Generated from `#/paths/api/v1/books/{book_id}/album/photos/{id}/restore/POST/header/X-TP-CSRF`.
-                internal var xTpCsrf: Components.Parameters.Csrf
+                internal var xTpCsrf: Components.Parameters.CsrfForSession?
                 /// 目标实体的已读版本。缺失或格式不符返回 400，版本过时返回 409。
                 ///
                 /// - Remark: Generated from `#/paths/api/v1/books/{book_id}/album/photos/{id}/restore/POST/header/If-Match`.
@@ -44507,11 +46379,11 @@ internal enum Operations {
                 /// Creates a new `Headers`.
                 ///
                 /// - Parameters:
-                ///   - xTpCsrf: 网页写入必传，值取自同一会话的 GET /api/v1/me。
+                ///   - xTpCsrf: 使用会话 cookie 时必传，使用 Bearer 时省略。
                 ///   - ifMatch: 目标实体的已读版本。缺失或格式不符返回 400，版本过时返回 409。
                 ///   - accept:
                 internal init(
-                    xTpCsrf: Components.Parameters.Csrf,
+                    xTpCsrf: Components.Parameters.CsrfForSession? = nil,
                     ifMatch: Components.Parameters.IfMatch,
                     accept: [OpenAPIRuntime.AcceptHeaderContentType<Operations.RestoreAlbumPhoto.AcceptableContentType>] = .defaultValues()
                 ) {
@@ -44754,7 +46626,7 @@ internal enum Operations {
                     }
                 }
             }
-            /// 请求过于频繁。
+            /// 请求过于频繁。附件内容、缩略图、公开配图及旅书 ZIP 的并发名额用完时按 Retry-After 重试。
             ///
             /// - Remark: Generated from `#/paths//api/v1/books/{book_id}/album/photos/{id}/restore/post(restoreAlbumPhoto)/responses/429`.
             ///
@@ -44864,10 +46736,10 @@ internal enum Operations {
             internal var path: Operations.UseAlbumPhoto.Input.Path
             /// - Remark: Generated from `#/paths/api/v1/books/{book_id}/album/photos/{id}/use-as-cover/POST/header`.
             internal struct Headers: Sendable, Hashable {
-                /// 网页写入必传，值取自同一会话的 GET /api/v1/me。
+                /// 使用会话 cookie 时必传，使用 Bearer 时省略。
                 ///
                 /// - Remark: Generated from `#/paths/api/v1/books/{book_id}/album/photos/{id}/use-as-cover/POST/header/X-TP-CSRF`.
-                internal var xTpCsrf: Components.Parameters.Csrf
+                internal var xTpCsrf: Components.Parameters.CsrfForSession?
                 /// 目标实体的已读版本。缺失或格式不符返回 400，版本过时返回 409。
                 ///
                 /// - Remark: Generated from `#/paths/api/v1/books/{book_id}/album/photos/{id}/use-as-cover/POST/header/If-Match`.
@@ -44884,13 +46756,13 @@ internal enum Operations {
                 /// Creates a new `Headers`.
                 ///
                 /// - Parameters:
-                ///   - xTpCsrf: 网页写入必传，值取自同一会话的 GET /api/v1/me。
+                ///   - xTpCsrf: 使用会话 cookie 时必传，使用 Bearer 时省略。
                 ///   - ifMatch: 目标实体的已读版本。缺失或格式不符返回 400，版本过时返回 409。
                 ///   - xChangeSet: 仅允许同书、同一账号和同行人、同来源及同一 AI 连接追加到已生效且未撤回的组。
                 ///   - idempotencyKey: 24 小时内，同一行动者仍有访问权时，以同键重发相同请求可取回首次结果。替换目标、请求体、版本或分组返回 422 idempotency_key_reused。会话操作还需证明持有原会话。
                 ///   - accept:
                 internal init(
-                    xTpCsrf: Components.Parameters.Csrf,
+                    xTpCsrf: Components.Parameters.CsrfForSession? = nil,
                     ifMatch: Components.Parameters.IfMatch,
                     xChangeSet: Components.Parameters.ChangeSet? = nil,
                     idempotencyKey: Components.Parameters.IdempotencyKey? = nil,
@@ -45169,7 +47041,7 @@ internal enum Operations {
                     }
                 }
             }
-            /// 请求过于频繁。
+            /// 请求过于频繁。附件内容、缩略图、公开配图及旅书 ZIP 的并发名额用完时按 Retry-After 重试。
             ///
             /// - Remark: Generated from `#/paths//api/v1/books/{book_id}/album/photos/{id}/use-as-cover/post(useAlbumPhoto)/responses/429`.
             ///
@@ -45210,6 +47082,29 @@ internal enum Operations {
                     default:
                         try throwUnexpectedResponseStatus(
                             expectedStatus: "internalServerError",
+                            response: self
+                        )
+                    }
+                }
+            }
+            /// 本地存储可用空间不足或无法检查余量。按 Retry-After 的秒数等待后重试。
+            ///
+            /// - Remark: Generated from `#/paths//api/v1/books/{book_id}/album/photos/{id}/use-as-cover/post(useAlbumPhoto)/responses/503`.
+            ///
+            /// HTTP response code: `503 serviceUnavailable`.
+            case serviceUnavailable(Components.Responses.StorageUnavailable)
+            /// The associated value of the enum case if `self` is `.serviceUnavailable`.
+            ///
+            /// - Throws: An error if `self` is not `.serviceUnavailable`.
+            /// - SeeAlso: `.serviceUnavailable`.
+            internal var serviceUnavailable: Components.Responses.StorageUnavailable {
+                get throws {
+                    switch self {
+                    case let .serviceUnavailable(response):
+                        return response
+                    default:
+                        try throwUnexpectedResponseStatus(
+                            expectedStatus: "serviceUnavailable",
                             response: self
                         )
                     }
@@ -45270,18 +47165,18 @@ internal enum Operations {
             internal var path: Operations.CreateAlbumDownload.Input.Path
             /// - Remark: Generated from `#/paths/api/v1/books/{book_id}/album/downloads/POST/header`.
             internal struct Headers: Sendable, Hashable {
-                /// 网页写入必传，值取自同一会话的 GET /api/v1/me。
+                /// 使用会话 cookie 时必传，使用 Bearer 时省略。
                 ///
                 /// - Remark: Generated from `#/paths/api/v1/books/{book_id}/album/downloads/POST/header/X-TP-CSRF`.
-                internal var xTpCsrf: Components.Parameters.Csrf
+                internal var xTpCsrf: Components.Parameters.CsrfForSession?
                 internal var accept: [OpenAPIRuntime.AcceptHeaderContentType<Operations.CreateAlbumDownload.AcceptableContentType>]
                 /// Creates a new `Headers`.
                 ///
                 /// - Parameters:
-                ///   - xTpCsrf: 网页写入必传，值取自同一会话的 GET /api/v1/me。
+                ///   - xTpCsrf: 使用会话 cookie 时必传，使用 Bearer 时省略。
                 ///   - accept:
                 internal init(
-                    xTpCsrf: Components.Parameters.Csrf,
+                    xTpCsrf: Components.Parameters.CsrfForSession? = nil,
                     accept: [OpenAPIRuntime.AcceptHeaderContentType<Operations.CreateAlbumDownload.AcceptableContentType>] = .defaultValues()
                 ) {
                     self.xTpCsrf = xTpCsrf
@@ -45303,7 +47198,7 @@ internal enum Operations {
             ///   - body:
             internal init(
                 path: Operations.CreateAlbumDownload.Input.Path,
-                headers: Operations.CreateAlbumDownload.Input.Headers,
+                headers: Operations.CreateAlbumDownload.Input.Headers = .init(),
                 body: Operations.CreateAlbumDownload.Input.Body
             ) {
                 self.path = path

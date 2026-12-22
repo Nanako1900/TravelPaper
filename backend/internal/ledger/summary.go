@@ -74,18 +74,25 @@ func settled(in calc.Input, b []calc.Balance) bool {
 // Balances includes only the viewer's own personal spending in my_spent.
 // Public rows (and the suggested payer) always exclude personal expenses.
 func Balances(v *changes.View) (core.Data, error) {
-	in := model.Input(v)
-	balances, err := calc.Balances(in)
+	in, receipts := model.InputAndRefunds(v)
+	balances, err := calc.CostBalances(in)
 	if err != nil {
 		return nil, err
 	}
-	var spent, pending sum
+	refunds, err := summarizeRefunds(receipts, in, v.Actor.MemberID)
+	if err != nil {
+		return nil, err
+	}
+	var spent sum
 	var net int64
 	cur := in.Settle
 	rows := make([]core.Data, 0, len(balances))
 	for _, b := range balances {
-		rows = append(rows, core.Data{"member_id": b.MemberID, "paid": money(b.Paid, cur), "owed": money(b.Owed, cur), "net": money(b.Net, cur), "pending_refunds": money(b.PendingRefunds, cur)})
-		pending.add(b.PendingRefunds)
+		pending, amountErr := refunds.byPayer.Amount(b.MemberID)
+		if amountErr != nil {
+			return nil, amountErr
+		}
+		rows = append(rows, core.Data{"member_id": b.MemberID, "paid": money(b.Paid, cur), "owed": money(b.Owed, cur), "net": money(b.Net, cur), "pending_refunds": money(pending, cur)})
 		if b.MemberID == v.Actor.MemberID {
 			net = b.Net
 			spent.add(b.Owed)
@@ -95,18 +102,15 @@ func Balances(v *changes.View) (core.Data, error) {
 		if e.Split.Mode != "personal" {
 			continue
 		}
-		cost, refund, priceErr := calc.Amounts(e, cur, in.Rates)
+		cost, priceErr := calc.Effective(e, cur, in.Rates)
 		if priceErr != nil {
 			return nil, priceErr
 		}
 		if cost != nil {
 			spent.add(cost.Amount)
 		}
-		if refund != nil {
-			pending.add(refund.Amount)
-		}
 	}
-	if err := calc.CheckTotals(&spent.Int, &pending.Int); err != nil {
+	if err := calc.CheckTotals(&spent.Int, &refunds.visible.Int); err != nil {
 		return nil, err
 	}
 	var suggestion any
@@ -115,7 +119,8 @@ func Balances(v *changes.View) (core.Data, error) {
 	}
 	return core.Data{
 		"balances": rows, "my_net": money(net, cur), "my_spent": money(spent.Int64(), cur),
-		"pending_refunds": money(pending.Int64(), cur), "suggested_payer_member_id": suggestion, "settled": settled(in, balances),
+		"pending_refunds": money(refunds.visible.Int64(), cur), "refund_summary": refunds.summary(cur),
+		"suggested_payer_member_id": suggestion, "settled": settled(in, balances),
 	}, nil
 }
 
@@ -123,7 +128,7 @@ func Balances(v *changes.View) (core.Data, error) {
 // suggestion. Recalculate with all payments to preserve exact cancellation.
 func Settlement(v *changes.View) (core.Data, error) {
 	in := model.Input(v)
-	balances, err := calc.Balances(in)
+	balances, err := calc.CostBalances(in)
 	if err != nil {
 		return nil, err
 	}
@@ -133,7 +138,7 @@ func Settlement(v *changes.View) (core.Data, error) {
 			in.Transfers[i].Status = "confirmed"
 		}
 	}
-	adjusted, err := calc.Balances(in)
+	adjusted, err := calc.CostBalances(in)
 	if err != nil {
 		return nil, err
 	}

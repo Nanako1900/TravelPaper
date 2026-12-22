@@ -16,11 +16,15 @@ services:
       context: .
       dockerfile: backend/Dockerfile
     restart: unless-stopped
+    # Shared decoder, PDF, up to 5 packed reads, concurrent uploads and Go heap.
+    # See backend/README.md for the budget and tuning guidance.
+    mem_limit: 2g
     depends_on:
       db:
         condition: service_healthy
     environment:
       ENVIRONMENT: production
+      GOMEMLIMIT: 1536MiB
       AUTH_MODE: nanako
       PUBLIC_URL: ${PUBLIC_URL:?}
       NANAKO_CLIENT_ID: ${NANAKO_CLIENT_ID:?}
@@ -31,6 +35,9 @@ services:
       LISTEN_ADDR: 0.0.0.0:8080
       LOG_LEVEL: ${LOG_LEVEL:-info}
       TRUSTED_PROXIES: ${TRUSTED_PROXIES:-}
+      APP_REDIRECT_URIS: ${APP_REDIRECT_URIS:-}
+      IOS_APP_ID_PREFIX: ${IOS_APP_ID_PREFIX:-}
+      IOS_BUNDLE_ID: ${IOS_BUNDLE_ID:-}
       ATTACHMENT_STORAGE: ${ATTACHMENT_STORAGE:-local}
       S3_ENDPOINT: ${S3_ENDPOINT:-}
       S3_REGION: ${S3_REGION:-}
@@ -39,6 +46,9 @@ services:
       S3_SECRET_KEY: ${S3_SECRET_KEY:-}
       ALBUM_MAX_FILE_MB: ${ALBUM_MAX_FILE_MB:-100}
       ALBUM_BOOK_QUOTA_GB: ${ALBUM_BOOK_QUOTA_GB:-20}
+      STORAGE_ACCOUNT_QUOTA_GB: ${STORAGE_ACCOUNT_QUOTA_GB:-50}
+      STORAGE_SITE_QUOTA_GB: ${STORAGE_SITE_QUOTA_GB:-200}
+      STORAGE_MIN_FREE_MB: ${STORAGE_MIN_FREE_MB:-1000}
     volumes:
       - attachments:/data
 

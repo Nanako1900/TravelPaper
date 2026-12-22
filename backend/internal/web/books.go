@@ -16,11 +16,7 @@ import (
 const invitePath = "/api/v1/invites/{token}"
 
 func (a API) identityRoutes(r *server.Routes) {
-	r.Handle("GET", "/auth/login", a.browserAuth(false))
-	r.Handle("GET", "/auth/callback", a.browserAuth(true))
-	r.Handle("POST", "/auth/dev-login", a.changeSession(true))
-	r.Handle("POST", "/auth/logout", a.changeSession(false))
-	r.Handle("GET", "/api/v1/me", a.me)
+	a.sessionRoutes(r)
 	r.Handle("GET", "/api/v1/me/attention", a.attention)
 	r.Handle("GET", "/api/v1/books", a.listBooks)
 	r.Handle("POST", "/api/v1/books", a.write("createBook", "", noMatch, requiredObject))
@@ -99,7 +95,9 @@ func listMembers(v *changes.View, r *http.Request) (core.Data, error) {
 func (a API) cover(r *http.Request) (server.Result, error) {
 	p, err := a.principal(r)
 	if err != nil {
-		if d, ok := errors.AsType[*core.Error](err); !ok || d.Code != core.Unauthenticated {
+		// A stale browser cookie may view the public cover. An explicit
+		// credential must surface its failure so the App can sign in again.
+		if d, ok := errors.AsType[*core.Error](err); !ok || d.Code != core.Unauthenticated || len(r.Header.Values("Authorization")) != 0 {
 			return server.Result{}, err
 		}
 		p.Actor = core.Actor{}

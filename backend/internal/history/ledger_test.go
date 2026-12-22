@@ -64,6 +64,30 @@ func TestRatesAndExpensesRevalueExactlyOnceAndBudgetsUseBothViews(t *testing.T) 
 	same(t, f.diff(t, f.Actor, source, "", false)["sections"], []core.Data{})
 }
 
+func TestEstimatedRefundOverflowDoesNotChangeActualBalanceEffects(t *testing.T) {
+	f := setup()
+	empty := f.save(t)
+	cmd := purchase(fields.MaxAmount, "JPY")
+	cmd.Input["charged"] = money(100, "CNY")
+	cmd.Input["tax_refund"] = core.Data{
+		"status": "customs_confirmed", "passport_member_id": f.Actor.MemberID,
+		"store": "雾川", "purchase_date": first, "tax_rate": "0.10",
+		"tax_included": money(fields.MaxAmount, "JPY"),
+	}
+	cost := f.run(t, f.Request(), cmd)
+	f.run(t, f.Request(), cmd)
+	charged := f.save(t)
+	// Each estimate fits at this rate, but their sum is out of range.
+	// Both settled card charges stay fixed across the rate change.
+	f.run(t, f.Request(), changes.Command{Name: "setRate", Target: "JPY", Input: core.Data{"rate": "0.10"}})
+	f.effects(t, entry(t, f.diff(t, f.Actor, empty, "", false), "ledger", id(cost)), 50)
+	rows := entries(t, f.diff(t, f.Actor, charged, "", false), "ledger")
+	if len(rows) != 1 || rows[0]["entity"] != "rate" {
+		t.Fatal("expected just the changed rate")
+	}
+	same(t, rows[0]["balance_effects"], []core.Data{})
+}
+
 func TestSettlementProtectsWholeLedgerSingleAndGroupRestore(t *testing.T) {
 	f := setup()
 	src := f.save(t)
