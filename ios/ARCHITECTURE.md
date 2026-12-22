@@ -25,8 +25,15 @@ final class DayStore {
 - `Resource` 先拿离线副本（如果 `CachePolicy` 允许存这个键），再取新的；取不到时保留旧的并记下 `savedAt`。正在读时又 `load()`（写完之后重读，而页面的读还在路上）：不另发，等这一次读完再读一次才返回，写之后的重读不会被跳过。读在自己的任务里，页面的 `.task` 被取消不会把读到一半的变成「没有网络」。
 - 视图里：`StaleNote(resource:)` 放在内容最上面（显示「没连上网络 · 显示的是…的内容」）；`ResourceView(resource:) { 骨架 } content: { value in … }` 处理加载、出错（带重试）、没有权限（回到我的旅书）。书里的一部分（某一天）用 `ResourceView(resource:, scope: .part)`：不存在只说读不到（日期改了），没有权限才回到我的旅书——回到我的旅书时会删掉这本书存下的凭证。**空**和**归档**由页面按内容判断（ui.md §7 的六种状态）。
 - 缓存键照网页的 React Query 键（`frontend/src/api/keys.ts`）写成 `CacheKey`，白名单在 `Store/CachePolicy.swift`（照 `app/localCache/policy.ts`）。新的键要先在白名单里加，并在 `LocalCacheTests.policyIsAnAllowList` 里加一行。
-- 页面出现时 `.task { await store.x.load() }`；下拉刷新 `.refreshable`。
+- 页面出现时 `.task { await store.x.load() }`；下拉刷新 `.pageRefresh { … }`（不直接用 `.refreshable`，见下面「回到前台和现在」）。
 - 同一个接口在书里只建一个 `Resource`：预订清单在 `BookStore.bookings.list`（今天、行程、详情、这一天怎么走、预订清单共用），某一天在 `BookStore.itinerary.day(date)`。新的仓库对象要用它们时在 init 里传进去，不要自己再建一个同键的（两个对象各自在内存里，写完一个另一个不变）。
+
+### 回到前台和「现在」（`App/Foreground.swift`、`AppClock`）
+
+- `RootView` 把 `scenePhase` 交给 `Foreground`。只有进过后台才算离开（控制中心、来电横幅、App 里的选照片面板不算）；离开至少 30 秒，或者已经 5 分钟没有因为回来重读过，`refreshes` 加一。
+- `.pageRefresh { … }` 同时是下拉刷新和回来时的重读，只有正在看的那一页做。重读只换内容，不动滚动位置和正在填的字。回来时要少读一些、或者有「再看更多」的列表（账本、图册、待整理）用 `pageRefresh(onReturn:_:)`，分页用 `PagedReload` 重读到原来那么多，不缩回第一页。
+- 「现在」只从 `env.clock.now()` 拿，并且在视图的 `body` 里拿：`AppClock` 是可观察的，App 开着时每到整分钟走一下，回来时马上走一下，读过它的视图自己重画，不问服务端。存进 `@State` 的不会跟着走。
+- 界面测试的时钟固定不走。另有 `TP_CLOCK_RUNS=1`（从固定的时刻开始走）、`TP_NOW_ON_RETURN`（回来换成这一刻）、`TP_FOREGROUND_SECONDS`（代替 30 秒）。
 
 ### 离线
 
@@ -38,7 +45,11 @@ final class DayStore {
   - 太大不存的凭证打开时写到 `Vouchers.viewOnce`（临时目录里的一个文件夹，不进备份，退出、换人时和存下的一起删掉）。
   - 凭据只在请求头里，文件按附件的标识存，地址和日志里都没有凭据。
 - **记的账（发件箱）**（`Store/Outbox.swift`、`OutboxStore.swift`、`OutboxSync.swift`，照网页 features/outbox）：
-  - 记一笔一律 `env.outbox.createOrQueue(bookID:body:receipt:)`：带新的幂等键发出去；系统说没网、没回答、服务器出错（5xx、429）或者 8 秒没回答，就用**同一个键**放进发件箱，结果是 `.queued(key)`；拒收（4xx）和 401 照常抛出，面板里说。只有记一笔这样，别的写入没网就是出错（「这一步需要联网」）。
+  - 记一笔一律 `env.outbox.createOrQueue(bookID:body:receipt:)`：**先写进 `OutboxStore`，再带固定的幂等键发**；收下了、或者拒收（4xx，照常抛出，面板里说）就从手机上删掉。结果是 `.created(_, changeSetID:, key:)`、`.queued(key)`（没网、没回答、5xx、429、401，或 8 秒没回答：留着用同一个键发）、`.notKept(unsure:)`（手机上没存成，也没记上或不确定）或 `.ownerChanged`（什么也不说）。只有记一笔这样，别的写入没网就是出错（「这一步需要联网」）。
+  - 直接发的那次有结果之前，键在 `outbox.inFlight` 里：发件箱不同时再发，也不能丢掉（`isSending(key)` 包括它和发件箱在发的）。面板说了「待同步」之后才到的拒收标成「没记上」。撤回用 `withdraw(key)`，已经到了的返回改动组。
+  - 有小票时 `.created` 之后必须接着调 `uploadReceipt(key:)`，传完才把这一笔交还给发件箱；没传上的小票留着由发件箱接着传，键是 `<账的键>-r`（改动组关上了单独传，用 `-r2`）。
+  - 读不出不等于空：读不出时不写、不清理，之后 `reread()`；逐条解码，坏的原样另存到 `broken/`，账本「还没同步」里说一声。磁盘格式没变。
+  - 发之前和回来后都核对是谁的（`outbox.owner()`）。没等到回答的转账记在 `outbox.transferTries`：重试用同一个键，失败后先重读，读到已经变了就不发。
   - 存在 Application Support/Outbox（`index.json` + 每张小票一个文件，不进 iCloud 备份，文件保护到第一次解锁）。每一笔记着 `owner`（记的人）和 `bookID`。只有服务端收下、或者人丢掉才删：换了人、登录过期、App 升级都留着（别人的不显示、不发，登录页说一句「这台手机上有没同步的账」）；退出登录前提醒有几笔，确认「仍然退出」才删他自己的（`discardOwner`）；界面测试 `TP_RESET=1` 全部清空。书打不开了也留着，我的旅书「发不出去的账」里一笔一笔丢。
   - 发：`env.outbox.run(force:)`，一次一轮、旧的在前、一笔一笔发，每一次都是同样的请求体和键；没回答就停下（后面的也会失败），按 5 秒、10 秒…最多 5 分钟再来；拒收的标成「没记上」并记下原因，接着发下一笔；401 全部停下等登录；一次发出可能在 23 小时前就到了的不自己重发（「请核对」）。账记上后小票（≤ 10 MB 才存）用 `<键>-r` 传进那笔账的改动组。什么时候跑：登录（`RootView` 看 `session.account?.id`，force）、系统网络回来（`NetworkState.systemOffline` 变 false，force）、回到前台、账本出现、刚放进去一笔、「现在同步」、到了下一次该发的时候。
   - 看：`env.outbox.mine(in: bookID)`（账本的「还没同步」和余额下的估算，`PendingExpenses.swift`）、`mine(outside:)`（我的旅书）、`count(owner:)`、`othersWaiting`、`sending`。收下一笔后 `outbox.synced[bookID]` 加一，`BookShell` 看到它变就重新读整本账。
@@ -94,10 +105,18 @@ final class DayStore {
 - 存到手机：`album.saveToPhotos` → `AlbumSaver`（先要「仅添加」权限，下载原图，原样交给 `PhotoLibraryWriter`，用完删掉）。真的是 `SystemPhotoLibrary`（`PHAssetCreationRequest` 加一个 `.photo` 资源，原文件名、格式照 mime）；测试换成假的，核对交给它的文件的 SHA-256 等于服务端给的字节。
 - **选照片和上传**（`Features/Album/Upload/`，设计文档 §7）：
   - 入口 `album.presentPicker(.library / .camera, to: AlbumPlace)` 设 `pickerRequest`，`AlbumPage` 用 `.sheet(item:)` 打开 `AlbumPickerSheet`：`AlbumPhotoPicker`（`PHPickerViewController`，`.current` 不转码）或 `AlbumCamera`。选好的 `PickedImport.load` 在 `loadFileRepresentation` 的回调里把原文件复制进 `UploadStore`，再 `album.add(files, to:)`。调试版 `TP_PICKER_SAMPLES` 跳过选择器，把画出来的图交给同一个 `add`（界面测试的参考图）。
-  - 队列 `UploadQueue`（`env.uploads`，整个 App 一个，照网页 uploadQueue.ts）：`add`、`retry`、`remove`（停传输、取消登记）、`clearFinished`、`wake`（登录、网络回来、回到前台由 `RootView` 叫）、`clearAll`（`SessionStore.clearLocal`）、`keepOnly(owner:)`（换人）。只跑 `owner()`（登录的账号）的。对外做的事全在 `UploadDeps` 里（`UploadDeps.live` 是真的），测试换成假的；出错怎么办在 `UploadErrors.classify`。`AlbumStore.uploads` / `leftOver` 是这本书里我的；`queue.listen(book:)` 传好一张时叫 `album.photosChanged()`。
-  - 存：`UploadStore`（Application Support/Uploads：`index.json` + `files/<文件夹>/<原名>`、`files/<键>/preview.jpg`，不进备份，文件保护到第一次解锁，锁屏时系统还要读）。存的是整条 `UploadItem`（登记、走到哪一步、摘要），传完的不存。
+  - 队列 `UploadQueue`（`env.uploads`，整个 App 一个，照网页 uploadQueue.ts）：`add`、`retry`、`remove`（停传输、取消登记）、`clearFinished`、`wake`（读不出的清单再读，接着传）、`pause(except:)`（登录过期、换人：停下，原件和进度留着）、`discardOwner`（确认退出登录，只有这里和用户自己放弃时删原件）。只跑 `owner()`（登录的账号）的，每一步再核对一次。对外做的事全在 `UploadDeps` 里（`UploadDeps.live` 是真的），测试换成假的；出错怎么办在 `UploadErrors.classify`。`AlbumStore.uploads` / `leftOver` 是这本书里我的；`queue.listen(book:)` 传好一张时叫 `album.photosChanged()`。
+  - 存：`UploadStore`（建在下面「待传队列」的 `QueueStore` 上；Application Support/Uploads：`index.json` + `files/<文件夹>/<原名>`、`files/<键>/preview.jpg`，不进备份，文件保护到第一次解锁，锁屏时系统还要读）。存的是整条 `UploadItem`（登记、走到哪一步、摘要），传完的不存。
   - 传字节：`api.putFile(path, file:, contentType:, tag:, transfer:)` → `FileTransfer`。真的是 `BackgroundTransfer`（后台 URLSession，`uploadTask(with:fromFile:)`，代理回调在主线程的队列上，`MainActor.assumeIsolated` 进来；传输的名字 `<键>.content` / `.preview` 写在 `taskDescription`；同名的还在跑就等它，传完没人取的结果留着给重开后的队列）。`AppDelegate`（`@UIApplicationDelegateAdaptor`）把系统的 `handleEventsForBackgroundURLSession` 回调存进 `BackgroundSessionEvents`，会话处理完事件时调用。测试用 `FakeTransfer`（`UploadTests.swift`），单元测试的环境默认 `ForegroundTransfer`。
   - 界面：`UploadQueueList` / `UploadQueueRow` 放在 `AlbumUploadPanel` 的说明下面、「上次没传完」上面；话在 `UploadText`（照网页 uploadText.ts）。
+
+### 待传队列（图册和附件，`Store/QueueStore.swift`）
+
+- `QueueStore<Entry>`：`index.json` + `files/`，不进备份，文件保护到第一次解锁；`UploadStore` 和 `AttachmentStore` 共用，图册清单的格式没有变。`load()` 返回 nil 是「清单在但读不出来」，这时 `save` 不写、`sweep` 不清；认不得的条目另存成 `broken-*.json`。
+- `AttachmentQueue`（`env.attachments`，整个 App 一个）：拍的、选的先把原件和清单写到手机上再传，离开那一页、那本书照样传。幂等键、改动组、第一次发出的时刻在发出之前存下，重开后原样再用；超过 23 小时没等到回答的停在 `check` 由人决定。没回答、服务器忙按 5、15、30、60、120 秒自己再试；目标 404 可以 `moveToInbox`。空间不够时字节留在内存里照样传，界面照实说。`AttachmentUploads` 只是一处（待整理、一项日程……）看队列的窗口，加上那一处传不了的和没取出来的张数。传好一份时 `AppEnvironment.attachmentDone` 出提示、叫那一处重新读。
+- 两个队列的唤醒都走 `AppEnvironment.wakeUploads()`：登录、换人、网络回来、回到前台、手机解锁（`protectedDataDidBecomeAvailable`）。它先停下别人的（还不知道谁登录时不停），再接着传自己的。
+- 删原件只在：传好、跳过、不能重试的失败、本人放弃、确认退出登录（`AppEnvironment.signOut`，提醒里的数来自 `unsent(of:)`，照片和账一起说）。书打不开了的在「我的旅书」列出来（`UnreachableUploads`），可以先存到别处。
+- 测试：`PhotoSafetyTests`、`UploadTests`、`UploadQueueTests`。假后端的 `uploadsDown`（`/__mock/reset`）和 `POST /__mock/uploads` 让界面测试模仿传不上去。
 
 ### 手动编辑（`Features/Editing/`，第 5 段）
 
@@ -107,12 +126,14 @@ final class DayStore {
 - 先画出来再发：改一项、同一天里挪、改这一天、改或删一段路先改 `itinerary.day(date)`（和概览里这一天的摘要），不成就放回原来的；加一项、删一项等服务端回答。成功后 `done(...)` 出撤回提示（`ChangeSets.revert` 整组撤回，再重读那几天），`refresh(dates)` 重读概览、那几天、预订清单、缺口。
 - 请求体：PATCH 用 `MergePatchBodyMiddleware.$body`，POST 新的一项和 PUT 路段用 `RawJSONBodyMiddleware.$override`（操作名 `createItem` / `upsertLeg`），生成的请求体只占位。头照契约：改、删、挪带 If-Match（看到的版本；这一天从没改过是 "0"），加一项、挪带 Idempotency-Key，都带 X-TP-CSRF；路段已经有的带 If-Match 和 `leg_id`。
 - 面板打开时记下看到的那一项（`base`），保存时和它比、带它的版本：面板开着时别人改了就是冲突，不会悄悄盖掉。面板里上移、下移成功后 `base` 换成挪过之后的（版本变了）。在面板里换主图、删主图后 `base` 只在面板管的字段没被别人改过时换成新的（`ItemForm.sameFormFields`）。冲突出现时 `SheetContainer(revealTop:)` 滚回最上面。
-- 幂等键：会重试的「加」在面板里留一个键（`@State`，请求体变了才换新的），传给 `edits.add(…, key:)`、`bookings.create(…, key:)`、`AttachmentAPI.addPhoto(…, key:)`；附件上传的每一项记着第一次发出的键和改动组（`AttachmentUploads.Entry.sent`），重试原样再用。
+- 幂等键：会重试的「加」在面板里留一个键（`@State`，请求体变了才换新的），传给 `edits.add(…, key:)`、`bookings.create(…, key:)`、`AttachmentAPI.addPhoto(…, key:)`；附件的键和改动组存在待传队列里（见上面「待传队列」），重试原样再用。
+- 冲突说明用 `ConflictText.text(概括, 不同的几栏)`（`ConflictDiff.swift`），列出双方不同的每一栏；表单加了一栏，`ItemForm.differences`、`LegForm.differences`、`BookingsLogic.differences` 里也要加。
+- 改地点名时，服务端自动生成的地图链接（只搜旧地点名的那种）当成没填，不存回去（`ItemForm`、`Support/Maps.swift`）。
 - 时间线上直接挪：`ReorderRow`（拖到另一条上、长按菜单和读屏动作的上移下移、编辑），日期条的 `onDrop` 收拖过来的一项挪到那一天（`ItemDrag` 的前缀文字）。都走 `edits.move(…, inSheet: false)`：冲突时换上最新的并说一句。
 - 面板的样子：`SheetContainer` + 底部 `EditorFooter`（错误一句 + 按钮，`divider`）；多行输入 `NoteField`；多选的胶囊 `ChoiceChip(checkbox: true)`。
 - 撤回提示在书里挂在每个标签的导航栈上（标签栏上面），根上的只管书外面的页面（`toastHost(enabled:)`）。提示占一段底部安全区，而 `NavigationStack` 里的页面拿不到外面这一段：新的 `NavigationStack` 里的页面要显示提示时，页面上挂 `.toastRoom()`，提示仍由外面的 `.toastHost()` 画（面板 `SheetContainer` 和大图不用）。
 - **预订**：加一项 `AddBookingSheet` → `bookings.create(body, env:, overview:)`（Idempotency-Key，撤回）；「改」`EditBookingSheet(bookingID:pin:)` 在预订清单页自己的 `.sheet` 里，表单 `BookingForm`（`editDefaults` / `editPatch` 只发改了的 / `otherWrites` 按状态给放弃认领、不用了、改回待订、删除），写入还是 `bookings.run(b, .edit(patch) / .drop / .reopen / .delete, quiet: true)`，删除返回 `.removed`。连上的账变了（`expenseId`）时 `bookings.expenseChanged` 重读账本。
-- **附件**（`Features/Attachments/`）：`AttachmentsSection(target:ids:readOnly:personal:)` 一块画好（方块、删掉、拍一张 / 选文件、上传列表、冲突），放在预订的「改」面板、凭证面板、编辑面板「改这一条」、改一笔账里。`FilePickers` 是两个按钮（相机或相册、相册或「文件」），交出 `[LocalFile]`；`FileChecks` 照 fileChecks.ts。上传 `AttachmentUploads`（一张一张、第一张的改动组给后面的、失败能重试），删 `AttachmentRemoval`；请求都在 `AttachmentAPI`。写完 `bookStore.refreshAfterAttachments()`（概览、预订、读过的那几天、读过的账本和待整理）。
+- **附件**（`Features/Attachments/`）：`AttachmentsSection(target:ids:readOnly:personal:)` 一块画好（方块、删掉、拍一张 / 选文件、上传列表、冲突），放在预订的「改」面板、凭证面板、编辑面板「改这一条」、改一笔账里。`FilePickers` 是两个按钮（相机或相册、相册或「文件」），交出 `[LocalFile]`；`FileChecks` 照 fileChecks.ts。上传交给 `AttachmentUploads` → 待传队列（一张一张、第一张的改动组给后面的、失败能重试），删 `AttachmentRemoval`；请求都在 `AttachmentAPI`。写完 `bookStore.refreshAfterAttachments()`（概览、预订、读过的那几天、读过的账本和待整理）。
 - **配图和封面**（`Features/Photos/`）：`PhotoSlot(target:photoIDs:primaryID:version:alt:isPlace:readOnly:cover:)`（主图和来源、每一张的设为主图和删掉、再加一张），这一天的 `DayPhoto`、编辑面板里的日程项、封面面板 `CoverSheet` 都用它。加一张 `PhotoAddSheet`（`PhotoForm` 照 photoForm.ts：来源三种、校验、`credit`）；设为主图是 PATCH 书 `cover_photo_id` / 这一天 `photo_id` / 日程项 `cover_photo_id`（If-Match）。
 - **待整理**（`Features/Inbox/`）：`BookStore.inbox`（`InboxStore`：只有本人的列表，不存手机；上传、归、删、冲突）。`InboxPage` 推入，点开一张 `InboxSheet`：记成一笔账先收起这个面板，`InboxPage` 在面板的 onDismiss 里 `ledger.presentFromAttachment(a) { expense, changeSet in … }`（记好以后归到那笔账上，同一组改动）、归到… `FileTargetSheet`（`InboxTargets` 照 targets.ts）、删掉。今天页的「拍一张」「选文件」也传进 `bookStore.inbox.uploads`。
 
@@ -163,7 +184,7 @@ final class DayStore {
 
 ### 时间、金额、名字
 
-- 「现在」一律 `env.clock.now()`（界面测试固定在 2026-12-01 10:00 东京）。目的地的今天：`DateText.today(in: book.timezone, now:)`。日期字符串都是 `YYYY-MM-DD`，按目的地时区理解，`DateText` 里的函数照网页 `lib/time.ts`。
+- 「现在」一律 `env.clock.now()`（界面测试固定在 2026-12-01 10:00 东京；会不会往前走见「回到前台和现在」）。目的地的今天：`DateText.today(in: book.timezone, now:)`。日期字符串都是 `YYYY-MM-DD`，按目的地时区理解，`DateText` 里的函数照网页 `lib/time.ts`。
 - 金额是整数最小单位 + 币种，`MoneyFormat` / `MoneyText` 照网页 `lib/money.ts`。**余额和结算以服务端为准，不在 App 里算。**
 - 名字校验 `Names`（照 `lib/names.ts`）。
 
@@ -195,7 +216,7 @@ final class DayStore {
 - 链接：界面测试用调试版 `TP_OPEN_LINK=<完整地址>`，走和通用链接同一个入口（`XCUIDevice.shared.system.open` 在模拟器上会把 https 地址交给 Safari，没有验证过的 AASA，不用它）；路径的认法由单元测试核对（`JoinTests`）。
 - 跑：`scripts/build.sh test -only-testing:TravelPaperTests`；界面测试先起假后端 `node Tools/MockServer/server.mjs`。全部：`scripts/ci.sh`。
 - 并排对照：`swift scripts/side-by-side.swift <段> <输出目录>`。
-- `scripts/ci.sh` 后面可以跟 `-only-testing` / `-skip-testing`；CI 把界面测试分到四台机器，另有一台编译发布版（`.github/workflows/ios.yml`，新加的测试类不用登记，在「rest」那一台跑）。
+- `scripts/ci.sh` 后面可以跟 `-only-testing` / `-skip-testing`；CI 把测试分到四台机器，另有一台编译发布版（`.github/workflows/ios.yml`，新加的测试类不用登记，在「rest」那一台跑）。
 - CI 失败时：`build/xcodebuild.log` 里搜「失败时的界面」（提示、键盘、界面树）；`build/mock.log` 是假后端的请求记录（`--log-requests`）。本机模仿慢机器：假后端加 `--delay <毫秒>`。
 
 ## 不做的
