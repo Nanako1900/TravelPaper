@@ -117,14 +117,14 @@ final class LedgerStore {
     }
 
     /// 账本页要的全部（网页 LedgerPage 的几个查询）。
-    func loadPage(filters: LedgerFilters) async {
+    func loadPage(filters: LedgerFilters, onReturn: Bool = false) async {
         async let a: Void = balances.load()
         async let b: Void = settlement.load()
         async let c: Void = rates.load()
         async let d: Void = budget.load()
         async let e: Void = expenses.load()
         async let f: Void = members.load()
-        async let g: Void = pages(filters).reload()
+        async let g: Void = onReturn ? pages(filters).reloadOnReturn() : pages(filters).reload()
         _ = await (a, b, c, d, e, f, g)
     }
 
@@ -218,6 +218,22 @@ final class ExpensePages {
     var items: [Expense] { (first.value?.items ?? []) + more }
     private var cursor: String? { more.isEmpty ? first.value?.nextCursor : moreCursor }
     var hasMore: Bool { cursor != nil }
+
+    /// 回到前台：第一页和往后翻过的都重读，翻过的不收起来。没读到就都不动。
+    func reloadOnReturn() async {
+        guard !more.isEmpty, !loadingMore else { return await reload() }
+        loadingMore = true
+        defer { loadingMore = false }
+        await first.load()
+        guard first.error == nil else { return }
+        let again = await PagedReload.more(count: more.count, from: first.value?.nextCursor) { c throws(APIError) in
+            let page = try await fetch(c)
+            return (page.items, page.nextCursor)
+        }
+        more = again?.items ?? []
+        moreCursor = again?.cursor
+        moreError = nil
+    }
 
     func reload() async {
         await first.load()

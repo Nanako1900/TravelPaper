@@ -81,3 +81,29 @@ jobs:
             ios/build/xcodebuild.log
             ios/build/mock.log
           retention-days: 7
+
+  # 发布版编译一次（不签名），单独一台机器：不占测试那三台的时间，也不会跑三遍。
+  release:
+    name: release build (unsigned)
+    runs-on: macos-26
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: XcodeGen
+        run: brew install xcodegen
+      - name: Swift packages cache
+        uses: actions/cache@v5
+        with:
+          path: |
+            ios/Tools/APIGen/.build
+            ios/build/dd/SourcePackages
+          key: spm-${{ runner.os }}-${{ hashFiles('ios/project.yml', 'ios/Tools/APIGen/Package.resolved') }}
+      - name: Release build, warnings are errors
+        run: ios/scripts/release-build.sh
+      - name: Build log
+        if: ${{ !success() }}
+        uses: actions/upload-artifact@v5
+        with:
+          name: ios-release-build-log
+          path: ios/build/release.log
+          retention-days: 7

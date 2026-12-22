@@ -51,7 +51,7 @@ struct AlbumPage: View {
             }
             .padding(.bottom, 32)
         }
-        .refreshable { await load(refresh: true) }
+        .pageRefresh(onReturn: { await load(refresh: false, onReturn: true) }, { await load(refresh: true) })
         .background(Color.tp(.ground))
         .modifier(AlbumTitleBar(pushed: pushed != nil))
         .task(id: scope.filter) { await load(refresh: false) }
@@ -69,10 +69,10 @@ struct AlbumPage: View {
         .accessibilityIdentifier("album.page")
     }
 
-    private func load(refresh: Bool) async {
+    private func load(refresh: Bool, onReturn: Bool = false) async {
         let store = bookStore.album
         async let o: Void = bookStore.overview.load()
-        async let a: Void = store.load(scope.filter, archived: bookStore.archived)
+        async let a: Void = store.load(scope.filter, archived: bookStore.archived, onReturn: onReturn)
         async let m: Void = bookStore.ledger.members.load()
         _ = await (o, a, m)
         // 景点的名字和次序来自每一天的日程（网页 useAlbumNames 读每一天）。没读过的才读；下拉刷新全部重读。

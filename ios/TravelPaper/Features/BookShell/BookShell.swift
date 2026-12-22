@@ -148,6 +148,7 @@ struct BookShell: View {
     let bookID: String
     @Environment(AppEnvironment.self) private var env
     @Environment(AppRouter.self) private var router
+    @Environment(Foreground.self) private var foreground: Foreground?
     @State private var store: BookStore?
 
     var body: some View {
@@ -182,6 +183,15 @@ struct BookShell: View {
                 }
                 // 发件箱把这本书的一笔发出去了：账和预订清单重新读（网页 onSynced 的 invalidate）。
                 .onChange(of: env.outbox.synced[bookID]) { Task { await store.ledger.reloadAfterExpenseWrite() } }
+                // 隔夜回到前台：行程停在昨天（那时的今天）就换到今天。
+                .onChange(of: foreground?.lastAway) { _, away in
+                    guard let away, let old = store.today(now: away.left), let new = store.today(now: away.back) else { return }
+                    router.dayMoved(from: old.date, to: new.date)
+                }
+                // 重读时才知道书打不开了（离开期间被移除、书删掉了）：同样回到我的旅书。
+                .onChange(of: store.overview.error?.isNoAccess == true) { _, gone in
+                    if gone, let error = store.overview.error { router.leaveBook(because: error) }
+                }
                 .task {
                     await store.overview.load()
                     // 书不存在、删掉了或者我已经不在里面：回到我的旅书（网页 BookLayout）。

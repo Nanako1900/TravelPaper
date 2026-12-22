@@ -58,7 +58,7 @@ struct HistoryPage: View {
                 }
             }
         }
-        .refreshable { await load() }
+        .pageRefresh { await load() }
         .task {
             if !started {
                 started = true

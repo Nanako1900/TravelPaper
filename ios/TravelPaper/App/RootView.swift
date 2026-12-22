@@ -5,6 +5,7 @@ struct RootView: View {
     @Environment(AppEnvironment.self) private var env
     @Environment(SessionStore.self) private var session
     @State private var router = AppRouter()
+    @State private var foreground = Foreground(minimumAway: AppConfig.load().foregroundSeconds ?? Foreground.minimumAway)
     @Environment(\.scenePhase) private var scenePhase
 
     /// 正在一本书里（书里的撤回提示由各个标签自己挂）。
@@ -48,6 +49,9 @@ struct RootView: View {
         }
         .onChange(of: env.network.systemOffline) { _, offline in if !offline { env.uploads.wake() } }
         .onChange(of: scenePhase) { _, phase in if phase == .active { env.uploads.wake() } }
+        // 回到前台：今天是哪天、「现在」马上更新，正在看的页面重读（`pageRefresh`）。开着时「现在」每分钟往前走。
+        .onChange(of: scenePhase) { _, phase in foreground.phaseChanged(to: phase, clock: env.clock) }
+        .task(id: scenePhase == .background) { if scenePhase != .background { await env.clock.run() } }
         .task { env.uploads.onBusy = { [time = UploadBackgroundTime()] busy in time.set(busy) } }
         // 通用链接（applinks，设计文档 §3：邀请链接 /join/:token 打开 App）和别的打开 App 的地址：照网页的路由去那一页。
         .onOpenURL { url in open(url) }
@@ -66,6 +70,7 @@ struct RootView: View {
         // 环境放在最外层，面板和撤回提示里也拿得到。
         .environment(router)
         .environment(env.toasts)
+        .environment(foreground)
     }
 }
 

@@ -45,7 +45,7 @@ struct PagesPage: View {
         .background(Color.tp(.ground))
         .navigationTitle("")
         .navigationBarTitleDisplayMode(.inline)
-        .refreshable { await load() }
+        .pageRefresh { await load() }
         .task { await load() }
         .sheet(item: $editing) { target in
             PageEditorSheet(page: target.page, draft: store.draft(target.page), dates: bookStore.overview.value?.days.map(\.date) ?? []) { editing = nil }

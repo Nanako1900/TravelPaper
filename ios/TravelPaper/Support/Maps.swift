@@ -93,4 +93,20 @@ enum Maps {
         }
         return host.hasPrefix("maps.") || path.hasPrefix("/maps")
     }
+
+    /// 是不是服务端按地点名字自动生成的搜索链接（后端 itinerary/items.go 的 mapLink：
+    /// `https://www.google.com/maps/search/?api=1&query=` 加上名字，Go 的 `url.QueryEscape`，空格写成 `+`）。
+    /// 按解开之后的内容比：`+` 和 `%20`、大小写的转义、参数的次序都算一样。人贴的链接只要搜的不是这个名字、
+    /// 或者多了别的参数，就不是。
+    static func isAutomaticSearch(_ raw: String?, name: String) -> Bool {
+        guard let raw, !name.isEmpty, let url = URLComponents(string: raw), url.scheme?.lowercased() == "https",
+              url.host?.lowercased() == "www.google.com", url.port == nil, url.user == nil, url.fragment == nil,
+              url.path == "/maps/search/" || url.path == "/maps/search",
+              let query = url.percentEncodedQuery else { return false }
+        let pairs = query.split(separator: "&", omittingEmptySubsequences: false).map { pair -> [String?] in
+            pair.split(separator: "=", maxSplits: 1, omittingEmptySubsequences: false)
+                .map { $0.replacingOccurrences(of: "+", with: " ").removingPercentEncoding }
+        }
+        return pairs.count == 2 && pairs.contains(["api", "1"]) && pairs.contains(["query", name])
+    }
 }

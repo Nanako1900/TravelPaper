@@ -1268,6 +1268,10 @@ enum Copy {
             static subscript(_ key: String) -> String { L("ios.completeness.\(key)") }
             static func undecidedNoDate(_ a1: some CustomStringConvertible) -> String { L("ios.completeness.undecidedNoDate", a1) }
         }
+        enum conflict {
+            static subscript(_ key: String) -> String { L("ios.conflict.\(key)") }
+            static var empty: String { L("ios.conflict.empty") }
+        }
         enum dayEditor {
             static subscript(_ key: String) -> String { L("ios.dayEditor.\(key)") }
             static var noTitle: String { L("ios.dayEditor.noTitle") }

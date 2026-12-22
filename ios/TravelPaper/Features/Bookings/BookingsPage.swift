@@ -66,7 +66,7 @@ struct BookingsPage: View {
                 }
             }
         }
-        .refreshable { await load() }
+        .pageRefresh { await load() }
         .task { await load() }
         .sheet(item: $sheet) { sheet in
             switch sheet {
@@ -185,7 +185,9 @@ private struct BookingListRow: View {
                 let theirs = conflict.theirs
                 ConflictNotice(
                     by: BookingsLogic.memberName(theirs.updatedByMemberId, me: book.me, members: members),
-                    theirs: BookingsLogic.conflictSummary(theirs, me: book.me, members: members),
+                    theirs: BookingsLogic.conflictText(
+                        BookingsLogic.conflictSummary(theirs, me: book.me, members: members), theirs, mine: b,
+                        write: conflict.write, book: money),
                     keepMineTitle: Copy.bookings.anyway[conflict.write.kind.rawValue],
                     useTheirs: { store.useTheirs() },
                     keepMine: { Task { await store.useMine(env: env, overview: bookStore.overview) } }

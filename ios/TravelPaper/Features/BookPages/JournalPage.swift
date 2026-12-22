@@ -10,17 +10,24 @@ struct JournalPage: View {
     @Environment(\.dismiss) private var dismiss
     /// 正在看的一天（前一天、后一天在这一页里换）。
     @State private var date: String?
+    /// 最近显示的是哪一天。
+    @State private var shown: String?
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
                 BookGate { overview in
-                    let day = date ?? initialDate(overview.book)
+                    let latest = date ?? initialDate(overview.book)
+                    let day = heldDay(latest)
                     if day < overview.book.startDate || day > overview.book.endDate {
                         Color.clear.frame(height: 1).onAppear { dismiss() }
                     } else {
                         JournalDay(date: day, overview: overview) { show($0) }
                             .id(day)
+                            .onChange(of: latest, initial: true) {
+                                // 写到一半过了零点：留在写着的那一天。
+                                if day == latest { shown = latest } else { date = day }
+                            }
                     }
                 }
             }
@@ -30,7 +37,7 @@ struct JournalPage: View {
         .background(Color.tp(.ground))
         .navigationTitle("")
         .navigationBarTitleDisplayMode(.inline)
-        .refreshable {
+        .pageRefresh {
             async let o: Void = bookStore.overview.load()
             if let day = date ?? bookStore.book.map(initialDate) { await bookStore.journal.day(day).load() }
             await o
@@ -46,6 +53,13 @@ struct JournalPage: View {
         if let d = router.journalDate { return d }
         let today = DateText.today(in: book.timezone, now: env.clock.now())
         return min(max(today, book.startDate), book.endDate)
+    }
+
+    /// 没选过日期时显示的是今天，过了零点会换成新的一天；写着的字还没保存就不换。
+    private func heldDay(_ latest: String) -> String {
+        guard date == nil, router.journalDate == nil, let shown, shown != latest,
+              bookStore.journal.isDirty(shown) else { return latest }
+        return shown
     }
 
     private func show(_ day: String) {

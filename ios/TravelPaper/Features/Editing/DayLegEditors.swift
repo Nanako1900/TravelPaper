@@ -18,7 +18,7 @@ struct DayEditorSheet: View {
             if let c = edits.dayConflict {
                 ConflictNotice(by: edits.name(c.theirs.updatedByMemberId), theirs: DayForm.theirs(c.theirs),
                                useTheirs: useTheirs,
-                               keepMine: { Task { if await edits.useMineDay(env: env) == .done { router.edit = nil } } })
+                               keepMine: { Task { await keepMine() } })
                     .disabled(edits.busy != nil)
                     .accessibilityIdentifier("dayEditor.conflict")
             }
@@ -69,6 +69,15 @@ struct DayEditorSheet: View {
         }
     }
 
+    /// 还是用我的：冲突出现以后又在面板里改过的也算我的。
+    private func keepMine() async {
+        let edits = bookStore.edits
+        errors = DayForm.validate(city: city, title: title)
+        guard errors.isEmpty, let theirs = edits.dayConflict?.theirs else { return }
+        edits.dayConflict = .init(theirs: theirs, patch: DayForm.patch(city: city, title: title))
+        if await edits.useMineDay(env: env) == .done { router.edit = nil }
+    }
+
     private func useTheirs() {
         if let theirs = bookStore.edits.useTheirsDay() { fill(theirs) }
     }
@@ -93,10 +102,10 @@ struct LegEditorSheet: View {
         SheetContainer(title: t.title, revealTop: edits.legConflict != nil) {
             if let target {
                 if let c = edits.legConflict {
-                    ConflictNotice(by: edits.name(c.theirs.updatedByMemberId), theirs: LegForm.theirs(c.theirs),
+                    ConflictNotice(by: edits.name(c.theirs.updatedByMemberId), theirs: theirsText(c, target: target),
                                    keepMineTitle: c.isDelete ? Copy.itinerary.editor.deleteAnyway : Copy.errorCopy.useMine,
                                    useTheirs: useTheirs,
-                                   keepMine: { Task { if await edits.useMineLeg(env: env) == .done { router.edit = nil } } })
+                                   keepMine: { Task { await keepMine(target) } })
                         .disabled(edits.busy != nil)
                         .accessibilityIdentifier("legEditor.conflict")
                 }
@@ -163,6 +172,25 @@ struct LegEditorSheet: View {
         if await bookStore.edits.saveLeg(body, existing: target.leg, date: date, env: env) == .done {
             router.edit = nil
         }
+    }
+
+    /// 对方的版本：「步行 · 约 15 分钟」，再列出和我的不同的每一栏。要删的，拿打开时看到的比。
+    private func theirsText(_ conflict: ItineraryEdits.LegConflict, target: LegTarget) -> String {
+        let mine = conflict.isDelete ? LegForm.values(target.leg) : values
+        return ConflictText.text(LegForm.theirs(conflict.theirs),
+                                 LegForm.differences(conflict.theirs, mine: mine, currency: currency(target)))
+    }
+
+    /// 还是用我的：冲突出现以后又在面板里改过的也算我的。
+    private func keepMine(_ target: LegTarget) async {
+        let edits = bookStore.edits
+        if case .save(let theirs, _) = edits.legConflict {
+            let cur = currency(target)
+            errors = LegForm.validate(values, currency: cur)
+            guard errors.isEmpty, let body = LegForm.upsertBody(values, target: target, currency: cur) else { return }
+            edits.legConflict = .save(theirs: theirs, body: body)
+        }
+        if await edits.useMineLeg(env: env) == .done { router.edit = nil }
     }
 
     private func useTheirs() {

@@ -83,9 +83,9 @@ final class AlbumStore {
     }
 
     /// 图册页要的全部（网页 AlbumPage 的几个查询）。归档的书没有上传面板，不读没传完的。
-    func load(_ filter: AlbumFilter, archived: Bool) async {
+    func load(_ filter: AlbumFilter, archived: Bool, onReturn: Bool = false) async {
         async let a: Void = summary.load()
-        async let b: Void = pages(filter).reload()
+        async let b: Void = onReturn ? pages(filter).reloadOnReturn() : pages(filter).reload()
         async let c: Void = archived ? () : pending.load()
         async let d: Void = deleted.load()
         _ = await (a, b, c, d)
@@ -407,6 +407,22 @@ final class AlbumPages {
     var items: [AlbumPhoto] { (first.value?.items ?? []) + more }
     private var cursor: String? { more.isEmpty ? first.value?.nextCursor : moreCursor }
     var hasMore: Bool { cursor != nil }
+
+    /// 回到前台：第一页和往后翻过的都重读，翻过的不收起来。没读到就都不动。
+    func reloadOnReturn() async {
+        guard !more.isEmpty, !loadingMore else { return await reload() }
+        loadingMore = true
+        defer { loadingMore = false }
+        await first.load()
+        guard first.error == nil else { return }
+        let again = await PagedReload.more(count: more.count, from: first.value?.nextCursor) { c throws(APIError) in
+            let page = try await fetch(c)
+            return (page.items, page.nextCursor)
+        }
+        more = again?.items ?? []
+        moreCursor = again?.cursor
+        moreError = nil
+    }
 
     /// 重新读：只留第一页，后面的等滚到再取。
     func reload() async {

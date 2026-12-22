@@ -76,7 +76,10 @@ struct BookingRow: View {
             if let conflict = store.conflict, conflict.bookingID == b.id {
                 ConflictNotice(
                     by: TodayLogic.name(of: conflict.theirs.assigneeMemberId, me: book.me, members: members),
-                    theirs: Self.metaLine(conflict.theirs, me: book.me, members: members),
+                    theirs: BookingsLogic.conflictText(
+                        Self.metaLine(conflict.theirs, me: book.me, members: members), conflict.theirs, mine: b,
+                        write: conflict.write,
+                        book: MoneyBook(localCurrency: book.localCurrency, settleCurrency: book.settleCurrency)),
                     keepMineTitle: conflict.write == .claim ? Copy.today.bookings.claimAnyway
                         : Copy.today.bookings.markAnyway,
                     useTheirs: { store.useTheirs() },

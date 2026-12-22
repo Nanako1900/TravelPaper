@@ -57,6 +57,39 @@ final class TodayUITests: TPUITestCase {
         waitFor(text("确认号 SAMPLE-0001"))
     }
 
+    /// 隔夜回到前台（iOS 03 第 8 条）：今天页和行程都在新的一天。`TP_NOW_ON_RETURN` 让固定的时钟在回来时换成第二天早上。
+    @MainActor
+    func testOvernightReturnLandsOnTheNewDay() async throws {
+        try await launch(.init(tripDay: "1 16:00"), extraEnv: [
+            "TP_OPEN_BOOK": Self.book, "TP_NOW_ON_RETURN": "2026-12-12T08:00:00+09:00", "TP_FOREGROUND_SECONDS": "0",
+        ])
+        waitFor(text("今天在雾川"))
+        // 行程停在那时的今天。
+        let see = button("看这一天的行程")
+        scroll(to: see, 5)
+        tapVisible(see)
+        waitFor(text("12/11 周五 · 雾川一日"))
+        XCUIDevice.shared.press(.home)
+        XCTAssertTrue(app.wait(for: .runningBackground, timeout: Self.timeout) || app.state == .runningBackgroundSuspended)
+        app.activate()
+        waitFor(text("12/12 周六 · 去星原"))
+        app.tabBars.buttons["今天"].tap()
+        waitFor(text("今天在星原"))
+    }
+
+    /// 页面一直开着，到了 14:30，「下一站」从竹林步道换成后面的泡温泉。时钟从 14:29:05 开始走。
+    @MainActor
+    func testTheNextStopMovesOnWhileThePageStaysOpen() async throws {
+        // 假后端按 `tripDay` 摆行程；App 的时钟另外给到秒。
+        try await launch(.init(tripDay: "1 14:29"), extraEnv: [
+            "TP_OPEN_BOOK": Self.book, "TP_FIXED_NOW": "2026-12-11T14:29:05+09:00", "TP_CLOCK_RUNS": "1",
+        ])
+        waitFor(text("今天在雾川"))
+        waitFor(button("导航到 竹林步道入口"))
+        waitFor(button("导航到 雾川汤屋"), 90)
+        XCTAssertFalse(button("导航到 竹林步道入口").exists)
+    }
+
     @MainActor
     func testDepartures() async throws {
         try await open(.init(scenario: "departures", tripDay: "1 16:00"))

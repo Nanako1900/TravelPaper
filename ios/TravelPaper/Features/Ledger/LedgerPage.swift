@@ -19,7 +19,7 @@ struct LedgerPage: View {
                 }
                 .padding(.bottom, 28)
             }
-            .refreshable { await load() }
+            .pageRefresh(onReturn: { await load(onReturn: true) }, { await load() })
         }
         .background(Color.tp(.ground))
         .toolbar(.hidden, for: .navigationBar)
@@ -31,9 +31,9 @@ struct LedgerPage: View {
         .accessibilityIdentifier("ledger.page")
     }
 
-    private func load() async {
+    private func load(onReturn: Bool = false) async {
         async let o: Void = bookStore.overview.load()
-        async let l: Void = bookStore.ledger.loadPage(filters: filters)
+        async let l: Void = bookStore.ledger.loadPage(filters: filters, onReturn: onReturn)
         // 账本出现时也试着把手机上存着的账发出去（网络可能已经回来了）。
         async let s: Void = env.outbox.run()
         _ = await (o, l, s)

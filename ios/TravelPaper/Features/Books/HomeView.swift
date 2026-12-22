@@ -97,7 +97,7 @@ struct HomeView: View {
                 .background(Color.tp(.ground))
             }
             .toastRoom()
-            .refreshable { await store?.books.load() }
+            .pageRefresh { await store?.books.load() }
             .background(Color.tp(.ground))
             .toolbar(.hidden, for: .navigationBar)
             .navigationDestination(for: HomeRoute.self) { route in

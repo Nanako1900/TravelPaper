@@ -19,7 +19,7 @@ struct ItineraryPage: View {
                 }
                 .padding(.bottom, 28)
             }
-            .refreshable { await refresh() }
+            .pageRefresh { await refresh() }
         }
         .background(Color.tp(.ground))
         .toolbar(.hidden, for: .navigationBar)

@@ -5,6 +5,7 @@ import SwiftUI
 struct ShareSettingsPage: View {
     @Environment(AppEnvironment.self) private var env
     @Environment(BookStore.self) private var bookStore
+    @State private var useTheirsCount = 0
 
     var body: some View {
         let s = Copy.book.share.self
@@ -35,7 +36,7 @@ struct ShareSettingsPage: View {
         .background(Color.tp(.ground))
         .navigationTitle("")
         .navigationBarTitleDisplayMode(.inline)
-        .refreshable { await load() }
+        .pageRefresh { await load() }
         .task { await load() }
         .onDisappear { store.dismissConflict() }
         .accessibilityIdentifier("share.page")
@@ -57,7 +58,7 @@ struct ShareSettingsPage: View {
                 ConflictNotice(by: bookStore.ledger.named(overview.members)
                                    .first { $0.id == c.theirs.updatedByMemberId }?.name,
                                theirs: ShareLogic.theirs(c.theirs),
-                               useTheirs: { store.useTheirs() },
+                               useTheirs: { store.useTheirs(); useTheirsCount += 1 },
                                keepMine: { Task { await store.useMine() } })
                     .disabled(store.busy)
                     .accessibilityIdentifier("share.conflict")
@@ -75,7 +76,8 @@ struct ShareSettingsPage: View {
                     }
                 }
             }
-            Card { ShareOptions(share: share, book: overview.book) }
+            // 用对方的：选了没存的日期也不要了。
+            Card { ShareOptions(share: share, book: overview.book).id(useTheirsCount) }
             Card {
                 VStack(alignment: .leading, spacing: 16) {
                     SectionHeader(title: s.optional)
@@ -175,6 +177,8 @@ private struct ShareOptions: View {
     @Environment(BookStore.self) private var bookStore
     /// 选了还没存的日期。选好再点「保存」：日历上每点一下就发的话，路过一个过去的日期旧链接就当场作废了。
     @State private var date = ""
+    /// 上一次从服务端来的日期。
+    @State private var shown: String?
 
     var body: some View {
         let s = Copy.book.share.self
@@ -213,7 +217,11 @@ private struct ShareOptions: View {
                 .accessibilityIdentifier("share.expires.clear.button")
             }
         }
-        .onChange(of: share.expiresOn, initial: true) { _, new in date = new ?? "" }
+        // 服务端的日期变了就换上；选了还没存的不动。
+        .onChange(of: share.expiresOn, initial: true) { _, new in
+            if shown == nil || date == shown { date = new ?? "" }
+            shown = new ?? ""
+        }
     }
 
     /// 点「选日期」先填的一天：旅行最后一天，已经过了就是今天。

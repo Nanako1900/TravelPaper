@@ -10418,6 +10418,17 @@
         }
       }
     },
+    "ios.conflict.empty": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "没写"
+          }
+        }
+      }
+    },
     "ios.dayEditor.noTitle": {
       "extractionState": "manual",
       "localizations": {

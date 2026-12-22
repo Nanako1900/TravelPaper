@@ -33,7 +33,7 @@ struct SettingsPage: View {
         .background(Color.tp(.ground))
         .navigationTitle("")
         .navigationBarTitleDisplayMode(.inline)
-        .refreshable { await load() }
+        .pageRefresh { await load() }
         .task { await load() }
         .sheet(item: $sheet) { sheet in
             SettingsSheetView(sheet: sheet) { self.sheet = nil }

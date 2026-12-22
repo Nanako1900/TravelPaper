@@ -148,7 +148,9 @@ private struct TransportCard: View {
                 let theirs = conflict.theirs
                 ConflictNotice(
                     by: BookingsLogic.memberName(theirs.assigneeMemberId, me: book.me, members: members),
-                    theirs: Self.theirsLine(theirs, me: book.me, members: members),
+                    theirs: BookingsLogic.conflictText(
+                        Self.theirsLine(theirs, me: book.me, members: members), theirs, mine: booking ?? theirs,
+                        write: conflict.write, book: money),
                     keepMineTitle: t.markAnyway,
                     useTheirs: { store.useTheirs() },
                     keepMine: { Task { await markBooked(theirs) } }

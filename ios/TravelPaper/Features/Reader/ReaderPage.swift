@@ -22,7 +22,7 @@ struct ReaderPage: View {
                     ReaderSkeleton().padding(.horizontal, TPSpace.page)
                 }
             }
-            .refreshable { await reader.load(force: true) }
+            .pageRefresh { await reader.load(force: true) }
         }
         .background(Color.tp(.ground))
         .toolbar(.hidden, for: .navigationBar)
