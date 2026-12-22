@@ -118,6 +118,13 @@ final class DayStore {
 - 删原件只在：传好、跳过、不能重试的失败、本人放弃、确认退出登录（`AppEnvironment.signOut`，提醒里的数来自 `unsent(of:)`，照片和账一起说）。书打不开了的在「我的旅书」列出来（`UnreachableUploads`），可以先存到别处。
 - 测试：`PhotoSafetyTests`、`UploadTests`、`UploadQueueTests`。假后端的 `uploadsDown`（`/__mock/reset`）和 `POST /__mock/uploads` 让界面测试模仿传不上去。
 
+### 登录、解锁、时间往回调
+
+- `AuthProvider.isCurrent(_:)` 收一个发出过的请求的请求头，开发登录比 cookie，正式登录比 `Authorization`。
+- `AppEnvironment.unlocked()`：第一次解锁后要再读的都放在这里。`LocalCache.reopen()`、`Vouchers.reread()` 在 `SessionStore.refresh()` 开头也会叫。
+- 发出时刻和下一次时刻只用 `OutboxSync.mayBeForgotten` 和 `isDue` 判断，不直接比时间。
+- 直接在页面上改、不开面板的一格用 `HeldEdit`；分页列表收回第一页时 `resets` 加一，晚到的页不接。
+
 ### 手动编辑（`Features/Editing/`，第 5 段）
 
 - 入口一律 `router.follow(.newItem(date:) / .editItem(date:id:) / .editDay / .editLeg(date:from:to:))`，它设 `router.edit`（`EditRequest`），`BookShell` 在各个标签之上用系统面板打开 `EditSheet`（和记一笔一样）。收起：`router.edit = nil`。归档的书不画入口。
