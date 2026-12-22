@@ -11859,6 +11859,28 @@
         }
       }
     },
+    "ios.outbox.recordAgain": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "再记一次"
+          }
+        }
+      }
+    },
+    "ios.outbox.removed": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "这笔之前记上过，后来在账本里被删掉了。还要就再记一次，不要就丢掉。"
+          }
+        }
+      }
+    },
     "ios.outbox.unreadable": {
       "extractionState": "manual",
       "localizations": {

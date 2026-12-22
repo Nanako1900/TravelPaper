@@ -67,8 +67,8 @@ final class Outbox {
         let bookID: String
         let body: ExpenseFields
         let sentAt: Date
-        /// 接着用上一次没等到回答的键时，打开面板那一刻明细里有哪些账；新的键是 nil。
-        var seen: Set<String>?
+        /// 接着用上一次没等到回答的键时怎么往下发；新的键是 nil。
+        var plan: OutboxSync.Plan?
     }
 
     init(store: OutboxStore, api: APIClient?, network: NetworkState?, now: @escaping () -> Date = { Date() }) {
@@ -144,7 +144,7 @@ final class Outbox {
         // 发出过、没等到回答的可能已经到了：原样再记一次时用同一个键，不会多一笔。
         if item.created == nil, let sentAt = item.firstSentAt, item.state == .waiting {
             unanswered = Draft(key: key, owner: item.owner, bookID: item.bookID, body: item.body, sentAt: sentAt,
-                               seen: item.seen.map(Set.init))
+                               plan: item.seen == nil ? nil : item.plan)
         }
         store.remove(key)
         changed()
@@ -160,8 +160,10 @@ final class Outbox {
     func retry(_ key: String) {
         guard !isSending(key), var item = store.item(key) else { return }
         if item.state == .check { item.firstSentAt = nil }
-        // 发过：第一次的那笔要是记上过又删掉了，回来的是它，得换个键再记。
+        // 人说了要再记：以前记上过又被删掉的那笔不算数，换个键记。
         item.seen = item.seen ?? []
+        item.stepSent = false
+        item.removed = nil
         item.state = .waiting
         item.tries = 0
         item.nextTryAt = .distantPast
@@ -214,7 +216,7 @@ final class Outbox {
     ///
     /// 在哪一步被关掉都只记一次：发出之前，手机上有它，下次打开发；发出之后，下次用同一个键再发，服务端回第一次的结果。
     ///
-    /// `seen`：打开面板那一刻，人在明细里看得到的账（见 `create(seen:)`）。
+    /// `seen`：打开面板那一刻，人在明细里看得到的账（见 `create(plan:)`）。
     func createOrQueue(bookID: String, body: ExpenseFields, receipt: ReceiptFile?, seen: Set<String> = []) async throws(APIError) -> CreateResult {
         guard let api else { throw APIError.network }
         guard let owner = owner() else {
@@ -226,9 +228,11 @@ final class Outbox {
         let offline = network?.systemOffline == true
         let before = unanswered.flatMap { $0.owner == owner && $0.bookID == bookID && $0.body == body ? $0 : nil }
         let draft = Draft(key: before?.key ?? Self.newKey(), owner: owner, bookID: bookID, body: body,
-                          sentAt: before?.sentAt ?? now(), seen: before.map { seen.union($0.seen ?? []) })
+                          sentAt: before?.sentAt ?? now(), plan: before.map {
+                              .init(seen: seen.union($0.plan?.seen ?? []), step: $0.plan?.step ?? 1)
+                          })
         let kept = OutboxSync.enqueue(store, key: draft.key, owner: owner, bookID: bookID, body: body, receipt: receipt,
-                                      sentAt: offline && before == nil ? nil : draft.sentAt, seen: draft.seen, now: now())
+                                      sentAt: offline && before == nil ? nil : draft.sentAt, plan: draft.plan, now: now())
         guard kept != nil else {
             mirror()
             if offline { return .notKept(unsure: before != nil) }
@@ -249,7 +253,8 @@ final class Outbox {
         let still: @Sendable () async -> Bool = { @MainActor [weak self] in self?.owner() == draft.owner }
         do {
             return .success(try await SendAs.$stillMe.withValue(still) {
-                try await Self.create(api: api, bookID: draft.bookID, body: draft.body, key: draft.key, seen: draft.seen)
+                try await Self.create(api: api, bookID: draft.bookID, body: draft.body, key: draft.key, plan: draft.plan,
+                                      remember: { self.remember(draft.key, $0) })
             })
         } catch {
             return .failure(error.asAPIError)
@@ -470,8 +475,9 @@ final class Outbox {
     private func deps(api: APIClient, force: Bool) -> OutboxSync.Deps {
         var d = OutboxSync.Deps(
             store: store, owner: { [weak self] in self?.owner() }, now: now, force: force,
-            createExpense: { bookID, body, key, seen throws(APIError) in
-                let (e, cs) = try await Self.create(api: api, bookID: bookID, body: body, key: key, seen: seen)
+            createExpense: { bookID, body, key, plan throws(APIError) in
+                let (e, cs) = try await Self.create(api: api, bookID: bookID, body: body, key: key, plan: plan,
+                                                    remember: { self.remember(key, $0) })
                 return (e.id, cs)
             },
             uploadReceipt: { bookID, file, expenseID, changeSetID, key throws(APIError) in
@@ -519,17 +525,36 @@ final class Outbox {
         }
     }
 
-    /// `seen` 不是 nil：这个键发过、没等到回答，服务端回的可能是以前那一次的结果。那笔账打开面板时就在明细里（人看到了，
-    /// 又记一笔是另一笔），或者后来已经被删掉了，就不是这一次的：换下一个键再记。换的键由原来的键定，中途被关掉、
-    /// 再发一遍也不会多一笔。核对不成的不算记上了。
-    nonisolated static func create(api: APIClient, bookID: String, body: ExpenseFields, key: String,
-                                   seen: Set<String>?) async throws(APIError) -> (Expense, String?) {
-        var made = try await create(api: api, bookID: bookID, body: body, key: key)
-        guard let seen else { return made }
+    /// 用到第几个键、这一次用它发过没有：发出之前先记下，中途被关掉也接得上。记不下的先不发。
+    private func remember(_ key: String, _ plan: OutboxSync.Plan) -> Bool {
+        if unanswered?.key == key { unanswered?.plan = plan }
+        // 自动再发的不换键，没有要记的。
+        guard var item = store.item(key), item.seen != nil else { return true }
+        (item.step, item.stepSent) = (plan.step, plan.sent)
+        return store.update(item)
+    }
+
+    /// `plan` 不是 nil：这个键发过、没等到回答，服务端回的可能是以前那一次的结果，要核对：
+    /// - 打开面板时就在明细里：人看到了，又记一笔是另一笔。换下一个键。
+    /// - 现在不在了，而这一次还没用这个键发过：是以前那一次的，人后来又记了一次。换下一个键。
+    /// - 现在不在了，而这一次用这个键发过：这一笔记上以后被人（可能是同行人）删掉了。不自己加回去：抛出 `OutboxSync.removed`。
+    ///
+    /// 换的键由原来的键定，中途被关掉、再发一遍也不会多一笔。核对不成的不算记上了。
+    nonisolated static func create(api: APIClient, bookID: String, body: ExpenseFields, key: String, plan: OutboxSync.Plan?,
+                                   remember: @MainActor (OutboxSync.Plan) -> Bool) async throws(APIError) -> (Expense, String?) {
+        guard var plan else { return try await create(api: api, bookID: bookID, body: body, key: key) }
         // 一个键一笔，反复撤回再记也到不了这么多。到了就是服务端不对劲：停下留着，不一直记下去。
-        for n in 2...20 {
-            if !seen.contains(made.0.id), try await !isGone(made.0.id, bookID: bookID, api: api) { return made }
-            made = try await create(api: api, bookID: bookID, body: body, key: "\(key)-\(n)")
+        for _ in 0..<20 {
+            let sentBefore = plan.sent
+            plan.sent = true
+            guard await remember(plan) else { throw .network }
+            let made = try await create(api: api, bookID: bookID, body: body, key: plan.step == 1 ? key : "\(key)-\(plan.step)")
+            if !plan.seen.contains(made.0.id) {
+                if try await !isGone(made.0.id, bookID: bookID, api: api) { return made }
+                if sentBefore { throw OutboxSync.removed }
+            }
+            plan.step += 1
+            plan.sent = false
         }
         throw .network
     }

@@ -36,8 +36,8 @@ enum OutboxSync {
         let now: () -> Date
         /// 不管两次之间要等多久：网络刚回来，或者人点了「现在同步」。
         var force = false
-        /// `seen` 不是 nil：这个键发过，回来的可能是以前那一次的，要核对（`Outbox.create(seen:)`）。
-        let createExpense: (_ bookID: String, _ body: ExpenseFields, _ key: String, _ seen: Set<String>?) async throws(APIError)
+        /// `plan` 不是 nil：这个键发过，回来的可能是以前那一次的，要核对（`Outbox.create(plan:)`）。
+        let createExpense: (_ bookID: String, _ body: ExpenseFields, _ key: String, _ plan: Plan?) async throws(APIError)
             -> (id: String, changeSetID: String?)
         let uploadReceipt: (_ bookID: String, _ receipt: ReceiptFile, _ expenseID: String, _ changeSetID: String?,
                             _ key: String) async throws(APIError) -> Void
@@ -58,6 +58,19 @@ enum OutboxSync {
     enum Outcome: Equatable { case done, offline, login, nobody, busy, ownerChanged }
 
     enum Failure: Equatable { case retry, login, refused }
+
+    /// 键发过、没等到回答时怎么往下发。
+    struct Plan: Equatable, Sendable {
+        /// 打开面板那一刻明细里有哪些账：它们都是以前记的。
+        var seen: Set<String> = []
+        /// 用到第几个键。
+        var step = 1
+        /// 这一次用这个键发过。发过、记上了又被删掉的，不自己加回去，由人决定。
+        var sent = false
+    }
+
+    /// 这一笔记上过，后来在账本里被删掉了。
+    static let removed = APIError(status: 0, code: .unknown, message: "removed")
 
     /// 一次失败怎么处理。没收到服务端的回答都算「没回答」。
     static func failureOf(_ e: APIError) -> Failure {
@@ -85,13 +98,13 @@ enum OutboxSync {
     /// 放进发件箱；没写进磁盘时为 nil。`sentAt`：一次已经发出、没等到回答的时刻（可能已经到了）：先等 15 秒再用同一个键发。
     @MainActor @discardableResult
     static func enqueue(_ store: OutboxStore, key: String, owner: String, bookID: String, body: ExpenseFields,
-                        receipt: ReceiptFile?, sentAt: Date?, seen: Set<String>? = nil, now: Date = Date()) -> QueuedExpense? {
+                        receipt: ReceiptFile?, sentAt: Date?, plan: Plan? = nil, now: Date = Date()) -> QueuedExpense? {
         var kept: QueuedExpense.Receipt?
         if let receipt, Outbox.receiptFits(receipt) { kept = store.keepReceipt(receipt, key: key) }
         let item = QueuedExpense(key: key, owner: owner, bookID: bookID, body: body, createdAt: now, state: .waiting,
                                  firstSentAt: sentAt, tries: 0,
                                  nextTryAt: sentAt == nil ? now : now.addingTimeInterval(15),
-                                 error: nil, receipt: kept, created: nil, seen: seen?.sorted())
+                                 error: nil, receipt: kept, created: nil, seen: plan?.seen.sorted(), step: plan?.step, stepSent: plan?.sent)
         if store.insert(item) { return item }
         if let kept { store.dropReceiptFile(kept) }
         return nil
@@ -148,10 +161,8 @@ enum OutboxSync {
             // 记不下就先不发：不然之后就不知道它发出过，隔了一天多再发可能记成两笔。
             guard deps.store.update(sent) else { return (waitAgain(deps, item, .network), item) }
         }
-        // 发过一次的：第一次的那笔可能后来在账本里删掉了，而这一笔还列在「还没同步」里，说好了会记上。
-        let seen = item.seen.map(Set.init) ?? (item.firstSentAt == nil ? nil : [])
         do {
-            let res = try await deps.createExpense(sent.bookID, sent.body, sent.key, seen)
+            let res = try await deps.createExpense(sent.bookID, sent.body, sent.key, item.plan)
             var created = sent
             created.created = .init(expenseID: res.id, changeSetID: res.changeSetID)
             created.error = nil
@@ -161,13 +172,23 @@ enum OutboxSync {
             deps.onSynced(sent.bookID)
             return (.next, created)
         } catch {
+            // 换键的时候记过用到第几个了：在最新的那份上改。
+            sent = deps.store.item(item.key) ?? sent
             if failureOf(error) == .login {
                 // 没登录的请求什么也没记下：这一次不算发出过。
-                deps.store.update(item)
-                return (.stopLogin, item)
+                sent.firstSentAt = item.firstSentAt
+                deps.store.update(sent)
+                return (.stopLogin, sent)
             }
             // 换了人之后才回来的错误不算数：留着等他自己再登录。
             guard deps.owner() == sent.owner else { return (.stopOwner, sent) }
+            if error == removed {
+                // 小票和这一笔一起留着；后面的接着发。
+                sent.state = .check
+                sent.removed = true
+                deps.store.update(sent)
+                return (.next, sent)
+            }
             switch failureOf(error) {
             case .login: return (.stopLogin, sent)
             case .retry: return (waitAgain(deps, sent, error), sent)
@@ -249,5 +270,13 @@ enum OutboxSync {
         }
         deps.store.update(next)
         return giveUp ? .next : .stopOffline
+    }
+}
+
+extension QueuedExpense {
+    /// 从没发出过的是 nil：用新的键，回来的一定是这一次的。
+    var plan: OutboxSync.Plan? {
+        if let seen { return .init(seen: Set(seen), step: step ?? 1, sent: stepSent ?? false) }
+        return firstSentAt == nil ? nil : .init(sent: true)
     }
 }

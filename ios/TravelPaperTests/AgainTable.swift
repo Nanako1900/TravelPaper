@@ -3,7 +3,7 @@ import Testing
 @testable import TravelPaper
 
 /// 「上一次没等到回答，再点一次」的情形表。假服务端（`AgainTests`）和真后端（`RealBackendTests/Again`）用同一张。
-/// 每一格都要：App 说记上了，服务端就正好比人看到过的多一笔；没说记上，服务端就一笔也没多。
+/// 每一格都要：App 说记上了，服务端就正好比人看到过的多一笔；没说记上（包括「请核对」），服务端就一笔也没多。
 enum AgainTable {
     enum Last: String, CaseIterable, Sendable { case recorded = "记上了，回答丢了", notRecorded = "没记上" }
 
@@ -35,6 +35,8 @@ enum AgainTable {
     struct ExpenseCell: Sendable, CustomTestStringConvertible {
         let op: Expense, last: Last, between: Between
         let count: Int
+        /// 记上过又被删掉、人也没有重新记：不自己加回去，转成「请核对」。
+        var asks: Bool { op == .pending && between.removes }
         var testDescription: String { "\(op.rawValue) · \(last.rawValue) · \(between.rawValue)" }
     }
 
@@ -82,7 +84,7 @@ enum AgainTable {
         case (_, .nothing): 1
         // 上一次的那笔人看到了，又记一次是另一笔；等着的那笔就是它自己。
         case (.recorded, .refreshed): op == .pending ? 1 : 2
-        case (.recorded, _): 1
+        case (.recorded, _): op == .pending ? 0 : 1
         case (.notRecorded, .refreshed): 1
         case (.notRecorded, _): nil
         }

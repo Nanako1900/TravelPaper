@@ -126,10 +126,48 @@ extension RealBackendTests {
                 if cell.op == .stored { await trip.me.offline(false) }
             }
             await outbox.run(force: true)
+            if cell.asks {
+                #expect(outbox.mine(in: trip.id).map(\.state) == [.check] && outbox.mine(in: trip.id).first?.removed == true)
+                #expect(outbox.discard(key))
+            }
             await eventuallyReal("都发出去") { outbox.mine(in: trip.id).isEmpty }
             let now = try await trip.expenses().count
-            #expect(now == cell.count, "说记上了，服务端有 \(now) 笔")
+            #expect(now == cell.count, "服务端有 \(now) 笔")
             if cell.op != .pending { #expect(now == seen + 1, "说的和服务端对不上") }
+        }
+
+        /// 我记的一笔其实到了、回答丢了；小禾在她手机上当成记重了删掉；我的手机联上网自动同步：不加回去，等我决定。
+        /// 关掉重开还在等；点了再记，只多一笔，小票跟着；点丢掉，一笔也没有。
+        @Test(arguments: [true, false]) func whatAFriendRemovedIsNotAddedBack(_ again: Bool) async throws {
+            let me = try await RealPhone.signedIn("阿岚"), friend = try await RealTrip.pair().friend
+            let trip = try await RealTrip.make("示例之旅：删掉的", phones: (me: me, friend: friend))
+            try await RealBackend.next(.lose, "POST", "/expenses$")
+            let model = try trip.expense("1200", "午饭")
+            model.receipt = ReceiptFile(data: SamplePhotos.make(width: 320, height: 240, rgb: (210, 170, 120), type: .jpeg)!, name: "小票.jpg", type: "image/jpeg")
+            await model.submit(ledger: trip.store.ledger, env: me.env) {}
+            let key = try #require(model.queued?.key), e = try #require(try await friend.list("\(trip.path)/expenses").first)
+            try await friend.call(.delete, "\(trip.path)/expenses/\(e["id"].text ?? "")", version: e["version"].int)
+            // 断网时又记了一笔，排在后面；网络回来自动同步。
+            await me.offline(true)
+            await (try trip.expense("1300", "晚饭")).submit(ledger: trip.store.ledger, env: me.env) {}
+            await me.offline(false)
+            await eventuallyReal("后面那笔发出去") { me.env.outbox.mine(in: trip.id).count == 1 }
+            func names() async throws -> [String?] { try await friend.list("\(trip.path)/expenses").map { $0["description"].text } }
+            #expect(try await names() == ["晚饭"], "删了又冒出来")
+
+            try await me.relaunch()
+            await me.env.outbox.run(force: true)
+            let item = try #require(me.env.outbox.mine(in: trip.id).first)
+            #expect(item.key == key && item.state == .check && item.removed == true && item.receipt != nil)
+            #expect(try await names() == ["晚饭"])
+
+            if again { me.env.outbox.retry(key) } else { #expect(me.env.outbox.discard(key)) }
+            await me.env.outbox.run(force: true)
+            await eventuallyReal("都发出去") { me.env.outbox.mine(in: trip.id).isEmpty }
+            await me.env.outbox.run(force: true)
+            let all = try await friend.list("\(trip.path)/expenses"), lunch = all.filter { $0["description"].text == "午饭" }
+            #expect(all.count == (again ? 2 : 1) && lunch.count == (again ? 1 : 0))
+            if again { #expect(lunch.first?["attachment_ids"].array.count == 1, "小票没跟过去") }
         }
 
         /// 小禾标过的一笔（列表里早就有它），我点「已收到」确认了它、回答丢了：再点认的还是它，不另记一笔。

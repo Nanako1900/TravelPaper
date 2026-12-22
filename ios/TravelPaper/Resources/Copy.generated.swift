@@ -1443,6 +1443,8 @@ enum Copy {
             static var notKept: String { L("ios.outbox.notKept") }
             static var notKeptUnsure: String { L("ios.outbox.notKeptUnsure") }
             static var receiptNotKept: String { L("ios.outbox.receiptNotKept") }
+            static var recordAgain: String { L("ios.outbox.recordAgain") }
+            static var removed: String { L("ios.outbox.removed") }
             static var unreadable: String { L("ios.outbox.unreadable") }
         }
         enum photos {

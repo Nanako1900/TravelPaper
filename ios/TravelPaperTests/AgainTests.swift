@@ -118,7 +118,11 @@ import Testing
             env.network.setSystemOffline(false)
         }
         await outbox.run(force: true)
-        #expect(outbox.items.isEmpty && server.live == cell.count, "说记上了，服务端有 \(server.live) 笔")
+        if cell.asks {
+            #expect(outbox.items.map(\.state) == [.check] && outbox.items.first?.removed == true)
+            await outbox.run(force: true)
+        }
+        #expect(outbox.items.isEmpty == !cell.asks && server.live == cell.count, "服务端有 \(server.live) 笔")
         if cell.op != .pending { #expect(server.live == seen + 1, "说的和服务端对不上") }
     }
 
@@ -180,6 +184,88 @@ import Testing
         env.outbox.retry(key)
         await env.outbox.run(force: true)
         #expect(server.live == 1 && env.outbox.items.isEmpty)
+    }
+
+    // MARK: - 记上过又被删掉的，由人决定
+
+    /// 第一次记上了、回答丢了，后来在账本里被删掉（可能是同行人删的）；带着小票，后面还排着一笔。
+    private func removedWhileWaiting(_ t: FakeTransport, _ server: LedgerServer, root: URL) async throws -> (AppEnvironment, String) {
+        let env = base.env(t, root: root), first = Mutex(true)
+        t.respond = { r, op in
+            let answer = server.answer(r, op)
+            return op == "createExpense" && first.withLock({ f in defer { f = false }; return f }) ? .init(status: 502, body: nil) : answer
+        }
+        guard case .queued(let key) = try await env.outbox.createOrQueue(bookID: "b", body: OutboxSyncTests.body(),
+                                                                         receipt: LedgerSafetyTests.photo) else { throw CancellationError() }
+        server.remove(1)
+        env.network.setSystemOffline(true)
+        _ = try await env.outbox.createOrQueue(bookID: "b", body: OutboxSyncTests.body(1300), receipt: nil)
+        env.network.setSystemOffline(false)
+        await env.outbox.run(force: true)
+        return (env, key)
+    }
+
+    /// 自动再发时不加回去，转成「请核对」；后面的照发，小票留着；App 重开以后还是这样。人点了才再记，只多一笔，小票跟过去。
+    @Test(arguments: [true, false]) func whatWasRemovedIsUpToThePerson(_ again: Bool) async throws {
+        let t = FakeTransport(), server = LedgerServer(), root = LedgerSafetyTests.folder()
+        let (before, key) = try await removedWhileWaiting(t, server, root: root)
+        #expect(server.live == 1, "后面那笔没发出去，或者被删的那笔自己加回去了")
+        let env = base.env(t, root: root), outbox = env.outbox
+        for box in [before.outbox, outbox] {
+            let item = try #require(box.items.first)
+            #expect(box.items.count == 1 && item.key == key && item.state == .check && item.removed == true)
+            #expect(try item.receipt.flatMap { try box.store.receiptData($0) }?.data == LedgerSafetyTests.photo.data, "小票没了")
+        }
+        await outbox.run(force: true)
+        await outbox.run(force: true)
+        #expect(server.live == 1 && server.receipts.isEmpty && outbox.items.count == 1)
+
+        if again { outbox.retry(key) } else { #expect(outbox.discard(key)) }
+        await outbox.run(force: true)
+        await outbox.run(force: true)
+        #expect(outbox.items.isEmpty && server.live == (again ? 2 : 1))
+        let uploads = t.requests.filter { $0.0.path?.hasSuffix("/attachments") == true }.map { $0.1 ?? "" }
+        #expect(uploads.count == (again ? 1 : 0) && uploads.allSatisfy { $0.contains("\"e3\"") })
+        #expect(OutboxStore(root: root).items.isEmpty)
+    }
+
+    /// 点了再记，那一次又丢了回答：再发还是那一笔；它又被删掉了，就再问一次。
+    @Test(arguments: [false, true]) func recordingItAgainIsOnceAndAsksAgainWhenRemovedAgain(_ removedAgain: Bool) async throws {
+        let t = FakeTransport(), server = LedgerServer(), (env, key) = try await removedWhileWaiting(t, server, root: LedgerSafetyTests.folder())
+        let outbox = env.outbox, lose = Mutex(true)
+        t.respond = { r, op in
+            let answer = server.answer(r, op), new = LedgerServer.key(r) == "\(key)-2"
+            return op == "createExpense" && new && lose.withLock({ f in defer { f = false }; return f }) ? .init(status: 502, body: nil) : answer
+        }
+        outbox.retry(key)
+        await outbox.run(force: true)
+        #expect(server.live == 2 && outbox.items.first?.state == .waiting)
+        if removedAgain { server.remove(3) }
+        await outbox.run(force: true)
+        #expect(server.live == (removedAgain ? 1 : 2) && server.expenses.count == 3)
+        #expect(outbox.items.map(\.state) == (removedAgain ? [.check] : []))
+    }
+
+    /// 人重新记的那一笔（换了键）自己也丢了回答、又被删掉：一样不自己加回去。
+    @Test func theOneRecordedAgainIsNotAddedBackEither() async throws {
+        let t = FakeTransport(), server = LedgerServer(), env = base.env(t), outbox = env.outbox, n = Mutex(0)
+        t.respond = { r, op in
+            let answer = server.answer(r, op)
+            // 第一次的回答，和换键之后那一次的回答，都丢了。
+            return op == "createExpense" && [1, 3].contains(n.withLock { $0 += 1; return $0 }) ? .init(status: 502, body: nil) : answer
+        }
+        func record() async throws -> Outbox.CreateResult {
+            try await outbox.createOrQueue(bookID: "b", body: OutboxSyncTests.body(), receipt: nil)
+        }
+        guard case .queued(let key) = try await record() else { Issue.record("应该存着"); return }
+        #expect(outbox.withdraw(key) == .removed)
+        server.remove(1)
+        guard case .queued = try await record() else { Issue.record("应该存着"); return }
+        #expect(server.live == 1)
+        server.remove(2)
+        await outbox.run(force: true)
+        #expect(server.live == 0 && server.expenses.count == 2 && outbox.items.map(\.state) == [.check])
+        #expect(outbox.items.first?.removed == true)
     }
 
     // MARK: - 核对途中换了人

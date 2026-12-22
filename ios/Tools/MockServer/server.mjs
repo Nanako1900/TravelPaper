@@ -21,6 +21,7 @@
 //   POST /__mock/photos  {"held":false}
 //   POST /__mock/sent    {"amount":50000}   阿树刚在自己手机上标了一笔已转给小禾（分）
 //   POST /__mock/held    {}                 等确认的 AI 改动都已经在别处处理掉了
+//   POST /__mock/lose    {}                 下一笔账记上，回答丢掉；同一个幂等键再来时照回那一次的
 //   GET  /__mock/health
 //
 // 开发登录：网页的假数据不管填什么名字都是阿树。这里名字和书里一位登录过的同行人一样时（阿树、小禾），登录的就是那位，
@@ -140,6 +141,8 @@ let handlers = []
 let mocks = null
 let first = { account: '', members: new Set() } // 假数据一开始登录的那个人（阿树）
 let uploadsDown = false
+let loseNext = false
+const lostAnswers = new Map() // 幂等键 -> 那一次的回答
 let photosLeft = Infinity // 还收几张原件，之后的扣着
 let heldPhotos = []
 
@@ -205,6 +208,8 @@ function load(settings = {}) {
   appCodes.clear()
   appTokens.clear()
   uploadsDown = settings.uploadsDown === true
+  loseNext = false
+  lostAnswers.clear()
   releasePhotos()
   photosLeft = settings.photosHeldAfter ?? Infinity
   fixedAt = new RealDate(settings.now ?? SPEC_NOW).getTime()
@@ -321,6 +326,10 @@ const server = createHttpServer(async (req, res) => {
       markSent(mocks, JSON.parse(body.toString('utf8')).amount)
       return json(res, 200, { status: 'ok' })
     }
+    if (url.pathname === '/__mock/lose' && req.method === 'POST') {
+      loseNext = true
+      return json(res, 200, { status: 'ok' })
+    }
     if (url.pathname === '/__mock/held' && req.method === 'POST') {
       settleHeld(mocks)
       return json(res, 200, { status: 'ok' })
@@ -334,6 +343,12 @@ const server = createHttpServer(async (req, res) => {
     }
     if (uploadsDown && req.method === 'POST' && url.pathname.endsWith('/attachments')) {
       return json(res, 503, { error: { code: 'unavailable', message: 'x', details: {} } })
+    }
+    const recording = req.method === 'POST' && /^\/api\/v1\/books\/[^/]+\/expenses$/.test(url.pathname)
+    const lost = recording && lostAnswers.get(req.headers['idempotency-key'])
+    if (lost) {
+      res.writeHead(lost.status, lost.out)
+      return res.end(lost.bytes)
     }
     if (delayMs) await new Promise((done) => setTimeout(done, delayMs))
     const headers = new Headers()
@@ -385,6 +400,11 @@ const server = createHttpServer(async (req, res) => {
     if (response.status === 200 && url.pathname === '/api/v1/me/attention') {
       bytes = Buffer.from(JSON.stringify(withReceived(mocks, url, JSON.parse(bytes.toString('utf8')))))
       delete out['content-length']
+    }
+    if (recording && loseNext) {
+      loseNext = false
+      lostAnswers.set(req.headers['idempotency-key'], { status: response.status, out, bytes })
+      return req.socket.destroy()
     }
     res.writeHead(response.status, out)
     res.end(bytes)
