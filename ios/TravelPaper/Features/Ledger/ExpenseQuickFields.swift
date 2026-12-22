@@ -232,7 +232,7 @@ private struct Person: View {
             VStack(spacing: 2) {
                 Text(MemberAvatar.initial(member.name))
                     .tpFont(.body, .semibold).foregroundStyle(.tp(.white))
-                    .dynamicTypeSize(...DynamicTypeSize.xLarge) // 圆不变大，字也不出圆（同 MemberAvatar）
+                    .dynamicTypeSize(...DynamicTypeSize.large) // 圆不变大，字也不出圆（同 MemberAvatar）
                     .frame(width: 40, height: 40)
                     .background(Circle().fill(Color.tp(TPColor.member(member.color))))
                     .overlay {

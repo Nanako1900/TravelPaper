@@ -42,11 +42,16 @@ struct LoginView: View {
                 Spacer(minLength: 40)
                 VStack(alignment: .leading, spacing: 24) {
                     VStack(alignment: .leading, spacing: 8) {
-                        Button(Copy.home.loggedOut.login) { loginNote = Copy.ios.login.notYet }
-                            .buttonStyle(.tp(.primary, fullWidth: true))
-                            .accessibilityIdentifier("login.nanako")
-                        if let loginNote {
-                            Text(loginNote).tpFont(.secondary).foregroundStyle(.tp(.ink2))
+                        // 一种能用的登录都没有（发布版、后端 B9 还没上线）：不放点了没用的按钮，只说一句。
+                        if env.config.canLogIn {
+                            Button(Copy.home.loggedOut.login, action: logIn)
+                                .buttonStyle(.tp(.primary, fullWidth: true))
+                                .disabled(busy)
+                                .accessibilityIdentifier("login.nanako")
+                        }
+                        if let note = env.config.canLogIn ? loginNote : Copy.ios.login.notYet {
+                            Text(note).tpFont(.secondary).foregroundStyle(.tp(.ink2))
+                                .accessibilityIdentifier("login.note")
                         }
                     }
                     if env.config.devLogin { devLoginCard }
@@ -80,6 +85,26 @@ struct LoginView: View {
                 .disabled(busy)
                 .padding(.top, 12)
                 .accessibilityIdentifier("login.devSubmit")
+        }
+    }
+
+    /// 用 Nanako 登录。调试版只开着开发登录时还不能用，照实说。
+    private func logIn() {
+        guard let login = env.login else {
+            loginNote = Copy.ios.login.notYet
+            return
+        }
+        guard !busy else { return }
+        busy = true
+        loginNote = nil
+        Task {
+            defer { busy = false }
+            do throws(AppLoginError) {
+                try await session.logIn(with: login)
+            } catch {
+                loginNote = error.text(offline: !env.network.isOnline)
+                if let loginNote { AccessibilityNotification.Announcement(loginNote).post() }
+            }
         }
     }
 

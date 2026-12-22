@@ -20,21 +20,21 @@ enum ReaderPrinter {
         /// 和上一块之间空多少（换页后不空）。
         let gap: CGFloat
         var startsPage = false
+        /// 这一块要画的图。
+        let photo: String?
 
-        init(gap: CGFloat = 16, startsPage: Bool = false, @ViewBuilder _ view: () -> some View) {
+        init(gap: CGFloat = 16, startsPage: Bool = false, photo: ReaderBook.Photo? = nil,
+             @ViewBuilder _ view: () -> some View) {
             self.view = AnyView(view())
+            self.photo = photo?.path
             self.gap = gap
             self.startsPage = startsPage
         }
     }
 
     static func present(_ book: ReaderBook, images loader: ImageLoader) async {
-        var images: [String: UIImage] = [:]
-        let photos = [book.coverPhoto] + book.days.flatMap { day in [day.photo] + day.items.map { book.itemPhotos[$0.id] } }
-        for path in Set(photos.compactMap { $0?.path }) {
-            images[path] = await loader.thumbnail(path, maxPixel: 1400)
-        }
-        let data = await pdf(book, images: images)
+        // 画到哪一块才读哪一张，画完就放开：一本 30 天的书有上百张图，都解开放着要几百 MB。
+        let data = await pdf(book) { path in await jpeg(loader.thumbnail(path, maxPixel: 1400)) }
         let info = UIPrintInfo.printInfo()
         info.jobName = book.title
         info.outputType = .general
@@ -46,7 +46,13 @@ enum ReaderPrinter {
 
     // MARK: - 排版
 
-    static func pdf(_ book: ReaderBook, images: [String: UIImage]) async -> Data {
+    /// 压成 JPEG 再放进 PDF：不压的像素一张就是几 MB。
+    nonisolated static func jpeg(_ image: UIImage?) async -> UIImage? {
+        guard let image else { return nil }
+        return image.jpegData(compressionQuality: 0.85).flatMap(UIImage.init(data:)) ?? image
+    }
+
+    static func pdf(_ book: ReaderBook, image: @MainActor (String) async -> UIImage?) async -> Data {
         let data = NSMutableData()
         var box = CGRect(origin: .zero, size: paper)
         guard let consumer = CGDataConsumer(data: data),
@@ -61,6 +67,8 @@ enum ReaderPrinter {
             used = 0
         }
         for block in blocks(book) {
+            var images: [String: UIImage] = [:]
+            if let path = block.photo { images[path] = await image(path) }
             let renderer = ImageRenderer(content: block.view
                 .frame(width: contentWidth, alignment: .leading)
                 .environment(\.readerPrint, ReaderPrintContext(images: images))
@@ -101,7 +109,7 @@ enum ReaderPrinter {
     static func blocks(_ book: ReaderBook) -> [Block] {
         let split = ReaderLogic.splitPages(book.pages, dates: book.days.map(\.date))
         var out: [Block] = [
-            Block { ReaderCover(book: book) { EmptyView() } },
+            Block(photo: book.coverPhoto) { ReaderCover(book: book) { EmptyView() } },
             Block(gap: 32) { ReaderOverview(book: book) },
         ]
         for (i, day) in book.days.enumerated() {
@@ -118,13 +126,17 @@ enum ReaderPrinter {
 
     private static func blocks(_ day: ReaderBook.Day, number: Int, book: ReaderBook, pages: [ReaderBook.Page]) -> [Block] {
         var out: [Block] = [Block(gap: 32, startsPage: true) { ReaderDayHeading(day: day, number: number) }]
-        if day.photo != nil { out.append(Block { ReaderFigure(photo: day.photo, label: "") }) }
+        if day.photo != nil { out.append(Block(photo: day.photo) { ReaderFigure(photo: day.photo, label: "") }) }
         if day.items.isEmpty {
             out.append(Block { ReaderDayItems(day: day, photos: [:]) })
         } else {
             let earlier = TimeOrder.periodsOutOfOrder(day.items.map { ($0.id, $0.time) })
             for entry in ReaderLogic.sequence(items: day.items, legs: day.legs) {
-                out.append(Block { ReaderDayEntryView(entry: entry, photos: book.itemPhotos, earlier: earlier) })
+                var photo: ReaderBook.Photo?
+                if case .item(let item) = entry { photo = book.itemPhotos[item.id] }
+                out.append(Block(photo: photo) {
+                    ReaderDayEntryView(entry: entry, photos: book.itemPhotos, earlier: earlier)
+                })
             }
         }
         for page in pages { out += blocks(page) }

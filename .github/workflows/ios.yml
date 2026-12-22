@@ -32,9 +32,24 @@ concurrency:
 
 jobs:
   check:
+    name: check (${{ matrix.part }})
     runs-on: macos-26
-    # 界面测试一个一个跑（共用一个假后端），CI 的机器比本机慢几倍：一百多个要将近一个半小时。
-    timeout-minutes: 150
+    # 界面测试一个一个跑（共用一个假后端），CI 的机器比本机慢几倍，所以分到三台机器上。
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - part: book-login-accessibility
+            tests: >-
+              -only-testing:TravelPaperUITests/AccessibilityUITests -only-testing:TravelPaperUITests/AccessibilityAuditUITests -only-testing:TravelPaperUITests/ReaderUITests -only-testing:TravelPaperUITests/BookPagesUITests -only-testing:TravelPaperUITests/ShareUITests -only-testing:TravelPaperUITests/AppLoginUITests
+          - part: itinerary-album-editing
+            tests: >-
+              -only-testing:TravelPaperUITests/EditingUITests -only-testing:TravelPaperUITests/ItineraryUITests -only-testing:TravelPaperUITests/AlbumUITests -only-testing:TravelPaperUITests/AlbumUploadUITests -only-testing:TravelPaperUITests/BookingEditUITests
+          # 单元测试和其余的全部：新加的测试类不用登记也会在这里跑。
+          - part: rest
+            tests: >-
+              -skip-testing:TravelPaperUITests/AccessibilityUITests -skip-testing:TravelPaperUITests/AccessibilityAuditUITests -skip-testing:TravelPaperUITests/ReaderUITests -skip-testing:TravelPaperUITests/BookPagesUITests -skip-testing:TravelPaperUITests/ShareUITests -skip-testing:TravelPaperUITests/AppLoginUITests -skip-testing:TravelPaperUITests/EditingUITests -skip-testing:TravelPaperUITests/ItineraryUITests -skip-testing:TravelPaperUITests/AlbumUITests -skip-testing:TravelPaperUITests/AlbumUploadUITests -skip-testing:TravelPaperUITests/BookingEditUITests
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
@@ -56,12 +71,12 @@ jobs:
             ios/build/dd/SourcePackages
           key: spm-${{ runner.os }}-${{ hashFiles('ios/project.yml', 'ios/Tools/APIGen/Package.resolved') }}
       - name: Checks, build and tests
-        run: ios/scripts/ci.sh
+        run: ios/scripts/ci.sh ${{ matrix.tests }}
       - name: Test results
         if: ${{ !success() }}
         uses: actions/upload-artifact@v5
         with:
-          name: ios-test-results
+          name: ios-test-results-${{ matrix.part }}
           path: |
             ios/build/xcodebuild.log
             ios/build/mock.log

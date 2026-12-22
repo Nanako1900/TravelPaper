@@ -65,6 +65,7 @@ final class BookStore {
         pages.refresh = { [weak self] in await self?.refreshAfterChange() }
         pages.overviewChanged = { [weak self] in await self?.overview.load() }
         journal.refresh = { [weak self] in await self?.refreshAfterChange() }
+        journal.overviewChanged = { [weak self] in await self?.overview.load() }
         settings.refresh = { [weak self] in
             guard let self else { return }
             await self.refreshAfterChange()
@@ -158,13 +159,15 @@ struct BookShell: View {
                         NavigationStack(path: router.path(tab)) {
                             BookTabRoot(tab: tab)
                                 .archivedBanner(underStatusBar: true)
+                                .toastRoom()
                                 .bookDestinations()
                         }
                         .onTheRoadActions()
+                        // 名字写在提示里面：写在外面会盖掉提示自己的名字「toast」。
+                        .accessibilityIdentifier("tab.\(tab.rawValue)")
                         .toastHost()
                         .tabItem { Label(tab.title, systemImage: tab.systemImage) }
                         .tag(tab)
-                        .accessibilityIdentifier("tab.\(tab.rawValue)")
                     }
                 }
                 .tint(.tp(.accent))
@@ -215,7 +218,7 @@ struct BookTabRoot: View {
 extension View {
     /// 书内各标签共用的推入页面。各段在 `BookDestination` 里加自己的页面。
     func bookDestinations() -> some View {
-        navigationDestination(for: BookDestination.self) { $0.view.archivedBanner(underStatusBar: false) }
+        navigationDestination(for: BookDestination.self) { $0.view.archivedBanner(underStatusBar: false).toastRoom() }
     }
 
     /// 归档的书每一页顶上一条说明。放在每一页上（不放在标签外面）：放在外面时推入的页面的导航栏不让开，

@@ -20,11 +20,17 @@ final class AppEnvironment {
     let uploads: UploadQueue
     /// 没有配置服务器（发布版没填 Signing.local.xcconfig）时为 nil，界面显示说明。
     let api: APIClient?
+    /// 正式登录（`config.appLogin` 开着才有）。
+    let login: AppLogin?
     let images: ImageLoader
     let toasts = ToastCenter()
+    /// 页面和手记里没保存的字（只在内存里）。
+    let drafts = EditorDrafts()
 
     init(config: AppConfig, network: NetworkState, api: APIClient?, cache: LocalCache, vouchers: Vouchers? = nil,
-         outbox: OutboxStore? = nil, uploads: UploadStore? = nil, transfer: (any FileTransfer)? = nil) {
+         outbox: OutboxStore? = nil, uploads: UploadStore? = nil, transfer: (any FileTransfer)? = nil,
+         login: AppLogin? = nil) {
+        self.login = login
         self.config = config
         self.clock = AppClock(fixed: config.fixedNow)
         toasts.minimumSeconds = config.toastSeconds
@@ -52,12 +58,16 @@ final class AppEnvironment {
             uploads.clearAll()
             Task { await images.clear() }
         }
+        session.onSignOut = { [drafts] in drafts.clear() }
+        session.onAccount = { [drafts] in drafts.keepOnly(owner: $0) }
         // 上一次启动留下的、已经不在队列里的后台传输停掉；还在传的由队列按名字接上。
         Task { uploads.start(running: await transfer.runningTags(), stop: { transfer.cancel($0) }) }
     }
 
     static func live() -> AppEnvironment {
         let config = AppConfig.load()
+        // 上次分享面板开着时 App 被结束掉，导出的整本书、原图还留在临时目录里：删掉。
+        try? FileManager.default.removeItem(at: DownloadTask.root)
         let network = NetworkState()
         let keychain = Keychain()
         let cache = LocalCache.make(inMemory: config.inMemoryStore)
@@ -72,14 +82,25 @@ final class AppEnvironment {
             outbox.clearAll()
         }
         var api: APIClient?
+        var login: AppLogin?
         if let url = config.serverURL {
             let session = APIClient.makeSession()
-            // 正式登录（B9）接上之前，只有开发登录一种。发布版没有开发登录，`config.devLogin` 为 false。
-            let auth = DevSessionAuth(serverURL: url, session: session, keychain: keychain)
+            let auth: any AuthProvider
+            if config.resetState { keychain.remove(AppSessionAuth.account(for: url)) }
+            AppSessionAuth.forgetAfterReinstall(serverURL: url, keychain: keychain)
+            let appAuth = AppSessionAuth(serverURL: url, keychain: keychain)
+            if config.appLogin { login = AppLogin(serverURL: url, session: session, auth: appAuth) }
+            #if DEBUG
+            // 调试版没开正式登录时用开发登录；发布版里没有开发登录的代码。
+            auth = config.appLogin ? appAuth : DevSessionAuth(serverURL: url, session: session, keychain: keychain)
+            #else
+            auth = appAuth
+            #endif
             api = APIClient(serverURL: url, auth: auth, session: session, network: network)
         }
         return AppEnvironment(config: config, network: network, api: api, cache: cache, vouchers: vouchers,
-                              outbox: outbox, uploads: uploads, transfer: BackgroundTransfer(identifier: uploadSessionID))
+                              outbox: outbox, uploads: uploads, transfer: BackgroundTransfer(identifier: uploadSessionID),
+                              login: login)
     }
 
     /// 图册上传的后台会话的名字（App 被系统重开后用同一个名字接上）。

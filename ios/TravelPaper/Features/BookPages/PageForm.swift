@@ -35,13 +35,13 @@ enum PageForm {
         } else if title.unicodeScalars.count > titleMax {
             errors[.title] = t.titleTooLong
         }
-        if v.body.unicodeScalars.count > markdownMax { errors[.body] = t.bodyTooLong }
+        if body(v).unicodeScalars.count > markdownMax { errors[.body] = t.bodyTooLong }
         return errors
     }
 
     /// 新的一页的请求体（不挂日期时写 null）。
     static func newBody(_ v: Values) -> [String: JSONValue] {
-        ["title": .string(trimmed(v.title)), "body_md": .string(v.body),
+        ["title": .string(trimmed(v.title)), "body_md": .string(body(v)),
          "pinned_date": v.pinnedDate.isEmpty ? .null : .string(v.pinnedDate)]
     }
 
@@ -49,12 +49,16 @@ enum PageForm {
     static func patch(_ page: Page, _ v: Values) -> [String: JSONValue] {
         var patch: [String: JSONValue] = [:]
         if trimmed(v.title) != page.title { patch["title"] = .string(trimmed(v.title)) }
-        if v.body != page.bodyMd { patch["body_md"] = .string(v.body) }
+        // 没动过正文就不发：不顺手改一页里早就有的字。
+        if v.body != page.bodyMd, body(v) != page.bodyMd { patch["body_md"] = .string(body(v)) }
         if v.pinnedDate != page.pinnedDate ?? "" {
             patch["pinned_date"] = v.pinnedDate.isEmpty ? .null : .string(v.pinnedDate)
         }
         return patch
     }
+
+    /// 存下来的正文：表格的分隔行换回连字符。
+    private static func body(_ v: Values) -> String { Markdown.repairTableRules(v.body) }
 
     enum Direction { case up, down }
 
@@ -72,9 +76,9 @@ enum PageForm {
 
     /// 列表里标题下面的两行摘要：去掉标记，开头只是重复标题的那一行不算。
     static func excerpt(_ page: Page) -> String {
-        // 摘要只要 80 个字，长的正文不用全部解析。
-        let start = String(PageMarkdown.stripLeadingTitle(page.bodyMd, title: page.title).prefix(4000))
-        return String(PageMarkdown.plainText(start).prefix(80))
+        // 摘要只要 80 个字，长的正文不用全部读：先截断，再找重复标题的那一行。
+        let start = String(page.bodyMd.prefix(4000))
+        return String(Markdown.plainText(Markdown.stripLeadingTitle(start, title: page.title)).prefix(80))
     }
 
     private static func trimmed(_ s: String) -> String { s.trimmingCharacters(in: .whitespacesAndNewlines) }

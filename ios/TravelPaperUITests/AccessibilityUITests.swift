@@ -88,14 +88,16 @@ class AccessibilityPages: TPUITestCase {
              ready: { $0.element("history.compare.summary") }),
         Page(name: "settings--default", link: inBook("/settings"), screens: 5, ready: { $0.element("settings.invite.url") }),
         Page(name: "reader--default", link: inBook("/book"), screens: 6, ready: { $0.element("reader.title") }),
-        Page(name: "reader--export", link: inBook("/book"), ready: { $0.element("reader.title") },
+        Page(name: "reader--export-sheet", link: inBook("/book"), ready: { $0.element("reader.title") },
              then: { t in press(t, t.element("reader.export")); t.waitFor(t.element("export.markdown")) }),
         Page(name: "book-pages--default", link: inBook("/book/pages"), screens: 4, ready: { $0.element("pages.title.留意") }),
+        Page(name: "book-pages--editor", link: inBook("/book/pages"), ready: { $0.element("pages.title.留意") },
+             then: { t in press(t, t.button("改「留意」")); t.waitFor(t.element("page.title")) }),
         Page(name: "page-editor--new", link: inBook("/book/pages"), ready: { $0.element("pages.title.留意") },
              then: { t in press(t, t.element("pages.add")); t.waitFor(t.element("page.title")) }),
         Page(name: "journal--default", link: inBook("/book/journal/\(day1)"), screens: 4,
              ready: { $0.element("journal.text") }),
-        Page(name: "share-settings--default", link: inBook("/book/share"), screens: 5, ready: { $0.element("share.url") }),
+        Page(name: "share-settings--default", link: inBook("/book/share"), screens: 6, ready: { $0.element("share.url") }),
     ]
 
     @MainActor
@@ -145,10 +147,10 @@ final class AccessibilityUITests: AccessibilityPages {
     private func crushed() throws -> [String] {
         let screen = app.windows.firstMatch.frame
         var bad: [String] = []
-        // 横着滑的那一块里可以伸出屏幕：日期条，和页面的滚动里面再套着的滚动（备选、表格、类别，都是横的）。
+        // 横着滑的那一块里可以伸出屏幕：日期条、表格，和页面的滚动里面再套着的滚动（备选、类别，都是横的）。
         func walk(_ e: any XCUIElementSnapshot, sideways: Bool, inScroll: Bool) {
             let scroll = e.elementType == .scrollView
-            let sideways = sideways || e.identifier == "itinerary.dateStrip" || (scroll && inScroll)
+            let sideways = sideways || ["itinerary.dateStrip", "reader.table"].contains(e.identifier) || (scroll && inScroll)
             if e.elementType == .staticText, e.label.count >= 4, e.frame.width > 0, e.frame.height > 0,
                e.frame.maxY > 0, e.frame.minY < screen.maxY {
                 // 最大的字，正文一个字约 48 点宽：窄过两个字、又高过四行，就是一个字一行了。
@@ -217,13 +219,14 @@ final class AccessibilityUITests: AccessibilityPages {
     @MainActor func testActivity() async throws { try await look("activity--default") }
     @MainActor func testHistory() async throws { try await look("history--default") }
     @MainActor func testSettings() async throws { try await look("settings--default") }
-
     @MainActor func testReader() async throws { try await look("reader--default") }
-    @MainActor func testReaderExport() async throws { try await look("reader--export") }
+    @MainActor func testReaderExport() async throws { try await look("reader--export-sheet") }
     @MainActor func testBookPages() async throws { try await look("book-pages--default") }
-    @MainActor func testPageEditor() async throws { try await look("page-editor--new") }
+    @MainActor func testBookPageEditor() async throws { try await look("book-pages--editor") }
     @MainActor func testJournal() async throws { try await look("journal--default") }
     @MainActor func testShareSettings() async throws { try await look("share-settings--default") }
+
+    @MainActor func testPageEditor() async throws { try await look("page-editor--new") }
 
     /// 手机设成深色：App 照样是浅色（页面、面板、系统的日期选择器）。
     @MainActor
@@ -435,7 +438,7 @@ final class AccessibilityAuditUITests: AccessibilityPages {
     }
 
     @MainActor func testBook() async throws {
-        try await audit(["reader--default", "reader--export", "book-pages--default", "page-editor--new",
+        try await audit(["reader--default", "reader--export-sheet", "book-pages--default", "book-pages--editor", "page-editor--new",
                          "journal--default", "share-settings--default"])
     }
 }

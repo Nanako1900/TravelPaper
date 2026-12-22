@@ -27,16 +27,9 @@ struct ReaderPage: View {
         .background(Color.tp(.ground))
         .toolbar(.hidden, for: .navigationBar)
         .task { await reader.load() }
-        .environment(\.openURL, OpenURLAction(handler: open))
+        .task { await TPSongti.shared.prepare() }
+        .opensBookLinks()
         .sheet(isPresented: $exporting) { ExportSheet(bookID: store.bookID) }
-    }
-
-    /// 正文里指向自己站点的链接在 App 里打开（和通用链接同一个入口），只读分享页和别的地址交给系统浏览器。
-    private func open(_ url: URL) -> OpenURLAction.Result {
-        guard let link = DeepLink.parse(url, hosts: env.config.linkHosts) else { return .systemAction }
-        if case .share = link { return .systemAction }
-        router.handle(link, loggedIn: true)
-        return .handled
     }
 
     @ViewBuilder private func failure(_ error: APIError) -> some View {

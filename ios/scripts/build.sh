@@ -32,9 +32,10 @@ if [ "$action" = test ] || [ "$action" = test-without-building ]; then
         fi
     fi
 fi
+# 命令行构建用不上 Xcode 的索引：不写它，编译快一些，也少占几百 MB。
 set +e
 xcodebuild -project TravelPaper.xcodeproj -scheme TravelPaper -destination "$dest" \
-    -derivedDataPath build/dd "$action" "$@" > build/xcodebuild.log 2>&1
+    -derivedDataPath build/dd COMPILER_INDEX_STORE_ENABLE=NO "$action" "$@" > build/xcodebuild.log 2>&1
 rc=$?
 set -e
 grep -E "^/.*: (error|warning): |^\*\* |Test (Case|Suite) .*(passed|failed)|✘|error: " build/xcodebuild.log \

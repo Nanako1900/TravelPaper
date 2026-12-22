@@ -21,8 +21,7 @@ extension APIClient {
             guard !(200..<300).contains(status) else { return }
             let e = APIError.parse(status: status, body: body, retryAfter: retryAfter, requestID: requestID)
             if e.code == .unauthenticated || status == 401 {
-                await auth.invalidate()
-                await events.expired()
+                await rejected(request)
             }
             throw e
         }

@@ -86,7 +86,8 @@ struct ExportSheet: View {
                     .tpFont(.secondary).foregroundStyle(.tp(.attention))
                     .accessibilityIdentifier("export.error")
                     .onAppear {
-                        UIAccessibility.post(notification: .announcement, argument: ErrorText.text(for: error))
+                        UIAccessibility.post(notification: .announcement,
+                                             argument: ErrorText.text(for: error, offline: !env.network.isOnline))
                     }
             }
         }

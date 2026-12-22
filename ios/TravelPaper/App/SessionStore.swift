@@ -20,6 +20,8 @@ final class SessionStore {
     private let api: APIClient?
     private let cache: LocalCache
     private let vouchers: Vouchers
+    /// 退出时最多等服务端多久。
+    @ObservationIgnored var logoutWait: Duration = .seconds(5)
 
     init(api: APIClient?, cache: LocalCache, vouchers: Vouchers) {
         self.api = api
@@ -41,6 +43,7 @@ final class SessionStore {
             cache.put(account, for: .me)
             // 换了一个人：上一个人存在手机上的凭证全部删掉。
             vouchers.indexFor(owner: account.id)
+            onAccount?(account.id)
             state = .loggedIn(account)
         } catch {
             lastError = error
@@ -72,10 +75,19 @@ final class SessionStore {
 
     func logout() async {
         if let api {
-            _ = try? await api.call { try await $0.logout(headers: .init(xTpCsrf: APIClient.csrfFromSession)) }
+            // 告诉服务端作废这个会话，最多等几秒：没网时人不该等半分钟才退得出去。
+            await withTaskGroup(of: Void.self) { group in
+                group.addTask {
+                    _ = try? await api.call { try await $0.logout(headers: .init(xTpCsrf: APIClient.csrfFromSession)) }
+                }
+                group.addTask { [logoutWait] in try? await Task.sleep(for: logoutWait) }
+                await group.next()
+                group.cancelAll()
+            }
             await api.auth.invalidate()
         }
         clearLocal()
+        onSignOut?()
         state = .loggedOut
     }
 
@@ -95,6 +107,10 @@ final class SessionStore {
 
     /// 清掉本机数据时一起清的别处（内存里的图）。由 `AppEnvironment` 接上。
     var onClearLocal: (() -> Void)?
+    /// 人自己点了退出（登录过期不算）。
+    var onSignOut: (() -> Void)?
+    /// 服务端说了现在登录的是谁。
+    var onAccount: ((String) -> Void)?
 }
 
 /// 登录的账号。`Me` 去掉了 `csrf_token`（它只放内存），可以存进离线缓存。

@@ -67,6 +67,69 @@ import UIKit
     }
 }
 
+/// markdownParse.ts 的其余情况（编辑预览、手记、列表摘要也用同一份解析）。
+@Suite struct MarkdownBlocksTests {
+    @Test func readsTheSmallSetOfBlocks() {
+        let blocks = Markdown.parse("""
+        # 大标题
+        第一行
+        第二行
+
+        > 引用
+        - 甲
+          接着甲
+        - 乙
+
+        3. 丙
+        4. 丁
+
+        | 名字 | 时间 |
+        | --- | :---: |
+        | 雾川 | 10:00 |
+        """)
+        #expect(blocks == [
+            .heading(level: 1, [.text("大标题")]),
+            .paragraph([.text("第一行"), .lineBreak, .text("第二行")]),
+            .quote([.text("引用")]),
+            .list(ordered: false, start: 1, items: [[.text("甲"), .lineBreak, .text("接着甲")], [.text("乙")]]),
+            .list(ordered: true, start: 3, items: [[.text("丙")], [.text("丁")]]),
+            .table(head: [[.text("名字")], [.text("时间")]], rows: [[[.text("雾川")], [.text("10:00")]]]),
+        ])
+    }
+
+    /// 表头下面那一行每格至少三个横线（网页 TABLE_RULE 的 `-{3,}`）：`:-:` 不算，两行都是字。
+    @Test func aRuleNeedsThreeDashes() {
+        #expect(Markdown.parse("| 名字 |\n| :-: |") == [.paragraph([.text("| 名字 |"), .lineBreak, .text("| :-: |")])])
+        for rule in ["|---|", "| :--- |", "| ---: |", "---"] {
+            #expect(Markdown.parse("| 名字 |\n\(rule)") == [.table(head: [[.text("名字")]], rows: [])], "\(rule)")
+        }
+    }
+
+    @Test func htmlIsTextAndOnlyWebLinksAreLinks() throws {
+        #expect(Markdown.parse("<b>粗</b>") == [.paragraph([.text("<b>粗</b>")])])
+        #expect(Markdown.parseInline("[点](javascript:alert(1))").allSatisfy {
+            if case .link = $0 { return false }
+            return true
+        })
+        let url = try #require(URL(string: "https://example.invalid/a"))
+        #expect(Markdown.parseInline("看**[这里](https://example.invalid/a)**")
+                == [.text("看"), .strong([.link(url, [.text("这里")])])])
+    }
+
+    @Test func onlyAHeadingThatRepeatsTheTitleIsDropped() {
+        #expect(Markdown.stripLeadingTitle("# 带什么！\n雨衣", title: "带什么") == "雨衣")
+        #expect(Markdown.stripLeadingTitle("# 别的\n雨衣", title: "带什么") == "# 别的\n雨衣")
+        #expect(Markdown.stripLeadingTitle("带什么\n雨衣", title: "带什么") == "带什么\n雨衣")
+    }
+
+    @Test func oddInputNeverHangsOrCrashes() {
+        for source in ["", "\n\n", "#", "-", "|", "|\n|", ">", "**", "[a](", "1.", "| a |\n| --- |", "\r\n- a\r\n"] {
+            _ = Markdown.plainText(source)
+        }
+        #expect(Markdown.plainText("\r\n- a\r\n- b") == "a b")
+    }
+}
+
 /// features/book/Markdown.test.tsx：画出来的字、粗细和链接。
 @Suite @MainActor struct MarkdownTextTests {
     func attributed(_ source: String) -> AttributedString {
@@ -180,7 +243,7 @@ import UIKit
     func leg(_ from: String?, _ to: String?) throws -> Leg {
         try decodeSchema("""
         {"id":"\(from ?? "-")\(to ?? "-")",\(Sample.stamp),"date":"2026-12-13","from_item_id":\(ItinerarySample.q(from)),
-         "to_item_id":\(ItinerarySample.q(to)),"mode":"walk","minutes":5,"line":null,"note":null}
+         "to_item_id":\(ItinerarySample.q(to)),"mode":"walk","minutes":5,"line":null,"note":null,"cost":null,"cost_per_person":false}
         """)
     }
 
@@ -455,12 +518,18 @@ enum ReaderSample {
                           journals: [ReaderSample.day: journal], photos: [:])
     }
 
+    /// 纸上的字是对的，但苹方里「车」和部首「⻋」（U+2ECB）、「日」和「⽇」（U+2F47）是同一个字形，系统写 PDF 时给字形记的是
+    /// 部首的码位，读回来就成了部首。把部首换回字再比：康熙部首用 NFKC，部首补充没有对应的分解，用到的逐个写。
+    static func unified(_ s: String) -> String {
+        s.precomposedStringWithCompatibilityMapping.replacingOccurrences(of: "\u{2ECB}", with: "车")
+    }
+
     @Test func thePDFIsA4WithRealTextAndADayOnANewPage() async throws {
-        let data = await ReaderPrinter.pdf(try book(body: "带伞\\n\\n| 事 | 人 |\\n|---|---|\\n| 退税单 | 阿树 |"), images: [:])
+        let data = await ReaderPrinter.pdf(try book(body: "带伞\\n\\n| 事 | 人 |\\n|---|---|\\n| 退税单 | 阿树 |")) { _ in nil }
         let pdf = try #require(PDFDocument(data: data))
         #expect(pdf.pageCount == 3)
         #expect(pdf.page(at: 0)?.bounds(for: .mediaBox).size == ReaderPrinter.paper)
-        let text = (0..<pdf.pageCount).map { pdf.page(at: $0)?.string ?? "" }
+        let text = (0..<pdf.pageCount).map { Self.unified(pdf.page(at: $0)?.string ?? "") }
         #expect(text[0].contains("示例之旅"))
         #expect(text[1].contains("雾川博物馆") && text[1].contains("车晚了十分钟"))
         #expect(text[2].contains("退税单"))
@@ -472,10 +541,53 @@ enum ReaderSample {
     /// 很长的一页会排成好几张纸，最后一行也在。
     @Test func aLongPageFlowsOntoMorePaper() async throws {
         let lines = (1...150).map { "第 \($0) 行" }.joined(separator: "\\n")
-        let data = await ReaderPrinter.pdf(try book(body: lines + "\\n收尾"), images: [:])
+        let data = await ReaderPrinter.pdf(try book(body: lines + "\\n收尾")) { _ in nil }
         let pdf = try #require(PDFDocument(data: data))
         #expect(pdf.pageCount > 5)
         #expect(pdf.string?.contains("收尾") == true)
+    }
+
+    /// 图一张一张地读：画到哪一块才要哪一张，每张只要一次，都印得出来。
+    @Test func photosAreReadOneAtATime() async throws {
+        let plain = try book(body: "带伞")
+        func photo(_ path: String) -> ReaderBook.Photo { .init(path: path, origin: .own, sourceName: "", sourceURL: nil) }
+        var day = plain.days[0]
+        day.photo = photo("/day")
+        let book = ReaderBook(title: plain.title, startDate: plain.startDate, endDate: plain.endDate, members: plain.members,
+                              coverPhoto: photo("/cover"), days: [day], pages: [], itemPhotos: [day.items[0].id: photo("/item")])
+        let colors: [String: UIColor] = ["/cover": .red, "/day": .green, "/item": .blue]
+        var asked: [String] = []
+        weak var last: UIImage?
+        var held = 0
+        let data = await ReaderPrinter.pdf(book) { path in
+            asked.append(path)
+            if last != nil { held += 1 }
+            let image = UIGraphicsImageRenderer(size: CGSize(width: 30, height: 20)).image { c in
+                (colors[path] ?? .black).setFill()
+                c.fill(CGRect(x: 0, y: 0, width: 30, height: 20))
+            }
+            last = image
+            return image
+        }
+        #expect(asked == ["/cover", "/day", "/item"])
+        #expect(held == 0)
+        // 三张都真的印出来了：每张一个颜色，在画出来的页上找。
+        let pdf = try #require(PDFDocument(data: data))
+        var seen = [0, 0, 0]
+        for n in 0..<pdf.pageCount {
+            let page = try #require(pdf.page(at: n)?.thumbnail(of: CGSize(width: 300, height: 424), for: .mediaBox).cgImage)
+            let w = page.width, h = page.height
+            var bytes = [UInt8](repeating: 0, count: w * h * 4)
+            bytes.withUnsafeMutableBytes {
+                CGContext(data: $0.baseAddress, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4,
+                          space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)?
+                    .draw(page, in: CGRect(x: 0, y: 0, width: w, height: h))
+            }
+            for o in stride(from: 0, to: bytes.count, by: 4) {
+                for c in 0..<3 where bytes[o + c] > 200 && bytes[o + (c + 1) % 3] < 90 && bytes[o + (c + 2) % 3] < 90 { seen[c] += 1 }
+            }
+        }
+        #expect(seen.allSatisfy { $0 > 500 }, "红绿蓝各有多少点：\(seen)")
     }
 
     @Test func piecesKeepEveryWord() {

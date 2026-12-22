@@ -38,6 +38,7 @@ private struct JoinCover: View {
     let store: InviteStore
     let loggedIn: Bool
     @Environment(AppRouter.self) private var router
+    @Environment(AppEnvironment.self) private var env
 
     var body: some View {
         InviteResource(store: store) { cover in
@@ -68,7 +69,10 @@ private struct JoinCover: View {
 
     @ViewBuilder private func action(_ cover: InviteCover) -> some View {
         let t = Copy.join.self
-        if !loggedIn {
+        if !loggedIn, !env.config.canLogIn {
+            Text(Copy.ios.login.notYet).tpFont(.secondary).foregroundStyle(.tp(.ink2))
+                .accessibilityIdentifier("join.noLogin")
+        } else if !loggedIn {
             VStack(alignment: .leading, spacing: 12) {
                 Button(t.loginAndJoin) { router.wantsLogin = true }
                     .buttonStyle(.tp(.primary, fullWidth: true))

@@ -51,6 +51,18 @@ final class BookPagesUITests: TPUITestCase {
         snap("book", "journal--default")
     }
 
+    /// 读不到时一句中文和「重试」，不是空白；三页各看一次。
+    @MainActor
+    func testErrorsCanBeRetried() async throws {
+        for path in ["pages", "journal/2026-12-10", "share"] {
+            try await launch(.init(scenario: "error"),
+                             extraEnv: ["TP_OPEN_LINK": "\(Self.mockURL)/b/\(Self.book)/book/\(path)"])
+            waitFor(button("重试"))
+            XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS '服务器出了点问题'")).firstMatch.exists, path)
+            app.terminate()
+        }
+    }
+
     // MARK: - 流程
 
     @MainActor
@@ -66,8 +78,13 @@ final class BookPagesUITests: TPUITestCase {
         let body = element("page.body")
         body.tap()
         body.typeText("- 雨衣\n**充电器**")
-        app.swipeUp()
-        tapVisible(element("page.preview"))
+        // 在键盘上方拖：在键盘上划会打出字来。拖到「预览」离开底部的按钮和键盘为止。
+        let preview = element("page.preview")
+        for _ in 0..<6 where preview.frame.maxY > element("page.submit").frame.minY - 8 {
+            body.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.8))
+                .press(forDuration: 0.05, thenDragTo: body.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.1)))
+        }
+        preview.tap()
         waitFor(element("page.previewBox"))
         element("page.submit").tap()
         waitFor(title("示例清单"))
@@ -77,6 +94,73 @@ final class BookPagesUITests: TPUITestCase {
         XCTAssertTrue(title("示例清单").waitForNonExistence(timeout: Self.timeout))
         let left = try await pages().map { $0["title"] as? String }
         XCTAssertEqual(left, ["留意", "带什么", "下雨怎么办", "原文"])
+    }
+
+    /// 在编辑面板里打的表格原样存下来。模拟器的 typeText 不触发智能标点：换掉的横线由 `TableRuleRepairTests` 查，真机清单里再试。
+    @MainActor
+    func testATableTypedOnThePhoneIsSavedAsATable() async throws {
+        try await openPages()
+        tapVisible(element("pages.add"))
+        let field = element("page.title")
+        waitFor(field).tap()
+        field.typeText("table")
+        let body = element("page.body")
+        body.tap()
+        body.typeText("| a | b |\n| --- | --- |\n| 1 | 2 |")
+        element("page.submit").tap()
+        waitFor(title("table"))
+        let saved = try await pages().first { $0["title"] as? String == "table" }
+        XCTAssertEqual(saved?["body_md"] as? String, "| a | b |\n| --- | --- |\n| 1 | 2 |")
+    }
+
+    /// 写到一半登录过期：重新登录再打开，页面和手记里的字都还在。
+    @MainActor
+    func testUnsavedTextSurvivesAnExpiredLogin() async throws {
+        try await openJournal("2026-12-11")
+        let box = element("journal.text")
+        box.tap()
+        box.typeText("half written")
+        waitFor(text("有改动，还没保存"))
+        try await reset(Mock(scenario: "logged-out"))
+        tapVisible(element("journal.save"))
+        try await logInAgainAndOpenTheReader()
+        tapVisible(element("reader.managePages"))
+        tapVisible(element("pages.add"))
+        let field = element("page.title")
+        waitFor(field).tap()
+        field.typeText("packing")
+        try await reset(Mock(scenario: "logged-out"))
+        element("page.submit").tap()
+        try await logInAgainAndOpenTheReader()
+        tapVisible(element("reader.managePages"))
+        tapVisible(element("pages.add"))
+        waitFor(field)
+        XCTAssertEqual(field.value as? String, "packing")
+        // 自己关掉就是不要了。
+        button("关闭面板").tap()
+        XCTAssertTrue(field.waitForNonExistence(timeout: Self.timeout))
+        tapVisible(element("pages.add"))
+        waitFor(field)
+        XCTAssertNotEqual(field.value as? String, "packing")
+        button("关闭面板").tap()
+        app.navigationBars.buttons.firstMatch.tap()
+        for _ in 0..<20 where !element("reader.journal.2026-12-11").isHittable { app.swipeUp() }
+        tapVisible(element("reader.journal.2026-12-11"))
+        waitFor(text("有改动，还没保存"))
+        XCTAssertEqual(box.value as? String, "half written")
+    }
+
+    @MainActor
+    private func logInAgainAndOpenTheReader() async throws {
+        let name = element("login.devName")
+        waitFor(name)
+        try await reset(Mock())
+        name.tap()
+        name.typeText("阿树")
+        element("login.devSubmit").tap()
+        waitFor(text("示例之旅")).tap()
+        waitFor(app.tabBars.buttons["旅书"]).tap()
+        waitFor(element("reader.title"))
     }
 
     @MainActor
@@ -158,6 +242,23 @@ final class BookPagesUITests: TPUITestCase {
         XCTAssertFalse(element("journal.save").exists)
     }
 
+    /// 手记里指向另一天手记的链接：还在这一页，换成那一天。
+    @MainActor
+    func testALinkToAnotherDaysJournalShowsThatDay() async throws {
+        try await launch(Mock())
+        let link = "\(Self.mockURL)/b/\(Self.book)/book/journal/2026-12-10"
+        try await send("PUT", "\(Self.api)/journal/2026-12-11", version: nil, body: ["body_md": "[前一天](\(link))"])
+        // 归档的书里我的手记是排好的字，链接能点。
+        try await archiveBook(Self.book)
+        app.terminate()
+        app.launchEnvironment["TP_OPEN_LINK"] = "\(Self.mockURL)/b/\(Self.book)/book/journal/2026-12-11"
+        app.launch()
+        waitFor(text("前一天"))
+        app.links["前一天"].firstMatch.tap()
+        waitFor(element("journal.entry.小禾"))
+        XCTAssertFalse(element("journal.previous").exists)
+    }
+
     /// 最大的辅助功能字号：按钮换行，都还点得到。
     @MainActor
     func testLargestTextStillFits() async throws {
@@ -193,10 +294,10 @@ final class BookPagesUITests: TPUITestCase {
     }
 
     @MainActor
-    func send(_ method: String, _ path: String, version: Int, body: [String: String]) async throws {
+    func send(_ method: String, _ path: String, version: Int?, body: [String: String]) async throws {
         var request = URLRequest(url: URL(string: "\(Self.mockURL)\(path)")!)
         request.httpMethod = method
-        request.setValue("\"\(version)\"", forHTTPHeaderField: "If-Match")
+        if let version { request.setValue("\"\(version)\"", forHTTPHeaderField: "If-Match") }
         request.setValue("mock-csrf-token", forHTTPHeaderField: "X-TP-CSRF")
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.httpBody = try JSONEncoder().encode(body)

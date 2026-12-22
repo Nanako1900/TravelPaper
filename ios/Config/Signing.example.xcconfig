@@ -5,6 +5,8 @@
 // TP_RELEASE_SERVER_URL = https:/$()/travel.example.invalid
 // 调试版连的开发后端（默认本机 8080；真机调试时写这台 Mac 的局域网地址）：
 // TP_DEBUG_SERVER_URL = http:/$()/192.168.1.20:8080
+// 后端 B9 上线、登记好回调地址 <TP_BUNDLE_ID>:/login/callback 之后，打开正式登录（README「正式登录」）：
+// TP_APP_LOGIN = YES
 // 通用链接（邀请链接 https://<域名>/join/… 直接打开 App）：填站点的域名（不带 https://），并打开 entitlements。
 // 服务器还要在 https://<域名>/.well-known/apple-app-site-association 放好对应的文件（README「通用链接」）。
 // TP_ASSOCIATED_DOMAIN = travel.example.invalid

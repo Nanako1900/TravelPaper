@@ -1,6 +1,9 @@
 #!/bin/sh
 # 交付前和 CI 里跑的全部检查（ios/README.md「检查」）。在任意目录运行：
-#   ios/scripts/ci.sh
+#   ios/scripts/ci.sh [给测试那一步的 xcodebuild 参数…]
+# 参数用来只跑一部分，例如把界面测试分到两台机器上：
+#   ios/scripts/ci.sh -only-testing:TravelPaperTests -only-testing:TravelPaperUITests/EditingUITests
+#   ios/scripts/ci.sh -skip-testing:TravelPaperTests -skip-testing:TravelPaperUITests/EditingUITests
 # 需要：Xcode、xcodegen、Node（并且 frontend/ 已经 npm ci：假后端和文案导出用网页的代码）。
 set -eu
 cd "$(dirname "$0")/.."
@@ -34,8 +37,8 @@ fi
 export TP_DESTINATION
 echo "$TP_DESTINATION"
 
-echo "== 构建（警告即错误）"
-scripts/build.sh build
+echo "== 构建 App 和测试（警告即错误）"
+scripts/build.sh build-for-testing
 
 echo "== 假后端"
 port=${TP_MOCK_PORT:-5318}
@@ -50,7 +53,9 @@ until curl -sf "http://127.0.0.1:$port/__mock/health" > /dev/null; do
     if [ $i -gt 60 ]; then echo "假后端没有起来："; cat "$log"; exit 1; fi
     sleep 1
 done
+# 第一次恢复要把假数据的代码全读一遍：趁测试还没开始先做掉。
+curl -sf -X POST "http://127.0.0.1:$port/__mock/reset" > /dev/null
 
 echo "== 单元测试和界面测试"
 # 以 TEST_RUNNER_ 开头的变量由 xcodebuild 传给测试进程。
-TEST_RUNNER_TP_MOCK_URL="http://127.0.0.1:$port" scripts/build.sh test
+TEST_RUNNER_TP_MOCK_URL="http://127.0.0.1:$port" scripts/build.sh test-without-building "$@"
