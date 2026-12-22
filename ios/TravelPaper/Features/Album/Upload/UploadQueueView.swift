@@ -18,7 +18,9 @@ enum UploadText {
         case .checksumMismatch: return q.checksum_mismatch
         case .uploadReservationLimit: return q.upload_reservation_limit
         case .bookArchived: return q.book_archived
-        default: return ErrorText.text(for: APIError(status: 0, code: e.apiCode, message: e.code))
+        default:
+            let details = e.rule.flatMap { try? JSONEncoder().encode(["rule": $0]) }
+            return ErrorText.text(for: APIError(status: 0, code: e.apiCode, message: e.code, details: details))
         }
     }
 

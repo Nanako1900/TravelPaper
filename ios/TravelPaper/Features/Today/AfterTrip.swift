@@ -69,11 +69,13 @@ private struct LeftToSettle: View {
             guard case .StoredTransfer(let s) = t, s.status == .sent, s.toMemberId == book.me else { return nil }
             return s
         }
-        let mine = summary.balances.first { $0.memberId == book.me }
-        let refunds = (mine?.pendingRefunds.amount ?? 0) != 0 ? mine?.pendingRefunds : nil
+        // 「你的」和「全书的」有重叠，不能相加：有我的先说我的，否则说共同的。
+        let refund = summary.refundSummary
+        let mine = refund.mine.inTransit, shared = refund.shared.inTransit
+        let waitingRefunds = mine.amount > 0 || shared.amount > 0 || refund.incomplete
         let net = summary.myNet.amount
         let settled = store.settled
-        if settled && waiting.isEmpty && summary.pendingRefunds.amount == 0 {
+        if settled && waiting.isEmpty && !waitingRefunds {
             Text(Copy.today.after.allClear).tpFont(.body).foregroundStyle(.tp(.done))
                 .padding(.horizontal, TPSpace.page)
                 .padding(.top, 16)
@@ -101,14 +103,18 @@ private struct LeftToSettle: View {
                     }
                 }
             }
-            if summary.pendingRefunds.amount > 0 {
+            if waitingRefunds {
                 TodaySection(title: Copy.today.after.refundsHeading, identifier: "today.refunds") {
                     Card {
                         VStack(alignment: .leading, spacing: 4) {
-                            Text(refunds.map { Copy.today.after.refundsMine(MoneyFormat.format($0.value, book: money)) }
-                                 ?? Copy.today.after.refundsBook(MoneyFormat.format(summary.pendingRefunds.value,
-                                                                                    book: money)))
-                                .tpFont(.body).foregroundStyle(.tp(.ink))
+                            if mine.amount > 0 || shared.amount > 0 {
+                                Text(mine.amount > 0 ? Copy.today.after.refundsMine(MoneyFormat.format(mine.value, book: money))
+                                     : Copy.today.after.refundsBook(MoneyFormat.format(shared.value, book: money)))
+                                    .tpFont(.body).foregroundStyle(.tp(.ink))
+                            }
+                            if refund.incomplete {
+                                Text(Copy.ios.refunds.incomplete).tpFont(.secondary).foregroundStyle(.tp(.attention))
+                            }
                             RowLink(title: Copy.today.after.toRefunds) { router.follow(.taxRefunds) }
                         }
                     }

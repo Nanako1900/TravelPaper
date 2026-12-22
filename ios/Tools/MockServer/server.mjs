@@ -18,8 +18,9 @@
 //   POST /__mock/uploads  {"down":false}
 //   GET  /__mock/health
 //
-// App 的正式登录（后端任务书 B9，契约里还没有）：/auth/login?client=ios、/auth/app-sessions 和 Authorization 头照 App 猜的样子
-// （TravelPaper/API/Auth/AppLoginContract.swift）做了一份假的，登录的人总是阿树。B9 合并后照契约改。
+// App 的正式登录（契约的 AppSession）：网页的假数据里没有，这里照契约做了一份假的，登录的人总是阿树。
+//
+// 网页的假数据还没有 `refund_summary`（契约 0.13，必填）时，这里按旧字段补上，见 withRefundSummary。
 //
 // 和网页假数据的一处不同：示例封面是画出来的 SVG，而契约里图片只有 JPEG 和 PNG（App 也解不了 SVG）。
 // 这里把 SVG 的图片转成 PNG 再发（macOS 的 qlmanage 画、sips 裁到原尺寸），附件的 `mime` 也写成 image/png。
@@ -153,9 +154,9 @@ async function appSession(url, req, res, headers, body) {
       body: JSON.stringify({ name: '阿树' }),
     })
     await getResponse(handlers, login)
-    const token = randomBytes(32).toString('base64url')
+    const token = `tpapp.${randomBytes(32).toString('base64url')}`
     appTokens.add(token)
-    json(res, 201, { token })
+    json(res, 200, { token })
     return true
   }
   const bearer = /^Bearer (.+)$/.exec(headers.get('authorization') ?? '')?.[1]
@@ -184,6 +185,29 @@ function load(settings = {}) {
   if (scenario === 'departures') seedDepartures()
   if (settings.tripDay) applyDevTripDay(String(settings.tripDay))
   if (settings.cover) applyDevCover(String(settings.cover))
+}
+
+/** 网页的假数据没有门槛和缺汇率的区分：在途金额照旧字段算，其余为 0。网页自己给了就不动。 */
+async function withRefundSummary(url, headers, value) {
+  if (value.refund_summary) return value
+  let b = value
+  if (!Array.isArray(b.balances)) {
+    const balances = new URL(url.pathname.replace(/tax-refunds$/, 'balances'), url)
+    b = await (await getResponse(handlers, new Request(balances, { headers }))).json()
+  }
+  const book = await (await getResponse(handlers, new Request(new URL(url.pathname.replace(/\/[^/]+$/, ''), url), { headers }))).json()
+  const me = (book.book ?? book).me
+  const currency = b.pending_refunds.currency
+  const shared = b.balances.reduce((n, x) => n + x.pending_refunds.amount, 0)
+  const own = b.balances.find((x) => x.member_id === me)?.pending_refunds.amount ?? 0
+  const amounts = (amount) => ({
+    in_transit: { amount, currency },
+    below_threshold: { amount: 0, currency },
+    missing_rate_count: 0,
+    unknown_threshold_count: 0,
+  })
+  const summary = { shared: amounts(shared), mine: amounts(own + b.pending_refunds.amount - shared) }
+  return { ...value, refund_summary: summary }
 }
 
 async function readBody(req) {
@@ -288,6 +312,10 @@ const server = createHttpServer(async (req, res) => {
       }
     } else if (type.startsWith('application/json') && bytes.includes('"image/svg+xml"')) {
       bytes = Buffer.from(bytes.toString('utf8').replaceAll('"mime":"image/svg+xml"', '"mime":"image/png"'))
+      delete out['content-length']
+    }
+    if (response.status === 200 && req.method === 'GET' && /^\/api\/v1\/books\/[^/]+\/(balances|tax-refunds)$/.test(url.pathname)) {
+      bytes = Buffer.from(JSON.stringify(await withRefundSummary(url, headers, JSON.parse(bytes.toString('utf8')))))
       delete out['content-length']
     }
     res.writeHead(response.status, out)

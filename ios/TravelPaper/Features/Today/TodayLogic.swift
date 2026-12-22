@@ -127,6 +127,8 @@ enum TodayLogic {
         let date = a.date.map(DateText.monthDay)
         let who = a.actorMemberId.flatMap(nameOf) ?? Copy.attention.someone
         switch a.kind {
+        case .bookingDue where a.overdue == true && date != nil:
+            return Copy.ios.attention.bookingOverdue(subject, date ?? "")
         case .bookingDue: return date.map { Copy.attention.booking_due(subject, $0) }
             ?? Copy.ios.attention.bookingDueSoon(subject)
         case .decisionDue: return date.map { Copy.attention.decision_due(subject, $0) }
@@ -136,6 +138,7 @@ enum TodayLogic {
         case .saleOpens: return date.map { Copy.attention.sale_opens(subject, $0) }
             ?? Copy.ios.attention.saleOpensSoon(subject)
         case .transferToConfirm: return Copy.attention.transfer_to_confirm(who)
+        case .transferReceived: return Copy.ios.attention.transferReceived(who)
         case .expenseChanged: return Copy.attention.expense_changed(who, subject)
         case .heldChangeSet: return Copy.attention.held_change_set
         case .restored: return Copy.attention.restored(who)

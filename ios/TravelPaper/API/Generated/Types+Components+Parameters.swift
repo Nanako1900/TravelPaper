@@ -42,10 +42,6 @@ extension Components {
         ///
         /// - Remark: Generated from `#/components/parameters/ChangeStatus`.
         internal typealias ChangeStatus = Components.Schemas.ChangeSetStatus
-        /// 网页写入必传，值取自同一会话的 GET /api/v1/me。
-        ///
-        /// - Remark: Generated from `#/components/parameters/Csrf`.
-        internal typealias Csrf = Components.Schemas.CsrfToken
         /// 使用会话 cookie 时必传，使用 Bearer 时省略。
         ///
         /// - Remark: Generated from `#/components/parameters/CsrfForSession`.
@@ -54,6 +50,10 @@ extension Components {
         ///
         /// - Remark: Generated from `#/components/parameters/ChangeSet`.
         internal typealias ChangeSet = Components.Schemas.Id
+        /// 每次收款生成新键，重试复用。24 小时内同一行动者仍有访问权时同键同请求返回首次结果。不同请求返回 422 idempotency_key_reused。缺失、重复头或格式错误返回 400。
+        ///
+        /// - Remark: Generated from `#/components/parameters/RequiredIdempotencyKey`.
+        internal typealias RequiredIdempotencyKey = Swift.String
         /// 24 小时内，同一行动者仍有访问权时，以同键重发相同请求可取回首次结果。替换目标、请求体、版本或分组返回 422 idempotency_key_reused。会话操作还需证明持有原会话。
         ///
         /// - Remark: Generated from `#/components/parameters/IdempotencyKey`.

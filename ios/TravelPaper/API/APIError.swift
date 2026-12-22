@@ -27,6 +27,7 @@ enum APIErrorCode: String, CaseIterable, Sendable {
     case uploadInProgress = "upload_in_progress"
     case albumBusy = "album_busy"
     case downloadLimit = "download_limit"
+    case transferAlreadySent = "transfer_already_sent"
     case network
     case unknown
 }
@@ -124,11 +125,14 @@ extension Error {
 enum ErrorText {
     static func text(for error: Error, offline: Bool = false) -> String {
         let e = error.asAPIError
-        if e.code == .ruleViolation, let rule = e.rule, let text = LIfPresent("ruleMessages.\(rule)"), !text.isEmpty {
+        // `ios.rules`、`ios.errors`：契约里有、网页的文案里还没有的；网页补上之后用网页的。
+        if e.code == .ruleViolation, let rule = e.rule,
+           let text = LIfPresent("ruleMessages.\(rule)") ?? LIfPresent("ios.rules.\(rule)"), !text.isEmpty {
             return text
         }
         // 完全没有网络时：说这一步要联网（只有记一笔可以先存着）。
         if e.code == .network, offline { return Copy.offline.needsNetwork }
-        return LIfPresent("errorMessages.\(e.code.rawValue)") ?? Copy.errorMessages["unknown"]
+        return LIfPresent("errorMessages.\(e.code.rawValue)") ?? LIfPresent("ios.errors.\(e.code.rawValue)")
+            ?? Copy.errorMessages["unknown"]
     }
 }

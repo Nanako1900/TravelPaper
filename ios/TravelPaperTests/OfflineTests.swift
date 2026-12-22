@@ -299,7 +299,7 @@ enum OfflineSample {
     /// 账本的每一份和全部同行人（第 3 段 A）：在线读过的，断网重开还在，并且说是哪一刻的。
     @Test func theLedgerStillShows() async throws {
         let (t, env) = await online()
-        t.reply("listBalances", .init(status: 200, body: #"{"balances":[{"member_id":"me","paid":{"amount":100,"currency":"CNY"},"owed":{"amount":50,"currency":"CNY"},"net":{"amount":50,"currency":"CNY"},"pending_refunds":{"amount":0,"currency":"CNY"}}],"my_net":{"amount":50,"currency":"CNY"},"my_spent":{"amount":50,"currency":"CNY"},"pending_refunds":{"amount":0,"currency":"CNY"},"suggested_payer_member_id":null,"settled":false}"#))
+        t.reply("listBalances", .init(status: 200, body: #"{"balances":[{"member_id":"me","paid":{"amount":100,"currency":"CNY"},"owed":{"amount":50,"currency":"CNY"},"net":{"amount":50,"currency":"CNY"},"pending_refunds":{"amount":0,"currency":"CNY"}}],"my_net":{"amount":50,"currency":"CNY"},"my_spent":{"amount":50,"currency":"CNY"},"pending_refunds":{"amount":0,"currency":"CNY"},"refund_summary":{"shared":{"in_transit":{"amount":0,"currency":"CNY"},"below_threshold":{"amount":0,"currency":"CNY"},"missing_rate_count":0,"unknown_threshold_count":0},"mine":{"in_transit":{"amount":0,"currency":"CNY"},"below_threshold":{"amount":0,"currency":"CNY"},"missing_rate_count":0,"unknown_threshold_count":0}},"suggested_payer_member_id":null,"settled":false}"#))
         t.reply("listRates", .init(status: 200, body: #"{"settle_currency":"CNY","rates":[],"missing":["USD"]}"#))
         t.reply("listMembers", .init(status: 200, body: #"{"items":[\#(LedgerSample.member("me", "阿树", order: 1))],"next_cursor":null}"#))
         t.reply("listExpenses", .init(status: 200, body: try LedgerStoreReadTests.page(["e1"], next: nil)))

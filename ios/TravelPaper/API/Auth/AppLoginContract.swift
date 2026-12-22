@@ -1,10 +1,7 @@
 import Foundation
 
-/// 正式登录里**契约还没写、由 App 这边猜的东西**，全部在这一个文件里（后端任务书 B9 还没合并，openapi.yaml 里没有）。
-/// 后端的 B9 PR（还没合并）的契约对过一遍：地址、参数、字段和错误分类都一样。B9 合并后重新生成接口、逐条再对一次，再联调；别的文件不写任何地址、参数名和字段名。
-///
-/// 任务书和设计文档写明的：`/auth/login` 带 `client=ios`、`code_challenge`（只收 S256）和 App 的回调地址；回调带一次性
-/// 授权码；用授权码加 `code_verifier` 换令牌，换的时候提供设备名；之后带 `Authorization` 头，不带 CSRF。其余都是猜的。
+/// 正式登录用到的地址、参数名和字段名，逐条照契约（openapi.yaml 的 `login`、`loginCallback`、`exchangeAppSession`）。
+/// 这几步走系统浏览器和单独的请求，不经过生成的客户端，所以集中写在这一个文件里，别的文件不写。
 enum AppLoginContract {
     // 1. 发起：GET /auth/login?client=ios&code_challenge=…&code_challenge_method=S256&redirect_uri=…&state=…
     static let loginPath = "auth/login"
@@ -24,14 +21,14 @@ enum AppLoginContract {
     /// 换成 https 回调要 Associated Domains 的 `webcredentials:`，也就是所有者的域名和团队（README「正式登录」）。
     static let callbackPath = "/login/callback"
     static let codeParameter = "code"
-    /// 服务端原样带回 `state`。B9 任务书 v2 写了必须支持；没带回来时 App 拒绝这次登录。
+    /// 服务端原样带回 `state`；没带回来时 App 拒绝这次登录。
     static let stateParameter = "state"
     /// 出错的分类和网页同名（openapi loginCallback 的 `login_error`）。
     static let errorParameter = "login_error"
-    /// 用户在 Nanako 那边点了拒绝。网页这时什么也不带、什么也不说；App 的回调要能和成功分开，所以猜一个值。
+    /// 用户在 Nanako 那边点了拒绝：和网页一样什么也不说。
     static let deniedError = "access_denied"
 
-    // 3. 换取：POST /auth/app-sessions，JSON，2xx 的回答里有 `token`。
+    // 3. 换取：POST /auth/app-sessions，JSON，200 的回答里有 `token`。
     static let exchangePath = "auth/app-sessions"
 
     struct ExchangeBody: Encodable {
