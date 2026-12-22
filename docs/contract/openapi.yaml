@@ -1,7 +1,7 @@
 openapi: '3.1.2'
 info:
   title: TravelPaper
-  version: '0.12.0'
+  version: '0.13.0'
   contact: {url: 'https://github.com/Nanako1900/TravelPaper'}
   license: {name: All rights reserved, url: 'https://github.com/Nanako1900/TravelPaper/blob/main/README.md'}
   description: |-
@@ -411,7 +411,12 @@ paths:
       tags: [登录与我]
       operationId: listAttention
       summary: 列出跨旅书的个人提醒
-      description: '只展示本人的提醒。可用 book_id 在排序与分页前筛选一本书，也可筛选本人待确认的开书请求。书不存在、已删除或无权查看时返回 404。近期日期在前，无日期的排在最后，同日按目标标识排序。页大小无效或游标不属于可见列表时返回 400。未归档书中的未定日程若 decide_by 在旅书当地今天起三天内（含今天和第三天）或已过期，向全员发出 decision_due，目标为 item，date 为决定期限。预订提醒面向负责人或未分配时的全员。未归档书中，待订的 due_date 或已订的 free_cancel_until 位于当地今天到三天后（含）时列入。未归档书只提醒最近 7 天内其他同行人设立的当前定稿（final_set，指向 snapshot）和最近一次仍生效、本人可见的他人整版恢复（restored，指向 change_set）。未归档书中，本人的待整理按书合并为一条 inbox_pending，count 为数量，target.type 为 attachment，target.id 为本人最新待整理附件的标识，subject 为空。没有待整理时省略该条。对于明确指派给本人的待订交通项，订票网站当地今天到三天后（含）的提前受理和普通开售都会列为 sale_opens，目标为 item，date 为网站当地日期，subject 为日程项标题。'
+      description: |-
+        只展示本人的提醒。可用 book_id 在排序与分页前筛选一本书，也可筛选本人待确认的开书请求。书不存在、已删除或无权查看时返回 404。日期升序，无日期的排在最后，同日按目标标识排序。页大小无效或游标不属于可见列表时返回 400。
+        归档的书停止全部提醒。日期按旅书时区，含今天和第三天。旅行结束次日起停止下列行程提醒。
+        待订预订到期前 3 天起提示 booking_due，逾期继续并标 overdue，直至订好、放弃或改期。已订预订的 free_cancel_due、待订交通的 sale_opens 从今天到三天后显示，开售时刻先换到旅书时区。未定备选从 decide_by 前 3 天起向全员发 decision_due，直到选定或日程日结束。
+        预订、免费取消和开售只提醒已认领且在书的负责人，transfer_to_confirm 只提醒已认领且在书的收款人。未指派、未认领、已退出或被移除则转给全部已认领的在书同行人，并带 assignee_member_id。由收款人本人确认的转账在 7 天内向付款人发 transfer_received，撤销后消失。
+        只提醒最近 7 天内其他同行人设立的当前定稿 final_set 和最近一次仍生效、本人可见的他人整版恢复 restored。本人的待整理按书合并为一条 inbox_pending，count 为数量，target 指向本人最新待整理附件，subject 为空。没有待整理时省略该条。
       security: [Session: [], AppSession: []]
       parameters: [$ref: '#/components/parameters/AttentionBook', $ref: '#/components/parameters/Cursor', $ref: '#/components/parameters/Limit']
       responses:
@@ -2491,6 +2496,67 @@ paths:
               schema: {$ref: '#/components/schemas/MarkTransferError'}
               examples:
                 default: {$ref: '#/components/examples/TransferAlreadySent'}
+                reused: {$ref: '#/components/examples/IdempotencyKeyReused'}
+                notAppendable: {$ref: '#/components/examples/ChangeSetNotAppendable'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '500': {$ref: '#/components/responses/Internal'}
+
+  '/api/v1/books/{book_id}/transfers/received':
+    parameters: [$ref: '#/components/parameters/BookID']
+    post:
+      tags: [账本]
+      operationId: recordTransferReceived
+      summary: 收款人本人记录已收到转账
+      description: |-
+        只限网页或 App，AI 返回 403 human_only。to_member_id 必须是本人，不接受代收。正金额使用结算货币。必带 Idempotency-Key，不带 If-Match。
+        同付款人和收款人有 sent 时，只确认金额相同的原记录，返回 200，沿用两步确认不可撤销的规则。旧数据同金额多笔时取标识最小的一笔。只有不同金额时返回 422 transfer_already_sent，details.current 为同方向标识最小的在途记录。
+        没有在途记录时直接创建 confirmed，返回 201。金额不得超过当前付款人净欠额和收款人净应收额的较小值，超出返回 422 rule_violation，details.rule 为 receipt_exceeds_balance。只有记录账号能撤销这笔一步确认。两种成功结果都会提醒付款人。
+      x-milestone: 11
+      security: [{Session: [], Csrf: []}, AppSession: []]
+      parameters:
+        - {$ref: '#/components/parameters/CsrfForSession'}
+        - {$ref: '#/components/parameters/ChangeSet'}
+        - {$ref: '#/components/parameters/RequiredIdempotencyKey'}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/NewTransfer'}
+            examples: {default: {$ref: '#/components/examples/MarkTransferSentInput'}}
+      responses:
+        '200':
+          description: 已确认现有的在途记录。
+          headers:
+            X-Request-ID: {$ref: '#/components/headers/RequestID'}
+            X-Change-Set: {$ref: '#/components/headers/ChangeSetID'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/StoredTransfer'}
+              examples: {default: {$ref: '#/components/examples/ConfirmTransfer200'}}
+        '201':
+          description: 已创建一步确认的收款记录。
+          headers:
+            X-Request-ID: {$ref: '#/components/headers/RequestID'}
+            X-Change-Set: {$ref: '#/components/headers/ChangeSetID'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/StoredTransfer'}
+              examples: {default: {$ref: '#/components/examples/RecordTransferReceived201'}}
+        '400': {$ref: '#/components/responses/InvalidRequest'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/WebOnly'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/BookArchived'}
+        '413': {$ref: '#/components/responses/TooLarge'}
+        '422':
+          description: 超出可收金额、同方向在途金额不符或其他业务规则不允许。
+          headers: {X-Request-ID: {$ref: '#/components/headers/RequestID'}}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/MarkTransferError'}
+              examples:
+                default: {$ref: '#/components/examples/ReceiptExceedsBalance'}
+                differentAmount: {$ref: '#/components/examples/TransferAlreadySent'}
                 reused: {$ref: '#/components/examples/IdempotencyKeyReused'}
                 notAppendable: {$ref: '#/components/examples/ChangeSetNotAppendable'}
         '429': {$ref: '#/components/responses/RateLimited'}
@@ -4870,6 +4936,13 @@ components:
       description: '仅允许同书、同一账号和同行人、同来源及同一 AI 连接追加到已生效且未撤回的组。'
       schema: {$ref: '#/components/schemas/Id'}
       example: '0195f000-0000-7000-8000-000000000502'
+    RequiredIdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: true
+      description: '每次收款生成新键，重试复用。24 小时内同一行动者仍有访问权时同键同请求返回首次结果。不同请求返回 422 idempotency_key_reused。缺失、重复头或格式错误返回 400。'
+      schema: {type: string, minLength: 1, maxLength: 128, pattern: '^[!-~]+$'}
+      example: sample-trip-receipt-001
     IdempotencyKey:
       name: Idempotency-Key
       in: header
@@ -5950,6 +6023,7 @@ components:
             - free_cancel_due
             - sale_opens
             - transfer_to_confirm
+            - transfer_received
             - expense_changed
             - held_change_set
             - restored
@@ -5961,8 +6035,10 @@ components:
         subject: {type: [string, 'null'], minLength: 1, maxLength: 200, readOnly: true}
         date: {anyOf: [$ref: '#/components/schemas/DateString', type: 'null'], readOnly: true}
         actor_member_id: {anyOf: [$ref: '#/components/schemas/Id', type: 'null'], readOnly: true}
+        assignee_member_id: {anyOf: [$ref: '#/components/schemas/Id', type: 'null'], readOnly: true, description: '转全员时提供原负责人或原收款人，未指派为 null。actor_member_id 仍是触发者。'}
+        overdue: {type: boolean, readOnly: true, description: 'booking_due 返回。due_date 早于旅书当地今天时为 true。'}
         count: {type: integer, minimum: 1, maximum: 2147483647, readOnly: true, description: '仅 inbox_pending 提供，表示本书中本人待整理的文件数。'}
-      description: 'decision_due 指仍未决定且 decide_by 已到或距旅书当地今天不超过三天的日程，target.type 为 item，date 是决定期限。提醒中的 subject 只含用户写的相关标题。前端按 kind 和 target 拼提示并决定跳转地址。'
+      description: 'decision_due 只用于旅行及日程日尚未结束的未定日程，target.type 为 item，date 是决定期限。transfer_received 的 target.type 为 transfer，actor_member_id 为收款人。提醒中的 subject 只含用户写的相关标题。前端按 kind 和 target 拼提示并决定跳转地址。'
       if: {properties: {kind: {const: inbox_pending}}, additionalProperties: true}
       then:
         required: [count]
@@ -7597,12 +7673,30 @@ components:
         paid: {$ref: '#/components/schemas/Money', readOnly: true}
         owed: {$ref: '#/components/schemas/Money', readOnly: true}
         net: {$ref: '#/components/schemas/Money', readOnly: true}
-        pending_refunds: {$ref: '#/components/schemas/NonNegativeMoney', readOnly: true}
+        pending_refunds: {$ref: '#/components/schemas/NonNegativeMoney', readOnly: true, description: '共同账中此人付款份额的在途退税，已排除未达门槛的购买。'}
       description: '金额均为结算货币。net 为正表示应收，为负表示应付。'
+    RefundAmounts:
+      type: object
+      additionalProperties: false
+      required: [in_transit, below_threshold, missing_rate_count, unknown_threshold_count]
+      properties:
+        in_transit: {$ref: '#/components/schemas/NonNegativeMoney', readOnly: true, description: '已达门槛待出境确认及已确认未到账的预计退税额。'}
+        below_threshold: {$ref: '#/components/schemas/NonNegativeMoney', readOnly: true, description: '待出境但未达门槛的预计退税额，不计入 in_transit。'}
+        missing_rate_count: {type: integer, minimum: 0, readOnly: true, description: '以上两类中因缺少结算汇率未计入金额的消费笔数，每个口径每笔最多计一次。'}
+        unknown_threshold_count: {type: integer, minimum: 0, readOnly: true, description: '没有对应币种门槛规则的待出境消费笔数，不推断达标，不重复计入缺汇率笔数。'}
+      description: '均为结算币。已到账及失败的消费不计。海关已确认的预计退税无须再判门槛。'
+    RefundSummary:
+      type: object
+      additionalProperties: false
+      required: [shared, mine]
+      properties:
+        shared: {$ref: '#/components/schemas/RefundAmounts', readOnly: true, description: '全部共同账，只用共同购买判断门槛。'}
+        mine: {$ref: '#/components/schemas/RefundAmounts', readOnly: true, description: '我付款的共同份额和我的个人购买，用本人可见购买判断门槛。与 shared 有重叠，不可相加。'}
+      description: '同护照、同店、同购买日合计每笔去税取整金额，排除失败记录。多人付款时先将预计退税换算到结算币，再按付款比例和既有分摊规则分配。'
     BalanceSummary:
       x-milestone: 2
       type: object
-      required: [balances, my_net, my_spent, pending_refunds, suggested_payer_member_id, settled]
+      required: [balances, my_net, my_spent, pending_refunds, refund_summary, suggested_payer_member_id, settled]
       additionalProperties: false
       properties:
         balances:
@@ -7612,7 +7706,8 @@ components:
           readOnly: true
         my_net: {$ref: '#/components/schemas/Money', readOnly: true}
         my_spent: {$ref: '#/components/schemas/Money', readOnly: true}
-        pending_refunds: {$ref: '#/components/schemas/NonNegativeMoney', readOnly: true}
+        pending_refunds: {$ref: '#/components/schemas/NonNegativeMoney', readOnly: true, description: '本人可见的在途退税总额，含共同与本人个人购买。已排除未达门槛的购买。分开显示请使用 refund_summary。'}
+        refund_summary: {$ref: '#/components/schemas/RefundSummary', readOnly: true}
         suggested_payer_member_id: {anyOf: [$ref: '#/components/schemas/Id', type: 'null'], readOnly: true}
         settled: {type: boolean, readOnly: true, description: '有共同账且每笔 effective 均非 null、没有到账退税因缺汇率未计入、所有净额为零、没有在途转账时为 true。个人花费不影响结清。'}
       description: '每位同行人各一项。my_spent 包含本人的个人花费。汇总排除他人的个人花费及相关退税。'
@@ -7636,6 +7731,13 @@ components:
           my_net: {amount: 48000, currency: CNY}
           my_spent: {amount: 24000, currency: CNY}
           pending_refunds: {amount: 0, currency: CNY}
+          refund_summary: &emptyRefundSummary
+            shared: &emptyRefundAmounts
+              in_transit: {amount: 0, currency: CNY}
+              below_threshold: {amount: 0, currency: CNY}
+              missing_rate_count: 0
+              unknown_threshold_count: 0
+            mine: *emptyRefundAmounts
           suggested_payer_member_id: '0195f000-0000-7000-8000-000000000102'
           settled: false
     Transfer:
@@ -7901,7 +8003,7 @@ components:
     TaxRefundOverview:
       x-milestone: 2
       type: object
-      required: [totals, groups, departure_date, rules]
+      required: [totals, groups, departure_date, rules, refund_summary]
       additionalProperties: false
       properties:
         totals:
@@ -7932,12 +8034,14 @@ components:
           readOnly: true
         departure_date: {$ref: '#/components/schemas/DateString', readOnly: true}
         rules: {type: string, minLength: 2, maxLength: 2, pattern: '^[a-z]{2}$', readOnly: true}
-      description: '按护照所属同行人分组。仅包含本人可见的退税账。按旅书当地货币合计，其他币种只列明细。departure_date 为返程日，rules 为规则资料国家代码。'
+        refund_summary: {$ref: '#/components/schemas/RefundSummary', readOnly: true}
+      description: '按护照所属同行人分组，只包含本人可见的退税账。refund_summary 与余额使用同一结算币口径。兼容原 totals 和护照分组金额，按旅书当地币和登记状态统计，含未达门槛的购买，不可当作在途金额。departure_date 为返程日，rules 为规则资料国家代码。'
       examples:
         - totals:
             pending_customs: {amount: 0, currency: CNY}
             customs_confirmed: {amount: 0, currency: CNY}
             refunded: {amount: 0, currency: CNY}
+          refund_summary: *emptyRefundSummary
           groups: []
           departure_date: '2027-01-01'
           rules: jp
@@ -7986,6 +8090,7 @@ components:
         - personal_is_mine
         - photo_limit
         - photo_origin_restricted
+        - receipt_exceeds_balance
         - refunded_amount_required
         - settle_currency_locked
         - split_total
@@ -10371,6 +10476,7 @@ components:
       value:
         items:
           - kind: booking_due
+            overdue: false
             target: {book_id: '0195f000-0000-7000-8000-000000000001', type: booking, id: '0195f000-0000-7000-8000-000000000403'}
             subject: 雾川到星原的特急
             date: '2026-12-25'
@@ -11644,6 +11750,13 @@ components:
         my_net: {amount: 44000, currency: CNY}
         my_spent: {amount: 22000, currency: CNY}
         pending_refunds: {amount: 6000, currency: CNY}
+        refund_summary: &sampleRefundSummary
+          shared: &sampleRefundAmounts
+            in_transit: {amount: 6000, currency: CNY}
+            below_threshold: {amount: 0, currency: CNY}
+            missing_rate_count: 0
+            unknown_threshold_count: 0
+          mine: *sampleRefundAmounts
         suggested_payer_member_id: '0195f000-0000-7000-8000-000000000102'
         settled: false
     GetSettlement200:
@@ -11695,6 +11808,20 @@ components:
         status: confirmed
     NotSent:
       value: {error: {code: rule_violation, message: rule violation, details: {rule: not_sent}}}
+    ReceiptExceedsBalance:
+      value: {error: {code: rule_violation, message: rule violation, details: {rule: receipt_exceeds_balance}}}
+    RecordTransferReceived201:
+      value:
+        id: '0195f000-0000-7000-8000-000000000a06'
+        book_id: '0195f000-0000-7000-8000-000000000001'
+        version: 1
+        created_at: '2026-12-30T04:00:00Z'
+        updated_at: '2026-12-30T04:00:00Z'
+        updated_by_member_id: '0195f000-0000-7000-8000-000000000101'
+        from_member_id: '0195f000-0000-7000-8000-000000000102'
+        to_member_id: '0195f000-0000-7000-8000-000000000101'
+        amount: {amount: 22000, currency: CNY}
+        status: confirmed
     ConfirmTransfer200:
       value: *sampleReceived
     AlreadyConfirmed:
@@ -11746,6 +11873,7 @@ components:
             actual: {amount: 22000, currency: CNY}
     ListTaxRefunds200:
       value:
+        refund_summary: *sampleRefundSummary
         totals:
           pending_customs: {amount: 1200, currency: JPY}
           customs_confirmed: {amount: 0, currency: JPY}

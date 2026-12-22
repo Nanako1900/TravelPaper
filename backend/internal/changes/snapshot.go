@@ -35,10 +35,13 @@ func (e *Engine) ReadSnapshots(ctx context.Context, a core.Actor, id string, fn 
 	return e.read(ctx, a, id, Policy{History: true, Snapshots: true}, fn)
 }
 
-func (v *View) currentFinal() *state.Snapshot {
+func (v *View) currentFinal() *state.Snapshot { return v.latestFinal(false) }
+
+// Attention only needs the current final's name, creator and date.
+func (v *View) latestFinal(metadata bool) *state.Snapshot {
 	var best *state.Snapshot
 	for _, s := range v.image.Snapshots {
-		if !s.Hidden && s.Records != nil && s.BookID == v.BookID && s.Kind == "final" && (best == nil || s.Seq > best.Seq) {
+		if !s.Hidden && (metadata || s.Records != nil) && s.BookID == v.BookID && s.Kind == "final" && (best == nil || s.Seq > best.Seq) {
 			best = s
 		}
 	}

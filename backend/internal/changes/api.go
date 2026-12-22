@@ -47,14 +47,16 @@ type Result struct {
 
 // Policy is configured at registration, never selected by a client.
 type Policy struct {
-	HumanOnly    bool
-	CreateBook   bool
-	Join         bool
-	Unarchive    bool
-	AllowDeleted bool
-	History      bool
-	Snapshots    bool
-	NoAppend     bool
+	readPlan           state.ReadPlan
+	HumanOnly          bool
+	RequireIdempotency bool
+	CreateBook         bool
+	Join               bool
+	Unarchive          bool
+	AllowDeleted       bool
+	History            bool
+	Snapshots          bool
+	NoAppend           bool
 }
 
 // A View holds a transaction-local book. Only copy-returning query methods

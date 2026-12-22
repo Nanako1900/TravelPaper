@@ -165,7 +165,11 @@ func TestLedgerTaxRefundLifecycleRecomputesPayerAndShares(t *testing.T) {
 		wantLedgerBalance(t, rows[0], me, paid, (paid+1)/2, paid/2, outstanding)
 		wantLedgerBalance(t, rows[1], peer, 0, paid/2, -paid/2, 0)
 	}
-	check(saved.body, 200, 0, 0, 11000, 1000)
+	// The unchanged status counter includes this purchase, but the
+	// estimate stays outside in-transit amounts until customs confirms it.
+	check(saved.body, 200, 0, 0, 11000, 0)
+	refunds := obj(t, s.call(t, a, "listBalances", id, "", 200).body["refund_summary"])
+	wantMoney(t, obj(t, refunds["shared"]), "below_threshold", "CNY", 1000)
 	const confirmed = `{"tax_refund":{"status":"customs_confirmed"}}`
 	waiting := s.call(t, b, "patchExpense", path, confirmed, 200, "If-Match", `"1"`)
 	wantFields(t, obj(t, waiting.body["tax_refund"]), object{"status": "customs_confirmed", "store": "雾川", "hints": []any{}})

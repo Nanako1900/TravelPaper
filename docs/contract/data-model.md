@@ -1,6 +1,6 @@
 # 数据模型
 
-> **状态**：v0.4（2026-12-20）。后端已经交付，`openapi.yaml`（0.7.0）是字段和结构的唯一权威。本文只给人看，说明各个实体是什么、字段什么意思；和 `openapi.yaml` 有出入时以 `openapi.yaml` 为准，并改本文。结构名和 `openapi.yaml` 的 `components.schemas` 一致。
+> **状态** v0.5（2026-12-22）。`openapi.yaml`（0.13.0）是字段和结构的唯一权威。本文只给人看，说明各个实体是什么、字段什么意思；和 `openapi.yaml` 有出入时以 `openapi.yaml` 为准，并改本文。结构名和 `openapi.yaml` 的 `components.schemas` 一致。
 > v0.3 按 `openapi.yaml` 改正了：转账的存储字段、附件与配图的上传结构（`UploadAttachmentInput`、`FileAttachmentInput`、`AddPhotoInput`）、快照、对比（`Compare`）和恢复（`RestoreResult`）的结构、确认等确认改动的返回（`ChangeSet` 加 `skipped`）、手记不公开、提醒的 `inbox_pending`。
 > v0.4 跟上 0.7.0：名字规则（`NameInput`）、缺汇率的到账退税和 `effective`、结清的条件、转账的权限、配图署名（`PhotoSource`、`PhotoSourceInput`、`PublicPhoto` 加 `author` `license`）、对比的 `change_sets`（`CompareChangeSet`）、提醒的 `count`、只读的 AI 连接不能开书。字符串长度一律按 Unicode 码点算。
 > 字段名用 `snake_case`。标 `计算` 的字段由服务端算出，只读。
@@ -205,15 +205,28 @@
 |---|---|
 | `member_id` | |
 | `paid` `owed` `net` | `Money`，结算货币。`net` 为正表示应收 |
-| `pending_refunds` | `Money`，还在路上的退税 |
+| `pending_refunds` | `Money`，此人付款的共同账在途退税，只用共同购买判门槛 |
 
 `BalanceSummary.settled` 和 `Settlement.settled` 为 `true` 要同时满足：有共同的账、每笔共同账的 `effective` 都不为 `null`、没有因为缺汇率而没计入的到账退税、每个人的净额为零、没有在途（`sent`）的转账。个人花费不影响。
+
+### 退税汇总 `RefundSummary`
+
+`BalanceSummary` 和 `TaxRefundOverview` 均返回 `refund_summary`。`shared` 只计算共同购买，判门槛时只看共同账。`mine` 计算我付款的共同份额及我的个人购买，判门槛时看我可见的购买。按同护照、同店、同购买日合计非失败记录的去税金额，每笔先向下取整。多人付款时先按汇率换算整笔预计退税，再按付款比例分配到最小货币单位。个人购买不会改变其他同行人的任何结果。
+
+| 字段 | 两个口径均提供 |
+|---|---|
+| `in_transit` | 结算币预计退税。只计已达门槛的 `pending_customs` 和全部 `customs_confirmed` |
+| `below_threshold` | 未达门槛的 `pending_customs` 预计退税，单列，不进在途 |
+| `missing_rate_count` | 上述两类因缺少汇率未计入的消费笔数，每个口径每笔只计一次 |
+| `unknown_threshold_count` | 没有适用门槛规则的 `pending_customs` 笔数，单列，不进金额或缺汇率笔数 |
+
+原 `BalanceSummary.pending_refunds` 是本人可见的全部在途退税，按本人可见范围判门槛。`Balance.pending_refunds` 是共同口径按付款人分到的份额。二者均排除没有达标的购买。实际到账仍按实际金额影响花费，预计金额不改变净额。
 
 ## 转账 `Transfer`
 
 同一本书中同方向、同金额的 `sent` 只能标一次。重复标记返回 `transfer_already_sent`，`details.current` 为现有的 `StoredTransfer`。确认或撤销后可以再标。
 
-建议的转账是算出来的，不存。有人点了"标为已转"才生成一条记录。
+建议的转账是算出来的，不存。付款人标记已转或收款人本人直接记录收款时才生成记录。
 
 | 字段 | 说明 |
 |---|---|
@@ -221,7 +234,9 @@
 | `amount` | `Money`，结算货币 |
 | `status` | `suggested`（未存）、`sent`、`confirmed` |
 | `id` | `suggested` 时为 `null` |
-| `version` | `suggested` 时为 `null`。存下来的转账（`StoredTransfer`）有公共字段（`id`、`book_id`、`version`、`created_at`、`updated_at`、`updated_by_member_id`），确认和撤销时带上 `version`。`updated_by_member_id` 是最后动它的人：没撤回重做过时就是标记的人；撤回后重做可能变成重做的人，服务端按原来标记的账号判断权限 |
+| `version` | `suggested` 时为 `null`。存下来的转账（`StoredTransfer`）有公共字段（`id`、`book_id`、`version`、`created_at`、`updated_at`、`updated_by_member_id`），按转账 ID 确认和撤销时用 `If-Match` 传入 `version`。`updated_by_member_id` 是最后一次标记、确认或重做的人。判断一步确认的撤销权限时，服务端核对创建记录的账号 |
+
+`recordTransferReceived` 仅限收款人本人在网页或 App 操作，必须带幂等键，不传 `If-Match`。同方向已有 `sent` 时只确认同金额的原记录，只有其他金额时返回 422 `transfer_already_sent`，`details.current` 提供同方向标识最小的在途记录供核对。没有在途时，按当前净欠额及净应收额中较小者封顶，直接建 `confirmed`。只有该笔的原记录账号能撤销一步确认，仍按历史中首个创建操作判断，重做也检查权限和余额。
 
 谁能做什么：付款人标"已转"，付款人还没登录、已经退出或被移除时在书的人都能代标；收款人还没登录、已经退出或被移除时，网页上一标就是 `confirmed`（一步结清，只有标记的人能撤）。`sent` 由收款人确认，收款人不在书里或不再被认领时在书的人都能代为确认；`sent` 由付款人或标记的人撤销，付款人离开后在书的人都能撤。主动退出的付款人还能撤销自己标的、还在途的那笔，其余一律 404。分两步确认的转账不能撤。
 
@@ -356,14 +371,16 @@
 
 | 字段 | 说明 |
 |---|---|
-| `kind` | `booking_due`、`free_cancel_due`、`sale_opens`、`transfer_to_confirm`、`expense_changed`、`held_change_set`、`approval_needed`（有一个删除旅书或移除同行人的请求等我同意）、`restored`、`final_set`、`inbox_pending`（我在一本未归档的书里有文件在待整理：每本书一条，带 `count`，`target.type` 为 `attachment`、指向最新的一件，`subject`、`date`、`actor_member_id` 为 `null`；没有待整理时没有这一条） |
+| `kind` | `booking_due`、`decision_due`、`free_cancel_due`、`sale_opens`、`transfer_to_confirm`、`transfer_received`（收款人本人确认后 7 天内通知付款人）、`expense_changed`、`held_change_set`、`approval_needed`（有一个删除旅书或移除同行人的请求等我同意）、`restored`、`final_set`、`inbox_pending`（我在一本未归档的书里有文件在待整理：每本书一条，带 `count`，`target.type` 为 `attachment`、指向最新的一件，`subject`、`date`、`actor_member_id` 为 `null`；没有待整理时没有这一条） |
+| `overdue` | `booking_due` 的截止日早于旅书当地今天时为 `true`，否则为 `false` |
+| `assignee_member_id` | 预订、开售、免费取消或待确认转账转给全员时提供，保留原负责人或收款人，未指派时为 `null` |
 | `count` | 只有 `inbox_pending` 有：这本书里我待整理的文件数，至少 1 |
 | `target` | `{book_id, type, id}`。`type`：`booking` `item` `transfer` `expense` `change_set` `snapshot` `book` `member` `attachment`。`approval_needed` 的目标是要删除的书（`book`，`subject` 是书名）或要移除的同行人（`member`，`subject` 是这个人在书里的名字），`actor_member_id` 是发起的人。跳到哪个页面由前端决定 |
 | `subject` | 相关那条内容的标题，用户写的原文，可空 |
 | `date` | 相关的日期，例如最晚哪天订，可空 |
 | `actor_member_id` | 是谁引起的，可空 |
 
-提醒不带现成的句子，句子由前端按 `kind` 拼。只列我还在的书；`GET /me/attention?book_id=…` 只看一本。
+提醒不带现成的句子，句子由前端按 `kind` 拼。归档停止全部提醒，旅行结束次日停止行程类提醒。只列我还在的书；`GET /me/attention?book_id=…` 只看一本。
 
 ## 组合结构
 
@@ -380,11 +397,11 @@
 | `InviteState` | `GET`、`PUT /books/{book_id}/invite` | `enabled`、`url`（关闭时为 `null`） |
 | `InviteCover` | `GET /invites/{token}` | `title`、`start_date`、`end_date`、`invited_by`（邀请人在书里的名字）、`members`（已经在书里的同行人，每个只带 `name`、`color`）、`unclaimed`（还没人认领的名字，每个只带 `id`、`name`、`color`）、`my_book_id`（来的人已经登录并且已经是这本书的同行人时，是这本书的标识，否则为 `null`） |
 | `AcceptInviteResult` | `POST /invites/{token}/accept` 的返回 | `book_id`、`member_id` |
-| `BalanceSummary` | `GET /books/{book_id}/balances` | `balances`（`Balance` 的数组，每个同行人一项）、`my_net`（我的应收或应付，`Money`）、`my_spent`（我这趟一共花了多少，含个人花费）、`pending_refunds`（全书还在路上的退税）、`suggested_payer_member_id`（下一笔建议谁付，目前垫得最少的人，可空）、`settled`（是不是已结清） |
+| `BalanceSummary` | `GET /books/{book_id}/balances` | `balances`（`Balance` 的数组，每个同行人一项）、`my_net`（我的应收或应付，`Money`）、`my_spent`（我这趟一共花了多少，含个人花费）、`pending_refunds`（本人可见的在途退税）、`refund_summary`（共同和我的两种口径）、`suggested_payer_member_id`（下一笔建议谁付，目前垫得最少的人，可空）、`settled`（是不是已结清） |
 | `Settlement` | `GET /books/{book_id}/settlement` | `transfers`（`Transfer` 的数组：算出来的建议在前，已经标记的在后）、`settled` |
 | `RateTable` | `GET /books/{book_id}/rates` | `settle_currency`、`rates`（`Rate` 的数组）、`missing`（账里用到了但还没约定汇率的币种） |
 | `Budget` | `GET /books/{book_id}/budget` | `total`、`by_day`（每项带 `date`）、`by_category`（带 `category`）、`by_member`（带 `member_id`）。每一项都有 `estimate`（`MoneyRange`，可空）和 `actual`（`Money`），都是结算货币。要看某个数字由哪几笔组成，用同样的条件去查账的列表 |
-| `TaxRefundOverview` | `GET /books/{book_id}/tax-refunds` | `totals`：`pending_customs`、`customs_confirmed`、`refunded` 三个 `Money`；`groups`：按护照分组，每组有 `passport_member_id`、`expenses`（`Expense` 的数组）、`estimated`、`refunded`；这一页的金额用购物时的币种，不换算成结算货币；`departure_date`（回程那天）；`rules`（用的是哪份规则资料，例如 `jp`） |
+| `TaxRefundOverview` | `GET /books/{book_id}/tax-refunds` | `totals`：`pending_customs`、`customs_confirmed`、`refunded` 三个 `Money`；`groups`：按护照分组，每组有 `passport_member_id`、`expenses`（`Expense` 的数组）、`estimated`、`refunded`；原 `totals` 和分组金额仅按旅书当地币和登记状态统计，含未达门槛的购买。`refund_summary` 按结算币统计；`departure_date`（回程那天）；`rules`（用的是哪份规则资料，例如 `jp`） |
 | `TrashEntry` | `GET /books/{book_id}/trash` 的每一项 | 别人的个人花费、别人看不到的附件不在我的回收站里，用 `id` 恢复也是 404。`entity`（`item` `leg` `booking` `expense` `page` `attachment`）、`id`（这一次删除的标识，恢复时用它）、`entity_id`（那条内容的标识）、`title`（那条内容自己的标题，可空）、`deleted_at`、`expires_at`、`deleted_by_member_id` |
 | `RevertResult` | 撤回的返回 | `change_set`（撤回产生的新改动组）、`results`：每条操作的 `op_id`、`outcome`（`reverted` 或 `skipped`）、`reason`（跳过时为 `changed_since`）。一条都没撤成时 `change_set` 为 `null`，返回也不带 `X-Change-Set` 头 |
 | `HeldResult` | AI 的写入被转为等确认时的 202 返回 | `change_set_id`、`status: "held"` |

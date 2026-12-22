@@ -33,6 +33,8 @@ func TestLedgerOperationModels(t *testing.T) {
 		{"/balances", "get", "", "200", "BalanceSummary"},
 		{"/settlement", "get", "", "200", "Settlement"},
 		{"/transfers", "post", "NewTransfer", "201", "StoredTransfer"},
+		{"/transfers/received", "post", "NewTransfer", "201", "StoredTransfer"},
+		{"/transfers/received", "post", "NewTransfer", "200", "StoredTransfer"},
 		{"/transfers/{transfer_id}/confirm", "post", "EmptyAction", "200", "StoredTransfer"},
 		{"/transfers/{transfer_id}", "delete", "", "204", ""},
 		{"/rates", "get", "", "200", "RateTable"},
@@ -75,7 +77,7 @@ func checkLedgerMedia(t *testing.T, media object, model string) {
 
 func checkLedgerAccess(t *testing.T, d document, op object, method string) {
 	t.Helper()
-	human := op["operationId"] == "confirmTransfer" || op["operationId"] == "cancelTransfer"
+	human := op["operationId"] == "recordTransferReceived" || op["operationId"] == "confirmTransfer" || op["operationId"] == "cancelTransfer"
 	security, _ := op["security"].([]any)
 	var session, app, bearer bool
 	for _, raw := range security {

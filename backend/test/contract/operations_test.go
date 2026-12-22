@@ -174,6 +174,9 @@ func (d document) checkParameters(t *testing.T, item, op object, method, id stri
 	if (headers["Idempotency-Key"] != nil) != (method == "post" && id != "exchangeAppSession" && (!album || id == "useAlbumPhoto")) {
 		t.Error("unexpected POST idempotency policy")
 	}
+	if key := headers["Idempotency-Key"]; key != nil && key["required"] != (id == "recordTransferReceived") {
+		t.Error("only recording a receipt requires an idempotency key")
+	}
 	checkVersionPolicy(t, op, id, headers["If-Match"], refs["version_conflict"])
 	if method != "get" {
 		checkWritePolicy(t, op, id, headers)
@@ -274,7 +277,7 @@ func checkWritePolicy(t *testing.T, op object, id string, headers map[string]obj
 	switch id {
 	case "logout", "revokeAppSession", "createMember", "unclaimMember", "leaveBook", "requestBookDeletion", "cancelBookDeletion", "approveBookDeletion",
 		"requestMemberRemoval", "approveMemberRemoval", "cancelMemberRemoval", "setInvite", "acceptInvite",
-		"confirmChangeSet", "discardChangeSet", "confirmTransfer", "cancelTransfer",
+		"confirmChangeSet", "discardChangeSet", "confirmTransfer", "cancelTransfer", "recordTransferReceived",
 		"patchAIConnection", "deleteAIConnection", "setFinalSnapshot", "restoreSnapshot", "setShare":
 		if bearer {
 			t.Error("a web-only action allows Bearer")

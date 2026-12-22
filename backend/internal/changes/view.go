@@ -174,7 +174,7 @@ func (e *Engine) read(ctx context.Context, actor core.Actor, bookID string, poli
 		return err
 	}
 	scope := state.Scope{BookID: bookID, UserID: actor.UserID, Clock: e.timeNow,
-		History: policy.History, Snapshots: policy.Snapshots, Recovery: policy.AllowDeleted && actor.Via == core.Web}
+		ReadPlan: policy.readPlan, History: policy.History, Snapshots: policy.Snapshots, Recovery: policy.AllowDeleted && actor.Via == core.Web}
 	err := e.db.Run(ctx, scope, func(img *state.Image) (*state.Delta, error) {
 		view, err := e.view(actor, scope, policy, img)
 		if err != nil {

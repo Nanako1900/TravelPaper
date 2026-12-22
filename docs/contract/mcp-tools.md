@@ -118,7 +118,7 @@
 | `list_bookings` | 预订清单 | `book_id`、`status?` |
 | `list_expenses` | 账目。同行人筛选同时匹配垫付和分摊 | `book_id`、`date?`、`category?`、`member_id?`、`item_id?`、`tax_refund?` |
 | `get_balances` | 余额、转账建议、建议付款人、转账记录、结算币种和约定汇率 | `book_id` |
-| `list_tax_refunds` | 按护照持有人排列，按消费分页。`totals`、`departure_date` 和 `rules` 覆盖整个可见报表 | `book_id` |
+| `list_tax_refunds` | 按护照持有人排列，按消费分页。`refund_summary`、`totals`、`departure_date` 和 `rules` 覆盖整个可见报表 | `book_id` |
 | `list_pages` | 按阅读顺序返回页面元数据，省略正文 | `book_id` |
 | `get_page` | 单页，含原文 `body_md` | `book_id`、`page_id` |
 | `get_activity` | 改动组列表，或某一组的明细。明细只传书和组两个标识 | `book_id`、`status?` 或 `change_set_id` |
@@ -160,6 +160,8 @@
 
 ## 改账本
 
+- `get_balances` 和 `list_tax_refunds` 返回同一份结算币 `refund_summary`。`shared` 按共同账，`mine` 按我付款的共同份额加我的个人购买。`in_transit` 仅含达标待出境和已确认未到账的预计退税，`below_threshold` 单列未达标预计金额。`missing_rate_count` 是这两类缺汇率未计入的笔数，`unknown_threshold_count` 是无适用门槛的待出境笔数。旧 `pending_refunds` 改为只计在途。退税清单 `totals` 保留按状态登记的当地币金额，含未达门槛记录。
+- `recordTransferReceived` 只供网页或 App 的收款人本人操作。没有对应工具，AI 不能直接确认、通过批量或等确认改动组创建已收款记录，也不能通过撤回重做已确认的转账。持 AI 连接访问该 HTTP 动作返回 403 `human_only`。
 - 退税含税额 `tax_included` 不得超过原币账款 `amount`，超出时返回 `rule_violation`（`details.rule=tax_included_exceeds_amount`）。旧账可读，更新时须一并更正或清除退税。
 - 到账退税 `refunded` 不能超过该笔含税额 `tax_included`，否则返回 `rule_violation`（`details.rule=tax_refund_exceeds_included`）。超额旧账可读，任意更新时须同时更正金额或清除退税。已有结算币实际扣款但到账退税缺汇率时，先计扣款，等有汇率后再减退税。共同账中这种未计入的到账退税也阻止结清。没有可用扣款且无法换算的共同账 `effective` 为 null，不计入余额，也不能显示已结清。
 - 同书同方向同金额已有 `sent` 时，标记返回 `transfer_already_sent`，`details.current` 为已有的转账。确认或撤销后才可再标。同一 `apply_changes` 批内重复标记时，`details.current` 是前一条在批内的预览，整批回滚，不会保存该转账。
@@ -173,7 +175,7 @@
 | `remove_expense` | 删一笔 | `book_id`、`expense_id`、`version` |
 | `set_tax_refund` | 标记或更新退税。允许直接给退税字段，或传 `tax_refund` 对象，传 `tax_refund: null` 清除 | `book_id`、`expense_id`、`version`、退税字段 |
 | `set_rate` | 改约定汇率。十进制字符串，更新须带版本。已有汇率时省略版本或版本过时均返回 `version_conflict` 和 `current` | `book_id`、`currency`、`rate`、`version?` |
-| `mark_transfer_sent` | 标记自己已经转了一笔。仅限收款人仍在书且已认领，确认收到在网页办理 | `book_id`、`to_member_id`、`amount` |
+| `mark_transfer_sent` | 标记自己已经转了一笔。仅限收款人仍在书且已认领，确认收到在网页或 App 办理 | `book_id`、`to_member_id`、`amount` |
 
 ## 改旅书
 
