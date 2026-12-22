@@ -130,7 +130,7 @@ struct AttachmentViewerSheet: View {
                     ToolbarItem(placement: .topBarTrailing) {
                         Button { dismiss() } label: {
                             Image(systemName: "xmark").font(.system(size: 15, weight: .semibold)).foregroundStyle(.tp(.ink2))
-                                .frame(width: 44, height: 44)
+                                .frame(width: 44, height: 44).contentShape(Rectangle())
                         }
                         .accessibilityLabel(Copy.ui.sheetClose)
                     }

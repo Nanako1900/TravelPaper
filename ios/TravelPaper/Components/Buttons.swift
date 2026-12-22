@@ -134,11 +134,13 @@ struct InlineLink: View {
     let title: String
     let url: URL
     let style: TPTextStyle
+    /// 上下挨着的几个网址：各占 44 高，不往外伸（伸出去的会盖住上面那一个）。
+    var stacked = false
     @Environment(\.openURL) private var openURL
 
     var body: some View {
         Button { openURL(url) } label: { Text(title).tpFont(style).foregroundStyle(.tp(.accent)) }
-            .buttonStyle(.inlineTapTarget)
+            .buttonStyle(TapTargetButtonStyle(inline: !stacked))
             .accessibilityAddTraits(.isLink)
             .accessibilityRemoveTraits(.isButton)
     }

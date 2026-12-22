@@ -300,7 +300,7 @@ struct NotFoundNotice: View {
                 Text(t.title).tpFont(.section, .bold).foregroundStyle(.tp(.ink))
                 Spacer(minLength: 8)
                 Button(action: dismiss) {
-                    Image(systemName: "xmark").frame(width: 44, height: 44)
+                    Image(systemName: "xmark").frame(width: 44, height: 44).contentShape(Rectangle())
                 }
                 .foregroundStyle(.tp(.ink3))
                 .padding(.top, -12).padding(.trailing, -12)
