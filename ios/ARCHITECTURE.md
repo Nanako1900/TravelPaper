@@ -195,7 +195,7 @@ final class DayStore {
 - 链接：界面测试用调试版 `TP_OPEN_LINK=<完整地址>`，走和通用链接同一个入口（`XCUIDevice.shared.system.open` 在模拟器上会把 https 地址交给 Safari，没有验证过的 AASA，不用它）；路径的认法由单元测试核对（`JoinTests`）。
 - 跑：`scripts/build.sh test -only-testing:TravelPaperTests`；界面测试先起假后端 `node Tools/MockServer/server.mjs`。全部：`scripts/ci.sh`。
 - 并排对照：`swift scripts/side-by-side.swift <段> <输出目录>`。
-- `scripts/ci.sh` 后面可以跟 `-only-testing` / `-skip-testing`；CI 把界面测试分到三台机器（`.github/workflows/ios.yml`，新加的测试类不用登记，在「rest」那一台跑）。
+- `scripts/ci.sh` 后面可以跟 `-only-testing` / `-skip-testing`；CI 把界面测试分到四台机器，另有一台编译发布版（`.github/workflows/ios.yml`，新加的测试类不用登记，在「rest」那一台跑）。
 - CI 失败时：`build/xcodebuild.log` 里搜「失败时的界面」（提示、键盘、界面树）；`build/mock.log` 是假后端的请求记录（`--log-requests`）。本机模仿慢机器：假后端加 `--delay <毫秒>`。
 
 ## 不做的
