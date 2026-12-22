@@ -524,6 +524,9 @@ struct LoginRig {
         #expect(AppLogin.cleanDeviceName("  示例\u{0}\n iPhone\u{202E} ") == "示例 iPhone")
         #expect(AppLogin.cleanDeviceName("\u{200B}") == "iPhone")
         #expect(AppLogin.cleanDeviceName(String(repeating: "长", count: 200)).count == 64)
+        // 服务端按码点数（B9 的契约）：一家人的表情是一个字、好几个码点。
+        #expect(AppLogin.cleanDeviceName(String(repeating: "👨‍👩‍👧‍👦", count: 64)).unicodeScalars.count == 64)
+        #expect(AppLogin.cleanDeviceName("示例\u{2028}手机\u{2029}") == "示例手机")
     }
 }
 

@@ -107,11 +107,17 @@ final class AppLogin {
         return answer.token
     }
 
-    /// 设备名：去掉控制字符，最多 64 个字。iOS 16 起系统只给「iPhone」这样的通用名字，不带人名。
+    /// 设备名：去掉控制、格式、行和段的分隔符，最多 64 个 Unicode 码点（服务端按码点数，一个表情可能就占好几个）。
+    /// iOS 16 起系统只给「iPhone」这样的通用名字，不带人名。
     static func cleanDeviceName(_ name: String) -> String {
-        let plain = String(String.UnicodeScalarView(name.unicodeScalars.filter { !$0.properties.isDefaultIgnorableCodePoint
-            && $0.properties.generalCategory != .control })).trimmingCharacters(in: .whitespacesAndNewlines)
-        return plain.isEmpty ? "iPhone" : String(plain.prefix(AppLoginContract.deviceNameLimit))
+        let dropped: Set<Unicode.GeneralCategory> = [.control, .format, .lineSeparator, .paragraphSeparator]
+        let kept = name.unicodeScalars.filter {
+            !$0.properties.isDefaultIgnorableCodePoint && !dropped.contains($0.properties.generalCategory)
+        }
+        let plain = String(String.UnicodeScalarView(kept)).trimmingCharacters(in: .whitespacesAndNewlines)
+        let short = String(String.UnicodeScalarView(plain.unicodeScalars.prefix(AppLoginContract.deviceNameLimit)))
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        return short.isEmpty ? "iPhone" : short
     }
 }
 

@@ -1,7 +1,7 @@
 import Foundation
 
 /// 正式登录里**契约还没写、由 App 这边猜的东西**，全部在这一个文件里（后端任务书 B9 还没合并，openapi.yaml 里没有）。
-/// B9 合并后逐条对着契约改这里，再联调；别的文件不写任何地址、参数名和字段名。
+/// 后端的 B9 PR（还没合并）的契约对过一遍：地址、参数、字段和错误分类都一样。B9 合并后重新生成接口、逐条再对一次，再联调；别的文件不写任何地址、参数名和字段名。
 ///
 /// 任务书和设计文档写明的：`/auth/login` 带 `client=ios`、`code_challenge`（只收 S256）和 App 的回调地址；回调带一次性
 /// 授权码；用授权码加 `code_verifier` 换令牌，换的时候提供设备名；之后带 `Authorization` 头，不带 CSRF。其余都是猜的。
@@ -50,7 +50,7 @@ enum AppLoginContract {
         let token: String
     }
 
-    /// 设备名的长度上限（任务书只说「长度和字符受限」）。
+    /// 设备名的长度上限，按 Unicode 码点数。
     static let deviceNameLimit = 64
 
     // 4. 使用：`Authorization: Bearer <令牌>`。
