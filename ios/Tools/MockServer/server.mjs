@@ -3,8 +3,9 @@
 // 网页版的逐页规格（docs/design/reference/）就是用这套假数据截的，App 连它，两边的数据就一致。
 // 只读 frontend/ 的源码，不改它。需要先在 frontend/ 里 `npm ci`。
 //
-//   node ios/Tools/MockServer/server.mjs [--port 5318] [--log-requests] [--delay 毫秒]
+//   node ios/Tools/MockServer/server.mjs [--port 5318] [--host 127.0.0.1] [--log-requests] [--delay 毫秒]
 //
+// --host：默认只有这台 Mac 自己能连。真机要连时写 0.0.0.0（同一个网络里谁都能连，只有虚构的示例数据），用完停掉。
 // --log-requests：每个请求回答完记一行（时刻、方法、路径、状态、用了多少毫秒），给 CI 失败时查。
 // 不记查询参数、请求头和内容；没等到回答就断开的记 `closed`。
 // --delay：每个接口都晚这么久才回答，在本机上模仿慢的 CI 机器。
@@ -35,6 +36,7 @@ const { getResponse } = await import(pathToFileURL(require.resolve('msw')).href)
 
 const SPEC_NOW = '2026-12-01T10:00:00+09:00'
 const port = Number(process.argv[process.argv.indexOf('--port') + 1]) || 5318
+const host = process.argv.includes('--host') ? process.argv[process.argv.indexOf('--host') + 1] : '127.0.0.1'
 const logRequests = process.argv.includes('--log-requests')
 const delayMs = Number(process.argv[process.argv.indexOf('--delay') + 1]) || 0
 
@@ -196,6 +198,6 @@ const server = createHttpServer(async (req, res) => {
   }
 })
 
-server.listen(port, '127.0.0.1', () => {
+server.listen(port, host, () => {
   console.log(`mock backend on http://127.0.0.1:${port}`)
 })

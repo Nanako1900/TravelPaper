@@ -71,7 +71,7 @@
 
 ### 真机和发布版
 
-签名不进仓库。复制 `Config/Signing.example.xcconfig` 为 `Config/Signing.local.xcconfig`（已在 `.gitignore`），填自己的 `DEVELOPMENT_TEAM`、`TP_BUNDLE_ID` 和发布版要连的站点 `TP_RELEASE_SERVER_URL`，再 `xcodegen generate`。调试版不读 `TP_RELEASE_SERVER_URL`，只连 `TP_DEBUG_SERVER_URL`（默认本机 8080；真机调试时写这台 Mac 的局域网地址）。开发登录只在调试版、并且后端在本机或局域网时出现。
+签名不进仓库。复制 `Config/Signing.example.xcconfig` 为 `Config/Signing.local.xcconfig`（已在 `.gitignore`），填自己的 `DEVELOPMENT_TEAM`、`TP_BUNDLE_ID` 和发布版要连的站点 `TP_RELEASE_SERVER_URL`，再 `xcodegen generate`。调试版不读 `TP_RELEASE_SERVER_URL`，只连 `TP_DEBUG_SERVER_URL`（默认本机 8080；真机调试时写这台 Mac 的局域网地址）。真机连假数据后端：`node ios/Tools/MockServer/server.mjs --host 0.0.0.0`，`TP_DEBUG_SERVER_URL` 写 `http:/$()/<Mac 的局域网地址>:5318`，用完停掉。后端自己的开发登录（`AUTH_MODE=dev`）只许监听本机地址，真机连不上。开发登录只在调试版、并且后端在本机或局域网时出现。
 
 ### 通用链接（邀请链接直接打开 App）
 
