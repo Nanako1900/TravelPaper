@@ -222,6 +222,8 @@ final class DayStore {
 - `scripts/ci.sh` 后面可以跟 `-only-testing` / `-skip-testing`；CI 把测试分到四台机器，另有一台编译发布版（`.github/workflows/ios.yml`，新加的测试类不用登记，在「rest」那一台跑）。
 - CI 失败时：`build/xcodebuild.log` 里搜「失败时的界面」（提示、键盘、界面树）；`build/mock.log` 是假后端的请求记录（`--log-requests`）。本机模仿慢机器：假后端加 `--delay <毫秒>`。
 - 假后端启动时把网页的假数据代码编译一次，每次恢复只在内存里重新执行；改了 `frontend/src/mocks` 要重启它。
+- 对着真的后端：`scripts/real-backend.sh`（Go、Docker）。测试用 App 真的那一套对象，「两台手机」是两份 `AppEnvironment`；`Tools/RealBackend/proxy.mjs` 的 `lose` 先转给后端再断开，`refuse` 不转，数目都到服务端去数。没有 `TP_REAL_URL` 时这几组不跑。
+- 路段的「还是用我的」在 `LegForm.onto(_:mine:base:)` 合并：我没改的栏用对方的，花费和「每人／合计」算一栏。
 
 ## 不做的
 
