@@ -6,10 +6,11 @@ import { PhotoSlot } from './PhotoSlot'
 const t = copy.photos
 
 /** The book's cover, with its credit (product design §8.6). */
-export function BookCover({ book, className }: { book: Book; className?: string }) {
+export function BookCover({ book, managing, className }: { book: Book; managing?: boolean; className?: string }) {
   return (
     <PhotoSlot
       cover
+      managing={managing}
       target={{ type: 'book', id: book.id }}
       photoIds={book.photo_ids}
       primaryId={book.cover_photo_id}
@@ -35,7 +36,7 @@ export function DayPhoto({ day, readOnly }: { day: DaySummary; readOnly: boolean
   )
 }
 
-/** An item's or place's 配图, in the item detail. */
+/** An item's or place's 配图, in the item's editor. */
 export function ItemPhoto({ item, readOnly }: { item: Item; readOnly: boolean }) {
   return (
     <section aria-label={t.heading} className="flex flex-col gap-1">
@@ -47,6 +48,7 @@ export function ItemPhoto({ item, readOnly }: { item: Item; readOnly: boolean })
         alt={t.itemAlt(item.title)}
         isPlace={item.type === 'stay' || item.type === 'sight'}
         readOnly={readOnly}
+        managing
       />
     </section>
   )

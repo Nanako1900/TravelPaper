@@ -12,7 +12,7 @@ import { BookCover } from './slots'
 export function CoverSheet({ book, onClose }: { book: Book; onClose: () => void }) {
   return (
     <BottomSheet open onClose={onClose} title={copy.photos.sheet.titleCover}>
-      <BookCover book={book} />
+      <BookCover book={book} managing />
     </BottomSheet>
   )
 }

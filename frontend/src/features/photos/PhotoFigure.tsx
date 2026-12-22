@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react'
 import type { Attachment } from '@/api/types'
 import { PhotoCredit } from '@/components/ui'
 import { AuthImage } from '@/features/attachments'
@@ -8,13 +9,17 @@ export function PhotoFigure({
   bookId,
   photo,
   alt,
+  action,
   className,
 }: {
   bookId: string
   photo: Attachment
   alt: string
+  /** At the end of the credit's line. */
+  action?: ReactNode
   className?: string
 }) {
+  const credited = photo.photo != null && photo.photo.origin !== 'own'
   return (
     <figure className={cn('m-0 flex flex-col gap-1', className)}>
       <AuthImage
@@ -23,10 +28,17 @@ export function PhotoFigure({
         alt={alt}
         className="aspect-[3/2] max-h-56 w-full rounded-control object-cover"
       />
-      {photo.photo && photo.photo.origin !== 'own' && (
-        <figcaption>
-          <PhotoCredit credit={photo.photo} />
-        </figcaption>
+      {(credited || action) && (
+        <div className="flex items-center justify-between gap-3">
+          {credited ? (
+            <figcaption className="min-w-0">
+              <PhotoCredit credit={photo.photo} />
+            </figcaption>
+          ) : (
+            <span />
+          )}
+          {action}
+        </div>
       )}
     </figure>
   )
