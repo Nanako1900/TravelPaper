@@ -45,6 +45,16 @@ func loadSnapshots(ctx context.Context, tx pgx.Tx, s state.Scope, img *state.Ima
 	if err := loadRows(ctx, tx, s.BookID, img, query, readSnapshot); err != nil {
 		return diagnostic.At("storage", "load snapshots", err)
 	}
+	// Only daily saves without creator attribution use the new audience
+	// table. Ordinary reads load at most the final and never need this join.
+	for _, snap := range img.Snapshots {
+		if snap.Kind == "auto_daily" && snap.MemberID == "" {
+			if err := loadRows(ctx, tx, s.BookID, img, dailyOwnersSQL, readDailyOwner); err != nil {
+				return diagnostic.At("storage", "load private daily saves", err)
+			}
+			break
+		}
+	}
 	if !s.History {
 		for _, snapshot := range img.Snapshots {
 			if snapshot.Kind == "final" {
@@ -52,6 +62,20 @@ func loadSnapshots(ctx context.Context, tx pgx.Tx, s state.Scope, img *state.Ima
 				return diagnostic.At("storage", "load change sources", err)
 			}
 		}
+	}
+	return nil
+}
+
+const dailyOwnersSQL = `SELECT s.id::text, d.user_id::text FROM tp_snapshots s
+	JOIN tp_daily_owners d ON d.snapshot_id=s.id WHERE s.book_id=$1 AND s.kind='auto_daily'`
+
+func readDailyOwner(row pgx.Row, img *state.Image) error {
+	var id, user string
+	if err := row.Scan(&id, &user); err != nil {
+		return err
+	}
+	if s := img.Snapshots[id]; s != nil {
+		s.PrivateTo = user
 	}
 	return nil
 }
@@ -140,6 +164,12 @@ func (w *writes) snapshots(bookID string, d *state.Delta) error {
 		})
 		w.add("add snapshot", insertSnapshotSQL, s.ID, s.BookID, s.Kind, s.Name, s.MemberID,
 			s.GroupID, day, s.CreatedAt, records)
+		if s.PrivateTo != "" {
+			if s.Kind != "auto_daily" || s.MemberID != "" || !core.ValidID(s.PrivateTo) {
+				return errors.New("invalid daily audience")
+			}
+			w.add("save private daily audience", "INSERT INTO tp_daily_owners (snapshot_id, user_id) VALUES ($1, $2)", s.ID, s.PrivateTo)
+		}
 	}
 	// The snapshot owns the link. A group carrying a link must agree with
 	// the persisted one, including when the pair is created in this delta.

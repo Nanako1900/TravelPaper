@@ -85,7 +85,8 @@ type Operation struct {
 	Restoring   bool             `json:",omitempty"`
 	Day         string           `json:",omitempty"` // held reorder precondition
 	DayVersions map[string]int64 `json:",omitempty"`
-	InsertAfter *string          `json:",omitempty"` // held insertion: nil uses time, empty means first
+	InsertAfter *string          `json:",omitempty"` // empty means first, nil for timed creations and legacy moves
+	Explicit    core.Data        `json:",omitempty"` // submitted PATCH field names, never the request body
 	Seq         int
 	Action      string
 	Before      *core.Record
@@ -97,6 +98,7 @@ type Operation struct {
 // with the same timestamp. Day is the local date at the destination.
 type Snapshot struct {
 	ID, BookID, Kind, MemberID, GroupID, Day string
+	PrivateTo                                string // upload or expense account for a private daily save
 	Name                                     *string
 	CreatedAt                                time.Time
 	Records                                  map[core.Key]core.Record

@@ -60,11 +60,50 @@ func (v *View) snapshot(s, current *state.Snapshot) Snapshot {
 	img.Records = s.Records
 	img.Avatars = v.image.Avatars
 	old := &View{BookID: v.BookID, Actor: v.Actor, Now: s.CreatedAt, image: img, engine: v.engine}
-	return Snapshot{ID: s.ID, Kind: s.Kind, MemberID: s.MemberID, GroupID: s.GroupID, Name: core.Clone(s.Name), CreatedAt: s.CreatedAt, CurrentFinal: current == s, View: old}
+	member := s.MemberID
+	if s.Kind == "auto_daily" || s.Kind == "auto_import" {
+		member = ""
+	}
+	return Snapshot{ID: s.ID, Kind: s.Kind, MemberID: member, GroupID: s.GroupID, Name: core.Clone(s.Name), CreatedAt: s.CreatedAt, CurrentFinal: current == s, View: old}
 }
 
 func (v *View) visibleSnapshot(s *state.Snapshot) bool {
-	return s != nil && !s.Hidden && s.BookID == v.BookID && s.Records != nil && (s.GroupID == "" || v.journal().StatusOf(v.image.Groups[s.GroupID]) != "")
+	if s == nil || s.Hidden || s.BookID != v.BookID || s.Records == nil {
+		return false
+	}
+	if s.Kind == "auto_daily" {
+		if s.PrivateTo != "" {
+			return s.PrivateTo == v.Actor.UserID
+		}
+		if s.MemberID != "" && !v.legacyDailyVisible(s) {
+			return false
+		}
+	}
+	return s.GroupID == "" || v.journal().StatusOf(v.image.Groups[s.GroupID]) != ""
+}
+
+// Older rows recorded the first writer but no visibility. Recover the
+// trigger from the same member's journal at the book transaction's instant.
+// A later public edit in the same group must not publish that private save.
+func (v *View) legacyDailyVisible(s *state.Snapshot) bool {
+	j := v.journal()
+	matched := false
+	for _, group := range v.image.Groups {
+		if group.MemberID != s.MemberID || group.BookID != s.BookID {
+			continue
+		}
+		for _, op := range group.Ops {
+			if op.After.UpdatedAt.Equal(s.CreatedAt) {
+				matched = true
+				if j.Visible(op) {
+					return true
+				}
+			}
+		}
+	}
+	// Some old saves predate the journal. Their contents are still
+	// projected record by record and no creator is ever returned.
+	return !matched
 }
 
 // Snapshots returns newest first, omitting private-only groups before paging.
@@ -105,15 +144,29 @@ func (ed *Editor) localDay() string {
 func (ed *Editor) dailySnapshot() {
 	day := ed.localDay()
 	for _, s := range ed.image.Snapshots {
-		if s.BookID == ed.BookID && s.Day == day && strings.HasPrefix(s.Kind, "auto_") {
+		if s.BookID == ed.BookID && s.Day == day && strings.HasPrefix(s.Kind, "auto_") &&
+			(s.PrivateTo == "" || s.PrivateTo == ed.Actor.UserID && ed.privateWrite()) {
 			return
 		}
 	}
 	ed.autoSnapshot("auto_daily")
 }
 
+// Visibility follows both sides of the write, just like the journal.
+func (ed *Editor) privateWrite() bool {
+	return len(ed.delta.Ops) != 0 && !slices.ContainsFunc(ed.delta.Ops, func(op state.Operation) bool {
+		return op.After.PrivateTo == "" && (op.Before == nil || op.Before.PrivateTo == "")
+	})
+}
+
 func (ed *Editor) autoSnapshot(kind string) {
 	s := ed.saveImage(core.NewID(), kind, nil, ed.previous.Records)
+	if kind == "auto_daily" {
+		s.MemberID = ""
+		if ed.privateWrite() {
+			s.PrivateTo = ed.Actor.UserID
+		}
+	}
 	if kind == "auto_ai" || kind == "auto_restore" {
 		s.GroupID = ed.group.ID
 		ed.group.PreSnapshotID = s.ID

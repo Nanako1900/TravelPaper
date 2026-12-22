@@ -31,6 +31,27 @@ func (ed *Editor) dayVersions(img *state.Image, date string) map[string]int64 {
 	return versions
 }
 
+// A held reorder still requires every committed item and leg version. In
+// this approval only, earlier edits may have advanced those versions
+// without changing the order, clocks or adjacency the plan relied on.
+func (ed *Editor) unchangedOrder(op state.Operation) bool {
+	if !maps.Equal(op.DayVersions, ed.dayVersions(ed.previous, op.Day)) {
+		return false
+	}
+	count := 0
+	for key, r := range ed.image.Records {
+		if (key.Kind != "leg" && key.Kind != "item") || r.DeletedAt != nil || r.Data.String("date") != op.Day || !ed.visible(r) {
+			continue
+		}
+		base, ok := ed.previous.Records[key]
+		if !ok || base.DeletedAt != nil || !base.Data.SameFields(r.Data, "date", "sort", "time", "from_item_id", "to_item_id") {
+			return false
+		}
+		count++
+	}
+	return count == len(op.DayVersions)
+}
+
 func orderField(op state.Operation) core.Data {
 	if op.Action != "move" || op.After.Kind != "item" || op.Before == nil ||
 		op.Before.Key != op.After.Key || op.Before.Data.String("date") != op.After.Data.String("date") {
@@ -160,6 +181,9 @@ func (ed *Editor) projectOrder(run []state.Operation, versions map[core.Key]int6
 			return ed.View
 		}
 		seen[key] = true
+		if versions == nil && reorderID(op) != "" && !ed.prepareProposal(&op, current, true, nil) {
+			return ed.View
+		}
 		from, to := *op.Before, op.After
 		version := current.Version
 		if versions != nil {

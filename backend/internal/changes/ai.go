@@ -46,6 +46,7 @@ func (e *Engine) ApplyChanges(ctx context.Context, req Request, commands []Comma
 			if err = ed.refreshLinks(); err != nil {
 				return Result{}, AtOperation(i, err)
 			}
+			notePatch(ed.delta.Ops[start:], cmd)
 			linkCommand(ed.delta.Ops[start:])
 			responses = append(responses, result.Body)
 		}
@@ -122,7 +123,8 @@ func describe(ed *Editor, c Command) (Result, error) {
 	return Result{Body: body, GroupID: g.ID}, err
 }
 
-func (ed *Editor) prepareGroup(name string, reply *Result) error {
+func (ed *Editor) prepareGroup(cmd Command, reply *Result) error {
+	name := cmd.Name
 	if len(ed.delta.Ops) == 0 {
 		return nil
 	}
@@ -144,6 +146,7 @@ func (ed *Editor) prepareGroup(name string, reply *Result) error {
 				// A batch already delimits its individual commands. Openings
 				// have a separate decision path. Inverses permit partial undo.
 			default:
+				notePatch(ed.delta.Ops, cmd)
 				linkCommand(ed.delta.Ops)
 			}
 			return ed.hold(latest, reply, name == "restoreDifference")
@@ -250,7 +253,7 @@ func (ed *Editor) hold(latest *state.Group, reply *Result, restoring bool) error
 		op.Restoring = restoring
 		op.GroupID = g.ID
 		op.Seq = len(g.Pending) + 1
-		if after, ok := ed.insertAfter[op.After.ID]; ok && op.After.Kind == "item" && op.Before == nil {
+		if after, ok := ed.insertAfter[op.ID]; ok {
 			op.InsertAfter = &after
 		}
 		g.Pending = append(g.Pending, op)
