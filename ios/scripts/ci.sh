@@ -53,6 +53,8 @@ until curl -sf "http://127.0.0.1:$port/__mock/health" > /dev/null; do
     if [ $i -gt 60 ]; then echo "假后端没有起来："; cat "$log"; exit 1; fi
     sleep 1
 done
+# 第一次恢复要把假数据的代码全读一遍：趁测试还没开始先做掉。
+curl -sf -X POST "http://127.0.0.1:$port/__mock/reset" > /dev/null
 
 echo "== 单元测试和界面测试"
 # 以 TEST_RUNNER_ 开头的变量由 xcodebuild 传给测试进程。

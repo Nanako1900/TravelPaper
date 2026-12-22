@@ -80,7 +80,8 @@ class TPUITestCase: XCTestCase {
     func reset(_ mock: Mock) async throws {
         var request = URLRequest(url: URL(string: "\(Self.mockURL)/__mock/reset")!)
         request.httpMethod = "POST"
-        request.timeoutInterval = 10
+        // CI 上模拟器刚开机时整台机器都慢，第一次恢复要将近十秒。
+        request.timeoutInterval = 60
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.httpBody = try JSONEncoder().encode(mock)
         do {
