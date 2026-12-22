@@ -119,16 +119,24 @@ func TestPurgeExpiresOnlyDueInfrastructure(t *testing.T) {
 		_, err = pool.Exec(ctx, `INSERT INTO tp_login_states (state_hash, browser_hash, verifier, expires_at)
 			VALUES ($1, $1, $2, $3)`, digest, core.NewID(), expires)
 		testdb.Require(t, err)
+		_, err = pool.Exec(ctx, `INSERT INTO tp_app_codes (code_hash, user_id, client, redirect_uri, challenge, expires_at)
+			VALUES ($1, $2, 'ios', 'org.example.app:/login/callback', $3, $4)`, digest, f.UserID, core.RandomToken(), expires)
+		testdb.Require(t, err)
+		_, err = pool.Exec(ctx, `INSERT INTO tp_app_sessions (id, token_hash, user_id, client, device_name, expires_at)
+			VALUES ($1, $2, $3, 'ios', '示例设备', $4)`, core.NewID(), digest, f.UserID, expires)
+		testdb.Require(t, err)
 		s := f.Scope
 		s.Now, s.Replay = expires.Add(-24*time.Hour), fingerprint()
 		s.Replay.Key[0] = i
 		testdb.Require(t, write(t, repo, s, &state.Delta{Memo: &state.Memo{Request: s.Replay.Request, Status: 204}}))
 	}
-	purgeCount(t, repo, f.Now, 3)
+	purgeCount(t, repo, f.Now, 5)
+	countRows(t, pool, "SELECT count(*) FROM tp_app_codes WHERE expires_at > $1", 1, f.Now)
+	countRows(t, pool, "SELECT count(*) FROM tp_app_sessions WHERE expires_at > $1", 1, f.Now)
 	countRows(t, pool, "SELECT count(*) FROM tp_sessions WHERE expires_at > $1", 1, f.Now)
 	countRows(t, pool, "SELECT count(*) FROM tp_login_states WHERE expires_at > $1", 1, f.Now)
 	countRows(t, pool, "SELECT count(*) FROM tp_idempotency_keys WHERE expires_at > $1", 1, f.Now)
-	purgeCount(t, repo, f.Now.Add(time.Microsecond), 3)
+	purgeCount(t, repo, f.Now.Add(time.Microsecond), 5)
 	countRows(t, pool, "SELECT count(*) FROM tp_users", 1)
 }
 

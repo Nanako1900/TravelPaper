@@ -48,10 +48,10 @@ func TestOpenAPIInventory(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Run("version", func(t *testing.T) {
-		// The combined contract changes the photo shape published in 0.9.0.
+		// B9 adds native login alongside the existing application endpoints.
 		var major, minor, patch uint
-		if _, err := fmt.Sscanf(spec.Info.Version, "%d.%d.%d", &major, &minor, &patch); err != nil || major == 0 && minor < 10 {
-			t.Fatalf("expected the combined album and itinerary contract at 0.10.0 or later, got %q", spec.Info.Version)
+		if _, err := fmt.Sscanf(spec.Info.Version, "%d.%d.%d", &major, &minor, &patch); err != nil || major == 0 && minor < 11 {
+			t.Fatalf("expected the App session contract at 0.11.0 or later, got %q", spec.Info.Version)
 		}
 	})
 	t.Run("operations", func(t *testing.T) {
@@ -139,7 +139,7 @@ func documentedOperations(t *testing.T) map[string]map[string]string {
 			routes = append(routes, routes[0]+"/approve")
 		}
 		for _, route := range routes {
-			if !strings.HasPrefix(route, "/auth/") {
+			if !strings.HasPrefix(route, "/auth/") && !strings.HasPrefix(route, "/.well-known/") {
 				route = "/api/v1" + route
 			}
 			if want[route] == nil {

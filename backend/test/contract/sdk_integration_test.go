@@ -122,9 +122,14 @@ type sdkVisit struct {
 
 func visit(t *testing.T) *sdkVisit {
 	t.Helper()
+	return visitWithApp(t, nil)
+}
+
+func visitWithApp(t *testing.T, app *config.App) *sdkVisit {
+	t.Helper()
 	local := httptest.NewUnstartedServer(nil)
 	origin := "https://" + local.Listener.Addr().String()
-	s := newSite(t, config.Config{AuthMode: "dev", PublicURL: origin, SessionSecret: rand.Text() + rand.Text()})
+	s := newSite(t, config.Config{App: app, AuthMode: "dev", PublicURL: origin, SessionSecret: rand.Text() + rand.Text()})
 	local.Config.Handler = s.handler
 	local.StartTLS()
 	t.Cleanup(local.Close)

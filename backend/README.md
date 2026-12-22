@@ -90,7 +90,7 @@ go build -o bin/travelpaper ./cmd/travelpaper
 
 ### 网页上传、待整理与配图
 
-以下路径相对 `/api/v1/books/{book_id}`。网页会话写请求带 `X-TP-CSRF`，可选 `X-Change-Set`。REST 使用 Bearer 时省略 CSRF，不能指定改动组。按 [OpenAPI](../docs/contract/openapi.yaml) 构造 multipart 请求，浏览器用 `FormData` 时让它自行设置边界。
+以下路径相对 `/api/v1/books/{book_id}`。网页会话写请求带 `X-TP-CSRF`，可选 `X-Change-Set`。App 会话可用相同的改动组，免 CSRF。AI 连接使用 Bearer 时省略 CSRF，不能指定改动组。按 [OpenAPI](../docs/contract/openapi.yaml) 构造 multipart 请求，浏览器用 `FormData` 时让它自行设置边界。
 
 | 操作 | 请求与结果 |
 |---|---|
@@ -175,6 +175,9 @@ docker exec <db 容器名> pg_dump -U travelpaper -Fc travelpaper > travelpaper-
 | `NANAKO_BASE_URL` | 否 | `https://api.nanako.org` | 提供方根地址。正式部署保留默认。 |
 | `LISTEN_ADDR` | 否 | `0.0.0.0:8080` | 镜像内保留 `0.0.0.0`，只调整端口并与 Coolify 同步。探针通过回环地址连接。 |
 | `TRUSTED_PROXIES` | 否 | 留空 | 逗号分隔的代理 IP 或 CIDR。仅在已确认反向代理及其转发规则后设置。 |
+| `APP_REDIRECT_URIS` | 否 | 留空 | 启用原生登录。填 `<BundleID>:/login/callback`，多个地址用英文逗号分隔，不加空格。 |
+| `IOS_APP_ID_PREFIX` | 否 | 留空 | Apple 应用标识符前缀，10 位大写字母或数字。和 `IOS_BUNDLE_ID` 一起设置。 |
+| `IOS_BUNDLE_ID` | 否 | 留空 | 邀请通用链接对应的 Bundle ID。与前缀一同留空时关联文件返回 404。 |
 | `STATIC_DIR` | 否 | `/site` | 镜像内静态目录，保留默认，不要挂卷覆盖。 |
 | `LOG_LEVEL` | 否 | `info` | 访问日志使用 `info`。也可选 `debug`、`warn`、`error`。 |
 | `ATTACHMENT_STORAGE` | 否 | `local` | 本地卷或 `s3`。 |
@@ -185,9 +188,18 @@ docker exec <db 容器名> pg_dump -U travelpaper -Fc travelpaper > travelpaper-
 | `S3_ACCESS_KEY` | 仅 S3 必填 | `<访问标识>` | 仅访问该桶的账号。 |
 | `S3_SECRET_KEY` | 仅 S3 必填 | `<存储密钥>` | 该账号的签名密钥。 |
 
+### 原生 App 登录和邀请链接
+
+登录与通用链接分别启用，默认均关闭。在 Coolify 的运行时变量里设置，重新部署后生效。部分填写应用标识、错误的私有协议或重复的回调地址会阻止启动。Nanako 端仍登记站点的 HTTPS `/auth/callback`。
+
+- 在应用登记的反向域名协议后只写一个斜杠。服务端逐字比较回调地址，包括大小写。详见 [RFC 8252 §7.1](https://www.rfc-editor.org/rfc/rfc8252.html#section-7.1)。
+- 在系统浏览器发起登录，App 生成随机 `state` 和 [S256 校验值](https://www.rfc-editor.org/rfc/rfc7636.html#section-4.1)。收到回调后校验地址及 `state`，两分钟内用授权码换取令牌。按 [RFC 6749 §4.1.2](https://www.rfc-editor.org/rfc/rfc6749.html#section-4.1.2)，同客户端和正确校验值重放已兑换的码会撤销对应会话。若换取响应丢失，请重新登录。
+- 模拟器联调使用回环实例。配置 `APP_REDIRECT_URIS` 和 `AUTH_MODE=dev` 后，把 `{"name":"阿树","client":"ios","device_name":"模拟器"}` 作为 JSON 发到 `POST /auth/dev-login`。仅保存 200 返回的 `token`，请求使用 `Authorization: Bearer <token>`。服务端按使用时间续期 30 天。不要把凭据写入日志。登录、注销、查看和撤销设备的接口见[鉴权约定](../docs/contract/api.md#原生-app-会话与通用链接里程碑-9)。
+- 用签名配置中的应用标识符前缀和 Bundle ID 启用[关联域](https://developer.apple.com/documentation/xcode/supporting-associated-domains)。从站点 HTTPS 根地址直接请求 `/.well-known/apple-app-site-association`，应收到 200、`application/json` 和 `Cache-Control: public, max-age=3600`。只关联 `/join/*`。确保反向代理没有拦截、重定向或改写成网页。Apple 的缓存更新可能晚于站点更新，排查步骤见 [TN3155](https://developer.apple.com/documentation/technotes/tn3155-debugging-universal-links)。
+
 ### 反向代理与来源限流
 
-线上请求经过 **访客 → Cloudflare → cloudflared 隧道 → Coolify 的 Traefik → 应用**。公开分享、MCP 授权页和动态注册都按来源限流。根目录 Compose 已把 `TRUSTED_PROXIES` 传给 `app`。在 [Coolify 运行时变量](https://coolify.io/docs/applications/configuration/environment-variables#docker-compose-variables)里配置，重新加载 Compose 并部署。Dockerfile 部署用相同的变量。
+线上请求经过 **访客 → Cloudflare → cloudflared 隧道 → Coolify 的 Traefik → 应用**。登录、公开分享、MCP 授权页和动态注册都按来源限流。网页和 App 在 `/auth/login` 共用每进程每来源 60 次突发额度，每秒补充一次。开发登录和 App 换码各有相同的独立额度。全库保留至多 1024 个有效的未完成登录，十分钟过期。根目录 Compose 已把 `TRUSTED_PROXIES` 传给 `app`。在 [Coolify 运行时变量](https://coolify.io/docs/applications/configuration/environment-variables#docker-compose-variables)里配置，重新加载 Compose 并部署。Dockerfile 部署用相同的变量。
 
 1. 使用 [Cloudflare Tunnel](https://developers.cloudflare.com/cloudflare-one/networks/connectors/cloudflare-tunnel/) 时，将域名路由到隧道。隧道主动出站连接，源站的 80、443 不应直接暴露公网。限制 8080 仅供 Traefik 访问。核实防火墙及 Docker 端口映射，避免访客绕过代理。
 2. 用 `docker network inspect <网络名>` 核对两跳各自的来源。Docker 重建会改变容器地址，建议划分专用网段并填 CIDR。不要信任整个共享容器网络、客户端网段或默认路由。

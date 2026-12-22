@@ -30,7 +30,7 @@ func TestAlbumSessionBoundary(t *testing.T) {
 			if method != "get" {
 				auth["Csrf"] = []any{}
 			}
-			if op["x-milestone"] != 8.0 || !reflect.DeepEqual(op["security"], []any{auth}) {
+			if op["x-milestone"] != 8.0 || !reflect.DeepEqual(op["security"], []any{auth, object{"AppSession": []any{}}}) {
 				t.Fatalf("%s %s must be a session-only B8 operation", method, path)
 			}
 			responses := obj(t, op["responses"])

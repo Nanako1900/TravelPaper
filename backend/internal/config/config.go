@@ -26,6 +26,7 @@ type Config struct {
 	ListenAddr         string
 	StaticDir          string
 	TrustedProxies     *clientip.Proxies
+	App                *App
 	Storage            Storage
 	LogLevel           slog.Level
 
@@ -68,6 +69,9 @@ func Load(get func(string) string) (Config, error) {
 		return Config{}, errors.New("LOG_LEVEL must be debug, info, warn or error")
 	}
 	if err := c.validate(); err != nil {
+		return Config{}, err
+	}
+	if err := c.app(get); err != nil {
 		return Config{}, err
 	}
 	if err := c.album(get); err != nil {

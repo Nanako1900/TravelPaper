@@ -22,5 +22,9 @@ func TestDevelopmentAccountRefusesNonLocalProfilesBeforeAccess(t *testing.T) {
 		if denial, ok := errors.AsType[*core.Error](err); !ok || denial.Code != core.Forbidden || who.UserID != "" {
 			t.Fatal("unverified local identity")
 		}
+		token, err := (Reader{}).IssueDevApp(t.Context(), p, "模拟器")
+		if denial, ok := errors.AsType[*core.Error](err); !ok || denial.Code != core.Forbidden || token != "" {
+			t.Fatal("unverified local identity received an app session")
+		}
 	}
 }

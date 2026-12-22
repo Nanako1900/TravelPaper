@@ -48,6 +48,8 @@ func (r *repository) Purge(ctx context.Context, now time.Time) (int64, error) {
 	for _, q := range []struct{ step, sql string }{
 		{"purge replays", `DELETE FROM tp_idempotency_keys WHERE expires_at <= $1`},
 		{"purge sessions", `DELETE FROM tp_sessions WHERE expires_at <= $1`},
+		{"purge App codes", `DELETE FROM tp_app_codes WHERE expires_at <= $1`},
+		{"purge App sessions", `DELETE FROM tp_app_sessions WHERE expires_at <= $1`},
 		{"purge discarded openings", `DELETE FROM tp_change_sets
 			WHERE live_book_id IS NULL AND status='discarded' AND updated_at <= $1::timestamptz - interval '720 hours'`},
 		{"purge login states", `DELETE FROM tp_login_states WHERE expires_at <= $1`},

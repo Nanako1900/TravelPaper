@@ -23,6 +23,7 @@ type Provider interface {
 type Attempt struct {
 	StateHash, BrowserHash [32]byte
 	Verifier, ReturnTo     string
+	App                    *AppRequest
 }
 
 // Store owns session lifetime, including replay checks. A replay can

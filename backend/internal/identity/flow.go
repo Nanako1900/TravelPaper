@@ -1,4 +1,4 @@
-// Package identity handles browser login. Only a verified profile crosses
+// Package identity handles web and native login. Only a verified profile crosses
 // the boundary between the upstream provider and the local session store.
 package identity
 
@@ -6,13 +6,13 @@ import (
 	"cmp"
 	"context"
 	"crypto/sha256"
-	"encoding/base64"
 	"net/url"
 
 	"github.com/Nanako1900/TravelPaper/backend/internal/account"
 	"github.com/Nanako1900/TravelPaper/backend/internal/core"
 	"github.com/Nanako1900/TravelPaper/backend/internal/diagnostic"
 	"github.com/Nanako1900/TravelPaper/backend/internal/members"
+	"github.com/Nanako1900/TravelPaper/backend/internal/pkce"
 )
 
 // Dev identifies a local user by the same name they use to join a book.
@@ -37,8 +37,10 @@ func (Dev) Identify(_ context.Context, credential, verifier string) (account.Pro
 
 // Flow binds each authorization attempt to the initiating browser.
 type Flow struct {
-	Store    account.Store
-	Provider account.Provider
+	Store        account.Store
+	Provider     account.Provider
+	AppCodes     account.AppCodes
+	AppRedirects []string
 }
 
 // Begin returns the authorization URL and the value for a separate browser
@@ -48,18 +50,20 @@ func (f Flow) Begin(ctx context.Context, returnTo string) (location, browser str
 	if !localPath(returnTo) {
 		return "", "", core.Invalid("return_to")
 	}
+	return f.begin(ctx, account.Attempt{ReturnTo: returnTo})
+}
+
+// The provider gets a fresh state and S256 challenge on both paths. The
+// browser binding and the entire App request stay local.
+func (f Flow) begin(ctx context.Context, attempt account.Attempt) (location, browser string, err error) {
 	state, browser, verifier := core.RandomToken(), core.RandomToken(), core.RandomToken()
-	challenge := sha256.Sum256([]byte(verifier))
-	location, err = f.Provider.Start(state, base64.RawURLEncoding.EncodeToString(challenge[:]))
+	location, err = f.Provider.Start(state, pkce.Challenge(verifier))
 	if err != nil {
 		return "", "", diagnostic.At("identity", "start authorization", err)
 	}
-	attempt := account.Attempt{
-		StateHash:   sha256.Sum256([]byte(state)),
-		BrowserHash: sha256.Sum256([]byte(browser)),
-		Verifier:    verifier,
-		ReturnTo:    returnTo,
-	}
+	attempt.StateHash = sha256.Sum256([]byte(state))
+	attempt.BrowserHash = sha256.Sum256([]byte(browser))
+	attempt.Verifier = verifier
 	if err = f.Store.Begin(ctx, attempt); err != nil {
 		return "", "", diagnostic.At("identity", "save login attempt", err)
 	}
@@ -77,13 +81,23 @@ func (f Flow) Callback(ctx context.Context, query url.Values, browser string) (l
 	if err != nil {
 		return "", "", diagnostic.At("identity", "consume login attempt", err)
 	}
-	if !validCallback(query) || !localPath(attempt.ReturnTo) || attempt.Verifier == "" {
+	if !validCallback(query) || !f.validAttempt(attempt) {
 		return "", "", unauthorized()
 	}
 	if providerError := query.Get("error"); providerError != "" {
-		return loginFailurePath(providerError), "", nil
+		return loginFailurePath(attempt.App, providerError), "", nil
 	}
 	profile, err := f.Provider.Identify(ctx, query.Get("code"), attempt.Verifier)
+	if app := attempt.App; app != nil {
+		if err != nil {
+			return loginFailurePath(app, "authorization_failed"), "", nil
+		}
+		code, saveErr := f.AppCodes.SaveAppCode(ctx, profile, *app)
+		if saveErr != nil {
+			return "", "", diagnostic.At("identity", "save app code", saveErr)
+		}
+		return appLocation(app, "code", code), "", nil
+	}
 	if err != nil {
 		return "", "", diagnostic.At("identity", "identify account", err)
 	}
@@ -96,15 +110,19 @@ func (f Flow) Callback(ctx context.Context, query url.Values, browser string) (l
 
 // Only fixed codes may reach the browser's address bar. In particular do not
 // copy the provider's description, arbitrary error text or the stored return path.
-func loginFailurePath(code string) string {
+func loginFailurePath(app *account.AppRequest, code string) string {
 	switch code {
-	case "access_denied":
-		return "/"
-	case "server_error", "temporarily_unavailable":
-		return "/?login_error=" + code
+	case "access_denied", "server_error", "temporarily_unavailable":
 	default:
-		return "/?login_error=authorization_failed"
+		code = "authorization_failed"
 	}
+	if app != nil {
+		return appLocation(app, "login_error", code)
+	}
+	if code == "access_denied" {
+		return "/"
+	}
+	return "/?login_error=" + code
 }
 
 func unauthorized() error {
