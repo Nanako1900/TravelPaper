@@ -1,6 +1,6 @@
 # 数据模型
 
-> **状态**：v0.4（2026-12-20）。后端已经交付，`openapi.yaml`（0.7.0）是字段和结构的唯一权威。本文只给人看，说明各个实体是什么、字段什么意思；和 `openapi.yaml` 有出入时以 `openapi.yaml` 为准，并改本文。结构名和 `openapi.yaml` 的 `components.schemas` 一致。
+> **状态** v0.5（2026-12-22）。`openapi.yaml`（0.13.0）是字段和结构的唯一权威。本文只给人看，说明各个实体是什么、字段什么意思；和 `openapi.yaml` 有出入时以 `openapi.yaml` 为准，并改本文。结构名和 `openapi.yaml` 的 `components.schemas` 一致。
 > v0.3 按 `openapi.yaml` 改正了：转账的存储字段、附件与配图的上传结构（`UploadAttachmentInput`、`FileAttachmentInput`、`AddPhotoInput`）、快照、对比（`Compare`）和恢复（`RestoreResult`）的结构、确认等确认改动的返回（`ChangeSet` 加 `skipped`）、手记不公开、提醒的 `inbox_pending`。
 > v0.4 跟上 0.7.0：名字规则（`NameInput`）、缺汇率的到账退税和 `effective`、结清的条件、转账的权限、配图署名（`PhotoSource`、`PhotoSourceInput`、`PublicPhoto` 加 `author` `license`）、对比的 `change_sets`（`CompareChangeSet`）、提醒的 `count`、只读的 AI 连接不能开书。字符串长度一律按 Unicode 码点算。
 > 字段名用 `snake_case`。标 `计算` 的字段由服务端算出，只读。

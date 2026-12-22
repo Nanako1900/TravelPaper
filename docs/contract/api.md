@@ -1,6 +1,6 @@
 # 接口约定与清单
 
-> **状态** v0.6（2026-12-22）。B11 补充确认、转账、退税、存储和导出规则。B9 补充原生 App 会话与邀请通用链接。本文提供约定和接口清单。请求和返回的结构、状态码、规则名以 [`openapi.yaml`](openapi.yaml)（0.12.0）为准。
+> **状态** v0.7（2026-12-22）。B11 补充提醒、确认、转账、收款、退税、存储和导出规则。B9 补充原生 App 会话与邀请通用链接。本文提供约定和接口清单。请求和返回的结构、状态码、规则名以 [`openapi.yaml`](openapi.yaml)（0.13.0）为准。
 > v0.3 按 `openapi.yaml` 改正了 v0.2 里和后端不一致的地方：分页的默认值、两人同意的规则和返回、路段的 `leg_id`、附件与配图的上传字段、快照、对比与恢复的结构、等确认改动的确认结果、CSV 的列。
 > v0.4 跟上 0.7.0：登录失败回首页带 `login_error`；提醒可按书筛选、待整理每本书一条带 `count`；未认领的名字直接移除；最后一个已认领的人退出时删书并可由这个人恢复；名字规则；转账的代标、代确认、代撤和离书付款人自撤；汇率并发首设返回 409；到账退税不超过含税价；CSV 新格式；快照可同时定稿；对比返回 `change_sets`；本人配图可省略原址和许可；只读的 AI 连接不能开书。
 > 字段说明见 [data-model.md](data-model.md)。
@@ -16,7 +16,7 @@
 | AI 和脚本鉴权 | `Authorization: Bearer <令牌>`，令牌绑定在一个 AI 连接上 |
 | 列表 | `{"items": [...], "next_cursor": "..."}`。没有下一页时 `next_cursor` 为 `null`。`limit` 默认 20，范围 1–100；继续取时把上一页的 `next_cursor` 作为 `cursor` 传回。`limit` 不对返回 400；游标不认识时多数接口返回 400，回收站和改动组列表返回 404。例外：`GET /books/{book_id}/pages` 一次返回全部 |
 | 局部修改 | `PATCH` 用 JSON Merge Patch：不写的字段不变，写 `null` 表示清空 |
-| 并发 | 凡是修改已有实体的请求都必须带 `If-Match: "<version>"`：`PATCH`、`DELETE`，以及动作型的 `POST`（认领、放弃认领、标为已订、移动、归档、两人同意的发起和同意等）。版本不对返回 409 `version_conflict`，`details.current` 是最新内容 |
+| 并发 | 除直接收款外，修改已有实体的请求都必须带 `If-Match: "<version>"`：`PATCH`、`DELETE`，以及动作型的 `POST`（认领、放弃认领、标为已订、移动、归档、两人同意的发起和同意等）。版本不对返回 409 `version_conflict`，`details.current` 是最新内容 |
 | 改动组 | 每个写入的返回带 `X-Change-Set` 头，值是所在改动组的标识。请求里带同名的头，可以把多次写入归到一组 |
 | 幂等 | 直接收款必须带 `Idempotency-Key`，其他支持幂等的 `POST` 可选，24 小时内重复提交返回第一次的结果；同一个键用于不同的请求返回 422，`details.rule` 为 `idempotency_key_reused` |
 | 时间 | 见 [技术方案 §4.8](../architecture.md) |
@@ -73,7 +73,7 @@ AI 的写入被转为等确认时，返回 202，正文是 `HeldResult`：`chang
 
 ### 原生 App 会话与通用链接（里程碑 9）
 
-`/auth` 和 `/.well-known` 在根路径。OpenAPI 0.11.0 中的 `AppSession` 与 AI 的 `Bearer` 分别校验。有 `Authorization` 时不会改用 cookie。App 的行动者为本人（`via=web`），旅书写入的幂等键跨会话有效。令牌为 `tpapp.` 加 32 个随机字节的无填充 base64url 编码，仅签发时返回，服务端只存摘要。使用后顺延 30 天，不替换令牌。失效返回 401 `unauthenticated`。邀请封面允许匿名访问，显式提交失效令牌时同样返回 401。
+`/auth` 和 `/.well-known` 在根路径。从 OpenAPI 0.11.0 起，`AppSession` 与 AI 的 `Bearer` 分别校验。有 `Authorization` 时不会改用 cookie。App 的行动者为本人（`via=web`），旅书写入的幂等键跨会话有效。令牌为 `tpapp.` 加 32 个随机字节的无填充 base64url 编码，仅签发时返回，服务端只存摘要。使用后顺延 30 天，不替换令牌。失效返回 401 `unauthenticated`。邀请封面允许匿名访问，显式提交失效令牌时同样返回 401。
 
 1. 在系统浏览器打开 `GET /auth/login`，同时传 `client=ios`、`code_challenge`、`code_challenge_method=S256`、`redirect_uri`、`state`。回调必须与配置的 `<BundleID>:/login/callback` 逐字一致。缺参数、混用 `return_to` 或未启用时返回 400，不跳转。发起登录两端共用来源限额，每来源每秒补充 1 次、容量 60，未完成状态全库最多 1024 个，10 分钟失效。
 2. Nanako 回调由服务端校验，跳回登记地址时带 App 原始 `state` 和一次性 `code` 或 `login_error`。拒绝授权为 `access_denied`，其余失败同网页的三个分类。不创建网页会话。App 必须核对回调地址和 `state`。
@@ -166,7 +166,7 @@ AI 的写入被转为等确认时，返回 202，正文是 `HeldResult`：`chang
 
 | 方法 | 路径 | 作用 |
 |---|---|---|
-| POST | `/books/{book_id}/transfers/received` | 网页或 App 的收款人本人记录收款，必带 `Idempotency-Key`，缺失返回 400，AI 返回 403 `human_only`。请求与标记已转相同，`to_member_id` 必须是本人。已有同方向 `sent` 时，确认同金额且标识最小的原记录并返回 200，不再新建。仅有不同金额在途时返回 422 `transfer_already_sent` 和同方向标识最小的 `details.current`。没有在途时直接存为 `confirmed` 并返回 201，不能超过付款人净欠和收款人净应收的较小值，超出返回 422 `rule_violation`，`details.rule=receipt_exceeds_balance`。只有记录账号能撤销这笔一步确认。成功均返回 `StoredTransfer` |
+| POST | `/books/{book_id}/transfers/received` | 网页或 App 的收款人本人记录收款。无论新建还是确认已有记录，都要传 `Idempotency-Key`，不能传 `If-Match`。缺少幂等键或传入版本都返回 400，AI 返回 403 `human_only`。请求与标记已转相同，`to_member_id` 必须是本人。已有同方向 `sent` 时，确认同金额且标识最小的原记录并返回 200，不再新建。仅有不同金额在途时返回 422 `transfer_already_sent` 和同方向标识最小的 `details.current`。没有在途时直接存为 `confirmed` 并返回 201，不能超过付款人净欠和收款人净应收的较小值，超出返回 422 `rule_violation`，`details.rule=receipt_exceeds_balance`。只有记录账号能撤销这笔一步确认。成功均返回 `StoredTransfer` |
 
 ### AI 连接与历史（里程碑 3）
 
