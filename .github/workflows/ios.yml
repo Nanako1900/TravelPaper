@@ -43,13 +43,11 @@ jobs:
           - part: book-login-accessibility
             tests: >-
               -only-testing:TravelPaperUITests/AccessibilityUITests -only-testing:TravelPaperUITests/ReaderUITests -only-testing:TravelPaperUITests/BookPagesUITests -only-testing:TravelPaperUITests/ShareUITests -only-testing:TravelPaperUITests/AppLoginUITests
-          # 系统的无障碍检查：每一页一屏一屏查，最慢，分两台。新加的不用登记，在第二台跑。
+          # 系统的无障碍检查：每一页一屏一屏查，最慢，分两台；怎么分见 ci.sh，新加的测试不用登记。
           - part: accessibility-audit-1
-            tests: >-
-              -only-testing:TravelPaperUITests/AccessibilityAuditUITests/testReading -only-testing:TravelPaperUITests/AccessibilityAuditUITests/testLedger -only-testing:TravelPaperUITests/AccessibilityAuditUITests/testEditing
+            tests: audit 1 2
           - part: accessibility-audit-2
-            tests: >-
-              -only-testing:TravelPaperUITests/AccessibilityAuditUITests -skip-testing:TravelPaperUITests/AccessibilityAuditUITests/testReading -skip-testing:TravelPaperUITests/AccessibilityAuditUITests/testLedger -skip-testing:TravelPaperUITests/AccessibilityAuditUITests/testEditing
+            tests: audit 2 2
           - part: itinerary-album-editing
             tests: >-
               -only-testing:TravelPaperUITests/EditingUITests -only-testing:TravelPaperUITests/ItineraryUITests -only-testing:TravelPaperUITests/AlbumUITests -only-testing:TravelPaperUITests/AlbumUploadUITests -only-testing:TravelPaperUITests/BookingEditUITests
@@ -86,6 +84,8 @@ jobs:
           name: ios-test-results-${{ matrix.part }}
           path: |
             ios/build/xcodebuild.log
+            ios/build/audit-*.log
+            ios/build/top.log
             ios/build/mock.log
           retention-days: 7
 

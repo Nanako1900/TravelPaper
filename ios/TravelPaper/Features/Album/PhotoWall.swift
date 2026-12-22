@@ -10,7 +10,12 @@ struct AlbumWallBlockView: View {
     let thumbPath: (AlbumPhoto) -> String
     let tap: (AlbumPhoto) -> Void
 
-    static let columns = Array(repeating: GridItem(.flexible(), spacing: 2), count: 3)
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
+    /// 三列；辅助功能的大字时两列，没有预览的格子里才放得下字。
+    static func columns(_ size: DynamicTypeSize) -> [GridItem] {
+        Array(repeating: GridItem(.flexible(), spacing: 2), count: size.isAccessibilitySize ? 2 : 3)
+    }
 
     var body: some View {
         switch block.kind {
@@ -30,7 +35,7 @@ struct AlbumWallBlockView: View {
             .padding(.horizontal, TPSpace.page)
             .padding(.top, block.top)
         case .grid(let photos):
-            LazyVGrid(columns: Self.columns, spacing: 2) {
+            LazyVGrid(columns: Self.columns(dynamicTypeSize), spacing: 2) {
                 ForEach(photos) { photo in
                     PhotoTile(photo: photo, path: thumbPath(photo), label: names.tileLabel(photo, selecting: selecting),
                               selecting: selecting, selected: selected.contains(photo.id)) { tap(photo) }
@@ -124,8 +129,11 @@ struct AlbumThumb<Fallback: View>: View {
 struct NoPreview: View {
     let photo: AlbumPhoto
     var large = false
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     var body: some View {
+        // 辅助功能的大字时格子还是那么大：每句一行，放不下就缩到刚好放下（仍比平常的字大），不截成「…」。
+        let squeeze = !large && dynamicTypeSize.isAccessibilitySize
         VStack(spacing: large ? 6 : 4) {
             Text(Copy.album.tile.kind(AlbumLogic.fileKind(photo.filename)))
                 .tpFont(large ? .body : .label, .semibold)
@@ -136,9 +144,11 @@ struct NoPreview: View {
                     RoundedRectangle(cornerRadius: TPRadius.tag, style: .continuous)
                         .strokeBorder(Color.tp(.lineStrong), lineWidth: 1)
                 }
-            Text(photo.filename).lineLimit(2).multilineTextAlignment(.center)
+            Text(photo.filename).lineLimit(squeeze ? 1 : 2).multilineTextAlignment(.center)
             Text(photo.preview == .pending ? Copy.album.tile.pending : Copy.album.tile.none)
+                .lineLimit(squeeze ? 1 : nil)
         }
+        .minimumScaleFactor(squeeze ? 0.4 : 1)
         .tpFont(large ? .body : .label)
         .foregroundStyle(.tp(large ? .ink2 : .ink3))
         .padding(6)

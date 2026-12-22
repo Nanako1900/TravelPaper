@@ -4,6 +4,7 @@
 # 参数用来只跑一部分，例如把界面测试分到两台机器上：
 #   ios/scripts/ci.sh -only-testing:TravelPaperTests -only-testing:TravelPaperUITests/EditingUITests
 #   ios/scripts/ci.sh -skip-testing:TravelPaperTests -skip-testing:TravelPaperUITests/EditingUITests
+#   ios/scripts/ci.sh audit 1 2     系统的无障碍检查，分成 2 份跑第 1 份（见最后）
 # 需要：Xcode、xcodegen、Node（并且 frontend/ 已经 npm ci：假后端和文案导出用网页的代码）。
 set -eu
 cd "$(dirname "$0")/.."
@@ -56,4 +57,30 @@ done
 
 echo "== 单元测试和界面测试"
 # 以 TEST_RUNNER_ 开头的变量由 xcodebuild 传给测试进程。
-TEST_RUNNER_TP_MOCK_URL="http://127.0.0.1:$port" scripts/build.sh test-without-building "$@"
+export TEST_RUNNER_TP_MOCK_URL="http://127.0.0.1:$port"
+if [ "${1:-}" != audit ]; then
+    scripts/build.sh test-without-building "$@"
+    exit
+fi
+
+# 系统的无障碍检查偶尔会在某一屏上卡死，之后整个模拟器连普通的查询都超时，把后面的测试一起拖垮。
+# 所以一个测试一个测试地跑，中间重启模拟器：卡住的那个照样算失败，不重试，只是不连累别的。
+# 测试的名单从源码里数，新加的不用登记。
+part=$2 parts=$3
+udid=${TP_DESTINATION##*id=}
+(while :; do date -u +%T; top -l 2 -s 2 -n 8 -o cpu -stats pid,command,cpu,mem | tail -9; sleep 30; done) > build/top.log 2>&1 &
+sampler=$!
+trap 'kill $mock $sampler 2>/dev/null || true' EXIT INT TERM
+rc=0 n=0 ran=0
+for t in $(sed -n '/^final class AccessibilityAuditUITests/,/^}/s/.*func \(test[A-Za-z]*\)().*/\1/p' TravelPaperUITests/AccessibilityUITests.swift); do
+    n=$((n + 1))
+    [ $((n % parts)) -eq $((part % parts)) ] || continue
+    ran=$((ran + 1))
+    echo "== $t"
+    xcrun simctl shutdown "$udid" 2>/dev/null || true
+    scripts/build.sh test-without-building "-only-testing:TravelPaperUITests/AccessibilityAuditUITests/$t" || rc=1
+    grep -h "^AUDIT" build/xcodebuild.log | cut -c1-300 | sort | uniq -c || true
+    mv build/xcodebuild.log "build/audit-$t.log"
+done
+[ $ran -gt 0 ] || { echo "没有找到无障碍检查的测试" >&2; exit 1; }
+exit $rc

@@ -306,8 +306,10 @@ private struct AlbumTitleBar: ViewModifier {
 
 /// 照片墙的骨架：三列 12 个中性底的方格（网页 WallSkeleton）。
 struct AlbumWallSkeleton: View {
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
     var body: some View {
-        LazyVGrid(columns: AlbumWallBlockView.columns, spacing: 2) {
+        LazyVGrid(columns: AlbumWallBlockView.columns(dynamicTypeSize), spacing: 2) {
             ForEach(0..<12, id: \.self) { _ in Color.tp(.muted).aspectRatio(1, contentMode: .fit) }
         }
         .accessibilityElement(children: .ignore)

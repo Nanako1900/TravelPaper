@@ -223,6 +223,21 @@ final class AccessibilityUITests: AccessibilityPages {
     @MainActor func testTaxRefunds() async throws { try await look("tax-refunds--default") }
     @MainActor func testAlbum() async throws { try await look("album--by-day") }
     @MainActor func testAlbumViewer() async throws { try await look("album--viewer") }
+
+    /// 没有预览的格子（格式、文件名、一句说明）在前几屏的下面：滚到它，字比平常的大，也没有截断。
+    @MainActor
+    func testAlbumTilesWithoutAPreview() async throws {
+        try await open(try XCTUnwrap(Self.pages.first { $0.name == "album--by-day" }), largest: true)
+        continueAfterFailure = true
+        for (word, shot) in [("没有预览", "album--tile-no-preview"), ("预览生成中", "album--tile-pending")] {
+            let line = app.staticTexts[word].firstMatch
+            for _ in 0..<20 where !(line.exists && line.frame.maxY < app.frame.maxY - 120 && line.frame.minY > 120) { scrollOn() }
+            XCTAssertTrue(line.exists, word)
+            XCTAssertGreaterThan(line.frame.height, 14.33 * 1.25, "\(word) 没有跟着放大")
+            XCTAssertEqual(try crushed(), [], word)
+            save(shot)
+        }
+    }
     @MainActor func testInbox() async throws { try await look("inbox--default") }
     @MainActor func testInboxOpen() async throws { try await look("inbox--open") }
     @MainActor func testActivity() async throws { try await look("activity--default") }
@@ -316,6 +331,41 @@ final class AccessibilityAuditUITests: AccessibilityPages {
         case atLargest
     }
 
+    /// 真的是导航栏里的东西。只比位置不行：滚到半透明的栏后面的内容，位置也在栏里。
+    @MainActor
+    private func inBar(_ e: any XCUIElementSnapshot) -> Bool {
+        func has(_ s: any XCUIElementSnapshot) -> Bool {
+            (s.elementType == e.elementType && s.label == e.label && s.frame == e.frame) || s.children.contains { has($0) }
+        }
+        return app.navigationBars.allElementsBoundByIndex.contains { bar in
+            bar.isHittable && ((try? bar.snapshot()).map { has($0) } ?? false)
+        }
+    }
+
+    /// 系统说这一屏有字对比度不够，但没说是哪一处：露出来的字全部量一遍，都够才放过。
+    @MainActor
+    private func allTextMeasures(_ covers: Covers) -> Bool {
+        guard let page = try? app.snapshot(), let shot = XCUIScreen.main.screenshot().image.cgImage else { return false }
+        let screen = app.frame
+        var ok = true, count = 0
+        func walk(_ e: any XCUIElementSnapshot) {
+            // 不能点的按钮不要求对比度（WCAG 1.4.3）。
+            if e.elementType == .button, !e.isEnabled { return }
+            let leaf = e.elementType == .staticText || (e.elementType == .button && e.children.isEmpty)
+            if leaf, !e.label.isEmpty, !e.frame.isEmpty, screen.contains(e.frame), !covers.hide(e.frame) {
+                count += 1
+                let ratio = Contrast.measure(shot, e.frame, screen: screen.width)
+                if (ratio ?? 0) < 4.5 {
+                    ok = false
+                    print("AUDIT 对比度不够或量不出（\(ratio.map { String(format: "%.1f", $0) } ?? "量不出")）「\(e.label)」 \(e.frame)")
+                }
+            }
+            for child in e.children { walk(child) }
+        }
+        walk(page)
+        return ok && count > 0
+    }
+
     @MainActor
     private func judge(_ finding: Finding, covers: Covers, noElement: inout Int) -> Verdict {
         let issue = finding.issue
@@ -326,6 +376,7 @@ final class AccessibilityAuditUITests: AccessibilityPages {
                 noElement -= 1
                 return .fine("输入框的名字由输入框念")
             }
+            if issue.auditType == .contrast, !finding.vanished, allTextMeasures(covers) { return .fine("这一屏的字全部量过，都够") }
             return .problem
         }
         switch issue.auditType {
@@ -339,8 +390,7 @@ final class AccessibilityAuditUITests: AccessibilityPages {
             return TextFit.check(e.label, in: e.frame.size, at: .large) == .cut ? .problem : .atLargest
         case .dynamicType:
             // 系统导航栏里的按钮：系统自己不放大，长按有大字的提示。
-            let bars = app.navigationBars.allElementsBoundByIndex.map { $0.frame }
-            return e.elementType == .button && bars.contains { $0.contains(e.frame) } ? .fine("系统导航栏的按钮") : .atLargest
+            return e.elementType == .button && inBar(e) ? .fine("系统导航栏的按钮") : .atLargest
         case .sufficientElementDescription: return described(e) ? .fine("文件名或金额，旁边有话") : .problem
         default: return .problem
         }
@@ -350,7 +400,7 @@ final class AccessibilityAuditUITests: AccessibilityPages {
     private func contrast(_ finding: Finding, _ e: any XCUIElementSnapshot, _ covers: Covers) -> Verdict {
         if e.elementType == .button, !e.isEnabled { return .fine("不能点的按钮") }
         let frame = e.frame
-        let inBar = app.navigationBars.allElementsBoundByIndex.contains { $0.frame.contains(frame) && $0.isHittable }
+        let inBar = inBar(e)
         if !inBar, covers.hide(frame) { return .covered }
         // 记一笔里没选中的人，头像淡到 0.4（和网页一样）：里面那一个字是装饰，全名写在同一个按钮里，另外量。
         if e.label.count == 1, app.buttons.matching(NSPredicate(
