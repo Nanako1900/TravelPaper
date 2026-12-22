@@ -52,7 +52,7 @@ final class DayStore {
 
 - 一律 `api.call { … }`，抛出的都是 `APIError`。
 - 写请求：`headers: .init(xTpCsrf: APIClient.csrfFromSession, ifMatch: APIClient.ifMatch(version), idempotencyKey: APIClient.idempotencyKey())`（按契约里这个操作要哪几个头）。`X-TP-CSRF` 的真值由鉴权层填。
-- 写完用服务端返回的新值 `resource.set(...)`，或者重新 `load()`。
+- 写完用服务端返回的新值 `resource.set(...)`，或者重新 `load()`。`set` 之后，正在路上的那次读作废并再读一次，用回答直接换掉值的 store 不用自己处理晚到的旧答案。
 - 错误给人看：`ErrorText.text(for: error, offline: !env.network.isOnline)`。`version_conflict` 用 `ConflictNotice`（`error.current(as: Booking.self)` 解出服务端的当前版本）。**不显示服务端的英文 message。**
 - 能撤回的写入成功后 `env.toasts.show(文案) { 撤回 }`；撤回整组用 `ChangeSets.revert(响应头 X-Change-Set 的值, …)`，它返回撤回之后该说的话。例子：`Features/Today/TodayStore.swift` 的 `run`。
 - 带凭据下载文件（原图、压缩包）：`api.download(...)`（见「图册」）；只要一个带凭据的 `URLRequest`：`api.urlRequest(for:query:)`（凭据只在请求头里，只发给协议、主机、端口都和配置一样的地址）。
@@ -139,13 +139,27 @@ final class DayStore {
 - 页面的写入：`BookPagesStore.Write` 描述一次写入，冲突时 `on(theirs)` 换成对方的版本再发。加、挪的幂等键留到这个写入成功或者内容变了为止。能写 `null` 的请求体经 `BookPagesStore.replacing(operationID, data)`（`RawJSONBodyMiddleware`）。
 - Markdown：`MarkdownView(source:title:style:ground:)` 用在阅读页、页面编辑的预览、手记；`.opensBookLinks()` 让自己站点的链接在 App 里打开。
 - 打印和屏幕用同一批视图，环境值 `readerPrint` 不为 nil 时去掉只在屏幕上有用的链接。
+- **没保存的字**：`AppEnvironment.drafts`（`EditorDrafts`），键是「谁、哪本书」，不放在 `BookStore` 上。`JournalStore.drafts`、`BookPagesStore.draft / keep / forget` 读写它。
+- `Markdown.repairTableRules` 只在表单出口（`PageForm`、`JournalStore.save`）和预览用，解析器和网页保持逐条一样。
+- 打印：`ReaderPrinter.pdf(_:image:)` 画每一块之前才向 `image` 要它那一张图。
 - 只读链接就是钥匙：`CacheKey.share` 不在离线白名单里，不写日志，错误信息里也没有它。
 
 ### 正式登录（`API/Auth/`，第 8 段）
 
 - `AppSessionAuth`（`AuthProvider`）给请求加 `Authorization`；`AppLogin.run()` 走一次登录，`LoginBrowser` 是可以换掉的登录窗口；`SessionStore.logIn(with:)` 登录完再 `refresh()`，换人的清理和开发登录同一条路。
 - 契约没写的东西（地址、参数名、字段名）只在 `AppLoginContract.swift`。
+- 重启后第一次解锁之前钥匙串读不到（`Keychain.isLocked` → `AuthProvider.isLocked`）：接口层不发请求，当作没连上，不退出登录。
+- 退出时最多等服务端 `SessionStore.logoutWait`（5 秒）。
 - `config.appLogin` 和 `config.devLogin` 二选一，`config.canLogIn` 决定放不放登录按钮。开关和上线步骤见 README「正式登录」。
+
+### 契约里还没有的取值（`API/TolerantEnum.swift`）
+
+后端先上线、手机上的 App 还是旧的，这种时候常有。`Tools/APIGen/normalize-openapi` 的规则 8 只对响应用得到的枚举加 `unknownValue`，给有判别字段的 `oneOf` 加兜底分支；`generate-api.sh` 再让这些枚举遵守 `TolerantEnum`（数目对不上就失败）。
+
+- 读：不认识的值读成 `.unknownValue`；`oneOf` 读成 `.UnknownVariant`（留着原来的 JSON，`text("kind")` 取得到）。
+- 显示：`L("….\(值)")` 遇到它给「其他」（`ios.unknown.value`）。选项列表用 `knownCases`，不用 `allCases`。
+- 存：离线副本的编码器带着 `keepsUnknownValues`，存得下。
+- 发：普通的编码器遇到它抛错；手工拼的 PATCH、原样 JSON 由中间件查一遍（`TolerantValue.assertSendable`）。表单比较改动时，没动过的不认识的值不算改动。
 
 ### 时间、金额、名字
 
@@ -170,6 +184,7 @@ final class DayStore {
 ### 无障碍
 
 - 能点的东西至少 44×44，有中文的 `accessibilityLabel`；组合起来读的卡片用 `.accessibilityElement(children: .combine)`。
+- 文字按钮和行内链接用 `.tapTarget`、`.inlineTapTarget`、`InlineLink`：高度写在按钮里面，写在 `Button` 外面的 `minHeight: 44` 只占地方、点不到。
 - 字号都随动态字体（`tpFont` 已经处理）；布局在最大字号下不截断要换行。文字旁边有按钮的行用 `AdaptiveStack`（辅助功能字号时改成竖排）。
 - 界面测试要找的元素加 `accessibilityIdentifier("段.元素")`。
 
