@@ -48,10 +48,10 @@ func TestOpenAPIInventory(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Run("version", func(t *testing.T) {
-		// B9 adds native login alongside the existing application endpoints.
+		// B11 adds the receipt endpoint and the scoped refund summary.
 		var major, minor, patch uint
-		if _, err := fmt.Sscanf(spec.Info.Version, "%d.%d.%d", &major, &minor, &patch); err != nil || major == 0 && minor < 11 {
-			t.Fatalf("expected the App session contract at 0.11.0 or later, got %q", spec.Info.Version)
+		if _, err := fmt.Sscanf(spec.Info.Version, "%d.%d.%d", &major, &minor, &patch); err != nil || major == 0 && minor < 13 {
+			t.Fatalf("expected the receipt contract at 0.13.0 or later, got %q", spec.Info.Version)
 		}
 	})
 	t.Run("operations", func(t *testing.T) {

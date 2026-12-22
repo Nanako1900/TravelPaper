@@ -10476,6 +10476,7 @@ components:
       value:
         items:
           - kind: booking_due
+            overdue: false
             target: {book_id: '0195f000-0000-7000-8000-000000000001', type: booking, id: '0195f000-0000-7000-8000-000000000403'}
             subject: 雾川到星原的特急
             date: '2026-12-25'
