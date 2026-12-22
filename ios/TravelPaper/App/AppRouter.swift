@@ -46,6 +46,8 @@ final class AppRouter {
     var paths: [BookTab: NavigationPath] = [:]
     /// 行程标签正在看哪一天（`nil`：按书的阶段选默认的一天）。书里的链接（某一天、某一项）在这里换天。
     var itineraryDate: String?
+    /// 手记正在看哪一天（网页 /book/journal/:date 的日期）。先设它再 `follow(.journal)`；`nil`：今天，或者最近的一天。
+    var journalDate: String?
     /// 图册标签在看哪些照片（网页图册的地址：哪一天、未归类、按天还是按景点）。书里的链接（「这一天的照片」）在这里换。
     var albumScope = AlbumScope()
     /// 「传照片」：图册打开后马上去选照片（网页 `?upload=1`）。图册页看到它就交给 `AlbumStore.presentPicker` 并清掉。
@@ -69,6 +71,7 @@ final class AppRouter {
         paths = [:]
         wantsLogin = false
         itineraryDate = nil
+        journalDate = nil
         albumScope = AlbumScope()
         albumWantsUpload = false
         edit = nil
@@ -81,6 +84,7 @@ final class AppRouter {
         wantsLogin = false
         paths = [:]
         itineraryDate = nil
+        journalDate = nil
         albumScope = AlbumScope()
         albumWantsUpload = false
         edit = nil
@@ -195,6 +199,11 @@ final class AppRouter {
         case .inbox: follow(BookLink.inbox)
         case .reader: follow(BookLink.reader)
         case .settings: follow(BookLink.settings)
+        case .bookPages: follow(BookLink.pages)
+        case .journal(let d):
+            journalDate = d
+            follow(BookLink.journal)
+        case .shareSettings: follow(BookLink.share)
         }
     }
 

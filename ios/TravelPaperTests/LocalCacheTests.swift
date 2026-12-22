@@ -57,6 +57,10 @@ import Testing
         #expect(CachePolicy.shouldPersist(.heldChanges("b")))
         #expect(CachePolicy.shouldPersist(.snapshots("b")))
         #expect(!CachePolicy.shouldPersist(.trash("b")))
+        // 自由页面和手记（第 7 段）存着；只读链接的设置里有链接本身，不存（网页 policy.ts）。
+        #expect(CachePolicy.shouldPersist(.pages("b")))
+        #expect(CachePolicy.shouldPersist(.journal("b", "2026-12-10")))
+        #expect(!CachePolicy.shouldPersist(.share("b")))
         #expect(!CachePolicy.shouldPersist(.compare("b", CompareParams().keyPart(from: "s1"))))
         #expect(!CachePolicy.shouldPersist(.book("b", "changes", "set", "cs1")))
     }

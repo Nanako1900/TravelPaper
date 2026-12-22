@@ -1346,6 +1346,11 @@ enum Copy {
             static subscript(_ key: String) -> String { L("ios.server.\(key)") }
             static var missing: String { L("ios.server.missing") }
         }
+        enum share {
+            static subscript(_ key: String) -> String { L("ios.share.\(key)") }
+            static var linkOff: String { L("ios.share.linkOff") }
+            static var linkOn: String { L("ios.share.linkOn") }
+        }
         enum taxRefunds {
             static subscript(_ key: String) -> String { L("ios.taxRefunds.\(key)") }
             enum rules {

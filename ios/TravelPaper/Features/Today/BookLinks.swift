@@ -34,6 +34,12 @@ enum BookLink: Hashable {
     case voucher(String)
     /// 这一天怎么走的「改这一段」「加一段怎么走」（路段的编辑面板）：两头的项（nil 是那晚的住处）。
     case editLeg(date: String, from: String?, to: String?)
+    /// 自由页面（列表和编辑，第 7 段）。
+    case pages
+    /// 手记：看哪一天先放进 `AppRouter.journalDate`。
+    case journal
+    /// 只读链接的设置。
+    case share
 }
 
 extension AppRouter {
@@ -113,6 +119,16 @@ extension AppRouter {
         // 设置、连接 AI（第 6 段 B）：推在当前标签里（网页的设置在今天下面，连接 AI 是 /me/ai，返回回到原来那一页）。
         case .settings: push(BookDestination.settings)
         case .connectAI: push(BookDestination.connectAI)
+        // 旅书标签下的几页（网页 /book/…）。
+        case .pages: pushInReader(.pages)
+        case .journal: pushInReader(.journal)
+        case .share: pushInReader(.share)
         }
+    }
+
+    /// 已经在旅书标签里就推在当前这一页上面，否则换到旅书再推入。
+    private func pushInReader(_ page: BookDestination) {
+        if tab != .book { paths[.book] = NavigationPath() }
+        push(page, in: .book)
     }
 }
