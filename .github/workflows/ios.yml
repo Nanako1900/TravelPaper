@@ -1,43 +1,73 @@
 name: ios
 
+# 平时（改了 ios/ 的 PR，和合并以后）只跑 quick：编译和单元测试。
+# 整套（界面测试、无障碍、发布版编译，一个多小时）只在 iOS 大更新合并前或发 TestFlight 前手动跑：
+#   gh workflow run ios.yml --ref <分支>
 on:
+  workflow_dispatch:
   push:
     branches: [main]
-    paths:
-      - 'ios/**'
-      - 'docs/contract/openapi.yaml'
-      - 'frontend/src/copy/**'
-      - 'frontend/src/mocks/**'
-      - 'frontend/src/lib/**'
-      - 'frontend/src/api/**'
-      - 'frontend/package-lock.json'
-      - '.github/workflows/ios.yml'
+    paths: ['ios/**', '.github/workflows/ios.yml']
   pull_request:
-    paths:
-      - 'ios/**'
-      - 'docs/contract/openapi.yaml'
-      - 'frontend/src/copy/**'
-      - 'frontend/src/mocks/**'
-      - 'frontend/src/lib/**'
-      - 'frontend/src/api/**'
-      - 'frontend/package-lock.json'
-      - '.github/workflows/ios.yml'
+    paths: ['ios/**', '.github/workflows/ios.yml']
 
 permissions:
   contents: read
 
 concurrency:
-  group: ios-${{ github.ref }}
+  # 手动跑的整套单独一组，不被后来的推送取消。
+  group: ios-${{ github.event_name == 'workflow_dispatch' && 'full-' || 'quick-' }}${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
+  # 编译和单元测试，用编译缓存。整套里已经有这些，手动跑时不重复。
+  quick:
+    if: ${{ github.event_name != 'workflow_dispatch' }}
+    name: build and unit tests
+    runs-on: macos-26
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: XcodeGen
+        run: HOMEBREW_NO_AUTO_UPDATE=1 brew install xcodegen
+      - name: Compilation cache
+        id: cache
+        uses: actions/cache/restore@v5
+        with:
+          path: |
+            ios/build/cas
+            ios/build/dd/SourcePackages
+          key: ios-cas-${{ github.sha }}
+          restore-keys: ios-cas-
+      - name: Build and unit tests
+        run: ios/scripts/quick.sh
+      # 只有 main 存：PR 读 main 最近的一份，不把仓库的缓存额度占满。
+      - name: Save compilation cache
+        if: ${{ github.event_name == 'push' && steps.cache.outputs.cache-hit != 'true' }}
+        uses: actions/cache/save@v5
+        with:
+          path: |
+            ios/build/cas
+            ios/build/dd/SourcePackages
+          key: ios-cas-${{ github.sha }}
+      - name: Build log
+        if: ${{ failure() }}
+        uses: actions/upload-artifact@v5
+        with:
+          name: ios-quick-log
+          path: ios/build/xcodebuild.log
+          retention-days: 7
+
   check:
+    if: ${{ github.event_name == 'workflow_dispatch' }}
     name: check (${{ matrix.part }})
     runs-on: macos-26
     # 界面测试一个一个跑（共用一个假后端），CI 的机器比本机慢几倍，所以分到五台机器上。
     timeout-minutes: 120
     strategy:
       fail-fast: false
+      # 留出机器给 PR 的快检查：全占满时它要排在整套检查后面等。
+      max-parallel: 2
       matrix:
         include:
           - part: book-login-accessibility
@@ -92,6 +122,7 @@ jobs:
 
   # 发布版编译一次（不签名），单独一台机器：不占测试那几台的时间，也不会跑好几遍。
   release:
+    if: ${{ github.event_name == 'workflow_dispatch' }}
     name: release build (unsigned)
     runs-on: macos-26
     timeout-minutes: 40

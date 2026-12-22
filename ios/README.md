@@ -209,7 +209,14 @@ ios/scripts/perf.sh
 
 ## 检查
 
-全部检查一条命令（CI 跑的也是它，见 `.github/workflows/ios.yml`）：
+CI（`.github/workflows/ios.yml`）分两档：
+
+- **平时**：改了 `ios/` 的 PR，以及合并以后，只编译和跑单元测试（`ios/scripts/quick.sh`）。
+- **整套**：下面的 `ci.sh` 加发布版编译，一个多小时，不自动跑。iOS 大更新合并前、发 TestFlight 前手动跑一次：`gh workflow run ios.yml --ref <分支>`。
+
+平时那一档不查生成的接口代码和文案：契约或网页文案变了，下次动 iOS 时在本机跑表里的前两条。iOS 的改动尽量攒成一次大的。
+
+全部检查一条命令：
 
 ```sh
 ios/scripts/ci.sh
@@ -225,7 +232,7 @@ ios/scripts/ci.sh
 | 单元测试 | `ios/scripts/build.sh test -only-testing:TravelPaperTests` |
 | 界面测试（需要假数据后端在跑） | `ios/scripts/build.sh test -only-testing:TravelPaperUITests` |
 
-另有一次不签名的发布版编译（警告即错误），不在 `ci.sh` 里，CI 用单独一台机器跑一遍（`release build (unsigned)`）：`ios/scripts/release-build.sh`。
+另有一次不签名的发布版编译（警告即错误），不在 `ci.sh` 里，CI 的整套里用单独一台机器跑一遍（`release build (unsigned)`）：`ios/scripts/release-build.sh`。
 
 界面测试失败时：`build/xcodebuild.log` 里搜「失败时的界面」，是那个用例第一次失败那一刻的提示、键盘和界面树；`build/mock.log` 里是假后端每个请求的时刻、方法、路径、状态和耗时（`server.mjs --log-requests`，`ci.sh` 会带上，不记参数、请求头和内容）。CI 失败时这两个文件在 `ios-test-results` 里。`ci.sh` 后面可以跟 `-only-testing:…`、`-skip-testing:…`，只跑一部分测试。
 
