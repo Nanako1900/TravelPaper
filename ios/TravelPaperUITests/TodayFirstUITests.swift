@@ -219,16 +219,20 @@ final class TodayFirstUITests: TPUITestCase {
 
     /// 「这一天怎么走」：路上时底部的按钮不挡最后一句。
     @MainActor
-    func testRouteWhileOnTheRoad() async throws {
-        for (largest, name) in [(false, "route"), (true, "route--largest")] {
-            try await open("1 09:30", largest: largest)
-            let link = button("这一天怎么走")
-            scroll(to: link, 12)
-            tapVisible(link)
-            waitFor(element("route.page"))
-            waitFor(app.buttons.matching(NSPredicate(format: "label BEGINSWITH '导航到'")).firstMatch)
-            snap("today", name)
-            expectTheEndIsClear(app.staticTexts["每段怎么走可以自己填，也可以让你的 AI 查好写进来。地图链接会打开 Google 地图。"], name)
-        }
+    func testRouteWhileOnTheRoad() async throws { try await route(largest: false, "route") }
+
+    @MainActor
+    func testRouteAtTheLargestSize() async throws { try await route(largest: true, "route--largest") }
+
+    @MainActor
+    private func route(largest: Bool, _ name: String) async throws {
+        try await open("1 09:30", largest: largest)
+        let link = button("这一天怎么走")
+        scroll(to: link, 12)
+        tapVisible(link)
+        waitFor(element("route.page"))
+        waitFor(app.buttons.matching(NSPredicate(format: "label BEGINSWITH '导航到'")).firstMatch)
+        snap("today", name)
+        expectTheEndIsClear(app.staticTexts["每段怎么走可以自己填，也可以让你的 AI 查好写进来。地图链接会打开 Google 地图。"], name)
     }
 }

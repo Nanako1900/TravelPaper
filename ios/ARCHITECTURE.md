@@ -49,7 +49,7 @@ final class DayStore {
   - 直接发的那次有结果之前，键在 `outbox.inFlight` 里：发件箱不同时再发，也不能丢掉（`isSending(key)` 包括它和发件箱在发的）。面板说了「待同步」之后才到的拒收标成「没记上」。撤回用 `withdraw(key)`，已经到了的返回改动组。
   - 有小票时 `.created` 之后必须接着调 `uploadReceipt(key:)`，传完才把这一笔交还给发件箱；没传上的小票留着由发件箱接着传，键是 `<账的键>-r`（改动组关上了单独传，用 `-r2`）。
   - 读不出不等于空：读不出时不写、不清理，之后 `reread()`；逐条解码，坏的原样另存到 `broken/`，账本「还没同步」里说一声。磁盘格式没变。
-  - 发之前和回来后都核对是谁的（`outbox.owner()`）。没等到回答的转账记在 `outbox.transferTries`：重试用同一个键，失败后先重读，读到已经变了就不发。
+  - 发之前和回来后都核对是谁的（`outbox.owner()`）。没等到回答的转账记在 `outbox.transferTries`：重试用同一个键，失败后先重读，读到已经变了就不发。转账还带着 `SendAs.stillMe`：鉴权层拿到凭据以后再问一次是不是点它的那个人，换了人就不发出去。
   - 存在 Application Support/Outbox（`index.json` + 每张小票一个文件，不进 iCloud 备份，文件保护到第一次解锁）。每一笔记着 `owner`（记的人）和 `bookID`。只有服务端收下、或者人丢掉才删：换了人、登录过期、App 升级都留着（别人的不显示、不发，登录页说一句「这台手机上有没同步的账」）；退出登录前提醒有几笔，确认「仍然退出」才删他自己的（`discardOwner`）；界面测试 `TP_RESET=1` 全部清空。书打不开了也留着，我的旅书「发不出去的账」里一笔一笔丢。
   - 发：`env.outbox.run(force:)`，一次一轮、旧的在前、一笔一笔发，每一次都是同样的请求体和键；没回答就停下（后面的也会失败），按 5 秒、10 秒…最多 5 分钟再来；拒收的标成「没记上」并记下原因，接着发下一笔；401 全部停下等登录；一次发出可能在 23 小时前就到了的不自己重发（「请核对」）。账记上后小票（≤ 10 MB 才存）用 `<键>-r` 传进那笔账的改动组。什么时候跑：登录（`RootView` 看 `session.account?.id`，force）、系统网络回来（`NetworkState.systemOffline` 变 false，force）、回到前台、账本出现、刚放进去一笔、「现在同步」、到了下一次该发的时候。
   - 看：`env.outbox.mine(in: bookID)`（账本的「还没同步」和余额下的估算，`PendingExpenses.swift`）、`mine(outside:)`（我的旅书）、`count(owner:)`、`othersWaiting`、`sending`。收下一笔后 `outbox.synced[bookID]` 加一，`BookShell` 看到它变就重新读整本账。
@@ -84,6 +84,7 @@ final class DayStore {
 - 记一笔：任何地方 `bookStore.ledger.presentAddExpense(ExpensePrefill(...))`（日程项用 `ExpensePrefill(item:)`，退税 `.init(taxRefund: true)`），点一笔账 `presentEdit(expense)`，「还没同步」里的「改一改」`presentQueued(item)`；`BookShell` 用 `.sheet(item: ledger.expenseSheet)` 打开 `ExpenseSheet`（`Features/Ledger/ExpenseSheet*.swift`、`ExpenseQuickFields`、`ExpenseMoreFields`、`ReceiptPicker`）。表单的值、校验、变成契约的字段、改一笔的补丁在 `ExpenseForm`（照网页 expenseForm.ts，纯函数，有单元测试）；面板的状态和动作在 `ExpenseSheetModel`；写入在 `ExpenseWrites.swift`（`createExpense` 经过发件箱、`editExpense`、`deleteExpense`、`uploadReceipt`、`fetchExpense`）。
 - 合并补丁（PATCH）要写 `null` 清掉字段时：生成的请求体类型写不出 null，把拼好的 JSON（`JSONValue.data(patch)`）放进 `MergePatchBodyMiddleware.$body.withValue(...)` 再调接口，这一层换掉 PATCH 的请求体（例子：`LedgerStore.editExpense`）。
 - 上传文件（multipart）：生成的代码给文件那一部分写 `text/plain`，服务端按这一部分的类型收；文件部分用 `.undocumented(MultipartRawPart(name: "file", filename:, headerFields: [Content-Type], body:))` 自己拼（例子：`Outbox.upload`、`AttachmentAPI.upload`）。`MultipartLikeBrowserMiddleware` 把每一部分的头写成浏览器 `FormData` 的样子（`name` 在前，JSON 部分带 `filename="blob"`）。
+- 退税能退多少一律用 `RefundEstimates`（`refund_summary` 的两个口径，不自己加），「没算进来」的共同账笔数用 `LedgerLogic.unconverted`；两个数不能混用。
 - 退税清单：`BookDestination.taxRefunds`，`router.follow(.taxRefunds)` 换到账本标签再推入。
 - 选择框（网页 `<select>`）：`TPSelect(label:options:selection:identifier:)`，系统菜单，样子照网页的选择框。单选的胶囊：`ChoiceChip(…, radio: true)`。行内的小链接放大可点范围：`.expandedTapTarget()`。分享文件：`ShareSheet(items:)`。
 - 契约类型的短名字（`Item`、`Booking`、`DayDetail`…）在 `API/SchemaAliases.swift`，新的也加在那里，免得两段重名。

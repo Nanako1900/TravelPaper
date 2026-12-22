@@ -38,7 +38,9 @@ final class LedgerUITests: TPUITestCase {
     func testDefault() async throws {
         try await open()
         waitFor(text("你还欠大家 CN¥1,142.02"))
-        XCTAssertTrue(text("还有 CN¥190.12 退税在路上").exists)
+        // 退税：我的（含个人买的外套）和共同的分开，在路上和没到门槛分开。
+        XCTAssertTrue(element("refunds.mine").label.contains("在路上 CN¥97.00 · 没到门槛 CN¥20.37"))
+        XCTAssertTrue(element("refunds.shared").label.contains("在路上 CN¥72.75 · 没到门槛 CN¥20.37"))
         XCTAssertTrue(text("下一笔建议团团来付，目前垫得最少。").exists)
         // 出发前「记一笔」是账本自己的按钮，没有「拍一张」。
         XCTAssertTrue(button("记一笔").exists)

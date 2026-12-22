@@ -43,10 +43,11 @@ final class APIClient: Sendable {
         return URLSession(configuration: config)
     }
 
-    /// 调一个接口。抛出的一律是 `APIError`。
-    func call<T: Sendable>(_ operation: @Sendable (Client) async throws -> T) async throws(APIError) -> T {
+    /// 调一个接口。抛出的一律是 `APIError`。`stillMe`：只能用点它的那个人的身份发时传（见 `SendAs`）。
+    func call<T: Sendable>(stillMe: (@Sendable () async -> Bool)? = nil,
+                           _ operation: @Sendable (Client) async throws -> T) async throws(APIError) -> T {
         do {
-            return try await operation(client)
+            return try await SendAs.$stillMe.withValue(stillMe) { try await operation(client) }
         } catch {
             let e = Self.unwrap(error)
             // 运行时会把中间件抛出的错误包一层，所以 401 在这里统一处理：清掉凭据，界面回到登录。
@@ -217,6 +218,11 @@ struct MultipartLikeBrowserMiddleware: ClientMiddleware {
     }
 }
 
+/// 只能用点它的那个人的身份发的写入（转账）：`stillMe` 说现在登录的还是不是那个人。
+enum SendAs {
+    @TaskLocal static var stillMe: (@Sendable () async -> Bool)?
+}
+
 /// 给请求加凭据，并把响应交给鉴权层看（开发登录从这里拿到会话 cookie）。
 /// 401 时清凭据在 `APIClient.call` 里做。
 struct AuthMiddleware: ClientMiddleware {
@@ -228,6 +234,8 @@ struct AuthMiddleware: ClientMiddleware {
         guard await !auth.isLocked() else { throw APIError.network }
         var request = request
         await auth.authorize(&request)
+        // 先拿凭据再问：拿的时候已经换了人的，这里一定问得出来；问过以后才换的，带的还是原来那个人的凭据。
+        if let still = SendAs.stillMe, await !still() { throw APIError.network }
         let response: HTTPResponse
         let responseBody: HTTPBody?
         do {

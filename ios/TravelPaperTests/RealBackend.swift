@@ -177,10 +177,17 @@ struct RealTrip {
     var friendID: String { theirs.book?.me ?? "" }
     var activeIDs: [String] { store.members.filter { $0.status == .active }.map(\.id) }
 
-    static func make(_ title: String = "示例之旅", background: Bool = false) async throws -> RealTrip {
+    /// `phones`：已经登录着的两台（阿树、小禾）。开发登录有限额，一组里开好几本书时共用。
+    static func make(_ title: String = "示例之旅", background: Bool = false,
+                     phones: (me: RealPhone, friend: RealPhone)? = nil) async throws -> RealTrip {
         try await RealBackend.reset()
-        let me = try await RealPhone.signedIn("阿树", background: background)
-        let friend = try await RealPhone.signedIn("小禾")
+        let me: RealPhone, friend: RealPhone
+        if let phones {
+            (me, friend) = phones
+        } else {
+            me = try await RealPhone.signedIn("阿树", background: background)
+            friend = try await RealPhone.signedIn("小禾")
+        }
         let book = try await me.call(.post, "/books", [
             "title": .string(title), "start_date": .string(days[0]), "end_date": .string(days[2]),
             "timezone": .string("Asia/Tokyo"), "local_currency": .string("JPY"), "settle_currency": .string("CNY"),

@@ -43,6 +43,11 @@ enum LedgerLogic {
         return !expenses.contains { $0.split.mode != .personal && $0.effective == nil }
     }
 
+    /// 缺汇率、没算进余额和结算的共同账。退税缺汇率另有笔数（`refund_summary`），两个数不是一回事。
+    static func unconverted(_ expenses: [Expense]) -> Int {
+        expenses.filter { $0.split.mode != .personal && $0.effective == nil }.count
+    }
+
     // MARK: - 明细的合计（listMath.ts）
 
     /// `member` 在这一笔里的份额（结算货币）；换算不了或者是个人花费时为 nil。

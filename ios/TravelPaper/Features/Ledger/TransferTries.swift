@@ -20,7 +20,12 @@ final class TransferTries {
             let x = w.transfer
             self.owner = owner
             self.bookID = bookID
-            action = w.isMark ? "mark" : w.isCancel ? "cancel" : "confirm"
+            action = switch w {
+            case .mark: "mark"
+            case .confirm: "confirm"
+            case .cancel: "cancel"
+            case .receive: "receive"
+            }
             id = x.id
             version = x.version
             from = x.from

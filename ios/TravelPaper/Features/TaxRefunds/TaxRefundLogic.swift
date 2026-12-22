@@ -98,9 +98,48 @@ enum TaxRefundLogic {
     }
 }
 
-extension Components.Schemas.RefundSummary {
-    /// 有的消费没算进在途金额：缺汇率，或者没有这个币种的门槛规则。两个口径有重叠，笔数不能相加，所以只说有没有。
-    var incomplete: Bool {
-        [shared, mine].contains { $0.missingRateCount > 0 || $0.unknownThresholdCount > 0 }
+/// `refund_summary` 的一个口径（结算货币，服务端算好的）：我的（我付的共同账的那份加我的个人购买），或者全部共同账。
+/// 两个口径有重叠，金额和笔数都不能相加，所以分开写。
+struct RefundEstimate: Equatable, Identifiable {
+    enum Scope: Equatable { case mine, shared }
+
+    let id: Scope
+    let inTransit: MoneyValue
+    let below: MoneyValue
+    let missingRate: Int
+    let unknownThreshold: Int
+
+    init(_ id: Scope, _ a: Components.Schemas.RefundAmounts) {
+        self.id = id
+        inTransit = a.inTransit.value
+        below = a.belowThreshold.value
+        missingRate = a.missingRateCount
+        unknownThreshold = a.unknownThresholdCount
+    }
+
+    /// 我的在前；什么都没有的口径不写。
+    static func list(_ s: Components.Schemas.RefundSummary) -> [RefundEstimate] {
+        [RefundEstimate(.mine, s.mine), RefundEstimate(.shared, s.shared)].filter {
+            $0.stillWaiting || $0.below.amount > 0
+        }
+    }
+
+    /// 还有钱会退回来，或者说不准有没有。没到门槛的不算在等。
+    var stillWaiting: Bool { inTransit.amount > 0 || missingRate > 0 || unknownThreshold > 0 }
+
+    var title: String { id == .mine ? Copy.ios.refunds.mine : Copy.ios.refunds.shared }
+
+    /// 「在路上 ¥97 · 没到门槛 ¥20」；都是 0 时为 nil。
+    func amounts(_ book: MoneyBook) -> String? {
+        let parts = [(inTransit, Copy.ios.refunds.inTransit), (below, Copy.ios.refunds.below)]
+            .filter { $0.0.amount > 0 }
+            .map { $0.1(MoneyFormat.format($0.0, book: book)) }
+        return parts.isEmpty ? nil : parts.joined(separator: " · ")
+    }
+
+    /// 没算进来的，缺汇率和不知道门槛各说一句。
+    var notes: [String] {
+        [(missingRate, Copy.ios.refunds.missingRate), (unknownThreshold, Copy.ios.refunds.unknownThreshold)]
+            .filter { $0.0 > 0 }.map { $0.1($0.0) }
     }
 }

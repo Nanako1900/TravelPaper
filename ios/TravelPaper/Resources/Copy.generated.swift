@@ -1322,6 +1322,17 @@ enum Copy {
         enum ledger {
             static subscript(_ key: String) -> String { L("ios.ledger.\(key)") }
             static var amountWhole: String { L("ios.ledger.amountWhole") }
+            static func confirmOther(_ a1: some CustomStringConvertible) -> String { L("ios.ledger.confirmOther", a1) }
+            static func otherAmount(_ a1: some CustomStringConvertible, _ a2: some CustomStringConvertible, _ a3: some CustomStringConvertible) -> String { L("ios.ledger.otherAmount", a1, a2, a3) }
+            static var otherLater: String { L("ios.ledger.otherLater") }
+            static var received: String { L("ios.ledger.received") }
+            static var receivedCancel: String { L("ios.ledger.receivedCancel") }
+            static var receivedCancelForbidden: String { L("ios.ledger.receivedCancelForbidden") }
+            static var receivedCancelled: String { L("ios.ledger.receivedCancelled") }
+            static func receivedExisting(_ a1: some CustomStringConvertible) -> String { L("ios.ledger.receivedExisting", a1) }
+            static var receivedHint: String { L("ios.ledger.receivedHint") }
+            static var receivedNew: String { L("ios.ledger.receivedNew") }
+            static func settleMissingRate(_ a1: some CustomStringConvertible) -> String { L("ios.ledger.settleMissingRate", a1) }
             static var sharerIn: String { L("ios.ledger.sharerIn") }
             static var sharerOut: String { L("ios.ledger.sharerOut") }
             static var transferChanged: String { L("ios.ledger.transferChanged") }
@@ -1357,7 +1368,14 @@ enum Copy {
         }
         enum refunds {
             static subscript(_ key: String) -> String { L("ios.refunds.\(key)") }
-            static var incomplete: String { L("ios.refunds.incomplete") }
+            static func below(_ a1: some CustomStringConvertible) -> String { L("ios.refunds.below", a1) }
+            static var heading: String { L("ios.refunds.heading") }
+            static func inTransit(_ a1: some CustomStringConvertible) -> String { L("ios.refunds.inTransit", a1) }
+            static var mine: String { L("ios.refunds.mine") }
+            static func missingRate(_ a1: some CustomStringConvertible) -> String { L("ios.refunds.missingRate", a1) }
+            static var overlap: String { L("ios.refunds.overlap") }
+            static var shared: String { L("ios.refunds.shared") }
+            static func unknownThreshold(_ a1: some CustomStringConvertible) -> String { L("ios.refunds.unknownThreshold", a1) }
         }
         enum route {
             static subscript(_ key: String) -> String { L("ios.route.\(key)") }

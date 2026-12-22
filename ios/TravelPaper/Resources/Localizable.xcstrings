@@ -10693,6 +10693,127 @@
         }
       }
     },
+    "ios.ledger.confirmOther": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "确认收到 %1$@"
+          }
+        }
+      }
+    },
+    "ios.ledger.otherAmount": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@给你的转账里，已经有一笔 %2$@ 在等你确认，金额和你要记的 %3$@ 不一样。先看看那笔收到没有。"
+          }
+        }
+      }
+    },
+    "ios.ledger.otherLater": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "先不确认"
+          }
+        }
+      }
+    },
+    "ios.ledger.received": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已收到"
+          }
+        }
+      }
+    },
+    "ios.ledger.receivedCancel": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "撤回收款"
+          }
+        }
+      }
+    },
+    "ios.ledger.receivedCancelForbidden": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "只有记下这笔收款的人能撤回。"
+          }
+        }
+      }
+    },
+    "ios.ledger.receivedCancelled": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已撤回这笔收款"
+          }
+        }
+      }
+    },
+    "ios.ledger.receivedExisting": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@给你的这笔之前就标过已转，现在确认收到了。确认过的不能撤回。"
+          }
+        }
+      }
+    },
+    "ios.ledger.receivedHint": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "这笔是你记的收款。记错了可以撤回。"
+          }
+        }
+      }
+    },
+    "ios.ledger.receivedNew": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已记下收到了"
+          }
+        }
+      }
+    },
+    "ios.ledger.settleMissingRate": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "有 %1$@ 笔共同的账缺汇率，没算进来。"
+          }
+        }
+      }
+    },
     "ios.ledger.sharerIn": {
       "extractionState": "manual",
       "localizations": {
@@ -10913,13 +11034,90 @@
         }
       }
     },
-    "ios.refunds.incomplete": {
+    "ios.refunds.below": {
       "extractionState": "manual",
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "有的退税缺汇率，或者不知道够不够退税门槛，没算进去。"
+            "value": "没到门槛 %1$@"
+          }
+        }
+      }
+    },
+    "ios.refunds.heading": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "大概能退多少"
+          }
+        }
+      }
+    },
+    "ios.refunds.inTransit": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在路上 %1$@"
+          }
+        }
+      }
+    },
+    "ios.refunds.mine": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "你的退税，含只算你自己的"
+          }
+        }
+      }
+    },
+    "ios.refunds.missingRate": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "有 %1$@ 笔退税缺汇率，没算进来。"
+          }
+        }
+      }
+    },
+    "ios.refunds.overlap": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "两份有重叠，不能加在一起。"
+          }
+        }
+      }
+    },
+    "ios.refunds.shared": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "共同的账的退税"
+          }
+        }
+      }
+    },
+    "ios.refunds.unknownThreshold": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "有 %1$@ 笔不知道够不够退税门槛，没算进来。"
           }
         }
       }

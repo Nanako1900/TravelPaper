@@ -44,6 +44,9 @@ struct LedgerTransfer: Hashable, Sendable {
         self.updatedBy = updatedBy
     }
 
+    /// 同一个人给同一个人（一对人之间最多建议一笔）。
+    func samePeople(_ other: LedgerTransfer) -> Bool { from == other.from && to == other.to }
+
     /// 一行的标识：记录用自己的 id，建议用位置和两个人（网页 SettleSection 的 keyOf）。
     func key(_ index: Int) -> String { id ?? "suggested-\(index)-\(from)-\(to)" }
 }
@@ -54,18 +57,21 @@ enum TransferWrite: Hashable, Sendable {
     case mark(LedgerTransfer, onBehalfOf: String?)
     /// 确认收到：收款人自己，或者替一个没有账号、已经不在书里的收款人。
     case confirm(LedgerTransfer, onBehalfOf: String?)
-    /// 撤回一笔没人确认的已转，或者撤回自己标的一步结清。
+    /// 撤回一笔没人确认的已转，或者撤回自己标的一步结清、自己记的收款。
     case cancel(LedgerTransfer, onBehalfOf: String?)
+    /// 收款人本人直接记「已收到」（契约 recordTransferReceived）：付款人不用先标。
+    case receive(LedgerTransfer)
 
     var transfer: LedgerTransfer {
         switch self {
-        case .mark(let t, _), .confirm(let t, _), .cancel(let t, _): t
+        case .mark(let t, _), .confirm(let t, _), .cancel(let t, _), .receive(let t): t
         }
     }
 
     var onBehalfOf: String? {
         switch self {
         case .mark(_, let n), .confirm(_, let n), .cancel(_, let n): n
+        case .receive: nil
         }
     }
 
@@ -75,11 +81,19 @@ enum TransferWrite: Hashable, Sendable {
         case .mark(_, let n): .mark(transfer, onBehalfOf: n)
         case .confirm(_, let n): .confirm(transfer, onBehalfOf: n)
         case .cancel(_, let n): .cancel(transfer, onBehalfOf: n)
+        case .receive: .receive(transfer)
         }
     }
 
     var isCancel: Bool { if case .cancel = self { true } else { false } }
-    var isMark: Bool { if case .mark = self { true } else { false } }
+    var isReceive: Bool { if case .receive = self { true } else { false } }
+    /// 带着看到的版本写，会有版本冲突。标为已转和「已收到」是新记一笔，没有版本。
+    var hasVersion: Bool {
+        switch self {
+        case .confirm, .cancel: true
+        case .mark, .receive: false
+        }
+    }
 }
 
 /// 谁能对一笔转账做什么（网页 SettleSection 的 RowAction、MarkAction，契约 markTransferSent / confirmTransfer /
@@ -88,6 +102,8 @@ enum TransferWrite: Hashable, Sendable {
 /// - 确认收到：收款人；收款人没账号或者不在书里了时谁都可以。
 /// - 撤回已转：付款人或者标的人；付款人不在书里了时谁都可以。
 /// - 撤回一步结清：只有标的人。页面只在这笔没改过（版本 1、`updated_by_member_id`）时知道是谁标的。
+/// - 已收到：收款人自己，付款人标没标都行（iOS 03 第二部分 C）。新记下的是一步结清，记的人能撤回；
+///   碰上对方已经标过的同样一笔，是替那一笔确认，不能撤回。
 enum TransferLogic {
     struct Action: Hashable {
         enum Style: Hashable { case accent, secondary }
@@ -117,6 +133,11 @@ enum TransferLogic {
         case .suggested: return mark(x, me: me, from: from, to: to, members: members)
         case .confirmed:
             guard x.version == 1, x.updatedBy == me else { return Row() }
+            if x.to == me {
+                return Row(hints: [Copy.ios.ledger.receivedHint],
+                           actions: [Action(title: Copy.ios.ledger.receivedCancel, write: .cancel(x, onBehalfOf: nil),
+                                            style: .secondary)])
+            }
             return Row(hints: [Copy.peopleMore.settle.cancelOneStepHint],
                        actions: [Action(title: Copy.ledger.settle.cancelSent, write: .cancel(x, onBehalfOf: nil),
                                         style: .secondary)])
@@ -126,6 +147,9 @@ enum TransferLogic {
     }
 
     private static func mark(_ x: LedgerTransfer, me: String, from: Member?, to: Member?, members: [Member]) -> Row {
+        if x.to == me {
+            return Row(actions: [Action(title: Copy.ios.ledger.received, write: .receive(x), style: .accent)])
+        }
         let t = Copy.ledger.settle.self
         let forOther = from.map { $0.id != me && away($0) } ?? false
         guard x.from == me || forOther else {
@@ -164,14 +188,17 @@ enum TransferLogic {
         return row
     }
 
-    /// 写成之后的提示（网页 useTransferActions 的 doneMessage）。`done`：这笔已经结清（一步结清）。
-    static func doneMessage(_ w: TransferWrite, done: Bool) -> String {
+    /// 写成之后的提示（网页 useTransferActions 的 doneMessage）。`done`：这笔已经结清（一步结清）；
+    /// `existing`：「已收到」确认的是 `payer` 名下早就标过的一笔，不是新记的。
+    static func doneMessage(_ w: TransferWrite, done: Bool, existing: Bool = false, payer: String = "") -> String {
         let t = Copy.ledger.settle.toast.self
         let more = Copy.peopleMore.settle.self
         switch w {
         case .mark(_, let by): return done ? t.markDone : by.map(t.markFor) ?? t.mark
         case .confirm(_, let by): return by.map(more.toastConfirmFor) ?? t.confirm
+        case .cancel(let x, _) where x.status == .confirmed && x.updatedBy == x.to: return Copy.ios.ledger.receivedCancelled
         case .cancel(_, let by): return by.map(more.toastCancelFor) ?? t.cancel
+        case .receive: return existing ? Copy.ios.ledger.receivedExisting(payer) : Copy.ios.ledger.receivedNew
         }
     }
 

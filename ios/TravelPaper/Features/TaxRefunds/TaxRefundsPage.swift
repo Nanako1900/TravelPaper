@@ -77,6 +77,16 @@ private struct TaxRefundsContent: View {
                 .padding(.top, 16)
         } else {
             RefundTotals(totals: data.totals, money: money)
+            if !RefundEstimate.list(data.refundSummary).isEmpty {
+                VStack(alignment: .leading, spacing: 12) {
+                    SectionHeader(title: Copy.ios.refunds.heading)
+                    Card { RefundEstimates(summary: data.refundSummary, money: money) }
+                }
+                .padding(.horizontal, TPSpace.page)
+                .padding(.top, 28)
+                .accessibilityElement(children: .contain)
+                .accessibilityIdentifier("taxRefunds.estimates")
+            }
             ForEach(data.groups, id: \.passportMemberId) { g in
                 PassportGroup(group: g, book: book, money: money, members: members) { receiving = $0 }
             }

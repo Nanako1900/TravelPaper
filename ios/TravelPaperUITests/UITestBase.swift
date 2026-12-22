@@ -53,6 +53,10 @@ class TPUITestCase: XCTestCase {
         var uploadsDown: Bool?
         /// 图册收下这么多张以后，其余的扣着不回答，直到 `letPhotosThrough()`。
         var photosHeldAfter: Int?
+        /// 一开始登录的是谁（阿树、小禾），不写是阿树。
+        var me: String?
+        /// 多两笔韩元的退税：一笔缺汇率，一笔不知道门槛。
+        var refundGaps: Bool?
     }
 
     /// 恢复假后端，启动 App。`tripDay` 例如 "1 16:00"：时钟放到行程第 2 天（从 0 数）16:00。

@@ -19,6 +19,7 @@
 //     带 "photosHeldAfter":3 时，图册收下前 3 张的原件，之后的都扣着不回答，直到下面这个接口放行：
 //     「传到一半」因此停在那里，测试不用碰时机。
 //   POST /__mock/photos  {"held":false}
+//   POST /__mock/sent    {"amount":50000}   阿树刚在自己手机上标了一笔已转给小禾（分）
 //   GET  /__mock/health
 //
 // 开发登录：网页的假数据不管填什么名字都是阿树。这里名字和书里一位登录过的同行人一样时（阿树、小禾），登录的就是那位，
@@ -26,7 +27,8 @@
 //
 // App 的正式登录（契约的 AppSession）：网页的假数据里没有，这里照契约做了一份假的，登录的人总是阿树。
 //
-// 网页的假数据还没有 `refund_summary`（契约 0.13，必填）时，这里按旧字段补上，见 withRefundSummary。
+// 网页的假数据还没有的账本新接口和字段（记收款、`transfer_received`、`refund_summary`）在 ledger.mjs 里照契约补上。
+// 恢复时带 `"me":"小禾"`：一开始登录的就是小禾。带 `"refundGaps":true`：多两笔韩元的退税，一笔缺汇率，一笔不知道门槛。
 //
 // 和网页假数据的一处不同：示例封面是画出来的 SVG，而契约里图片只有 JPEG 和 PNG（App 也解不了 SVG）。
 // 这里把 SVG 的图片转成 PNG 再发（macOS 的 qlmanage 画、sips 裁到原尺寸），附件的 `mime` 也写成 image/png。
@@ -40,6 +42,7 @@ import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { createRequire } from 'node:module'
 import { Script } from 'node:vm'
+import { addRefundGaps, markSent, receive, refundSummary, withReceived } from './ledger.mjs'
 
 const here = dirname(fileURLToPath(import.meta.url))
 const frontend = resolve(here, '../../../frontend')
@@ -98,7 +101,13 @@ const { output } = await build({
              export { seedDepartures } from '/src/mocks/fixtures/departures.ts'
              export { applyDevTripDay } from '/src/mocks/devClock.ts'
              export { applyDevCover } from '/src/mocks/devCover.ts'
-             export { db } from '/src/mocks/db.ts'
+             export { db, commit, bumped, bookMembers, viewBook } from '/src/mocks/db.ts'
+             export { apiError, guardBook, guardWrite, readBody, written } from '/src/mocks/http.ts'
+             export { idempotent } from '/src/mocks/idempotency.ts'
+             export { newId } from '/src/mocks/ids.ts'
+             export { SAMPLE } from '/src/mocks/fixtures/sampleTrip.ts'
+             export { JP_RULES, balanceSummary, bookExpenses, bookTransfers, canSee, ratesOf, viewTransfer } from '/src/mocks/ledger.ts'
+             export { paidShares, pendingRefundOf, taxExcluded } from '/src/features/ledger/engine/index.ts'
              export { setNow } from '/src/lib/clock.ts'`
           : null,
     },
@@ -204,7 +213,9 @@ function load(settings = {}) {
   if (scenario === 'departures') seedDepartures()
   if (settings.tripDay) applyDevTripDay(String(settings.tripDay))
   if (settings.cover) applyDevCover(String(settings.cover))
+  if (settings.refundGaps) addRefundGaps(mocks)
   first = { account: mocks.db.user.id, members: new Set(mocks.db.books.map((b) => b.me)) }
+  if (settings.me) signInAs(String(settings.me))
 }
 
 /** 开发登录成功之后：名字是书里一位登录过的同行人，就换成他看到的书。账号的标识也换，App 才当成另一个人。 */
@@ -220,27 +231,16 @@ function signInAs(name) {
   }
 }
 
-/** 网页的假数据没有门槛和缺汇率的区分：在途金额照旧字段算，其余为 0。网页自己给了就不动。 */
-async function withRefundSummary(url, headers, value) {
+/** 网页的假数据还没有 `refund_summary` 时补上，旧的 `pending_refunds` 也改成不含没到门槛的（契约 0.13）。网页自己给了就不动。 */
+function withRefundSummary(url, value) {
   if (value.refund_summary) return value
-  let b = value
-  if (!Array.isArray(b.balances)) {
-    const balances = new URL(url.pathname.replace(/tax-refunds$/, 'balances'), url)
-    b = await (await getResponse(handlers, new Request(balances, { headers }))).json()
-  }
-  const book = await (await getResponse(handlers, new Request(new URL(url.pathname.replace(/\/[^/]+$/, ''), url), { headers }))).json()
-  const me = (book.book ?? book).me
-  const currency = b.pending_refunds.currency
-  const shared = b.balances.reduce((n, x) => n + x.pending_refunds.amount, 0)
-  const own = b.balances.find((x) => x.member_id === me)?.pending_refunds.amount ?? 0
-  const amounts = (amount) => ({
-    in_transit: { amount, currency },
-    below_threshold: { amount: 0, currency },
-    missing_rate_count: 0,
-    unknown_threshold_count: 0,
-  })
-  const summary = { shared: amounts(shared), mine: amounts(own + b.pending_refunds.amount - shared) }
-  return { ...value, refund_summary: summary }
+  const id = url.pathname.split('/').at(-2)
+  const { summary, payers, visible } = refundSummary(mocks, mocks.viewBook(mocks.db.books.find((b) => b.id === id)))
+  const out = { ...value, refund_summary: summary }
+  if (!value.balances) return out
+  const amount = (n) => ({ ...value.pending_refunds, amount: n })
+  const balances = value.balances.map((b) => ({ ...b, pending_refunds: amount(payers.get(b.member_id) ?? 0) }))
+  return { ...out, balances, pending_refunds: amount(visible) }
 }
 
 async function readBody(req) {
@@ -311,6 +311,10 @@ const server = createHttpServer(async (req, res) => {
       uploadsDown = JSON.parse(body.toString('utf8')).down === true
       return json(res, 200, { status: 'ok' })
     }
+    if (url.pathname === '/__mock/sent' && req.method === 'POST') {
+      markSent(mocks, JSON.parse(body.toString('utf8')).amount)
+      return json(res, 200, { status: 'ok' })
+    }
     if (url.pathname === '/__mock/photos' && req.method === 'POST') {
       if (JSON.parse(body.toString('utf8')).held === false) releasePhotos()
       return json(res, 200, { status: 'ok' })
@@ -333,7 +337,8 @@ const server = createHttpServer(async (req, res) => {
       headers,
       body: req.method === 'GET' || req.method === 'HEAD' || body.length === 0 ? undefined : body,
     })
-    const response = await getResponse(handlers, request)
+    const received = req.method === 'POST' && /^\/api\/v1\/books\/([^/]+)\/transfers\/received$/.exec(url.pathname)
+    const response = received ? await receive(mocks, request, received[1]) : await getResponse(handlers, request)
     if (!response) {
       return json(res, 404, { error: { code: 'not_found', message: 'not found', details: {} } })
     }
@@ -358,7 +363,11 @@ const server = createHttpServer(async (req, res) => {
       delete out['content-length']
     }
     if (response.status === 200 && req.method === 'GET' && /^\/api\/v1\/books\/[^/]+\/(balances|tax-refunds)$/.test(url.pathname)) {
-      bytes = Buffer.from(JSON.stringify(await withRefundSummary(url, headers, JSON.parse(bytes.toString('utf8')))))
+      bytes = Buffer.from(JSON.stringify(withRefundSummary(url, JSON.parse(bytes.toString('utf8')))))
+      delete out['content-length']
+    }
+    if (response.status === 200 && url.pathname === '/api/v1/me/attention') {
+      bytes = Buffer.from(JSON.stringify(withReceived(mocks, url, JSON.parse(bytes.toString('utf8')))))
       delete out['content-length']
     }
     res.writeHead(response.status, out)
