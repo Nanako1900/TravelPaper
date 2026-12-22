@@ -26,6 +26,13 @@ function seedDayPhotos(n: number): string[] {
   })
 }
 
+/** The controls of a day's pictures open under 配图. */
+async function openControls(user: User) {
+  const toggle = await screen.findByRole('button', { name: '配图' })
+  expect(toggle).toHaveAttribute('aria-expanded', 'false')
+  await user.click(toggle)
+}
+
 async function addPhoto(user: User, button: string, fill?: (sheet: HTMLElement) => Promise<void>) {
   await user.click(screen.getByRole('button', { name: button }))
   const sheet = await screen.findByRole('dialog')
@@ -50,6 +57,33 @@ describe('配图', () => {
     expect(within(figure).queryByText(/作者|许可/)).not.toBeInTheDocument()
   })
 
+  it('shows a day’s only picture once, with nothing to change until 配图 is opened', async () => {
+    const { user } = renderApp(routes.day(SAMPLE.bookId, tripDay(0)))
+    await screen.findByRole('img', { name: dayAlt() })
+    expect(screen.queryByRole('list', { name: /全部配图/ })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /删掉第|再加一张配图/ })).not.toBeInTheDocument()
+
+    await openControls(user)
+    expect(screen.getByRole('button', { name: '删掉第 1 张配图' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '再加一张配图' })).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: '配图' }))
+    expect(screen.queryByRole('button', { name: '删掉第 1 张配图' })).not.toBeInTheDocument()
+  })
+
+  it('shows another of several pictures large, without making it the main one', async () => {
+    const [second] = seedDayPhotos(1)
+    const photo = db.attachments.find((a) => a.id === second) as Attachment
+    photo.photo = { origin: 'external', source_name: '星原旅游网', source_url: 'https://example.org/second' }
+    const { user } = renderApp(routes.day(SAMPLE.bookId, tripDay(0)))
+    const strip = await screen.findByRole('list', { name: '全部配图，共 2 张' })
+    const small = within(strip).getAllByRole('button')
+    expect(small.map((b) => b.getAttribute('aria-pressed'))).toEqual(['true', 'false'])
+    await user.click(small[1] as HTMLElement)
+    expect(await screen.findByRole('link', { name: '星原旅游网' })).toBeInTheDocument()
+    expect(small.map((b) => b.getAttribute('aria-pressed'))).toEqual(['false', 'true'])
+    expect(daySummary(SAMPLE.bookId, tripDay(0)).photo_id).toBe(A.day1Photo)
+  })
+
   it('writes nothing under our own picture, and says an AI picture is AI-made', async () => {
     const photo = db.attachments.find((a) => a.id === A.day1Photo) as Attachment
     photo.photo = { origin: 'own', source_name: '小禾', source_url: null }
@@ -68,7 +102,7 @@ describe('配图', () => {
 
   it('adds another picture without replacing the main one; a web picture needs its https address', async () => {
     const { user } = renderApp(routes.day(SAMPLE.bookId, tripDay(0)))
-    await screen.findByRole('img', { name: dayAlt() })
+    await openControls(user)
     const sheet = await addPhoto(user, '再加一张配图', async (s) => {
       expect(within(s).queryByLabelText('来源网址')).not.toBeInTheDocument()
       await user.click(within(s).getByRole('radio', { name: '网上的照片' }))
@@ -103,6 +137,7 @@ describe('配图', () => {
   it('picks another picture as the main one through the day, and 撤回 puts it back', async () => {
     const [second] = seedDayPhotos(1)
     const { user } = renderApp(routes.day(SAMPLE.bookId, tripDay(0)))
+    await openControls(user)
     await screen.findByRole('list', { name: '全部配图，共 2 张' })
     await user.click(screen.getByRole('button', { name: '把第 2 张设为主图' }))
     expect(await screen.findByText('主图已换好')).toBeInTheDocument()
@@ -116,6 +151,7 @@ describe('配图', () => {
   it('deletes one picture; the earliest left becomes the main one', async () => {
     seedDayPhotos(1)
     const { user } = renderApp(routes.day(SAMPLE.bookId, tripDay(0)))
+    await openControls(user)
     await screen.findByRole('list', { name: '全部配图，共 2 张' })
     await user.click(screen.getByRole('button', { name: '删掉第 1 张配图' }))
     expect(await screen.findByText('配图已删掉')).toBeInTheDocument()
@@ -125,7 +161,8 @@ describe('配图', () => {
 
   it('stops at 6 pictures', async () => {
     seedDayPhotos(5)
-    renderApp(routes.day(SAMPLE.bookId, tripDay(0)))
+    const { user } = renderApp(routes.day(SAMPLE.bookId, tripDay(0)))
+    await openControls(user)
     await screen.findByRole('list', { name: '全部配图，共 6 张' })
     expect(screen.getByText('最多放 6 张，删掉一张才能再加。')).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '再加一张配图' })).not.toBeInTheDocument()

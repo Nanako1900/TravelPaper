@@ -5,14 +5,15 @@ import { useBook, useNamedMembers } from '@/api/books'
 import { isApiError } from '@/api/errors'
 import { MAX_PHOTOS, usePhotoWrite } from '@/api/photos'
 import type { Attachment, Member } from '@/api/types'
-import { Button, ConflictNotice, ErrorState, Skeleton, StatusTag, useUndoToast } from '@/components/ui'
+import { Button, ChevronLeftIcon, ConflictNotice, ErrorState, Skeleton, useUndoToast } from '@/components/ui'
 import { copy } from '@/copy'
-import { AuthImage, useRemoveAttachment } from '@/features/attachments'
+import { useRemoveAttachment } from '@/features/attachments'
 import { useUndo } from '@/features/ledger/useUndo'
 import { useBookId } from '@/layouts/useBookId'
 import { cn } from '@/lib/cn'
 import { errorCode, errorText, isConflict } from '@/lib/errors'
 import { PhotoFigure } from './PhotoFigure'
+import { PhotoList, PhotoStrip } from './PhotoList'
 
 const PhotoSheet = lazy(() => import('./PhotoSheet'))
 
@@ -32,6 +33,8 @@ export interface PhotoSlotProps {
   readOnly?: boolean
   /** Words for a book cover instead of a 配图. */
   cover?: boolean
+  /** The place is for changing pictures already (an editor, 换封面): the controls are always open. */
+  managing?: boolean
   className?: string
 }
 
@@ -90,10 +93,11 @@ function usePrimary(bookId: string, target: PhotoTarget, me: string, members: Me
 }
 
 /**
- * The 配图 where the design shows them (product design §8.6): the main
- * picture with its credit, then every picture of the target (up to 6) with
- * 设为主图 and 删. Adding never replaces. Nothing at all when there is no
- * picture and the book is read-only (ui.md §6: no empty slot).
+ * The 配图 where the design shows them (product design §8.6): one picture
+ * with its credit, and a strip of small ones when there are several. What can
+ * be done with them (设为主图, 删, 再加) opens under 配图, so a page about the
+ * day starts with the day. Adding never replaces. Nothing at all when there is
+ * no picture and the book is read-only (ui.md §6: no empty slot).
  */
 export function PhotoSlot(props: PhotoSlotProps) {
   const { target, photoIds, primaryId, targetVersion, alt, isPlace = false, readOnly = false, cover = false } = props
@@ -109,9 +113,13 @@ export function PhotoSlot(props: PhotoSlotProps) {
   const toast = useUndoToast()
   const undo = useUndo(bookId)
   const [open, setOpen] = useState(false)
+  const [expanded, setExpanded] = useState(false)
+  const [shownId, setShownId] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
   const locked = readOnly || Boolean(overview.data?.book.archived)
   const main = list.photos.find((p) => p.id === primaryId) ?? list.photos[0]
+  const shown = list.photos.find((p) => p.id === shownId) ?? main
+  const controls = !locked && (props.managing || expanded || list.photos.length === 0)
   const words = cover ? t.coverWords : t.photoWords
 
   const save = (file: File, parts: PhotoUploadParts) => {
@@ -133,18 +141,34 @@ export function PhotoSlot(props: PhotoSlotProps) {
     <div className={cn('flex flex-col gap-2', props.className)}>
       {list.pending && <Skeleton className="aspect-[3/2] max-h-56 w-full rounded-control" />}
       {list.error !== null && <ErrorState title={t.loadFailed} error={list.error} onRetry={list.retry} />}
-      {main && <PhotoFigure bookId={bookId} photo={main} alt={alt} />}
-      {list.photos.length > 1 || (!locked && list.photos.length > 0) ? (
+      {shown && (
+        <PhotoFigure
+          bookId={bookId}
+          photo={shown}
+          alt={alt}
+          action={
+            !locked && !props.managing ? (
+              <DisclosureButton open={expanded} onToggle={() => setExpanded((v) => !v)} />
+            ) : null
+          }
+        />
+      )}
+      {controls && list.photos.length > 0 && (
         <PhotoList
           photos={list.photos}
           mainId={main?.id ?? null}
           alt={alt}
-          locked={locked}
           busy={primary.busy || removal.busy}
-          onPrimary={(p) => primary.choose(p.id, targetVersion)}
+          onPrimary={(p) => {
+            setShownId(null)
+            primary.choose(p.id, targetVersion)
+          }}
           onRemove={(p) => removal.remove(p)}
         />
-      ) : null}
+      )}
+      {!controls && list.photos.length > 1 && (
+        <PhotoStrip photos={list.photos} shownId={shown?.id ?? null} alt={alt} onShow={(p) => setShownId(p.id)} />
+      )}
       {primary.conflict && (
         <ConflictNotice
           by={primary.conflict.by}
@@ -169,7 +193,7 @@ export function PhotoSlot(props: PhotoSlotProps) {
           {primary.error ?? removal.error}
         </p>
       )}
-      {!locked &&
+      {controls &&
         (ids.length < MAX_PHOTOS ? (
           <Button
             variant="link"
@@ -201,6 +225,18 @@ export function PhotoSlot(props: PhotoSlotProps) {
   )
 }
 
+/** 配图 ⌄ — opens what can be done with the pictures. */
+function DisclosureButton({ open, onToggle }: { open: boolean; onToggle: () => void }) {
+  return (
+    <Button variant="link" className="flex-none" aria-expanded={open} onClick={onToggle}>
+      {t.heading}
+      <ChevronLeftIcon
+        className={cn('size-4 transition-transform motion-reduce:transition-none', open ? 'rotate-90' : '-rotate-90')}
+      />
+    </Button>
+  )
+}
+
 /** A refused 配图 in words: the photo rules by name, a bad credit, or the usual mapping. */
 function photoErrorText(err: unknown): string {
   if (isApiError(err) && err.code === 'rule_violation') {
@@ -211,61 +247,4 @@ function photoErrorText(err: unknown): string {
   if (fields.includes('photo')) return t.creditRefused
   if (fields.includes('file') || fields.includes('mime')) return copy.attachments.upload.invalidFile
   return errorText(err)
-}
-
-interface PhotoListProps {
-  photos: Attachment[]
-  mainId: string | null
-  alt: string
-  locked: boolean
-  busy: boolean
-  onPrimary: (p: Attachment) => void
-  onRemove: (p: Attachment) => void
-}
-
-/** Every picture of the target, small, with which one is main and what can be done with each. */
-function PhotoList({ photos, mainId, alt, locked, busy, onPrimary, onRemove }: PhotoListProps) {
-  return (
-    <ul aria-label={t.all(photos.length)} className="m-0 grid list-none grid-cols-3 gap-2 p-0">
-      {photos.map((p, i) => (
-        <li key={p.id} className="flex flex-col gap-1">
-          <AuthImage
-            bookId={p.book_id}
-            url={p.urls.thumb}
-            alt={t.nth(alt, i + 1)}
-            className="aspect-square w-full rounded-control object-cover"
-            skeletonClassName="aspect-square w-full"
-          />
-          {p.id === mainId ? (
-            <StatusTag tone="accent" className="self-start">
-              {t.primary}
-            </StatusTag>
-          ) : (
-            !locked && (
-              <Button
-                variant="link"
-                className="justify-start"
-                aria-label={t.makePrimaryNamed(i + 1)}
-                disabled={busy}
-                onClick={() => onPrimary(p)}
-              >
-                {t.makePrimary}
-              </Button>
-            )
-          )}
-          {!locked && (
-            <Button
-              variant="link"
-              className="justify-start text-removed"
-              aria-label={t.removeNamed(i + 1)}
-              disabled={busy}
-              onClick={() => onRemove(p)}
-            >
-              {t.removeShort}
-            </Button>
-          )}
-        </li>
-      ))}
-    </ul>
-  )
 }
