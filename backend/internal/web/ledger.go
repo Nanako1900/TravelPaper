@@ -4,6 +4,7 @@ import (
 	"net/http"
 	"net/url"
 	"strconv"
+	"time"
 
 	"github.com/Nanako1900/TravelPaper/backend/internal/changes"
 	"github.com/Nanako1900/TravelPaper/backend/internal/core"
@@ -97,12 +98,20 @@ func (a API) expenseCSV(w http.ResponseWriter, r *http.Request, p session.Princi
 	return nil
 }
 
-func ledgerAttention(v *changes.View) []core.Data {
+func ledgerAttention(v *changes.View, recipients alertRecipients) []core.Data {
 	me := v.Actor.MemberID
+	since := v.Now.Add(-7 * 24 * time.Hour)
 	var out []core.Data
 	for _, r := range v.List("transfer") {
-		if r.Data.String("status") == "sent" && r.Data.String("to_member_id") == me {
-			out = append(out, alert(v, "transfer_to_confirm", "transfer", r.ID, nil, nil, r.By))
+		to := r.Data.String("to_member_id")
+		switch r.Data.String("status") {
+		case "sent":
+			row := alert(v, "transfer_to_confirm", "transfer", r.ID, nil, nil, r.By)
+			out = recipients.assign(out, to, row)
+		case "confirmed":
+			if r.Data.String("from_member_id") == me && r.By == to && r.UpdatedAt.After(since) && !r.UpdatedAt.After(v.Now) {
+				out = append(out, alert(v, "transfer_received", "transfer", r.ID, nil, nil, to))
+			}
 		}
 	}
 	previous := v.PreviousExpenses()

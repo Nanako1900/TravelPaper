@@ -9,16 +9,9 @@ import (
 )
 
 func TestCurrentBookingAttentionAndCancellationFollowAssignment(t *testing.T) {
-	s := devSite(t)
-	a, b := s.login(t, "阿树"), s.login(t, "小禾")
-	created := s.call(t, a, "createBook", "", exampleBook, 201)
-	id := textField(t, created.body, "id")
-	s.call(t, b, "acceptInvite", openInvite(t, s, a, id), "", 201)
-	loc, err := time.LoadLocation("Asia/Tokyo")
-	if err != nil {
-		t.Fatal(err)
-	}
-	tomorrow := time.Now().In(loc).AddDate(0, 0, 1).Format(time.DateOnly)
+	s, a, id := openTrip(t)
+	b, _ := itineraryPeer(t, s, a, id)
+	tomorrow := time.Now().UTC().AddDate(0, 0, 1).Format(time.DateOnly)
 	in := fmt.Sprintf(`{"title":"雾川","due_date":%q,"free_cancel_until":%q}`, tomorrow, tomorrow)
 	saved := s.call(t, a, "createBooking", id, in, 201)
 	booking := textField(t, saved.body, "id")

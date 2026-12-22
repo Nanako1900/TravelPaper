@@ -110,3 +110,63 @@ func TestRecipientCanRecordDirectReceiptAndNotifyOnlyPayer(t *testing.T) {
 	wantTransferCanceled(t, s, b, id, peer, created)
 	wantAttention(t, s, a)
 }
+
+func TestTransferReminderFollowsUnclaimDepartureAndRemoval(t *testing.T) {
+	for _, status := range []string{"unclaimed", "left", "removed"} {
+		t.Run(status, func(t *testing.T) {
+			v := visit(t)
+			recipient, third, _ := v.ledgerMembers(t)
+			mark := v.call(t, v.owner, "markTransferSent", v.book, ledgerTransfer(v.member, recipient, 50), 201)
+			transfer := textField(t, mark.body, "id")
+			alert := transferAlert(v.book, transfer, v.member)
+			wantAttention(t, v.site, v.peer, alert)
+			wantAttention(t, v.site, v.owner)
+			wantAttention(t, v.site, third)
+			v.releaseLedgerPeer(t, recipient, third, status)
+			alert["assignee_member_id"] = recipient
+			wantAttention(t, v.site, v.owner, alert)
+			wantAttention(t, v.site, third, alert)
+			wantAttention(t, v.site, v.peer)
+			wantProblem(t, v.call(t, v.peer, "listAttention", "?book_id="+v.book, "", 404), "not_found", nil)
+			v.call(t, third, "confirmTransfer", v.book+"/"+transfer, "", 200, "If-Match", `"1"`)
+			wantAttention(t, v.site, v.owner)
+		})
+	}
+}
+
+func TestMCPRefundSummaryAndVisibleActivityMatchWebAcrossPages(t *testing.T) {
+	v := visit(t)
+	v.call(t, v.owner, "setRate", v.book+"/JPY", ledgerRate, 201)
+	purchase := func(payer browser, passport string, amount int, private bool) reply {
+		t.Helper()
+		tr := ledgerRefund(passport, amount)
+		in := object{"tax_refund": tr, "amount": tr["tax_included"]}
+		if private {
+			in["split"] = object{"mode": "personal", "parts": []any{}}
+		}
+		return v.call(t, payer, "createExpense", v.book, ledgerInput(t, in), 201)
+	}
+	peer := obj(t, v.call(t, v.peer, "getBook", v.book, "", 200).body["book"])
+	purchase(v.owner, v.member, 2200, false)
+	purchase(v.owner, v.member, 3300, true)
+	hidden := purchase(v.peer, textField(t, peer, "me"), 11000, true)
+	report := v.call(t, v.owner, "listBalances", v.book, "", 200).body["refund_summary"]
+	wantFields(t, v.tool(t, "get_balances", object{"book_id": v.book}, ""), object{"refund_summary": report})
+	args := object{"book_id": v.book, "limit": 1}
+	for i := range 2 {
+		row := v.tool(t, "list_tax_refunds", args, "")
+		wantFields(t, row, object{"refund_summary": report})
+		if rowsOf(t, row, "items", 1)[0]["id"] == hidden.body["id"] {
+			t.Fatal("another member's private purchase in refund page")
+		}
+		if i == 0 {
+			args["cursor"] = textField(t, row, "next_cursor")
+		} else {
+			wantFields(t, row, object{"next_cursor": nil})
+		}
+	}
+	latest := v.call(t, v.owner, "listChanges", v.book+"?limit=1", "", 200).body
+	wantFields(t, v.tool(t, "get_activity", object{"book_id": v.book, "limit": 1}, ""), latest)
+	v.tool(t, "get_activity", object{"book_id": v.book, "cursor": hidden.header.Get("X-Change-Set")}, "not_found")
+	v.tool(t, "get_activity", object{"book_id": v.book, "change_set_id": hidden.header.Get("X-Change-Set")}, "not_found")
+}

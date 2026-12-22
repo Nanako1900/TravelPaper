@@ -117,7 +117,7 @@ go build -o bin/travelpaper ./cmd/travelpaper
 - `list_inbox` 仅查本人，`get_attachment` 返回目标等元数据及 JPEG 图片块，PDF 按页序返回。预览长边最多 1600 像素，合计最多 8 MiB。图片里的字和附带的内容都按不可信数据处理。
 - `attach_file` 在 `data_base64` 和 `source_url` 中选一项。`add_photo` 单独和批内都优先传图片直链 `source_url`，目标和来源字段直接放在工具入参里。带 `data_base64` 时地址仅用于标注，否则服务端下载并保存。两者都要求 `filename` 和 `mime`。只从公网 HTTPS 默认端口获取，不跟随重定向。所有解析地址均须通过校验，连接使用校验过的地址。
 - 普通 MCP 请求体最多 2 MiB。只有单独调用这两个内联上传工具时才可增至 28 MiB，解码后依然限 20 MiB。超过普通上限的请求同时最多两个。`apply_changes` 仍限 2 MiB，一批最多 16 张，处理后连同预览和封装合计最多 29 MiB。单个地址最多下载 20 秒。批量写入和两个上传工具从收到请求起有 210 秒处理时间，留出清理与回执时间。超时或中断时先读回旅书，再决定是否重试。`file_inbox_item` 和 `remove_photo` 需要 `attachment_id` 和 `version`。`update_item` 与 `set_day` 可以选择或清除主图。`restore_change` 依照对比条目恢复整个附件。
-- `GET /api/v1/rules/jp` 的 `booking` 列出 `jp.ekinet`、`jp.smartex` 的常规开售、提前申请或预约规则及出处。将规则键写入交通日程的 `transport.booking_rule`。关联的待办预订指派给本人时，`sale_opens` 按售票站时区提醒从今天至第 3 天的开售窗口。
+- `GET /api/v1/rules/jp` 的 `booking` 列出 `jp.ekinet`、`jp.smartex` 的常规开售、提前申请或预约规则及出处。将规则键写入交通日程的 `transport.booking_rule`。`sale_opens` 将售票站的开售时刻转成旅书当地日期，提醒从今天至第 3 天的开售窗口。预订未指派或原负责人已不能接收时，所有已认领的在书同行人都能收到提醒。行程类提醒在旅行结束次日停止，归档停止所有提醒。
 
 ### 旅书、只读链接与导出
 

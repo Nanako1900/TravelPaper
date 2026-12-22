@@ -5,12 +5,14 @@ package contract_test
 import (
 	"fmt"
 	"testing"
+	"time"
 )
 
 func TestDecisionAttentionFollowsChoiceCancellationAndDeadline(t *testing.T) {
-	s, owner, book, _ := newItinerary(t)
+	s, owner, book := openTrip(t)
 	peer, _ := itineraryPeer(t, s, owner, book)
-	const input = `{"date":"2026-12-01","type":"food","title":"雾川的午饭","decide_by":"2000-01-01","candidates":[{"name":"星原"},{"name":"团团"}]}`
+	day := time.Now().UTC().AddDate(0, 0, 1).Format(time.DateOnly)
+	input := fmt.Sprintf(`{"date":%q,"type":"food","title":"雾川的午饭","decide_by":"2000-01-01","candidates":[{"name":"星原"},{"name":"团团"}]}`, day)
 	slot := s.call(t, owner, "createItem", book, input, 201).body
 	id := textField(t, slot, "id")
 	alert := object{

@@ -112,15 +112,11 @@ func TestItineraryDeletingItemKeepsReservationAndUndoRestoresLink(t *testing.T) 
 }
 
 func TestItineraryBookingPagesAndRemindersFollowAssigneeAndStatus(t *testing.T) {
-	s, a, id, _ := newItinerary(t)
+	s, a, id := openTrip(t)
 	b, _ := itineraryPeer(t, s, a, id)
 	undated := s.call(t, a, "createBooking", id, itineraryBooking, 201)
-	loc, err := time.LoadLocation("Asia/Tokyo")
-	if err != nil {
-		t.Fatal(err)
-	}
 	// Both dates remain in the alert window if midnight passes during this test.
-	now := time.Now().In(loc)
+	now := time.Now().UTC()
 	due, cancel := now.AddDate(0, 0, 1).Format(time.DateOnly), now.AddDate(0, 0, 2).Format(time.DateOnly)
 	input := fmt.Sprintf(`{"title":"雾川","due_date":%q,"free_cancel_until":%q}`, due, cancel)
 	created := s.call(t, a, "createBooking", id, input, 201)
@@ -130,14 +126,16 @@ func TestItineraryBookingPagesAndRemindersFollowAssigneeAndStatus(t *testing.T) 
 	tail := s.call(t, b, "listBookings", id+"?cursor="+textField(t, first, "next_cursor"), "", 200).body
 	wantFields(t, tail, object{"next_cursor": nil})
 	wantFields(t, rowsOf(t, tail, "items", 1)[0], undated.body)
-	reminder := object{"kind": "booking_due", "date": due, "subject": "雾川", "actor_member_id": nil, "target": object{"book_id": id, "type": "booking", "id": booking}}
+	reminder := object{"kind": "booking_due", "overdue": false, "assignee_member_id": nil, "date": due, "subject": "雾川", "actor_member_id": nil, "target": object{"book_id": id, "type": "booking", "id": booking}}
 	wantAttention(t, s, a, reminder)
 	wantAttention(t, s, b, reminder)
 	path := id + "/" + booking
 	s.call(t, b, "claimBooking", path, "", 200, "If-Match", `"1"`)
 	wantAttention(t, s, a)
+	delete(reminder, "assignee_member_id")
 	wantAttention(t, s, b, reminder)
 	s.call(t, b, "markBookingBooked", path, "", 200, "If-Match", `"2"`)
+	delete(reminder, "overdue")
 	reminder["kind"], reminder["date"] = "free_cancel_due", cancel
 	wantAttention(t, s, a)
 	wantAttention(t, s, b, reminder)

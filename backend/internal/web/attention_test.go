@@ -13,23 +13,28 @@ import (
 	"github.com/Nanako1900/TravelPaper/backend/internal/session"
 )
 
-func TestDecisionAttentionUsesLocalCalendarAndKeepsOverdueSlots(t *testing.T) {
+func TestDecisionAttentionUsesLocalCalendarUntilItemDayEnds(t *testing.T) {
 	for _, tc := range []struct {
 		name, deadline string
 		want           bool
 	}{
 		{"overdue", "2026-12-01", true}, {"local today", "2026-12-31", true},
 		{"three calendar days", "2027-01-03", true}, {"four calendar days", "2027-01-04", false},
+		{"item today", "2026-12-01", true}, {"item yesterday", "2026-12-01", false},
 		{"no deadline", "", false}, {"selected", "2026-12-31", false}, {"ordinary", "2026-12-31", false},
 		{"archived", "2026-12-31", false}, {"deleted", "2026-12-31", false}, {"private", "2026-12-31", false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			f := testkit.New()
-			f.Seed("book", f.BookID, core.Data{"timezone": "Asia/Tokyo", "archived": tc.name == "archived"})
+			f.Seed("book", f.BookID, core.Data{"timezone": "Asia/Tokyo", "end_date": "2027-01-05", "archived": tc.name == "archived"})
 			choice := core.NewID()
-			slot := f.Seed("item", "", core.Data{"title": "雾川的午饭", "decide_by": tc.deadline,
+			slot := f.Seed("item", "", core.Data{"title": "雾川的午饭", "date": "2027-01-05", "decide_by": tc.deadline,
 				"candidates": []any{core.Data{"id": choice}, core.Data{"id": core.NewID()}}, "chosen_candidate_id": nil})
 			switch tc.name {
+			case "item today":
+				slot.Data["date"] = "2026-12-31"
+			case "item yesterday":
+				slot.Data["date"] = "2026-12-30"
 			case "selected":
 				slot.Data["chosen_candidate_id"] = choice
 			case "ordinary":
@@ -81,6 +86,12 @@ func TestAttentionHeldUsesAccountAndMemberAndExcludesDeletedBooks(t *testing.T) 
 	}
 	k := core.Key{Kind: "book", ID: f.BookID}
 	b := f.Image.Records[k]
+	b.Data["archived"] = true
+	f.Image.Records[k] = b
+	if len(call()) != 0 {
+		t.Fatal("archived book still emits reminders")
+	}
+	b.Data["archived"] = false
 	b.DeletedAt = &b.UpdatedAt
 	f.Image.Records[k] = b
 	if len(call()) != 0 {
