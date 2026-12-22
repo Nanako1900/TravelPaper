@@ -27,10 +27,10 @@ struct ItemEditorSheet: View {
                        revealTop: edits.itemConflict != nil) {
             if ready {
                 if let c = edits.itemConflict {
-                    ConflictNotice(by: edits.name(c.theirs.updatedByMemberId), theirs: ItemForm.theirs(c.theirs),
+                    ConflictNotice(by: edits.name(c.theirs.updatedByMemberId), theirs: theirsText(c),
                                    keepMineTitle: c.mineTitle,
                                    useTheirs: useTheirs,
-                                   keepMine: { Task { await finish(edits.useMineItem(env: env)) } })
+                                   keepMine: { Task { await keepMine() } })
                         .disabled(edits.busy != nil)
                         .accessibilityIdentifier("editor.conflict")
                 }
@@ -152,6 +152,31 @@ struct ItemEditorSheet: View {
         guard let base, let now = bookStore.itinerary.day(base.date).value?.items.first(where: { $0.id == base.id }),
               ItemForm.sameFormFields(base, now, activeIDs: activeIDs) else { return }
         self.base = now
+    }
+
+    /// 对方的版本：「17:30 老街和码头」，再列出和我的不同的每一栏。要删、要挪的，拿打开时看到的比。
+    private func theirsText(_ conflict: ItineraryEdits.ItemConflict) -> String {
+        let summary = ItemForm.theirs(conflict.theirs)
+        guard let base, let book = bookStore.moneyBook else { return summary }
+        var mine = ItemForm.values(base, activeIDs: activeIDs)
+        if case .save = conflict { mine = values }
+        return ConflictText.text(summary, ItemForm.differences(conflict.theirs, mine: mine, base: base,
+                                                               members: activeMembers, book: book))
+    }
+
+    /// 还是用我的：冲突出现以后又在面板里改过的也算我的（只发改了的字段，对方改的别的字段留着）。
+    private func keepMine() async {
+        let edits = bookStore.edits
+        if case .save(let theirs, _) = edits.itemConflict, let base {
+            submitted = true
+            errors = ItemForm.validate(values)
+            guard errors.isEmpty else { return Haptics.warning() }
+            let patch = ItemForm.diff(base, ItemForm.fields(values, activeIDs: activeIDs))
+            // 我的又都改回去了：没有要写的，就是对方的。
+            if patch.isEmpty { return useTheirs() }
+            edits.itemConflict = .save(theirs: theirs, patch: patch)
+        }
+        await finish(edits.useMineItem(env: env))
     }
 
     private func useTheirs() {

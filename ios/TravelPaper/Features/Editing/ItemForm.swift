@@ -60,7 +60,8 @@ enum ItemForm {
         v.note = item.note ?? ""
         v.placeName = item.place?.name ?? ""
         v.placeAddress = item.place?.address ?? ""
-        v.placeURL = item.place?.mapsUrl ?? ""
+        // 服务端按名字自动生成的链接当成没填：存回去的话，改了名字它还指着旧的地方。
+        v.placeURL = item.place.flatMap { Maps.isAutomaticSearch($0.mapsUrl, name: $0.name) ? nil : $0.mapsUrl } ?? ""
         v.participants = item.participantIds.isEmpty ? activeIDs : item.participantIds
         v.needsBooking = item.needsBooking
         v.highlight = item.highlight
@@ -121,7 +122,8 @@ enum ItemForm {
     /// 人手改的那几个字段，按契约的名字（网页 toItemFields）。都勾上 = `[]`（所有人，包括以后加入的）。
     static func fields(_ v: ItemFormValues, activeIDs: [String]) -> [String: JSONValue] {
         let everyone = activeIDs.allSatisfy { v.participants.contains($0) }
-        let placeName = trim(v.placeName), address = trim(v.placeAddress), url = trim(v.placeURL)
+        let placeName = trim(v.placeName), address = trim(v.placeAddress)
+        let url = Maps.isAutomaticSearch(trim(v.placeURL), name: placeName) ? "" : trim(v.placeURL)
         let note = trim(v.note)
         let place: JSONValue = placeName.isEmpty ? .null : .object([
             "name": .string(placeName),
@@ -150,6 +152,8 @@ enum ItemForm {
     /// 只发改了的字段（合并补丁，网页 diffItem）。按值比，服务端的键序、写没写 null 都不算改动。
     /// 换了类型时，旧类型才有的交通或住宿信息一起清掉（服务端不收类型和信息对不上的，item_type_details_mismatch）。
     static func diff(_ item: Item, _ fields: [String: JSONValue]) -> [String: JSONValue] {
+        var item = item
+        if let place = item.place, Maps.isAutomaticSearch(place.mapsUrl, name: place.name) { item.place?.mapsUrl = nil }
         guard case .object(let stored) = JSONValue(encoding: item) else { return fields }
         var patch: [String: JSONValue] = [:]
         for (key, value) in fields where (stored[key] ?? .null).withoutNulls != value.withoutNulls {
