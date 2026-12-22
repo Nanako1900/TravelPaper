@@ -73,8 +73,9 @@ func TestGETOperationsOmitRequestBodyErrors(t *testing.T) {
 		if get["requestBody"] != nil || responses["413"] != nil {
 			t.Errorf("GET %s must not accept a body or return a payload-size error", path)
 		}
-		// Only the B8 list, activity and ZIP endpoints declare query validation.
-		query := get["operationId"] == "listAlbumPhotos" || get["operationId"] == "listAlbumActivity" || get["operationId"] == "downloadAlbum"
+		// B8 and B9 declare query validation on these endpoints.
+		id, _ := get["operationId"].(string)
+		query := slices.Contains([]string{"listAlbumPhotos", "listAlbumActivity", "downloadAlbum", "login", "listAppSessions"}, id)
 		if (responses["400"] != nil) != query || query && obj(t, responses["400"])["$ref"] != "#/components/responses/InvalidRequest" {
 			t.Errorf("GET %s unexpected query error policy", path)
 		}
