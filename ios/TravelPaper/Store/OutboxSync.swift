@@ -36,7 +36,8 @@ enum OutboxSync {
         let now: () -> Date
         /// 不管两次之间要等多久：网络刚回来，或者人点了「现在同步」。
         var force = false
-        let createExpense: (_ bookID: String, _ body: ExpenseFields, _ key: String) async throws(APIError)
+        /// `seen` 不是 nil：这个键发过，回来的可能是以前那一次的，要核对（`Outbox.create(seen:)`）。
+        let createExpense: (_ bookID: String, _ body: ExpenseFields, _ key: String, _ seen: Set<String>?) async throws(APIError)
             -> (id: String, changeSetID: String?)
         let uploadReceipt: (_ bookID: String, _ receipt: ReceiptFile, _ expenseID: String, _ changeSetID: String?,
                             _ key: String) async throws(APIError) -> Void
@@ -84,13 +85,13 @@ enum OutboxSync {
     /// 放进发件箱；没写进磁盘时为 nil。`sentAt`：一次已经发出、没等到回答的时刻（可能已经到了）：先等 15 秒再用同一个键发。
     @MainActor @discardableResult
     static func enqueue(_ store: OutboxStore, key: String, owner: String, bookID: String, body: ExpenseFields,
-                        receipt: ReceiptFile?, sentAt: Date?, again: Bool = false, now: Date = Date()) -> QueuedExpense? {
+                        receipt: ReceiptFile?, sentAt: Date?, seen: Set<String>? = nil, now: Date = Date()) -> QueuedExpense? {
         var kept: QueuedExpense.Receipt?
         if let receipt, Outbox.receiptFits(receipt) { kept = store.keepReceipt(receipt, key: key) }
         let item = QueuedExpense(key: key, owner: owner, bookID: bookID, body: body, createdAt: now, state: .waiting,
                                  firstSentAt: sentAt, tries: 0,
                                  nextTryAt: sentAt == nil ? now : now.addingTimeInterval(15),
-                                 error: nil, receipt: kept, created: nil, again: again ? true : nil)
+                                 error: nil, receipt: kept, created: nil, seen: seen?.sorted())
         if store.insert(item) { return item }
         if let kept { store.dropReceiptFile(kept) }
         return nil
@@ -147,8 +148,10 @@ enum OutboxSync {
             // 记不下就先不发：不然之后就不知道它发出过，隔了一天多再发可能记成两笔。
             guard deps.store.update(sent) else { return (waitAgain(deps, item, .network), item) }
         }
+        // 发过一次的：第一次的那笔可能后来在账本里删掉了，而这一笔还列在「还没同步」里，说好了会记上。
+        let seen = item.seen.map(Set.init) ?? (item.firstSentAt == nil ? nil : [])
         do {
-            let res = try await deps.createExpense(sent.bookID, sent.body, sent.key)
+            let res = try await deps.createExpense(sent.bookID, sent.body, sent.key, seen)
             var created = sent
             created.created = .init(expenseID: res.id, changeSetID: res.changeSetID)
             created.error = nil

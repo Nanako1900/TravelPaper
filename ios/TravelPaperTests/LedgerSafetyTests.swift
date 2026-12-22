@@ -69,6 +69,13 @@ final class LedgerServer: Sendable {
             let there = books.withLock { n >= 1 && n <= $0.keys.count && !$0.removed.contains(n) }
             return there ? .init(status: 200, body: LedgerSample.expenseJSON("e\(n)", amount: 1200, currency: "JPY"))
                 : .init(status: 404, body: #"{"error":{"code":"not_found","message":"x"}}"#)
+        case "listExpenses":
+            let ids = books.withLock { b in b.keys.indices.map { $0 + 1 }.filter { !b.removed.contains($0) } }
+            let rows = ids.map { LedgerSample.expenseJSON("e\($0)", amount: 1200, currency: "JPY") }.joined(separator: ",")
+            return .init(status: 200, body: #"{"items":[\#(rows)],"next_cursor":null}"#)
+        case "deleteExpense":
+            if let n = Int((r.path ?? "").split(separator: "/").last?.dropFirst() ?? "") { remove(n) }
+            return .init(status: 204, body: nil, headers: ["X-Change-Set": "cs-d"])
         case "uploadAttachment":
             books.withLock { b in if !b.receipts.contains(key) { b.receipts.append(key) } }
             return .init(status: 201, body: Self.attachment)

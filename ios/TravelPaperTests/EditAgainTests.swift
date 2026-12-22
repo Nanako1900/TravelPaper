@@ -54,6 +54,33 @@ extension EditCompleteTests {
         #expect(now.note == "原来的" && now.title == "星原旅舍")
     }
 
+    /// 改过、存上了、回答丢了，又改回打开时的样子：也是我改的。
+    @Test func puttingItBackAfterALostAnswerIsAChangeToo() async throws {
+        let p = try await open(Self.inn().replacingOccurrences(of: #""note":null"#, with: #""note":"原来的""#))
+        p.model.values.note = "写错了"
+        p.server.loseNext()
+        #expect(await p.save() == .failed)
+        p.model.values.note = "原来的"
+        p.model.values.title = "星原旅舍"
+        #expect(await p.save() == .conflict)
+        #expect(await p.keepMine() == .done)
+        let now = try p.server.item
+        #expect(now.note == "原来的" && now.title == "星原旅舍")
+    }
+
+    /// 冲突了（确定没存上）、又改回打开时的样子：就是没改，对方的留着。
+    @Test func puttingItBackAfterAConflictIsNotAChange() async throws {
+        let p = try await open(Self.inn().replacingOccurrences(of: #""note":null"#, with: #""note":"原来的""#))
+        p.model.values.note = "写错了"
+        p.model.values.title = "星原旅舍"
+        p.server.theirs(["note": .string("对方的备注")])
+        #expect(await p.save() == .conflict)
+        p.model.values.note = "原来的"
+        #expect(await p.keepMine() == .done)
+        let now = try p.server.item
+        #expect(now.note == "对方的备注" && now.title == "星原旅舍")
+    }
+
     /// 加了一行没填的链接、多打了空格、没写金额只选了「每人」、换了种钟点的写法：都不算改过，对方改的留着。
     @Test func whatWouldNotBeWrittenIsNotAChange() async throws {
         let p = try await open(Self.inn())
@@ -129,6 +156,15 @@ extension EditCompleteTests {
         #expect(await p.save() == .failed)
         #expect(await p.save() == .done)
         #expect(p.said == "已保存" && (p.env.toasts.current?.undo != nil) == found)
+    }
+
+    /// 对方刚好改成和我一样的：要问，不当成我丢了回答的那次（不然「撤回」撤掉的是对方的）。
+    @Test func theSameEditBySomeoneElseIsNotMistakenForMine() async throws {
+        let p = try await open(Self.inn())
+        p.server.theirs(["note": .string("带伞")])
+        p.model.values.note = "带伞"
+        #expect(await p.save() == .conflict)
+        #expect(p.env.toasts.current?.undo == nil && p.server.done.isEmpty)
     }
 
     /// 我在另一台手机上挪到了同一天，还多住了两晚：不是这一次挪的，要问。

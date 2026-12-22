@@ -78,6 +78,8 @@ final class ItineraryEdits {
     var dayConflict: DayConflict?
     var legConflict: LegConflict?
     @ObservationIgnored var half: Half?
+    /// 上一次存没等到回答：可能已经存上了。
+    @ObservationIgnored var unanswered = false
     /// 上一次没等到回答的挪动，和它的幂等键：原样再挪一次时用同一个键，服务端只挪一次。
     @ObservationIgnored var unansweredMove: (move: Move, key: String)?
 

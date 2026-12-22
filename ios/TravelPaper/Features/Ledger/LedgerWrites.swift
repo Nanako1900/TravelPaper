@@ -28,6 +28,7 @@ extension LedgerStore {
         let tries = env.outbox.transferTries
         let outbox = env.outbox, owner = outbox.owner()
         let attempt = TransferTries.Write(write, owner: owner, bookID: bookID)
+        let seen = listed
         if tries.needsReread(bookID) {
             let text = await rereadBefore(write, attempt, env: env)
             guard outbox.owner() == owner else { return .ownerChanged }
@@ -37,7 +38,7 @@ extension LedgerStore {
             }
         }
         do {
-            let sent = try await record(write, attempt, tries, api: api) { @MainActor in outbox.owner() == owner }
+            let sent = try await record(write, attempt, tries, seen: seen, api: api) { @MainActor in outbox.owner() == owner }
             tries.answered(attempt)
             guard outbox.owner() == owner else { return .ownerChanged }
             guard let sent else {
@@ -72,16 +73,22 @@ extension LedgerStore {
         }
     }
 
-    /// 发一次。用的是上次没等到回答的键时，服务端回的可能是第一次的结果，而那一笔后来已经撤回了（在这台或者另一台手机上）：
-    /// 重读一遍，真有那一笔才算记上了；没有就换新的键再记。重读不成的不说记上了。nil：怎么结清已经变了，要人看了再点。
-    private func record(_ write: TransferWrite, _ attempt: TransferTries.Write, _ tries: TransferTries, api: APIClient,
+    /// 发一次。用的是上次没等到回答的键时，服务端回的可能是上一次的结果。只有这两样都对，才是这一次记上的：
+    /// - 点之前列表里没有它（`seen`）。有的话人已经看到上一次记好了，又点是另一笔（又欠了同样多）。版本也要比：
+    ///   对方标过的那一笔，这次点了才确认，编号早就在列表里。
+    /// - 重读一遍它还在。没有就是后来撤回了（在这台或者另一台手机上）。
+    ///
+    /// 不是的话换新的键再记。重读不成的不说记上了。nil：怎么结清已经变了，要人看了再点。
+    private func record(_ write: TransferWrite, _ attempt: TransferTries.Write, _ tries: TransferTries,
+                        seen: [LedgerTransfer], api: APIClient,
                         stillMe: @escaping @Sendable () async -> Bool) async throws(APIError) -> Sent? {
         let again = tries.isUnanswered(attempt)
         let sent = try await sendTransfer(write, key: tries.key(for: attempt), api: api, stillMe: stillMe)
-        guard again, !write.hasVersion, let id = sent.saved?.id else { return sent }
+        guard again, !write.hasVersion, let back = sent.saved else { return sent }
         await settlement.load()
         if let error = settlement.error { throw error }
-        if settlement.value?.transfers.compactMap(LedgerTransfer.init).contains(where: { $0.id == id }) == true { return sent }
+        let earlier = seen.contains { $0.id == back.id && ($0.version ?? 0) >= back.version }
+        if !earlier, listed.contains(where: { $0.id == back.id }) { return sent }
         tries.answered(attempt)
         guard stillAsSeen(write) else { return nil }
         return try await sendTransfer(write, key: tries.key(for: attempt), api: api, stillMe: stillMe)
@@ -138,11 +145,13 @@ extension LedgerStore {
         return Copy.ios.ledger.transferChanged
     }
 
+    /// 现在列着的转账：建议的，和已经标记的。
+    private var listed: [LedgerTransfer] { settlement.value?.transfers.compactMap(LedgerTransfer.init) ?? [] }
+
     /// 刚读到的怎么结清里，这一笔还是人点的时候的样子。
     private func stillAsSeen(_ write: TransferWrite) -> Bool {
-        let now = settlement.value?.transfers.compactMap(LedgerTransfer.init) ?? []
         let x = write.transfer
-        return now.contains {
+        return listed.contains {
             $0.id == x.id && $0.version == x.version && $0.status == x.status && $0.from == x.from && $0.to == x.to
                 && $0.amount == x.amount
         }

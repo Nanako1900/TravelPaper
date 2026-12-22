@@ -17,6 +17,10 @@ import Testing
     }
 
     /// 怎么结清里还是这一笔建议。
+    nonisolated static func suggested(_ amount: Int) -> String {
+        #"{"id":null,"version":null,"from_member_id":"b","to_member_id":"a","amount":{"amount":\#(amount),"currency":"CNY"},"status":"suggested"}"#
+    }
+
     nonisolated static let still = #"{"settled":false,"transfers":[{"id":null,"version":null,"from_member_id":"b","to_member_id":"a","amount":{"amount":114202,"currency":"CNY"},"status":"suggested"}]}"#
 
     nonisolated static func settled(_ ids: [String], status: String = "confirmed") -> String {
@@ -241,47 +245,84 @@ import Testing
 }
 
 /// 记得幂等键、记得转账的服务端：同一个键照回第一次的回答，哪怕那一笔已经撤回了（后端 changes/execute.go 的 Replay）。
+/// 欠 `debts` 份、每份一样多，减去记过的就是建议；收款不能超过还欠的，同额的在等确认时不能再标（payments/receipts.go）。
 final class TransferServer: Sendable {
+    struct Row { let id: String, units: Int; var status: String, version = 1 }
+    enum Lost { case recorded, notRecorded }
     private struct State {
         var replies: [String: String] = [:]
-        var live: [String] = []
-        var count = 0
-        var lose = false, down = false, settlementDown = false
+        var rows: [Row] = []
+        var debts = 1, count = 0
+        var lose: Lost?, down = false, settlementDown = false
     }
 
+    static let unit = 114_202
     private let state = Mutex(State())
     private let status: String
     init(status: String) { self.status = status }
 
-    var live: [String] { state.withLock(\.live) }
-    /// 下一次：记上，回答丢掉，之后都连不上，直到 `up`。
-    func loseNext() { state.withLock { $0.lose = true } }
+    var live: [String] { state.withLock { $0.rows.map(\.id) } }
+    var owed: Int { state.withLock { s in s.debts - s.rows.reduce(0) { $0 + $1.units } } }
+    /// 下一次：记上（或者没送到），回答丢掉，之后都连不上，直到 `up`。
+    func loseNext(_ how: Lost = .recorded) { state.withLock { $0.lose = how } }
     func up() { state.withLock { $0.down = false } }
     func settlementDown(_ down: Bool) { state.withLock { $0.settlementDown = down } }
     /// 在另一台手机上撤回的。
-    func withdraw(_ id: String) { state.withLock { s in s.live.removeAll { $0 == id } } }
+    func withdraw(_ id: String) { state.withLock { s in s.rows.removeAll { $0.id == id } } }
+    /// 又花了同样的一笔。
+    func oweAgain() { state.withLock { $0.debts += 1 } }
+    /// 付款人标过、在等我确认的一笔。
+    func markedByPayer() { state.withLock { s in s.count += 1; s.rows.append(Row(id: "t\(s.count)", units: 1, status: "sent")) } }
+    func confirmed(_ id: String) {
+        state.withLock { s in
+            for i in s.rows.indices where s.rows[i].id == id { (s.rows[i].status, s.rows[i].version) = ("confirmed", 2) }
+        }
+    }
 
-    func answer(_ r: HTTPRequest, _ op: String) -> FakeTransport.Reply? {
-        let status = status
+    private static func json(_ r: Row) -> String { ReceiptTests.stored(r.id, amount: r.units * unit, status: r.status, version: r.version) }
+
+    func answer(_ r: HTTPRequest, _ op: String) -> FakeTransport.Reply? { answer(r, op, body: nil) }
+
+    func answer(_ r: HTTPRequest, _ op: String, body: String?) -> FakeTransport.Reply? {
+        let status = status, sent = body.flatMap { try? JSONDecoder().decode(JSONValue.self, from: Data($0.utf8)) }
+        let units = (sent?["amount"]["amount"].int ?? Self.unit) / Self.unit
         return state.withLock { s in
             if s.down || s.settlementDown && op == "getSettlement" { return .init(status: 502, body: nil) }
             switch op {
             case "getSettlement":
-                return .init(status: 200, body: s.live.isEmpty ? ReceiptTests.still : ReceiptTests.settled(s.live, status: status))
+                let left = s.debts - s.rows.reduce(0) { $0 + $1.units }
+                let suggested = left > 0 ? [ReceiptTests.suggested(left * Self.unit)] : []
+                return .init(status: 200, body: #"{"settled":false,"transfers":[\#((suggested + s.rows.map(Self.json)).joined(separator: ","))]}"#)
             case "recordTransferReceived", "markTransferSent":
                 let key = LedgerServer.key(r)
                 if let old = s.replies[key] { return .init(status: 201, body: old, headers: ["X-Change-Set": "cs"]) }
-                s.count += 1
-                let made = ReceiptTests.stored("t\(s.count)", status: status)
-                s.live.append("t\(s.count)")
-                s.replies[key] = made
-                if s.lose {
-                    (s.lose, s.down) = (false, true)
+                if s.lose == .notRecorded {
+                    (s.lose, s.down) = (nil, true)
                     return .init(status: 502, body: nil)
                 }
-                return .init(status: 201, body: made, headers: ["X-Change-Set": "cs"])
+                var code = 201, made: Row
+                if let i = s.rows.firstIndex(where: { $0.status == "sent" && $0.units == units }) {
+                    guard op == "recordTransferReceived" else {
+                        return .init(status: 422, body: #"{"error":{"code":"transfer_already_sent","message":"x","details":{"current":\#(Self.json(s.rows[i]))}}}"#)
+                    }
+                    (s.rows[i].status, s.rows[i].version) = ("confirmed", s.rows[i].version + 1)
+                    (code, made) = (200, s.rows[i])
+                } else {
+                    if op == "recordTransferReceived", units > s.debts - s.rows.reduce(0, { $0 + $1.units }) {
+                        return .init(status: 422, body: #"{"error":{"code":"rule_violation","message":"x","details":{"rule":"receipt_exceeds_balance"}}}"#)
+                    }
+                    s.count += 1
+                    made = Row(id: "t\(s.count)", units: units, status: status)
+                    s.rows.append(made)
+                }
+                s.replies[key] = Self.json(made)
+                if s.lose == .recorded {
+                    (s.lose, s.down) = (nil, true)
+                    return .init(status: 502, body: nil)
+                }
+                return .init(status: code, body: Self.json(made), headers: ["X-Change-Set": "cs"])
             case "cancelTransfer":
-                s.live.removeAll { r.path?.hasSuffix("/\($0)") == true }
+                s.rows.removeAll { r.path?.hasSuffix("/\($0.id)") == true }
                 return .init(status: 204, body: nil)
             default: return nil
             }

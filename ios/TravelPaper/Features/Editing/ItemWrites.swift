@@ -45,6 +45,7 @@ extension ItineraryEdits {
     private func steps(_ base: Item, _ values: ItemFormValues, activeIDs: [String], env: AppEnvironment,
                        stepped: (Item) -> Void) async -> Outcome {
         itemConflict = nil
+        unanswered = false
         if half?.itemID != base.id { half = nil }
         // `previous`：最后一步之前它在哪天。
         var item = base, sent = 0, previous = base.date
@@ -89,6 +90,7 @@ extension ItineraryEdits {
     /// 没存成。前一步已经存好的话，说清哪一半存了、哪一半没有。
     private func stopped(_ e: APIError, dates: [String], env: AppEnvironment) -> Outcome {
         guard !Self.isQuiet(e) else { return .failed }
+        unanswered = OutboxSync.failureOf(e) == .retry
         let theirs = e.isConflict ? e.current(as: Item.self) : nil
         if let theirs { itemConflict = .save(theirs: theirs) }
         if let half {

@@ -1,0 +1,162 @@
+import Foundation
+import Testing
+@testable import TravelPaper
+
+extension RealBackendTests {
+    /// 「上一次没等到回答，再点一次」对着真的后端走一遍整张表（`AgainTable`，和假服务端的 `AgainTests` 是同一张）。
+    @Suite(.serialized) @MainActor struct Again {
+        /// 一格开一本书，几十本：用另一个人登录，不把阿树的「我的旅书」第一页占满（别的组要在里面找示例之旅）。
+        private static var me: RealPhone?
+
+        private func book() async throws -> RealTrip {
+            let me: RealPhone
+            if let shared = Self.me { me = shared } else { me = try await RealPhone.signedIn("阿岚") }
+            Self.me = me
+            return try await RealTrip.make("示例之旅：再点一次", phones: (me: me, friend: try await RealTrip.pair().friend))
+        }
+
+        // MARK: - 转账
+
+        @Test(arguments: AgainTable.transfers) func transfer(_ cell: AgainTable.TransferCell) async throws {
+            let trip = try await book(), env = trip.me.env, ledger = trip.store.ledger, receiving = cell.op == .receive
+            func spend() async throws {
+                try await (receiving ? trip.me : trip.friend).call(.post, "\(trip.path)/expenses", [
+                    "amount": .object(["amount": .int(9000), "currency": .string("CNY")]), "category": .string("food")])
+            }
+            func ours(_ x: LedgerTransfer) -> Bool {
+                receiving ? x.from == trip.friendID && x.to == trip.meID : x.from == trip.meID && x.to == trip.friendID
+            }
+            func listed() -> [LedgerTransfer] { (ledger.settlement.value?.transfers.compactMap(LedgerTransfer.init) ?? []).filter(ours) }
+            func stored() async throws -> [JSONValue] {
+                try await trip.friend.call(.get, "\(trip.path)/settlement")["transfers"].array.filter { $0["id"].text != nil }
+            }
+            func write(_ x: LedgerTransfer) -> TransferWrite { receiving ? .receive(x) : .mark(x, onBehalfOf: nil) }
+            func removeElsewhere() async throws {
+                // 同一个人的另一台手机。
+                let x = try #require(try await stored().first)
+                try await trip.me.call(.delete, "\(trip.path)/transfers/\(x["id"].text ?? "")", version: x["version"].int)
+            }
+
+            try await spend()
+            await ledger.loadPage(filters: LedgerFilters())
+            try await RealBackend.next(cell.last == .recorded ? .lose : .refuse, "POST", receiving ? "/received$" : "/transfers$")
+            try await RealBackend.next(.refuse, "GET", "/settlement$", times: 9)
+            #expect(await ledger.transfer("k", write(try #require(listed().first)), env: env) != .saved)
+            try await RealBackend.reset()
+            #expect(try await stored().count == (cell.last == .recorded ? 1 : 0))
+
+            switch cell.between {
+            case .nothing: break
+            case .refreshed: await ledger.reload()
+            case .removedHere:
+                await ledger.reload()
+                #expect(await ledger.transfer("k", .cancel(try #require(listed().first { $0.id != nil }), onBehalfOf: nil), env: env) == .saved)
+            case .removedThere:
+                await ledger.reload()
+                try await removeElsewhere()
+                await ledger.reload()
+            case .removedThereUnseen: try await removeElsewhere()
+            case .again:
+                await ledger.reload()
+                try await spend()
+                await ledger.reload()
+            case .againUnseen: try await spend()
+            case .againConfirmed:
+                await ledger.reload()
+                let x = try #require(try await stored().first)
+                try await trip.friend.call(.post, "\(trip.path)/transfers/\(x["id"].text ?? "")/confirm", [:], version: x["version"].int)
+                try await spend()
+                await ledger.reload()
+            }
+
+            let seen = listed().filter { $0.id != nil }.count, had = try await stored().count
+            guard let button = listed().first(where: { $0.id == nil }) else {
+                #expect(cell.said == .noButton && had == cell.count)
+                return
+            }
+            env.toasts.dismiss()
+            let out = await ledger.transfer("k", write(button), env: env), now = try await stored().count
+            #expect((out == .saved) == (cell.said == .saved), "\(out)")
+            #expect(now == cell.count)
+            #expect(now == (out == .saved ? seen + 1 : had), "说的和服务端对不上")
+            let good = receiving ? Copy.ios.ledger.receivedNew : TransferLogic.doneMessage(write(button), done: false)
+            #expect((env.toasts.current?.message == good) == (out == .saved), "\(env.toasts.current?.message ?? "没有提示")")
+        }
+
+        // MARK: - 记一笔
+
+        @Test(arguments: AgainTable.expenses) func expense(_ cell: AgainTable.ExpenseCell) async throws {
+            let trip = try await book(), env = trip.me.env, outbox = env.outbox, ledger = trip.store.ledger
+            await ledger.reload()
+            func record() async throws -> ExpenseSheetModel {
+                let model = try trip.expense("1200", "午饭")
+                await model.submit(ledger: ledger, env: env) {}
+                return model
+            }
+            func removeElsewhere() async throws {
+                let e = try #require(try await trip.expenses().first)
+                try await trip.me.call(.delete, "\(trip.path)/expenses/\(e["id"].text ?? "")", version: e["version"].int)
+            }
+            try await RealBackend.next(cell.last == .recorded ? .lose : .refuse, "POST", "/expenses$")
+            let key = try #require(try await record().queued?.key)
+            #expect(try await trip.expenses().count == (cell.last == .recorded ? 1 : 0))
+
+            if cell.between != .nothing, cell.between != .removedThereUnseen { await ledger.reload() }
+            switch cell.between {
+            case .removedHere:
+                guard case .saved = await ledger.deleteExpense(try #require(ledger.expenses.value?.items.first), env: env) else {
+                    Issue.record("没删掉"); return
+                }
+                await ledger.reload()
+            case .removedThere:
+                try await removeElsewhere()
+                await ledger.reload()
+            case .removedThereUnseen: try await removeElsewhere()
+            default: break
+            }
+
+            let seen = ledger.listedExpenses.count
+            if cell.op == .pending {
+                if cell.between == .again { #expect(try await record().saved != nil) }
+            } else {
+                #expect(outbox.withdraw(key) == .removed)
+                if cell.op == .stored { await trip.me.offline(true) }
+                let model = try await record()
+                #expect(cell.op == .stored ? model.queued != nil : model.saved != nil)
+                if cell.op == .stored { await trip.me.offline(false) }
+            }
+            await outbox.run(force: true)
+            await eventuallyReal("都发出去") { outbox.mine(in: trip.id).isEmpty }
+            let now = try await trip.expenses().count
+            #expect(now == cell.count, "说记上了，服务端有 \(now) 笔")
+            if cell.op != .pending { #expect(now == seen + 1, "说的和服务端对不上") }
+        }
+
+        /// 小禾标过的一笔（列表里早就有它），我点「已收到」确认了它、回答丢了：再点认的还是它，不另记一笔。
+        @Test func confirmingWhatThePayerMarkedIsNotRecordedTwice() async throws {
+            let trip = try await book(), ledger = trip.store.ledger
+            for i in 0..<2 {
+                try await trip.me.call(.post, "\(trip.path)/expenses", [
+                    "amount": .object(["amount": .int(9000), "currency": .string("CNY")]), "category": .string("food")])
+                if i == 0 {
+                    try await trip.friend.call(.post, "\(trip.path)/transfers", [
+                        "from_member_id": .string(trip.friendID), "to_member_id": .string(trip.meID),
+                        "amount": .object(["amount": .int(3000), "currency": .string("CNY")])])
+                }
+            }
+            await ledger.reload()
+            func listed() -> [LedgerTransfer] {
+                (ledger.settlement.value?.transfers.compactMap(LedgerTransfer.init) ?? []).filter { $0.from == trip.friendID && $0.to == trip.meID }
+            }
+            let owed = try #require(listed().first { $0.id == nil })
+            #expect(owed.amount.amount == 3000 && listed().contains { $0.status == .sent })
+            try await RealBackend.next(.lose, "POST", "/received$")
+            try await RealBackend.next(.refuse, "GET", "/settlement$", times: 9)
+            #expect(await ledger.transfer("k", .receive(owed), env: trip.me.env) != .saved)
+            try await RealBackend.reset()
+            #expect(await ledger.transfer("k", .receive(owed), env: trip.me.env) == .saved)
+            #expect(listed().filter { $0.id != nil }.map(\.status) == [.confirmed], "多记了一笔")
+            #expect(trip.me.env.toasts.current?.message == Copy.ios.ledger.receivedExisting("小禾"))
+        }
+    }
+}

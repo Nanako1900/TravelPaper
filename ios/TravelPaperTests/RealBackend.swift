@@ -245,7 +245,7 @@ struct RealTrip {
     func expense(_ amount: String, _ description: String,
                  _ change: (inout ExpenseForm.Values) -> Void = { _ in }) throws -> ExpenseSheetModel {
         let model = ExpenseSheetModel(request: .create(ExpensePrefill()), book: try #require(store.book),
-                                      members: store.members, today: Self.days[0])
+                                      members: store.members, today: Self.days[0], seen: store.ledger.listedExpenses)
         model.values.amount = amount
         model.values.description = description
         model.values.category = "food"

@@ -117,6 +117,11 @@ final class LedgerStore {
         }
     }
 
+    /// 现在明细里看得到的账。
+    var listedExpenses: Set<String> {
+        Set((expenses.value?.items ?? []).map(\.id) + pages.values.flatMap { $0.items.map(\.id) })
+    }
+
     /// 明细（按筛选条件，一页 30 条，「再看更多」接着取）。同样的条件只建一个。
     func pages(_ filters: LedgerFilters) -> ExpensePages {
         if let p = pages[filters] { return p }

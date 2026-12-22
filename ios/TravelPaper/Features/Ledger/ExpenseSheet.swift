@@ -23,7 +23,8 @@ struct ExpenseSheet: View {
             guard model == nil, let overview = bookStore.overview.value else { return }
             let book = overview.book
             model = ExpenseSheetModel(request: request, book: book, members: bookStore.ledger.named(overview.members),
-                                      today: DateText.today(in: book.timezone, now: env.clock.now()))
+                                      today: DateText.today(in: book.timezone, now: env.clock.now()),
+                                      seen: bookStore.ledger.listedExpenses)
         }
     }
 }

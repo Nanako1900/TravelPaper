@@ -39,6 +39,8 @@ final class ExpenseSheetModel {
     /// 叫得出名字的所有人（在书里的，加上已经离开的）。
     let members: [Member]
     let today: String
+    /// 打开面板那一刻明细里有哪些账：之后后台读到的，人还没看到。
+    let seen: Set<String>
 
     var values: ExpenseForm.Values
     private(set) var initial: ExpenseForm.Values
@@ -61,7 +63,8 @@ final class ExpenseSheetModel {
     /// 金额框要拿到焦点（打开、再记一笔、撤回之后）。视图看到它变就把焦点放过去。
     private(set) var focusAmount = 0
 
-    init(request: ExpenseSheetRequest, book: Book, members: [Member], today: String) {
+    init(request: ExpenseSheetRequest, book: Book, members: [Member], today: String, seen: Set<String> = []) {
+        self.seen = seen
         self.request = request
         self.book = book
         self.members = members
@@ -243,7 +246,7 @@ final class ExpenseSheetModel {
                         close: @escaping () -> Void) async {
         busy = true
         let file = receipt, me = env.outbox.owner()
-        let outcome = await ledger.createExpense(fields, receipt: file, env: env)
+        let outcome = await ledger.createExpense(fields, receipt: file, seen: seen, env: env)
         busy = false
         switch outcome {
         case .created(let e, let cs, let key):

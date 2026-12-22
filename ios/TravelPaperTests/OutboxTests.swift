@@ -39,7 +39,7 @@ import Testing
             let server = server, clock = clock
             return OutboxSync.Deps(
                 store: store, owner: { owner }, now: { clock.now }, force: force,
-                createExpense: { _, body, key throws(APIError) in
+                createExpense: { _, body, key, _ throws(APIError) in
                     server.sent.append((key, body.amount.amount, body))
                     if !server.failures.isEmpty { throw server.failures.removeFirst() }
                     let n = server.created[key] ?? server.created.count + 1
@@ -259,6 +259,11 @@ import Testing
         let env = AppEnvironment(config: config, network: NetworkState(startMonitoring: false), api: makeAPI(t),
                                  cache: LocalCache.make(inMemory: true))
         env.outbox.owner = { owner }
+        // 记上的账读得出来：再发一次时要核对它还在不在。
+        t.respond = { r, op in
+            let id = (r.path ?? "").split(separator: "/").last.map(String.init) ?? ""
+            return op == "getExpense" ? .init(status: 200, body: LedgerSample.expenseJSON(id, amount: 1200, currency: "JPY")) : nil
+        }
         return env
     }
 

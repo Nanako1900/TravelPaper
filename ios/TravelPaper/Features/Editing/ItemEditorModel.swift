@@ -21,7 +21,7 @@ final class ItemEditorModel {
         }
     }
     private(set) var errors: [ItemField: String] = [:]
-    /// 打开面板以来看到过的每一版（打开时的，和存好一步之后服务端的）：和它们都一样的才是我没动过的（`ItemForm.merged`）。
+    /// 打开面板以来看到过的每一版（打开时的，存好一步之后服务端的，和发出去没等到回答的）：和它们都一样的才是我没动过的（`ItemForm.merged`）。
     @ObservationIgnored private var seen: [ItemFormValues] = []
     @ObservationIgnored private var submitted = false
     /// 加一项的幂等键：没加上、什么都没改再点「加上」时用同一个；改了什么就换一个新的。
@@ -54,10 +54,14 @@ final class ItemEditorModel {
         guard errors.isEmpty else { return .failed }
         if let base {
             // 存好一步就换上服务端现在的这一项：第二步没成时，再点「保存」从这里接着存剩下的。
-            return await edits.save(base, values, activeIDs: activeIDs, env: env) {
+            let sent = values
+            let outcome = await edits.save(base, sent, activeIDs: activeIDs, env: env) {
                 self.base = $0
                 self.seen.append(self.values(of: $0))
             }
+            // 没等到回答的可能已经存上了：之后把哪一栏改回打开时的样子，也是我改的。冲突的、被拒收的确定没存上，不算。
+            if outcome == .failed, edits.unanswered { seen.append(sent) }
+            return outcome
         }
         // 住宿加在入住那天。
         let day = values.type == .stay ? values.stay.checkIn : date
