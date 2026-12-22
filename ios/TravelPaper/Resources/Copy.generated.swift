@@ -1411,10 +1411,16 @@ enum Copy {
             static func compareManual(_ a1: some CustomStringConvertible) -> String { L("ios.today.compareManual", a1) }
             static var countdownToday: String { L("ios.today.countdownToday") }
             static var countdownTomorrow: String { L("ios.today.countdownTomorrow") }
+            static func dueMany(_ a1: some CustomStringConvertible) -> String { L("ios.today.dueMany", a1) }
             static func duringHeadingCity(_ a1: some CustomStringConvertible) -> String { L("ios.today.duringHeadingCity", a1) }
             static var duringHeadingPlain: String { L("ios.today.duringHeadingPlain") }
+            static var everyone: String { L("ios.today.everyone") }
             static var longTransitPlain: String { L("ios.today.longTransitPlain") }
+            static var mine: String { L("ios.today.mine") }
+            static var noneMine: String { L("ios.today.noneMine") }
+            static var openItem: String { L("ios.today.openItem") }
             static var tightConnectionPlain: String { L("ios.today.tightConnectionPlain") }
+            static var whose: String { L("ios.today.whose") }
         }
         enum ui {
             static subscript(_ key: String) -> String { L("ios.ui.\(key)") }

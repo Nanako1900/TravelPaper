@@ -91,8 +91,9 @@ final class DayStore {
 - 看大图：`.fullScreenCover(item:)` 里放 `PhotoViewer`（左右滑、双指和双击放大，读屏有放大缩小动作）。图册的大图另有 `AlbumViewer`（信息和操作），放大的那一层共用 `ZoomableImage`。页面里的配图左右滑（`Figure`）是自己排一行图、按手指横移，不用嵌套的横向滚动视图或 `TabView` 的分页：放在导航栏下的竖向滚动里，它们会按安全区挪动每一页。
 - 详情一类的页面：`DetailSection`（标题 15 半粗 + 内容）、`FactList`（中性底的标签和值，号码可复制）、`CopyButton`，在 `Features/Itinerary/DetailParts.swift`。没有内容的块整块不画。
 - 预订的写入一律 `BookStore.bookings.run(booking, .claim / .unclaim / .markBooked(body), env:, overview:)`，返回 `.saved / .conflict / .failed / .busy`；冲突在 `bookings.conflict` 上，页面在那一行画 `ConflictNotice`，「用对方的」`useTheirs()`，「还是…」`useMine`。「刚操作过的行留在原位」是各页自己的状态，只在那一页开着时算（和网页一样）：预订清单写之前 `BookingsLogic.pin(_:me:in:)` 钉进页面的 `@State`；今天页点过的行 `TodayStore.touch(_:)`。
-- 地图链接（Google Maps URLs）一律 `Support/Maps.swift`（照网页 lib/maps.ts，值都编码）；日程详情的「在地图中打开」仍只用这一项自己的 `maps_url`（假设 25）。
-- 凭证的方块 `VoucherGrid`（`Features/Vouchers/`），点开 `router.follow(.voucher(id))`。
+- 地图链接（Google Maps URLs）一律 `Support/Maps.swift`（照网页 lib/maps.ts，值都编码）；「导航」用 `Maps.navigateURL(place)`（人贴的链接优先，服务端按名字生成的不算）；日程详情的「在地图中打开」仍只用这一项自己的 `maps_url`（假设 25）。
+- 凭证的方块 `VoucherGrid`（`Features/Vouchers/`），点开 `router.follow(.voucher(id))`；同一项的几张一起看 `.vouchers(ids)`。
+- 路上的今天页只照 `TodayPlan` 画（`Features/Today/TodayPlan.swift`，纯值：我参加的、下一站、要出示的、今晚住）。悬浮的「拍一张」「记一笔」挂在导航栈外面，安全区传不进它里面的页面：书里新加的页面走 `bookDestinations()` 就自带 `onTheRoadRoom()`，底部空出按钮的高度。
 
 ### 图册（`Features/Album/`，第 4 段）
 

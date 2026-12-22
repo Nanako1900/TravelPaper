@@ -134,6 +134,22 @@ final class BookStore {
         }
     }
 
+    /// 看到的几张凭证存到手机上：已经存全的、太大不存的不再取。只在拿到新的描述时（在线）做，失败就停下。
+    func keep(vouchers ids: [String], env: AppEnvironment, fetch: ((String) async -> Data?)? = nil) async {
+        guard let owner = env.cache.owner else { return }
+        let images = env.images, saved = env.vouchers.saved(owner: owner)
+        for id in ids where !saved.contains(id) {
+            if let meta = env.vouchers.meta(owner: owner, id: id), meta.value.size > Vouchers.maxFileBytes { continue }
+            let resource = itinerary.attachment(id)
+            await resource.load()
+            guard let attachment = resource.value, !resource.showsStale else { continue }
+            guard await env.vouchers.keepOne(attachment, bookID: bookID, owner: owner, fetch: { path in
+                if let fetch { return await fetch(path) }
+                return await images.data(path)
+            }) else { return }
+        }
+    }
+
     /// 今天在目的地是哪天，书处在哪个阶段（网页 lib/phase.ts 的 bookToday）。
     func today(now: Date) -> (date: String, phase: BookPhase)? {
         guard let book else { return nil }
@@ -161,6 +177,7 @@ struct BookShell: View {
                             BookTabRoot(tab: tab)
                                 .archivedBanner(underStatusBar: true)
                                 .toastRoom()
+                                .onTheRoadRoom()
                                 .bookDestinations()
                         }
                         .onTheRoadActions()
@@ -228,7 +245,7 @@ struct BookTabRoot: View {
 extension View {
     /// 书内各标签共用的推入页面。各段在 `BookDestination` 里加自己的页面。
     func bookDestinations() -> some View {
-        navigationDestination(for: BookDestination.self) { $0.view.archivedBanner(underStatusBar: false).toastRoom() }
+        navigationDestination(for: BookDestination.self) { $0.view.archivedBanner(underStatusBar: false).toastRoom().onTheRoadRoom() }
     }
 
     /// 归档的书每一页顶上一条说明。放在每一页上（不放在标签外面）：放在外面时推入的页面的导航栏不让开，
@@ -259,8 +276,8 @@ enum BookDestination: Hashable {
     case route(String)
     /// 预订清单。
     case bookings
-    /// 看一张凭证。
-    case voucher(String)
+    /// 看凭证：一张，或者同一项的几张。
+    case vouchers([String])
     /// 退税清单（账本标签里推入）。
     case taxRefunds
     /// 只看一个景点的图册（从日程详情的「这里的照片」推入，返回回到这一项；网页的 backTo）。
@@ -288,7 +305,7 @@ enum BookDestination: Hashable {
         case .itemByID(let id): ItemByIDPage(itemID: id)
         case .route(let date): RoutePage(date: date)
         case .bookings: BookingsPage()
-        case .voucher(let id): VoucherPage(id: id)
+        case .vouchers(let ids): VouchersPage(ids: ids)
         case .taxRefunds: TaxRefundsPage()
         case .album(let scope): AlbumPage(pushed: scope)
         case .inbox: InboxPage()

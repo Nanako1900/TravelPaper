@@ -29,7 +29,7 @@ struct RouteStop: View {
                         }
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    if let place = item.place, let url = Maps.navigateURL(RouteLogic.like(place)) {
+                    if let place = item.place, let url = Maps.navigateURL(place) {
                         Button(Copy.route.navigate) { openURL(url) }
                             .buttonStyle(.tp(.pillAccentOutline))
                             .accessibilityLabel(Copy.route.navigateTo(place.name))

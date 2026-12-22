@@ -1,6 +1,33 @@
 import QuickLook
 import SwiftUI
 
+/// 一项的凭证。只有一张时就是那一张；有几张时上面一行「上一张 · 1 / 2 · 下一张」，不用退回去再点。
+struct VouchersPage: View {
+    let ids: [String]
+    @State private var index = 0
+
+    var body: some View {
+        VStack(spacing: 0) {
+            if ids.count > 1 {
+                HStack {
+                    Button(Copy.album.viewer.prev) { index -= 1 }
+                        .buttonStyle(.tp(.link)).disabled(index == 0)
+                    Spacer()
+                    Text(Copy.album.viewer.position(index + 1, ids.count))
+                        .tpFont(.secondary, digits: true).foregroundStyle(.tp(.ink2))
+                        .accessibilityIdentifier("voucher.position")
+                    Spacer()
+                    Button(Copy.album.viewer.next) { index += 1 }
+                        .buttonStyle(.tp(.link)).disabled(index == ids.count - 1)
+                }
+                .padding(.horizontal, TPSpace.page)
+            }
+            if ids.indices.contains(index) { VoucherPage(id: ids[index]).id(ids[index]) }
+        }
+        .background(Color.tp(.ground))
+    }
+}
+
 /// 看一张凭证（网页 useOpenAttachment：图片全屏、PDF 新开一页）：图片和 PDF 都交给系统的 QuickLook，
 /// 可以缩放、翻页、分享。打开时存到手机上（不超过 8 MB 的），以后没有网络也能打开；
 /// 显示的是存在手机上的那一份时，上面写「已存到手机」，离线时再写是哪一刻存的。
@@ -74,29 +101,38 @@ struct VoucherPage: View {
         }
     }
 
-    /// 先找手机上存着的；没有就下载，下载到的（不超过 8 MB）存起来；太大的只放在临时目录里看这一次。
-    private func open() async {
-        state = .loading
+    private func open() async { await Self.open(id, env: env, bookStore: bookStore) { state = $0 } }
+
+    /// 先开手机上存着的；没有就下载，下载到的（不超过 8 MB）存起来；太大的只放在临时目录里看这一次。
+    /// `show`：每变一次说一次。
+    static func open(_ id: String, env: AppEnvironment, bookStore: BookStore, show: (Opened) -> Void) async {
+        show(.loading)
         let vouchers = env.vouchers
         let owner = env.cache.owner
         let resource = bookStore.itinerary.attachment(id)
-        await resource.load()
-        guard let attachment = resource.value else { state = .failed; return }
-        if let file = vouchers.file(owner: owner, id: id, kind: .content) {
-            state = .ready(file: file, attachment: attachment, saved: vouchers.meta(owner: owner, id: id)?.savedAt)
+        // 存着的马上打开，不等网络：柜台前信号差的时候，一次请求要等很久才说连不上。
+        if let file = vouchers.file(owner: owner, id: id, kind: .content), let meta = vouchers.meta(owner: owner, id: id) {
+            show(.ready(file: file, attachment: meta.value, saved: meta.savedAt))
+            await resource.load()
+            // 问到了：已经删掉，或者我看不到了。
+            if resource.value == nil { show(.failed) }
             return
         }
-        guard let data = await env.images.data(attachment.urls.content) else { state = .failed; return }
+        await resource.load()
+        guard let attachment = resource.value, let data = await env.images.data(attachment.urls.content) else {
+            show(.failed)
+            return
+        }
         let bookID = bookStore.bookID
         if let owner, let file = await vouchers.keepContent(data, of: attachment, bookID: bookID, owner: owner) {
             // 方块的预览也补上（离线时方块不是空的）。
             let images = env.images
             await vouchers.keepOne(attachment, bookID: bookID, owner: owner) { await images.data($0) }
-            state = .ready(file: file, attachment: attachment, saved: vouchers.meta(owner: owner, id: id)?.savedAt)
+            show(.ready(file: file, attachment: attachment, saved: vouchers.meta(owner: owner, id: id)?.savedAt))
         } else if let file = await vouchers.viewOnce(data, of: attachment) {
-            state = .ready(file: file, attachment: attachment, saved: nil)
+            show(.ready(file: file, attachment: attachment, saved: nil))
         } else {
-            state = .failed
+            show(.failed)
         }
     }
 }

@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// 书里的「今天」（网页 pages/today/TodayPage）。按目的地的日期分三个阶段（产品设计 §2）：出发前、路上、
-/// 回来后。每个阶段上面都有和这本书有关的提醒；回程当天和前一天钉着「出境前先办退税」。
+/// 回来后。每个阶段都有和这本书有关的提醒，路上时排在「下一站」后面；回程当天和前一天有「出境前先办退税」。
 struct TodayPage: View {
     @Environment(AppEnvironment.self) private var env
     @Environment(BookStore.self) private var bookStore
@@ -13,11 +13,15 @@ struct TodayPage: View {
             let screen = geo.size.height + geo.safeAreaInsets.top + geo.safeAreaInsets.bottom
             // 网页 clamp(264px, 40svh, 340px)
             let hero = min(max(264, screen * 0.4), 340)
-            ScrollView {
-                if let store {
-                    TodayContent(heroHeight: hero, topInset: geo.safeAreaInsets.top)
+            ScrollViewReader { proxy in
+                ScrollView {
+                    if let store {
+                        TodayContent(heroHeight: hero, topInset: geo.safeAreaInsets.top) {
+                            withAnimation(.tpScroll) { proxy.scrollTo(TodayAnchor.reminders, anchor: .top) }
+                        }
                         .environment(store)
                         .padding(.bottom, 28)
+                    }
                 }
             }
             .scrollIndicators(.hidden)
@@ -72,6 +76,7 @@ struct TodayPage: View {
 private struct TodayContent: View {
     let heroHeight: CGFloat
     let topInset: CGFloat
+    let showReminders: () -> Void
     @Environment(AppEnvironment.self) private var env
     @Environment(BookStore.self) private var bookStore
     @Environment(TodayStore.self) private var store
@@ -82,7 +87,7 @@ private struct TodayContent: View {
             VStack(alignment: .leading, spacing: 0) {
                 StaleNote(resource: overview).padding(.horizontal, TPSpace.page)
                 TodayFrame(book: value.book, members: value.members, heroHeight: heroHeight, topInset: topInset) {
-                    TodayPhases(overview: value, now: env.clock.now())
+                    TodayPhases(overview: value, now: env.clock.now(), showReminders: showReminders)
                 }
             }
             .tpAnimation(0.2, value: store.attention.value?.items.count)
@@ -105,6 +110,7 @@ private struct TodayContent: View {
 private struct TodayPhases: View {
     let overview: BookOverview
     let now: Date
+    let showReminders: () -> Void
 
     var body: some View {
         let book = overview.book
@@ -118,11 +124,7 @@ private struct TodayPhases: View {
             MyBookings(overview: overview)
             DepartureDay(book: book)
         case .during:
-            OnTheRoad(overview: overview, today: today) {
-                TaxRefundPin(overview: overview, today: today)
-                AttentionCard(overview: overview, withoutInbox: true)
-                InboxCard(count: overview.counts.inbox)
-            }
+            OnTheRoad(overview: overview, today: today, showReminders: showReminders)
         case .after:
             AfterTrip(overview: overview, today: today)
             AttentionCard(overview: overview)
@@ -191,7 +193,8 @@ struct TodaySkeleton: View {
 }
 
 /// 旅行期间悬浮在书里每一页上的「拍一张」「记一笔」（网页 features/onTheRoad/OnTheRoadActions）：
-/// 归档的书没有。挂在每个标签的导航栈上，内容可以从它下面滚过去。「记一笔」打开共用的记账面板（日期默认是目的地的今天）；
+/// 归档的书没有。挂在每个标签的导航栈上，内容可以从它下面滚过去；每一页自己用 `onTheRoadRoom()` 在底部空出它的高度，
+/// 页尾能滚到它上面。字号到辅助功能那几档时按钮很大，它后面铺满底色：下面的字不会露一半、压一半。「记一笔」打开共用的记账面板（日期默认是目的地的今天）；
 /// 「拍一张」打开相机（没有相机的设备打开相册），照片进我的待整理（`BookStore.inbox` 的上传队列），
 /// 在路上的和没传上的显示在按钮上面，传好一张出「放进待整理了 · 撤回」。
 struct OnTheRoadActions: ViewModifier {
@@ -199,11 +202,13 @@ struct OnTheRoadActions: ViewModifier {
     @Environment(AppEnvironment.self) private var env
     @State private var camera = false
     @State private var library = false
+    @State private var height: CGFloat = 0
+    @Environment(\.dynamicTypeSize) private var size
 
     func body(content: Content) -> some View {
         let during = !bookStore.archived && bookStore.today(now: env.clock.now())?.phase == .during
         let uploads = bookStore.inbox.uploads
-        content.safeAreaInset(edge: .bottom, spacing: 0) {
+        content.environment(\.onTheRoadHeight, during ? height : 0).safeAreaInset(edge: .bottom, spacing: 0) {
             if during {
                 VStack(alignment: .trailing, spacing: 8) {
                     if !uploads.isEmpty {
@@ -223,7 +228,11 @@ struct OnTheRoadActions: ViewModifier {
                         .accessibilityIdentifier("today.actions")
                 }
                 .frame(maxWidth: .infinity, alignment: .trailing)
-                .padding(.bottom, 8)
+                .padding(.vertical, 8)
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
+                .background {
+                    if size.isAccessibilitySize { Color.tp(.ground).ignoresSafeArea(edges: .bottom) }
+                }
             }
         }
         .fullScreenCover(isPresented: $camera) {
@@ -257,4 +266,23 @@ struct OnTheRoadActions: ViewModifier {
 extension View {
     /// 书里每个标签都挂上路上的「拍一张」「记一笔」。
     func onTheRoadActions() -> some View { modifier(OnTheRoadActions()) }
+    /// `NavigationStack` 里的一页：路上时底部空出那两个按钮的高度（外面的安全区传不进来，和 `toastRoom()` 一样）。
+    func onTheRoadRoom() -> some View { modifier(OnTheRoadRoom()) }
+}
+
+private struct OnTheRoadRoom: ViewModifier {
+    @Environment(\.onTheRoadHeight) private var height
+
+    func body(content: Content) -> some View {
+        content.safeAreaInset(edge: .bottom, spacing: 0) { Color.clear.frame(height: height).allowsHitTesting(false) }
+    }
+}
+
+private struct OnTheRoadHeightKey: EnvironmentKey { static let defaultValue: CGFloat = 0 }
+
+private extension EnvironmentValues {
+    var onTheRoadHeight: CGFloat {
+        get { self[OnTheRoadHeightKey.self] }
+        set { self[OnTheRoadHeightKey.self] = newValue }
+    }
 }

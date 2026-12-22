@@ -348,6 +348,50 @@ enum OfflineSample {
         #expect(again.attachment("other").error?.code == .network)
     }
 
+    /// 今天页看到的凭证（挂在日程上、没有预订的也算）自己存到手机；断网重开点一下就开，写着哪一刻存的。
+    @Test func todaysVouchersOpenOfflineWithoutHavingBeenTapped() async throws {
+        let (t, env) = await online()
+        t.reply("getAttachment", .init(status: 200, body: OfflineSample.attachment("ticket", mime: "application/pdf")))
+        let book = BookStore(bookID: "b", env: env)
+        await book.keep(vouchers: ["ticket"], env: env) { _ in Data(count: 100) }
+        // 已经存全：再看一次今天页不再取。
+        let before = t.requests.count
+        await book.keep(vouchers: ["ticket"], env: env) { _ in Data(count: 100) }
+        #expect(t.requests.count == before)
+
+        let off = await offline(), again = BookStore(bookID: "b", env: off)
+        var shown: [VoucherPage.Opened] = []
+        await VoucherPage.open("ticket", env: off, bookStore: again) { shown.append($0) }
+        guard case .ready(let file, _, let saved) = shown.last else {
+            Issue.record("没打开：\(shown)")
+            return
+        }
+        #expect(try Data(contentsOf: file).count == 100 && saved != nil)
+        // 没存过的说打不开。
+        await VoucherPage.open("never", env: off, bookStore: again) { shown.append($0) }
+        #expect(shown.last == .failed)
+    }
+
+    /// 信号差（请求半天不回答）：存着的先打开，不等它。后来知道已经删掉了，就不再显示。
+    @Test func aSavedVoucherDoesNotWaitForTheNetwork() async throws {
+        let (_, env) = await online()
+        let owner = try #require(env.cache.owner)
+        await env.vouchers.keepOne(try OfflineSample.att("v1"), bookID: "b", owner: owner) { _ in Data(count: 100) }
+        let slow = FakeTransport()
+        slow.reply("getMe", .init(status: 200, body: OfflineSample.me))
+        let there = self.env(slow)
+        await there.session.refresh()
+        slow.reply("getAttachment", .init(status: 404, body: #"{"error":{"code":"not_found","message":"x","details":{}}}"#))
+        let asked = slow.requests.count
+        var shown: [VoucherPage.Opened] = [], requestsWhenReady: Int?
+        await VoucherPage.open("v1", env: there, bookStore: BookStore(bookID: "b", env: there)) { state in
+            shown.append(state)
+            if case .ready = state { requestsWhenReady = slow.requests.count }
+        }
+        #expect(requestsWhenReady == asked)
+        #expect(shown.count == 3 && shown.last == .failed)
+    }
+
     @Test func loggingOutOrAnExpiredSessionClearsTheVouchers() async throws {
         let (t, env) = await online()
         let owner = try #require(env.cache.owner)

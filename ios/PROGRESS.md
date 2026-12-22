@@ -1,10 +1,11 @@
 # iOS 进度
 
-> 接续时只读这个文件和 `git log`。任务书：`docs/prompts/ios/02-build-all.md`；长期规则：`docs/prompts/ios/00-lead.md`。
-> 分支 `ios/app`，一个 PR。每次提交都更新这里。
+> 接续时只读这个文件和 `git log`。长期规则：`docs/prompts/ios/00-lead.md`；现在做的是 `docs/prompts/ios/03-fix-and-improve.md` 第二部分。
+> 分支 `ios/on-the-road`，一个 PR，按 A → C → B → D 每部分单独提交。每次提交都更新这里。
 
 ## 现在
 
+- 03 第二部分：A（今天页）做完了，见下面「03 第二部分」；C、B、D 还没做。以下几条是 PR #57 合并时的样子。
 - 第 1–7 段做完了，第 7 段和正式登录换上下文评审过了。
 - 第 8 段「收尾」的各项做到下面勾上的程度，第 8 段也换上下文评审过了。系统无障碍检查的新规则在 CI 上跑过一整遍（run 51020653763），报出来的都查清了。
 - 「合并前修复（03 第一部分）」：1–13 做完（11 改完以后的结果看 PR #57 上的检查），14 等后端；合并门槛里对真实后端的走查做完了，CI 和真机没过。
@@ -273,6 +274,22 @@
   - 改「这一天」和路段时，「还是用我的」会把对方改的、我没动过的那一栏改回去。现在只带自己改过的
   - 写新的一段路而它已经有了（对方刚写，或者自己上一次的回答丢了）时，原来停在「内容不对」过不去。现在重读一遍：一样就说已保存，不一样就让人选
 - [ ] 所有者在真机走完 `DEVICE-CHECKLIST.md`，另加：隔夜回到前台、手机重启后未解锁时后台唤醒、小屏、VoiceOver
+
+## 03 第二部分
+
+### A. 今天页
+
+- [x] 路上的次序：（当天到期的提醒一行）→ 下一站 → 今天要出示的 → 今晚住 → 退税（回程前后）→ 今天的安排 → 和你有关 → 待整理。
+  - 测试：`ToShowTests.onlyWhatIsDueTodayGoesAboveTheNextStop`，界面测试 `TodayFirstUITests` 的 `testTheNextStopComesBeforeTheReminders`、`testWhatIsDueTodayStaysOnTop`。
+- [x] 「今天要出示的」「今晚住」点名字就是凭证，几张时能换着看，没有凭证进那一项。没有预订、直接挂在日程上的凭证也列出来；昨天住进来的也找得到。打开今天页就把这些凭证存到手机，存着的不等网络直接打开。
+  - 测试：`ToShowTests`、`OfflineRelaunchTests`（`todaysVouchersOpenOffline…`、`aSavedVoucherDoesNotWait…`），界面测试 `testAVoucherIsTwoTapsAwayAndOpensOffline`、`testWithoutAVoucherItOpensTheItem`。
+- [x] 下一站、要出示的、今晚住只看我参加的；有我没参加的安排时，「今天的安排」上面能换成「全部」。
+  - 测试：`SplitDayTests`、`ToShowTests.eachOfThemSeesWhereTheySleep`，界面测试 `testEachOfThemSeesTheirOwnNextStop`（两个人分别登录），真后端 `RealBackendTests/Today`。
+- [x] 时段也能是下一站（假设 174）。测试：`PeriodNextStopTests`、`DayPositionTests`。
+- [x] 「导航」优先用人贴的地图链接，今天页和「这一天怎么走」是同一个函数。测试：`PastedMapLinkTests`，界面测试 `testNavigationUsesThePastedLink`。
+- [x] 「拍一张」「记一笔」不挡：书里每一页底部空出它们的高度（`onTheRoadRoom()`，以前推入的页面和标签页的末尾会被压住），最大的几档字号时后面是实的底色。
+  - 测试：界面测试 `testTheFloatingButtons…`、`testRouteWhileOnTheRoad`。
+- 假数据后端：开发登录填 `阿树` 或 `小禾` 就是那个人。截图在 `Screenshots/today/`。
 
 ## 已知问题
 
@@ -562,3 +579,6 @@
 171. 记一笔里没选中的人，头像淡到 0.4，和网页一样；圈里那个字是装饰，全名在下面，另外量。
 172. 时间往回调 5 分钟以内当成自动对时。自己定的等待都不超过 10 分钟，更远的就是时间被调过。
 173. 被拒收的图册照片留到本人移除、确认退出登录或者传上去为止。
+174. **时段什么时候算下一站**（契约没有写时段几点结束）：到这个时段过完之前都算（清晨 9 点、早上 10 点、上午 12 点、中午 14 点、下午 18 点、傍晚 20 点，晚上到半夜；自己起的名字看里面的字，认不出到半夜）；排在它后面的已经开始了就算过了；后面写了钟点的一项不到半小时时让给它，时段的那一项算「现在」。没写时间的仍不算。
+175. 「我参加的 / 全部」只换「今天的安排」这张单子，下一站、要出示的、今晚住总是自己的；没有我不参加的安排时不显示。从我没去的地方出发的路段不当成我怎么去。
+176. 上面留一行的「当天就到期」是最晚今天订、今天要定、免费取消到今天这三种；已经过期的和今天开售的在下面。有几件时说几件，点了滚到「和你有关」。

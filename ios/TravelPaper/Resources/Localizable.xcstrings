@@ -11210,6 +11210,17 @@
         }
       }
     },
+    "ios.today.dueMany": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "今天有 %1$@ 件事到期"
+          }
+        }
+      }
+    },
     "ios.today.duringHeadingCity": {
       "extractionState": "manual",
       "localizations": {
@@ -11232,6 +11243,17 @@
         }
       }
     },
+    "ios.today.everyone": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "全部"
+          }
+        }
+      }
+    },
     "ios.today.longTransitPlain": {
       "extractionState": "manual",
       "localizations": {
@@ -11243,6 +11265,39 @@
         }
       }
     },
+    "ios.today.mine": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "我参加的"
+          }
+        }
+      }
+    },
+    "ios.today.noneMine": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "今天没有你参加的安排。"
+          }
+        }
+      }
+    },
+    "ios.today.openItem": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "看这一项"
+          }
+        }
+      }
+    },
     "ios.today.tightConnectionPlain": {
       "extractionState": "manual",
       "localizations": {
@@ -11250,6 +11305,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "前后两项的时间排得太紧。"
+          }
+        }
+      }
+    },
+    "ios.today.whose": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "看谁的安排"
           }
         }
       }

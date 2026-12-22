@@ -21,6 +21,9 @@
 //   POST /__mock/photos  {"held":false}
 //   GET  /__mock/health
 //
+// 开发登录：网页的假数据不管填什么名字都是阿树。这里名字和书里一位登录过的同行人一样时（阿树、小禾），登录的就是那位，
+// 每本书的 `me` 是他自己。一次只有一个人登录着；恢复假数据后又是阿树。
+//
 // App 的正式登录（契约的 AppSession）：网页的假数据里没有，这里照契约做了一份假的，登录的人总是阿树。
 //
 // 网页的假数据还没有 `refund_summary`（契约 0.13，必填）时，这里按旧字段补上，见 withRefundSummary。
@@ -95,6 +98,7 @@ const { output } = await build({
              export { seedDepartures } from '/src/mocks/fixtures/departures.ts'
              export { applyDevTripDay } from '/src/mocks/devClock.ts'
              export { applyDevCover } from '/src/mocks/devCover.ts'
+             export { db } from '/src/mocks/db.ts'
              export { setNow } from '/src/lib/clock.ts'`
           : null,
     },
@@ -119,6 +123,8 @@ function freshMocks() {
 }
 
 let handlers = []
+let mocks = null
+let first = { account: '', members: new Set() } // 假数据一开始登录的那个人（阿树）
 let uploadsDown = false
 let photosLeft = Infinity // 还收几张原件，之后的扣着
 let heldPhotos = []
@@ -188,7 +194,7 @@ function load(settings = {}) {
   releasePhotos()
   photosLeft = settings.photosHeldAfter ?? Infinity
   fixedAt = new RealDate(settings.now ?? SPEC_NOW).getTime()
-  const mocks = freshMocks()
+  mocks = freshMocks()
   handlers = mocks.handlers
   const { setScenario, seedDepartures, applyDevTripDay, applyDevCover, setNow } = mocks
 
@@ -198,6 +204,20 @@ function load(settings = {}) {
   if (scenario === 'departures') seedDepartures()
   if (settings.tripDay) applyDevTripDay(String(settings.tripDay))
   if (settings.cover) applyDevCover(String(settings.cover))
+  first = { account: mocks.db.user.id, members: new Set(mocks.db.books.map((b) => b.me)) }
+}
+
+/** 开发登录成功之后：名字是书里一位登录过的同行人，就换成他看到的书。账号的标识也换，App 才当成另一个人。 */
+function signInAs(name) {
+  const db = mocks.db
+  const members = db.members.filter((m) => m.claimed && m.name === name)
+  if (members.length === 0) return
+  const same = members.some((m) => first.members.has(m.id))
+  db.user = { ...db.user, id: same ? first.account : members[0].id }
+  for (const book of db.books) {
+    const mine = members.find((m) => m.book_id === book.id)
+    if (mine) book.me = mine.id
+  }
 }
 
 /** 网页的假数据没有门槛和缺汇率的区分：在途金额照旧字段算，其余为 0。网页自己给了就不动。 */
@@ -316,6 +336,9 @@ const server = createHttpServer(async (req, res) => {
     const response = await getResponse(handlers, request)
     if (!response) {
       return json(res, 404, { error: { code: 'not_found', message: 'not found', details: {} } })
+    }
+    if (url.pathname === '/auth/dev-login' && response.status === 204) {
+      signInAs(String(JSON.parse(body.toString('utf8')).name).trim())
     }
     const out = {}
     response.headers.forEach((v, k) => {

@@ -1,7 +1,7 @@
 # TravelPaper iOS
 
 旅书的原生 iPhone App。SwiftUI，Swift 6 严格并发，最低 iOS 18，只做 iPhone 竖屏。
-产品和界面以网页版为准：[设计文档](../docs/design/2026-12-21-ios-app.md)、[ui.md](../docs/design/ui.md)、[逐页视觉规格](../docs/design/reference/README.md)。进度见 [PROGRESS.md](PROGRESS.md)。
+行为以[产品设计](../docs/design/2026-12-19-product-design.md)、[App 的设计文档](../docs/design/2026-12-21-ios-app.md)和[契约](../docs/contract/)为准，网页版只作参考；样子照 [ui.md](../docs/design/ui.md) 和[逐页视觉规格](../docs/design/reference/README.md)。进度见 [PROGRESS.md](PROGRESS.md)。
 
 ## 从一台干净的 Mac 到在模拟器里登录
 
@@ -42,6 +42,8 @@
 
      然后复制 `ios/Config/Signing.example.xcconfig` 为 `ios/Config/Signing.local.xcconfig`（不进仓库），写一行 `TP_DEBUG_SERVER_URL = http:/$()/127.0.0.1:5318`，再 `(cd ios && xcodegen generate)`。（在 Xcode 的 Scheme 里加环境变量也行，但每次 `xcodegen generate` 会被重置。）
 
+     「直接登录」填 `阿树` 或 `小禾`，看到的就是那位的书；填别的名字仍是阿树的。一次只有一个人登录着。
+
    - **本机的开发后端**（需要 Go 和 Docker，细节见 [backend/README.md](../backend/README.md)），监听 `127.0.0.1:8080`，调试版默认就连这里，不用设置：
 
      ```sh
@@ -68,6 +70,7 @@
 | `TP_IN_MEMORY_STORE=1` | 离线缓存只放内存，凭证放临时目录（断网重开的界面测试不设它） |
 | `TP_OPEN_BOOK` | 登录后直接打开这本书（书的 id） |
 | `TP_OPEN_LINK` | 启动时打开一个站点地址，和通用链接走同一条路，例如 `http://127.0.0.1:5318/join/sample-invite-token`（没登录也能看邀请的封面；要登录的页面登录后再去）。和 `TP_OPEN_BOOK` 一起时写 `activity` / `history` 是推入那一页 |
+| `TP_SHOW_LINKS=1` | 要在别的 App 里打开的网址（「导航」等）不真的打开，写在提示里（界面测试用） |
 | `TP_PICKER_SAMPLES` | 图册「从相册选」不开系统选择器，直接上传画出来的几张图，例如 `示例-湖.png:120,170,210`（界面测试的参考图用） |
 
 ### 真机和发布版

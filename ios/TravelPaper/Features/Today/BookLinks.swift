@@ -32,6 +32,8 @@ enum BookLink: Hashable {
     case editItem(date: String, id: String)
     /// 打开一张凭证（存到手机上，离线可开）。
     case voucher(String)
+    /// 同一项的几张凭证：打开第一张，能换着看。
+    case vouchers([String])
     /// 这一天怎么走的「改这一段」「加一段怎么走」（路段的编辑面板）：两头的项（nil 是那晚的住处）。
     case editLeg(date: String, from: String?, to: String?)
     /// 自由页面（列表和编辑，第 7 段）。
@@ -110,7 +112,8 @@ extension AppRouter {
         case .coverSheet: edit = .cover
         case .bookings: push(BookDestination.bookings)
         case .inbox: push(BookDestination.inbox)
-        case .voucher(let id): push(BookDestination.voucher(id))
+        case .voucher(let id): push(BookDestination.vouchers([id]))
+        case .vouchers(let ids): push(BookDestination.vouchers(ids))
         // 动态、历史（第 6 段）：推在当前标签里，返回回到点进来的那一页（网页的「返回」回到今天）。
         case .activity(let held): push(BookDestination.activity(held: held))
         case .history: push(BookDestination.history(nil))
