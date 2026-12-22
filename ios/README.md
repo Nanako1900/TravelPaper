@@ -76,11 +76,11 @@
 
 ### 正式登录（「用 Nanako 登录」）
 
-App 这一侧写好了，**还没有和后端联调过**：后端给 App 的会话接口（任务书 `docs/prompts/backend/B9-app-session.md`）还没合并，契约里没有。只用假的服务端测过。
+App 这一侧写好了，后端给 App 的会话接口（B9）也合并了，地址和字段照契约对过；**还没有和真的 Nanako 联调过**，只用假的服务端测过。
 
 一个开关：xcconfig 的 `TP_APP_LOGIN`，仓库里是 `NO`。关着时发布版不放登录按钮，只说「这个版本还不能用 Nanako 登录」；调试版用开发登录。打开之后只有正式登录，没有开发登录。它只对 `https` 的站点有用（调试版另外准许本机）。
 
-B9 上线以后：
+后端部署并配置好以后：
 
 1. 对着契约改 `TravelPaper/API/Auth/AppLoginContract.swift`。契约没写、由 App 猜的地址、参数名和字段名全在这一个文件里。假数据后端里的那一份（`Tools/MockServer/server.mjs` 的 `appSession`）跟着改。
 2. 在服务器的配置里登记 App 的回调地址，逐字是 `<TP_BUNDLE_ID>:/login/callback`（例如 `org.example.travelpaper:/login/callback`）。
