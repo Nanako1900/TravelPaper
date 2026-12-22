@@ -62,7 +62,9 @@ func (a API) fileBytes(thumb bool) http.Handler {
 		if a.Files == nil {
 			return diagnostic.At("attachments", "configure transfer", fs.ErrInvalid)
 		}
-		_, file, err := a.Files.Load(r.Context(), p.Actor, r.PathValue("book_id"), r.PathValue("attachment_id"))
+		ctx, release := attachments.WithFileResponse(r.Context())
+		defer release()
+		_, file, err := a.Files.Load(ctx, p.Actor, r.PathValue("book_id"), r.PathValue("attachment_id"))
 		if err != nil {
 			return err
 		}

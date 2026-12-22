@@ -9444,6 +9444,7 @@ components:
         snapshots 为可见 Snapshot 数组，每项另含 data，其结构与当前数据相同。创建旅书之前的快照中 book 为 null。
         所有内容均排除外部或 AI 生成的配图、文件和关联引用，包括历史及已删除项。
         快照中的附件只保留 id、role、target，且要求现在仍可读。history.json 包含可见的 changes（ChangeSet 数组）和 trash（TrashEntry 数组）。
+        若有文件丢失，缺件仍保留在 attachments 元数据中，missing.json 的 attachment_ids 数组按导出顺序列出标识，各出现一次。
     # B8 共享图册
     AlbumPhoto:
       allOf:

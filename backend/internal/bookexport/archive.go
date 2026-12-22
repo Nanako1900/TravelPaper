@@ -6,6 +6,8 @@ import (
 	"bytes"
 	"cmp"
 	"context"
+	"encoding/json"
+	"errors"
 	"io"
 	"io/fs"
 	"path"
@@ -55,6 +57,7 @@ func authorize(v *changes.View) error {
 // Never finalize the central directory on a failed or cancelled export.
 func (a *Archive) Write(ctx context.Context, w io.Writer, open func(context.Context, core.Record) (object.File, error)) error {
 	zw := zip.NewWriter(output{ctx, w})
+	var missing []string
 	for _, row := range a.files {
 		if err := ctx.Err(); err != nil {
 			return diagnostic.At("bookexport", "open attachment", err)
@@ -63,6 +66,12 @@ func (a *Archive) Write(ctx context.Context, w io.Writer, open func(context.Cont
 			return diagnostic.At("bookexport", "open attachment", fs.ErrInvalid)
 		}
 		file, err := open(ctx, row)
+		if errors.Is(err, fs.ErrNotExist) && ctx.Err() == nil {
+			// a.files is already filtered by the caller's current access.
+			// Never include storage keys, local paths or driver messages.
+			missing = append(missing, row.ID)
+			continue
+		}
 		if err != nil {
 			return diagnostic.At("bookexport", "open attachment", err)
 		}
@@ -81,6 +90,17 @@ func (a *Archive) Write(ctx context.Context, w io.Writer, open func(context.Cont
 	}
 	if err := writeEntry(ctx, zw, "history.json", zip.Deflate, a.history.Bytes()); err != nil {
 		return diagnostic.At("bookexport", "write history", err)
+	}
+	if len(missing) != 0 {
+		data, err := json.Marshal(struct {
+			IDs []string `json:"attachment_ids"`
+		}{missing})
+		if err != nil {
+			return diagnostic.At("bookexport", "encode missing list", err)
+		}
+		if err = writeEntry(ctx, zw, "missing.json", zip.Deflate, data); err != nil {
+			return diagnostic.At("bookexport", "write missing list", err)
+		}
 	}
 	if err := ctx.Err(); err != nil {
 		return diagnostic.At("bookexport", "finish archive", err)

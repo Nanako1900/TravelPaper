@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"io/fs"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -59,7 +60,7 @@ func TestB5ShareLookupFailureKeepsAnonymousHeadersAndHidesToken(t *testing.T) {
 	s.call(t, a, "getBook", book, "", 200)
 }
 
-func TestB5LostObjectBeforeHeadersReturnsJSONToAuthorizedReaders(t *testing.T) {
+func TestMissingPhotoFailsDirectReadButOnlyCorruptionAbortsArchiveBeforeHeaders(t *testing.T) {
 	s, a, book, _ := newItinerary(t)
 	f := b4Photo(t, "book", book)
 	f.photo["origin"] = "own"
@@ -74,16 +75,26 @@ func TestB5LostObjectBeforeHeadersReturnsJSONToAuthorizedReaders(t *testing.T) {
 	if r.header.Get("Content-Disposition") != "" {
 		t.Fatal("committed image headers")
 	}
+	raw := exportResponse(t, s, a, book, "archive", http.MethodGet, 200)
+	s.d.checkArchive(t, raw)
+	z, err := zip.NewReader(bytes.NewReader(raw), int64(len(raw)))
+	testdb.Require(t, err)
+	list, err := fs.ReadFile(z, "missing.json")
+	testdb.Require(t, err)
+	if string(list) != `{"attachment_ids":["`+id+`"]}` || bytes.Contains(raw, []byte(key)) {
+		t.Fatal("expected only the visible missing photo ID")
+	}
+	testdb.Require(t, s.store.Put(t.Context(), key, []byte("damaged")))
 	s.logs.Reset()
 	r = s.call(t, a, "exportBook", book+"?format=archive", "", 500)
-	restDiagnostic(t, s, a, book, r, object{"modules": []any{"bookexport", "bookexport", "attachments", "attachments"}, "steps": []any{"stream archive", "open attachment", "load file", "read object"}, "reason": "file not found"}, token, id, key, s.dir)
+	restDiagnostic(t, s, a, book, r, object{"modules": []any{"bookexport", "bookexport", "attachments"}, "steps": []any{"stream archive", "open attachment", "verify file"}, "reason": "invalid argument"}, token, id, key, s.dir)
 	if r.header.Get("Content-Disposition") != "" || r.header.Get("Content-Length") != "" || r.header.Get("Cache-Control") != "no-store" {
 		t.Fatal("committed download headers")
 	}
 	s.call(t, a, "exportBook", book+"?format=markdown", "", 200)
 }
 
-func TestB5LostSecondObjectInterruptsTheHTTPStream(t *testing.T) {
+func TestMissingSecondFileLeavesCompleteZIPButDamagedFileInterruptsStream(t *testing.T) {
 	s, a, book, _ := newItinerary(t)
 	x := b4PNG(t).send(t, s, a, "uploadAttachment", book, 201)
 	y := b4Form{filename: "星原.jpg", media: "image/jpeg", file: b4CameraJPEG(t)}.send(t, s, a, "uploadAttachment", book, 201)
@@ -95,6 +106,9 @@ func TestB5LostSecondObjectInterruptsTheHTTPStream(t *testing.T) {
 	testdb.Require(t, s.pool.QueryRow(t.Context(), `SELECT data->>'_object' FROM tp_attachments WHERE entity_key=$1`, last).Scan(&key))
 	b4Objects(t, s, 2)
 	testdb.Require(t, s.store.Delete(t.Context(), key))
+	archive := exportResponse(t, s, a, book, "archive", http.MethodGet, 200)
+	s.d.checkArchive(t, archive)
+	testdb.Require(t, s.store.Put(t.Context(), key, []byte("damaged")))
 	s.logs.Reset()
 	host := httptest.NewServer(s.handler)
 	t.Cleanup(host.Close)
@@ -116,7 +130,7 @@ func TestB5LostSecondObjectInterruptsTheHTTPStream(t *testing.T) {
 	if _, err := zip.NewReader(bytes.NewReader(raw), int64(len(raw))); !errors.Is(err, zip.ErrFormat) {
 		t.Fatal("partial ZIP appeared complete")
 	}
-	checkBookFailure(t, s, resp.Header.Get("X-Request-ID"), object{"operation": "write response", "route": "/api/v1/books/{book_id}/export", "steps": []any{"stream archive", "open attachment", "load file", "read object"}, "reason": "file not found"}, first, last, key, s.dir, book, a.token, a.csrf)
+	checkBookFailure(t, s, resp.Header.Get("X-Request-ID"), object{"operation": "write response", "route": "/api/v1/books/{book_id}/export", "steps": []any{"stream archive", "open attachment", "verify file"}, "reason": "invalid argument"}, first, last, key, s.dir, book, a.token, a.csrf)
 }
 
 func checkBookFailure(t *testing.T, s *site, id string, want object, private ...string) {

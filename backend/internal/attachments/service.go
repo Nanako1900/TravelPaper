@@ -298,6 +298,11 @@ func (s *Service) Open(ctx context.Context, row core.Record) (object.File, error
 	if s.store == nil || row.Kind != "attachment" || row.DeletedAt != nil || !core.ValidID(key) {
 		return object.File{}, diagnostic.At("attachments", "check file reference", fs.ErrInvalid)
 	}
+	release, err := acquireFile(ctx)
+	if err != nil {
+		return object.File{}, err
+	}
+	defer release()
 	raw, err := s.store.Get(ctx, key)
 	if err != nil {
 		return object.File{}, diagnostic.At("attachments", "load file", err)
