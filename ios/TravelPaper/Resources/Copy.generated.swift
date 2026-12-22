@@ -1314,10 +1314,21 @@ enum Copy {
             static var amountWhole: String { L("ios.ledger.amountWhole") }
             static var sharerIn: String { L("ios.ledger.sharerIn") }
             static var sharerOut: String { L("ios.ledger.sharerOut") }
+            static var transferChanged: String { L("ios.ledger.transferChanged") }
         }
         enum login {
             static subscript(_ key: String) -> String { L("ios.login.\(key)") }
             static var notYet: String { L("ios.login.notYet") }
+        }
+        enum outbox {
+            static subscript(_ key: String) -> String { L("ios.outbox.\(key)") }
+            static var broken: String { L("ios.outbox.broken") }
+            static var brokenSeen: String { L("ios.outbox.brokenSeen") }
+            static var cannotWrite: String { L("ios.outbox.cannotWrite") }
+            static var notKept: String { L("ios.outbox.notKept") }
+            static var notKeptUnsure: String { L("ios.outbox.notKeptUnsure") }
+            static var receiptNotKept: String { L("ios.outbox.receiptNotKept") }
+            static var unreadable: String { L("ios.outbox.unreadable") }
         }
         enum photos {
             static subscript(_ key: String) -> String { L("ios.photos.\(key)") }

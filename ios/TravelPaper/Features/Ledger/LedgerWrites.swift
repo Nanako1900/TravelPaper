@@ -22,8 +22,15 @@ extension LedgerStore {
         transferConflict = nil
         pendingKey = key
         defer { pendingKey = nil }
+        let tries = env.outbox.transferTries
+        let attempt = TransferTries.Write(write, owner: env.outbox.owner(), bookID: bookID)
+        if tries.needsReread(bookID), let text = await rereadBefore(write, attempt, env: env) {
+            env.toasts.show(text)
+            return .failed(text)
+        }
         do {
-            let (saved, changeSet) = try await sendTransfer(write, api: api)
+            let (saved, changeSet) = try await sendTransfer(write, key: tries.key(for: attempt), api: api)
+            tries.answered(attempt)
             let done = saved?.status == .confirmed
             Haptics.success()
             // 已收到的转账是终点：服务端不会撤回它，所以不给「撤回」。
@@ -31,6 +38,7 @@ extension LedgerStore {
             await reload()
             return .saved
         } catch {
+            if OutboxSync.failureOf(error) == .refused { tries.answered(attempt) }
             if error.isConflict, !write.isMark, let theirs = error.current(as: StoredTransfer.self) {
                 transferConflict = TransferConflict(key: key, write: write, theirs: LedgerTransfer(theirs))
                 return .conflict
@@ -38,7 +46,33 @@ extension LedgerStore {
             let text = write.isCancel && error.code == .forbidden ? Copy.ledger.settle.toast.cancelForbidden
                 : ErrorText.text(for: error, offline: !env.network.isOnline)
             env.toasts.show(text)
+            // 先重读（这时按钮还按不了），看到现在的样子再让人点：没等到回答的那次可能已经记上了。
+            await reload()
+            tries.setNeedsReread(bookID, settlement.error != nil)
+            // 重读之后它已经不是原来的样子：下一次是另一次写入，不再用这个键。
+            if settlement.error == nil, !stillAsSeen(write) { tries.answered(attempt) }
             return .failed(text)
+        }
+    }
+
+    /// 上次失败后没能重读：先读一遍。读不到，或者这一笔已经不是人看到的样子了，就不发，返回要说的一句话。
+    private func rereadBefore(_ write: TransferWrite, _ attempt: TransferTries.Write,
+                              env: AppEnvironment) async -> String? {
+        await reload()
+        if let error = settlement.error { return ErrorText.text(for: error, offline: !env.network.isOnline) }
+        env.outbox.transferTries.setNeedsReread(bookID, false)
+        if stillAsSeen(write) { return nil }
+        env.outbox.transferTries.answered(attempt)
+        return Copy.ios.ledger.transferChanged
+    }
+
+    /// 刚读到的怎么结清里，这一笔还是人点的时候的样子。
+    private func stillAsSeen(_ write: TransferWrite) -> Bool {
+        let now = settlement.value?.transfers.compactMap(LedgerTransfer.init) ?? []
+        let x = write.transfer
+        return now.contains {
+            $0.id == x.id && $0.version == x.version && $0.status == x.status && $0.from == x.from && $0.to == x.to
+                && $0.amount == x.amount
         }
     }
 
@@ -54,7 +88,8 @@ extension LedgerStore {
         await transfer(c.key, c.write.on(c.theirs), env: env)
     }
 
-    private func sendTransfer(_ w: TransferWrite, api: APIClient) async throws(APIError) -> (StoredTransfer?, String?) {
+    private func sendTransfer(_ w: TransferWrite, key: String,
+                              api: APIClient) async throws(APIError) -> (StoredTransfer?, String?) {
         let bookID = bookID
         let csrf = APIClient.csrfFromSession
         let x = w.transfer
@@ -66,7 +101,7 @@ extension LedgerStore {
             return try await api.call {
                 let ok = try await $0.markTransferSent(
                     path: .init(bookId: bookID),
-                    headers: .init(xTpCsrf: csrf, idempotencyKey: APIClient.idempotencyKey()),
+                    headers: .init(xTpCsrf: csrf, idempotencyKey: key),
                     body: .json(body)).created
                 return (try ok.body.json, ok.headers.xChangeSet)
             }
@@ -76,7 +111,7 @@ extension LedgerStore {
             return try await api.call {
                 let ok = try await $0.confirmTransfer(
                     path: path,
-                    headers: .init(xTpCsrf: csrf, ifMatch: ifMatch, idempotencyKey: APIClient.idempotencyKey()),
+                    headers: .init(xTpCsrf: csrf, ifMatch: ifMatch, idempotencyKey: key),
                     body: .json(.init())).ok
                 return (try ok.body.json, ok.headers.xChangeSet)
             }

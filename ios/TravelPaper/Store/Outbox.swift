@@ -5,7 +5,7 @@ import OpenAPIRuntime
 import Synchronization
 
 /// 记一笔的发件箱（设计文档 §6「记账离线可记」，对照网页 features/outbox 的 queue.ts、ops.ts、runtime.ts）：
-/// 没网时记的账先存在手机上（`OutboxStore`），联网后按次序一笔一笔发出，每一笔带它自己固定的幂等键。
+/// 记一笔先存在手机上（`OutboxStore`）再发；没发成的留着，联网后按次序一笔一笔发出，每一笔带它自己固定的幂等键。
 ///
 /// 什么时候发：登录（App 打开、重新登录）、网络回来（系统的路径监视）、App 回到前台、账本页出现、刚放进去一笔、
 /// 「现在同步」、到了下一次该发的时候。一次只跑一轮。只发现在登录的人的；别人的留着（登录页说一句），不显示也不发。
@@ -37,19 +37,52 @@ final class Outbox {
     private(set) var sending: String?
     /// 登录过期了：登录之前什么也不发。
     private(set) var needsLogin = false
+    /// 现在读不出手机上存的（不等于没有）。
+    private(set) var unreadable = false
+    /// 手机上的改动没写成（空间不够）：账还在，暂时发不动。
+    private(set) var cannotWrite = false
+    /// 读不出、另存了留底的记录（谁的都有；界面用 `showsBroken`）。
+    private(set) var broken: [OutboxStore.Broken] = []
     /// 每本书收下过几次（账本看到它变就重新读）。
     private(set) var synced: [String: Int] = [:]
 
     @ObservationIgnored private var runTask: Task<Void, Never>?
     @ObservationIgnored private var again: Bool?
     @ObservationIgnored private var timer: Task<Void, Never>?
+    /// 别处正在发的（记一笔时直接发的那次、面板自己传的小票）：发件箱不同时再发，也不能丢掉。
+    private(set) var inFlight: Set<String> = []
+    /// 这次打开 App 以来从发件箱收下的：键 → 改动组。「撤回这笔」时它可能已经到了。
+    @ObservationIgnored private var arrived: [String: String?] = [:]
+    /// 这次打开 App 以来，小票由发件箱传好了的那几笔。
+    @ObservationIgnored private var receiptsSent: Set<String> = []
+    /// 手机上没有（没存成，或者撤回了）、也没等到回答的那一笔：同样的内容再记一次时用同一个键，不会记两次。
+    @ObservationIgnored private var unanswered: Draft?
+    /// 没等到回答的转账（`LedgerStore.transfer`）：离开这本书再回来也用同一个键。
+    @ObservationIgnored let transferTries = TransferTries()
+
+    /// 要发出去的一笔。
+    private struct Draft {
+        let key: String
+        let owner: String
+        let bookID: String
+        let body: ExpenseFields
+        let sentAt: Date
+    }
 
     init(store: OutboxStore, api: APIClient?, network: NetworkState?, now: @escaping () -> Date = { Date() }) {
         self.store = store
         self.api = api
         self.network = network
         self.now = now
+        mirror()
+    }
+
+    /// 界面看的一份。
+    private func mirror() {
         items = store.items
+        if unreadable == store.readable { unreadable = !store.readable }
+        if cannotWrite != store.unsaved { cannotWrite = store.unsaved }
+        if broken != store.broken { broken = store.broken }
     }
 
     // MARK: - 看
@@ -75,27 +108,60 @@ final class Outbox {
         return items.contains { $0.owner != me }
     }
 
+    /// 正在发（发件箱在发，或者别处直接发的那次还没有结果）。
+    func isSending(_ key: String) -> Bool { sending == key || inFlight.contains(key) }
+
+    /// 有读不出来的记录要告诉现在登录的人：他自己的，或者认不出是谁的。
+    var showsBroken: Bool { broken.contains { concernsMe($0) } }
+
+    private func concernsMe(_ b: OutboxStore.Broken) -> Bool { b.owner == nil || b.owner == owner() }
+
+    func acknowledgeBroken() {
+        store.acknowledgeBroken { concernsMe($0) }
+        mirror()
+    }
+
+    /// 这一笔的小票也存在手机上了。
+    func keepsReceipt(_ key: String) -> Bool { store.item(key)?.receipt != nil }
+
     // MARK: - 人能做的（网页 ops.ts）
 
-    /// 丢掉这笔 / 撤回这笔。正在发的那一笔不行（它可能会到），返回 false。
-    @discardableResult
-    func discard(_ key: String) -> Bool {
-        guard sending != key else { return false }
+    enum Withdrawal: Equatable {
+        /// 从手机上拿掉了。
+        case removed
+        /// 正在发，它可能会到：现在拿不回来。
+        case busy
+        /// 已经记上了（改动组）：要撤回得撤回那一组。
+        case arrived(changeSetID: String?)
+    }
+
+    /// 撤回这笔 / 丢掉这笔。
+    func withdraw(_ key: String) -> Withdrawal {
+        guard !isSending(key) else { return .busy }
+        guard let item = store.item(key) else { return .arrived(changeSetID: arrived[key] ?? nil) }
+        // 发出过、没等到回答的可能已经到了：原样再记一次时用同一个键，不会多一笔。
+        if item.created == nil, let sentAt = item.firstSentAt, item.state == .waiting {
+            unanswered = Draft(key: key, owner: item.owner, bookID: item.bookID, body: item.body, sentAt: sentAt)
+        }
         store.remove(key)
         changed()
-        return true
+        return .removed
     }
+
+    /// 丢掉这笔。正在发的那一笔不行（它可能会到），返回 false。
+    @discardableResult
+    func discard(_ key: String) -> Bool { withdraw(key) != .busy }
 
     /// 再发一次：「没记上」之后（人可能把原因改好了），或者「请核对」之后人说明细里没有。键不变：
     /// 第一次其实到了、服务端还记得的话，回来的是那一笔，不会多一笔。
     func retry(_ key: String) {
-        guard var item = store.item(key) else { return }
+        guard !isSending(key), var item = store.item(key) else { return }
         if item.state == .check { item.firstSentAt = nil }
         item.state = .waiting
         item.tries = 0
         item.nextTryAt = .distantPast
         item.error = nil
-        store.put(item)
+        store.update(item)
         changed()
     }
 
@@ -109,6 +175,8 @@ final class Outbox {
     /// 确认退出登录（「仍然退出」）：这个人的都丢掉，和提醒里说的一样。
     func discardOwner(_ owner: String) {
         for item in store.items where item.owner == owner { store.remove(item.key) }
+        store.removeBroken(owner: owner)
+        if unanswered?.owner == owner { unanswered = nil }
         changed()
     }
 
@@ -119,55 +187,198 @@ final class Outbox {
     }
 
     private func changed() {
-        items = store.items
+        mirror()
         Task { await run() }
     }
 
     // MARK: - 记一笔
 
     enum CreateResult: Equatable {
-        case created(Expense, changeSetID: String?)
+        /// 记上了。`key`：这一笔的键，它的小票也用它（`uploadReceipt`）。
+        case created(Expense, changeSetID: String?, key: String)
         /// 先存在手机上了（这一笔的键）。
         case queued(String)
+        /// 手机上没存成，也没记上。`unsure`：发出过、没等到回答，可能已经到了；同样的内容再记一次不会记两次。
+        case notKept(unsure: Bool)
+        /// 等回答的时候换了人：结果记在原来那个人的那一笔上，这里什么也不说。
+        case ownerChanged
     }
 
-    /// 记一笔：带幂等键发出去。没网、没等到回答、服务器出错，或者等了 `slow` 还没回答，就用同一个键放进发件箱
-    /// （可能已经到了的那一次和以后每一次都只算一次），结果是 `queued`。拒收（4xx）和 401 照常抛出，面板里说。
+    /// 记一笔：先写到手机上，再带着它固定的幂等键发出去；收下了、或者被拒收（4xx，照常抛出，面板里说）就从手机上删掉。
+    /// 没网、没等到回答、服务器出错、登录过期，或者等了 `slow` 还没回答：留在发件箱里，结果是 `queued`。
+    ///
+    /// 在哪一步被关掉都只记一次：发出之前，手机上有它，下次打开发；发出之后，下次用同一个键再发，服务端回第一次的结果。
     func createOrQueue(bookID: String, body: ExpenseFields, receipt: ReceiptFile?) async throws(APIError) -> CreateResult {
-        let key = Self.newKey()
         guard let api else { throw APIError.network }
         guard let owner = owner() else {
+            let key = Self.newKey()
             let (e, cs) = try await Self.create(api: api, bookID: bookID, body: body, key: key)
-            return .created(e, changeSetID: cs)
+            return .created(e, changeSetID: cs, key: key)
         }
-        let queue = { (sentAt: Date?) -> CreateResult in
-            OutboxSync.enqueue(self.store, key: key, owner: owner, bookID: bookID, body: body, receipt: receipt,
-                               sentAt: sentAt, now: self.now())
-            self.changed()
-            return .queued(key)
+        store.reread()
+        let offline = network?.systemOffline == true
+        let before = unanswered.flatMap { $0.owner == owner && $0.bookID == bookID && $0.body == body ? $0 : nil }
+        let draft = Draft(key: before?.key ?? Self.newKey(), owner: owner, bookID: bookID, body: body,
+                          sentAt: before?.sentAt ?? now())
+        let kept = OutboxSync.enqueue(store, key: draft.key, owner: owner, bookID: bookID, body: body, receipt: receipt,
+                                      sentAt: offline && before == nil ? nil : draft.sentAt, now: now())
+        guard kept != nil else {
+            mirror()
+            if offline { return .notKept(unsure: before != nil) }
+            return try await sendUnkept(draft, api: api)
         }
-        if network?.systemOffline == true { return queue(nil) }
-        let attempt = Task { () -> Result<(Expense, String?), APIError> in
-            do { return .success(try await Self.create(api: api, bookID: bookID, body: body, key: key)) } catch {
-                return .failure(error.asAPIError)
-            }
+        unanswered = nil
+        if offline {
+            changed()
+            return .queued(draft.key)
         }
+        return try await sendKept(draft, api: api)
+    }
+
+    private typealias Answer = Result<(Expense, String?), APIError>
+
+    private func request(_ draft: Draft, api: APIClient) async -> Answer {
+        do {
+            return .success(try await Self.create(api: api, bookID: draft.bookID, body: draft.body, key: draft.key))
+        } catch {
+            return .failure(error.asAPIError)
+        }
+    }
+
+    /// 已经存在手机上的一笔，直接发一次。有结果之前发件箱不碰它。
+    private func sendKept(_ draft: Draft, api: APIClient) async throws(APIError) -> CreateResult {
+        inFlight.insert(draft.key)
+        mirror()
+        let attempt = Task { await request(draft, api: api) }
         // 不能用任务组比快慢：组要等每一个子任务结束，而等着的请求不会因为取消而停下，那样「等 8 秒」就成了
         // 「等到请求超时（30 秒）」。
-        switch await Self.first(attempt, orNilAfter: slowAfter) {
-        case .success(let (e, cs))?: return .created(e, changeSetID: cs)
-        case .failure(let error)?:
-            guard OutboxSync.failureOf(error) == .retry else { throw error }
-            return queue(now())
-        case nil:
-            let queued = queue(now())
-            // 回答后来还是到了：发件箱里这一笔就不用再发了。
-            Task { [weak self] in
-                guard case .success(let (e, cs)) = await attempt.value else { return }
-                self?.settleLate(key, expense: e, changeSetID: cs)
-            }
-            return queued
+        guard let answer = await Self.first(attempt, orNilAfter: slowAfter) else {
+            // 面板先说「待同步」；回答后来到了再记下。
+            Task { settleLate(draft, await attempt.value) }
+            return .queued(draft.key)
         }
+        return try settle(draft, answer)
+    }
+
+    /// 面板还在等的时候有了回答。
+    private func settle(_ draft: Draft, _ answer: Answer) throws(APIError) -> CreateResult {
+        let key = draft.key, same = owner() == draft.owner
+        switch answer {
+        case .success(let (e, cs)):
+            let receiptLeft = keepOnlyReceipt(key, expenseID: e.id, changeSetID: cs)
+            // 小票由面板接着传（`uploadReceipt`），传完才放手。
+            if !(same && receiptLeft) { release(key) }
+            mirror()
+            return same ? .created(e, changeSetID: cs, key: key) : .ownerChanged
+        case .failure(let error):
+            guard same, OutboxSync.failureOf(error) == .refused else {
+                waitAfter(error, key: key)
+                return same ? .queued(key) : .ownerChanged
+            }
+            store.remove(key)
+            release(key)
+            throw error
+        }
+    }
+
+    /// 面板已经说了「待同步」，回答才到。
+    private func settleLate(_ draft: Draft, _ answer: Answer) {
+        let key = draft.key, same = owner() == draft.owner
+        switch answer {
+        case .success(let (e, cs)):
+            _ = keepOnlyReceipt(key, expenseID: e.id, changeSetID: cs)
+            if same {
+                arrived[key] = cs
+                synced[draft.bookID, default: 0] += 1
+            }
+            release(key)
+        case .failure(let error):
+            guard same, OutboxSync.failureOf(error) == .refused, var item = store.item(key) else {
+                waitAfter(error, key: key)
+                return
+            }
+            // 人以为它存着：不能悄悄删掉，标成「没记上」并说为什么。
+            item.state = .failed
+            item.error = OutboxSync.errorOf(error)
+            store.update(item)
+            release(key)
+        }
+    }
+
+    /// 账记上了：没有小票要传就从手机上删掉，否则只剩小票。返回还有没有小票。
+    private func keepOnlyReceipt(_ key: String, expenseID: String, changeSetID: String?) -> Bool {
+        guard var item = store.item(key), item.receipt != nil else {
+            store.remove(key)
+            return false
+        }
+        item.created = .init(expenseID: expenseID, changeSetID: changeSetID)
+        store.update(item)
+        return true
+    }
+
+    /// 直接发的那次没有结果：留在发件箱里。登录过期的那次什么也没记下，不算发出过，重新登录后马上发。
+    private func waitAfter(_ error: APIError, key: String) {
+        if var item = store.item(key) {
+            if OutboxSync.failureOf(error) == .login {
+                item.firstSentAt = nil
+                item.nextTryAt = now()
+                needsLogin = owner() == nil || owner() == item.owner
+            } else {
+                item.nextTryAt = now().addingTimeInterval(15)
+            }
+            store.update(item)
+        }
+        release(key)
+    }
+
+    private func release(_ key: String) {
+        inFlight.remove(key)
+        changed()
+    }
+
+    /// 手机上存不下的一笔：有网时照样发，等到有回答为止（不能说「已经存好了」）。
+    private func sendUnkept(_ draft: Draft, api: APIClient) async throws(APIError) -> CreateResult {
+        unanswered = draft
+        let answer = await request(draft, api: api)
+        let same = owner() == draft.owner
+        switch answer {
+        case .success(let (e, cs)):
+            unanswered = nil
+            return same ? .created(e, changeSetID: cs, key: draft.key) : .ownerChanged
+        case .failure(let error):
+            guard same else { return .ownerChanged }
+            guard OutboxSync.failureOf(error) == .refused else { return .notKept(unsure: true) }
+            unanswered = nil
+            throw error
+        }
+    }
+
+    /// 面板传刚记上的那笔账的小票；重试也走这里，键不变。手机上存着的那张传完就删；没传成的留着，发件箱接着传。
+    /// 成功是 nil。
+    func uploadReceipt(_ file: ReceiptFile, key: String, bookID: String, expenseID: String,
+                       changeSetID: String?) async -> APIError? {
+        guard let api else { return .network }
+        // 发件箱正在传这一张：等它有结果，传好了就不用再传。
+        while sending == key, let runTask { await runTask.value }
+        let item = store.item(key)
+        if item == nil, receiptsSent.contains(key) { return nil }
+        // 换了人：不用新的人的身份传，留着等他自己回来。
+        if let item, item.owner != owner() {
+            release(key)
+            return .network
+        }
+        inFlight.insert(key)
+        let deps = self.deps(api: api, force: true)
+        var failure: APIError?
+        do {
+            try await OutboxSync.upload(deps, key: key, bookID: bookID, file: file, expenseID: expenseID,
+                                        changeSetID: changeSetID)
+        } catch {
+            failure = error
+        }
+        if let item { OutboxSync.settleReceipt(deps, item, error: failure) }
+        release(key)
+        return failure
     }
 
     /// `work` 的结果；`limit` 之内没有结果时为 nil（`work` 照样跑完，结果由调用的人另外接）。
@@ -184,18 +395,6 @@ final class Outbox {
                 race.finish(value)
             }
         }
-    }
-
-    private func settleLate(_ key: String, expense: Expense, changeSetID: String?) {
-        guard var item = store.item(key), item.created == nil, sending != key else { return }
-        if item.receipt != nil {
-            item.created = .init(expenseID: expense.id, changeSetID: changeSetID)
-            store.put(item)
-        } else {
-            store.remove(key)
-        }
-        synced[item.bookID, default: 0] += 1
-        changed()
     }
 
     // MARK: - 发
@@ -228,19 +427,24 @@ final class Outbox {
     }
 
     private func once(force: Bool) async {
+        // 开机后还没解锁时读不出的，现在再读一次。
+        store.reread()
         guard network?.systemOffline != true, let api else {
-            items = store.items
+            mirror()
             return
         }
+        let me = owner()
         let outcome = await OutboxSync.run(deps(api: api, force: force))
-        needsLogin = outcome == .login
-        items = store.items
+        // 上一个人的结果不改新的人的状态；新的人的从头再来一轮。
+        if owner() == nil || owner() == me { needsLogin = outcome == .login }
+        if let now = owner(), now != me { again = true }
+        mirror()
         scheduleNext()
     }
 
     private func deps(api: APIClient, force: Bool) -> OutboxSync.Deps {
         var d = OutboxSync.Deps(
-            store: store, owner: owner(), now: now, force: force,
+            store: store, owner: owner, now: now, force: force,
             createExpense: { bookID, body, key throws(APIError) in
                 let (e, cs) = try await Self.create(api: api, bookID: bookID, body: body, key: key)
                 return (e.id, cs)
@@ -251,8 +455,11 @@ final class Outbox {
             })
         d.onSending = { [weak self] key in
             self?.sending = key
-            if let self { self.items = self.store.items }
+            self?.mirror()
         }
+        d.isBusy = { [weak self] key in self?.inFlight.contains(key) ?? false }
+        d.onArrived = { [weak self] key, changeSetID in self?.arrived[key] = changeSetID }
+        d.onReceipt = { [weak self] key in self?.receiptsSent.insert(key) }
         d.onSynced = { [weak self] bookID in self?.synced[bookID, default: 0] += 1 }
         return d
     }
@@ -261,7 +468,7 @@ final class Outbox {
     private func scheduleNext() {
         timer?.cancel()
         guard let me = owner() else { return }
-        let due = items.filter { $0.owner == me && $0.state == .waiting }.map(\.nextTryAt).min()
+        let due = items.filter { $0.owner == me && $0.state == .waiting && !inFlight.contains($0.key) }.map(\.nextTryAt).min()
         guard let due else { return }
         let wait = max(1, due.timeIntervalSince(now()))
         timer = Task { [weak self] in

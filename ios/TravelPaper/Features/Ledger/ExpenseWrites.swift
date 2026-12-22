@@ -5,8 +5,8 @@ import Foundation
 /// 删一笔带 If-Match。版本冲突时把对方的版本交回去由人选；其他错误一句中文。写完整本账和预订清单重新读。
 extension LedgerStore {
     enum ExpenseOutcome: Equatable {
-        /// 记上了（新的一笔）。
-        case created(Expense, changeSetID: String?)
+        /// 记上了（新的一笔）。`key`：它的幂等键，小票也用它。
+        case created(Expense, changeSetID: String?, key: String)
         /// 先存在手机上了（发件箱里这一笔的键）。
         case queued(String)
         /// 改好了或者删掉了（删掉时没有 `Expense`）。
@@ -14,17 +14,23 @@ extension LedgerStore {
         /// 别人刚改过：服务端现在的版本。
         case conflict(Expense)
         case failed(String)
+        /// 等回答的时候换了人：什么也不说（结果记在原来那个人的那一笔上）。
+        case ownerChanged
     }
 
     /// 记一笔。拍了小票的话，没网时小票跟着账一起存在手机上（不超过 10 MB）。
     func createExpense(_ body: ExpenseFields, receipt: ReceiptFile?, env: AppEnvironment) async -> ExpenseOutcome {
         do {
             switch try await env.outbox.createOrQueue(bookID: bookID, body: body, receipt: receipt) {
-            case .created(let e, let cs):
+            case .created(let e, let cs, let key):
                 Task { await reloadAfterExpenseWrite() }
-                return .created(e, changeSetID: cs)
+                return .created(e, changeSetID: cs, key: key)
             case .queued(let key):
                 return .queued(key)
+            case .notKept(let unsure):
+                return .failed(unsure ? Copy.ios.outbox.notKeptUnsure : Copy.ios.outbox.notKept)
+            case .ownerChanged:
+                return .ownerChanged
             }
         } catch {
             return .failed(ErrorText.text(for: error, offline: !env.network.isOnline))
@@ -78,16 +84,15 @@ extension LedgerStore {
     }
 
     /// 把记一笔时拍的小票传到这笔账上，加进它的改动组（一次撤回两样一起撤）。成功是 nil，否则一句中文。
-    func uploadReceipt(_ file: ReceiptFile, expenseID: String, changeSetID: String?, env: AppEnvironment) async -> String? {
-        guard let api else { return ErrorText.text(for: APIError.network, offline: true) }
-        do {
-            _ = try await Outbox.upload(api: api, bookID: bookID, file: file, expenseID: expenseID,
-                                        changeSetID: changeSetID, key: APIClient.idempotencyKey())
-            Task { await reloadAfterExpenseWrite() }
-            return nil
-        } catch {
+    /// `key` 是这笔账的键：重试多少次小票的键都一样。
+    func uploadReceipt(_ file: ReceiptFile, key: String, expenseID: String, changeSetID: String?,
+                       env: AppEnvironment) async -> String? {
+        if let error = await env.outbox.uploadReceipt(file, key: key, bookID: bookID, expenseID: expenseID,
+                                                      changeSetID: changeSetID) {
             return ErrorText.text(for: error, offline: !env.network.isOnline)
         }
+        Task { await reloadAfterExpenseWrite() }
+        return nil
     }
 
     /// `GET /books/{id}/expenses/{eid}`：标为已订时记到账本的那一笔，打开面板核对分摊。
