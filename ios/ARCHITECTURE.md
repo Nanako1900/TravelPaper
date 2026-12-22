@@ -55,20 +55,20 @@ final class DayStore {
 - 写完用服务端返回的新值 `resource.set(...)`，或者重新 `load()`。
 - 错误给人看：`ErrorText.text(for: error, offline: !env.network.isOnline)`。`version_conflict` 用 `ConflictNotice`（`error.current(as: Booking.self)` 解出服务端的当前版本）。**不显示服务端的英文 message。**
 - 能撤回的写入成功后 `env.toasts.show(文案) { 撤回 }`；撤回整组用 `ChangeSets.revert(响应头 X-Change-Set 的值, …)`，它返回撤回之后该说的话。例子：`Features/Today/TodayStore.swift` 的 `run`。
-- 带凭据下载文件（原图、压缩包）：`api.download(...)`（见「图册」）；只要一个带凭据的 `URLRequest`：`api.urlRequest(for:query:)`（凭据只在请求头里，只给自己的服务器带）。
+- 带凭据下载文件（原图、压缩包）：`api.download(...)`（见「图册」）；只要一个带凭据的 `URLRequest`：`api.urlRequest(for:query:)`（凭据只在请求头里，只发给协议、主机、端口都和配置一样的地址）。
 - 生成的代码会把请求头的值百分号编码，`HeaderValueMiddleware` 把契约里的几个头还原；新加的原样头要加进它的清单。
 
 ### 书里的东西
 
 - 书里的页面把内容包在 `BookGate { overview in … }` 里：书的概览没读到时是骨架、读不到是出错和重试、显示旧内容时页顶有说明。
-- 登录过期（任何请求 401）由 `SessionStore.expired()` 统一回到登录页，页面不用管。
+- 登录过期（任何请求 401）由 `SessionStore.expired()` 统一回到登录页，页面不用管。带的是现在的令牌才退出登录（`AuthProvider.isCurrent`），换了令牌之后才回来的旧请求当作没连上：生成的客户端在 `AuthMiddleware` 里判断，下载和上传用 `api.rejected(request)`。
 - `BookStore`（`Features/BookShell/BookShell.swift`）：这本书的概览 `GET /books/{id}`（书、同行人、每天摘要、计数），书里每一页都能 `@Environment(BookStore.self)` 拿到。`store.book`、`store.members`、`store.moneyBook`、`store.archived`、`store.today(now:)`（目的地的今天和阶段）。
 - 归档的书：`BookShell` 顶上已经有横条；页面里把写入口藏起来（`store.archived`）。
 - 标签的第一页在 `BookShell.swift` 末尾的 `TodayTab` / `ItineraryTab` / `LedgerTab` / `AlbumTab` / `BookReaderTab`，各段把它们换成真正的页面（放到 `Features/<段>/` 里，`BookShell.swift` 只留一行）。
 - 推入的页面：在 `BookDestination` 里加一个 case，`router.push(BookDestination.x(...))` 或 `NavigationLink(value:)`。跨标签跳转：`router.open(book:tab:)` 换标签后 `router.push(_, in:)`。
-- 书里页面之间的链接（网页 `routes.*`）：`router.follow(BookLink.x)`（`Features/Today/BookLinks.swift`）。还没做的页面在那里推入占位页；做好一页就把它的 case 换成真正的去处，所有入口一起生效。
+- 书里页面之间的链接（网页 `routes.*`）：`router.follow(BookLink.x)`（`Features/Today/BookLinks.swift`）。每个 case 在那里接到真正的去处，所有入口一起生效。
 - 行程的数据在 `BookStore.itinerary`（`ItineraryStore`：每一天、缺口、预订、图册计数、附件，以及定下和撤回备选），行程标签和推入的详情共用。行程正在看哪一天是 `router.itineraryDate`；`BookLink.day` / `.item` / `.itemByID` 换到行程标签再换天、推入详情（网页 `/days/…` 在行程标签下）。
-- 编辑的入口：加一项、改这一条、改这一天、这一段怎么走、封面（`router.edit`，见下面「手动编辑」）；待整理 `BookDestination.inbox`。`BookLink` 里只剩第 6 段的占位去处。「这一天的照片」「这里的照片」「传照片」已经接到图册（见下面「图册」）。
+- 编辑的入口：加一项、改这一条、改这一天、这一段怎么走、封面（`router.edit`，见下面「手动编辑」）；待整理 `BookDestination.inbox`。「这一天的照片」「这里的照片」「传照片」已经接到图册（见下面「图册」）。
 - 账本的数据在 `BookStore.ledger`（`LedgerStore`，`Features/Ledger/`）：余额、结算、汇率、预算、退税、全部明细、全部同行人（含退出的，`ledger.named(overview.members)` 合起来起名字），明细按筛选分页 `ledger.pages(LedgerFilters)`。今天页传 `ledger:` 进 `TodayStore`，读同一份。写入在 `LedgerWrites.swift`：`transfer(rowKey, .mark/.confirm/.cancel, env:)`、`setRate`、`refundStep`，冲突在 `transferConflict` / `refundConflict` 上，返回 `.saved / .conflict / .failed / .busy`；写完 `reload()` 整本账。
 - 记一笔：任何地方 `bookStore.ledger.presentAddExpense(ExpensePrefill(...))`（日程项用 `ExpensePrefill(item:)`，退税 `.init(taxRefund: true)`），点一笔账 `presentEdit(expense)`，「还没同步」里的「改一改」`presentQueued(item)`；`BookShell` 用 `.sheet(item: ledger.expenseSheet)` 打开 `ExpenseSheet`（`Features/Ledger/ExpenseSheet*.swift`、`ExpenseQuickFields`、`ExpenseMoreFields`、`ReceiptPicker`）。表单的值、校验、变成契约的字段、改一笔的补丁在 `ExpenseForm`（照网页 expenseForm.ts，纯函数，有单元测试）；面板的状态和动作在 `ExpenseSheetModel`；写入在 `ExpenseWrites.swift`（`createExpense` 经过发件箱、`editExpense`、`deleteExpense`、`uploadReceipt`、`fetchExpense`）。
 - 合并补丁（PATCH）要写 `null` 清掉字段时：生成的请求体类型写不出 null，把拼好的 JSON（`JSONValue.data(patch)`）放进 `MergePatchBodyMiddleware.$body.withValue(...)` 再调接口，这一层换掉 PATCH 的请求体（例子：`LedgerStore.editExpense`）。
@@ -110,7 +110,7 @@ final class DayStore {
 - 幂等键：会重试的「加」在面板里留一个键（`@State`，请求体变了才换新的），传给 `edits.add(…, key:)`、`bookings.create(…, key:)`、`AttachmentAPI.addPhoto(…, key:)`；附件上传的每一项记着第一次发出的键和改动组（`AttachmentUploads.Entry.sent`），重试原样再用。
 - 时间线上直接挪：`ReorderRow`（拖到另一条上、长按菜单和读屏动作的上移下移、编辑），日期条的 `onDrop` 收拖过来的一项挪到那一天（`ItemDrag` 的前缀文字）。都走 `edits.move(…, inSheet: false)`：冲突时换上最新的并说一句。
 - 面板的样子：`SheetContainer` + 底部 `EditorFooter`（错误一句 + 按钮，`divider`）；多行输入 `NoteField`；多选的胶囊 `ChoiceChip(checkbox: true)`。
-- 撤回提示在书里挂在每个标签的导航栈上（标签栏上面），根上的只管书外面的页面（`toastHost(enabled:)`）。
+- 撤回提示在书里挂在每个标签的导航栈上（标签栏上面），根上的只管书外面的页面（`toastHost(enabled:)`）。提示占一段底部安全区，而 `NavigationStack` 里的页面拿不到外面这一段：新的 `NavigationStack` 里的页面要显示提示时，页面上挂 `.toastRoom()`，提示仍由外面的 `.toastHost()` 画（面板 `SheetContainer` 和大图不用）。
 - **预订**：加一项 `AddBookingSheet` → `bookings.create(body, env:, overview:)`（Idempotency-Key，撤回）；「改」`EditBookingSheet(bookingID:pin:)` 在预订清单页自己的 `.sheet` 里，表单 `BookingForm`（`editDefaults` / `editPatch` 只发改了的 / `otherWrites` 按状态给放弃认领、不用了、改回待订、删除），写入还是 `bookings.run(b, .edit(patch) / .drop / .reopen / .delete, quiet: true)`，删除返回 `.removed`。连上的账变了（`expenseId`）时 `bookings.expenseChanged` 重读账本。
 - **附件**（`Features/Attachments/`）：`AttachmentsSection(target:ids:readOnly:personal:)` 一块画好（方块、删掉、拍一张 / 选文件、上传列表、冲突），放在预订的「改」面板、凭证面板、编辑面板「改这一条」、改一笔账里。`FilePickers` 是两个按钮（相机或相册、相册或「文件」），交出 `[LocalFile]`；`FileChecks` 照 fileChecks.ts。上传 `AttachmentUploads`（一张一张、第一张的改动组给后面的、失败能重试），删 `AttachmentRemoval`；请求都在 `AttachmentAPI`。写完 `bookStore.refreshAfterAttachments()`（概览、预订、读过的那几天、读过的账本和待整理）。
 - **配图和封面**（`Features/Photos/`）：`PhotoSlot(target:photoIDs:primaryID:version:alt:isPlace:readOnly:cover:)`（主图和来源、每一张的设为主图和删掉、再加一张），这一天的 `DayPhoto`、编辑面板里的日程项、封面面板 `CoverSheet` 都用它。加一张 `PhotoAddSheet`（`PhotoForm` 照 photoForm.ts：来源三种、校验、`credit`）；设为主图是 PATCH 书 `cover_photo_id` / 这一天 `photo_id` / 日程项 `cover_photo_id`（If-Match）。
@@ -130,6 +130,22 @@ final class DayStore {
 - 设置（`SettingsPage`，`BookLink.settings`）：书名、同行人（改名、加名字、移出和同意 / 取消、退出）、邀请链接（开关、换新的、复制、系统分享）、归档 / 取消归档、删除（请求、同意、取消）。写入都在 `SettingsStore.run(SettingsWrite, key:done:undoable:)`：`SettingsAPI.send` 按种类带 X-TP-CSRF、If-Match（书或那个名字的版本）、Idempotency-Key（归档、删除、退出、移出、加名字）；成功后撤回提示（`ChangeSets.undoAction`）和 `BookStore.refreshAfterChange()` + 重读同行人（退出、删掉了这本书的不重读：`SettingsStore.endsBook`）；冲突留在那一节（`key`），「用我的」换成现在的版本再发。退出：`router.left(book:marks:)` 清掉这本书在手机上的一切（`LocalCache.removeAll(under: .book(id))`、凭证），回到我的旅书，还能撤回的「已转」（`LeftMarksSection`，`cancelTransfer`）显示一次。删掉了（只剩我一个人）：`router.bookGone()`。我的旅书的「最近删除」能恢复（`cancelBookDeletion` 不带 If-Match）。
 - 链接（`DeepLink.parse(url, hosts:)`）：照网页 app/paths.ts 认路径，只认连的服务器和 `TP_ASSOCIATED_DOMAIN`。认领链接 `/join/:token/claim` 从外面来也只到封面（认领那一步可能直接加入，要人点过「加入」）。`RootView` 的 `onOpenURL`、`onContinueUserActivity(NSUserActivityTypeBrowsingWeb)`、调试版 `TP_OPEN_LINK` 都交给 `AppRouter.handle(_:loggedIn:)`；要登录的页面没登录时记在 `pendingLink`，登录后再去；分享页 `/s/…` 交给系统浏览器。
 - 加入（`InviteFlow`）：`AppRouter.Place.invite(token, .cover / .claim)`，没登录也显示封面（`RootView` 的登录分支）；「用 Nanako 登录并加入」设 `wantsLogin` 显示登录页（能返回封面），登录后 `router.loggedIn()` 到认领那一步。封面 `getInviteCover`（不存手机；不挂在页面的 `.task` 上，登录状态一变不会被取消），`my_book_id` 有就是已经在书里。认领 `acceptInvite`（带 `member_id` 认领，不带用账号的名字；422 `member_already_claimed` 说一句并重读名单），没有可认领的名字就直接用账号的名字加入。404 是「这个邀请链接用不了了」。
+
+### 旅书（`Features/Reader/`、`Features/BookPages/`、`Features/Share/`，第 7 段）
+
+- 阅读页的数据在 `BookStore.reader`（`ReaderStore`）：概览和各天用已有的 `Resource`（改了行程跟着变），自由页面读 `BookStore.pages.list`（按次序），手记读 `BookStore.journal.day(date)`。和编辑页是同一份，在那边写完这里就是新的，不要另建。
+- 标签下的几页另有三个仓库对象：`pages`（`BookPagesStore`）、`journal`（`JournalStore`）、`share`（`ShareStore`）。自己写完（不是撤回）时：页面重新读列表和概览；手记用回答里的一整天换掉那一天；只读链接用回答换掉设置。撤回、动态里的撤回、历史里的恢复走 `refreshAfterChange()`。
+- 入口：`router.follow(.pages)`；`router.journalDate = date; router.follow(.journal)`（`BookLink.pages / .journal / .share` 不带关联值）；`router.follow(.share)`。都推在旅书标签里。
+- 页面的写入：`BookPagesStore.Write` 描述一次写入，冲突时 `on(theirs)` 换成对方的版本再发。加、挪的幂等键留到这个写入成功或者内容变了为止。能写 `null` 的请求体经 `BookPagesStore.replacing(operationID, data)`（`RawJSONBodyMiddleware`）。
+- Markdown：`MarkdownView(source:title:style:ground:)` 用在阅读页、页面编辑的预览、手记；`.opensBookLinks()` 让自己站点的链接在 App 里打开。
+- 打印和屏幕用同一批视图，环境值 `readerPrint` 不为 nil 时去掉只在屏幕上有用的链接。
+- 只读链接就是钥匙：`CacheKey.share` 不在离线白名单里，不写日志，错误信息里也没有它。
+
+### 正式登录（`API/Auth/`，第 8 段）
+
+- `AppSessionAuth`（`AuthProvider`）给请求加 `Authorization`；`AppLogin.run()` 走一次登录，`LoginBrowser` 是可以换掉的登录窗口；`SessionStore.logIn(with:)` 登录完再 `refresh()`，换人的清理和开发登录同一条路。
+- 契约没写的东西（地址、参数名、字段名）只在 `AppLoginContract.swift`。
+- `config.appLogin` 和 `config.devLogin` 二选一，`config.canLogIn` 决定放不放登录按钮。开关和上线步骤见 README「正式登录」。
 
 ### 时间、金额、名字
 
@@ -164,6 +180,8 @@ final class DayStore {
 - 链接：界面测试用调试版 `TP_OPEN_LINK=<完整地址>`，走和通用链接同一个入口（`XCUIDevice.shared.system.open` 在模拟器上会把 https 地址交给 Safari，没有验证过的 AASA，不用它）；路径的认法由单元测试核对（`JoinTests`）。
 - 跑：`scripts/build.sh test -only-testing:TravelPaperTests`；界面测试先起假后端 `node Tools/MockServer/server.mjs`。全部：`scripts/ci.sh`。
 - 并排对照：`swift scripts/side-by-side.swift <段> <输出目录>`。
+- `scripts/ci.sh` 后面可以跟 `-only-testing` / `-skip-testing`；CI 把界面测试分到三台机器（`.github/workflows/ios.yml`，新加的测试类不用登记，在「rest」那一台跑）。
+- CI 失败时：`build/xcodebuild.log` 里搜「失败时的界面」（提示、键盘、界面树）；`build/mock.log` 是假后端的请求记录（`--log-requests`）。本机模仿慢机器：假后端加 `--delay <毫秒>`。
 
 ## 不做的
 
