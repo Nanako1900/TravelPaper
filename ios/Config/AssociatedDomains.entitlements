@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  通用链接（邀请链接 /join/:token 打开 App）。域名不写在这里：来自 xcconfig 的 TP_ASSOCIATED_DOMAIN。
+  只有在 Signing.local.xcconfig 里同时填了 TP_ASSOCIATED_DOMAIN 和 TP_ENTITLEMENTS 时才用这个文件（见 ios/README.md）；
+  仓库里的默认配置不带任何 entitlements，模拟器和 CI 的构建不需要签名。
+-->
+<plist version="1.0">
+<dict>
+	<key>com.apple.developer.associated-domains</key>
+	<array>
+		<string>applinks:$(TP_ASSOCIATED_DOMAIN)</string>
+	</array>
+</dict>
+</plist>

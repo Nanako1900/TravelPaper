@@ -1,7 +1,7 @@
 import SwiftUI
 
-/// 书里的页面之间的链接（网页 app/paths.ts 的 routes.*）。今天页、行程的每一个入口都走这里；
-/// 还没做的页面先推入占位页，后面的段做好一页就在 `AppRouter.follow` 里换成真正的去处。
+/// 书里的页面之间的链接（网页 app/paths.ts 的 routes.*）。今天页、行程的每一个入口都走这里，
+/// 每一个都有真正的去处（第 6 段 B 换掉了最后两个占位：设置、连接 AI）。
 enum BookLink: Hashable {
     case settings
     case inbox
@@ -110,35 +110,9 @@ extension AppRouter {
         case .history: push(BookDestination.history(nil))
         case .compare(let from): push(BookDestination.history(CompareParams(from: from)))
         case .compareDay(let date): push(BookDestination.history(CompareParams(day: date)))
-        default: push(BookDestination.placeholder(link.placeholderTitle))
-        }
-    }
-}
-
-private extension BookLink {
-    /// 占位页的标题：网页那一页的标题。
-    var placeholderTitle: String {
-        switch self {
-        case .settings: Copy.settings.title
-        case .inbox: Copy.inbox.title
-        case .connectAI: Copy.ai.title
-        case .history: Copy.history.title
-        case .compare, .compareDay: Copy.history.compare.heading
-        case .bookings: Copy.bookings.title
-        case .itinerary, .day: Copy.itinerary.title
-        case .item, .itemByID: Copy.itinerary.title
-        case .route: Copy.route.title
-        case .ledger: Copy.ledger.title
-        case .taxRefunds: Copy.taxRefunds.title
-        case .reader: Copy.book.reader.title
-        case .activity: Copy.activity.title
-        case .coverSheet: Copy.photos.sheet.titleCover
-        case .album: Copy.album.title
-        case .newItem: Copy.itinerary.editor.newTitle
-        case .editDay: Copy.itinerary.dayEditor.title
-        case .editItem: Copy.itemDetail.editTitle
-        case .voucher: Copy.attachments.viewer.title
-        case .editLeg: Copy.route.legEditor.title
+        // 设置、连接 AI（第 6 段 B）：推在当前标签里（网页的设置在今天下面，连接 AI 是 /me/ai，返回回到原来那一页）。
+        case .settings: push(BookDestination.settings)
+        case .connectAI: push(BookDestination.connectAI)
         }
     }
 }

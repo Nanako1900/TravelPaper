@@ -98,6 +98,14 @@ final class LocalCache {
         try? context.save()
     }
 
+    /// 一个键和它下面的全部答案（例如退出的那本书：`["book", id]`）。
+    func removeAll(under prefix: CacheKey) {
+        let id = prefix.id
+        let start = id + "\u{1F}"
+        try? context.delete(model: CachedAnswer.self, where: #Predicate { $0.key == id || $0.key.starts(with: start) })
+        try? context.save()
+    }
+
     func clearAll() {
         try? context.delete(model: CachedAnswer.self)
         try? context.save()

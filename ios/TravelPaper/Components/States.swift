@@ -48,6 +48,9 @@ struct ErrorState: View {
 
 /// 归档横幅（reference/components/banner.md）：琥珀浅底，13/19 琥珀字，上下 10、左右 20，下边一条边线。
 struct ArchivedBanner: View {
+    /// 底色画到状态栏后面（标签的根页）；推入的页面在导航栏下面，不往上画。
+    var underStatusBar = true
+
     var body: some View {
         Text(Copy.common.archivedBanner)
             .tpFont(.secondary)
@@ -55,7 +58,7 @@ struct ArchivedBanner: View {
             .padding(.vertical, 10)
             .padding(.horizontal, TPSpace.page)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(Color.tp(.attentionFaint))
+            .background(Color.tp(.attentionFaint), ignoresSafeAreaEdges: underStatusBar ? .all : [])
             .overlay(alignment: .bottom) { Rectangle().fill(Color.tp(.line)).frame(height: 1) }
             .accessibilityAddTraits(.isStaticText)
     }

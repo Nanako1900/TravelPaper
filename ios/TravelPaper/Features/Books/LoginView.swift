@@ -4,6 +4,8 @@ import SwiftUI
 /// 「用 Nanako 登录」走正式登录（设计文档 §3，后端 B9）。调试版另有开发登录的卡片，只连本机后端。
 struct LoginView: View {
     var unreachable = false
+    /// 从邀请的封面来登录的：左上「返回」回到封面（登录后回到这个邀请的认领那一步）。
+    var onBack: (() -> Void)?
     @Environment(AppEnvironment.self) private var env
     @Environment(SessionStore.self) private var session
     @State private var name = ""
@@ -15,6 +17,12 @@ struct LoginView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
+                if let onBack {
+                    BackLink(action: onBack)
+                        .padding(.top, -48)
+                        .padding(.bottom, 4)
+                        .accessibilityIdentifier("login.back")
+                }
                 VStack(alignment: .leading, spacing: 16) {
                     Text(Copy.common.appName).tpFont(.label).foregroundStyle(.tp(.ink3)).kerning(1)
                     Text(Copy.home.loggedOut.lead).tpFont(.display, .bold).foregroundStyle(.tp(.ink))

@@ -1302,6 +1302,13 @@ enum Copy {
             static var longTransitPlain: String { L("ios.itinerary.longTransitPlain") }
             static var tightConnectionPlain: String { L("ios.itinerary.tightConnectionPlain") }
         }
+        enum join {
+            static subscript(_ key: String) -> String { L("ios.join.\(key)") }
+            static func alreadyIn(_ a1: some CustomStringConvertible) -> String { L("ios.join.alreadyIn", a1) }
+            static var invitedBySomeone: String { L("ios.join.invitedBySomeone") }
+            static func span(_ a1: some CustomStringConvertible, _ a2: some CustomStringConvertible, _ a3: some CustomStringConvertible) -> String { L("ios.join.span", a1, a2, a3) }
+            static func spanSameDay(_ a1: some CustomStringConvertible) -> String { L("ios.join.spanSameDay", a1) }
+        }
         enum ledger {
             static subscript(_ key: String) -> String { L("ios.ledger.\(key)") }
             static var amountWhole: String { L("ios.ledger.amountWhole") }

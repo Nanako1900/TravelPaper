@@ -14,10 +14,20 @@ struct AppConfig: Sendable {
     /// 界面测试：撤回提示至少停这么多秒（`TP_TOAST_SECONDS`，代替默认的 6 秒和「正在撤回」的 15 秒）。
     /// 慢的 CI 机器上，提示可能在测试点到「撤回」之前就走了。只在调试版读；发布版恒为 nil。
     var toastSeconds: Double? = nil
+    /// 通用链接的域名（Associated Domains 的 `applinks:`，来自 xcconfig 的 `TP_ASSOCIATED_DOMAIN`，见 README）。
+    /// 仓库里是空的：没有它时只认连的服务器自己的链接。
+    var associatedDomain: String? = nil
+
+    /// 认哪些主机的链接：连的服务器，加上配的通用链接域名。
+    var linkHosts: Set<String> {
+        Set([serverURL?.host()?.lowercased(), associatedDomain?.lowercased()].compactMap { $0 }.filter { !$0.isEmpty })
+    }
 
     static func load(bundle: Bundle = .main, environment: [String: String] = ProcessInfo.processInfo.environment) -> AppConfig {
         let plistURL = (bundle.object(forInfoDictionaryKey: "TPServerURL") as? String).flatMap(Self.validURL)
         let devLogin = (bundle.object(forInfoDictionaryKey: "TPDevLogin") as? String) == "YES"
+        let domain = (bundle.object(forInfoDictionaryKey: "TPAssociatedDomain") as? String)
+            .map { $0.trimmingCharacters(in: .whitespaces) }.flatMap { $0.isEmpty ? nil : $0 }
         #if DEBUG
         let server = environment["TP_SERVER_URL"].flatMap(Self.validURL) ?? plistURL
         let fixedNow = environment["TP_FIXED_NOW"].flatMap { ISO8601DateFormatter().date(from: $0) }
@@ -26,9 +36,11 @@ struct AppConfig: Sendable {
                          fixedNow: fixedNow,
                          resetState: environment["TP_RESET"] == "1",
                          inMemoryStore: environment["TP_IN_MEMORY_STORE"] == "1",
-                         toastSeconds: environment["TP_TOAST_SECONDS"].flatMap(Double.init).flatMap { $0 > 0 ? $0 : nil })
+                         toastSeconds: environment["TP_TOAST_SECONDS"].flatMap(Double.init).flatMap { $0 > 0 ? $0 : nil },
+                         associatedDomain: domain)
         #else
-        return AppConfig(serverURL: plistURL, devLogin: false, fixedNow: nil, resetState: false, inMemoryStore: false)
+        return AppConfig(serverURL: plistURL, devLogin: false, fixedNow: nil, resetState: false, inMemoryStore: false,
+                         associatedDomain: domain)
         #endif
     }
 

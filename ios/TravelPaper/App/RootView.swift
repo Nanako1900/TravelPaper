@@ -22,14 +22,13 @@ struct RootView: View {
                 switch session.state {
                 case .checking:
                     HomeSkeleton()
-                case .loggedOut:
-                    LoginView()
-                case .unreachable:
-                    LoginView(unreachable: true)
+                case .loggedOut, .unreachable:
+                    loggedOut
                 case .loggedIn(let account):
                     switch router.place {
                     case .home: HomeView(account: account)
                     case .book(let id): BookShell(bookID: id).id(id)
+                    case .invite(let token, let step): InviteFlow(token: token, step: step, account: account)
                     }
                 }
             }
@@ -37,10 +36,7 @@ struct RootView: View {
         // 书里的撤回提示挂在每个标签上（在标签栏上面，网页的提示也在底部导航上面），这里只管书外面的页面。
         .toastHost(enabled: !showsBook)
         .sheet(isPresented: $router.showNewBook) { NewBookSheet() }
-        .task {
-            router.onLostBook = { [vouchers = env.vouchers] id in vouchers.removeBook(id) }
-            await session.refresh()
-        }
+        .task { await start() }
         // 发件箱（没网时记的账）：登录了、网络回来了、回到前台时发（网页 features/outbox/runtime.ts）。
         .onChange(of: session.account?.id) { _, id in if id != nil { Task { await env.outbox.run(force: true) } } }
         .onChange(of: env.network.systemOffline) { _, offline in if !offline { Task { await env.outbox.run(force: true) } } }
@@ -53,26 +49,86 @@ struct RootView: View {
         .onChange(of: env.network.systemOffline) { _, offline in if !offline { env.uploads.wake() } }
         .onChange(of: scenePhase) { _, phase in if phase == .active { env.uploads.wake() } }
         .task { env.uploads.onBusy = { [time = UploadBackgroundTime()] busy in time.set(busy) } }
-        .onChange(of: session.state) { _, state in
-            if case .loggedOut = state { router.goHome() }
-            #if DEBUG
-            // 界面测试直接打开某一本书：TP_OPEN_BOOK=<书的 id>，可以再用 TP_OPEN_TAB=itinerary 指定标签。
-            let launch = ProcessInfo.processInfo.environment
-            if case .loggedIn = state, let id = launch["TP_OPEN_BOOK"] {
-                router.open(book: id, tab: launch["TP_OPEN_TAB"].flatMap(BookTab.init(rawValue:)) ?? .today)
-                // TP_OPEN_LINK=activity / history：再推入那一页。
-                switch launch["TP_OPEN_LINK"] {
-                case "activity": router.follow(.activity(held: false))
-                case "history": router.follow(.history)
-                default: break
-                }
-            }
-            #endif
+        // 通用链接（applinks，设计文档 §3：邀请链接 /join/:token 打开 App）和别的打开 App 的地址：照网页的路由去那一页。
+        .onOpenURL { url in open(url) }
+        .onContinueUserActivity(NSUserActivityTypeBrowsingWeb) { activity in
+            if let url = activity.webpageURL { open(url) }
         }
+        .onChange(of: session.state) { old, state in sessionChanged(from: old, to: state) }
         .tint(.tp(.accent))
         // 环境放在最外层，面板和撤回提示里也拿得到。
         .environment(router)
         .environment(env.toasts)
+    }
+}
+
+extension RootView {
+    /// 启动：接上退出 / 丢了一本书时的清理，调试版打开 `TP_OPEN_LINK` 的地址，再看登录状态。
+    fileprivate func start() async {
+        router.onLostBook = { [vouchers = env.vouchers] id in vouchers.removeBook(id) }
+        // 我退出了一本书：之后它的每个请求都是 404，手机上存的这本书（离线副本、凭证）都删掉（网页 removeQueries）。
+        router.onLeftBook = { [vouchers = env.vouchers, cache = env.cache] id in
+            vouchers.removeBook(id)
+            cache.removeAll(under: .book(id))
+        }
+        #if DEBUG
+        // 界面测试打开一个链接（和通用链接走同一条路）：TP_OPEN_LINK=http://127.0.0.1:5318/join/<token>。
+        if let link = ProcessInfo.processInfo.environment["TP_OPEN_LINK"], link.contains("/"),
+           let url = URL(string: link) {
+            open(url)
+        }
+        #endif
+        await session.refresh()
+    }
+
+    /// 登录状态变了：退出时书里的位置不要了（看着的邀请留着），登录后回到邀请或去没登录时打开的链接。
+    fileprivate func sessionChanged(from old: SessionStore.State, to state: SessionStore.State) {
+        if case .loggedOut = state { router.loggedOut() }
+        if case .loggedIn = state, old != state { router.loggedIn() }
+        #if DEBUG
+        // 界面测试直接打开某一本书：TP_OPEN_BOOK=<书的 id>，可以再用 TP_OPEN_TAB=itinerary 指定标签。
+        let launch = ProcessInfo.processInfo.environment
+        if case .loggedIn = state, let id = launch["TP_OPEN_BOOK"] {
+            router.open(book: id, tab: launch["TP_OPEN_TAB"].flatMap(BookTab.init(rawValue:)) ?? .today)
+            // TP_OPEN_LINK=activity / history：再推入那一页。
+            switch launch["TP_OPEN_LINK"] {
+            case "activity": router.follow(.activity(held: false))
+            case "history": router.follow(.history)
+            default: break
+            }
+        }
+        #endif
+    }
+
+    /// 没登录（或者连不上）：在看邀请的封面时留在封面上，点了「登录并加入」才去登录页（登录页能回到封面）。
+    @ViewBuilder fileprivate var loggedOut: some View {
+        let unreachable = session.state == .unreachable
+        if case .invite(let token, _) = router.place {
+            if router.wantsLogin || unreachable {
+                LoginView(unreachable: unreachable) { router.wantsLogin = false }
+            } else {
+                InviteFlow(token: token, step: .cover, account: nil)
+            }
+        } else {
+            LoginView(unreachable: unreachable)
+        }
+    }
+
+    /// 打开一个站点地址：自己站点的才认（服务器的主机，或者 Associated Domains 配的那个）。只读分享页交给系统浏览器；
+    /// 认不出的回到我的旅书，说找不到这一页。
+    fileprivate func open(_ url: URL) {
+        guard let link = DeepLink.parse(url, hosts: env.config.linkHosts) else {
+            if env.config.linkHosts.contains(url.host()?.lowercased() ?? "") {
+                router.homeNotice = .notFound
+                router.goHome()
+            }
+            return
+        }
+        if case .share(let page) = link {
+            UIApplication.shared.open(page)
+            return
+        }
+        router.handle(link, loggedIn: session.account != nil)
     }
 }
 

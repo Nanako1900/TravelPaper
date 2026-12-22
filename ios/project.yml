@@ -47,6 +47,8 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: $(TP_BUNDLE_ID)
         PRODUCT_NAME: TravelPaper
+        # 通用链接的 entitlements：默认空（xcconfig 的 TP_ENTITLEMENTS），见 README「通用链接」。
+        CODE_SIGN_ENTITLEMENTS: $(TP_ENTITLEMENTS)
         INFOPLIST_KEY_CFBundleDisplayName: 旅书
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
@@ -68,6 +70,7 @@ targets:
         NSPhotoLibraryAddUsageDescription: 在图册里点「存到手机」时，把原图原样存进你的相册。只往相册里加，不读你的相册。
         TPServerURL: $(TP_SERVER_URL)
         TPDevLogin: $(TP_DEV_LOGIN)
+        TPAssociatedDomain: $(TP_ASSOCIATED_DOMAIN)
         NSAppTransportSecurity:
           NSAllowsLocalNetworking: true
   TravelPaperTests:

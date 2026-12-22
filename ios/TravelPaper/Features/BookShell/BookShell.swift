@@ -28,6 +28,8 @@ final class BookStore {
     let activity: ActivityStore
     /// 历史（各版、对比、恢复、存一版）和上面的写入。
     let history: HistoryStore
+    /// 这本书的设置（书名、同行人、邀请链接、归档、删除、退出）和上面的写入。
+    let settings: SettingsStore
 
     init(bookID: String, env: AppEnvironment) {
         self.bookID = bookID
@@ -46,6 +48,12 @@ final class BookStore {
         inbox = InboxStore(bookID: bookID, env: env)
         activity = ActivityStore(bookID: bookID, env: env)
         history = HistoryStore(bookID: bookID, env: env)
+        settings = SettingsStore(bookID: bookID, env: env)
+        settings.refresh = { [weak self] in
+            guard let self else { return }
+            await self.refreshAfterChange()
+            await self.ledger.members.load()
+        }
         inbox.refresh = { [weak self] in await self?.refreshAfterAttachments() }
         activity.refresh = { [weak self] in await self?.refreshAfterChange() }
         history.refresh = { [weak self] in await self?.refreshAfterChange() }
@@ -129,6 +137,7 @@ struct BookShell: View {
                     ForEach(BookTab.allCases, id: \.self) { tab in
                         NavigationStack(path: router.path(tab)) {
                             BookTabRoot(tab: tab)
+                                .archivedBanner(underStatusBar: true)
                                 .bookDestinations()
                         }
                         .onTheRoadActions()
@@ -139,9 +148,6 @@ struct BookShell: View {
                     }
                 }
                 .tint(.tp(.accent))
-                .safeAreaInset(edge: .top, spacing: 0) {
-                    if store.archived { ArchivedBanner() }
-                }
                 .sheet(item: $router.edit) { request in
                     // 加一项、改这一条、改这一天、这一段怎么走（网页各页里的 BottomSheet）。归档的书没有入口。
                     EditSheet(request: request).environment(store)
@@ -189,13 +195,29 @@ struct BookTabRoot: View {
 extension View {
     /// 书内各标签共用的推入页面。各段在 `BookDestination` 里加自己的页面。
     func bookDestinations() -> some View {
-        navigationDestination(for: BookDestination.self) { $0.view }
+        navigationDestination(for: BookDestination.self) { $0.view.archivedBanner(underStatusBar: false) }
+    }
+
+    /// 归档的书每一页顶上一条说明。放在每一页上（不放在标签外面）：放在外面时推入的页面的导航栏不让开，
+    /// 横幅盖住「返回」。标签的根页没有导航栏，底色一直画到状态栏后面；推入的页面在导航栏下面。
+    func archivedBanner(underStatusBar: Bool) -> some View {
+        modifier(ArchivedInset(underStatusBar: underStatusBar))
+    }
+}
+
+private struct ArchivedInset: ViewModifier {
+    let underStatusBar: Bool
+    @Environment(BookStore.self) private var store
+
+    func body(content: Content) -> some View {
+        content.safeAreaInset(edge: .top, spacing: 0) {
+            if store.archived { ArchivedBanner(underStatusBar: underStatusBar) }
+        }
     }
 }
 
 /// 书内可以推入的页面。
 enum BookDestination: Hashable {
-    case placeholder(String)
     /// 日程详情（行程标签里推入）。
     case item(date: String, id: String)
     /// 只知道项的标识（提醒里的链接）：先读出它在哪一天，再显示详情。
@@ -216,10 +238,13 @@ enum BookDestination: Hashable {
     case activity(held: Bool)
     /// 历史（带着对比条件进来时滚到对比）。
     case history(CompareParams?)
+    /// 这本书的设置（书名、同行人、邀请、归档、删除、退出）。
+    case settings
+    /// 连接 AI（我的连接，不属于哪本书；书里的入口推在当前标签里）。
+    case connectAI
 
     @MainActor @ViewBuilder var view: some View {
         switch self {
-        case .placeholder(let title): PendingSegmentPage(title: title)
         case .item(let date, let id): ItemDetailPage(date: date, itemID: id)
         case .itemByID(let id): ItemByIDPage(itemID: id)
         case .route(let date): RoutePage(date: date)
@@ -230,6 +255,8 @@ enum BookDestination: Hashable {
         case .inbox: InboxPage()
         case .activity(let held): ActivityPage(scrollToHeld: held)
         case .history(let params): HistoryPage(initial: params)
+        case .settings: SettingsPage()
+        case .connectAI: ConnectAIPage()
         }
     }
 }

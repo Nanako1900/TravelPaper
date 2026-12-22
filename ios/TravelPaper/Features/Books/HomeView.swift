@@ -65,9 +65,13 @@ struct HomeView: View {
                     if let store, store.answeredNow {
                         UnreachableOutbox(store: store).padding(.horizontal, TPSpace.page)
                     }
+                    if let left = router.leftBook {
+                        LeftMarksSection(left: left) { await store?.books.load() }.padding(.horizontal, TPSpace.page)
+                    }
                     ConnectAICard().padding(.horizontal, TPSpace.page)
                     if let store, !store.deleted.isEmpty {
-                        DeletedBooksSection(books: store.deleted).padding(.horizontal, TPSpace.page)
+                        DeletedBooksSection(books: store.deleted) { await store.books.load() }
+                            .padding(.horizontal, TPSpace.page)
                     }
                 }
                 .padding(.bottom, 16)
@@ -97,7 +101,7 @@ struct HomeView: View {
             .toolbar(.hidden, for: .navigationBar)
             .navigationDestination(for: HomeRoute.self) { route in
                 switch route {
-                case .connectAI: PendingHomePage(title: Copy.home.connectAi.title)
+                case .connectAI: ConnectAIPage()
                 #if DEBUG
                 case .gallery: ComponentGallery()
                 #endif
@@ -108,7 +112,10 @@ struct HomeView: View {
             if store == nil { store = HomeStore(env: env) }
             await store?.books.load()
         }
-        .onDisappear { router.homeNotice = nil }
+        .onDisappear {
+            router.homeNotice = nil
+            router.leftBook = nil
+        }
         .onChange(of: router.booksChanged) { Task { await store?.books.load() } }
     }
 
@@ -274,38 +281,7 @@ private struct ConnectAICard: View {
             }
         }
         .buttonStyle(.plain)
-    }
-}
-
-/// 最近删除的书（7 天内可以恢复）。恢复在第 6 段「书的设置」里接上。
-private struct DeletedBooksSection: View {
-    let books: [BookListEntry]
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: TPSpace.gap) {
-            SectionHeader(title: Copy.home.deleted.heading)
-            ForEach(books, id: \.id) { book in
-                Card {
-                    Text(book.title).tpFont(.body, .semibold)
-                    if let at = book.deletedAt {
-                        Text(Copy.home.deleted.until(DateText.monthDay(DateText.addDays(
-                            DateText.date(of: at, timeZone: book.timezone), 7))))
-                            .tpFont(.secondary).foregroundStyle(.tp(.ink3))
-                    }
-                }
-            }
-        }
-    }
-}
-
-/// 从我的旅书推入、还没做到的页面。
-struct PendingHomePage: View {
-    let title: String
-
-    var body: some View {
-        ScrollView { PageTitle(title: title) }
-            .background(Color.tp(.ground))
-            .navigationBarTitleDisplayMode(.inline)
+        .accessibilityIdentifier("home.connectAI")
     }
 }
 

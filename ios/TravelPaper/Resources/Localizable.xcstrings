@@ -10594,6 +10594,50 @@
         }
       }
     },
+    "ios.join.alreadyIn": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@已经在书里了"
+          }
+        }
+      }
+    },
+    "ios.join.invitedBySomeone": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "有人邀请你一起去"
+          }
+        }
+      }
+    },
+    "ios.join.span": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ – %2$@ · %3$@ 晚"
+          }
+        }
+      }
+    },
+    "ios.join.spanSameDay": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ · 当天往返"
+          }
+        }
+      }
+    },
     "ios.ledger.amountWhole": {
       "extractionState": "manual",
       "localizations": {
