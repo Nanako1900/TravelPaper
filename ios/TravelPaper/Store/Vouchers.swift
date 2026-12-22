@@ -42,6 +42,8 @@ final class Vouchers {
     private(set) var index = Index()
     let root: URL
     private let now: @MainActor () -> Date
+    /// 索引在，但这会儿读不出来（重启后还没解锁）：不等于没有，不能当成别人的删掉。
+    @ObservationIgnored private var unreadable = false
 
     init(root: URL, now: @escaping @MainActor () -> Date = { Date() }) {
         self.root = root
@@ -51,9 +53,24 @@ final class Vouchers {
         values.isExcludedFromBackup = true
         var dir = root
         try? dir.setResourceValues(values)
-        if let data = try? Data(contentsOf: indexURL), let saved = try? CacheCoding.decoder.decode(Index.self, from: data) {
-            index = saved
+        load()
+    }
+
+    private func load() {
+        unreadable = false
+        do {
+            let data = try Data(contentsOf: indexURL)
+            if let saved = try? CacheCoding.decoder.decode(Index.self, from: data) { index = saved }
+        } catch CocoaError.fileReadNoSuchFile, CocoaError.fileNoSuchFile {
+            return
+        } catch {
+            unreadable = true
         }
+    }
+
+    /// 之前读不出来的再读一次。
+    func reread() {
+        if unreadable { load() }
     }
 
     /// App 自己的 Application Support/Vouchers。界面测试用内存缓存时放到临时目录，每次启动都是空的。
@@ -109,6 +126,7 @@ final class Vouchers {
     /// 拿到属于 `owner` 的索引：别人的（或者谁也不是的）先全部删掉（网页 indexFor）。
     @discardableResult
     func indexFor(owner: String?) -> Index {
+        reread()
         if let owner, index.owner == owner { return index }
         wipe()
         index = Index(owner: owner)
@@ -188,6 +206,7 @@ final class Vouchers {
     /// 退出、登录过期、换了人：全部删掉，连同只看一次的临时文件。
     func clearAll() {
         wipe()
+        unreadable = false
         index = Index()
     }
 

@@ -39,8 +39,8 @@ actor AppSessionAuth: AuthProvider {
     }
 
     /// 一个 401 说的是不是现在这个令牌。换了令牌之后才回来的旧请求，不能把新登录的人退出去。
-    func isCurrent(authorization: String?) async -> Bool {
-        authorization == current().map(Self.header)
+    func isCurrent(_ sent: HTTPFields) async -> Bool {
+        sent[.authorization] == current().map(Self.header)
     }
 
     /// 存下换来的令牌。钥匙串不收时返回 false，也不留在内存里（不会有「这次能用、下次又没登录」）。

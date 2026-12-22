@@ -22,6 +22,9 @@ final class SessionStore {
     private let vouchers: Vouchers
     /// 退出时最多等服务端多久。
     @ObservationIgnored var logoutWait: Duration = .seconds(5)
+    @ObservationIgnored private var leaving: Task<Void, Never>?
+    /// 登录过期过几次。
+    @ObservationIgnored private var expirations = 0
 
     init(api: APIClient?, cache: LocalCache, vouchers: Vouchers) {
         self.api = api
@@ -37,6 +40,9 @@ final class SessionStore {
 
     func refresh() async {
         guard let api else { state = .loggedOut; return }
+        // 重启后还没解锁时打不开的，现在再打开。
+        cache.reopen()
+        vouchers.reread()
         do {
             let me = try await api.call { try await $0.getMe().ok.body.json }
             let account = Account(me)
@@ -73,7 +79,17 @@ final class SessionStore {
         await refresh()
     }
 
+    /// 退出。正在退出时再叫一次（连点两下）：等同一次，不再退一遍——那时可能已经有人登录了。
     func logout() async {
+        if let leaving { return await leaving.value }
+        let task = Task { await leave() }
+        leaving = task
+        await task.value
+        leaving = nil
+    }
+
+    private func leave() async {
+        let before = expirations
         if let api {
             // 告诉服务端作废这个会话，最多等几秒：没网时人不该等半分钟才退得出去。
             await withTaskGroup(of: Void.self) { group in
@@ -83,6 +99,11 @@ final class SessionStore {
                 group.addTask { [logoutWait] in try? await Task.sleep(for: logoutWait) }
                 await group.next()
                 group.cancelAll()
+            }
+            // 等的时候登录过期了：已经退出、清过了。这时可能又有人登录了，不能动他的。
+            guard before == expirations else {
+                if account == nil { onSignOut?() }
+                return
             }
             await api.auth.invalidate()
         }
@@ -94,6 +115,7 @@ final class SessionStore {
     /// 服务端说登录过期了（任何一个请求收到 401，凭据已经由接口层清掉）。
     func expired() {
         guard state != .loggedOut else { return }
+        expirations += 1
         clearLocal()
         state = .loggedOut
     }

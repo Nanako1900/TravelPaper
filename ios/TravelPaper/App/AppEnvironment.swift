@@ -68,7 +68,10 @@ final class AppEnvironment {
             Task { await images.clear() }
         }
         session.onSignOut = { [drafts] in drafts.clear() }
-        session.onAccount = { [drafts] in drafts.keepOnly(owner: $0) }
+        session.onAccount = { [drafts, outbox] in
+            drafts.keepOnly(owner: $0)
+            outbox.loggedIn()
+        }
         attachments.onDone = { [weak self] in await self?.attachmentDone($0) }
         // 上一次启动留下的、已经不在队列里的后台传输停掉；还在传的由队列按名字接上。
         Task { uploads.start(running: await transfer.runningTags(), stop: { transfer.cancel($0) }) }
@@ -80,6 +83,13 @@ final class AppEnvironment {
         if let me = session.account?.id { uploads.pause(except: me) }
         uploads.wake()
         attachments.wake()
+    }
+
+    /// 手机重启后第一次解锁：之前读不出来的（清单、发件箱、离线缓存、登录凭据）再读一次。
+    func unlocked() async {
+        wakeUploads()
+        if session.state == .unreachable { await session.refresh() }
+        await outbox.run()
     }
 
     /// 一个人还没传完、没同步的（退出登录前一起提醒）。
@@ -139,7 +149,7 @@ final class AppEnvironment {
         // 手机重启后还没解锁时系统可能在后台把 App 叫起来，那时清单读不出来：一解锁就再读。App 一直在，不用取消。
         NotificationCenter.default.addObserver(forName: UIApplication.protectedDataDidBecomeAvailableNotification,
                                                object: nil, queue: .main) { [weak env] _ in
-            MainActor.assumeIsolated { env?.wakeUploads() }
+            MainActor.assumeIsolated { _ = Task { await env?.unlocked() } }
         }
         return env
     }
