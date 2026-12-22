@@ -1,6 +1,6 @@
 #!/bin/sh
 # 生成工程并构建（警告视为错误）。输出只留错误和结果。
-#   ios/scripts/build.sh [build|test|build-for-testing] [额外的 xcodebuild 参数…]
+#   ios/scripts/build.sh [build|test|build-for-testing|test-without-building] [额外的 xcodebuild 参数…]
 set -eu
 cd "$(dirname "$0")/.."
 action=${1:-build}
@@ -8,7 +8,7 @@ action=${1:-build}
 xcodegen generate --quiet
 dest=${TP_DESTINATION:-platform=iOS Simulator,name=iPhone 17e}
 # 界面测试的截图要和规格对得上：状态栏固定在 10:00（模拟器按 UTC 显示，所以写 Z）、满格、满电。
-if [ "$action" = test ]; then
+if [ "$action" = test ] || [ "$action" = test-without-building ]; then
     case "$dest" in
         *id=*) udid=${dest##*id=}; udid=${udid%%,*} ;;
         *name=*)

@@ -71,21 +71,27 @@ struct UndoToastView: View {
         .background(Color.tp(.ink), in: RoundedRectangle(cornerRadius: TPRadius.control, style: .continuous))
         .padding(.horizontal, TPSpace.page)
         .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("toast")
     }
 }
 
 /// 把撤回提示挂在页面底部。`enabled` 为 false 时不画（书里由各个标签自己挂，提示在标签栏上面）。
+/// 提示占一段底部的安全区，不是盖在内容上：它在的那几秒里，页面和面板最下面的按钮能滚到它上面来点，
+/// 悬浮的「拍一张」「记一笔」让到它上面。
 struct ToastHost: ViewModifier {
     var enabled = true
     @Environment(ToastCenter.self) private var toasts
 
     func body(content: Content) -> some View {
-        content.overlay(alignment: .bottom) {
-            if enabled, let toast = toasts.current {
-                UndoToastView(toast: toast) { toasts.performUndo() }
-                    .padding(.bottom, 12)
-                    .transition(.move(edge: .bottom).combined(with: .opacity))
-                    .id(toast.id)
+        content.safeAreaInset(edge: .bottom, spacing: 0) {
+            // 换成下一条时两条叠着淡入淡出，不上下排。
+            ZStack(alignment: .bottom) {
+                if enabled, let toast = toasts.current {
+                    UndoToastView(toast: toast) { toasts.performUndo() }
+                        .padding(.bottom, 12)
+                        .transition(.move(edge: .bottom).combined(with: .opacity))
+                        .id(toast.id)
+                }
             }
         }
         .tpAnimation(TPMotion.toastIn, value: toasts.current?.id)

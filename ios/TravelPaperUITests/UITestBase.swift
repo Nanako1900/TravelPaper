@@ -15,6 +15,35 @@ class TPUITestCase: XCTestCase {
         continueAfterFailure = false
     }
 
+    private var described = false
+
+    /// 每个用例第一次失败时，把那一刻的提示、键盘和界面树打到日志里（CI 只留日志，不留截图）。
+    /// 示例数据都是编的，树里没有别人的内容。
+    override func record(_ issue: XCTIssue) {
+        if !described, Thread.isMainThread, let app {
+            described = true
+            let test = name
+            MainActor.assumeIsolated { Self.describe(app, test: test) }
+        }
+        super.record(issue)
+    }
+
+    @MainActor
+    private static func describe(_ app: XCUIApplication, test: String) {
+        print("== 失败时的界面 \(test)")
+        guard app.state == .runningForeground else {
+            print("App 不在前台：state \(app.state.rawValue)")
+            return
+        }
+        let toast = app.descendants(matching: .any)["toast"].firstMatch
+        let words = toast.exists ? toast.staticTexts.allElementsBoundByIndex.map(\.label).joined(separator: " ") : ""
+        print(toast.exists ? "提示：\(words) \(toast.frame)" : "提示：没有")
+        let keyboard = app.keyboards.firstMatch
+        print(keyboard.exists ? "键盘：\(keyboard.frame)" : "键盘：没有")
+        print(app.debugDescription)
+        print("== 界面到此 \(test)")
+    }
+
     struct Mock: Encodable {
         var scenario = "default"
         var tripDay: String?
@@ -96,26 +125,76 @@ class TPUITestCase: XCTestCase {
     static let toastSeconds = "60"
     static let timeout: TimeInterval = ProcessInfo.processInfo.environment["TP_UI_TIMEOUT"].flatMap(Double.init) ?? 25
 
-    /// 点一个可能被浮着的标签栏或屏幕边挡住的元素。点得到就直接点；只露出上半截就点上半截；
-    /// 整个在屏幕下面就轻轻往上拖一小段再看（不用 swipe：一下滑太远，懒加载的格子会被卸掉）。
+    /// 现在浮在页面或面板底部的提示（`UndoToastView`）。
+    @MainActor
+    var toast: XCUIElement { app.descendants(matching: .any)["toast"].firstMatch }
+
+    /// 提示盖住了它的正中间（提示自己的「撤回」不算）。盖住的按钮只露出一条边时，有的系统版本上 `isHittable` 还是 true，
+    /// 有的是 false，所以自己比位置。
+    @MainActor
+    private func coveredByToast(_ e: XCUIElement) -> Bool {
+        guard toast.exists else { return false }
+        let frame = e.frame, cover = toast.frame
+        guard cover.contains(CGPoint(x: frame.midX, y: frame.midY)) else { return false }
+        let undo = toast.buttons.firstMatch
+        return !(undo.exists && undo.frame == frame)
+    }
+
+    /// 点得到：在屏幕上，正中间没有被提示盖住。
+    @MainActor
+    func reachable(_ e: XCUIElement) -> Bool { e.exists && e.isHittable && !coveredByToast(e) }
+
+    /// 往下滑到点得到它为止，最多滑 `times` 下（到不了也不算失败，接下来的那一步会说）。被提示盖住的轻轻往上拖一段；
+    /// 滑过了头、跑到屏幕上面去的往回拖（页面还没读到就开始滑，读到时它已经在上面了：慢的机器上会这样）。
+    @MainActor
+    func scroll(to e: XCUIElement, _ times: Int) {
+        var swipes = 0, drags = 0
+        while !reachable(e), swipes < times, drags < 12 {
+            if e.exists, !e.frame.isEmpty, e.frame.midY < app.frame.minY + 60 {
+                drag(down: true)
+                drags += 1
+            } else if e.exists, coveredByToast(e) {
+                drag(down: false)
+                drags += 1
+            } else {
+                app.swipeUp()
+                swipes += 1
+            }
+        }
+        // 最后一下滑过了头。
+        while drags < 12, e.exists, !e.frame.isEmpty, e.frame.midY < app.frame.minY + 60 {
+            drag(down: true)
+            drags += 1
+        }
+    }
+
+    /// 轻轻拖一小段（不用 swipe：一下滑太远，懒加载的格子会被卸掉）。
+    @MainActor
+    private func drag(down: Bool) {
+        let (from, to) = down ? (0.42, 0.6) : (0.6, 0.42)
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: from))
+            .press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: to)))
+    }
+
+    /// 点一个可能被提示、浮着的标签栏或屏幕边挡住的元素。点得到就直接点；只露出上半截就点上半截；
+    /// 被提示盖住、整个在屏幕下面或上面就拖一小段再看。
     @MainActor
     func tapVisible(_ e: XCUIElement, file: StaticString = #filePath, line: UInt = #line) {
         waitFor(e, file: file, line: line)
         let screen = app.frame
-        for _ in 0..<4 {
-            if e.isHittable {
+        for _ in 0..<6 {
+            if reachable(e) {
                 e.tap()
                 return
             }
             let frame = e.frame
-            if frame.minY + 12 < screen.maxY * 0.85 && frame.minY > screen.minY + 60 {
+            if !coveredByToast(e), frame.minY + 12 < screen.maxY * 0.85, frame.minY > screen.minY + 60 {
                 e.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: min(0.25, 12 / max(frame.height, 1)))).tap()
                 return
             }
-            let from = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.6))
-            from.press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.42)))
+            drag(down: frame.midY < screen.minY + 60)
         }
-        XCTFail("\(e) 点不到", file: file, line: line)
+        XCTFail("\(e) 点不到，位置 \(e.frame)", file: file, line: line)
     }
 
     @MainActor

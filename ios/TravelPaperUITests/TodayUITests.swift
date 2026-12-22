@@ -108,7 +108,7 @@ final class TodayUITests: TPUITestCase {
         try await open()
         waitFor(text("还有 9 天出发"))
         let row = element("today.booking.星原山庄 2 晚")
-        for _ in 0..<4 where !row.isHittable { app.swipeUp() }
+        scroll(to: row, 4)
         let claim = row.buttons["我来订"]
         waitFor(claim).tap()
         waitFor(text("已认领"))

@@ -17,14 +17,14 @@ final class RouteBookingsUITests: TPUITestCase {
     @MainActor
     func openRoute() {
         let link = element("itinerary.route")
-        for _ in 0..<5 where !(link.exists && link.isHittable) { app.swipeUp() }
+        scroll(to: link, 5)
         waitFor(link).tap()
         waitFor(element("route.page"))
     }
 
     @MainActor
     func scrollTo(_ e: XCUIElement, file: StaticString = #filePath, line: UInt = #line) {
-        for _ in 0..<6 where !(e.exists && e.isHittable) { app.swipeUp() }
+        scroll(to: e, 6)
         waitFor(e, file: file, line: line)
     }
 
@@ -131,7 +131,7 @@ final class RouteBookingsUITests: TPUITestCase {
         scrollTo(row)
         row.buttons["我来订"].tap()
         waitFor(text("已认领"))
-        waitFor(row.buttons["标为已订"]).tap()
+        tapVisible(row.buttons["标为已订"])
         waitFor(text("标为已订：办电话卡"))
         let amount = waitFor(element("mark.amount"))
         amount.tap()

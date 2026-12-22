@@ -23,7 +23,7 @@ final class EditingUITests: TPUITestCase {
     @MainActor
     func openEditor(_ title: String, file: StaticString = #filePath, line: UInt = #line) {
         let r = row(title)
-        for _ in 0..<4 where !(r.exists && r.isHittable) { app.swipeUp() }
+        scroll(to: r, 4)
         tapVisible(r, file: file, line: line)
         waitFor(element("item.title"), file: file, line: line)
         waitFor(app.navigationBars.buttons["编辑 \(title)"], file: file, line: line).tap()
@@ -79,7 +79,7 @@ final class EditingUITests: TPUITestCase {
         snap("editing", "item-editor--stay")
         // 往下：地点、谁去、两个开关、位置。
         let moveToDay = element("editor.moveToDay")
-        for _ in 0..<6 where !(moveToDay.exists && moveToDay.isHittable) { app.swipeUp() }
+        scroll(to: moveToDay, 6)
         waitFor(moveToDay)
         XCTAssertTrue(element("editor.who.阿树").exists)
         XCTAssertTrue(element("editor.up").exists)
@@ -106,7 +106,7 @@ final class EditingUITests: TPUITestCase {
     func testLegSheetAndEdit() async throws {
         try await openItinerary()
         let link = element("itinerary.route")
-        for _ in 0..<5 where !(link.exists && link.isHittable) { app.swipeUp() }
+        scroll(to: link, 5)
         tapVisible(link)
         waitFor(element("route.page"))
         let edit = app.buttons.matching(NSPredicate(format: "label BEGINSWITH '改这一段'")).firstMatch
@@ -196,7 +196,7 @@ final class EditingUITests: TPUITestCase {
         // 回到这一天：中午排在 18:00 之后，下面说实际在哪个钟点之前（timeOrder.ts）。
         app.navigationBars.buttons.firstMatch.tap()
         let hint = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH '中午的安排，实际在'")).firstMatch
-        for _ in 0..<4 where !(hint.exists && hint.isHittable) { app.swipeUp() }
+        scroll(to: hint, 4)
         waitFor(hint)
     }
 
@@ -219,7 +219,7 @@ final class EditingUITests: TPUITestCase {
         XCTAssertEqual(titles().first, "到雾川站")
         openEditor("到雾川站")
         let up = element("editor.up"), down = element("editor.down")
-        for _ in 0..<6 where !(down.exists && down.isHittable) { app.swipeUp() }
+        scroll(to: down, 6)
         XCTAssertFalse(up.isEnabled)
         down.tap()
         waitFor(text("已挪动"))
@@ -237,7 +237,7 @@ final class EditingUITests: TPUITestCase {
         try await openItinerary()
         openEditor("老街散步")
         let go = element("editor.moveToDay")
-        for _ in 0..<6 where !(go.exists && go.isHittable) { app.swipeUp() }
+        scroll(to: go, 6)
         // 默认选的是下一天（12/11 周五）。
         tapVisible(go)
         waitFor(text("已挪到 12/11 周五"))

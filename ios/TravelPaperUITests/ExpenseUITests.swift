@@ -15,7 +15,7 @@ final class ExpenseUITests: TPUITestCase {
     @MainActor
     @discardableResult
     func scrollTo(_ e: XCUIElement, file: StaticString = #filePath, line: UInt = #line) -> XCUIElement {
-        for _ in 0..<12 where !(e.exists && e.isHittable) { app.swipeUp() }
+        scroll(to: e, 12)
         XCTAssertTrue(e.isHittable, "\(e) 滑不到", file: file, line: line)
         return e
     }
@@ -99,7 +99,7 @@ final class ExpenseUITests: TPUITestCase {
         row.tap()
         waitFor(text("改这笔账"))
         XCTAssertEqual(element("expense.description").value as? String, "示例便当")
-        element("expense.delete").tap()
+        tapVisible(element("expense.delete"))
         waitFor(text("已删除"))
         XCTAssertTrue(element("ledger.expense.示例便当").waitForNonExistence(timeout: 10))
     }

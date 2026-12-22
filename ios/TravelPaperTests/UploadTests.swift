@@ -2,6 +2,7 @@ import CryptoKit
 import Foundation
 import HTTPTypes
 import ImageIO
+import Network
 import Testing
 import UniformTypeIdentifiers
 @testable import TravelPaper
@@ -63,6 +64,61 @@ final class FakeTransfer: FileTransfer {
 @MainActor
 func eventually(_ condition: () -> Bool) async {
     for _ in 0..<500 where !condition() { try? await Task.sleep(for: .milliseconds(10)) }
+}
+
+/// App 在不在后台，和真的开始了几个传输。
+@MainActor
+private final class Phase {
+    var background = true
+    var started = 0
+}
+
+/// 本机的一个小服务器：收下一个带 Content-Length 的请求，回答 204。给真的后台会话用。
+@MainActor
+final class PutServer {
+    private let listener: NWListener
+    private(set) var requests = 0
+    var url: URL { URL(string: "http://127.0.0.1:\(listener.port?.rawValue ?? 0)/content")! }
+
+    init() async throws {
+        let parameters = NWParameters.tcp
+        parameters.requiredInterfaceType = .loopback
+        listener = try NWListener(using: parameters)
+        listener.newConnectionHandler = { [weak self] connection in
+            connection.start(queue: .main)
+            MainActor.assumeIsolated { self?.read(connection, Data()) }
+        }
+        listener.start(queue: .main)
+        await eventually { (listener.port?.rawValue ?? 0) != 0 && listener.state == .ready }
+    }
+
+    func stop() { listener.cancel() }
+
+    private func read(_ connection: NWConnection, _ before: Data) {
+        connection.receive(minimumIncompleteLength: 1, maximumLength: 65536) { [weak self] data, _, done, error in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                let all = before + (data ?? Data())
+                if Self.complete(all) {
+                    self.requests += 1
+                    let reply = Data("HTTP/1.1 204 No Content\r\nConnection: close\r\n\r\n".utf8)
+                    connection.send(content: reply, completion: .contentProcessed { _ in connection.cancel() })
+                } else if done || error != nil {
+                    connection.cancel()
+                } else {
+                    self.read(connection, all)
+                }
+            }
+        }
+    }
+
+    private static func complete(_ data: Data) -> Bool {
+        guard let end = data.range(of: Data("\r\n\r\n".utf8)) else { return false }
+        let head = String(decoding: data[..<end.lowerBound], as: UTF8.self).lowercased()
+        let length = head.components(separatedBy: "\r\n").first { $0.hasPrefix("content-length:") }
+            .flatMap { Int($0.dropFirst(15).trimmingCharacters(in: .whitespaces)) } ?? 0
+        return data.distance(from: end.upperBound, to: data.endIndex) >= length
+    }
 }
 
 enum UploadSample {
@@ -372,6 +428,47 @@ enum UploadSample {
         let result = await transfer.put(request, file: URL(fileURLWithPath: "/nonexistent"), tag: "k.preview") { _ in }
         #expect(result == failed)
         #expect(await transfer.runningTags().isEmpty)
+    }
+
+    /// 在后台开始的传输被系统压着不发：回到前台后重新开始，马上传完，只到服务器一次；前台开始的不动。
+    @Test func aTransferTheSystemHoldsIsRestartedInTheForeground() async throws {
+        let server = try await PutServer()
+        defer { server.stop() }
+        let app = Phase()
+        let transfer = BackgroundTransfer(identifier: "tests.\(UUID().uuidString)", grace: .milliseconds(200),
+                                          inBackground: { app.background })
+        defer { transfer.invalidate() }
+        transfer.willStart = { task in
+            app.started += 1
+            // 系统压着的：一小时以后才开始。
+            if app.background { task.earliestBeginDate = Date().addingTimeInterval(3600) }
+        }
+        let file = FileManager.default.temporaryDirectory.appending(path: "held-\(UUID().uuidString)")
+        try Data(repeating: 7, count: 4096).write(to: file)
+        defer { try? FileManager.default.removeItem(at: file) }
+        var request = URLRequest(url: server.url)
+        request.httpMethod = "PUT"
+        let sent = request
+        let result = Task { await transfer.put(sent, file: file, tag: "k.content") { _ in } }
+        await eventually { app.started == 1 }
+        // 还在后台：什么也不做。
+        transfer.becameActive()
+        try await Task.sleep(for: .milliseconds(600))
+        #expect(app.started == 1)
+        #expect(server.requests == 0)
+
+        app.background = false
+        transfer.becameActive()
+        #expect(await result.value == .response(status: 204, body: Data(), retryAfter: nil, requestID: nil))
+        #expect(app.started == 2)
+        #expect(server.requests == 1)
+        #expect(await transfer.runningTags().isEmpty)
+
+        // 前台开始的不重新开始。
+        let direct = await transfer.put(sent, file: file, tag: "k.preview") { _ in }
+        #expect(direct == .response(status: 204, body: Data(), retryAfter: nil, requestID: nil))
+        #expect(app.started == 3)
+        #expect(server.requests == 2)
     }
 
     @Test func aBusyServerAnsweringTheBackgroundPutWaitsRetryAfter() async throws {

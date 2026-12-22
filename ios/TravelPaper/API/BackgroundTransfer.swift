@@ -1,4 +1,5 @@
 import Foundation
+import UIKit
 
 /// 一次上传传完的结果。
 enum TransferResult: Equatable, Sendable {
@@ -58,6 +59,8 @@ final class BackgroundSessionEvents {
 ///   `runningTags()` 按名字接上，队列的 `put` 同名时等那一个，不重开一个。
 /// - 代理的回调在主线程的队列上（`delegateQueue: .main`），所以在回调里用 `MainActor.assumeIsolated` 进到主线程的状态。
 /// - 凭据只在请求头里（Cookie、X-TP-CSRF，由接口层的鉴权填），不进地址；会话不存 cookie、不用缓存。
+/// - 在后台时开始的传输，系统一律当作「不急」的（discretionary，不管 `isDiscretionary` 设的什么），什么时候发由它定，
+///   回到前台也不改。所以回到前台、过 `grace` 秒还一个字节没发的，停掉重新开始（这时开始的马上发）；已经在发的不动。
 @MainActor
 final class BackgroundTransfer: NSObject, FileTransfer, URLSessionDataDelegate {
     let identifier: String
@@ -70,10 +73,25 @@ final class BackgroundTransfer: NSObject, FileTransfer, URLSessionDataDelegate {
     /// 停下的任务（它的「完成」事件不算数）。
     private var stopped: Set<Int> = []
     private var known: Task<Set<String>, Never>?
+    /// 有 `put` 在等的传输，重新开始时要用的。`held`：在后台开始的，或者上一次启动留下的，系统可能一直压着。
+    private struct Sending {
+        let request: URLRequest
+        let file: URL
+        var held: Bool
+    }
+    private var sending: [String: Sending] = [:]
+    private var check: Task<Void, Never>?
+    private let grace: Duration
+    private let inBackground: @MainActor () -> Bool
+    /// 单元测试：任务开始之前改它（用 `earliestBeginDate` 做出被系统压着的任务）。
+    var willStart: (@MainActor (URLSessionTask) -> Void)?
     var onUnclaimed: (@MainActor (_ tag: String, _ result: TransferResult) -> Bool)?
 
-    init(identifier: String) {
+    init(identifier: String, grace: Duration = .seconds(3),
+         inBackground: @escaping @MainActor () -> Bool = { UIApplication.shared.applicationState == .background }) {
         self.identifier = identifier
+        self.grace = grace
+        self.inBackground = inBackground
         super.init()
         let config = URLSessionConfiguration.background(withIdentifier: identifier)
         config.sessionSendsLaunchEvents = true
@@ -86,6 +104,8 @@ final class BackgroundTransfer: NSObject, FileTransfer, URLSessionDataDelegate {
         session = URLSession(configuration: config, delegate: self, delegateQueue: .main)
         let session = session!
         known = Task { Set(await session.allTasks.compactMap(\.taskDescription)) }
+        NotificationCenter.default.addObserver(self, selector: #selector(becameActive),
+                                               name: UIApplication.didBecomeActiveNotification, object: nil)
     }
 
     func runningTags() async -> [String] {
@@ -104,10 +124,12 @@ final class BackgroundTransfer: NSObject, FileTransfer, URLSessionDataDelegate {
             await withCheckedContinuation { (continuation: CheckedContinuation<TransferResult, Never>) in
                 waiters[tag]?.resume(returning: .cancelled)
                 waiters[tag] = continuation
+                let background = inBackground()
+                sending[tag] = Sending(request: request, file: file, held: live != nil || background)
                 if live == nil {
-                    let task = session.uploadTask(with: request, fromFile: file)
-                    task.taskDescription = tag
-                    task.resume()
+                    start(request, file: file, tag: tag)
+                } else if !background {
+                    checkHeld()
                 }
             }
         } onCancel: {
@@ -115,9 +137,43 @@ final class BackgroundTransfer: NSObject, FileTransfer, URLSessionDataDelegate {
         }
     }
 
+    private func start(_ request: URLRequest, file: URL, tag: String) {
+        let task = session.uploadTask(with: request, fromFile: file)
+        task.taskDescription = tag
+        willStart?(task)
+        task.resume()
+    }
+
+    /// 回到前台：有可能被系统压着的，过一会儿看一眼（先让在后台传完的、正在传的消息送到）。
+    @objc func becameActive() { checkHeld() }
+
+    private func checkHeld() {
+        guard sending.values.contains(where: \.held) else { return }
+        check?.cancel()
+        check = Task { [weak self, grace] in
+            guard (try? await Task.sleep(for: grace)) != nil else { return }
+            await self?.restartHeld()
+        }
+    }
+
+    /// 可能被压着、一个字节都没发的，停掉重新开始。同样的字节、同一个登记，服务端收两次也只有一份。
+    private func restartHeld() async {
+        let tasks = await session.allTasks
+        guard !inBackground() else { return }
+        for task in tasks where task.state == .running && task.countOfBytesSent == 0 {
+            guard let tag = task.taskDescription, waiters[tag] != nil, let one = sending[tag], one.held,
+                  !stopped.contains(task.taskIdentifier) else { continue }
+            stopped.insert(task.taskIdentifier)
+            task.cancel()
+            sending[tag]?.held = false
+            start(one.request, file: one.file, tag: tag)
+        }
+    }
+
     func cancel(_ tag: String) {
         unclaimed[tag] = nil
         progress[tag] = nil
+        sending[tag] = nil
         waiters.removeValue(forKey: tag)?.resume(returning: .cancelled)
         let session = session!
         Task {
@@ -138,6 +194,7 @@ final class BackgroundTransfer: NSObject, FileTransfer, URLSessionDataDelegate {
     /// 一个传输结束了：交给等它的 `put`；没人等就先问 `onUnclaimed`，它不接再留着给以后同名的 `put`。
     func finish(_ tag: String, _ result: TransferResult) {
         progress[tag] = nil
+        sending[tag] = nil
         if let waiter = waiters.removeValue(forKey: tag) {
             waiter.resume(returning: result)
         } else if onUnclaimed?(tag, result) != true {
