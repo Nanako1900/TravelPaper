@@ -30,11 +30,12 @@ import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { createRequire } from 'node:module'
+import { Script } from 'node:vm'
 
 const here = dirname(fileURLToPath(import.meta.url))
 const frontend = resolve(here, '../../../frontend')
 const require = createRequire(resolve(frontend, 'package.json'))
-const { createServer: createViteServer } = await import(pathToFileURL(require.resolve('vite')).href)
+const { build } = await import(pathToFileURL(require.resolve('vite')).href)
 const { getResponse } = await import(pathToFileURL(require.resolve('msw')).href)
 
 const SPEC_NOW = '2026-12-01T10:00:00+09:00'
@@ -67,14 +68,49 @@ globalThis.localStorage ??= {
   clear: () => memory.clear(),
 }
 
-const vite = await createViteServer({
+// 网页的假数据代码在启动时打成一份，每次恢复只在内存里重新执行一遍（模块里的状态就回到最初）。
+// 以前每次恢复都从磁盘重新读、重新转译：CI 上模拟器刚开机抢磁盘和 CPU 时，一次要几秒，最长见过 59 秒，测试就超时了。
+const ENTRY = 'virtual:tp-mock'
+const { output } = await build({
   root: frontend,
   configFile: false,
   logLevel: 'error',
-  appType: 'custom',
-  server: { middlewareMode: true, hmr: false, ws: false, watch: null },
+  mode: 'development',
   resolve: { alias: { '@': resolve(frontend, 'src') } },
+  ssr: { noExternal: true },
+  plugins: [
+    {
+      name: 'tp-mock-entry',
+      resolveId: (id) => (id === ENTRY ? `\0${ENTRY}` : null),
+      load: (id) =>
+        id === `\0${ENTRY}`
+          ? `export { handlers } from '/src/mocks/handlers/index.ts'
+             export { setScenario } from '/src/mocks/scenario.ts'
+             export { seedDepartures } from '/src/mocks/fixtures/departures.ts'
+             export { applyDevTripDay } from '/src/mocks/devClock.ts'
+             export { applyDevCover } from '/src/mocks/devCover.ts'
+             export { setNow } from '/src/lib/clock.ts'`
+          : null,
+    },
+  ],
+  build: {
+    ssr: true,
+    write: false,
+    minify: false,
+    copyPublicDir: false,
+    rollupOptions: { input: ENTRY, output: { format: 'cjs', codeSplitting: false } },
+  },
 })
+const chunks = output.filter((o) => o.type === 'chunk')
+if (chunks.length !== 1) throw new Error(`expected one chunk, got ${chunks.length}`)
+const run = new Script(`(function (module, exports, require) {${chunks[0].code}\n})`, { filename: 'tp-mock.js' }).runInThisContext()
+
+/** 从头执行一遍网页的假数据代码。 */
+function freshMocks() {
+  const module = { exports: {} }
+  run(module, module.exports, require)
+  return module.exports
+}
 
 let handlers = []
 
@@ -130,18 +166,13 @@ async function appSession(url, req, res, headers, body) {
   return false
 }
 
-async function load(settings = {}) {
+function load(settings = {}) {
   appCodes.clear()
   appTokens.clear()
   fixedAt = new RealDate(settings.now ?? SPEC_NOW).getTime()
-  vite.moduleGraph.invalidateAll()
-  const mod = (p) => vite.ssrLoadModule(p)
-  handlers = (await mod('/src/mocks/handlers/index.ts')).handlers
-  const { setScenario } = await mod('/src/mocks/scenario.ts')
-  const { seedDepartures } = await mod('/src/mocks/fixtures/departures.ts')
-  const { applyDevTripDay } = await mod('/src/mocks/devClock.ts')
-  const { applyDevCover } = await mod('/src/mocks/devCover.ts')
-  const { setNow } = await mod('/src/lib/clock.ts')
+  const mocks = freshMocks()
+  handlers = mocks.handlers
+  const { setScenario, seedDepartures, applyDevTripDay, applyDevCover, setNow } = mocks
 
   setNow(new Date(settings.now ?? SPEC_NOW))
   const scenario = settings.scenario ?? 'default'
@@ -203,7 +234,7 @@ function logWhenDone(req, res) {
   res.on('close', () => line('closed'))
 }
 
-await load()
+load()
 
 const server = createHttpServer(async (req, res) => {
   if (logRequests) logWhenDone(req, res)
@@ -212,7 +243,7 @@ const server = createHttpServer(async (req, res) => {
     const body = await readBody(req)
     if (url.pathname === '/__mock/health') return json(res, 200, { status: 'ok' })
     if (url.pathname === '/__mock/reset' && req.method === 'POST') {
-      await load(body.length ? JSON.parse(body.toString('utf8')) : {})
+      load(body.length ? JSON.parse(body.toString('utf8')) : {})
       return json(res, 200, { status: 'ok' })
     }
     if (delayMs) await new Promise((done) => setTimeout(done, delayMs))

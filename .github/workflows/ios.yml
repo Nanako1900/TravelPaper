@@ -34,7 +34,7 @@ jobs:
   check:
     name: check (${{ matrix.part }})
     runs-on: macos-26
-    # 界面测试一个一个跑（共用一个假后端），CI 的机器比本机慢几倍，所以分到三台机器上。
+    # 界面测试一个一个跑（共用一个假后端），CI 的机器比本机慢几倍，所以分到四台机器上。
     timeout-minutes: 120
     strategy:
       fail-fast: false
@@ -42,7 +42,11 @@ jobs:
         include:
           - part: book-login-accessibility
             tests: >-
-              -only-testing:TravelPaperUITests/AccessibilityUITests -only-testing:TravelPaperUITests/AccessibilityAuditUITests -only-testing:TravelPaperUITests/ReaderUITests -only-testing:TravelPaperUITests/BookPagesUITests -only-testing:TravelPaperUITests/ShareUITests -only-testing:TravelPaperUITests/AppLoginUITests
+              -only-testing:TravelPaperUITests/AccessibilityUITests -only-testing:TravelPaperUITests/ReaderUITests -only-testing:TravelPaperUITests/BookPagesUITests -only-testing:TravelPaperUITests/ShareUITests -only-testing:TravelPaperUITests/AppLoginUITests
+          # 系统的无障碍检查：每一页一屏一屏查，单独一台。
+          - part: accessibility-audit
+            tests: >-
+              -only-testing:TravelPaperUITests/AccessibilityAuditUITests
           - part: itinerary-album-editing
             tests: >-
               -only-testing:TravelPaperUITests/EditingUITests -only-testing:TravelPaperUITests/ItineraryUITests -only-testing:TravelPaperUITests/AlbumUITests -only-testing:TravelPaperUITests/AlbumUploadUITests -only-testing:TravelPaperUITests/BookingEditUITests
@@ -82,7 +86,7 @@ jobs:
             ios/build/mock.log
           retention-days: 7
 
-  # 发布版编译一次（不签名），单独一台机器：不占测试那三台的时间，也不会跑三遍。
+  # 发布版编译一次（不签名），单独一台机器：不占测试那几台的时间，也不会跑好几遍。
   release:
     name: release build (unsigned)
     runs-on: macos-26
