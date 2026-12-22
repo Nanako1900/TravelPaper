@@ -93,7 +93,9 @@ final class SettingsStore {
             if case .invite(let state) = sent { invite.set(state) }
             Haptics.success()
             env.toasts.show(done, undo: undoable ? undo(changeSet) : nil)
-            if case .leave = write { return sent }
+            // 我已经不在这本书里了，或者书删掉了：不再重读（每个请求都是 404，书的页面会以为书丢了，
+            // 回到我的旅书说「找不到这一页」）。页面自己回到我的旅书。
+            if Self.endsBook(write, sent) { return sent }
             await afterWrite()
             return sent
         } catch {
@@ -120,6 +122,15 @@ final class SettingsStore {
     }
 
     func dismissConflict() { conflict = nil }
+
+    /// 这次写入之后这本书对我已经打不开了：退出、同意删除、只有我一个时直接删（网页 ArchiveDeleteSection 的 gone）。
+    static func endsBook(_ write: SettingsWrite, _ sent: Sent) -> Bool {
+        switch (write, sent) {
+        case (.leave, _), (.approveDeletion, _): true
+        case (.requestDeletion, .book(let after)): SettingsLogic.deletedNow(after)
+        default: false
+        }
+    }
 
     private static func current(_ error: APIError, for write: SettingsWrite) -> Current? {
         switch write {

@@ -152,7 +152,9 @@ final class AppRouter {
             goHome()
             showNewBook = true
         case .join(let token): openInvite(token, step: .cover)
-        case .claim(let token): openInvite(token, step: loggedIn ? .claim : .cover)
+        // 从外面来的认领链接也先到封面：认领那一步在没有可认领的名字时会直接加入（网页 AutoJoin），
+        // 加入要人在 App 里点过「加入」（产品设计 §4.1），不能因为别处的一个链接就进了一本书。
+        case .claim(let token): openInvite(token, step: .cover)
         case .connectAI:
             goHome()
             homePath = NavigationPath([HomeRoute.connectAI])

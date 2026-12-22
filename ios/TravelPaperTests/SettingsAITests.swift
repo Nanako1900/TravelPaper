@@ -291,6 +291,27 @@ enum SettingsSample {
         #expect(SettingsSample.header(leave.0, "Idempotency-Key") != nil)
     }
 
+    /// 删掉了这本书（同意删除、只有我一个时直接删）：不再重读这本书（每个请求都是 404，书的页面会以为书丢了，
+    /// 回到我的旅书时说「找不到这一页」）。还在等别人同意的申请照常重读。
+    @Test func aWriteThatDeletesTheBookDoesNotReadItAgain() async throws {
+        let t = FakeTransport()
+        let (store, _) = Self.store(t)
+        var reread = 0
+        store.refresh = { reread += 1 }
+        let goneJSON = #"{"id":"b",\#(Sample.stamp),"title":"示例之旅","start_date":"2026-12-10","end_date":"2026-12-14","timezone":"Asia/Tokyo","local_currency":"JPY","settle_currency":"CNY","archived":false,"phase":"before","me":"a"}"#
+        t.reply("approveBookDeletion", .init(status: 200, body: goneJSON))
+        #expect(await store.run(.approveDeletion(try SettingsSample.book(version: 3, pending: "b")), key: "deletion",
+                                done: "已删除") != nil)
+        t.reply("requestBookDeletion", .init(status: 200, body: goneJSON))
+        #expect(await store.run(.requestDeletion(try SettingsSample.book(version: 3)), key: "deletion", done: "已删除") != nil)
+        #expect(reread == 0)
+        let pending = goneJSON.replacingOccurrences(
+            of: #""me":"a"}"#, with: #""me":"a","pending_deletion":{"requested_by_member_id":"a","requested_at":"2026-12-01T00:00:00Z"}}"#)
+        t.reply("requestBookDeletion", .init(status: 200, body: pending))
+        #expect(await store.run(.requestDeletion(try SettingsSample.book(version: 3)), key: "deletion", done: "已发出") != nil)
+        #expect(reread == 1)
+    }
+
     @Test func inviteIsAPutWithoutVersionAndReplacesTheLink() async throws {
         let t = FakeTransport()
         let (store, env) = Self.store(t)
@@ -404,6 +425,16 @@ enum SettingsSample {
         // 没登录时直接打开认领那一步：先回到封面（网页 ClaimPage）。
         router.handle(.claim(token: "u"), loggedIn: false)
         #expect(router.place == .invite("u", .cover))
+    }
+
+    /// 登录着打开别处来的认领链接：也先到封面，不会没点「加入」就进了一本书（认领那一步可能直接加入）。
+    @Test func anOutsideClaimLinkNeverJoinsWithoutATap() {
+        let router = AppRouter()
+        router.handle(.claim(token: "u"), loggedIn: true)
+        #expect(router.place == .invite("u", .cover))
+        // 封面上点了「加入」（`openInvite(step: .claim)`）才到认领那一步。
+        router.openInvite("u", step: .claim)
+        #expect(router.place == .invite("u", .claim))
     }
 
     @Test func leavingABookGoesHomeWithTheMarksAndForgetsTheBook() {
