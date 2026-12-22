@@ -11,15 +11,24 @@ import (
 )
 
 // An explicit clear can equal the committed value but undo an earlier
-// held set. Keep the key tree of direct PATCHes, without duplicating
-// their values or treating a handler's other writes as user input.
+// held set. A rate, route or journal is addressed by its natural key
+// instead of the stored record ID. Keep just the submitted field names.
 func notePatch(ops []state.Operation, cmd Command) {
-	if !strings.HasPrefix(cmd.Name, "patch") {
-		return
-	}
 	for i := range ops {
 		op := &ops[i]
-		if op.After.ID != cmd.Target || op.Action != "update" && op.After.Kind != "day" {
+		switch cmd.Name {
+		case "chooseCandidate":
+			if op.After.Kind == "item" && op.After.ID == cmd.Target {
+				op.Explicit = core.Data{"chosen_candidate_id": true}
+			}
+			continue
+		case "setRate", "upsertLeg", "writeJournal", "putJournal":
+			if op.Action != "delete" {
+				op.Explicit = patchKeys(cmd.Input)
+			}
+			continue
+		}
+		if !strings.HasPrefix(cmd.Name, "patch") || op.After.ID != cmd.Target || op.Action != "update" && op.After.Kind != "day" {
 			continue
 		}
 		mask := patchKeys(cmd.Input)
@@ -87,7 +96,7 @@ func (ed *Editor) prepareProposal(op *state.Operation, current core.Record, exis
 				return false
 			}
 			if !move {
-				next.Data = mergeProposal(before.Data, next.Data, current.Data, op.Explicit)
+				next.Data = mergeHeldRecord(before.Data, next.Data, current.Data, op.Explicit, next.Kind)
 			}
 		} else if before.Version != current.Version {
 			return false
@@ -99,6 +108,40 @@ func (ed *Editor) prepareProposal(op *state.Operation, current core.Record, exis
 		return ed.placeProposal(op, removed)
 	}
 	return true
+}
+
+func mergeHeldRecord(before, after, current, mask core.Data, kind string) core.Data {
+	out := mergeProposal(before, after, current, mask)
+	switch kind {
+	case "expense":
+		// An amount-only edit automatically adjusted the then-current
+		// single payer. Recompute that amount, never the payer identity.
+		// Leave multiple payers intact for the normal total check.
+		if adjustHeldPayer(before, after, mask) {
+			out["payers"] = current["payers"]
+			if payers, ok := current["payers"].([]any); ok && len(payers) == 1 {
+				out["payers"] = []any{core.Data{
+					"member_id": core.Object(payers[0])["member_id"],
+					"amount":    core.Object(out["amount"])["amount"],
+				}}
+			}
+		}
+	case "item":
+		mergeHeldChoice(out, before, after, current, mask)
+	}
+	return out
+}
+
+func adjustHeldPayer(before, after, mask core.Data) bool {
+	if mask != nil {
+		return mask["amount"] != nil && mask["payers"] == nil
+	}
+	// Legacy proposals omitted input keys. If only the total changed
+	// for the same sole payer, preserve any newer choice of payer.
+	old, _ := before["payers"].([]any)
+	next, _ := after["payers"].([]any)
+	return len(old) == 1 && len(next) == 1 && !before.SameFields(after, "amount") &&
+		core.Object(old[0]).String("member_id") == core.Object(next[0]).String("member_id")
 }
 
 func (ed *Editor) placeProposal(op *state.Operation, removed []core.Record) bool {
@@ -144,8 +187,14 @@ func mergeProposal(before, after, current, mask core.Data) core.Data {
 		}
 		if key == "candidates" && old != nil && value != nil && !reflect.DeepEqual(old, current[key]) {
 			value = mergeCandidateEdits(before, after, current, core.Object(mask[key]))
-		} else if a, b, c := core.Object(old), core.Object(value), core.Object(current[key]); a != nil && b != nil && c != nil {
-			value = mergeProposal(a, b, c, core.Object(mask[key]))
+		} else if a, b, c := core.Object(old), core.Object(value), core.Object(current[key]); b != nil && c != nil {
+			if a != nil {
+				value = mergeProposal(a, b, c, core.Object(mask[key]))
+			} else if keys := core.Object(mask[key]); keys != nil {
+				// Both calls initialized a nullable object. Only submitted
+				// fields replace what is now live, not its generated defaults.
+				value = mergeProposal(b, b, c, keys)
+			}
 		}
 		out[key] = value
 	}

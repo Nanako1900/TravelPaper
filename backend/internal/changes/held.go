@@ -62,7 +62,7 @@ func decide(ed *Editor, c Command) (Result, error) {
 		blocked := make(map[core.Key]bool)
 		accepted := make(map[string]bool)
 		var order orderReplay
-		for pending := g.Pending; len(pending) > 0; {
+		for pending := bindHeldKeys(g.Pending); len(pending) > 0; {
 			op := pending[0]
 			if op.CommandID != "" {
 				n := 1
