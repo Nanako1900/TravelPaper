@@ -138,7 +138,7 @@ struct CandidateCard: View {
         let money = MoneyBook(localCurrency: book.localCurrency, settleCurrency: book.settleCurrency)
         VStack(alignment: .leading, spacing: 10) {
             if let photoID = c.photoIds.first { photo(photoID) }
-            Text(c.name).tpFont(.body, .bold).foregroundStyle(.tp(.ink))
+            Text(c.name).tpFont(.body, .bold).foregroundStyle(.tp(.ink)).fixedSize(horizontal: false, vertical: true)
             VStack(alignment: .leading, spacing: 8) {
                 fact(t.estimate) {
                     if let e = c.estimate {
@@ -151,7 +151,7 @@ struct CandidateCard: View {
                 }
                 fact(t.address) {
                     if let address = c.place?.address, !address.isEmpty {
-                        Text(address).tpFont(.secondary).foregroundStyle(.tp(.ink)).textSelection(.enabled)
+                        Text(address).tpFont(.secondary).foregroundStyle(.tp(.ink)).selectableText()
                     } else {
                         Text(c.place?.name ?? t.noAddress).tpFont(.secondary).foregroundStyle(.tp(.ink3))
                     }
@@ -198,6 +198,8 @@ struct CandidateCard: View {
             Text(label).tpFont(.label).foregroundStyle(.tp(.ink3))
             value()
         }
+        // 卡片一样高时，矮的那张会先把字压成一行（只剩「…」），再把空出来的留在下面。
+        .fixedSize(horizontal: false, vertical: true)
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 

@@ -98,6 +98,16 @@ struct ReaderText: View {
             .readerFont(style, weight)
             .foregroundStyle(.tp(color))
             .fixedSize(horizontal: false, vertical: true)
+            // 没有链接的一段点了没有反应，只能长按选中（见 `selectableText`）。
+            .accessibilityIdentifier(content.contains(where: Self.hasLink) ? "" : "selectable")
+    }
+
+    private static func hasLink(_ piece: MarkdownInline) -> Bool {
+        switch piece {
+        case .text, .lineBreak: false
+        case .link: true
+        case .strong(let children): children.contains(where: hasLink)
+        }
     }
 
     /// 链接是蓝字；印在纸上的是下划线（网页 print.css）。

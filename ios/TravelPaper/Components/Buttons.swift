@@ -154,6 +154,14 @@ extension View {
     }
 }
 
+extension View {
+    /// 能长按选中来拷贝的一段字，点一下没有反应：不是按钮，不用 44 高。`selectable` 这个名字给无障碍检查认
+    /// （系统把能选的字也当成能点的）；字里有链接的不要用它，要放在里面最小的那个 `Text` 上。
+    func selectableText() -> some View {
+        textSelection(.enabled).accessibilityIdentifier("selectable")
+    }
+}
+
 /// 保存、定下、撤回这类动作带轻触感反馈（设计文档 §5）。
 enum Haptics {
     @MainActor static func success() {

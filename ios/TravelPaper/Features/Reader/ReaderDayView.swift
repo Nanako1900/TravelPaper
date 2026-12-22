@@ -204,10 +204,9 @@ private struct ReaderItemDetails: View {
         if let note = item.note {
             VStack(alignment: .leading, spacing: 8) {
                 ForEach(Array(ReaderLogic.paragraphs(note).enumerated()), id: \.offset) { _, paragraph in
-                    Text(paragraph).readerFont(.note).foregroundStyle(.tp(.ink))
+                    Text(paragraph).readerFont(.note).foregroundStyle(.tp(.ink)).selectableText()
                 }
             }
-            .textSelection(.enabled)
         }
         let links = DetailFacts.links(item.links)
         if !links.isEmpty {
