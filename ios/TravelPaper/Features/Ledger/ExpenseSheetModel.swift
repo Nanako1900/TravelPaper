@@ -16,6 +16,8 @@ final class ExpenseSheetModel {
     struct Saved {
         let expense: Expense
         let changeSetID: String?
+        /// 这一笔的幂等键：小票重试也用它。
+        let key: String
         let values: ExpenseForm.Values
         let receipt: ReceiptFile?
     }
@@ -26,6 +28,8 @@ final class ExpenseSheetModel {
         let body: ExpenseFields
         let values: ExpenseForm.Values
         let receipt: ReceiptFile?
+        /// 小票也存在手机上了。
+        let receiptKept: Bool
     }
 
     enum ConflictKind { case edit, delete }
@@ -53,7 +57,7 @@ final class ExpenseSheetModel {
     private(set) var queued: Queued?
     private(set) var busy = false
     private(set) var error: String?
-    private(set) var conflict: (theirs: Expense, kind: ConflictKind, patch: [String: JSONValue]?)?
+    private(set) var conflict: (theirs: Expense, kind: ConflictKind)?
     /// 金额框要拿到焦点（打开、再记一笔、撤回之后）。视图看到它变就把焦点放过去。
     private(set) var focusAmount = 0
 
@@ -199,8 +203,10 @@ final class ExpenseSheetModel {
 
     // MARK: - 写
 
-    /// 记下 / 保存。
-    func submit(ledger: LedgerStore, env: AppEnvironment, close: @escaping () -> Void) async {
+    /// 记下 / 保存。改一笔时带我开始改的那一版；`base`：人看过对方的版本、选了「用我的」，这一次写在它上面。
+    /// 写成功之前「我看着改的」（`expense`）不换：断网失败后再保存，服务端还会说冲突，不会没看见就盖掉别人的。
+    func submit(on base: Expense? = nil, ledger: LedgerStore, env: AppEnvironment,
+                close: @escaping () -> Void) async {
         submitted = true
         noChange = false
         invalid = false
@@ -216,43 +222,44 @@ final class ExpenseSheetModel {
         guard !busy, upload != .uploading else { return }
         let fields = ExpenseForm.fields(values, ctx: ctx, itemID: link.itemID, bookingID: link.bookingID,
                                         previous: expense.flatMap { ExpenseFields(stored: $0).taxRefund })
-        if let expense {
-            // 没动「算谁的」：分摊照存着的，不发（退出的人的那份留着，B10）。
-            let patch = ExpenseForm.editPatch(ExpenseFields(stored: expense), fields,
-                                              keepSplit: !ExpenseForm.splitTouched(initial, values))
-            if patch.isEmpty {
-                noChange = true
-                return
-            }
-            await edit(expense, patch: patch, ledger: ledger, env: env, close: close)
-        } else {
+        guard let expense else {
             await create(fields, ledger: ledger, env: env, close: close)
+            return
         }
+        // 没动「算谁的」：分摊照存着的，不发（退出的人的那份留着，B10）。
+        let patch = ExpenseForm.editPatch(ExpenseFields(stored: expense), fields,
+                                          keepSplit: !ExpenseForm.splitTouched(initial, values))
+        if patch.isEmpty {
+            noChange = true
+            return
+        }
+        await edit(base ?? expense, patch: patch, ledger: ledger, env: env, close: close)
     }
 
     private func create(_ fields: ExpenseFields, ledger: LedgerStore, env: AppEnvironment,
                         close: @escaping () -> Void) async {
         busy = true
-        let file = receipt
+        let file = receipt, me = env.outbox.owner()
         let outcome = await ledger.createExpense(fields, receipt: file, env: env)
         busy = false
         switch outcome {
-        case .created(let e, let cs):
+        case .created(let e, let cs, let key):
             Haptics.success()
             LastCategory.remember(book.id, values.category)
             replaceQueued(env)
             var receiptOK = true
             if let file {
                 upload = .uploading
-                if let problem = await ledger.uploadReceipt(file, expenseID: e.id, changeSetID: cs, env: env) {
+                if let problem = await ledger.uploadReceipt(file, key: key, expenseID: e.id, changeSetID: cs, env: env) {
                     upload = .failed(problem)
                     receiptOK = false
                 } else {
                     upload = .done
                 }
             }
+            guard env.outbox.owner() == me else { return }
             if staysOpen || !receiptOK {
-                saved = Saved(expense: e, changeSetID: cs, values: values, receipt: file)
+                saved = Saved(expense: e, changeSetID: cs, key: key, values: values, receipt: file)
                 return
             }
             env.toasts.show(Copy.ledger.sheet.toast.create, undo: ledger.undo(cs, env: env))
@@ -266,13 +273,14 @@ final class ExpenseSheetModel {
             LastCategory.remember(book.id, values.category)
             replaceQueued(env)
             if staysOpen {
-                queued = Queued(key: key, body: fields, values: values, receipt: file)
+                queued = Queued(key: key, body: fields, values: values, receipt: file,
+                                receiptKept: env.outbox.keepsReceipt(key))
             } else {
                 close()
             }
         case .failed(let text):
             error = text
-        case .saved, .conflict:
+        case .saved, .conflict, .ownerChanged:
             break
         }
     }
@@ -282,21 +290,22 @@ final class ExpenseSheetModel {
         busy = true
         let outcome = await ledger.editExpense(e, patch: patch, env: env)
         busy = false
-        settle(outcome, kind: .edit, patch: patch, ledger: ledger, env: env, close: close)
+        settle(outcome, kind: .edit, ledger: ledger, env: env, close: close)
     }
 
     /// 删除（进回收站，撤回提示里能撤回）。
-    func delete(ledger: LedgerStore, env: AppEnvironment, close: @escaping () -> Void) async {
+    func delete(on base: Expense? = nil, ledger: LedgerStore, env: AppEnvironment,
+                close: @escaping () -> Void) async {
         guard let expense, !busy else { return }
         error = nil
         busy = true
-        let outcome = await ledger.deleteExpense(expense, env: env)
+        let outcome = await ledger.deleteExpense(base ?? expense, env: env)
         busy = false
-        settle(outcome, kind: .delete, patch: nil, ledger: ledger, env: env, close: close)
+        settle(outcome, kind: .delete, ledger: ledger, env: env, close: close)
     }
 
-    private func settle(_ outcome: LedgerStore.ExpenseOutcome, kind: ConflictKind, patch: [String: JSONValue]?,
-                        ledger: LedgerStore, env: AppEnvironment, close: () -> Void) {
+    private func settle(_ outcome: LedgerStore.ExpenseOutcome, kind: ConflictKind, ledger: LedgerStore,
+                        env: AppEnvironment, close: () -> Void) {
         let toast = Copy.ledger.sheet.toast.self
         switch outcome {
         case .saved(_, let cs):
@@ -305,10 +314,10 @@ final class ExpenseSheetModel {
             env.toasts.show(kind == .delete ? toast.delete : toast.edit, undo: ledger.undo(cs, env: env))
             close()
         case .conflict(let theirs):
-            conflict = (theirs, kind, patch)
+            conflict = (theirs, kind)
         case .failed(let text):
             error = text
-        case .created, .queued:
+        case .created, .queued, .ownerChanged:
             break
         }
     }
@@ -326,11 +335,11 @@ final class ExpenseSheetModel {
     /// 冲突时「用我的」/「还是删除」：在对方的版本上再写一次我的改动。
     func useMine(ledger: LedgerStore, env: AppEnvironment, close: @escaping () -> Void) async {
         guard let c = conflict else { return }
-        expense = c.theirs
         if c.kind == .delete {
-            await delete(ledger: ledger, env: env, close: close)
+            await delete(on: c.theirs, ledger: ledger, env: env, close: close)
         } else {
-            await edit(c.theirs, patch: c.patch ?? [:], ledger: ledger, env: env, close: close)
+            // 只发我改了的（和我开始改的那一版比），对方改的别的字段留着。
+            await submit(on: c.theirs, ledger: ledger, env: env, close: close)
         }
     }
 
@@ -354,6 +363,7 @@ final class ExpenseSheetModel {
         guard let saved else { return }
         values = saved.values
         receipt = saved.receipt
+        env.outbox.dropReceipt(saved.key)
         let undo = ledger.undo(saved.changeSetID, env: env)
         self.saved = nil
         upload = .none
@@ -362,20 +372,32 @@ final class ExpenseSheetModel {
     }
 
     /// 撤回这笔（还在手机上的）：从发件箱拿出来，填过的放回来。正在发的那一笔拿不回来。
-    func undoQueued(env: AppEnvironment) {
-        guard let queued, env.outbox.discard(queued.key) else { return }
+    /// 这时已经到了的，撤回那一组改动。
+    func undoQueued(ledger: LedgerStore, env: AppEnvironment) async {
+        guard let queued else { return }
+        var undo: (@MainActor () async -> Void)?
+        switch env.outbox.withdraw(queued.key) {
+        case .busy:
+            env.toasts.show(Copy.offlineMore.unreachable.busy)
+            return
+        case .arrived(let changeSetID):
+            env.outbox.dropReceipt(queued.key)
+            undo = ledger.undo(changeSetID, env: env)
+        case .removed: break
+        }
         values = queued.values
         receipt = queued.receipt
         self.queued = nil
         focusAmount += 1
+        await undo?()
     }
 
     /// 小票没传上：再传一次。
     func retryReceipt(ledger: LedgerStore, env: AppEnvironment) async {
         guard let saved, let file = saved.receipt else { return }
         upload = .uploading
-        if let problem = await ledger.uploadReceipt(file, expenseID: saved.expense.id, changeSetID: saved.changeSetID,
-                                                    env: env) {
+        if let problem = await ledger.uploadReceipt(file, key: saved.key, expenseID: saved.expense.id,
+                                                    changeSetID: saved.changeSetID, env: env) {
             upload = .failed(problem)
         } else {
             upload = .done
@@ -384,7 +406,17 @@ final class ExpenseSheetModel {
 
     /// 完成：刚记下的那笔给一个能撤回的提示。
     func finish(ledger: LedgerStore, env: AppEnvironment, close: () -> Void) {
-        if let saved { env.toasts.show(Copy.ledger.sheet.toast.create, undo: ledger.undo(saved.changeSetID, env: env)) }
+        if let saved {
+            var undo: (@MainActor () async -> Void)?
+            if let revert = ledger.undo(saved.changeSetID, env: env) {
+                // 没传上的小票还在手机上、之后接着传：撤回这笔时不要它了。
+                undo = {
+                    env.outbox.dropReceipt(saved.key)
+                    await revert()
+                }
+            }
+            env.toasts.show(Copy.ledger.sheet.toast.create, undo: undo)
+        }
         close()
     }
 

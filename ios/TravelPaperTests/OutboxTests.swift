@@ -38,7 +38,7 @@ import Testing
         @MainActor func deps(owner: String? = "person-a", force: Bool = false) -> OutboxSync.Deps {
             let server = server, clock = clock
             return OutboxSync.Deps(
-                store: store, owner: owner, now: { clock.now }, force: force,
+                store: store, owner: { owner }, now: { clock.now }, force: force,
                 createExpense: { _, body, key throws(APIError) in
                     server.sent.append((key, body.amount.amount, body))
                     if !server.failures.isEmpty { throw server.failures.removeFirst() }
@@ -54,7 +54,7 @@ import Testing
 
         @MainActor @discardableResult
         func add(_ key: String, owner: String = "person-a", body: ExpenseFields = OutboxSyncTests.body(),
-                 receipt: ReceiptFile? = nil, sentAt: Date? = nil) -> QueuedExpense {
+                 receipt: ReceiptFile? = nil, sentAt: Date? = nil) -> QueuedExpense? {
             OutboxSync.enqueue(store, key: key, owner: owner, bookID: "b1", body: body, receipt: receipt, sentAt: sentAt,
                                now: clock.now)
         }
@@ -236,7 +236,7 @@ import Testing
         #expect(s.store.item("big") != nil)
     }
 
-    @Test func survivesARelaunch() {
+    @Test func survivesARelaunch() throws {
         let root = FileManager.default.temporaryDirectory.appending(path: "outbox-test-\(UUID().uuidString)")
         let first = OutboxStore(root: root)
         OutboxSync.enqueue(first, key: "k1", owner: "a", bookID: "b", body: Self.body(1), receipt:
@@ -245,7 +245,7 @@ import Testing
         let again = OutboxStore(root: root)
         #expect(again.items.map(\.key) == ["k1", "k2"])
         #expect(again.items[0].body == Self.body(1))
-        #expect(again.receiptData(again.items[0].receipt!)?.data == Data([9]))
+        #expect(try again.receiptData(again.items[0].receipt!)?.data == Data([9]))
         let values = try? root.resourceValues(forKeys: [.isExcludedFromBackupKey])
         #expect(values?.isExcludedFromBackup == true)
     }
@@ -344,7 +344,7 @@ import Testing
         let env = env(t)
         t.reply("createExpense", Self.created("e1", amount: 1200))
         let r = try await env.outbox.createOrQueue(bookID: "b", body: OutboxSyncTests.body(), receipt: nil)
-        guard case .created(let e, let cs) = r else { Issue.record("expected created"); return }
+        guard case .created(let e, let cs, _) = r else { Issue.record("expected created"); return }
         #expect(e.id == "e1" && cs == "cs-e1")
         #expect(posts(t).first?.key?.hasPrefix("exp-") == true)
         #expect(env.outbox.items.isEmpty)
@@ -416,7 +416,7 @@ import Testing
         t.reply("uploadAttachment", .init(status: 201, body: nil))
         let ledger = LedgerStore(bookID: "b", env: env)
         _ = await ledger.uploadReceipt(ReceiptFile(data: Data("jpeg".utf8), name: "小票.jpg", type: "image/jpeg"),
-                                       expenseID: "e1", changeSetID: "cs-1", env: env)
+                                       key: "k", expenseID: "e1", changeSetID: "cs-1", env: env)
         let r = try #require(t.requests.first { $0.0.path?.hasSuffix("/attachments") == true })
         #expect(r.0.headerFields[HTTPField.Name("X-Change-Set")!] == "cs-1")
         let body = r.1 ?? ""

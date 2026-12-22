@@ -182,6 +182,7 @@ private struct QueuedView: View {
     let queued: ExpenseSheetModel.Queued
     let money: MoneyBook
     @Environment(AppEnvironment.self) private var env
+    @Environment(BookStore.self) private var bookStore
 
     var body: some View {
         let t = Copy.offlineMore.outbox.self
@@ -190,13 +191,13 @@ private struct QueuedView: View {
                  line: Copy.ledger.sheet.saved.line(MoneyFormat.format(queued.body.amount, book: money), what)) {
             Text(t.queuedBody).tpFont(.secondary).foregroundStyle(.tp(.ink2))
             if let r = queued.receipt {
-                if Outbox.receiptFits(r) {
+                if queued.receiptKept {
                     Text(t.receiptQueued).tpFont(.secondary).foregroundStyle(.tp(.ink2))
                 } else {
-                    Text(t.receiptTooBig).tpFont(.secondary).foregroundStyle(.tp(.payable))
+                    Text(Outbox.receiptFits(r) ? Copy.ios.outbox.receiptNotKept : t.receiptTooBig).tpFont(.secondary).foregroundStyle(.tp(.payable))
                 }
             }
-            Button(t.undo) { model.undoQueued(env: env) }
+            Button(t.undo) { Task { await model.undoQueued(ledger: bookStore.ledger, env: env) } }
                 .buttonStyle(.tp(.link))
                 .accessibilityIdentifier("expense.undoQueued")
         }

@@ -21,6 +21,8 @@ final class FakeTransport: ClientTransport, @unchecked Sendable {
     var delay: Duration = .zero
     /// 按请求回答（排好的回答用完之后，或者没有为这个操作排回答时）：像一个有状态的服务端。
     var respond: (@Sendable (HTTPRequest, String) -> Reply?)?
+    /// 请求记下之后、回答之前：测试在这里看这一刻手机上存着什么，或者让请求停在半路上（`Gate`）。
+    var onRequest: (@Sendable (String) async -> Void)?
 
     func reply(_ operationID: String, _ reply: Reply) {
         lock.withLock { replies[operationID, default: []].append(reply) }
@@ -37,6 +39,7 @@ final class FakeTransport: ClientTransport, @unchecked Sendable {
             if r != nil { replies[operationID]?.removeFirst() }
             return (nil, r ?? respond?(request, operationID))
         }
+        await onRequest?(operationID)
         if delay > .zero {
             let wait = delay
             await Task.detached { try? await Task.sleep(for: wait) }.value

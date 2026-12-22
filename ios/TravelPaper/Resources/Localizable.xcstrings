@@ -10682,6 +10682,17 @@
         }
       }
     },
+    "ios.ledger.transferChanged": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "这笔转账刚才变了，看一下现在的再点。"
+          }
+        }
+      }
+    },
     "ios.login.notYet": {
       "extractionState": "manual",
       "localizations": {
@@ -10689,6 +10700,83 @@
           "stringUnit": {
             "state": "translated",
             "value": "这个版本还不能用 Nanako 登录：要等后端给 App 的登录方式上线。"
+          }
+        }
+      }
+    },
+    "ios.outbox.broken": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "手机上有没同步的账读坏了，原样留了一份。对一下明细，缺了的要重新记。"
+          }
+        }
+      }
+    },
+    "ios.outbox.brokenSeen": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "知道了"
+          }
+        }
+      }
+    },
+    "ios.outbox.cannotWrite": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "手机空间不够，没同步的账还在，腾出空间后会接着发。"
+          }
+        }
+      }
+    },
+    "ios.outbox.notKept": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "手机存不下这一笔，现在又连不上网络，还没记上。先别关这一页：腾出一点空间，或者连上网络后再点「记下」。"
+          }
+        }
+      }
+    },
+    "ios.outbox.notKeptUnsure": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "这一笔没存到手机上，也没收到回音，不确定有没有记上。先别关这一页，也别改内容：连上网络后再点「记下」，不会记两次。"
+          }
+        }
+      }
+    },
+    "ios.outbox.receiptNotKept": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "小票没能存到手机上，可能是空间不够。账发出后，到这笔账里再补拍。"
+          }
+        }
+      }
+    },
+    "ios.outbox.unreadable": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "手机上没同步的账现在读不出来，不是没有了。先别删 App、别退出登录，过一会儿再打开看看。"
           }
         }
       }

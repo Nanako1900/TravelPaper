@@ -12,12 +12,15 @@ struct PendingExpenses: View {
     var body: some View {
         let t = Copy.offlineMore.outbox.self
         let items = env.outbox.mine(in: book.id)
-        if !items.isEmpty {
+        if !items.isEmpty || OutboxTrouble.shows(env.outbox) {
             LedgerSection(title: t.heading, identifier: "ledger.pending") {
-                Card.list {
-                    ForEach(Array(items.enumerated()), id: \.element.key) { i, item in
-                        row(item)
-                        if i < items.count - 1 { TPDivider() }
+                OutboxTrouble()
+                if !items.isEmpty {
+                    Card.list {
+                        ForEach(Array(items.enumerated()), id: \.element.key) { i, item in
+                            row(item)
+                            if i < items.count - 1 { TPDivider() }
+                        }
                     }
                 }
             }
@@ -30,7 +33,7 @@ struct PendingExpenses: View {
     private func row(_ item: QueuedExpense) -> some View {
         let t = Copy.offlineMore.outbox.self
         let what = Self.what(item.body)
-        let state = Self.shown(item, sending: env.outbox.sending)
+        let state = Self.shown(item, sending: env.outbox.isSending(item.key))
         let payer = item.body.payers.first?.memberID
         return Button { open = item } label: {
             AdaptiveStack(alignment: .top) {
@@ -68,8 +71,8 @@ struct PendingExpenses: View {
         }
     }
 
-    static func shown(_ item: QueuedExpense, sending: String?) -> Shown {
-        if item.key == sending { return .sending }
+    static func shown(_ item: QueuedExpense, sending: Bool) -> Shown {
+        if sending { return .sending }
         return Shown(rawValue: item.state.rawValue) ?? .waiting
     }
 
@@ -83,6 +86,36 @@ struct PendingExpenses: View {
         let details = e.rule.map { Data(#"{"rule":"\#($0)"}"#.utf8) }
         let code = APIErrorCode(rawValue: e.code) ?? .unknown
         return ErrorText.text(for: APIError(status: e.status, code: code, message: "", details: details))
+    }
+}
+
+/// 手机上存的账出了什么事：读不出来（没有当成空的）、有几笔坏了（另存了一份）、空间不够写不进去。
+private struct OutboxTrouble: View {
+    @Environment(AppEnvironment.self) private var env
+
+    static func shows(_ outbox: Outbox) -> Bool { outbox.unreadable || outbox.cannotWrite || outbox.showsBroken }
+
+    var body: some View {
+        let t = Copy.ios.outbox.self
+        let outbox = env.outbox
+        if Self.shows(outbox) {
+            VStack(alignment: .leading, spacing: 8) {
+                if outbox.unreadable { line(t.unreadable) }
+                if outbox.cannotWrite { line(t.cannotWrite) }
+                if outbox.showsBroken {
+                    line(t.broken)
+                    Button(t.brokenSeen) { outbox.acknowledgeBroken() }
+                        .buttonStyle(.tp(.link))
+                        .accessibilityIdentifier("ledger.pending.brokenSeen")
+                }
+            }
+            .accessibilityElement(children: .contain)
+            .accessibilityIdentifier("ledger.pending.trouble")
+        }
+    }
+
+    private func line(_ text: String) -> some View {
+        Text(text).tpFont(.secondary).foregroundStyle(.tp(.attention)).frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 
@@ -125,7 +158,7 @@ private struct PendingSheet: View {
     @ViewBuilder private func actions(_ item: QueuedExpense) -> some View {
         let t = Copy.offlineMore.outbox.self
         let outbox = env.outbox
-        let sending = outbox.sending == item.key
+        let sending = outbox.isSending(item.key)
         let discard = Button(t.discard) { if outbox.discard(item.key) { close() } }
             .buttonStyle(.tp(.secondary))
             .foregroundStyle(.tp(.removed))
@@ -173,7 +206,8 @@ struct PendingBalanceNote: View {
     @Environment(BookStore.self) private var bookStore
 
     var body: some View {
-        let items = env.outbox.mine(in: book.id)
+        // 已经记上、只剩小票的，上面的数算过了。
+        let items = env.outbox.mine(in: book.id).filter { $0.created == nil }
         if !items.isEmpty {
             let t = Copy.offlineMore.outbox.self
             let line = [t.summaryNote(items.count), estimate(items).map(t.summaryEstimate)].compactMap { $0 }
