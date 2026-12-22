@@ -518,14 +518,19 @@ enum ReaderSample {
                           journals: [ReaderSample.day: journal], photos: [:])
     }
 
+    /// 纸上的字是对的，但苹方里「车」和部首「⻋」（U+2ECB）、「日」和「⽇」（U+2F47）是同一个字形，系统写 PDF 时给字形记的是
+    /// 部首的码位，读回来就成了部首。把部首换回字再比：康熙部首用 NFKC，部首补充没有对应的分解，用到的逐个写。
+    static func unified(_ s: String) -> String {
+        s.precomposedStringWithCompatibilityMapping.replacingOccurrences(of: "\u{2ECB}", with: "车")
+    }
+
     @Test func thePDFIsA4WithRealTextAndADayOnANewPage() async throws {
         let data = await ReaderPrinter.pdf(try book(body: "带伞\\n\\n| 事 | 人 |\\n|---|---|\\n| 退税单 | 阿树 |"), images: [:])
         let pdf = try #require(PDFDocument(data: data))
         #expect(pdf.pageCount == 3)
         #expect(pdf.page(at: 0)?.bounds(for: .mediaBox).size == ReaderPrinter.paper)
-        let text = (0..<pdf.pageCount).map { pdf.page(at: $0)?.string ?? "" }
+        let text = (0..<pdf.pageCount).map { Self.unified(pdf.page(at: $0)?.string ?? "") }
         #expect(text[0].contains("示例之旅"))
-        print("PDFDBG", text[1].unicodeScalars.map { String($0.value, radix: 16) }.joined(separator: " "))
         #expect(text[1].contains("雾川博物馆") && text[1].contains("车晚了十分钟"))
         #expect(text[2].contains("退税单"))
         // 纸上没有「在地图上看」、目录和按钮。

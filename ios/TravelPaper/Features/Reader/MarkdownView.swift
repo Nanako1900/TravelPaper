@@ -140,6 +140,6 @@ private struct BookLinksModifier: ViewModifier {
 }
 
 extension View {
-    /// 阅读页、手记、页面预览里用户写的链接怎么打开。
+    /// 阅读页、手记里用户写的链接怎么打开。
     func opensBookLinks() -> some View { modifier(BookLinksModifier()) }
 }

@@ -170,6 +170,23 @@ final class BookPagesUITests: TPUITestCase {
         XCTAssertFalse(element("journal.save").exists)
     }
 
+    /// 手记里指向另一天手记的链接：还在这一页，换成那一天。
+    @MainActor
+    func testALinkToAnotherDaysJournalShowsThatDay() async throws {
+        try await launch(Mock())
+        let link = "\(Self.mockURL)/b/\(Self.book)/book/journal/2026-12-10"
+        try await send("PUT", "\(Self.api)/journal/2026-12-11", version: nil, body: ["body_md": "[前一天](\(link))"])
+        // 归档的书里我的手记是排好的字，链接能点。
+        try await archiveBook(Self.book)
+        app.terminate()
+        app.launchEnvironment["TP_OPEN_LINK"] = "\(Self.mockURL)/b/\(Self.book)/book/journal/2026-12-11"
+        app.launch()
+        waitFor(text("前一天"))
+        app.links["前一天"].firstMatch.tap()
+        waitFor(element("journal.entry.小禾"))
+        XCTAssertFalse(element("journal.previous").exists)
+    }
+
     /// 最大的辅助功能字号：按钮换行，都还点得到。
     @MainActor
     func testLargestTextStillFits() async throws {
@@ -205,10 +222,10 @@ final class BookPagesUITests: TPUITestCase {
     }
 
     @MainActor
-    func send(_ method: String, _ path: String, version: Int, body: [String: String]) async throws {
+    func send(_ method: String, _ path: String, version: Int?, body: [String: String]) async throws {
         var request = URLRequest(url: URL(string: "\(Self.mockURL)\(path)")!)
         request.httpMethod = method
-        request.setValue("\"\(version)\"", forHTTPHeaderField: "If-Match")
+        if let version { request.setValue("\"\(version)\"", forHTTPHeaderField: "If-Match") }
         request.setValue("mock-csrf-token", forHTTPHeaderField: "X-TP-CSRF")
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.httpBody = try JSONEncoder().encode(body)

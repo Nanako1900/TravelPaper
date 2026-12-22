@@ -98,6 +98,19 @@ final class ShareUITests: TPUITestCase {
         XCTAssertTrue(saved["expires_on"] is NSNull)
     }
 
+    /// 重新读没读到：不留着可能已经作废的链接，说明和「重试」。
+    @MainActor
+    func testAFailedRefreshDoesNotKeepShowingTheLink() async throws {
+        try await openShare()
+        try await reset(Mock(scenario: "error"))
+        app.swipeDown(velocity: .slow)
+        waitFor(button("重试"))
+        XCTAssertFalse(element("share.url").exists)
+        try await reset(Mock())
+        button("重试").tap()
+        waitFor(element("share.url"))
+    }
+
     // MARK: - 直接问假后端
 
     @MainActor

@@ -74,8 +74,9 @@ struct PageEditorSheet: View {
             if empty {
                 Text(Copy.book.pages.editor.previewEmpty).tpFont(.body).foregroundStyle(.tp(.ink3))
             } else {
+                // 链接交给系统浏览器（网页在新标签页打开）：在 App 里跳走会把没保存的正文一起收掉。
                 MarkdownView(source: values.body, style: .note)
-                    .opensBookLinks()
+                    .environment(\.openURL, OpenURLAction { _ in .systemAction })
             }
         }
         .padding(12)

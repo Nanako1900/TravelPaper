@@ -30,7 +30,14 @@ struct JournalPage: View {
         .background(Color.tp(.ground))
         .navigationTitle("")
         .navigationBarTitleDisplayMode(.inline)
+        .refreshable {
+            async let o: Void = bookStore.overview.load()
+            if let day = date ?? bookStore.book.map(initialDate) { await bookStore.journal.day(day).load() }
+            await o
+        }
         .onAppear { if date == nil { date = router.journalDate } }
+        // 手记里写着指向另一天手记的链接：路径没变，还是这一页，换成那一天。
+        .onChange(of: router.journalDate) { _, new in if let new { date = new } }
         .opensBookLinks()
         .accessibilityIdentifier("journal.page")
     }
