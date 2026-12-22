@@ -82,7 +82,7 @@ func loadActivity(ctx context.Context, tx pgx.Tx, s state.Scope, img *state.Imag
 	if page.Limit == 0 {
 		page.Limit = 20
 	}
-	if page.Limit < 1 || page.Limit > 100 || page.Cursor != "" && !core.ValidID(page.Cursor) {
+	if !journal.ValidStatus(page.Status) || page.Limit < 1 || page.Limit > 100 || page.Cursor != "" && !core.ValidID(page.Cursor) {
 		return &core.Error{Code: core.NotFound}
 	}
 	j := journal.View{Image: img, BookID: s.BookID, Actor: core.Actor{UserID: s.UserID}, Status: page.Status}

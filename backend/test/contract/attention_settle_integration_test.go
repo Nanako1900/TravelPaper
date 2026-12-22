@@ -169,4 +169,11 @@ func TestMCPRefundSummaryAndVisibleActivityMatchWebAcrossPages(t *testing.T) {
 	wantFields(t, v.tool(t, "get_activity", object{"book_id": v.book, "limit": 1}, ""), latest)
 	v.tool(t, "get_activity", object{"book_id": v.book, "cursor": hidden.header.Get("X-Change-Set")}, "not_found")
 	v.tool(t, "get_activity", object{"book_id": v.book, "change_set_id": hidden.header.Get("X-Change-Set")}, "not_found")
+	// Corrupt only an invisible operation's field list, in the test schema.
+	// The activity list must never decode it, even to choose the next cursor.
+	tag, err := v.pool.Exec(t.Context(), `UPDATE tp_operations SET fields='[1]' WHERE change_set_id=$1`, hidden.header.Get("X-Change-Set"))
+	if err != nil || tag.RowsAffected() != 1 {
+		t.Fatal("expected one private operation")
+	}
+	wantFields(t, v.tool(t, "get_activity", object{"book_id": v.book, "limit": 1}, ""), latest)
 }

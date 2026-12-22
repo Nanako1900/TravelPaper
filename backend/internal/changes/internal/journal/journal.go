@@ -91,12 +91,19 @@ func (v View) Matches(g *state.Group) bool {
 	return status != "" && (v.Status == "" || v.Status == status)
 }
 
+// ValidStatus recognizes the optional activity filter before it reaches SQL.
+func ValidStatus(status string) bool {
+	switch status {
+	case "", "applied", "held", "discarded", "reverted", "partially_reverted":
+		return true
+	}
+	return false
+}
+
 // List filters before pagination so neither the count nor the cursor hints
 // at the presence of another reader's private changes.
 func (v View) List(cursor string, limit int) (core.Data, error) {
-	switch v.Status {
-	case "", "applied", "held", "discarded", "reverted", "partially_reverted":
-	default:
+	if !ValidStatus(v.Status) {
 		return nil, &core.Error{Code: core.NotFound}
 	}
 	var rows []row
