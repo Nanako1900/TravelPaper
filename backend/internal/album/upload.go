@@ -195,12 +195,7 @@ func (s *Service) ClientPreview(ctx context.Context, q Scope, id string, r io.Re
 		if err != nil {
 			return core.Invalid("file")
 		}
-		release, err := s.Disk.Reserve(int64(len(img)))
-		if err != nil {
-			return err
-		}
-		defer release()
-		if err = s.Files.PutAlbum(ctx, key, bytes.NewReader(img), int64(len(img))); err != nil {
+		if err = s.putPreview(ctx, key, img); err != nil {
 			return err
 		}
 		return s.withOwned(ctx, q, id, func(v Session, current Photo) error {

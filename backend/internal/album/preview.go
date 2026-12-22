@@ -179,11 +179,23 @@ func (s *Service) render(ctx context.Context, p Photo) (w, h int, state string, 
 		if e != nil {
 			return 0, 0, "none", e
 		}
-		if e = s.Files.PutAlbum(ctx, p.Key(size.part), bytes.NewReader(raw), int64(len(raw))); e != nil {
+		if e = s.putPreview(ctx, p.Key(size.part), raw); e != nil {
 			return 0, 0, "none", e
 		}
 	}
 	return w, h, "ready", nil
+}
+
+// Client and worker JPEGs share the same free-space floor, including
+// thumbnail-only retries after a client fallback.
+func (s *Service) putPreview(ctx context.Context, key Key, raw []byte) error {
+	n := int64(len(raw))
+	release, err := s.Disk.Reserve(n)
+	if err != nil {
+		return err
+	}
+	defer release()
+	return s.Files.PutAlbum(ctx, key, bytes.NewReader(raw), n)
 }
 
 // Process renders at most one eligible photo. The database schedules a retry

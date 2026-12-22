@@ -83,3 +83,43 @@ func TestDailyComparisonHidesOldPersonalRowsAndChanges(t *testing.T) {
 		}
 	}
 }
+
+func TestFirstSharedWriteAfterPrivateAIOrLegacySaveStillHasDailyImage(t *testing.T) {
+	for _, kind := range []string{"private AI", "private legacy"} {
+		t.Run(kind, func(t *testing.T) {
+			f := setup()
+			if kind == "private AI" {
+				f.run(t, f.ai, personal(120))
+			} else {
+				f.run(t, f.Request(), personal(120))
+				old := f.Delta.AddSnapshots[0]
+				old.MemberID, old.PrivateTo = f.Actor.MemberID, ""
+			}
+			f.run(t, f.peer, changes.Command{Name: "patchDay", Target: first, Version: number(0), Input: core.Data{"city": "雾川"}})
+			f.read(t, f.peer.Actor, func(v *changes.View) {
+				page, err := history.List(v, "", 1)
+				items := array(t, page, "items")
+				if err != nil || len(items) != 1 || items[0]["kind"] != "auto_daily" || items[0]["diff_to_now"] != 1 || items[0]["created_by_member_id"] != nil || page["next_cursor"] != nil {
+					t.Fatal("a peer's earlier personal save hid today's shared before-image")
+				}
+			})
+		})
+	}
+}
+
+func TestLegacyDailyWithoutMatchingTriggerDoesNotRevealPrivateActivity(t *testing.T) {
+	f := setup()
+	f.run(t, f.Request(), personal(120))
+	old := f.Delta.AddSnapshots[0]
+	old.MemberID, old.PrivateTo = f.Actor.MemberID, ""
+	// A history row from another instant cannot prove that this one was shared.
+	old.CreatedAt = old.CreatedAt.Add(-time.Second)
+	f.read(t, f.peer.Actor, func(v *changes.View) {
+		page, err := history.List(v, "", 1)
+		if err != nil || len(array(t, page, "items")) != 0 || page["next_cursor"] != nil {
+			t.Fatal("orphaned daily metadata exposed an unverified personal edit")
+		}
+		report, err := history.Compare(v, old.ID, "", false)
+		expectMissing(t, report, err)
+	})
+}

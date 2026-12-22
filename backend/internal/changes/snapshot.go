@@ -67,7 +67,7 @@ func (v *View) snapshot(s, current *state.Snapshot) Snapshot {
 	return Snapshot{ID: s.ID, Kind: s.Kind, MemberID: member, GroupID: s.GroupID, Name: core.Clone(s.Name), CreatedAt: s.CreatedAt, CurrentFinal: current == s, View: old}
 }
 
-func (v *View) visibleSnapshot(s *state.Snapshot) bool {
+func (v *View) visibleSnapshot(s *state.Snapshot, legacy map[dailyTrigger]bool) bool {
 	if s == nil || s.Hidden || s.BookID != v.BookID || s.Records == nil {
 		return false
 	}
@@ -75,43 +75,61 @@ func (v *View) visibleSnapshot(s *state.Snapshot) bool {
 		if s.PrivateTo != "" {
 			return s.PrivateTo == v.Actor.UserID
 		}
-		if s.MemberID != "" && !v.legacyDailyVisible(s) {
+		if s.MemberID != "" && !legacy[trigger(s.MemberID, s.CreatedAt)] {
 			return false
 		}
 	}
 	return s.GroupID == "" || v.journal().StatusOf(v.image.Groups[s.GroupID]) != ""
 }
 
-// Older rows recorded the first writer but no visibility. Recover the
-// trigger from the same member's journal at the book transaction's instant.
-// A later public edit in the same group must not publish that private save.
-func (v *View) legacyDailyVisible(s *state.Snapshot) bool {
+type dailyTrigger struct {
+	member string
+	at     int64
+}
+
+func trigger(member string, at time.Time) dailyTrigger {
+	return dailyTrigger{member, at.UnixMicro()}
+}
+
+// Pre-upgrade rows recorded the first member but no audience. Index only
+// matching trigger instants, once per listing. Never let a later public
+// operation in the same group disclose an earlier private save. If the
+// corresponding journal entry is missing, fail closed.
+func (v *View) legacyDailyVisibility() map[dailyTrigger]bool {
+	var visible map[dailyTrigger]bool
+	for _, s := range v.image.Snapshots {
+		if s.BookID == v.BookID && s.Kind == "auto_daily" && s.MemberID != "" {
+			if visible == nil {
+				visible = make(map[dailyTrigger]bool)
+			}
+			visible[trigger(s.MemberID, s.CreatedAt)] = false
+		}
+	}
+	if visible == nil {
+		return nil
+	}
 	j := v.journal()
-	matched := false
 	for _, group := range v.image.Groups {
-		if group.MemberID != s.MemberID || group.BookID != s.BookID {
+		if group.BookID != v.BookID {
 			continue
 		}
 		for _, op := range group.Ops {
-			if op.After.UpdatedAt.Equal(s.CreatedAt) {
-				matched = true
-				if j.Visible(op) {
-					return true
-				}
+			key := trigger(group.MemberID, op.After.UpdatedAt)
+			if _, ok := visible[key]; ok && j.Visible(op) {
+				visible[key] = true
 			}
 		}
 	}
-	// Some old saves predate the journal. Their contents are still
-	// projected record by record and no creator is ever returned.
-	return !matched
+	return visible
 }
 
 // Snapshots returns newest first, omitting private-only groups before paging.
 func (v *View) Snapshots() []Snapshot {
 	current := v.currentFinal()
+	legacy := v.legacyDailyVisibility()
 	rows := make([]*state.Snapshot, 0, len(v.image.Snapshots))
 	for _, s := range v.image.Snapshots {
-		if v.visibleSnapshot(s) {
+		if v.visibleSnapshot(s, legacy) {
 			rows = append(rows, s)
 		}
 	}
@@ -126,7 +144,11 @@ func (v *View) Snapshots() []Snapshot {
 // Snapshot returns one visible version within ReadSnapshots.
 func (v *View) Snapshot(id string) (Snapshot, error) {
 	s := v.image.Snapshots[id]
-	if !v.visibleSnapshot(s) {
+	var legacy map[dailyTrigger]bool
+	if s != nil && s.Kind == "auto_daily" && s.MemberID != "" {
+		legacy = v.legacyDailyVisibility()
+	}
+	if !v.visibleSnapshot(s, legacy) {
 		return Snapshot{}, &core.Error{Code: core.NotFound}
 	}
 	return v.snapshot(s, v.currentFinal()), nil
@@ -142,10 +164,24 @@ func (ed *Editor) localDay() string {
 }
 
 func (ed *Editor) dailySnapshot() {
-	day := ed.localDay()
+	day, private := ed.localDay(), ed.privateWrite()
+	j := ed.journal()
+	if !private {
+		j.Actor.UserID = "" // a shared save must cover other members too
+	}
 	for _, s := range ed.image.Snapshots {
-		if s.BookID == ed.BookID && s.Day == day && strings.HasPrefix(s.Kind, "auto_") &&
-			(s.PrivateTo == "" || s.PrivateTo == ed.Actor.UserID && ed.privateWrite()) {
+		if s.BookID != ed.BookID || s.Day != day || !strings.HasPrefix(s.Kind, "auto_") {
+			continue
+		}
+		if s.Kind == "auto_daily" && s.MemberID != "" {
+			// A legacy save may have been private. On the upgrade day
+			// prefer one extra before-image over missing a shared one.
+			continue
+		}
+		if g := ed.image.Groups[s.GroupID]; g != nil && j.StatusOf(g) == "" {
+			continue
+		}
+		if s.PrivateTo == "" || private && s.PrivateTo == ed.Actor.UserID {
 			return
 		}
 	}

@@ -6,7 +6,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Nanako1900/TravelPaper/backend/internal/capacity"
 	"github.com/Nanako1900/TravelPaper/backend/internal/changes/internal/state"
+	"github.com/Nanako1900/TravelPaper/backend/internal/core"
 	"github.com/Nanako1900/TravelPaper/backend/internal/store"
 	"github.com/Nanako1900/TravelPaper/backend/internal/testdb"
 )
@@ -69,4 +71,26 @@ func TestQuotaIndexesDoNotRewriteExistingJournal(t *testing.T) {
 			t.Fatal("migration rewrote journal storage")
 		}
 	}
+}
+
+func TestUploadQuotaLockSurvivesAdmissionUntilCommit(t *testing.T) {
+	ctx := t.Context()
+	pool := testdb.New(t)
+	first, err := pool.Begin(ctx)
+	testdb.Require(t, err)
+	defer func() { _ = first.Rollback(ctx) }()
+	testdb.Require(t, admitUpload(ctx, first, capacity.Quotas{}, core.NewID(), 1))
+	// This session can be inserting an album photo in a completely
+	// different book. It must wait for the first writer's final commit.
+	second, err := pool.Begin(ctx)
+	testdb.Require(t, err)
+	defer func() { _ = second.Rollback(ctx) }()
+	var acquired bool
+	testdb.Require(t, second.QueryRow(ctx, "SELECT pg_try_advisory_xact_lock(hashtextextended('tp-upload-quota',0))").Scan(&acquired))
+	if acquired {
+		t.Fatal("site admission did not retain the transaction lock")
+	}
+	testdb.Require(t, first.Commit(ctx))
+	testdb.Require(t, admitUpload(ctx, second, capacity.Quotas{}, core.NewID(), 1))
+	testdb.Require(t, second.Commit(ctx))
 }

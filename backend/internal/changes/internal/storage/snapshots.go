@@ -45,14 +45,23 @@ func loadSnapshots(ctx context.Context, tx pgx.Tx, s state.Scope, img *state.Ima
 	if err := loadRows(ctx, tx, s.BookID, img, query, readSnapshot); err != nil {
 		return diagnostic.At("storage", "load snapshots", err)
 	}
-	// Only daily saves without creator attribution use the new audience
-	// table. Ordinary reads load at most the final and never need this join.
+	// Only a daily save without creator attribution can have a persisted
+	// audience. Ordinary reads load at most the final and skip this join.
+	var daily, linked bool
 	for _, snap := range img.Snapshots {
-		if snap.Kind == "auto_daily" && snap.MemberID == "" {
-			if err := loadRows(ctx, tx, s.BookID, img, dailyOwnersSQL, readDailyOwner); err != nil {
-				return diagnostic.At("storage", "load private daily saves", err)
-			}
-			break
+		daily = daily || snap.Kind == "auto_daily" && snap.MemberID == ""
+		linked = linked || snap.GroupID != ""
+	}
+	if daily {
+		if err := loadRows(ctx, tx, s.BookID, img, dailyOwnersSQL, readDailyOwner); err != nil {
+			return diagnostic.At("storage", "load private daily saves", err)
+		}
+	}
+	// Ordinary writers have no journal. Resolve coverage for today's
+	// linked saves without transferring any operation bodies.
+	if linked && s.Write && !s.History {
+		if err := loadRows(ctx, tx, s.BookID, img, privateGroupsSQL, readDailyOwner, s.Now.UTC()); err != nil {
+			return diagnostic.At("storage", "load daily coverage", err)
 		}
 	}
 	if !s.History {
@@ -68,6 +77,18 @@ func loadSnapshots(ctx context.Context, tx pgx.Tx, s state.Scope, img *state.Ima
 
 const dailyOwnersSQL = `SELECT s.id::text, d.user_id::text FROM tp_snapshots s
 	JOIN tp_daily_owners d ON d.snapshot_id=s.id WHERE s.book_id=$1 AND s.kind='auto_daily'`
+
+// UTC-12 through UTC+14 span at most the adjacent calendar dates.
+// Check both sides of each operation just like journal.Visible.
+const privateGroupsSQL = `
+	SELECT s.id::text,g.user_id::text
+	FROM tp_snapshots s JOIN tp_change_sets g ON g.book_id=s.book_id AND g.id=s.change_set_id
+	WHERE s.book_id=$1 AND s.local_day BETWEEN $2::date-1 AND $2::date+1
+	AND s.kind IN ('auto_ai','auto_restore')
+	AND NOT EXISTS (SELECT FROM tp_operations o WHERE o.change_set_id=g.id
+		AND o.before_data->>'private_to' IS NULL AND o.after_data->>'private_to' IS NULL)
+	AND NOT EXISTS (SELECT FROM jsonb_array_elements(g.pending) op
+		WHERE op#>>'{Before,private_to}' IS NULL AND op#>>'{After,private_to}' IS NULL)`
 
 func readDailyOwner(row pgx.Row, img *state.Image) error {
 	var id, user string
