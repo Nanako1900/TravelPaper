@@ -32,7 +32,7 @@ final class AppEnvironment {
          login: AppLogin? = nil) {
         self.login = login
         self.config = config
-        self.clock = AppClock(fixed: config.fixedNow)
+        self.clock = config.makeClock()
         toasts.minimumSeconds = config.toastSeconds
         self.network = network
         self.api = api

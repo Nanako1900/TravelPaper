@@ -90,6 +90,11 @@ final class AppRouter {
         edit = nil
     }
 
+    /// 离开前台期间目的地换了一天：行程里看着的是「那时的今天」就换成现在的今天。人自己选的别的日子不动。
+    func dayMoved(from old: String, to new: String) {
+        if old != new, itineraryDate == old { itineraryDate = nil }
+    }
+
     /// 没有权限或不存在：回到我的旅书（ui.md §7）。登录过期另由会话处理。
     /// 书打不开（不存在、删掉了、我已经不在里面）：回到我的旅书，顶上说明为什么（网页的 not-found 页）。
     func leaveBook(because error: APIError) {

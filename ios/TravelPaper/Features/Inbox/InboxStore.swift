@@ -59,6 +59,21 @@ final class InboxStore {
     var hasMore: Bool { (more.isEmpty ? list.value?.nextCursor : moreCursor) != nil }
     var busy: Bool { filing || removal.busy }
 
+    /// 回到前台：第一页和往后翻过的都重读，翻过的不收起来。没读到就都不动。
+    func reloadOnReturn() async {
+        guard !more.isEmpty, !loadingMore else { return await reload() }
+        loadingMore = true
+        defer { loadingMore = false }
+        await list.load()
+        guard list.error == nil else { return }
+        let again = await PagedReload.more(count: more.count, from: list.value?.nextCursor) { c throws(APIError) in
+            let page = try await fetch(c)
+            return (page.items, page.nextCursor)
+        }
+        more = again?.items ?? []
+        moreCursor = again?.cursor
+    }
+
     func reload() async {
         await list.load()
         more = []

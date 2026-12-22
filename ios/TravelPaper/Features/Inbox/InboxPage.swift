@@ -36,7 +36,7 @@ struct InboxPage: View {
         .background(Color.tp(.ground))
         .navigationTitle("")
         .navigationBarTitleDisplayMode(.inline)
-        .refreshable { await load() }
+        .pageRefresh(onReturn: { await load(onReturn: true) }, { await load() })
         .task { await load() }
         .sheet(item: $open, onDismiss: recordAfterClose) { request in
             InboxSheet(attachmentID: request.id, close: { open = nil }) { a in
@@ -59,9 +59,9 @@ struct InboxPage: View {
         }
     }
 
-    private func load() async {
+    private func load(onReturn: Bool = false) async {
         async let o: Void = bookStore.overview.load()
-        async let i: Void = bookStore.inbox.reload()
+        async let i: Void = onReturn ? bookStore.inbox.reloadOnReturn() : bookStore.inbox.reload()
         _ = await (o, i)
     }
 }

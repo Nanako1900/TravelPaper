@@ -42,7 +42,7 @@ struct ItemDetailPage: View {
                 }
                 .padding(.bottom, 28)
             }
-            .refreshable {
+            .pageRefresh {
                 async let d: Void = day.load()
                 async let b: Void = store.bookings.load()
                 async let a: Void = store.album.load()

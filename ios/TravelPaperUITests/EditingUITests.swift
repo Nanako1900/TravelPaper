@@ -283,6 +283,23 @@ final class EditingUITests: TPUITestCase {
         XCTAssertEqual(element("editor.title").value as? String, "老街和码头")
     }
 
+    /// 回到前台重读正在看的一天（iOS 03 第 8 条）；开着的面板里填到一半的字还在。
+    @MainActor
+    func testReturningRereadsTheDayAndKeepsWhatIsBeingTyped() async throws {
+        try await launch(Mock(), extraEnv: ["TP_OPEN_BOOK": Self.book, "TP_OPEN_TAB": "itinerary", "TP_FOREGROUND_SECONDS": "0"])
+        waitFor(text("12/10 周四 · 到雾川"))
+        waitFor(element("itinerary.addItem")).tap()
+        type("editor.title", "买伞")
+        try await patchItem(title: "老街散步", body: #"{"title":"老街和码头"}"#)
+        XCUIDevice.shared.press(.home)
+        XCTAssertTrue(app.wait(for: .runningBackground, timeout: Self.timeout) || app.state == .runningBackgroundSuspended)
+        app.activate()
+        waitFor(element("editor.title"))
+        XCTAssertEqual(element("editor.title").value as? String, "买伞")
+        button("关闭").tap()
+        waitFor(row("老街和码头"))
+    }
+
     /// 直接在假后端里改一项（像另一个人改的），只改标题。
     @MainActor
     func patchItem(title: String, body: String) async throws {

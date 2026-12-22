@@ -29,7 +29,7 @@ struct ConnectAIPage: View {
         .background(Color.tp(.ground))
         .navigationTitle("")
         .navigationBarTitleDisplayMode(.inline)
-        .refreshable { await store?.load() }
+        .pageRefresh { await store?.load() }
         .task {
             if store == nil { store = AIConnectionsStore(env: env) }
             await store?.load()

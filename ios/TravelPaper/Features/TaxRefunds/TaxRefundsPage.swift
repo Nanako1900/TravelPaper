@@ -42,7 +42,7 @@ struct TaxRefundsPage: View {
         .background(Color.tp(.ground))
         .navigationTitle("")
         .navigationBarTitleDisplayMode(.inline)
-        .refreshable { await load() }
+        .pageRefresh { await load() }
         .task { await load() }
         .accessibilityIdentifier("taxRefunds.page")
     }

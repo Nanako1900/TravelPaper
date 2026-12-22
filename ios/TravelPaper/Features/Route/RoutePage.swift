@@ -45,7 +45,7 @@ struct RoutePage: View {
         .background(Color.tp(.ground))
         .navigationTitle("")
         .navigationBarTitleDisplayMode(.inline)
-        .refreshable { await load(day) }
+        .pageRefresh { await load(day) }
         .task(id: date) { await load(day) }
         .accessibilityIdentifier("route.page")
     }

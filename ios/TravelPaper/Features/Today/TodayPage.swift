@@ -21,7 +21,7 @@ struct TodayPage: View {
                 }
             }
             .scrollIndicators(.hidden)
-            .refreshable { await refresh() }
+            .pageRefresh { await refresh() }
             .onScrollGeometryChange(for: Bool.self) { $0.contentOffset.y + $0.contentInsets.top > 1 } action: { _, now in
                 scrolled = now
             }
