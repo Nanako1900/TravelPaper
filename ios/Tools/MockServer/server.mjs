@@ -16,6 +16,9 @@
 //     不带 tripDay 和 now 时，时钟固定在规格的那一刻：2026-12-01 10:00（东京）。
 //     带 "uploadsDown":true 时，传附件一律回答 503（像服务器忙），直到下面这个接口放开。
 //   POST /__mock/uploads  {"down":false}
+//     带 "photosHeldAfter":3 时，图册收下前 3 张的原件，之后的都扣着不回答，直到下面这个接口放行：
+//     「传到一半」因此停在那里，测试不用碰时机。
+//   POST /__mock/photos  {"held":false}
 //   GET  /__mock/health
 //
 // App 的正式登录（契约的 AppSession）：网页的假数据里没有，这里照契约做了一份假的，登录的人总是阿树。
@@ -117,6 +120,14 @@ function freshMocks() {
 
 let handlers = []
 let uploadsDown = false
+let photosLeft = Infinity // 还收几张原件，之后的扣着
+let heldPhotos = []
+
+function releasePhotos() {
+  photosLeft = Infinity
+  for (const go of heldPhotos) go()
+  heldPhotos = []
+}
 
 // App 的正式登录：等着换的授权码，和发出去的令牌。
 const appCodes = new Map() // code -> code_challenge
@@ -174,6 +185,8 @@ function load(settings = {}) {
   appCodes.clear()
   appTokens.clear()
   uploadsDown = settings.uploadsDown === true
+  releasePhotos()
+  photosLeft = settings.photosHeldAfter ?? Infinity
   fixedAt = new RealDate(settings.now ?? SPEC_NOW).getTime()
   const mocks = freshMocks()
   handlers = mocks.handlers
@@ -277,6 +290,13 @@ const server = createHttpServer(async (req, res) => {
     if (url.pathname === '/__mock/uploads' && req.method === 'POST') {
       uploadsDown = JSON.parse(body.toString('utf8')).down === true
       return json(res, 200, { status: 'ok' })
+    }
+    if (url.pathname === '/__mock/photos' && req.method === 'POST') {
+      if (JSON.parse(body.toString('utf8')).held === false) releasePhotos()
+      return json(res, 200, { status: 'ok' })
+    }
+    if (req.method === 'PUT' && /\/album\/photos\/[^/]+\/content$/.test(url.pathname) && --photosLeft < 0) {
+      await new Promise((go) => heldPhotos.push(go))
     }
     if (uploadsDown && req.method === 'POST' && url.pathname.endsWith('/attachments')) {
       return json(res, 503, { error: { code: 'unavailable', message: 'x', details: {} } })

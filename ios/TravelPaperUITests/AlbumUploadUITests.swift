@@ -17,8 +17,8 @@ final class AlbumUploadUITests: TPUITestCase {
     }
 
     @MainActor
-    func open(_ extra: [String: String] = [:]) async throws {
-        try await launch(Mock(), extraEnv: ["TP_OPEN_BOOK": Self.book, "TP_OPEN_TAB": "album"].merging(extra) { $1 })
+    func open(_ extra: [String: String] = [:], mock: Mock = Mock()) async throws {
+        try await launch(mock, extraEnv: ["TP_OPEN_BOOK": Self.book, "TP_OPEN_TAB": "album"].merging(extra) { $1 })
         waitFor(text("15 张 · 已用 71.8 MB，共 20 GB"), 20)
     }
 
@@ -82,7 +82,7 @@ final class AlbumUploadUITests: TPUITestCase {
     /// 做完的标准：选十张上传，中途把 App 切到后台再回来，十张都在且各一条。
     @MainActor
     func testTenPickedPhotosArriveOnceEachAcrossTheBackground() async throws {
-        try await open()
+        try await open(mock: Mock(photosHeldAfter: 3))
         element("album.upload.library").tap()
         // 相册里最新的十张是示例图（拍摄于 2026-12-11，比模拟器自带的照片都新，排在最前面）。
         let grid = app.images.matching(identifier: "PXGGridLayout-Info")
@@ -92,13 +92,15 @@ final class AlbumUploadUITests: TPUITestCase {
         XCTAssertTrue(done.isEnabled)
         done.tap()
 
-        // 传到一半：至少一张传好了、还没全传完，就切到后台。
+        // 传到一半：假后端收下三张，后面的扣着，切到后台以后才放行（在后台里接着传）。
         let summary = element("album.queue.summary")
         waitFor(summary, 20)
-        let started = NSPredicate(format: "label BEGINSWITH '已传 ' AND NOT (label BEGINSWITH '已传 0 /') AND label != '已传 10 / 10 张'")
+        let started = NSPredicate(format: "label == '已传 3 / 10 张'")
         let midway = XCTNSPredicateExpectation(predicate: started, object: summary)
         XCTAssertEqual(XCTWaiter.wait(for: [midway], timeout: 60), .completed, "没等到传到一半：\(summary.label)")
         XCUIDevice.shared.press(.home)
+        XCTAssertTrue(app.wait(for: .runningBackground, timeout: 20) || app.state == .runningBackgroundSuspended)
+        try await letPhotosThrough()
         try await Task.sleep(for: .seconds(5))
         app.activate()
 
@@ -139,6 +141,15 @@ final class AlbumUploadUITests: TPUITestCase {
         row.swipeLeft()
         row.swipeLeft()
         return waitFor(element("album.chip.unsorted"))
+    }
+
+    @MainActor
+    private func letPhotosThrough() async throws {
+        var request = URLRequest(url: try XCTUnwrap(URL(string: "\(Self.mockURL)/__mock/photos")))
+        request.httpMethod = "POST"
+        request.httpBody = Data(#"{"held":false}"#.utf8)
+        let (_, response) = try await URLSession.shared.data(for: request)
+        XCTAssertEqual((response as? HTTPURLResponse)?.statusCode, 200)
     }
 
     /// 假后端里这本书现在的照片（全部，只要文件名）。

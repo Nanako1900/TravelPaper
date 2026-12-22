@@ -51,6 +51,8 @@ class TPUITestCase: XCTestCase {
         var now: String?
         /// 传附件一律回答 503，直到 `letUploadsThrough()`。
         var uploadsDown: Bool?
+        /// 图册收下这么多张以后，其余的扣着不回答，直到 `letPhotosThrough()`。
+        var photosHeldAfter: Int?
     }
 
     /// 恢复假后端，启动 App。`tripDay` 例如 "1 16:00"：时钟放到行程第 2 天（从 0 数）16:00。
