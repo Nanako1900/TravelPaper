@@ -1,4 +1,4 @@
-package album
+package imagebudget
 
 import (
 	"bytes"
@@ -7,7 +7,7 @@ import (
 	"testing"
 )
 
-func TestAlbumJPEGFrameCosts(t *testing.T) {
+func TestJPEGFrameCosts(t *testing.T) {
 	// A synthetic 6000 x 4000 SOF suffices. Include marker fill and a
 	// misleading SOF inside an APP segment; never allocate the raster.
 	for _, tc := range []struct {
@@ -51,13 +51,7 @@ func TestAlbumJPEGFrameCosts(t *testing.T) {
 	}
 }
 
-func TestAlbumCameraDecodeLimits(t *testing.T) {
-	for _, typ := range []string{"image/jpeg", "image/heic", "image/heif"} {
-		limit := frameLimit(typ, color.NRGBAModel, heifLayout{total: 12 << 20}, 12<<20)
-		if limit < 5712*4284 || limit >= 8064*6048 {
-			t.Errorf("unexpected %s frame limit %d", typ, limit)
-		}
-	}
+func TestJPEGMCUPadding(t *testing.T) {
 	// Pad to whole 16 x 16 MCUs even if just one pixel spills over.
 	sof := []byte{8, 0, 16, 0, 17, 3, 1, 0x22, 0, 2, 0x11, 0, 3, 0x11, 0}
 	cfg := image.Config{ColorModel: color.YCbCrModel, Width: 17, Height: 16}

@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/Nanako1900/TravelPaper/backend/internal/core"
+	"github.com/Nanako1900/TravelPaper/backend/internal/imagebudget"
 )
 
 // Storage parts and default limits. Only the original counts against quota.
@@ -168,7 +169,7 @@ func New(db Repository, files Files) *Service {
 		DB: db, Files: files, Max: DefaultMax, Quota: DefaultQuota,
 		downloads: make(chan struct{}, 8), uploads: make(chan struct{}, 8),
 		uploading:     make(map[string]int),
-		decoder:       make(chan struct{}, 1),
+		decoder:       imagebudget.DecoderSlot(),
 		clientDecoder: make(chan struct{}, 1),
 	}
 }
