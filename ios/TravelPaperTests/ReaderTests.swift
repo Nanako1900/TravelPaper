@@ -525,7 +525,7 @@ enum ReaderSample {
     }
 
     @Test func thePDFIsA4WithRealTextAndADayOnANewPage() async throws {
-        let data = await ReaderPrinter.pdf(try book(body: "带伞\\n\\n| 事 | 人 |\\n|---|---|\\n| 退税单 | 阿树 |"), images: [:])
+        let data = await ReaderPrinter.pdf(try book(body: "带伞\\n\\n| 事 | 人 |\\n|---|---|\\n| 退税单 | 阿树 |")) { _ in nil }
         let pdf = try #require(PDFDocument(data: data))
         #expect(pdf.pageCount == 3)
         #expect(pdf.page(at: 0)?.bounds(for: .mediaBox).size == ReaderPrinter.paper)
@@ -541,10 +541,53 @@ enum ReaderSample {
     /// 很长的一页会排成好几张纸，最后一行也在。
     @Test func aLongPageFlowsOntoMorePaper() async throws {
         let lines = (1...150).map { "第 \($0) 行" }.joined(separator: "\\n")
-        let data = await ReaderPrinter.pdf(try book(body: lines + "\\n收尾"), images: [:])
+        let data = await ReaderPrinter.pdf(try book(body: lines + "\\n收尾")) { _ in nil }
         let pdf = try #require(PDFDocument(data: data))
         #expect(pdf.pageCount > 5)
         #expect(pdf.string?.contains("收尾") == true)
+    }
+
+    /// 图一张一张地读：画到哪一块才要哪一张，每张只要一次，都印得出来。
+    @Test func photosAreReadOneAtATime() async throws {
+        let plain = try book(body: "带伞")
+        func photo(_ path: String) -> ReaderBook.Photo { .init(path: path, origin: .own, sourceName: "", sourceURL: nil) }
+        var day = plain.days[0]
+        day.photo = photo("/day")
+        let book = ReaderBook(title: plain.title, startDate: plain.startDate, endDate: plain.endDate, members: plain.members,
+                              coverPhoto: photo("/cover"), days: [day], pages: [], itemPhotos: [day.items[0].id: photo("/item")])
+        let colors: [String: UIColor] = ["/cover": .red, "/day": .green, "/item": .blue]
+        var asked: [String] = []
+        weak var last: UIImage?
+        var held = 0
+        let data = await ReaderPrinter.pdf(book) { path in
+            asked.append(path)
+            if last != nil { held += 1 }
+            let image = UIGraphicsImageRenderer(size: CGSize(width: 30, height: 20)).image { c in
+                (colors[path] ?? .black).setFill()
+                c.fill(CGRect(x: 0, y: 0, width: 30, height: 20))
+            }
+            last = image
+            return image
+        }
+        #expect(asked == ["/cover", "/day", "/item"])
+        #expect(held == 0)
+        // 三张都真的印出来了：每张一个颜色，在画出来的页上找。
+        let pdf = try #require(PDFDocument(data: data))
+        var seen = [0, 0, 0]
+        for n in 0..<pdf.pageCount {
+            let page = try #require(pdf.page(at: n)?.thumbnail(of: CGSize(width: 300, height: 424), for: .mediaBox).cgImage)
+            let w = page.width, h = page.height
+            var bytes = [UInt8](repeating: 0, count: w * h * 4)
+            bytes.withUnsafeMutableBytes {
+                CGContext(data: $0.baseAddress, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4,
+                          space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)?
+                    .draw(page, in: CGRect(x: 0, y: 0, width: w, height: h))
+            }
+            for o in stride(from: 0, to: bytes.count, by: 4) {
+                for c in 0..<3 where bytes[o + c] > 200 && bytes[o + (c + 1) % 3] < 90 && bytes[o + (c + 2) % 3] < 90 { seen[c] += 1 }
+            }
+        }
+        #expect(seen.allSatisfy { $0 > 500 }, "红绿蓝各有多少点：\(seen)")
     }
 
     @Test func piecesKeepEveryWord() {
