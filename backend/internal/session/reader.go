@@ -21,9 +21,11 @@ const Cookie = "tp_session"
 
 // Principal exists at the transport boundary only. Pass Actor to the core.
 type Principal struct {
-	Actor core.Actor
-	User  core.User
-	CSRF  string
+	Actor        core.Actor
+	User         core.User
+	CSRF         string
+	SessionHash  [32]byte
+	AppSessionID string
 }
 
 // Reader uses only locally issued sessions, never provider access tokens.
