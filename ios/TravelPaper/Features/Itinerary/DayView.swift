@@ -110,10 +110,17 @@ struct ViewerRequest: Identifiable {
     let index: Int
 }
 
+extension PhotoCredit.Origin {
+    /// 不认识的来历当成别处来的：写出来源，不当成自己拍的。
+    init(_ origin: Components.Schemas.PhotoSource.OriginPayload) {
+        self = Self(rawValue: origin.rawValue) ?? .external
+    }
+}
+
 extension PhotoCredit {
     /// 附件里记的来源（契约 PhotoSource）。
     init(_ source: Components.Schemas.PhotoSource) {
-        self.init(origin: Origin(rawValue: source.origin.rawValue) ?? .own, sourceName: source.sourceName,
+        self.init(origin: Origin(source.origin), sourceName: source.sourceName,
                   sourceURL: DetailFacts.safeHTTPURL(source.sourceUrl))
     }
 }

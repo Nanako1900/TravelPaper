@@ -29,6 +29,8 @@ struct GapIssue: Equatable, Sendable {
         case .case4(let p): self.init(code: p.code.rawValue, itemID: p.itemId, candidateID: p.candidateId)
         case .case5(let p): self.init(code: p.code.rawValue, fromItemID: p.fromItemId, toItemID: p.toItemId)
         case .case6(let p): self.init(code: p.code.rawValue, itemID: p.itemId, previousItemID: p.previousItemId)
+        case .UnknownVariant(let v):
+            self.init(code: v.text("code") ?? "", itemID: v.text("item_id"), candidateID: v.text("candidate_id"))
         }
     }
 }

@@ -122,7 +122,7 @@ struct DayTimeline: View {
     }
 }
 
-/// 检查提示（网页 CheckHint）：琥珀浅底的一句话。这一版不认识的种类解码时就被挡掉了。
+/// 检查提示（网页 CheckHint）：琥珀浅底的一句话。这一版不认识的种类说「有一条提醒这个版本还看不懂」。
 struct CheckHint: View {
     let check: DayCheck
 

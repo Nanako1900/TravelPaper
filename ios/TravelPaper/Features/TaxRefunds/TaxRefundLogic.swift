@@ -27,6 +27,7 @@ enum TaxRefundLogic {
                                      MoneyFormat.format(threshold, book: book))
         case .case2(let h): return t.leave_by(DateText.monthDay(h.date))
         case .case3: return t.consumable
+        case .UnknownVariant: return Copy.ios.unknown.notice
         }
     }
 

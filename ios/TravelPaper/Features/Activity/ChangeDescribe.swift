@@ -294,7 +294,7 @@ extension DiffKind {
     init(action: ChangeOp.ActionPayload) {
         switch action {
         case .create: self = .add
-        case .update: self = .modify
+        case .update, .unknownValue: self = .modify
         case .delete: self = .remove
         case .move: self = .move
         }

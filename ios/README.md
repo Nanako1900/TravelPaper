@@ -87,6 +87,109 @@
    `<TEAM_ID>` 只写在服务器上，不进这个仓库。只认 `/join/*`：其余的地址（分享页 `/s/…`、书里的页面）还在浏览器里打开。
 3. App 收到的地址（`onContinueUserActivity(NSUserActivityTypeBrowsingWeb)`，以及 `onOpenURL`）只认连的服务器和这个域名，照网页的路由去那一页（`Features/Join/DeepLink.swift`）。真机上怎么验见 `DEVICE-CHECKLIST.md`。
 
+## 归档、上传到 TestFlight
+
+由所有者在自己的 Mac 上做，仓库和 CI 都不签名、不上传。每一步都不需要改仓库里的文件。
+
+### 只做一次
+
+1. 加入 Apple Developer Program。在 [developer.apple.com](https://developer.apple.com/account) 的 Certificates, Identifiers & Profiles › Identifiers 新建一个 App ID：类型 App，Bundle ID 选 Explicit，填自己的标识（例如 `com.example.travelpaper`，用自己的域名倒写）。要用邀请的通用链接就勾上 Associated Domains，别的能力都不用。
+2. 在 [App Store Connect](https://appstoreconnect.apple.com) › 我的 App › 新建 App：平台 iOS，主要语言「简体中文」，套装 ID 选上一步的，SKU 随便写一个自己认得的。
+3. 填签名配置。复制模板（复制出来的文件在 `.gitignore` 里，不会进仓库）：
+
+   ```sh
+   cp ios/Config/Signing.example.xcconfig ios/Config/Signing.local.xcconfig
+   ```
+
+   在 `Signing.local.xcconfig` 里写（行首不要留 `//`）：
+
+   ```
+   TP_BUNDLE_ID = <第 1 步的 Bundle ID>
+   DEVELOPMENT_TEAM = <十位的团队标识：开发者网站 Membership 页的 Team ID>
+   TP_RELEASE_SERVER_URL = https:/$()/<站点的域名>
+   ```
+
+   - 地址里的 `//` 要写成 `/$()/`：`//` 在 xcconfig 里是注释，直接写会只剩 `https:`。结尾不带斜杠。
+   - 要通用链接时再加两行，见上面「通用链接」：`TP_ASSOCIATED_DOMAIN = <站点的域名>`、`TP_ENTITLEMENTS = Config/AssociatedDomains.entitlements`。
+   - 签名方式是自动（`CODE_SIGN_STYLE = Automatic`）：证书和描述文件由 Xcode 建和管，不用自己下载。
+4. 在 Xcode › Settings › Accounts 里登录这个开发者账号。
+
+### 每次上传
+
+1. 切到要发的提交，工作区是干净的，`ios/scripts/ci.sh` 全部通过。
+2. 换版本号：`ios/project.yml` 里 `MARKETING_VERSION` 是给人看的版本（`0.1.0`），`CURRENT_PROJECT_VERSION` 是构建号。同一个版本里，构建号每次上传都要比上一次大，否则 App Store Connect 不收。改了就照常提交。
+3. 生成工程，并核对发布版要连哪里、用哪个标识：
+
+   ```sh
+   (cd ios && xcodegen generate)
+   xcodebuild -project ios/TravelPaper.xcodeproj -scheme TravelPaper -configuration Release -showBuildSettings \
+     | grep -E ' (TP_SERVER_URL|TP_DEV_LOGIN|PRODUCT_BUNDLE_IDENTIFIER|DEVELOPMENT_TEAM|MARKETING_VERSION|CURRENT_PROJECT_VERSION) ='
+   ```
+
+   `TP_SERVER_URL` 要是完整的 `https://…`，`TP_DEV_LOGIN` 要是 `NO`。地址是空的话，装上以后只会显示「这个版本没有配置要连的站点」。
+4. 用 Xcode 打开 `ios/TravelPaper.xcodeproj`，运行目标选 **Any iOS Device (arm64)**（选着模拟器时「Archive」是灰的），菜单 Product › Archive。归档用的是 Release 配置。
+5. 归档好以后 Organizer 会打开（或者 Window › Organizer）。选刚才那一份：
+   - 先点 **Validate App**，有问题在这里就会说；
+   - 再点 **Distribute App › TestFlight & App Store**（只给团队里的人测就选 TestFlight Internal Only），一路用默认的选项，Upload。
+6. 过几分钟到半小时，构建会出现在 App Store Connect › 这个 App › TestFlight。出口合规不会再问：`Info.plist` 里已经写了 `ITSAppUsesNonExemptEncryption = NO`（App 只用系统自带的 HTTPS 和哈希）。
+7. 加测试的人：「内部测试」里是 App Store Connect 的成员，处理完就能装；「外部测试」（邮箱或公开链接）第一次要过 Beta 版审核，要写测试说明、反馈邮箱，并给审核员一个能登录的账号。
+8. 手机上装 TestFlight，装好以后照 [DEVICE-CHECKLIST.md](DEVICE-CHECKLIST.md) 走一遍。
+
+想用命令行代替第 4、5 步：
+
+```sh
+cd ios
+xcodebuild -project TravelPaper.xcodeproj -scheme TravelPaper -configuration Release \
+  -destination 'generic/platform=iOS' -archivePath build/TravelPaper.xcarchive -allowProvisioningUpdates archive
+```
+
+然后双击 `build/TravelPaper.xcarchive` 在 Organizer 里打开，接着第 5 步。
+
+**正式登录还没接上时不要发给别人**：发布版没有开发登录，后端给 App 的会话接口（B9）上线、「用 Nanako 登录」接好之前，装上也登录不进去。
+
+### 隐私清单和 App 隐私
+
+`TravelPaper/Resources/PrivacyInfo.xcprivacy` 只写代码真的做的事。App Store Connect 的「App 隐私」问卷照同一张表填：都「用于 App 功能」、都「与用户身份关联」、都不用于跟踪。
+
+| 数据 | 是什么 |
+|---|---|
+| 姓名 | 账号的显示名、书里同行人的名字 |
+| 用户 ID | 登录后站点认得是谁 |
+| 照片或视频 | 图册的原图（原文件照传，照片里自带的拍摄时间、位置等信息也在里面）、配图、小票和凭证的照片 |
+| 其他财务信息 | 记的账、谁付的、怎么分、退税 |
+| 其他用户内容 | 行程、地点、预订、备注、手记、凭证文件 |
+
+这些只发到签名配置里写的那一个站点。没有分析、广告、崩溃上报，没有第三方 SDK（只有 Apple 的 OpenAPI 运行时）。
+
+| 要写理由的系统接口 | 在哪用 | 理由代码 |
+|---|---|---|
+| UserDefaults | 记住每本书上次记账用的类别（`ExpenseSheetModel`） | `CA92.1`：只读写 App 自己的 |
+| 文件时间 | 清理没传完就被丢下的照片副本，看它多久没动过（`UploadStore.sweep`） | `C617.1`：App 自己容器里的文件 |
+
+没有用到磁盘空间、开机时间、键盘列表这几类。改了存的东西、上传的内容或者用到新的系统接口时，清单、这两张表和问卷一起改。
+
+### 图标
+
+`Resources/Assets.xcassets/AppIcon.appiconset/icon-1024.png` 由网页的图形画出来（`frontend/public/favicon.svg`，和 `frontend/public/icons/icon-512.png` 一样），1024×1024、不透明、直角，圆角由系统裁。网页的图标变了就重新画：
+
+```sh
+swift ios/scripts/app-icon.swift ios/TravelPaper/Resources/Assets.xcassets/AppIcon.appiconset/icon-1024.png
+```
+
+## 量性能
+
+CI 不跑，改了照片墙、时间线或者启动的时候自己跑，前后比较：
+
+```sh
+node ios/Tools/MockServer/server.mjs            # 另一个终端里开着
+ios/scripts/perf.sh
+```
+
+- `Tools/PerfServer` 站在假后端前面，把示例之旅放大：600 张照片（每张小图各取一次），一天 60 项。
+- 方案 `TravelPaperPerformance`（`PerformanceTests`）用 `Performance` 配置构建：发布版的优化，加上调试版的启动参数。
+- 滑动由 App 自己每一帧记一次（`FrameMeter`，带 `TP_FRAME_LOG` 才有）：`hitch_ms_per_s` 是每滑一秒里迟到了多少毫秒，苹果的说法是 5 以下感觉不到、10 以上明显。冷启动用 `XCTApplicationLaunchMetric`，另记从启动到「今天」有内容的时间。
+- 模拟器用的是 Mac 的处理器，别的程序在忙时数会差几倍：只和同一台机器、差不多忙的时候比，不当作手机上的数。手机上用 Instruments 的 Animation Hitches 和 App Launch 量（DEVICE-CHECKLIST.md）。
+
 ## 检查
 
 全部检查一条命令（CI 跑的也是它，见 `.github/workflows/ios.yml`）：
@@ -106,6 +209,8 @@ ios/scripts/ci.sh
 | 界面测试（需要假数据后端在跑） | `ios/scripts/build.sh test -only-testing:TravelPaperUITests` |
 
 `build.sh` 默认用 `iPhone 17e` 模拟器（390 点宽，和规格截图一样），可以用 `TP_DESTINATION` 换。跑测试前它还会把十张画出来的示例风景（`scripts/sample-photos.swift`，没有人）放进那台模拟器的相册（已经有了就不放），图册「选十张上传」的界面测试要用。
+
+字开到最大时每一页的样子在 `Screenshots/accessibility/`（`AccessibilityUITests`）；系统的无障碍检查是 `AccessibilityAuditUITests`。
 
 只有真机能验的（锁屏、App 被系统收回、弱网、真实 HEIC 和 ProRAW、相机）列在 `DEVICE-CHECKLIST.md`。
 

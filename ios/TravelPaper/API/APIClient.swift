@@ -109,6 +109,7 @@ struct MergePatchBodyMiddleware: ClientMiddleware {
         var request = request
         request.headerFields[.contentType] = "application/json; charset=utf-8"
         request.headerFields[.contentLength] = String(raw.count)
+        try TolerantValue.assertSendable(raw)
         return try await next(request, HTTPBody(raw), baseURL)
     }
 }
@@ -130,6 +131,7 @@ struct RawJSONBodyMiddleware: ClientMiddleware {
         var request = request
         request.headerFields[.contentType] = "application/json; charset=utf-8"
         request.headerFields[.contentLength] = String(o.data.count)
+        try TolerantValue.assertSendable(o.data)
         return try await next(request, HTTPBody(o.data), baseURL)
     }
 }

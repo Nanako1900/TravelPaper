@@ -42,6 +42,7 @@ enum ChangeSets {
         case skipped(settled: Bool)
     }
 
+    /// 不认识的结果不算撤回了，也不说是因为结清（契约以后新增的 outcome）。
     static func outcomes(_ result: Components.Schemas.RevertResult) -> [Outcome] {
         switch result {
         case .case1(let r):
@@ -49,6 +50,7 @@ enum ChangeSets {
                 switch $0 {
                 case .RevertedOp: .reverted
                 case .SkippedOp(let s): .skipped(settled: s.reason == .settled)
+                case .UnknownVariant: .skipped(settled: false)
                 }
             }
         case .case2(let r):
@@ -61,10 +63,11 @@ enum ChangeSets {
     static func opOutcomes(_ result: Components.Schemas.RevertResult) -> [OpOutcome] {
         switch result {
         case .case1(let r):
-            r.results.map {
+            r.results.compactMap {
                 switch $0 {
                 case .RevertedOp(let op): OpOutcome(opID: op.opId, outcome: .reverted)
                 case .SkippedOp(let s): OpOutcome(opID: s.opId, outcome: .skipped(settled: s.reason == .settled))
+                case .UnknownVariant(let v): v.text("op_id").map { OpOutcome(opID: $0, outcome: .skipped(settled: false)) }
                 }
             }
         case .case2(let r):

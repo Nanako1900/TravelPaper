@@ -19,6 +19,8 @@
 // 7. 「任何 JSON 值」（`oneOf` 里同时有 `null`、数组和对象，例如 ChangeValue）改成不限类型的 schema
 //    （生成 `OpenAPIValueContainer`）。生成器把它做成五选一的枚举时，`null`、数组里的 `null`、
 //    对象里值为 `null` 的键都解不出来，整个列表跟着失败（新增的一处 `before` 就是 `null`）。
+// 8. 读得到的枚举加一个「不认识」的值，按 code / kind 区分的 `oneOf` 加一支「不认识」（见 `Tolerance`）：
+//    后端以后多出一个取值，已经装在手机上的 App 只是那一处不认识，不会整页读不出来。
 //
 // 输出保持原来的键顺序，同样的输入每次得到同样的输出。
 import Foundation
@@ -219,6 +221,151 @@ func normalizeMapping(_ map: Node.Mapping, root: Node) -> (Node, Bool) {
     return (.mapping(Node.Mapping(pairs, map.tag, map.style)), nullable)
 }
 
+// MARK: - 规则 8：服务端将来多出来的取值
+
+/// 契约里的枚举会长大（新的缺口代码、新的日程类型）。已经装在手机上的 App 读到不认识的值时，只有那一处写成
+/// 「不认识」，不能让整页读不出来。只改读得到的（2xx 响应里用到的）schema：
+/// - 枚举加一个值 `unknownRaw`。生成后 generate-api.sh 给它加上 `TolerantEnum`：不认识的都读成它，写请求时拒绝。
+/// - 按 code、kind 之类区分的 `oneOf`（每一支都是对象，同一个必有的属性写死取值）最后加一支 `UnknownVariant`。
+///   那几支里用来区分的属性保持严格，否则第一支会把别的都认成自己。
+/// - 字符串的 `oneOf` 里有写死取值的一支时，最后加一支不限的字符串。
+/// `const`（契约写死只有一个值的）不动。
+let unknownRaw = "__unknown__"
+
+func object(_ pairs: [(String, String)]) -> Node {
+    .mapping(Node.Mapping(pairs.map { (Node($0.0), Node($0.1)) }))
+}
+
+struct Tolerance {
+    let root: Node
+    var reachable: [String] = []
+    /// 作为 oneOf 的一支时用来区分的属性，按 schema 名字。
+    var strict: [String: Set<String>] = [:]
+    /// 本身是 oneOf 一支的枚举 schema。
+    var strictEnums: Set<String> = []
+
+    init(_ root: Node) {
+        self.root = root
+        for (_, path) in root.mapping?["paths"]?.mapping ?? [:] {
+            for (_, op) in path.mapping ?? [:] {
+                for (code, response) in op.mapping?["responses"]?.mapping ?? [:] where (code.string ?? "").hasPrefix("2") {
+                    walk(response)
+                }
+            }
+        }
+    }
+
+    static let componentPrefix = "#/components/schemas/"
+
+    /// 记下用到的 schema，和每个 oneOf 用什么区分。
+    mutating func walk(_ node: Node) {
+        switch node {
+        case .sequence(let s): for n in s { walk(n) }
+        case .mapping(let m):
+            if let ref = m["$ref"]?.string, let target = resolvePointer(ref, in: root) {
+                if ref.hasPrefix(Self.componentPrefix) {
+                    let name = String(ref.dropFirst(Self.componentPrefix.count))
+                    if !reachable.contains(name) {
+                        reachable.append(name)
+                        walk(target)
+                    }
+                } else {
+                    walk(target)
+                }
+                return
+            }
+            if let options = m["oneOf"]?.sequence {
+                let key = discriminator(Array(options))
+                for option in options {
+                    guard let ref = option.mapping?["$ref"]?.string, ref.hasPrefix(Self.componentPrefix) else { continue }
+                    let name = String(ref.dropFirst(Self.componentPrefix.count))
+                    if let key { strict[name, default: []].insert(key) }
+                    if resolve(option).mapping?["enum"] != nil { strictEnums.insert(name) }
+                }
+            }
+            for (_, value) in m { walk(value) }
+        default: break
+        }
+    }
+
+    func resolve(_ node: Node) -> Node {
+        guard let ref = node.mapping?["$ref"]?.string else { return node }
+        return resolvePointer(ref, in: root) ?? node
+    }
+
+    func isFixedString(_ node: Node) -> Bool {
+        guard let m = resolve(node).mapping else { return false }
+        if let values = m["enum"]?.sequence { return values.allSatisfy { $0.tag == Tag(.str) || $0.scalar?.style != .plain } }
+        guard let const = m["const"] else { return false }
+        return m["type"]?.string == "string" || const.bool == nil && const.int == nil
+    }
+
+    /// 每一支都是对象、都必有、都写死取值的那个属性。
+    func discriminator(_ options: [Node]) -> String? {
+        let candidates = options.map { option -> Set<String> in
+            guard let m = resolve(option).mapping, let props = m["properties"]?.mapping else { return [] }
+            let required = Set(m["required"]?.sequence?.compactMap(\.string) ?? [])
+            return Set(props.compactMap { name, value in
+                guard let name = name.string, required.contains(name), isFixedString(value) else { return nil }
+                return name
+            })
+        }
+        guard options.count > 1, var common = candidates.first else { return nil }
+        for c in candidates.dropFirst() { common.formIntersection(c) }
+        return common.sorted().first
+    }
+
+    func rewrite(_ node: Node, strictProps: Set<String> = [], keepEnum: Bool = false) -> Node {
+        switch node {
+        case .sequence(let s):
+            return .sequence(Node.Sequence(s.map { rewrite($0) }, s.tag, s.style))
+        case .mapping(let m):
+            let options = m["oneOf"]?.sequence.map { Array($0) } ?? []
+            let key = discriminator(options)
+            let pairs = m.map { pair -> (Node, Node) in
+                switch (pair.0.string, pair.1) {
+                case ("enum", .sequence(let values)) where !keepEnum && isFixedString(node):
+                    let extra = Node(unknownRaw, Tag(.str), .doubleQuoted)
+                    return (pair.0, .sequence(Node.Sequence(Array(values) + [extra], values.tag, values.style)))
+                case ("properties", .mapping(let props)):
+                    let next = props.map { ($0.0, rewrite($0.1, keepEnum: strictProps.contains($0.0.string ?? ""))) }
+                    return (pair.0, .mapping(Node.Mapping(next, props.tag, props.style)))
+                case ("oneOf", _):
+                    var next = options.map { rewrite($0, strictProps: key.map { [$0] } ?? [], keepEnum: true) }
+                    if key != nil {
+                        next.append(object([("$ref", Self.componentPrefix + "UnknownVariant")]))
+                    } else if options.contains(where: isFixedString), options.allSatisfy(isFixedString) {
+                        next.append(object([("type", "string")]))
+                    }
+                    return (pair.0, .sequence(Node.Sequence(next)))
+                default:
+                    return (pair.0, rewrite(pair.1))
+                }
+            }
+            return .mapping(Node.Mapping(pairs, m.tag, m.style))
+        default:
+            return node
+        }
+    }
+
+    func applied() -> Node {
+        guard var top = root.mapping, var components = top["components"]?.mapping,
+              var schemas = components["schemas"]?.mapping else { return root }
+        for name in reachable {
+            guard let schema = schemas[name] else { continue }
+            schemas[name] = rewrite(schema, strictProps: strict[name] ?? [], keepEnum: strictEnums.contains(name))
+        }
+        schemas[Node("UnknownVariant")] = .mapping(Node.Mapping([
+            (Node("type"), Node("object")),
+            (Node("description"), Node("不认识的一种（契约以后新增的）。原样留着，不显示也不发回去。只在生成 App 的代码时加上。")),
+            (Node("additionalProperties"), Node("true", Tag(.bool))),
+        ]))
+        components["schemas"] = .mapping(schemas)
+        top["components"] = .mapping(components)
+        return .mapping(top)
+    }
+}
+
 let args = CommandLine.arguments
 guard args.count == 3 else {
     FileHandle.standardError.write(Data("usage: normalize-openapi <in.yaml> <out.yaml>\n".utf8))
@@ -228,7 +375,7 @@ do {
     let text = try String(contentsOfFile: args[1], encoding: .utf8)
     guard let root = try Yams.compose(yaml: text) else { throw CocoaError(.fileReadCorruptFile) }
     let (normalized, _) = normalizeSchema(root, root: root)
-    let out = try Yams.serialize(node: normalized, width: -1, allowUnicode: true)
+    let out = try Yams.serialize(node: Tolerance(normalized).applied(), width: -1, allowUnicode: true)
     try out.write(toFile: args[2], atomically: true, encoding: .utf8)
 } catch {
     FileHandle.standardError.write(Data("normalize-openapi: \(error)\n".utf8))

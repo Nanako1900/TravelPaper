@@ -3,3 +3,6 @@ generate:
   - client
 accessModifier: internal
 namingStrategy: idiomatic
+nameOverrides:
+  # 规范化时给读得到的枚举加的「不认识」（normalize-openapi 的规则 8）
+  __unknown__: unknownValue

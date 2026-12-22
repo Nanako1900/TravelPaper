@@ -220,7 +220,11 @@ enum JSONValue: Equatable, Sendable, Codable {
 
     /// 任何可编码的值 → JSON 值（编不出来时是 null）。
     init<T: Encodable>(encoding value: T) {
-        guard let data = try? JSONEncoder().encode(value),
+        // 比较和拼补丁用：不认识的值照样留着（编不出来会整条变成 null，补丁就把没改的字段都带上了）。
+        // 发出去之前由 `TolerantValue.assertSendable` 拦。
+        let encoder = JSONEncoder()
+        encoder.userInfo[.keepsUnknownValues] = true
+        guard let data = try? encoder.encode(value),
               let v = try? JSONDecoder().decode(JSONValue.self, from: data) else {
             self = .null
             return

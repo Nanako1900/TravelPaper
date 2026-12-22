@@ -11,7 +11,7 @@ struct SettleSection: View {
 
     var body: some View {
         let t = Copy.ledger.settle.self
-        let all = settlement.transfers.map(LedgerTransfer.init)
+        let all = settlement.transfers.compactMap(LedgerTransfer.init)
         let suggested = all.filter { $0.status == .suggested }
         let marked = all.filter { $0.status != .suggested }
         let settled = LedgerLogic.settled(server: settlement.settled, expenses: bookStore.ledger.expenses.value?.items)

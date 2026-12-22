@@ -40,7 +40,7 @@ struct DateStrip: View {
             .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
             .onAppear { proxy.scrollTo(selected, anchor: .center) }
             .onChange(of: selected) { _, new in
-                withAnimation(.easeOut(duration: 0.2)) { proxy.scrollTo(new, anchor: .center) }
+                withAnimation(.tpScroll) { proxy.scrollTo(new, anchor: .center) }
             }
         }
         .accessibilityLabel(Copy.ui.dateStripLabel)

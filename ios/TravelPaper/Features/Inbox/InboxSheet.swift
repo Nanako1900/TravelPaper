@@ -225,6 +225,7 @@ struct FileTargetSheet: View {
             let failed = days.first { $0.value == nil && $0.error != nil }
             return (InboxTargets.items(days.compactMap(\.value)), days.contains { $0.value == nil && $0.error == nil },
                     failed?.error)
+        case .unknownValue: return ([], false, nil)
         }
     }
 
@@ -239,6 +240,7 @@ struct FileTargetSheet: View {
             await withTaskGroup(of: Void.self) { group in
                 for d in days where retry || d.value == nil { group.addTask { await d.load() } }
             }
+        case .unknownValue: break
         }
     }
 }
