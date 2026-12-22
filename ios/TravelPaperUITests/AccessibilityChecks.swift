@@ -135,15 +135,21 @@ final class AccessibilityChecksTests: XCTestCase {
     private let large = UIContentSizeCategory.large
     private let largest = UIContentSizeCategory.accessibilityExtraExtraExtraLarge
 
-    /// 系统检查说「截断了」、截图上看是全的那几处（iOS 26.5 和 27 上记下的框）。
+    /// 系统检查说「截断了」、截图上看是全的那几处，框是在真的页面上记下的。
+    /// 全角括号在 iOS 27 上挤成半个字宽，26.5 上不挤：同一段字两个系统的框不一样宽，各用各的。
     @MainActor
     func testTextThatIsWhole() {
         let seen: [(String, CGFloat, CGFloat)] = [
-            ("含税 JP¥22,000（税率 10%）", 170, 15.67), ("小禾的 AI（Claude） · 12/1 00:00 · 经 AI", 211, 14.33),
-            ("阿树（你）", 64.67, 18), ("DSC_0420.DNG", 90.67, 14.33), ("所有日子", 63.67, 19.33),
+            ("小禾的 AI（Claude） · 12/1 00:00 · 经 AI", 211, 14.33),
+            ("DSC_0420.DNG", 90.67, 14.33), ("所有日子", 63.67, 19.33),
             ("例如：雾川一日", 80.23, 13.75), ("导出的文件只有你能看到的内容，别人的个人花费不会在里面。", 309.43, 33.24),
         ]
-        for (text, width, height) in seen {
+        let brackets: [(String, CGFloat, CGFloat)] = if #available(iOS 27, *) {
+            [("含税 JP¥22,000（税率 10%）", 170, 15.67), ("阿树（你）", 64.67, 18)]
+        } else {
+            [("含税 JP¥22,000（税率 10%）", 180.33, 15.67)]
+        }
+        for (text, width, height) in seen + brackets {
             XCTAssertEqual(TextFit.check(text, in: CGSize(width: width, height: height), at: large), .fits, text)
         }
     }

@@ -89,14 +89,19 @@ struct NewBookSheet: View {
         Card.list {
             Button { showMore.toggle() } label: {
                 HStack {
-                    Text(Copy.newBook.form.more).tpFont(.control, .semibold).foregroundStyle(.tp(.ink))
-                    Spacer()
-                    Text("\(Copy.newBook.timezones[form.timezone]) · \(NewBookForm.currencyLabel(form.localCurrency))")
-                        .tpFont(.secondary).foregroundStyle(.tp(.ink3))
+                    // 最大的字时上下排，说明占整行：和标题挤在一行只剩三个字宽。
+                    AdaptiveStack(spacing: 8, verticalSpacing: 4) {
+                        Text(Copy.newBook.form.more).tpFont(.control, .semibold).foregroundStyle(.tp(.ink))
+                        Spacer(minLength: 0)
+                        Text("\(Copy.newBook.timezones[form.timezone]) · \(NewBookForm.currencyLabel(form.localCurrency))")
+                            .tpFont(.secondary).foregroundStyle(.tp(.ink3)).multilineTextAlignment(.leading)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
                     Image(systemName: showMore ? "chevron.up" : "chevron.down").foregroundStyle(.tp(.ink3))
                         .accessibilityHidden(true)
                 }
                 .padding(.horizontal, 16)
+                .padding(.vertical, 8)
                 .frame(minHeight: TPSpace.target)
                 .contentShape(Rectangle())
             }
