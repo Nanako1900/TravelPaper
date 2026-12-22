@@ -162,7 +162,7 @@ func (e *Engine) run(ctx context.Context, req Request, cmd Command, b binding) (
 		if (policy.Join || policy.CreateBook) && !view.bound() {
 			return nil, diagnostic.At("changes", "check new membership", errors.New("missing account binding"))
 		}
-		if prepareErr := ed.prepareGroup(cmd.Name, &reply); prepareErr != nil {
+		if prepareErr := ed.prepareGroup(cmd, &reply); prepareErr != nil {
 			return nil, diagnostic.At("changes", "prepare change set", prepareErr)
 		}
 		if finishErr := ed.finish(&reply, fp); finishErr != nil {

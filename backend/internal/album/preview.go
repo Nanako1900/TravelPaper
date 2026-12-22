@@ -14,6 +14,7 @@ import (
 
 	"github.com/Nanako1900/TravelPaper/backend/internal/attachments/raster"
 	"github.com/Nanako1900/TravelPaper/backend/internal/core"
+	"github.com/Nanako1900/TravelPaper/backend/internal/imagebudget"
 	"github.com/gen2brain/h265/heic"
 	"golang.org/x/image/draw"
 	"golang.org/x/image/tiff"
@@ -23,6 +24,10 @@ import (
 func (s *Service) enterDecoder(ctx context.Context) error {
 	select {
 	case s.decoder <- struct{}{}:
+		if err := ctx.Err(); err != nil {
+			s.leaveDecoder()
+			return err
+		}
 		return nil
 	case <-ctx.Done():
 		return ctx.Err()
@@ -32,7 +37,7 @@ func (s *Service) leaveDecoder() { <-s.decoder }
 
 func clientImage(b []byte) (image.Image, error) {
 	cfg, err := jpeg.DecodeConfig(bytes.NewReader(b))
-	if err != nil || !safeSize(cfg.Width, cfg.Height) || max(cfg.Width, cfg.Height) > 2048 || !validAspect(cfg.Width, cfg.Height) {
+	if err != nil || cfg.Width <= 0 || cfg.Height <= 0 || max(cfg.Width, cfg.Height) > 2048 || !validAspect(cfg.Width, cfg.Height) {
 		return nil, fs.ErrInvalid
 	}
 	img, err := jpeg.Decode(bytes.NewReader(b))
@@ -87,34 +92,14 @@ func decode(src *source) (img image.Image, tag int, err error) {
 		return nil, 0, err
 	}
 	limit = frameLimit(typ, cfg.ColorModel, layout, src.p.Size)
-	if !safeSize(cfg.Width, cfg.Height) || cfg.Width*cfg.Height > limit {
-		return nil, 0, ErrDecodeBudget
-	}
-	switch typ {
-	case "image/jpeg":
-		n, e := jpegFrameBytes(src.Reader(), cfg)
-		if e != nil {
-			return nil, 0, e
-		}
-		if n > decodeBytes {
-			return nil, 0, ErrDecodeBudget
-		}
-	case "image/png":
-		// Adam7 allocates pass images alongside the final raster. The
-		// interlace method is the last byte of the validated IHDR.
-		var interlace [1]byte
-		if _, e := src.Reader().ReadAt(interlace[:], 28); e != nil {
-			return nil, 0, e
-		}
-		if interlace[0] != 0 && cfg.Width*cfg.Height > limit/2 {
-			return nil, 0, ErrDecodeBudget
-		}
+	if err = imagebudget.Check(src.Reader(), typ, cfg, limit); err != nil {
+		return nil, 0, err
 	}
 	img, err = read(src.Reader())
 	if err != nil {
 		return nil, 0, err
 	}
-	if !safeSize(img.Bounds().Dx(), img.Bounds().Dy()) || img.Bounds().Dx()*img.Bounds().Dy() > limit {
+	if !imagebudget.Fits(img.Bounds().Dx(), img.Bounds().Dy(), limit) {
 		return nil, 0, ErrDecodeBudget
 	}
 	tag = layout.orientation
@@ -163,8 +148,8 @@ func (s *Service) render(ctx context.Context, p Photo) (w, h int, state string, 
 	if fallback {
 		raw, e := s.small(ctx, p.Key(Preview))
 		if e != nil {
-			if errors.Is(err, ErrDecodeBudget) && errors.Is(e, fs.ErrNotExist) {
-				return 0, 0, "none", errors.Join(ErrDecodeBudget, e)
+			if PermanentPreviewError(err) && errors.Is(e, fs.ErrNotExist) {
+				return 0, 0, "none", errors.Join(err, e)
 			}
 			return 0, 0, "none", e
 		}
@@ -194,11 +179,23 @@ func (s *Service) render(ctx context.Context, p Photo) (w, h int, state string, 
 		if e != nil {
 			return 0, 0, "none", e
 		}
-		if e = s.Files.PutAlbum(ctx, p.Key(size.part), bytes.NewReader(raw), int64(len(raw))); e != nil {
+		if e = s.putPreview(ctx, p.Key(size.part), raw); e != nil {
 			return 0, 0, "none", e
 		}
 	}
 	return w, h, "ready", nil
+}
+
+// Client and worker JPEGs share the same free-space floor, including
+// thumbnail-only retries after a client fallback.
+func (s *Service) putPreview(ctx context.Context, key Key, raw []byte) error {
+	n := int64(len(raw))
+	release, err := s.Disk.Reserve(n)
+	if err != nil {
+		return err
+	}
+	defer release()
+	return s.Files.PutAlbum(ctx, key, bytes.NewReader(raw), n)
 }
 
 // Process renders at most one eligible photo. The database schedules a retry

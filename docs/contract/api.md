@@ -1,6 +1,6 @@
 # 接口约定与清单
 
-> **状态** v0.5（2026-12-22）。B9 补充原生 App 会话与邀请通用链接。本文提供约定和接口清单。请求和返回的结构、状态码、规则名以 [`openapi.yaml`](openapi.yaml)（0.11.0）为准。
+> **状态** v0.6（2026-12-22）。B11 补充确认、转账、退税、存储和导出规则。B9 补充原生 App 会话与邀请通用链接。本文提供约定和接口清单。请求和返回的结构、状态码、规则名以 [`openapi.yaml`](openapi.yaml)（0.12.0）为准。
 > v0.3 按 `openapi.yaml` 改正了 v0.2 里和后端不一致的地方：分页的默认值、两人同意的规则和返回、路段的 `leg_id`、附件与配图的上传字段、快照、对比与恢复的结构、等确认改动的确认结果、CSV 的列。
 > v0.4 跟上 0.7.0：登录失败回首页带 `login_error`；提醒可按书筛选、待整理每本书一条带 `count`；未认领的名字直接移除；最后一个已认领的人退出时删书并可由这个人恢复；名字规则；转账的代标、代确认、代撤和离书付款人自撤；汇率并发首设返回 409；到账退税不超过含税价；CSV 新格式；快照可同时定稿；对比返回 `change_sets`；本人配图可省略原址和许可；只读的 AI 连接不能开书。
 > 字段说明见 [data-model.md](data-model.md)。
@@ -42,6 +42,7 @@
 | 409 | `needs_second_approval` | 需要另一位同行人同意，或者没有足够的人能同意 |
 | 409 | `book_archived` | 书已归档，只读 |
 | 413 | `payload_too_large` | 请求体超过上限 |
+| 422 | `transfer_already_sent` | 同方向同金额已有一笔 `sent`，`details.current` 是它的 `StoredTransfer` |
 | 422 | `rule_violation` | 违反业务规则。`details.rule` 是规则名，取值是 `openapi.yaml` 里 `RuleName` 的封闭列表，前端按它做中文对照 |
 | 429 | `rate_limited` | 公开分享按来源限流，有效和无效的链接分开计数。OAuth 的授权和注册限流时按 OAuth 的格式返回 `temporarily_unavailable` |
 | 500 | `internal` | |
@@ -134,7 +135,7 @@ AI 的写入被转为等确认时，返回 202，正文是 `HeldResult`：`chang
 | GET | `/books/{book_id}/changes` | 改动组列表，新的在前，分页。可以用 `status` 过滤，例如 `status=held` 只看等确认的。列表里每一组都带 `ops`，最多前 20 条；`op_count` 是总数，超出的用详情接口取 |
 | GET | `/books/{book_id}/changes/{change_set_id}` | 一组改动的每一条 |
 | POST | `/books/{book_id}/changes/{change_set_id}/revert` | 整组撤回，或者用 `op_ids` 只撤其中几条。返回 `RevertResult`：逐条的结果，被跳过的写明原因 |
-| POST | `/books/{book_id}/changes/{change_set_id}/confirm`、`/discard` | 让等确认的一组生效，或者丢弃。仅限这组改动的本人在网页或 App 操作。别的同行人调用返回 403 `forbidden`，AI 调用返回 403 `human_only`。两者都返回这一组（`ChangeSet`）和新状态。`confirm` 逐条检查版本，没能生效的放在 `skipped` 里（原因 `changed_since` 或 `settled`）；全部跳过时这一组变成 `discarded` |
+| POST | `/books/{book_id}/changes/{change_set_id}/confirm`、`/discard` | 让等确认的一组生效，或者丢弃。仅限这组改动的本人在网页或 App 操作。别的同行人调用返回 403 `forbidden`，AI 调用返回 403 `human_only`。两者都返回这一组（`ChangeSet`）和新状态。`confirm` 按序合并同组连续编辑，仍跳过组外改动。移动以确认时目标日的顺序和原锚点为准。跳过的操作在 `skipped` 里，原因包括 `changed_since`、`settled` 和锚点已不在目标日的 `anchor_missing`；全部跳过时这一组变成 `discarded` |
 | GET | `/books/{book_id}/trash` | 最近 30 天删掉的东西，`TrashEntry` 的列表，分页。别人的个人花费和别人看不到的附件不在里面 |
 | POST | `/books/{book_id}/trash/{trash_id}/restore` | 恢复回收站里的一条。`trash_id` 是这一次删除的标识，不是那条内容的标识，所以旧页面不会误恢复后来的另一次删除。我看不到的那几种返回 404。返回恢复后的那条内容 |
 
@@ -143,16 +144,16 @@ AI 的写入被转为等确认时，返回 202，正文是 `HeldResult`：`chang
 | 方法 | 路径 | 作用 |
 |---|---|---|
 | GET POST | `/books/{book_id}/expenses` | 列表新的在前，分页（默认 20，最多 100）。可以用 `date`、`category`、`member_id`（付了钱或者分摊到的人）、`item_id`、`tax_refund`（`any` 或某个状态）筛选。别人的个人花费不出现在列表里。新建时只有 `amount` 必填，其余的默认值：`date` 是目的地的今天，`payers` 是我，`split` 是所有人均分，`category` 是 `other` |
-| GET PATCH DELETE | `/books/{book_id}/expenses/{expense_id}` | 编辑时 `split` 没改就不用带；原来分摊里已经退出的人仍然合法 |
+| GET PATCH DELETE | `/books/{book_id}/expenses/{expense_id}` | 写入合并后 `tax_refund.tax_included` 不得大于原币 `amount`，超出时返回 422 `rule_violation` 和 `details.rule=tax_included_exceeds_amount`。旧账仍可读，编辑时须同时更正或清除退税。编辑时 `split` 没改就不用带；原来分摊里已经退出的人仍然合法 |
 | GET | `/books/{book_id}/balances` | `BalanceSummary`：每个人的余额、我的应收应付、下一笔建议谁付。换算不了的账不计入。`settled` 见下 |
 | GET | `/books/{book_id}/settlement` | `Settlement`：建议的转账，加已经标记的转账。`settled` 为 `true` 要同时满足：有共同的账、每笔共同账的 `effective` 都不为 `null`、没有因为缺汇率而没计入的到账退税、每个人的净额为零、没有在途的转账。个人花费不影响 |
-| POST | `/books/{book_id}/transfers` | 标为已转。请求体：`from_member_id`、`to_member_id`、`amount`（结算货币）。付款人本人标；付款人还没登录、已经退出或被移除时，在书的同行人都可以代标。收款人还没登录、已经退出或被移除时，只能由本人在网页或 App 标记，标了直接成为 `confirmed`（一步结清），AI 返回 403 `human_only`；其余先为 `sent` |
+| POST | `/books/{book_id}/transfers` | 标为已转。已有同付款人、收款人和金额的 `sent` 时返回 422 `transfer_already_sent` 和 `details.current`，确认或撤销后可再标。请求体：`from_member_id`、`to_member_id`、`amount`（结算货币）。付款人本人标；付款人还没登录、已经退出或被移除时，在书的同行人都可以代标。收款人还没登录、已经退出或被移除时，只能由本人在网页或 App 标记，标了直接成为 `confirmed`（一步结清），AI 返回 403 `human_only`；其余先为 `sent` |
 | POST | `/books/{book_id}/transfers/{transfer_id}/confirm` | 确认收到，带 `If-Match`，仅限本人在网页或 App 操作（AI 返回 403 `human_only`）。收款人本人确认；收款人已经退出、被移除或不再被认领时，在书的同行人都可以代为确认。别的人返回 403 `forbidden`。已经确认过返回 422 `not_sent` |
 | DELETE | `/books/{book_id}/transfers/{transfer_id}` | 撤销"已转"，带 `If-Match`，仅限本人在网页或 App 操作，成功返回 204，经改动组。还没确认的：付款人本人或标记的人能撤；付款人已经退出或被移除时，在书的同行人都能撤。一步结清的（标记时直接 `confirmed`）：只有标记的人能撤。分两步确认的不能撤，纠错另记一笔反向转账。无权的在书同行人返回 403 `forbidden`；已经确认的返回 422 `already_confirmed`。**主动退出的付款人**仍可撤销自己标的、还在途的那笔（按编号和当前版本；或者不传 `op_ids` 撤回只含这条标记的原改动组），不能借此读书或做别的；不满足条件时（版本过时、已确认、已撤销后重试、被移除、书已归档或删除）一律 404。已知现象：撤销成功后用同一个 `Idempotency-Key` 重试整组撤回也返回 404，前端当作"已经处理过了" |
 | GET | `/books/{book_id}/rates` | `RateTable`。`missing` 也列出到账或在途退税用到、还没约定汇率的币种 |
 | PUT | `/books/{book_id}/rates/{currency}` | 约定或修改一种货币的汇率。请求体：`rate`。新建时不带 `If-Match`，已经有的要带；已经有却没带（例如两个人同时第一次约定，后到的那个）或者版本过时，都返回 409 `version_conflict`，`details.current` 是现在的汇率；`If-Match` 格式不对返回 400。改了之后全书重算，实际扣款仍优先 |
 | GET | `/books/{book_id}/budget` | `Budget`：预算和实际，按天、按类别、按人 |
-| GET | `/books/{book_id}/tax-refunds` | `TaxRefundOverview`：退税清单，按护照分组，三个合计。推进一笔的状态用 `PATCH` 那笔账的 `tax_refund`；标为已到账时 `refunded` 不能超过 `tax_included`，否则返回 400 `invalid_request`（字段 `tax_refund`），新建和合并修改都一样 |
+| GET | `/books/{book_id}/tax-refunds` | `TaxRefundOverview`：退税清单，按护照分组，三个合计。推进一笔的状态用 `PATCH` 那笔账的 `tax_refund`；标为已到账时 `refunded` 不能超过 `tax_included`，超出时返回 422 `rule_violation`（`details.rule=tax_refund_exceeds_included`），新建和合并修改都一样 |
 | GET | `/books/{book_id}/expenses.csv` | 导出明细，靠网页或 App 会话。`text/csv`，UTF-8 带 BOM，`Content-Disposition: attachment; filename="expenses.csv"`。共同的账和我自己的个人花费。列：`id`、`date`、`description`、`category`、`amount`、`currency`、`charged_amount`、`charged_currency`、`effective_amount`、`settle_currency`、`split_mode`、`tax_refund_status`、`payers`、`participants`；金额按各自币种的小数位输出（例如 `660.00`、`13200`），没填的扣款和换算不了的实际花费为空；`payers`、`participants` 是付款人和分摊人在书里的名字，按保存的顺序用顿号连接；可能被表格当成公式的说明和名字前面加一个单引号 |
 
 ### AI 连接与历史（里程碑 3）
@@ -177,7 +178,9 @@ MCP 服务在 `/mcp`，授权相关的端点在 `/oauth` 和 `/.well-known` 下�
 
 ### 附件、待整理、配图（里程碑 4）
 
-附件只收图片和 PDF，单个不超过 20 MiB；服务端处理后存为 JPEG、PNG 或 PDF。文件不合要求返回 400 `invalid_request`；太大返回 413 `payload_too_large`。别人看不到的附件（别人的待整理、别人个人花费的小票），对我一律是 404，在动态和回收站里也不出现。
+附件只收图片和 PDF，单个不超过 20 MiB；服务端处理后存为 JPEG、PNG 或 PDF。文件不合要求返回 400 `invalid_request`；太大或超过按格式估算的解码预算返回 413 `payload_too_large`。别人看不到的附件（别人的待整理、别人个人花费的小票），对我一律是 404，在动态和回收站里也不出现。
+
+附件、独立配图与图册原件共用账号和全站配额，超额时返回 422 `rule_violation` 和 `details.rule=storage_quota_exceeded`。本地存储可用空间不足时，新上传返回 503 `unavailable` 和 `Retry-After: 30`。附件原件、缩略图、公开配图和旅书 ZIP 的并发名额占满时返回 429 `rate_limited` 和 `Retry-After: 5`。
 
 挂在某条内容上的附件**没有列表接口**：账、预订、日程项各自带 `attachment_ids`（没有时省略），逐个用 `GET /books/{book_id}/attachments/{attachment_id}` 取。
 
@@ -205,7 +208,7 @@ MCP 服务在 `/mcp`，授权相关的端点在 `/oauth` 和 `/.well-known` 下�
 | PUT | `/books/{book_id}/share` | 仅限本人在网页或 App 操作。请求体 `SharePatch`（都可以不带，不带的不变）：`enabled`、`mode`、`expires_at` 或 `expires_on`（至多一个）、`include`（按键合并）、`rotate: true`。`include.journals` 只能是 `false`：手记不公开。必须带 `If-Match`（`ShareSettings.version`，从没保存过为 `"0"`）。`mode` 设为 `final` 而书没有定稿时返回 422 `no_final`。返回 `ShareSettings`。书归档后仍然可以改 |
 | GET | `/public/books/{token}` | 不用登录，不看 cookie，不要 CSRF。返回 `PublicBook`，由服务端按白名单拼出来。链接关了、换过、过期、从来不存在，一律返回同样的 404。响应禁止索引和缓存 |
 | GET | `/public/books/{token}/photos/{photo_id}` | 只读链接里的配图文件，只对此刻出现在这本 `PublicBook` 里的配图有效，其余 404 |
-| GET | `/books/{book_id}/export` | 文件下载。`format=markdown` 或 `format=archive`（ZIP：`attachments/` 下的文件、`book.json`、`history.json`）。只含本人能看到的内容。Markdown 里的路段写成固定的词和分钟数，例如"→ 地铁 · 20 分钟"。`format` 缺失、重复或不对返回 400 |
+| GET | `/books/{book_id}/export` | 文件下载。`format=markdown` 或 `format=archive`（ZIP：`attachments/` 下的文件、`book.json`、`history.json`）。只含本人能看到的内容。跳过已丢失的附件，有缺件时追加 `missing.json`，其中 `attachment_ids` 按导出顺序列出缺件标识。其他读取、校验或传输错误仍会中断导出。Markdown 里的路段写成固定的词和分钟数，例如"→ 地铁 · 20 分钟"。`format` 缺失、重复或不对返回 400 |
 
 ### 共享图册（里程碑 8）
 

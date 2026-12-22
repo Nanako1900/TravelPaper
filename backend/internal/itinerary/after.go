@@ -16,9 +16,5 @@ func positionNew(ed *changes.Editor, next *core.Record, input core.Data) error {
 	if raw != nil && !core.ValidID(after) {
 		return core.Invalid("after")
 	}
-	if err := position(ed, next, &after); err != nil {
-		return err
-	}
-	ed.NoteInsertAfter(next.ID, after)
-	return nil
+	return position(ed, next, &after)
 }

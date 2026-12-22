@@ -12,6 +12,15 @@ import (
 	"github.com/Nanako1900/TravelPaper/backend/internal/core"
 )
 
+func TestAlbumCameraDecodeLimits(t *testing.T) {
+	for _, typ := range []string{"image/jpeg", "image/heic", "image/heif"} {
+		limit := frameLimit(typ, color.NRGBAModel, heifLayout{total: 12 << 20}, 12<<20)
+		if limit < 5712*4284 || limit >= 8064*6048 {
+			t.Errorf("unexpected %s frame limit %d", typ, limit)
+		}
+	}
+}
+
 func TestAlbumBudgetAccountsForBitDepthAndCodecCopies(t *testing.T) {
 	limit := func(typ string, model color.Model) int {
 		return frameLimit(typ, model, heifLayout{}, 402<<10)

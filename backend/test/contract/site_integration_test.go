@@ -44,7 +44,7 @@ type site struct {
 func newSite(t *testing.T, cfg config.Config) *site {
 	t.Helper()
 	s := &site{d: load(t), pool: testdb.New(t)}
-	s.engine = changes.New(s.pool)
+	s.engine = changes.New(s.pool, cfg.UploadQuotas)
 	app := web.New(s.engine, session.New(s.pool, cfg.SessionSecret), cfg)
 	log := diagnostic.New(&s.logs, 0, "", cfg.SessionSecret, cfg.NanakoClientID, cfg.NanakoClientSecret)
 	s.dir = filepath.Join(t.TempDir(), "objects")
@@ -54,6 +54,7 @@ func newSite(t *testing.T, cfg config.Config) *site {
 	}
 	s.store = store
 	s.files = attachments.New(s.engine, store, log)
+	s.files.SetLocalSpace(s.dir, cfg.StorageMinFree)
 	app.Files = s.files
 	srv, err := server.New("", "", log, s.pool, app.Register)
 	if err != nil {

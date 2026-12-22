@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/Nanako1900/TravelPaper/backend/internal/capacity"
 	"github.com/Nanako1900/TravelPaper/backend/internal/clientip"
 )
 
@@ -31,6 +32,8 @@ type Config struct {
 	LogLevel           slog.Level
 
 	AlbumMax, AlbumQuota int64
+	UploadQuotas         capacity.Quotas
+	StorageMinFree       int64
 }
 
 // Load accepts os.Getenv or an isolated test environment.

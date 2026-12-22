@@ -432,7 +432,8 @@ func (d document) checkErrors(t *testing.T, status string, media object, found m
 			status == "422" && (code == "unsupported_album_file" && schema == schemas+"AlbumContentError" ||
 				code == "checksum_mismatch" && (schema == schemas+"AlbumMismatchError" || schema == schemas+"AlbumContentError") ||
 				code == "video_not_supported" && (schema == schemas+"AlbumVideoError" || schema == schemas+"AlbumContentError"))
-		if !albumError && !slices.Contains(codes[status], code) {
+		duplicate := status == "422" && code == "transfer_already_sent" && schema == schemas+"MarkTransferError"
+		if !albumError && !duplicate && !slices.Contains(codes[status], code) {
 			t.Errorf("HTTP %s cannot return %q", status, code)
 		}
 		if (code == "version_conflict") != (target != "") {

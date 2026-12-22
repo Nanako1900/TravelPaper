@@ -19,7 +19,7 @@ func TestAlbumHEICRegistrationDoesNotExtendAttachmentFormats(t *testing.T) {
 		t.Fatal("expected globally registered HEIC decoder")
 	}
 	for _, declared := range []string{"image/heic", "image/heif", "image/jpeg", "image/png"} {
-		if img, tag := decodeImage(b.Bytes(), declared); img != nil || tag != 0 {
+		if img, tag, err := decodeImage(b.Bytes(), declared); img != nil || tag != 0 || err == nil {
 			t.Fatalf("ordinary attachment accepted HEIC as %s", declared)
 		}
 	}
@@ -39,7 +39,7 @@ func TestAlbumOtherFTYPFormatsAlreadyRejectedByAttachments(t *testing.T) {
 					t.Fatalf("%s photo=%v declared=%q should fail the attachment content check: %v", mime, photo, declared, err)
 				}
 			}
-			if img, tag := decodeImage(b, declared); img != nil || tag != 0 {
+			if img, tag, err := decodeImage(b, declared); img != nil || tag != 0 || err == nil {
 				t.Fatalf("attachment decoder accepted %s as %s", mime, declared)
 			}
 		}

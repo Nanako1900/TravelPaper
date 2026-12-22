@@ -10,16 +10,16 @@ import (
 	"github.com/Nanako1900/TravelPaper/backend/internal/fields"
 )
 
-// NoteInsertAfter remembers explicit placement only while assembling an
-// AI proposal. A later confirmation resolves the anchor against that day.
-func (ed *Editor) NoteInsertAfter(id, after string) {
+// NoteInsertAfter attaches placement to the just-recorded operation. A
+// single batch can create an item and then move it more than once.
+func (ed *Editor) NoteInsertAfter(after string) {
 	if ed.Actor.Via != core.MCP {
 		return
 	}
 	if ed.insertAfter == nil {
 		ed.insertAfter = make(map[string]string)
 	}
-	ed.insertAfter[id] = after
+	ed.insertAfter[ed.delta.Ops[len(ed.delta.Ops)-1].ID] = after
 }
 
 func decide(ed *Editor, c Command) (Result, error) {
@@ -62,7 +62,7 @@ func decide(ed *Editor, c Command) (Result, error) {
 		blocked := make(map[core.Key]bool)
 		accepted := make(map[string]bool)
 		var order orderReplay
-		for pending := g.Pending; len(pending) > 0; {
+		for pending := bindHeldKeys(g.Pending); len(pending) > 0; {
 			op := pending[0]
 			if op.CommandID != "" {
 				n := 1
@@ -77,7 +77,7 @@ func decide(ed *Editor, c Command) (Result, error) {
 					accepted[part.ID] = applied
 					if !applied {
 						blocked[part.After.Key] = true
-						skipped = append(skipped, outcome(part.ID, false))
+						skipped = append(skipped, ed.skippedProposal(part))
 					}
 				}
 				pending = pending[n:]
@@ -110,7 +110,7 @@ func decide(ed *Editor, c Command) (Result, error) {
 				accepted[op.ID] = applied
 			}
 			if blocked[key] {
-				skipped = append(skipped, outcome(op.ID, false))
+				skipped = append(skipped, ed.skippedProposal(op))
 			}
 		}
 	}
@@ -137,6 +137,17 @@ func decide(ed *Editor, c Command) (Result, error) {
 		body["skipped"] = skipped
 	}
 	return Result{Body: body, GroupID: g.ID}, nil
+}
+
+func (ed *Editor) skippedProposal(op state.Operation) core.Data {
+	result := outcome(op.ID, false)
+	if op.Action == "move" && op.After.Kind == "item" && op.InsertAfter != nil && *op.InsertAfter != "" {
+		anchor, ok := ed.Get("item", *op.InsertAfter)
+		if !ok || anchor.Data["date"] != op.After.Data["date"] {
+			result["reason"] = "anchor_missing"
+		}
+	}
+	return result
 }
 
 // Only ordinary edits have command boundaries. Run their replay guards
@@ -191,7 +202,7 @@ func (ed *Editor) applyLinkedCommand(ops []state.Operation, blocked map[core.Key
 // Pending snapshots describe intended content. No proposed timestamps,
 // actors or version numbers become authoritative at confirmation time.
 func (ed *Editor) applyProposed(op state.Operation, check *View, removedLegs []core.Record) (bool, error) {
-	if op.Day != "" && !maps.Equal(op.DayVersions, ed.dayVersions(ed.image, op.Day)) {
+	if op.Day != "" && !ed.unchangedOrder(op) {
 		return false, nil
 	}
 	if op.After.Kind == "snapshot" {
@@ -219,39 +230,10 @@ func (ed *Editor) applyProposed(op state.Operation, check *View, removedLegs []c
 		current, exists = ed.previousDeletion(op.After.Key)
 		purged = exists
 	}
-	next := op.After
-	var before *core.Record
-	if op.Before == nil {
-		if exists {
-			return false, nil
-		}
-		next.Version = 0
-		next.CreatedAt = ed.Now
-		if next.Kind == "item" && !fromSnapshot && original == nil && ed.engine.itemPosition != nil {
-			// Separate held calls may have planned the same gap. Only a
-			// fresh creation should be placed again. The ordinary guard
-			// still rejects any newly displaced leg.
-			key := ed.engine.itemPosition(ed.View, next, removedLegs, op.InsertAfter)
-			if key == "" {
-				return false, nil
-			}
-			next.Data = maps.Clone(next.Data)
-			next.Data["sort"] = key
-		}
-	} else {
-		if !exists || op.Before.Key != current.Key || op.Before.Version != current.Version || !ed.visible(current) || (current.DeletedAt != nil) != (op.Before.DeletedAt != nil) {
-			return false, nil
-		}
-		before = &current
-		next.Version = current.Version
-		next.CreatedAt = current.CreatedAt
-		if next.Kind == "item" && op.Action == "update" && current.Data.String("sort") != next.Data.String("sort") &&
-			op.Before.Data.String("sort") == next.Data.String("sort") {
-			// A later booking projection must not restore the provisional key.
-			next.Data = maps.Clone(next.Data)
-			next.Data["sort"] = current.Data["sort"]
-		}
+	if !ed.prepareProposal(&op, current, exists, removedLegs) {
+		return false, nil
 	}
+	before, next := op.Before, op.After
 	next.DeletedAt = nil
 	if op.Action == "delete" {
 		next.DeletedAt = &ed.Now
