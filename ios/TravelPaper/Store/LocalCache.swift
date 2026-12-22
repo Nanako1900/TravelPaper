@@ -29,8 +29,11 @@ final class LocalCache {
         dropStale()
     }
 
-    static func make(inMemory: Bool) -> LocalCache {
-        let config = ModelConfiguration("LocalCache", isStoredInMemoryOnly: inMemory)
+    /// 存在自己的文件夹 Application Support/LocalCache 里，整个文件夹不进 iCloud 备份：数据库旁边的 -wal、-shm
+    /// 会被 SQLite 删掉再建，一个一个标记会漏，标在文件夹上以后新建的也算。
+    static func make(inMemory: Bool, base: URL = .applicationSupportDirectory) -> LocalCache {
+        let config = inMemory ? ModelConfiguration("LocalCache", isStoredInMemoryOnly: true)
+            : ModelConfiguration("LocalCache", url: storeURL(in: base))
         do {
             return LocalCache(container: try ModelContainer(for: CachedAnswer.self, configurations: config))
         } catch {
@@ -39,6 +42,24 @@ final class LocalCache {
             // swiftlint:disable:next force_try
             return LocalCache(container: try! ModelContainer(for: CachedAnswer.self, configurations: memory))
         }
+    }
+
+    /// 备好文件夹，把以前的版本直接放在 Application Support 下的数据库挪进来（升级后离线照样看得到读过的）。
+    static func storeURL(in base: URL) -> URL {
+        let fm = FileManager.default
+        var folder = base.appending(path: "LocalCache", directoryHint: .isDirectory)
+        try? fm.createDirectory(at: folder, withIntermediateDirectories: true)
+        var values = URLResourceValues()
+        values.isExcludedFromBackup = true
+        try? folder.setResourceValues(values)
+        let name = "LocalCache.store", store = folder.appending(path: name)
+        // 主文件最后挪：中途被结束掉，下次还看得到旧的主文件，接着挪完。
+        if fm.fileExists(atPath: base.appending(path: name).path), !fm.fileExists(atPath: store.path) {
+            for suffix in ["-wal", "-shm", ""] {
+                try? fm.moveItem(at: base.appending(path: name + suffix), to: folder.appending(path: name + suffix))
+            }
+        }
+        return store
     }
 
     /// 存一个答案。不在白名单里的什么也不做。
