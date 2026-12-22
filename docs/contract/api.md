@@ -11,7 +11,8 @@
 |---|---|
 | 基础路径 | `/api/v1`。例外：`/auth/*`、`/oauth/*`、`/mcp`、`/.well-known/*` 在根路径 |
 | 格式 | JSON，`snake_case`。上传用 `multipart/form-data`，其中的结构化部分（`target`、`photo`）各是一个 `application/json` 部分 |
-| 网页鉴权 | 会话 cookie。所有非 `GET` 请求必须带 `X-TP-CSRF` 头，值来自 `GET /me` 返回的 `csrf_token`。唯一的例外是 `POST /auth/dev-login`，这时还没有会话 |
+| 网页鉴权 | `tp_session` cookie。带会话的写请求必须带 `X-TP-CSRF`，取自 `GET /me` 的 `csrf_token`。开发登录免交 |
+| App 鉴权 | `Authorization: Bearer <App 令牌>`，不带会话 cookie 或 CSRF。下文的网页本人接口均接受 App 会话，包含图册、文件下载和本人专属操作。批准 AI 授权仍只在浏览器完成。不能用于 `/mcp` |
 | AI 和脚本鉴权 | `Authorization: Bearer <令牌>`，令牌绑定在一个 AI 连接上 |
 | 列表 | `{"items": [...], "next_cursor": "..."}`。没有下一页时 `next_cursor` 为 `null`。`limit` 默认 20，范围 1–100；继续取时把上一页的 `next_cursor` 作为 `cursor` 传回。`limit` 不对返回 400；游标不认识时多数接口返回 400，回收站和改动组列表返回 404。例外：`GET /books/{book_id}/pages` 一次返回全部 |
 | 局部修改 | `PATCH` 用 JSON Merge Patch：不写的字段不变，写 `null` 表示清空 |
@@ -54,7 +55,7 @@ AI 的写入被转为等确认时，返回 202，正文是 `HeldResult`：`chang
 
 ### 登录与我（里程碑 1）
 
-`/auth` 开头的四个接口在根路径，其余在 `/api/v1` 下。
+`/auth` 开头的接口在根路径，其余在 `/api/v1` 下。
 
 | 方法 | 路径 | 作用 |
 |---|---|---|
@@ -64,6 +65,21 @@ AI 的写入被转为等确认时，返回 202，正文是 `HeldResult`：`chang
 | POST | `/auth/dev-login` | 仅开发模式。传名字，直接登录，返回 204 |
 | GET | `/me` | 账号资料、`csrf_token` |
 | GET | `/me/attention` | 和我有关的提醒，跨我还在的所有书，分页。近的日期在前，没有日期的在后。可以用 `book_id` 只看一本书（在排序和分页之前筛选；只能传一次，空、重复或格式不对返回 400；书不存在、已删除或我看不到返回 404）。未归档的书里，我的待整理每本书合成一条 `inbox_pending`，`count` 是件数，`target` 指向最新的一件；没有待整理时没有这一条 |
+
+### 原生 App 会话与通用链接（里程碑 9）
+
+`/auth` 和 `/.well-known` 在根路径。OpenAPI 0.11.0 中的 `AppSession` 与 AI 的 `Bearer` 分别校验。有 `Authorization` 时不会改用 cookie。App 的行动者为本人（`via=web`），旅书写入的幂等键跨会话有效。令牌为 `tpapp.` 加 32 个随机字节的无填充 base64url 编码，仅签发时返回，服务端只存摘要。使用后顺延 30 天，不替换令牌。失效返回 401 `unauthenticated`。
+
+1. 在系统浏览器打开 `GET /auth/login`，同时传 `client=ios`、`code_challenge`、`code_challenge_method=S256`、`redirect_uri`、`state`。回调必须与配置的 `<BundleID>:/login/callback` 逐字一致。缺参数、混用 `return_to` 或未启用时返回 400，不跳转。发起登录两端共用来源限额，每来源每秒补充 1 次、容量 60，未完成状态全库最多 1024 个，10 分钟失效。
+2. Nanako 回调由服务端校验，跳回登记地址时带 App 原始 `state` 和一次性 `code` 或 `login_error`。拒绝授权为 `access_denied`，其余失败同网页的三个分类。不创建网页会话。App 必须核对回调地址和 `state`。
+3. 用下面的接口换取令牌。开发模式的回环实例配置了 `APP_REDIRECT_URIS` 后，也可向 `POST /auth/dev-login` 同传 `name`、`client: "ios"`、`device_name`，返回 200 和相同的 `token`。仅传名字仍为网页登录。App 的 `GET /me` 返回固定的 `csrf_token: "app"`，只为兼容解码。用 App 令牌调用 `POST /auth/logout` 注销当前会话，返回 204，免 CSRF。
+
+| 方法 | 路径 | 作用 |
+|---|---|---|
+| POST | `/auth/app-sessions` | JSON 传 `client`、`code`、`code_verifier`、`device_name`。设备名 1–64 个码点，不能全空格或含控制、格式、行段分隔符。成功 200 返回 `{"token":"…"}`。授权码两分钟有效，绑定客户端、回调和 S256。凭据校验失败统一 401。携正确校验值重放会撤销所签发会话，结果丢失须重新登录。换取按来源另计与发起相同的限额 |
+| GET | `/me/app-sessions` | 本人的有效 App 会话，新的在前，分页。返回撤销用编号、客户端、设备名、创建时间、最近使用时间、过期时间及是否当前会话。网页访问时 `current` 全为假 |
+| DELETE | `/me/app-sessions/{session_id}` | 撤销本人的一个会话，立即生效。返回 204。不带版本，不经过改动组。别人的、已过期或不存在的会话均为 404 |
+| GET | `/.well-known/apple-app-site-association` | 无需登录。仅声明 `/join/*` 的应用关联，公开缓存一小时。未配置时 404 |
 
 ### 旅书（里程碑 1）
 
@@ -137,7 +153,7 @@ AI 的写入被转为等确认时，返回 202，正文是 `HeldResult`：`chang
 | PUT | `/books/{book_id}/rates/{currency}` | 约定或修改一种货币的汇率。请求体：`rate`。新建时不带 `If-Match`，已经有的要带；已经有却没带（例如两个人同时第一次约定，后到的那个）或者版本过时，都返回 409 `version_conflict`，`details.current` 是现在的汇率；`If-Match` 格式不对返回 400。改了之后全书重算，实际扣款仍优先 |
 | GET | `/books/{book_id}/budget` | `Budget`：预算和实际，按天、按类别、按人 |
 | GET | `/books/{book_id}/tax-refunds` | `TaxRefundOverview`：退税清单，按护照分组，三个合计。推进一笔的状态用 `PATCH` 那笔账的 `tax_refund`；标为已到账时 `refunded` 不能超过 `tax_included`，否则返回 400 `invalid_request`（字段 `tax_refund`），新建和合并修改都一样 |
-| GET | `/books/{book_id}/expenses.csv` | 导出明细，靠会话 cookie。`text/csv`，UTF-8 带 BOM，`Content-Disposition: attachment; filename="expenses.csv"`。共同的账和我自己的个人花费。列：`id`、`date`、`description`、`category`、`amount`、`currency`、`charged_amount`、`charged_currency`、`effective_amount`、`settle_currency`、`split_mode`、`tax_refund_status`、`payers`、`participants`；金额按各自币种的小数位输出（例如 `660.00`、`13200`），没填的扣款和换算不了的实际花费为空；`payers`、`participants` 是付款人和分摊人在书里的名字，按保存的顺序用顿号连接；可能被表格当成公式的说明和名字前面加一个单引号 |
+| GET | `/books/{book_id}/expenses.csv` | 导出明细，靠网页或 App 会话。`text/csv`，UTF-8 带 BOM，`Content-Disposition: attachment; filename="expenses.csv"`。共同的账和我自己的个人花费。列：`id`、`date`、`description`、`category`、`amount`、`currency`、`charged_amount`、`charged_currency`、`effective_amount`、`settle_currency`、`split_mode`、`tax_refund_status`、`payers`、`participants`；金额按各自币种的小数位输出（例如 `660.00`、`13200`），没填的扣款和换算不了的实际花费为空；`payers`、`participants` 是付款人和分摊人在书里的名字，按保存的顺序用顿号连接；可能被表格当成公式的说明和名字前面加一个单引号 |
 
 ### AI 连接与历史（里程碑 3）
 
@@ -170,7 +186,7 @@ MCP 服务在 `/mcp`，授权相关的端点在 `/oauth` 和 `/.well-known` 下�
 | POST | `/books/{book_id}/attachments` | 上传，`multipart/form-data`，字段见 `UploadAttachmentInput`：`file`（必填，只一个）、`target`（可选，一个 `application/json` 部分：`{"type": "expense" \| "booking" \| "item", "id": "…"}`）、`taken_at`（可选）。不带 `target` 进我的待整理。每个目标最多 100 份凭证（`attachment_limit`）。返回 201 和 `Attachment`，带 `X-Change-Set`；请求带 `X-Change-Set` 可以把一次选的几张归到同一组 |
 | GET | `/books/{book_id}/inbox` | 我的待整理，`InboxList`，新的在前，分页。只有自己的 |
 | GET DELETE | `/books/{book_id}/attachments/{attachment_id}` | `DELETE` 带 `If-Match`，进回收站，返回 204 和 `X-Change-Set` |
-| GET | `/books/{book_id}/attachments/{attachment_id}/content`、`/thumb` | 文件本身和缩略图，过权限检查，靠会话 cookie。网页不把这两个地址直接放进 `<img src>` 给别人，也没有可以猜到的公开地址 |
+| GET | `/books/{book_id}/attachments/{attachment_id}/content`、`/thumb` | 文件本身和缩略图，过权限检查，靠网页或 App 会话。网页不把这两个地址直接放进 `<img src>` 给别人，也没有可以猜到的公开地址 |
 | POST | `/books/{book_id}/attachments/{attachment_id}/file` | 把我的待整理归到某笔账、某个预订或某条日程。带 `If-Match`（附件的版本）。请求体 `FileAttachmentInput`：`{"target": {"type": …, "id": …}}`。归到账上 `role` 变成 `receipt`，其余变成 `voucher`。已经归档过返回 422 `attachment_already_filed` |
 | POST | `/books/{book_id}/photos` | 加配图，`multipart/form-data`，字段见 `AddPhotoInput`：`file`（必填，只能是图片）、`target`（JSON 部分：`{"type": "book" \| "item" \| "day", "id": …}`，`day` 的 `id` 是日期）、`photo`（JSON 部分，`PhotoSourceInput`：`origin` 必填；`external` 和 `ai_generated` 还必须有 `source_name`、`source_url`（https）、`author`、`license`；本人拍的 `own` 可以省略 `source_url` 和 `license`（或传 `null`），省略的 `source_name`、`author` 取上传当时自己在书里的名字）、`taken_at`（可选）。**不带** `If-Match`。每个目标最多 6 张（`photo_limit`），默认显示最早的一张。AI 生成的图不能放到住宿或景点的日程项上（`photo_origin_restricted`）。返回 201 和 `Attachment` |
 | GET | `/rules/{country}` | 规则资料：退税门槛、订票开售时间、核实日期、来源。不用登录 |
@@ -193,7 +209,7 @@ MCP 服务在 `/mcp`，授权相关的端点在 `/oauth` 和 `/.well-known` 下�
 
 ### 共享图册（里程碑 8）
 
-仅限已认领名字的同行人的网页会话。非同行人统一返回 404，分享链接和 Bearer 无权读取。非 GET 请求仍须带 X-TP-CSRF。只有设为配图使用改动组和可选的 Idempotency-Key。便携导出（`format=archive`）不含图册。原件和 ZIP 均为 private, no-store。两档预览均为 private, max-age=31536000, immutable，带 ETag，匹配 If-None-Match 时仍先鉴权再返回 304。两档预览的 200 和 304 都带 `Vary: Cookie, Authorization`，按会话和认证头隔离浏览器缓存。
+仅限已认领名字的同行人的网页或 App 会话。非同行人统一返回 404，分享链接和 AI 连接无权读取。使用网页会话的写请求仍须带 X-TP-CSRF。只有设为配图使用改动组和可选的 Idempotency-Key。便携导出（`format=archive`）不含图册。原件和 ZIP 均为 private, no-store。两档预览均为 private, max-age=31536000, immutable，带 ETag，匹配 If-None-Match 时仍先鉴权再返回 304。两档预览的 200 和 304 都带 `Vary: Cookie, Authorization`，按会话和认证头隔离浏览器缓存。
 
 | 方法 | 路径 | 作用 |
 |---|---|---|

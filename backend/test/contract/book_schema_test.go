@@ -47,7 +47,7 @@ func TestBookOperationPoliciesAndResponses(t *testing.T) {
 			if tc.method != "get" {
 				session["Csrf"] = []any{}
 			}
-			security := []any{session, object{"Bearer": []any{}}}
+			security := []any{session, object{"AppSession": []any{}}, object{"Bearer": []any{}}}
 			if anon {
 				security = []any{}
 				if rs["401"] != nil || rs["403"] != nil {
@@ -64,7 +64,7 @@ func TestBookOperationPoliciesAndResponses(t *testing.T) {
 					t.Fatal("missing account error")
 				}
 				if strings.HasSuffix(tc.path, "/share") {
-					security = security[:1]
+					security = security[:2]
 					if obj(t, rs["403"])["$ref"] != "#/components/responses/WebOnly" {
 						t.Error("missing human_only")
 					}

@@ -68,10 +68,10 @@ func b4CheckAccess(t *testing.T, d document, op object, method string) {
 		session["Csrf"] = []any{}
 	}
 	auth, _ := op["security"].([]any)
-	if len(auth) != 2 {
-		t.Fatalf("expected session and bearer alternatives, got %v", auth)
+	if len(auth) != 3 {
+		t.Fatalf("expected cookie, App and AI alternatives, got %v", auth)
 	}
-	for _, policy := range []object{session, {"Bearer": []any{}}} {
+	for _, policy := range []object{session, {"AppSession": []any{}}, {"Bearer": []any{}}} {
 		if !slices.ContainsFunc(auth, func(a any) bool { return reflect.DeepEqual(a, policy) }) {
 			t.Errorf("missing security policy %v", policy)
 		}

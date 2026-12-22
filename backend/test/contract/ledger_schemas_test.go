@@ -77,10 +77,12 @@ func checkLedgerAccess(t *testing.T, d document, op object, method string) {
 	t.Helper()
 	human := op["operationId"] == "confirmTransfer" || op["operationId"] == "cancelTransfer"
 	security, _ := op["security"].([]any)
-	var session, bearer bool
+	var session, app, bearer bool
 	for _, raw := range security {
 		auth := obj(t, raw)
 		switch {
+		case len(auth) == 1 && auth["AppSession"] != nil:
+			app = true
 		case len(auth) == 1 && auth["Bearer"] != nil:
 			bearer = true
 		case method == "get" && len(auth) == 1 && auth["Session"] != nil:
@@ -91,8 +93,8 @@ func checkLedgerAccess(t *testing.T, d document, op object, method string) {
 			t.Fatalf("unexpected ledger authentication alternative: %v", auth)
 		}
 	}
-	if !session || bearer == human {
-		t.Errorf("session=%v bearer=%v, expected session and bearer=%v", session, bearer, !human)
+	if !session || !app || bearer == human {
+		t.Errorf("session=%v app=%v bearer=%v, expected browser, app and bearer=%v", session, app, bearer, !human)
 	}
 	responses := obj(t, op["responses"])
 	for _, status := range []string{"401", "403", "404"} {

@@ -166,18 +166,19 @@ func (d document) checkParameters(t *testing.T, item, op object, method, id stri
 			}
 		}
 	}
-	if (headers["X-TP-CSRF"] != nil) != (method != "get" && id != "devLogin") {
+	if (headers["X-TP-CSRF"] != nil) != (method != "get" && id != "devLogin" && id != "exchangeAppSession") {
 		t.Error("unexpected CSRF parameter policy")
 	}
 	album := op["x-milestone"] == 8.0
-	if (headers["Idempotency-Key"] != nil) != (method == "post" && (!album || id == "useAlbumPhoto")) {
+	if (headers["Idempotency-Key"] != nil) != (method == "post" && id != "exchangeAppSession" && (!album || id == "useAlbumPhoto")) {
 		t.Error("unexpected POST idempotency policy")
 	}
 	checkVersionPolicy(t, op, id, headers["If-Match"], refs["version_conflict"])
 	if method != "get" {
 		checkWritePolicy(t, op, id, headers)
 		archivable := id != "createAlbumDownload" && id != "devLogin" && id != "logout" && id != "createBook" &&
-			id != "patchAIConnection" && id != "deleteAIConnection" && id != "setShare"
+			id != "patchAIConnection" && id != "deleteAIConnection" && id != "setShare" &&
+			id != "exchangeAppSession" && id != "revokeAppSession"
 		if _, ok := refs["book_archived"]; ok != archivable {
 			t.Errorf("book_archived declared = %v, want %v", ok, archivable)
 		}
@@ -246,29 +247,31 @@ func checkWritePolicy(t *testing.T, op object, id string, headers map[string]obj
 	if !ok {
 		t.Fatal("expected an explicit security policy")
 	}
-	if id == "devLogin" {
+	if id == "devLogin" || id == "exchangeAppSession" {
 		if len(security) != 0 {
-			t.Error("dev login has no previous session")
+			t.Error("issuing a session cannot require a previous session")
 		}
 		return
 	}
-	var web, bearer bool
+	var web, app, bearer bool
 	for _, raw := range security {
 		s := obj(t, raw)
 		switch {
 		case len(s) == 2 && s["Session"] != nil && s["Csrf"] != nil:
 			web = true
+		case len(s) == 1 && s["AppSession"] != nil:
+			app = true
 		case len(s) == 1 && s["Bearer"] != nil:
 			bearer = true
 		default:
 			t.Errorf("unexpected authentication alternative: %v", s)
 		}
 	}
-	if !web || headers["X-TP-CSRF"]["required"] != !bearer {
+	if !web || !app || headers["X-TP-CSRF"]["required"] != false {
 		t.Error("web writes require session and CSRF together, Bearer writes omit CSRF")
 	}
 	switch id {
-	case "logout", "requestBookDeletion", "cancelBookDeletion", "approveBookDeletion",
+	case "logout", "revokeAppSession", "createMember", "unclaimMember", "leaveBook", "requestBookDeletion", "cancelBookDeletion", "approveBookDeletion",
 		"requestMemberRemoval", "approveMemberRemoval", "cancelMemberRemoval", "setInvite", "acceptInvite",
 		"confirmChangeSet", "discardChangeSet", "confirmTransfer", "cancelTransfer",
 		"patchAIConnection", "deleteAIConnection", "setFinalSnapshot", "restoreSnapshot", "setShare":
@@ -297,11 +300,14 @@ func (d document) checkExample(t *testing.T, media object) {
 
 func (d document) checkResponses(t *testing.T, op object, method, path string) map[string]string {
 	t.Helper()
-	account := strings.HasPrefix(path, "/api/v1/me/ai-connections")
+	account := strings.HasPrefix(path, "/api/v1/me/ai-connections") || strings.HasPrefix(path, "/api/v1/me/app-sessions")
 	album := strings.HasPrefix(path, "/api/v1/books/{book_id}/album") && op["operationId"] != "useAlbumPhoto"
 	businessWrite := method != "get" && !strings.HasPrefix(path, "/auth/") && !account && !album
 	responses := obj(t, op["responses"])
-	required := []string{"429", "500"}
+	required := []string{"500"}
+	if path != "/.well-known/apple-app-site-association" {
+		required = append(required, "429")
+	}
 	if method != "get" {
 		required = append(required, "400", "413")
 	}
