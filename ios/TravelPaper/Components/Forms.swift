@@ -84,6 +84,8 @@ struct ChoiceChip: View {
     var weight: TPWeight = .semibold
     var radio = false
     var checkbox = false
+    /// 占满一行（网页独占一行的 Choice，例如连接 AI 的「能替我开新书」）。
+    var fullWidth = false
     let action: () -> Void
 
     var body: some View {
@@ -96,7 +98,7 @@ struct ChoiceChip: View {
                     .foregroundStyle(selected ? .tp(.white) : .tp(.ink))
             }
             .padding(.horizontal, 12)
-            .frame(minHeight: TPSpace.target)
+            .frame(maxWidth: fullWidth ? .infinity : nil, minHeight: TPSpace.target, alignment: .leading)
             .background(selected ? Color.tp(.ink) : Color.tp(.surface),
                         in: RoundedRectangle(cornerRadius: TPRadius.control, style: .continuous))
             .overlay {

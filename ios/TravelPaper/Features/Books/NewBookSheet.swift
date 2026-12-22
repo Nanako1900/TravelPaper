@@ -325,6 +325,7 @@ struct NewBookNextSteps: View {
     let book: Book
     let enter: () -> Void
     let openItinerary: () -> Void
+    @Environment(AppRouter.self) private var router
     @State private var copied = false
 
     var body: some View {
@@ -381,6 +382,11 @@ struct NewBookNextSteps: View {
                 Haptics.success()
             }
             .buttonStyle(AccentFillButtonStyle())
+            // 我的 AI 和这本书的关系（还没连、碰不到这本、已经能改），点了收起面板去连接 AI。
+            ConnectAILine(bookID: book.id) {
+                router.showNewBook = false
+                router.homePath.append(HomeRoute.connectAI)
+            }
             Text(t.safety).tpFont(.label).foregroundStyle(.tp(.ink3))
         }
         .padding(TPSpace.card + 1)

@@ -90,6 +90,7 @@ private struct TPFontModifier: ViewModifier {
     let weight: TPWeight
     let monospacedDigits: Bool
     let serif: Bool
+    let mono: Bool
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     func body(content: Content) -> some View {
@@ -97,7 +98,7 @@ private struct TPFontModifier: ViewModifier {
         let traits = UITraitCollection(preferredContentSizeCategory: UIContentSizeCategory(dynamicTypeSize))
         let size = metrics.scaledValue(for: style.size, compatibleWith: traits)
         let lineHeight = metrics.scaledValue(for: style.lineHeight, compatibleWith: traits)
-        var font = Font.system(size: size, weight: weight.font, design: serif ? .serif : .default)
+        var font = Font.system(size: size, weight: weight.font, design: mono ? .monospaced : serif ? .serif : .default)
         if monospacedDigits { font = font.monospacedDigit() }
         let uiFont = UIFont.systemFont(ofSize: size)
         return content
@@ -108,9 +109,11 @@ private struct TPFontModifier: ViewModifier {
 }
 
 extension View {
-    /// 用设计令牌的字号。`digits: true` 用于时刻和金额（等宽数字，ui.md §4）。
-    func tpFont(_ style: TPTextStyle, _ weight: TPWeight = .regular, digits: Bool = false, serif: Bool = false) -> some View {
-        modifier(TPFontModifier(style: style, weight: weight, monospacedDigits: digits, serif: serif))
+    /// 用设计令牌的字号。`digits: true` 用于时刻和金额（等宽数字，ui.md §4）；`mono: true` 是等宽字体
+    /// （网页 `font-mono`：连接 AI 的 MCP 地址）。
+    func tpFont(_ style: TPTextStyle, _ weight: TPWeight = .regular, digits: Bool = false, serif: Bool = false,
+                mono: Bool = false) -> some View {
+        modifier(TPFontModifier(style: style, weight: weight, monospacedDigits: digits, serif: serif, mono: mono))
     }
 }
 
