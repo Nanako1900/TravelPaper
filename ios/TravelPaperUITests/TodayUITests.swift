@@ -77,15 +77,16 @@ final class TodayUITests: TPUITestCase {
         waitFor(text("今天在星原"))
     }
 
-    /// 页面一直开着，到了 14:30，「下一站」从竹林步道换成后面的泡温泉。时钟从 14:29:30 开始走。
+    /// 页面一直开着，到了 14:30，「下一站」从竹林步道换成后面的泡温泉。时钟从 14:29:05 开始走。
     @MainActor
     func testTheNextStopMovesOnWhileThePageStaysOpen() async throws {
-        try await launch(.init(now: "2026-12-11T14:29:30+09:00"), extraEnv: [
-            "TP_OPEN_BOOK": Self.book, "TP_CLOCK_RUNS": "1",
+        // 假后端按 `tripDay` 摆行程；App 的时钟另外给到秒。
+        try await launch(.init(tripDay: "1 14:29"), extraEnv: [
+            "TP_OPEN_BOOK": Self.book, "TP_FIXED_NOW": "2026-12-11T14:29:05+09:00", "TP_CLOCK_RUNS": "1",
         ])
         waitFor(text("今天在雾川"))
-        waitFor(element("today.next"))
-        waitFor(button("导航到 雾川汤屋"), 60)
+        waitFor(button("导航到 竹林步道入口"))
+        waitFor(button("导航到 雾川汤屋"), 90)
         XCTAssertFalse(button("导航到 竹林步道入口").exists)
     }
 

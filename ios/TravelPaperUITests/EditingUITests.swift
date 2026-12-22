@@ -296,7 +296,7 @@ final class EditingUITests: TPUITestCase {
         app.activate()
         waitFor(element("editor.title"))
         XCTAssertEqual(element("editor.title").value as? String, "买伞")
-        button("关闭").tap()
+        button("关闭面板").tap()
         waitFor(row("老街和码头"))
     }
 
