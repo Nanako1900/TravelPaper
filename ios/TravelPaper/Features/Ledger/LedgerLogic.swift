@@ -83,7 +83,7 @@ enum LedgerLogic {
     static func refundTone(_ status: Components.Schemas.TaxRefund.StatusPayload) -> StatusTag.Tone {
         switch status {
         case .refunded: .done
-        case .failed: .neutral
+        case .failed, .unknownValue: .neutral
         case .pendingCustoms, .customsConfirmed: .attention
         }
     }

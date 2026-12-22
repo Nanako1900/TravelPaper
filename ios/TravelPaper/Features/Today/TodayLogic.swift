@@ -144,6 +144,7 @@ enum TodayLogic {
             return a.target._type == .member ? Copy.attention.removal_needed(who, subject)
                 : Copy.attention.deletion_needed(who)
         case .inboxPending: return TodayCopy.inboxAttention(a.count ?? 1)
+        case .unknownValue: return a.subject.map(Copy.ios.unknown.attention) ?? Copy.ios.unknown.notice
         }
     }
 
@@ -160,6 +161,7 @@ enum TodayLogic {
         case .snapshot: return .history
         case .book, .member: return .settings
         case .attachment: return .inbox
+        case .unknownValue: return .activity(held: false)
         }
     }
 

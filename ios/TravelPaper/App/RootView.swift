@@ -55,6 +55,13 @@ struct RootView: View {
             if let url = activity.webpageURL { open(url) }
         }
         .onChange(of: session.state) { old, state in sessionChanged(from: old, to: state) }
+        #if DEBUG
+        .overlay(alignment: .topLeading) {
+            if ProcessInfo.processInfo.environment["TP_FRAME_LOG"] != nil {
+                FrameMeter().frame(width: 44, height: 20)
+            }
+        }
+        #endif
         .tint(.tp(.accent))
         // 环境放在最外层，面板和撤回提示里也拿得到。
         .environment(router)

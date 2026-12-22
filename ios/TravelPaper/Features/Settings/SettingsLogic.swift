@@ -64,7 +64,7 @@ enum SettingsLogic {
 
     /// 我标的、对方还没确认的已转（leftBook.ts myOpenMarks）：退出后在我的旅书里还能撤回。
     static func myOpenMarks(_ settlement: Settlement?, me: String) -> [LedgerTransfer] {
-        (settlement?.transfers ?? []).map(LedgerTransfer.init).filter {
+        (settlement?.transfers ?? []).compactMap(LedgerTransfer.init).filter {
             $0.status == .sent && $0.id != nil && $0.from == me && $0.updatedBy == me
         }
     }

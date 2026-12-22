@@ -91,6 +91,7 @@ final class HistoryStore {
         case .HistoryEntityByID(let entity):
             guard let id = entry.entityId else { return }
             body = .case1(.init(from: from, entity: entity, entityId: id))
+        case .case3: return
         }
         await restoreDifference(body, ifMatch: APIClient.ifMatch(entry.version), kind: .one, entries: [entry])
     }

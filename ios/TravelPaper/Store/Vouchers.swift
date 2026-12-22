@@ -304,6 +304,8 @@ final class Vouchers {
         case .applicationPdf: "pdf"
         case .imagePng: "png"
         case .imageJpeg: "jpg"
+        // 不认识的格式：照样存着、能分享出去，查看器自己会说打不开。
+        case .unknownValue: "bin"
         }
     }
 }

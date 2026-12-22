@@ -203,7 +203,7 @@ private struct CompareSections: View {
                        byline: HistoryLogic.byLine(e, sets: sets, people: people, timeZone: timeZone),
                        note: HistoryLogic.reordered(e) ? Copy.history.compare.reordered : nil,
                        noteStyle: .plain,
-                       onRestore: canRestore ? { Task { await history.restoreOne(from: from, entry: e) } } : nil,
+                       onRestore: canRestore && HistoryLogic.restorable(e) ? { Task { await history.restoreOne(from: from, entry: e) } } : nil,
                        restoreLabel: Copy.history.compare.restore,
                        restoreAccessibilityLabel: Copy.history.compare.restoreLabel(title),
                        restoreDisabled: history.busy)

@@ -244,7 +244,7 @@ private struct BookingListRow: View {
         switch status {
         case .todo: .attention
         case .booked: .done
-        case .dropped: .neutral
+        case .dropped, .unknownValue: .neutral
         }
     }
 }

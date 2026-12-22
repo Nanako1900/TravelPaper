@@ -1375,6 +1375,12 @@ enum Copy {
             static subscript(_ key: String) -> String { L("ios.ui.\(key)") }
             static func diffByAi(_ a1: some CustomStringConvertible) -> String { L("ios.ui.diffByAi", a1) }
         }
+        enum unknown {
+            static subscript(_ key: String) -> String { L("ios.unknown.\(key)") }
+            static func attention(_ a1: some CustomStringConvertible) -> String { L("ios.unknown.attention", a1) }
+            static var notice: String { L("ios.unknown.notice") }
+            static var value: String { L("ios.unknown.value") }
+        }
     }
     enum itemDetail {
         static subscript(_ key: String) -> String { L("itemDetail.\(key)") }

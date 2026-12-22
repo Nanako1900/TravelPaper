@@ -60,6 +60,7 @@ enum HistoryLogic {
         case .autoRestore: return Copy.history.name.auto_restore(when)
         case .autoImport: return Copy.history.name.auto_import(when)
         case .final, .manual: return Copy.history.name.final(date)
+        case .unknownValue: return when
         }
     }
 
@@ -91,7 +92,14 @@ enum HistoryLogic {
         switch e {
         case .HistoryEntityByID(let v): v.rawValue
         case .case2: "day"
+        case .case3(let other): other
         }
+    }
+
+    /// 这一版不认识的种类或改法（契约以后新增的）：看得到，不给「恢复」，服务端要的东西发不对。
+    static func restorable(_ e: CompareEntry) -> Bool {
+        if case .case3 = e.entity { return false }
+        return e.kind.isKnown
     }
 
     /// 同一样东西在任何对比里都一样：`<entity>:<entity_id>`，一天是 `day:<date>`。
@@ -114,7 +122,7 @@ enum HistoryLogic {
         switch e.kind {
         case .add: return .add
         case .remove: return .remove
-        case .modify:
+        case .modify, .unknownValue:
             guard !e.fields.isEmpty else { return .modify }
             return e.fields.allSatisfy { moveFields.contains($0.name) } ? .move : .modify
         }

@@ -58,6 +58,8 @@ enum LedgerShares {
             for p in split.parts where (p.amount ?? 0) > 0 { w[p.memberId] = p.amount }
         case .personal:
             if let p = payers.first { w[p.memberId] = 1 }
+        case .unknownValue:
+            break // 不认识的分法：不猜每个人多少，只显示服务端给的数
         }
         return w
     }

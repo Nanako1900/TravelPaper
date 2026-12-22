@@ -107,6 +107,8 @@ enum AttachmentAPI {
                                        headers: .init(xTpCsrf: csrf, ifMatch: ifMatch), body: .json(.init()))
                     .ok.headers.xChangeSet
             }
+        case .unknownValue:
+            throw APIError(status: 0, code: .unknown, message: "unknown photo target")
         }
     }
 

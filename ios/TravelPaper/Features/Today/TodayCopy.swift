@@ -43,6 +43,8 @@ enum TodayCopy {
             return minutes.map { Copy.today.departure.checks.long_transit($0) } ?? Copy.ios.today.longTransitPlain
         case .lateReturn:
             return Copy.today.departure.checks.late_return
+        case .unknownValue:
+            return Copy.ios.unknown.notice
         }
     }
 

@@ -2,7 +2,8 @@ import Foundation
 
 /// 怎么结清里的一笔转账（契约 Transfer 的两种：还没入库的建议，和已转、已收到的记录），摊平成一个结构。
 struct LedgerTransfer: Hashable, Sendable {
-    enum Status: String, Sendable { case suggested, sent, confirmed }
+    /// `unknown`：这一版不认识的状态，只显示谁给谁多少，不给按钮。
+    enum Status: String, Sendable { case suggested, sent, confirmed, unknown }
 
     let id: String?
     let from: String
@@ -12,12 +13,19 @@ struct LedgerTransfer: Hashable, Sendable {
     let version: Int?
     let updatedBy: String?
 
-    init(_ t: Components.Schemas.Transfer) {
+    /// 不认识的一种转账，连谁给谁多少都读不出时是 nil（那一行不画）。
+    init?(_ t: Components.Schemas.Transfer) {
         switch t {
         case .case1(let s):
             self.init(id: nil, from: s.fromMemberId, to: s.toMemberId, amount: s.amount.value, status: .suggested,
                       version: nil, updatedBy: nil)
         case .StoredTransfer(let s): self.init(s)
+        case .UnknownVariant(let v):
+            guard let from = v.text("from_member_id"), let to = v.text("to_member_id"),
+                  let money = v.object("amount"), let amount = money["amount"] as? Int,
+                  let currency = money["currency"] as? String else { return nil }
+            self.init(id: v.text("id"), from: from, to: to, amount: MoneyValue(amount: amount, currency: currency),
+                      status: .unknown, version: nil, updatedBy: nil)
         }
     }
 
@@ -113,6 +121,7 @@ enum TransferLogic {
                        actions: [Action(title: Copy.ledger.settle.cancelSent, write: .cancel(x, onBehalfOf: nil),
                                         style: .secondary)])
         case .sent: return sent(x, me: me, from: from, to: to)
+        case .unknown: return Row()
         }
     }
 
@@ -173,6 +182,7 @@ enum TransferLogic {
         case .confirmed: StatusTag(text: Copy.ledger.settle.confirmed, tone: .done)
         case .sent: StatusTag(text: Copy.ledger.settle.waitConfirm(LedgerLogic.nameOf(x.to, me: me, members: members)),
                               tone: .attention)
+        case .unknown: StatusTag(text: Copy.ios.unknown.value)
         }
     }
 }

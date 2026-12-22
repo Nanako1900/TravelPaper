@@ -30,7 +30,7 @@ extension ItemTime {
         switch self {
         case .case1(let t): t.start
         case .case2(let t): t.start
-        case .case3, .case4: nil
+        case .case3, .case4, .UnknownVariant: nil
         }
     }
 
@@ -46,7 +46,7 @@ extension ItemTime {
         case .case1(let t): .clock(t.start)
         case .case2(let t): .clock(t.start, end: t.end)
         case .case3(let t): .period(t.label)
-        case .case4: .none
+        case .case4, .UnknownVariant: .none
         }
     }
 }

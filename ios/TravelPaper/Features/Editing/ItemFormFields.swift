@@ -44,6 +44,7 @@ private struct TimeFields: View {
                     ForEach(TimeKind.allCases, id: \.self) { kind in
                         ChoiceChip(title: kind.title, selected: values.timeKind == kind, weight: .regular, radio: true) {
                             values.timeKind = kind
+                            values.unknownTime = nil
                         }
                         .accessibilityIdentifier("editor.time.\(kind.rawValue)")
                     }

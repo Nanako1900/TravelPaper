@@ -40,6 +40,7 @@ enum ActivityText {
         case .reverted: StatusTag(text: Copy.activity.status.reverted)
         case .partiallyReverted: StatusTag(text: Copy.activity.status.partially_reverted)
         case .discarded: StatusTag(text: Copy.activity.status.discarded)
+        case .unknownValue: StatusTag(text: Copy.ios.unknown.value)
         }
     }
 }

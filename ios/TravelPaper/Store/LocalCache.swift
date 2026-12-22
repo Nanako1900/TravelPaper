@@ -11,7 +11,7 @@ import SwiftData
 final class LocalCache {
     static let maxAge: TimeInterval = 7 * 24 * 60 * 60
     /// 存的是接口类型的 JSON。接口类型改了（重新生成）就换这个数，旧的整体丢掉。
-    static let format = "1"
+    static let format = "2"
 
     private let container: ModelContainer
     #if DEBUG
@@ -150,6 +150,7 @@ enum CacheCoding {
         let e = JSONEncoder()
         e.dateEncodingStrategy = .iso8601
         e.outputFormatting = .sortedKeys
+        e.userInfo[.keepsUnknownValues] = true
         return e
     }
 

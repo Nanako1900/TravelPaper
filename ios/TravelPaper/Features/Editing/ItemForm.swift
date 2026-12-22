@@ -25,6 +25,8 @@ struct ItemFormValues: Equatable, Sendable {
     var participants: [String] = []
     var needsBooking = false
     var highlight = false
+    /// 这一版不认识的时间写法（契约以后新增的）：表单里显示成「不写时间」，没选别的就原样留着、不发。
+    var unknownTime: ItemTime?
 }
 
 /// 出错的是哪一栏（错误写在那一栏下面）。
@@ -53,6 +55,7 @@ enum ItemForm {
         case .case2(let t): v.timeKind = .range; v.start = t.start; v.end = t.end
         case .case3(let t): v.timeKind = .period; v.label = t.label
         case .case4: v.timeKind = .none
+        case .UnknownVariant: v.unknownTime = item.time
         }
         v.note = item.note ?? ""
         v.placeName = item.place?.name ?? ""
@@ -111,7 +114,7 @@ enum ItemForm {
         case .exact: .case1(.init(kind: .exact, start: clock(v.start) ?? v.start))
         case .range: .case2(.init(kind: .range, start: clock(v.start) ?? v.start, end: clock(v.end) ?? v.end))
         case .period: .case3(.init(kind: .period, label: trim(v.label)))
-        case .none: .case4(.init(kind: .none))
+        case .none: v.unknownTime ?? .case4(.init(kind: .none))
         }
     }
 

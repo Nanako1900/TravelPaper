@@ -24,7 +24,7 @@ struct ItemDetailPage: View {
                         } content: { detail in
                             if let item = detail.items.first(where: { $0.id == itemID }) {
                                 ItemDetail(overview: overview, detail: detail, item: item) { id in
-                                    withAnimation { proxy.scrollTo(id, anchor: .top) }
+                                    withAnimation(.tpScroll) { proxy.scrollTo(id, anchor: .top) }
                                 }
                             } else {
                                 Color.clear.frame(height: 1).onAppear { dismiss() }

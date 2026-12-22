@@ -28,6 +28,7 @@ enum BookingsLogic {
         case .todo: 0
         case .booked: 1
         case .dropped: 2
+        case .unknownValue: 3
         }
     }
 

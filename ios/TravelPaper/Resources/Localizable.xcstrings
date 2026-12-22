@@ -11001,6 +11001,39 @@
         }
       }
     },
+    "ios.unknown.attention": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "「%1$@」有一件事要你看看"
+          }
+        }
+      }
+    },
+    "ios.unknown.notice": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "有一条提醒这个版本还看不懂，更新 App 后能看到。"
+          }
+        }
+      }
+    },
+    "ios.unknown.value": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "其他"
+          }
+        }
+      }
+    },
     "itemDetail.back": {
       "extractionState": "manual",
       "localizations": {

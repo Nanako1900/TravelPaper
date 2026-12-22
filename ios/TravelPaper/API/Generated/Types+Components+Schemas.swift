@@ -255,7 +255,7 @@ extension Components {
             /// - Remark: Generated from `#/components/schemas/AttentionTarget/book_id`.
             internal var bookId: Components.Schemas.Id
             /// - Remark: Generated from `#/components/schemas/AttentionTarget/type`.
-            internal enum _TypePayload: String, Codable, Hashable, Sendable, CaseIterable {
+            internal enum _TypePayload: String, Codable, Hashable, Sendable, CaseIterable, TolerantEnum {
                 case booking = "booking"
                 case item = "item"
                 case transfer = "transfer"
@@ -265,6 +265,7 @@ extension Components {
                 case book = "book"
                 case member = "member"
                 case attachment = "attachment"
+                case unknownValue = "__unknown__"
             }
             /// - Remark: Generated from `#/components/schemas/AttentionTarget/type`.
             internal var _type: Components.Schemas.AttentionTarget._TypePayload
@@ -296,7 +297,7 @@ extension Components {
         /// - Remark: Generated from `#/components/schemas/Attention`.
         internal struct Attention: Codable, Hashable, Sendable {
             /// - Remark: Generated from `#/components/schemas/Attention/kind`.
-            internal enum KindPayload: String, Codable, Hashable, Sendable, CaseIterable {
+            internal enum KindPayload: String, Codable, Hashable, Sendable, CaseIterable, TolerantEnum {
                 case bookingDue = "booking_due"
                 case decisionDue = "decision_due"
                 case freeCancelDue = "free_cancel_due"
@@ -308,6 +309,7 @@ extension Components {
                 case finalSet = "final_set"
                 case approvalNeeded = "approval_needed"
                 case inboxPending = "inbox_pending"
+                case unknownValue = "__unknown__"
             }
             /// - Remark: Generated from `#/components/schemas/Attention/kind`.
             internal var kind: Components.Schemas.Attention.KindPayload
@@ -363,9 +365,10 @@ extension Components {
             /// - Remark: Generated from `#/components/schemas/Actor/member_id`.
             internal var memberId: Components.Schemas.Id
             /// - Remark: Generated from `#/components/schemas/Actor/via`.
-            internal enum ViaPayload: String, Codable, Hashable, Sendable, CaseIterable {
+            internal enum ViaPayload: String, Codable, Hashable, Sendable, CaseIterable, TolerantEnum {
                 case web = "web"
                 case mcp = "mcp"
+                case unknownValue = "__unknown__"
             }
             /// - Remark: Generated from `#/components/schemas/Actor/via`.
             internal var via: Components.Schemas.Actor.ViaPayload
@@ -612,10 +615,11 @@ extension Components {
             /// - Remark: Generated from `#/components/schemas/Book/archived`.
             internal var archived: Swift.Bool
             /// - Remark: Generated from `#/components/schemas/Book/phase`.
-            internal enum PhasePayload: String, Codable, Hashable, Sendable, CaseIterable {
+            internal enum PhasePayload: String, Codable, Hashable, Sendable, CaseIterable, TolerantEnum {
                 case before = "before"
                 case during = "during"
                 case after = "after"
+                case unknownValue = "__unknown__"
             }
             /// - Remark: Generated from `#/components/schemas/Book/phase`.
             internal var phase: Components.Schemas.Book.PhasePayload
@@ -739,10 +743,11 @@ extension Components {
             /// - Remark: Generated from `#/components/schemas/Member/avatar_url`.
             internal var avatarUrl: Components.Schemas.HttpUrl?
             /// - Remark: Generated from `#/components/schemas/Member/status`.
-            internal enum StatusPayload: String, Codable, Hashable, Sendable, CaseIterable {
+            internal enum StatusPayload: String, Codable, Hashable, Sendable, CaseIterable, TolerantEnum {
                 case active = "active"
                 case left = "left"
                 case removed = "removed"
+                case unknownValue = "__unknown__"
             }
             /// - Remark: Generated from `#/components/schemas/Member/status`.
             internal var status: Components.Schemas.Member.StatusPayload
@@ -887,10 +892,11 @@ extension Components {
             /// - Remark: Generated from `#/components/schemas/BookListEntry/archived`.
             internal var archived: Swift.Bool
             /// - Remark: Generated from `#/components/schemas/BookListEntry/phase`.
-            internal enum PhasePayload: String, Codable, Hashable, Sendable, CaseIterable {
+            internal enum PhasePayload: String, Codable, Hashable, Sendable, CaseIterable, TolerantEnum {
                 case before = "before"
                 case during = "during"
                 case after = "after"
+                case unknownValue = "__unknown__"
             }
             /// - Remark: Generated from `#/components/schemas/BookListEntry/phase`.
             internal var phase: Components.Schemas.BookListEntry.PhasePayload
@@ -1568,6 +1574,8 @@ extension Components {
             ///
             /// - Remark: Generated from `#/components/schemas/CompletenessIssue/case6`.
             case case6(Components.Schemas.CompletenessIssue.Case6Payload)
+            /// - Remark: Generated from `#/components/schemas/CompletenessIssue/case7`.
+            case UnknownVariant(Components.Schemas.UnknownVariant)
             internal init(from decoder: any Swift.Decoder) throws {
                 var errors: [any Swift.Error] = []
                 do {
@@ -1606,6 +1614,12 @@ extension Components {
                 } catch {
                     errors.append(error)
                 }
+                do {
+                    self = .UnknownVariant(try .init(from: decoder))
+                    return
+                } catch {
+                    errors.append(error)
+                }
                 throw Swift.DecodingError.failedToDecodeOneOfSchema(
                     type: Self.self,
                     codingPath: decoder.codingPath,
@@ -1625,6 +1639,8 @@ extension Components {
                 case let .case5(value):
                     try value.encode(to: encoder)
                 case let .case6(value):
+                    try value.encode(to: encoder)
+                case let .UnknownVariant(value):
                     try value.encode(to: encoder)
                 }
             }
@@ -1778,10 +1794,11 @@ extension Components {
         /// - Remark: Generated from `#/components/schemas/DayCheck`.
         internal struct DayCheck: Codable, Hashable, Sendable {
             /// - Remark: Generated from `#/components/schemas/DayCheck/kind`.
-            internal enum KindPayload: String, Codable, Hashable, Sendable, CaseIterable {
+            internal enum KindPayload: String, Codable, Hashable, Sendable, CaseIterable, TolerantEnum {
                 case tightConnection = "tight_connection"
                 case longTransit = "long_transit"
                 case lateReturn = "late_return"
+                case unknownValue = "__unknown__"
             }
             /// - Remark: Generated from `#/components/schemas/DayCheck/kind`.
             internal var kind: Components.Schemas.DayCheck.KindPayload
@@ -1969,6 +1986,8 @@ extension Components {
             }
             /// - Remark: Generated from `#/components/schemas/ItemTime/case4`.
             case case4(Components.Schemas.ItemTime.Case4Payload)
+            /// - Remark: Generated from `#/components/schemas/ItemTime/case5`.
+            case UnknownVariant(Components.Schemas.UnknownVariant)
             internal init(from decoder: any Swift.Decoder) throws {
                 var errors: [any Swift.Error] = []
                 do {
@@ -1995,6 +2014,12 @@ extension Components {
                 } catch {
                     errors.append(error)
                 }
+                do {
+                    self = .UnknownVariant(try .init(from: decoder))
+                    return
+                } catch {
+                    errors.append(error)
+                }
                 throw Swift.DecodingError.failedToDecodeOneOfSchema(
                     type: Self.self,
                     codingPath: decoder.codingPath,
@@ -2011,17 +2036,20 @@ extension Components {
                     try value.encode(to: encoder)
                 case let .case4(value):
                     try value.encode(to: encoder)
+                case let .UnknownVariant(value):
+                    try value.encode(to: encoder)
                 }
             }
         }
         /// - Remark: Generated from `#/components/schemas/ItemType`.
-        internal enum ItemType: String, Codable, Hashable, Sendable, CaseIterable {
+        internal enum ItemType: String, Codable, Hashable, Sendable, CaseIterable, TolerantEnum {
             case transport = "transport"
             case stay = "stay"
             case food = "food"
             case sight = "sight"
             case shop = "shop"
             case other = "other"
+            case unknownValue = "__unknown__"
         }
         /// - Remark: Generated from `#/components/schemas/Link`.
         internal struct Link: Codable, Hashable, Sendable {
@@ -2644,7 +2672,7 @@ extension Components {
         /// 旧值 subway、jr、shinkansen 读取或升级时依次转换为 metro、train、high_speed_rail。新写入用通用值。
         ///
         /// - Remark: Generated from `#/components/schemas/LegMode`.
-        internal enum LegMode: String, Codable, Hashable, Sendable, CaseIterable {
+        internal enum LegMode: String, Codable, Hashable, Sendable, CaseIterable, TolerantEnum {
             case walk = "walk"
             case metro = "metro"
             case train = "train"
@@ -2657,6 +2685,7 @@ extension Components {
             case flight = "flight"
             case bike = "bike"
             case other = "other"
+            case unknownValue = "__unknown__"
         }
         /// 可选线路、航班或车次名。省略时更新保留原值，显式 null 清除。
         ///
@@ -2772,10 +2801,11 @@ extension Components {
             }
         }
         /// - Remark: Generated from `#/components/schemas/BookingStatus`.
-        internal enum BookingStatus: String, Codable, Hashable, Sendable, CaseIterable {
+        internal enum BookingStatus: String, Codable, Hashable, Sendable, CaseIterable, TolerantEnum {
             case todo = "todo"
             case booked = "booked"
             case dropped = "dropped"
+            case unknownValue = "__unknown__"
         }
         /// item_id 为空时是独立的预订项，assignee_member_id 为空表示无人认领。里程碑 2 记账后才有 expense_id。
         ///
@@ -2937,7 +2967,7 @@ extension Components {
             /// - Remark: Generated from `#/components/schemas/ChangeOp/id`.
             internal var id: Components.Schemas.Id
             /// - Remark: Generated from `#/components/schemas/ChangeOp/entity`.
-            internal enum EntityPayload: String, Codable, Hashable, Sendable, CaseIterable {
+            internal enum EntityPayload: String, Codable, Hashable, Sendable, CaseIterable, TolerantEnum {
                 case book = "book"
                 case member = "member"
                 case day = "day"
@@ -2951,17 +2981,19 @@ extension Components {
                 case rate = "rate"
                 case journal = "journal"
                 case snapshot = "snapshot"
+                case unknownValue = "__unknown__"
             }
             /// - Remark: Generated from `#/components/schemas/ChangeOp/entity`.
             internal var entity: Components.Schemas.ChangeOp.EntityPayload
             /// - Remark: Generated from `#/components/schemas/ChangeOp/entity_id`.
             internal var entityId: Components.Schemas.Id?
             /// - Remark: Generated from `#/components/schemas/ChangeOp/action`.
-            internal enum ActionPayload: String, Codable, Hashable, Sendable, CaseIterable {
+            internal enum ActionPayload: String, Codable, Hashable, Sendable, CaseIterable, TolerantEnum {
                 case create = "create"
                 case update = "update"
                 case delete = "delete"
                 case move = "move"
+                case unknownValue = "__unknown__"
             }
             /// - Remark: Generated from `#/components/schemas/ChangeOp/action`.
             internal var action: Components.Schemas.ChangeOp.ActionPayload
@@ -3015,12 +3047,13 @@ extension Components {
             }
         }
         /// - Remark: Generated from `#/components/schemas/ChangeSetStatus`.
-        internal enum ChangeSetStatus: String, Codable, Hashable, Sendable, CaseIterable {
+        internal enum ChangeSetStatus: String, Codable, Hashable, Sendable, CaseIterable, TolerantEnum {
             case applied = "applied"
             case held = "held"
             case reverted = "reverted"
             case partiallyReverted = "partially_reverted"
             case discarded = "discarded"
+            case unknownValue = "__unknown__"
         }
         /// 网页操作的 summary 为 null，AI 提供的说明按原文返回。op_count 是整组操作数。改动历史只追加，组没有 version。
         ///
@@ -3298,9 +3331,10 @@ extension Components {
             /// settled 表示待确认的恢复操作涉及已经结清的公共账本。
             ///
             /// - Remark: Generated from `#/components/schemas/SkippedOp/reason`.
-            internal enum ReasonPayload: String, Codable, Hashable, Sendable, CaseIterable {
+            internal enum ReasonPayload: String, Codable, Hashable, Sendable, CaseIterable, TolerantEnum {
                 case changedSince = "changed_since"
                 case settled = "settled"
+                case unknownValue = "__unknown__"
             }
             /// settled 表示待确认的恢复操作涉及已经结清的公共账本。
             ///
@@ -3333,6 +3367,8 @@ extension Components {
             case RevertedOp(Components.Schemas.RevertedOp)
             /// - Remark: Generated from `#/components/schemas/RevertOpOutcome/case2`.
             case SkippedOp(Components.Schemas.SkippedOp)
+            /// - Remark: Generated from `#/components/schemas/RevertOpOutcome/case3`.
+            case UnknownVariant(Components.Schemas.UnknownVariant)
             internal init(from decoder: any Swift.Decoder) throws {
                 var errors: [any Swift.Error] = []
                 do {
@@ -3343,6 +3379,12 @@ extension Components {
                 }
                 do {
                     self = .SkippedOp(try .init(from: decoder))
+                    return
+                } catch {
+                    errors.append(error)
+                }
+                do {
+                    self = .UnknownVariant(try .init(from: decoder))
                     return
                 } catch {
                     errors.append(error)
@@ -3358,6 +3400,8 @@ extension Components {
                 case let .RevertedOp(value):
                     try value.encode(to: encoder)
                 case let .SkippedOp(value):
+                    try value.encode(to: encoder)
+                case let .UnknownVariant(value):
                     try value.encode(to: encoder)
                 }
             }
@@ -3446,13 +3490,14 @@ extension Components {
             }
         }
         /// - Remark: Generated from `#/components/schemas/TrashEntity`.
-        internal enum TrashEntity: String, Codable, Hashable, Sendable, CaseIterable {
+        internal enum TrashEntity: String, Codable, Hashable, Sendable, CaseIterable, TolerantEnum {
             case item = "item"
             case leg = "leg"
             case booking = "booking"
             case expense = "expense"
             case page = "page"
             case attachment = "attachment"
+            case unknownValue = "__unknown__"
         }
         /// 只读删除记录。id 标识这一次删除，用作恢复路径中的 trash_id。entity_id 标识原内容。删除后可恢复 30 天。
         ///
@@ -6111,6 +6156,8 @@ extension Components {
             case case1(Components.Schemas.Transfer.Case1Payload)
             /// - Remark: Generated from `#/components/schemas/Transfer/case2`.
             case StoredTransfer(Components.Schemas.StoredTransfer)
+            /// - Remark: Generated from `#/components/schemas/Transfer/case3`.
+            case UnknownVariant(Components.Schemas.UnknownVariant)
             internal init(from decoder: any Swift.Decoder) throws {
                 var errors: [any Swift.Error] = []
                 do {
@@ -6121,6 +6168,12 @@ extension Components {
                 }
                 do {
                     self = .StoredTransfer(try .init(from: decoder))
+                    return
+                } catch {
+                    errors.append(error)
+                }
+                do {
+                    self = .UnknownVariant(try .init(from: decoder))
                     return
                 } catch {
                     errors.append(error)
@@ -6136,6 +6189,8 @@ extension Components {
                 case let .case1(value):
                     try value.encode(to: encoder)
                 case let .StoredTransfer(value):
+                    try value.encode(to: encoder)
+                case let .UnknownVariant(value):
                     try value.encode(to: encoder)
                 }
             }
@@ -6455,12 +6510,13 @@ extension Components {
         /// - Remark: Generated from `#/components/schemas/Split`.
         internal struct Split: Codable, Hashable, Sendable {
             /// - Remark: Generated from `#/components/schemas/Split/mode`.
-            internal enum ModePayload: String, Codable, Hashable, Sendable, CaseIterable {
+            internal enum ModePayload: String, Codable, Hashable, Sendable, CaseIterable, TolerantEnum {
                 case equal = "equal"
                 case subset = "subset"
                 case shares = "shares"
                 case exact = "exact"
                 case personal = "personal"
+                case unknownValue = "__unknown__"
             }
             /// - Remark: Generated from `#/components/schemas/Split/mode`.
             internal var mode: Components.Schemas.Split.ModePayload
@@ -6572,6 +6628,8 @@ extension Components {
             }
             /// - Remark: Generated from `#/components/schemas/TaxRefundHint/case3`.
             case case3(Components.Schemas.TaxRefundHint.Case3Payload)
+            /// - Remark: Generated from `#/components/schemas/TaxRefundHint/case4`.
+            case UnknownVariant(Components.Schemas.UnknownVariant)
             internal init(from decoder: any Swift.Decoder) throws {
                 var errors: [any Swift.Error] = []
                 do {
@@ -6592,6 +6650,12 @@ extension Components {
                 } catch {
                     errors.append(error)
                 }
+                do {
+                    self = .UnknownVariant(try .init(from: decoder))
+                    return
+                } catch {
+                    errors.append(error)
+                }
                 throw Swift.DecodingError.failedToDecodeOneOfSchema(
                     type: Self.self,
                     codingPath: decoder.codingPath,
@@ -6606,6 +6670,8 @@ extension Components {
                     try value.encode(to: encoder)
                 case let .case3(value):
                     try value.encode(to: encoder)
+                case let .UnknownVariant(value):
+                    try value.encode(to: encoder)
                 }
             }
         }
@@ -6614,11 +6680,12 @@ extension Components {
         /// - Remark: Generated from `#/components/schemas/TaxRefund`.
         internal struct TaxRefund: Codable, Hashable, Sendable {
             /// - Remark: Generated from `#/components/schemas/TaxRefund/status`.
-            internal enum StatusPayload: String, Codable, Hashable, Sendable, CaseIterable {
+            internal enum StatusPayload: String, Codable, Hashable, Sendable, CaseIterable, TolerantEnum {
                 case pendingCustoms = "pending_customs"
                 case customsConfirmed = "customs_confirmed"
                 case refunded = "refunded"
                 case failed = "failed"
+                case unknownValue = "__unknown__"
             }
             /// - Remark: Generated from `#/components/schemas/TaxRefund/status`.
             internal var status: Components.Schemas.TaxRefund.StatusPayload
@@ -6629,9 +6696,10 @@ extension Components {
             /// - Remark: Generated from `#/components/schemas/TaxRefund/purchase_date`.
             internal var purchaseDate: Components.Schemas.DateString
             /// - Remark: Generated from `#/components/schemas/TaxRefund/tax_rate`.
-            internal enum TaxRatePayload: String, Codable, Hashable, Sendable, CaseIterable {
+            internal enum TaxRatePayload: String, Codable, Hashable, Sendable, CaseIterable, TolerantEnum {
                 case _0_10 = "0.10"
                 case _0_08 = "0.08"
+                case unknownValue = "__unknown__"
             }
             /// - Remark: Generated from `#/components/schemas/TaxRefund/tax_rate`.
             internal var taxRate: Components.Schemas.TaxRefund.TaxRatePayload
@@ -8049,9 +8117,10 @@ extension Components {
         /// - Remark: Generated from `#/components/schemas/BookingRule`.
         internal struct BookingRule: Codable, Hashable, Sendable {
             /// - Remark: Generated from `#/components/schemas/BookingRule/key`.
-            internal enum KeyPayload: String, Codable, Hashable, Sendable, CaseIterable {
+            internal enum KeyPayload: String, Codable, Hashable, Sendable, CaseIterable, TolerantEnum {
                 case jp_ekinet = "jp.ekinet"
                 case jp_smartex = "jp.smartex"
+                case unknownValue = "__unknown__"
             }
             /// - Remark: Generated from `#/components/schemas/BookingRule/key`.
             internal var key: Components.Schemas.BookingRule.KeyPayload
@@ -8109,16 +8178,18 @@ extension Components {
             /// - Remark: Generated from `#/components/schemas/BookingRule/advance`.
             internal struct AdvancePayload: Codable, Hashable, Sendable {
                 /// - Remark: Generated from `#/components/schemas/BookingRule/advance/kind`.
-                internal enum KindPayload: String, Codable, Hashable, Sendable, CaseIterable {
+                internal enum KindPayload: String, Codable, Hashable, Sendable, CaseIterable, TolerantEnum {
                     case application = "application"
                     case reservation = "reservation"
+                    case unknownValue = "__unknown__"
                 }
                 /// - Remark: Generated from `#/components/schemas/BookingRule/advance/kind`.
                 internal var kind: Components.Schemas.BookingRule.AdvancePayload.KindPayload
                 /// - Remark: Generated from `#/components/schemas/BookingRule/advance/scope`.
-                internal enum ScopePayload: String, Codable, Hashable, Sendable, CaseIterable {
+                internal enum ScopePayload: String, Codable, Hashable, Sendable, CaseIterable, TolerantEnum {
                     case eligibleJrReservedSeatsWeb = "eligible_jr_reserved_seats_web"
                     case eligibleSmartexServiceSeats = "eligible_smartex_service_seats"
+                    case unknownValue = "__unknown__"
                 }
                 /// - Remark: Generated from `#/components/schemas/BookingRule/advance/scope`.
                 internal var scope: Components.Schemas.BookingRule.AdvancePayload.ScopePayload
@@ -8253,9 +8324,10 @@ extension Components {
                 /// - Remark: Generated from `#/components/schemas/CountryRules/tax_refund/goods_required`.
                 internal var goodsRequired: Swift.Bool
                 /// - Remark: Generated from `#/components/schemas/CountryRules/tax_refund/MethodsPayload`.
-                internal enum MethodsPayloadPayload: String, Codable, Hashable, Sendable, CaseIterable {
+                internal enum MethodsPayloadPayload: String, Codable, Hashable, Sendable, CaseIterable, TolerantEnum {
                     case kiosk = "kiosk"
                     case visitJapanWeb = "visit_japan_web"
+                    case unknownValue = "__unknown__"
                 }
                 /// - Remark: Generated from `#/components/schemas/CountryRules/tax_refund/methods`.
                 internal typealias MethodsPayload = [Components.Schemas.CountryRules.TaxRefundPayload.MethodsPayloadPayload]
@@ -8690,9 +8762,10 @@ extension Components {
             /// - Remark: Generated from `#/components/schemas/AIConnection/book_ids`.
             internal var bookIds: [Components.Schemas.Id]
             /// - Remark: Generated from `#/components/schemas/AIConnection/access`.
-            internal enum AccessPayload: String, Codable, Hashable, Sendable, CaseIterable {
+            internal enum AccessPayload: String, Codable, Hashable, Sendable, CaseIterable, TolerantEnum {
                 case read = "read"
                 case write = "write"
+                case unknownValue = "__unknown__"
             }
             /// - Remark: Generated from `#/components/schemas/AIConnection/access`.
             internal var access: Components.Schemas.AIConnection.AccessPayload
@@ -8835,13 +8908,14 @@ extension Components {
             /// - Remark: Generated from `#/components/schemas/Snapshot/created_at`.
             internal var createdAt: Components.Schemas.Timestamp
             /// - Remark: Generated from `#/components/schemas/Snapshot/kind`.
-            internal enum KindPayload: String, Codable, Hashable, Sendable, CaseIterable {
+            internal enum KindPayload: String, Codable, Hashable, Sendable, CaseIterable, TolerantEnum {
                 case autoAi = "auto_ai"
                 case autoDaily = "auto_daily"
                 case autoRestore = "auto_restore"
                 case autoImport = "auto_import"
                 case manual = "manual"
                 case final = "final"
+                case unknownValue = "__unknown__"
             }
             /// - Remark: Generated from `#/components/schemas/Snapshot/kind`.
             internal var kind: Components.Schemas.Snapshot.KindPayload
@@ -9180,6 +9254,8 @@ extension Components {
             }
             /// - Remark: Generated from `#/components/schemas/HistoryEntity/case2`.
             case case2(Components.Schemas.HistoryEntity.Case2Payload)
+            /// - Remark: Generated from `#/components/schemas/HistoryEntity/case3`.
+            case case3(Swift.String)
             internal init(from decoder: any Swift.Decoder) throws {
                 var errors: [any Swift.Error] = []
                 do {
@@ -9190,6 +9266,12 @@ extension Components {
                 }
                 do {
                     self = .case2(try decoder.decodeFromSingleValueContainer())
+                    return
+                } catch {
+                    errors.append(error)
+                }
+                do {
+                    self = .case3(try decoder.decodeFromSingleValueContainer())
                     return
                 } catch {
                     errors.append(error)
@@ -9206,6 +9288,8 @@ extension Components {
                     try encoder.encodeToSingleValueContainer(value)
                 case let .case2(value):
                     try encoder.encodeToSingleValueContainer(value)
+                case let .case3(value):
+                    try encoder.encodeToSingleValueContainer(value)
                 }
             }
         }
@@ -9214,9 +9298,10 @@ extension Components {
         /// - Remark: Generated from `#/components/schemas/ParagraphChange`.
         internal struct ParagraphChange: Codable, Hashable, Sendable {
             /// - Remark: Generated from `#/components/schemas/ParagraphChange/kind`.
-            internal enum KindPayload: String, Codable, Hashable, Sendable, CaseIterable {
+            internal enum KindPayload: String, Codable, Hashable, Sendable, CaseIterable, TolerantEnum {
                 case add = "add"
                 case remove = "remove"
+                case unknownValue = "__unknown__"
             }
             /// - Remark: Generated from `#/components/schemas/ParagraphChange/kind`.
             internal var kind: Components.Schemas.ParagraphChange.KindPayload
@@ -9281,10 +9366,11 @@ extension Components {
             /// - Remark: Generated from `#/components/schemas/CompareEntry/date`.
             internal var date: Components.Schemas.DateString?
             /// - Remark: Generated from `#/components/schemas/CompareEntry/kind`.
-            internal enum KindPayload: String, Codable, Hashable, Sendable, CaseIterable {
+            internal enum KindPayload: String, Codable, Hashable, Sendable, CaseIterable, TolerantEnum {
                 case add = "add"
                 case remove = "remove"
                 case modify = "modify"
+                case unknownValue = "__unknown__"
             }
             /// - Remark: Generated from `#/components/schemas/CompareEntry/kind`.
             internal var kind: Components.Schemas.CompareEntry.KindPayload
@@ -9700,11 +9786,12 @@ extension Components {
             /// - Remark: Generated from `#/components/schemas/RestoreSkipped/date`.
             internal var date: Components.Schemas.DateString?
             /// - Remark: Generated from `#/components/schemas/RestoreSkipped/reason`.
-            internal enum ReasonPayload: String, Codable, Hashable, Sendable, CaseIterable {
+            internal enum ReasonPayload: String, Codable, Hashable, Sendable, CaseIterable, TolerantEnum {
                 case settled = "settled"
                 case conflict = "conflict"
                 case forbidden = "forbidden"
                 case referenced = "referenced"
+                case unknownValue = "__unknown__"
             }
             /// - Remark: Generated from `#/components/schemas/RestoreSkipped/reason`.
             internal var reason: Components.Schemas.RestoreSkipped.ReasonPayload
@@ -10018,10 +10105,11 @@ extension Components {
         /// - Remark: Generated from `#/components/schemas/AttachmentTarget`.
         internal struct AttachmentTarget: Codable, Hashable, Sendable {
             /// - Remark: Generated from `#/components/schemas/AttachmentTarget/type`.
-            internal enum _TypePayload: String, Codable, Hashable, Sendable, CaseIterable {
+            internal enum _TypePayload: String, Codable, Hashable, Sendable, CaseIterable, TolerantEnum {
                 case expense = "expense"
                 case booking = "booking"
                 case item = "item"
+                case unknownValue = "__unknown__"
             }
             /// - Remark: Generated from `#/components/schemas/AttachmentTarget/type`.
             internal var _type: Components.Schemas.AttachmentTarget._TypePayload
@@ -10049,11 +10137,12 @@ extension Components {
         /// - Remark: Generated from `#/components/schemas/PhotoTarget`.
         internal struct PhotoTarget: Codable, Hashable, Sendable {
             /// - Remark: Generated from `#/components/schemas/PhotoTarget/type`.
-            internal enum _TypePayload: String, Codable, Hashable, Sendable, CaseIterable {
+            internal enum _TypePayload: String, Codable, Hashable, Sendable, CaseIterable, TolerantEnum {
                 case book = "book"
                 case item = "item"
                 case day = "day"
                 case candidate = "candidate"
+                case unknownValue = "__unknown__"
             }
             /// - Remark: Generated from `#/components/schemas/PhotoTarget/type`.
             internal var _type: Components.Schemas.PhotoTarget._TypePayload
@@ -10087,10 +10176,11 @@ extension Components {
             /// - Remark: Generated from `#/components/schemas/PhotoSource/source_url`.
             internal var sourceUrl: Swift.String?
             /// - Remark: Generated from `#/components/schemas/PhotoSource/origin`.
-            internal enum OriginPayload: String, Codable, Hashable, Sendable, CaseIterable {
+            internal enum OriginPayload: String, Codable, Hashable, Sendable, CaseIterable, TolerantEnum {
                 case external = "external"
                 case own = "own"
                 case aiGenerated = "ai_generated"
+                case unknownValue = "__unknown__"
             }
             /// - Remark: Generated from `#/components/schemas/PhotoSource/origin`.
             internal var origin: Components.Schemas.PhotoSource.OriginPayload
@@ -10308,19 +10398,21 @@ extension Components {
             /// - Remark: Generated from `#/components/schemas/Attachment/updated_by_member_id`.
             internal var updatedByMemberId: Components.Schemas.Id
             /// - Remark: Generated from `#/components/schemas/Attachment/role`.
-            internal enum RolePayload: String, Codable, Hashable, Sendable, CaseIterable {
+            internal enum RolePayload: String, Codable, Hashable, Sendable, CaseIterable, TolerantEnum {
                 case inbox = "inbox"
                 case voucher = "voucher"
                 case receipt = "receipt"
                 case photo = "photo"
+                case unknownValue = "__unknown__"
             }
             /// - Remark: Generated from `#/components/schemas/Attachment/role`.
             internal var role: Components.Schemas.Attachment.RolePayload
             /// - Remark: Generated from `#/components/schemas/Attachment/mime`.
-            internal enum MimePayload: String, Codable, Hashable, Sendable, CaseIterable {
+            internal enum MimePayload: String, Codable, Hashable, Sendable, CaseIterable, TolerantEnum {
                 case imageJpeg = "image/jpeg"
                 case imagePng = "image/png"
                 case applicationPdf = "application/pdf"
+                case unknownValue = "__unknown__"
             }
             /// - Remark: Generated from `#/components/schemas/Attachment/mime`.
             internal var mime: Components.Schemas.Attachment.MimePayload
@@ -10335,9 +10427,10 @@ extension Components {
             /// - Remark: Generated from `#/components/schemas/Attachment/uploaded_by_member_id`.
             internal var uploadedByMemberId: Components.Schemas.Id
             /// - Remark: Generated from `#/components/schemas/Attachment/visibility`.
-            internal enum VisibilityPayload: String, Codable, Hashable, Sendable, CaseIterable {
+            internal enum VisibilityPayload: String, Codable, Hashable, Sendable, CaseIterable, TolerantEnum {
                 case book = "book"
                 case _private = "private"
+                case unknownValue = "__unknown__"
             }
             /// - Remark: Generated from `#/components/schemas/Attachment/visibility`.
             internal var visibility: Components.Schemas.Attachment.VisibilityPayload
@@ -10617,9 +10710,10 @@ extension Components {
             /// - Remark: Generated from `#/components/schemas/PublicBook/settle_currency`.
             internal var settleCurrency: Components.Schemas.Currency
             /// - Remark: Generated from `#/components/schemas/PublicBook/mode`.
-            internal enum ModePayload: String, Codable, Hashable, Sendable, CaseIterable {
+            internal enum ModePayload: String, Codable, Hashable, Sendable, CaseIterable, TolerantEnum {
                 case live = "live"
                 case final = "final"
+                case unknownValue = "__unknown__"
             }
             /// - Remark: Generated from `#/components/schemas/PublicBook/mode`.
             internal var mode: Components.Schemas.PublicBook.ModePayload
@@ -11056,6 +11150,8 @@ extension Components {
             }
             /// - Remark: Generated from `#/components/schemas/PublicItemTime/case4`.
             case case4(Components.Schemas.PublicItemTime.Case4Payload)
+            /// - Remark: Generated from `#/components/schemas/PublicItemTime/case5`.
+            case UnknownVariant(Components.Schemas.UnknownVariant)
             internal init(from decoder: any Swift.Decoder) throws {
                 var errors: [any Swift.Error] = []
                 do {
@@ -11082,6 +11178,12 @@ extension Components {
                 } catch {
                     errors.append(error)
                 }
+                do {
+                    self = .UnknownVariant(try .init(from: decoder))
+                    return
+                } catch {
+                    errors.append(error)
+                }
                 throw Swift.DecodingError.failedToDecodeOneOfSchema(
                     type: Self.self,
                     codingPath: decoder.codingPath,
@@ -11097,6 +11199,8 @@ extension Components {
                 case let .case3(value):
                     try value.encode(to: encoder)
                 case let .case4(value):
+                    try value.encode(to: encoder)
+                case let .UnknownVariant(value):
                     try value.encode(to: encoder)
                 }
             }
@@ -11417,9 +11521,10 @@ extension Components {
             /// - Remark: Generated from `#/components/schemas/Page/sort`.
             internal var sort: Swift.String
             /// - Remark: Generated from `#/components/schemas/Page/kind`.
-            internal enum KindPayload: String, Codable, Hashable, Sendable, CaseIterable {
+            internal enum KindPayload: String, Codable, Hashable, Sendable, CaseIterable, TolerantEnum {
                 case page = "page"
                 case original = "original"
+                case unknownValue = "__unknown__"
             }
             /// - Remark: Generated from `#/components/schemas/Page/kind`.
             internal var kind: Components.Schemas.Page.KindPayload
@@ -11763,9 +11868,10 @@ extension Components {
             /// - Remark: Generated from `#/components/schemas/ShareSettings/enabled`.
             internal var enabled: Swift.Bool
             /// - Remark: Generated from `#/components/schemas/ShareSettings/mode`.
-            internal enum ModePayload: String, Codable, Hashable, Sendable, CaseIterable {
+            internal enum ModePayload: String, Codable, Hashable, Sendable, CaseIterable, TolerantEnum {
                 case live = "live"
                 case final = "final"
+                case unknownValue = "__unknown__"
             }
             /// - Remark: Generated from `#/components/schemas/ShareSettings/mode`.
             internal var mode: Components.Schemas.ShareSettings.ModePayload
@@ -12238,7 +12344,7 @@ extension Components {
             /// - Remark: Generated from `#/components/schemas/AlbumPhoto/sha256`.
             internal var sha256: Swift.String
             /// - Remark: Generated from `#/components/schemas/AlbumPhoto/mime`.
-            internal enum MimePayload: String, Codable, Hashable, Sendable, CaseIterable {
+            internal enum MimePayload: String, Codable, Hashable, Sendable, CaseIterable, TolerantEnum {
                 case imageJpeg = "image/jpeg"
                 case imageHeic = "image/heic"
                 case imageHeif = "image/heif"
@@ -12248,16 +12354,18 @@ extension Components {
                 case imageTiff = "image/tiff"
                 case imageXAdobeDng = "image/x-adobe-dng"
                 case applicationOctetStream = "application/octet-stream"
+                case unknownValue = "__unknown__"
             }
             /// - Remark: Generated from `#/components/schemas/AlbumPhoto/mime`.
             internal var mime: Components.Schemas.AlbumPhoto.MimePayload
             /// - Remark: Generated from `#/components/schemas/AlbumPhoto/taken_at`.
             internal var takenAt: Components.Schemas.Timestamp?
             /// - Remark: Generated from `#/components/schemas/AlbumPhoto/taken_at_source`.
-            internal enum TakenAtSourcePayload: String, Codable, Hashable, Sendable, CaseIterable {
+            internal enum TakenAtSourcePayload: String, Codable, Hashable, Sendable, CaseIterable, TolerantEnum {
                 case embedded = "embedded"
                 case client = "client"
                 case none = "none"
+                case unknownValue = "__unknown__"
             }
             /// - Remark: Generated from `#/components/schemas/AlbumPhoto/taken_at_source`.
             internal var takenAtSource: Components.Schemas.AlbumPhoto.TakenAtSourcePayload
@@ -12270,18 +12378,20 @@ extension Components {
             /// - Remark: Generated from `#/components/schemas/AlbumPhoto/height`.
             internal var height: Swift.Int?
             /// - Remark: Generated from `#/components/schemas/AlbumPhoto/preview`.
-            internal enum PreviewPayload: String, Codable, Hashable, Sendable, CaseIterable {
+            internal enum PreviewPayload: String, Codable, Hashable, Sendable, CaseIterable, TolerantEnum {
                 case pending = "pending"
                 case ready = "ready"
                 case none = "none"
+                case unknownValue = "__unknown__"
             }
             /// - Remark: Generated from `#/components/schemas/AlbumPhoto/preview`.
             internal var preview: Components.Schemas.AlbumPhoto.PreviewPayload
             /// - Remark: Generated from `#/components/schemas/AlbumPhoto/state`.
-            internal enum StatePayload: String, Codable, Hashable, Sendable, CaseIterable {
+            internal enum StatePayload: String, Codable, Hashable, Sendable, CaseIterable, TolerantEnum {
                 case uploading = "uploading"
                 case ready = "ready"
                 case deleted = "deleted"
+                case unknownValue = "__unknown__"
             }
             /// - Remark: Generated from `#/components/schemas/AlbumPhoto/state`.
             internal var state: Components.Schemas.AlbumPhoto.StatePayload
@@ -14052,6 +14162,26 @@ extension Components {
                 case version
                 case origin
                 case sourceName = "source_name"
+            }
+        }
+        /// 不认识的一种（契约以后新增的）。原样留着，不显示也不发回去。只在生成 App 的代码时加上。
+        ///
+        /// - Remark: Generated from `#/components/schemas/UnknownVariant`.
+        internal struct UnknownVariant: Codable, Hashable, Sendable {
+            /// A container of undocumented properties.
+            internal var additionalProperties: OpenAPIRuntime.OpenAPIObjectContainer
+            /// Creates a new `UnknownVariant`.
+            ///
+            /// - Parameters:
+            ///   - additionalProperties: A container of undocumented properties.
+            internal init(additionalProperties: OpenAPIRuntime.OpenAPIObjectContainer = .init()) {
+                self.additionalProperties = additionalProperties
+            }
+            internal init(from decoder: any Swift.Decoder) throws {
+                additionalProperties = try decoder.decodeAdditionalProperties(knownKeys: [])
+            }
+            internal func encode(to encoder: any Swift.Encoder) throws {
+                try encoder.encodeAdditionalProperties(additionalProperties)
             }
         }
     }

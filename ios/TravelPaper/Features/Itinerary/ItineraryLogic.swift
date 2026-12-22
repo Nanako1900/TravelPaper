@@ -24,7 +24,7 @@ extension ItemTime {
         case .case1(let t): (DateText.clockText(t.start), nil)
         case .case2(let t): (DateText.clockText(t.start), DateText.clockText(t.end))
         case .case3(let t): (t.label, nil)
-        case .case4: ("", nil)
+        case .case4, .UnknownVariant: ("", nil)
         }
     }
 }
@@ -55,7 +55,7 @@ enum TimeOrder {
         case .case1(let t): "0 \(t.start)"
         case .case2(let t): "0 \(t.start)"
         case .case3(let t): periodReference(t.label).map { "0 \($0)" } ?? "1"
-        case .case4: "2"
+        case .case4, .UnknownVariant: "2"
         }
     }
 
@@ -112,6 +112,7 @@ enum ItemTags {
         switch booking.status {
         case .booked: return ItemTag(tone: .done, text: t.booked)
         case .dropped: return ItemTag(tone: .neutral, text: t.dropped)
+        case .unknownValue: return ItemTag(tone: .neutral, text: Copy.ios.unknown.value)
         case .todo:
             guard let who = booking.assigneeMemberId else { return ItemTag(tone: .attention, text: t.todoUnclaimed) }
             if who == me { return ItemTag(tone: .attention, text: t.todoMine) }
@@ -181,6 +182,8 @@ enum ItineraryCopy {
             return minutes.map { Copy.itinerary.checks.long_transit($0) } ?? Copy.ios.itinerary.longTransitPlain
         case .lateReturn:
             return Copy.itinerary.checks.late_return
+        case .unknownValue:
+            return Copy.ios.unknown.notice
         }
     }
 

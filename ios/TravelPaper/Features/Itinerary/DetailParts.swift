@@ -85,7 +85,7 @@ struct DetailPhotos: View {
             if !loaded.isEmpty {
                 Figure(photos: loaded.enumerated().map { i, a in
                     Figure.Photo(id: a.id, path: a.urls.content,
-                                 origin: a.photo.flatMap { PhotoCredit.Origin(rawValue: $0.origin.rawValue) } ?? .own,
+                                 origin: a.photo.map { PhotoCredit.Origin($0.origin) } ?? .own,
                                  sourceName: a.photo?.sourceName ?? "",
                                  sourceURL: DetailFacts.safeHTTPURL(a.photo?.sourceUrl),
                                  label: ItineraryCopy.openPhoto(i + 1, of: loaded.count))
