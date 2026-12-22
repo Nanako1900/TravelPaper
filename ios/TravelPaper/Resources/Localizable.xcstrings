@@ -11089,6 +11089,17 @@
         }
       }
     },
+    "ios.unknown.split": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "这笔的分法这个版本还看不懂，更新 App 后能看到。改别的内容不会动它。"
+          }
+        }
+      }
+    },
     "ios.unknown.value": {
       "extractionState": "manual",
       "localizations": {

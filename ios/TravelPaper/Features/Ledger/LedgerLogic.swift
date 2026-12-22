@@ -47,18 +47,22 @@ enum LedgerLogic {
 
     /// `member` 在这一笔里的份额（结算货币）；换算不了或者是个人花费时为 nil。
     static func shareOf(_ e: Expense, member: String, members: [Member]) -> Int? {
-        guard let effective = e.effective, e.split.mode != .personal else { return nil }
+        guard let effective = e.effective, e.split.mode != .personal, e.split.mode != .unknownValue else { return nil }
         let everyone = activeInOrder(members).map(\.id)
         return LedgerShares.owedShares(e, total: effective.amount, members: members, everyone: everyone)[member] ?? 0
     }
 
     /// 列表下面的合计，和它来自的那个预算数字对得上：共同账的实际金额，或者某个人在其中的份额。
-    static func listTotal(_ expenses: [Expense], member: String?, members: [Member]) -> Int {
-        expenses.reduce(0) { n, e in
-            guard e.split.mode != .personal, let effective = e.effective else { return n }
-            guard let member else { return n + effective.amount }
-            return n + (shareOf(e, member: member, members: members) ?? 0)
+    /// 按人看、又有一笔的分法这一版不认识时是 nil：少算一笔的合计不能写出来。
+    static func listTotal(_ expenses: [Expense], member: String?, members: [Member]) -> Int? {
+        var total = 0
+        for e in expenses where e.split.mode != .personal {
+            guard let effective = e.effective else { continue }
+            guard let member else { total += effective.amount; continue }
+            guard let share = shareOf(e, member: member, members: members) else { return nil }
+            total += share
         }
+        return total
     }
 
     // MARK: - 明细的一行（ExpenseRow.tsx）
@@ -110,6 +114,8 @@ enum LedgerLogic {
         let actual: MoneyValue
         let filters: LedgerFilters
         var isTotal = false
+        /// 点「实际」能筛出那几笔。类别是这一版不认识的，没法拿它去问服务端。
+        var canDrill = true
     }
 
     /// 合计一行，加上按天、按类别或按人的各行；点「实际」筛出那几笔。
@@ -127,11 +133,13 @@ enum LedgerLogic {
                                  filters: LedgerFilters(date: d.date))
             }
         case .category:
-            rows = budget.byCategory.map { c in
-                BudgetRow(id: c.category.rawValue,
-                          label: LIfPresent("ledger.categories.\(c.category.rawValue)") ?? c.category.rawValue,
-                          estimate: c.estimate, actual: c.actual.value,
-                          filters: LedgerFilters(category: c.category.rawValue))
+            rows = budget.byCategory.enumerated().map { i, c in
+                let known = c.category != .unknownValue
+                return BudgetRow(id: known ? c.category.rawValue : "unknown-\(i)",
+                                 label: LIfPresent("ledger.categories.\(c.category.rawValue)") ?? c.category.rawValue,
+                                 estimate: c.estimate, actual: c.actual.value,
+                                 filters: known ? LedgerFilters(category: c.category.rawValue) : LedgerFilters(),
+                                 canDrill: known)
             }
         case .member:
             rows = budget.byMember.map { m in

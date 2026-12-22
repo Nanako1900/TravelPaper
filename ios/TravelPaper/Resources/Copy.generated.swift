@@ -1391,6 +1391,7 @@ enum Copy {
             static subscript(_ key: String) -> String { L("ios.unknown.\(key)") }
             static func attention(_ a1: some CustomStringConvertible) -> String { L("ios.unknown.attention", a1) }
             static var notice: String { L("ios.unknown.notice") }
+            static var split: String { L("ios.unknown.split") }
             static var value: String { L("ios.unknown.value") }
         }
     }

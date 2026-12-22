@@ -27,7 +27,11 @@ enum AILogic {
 
     /// 只读还是可以改（卡片上的标签）。
     static func accessText(_ access: AIConnection.AccessPayload) -> String {
-        access == .write ? Copy.ai.card.write : Copy.ai.card.read
+        switch access {
+        case .write: Copy.ai.card.write
+        case .read: Copy.ai.card.read
+        case .unknownValue: Copy.ios.unknown.value
+        }
     }
 
     /// 冲突时「对方的版本」那一句：「只读 · 能碰：示例之旅」。

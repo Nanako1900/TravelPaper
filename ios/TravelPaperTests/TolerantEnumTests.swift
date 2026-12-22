@@ -158,3 +158,91 @@ import Testing
         #expect(back.items.first?.title == "雾川博物馆")
     }
 }
+
+/// 账本里的不认识：改别的字段不换掉它，不拿它算钱，不当作筛选条件发出去。
+@Suite struct UnknownValuesInTheLedgerTests {
+    private let ctx = ExpenseForm.Context(me: "a", people: ["a", "b", "c", "d"], localCurrency: "JPY",
+                                          settleCurrency: "CNY", today: "2026-12-11")
+
+    private func shopping(status: String = "pending_customs", rate: String = "0.12") throws -> Expense {
+        try LedgerSample.expense("e", amount: 4620, currency: "JPY",
+                                 payers: #"[{"member_id":"a","amount":4620}]"#,
+                                 refund: LedgerSample.refund(status: status)
+                                     .replacingOccurrences(of: #""tax_rate":"0.10""#, with: #""tax_rate":"\#(rate)""#),
+                                 description: "药妆")
+    }
+
+    private func patch(_ e: Expense, _ change: (inout ExpenseForm.Values) -> Void) -> [String: JSONValue] {
+        let stored = ExpenseFields(stored: e)
+        var v = ExpenseForm.values(stored, ctx: ctx)
+        change(&v)
+        return ExpenseForm.editPatch(stored, ExpenseForm.fields(v, ctx: ctx, itemID: nil, bookingID: nil,
+                                                                previous: stored.taxRefund), keepSplit: true)
+    }
+
+    /// 税率多出一种：改说明时不能悄悄写成 10%。
+    @Test func editingTheDescriptionKeepsAnUnknownTaxRate() throws {
+        #expect(patch(try shopping()) { $0.description = "面膜" } == ["description": .string("面膜")])
+    }
+
+    /// 改退税里别的一格：不认识的状态和税率不写进补丁（不写的字段不变），改得成。
+    @Test func editingTheStoreLeavesTheUnknownStatusAndRateOut() throws {
+        let p = patch(try shopping(status: "posted")) { $0.trStore = "星原药妆" }
+        guard case .object(let refund)? = p["tax_refund"] else { Issue.record("没有退税"); return }
+        #expect(p.count == 1)
+        #expect(refund["store"] == .string("星原药妆"))
+        #expect(refund["status"] == nil && refund["tax_rate"] == nil)
+        #expect(throws: Never.self) { try TolerantValue.assertSendable(JSONValue.data(p)) }
+        // 人选了一种税率，就按选的发。
+        guard case .object(let chosen)? = patch(try shopping(), { $0.trRate = "0.08" })["tax_refund"] else {
+            Issue.record("没有退税"); return
+        }
+        #expect(chosen["tax_rate"] == .string("0.08"))
+    }
+
+    /// 不按猜的税率算；预计退税清空时留着原来的数，不写成 0。
+    @Test func anUnknownTaxRateIsNotCalculatedWith() throws {
+        let v = ExpenseForm.values(ExpenseFields(stored: try shopping()), ctx: ctx)
+        #expect(ExpenseForm.computedRefund(v) == nil)
+        #expect(patch(try shopping()) { $0.trEstimate = "" }.isEmpty)
+    }
+
+    @Test func recordingTheCostOfAnUnknownKindOfItemPicksNoCategory() throws {
+        let item = try EditSample.item(EditSample.museum.replacingOccurrences(of: #""type":"sight""#, with: #""type":"spa""#))
+        #expect(ExpensePrefill(item: item).category == nil)
+        #expect(ExpensePrefill(item: try EditSample.item(EditSample.museum)).category == "sight")
+    }
+
+    /// 分法不认识：不写「0 元」，按人的合计也不写（少算了这一笔）。
+    @Test func anUnknownSplitHasNoShareAndNoPersonTotal() throws {
+        let members = try LedgerSample.four()
+        let odd = try LedgerSample.expense("x", split: #"{"mode":"weighted","parts":[{"member_id":"a"}]}"#)
+        let plain = try LedgerSample.expense("y")
+        #expect(LedgerLogic.shareOf(odd, member: "a", members: members) == nil)
+        #expect(LedgerLogic.listTotal([odd, plain], member: "a", members: members) == nil)
+        #expect(LedgerLogic.listTotal([odd, plain], member: nil, members: members) == 12000)
+        #expect(LedgerLogic.listTotal([plain], member: "a", members: members) == 1500)
+    }
+
+    /// 两种不认识的类别是两行，点了不拿「不认识」去筛。
+    @Test func unknownBudgetCategoriesAreSeparateRowsThatDoNotFilter() throws {
+        let row = { (c: String, n: Int) in
+            #"{"category":"\#(c)","estimate":null,"actual":{"amount":\#(n),"currency":"CNY"}}"#
+        }
+        let budget: Budget = try decodeSchema("""
+        {"total":{"estimate":null,"actual":{"amount":600,"currency":"CNY"}},"by_day":[],"by_member":[],"unconverted":[],
+         "by_category":[\(row("food", 100)),\(row("spa", 200)),\(row("visa", 300))]}
+        """)
+        let rows = LedgerLogic.budgetRows(.category, budget: budget, startDate: "2026-12-10", me: "a",
+                                          members: try LedgerSample.four())
+        #expect(Set(rows.map(\.id)).count == 4)
+        #expect(rows.map(\.actual.amount) == [600, 100, 200, 300])
+        #expect(rows.map(\.canDrill) == [true, true, false, false])
+        #expect(rows.allSatisfy { !$0.filters.query.values.contains(TolerantValue.unknownRaw) })
+    }
+
+    /// AI 的权限多出一种：不能说成「只读」（它可能能改）。
+    @Test func anUnknownAIAccessIsNotCalledReadOnly() {
+        #expect(AILogic.accessText(.unknownValue) == Copy.ios.unknown.value)
+    }
+}
