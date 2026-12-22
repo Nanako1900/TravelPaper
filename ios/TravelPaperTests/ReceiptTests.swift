@@ -19,6 +19,10 @@ import Testing
     /// 怎么结清里还是这一笔建议。
     nonisolated static let still = #"{"settled":false,"transfers":[{"id":null,"version":null,"from_member_id":"b","to_member_id":"a","amount":{"amount":114202,"currency":"CNY"},"status":"suggested"}]}"#
 
+    nonisolated static func settled(_ ids: [String], status: String = "confirmed") -> String {
+        #"{"settled":false,"transfers":[\#(ids.map { stored($0, status: status) }.joined(separator: ","))]}"#
+    }
+
     func received(_ t: FakeTransport) -> [HTTPRequest] { base.sent(t, "/transfers/received") }
 
     // MARK: - 两种成功
@@ -109,9 +113,12 @@ import Testing
     @Test func aLostAnswerIsTriedAgainWithTheSameKeyAndRecordedOnce() async throws {
         let t = FakeTransport(), env = base.env(t), ledger = LedgerStore(bookID: "b", env: env)
         let keys = Mutex<[String]>([])
-        t.respond = { r, op in
+        t.respond = { [unowned t] r, op in
             switch op {
-            case "getSettlement": return .init(status: 200, body: Self.still)
+            // 第一次发的到得晚：重读时还没有，再点的时候已经有了。
+            case "getSettlement":
+                let tries = t.requests.count { $0.0.path?.hasSuffix("/received") == true }
+                return .init(status: 200, body: tries < 2 ? Self.still : Self.settled(["t1"]))
             case "recordTransferReceived":
                 let key = LedgerServer.key(r)
                 return keys.withLock { k in
@@ -127,6 +134,52 @@ import Testing
         }
         #expect(await ledger.transfer("row", .receive(owed), env: env) == .saved)
         #expect(received(t).count == 2 && keys.withLock(\.count) == 1, "记了两笔")
+    }
+
+    /// 记上了（或标上了）、回答丢了、重读也没成；后来在这台或者另一台手机上撤回；再点一次：是另一笔，不能拿第一次的回答说记下了。
+    @Test(arguments: [(true, true), (true, false), (false, true), (false, false)])
+    func doingItAgainAfterTakingBackTheLostOneIsRecorded(_ receive: Bool, _ here: Bool) async throws {
+        let t = FakeTransport(), env = base.env(t), ledger = LedgerStore(bookID: "b", env: env)
+        let server = TransferServer(status: receive ? "confirmed" : "sent")
+        t.respond = server.answer
+        let write: TransferWrite = receive ? .receive(owed) : .mark(owed, onBehalfOf: nil)
+        server.loseNext()
+        #expect(await ledger.transfer("k", write, env: env) != .saved)
+        #expect(server.live == ["t1"])
+        server.up()
+        if here {
+            await ledger.reload()
+            let x = try #require(ledger.settlement.value?.transfers.compactMap(LedgerTransfer.init).first { $0.id == "t1" })
+            #expect(await ledger.transfer("k", .cancel(x, onBehalfOf: nil), env: env) == .saved)
+        } else {
+            server.withdraw("t1")
+        }
+        #expect(server.live.isEmpty)
+        #expect(await ledger.transfer("k", write, env: env) == .saved)
+        #expect(server.live == ["t2"], "说记下了，服务端一笔也没有")
+        // 提示里的「撤回」撤的是现在这一笔。
+        if receive {
+            await env.toasts.current?.undo?()
+            #expect(server.live.isEmpty)
+        }
+    }
+
+    /// 再点之后没能重读：不知道有没有，不说记下了；网好了再点，只有一笔。
+    @Test func whatCannotBeCheckedIsNotSaidToBeRecorded() async throws {
+        let t = FakeTransport(), env = base.env(t), ledger = LedgerStore(bookID: "b", env: env)
+        let server = TransferServer(status: "confirmed")
+        t.respond = server.answer
+        server.loseNext()
+        await ledger.transfer("k", .receive(owed), env: env)
+        server.withdraw("t1")
+        server.up()
+        await ledger.reload()
+        env.outbox.transferTries.setNeedsReread("b", false)
+        server.settlementDown(true)
+        guard case .failed = await ledger.transfer("k", .receive(owed), env: env) else { Issue.record("说记下了"); return }
+        server.settlementDown(false)
+        #expect(await ledger.transfer("k", .receive(owed), env: env) == .saved)
+        #expect(server.live == ["t2"])
     }
 
     @Test func offlineItWaitsUntilTheLedgerWasReadAgain() async throws {
@@ -184,6 +237,55 @@ import Testing
         await gate.release()
         #expect(await tap.value == .ownerChanged)
         #expect(t.requests.count == 1 && env.toasts.current == nil)
+    }
+}
+
+/// 记得幂等键、记得转账的服务端：同一个键照回第一次的回答，哪怕那一笔已经撤回了（后端 changes/execute.go 的 Replay）。
+final class TransferServer: Sendable {
+    private struct State {
+        var replies: [String: String] = [:]
+        var live: [String] = []
+        var count = 0
+        var lose = false, down = false, settlementDown = false
+    }
+
+    private let state = Mutex(State())
+    private let status: String
+    init(status: String) { self.status = status }
+
+    var live: [String] { state.withLock(\.live) }
+    /// 下一次：记上，回答丢掉，之后都连不上，直到 `up`。
+    func loseNext() { state.withLock { $0.lose = true } }
+    func up() { state.withLock { $0.down = false } }
+    func settlementDown(_ down: Bool) { state.withLock { $0.settlementDown = down } }
+    /// 在另一台手机上撤回的。
+    func withdraw(_ id: String) { state.withLock { s in s.live.removeAll { $0 == id } } }
+
+    func answer(_ r: HTTPRequest, _ op: String) -> FakeTransport.Reply? {
+        let status = status
+        return state.withLock { s in
+            if s.down || s.settlementDown && op == "getSettlement" { return .init(status: 502, body: nil) }
+            switch op {
+            case "getSettlement":
+                return .init(status: 200, body: s.live.isEmpty ? ReceiptTests.still : ReceiptTests.settled(s.live, status: status))
+            case "recordTransferReceived", "markTransferSent":
+                let key = LedgerServer.key(r)
+                if let old = s.replies[key] { return .init(status: 201, body: old, headers: ["X-Change-Set": "cs"]) }
+                s.count += 1
+                let made = ReceiptTests.stored("t\(s.count)", status: status)
+                s.live.append("t\(s.count)")
+                s.replies[key] = made
+                if s.lose {
+                    (s.lose, s.down) = (false, true)
+                    return .init(status: 502, body: nil)
+                }
+                return .init(status: 201, body: made, headers: ["X-Change-Set": "cs"])
+            case "cancelTransfer":
+                s.live.removeAll { r.path?.hasSuffix("/\($0)") == true }
+                return .init(status: 204, body: nil)
+            default: return nil
+            }
+        }
     }
 }
 

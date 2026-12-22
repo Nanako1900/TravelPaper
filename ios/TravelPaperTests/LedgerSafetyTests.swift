@@ -40,12 +40,17 @@ final class LedgerServer: Sendable {
     private struct Books {
         var keys: [String] = []
         var receipts: [String] = []
+        /// 后来在账本里删掉的（第几笔）。
+        var removed: Set<Int> = []
     }
 
     private let books = Mutex(Books())
 
     var expenses: [String] { books.withLock { $0.keys } }
     var receipts: [String] { books.withLock { $0.receipts } }
+    /// 现在还在的有几笔。
+    var live: Int { books.withLock { $0.keys.count - $0.removed.count } }
+    func remove(_ n: Int) { books.withLock { _ = $0.removed.insert(n) } }
 
     static func key(_ r: HTTPRequest) -> String { r.headerFields[HTTPField.Name("Idempotency-Key")!] ?? "" }
 
@@ -59,6 +64,11 @@ final class LedgerServer: Sendable {
             }
             return .init(status: 201, body: LedgerSample.expenseJSON("e\(n)", amount: 1200, currency: "JPY"),
                          headers: ["X-Change-Set": "cs-e\(n)"])
+        case "getExpense":
+            let n = Int((r.path ?? "").split(separator: "/").last?.dropFirst() ?? "") ?? 0
+            let there = books.withLock { n >= 1 && n <= $0.keys.count && !$0.removed.contains(n) }
+            return there ? .init(status: 200, body: LedgerSample.expenseJSON("e\(n)", amount: 1200, currency: "JPY"))
+                : .init(status: 404, body: #"{"error":{"code":"not_found","message":"x"}}"#)
         case "uploadAttachment":
             books.withLock { b in if !b.receipts.contains(key) { b.receipts.append(key) } }
             return .init(status: 201, body: Self.attachment)
@@ -215,7 +225,13 @@ final class LedgerServer: Sendable {
         let x = LedgerTransfer(id: nil, from: "a", to: "b", amount: .init(amount: 100, currency: "CNY"),
                                status: .suggested, version: nil, updatedBy: nil)
         let still = #"{"settled":false,"transfers":[{"id":null,"version":null,"from_member_id":"a","to_member_id":"b","amount":{"amount":100,"currency":"CNY"},"status":"suggested"}]}"#
-        t.respond = { _, op in op == "getSettlement" ? .init(status: 200, body: still) : nil }
+        // 第一次发的到得晚：重读时还没有，再标的时候已经有了。
+        let marked = LedgerStoreWriteTests.transfer("t1", from: "a", to: "b", status: "sent", version: 1, by: "a")
+        t.respond = { [unowned t] _, op in
+            guard op == "getSettlement" else { return nil }
+            let tries = t.requests.count { $0.0.method == .post && $0.0.path?.hasSuffix("/transfers") == true }
+            return .init(status: 200, body: tries < 2 ? still : still.replacingOccurrences(of: "}]}", with: "},\(marked)]}"))
+        }
         // 服务器出错：不知道记上没有。
         await ledger.transfer("row", .mark(x, onBehalfOf: nil), env: env)
         #expect(!sent(t, "/settlement", .get).isEmpty, "失败后先重读")
@@ -498,6 +514,45 @@ final class FakeDisk: Sendable {
         #expect(env.outbox.withdraw(key) == .removed)
         guard case .created(_, _, let again) = try await record(env) else { Issue.record("expected created"); return }
         #expect(again == key)
+        #expect(server.live == 1)
+    }
+
+    /// 第一次其实到了，人在账本里把它删掉，又原样记一次：是另一笔，不能拿第一次的回答说记上了。
+    @Test(arguments: [false, true]) func recordingItAgainAfterDeletingTheLostOneIsRecorded(_ offline: Bool) async throws {
+        let t = FakeTransport(), server = LedgerServer(), env = env(t)
+        t.respond = { r, op in
+            // 第一次：记上了，回答丢了。
+            let first = op == "createExpense" && server.expenses.isEmpty, answer = server.answer(r, op)
+            return first ? .init(status: 502, body: nil) : answer
+        }
+        guard case .queued(let key) = try await record(env) else { Issue.record("expected queued"); return }
+        #expect(env.outbox.withdraw(key) == .removed && server.live == 1)
+        server.remove(1)
+        env.network.setSystemOffline(offline)
+        if offline {
+            // 没网时先存着，网回来发件箱去发：一样要记上。
+            guard case .queued = try await record(env) else { Issue.record("expected queued"); return }
+            env.network.setSystemOffline(false)
+            await env.outbox.run(force: true)
+        } else {
+            guard case .created(let e, _, _) = try await record(env) else { Issue.record("expected created"); return }
+            #expect(e.id == "e2")
+        }
+        #expect(server.live == 1 && env.outbox.items.isEmpty, "说记上了，账本里一笔也没有")
+        #expect(server.expenses == [key, "\(key)-2"], "换的键由原来的定：中途关掉再发也不会多一笔")
+    }
+
+    /// 核对不了还在不在：不说记上了，留着再发。
+    @Test func whatCannotBeCheckedIsKept() async throws {
+        let t = FakeTransport(), server = LedgerServer(), env = env(t)
+        t.reply("createExpense", .init(status: 503, body: nil))
+        t.reply("getExpense", .init(status: 503, body: nil))
+        t.respond = server.answer
+        guard case .queued(let key) = try await record(env) else { Issue.record("expected queued"); return }
+        #expect(env.outbox.withdraw(key) == .removed)
+        guard case .queued = try await record(env) else { Issue.record("expected queued"); return }
+        await env.outbox.run(force: true)
+        #expect(env.outbox.items.isEmpty && server.live == 1)
     }
 
     // MARK: - 写不进去

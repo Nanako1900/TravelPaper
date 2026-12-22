@@ -7,7 +7,7 @@ final class EditCompleteUITests: TPUITestCase {
     static func item(_ n: Int, on date: String) -> String {
         "/days/\(date)/items/0195f000-0000-7000-8000-000000000\(String(0x200 + n, radix: 16))"
     }
-    static let inn = item(2, on: "2026-12-10"), walk = item(3, on: "2026-12-10"), train = item(10, on: "2026-12-12")
+    static let inn = item(2, on: "2026-12-10"), walk = item(3, on: "2026-12-10"), train = item(10, on: "2026-12-12"), undecided = item(22, on: "2026-12-13")
 
     @MainActor
     func open(_ path: String, _ mock: Mock = Mock(), largest: Bool = false) async throws {
@@ -152,6 +152,20 @@ final class EditCompleteUITests: TPUITestCase {
         XCTAssertTrue(element("editor.checkOut").waitForNonExistence(timeout: Self.timeout))
         element("editor.submit").tap()
         waitFor(text("已保存"))
+    }
+
+    /// 放了几个备选的住宿：选了别的类型就说清怎么办，类型不变。
+    @MainActor
+    func testAStayWithOptionsSaysWhyItsTypeCannotChange() async throws {
+        for largest in [false, true] {
+            try await openEditor(Self.undecided, largest: largest)
+            choose("editor.type", "吃")
+            let why = NSPredicate(format: "label BEGINSWITH '这一项放了几个备选'")
+            waitFor(app.staticTexts.matching(why).firstMatch)
+            XCTAssertFalse(app.alerts.firstMatch.exists)
+            XCTAssertEqual(reveal("editor.type").value as? String, "住")
+            shot("edit--type-options", largest)
+        }
     }
 
     // MARK: - 交通、花费、链接

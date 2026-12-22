@@ -43,6 +43,8 @@ struct QueuedExpense: Codable, Equatable, Sendable, Identifiable {
     var error: Failure?
     var receipt: Receipt?
     var created: Created?
+    /// 用的是人撤回过的那一笔的键（它可能已经到了）：服务端回来的要核对还在不在，见 `Outbox.create(again:)`。
+    var again: Bool?
 
     var id: String { key }
 }

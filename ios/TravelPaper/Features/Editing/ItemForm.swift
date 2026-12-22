@@ -35,14 +35,14 @@ struct ItemFormValues: Equatable, Sendable {
 
 /// 出错的是哪一栏（错误写在那一栏下面）。
 enum ItemField: Hashable, Sendable {
-    case title, start, end, label, note, placeName, placeURL, participants
+    case title, start, end, label, type, note, placeName, placeURL, participants
     case estimateMin, estimateMax, linkLabel(Int), linkURL(Int)
     case checkIn, checkOut, checkInTime, checkOutTime
     case from, to, service, number, departTime, arriveTime, seatClass, seats
 
     /// 表单里从上往下的次序：几处都要改时，读屏先念第一处。
     static let order: [ItemField] = [
-        .title, .start, .end, .label, .checkIn, .checkInTime, .checkOut, .checkOutTime,
+        .title, .start, .end, .label, .type, .checkIn, .checkInTime, .checkOut, .checkOutTime,
         .from, .to, .service, .number, .departTime, .arriveTime, .seatClass, .seats, .note, .placeName, .placeURL,
         .estimateMin, .estimateMax,
     ] + (0..<ItemForm.linksMax).flatMap { [.linkLabel($0), .linkURL($0)] } + [.participants]
@@ -243,35 +243,59 @@ enum ItemForm {
         return patch.isEmpty || v.stay.checkIn < item.date ? .move(v.stay.checkIn) : .patch(patch)
     }
 
-    /// 还是用我的：我改过的（和打开时看到的 `base` 比）用我的，没动的用对方的。之后在对方的版本上再保存一次。
-    static func merged(_ mine: ItemFormValues, base: Item, onto theirs: Item, activeIDs: [String],
-                       currency: String = "JPY") -> ItemFormValues {
-        let old = values(base, activeIDs: activeIDs, currency: currency)
+    /// 还是用我的：我改过的用我的，没动的用对方的。之后在对方的版本上再保存一次。
+    ///
+    /// `seen`：打开面板以来看到过的每一版（打开时的，和存好一步之后服务端的）。和每一版都一样才是没动过：
+    /// 只和最新的一版比的话，已经存好的那一步看着像没动过，会换成对方的。返回的 `seen` 里没动过的也换成对方的，
+    /// 再冲突一次时接着比。比的是会写到服务端的样子：多打一个空格、加了一行没填的链接都不算改过。
+    static func merged(_ mine: ItemFormValues, seen: [ItemFormValues], onto theirs: Item, activeIDs: [String],
+                       currency: String = "JPY") -> (mine: ItemFormValues, seen: [ItemFormValues]) {
         let now = values(theirs, activeIDs: activeIDs, currency: currency)
-        var out = mine
+        var out = mine, versions = seen
+        func take(_ same: (ItemFormValues) -> Bool, _ copy: (inout ItemFormValues) -> Void) {
+            guard seen.allSatisfy(same) else { return }
+            copy(&out)
+            for i in versions.indices { copy(&versions[i]) }
+        }
         func take<T: Equatable>(_ key: WritableKeyPath<ItemFormValues, T>) {
-            if mine[keyPath: key] == old[keyPath: key] { out[keyPath: key] = now[keyPath: key] }
+            take({ $0[keyPath: key] == mine[keyPath: key] }, { $0[keyPath: key] = now[keyPath: key] })
         }
-        take(\.title); take(\.type); take(\.note); take(\.needsBooking); take(\.highlight); take(\.estimate); take(\.links)
-        if time(mine) == time(old) {
-            (out.timeKind, out.start, out.end, out.label) = (now.timeKind, now.start, now.end, now.label)
-            out.unknownTime = now.unknownTime
+        func take(text key: WritableKeyPath<ItemFormValues, String>) {
+            take({ trim($0[keyPath: key]) == trim(mine[keyPath: key]) }, { $0[keyPath: key] = now[keyPath: key] })
         }
-        if [\ItemFormValues.placeName, \.placeAddress, \.placeURL].allSatisfy({ mine[keyPath: $0] == old[keyPath: $0] }) {
-            (out.placeName, out.placeAddress, out.placeURL) = (now.placeName, now.placeAddress, now.placeURL)
+        func take(clock key: WritableKeyPath<ItemFormValues, String>) {
+            func written(_ s: String) -> String { clock(s) ?? trim(s) }
+            take({ written($0[keyPath: key]) == written(mine[keyPath: key]) }, { $0[keyPath: key] = now[keyPath: key] })
         }
-        if Set(mine.participants) == Set(old.participants) { out.participants = now.participants }
+        take(\.type); take(\.needsBooking); take(\.highlight); take(text: \.title); take(text: \.note)
+        take({ money($0.estimate) == money(mine.estimate) }, { $0.estimate = now.estimate })
+        take({ links($0) == links(mine) }, { $0.links = now.links })
+        take({ time($0) == time(mine) }, {
+            ($0.timeKind, $0.start, $0.end, $0.label) = (now.timeKind, now.start, now.end, now.label)
+            $0.unknownTime = now.unknownTime
+        })
+        take({ old in [\ItemFormValues.placeName, \.placeAddress, \.placeURL].allSatisfy { trim(old[keyPath: $0]) == trim(mine[keyPath: $0]) } }, {
+            ($0.placeName, $0.placeAddress, $0.placeURL) = (now.placeName, now.placeAddress, now.placeURL)
+        })
+        take({ Set($0.participants) == Set(mine.participants) }, { $0.participants = now.participants })
+        // 入住日就是这一项所在的日期，什么类型都有：没动过就跟着对方挪到的那天。
+        take(\.stay.checkIn)
         // 我改了住宿或交通的细节，对方却换掉了类型：用我的就是连类型一起用我的。
-        if mine.type != now.type, mine.type == .stay ? mine.stay != old.stay
-            : mine.type == .transport && mine.transport != old.transport {
+        if mine.type != now.type, seen.contains(where: { mine.type == .stay ? mine.stay != $0.stay
+            : mine.type == .transport && mine.transport != $0.transport }) {
             out.type = mine.type
-            return out
+            return (out, versions)
         }
-        take(\.stay.checkIn); take(\.stay.checkOut); take(\.stay.checkInTime); take(\.stay.checkOutTime)
-        take(\.transport.from); take(\.transport.to); take(\.transport.service); take(\.transport.number)
-        take(\.transport.departTime); take(\.transport.arriveTime); take(\.transport.seatClass)
-        take(\.transport.seats); take(\.transport.pax)
-        return out
+        take(\.stay.checkOut); take(clock: \.stay.checkInTime); take(clock: \.stay.checkOutTime)
+        take(text: \.transport.from); take(text: \.transport.to); take(text: \.transport.service)
+        take(text: \.transport.number); take(clock: \.transport.departTime); take(clock: \.transport.arriveTime)
+        take(text: \.transport.seatClass); take(text: \.transport.seats); take(\.transport.pax)
+        return (out, versions)
+    }
+
+    /// 会写到服务端的花费。没有金额时只选了币种或「每人」不算写过。
+    private static func money(_ e: EstimateValues) -> [String]? {
+        range(e).map { ["\($0.min)", "\($0.max)", $0.currency, "\(e.perPerson)"] }
     }
 
     /// 冲突时对方的版本怎么写：「17:30 老街和码头」（网页 ItemEditor 的 theirsText 和 editor.theirs）。

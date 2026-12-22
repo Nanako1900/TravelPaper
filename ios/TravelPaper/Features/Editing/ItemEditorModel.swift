@@ -21,6 +21,8 @@ final class ItemEditorModel {
         }
     }
     private(set) var errors: [ItemField: String] = [:]
+    /// 打开面板以来看到过的每一版（打开时的，和存好一步之后服务端的）：和它们都一样的才是我没动过的（`ItemForm.merged`）。
+    @ObservationIgnored private var seen: [ItemFormValues] = []
     @ObservationIgnored private var submitted = false
     /// 加一项的幂等键：没加上、什么都没改再点「加上」时用同一个；改了什么就换一个新的。
     @ObservationIgnored private var addKey = APIClient.idempotencyKey()
@@ -35,6 +37,7 @@ final class ItemEditorModel {
         self.edits = edits
         base = item
         values = ItemForm.values(item, activeIDs: activeIDs, currency: book?.localCurrency ?? "JPY", date: date)
+        seen = [values]
     }
 
     private var currency: String { book?.localCurrency ?? "JPY" }
@@ -51,7 +54,10 @@ final class ItemEditorModel {
         guard errors.isEmpty else { return .failed }
         if let base {
             // 存好一步就换上服务端现在的这一项：第二步没成时，再点「保存」从这里接着存剩下的。
-            return await edits.save(base, values, activeIDs: activeIDs, env: env) { self.base = $0 }
+            return await edits.save(base, values, activeIDs: activeIDs, env: env) {
+                self.base = $0
+                self.seen.append(self.values(of: $0))
+            }
         }
         // 住宿加在入住那天。
         let day = values.type == .stay ? values.stay.checkIn : date
@@ -61,15 +67,16 @@ final class ItemEditorModel {
 
     /// 还是用我的：我改过的合到对方的版本上（冲突出现以后又在面板里改过的也算我的），再存一次。要删、要挪的照样再做一次。
     func keepMine(env: AppEnvironment) async -> Outcome {
-        guard case .save(let theirs) = edits.itemConflict, let base else { return await edits.useMineItem(env: env) }
-        let mine = ItemForm.merged(values, base: base, onto: theirs, activeIDs: activeIDs, currency: currency)
+        guard case .save(let theirs) = edits.itemConflict, base != nil else { return await edits.useMineItem(env: env) }
+        let (mine, seen) = ItemForm.merged(values, seen: seen, onto: theirs, activeIDs: activeIDs, currency: currency)
         // 我的又都改回去了：没有要写的，就是对方的。
         if ItemForm.nextStep(theirs, mine, activeIDs: activeIDs) == nil {
             useTheirs()
             return .failed
         }
         edits.itemConflict = nil
-        self.base = theirs
+        base = theirs
+        self.seen = seen
         values = mine
         return await submit(env: env)
     }
@@ -78,6 +85,7 @@ final class ItemEditorModel {
         guard let theirs = edits.useTheirsItem() else { return }
         base = theirs
         values = values(of: theirs)
+        seen = [values]
         errors = submitted ? ItemForm.validate(values, context) : [:]
     }
 

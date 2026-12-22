@@ -1356,6 +1356,10 @@ enum Copy {
             static var to: String { L("ios.editor.to") }
             static var toRequired: String { L("ios.editor.toRequired") }
             static func tooLong(_ a1: some CustomStringConvertible) -> String { L("ios.editor.tooLong", a1) }
+            static var typeHasOptions: String { L("ios.editor.typeHasOptions") }
+            static var undoOnlyLast: String { L("ios.editor.undoOnlyLast") }
+            static func undoOnlyMove(_ a1: some CustomStringConvertible) -> String { L("ios.editor.undoOnlyMove", a1) }
+            static func undoOnlyRest(_ a1: some CustomStringConvertible) -> String { L("ios.editor.undoOnlyRest", a1) }
             static func willAddOn(_ a1: some CustomStringConvertible) -> String { L("ios.editor.willAddOn", a1) }
             static func willMove(_ a1: some CustomStringConvertible) -> String { L("ios.editor.willMove", a1) }
             static func willMoveStay(_ a1: some CustomStringConvertible, _ a2: some CustomStringConvertible, _ a3: some CustomStringConvertible) -> String { L("ios.editor.willMoveStay", a1, a2, a3) }

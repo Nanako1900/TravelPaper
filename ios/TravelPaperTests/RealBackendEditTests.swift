@@ -241,6 +241,81 @@ extension RealBackendTests {
             #expect(now.transport?.number == "星风 5 号" && now.transport?.seatClass == "自由席" && now.transport?.pax == 3)
         }
 
+        /// 备注先存好、挪动没成，小禾把备注改掉：「还是用我的」之后存下的是我的。
+        @Test func keepingMineAfterHalfWasSaved() async throws {
+            let trip = try await trip(), days = Self.d
+            let item = try await inn(trip, days[1], days[2]), editor = trip.editor(item)
+            editor.values.stay = ItemForm.changingCheckIn(editor.values.stay, to: days[2])
+            editor.values.note = "我的备注"
+            try await RealBackend.next(.refuse, "POST", "/move$")
+            #expect(await editor.submit(env: trip.me.env) == .failed)
+            let half = try await trip.server(item)
+            #expect(half.note == "我的备注" && half.date == days[1])
+            try await trip.friend.call(.patch, "\(trip.path)/items/\(item.id)", ["note": .string("对方的备注")], version: half.version)
+            #expect(await editor.submit(env: trip.me.env) == .conflict)
+            #expect(await editor.keepMine(env: trip.me.env) == .done)
+            let now = try await trip.server(item)
+            #expect(now.note == "我的备注" && now.date == days[2])
+        }
+
+        /// 我把「玩」改成「住」，小禾把它挪到了另一天，还换了链接；我加了一行没填的链接。都留着她的。
+        @Test func whatIDidNotChangeStaysTheirs() async throws {
+            let trip = try await trip(), days = Self.d
+            let item = try await add(trip, "山庄", on: days[0], ["type": .string("sight")]), editor = trip.editor(item)
+            try await trip.friend.call(.post, "\(trip.path)/items/\(item.id)/move", ["date": .string(days[1]), "after_item_id": .null], version: item.version)
+            try await trip.friend.call(.patch, "\(trip.path)/items/\(item.id)", [
+                "links": .array([.object(["label": .string("新主页"), "url": .string("https://example.org/new")])])], version: item.version + 1)
+            editor.values.type = .stay
+            editor.values.stay.checkOut = days[2]
+            editor.values.links.append(LinkValues())
+            #expect(await editor.submit(env: trip.me.env) == .conflict)
+            #expect(await editor.keepMine(env: trip.me.env) == .done, "\(trip.store.edits.error ?? "")")
+            let now = try await trip.server(item)
+            #expect(now.date == days[1] && now._type == .stay && now.stay?.checkOutDate == days[2] && now.links.map(\.label) == ["新主页"])
+        }
+
+        /// 第一步存上了、回答丢了：再点存完剩下的，一次「撤回」两步都撤。
+        @Test func undoCoversTheStepWhoseAnswerWasLost() async throws {
+            let trip = try await trip(), days = Self.d
+            let item = try await inn(trip, days[1], days[2]), editor = trip.editor(item)
+            editor.values.stay = ItemForm.changingCheckIn(editor.values.stay, to: days[2])
+            editor.values.note = "带伞"
+            try await RealBackend.next(.lose, "PATCH", "/items/")
+            #expect(await editor.submit(env: trip.me.env) == .failed)
+            #expect(await editor.submit(env: trip.me.env) == .done)
+            var now = try await trip.server(item)
+            #expect(now.date == days[2] && now.note == "带伞")
+            #expect(trip.me.env.toasts.current?.message == "已保存，这一项在 12/12 周六")
+            #expect(await trip.me.undo() == Copy.common.revert.done)
+            now = try await trip.server(item)
+            #expect(now.date == days[1] && now.stay?.checkOutDate == days[2] && now.note == nil, "只撤了一半")
+        }
+
+        /// 放了几个备选的住宿：定没定下来，服务端都不让换类型；App 在保存之前就说清怎么办。
+        @Test func aStayWithOptionsCannotChangeItsType() async throws {
+            let trip = try await trip(), days = Self.d
+            let item = try await add(trip, "住哪", on: days[0], ["type": .string("stay"), "candidates": .array(["甲", "乙"].map {
+                .object(["name": .string($0), "stay": stay(days[0], days[1])])
+            })])
+            for chosen in [false, true] {
+                if chosen {
+                    let id = try #require(item.candidates?.first?.id), version = try await trip.server(item).version
+                    try await trip.friend.call(.put, "\(trip.path)/items/\(item.id)/choice", ["candidate_id": .string(id)], version: version)
+                    await trip.store.itinerary.day(days[0]).load()
+                }
+                let now = try await trip.server(item)
+                #expect((now.chosenCandidateId != nil) == chosen)
+                let refused = try await trip.friend.call(.patch, "\(trip.path)/items/\(item.id)", ["type": .string("food"), "stay": .null],
+                                                         version: now.version, expect: nil)
+                #expect(refused.status == 422, "服务端现在让换了，App 不该再拦")
+                let editor = trip.editor(now)
+                editor.values.type = .food
+                #expect(await editor.submit(env: trip.me.env) == .failed)
+                #expect(editor.errors[.type] == Copy.ios.editor.typeHasOptions)
+                #expect(try await trip.server(item).version == now.version)
+            }
+        }
+
         /// 小禾先挪了入住日，我也在改入住日。
         @Test func bothMovedTheCheckInDay() async throws {
             let trip = try await trip(), days = Self.d

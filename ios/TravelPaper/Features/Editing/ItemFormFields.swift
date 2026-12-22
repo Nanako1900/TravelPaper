@@ -13,10 +13,17 @@ struct ItemFormFields: View {
     let members: [Member]
     /// 换类型会清掉东西时，先问的那一次：要换成什么。
     @State private var asking: ItemType?
+    /// 刚选的类型换不成的原因（放了几个备选的）。
+    @State private var blocked: String?
 
     private var money: MoneyBook { .init(localCurrency: book.localCurrency, settleCurrency: book.settleCurrency) }
 
     private func pick(_ type: ItemType) {
+        blocked = ItemForm.typeBlocked(base, to: type)
+        if let blocked {
+            UIAccessibility.post(notification: .announcement, argument: blocked)
+            return
+        }
         if ItemForm.lost(values, base: base, to: type, book: money).isEmpty { values.type = type } else { asking = type }
     }
 
@@ -30,7 +37,7 @@ struct ItemFormFields: View {
             TPSelect(label: t.type, options: ItemForm.types.map { ($0.rawValue, Copy.itinerary.types[$0.rawValue]) },
                      selection: Binding(get: { values.type.rawValue },
                                         set: { ItemType(rawValue: $0).map(pick) }),
-                     identifier: "editor.type")
+                     identifier: "editor.type", error: blocked ?? errors[.type])
                 .alert(Copy.ios.editor.changeTypeTitle(asking.map { Copy.itinerary.types[$0.rawValue] } ?? ""),
                        isPresented: Binding(get: { asking != nil }, set: { if !$0 { asking = nil } }), presenting: asking) { type in
                     Button(Copy.ios.editor.changeTypeConfirm, role: .destructive) { values.type = type }

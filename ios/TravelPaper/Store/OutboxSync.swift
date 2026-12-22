@@ -84,13 +84,13 @@ enum OutboxSync {
     /// 放进发件箱；没写进磁盘时为 nil。`sentAt`：一次已经发出、没等到回答的时刻（可能已经到了）：先等 15 秒再用同一个键发。
     @MainActor @discardableResult
     static func enqueue(_ store: OutboxStore, key: String, owner: String, bookID: String, body: ExpenseFields,
-                        receipt: ReceiptFile?, sentAt: Date?, now: Date = Date()) -> QueuedExpense? {
+                        receipt: ReceiptFile?, sentAt: Date?, again: Bool = false, now: Date = Date()) -> QueuedExpense? {
         var kept: QueuedExpense.Receipt?
         if let receipt, Outbox.receiptFits(receipt) { kept = store.keepReceipt(receipt, key: key) }
         let item = QueuedExpense(key: key, owner: owner, bookID: bookID, body: body, createdAt: now, state: .waiting,
                                  firstSentAt: sentAt, tries: 0,
                                  nextTryAt: sentAt == nil ? now : now.addingTimeInterval(15),
-                                 error: nil, receipt: kept, created: nil)
+                                 error: nil, receipt: kept, created: nil, again: again ? true : nil)
         if store.insert(item) { return item }
         if let kept { store.dropReceiptFile(kept) }
         return nil

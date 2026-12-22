@@ -67,6 +67,8 @@ final class Outbox {
         let bookID: String
         let body: ExpenseFields
         let sentAt: Date
+        /// 接着用上一次没等到回答的键。
+        var again = false
     }
 
     init(store: OutboxStore, api: APIClient?, network: NetworkState?, now: @escaping () -> Date = { Date() }) {
@@ -219,9 +221,9 @@ final class Outbox {
         let offline = network?.systemOffline == true
         let before = unanswered.flatMap { $0.owner == owner && $0.bookID == bookID && $0.body == body ? $0 : nil }
         let draft = Draft(key: before?.key ?? Self.newKey(), owner: owner, bookID: bookID, body: body,
-                          sentAt: before?.sentAt ?? now())
+                          sentAt: before?.sentAt ?? now(), again: before != nil)
         let kept = OutboxSync.enqueue(store, key: draft.key, owner: owner, bookID: bookID, body: body, receipt: receipt,
-                                      sentAt: offline && before == nil ? nil : draft.sentAt, now: now())
+                                      sentAt: offline && before == nil ? nil : draft.sentAt, again: draft.again, now: now())
         guard kept != nil else {
             mirror()
             if offline { return .notKept(unsure: before != nil) }
@@ -239,7 +241,7 @@ final class Outbox {
 
     private func request(_ draft: Draft, api: APIClient) async -> Answer {
         do {
-            return .success(try await Self.create(api: api, bookID: draft.bookID, body: draft.body, key: draft.key))
+            return .success(try await Self.create(api: api, bookID: draft.bookID, body: draft.body, key: draft.key, again: draft.again))
         } catch {
             return .failure(error.asAPIError)
         }
@@ -458,8 +460,9 @@ final class Outbox {
     private func deps(api: APIClient, force: Bool) -> OutboxSync.Deps {
         var d = OutboxSync.Deps(
             store: store, owner: { [weak self] in self?.owner() }, now: now, force: force,
-            createExpense: { bookID, body, key throws(APIError) in
-                let (e, cs) = try await Self.create(api: api, bookID: bookID, body: body, key: key)
+            createExpense: { [store] bookID, body, key throws(APIError) in
+                let (e, cs) = try await Self.create(api: api, bookID: bookID, body: body, key: key,
+                                                    again: store.item(key)?.again == true)
                 return (e.id, cs)
             },
             uploadReceipt: { bookID, file, expenseID, changeSetID, key throws(APIError) in
@@ -504,6 +507,27 @@ final class Outbox {
                 headers: .init(xTpCsrf: APIClient.csrfFromSession, idempotencyKey: key),
                 body: .json(input)).created
             return (try created.body.json, created.headers.xChangeSet)
+        }
+    }
+
+    /// `again`：键是上一次没等到回答的那个。服务端回的可能是第一次的结果，而那笔账后来已经被删掉了：核对一遍，
+    /// 不在了就是另一笔，换下一个键再记。换的键由原来的键定，中途被关掉、再发一遍也不会多一笔。核对不成的不算记上了。
+    nonisolated static func create(api: APIClient, bookID: String, body: ExpenseFields, key: String,
+                                   again: Bool) async throws(APIError) -> (Expense, String?) {
+        var made = try await create(api: api, bookID: bookID, body: body, key: key)
+        guard again else { return made }
+        for n in 2...9 where try await isGone(made.0.id, bookID: bookID, api: api) {
+            made = try await create(api: api, bookID: bookID, body: body, key: "\(key)-\(n)")
+        }
+        return made
+    }
+
+    private nonisolated static func isGone(_ id: String, bookID: String, api: APIClient) async throws(APIError) -> Bool {
+        do {
+            _ = try await api.call { try await $0.getExpense(path: .init(bookId: bookID, expenseId: id)).ok.body.json }
+            return false
+        } catch where error.code == .notFound {
+            return true
         }
     }
 

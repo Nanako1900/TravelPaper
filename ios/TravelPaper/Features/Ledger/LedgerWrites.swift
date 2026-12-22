@@ -37,11 +37,13 @@ extension LedgerStore {
             }
         }
         do {
-            let sent = try await sendTransfer(write, key: tries.key(for: attempt), api: api) { @MainActor in
-                outbox.owner() == owner
-            }
+            let sent = try await record(write, attempt, tries, api: api) { @MainActor in outbox.owner() == owner }
             tries.answered(attempt)
             guard outbox.owner() == owner else { return .ownerChanged }
+            guard let sent else {
+                env.toasts.show(Copy.ios.ledger.transferChanged)
+                return .failed(Copy.ios.ledger.transferChanged)
+            }
             Haptics.success()
             showDone(write, sent, env: env)
             await reload()
@@ -68,6 +70,21 @@ extension LedgerStore {
             if settlement.error == nil, !stillAsSeen(write) { tries.answered(attempt) }
             return .failed(text)
         }
+    }
+
+    /// 发一次。用的是上次没等到回答的键时，服务端回的可能是第一次的结果，而那一笔后来已经撤回了（在这台或者另一台手机上）：
+    /// 重读一遍，真有那一笔才算记上了；没有就换新的键再记。重读不成的不说记上了。nil：怎么结清已经变了，要人看了再点。
+    private func record(_ write: TransferWrite, _ attempt: TransferTries.Write, _ tries: TransferTries, api: APIClient,
+                        stillMe: @escaping @Sendable () async -> Bool) async throws(APIError) -> Sent? {
+        let again = tries.isUnanswered(attempt)
+        let sent = try await sendTransfer(write, key: tries.key(for: attempt), api: api, stillMe: stillMe)
+        guard again, !write.hasVersion, let id = sent.saved?.id else { return sent }
+        await settlement.load()
+        if let error = settlement.error { throw error }
+        if settlement.value?.transfers.compactMap(LedgerTransfer.init).contains(where: { $0.id == id }) == true { return sent }
+        tries.answered(attempt)
+        guard stillAsSeen(write) else { return nil }
+        return try await sendTransfer(write, key: tries.key(for: attempt), api: api, stillMe: stillMe)
     }
 
     /// 写成了说一句。还没确认的已转、自己新记的收款能撤回；确认了对方标过的一笔是终点，服务端不会撤回它，不给「撤回」。

@@ -145,6 +145,7 @@ extension ItemForm {
 
     static func validateDetails(_ v: ItemFormValues, _ context: ItemFormContext,
                                 _ issue: (ItemField, String) -> Void) {
+        if let why = typeBlocked(context.base, to: v.type) { issue(.type, why) }
         validateEstimate(v.estimate, issue)
         for (i, l) in v.links.enumerated() where !(trim(l.label).isEmpty && trim(l.url).isEmpty) {
             if Names.pointCount(trim(l.label)) > 80 { issue(.linkLabel(i), Copy.ios.editor.linkNameTooLong) }
@@ -236,6 +237,26 @@ extension ItemForm {
         guard v.type == .transport, let t = transport(v, base: base) ?? base?.transport else { return [] }
         let route = Fact(label: Copy.itemDetail.transport.heading, value: Copy.itemDetail.transport.route(t.from, t.to))
         return [route] + DetailFacts.transport(t, book: book)
+    }
+
+    /// 放了几个备选的，换不成 `type` 的原因。服务端要每个备选都和这一项的类型对得上，定没定下来都一样，
+    /// 而备选的住宿和交通在这里改不了；能换的是 nil。
+    static func typeBlocked(_ base: Item?, to type: ItemType) -> String? {
+        guard let base, let options = base.candidates, !options.isEmpty, type != base._type else { return nil }
+        let fits = [.stay, .food, .sight, .transport].contains(type)
+            && options.allSatisfy { ($0.stay == nil || type == .stay) && ($0.transport == nil || type == .transport) }
+        return fits ? nil : Copy.ios.editor.typeHasOptions
+    }
+
+    /// 这一项挪到 `date` 之后的样子：住宿跟着挪同样的天数（服务端也是这样）。
+    static func shifted(_ item: Item, to date: String) -> Item {
+        var next = item
+        next.date = date
+        if let stay = item.stay {
+            next.stay?.checkInDate = date
+            next.stay?.checkOutDate = DateText.addDays(date, DateText.daysBetween(stay.checkInDate, stay.checkOutDate))
+        }
+        return next
     }
 
     /// 改入住日：退房日跟着挪同样的天数（服务端挪的时候也是这样），之后还能单独改。

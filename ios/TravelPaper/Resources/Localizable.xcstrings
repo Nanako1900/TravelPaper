@@ -11265,6 +11265,50 @@
         }
       }
     },
+    "ios.editor.typeHasOptions": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "这一项放了几个备选，它们要和这一项是同一个类型，所以在这里换不了。要换的话，另加一项，再把这一条删掉。"
+          }
+        }
+      }
+    },
+    "ios.editor.undoOnlyLast": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已保存。「撤回」只会撤掉最后存的这一次，前面存好的要自己改回去。"
+          }
+        }
+      }
+    },
+    "ios.editor.undoOnlyMove": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已保存，这一项在 %1$@。「撤回」只会改回入住日，别的改动要自己改回去。"
+          }
+        }
+      }
+    },
+    "ios.editor.undoOnlyRest": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已保存，这一项在 %1$@。「撤回」只会撤掉别的改动，入住日要自己改回去。"
+          }
+        }
+      }
+    },
     "ios.editor.willAddOn": {
       "extractionState": "manual",
       "localizations": {

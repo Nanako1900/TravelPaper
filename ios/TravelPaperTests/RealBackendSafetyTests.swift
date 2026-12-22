@@ -64,6 +64,22 @@ extension RealBackendTests {
             #expect(try await trip.expenses().isEmpty)
         }
 
+        /// 回答丢了的一笔从「还没同步」里撤回，又在账本里删掉（它其实到了）；再原样记一次是另一笔。
+        @Test func recordingItAgainAfterDeletingTheLostOneIsRecorded() async throws {
+            let trip = try await RealTrip.make("示例之旅：再记一笔", phones: try await RealTrip.pair()), outbox = trip.me.env.outbox
+            try await RealBackend.next(.lose, "POST", "/expenses$")
+            let model = try trip.expense("1200", "午饭")
+            await model.submit(ledger: trip.store.ledger, env: trip.me.env) {}
+            #expect(outbox.withdraw(try #require(model.queued?.key)) == .removed)
+            let lost = try #require(try await trip.expenses().first)
+            try await trip.me.call(.delete, "\(trip.path)/expenses/\(lost["id"].text ?? "")", version: lost["version"].int)
+            #expect(try await trip.expenses().isEmpty)
+            let again = try trip.expense("1200", "午饭")
+            await again.submit(ledger: trip.store.ledger, env: trip.me.env) {}
+            #expect(again.saved != nil && again.error == nil)
+            #expect(try await trip.expenses().count == 1, "说记上了，服务端一笔也没有")
+        }
+
         /// 冲突 → 用我的 → 断网 → 小禾又改了一次 → 再保存：还是冲突，她的两次改动都在。
         @Test func useMineThenAFailureNeverOverwritesTheirs() async throws {
             let trip = try await RealTrip.make()

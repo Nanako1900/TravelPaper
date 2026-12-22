@@ -69,6 +69,30 @@ extension RealBackendTests {
             #expect(ours().isEmpty)
         }
 
+        /// 记上了（标上了）、回答丢了、重读也没成；网好了页面刷新出来，撤回；再点一次是另一笔。
+        @Test(arguments: [true, false]) func doingItAgainAfterTakingItBackIsRecorded(_ receiving: Bool) async throws {
+            let (trip, owed) = try await trip(), ledger = trip.store.ledger
+            var x = owed
+            if !receiving {
+                // 换成我付给小禾的那一笔。
+                try await trip.friend.call(.post, "\(trip.path)/expenses", [
+                    "amount": .object(["amount": .int(30000), "currency": .string("CNY")]), "category": .string("food")])
+                await ledger.reload()
+                x = try #require(transfers(trip.store).first { $0.from == trip.meID && $0.to == trip.friendID })
+            }
+            let write: TransferWrite = receiving ? .receive(x) : .mark(x, onBehalfOf: nil)
+            let recorded = { transfers(trip.store).filter { $0.id != nil } }
+            try await RealBackend.next(.lose, "POST", receiving ? "/received$" : "/transfers$")
+            try await RealBackend.next(.refuse, "GET", "/settlement$", times: 9)
+            #expect(await ledger.transfer("k", write, env: trip.me.env) != .saved)
+            try await RealBackend.reset()
+            await ledger.reload()
+            #expect(await ledger.transfer("k", .cancel(try #require(recorded().first), onBehalfOf: nil), env: trip.me.env) == .saved)
+            #expect(recorded().isEmpty && transfers(trip.store).contains(x))
+            #expect(await ledger.transfer("k", write, env: trip.me.env) == .saved)
+            #expect(recorded().count == 1, "说记下了，服务端一笔也没有")
+        }
+
         /// 同一个键发两次（第一次的回答丢了）：服务端只有一笔，第二次回第一次的结果。
         @Test func theSameKeyTwiceIsOneReceipt() async throws {
             let (trip, owed) = try await trip()

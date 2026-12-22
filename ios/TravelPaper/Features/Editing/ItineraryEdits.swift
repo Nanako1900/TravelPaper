@@ -63,9 +63,11 @@ final class ItineraryEdits {
     /// 一次保存要发两步（改入住日，和改别的）时，已经存好的那一步。再点「保存」接着存剩下的，撤回时两步一起撤。
     struct Half: Equatable {
         let itemID: String
-        let changeSet: String?
+        var changeSet: String?
         /// 存好的是挪到这一天；nil：存好的是别的字段。
-        let movedTo: String?
+        var movedTo: String?
+        /// 有一步存好了，但不在 `changeSet` 里（回答丢了、找不回它的改动组）：「撤回」撤不到它。
+        var missed = false
     }
 
     let bookID: String
@@ -88,7 +90,7 @@ final class ItineraryEdits {
 
     @ObservationIgnored let itinerary: ItineraryStore
     @ObservationIgnored let overview: Resource<BookOverview>
-    @ObservationIgnored private let api: APIClient?
+    @ObservationIgnored let api: APIClient?
     @ObservationIgnored let outbox: Outbox
 
     init(bookID: String, env: AppEnvironment, itinerary: ItineraryStore, overview: Resource<BookOverview>) {
@@ -146,18 +148,26 @@ final class ItineraryEdits {
         Haptics.success()
         var undo: (@MainActor () async -> Void)?
         if let changeSetID {
-            undo = { [weak self] in await self?.undo(changeSetID, dates: dates, env: env) }
+            let outbox = outbox, owner = outbox.owner()
+            undo = { [weak self] in
+                // 只替当时存的那个人撤回：换了人登录的不发，途中换了的不拿结果给新的人看。
+                guard let self, outbox.owner() == owner else { return }
+                _ = await SendAs.me(outbox) { await self.undo(changeSetID, dates: dates, env: env) }
+            }
         }
         env.toasts.show(message, undo: undo)
     }
 
     private func undo(_ changeSetID: String, dates: [String], env: AppEnvironment) async {
         guard let api else { return }
+        let said: String
         do {
-            env.toasts.show(try await ChangeSets.revert(changeSetID, bookID: bookID, api: api))
+            said = try await ChangeSets.revert(changeSetID, bookID: bookID, api: api)
         } catch {
-            env.toasts.show(ErrorText.text(for: error, offline: !env.network.isOnline))
+            said = ErrorText.text(for: error, offline: !env.network.isOnline)
         }
+        guard await SendAs.isStillMe() else { return }
+        env.toasts.show(said)
         // 撤回删掉的一项时，它在图册里的那一组也回来了（删的时候也重新读了图册的计数）。
         async let days: Void = refresh(dates)
         async let album: Void = itinerary.album.load()

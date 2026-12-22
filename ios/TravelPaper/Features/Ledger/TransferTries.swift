@@ -47,6 +47,9 @@ final class TransferTries {
         return key
     }
 
+    /// 上次发过、没等到回答：再发用的还是那个键。
+    func isUnanswered(_ write: Write) -> Bool { keys[write] != nil }
+
     /// 有了回答（记上了，或者被拒收）：下一次是另一次写入。
     func answered(_ write: Write) { keys[write] = nil }
 

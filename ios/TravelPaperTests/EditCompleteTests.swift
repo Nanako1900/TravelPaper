@@ -15,6 +15,9 @@ final class ItemServer: Sendable {
         var lose = false
         var refuse: Set<String> = []
         var groups: [String] = []
+        /// 动态里的改动组，新的在前。
+        var changes: [String] = []
+        var changesDown = false
     }
 
     static let start = "2026-12-10", end = "2026-12-15"
@@ -30,6 +33,8 @@ final class ItemServer: Sendable {
     var done: [String] { state.withLock(\.log) }
     /// 每次写入带的改动组。
     var groups: [String] { state.withLock(\.groups) }
+    /// 动态读不到。
+    func hideChanges() { state.withLock { $0.changesDown = true } }
     func loseNext() { state.withLock { $0.lose = true } }
     /// 之后的这一种写入一律 503，传空集放开。
     func refuse(_ what: Set<String>) { state.withLock { $0.refuse = what } }
@@ -39,6 +44,7 @@ final class ItemServer: Sendable {
         state.withLock { s in
             s.item = Self.merge(change, into: s.item)
             Self.bump(&s.item, by: who)
+            s.changes.insert(Self.change("theirs-\(s.changes.count)", s.item), at: 0)
         }
     }
 
@@ -57,6 +63,16 @@ final class ItemServer: Sendable {
     private static func bump(_ item: inout [String: JSONValue], by who: String) {
         item["version"] = .int((item["version"]?.int ?? 0) + 1)
         item["updated_by_member_id"] = .string(who)
+        item["updated_at"] = .string(String(format: "2026-12-01T00:00:%02dZ", item["version"]?.int ?? 0))
+    }
+
+    /// 新的一组改动：和这一项的这一版是同一刻记下的。
+    private static func change(_ id: String, _ item: [String: JSONValue]) -> String {
+        """
+        {"id":"\(id)","book_id":"b","created_at":"\(item["updated_at"]?.text ?? "")","summary":null,"status":"applied","op_count":1,
+         "pre_snapshot_id":null,"actor":{"member_id":"\(item["updated_by_member_id"]?.text ?? "")","via":"web","client_name":null,"ai_connection_id":null},
+         "ops":[{"id":"o-\(id)","entity":"item","entity_id":"x","action":"update","title":"x","fields":[],"reverted":false}]}
+        """
     }
 
     private static func text(_ v: JSONValue) -> String { String(decoding: (try? JSONEncoder().encode(v)) ?? Data(), as: UTF8.self) }
@@ -84,6 +100,12 @@ final class ItemServer: Sendable {
 
     func answer(_ r: HTTPRequest, _ op: String, body: String?) -> FakeTransport.Reply? {
         guard op == "patchItem" || op == "moveItem" else {
+            if op == "listChanges" {
+                return state.withLock { s in
+                    s.changesDown ? .init(status: 503, body: nil)
+                        : .init(status: 200, body: #"{"items":[\#(s.changes.joined(separator: ","))],"next_cursor":null}"#)
+                }
+            }
             guard op == "getDay" else { return nil }
             let date = String((r.path ?? "").suffix(10)), item = state.withLock(\.item)
             return .init(status: 200, body: EditSample.day(item["date"]?.text == date ? [Self.text(.object(item))] : [], date: date))
@@ -115,6 +137,7 @@ final class ItemServer: Sendable {
             s.log.append(what)
             let made = group ?? "cs-\(s.log.count)"
             s.groups.append(made)
+            if group == nil { s.changes.insert(Self.change(made, next), at: 0) }
             if op == "moveItem" { s.moves[key] = .object(next) }
             if s.lose {
                 s.lose = false

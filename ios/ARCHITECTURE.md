@@ -49,7 +49,7 @@ final class DayStore {
   - 直接发的那次有结果之前，键在 `outbox.inFlight` 里：发件箱不同时再发，也不能丢掉（`isSending(key)` 包括它和发件箱在发的）。面板说了「待同步」之后才到的拒收标成「没记上」。撤回用 `withdraw(key)`，已经到了的返回改动组。
   - 有小票时 `.created` 之后必须接着调 `uploadReceipt(key:)`，传完才把这一笔交还给发件箱；没传上的小票留着由发件箱接着传，键是 `<账的键>-r`（改动组关上了单独传，用 `-r2`）。
   - 读不出不等于空：读不出时不写、不清理，之后 `reread()`；逐条解码，坏的原样另存到 `broken/`，账本「还没同步」里说一声。磁盘格式没变。
-  - 发之前和回来后都核对是谁的（`outbox.owner()`）。没等到回答的转账记在 `outbox.transferTries`：重试用同一个键，失败后先重读，读到已经变了就不发。转账还带着 `SendAs.stillMe`：鉴权层拿到凭据以后再问一次是不是点它的那个人，换了人就不发出去。
+  - 发之前和回来后都核对是谁的（`outbox.owner()`）。没等到回答的转账记在 `outbox.transferTries`：重试用同一个键，失败后先重读，读到已经变了就不发。**同一个键照回第一次的回答，哪怕那一笔后来撤回了**：用旧键发的，回来以后核对那一笔还在不在（转账 `record`，记一笔 `Outbox.create(again:)`），不在了换新的键再记。转账还带着 `SendAs.stillMe`：鉴权层拿到凭据以后再问一次是不是点它的那个人，换了人就不发出去。
   - 存在 Application Support/Outbox（`index.json` + 每张小票一个文件，不进 iCloud 备份，文件保护到第一次解锁）。每一笔记着 `owner`（记的人）和 `bookID`。只有服务端收下、或者人丢掉才删：换了人、登录过期、App 升级都留着（别人的不显示、不发，登录页说一句「这台手机上有没同步的账」）；退出登录前提醒有几笔，确认「仍然退出」才删他自己的（`discardOwner`）；界面测试 `TP_RESET=1` 全部清空。书打不开了也留着，我的旅书「发不出去的账」里一笔一笔丢。
   - 发：`env.outbox.run(force:)`，一次一轮、旧的在前、一笔一笔发，每一次都是同样的请求体和键；没回答就停下（后面的也会失败），按 5 秒、10 秒…最多 5 分钟再来；拒收的标成「没记上」并记下原因，接着发下一笔；401 全部停下等登录；一次发出可能在 23 小时前就到了的不自己重发（「请核对」）。账记上后小票（≤ 10 MB 才存）用 `<键>-r` 传进那笔账的改动组。什么时候跑：登录（`RootView` 看 `session.account?.id`，force）、系统网络回来（`NetworkState.systemOffline` 变 false，force）、回到前台、账本出现、刚放进去一笔、「现在同步」、到了下一次该发的时候。
   - 看：`env.outbox.mine(in: bookID)`（账本的「还没同步」和余额下的估算，`PendingExpenses.swift`）、`mine(outside:)`（我的旅书）、`count(owner:)`、`othersWaiting`、`sending`。收下一笔后 `outbox.synced[bookID]` 加一，`BookShell` 看到它变就重新读整本账。
@@ -136,7 +136,7 @@ final class DayStore {
 - 请求体：PATCH 用 `MergePatchBodyMiddleware.$body`，POST 新的一项和 PUT 路段用 `RawJSONBodyMiddleware.$override`（操作名 `createItem` / `upsertLeg`），生成的请求体只占位。头照契约：改、删、挪带 If-Match（看到的版本；这一天从没改过是 "0"），加一项、挪带 Idempotency-Key，都带 X-TP-CSRF；路段已经有的带 If-Match 和 `leg_id`。
 - 面板打开时记下看到的那一项（`base`），保存时和它比、带它的版本：面板开着时别人改了就是冲突，不会悄悄盖掉。面板里上移、下移成功后 `base` 换成挪过之后的（版本变了）。在面板里换主图、删主图后 `base` 只在面板管的字段没被别人改过时换成新的（`ItemForm.sameFormFields`）。冲突出现时 `SheetContainer(revealTop:)` 滚回最上面。
 - 幂等键：会重试的「加」在面板里留一个键（`@State`，请求体变了才换新的），传给 `edits.add(…, key:)`、`bookings.create(…, key:)`、`AttachmentAPI.addPhoto(…, key:)`；附件的键和改动组存在待传队列里（见上面「待传队列」），重试原样再用。
-- 日程项的面板背后是 `ItemEditorModel`（填的东西、校验、保存、用对方的、还是用我的），单元测试和真后端测试也走它。预估花费、链接、住宿、交通在 `ItemDetailValues.swift`。「还是用我的」先用 `ItemForm.merged` 把我改过的合到对方的版本上，再存一次。
+- 日程项的面板背后是 `ItemEditorModel`（填的东西、校验、保存、用对方的、还是用我的），单元测试和真后端测试也走它。预估花费、链接、住宿、交通在 `ItemDetailValues.swift`。「还是用我的」先用 `ItemForm.merged` 把我改过的合到对方的版本上，再存一次；改没改过是和打开面板以来看到过的每一版（`seen`）比，按会写到服务端的样子比。
 - 改入住日是另一个请求（`POST …/move`）：`ItemForm.nextStep` 决定先存哪一步，`ItineraryEdits.save` 最多两步，第二步带第一步的 `X-Change-Set`；每存好一步面板的 `base` 就换成新的。整个过程包在 `SendAs.me` 里：嵌套时外层的人也要还在，换了人第二步不发。
 - 改旅行日期被拒（`date_outside_book`）后由 `OutsideTrip` 去找是哪几天，规矩照后端 `books/settings.go` 的 `checkContentDates`；后端那边加了一种内容，这里也要加。
 - 冲突说明用 `ConflictText.text(概括, 不同的几栏)`（`ConflictDiff.swift`），列出双方不同的每一栏；表单加了一栏，`ItemForm.differences`、`LegForm.differences`、`BookingsLogic.differences` 里也要加。

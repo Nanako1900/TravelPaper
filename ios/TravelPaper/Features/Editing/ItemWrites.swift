@@ -46,7 +46,8 @@ extension ItineraryEdits {
                        stepped: (Item) -> Void) async -> Outcome {
         itemConflict = nil
         if half?.itemID != base.id { half = nil }
-        var item = base, sent = 0
+        // `previous`：最后一步之前它在哪天。
+        var item = base, sent = 0, previous = base.date
         while sent < 2, let step = ItemForm.nextStep(item, values, activeIDs: activeIDs) {
             let result = await send(step, item, wanted: values, activeIDs: activeIDs)
             guard case .success(let (saved, changeSet)) = result else {
@@ -54,9 +55,14 @@ extension ItineraryEdits {
                 return .failed
             }
             sent += 1
+            previous = item.date
             place(saved, from: item.date)
-            let moved: String? = if case .move(let date) = step { date } else { half?.movedTo }
-            half = Half(itemID: base.id, changeSet: changeSet ?? half?.changeSet, movedTo: moved)
+            var next = half ?? Half(itemID: base.id)
+            // 前面有一步不在任何一组里，或者不在这一组里：「撤回」撤不到它。
+            if next.changeSet != changeSet, half != nil { next.missed = true }
+            next.changeSet = changeSet
+            if case .move(let date) = step { next.movedTo = date }
+            half = next
             item = saved
             stepped(saved)
         }
@@ -66,10 +72,18 @@ extension ItineraryEdits {
         }
         half = nil
         let dates = Array(Set([base.date, item.date]))
-        done(all.movedTo.map { Copy.ios.editor.savedAndMoved(DateText.dayLabel($0)) } ?? Copy.itinerary.editor.saved,
-             changeSetID: all.changeSet, dates: dates, env: env)
+        done(Self.savedText(all, lastMoved: item.date != previous), changeSetID: all.changeSet, dates: dates, env: env)
         Task { await refresh(dates) }
         return .done
+    }
+
+    /// 存好了说什么。「撤回」只撤得到最后一步时，说清撤不到的是哪一半。
+    private static func savedText(_ all: Half, lastMoved: Bool) -> String {
+        let t = Copy.ios.editor.self
+        let partly = all.missed && all.changeSet != nil
+        guard let day = all.movedTo.map(DateText.dayLabel) else { return partly ? t.undoOnlyLast : Copy.itinerary.editor.saved }
+        guard partly else { return t.savedAndMoved(day) }
+        return lastMoved ? t.undoOnlyMove(day) : t.undoOnlyRest(day)
     }
 
     /// 没存成。前一步已经存好的话，说清哪一半存了、哪一半没有。
@@ -96,16 +110,34 @@ extension ItineraryEdits {
         }
         // 前一步那组改动这期间被人撤回了，不能再往里加：另起一组。
         if case .failure(let e) = result, e.rule == "change_set_not_appendable", let old = half, old.changeSet != nil {
-            half = Half(itemID: old.itemID, changeSet: nil, movedTo: old.movedTo)
+            half = Half(itemID: old.itemID, movedTo: old.movedTo, missed: true)
             return await send(step, item, wanted: wanted, activeIDs: activeIDs)
         }
         guard case .failure(let e) = result, e.isConflict, let now = e.current(as: Item.self), now.id == item.id,
               now.version == item.version + 1, now.updatedByMemberId == overview.value?.book.me else { return result }
         let there = switch step {
         case .patch: ItemForm.diff(now, ItemForm.fields(wanted, activeIDs: activeIDs, on: now.date)).isEmpty && now.date == item.date
-        case .move(let date): now.date == date
+        // 挪动也比别的栏：另一台手机上挪到同一天、又改了退房日的，不是这一次挪的。
+        case .move(let date): now.date == date && ItemForm.sameFormFields(now, ItemForm.shifted(item, to: date), activeIDs: activeIDs)
         }
-        return there ? .success((now, nil)) : result
+        guard there else { return result }
+        return .success((now, await SendAs.isStillMe() ? await lostGroup(now) : nil))
+    }
+
+    /// 回答丢了的那一步在哪组改动里（响应头跟着丢了），接着存的加进同一组，「撤回」才能一起撤。
+    /// 带着组发的就是那一组；另起的一组和这一项的这一版是同一刻记下的，在动态里找得到。找不到是 nil。
+    private func lostGroup(_ now: Item) async -> String? {
+        if let known = half?.changeSet { return known }
+        guard let api else { return nil }
+        let bookID = bookID
+        let recent = try? await api.call {
+            try await $0.listChanges(path: .init(bookId: bookID), query: .init(limit: 20)).ok.body.json
+        }
+        return recent?.items.first { set in
+            set.createdAt == now.updatedAt && set.status == .applied && set.actor.via == .web
+                && set.actor.memberId == now.updatedByMemberId
+                && set.ops.contains { $0.entity == .item && $0.entityId == now.id }
+        }?.id
     }
 
     /// `PATCH /items/{id}`（合并补丁，能写 null），带看到的版本。先画出来，不成再放回。
