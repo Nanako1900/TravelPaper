@@ -14,6 +14,7 @@ enum TextFit {
 
     /// 框里画的就是这段名字吗？几段字合在一起念的、整个按钮的框、只念给读屏听的写全的日期（「2026年12月10日 周四」，
     /// 屏幕上是「12/10」），名字和框对不上，不能量。
+    @MainActor
     static func isDrawnText(_ e: any XCUIElementSnapshot, in parent: (any XCUIElementSnapshot)?) -> Bool {
         e.elementType == .staticText && !e.children.contains { $0.elementType == .staticText }
             && !(parent?.elementType == .button && parent?.frame == e.frame)
@@ -116,12 +117,12 @@ struct Covers {
         let screen = app.frame
         // 面板打开时，后面那一页的栏还在，但是点不到，也盖不住面板。
         let navs = app.navigationBars.allElementsBoundByIndex.filter { $0.exists && $0.isHittable }
-        top = navs.map(\.frame.maxY).max() ?? 60
+        top = navs.map { $0.frame.maxY }.max() ?? 60
         let tab = app.tabBars.firstMatch
         bottom = tab.exists && tab.buttons.firstMatch.isHittable ? tab.frame.minY - 8 : screen.maxY
         let footer = app.descendants(matching: .any)["sheet.footer"].firstMatch
         let keyboard = app.keyboards.firstMatch
-        others = [footer, keyboard].filter(\.exists).map(\.frame).filter { !$0.isEmpty }
+        others = [footer, keyboard].filter { $0.exists }.map { $0.frame }.filter { !$0.isEmpty }
     }
 
     func hide(_ f: CGRect) -> Bool {

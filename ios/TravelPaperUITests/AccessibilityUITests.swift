@@ -250,7 +250,7 @@ final class AccessibilityUITests: AccessibilityPages {
                 var out: [String] = []
                 func walk(_ e: any XCUIElementSnapshot) {
                     if [.staticText, .button, .navigationBar, .sheet, .alert].contains(e.elementType) { out.append("\(e.label) \(e.frame)") }
-                    e.children.forEach(walk)
+                    for child in e.children { walk(child) }
                 }
                 walk(try app.snapshot())
                 return out
@@ -339,7 +339,7 @@ final class AccessibilityAuditUITests: AccessibilityPages {
             return TextFit.check(e.label, in: e.frame.size, at: .large) == .cut ? .problem : .atLargest
         case .dynamicType:
             // 系统导航栏里的按钮：系统自己不放大，长按有大字的提示。
-            let bars = app.navigationBars.allElementsBoundByIndex.map(\.frame)
+            let bars = app.navigationBars.allElementsBoundByIndex.map { $0.frame }
             return e.elementType == .button && bars.contains { $0.contains(e.frame) } ? .fine("系统导航栏的按钮") : .atLargest
         case .sufficientElementDescription: return described(e) ? .fine("文件名或金额，旁边有话") : .problem
         default: return .problem
@@ -405,13 +405,13 @@ final class AccessibilityAuditUITests: AccessibilityPages {
     /// 还是不见的照样留着，当问题报。
     @MainActor
     private func findings(_ kinds: XCUIAccessibilityAuditType?) throws -> [Finding] {
-        let all = (try kinds.map { try issues(for: $0) } ?? issues()).map(Finding.init)
-        let again = Set(all.filter(\.vanished).map(\.issue.auditType.rawValue))
+        let all = (try kinds.map { try issues(for: $0) } ?? issues()).map { Finding($0) }
+        let again = Set(all.filter { $0.vanished }.map { $0.issue.auditType.rawValue })
         guard !again.isEmpty else { return all }
         print("AUDIT 有元素不见了，再查一次：\(again)")
         Thread.sleep(forTimeInterval: 2)
         return all.filter { !again.contains($0.issue.auditType.rawValue) }
-            + (try again.sorted().flatMap { try issues(for: .init(rawValue: $0)).map(Finding.init) })
+            + (try again.sorted().flatMap { try issues(for: .init(rawValue: $0)).map { Finding($0) } })
     }
 
     @MainActor
@@ -429,7 +429,7 @@ final class AccessibilityAuditUITests: AccessibilityPages {
         let screen = app.frame
         func walk(_ e: any XCUIElementSnapshot) {
             if !e.label.isEmpty, !e.frame.isEmpty, screen.contains(e.frame), !covers.hide(e.frame) { labels.insert(e.label) }
-            e.children.forEach(walk)
+            for child in e.children { walk(child) }
         }
         walk(try app.snapshot())
         return labels
@@ -504,7 +504,7 @@ final class AccessibilityAuditUITests: AccessibilityPages {
                 if wanted.contains(e.label), !e.frame.isEmpty {
                     boxes[e.label, default: []].append((e.frame.size, TextFit.isDrawnText(e, in: parent)))
                 }
-                e.children.forEach { walk($0, in: e) }
+                for child in e.children { walk(child, in: e) }
             }
             walk(try app.snapshot(), in: nil)
             if wanted.allSatisfy({ boxes[$0] != nil }) { break }
