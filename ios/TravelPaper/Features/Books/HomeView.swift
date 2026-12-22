@@ -79,23 +79,26 @@ struct HomeView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
             .safeAreaInset(edge: .bottom, spacing: 0) {
-                if !unsent.isEmpty { logoutWarning }
-                HStack {
-                    Button(Copy.home.logout) { signOut() }
-                        .buttonStyle(.tp(.link))
-                        .accessibilityIdentifier("home.logout")
-                    Spacer()
-                    #if DEBUG
-                    // 截图时（时钟固定）不出现，和网页参考图对得上。
-                    if env.config.fixedNow == nil {
-                        Button("组件总览") { router.homePath.append(HomeRoute.gallery) }
+                // 竖着排：直接放两个会叠在一起，提醒和它的按钮被「退出登录」那一条盖住。
+                VStack(spacing: 0) {
+                    if !unsent.isEmpty { logoutWarning }
+                    HStack {
+                        Button(Copy.home.logout) { signOut() }
                             .buttonStyle(.tp(.link))
+                            .accessibilityIdentifier("home.logout")
+                        Spacer()
+                        #if DEBUG
+                        // 截图时（时钟固定）不出现，和网页参考图对得上。
+                        if env.config.fixedNow == nil {
+                            Button("组件总览") { router.homePath.append(HomeRoute.gallery) }
+                                .buttonStyle(.tp(.link))
+                        }
+                        #endif
                     }
-                    #endif
+                    .padding(.horizontal, TPSpace.page)
+                    .padding(.bottom, 8)
+                    .background(Color.tp(.ground))
                 }
-                .padding(.horizontal, TPSpace.page)
-                .padding(.bottom, 8)
-                .background(Color.tp(.ground))
             }
             .toastRoom()
             .refreshable { await store?.books.load() }

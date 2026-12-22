@@ -142,6 +142,7 @@ final class InboxCoverUITests: TPUITestCase {
         app.launch()
         tapVisible(waitFor(element("home.logout")))
         waitFor(text("还有 1 份照片或文件没传完，退出后会从这台手机上删掉。"))
+        XCTAssertFalse(element("home.logoutAnyway").frame.intersects(element("home.logout").frame), "提醒被「退出登录」盖住了")
         snap("editing", "sign-out--unsent")
         tapVisible(waitFor(button("先不退出")))
         app.terminate()
