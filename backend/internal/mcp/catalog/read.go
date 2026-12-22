@@ -31,6 +31,13 @@ func read(ctx context.Context, e *changes.Engine, actor core.Actor, name string,
 	case "list_books":
 		return library(ctx, e, actor, args)
 	case "get_activity":
+		if args.String("change_set_id") == "" {
+			page, err := e.ListChanges(ctx, actor, args.String("book_id"), args.String("cursor"), limit(args), args.String("status"))
+			if err != nil {
+				return changes.Result{}, err
+			}
+			return changes.Result{Status: 200, Body: page}, nil
+		}
 		load = e.ReadHistory
 	case "list_snapshots", "compare_versions":
 		load = e.ReadSnapshots
@@ -101,10 +108,7 @@ func query(v *changes.View, name string, args core.Data) (core.Data, error) {
 func activity(v *changes.View, name string, args core.Data) (core.Data, error) {
 	switch name {
 	case "get_activity":
-		if group := args.String("change_set_id"); group != "" {
-			return v.Change(group)
-		}
-		return v.Changes(args.String("cursor"), limit(args), args.String("status"))
+		return v.Change(args.String("change_set_id"))
 	case "list_snapshots":
 		return history.List(v, args.String("cursor"), limit(args))
 	case "compare_versions":

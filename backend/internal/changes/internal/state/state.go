@@ -9,11 +9,26 @@ import (
 	"github.com/Nanako1900/TravelPaper/backend/internal/core"
 )
 
+// ReadPlan restricts read-only transactions. An empty plan keeps the
+// ordinary book image. Only activity needs page coordinates up front.
+type ReadPlan struct {
+	Attention bool
+	Trash     bool
+	Activity  *Activity
+}
+
+// Activity selects a window of visible groups, in descending history order.
+type Activity struct {
+	Cursor, Status string
+	Limit          int
+}
+
 // Scope selects one consistent view. Member checks in the query run before
 // loading data. Only create and verified invitations omit UserID.
 type Scope struct {
 	BookID    string
 	UserID    string
+	ReadPlan  ReadPlan
 	Write     bool
 	History   bool
 	Snapshots bool
@@ -125,6 +140,8 @@ type Image struct {
 	Reversed  map[string]string
 	Trash     map[string]Trash
 	Replay    *Memo
+	// Current edits selected separately from whole-book restores, which can overlap.
+	ExpenseEdits []Operation
 	// Derived from account rows and excluded from history snapshots.
 	Avatars map[string]*string
 }

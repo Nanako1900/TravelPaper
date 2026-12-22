@@ -84,6 +84,13 @@ func (v View) Detail(id string) (core.Data, error) {
 	return out, nil
 }
 
+// Matches applies a status filter to the visible subset, never to the
+// persisted status of a group that can include private operations.
+func (v View) Matches(g *state.Group) bool {
+	status := v.StatusOf(g)
+	return status != "" && (v.Status == "" || v.Status == status)
+}
+
 // List filters before pagination so neither the count nor the cursor hints
 // at the presence of another reader's private changes.
 func (v View) List(cursor string, limit int) (core.Data, error) {
@@ -94,7 +101,7 @@ func (v View) List(cursor string, limit int) (core.Data, error) {
 	}
 	var rows []row
 	for _, g := range v.Image.Groups {
-		if projected := v.StatusOf(g); projected != "" && (v.Status == "" || v.Status == projected) {
+		if v.Matches(g) {
 			rows = append(rows, row{g.ID, g.CreatedAt})
 		}
 	}
@@ -103,7 +110,11 @@ func (v View) List(cursor string, limit int) (core.Data, error) {
 	})
 }
 
-func (v View) group(g *state.Group, preview bool) core.Data {
+// PreviewLimit applies after visibility filtering.
+const PreviewLimit = 20
+
+// VisibleOperations returns the visible subset in operation sequence order.
+func (v View) VisibleOperations(g *state.Group) []*state.Operation {
 	src := operations(g)
 	visible := make([]*state.Operation, 0, len(src))
 	for i := range src {
@@ -111,19 +122,24 @@ func (v View) group(g *state.Group, preview bool) core.Data {
 			visible = append(visible, &src[i])
 		}
 	}
-	if len(visible) == 0 {
+	slices.SortStableFunc(visible, func(a, b *state.Operation) int { return cmp.Compare(a.Seq, b.Seq) })
+	return visible
+}
+
+func (v View) group(g *state.Group, preview bool) core.Data {
+	visible := v.VisibleOperations(g)
+	count := len(visible)
+	if count == 0 {
 		return nil
 	}
-	slices.SortStableFunc(visible, func(a, b *state.Operation) int { return cmp.Compare(a.Seq, b.Seq) })
-	count := len(visible)
-	if preview && count > 20 {
-		visible = visible[:20]
+	if preview && count > PreviewLimit {
+		visible = visible[:PreviewLimit]
 	}
 	ops := make([]core.Data, len(visible))
 	for i, op := range visible {
 		ops[i] = v.operation(*op)
 	}
-	out := header(g, count == len(src))
+	out := header(g, count == len(operations(g)))
 	out["book_id"], out["status"], out["pre_snapshot_id"] = g.BookID, v.StatusOf(g), nullable(g.PreSnapshotID)
 	out["op_count"], out["ops"] = count, ops
 	return out

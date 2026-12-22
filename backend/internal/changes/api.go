@@ -47,6 +47,7 @@ type Result struct {
 
 // Policy is configured at registration, never selected by a client.
 type Policy struct {
+	readPlan           state.ReadPlan
 	HumanOnly          bool
 	RequireIdempotency bool
 	CreateBook         bool
