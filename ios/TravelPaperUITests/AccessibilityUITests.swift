@@ -387,22 +387,43 @@ final class AccessibilityAuditUITests: AccessibilityPages {
         XCTAssertEqual(found.count, 0, found.joined(separator: "\n"))
     }
 
-    /// 先收齐再逐条判断。机器忙的时候系统的检查会说「没有在时间内做完」：那不是页面的问题，再查一次，还不行才算失败。
+    /// 先收齐再逐条判断。机器忙的时候系统的检查会说「没有在时间内做完」（不是页面的问题）：改成一类一类地查，
+    /// 每次轻得多，一类也不少；某一类两次都查不完才算失败。
     @MainActor
     private func issues() throws -> [XCUIAccessibilityAuditIssue] {
-        for attempt in 1...2 {
-            var all: [XCUIAccessibilityAuditIssue] = []
+        do {
+            return try issues(for: .all)
+        } catch where Self.ranOutOfTime(error) {
+            print("AUDIT 没查完，一类一类地查：\(error.localizedDescription)")
+            Thread.sleep(forTimeInterval: 10) // 上一次可能还在 App 里没做完，马上再查也会超时。
+        }
+        let kinds: [XCUIAccessibilityAuditType] = [
+            .contrast, .elementDetection, .hitRegion, .sufficientElementDescription, .dynamicType, .textClipped, .trait,
+        ]
+        return try kinds.flatMap { kind in
             do {
-                try app.performAccessibilityAudit { issue in
-                    all.append(issue)
-                    return true
-                }
-                return all
-            } catch where attempt == 1 && (error as NSError).domain == "com.apple.xcode.xctest.accessibilityAudit" {
-                print("AUDIT 没查完，再来一次：\(error.localizedDescription)")
+                return try issues(for: kind)
+            } catch where Self.ranOutOfTime(error) {
+                print("AUDIT 这一类没查完：\(kind.rawValue)")
+                Thread.sleep(forTimeInterval: 10)
+                return try issues(for: kind)
             }
         }
-        return []
+    }
+
+    @MainActor
+    private func issues(for kinds: XCUIAccessibilityAuditType) throws -> [XCUIAccessibilityAuditIssue] {
+        var all: [XCUIAccessibilityAuditIssue] = []
+        try app.performAccessibilityAudit(for: kinds) { issue in
+            all.append(issue)
+            return true
+        }
+        return all
+    }
+
+    private static func ranOutOfTime(_ error: any Error) -> Bool {
+        let e = error as NSError
+        return e.domain == "com.apple.xcode.xctest.accessibilityAudit" && e.code == -56
     }
 
     private func keep(_ png: Data, _ name: String) {
