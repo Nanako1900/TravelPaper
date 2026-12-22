@@ -8,7 +8,9 @@ import (
 	"encoding/base64"
 	"errors"
 	"net/http"
+	"strings"
 
+	"github.com/Nanako1900/TravelPaper/backend/internal/account"
 	"github.com/Nanako1900/TravelPaper/backend/internal/core"
 	"github.com/Nanako1900/TravelPaper/backend/internal/diagnostic"
 	"github.com/jackc/pgx/v5"
@@ -53,11 +55,20 @@ func CookieValue(req *http.Request, name string) string {
 	return cookies[0].Value
 }
 
+// Keep the download binding separate from both credential digests and CSRF.
+func sessionHash(kind, raw string) [32]byte {
+	return sha256.Sum256([]byte("travelpaper/session/v1\x00" + kind + "\x00" + raw))
+}
+
+func validCookieToken(raw string) bool {
+	return raw != "" && !strings.HasPrefix(raw, account.AppTokenPrefix)
+}
+
 // Resolve is the production entry point. Invalid and expired credentials
 // produce the same response as a missing cookie.
 func (s Reader) Resolve(req *http.Request) (Principal, error) {
 	raw := CookieValue(req, Cookie)
-	if raw == "" {
+	if !validCookieToken(raw) {
 		return Principal{}, unauthenticated()
 	}
 	digest := sha256.Sum256([]byte(raw))
@@ -71,6 +82,7 @@ func (s Reader) Resolve(req *http.Request) (Principal, error) {
 	}
 	p.Actor = core.Actor{UserID: p.User.ID, Via: core.Web, Account: &p.User}
 	p.CSRF = CSRF(s.secret, raw)
+	p.SessionHash = sessionHash("cookie", raw)
 	return p, nil
 }
 
