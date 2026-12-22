@@ -13,7 +13,9 @@ final class LocalCache {
     /// 存的是接口类型的 JSON。接口类型改了（重新生成）就换这个数，旧的整体丢掉。
     static let format = "2"
 
-    private let container: ModelContainer
+    private var container: ModelContainer
+    /// 磁盘上的那一份这次没打开（重启后还没解锁）时，再打开它；打开了、或者本来就只在内存里是 nil。
+    private var openDisk: (() throws -> ModelContainer)?
     #if DEBUG
     var containerForTests: ModelContainer { container }
     #endif
@@ -24,6 +26,11 @@ final class LocalCache {
     init(container: ModelContainer, now: @escaping @MainActor () -> Date = { Date() }) {
         self.container = container
         self.now = now
+        adopt()
+    }
+
+    /// 认出里面是谁的，丢掉过期的。
+    private func adopt() {
         owner = (try? context.fetch(FetchDescriptor<CachedAnswer>(predicate: #Predicate { $0.key == "me" })))?
             .first?.owner
         dropStale()
@@ -40,7 +47,14 @@ final class LocalCache {
             // 存不下也照常能用，只是没有离线副本（网页版同样处理）。
             let memory = ModelConfiguration("LocalCache", isStoredInMemoryOnly: true)
             // swiftlint:disable:next force_try
-            return LocalCache(container: try! ModelContainer(for: CachedAnswer.self, configurations: memory))
+            let cache = LocalCache(container: try! ModelContainer(for: CachedAnswer.self, configurations: memory))
+            if !inMemory {
+                cache.openDisk = {
+                    try ModelContainer(for: CachedAnswer.self,
+                                       configurations: ModelConfiguration("LocalCache", url: storeURL(in: base)))
+                }
+            }
+            return cache
         }
     }
 
@@ -127,7 +141,29 @@ final class LocalCache {
         try? context.save()
     }
 
+    /// 重启后还没解锁时打不开磁盘上的那一份，先用内存里的；解锁后换回磁盘上的，这段时间存下的带过去。
+    /// 不换的话，这次打开 App 期间没网就什么也看不到；而且退出登录只清得掉内存里的，下次打开又是上一个人。
+    func reopen() {
+        guard let open = openDisk, let disk = try? open() else { return }
+        openDisk = nil
+        let rows = ((try? context.fetch(FetchDescriptor<CachedAnswer>())) ?? [])
+            .map { (key: $0.key, owner: $0.owner, data: $0.data, savedAt: $0.savedAt, format: $0.format) }
+        let person = owner
+        container = disk
+        adopt()
+        guard let person else { return }
+        if owner != person { clearAll() }
+        owner = person
+        for row in rows {
+            remove(CacheKey(row.key.components(separatedBy: "\u{1F}")))
+            context.insert(CachedAnswer(key: row.key, owner: row.owner, data: row.data, savedAt: row.savedAt,
+                                        format: row.format))
+        }
+        try? context.save()
+    }
+
     func clearAll() {
+        reopen()
         try? context.delete(model: CachedAnswer.self)
         try? context.save()
         owner = nil

@@ -25,9 +25,7 @@ actor DevSessionAuth: AuthProvider {
     }
 
     func authorize(_ request: inout HTTPRequest) async {
-        if let cookie = keychain.get(account) {
-            request.headerFields[.cookie] = "\(Self.cookieName)=\(cookie)"
-        }
+        if let cookie { request.headerFields[.cookie] = cookie }
         let path = request.path ?? ""
         let csrfName = HTTPField.Name("X-TP-CSRF")!
         guard request.isWrite, !path.hasPrefix("/auth/dev-login") else { return }
@@ -49,7 +47,14 @@ actor DevSessionAuth: AuthProvider {
         if path.hasPrefix("/auth/dev-login") { csrf = nil }
     }
 
+    /// 请求头里的样子：`tp_session=…`。
+    private var cookie: String? { keychain.get(account).map { "\(Self.cookieName)=\($0)" } }
+
     func hasCredential() async -> Bool { keychain.get(account) != nil }
+
+    func isCurrent(_ sent: HTTPFields) async -> Bool { sent[.cookie] == cookie }
+
+    func isLocked() async -> Bool { keychain.isLocked(account) }
 
     func invalidate() async {
         keychain.remove(account)
@@ -61,14 +66,14 @@ actor DevSessionAuth: AuthProvider {
         if let csrf { return csrf }
         var request = URLRequest(url: serverURL.appending(path: "api/v1/me"))
         request.setValue("application/json", forHTTPHeaderField: "Accept")
-        if let cookie = keychain.get(account) {
-            request.setValue("\(Self.cookieName)=\(cookie)", forHTTPHeaderField: "Cookie")
-        }
+        let asked = cookie
+        if let asked { request.setValue(asked, forHTTPHeaderField: "Cookie") }
         guard let (data, response) = try? await session.data(for: request),
               (response as? HTTPURLResponse)?.statusCode == 200,
               let me = try? JSONDecoder().decode(MeToken.self, from: data)
         else { return nil }
-        csrf = me.csrfToken
+        // 问的途中换了人：这个只给这一次（它带的也是上一个人的 cookie），不留给新的人。
+        if asked == cookie { csrf = me.csrfToken }
         return me.csrfToken
     }
 

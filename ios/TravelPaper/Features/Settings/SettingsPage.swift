@@ -85,7 +85,7 @@ private struct BookNameSection: View {
     @Environment(BookStore.self) private var bookStore
     @State private var title = ""
     @State private var error: String?
-    @State private var shown: String?
+    @State private var held = HeldEdit<Book>()
 
     var body: some View {
         let t = Copy.settings.name.self
@@ -112,14 +112,13 @@ private struct BookNameSection: View {
             }
         }
         .padding(.horizontal, TPSpace.page)
-        // 服务端的书名变了（存好了、用了对方的）就换上；人正在改的不动。
+        // 服务端的书名变了（存好了、用了对方的）就换上；人正在改的不动，保存时带开始改时看着的那一版。
         .onAppear { sync() }
         .onChange(of: book.title) { sync() }
     }
 
     private func sync() {
-        if shown == nil || title == shown { title = book.title }
-        shown = book.title
+        title = held.sync(title, server: book.title, source: book)
     }
 
     private func save() {
@@ -127,8 +126,9 @@ private struct BookNameSection: View {
         guard error == nil else { return Haptics.warning() }
         let trimmed = title.trimmingCharacters(in: .whitespacesAndNewlines)
         guard trimmed != book.title else { return }
+        let base = held.target(server: book.title, source: book)
         Task {
-            await bookStore.settings.run(.renameBook(book, title: trimmed), key: "book-name",
+            await bookStore.settings.run(.renameBook(base, title: trimmed), key: "book-name",
                                          done: Copy.settings.name.saved, undoable: true)
         }
     }

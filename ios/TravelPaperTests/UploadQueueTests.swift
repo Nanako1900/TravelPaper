@@ -431,7 +431,7 @@ final class QueueHarness {
         #expect(c(APIError(status: 422, code: .videoNotSupported, message: ""), .register, 0)
             == .fail(UploadFailure(.videoNotSupported), retryable: false, cancelRegistration: false))
         #expect(c(APIError(status: 409, code: .bookArchived, message: ""), .complete, 0)
-            == .fail(UploadFailure(.bookArchived), retryable: false))
+            == .fail(UploadFailure(.bookArchived), retryable: true), "和网页不同：不能重试的会删掉原件")
         #expect(UploadErrors.classify(CancellationError(), step: .content, tries: 0, online: true) == .aborted)
         #expect(UploadErrors.classify(CocoaError(.fileReadNoSuchFile), step: .register, tries: 0, online: true)
             == .fail(UploadFailure(.unknown), retryable: true))

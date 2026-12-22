@@ -177,8 +177,7 @@ private struct ShareOptions: View {
     @Environment(BookStore.self) private var bookStore
     /// 选了还没存的日期。选好再点「保存」：日历上每点一下就发的话，路过一个过去的日期旧链接就当场作废了。
     @State private var date = ""
-    /// 上一次从服务端来的日期。
-    @State private var shown: String?
+    @State private var held = HeldEdit<ShareSettings>()
 
     var body: some View {
         let s = Copy.book.share.self
@@ -205,7 +204,7 @@ private struct ShareOptions: View {
             }
             if date != saved {
                 BusyButton(title: Copy.common.save, busy: store.pending == ShareLogic.expires(date)) {
-                    Task { await store.run(ShareLogic.expires(date), on: share) }
+                    Task { await store.run(ShareLogic.expires(date), on: held.target(server: saved, source: share)) }
                 }
                 .disabled(store.busy)
                 .accessibilityIdentifier("share.expires.save")
@@ -217,10 +216,9 @@ private struct ShareOptions: View {
                 .accessibilityIdentifier("share.expires.clear.button")
             }
         }
-        // 服务端的日期变了就换上；选了还没存的不动。
+        // 服务端的日期变了就换上；选了还没存的不动，保存时带选的时候看着的那一版。
         .onChange(of: share.expiresOn, initial: true) { _, new in
-            if shown == nil || date == shown { date = new ?? "" }
-            shown = new ?? ""
+            date = held.sync(date, server: new ?? "", source: share)
         }
     }
 

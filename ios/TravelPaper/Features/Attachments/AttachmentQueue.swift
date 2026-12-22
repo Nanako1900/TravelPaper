@@ -274,7 +274,7 @@ final class AttachmentQueue {
     /// 传一份。返回 false：先停下（没有网络、登录过期），后面的也一样传不了。
     private func send(_ item: AttachmentItem) async -> Bool {
         let id = item.id
-        if let first = item.firstSentAt, deps.now().timeIntervalSince(first) > OutboxSync.replayWindow {
+        if let first = item.firstSentAt, OutboxSync.mayBeForgotten(first, now: deps.now()) {
             update(id) {
                 $0.state = .check
                 $0.nextTryAt = nil
