@@ -34,7 +34,12 @@ func (f *trip) ai(actor core.Actor) core.Actor {
 
 func (f *trip) write(t *testing.T, actor core.Actor, cmd changes.Command, status int) changes.Result {
 	t.Helper()
-	res, err := f.Engine.Execute(t.Context(), changes.Request{Actor: actor, BookID: f.BookID}, cmd)
+	return f.writeRequest(t, changes.Request{Actor: actor, BookID: f.BookID}, cmd, status)
+}
+
+func (f *trip) writeRequest(t *testing.T, req changes.Request, cmd changes.Command, status int) changes.Result {
+	t.Helper()
+	res, err := f.Engine.Execute(t.Context(), req, cmd)
 	if err != nil || res.Status != status || !core.ValidID(res.GroupID) || f.Image.Groups[res.GroupID] == nil {
 		problem, _ := errors.AsType[*core.Error](err)
 		t.Fatalf("%s got %+v, error %v (%#v), want %d and a recorded change", cmd.Name, res, err, problem, status)
@@ -44,8 +49,13 @@ func (f *trip) write(t *testing.T, actor core.Actor, cmd changes.Command, status
 
 func (f *trip) reject(t *testing.T, actor core.Actor, cmd changes.Command, want core.Error) {
 	t.Helper()
+	f.rejectRequest(t, changes.Request{Actor: actor, BookID: f.BookID}, cmd, want)
+}
+
+func (f *trip) rejectRequest(t *testing.T, req changes.Request, cmd changes.Command, want core.Error) {
+	t.Helper()
 	before := f.Image
-	res, err := f.Engine.Execute(t.Context(), changes.Request{Actor: actor, BookID: f.BookID}, cmd)
+	res, err := f.Engine.Execute(t.Context(), req, cmd)
 	got, ok := errors.AsType[*core.Error](err)
 	if !ok || !reflect.DeepEqual(*got, want) || before != f.Image || res != (changes.Result{}) {
 		t.Fatalf("%s got %+v and %v (%#v), want %#v and no write", cmd.Name, res, err, got, want)

@@ -14,6 +14,7 @@ import (
 // Register installs the write policies and the checks used to replay history.
 func Register(e *changes.Engine) {
 	e.Register("markTransferSent", changes.Policy{}, mark)
+	e.Register("recordTransferReceived", changes.Policy{HumanOnly: true, RequireIdempotency: true}, receive)
 	e.Register("confirmTransfer", changes.Policy{HumanOnly: true}, changeTransfer)
 	e.Register("cancelTransfer", changes.Policy{HumanOnly: true, History: true}, changeTransfer)
 	e.Register("setRate", changes.Policy{History: true}, setRate)
@@ -39,46 +40,69 @@ func mark(ed *changes.Editor, cmd changes.Command) (changes.Result, error) {
 	return ed.Reply(201, record, err)
 }
 
-func initialStatus(v *changes.View, d core.Data) (string, error) {
+// Both endpoints take the same transfer, but allow different actors.
+func validateTransfer(v *changes.View, d core.Data) (payerClaimed, recipientClaimed bool, err error) {
 	from, to := d.String("from_member_id"), d.String("to_member_id")
 	if !core.ValidID(from) {
-		return "", core.Invalid("from_member_id")
+		return false, false, core.Invalid("from_member_id")
 	}
 	if !core.ValidID(to) || from == to {
-		return "", core.Invalid("to_member_id")
+		return false, false, core.Invalid("to_member_id")
 	}
 	amount := core.Object(d["amount"])
 	if !fields.Money(amount) || !fields.Integer(amount["amount"], 1, fields.MaxAmount) ||
 		amount.String("currency") != v.Book().Data.String("settle_currency") {
-		return "", core.Invalid("amount")
+		return false, false, core.Invalid("amount")
 	}
 	payer, err := claimed(v, from)
 	if err != nil {
-		return "", err
+		return false, false, err
 	}
 	recipient, err := claimed(v, to)
+	return payer, recipient, err
+}
+
+func initialStatus(v *changes.View, d core.Data) (string, error) {
+	payer, recipient, err := validateTransfer(v, d)
 	if err != nil {
 		return "", err
 	}
 	switch {
 	case !recipient && v.Actor.Via != core.Web:
 		return "", &core.Error{Code: core.HumanOnly}
-	case from != v.Actor.MemberID && payer:
+	case d.String("from_member_id") != v.Actor.MemberID && payer:
 		return "", &core.Error{Code: core.Forbidden}
 	}
 	// Recheck under the book lock on both creation and replay. Even if the
 	// recipient has since left, an earlier mark still awaits confirmation.
-	value := model.Money(amount)
-	for _, row := range v.List("transfer") {
-		if row.Data.String("status") == "sent" && row.Data.String("from_member_id") == from &&
-			row.Data.String("to_member_id") == to && model.Money(row.Data["amount"]) == value {
-			return "", &core.Error{Code: core.TransferAlreadySent, Current: v.Render(row)}
-		}
+	if row, match := pendingTransfer(v, d); match {
+		return "", &core.Error{Code: core.TransferAlreadySent, Current: v.Render(row)}
 	}
 	if !recipient {
 		return "confirmed", nil
 	}
 	return "sent", nil
+}
+
+// List is ordered by ID. Prefer the first exact match, falling back to
+// the first in-flight record in this direction for a receipt conflict.
+func pendingTransfer(v *changes.View, d core.Data) (core.Record, bool) {
+	from, to := d.String("from_member_id"), d.String("to_member_id")
+	value := model.Money(d["amount"])
+	var first core.Record
+	for _, row := range v.List("transfer") {
+		if row.PrivateTo != "" || row.Data.String("status") != "sent" ||
+			row.Data.String("from_member_id") != from || row.Data.String("to_member_id") != to {
+			continue
+		}
+		if model.Money(row.Data["amount"]) == value {
+			return row, true
+		}
+		if first.ID == "" {
+			first = row
+		}
+	}
+	return first, false
 }
 
 // A departed name keeps its account binding but can have a proxy.
@@ -166,9 +190,13 @@ func changeTransfer(ed *changes.Editor, cmd changes.Command) (changes.Result, er
 		}
 		return changes.Result{Status: 204}, nil
 	}
+	return confirm(ed, r)
+}
+
+func confirm(ed *changes.Editor, r core.Record) (changes.Result, error) {
 	r.Data["status"] = "confirmed"
-	next, err := ed.Update(r, cmd.Version, r.Data)
-	return ed.Reply(0, next, err)
+	next, err := ed.Update(r, &r.Version, r.Data)
+	return ed.Reply(200, next, err)
 }
 
 // Recheck both parties when approving a proposal or restoring a mark.
@@ -200,6 +228,15 @@ func guardTransfer(v *changes.View, before *core.Record, after core.Record) erro
 	d := after.Data
 	if after.DeletedAt != nil || !fields.Only(d, "from_member_id", "to_member_id", "amount", "status") {
 		return forbidden
+	}
+	if before != nil && d.String("status") == "confirmed" && v.RecordedReceipt(after.ID) {
+		// A redo restores this exact receipt. It cannot implicitly confirm
+		// a different mark that appeared after the cancellation.
+		pending, err := receiptTarget(v, d)
+		if err != nil || pending.ID != "" {
+			return forbidden
+		}
+		return nil
 	}
 	status, err := initialStatus(v, d)
 	if err != nil || status != d.String("status") {
