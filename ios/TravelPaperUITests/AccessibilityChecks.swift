@@ -12,6 +12,14 @@ enum TextFit {
 
     enum Answer: Equatable { case fits, cut, unknown }
 
+    /// 框里画的就是这段名字吗？几段字合在一起念的、整个按钮的框、只念给读屏听的写全的日期（「2026年12月10日 周四」，
+    /// 屏幕上是「12/10」），名字和框对不上，不能量。
+    static func isDrawnText(_ e: any XCUIElementSnapshot, in parent: (any XCUIElementSnapshot)?) -> Bool {
+        e.elementType == .staticText && !e.children.contains { $0.elementType == .staticText }
+            && !(parent?.elementType == .button && parent?.frame == e.frame)
+            && e.label.range(of: #"\d{4}年\d+月\d+日"#, options: .regularExpression) == nil
+    }
+
     /// `unknown`：框的高度不是任何一种字号的整数行（不是设计里的字，或者外面又包了东西）。
     static func check(_ text: String, in box: CGSize, at category: UIContentSizeCategory) -> Answer {
         let traits = UITraitCollection(preferredContentSizeCategory: category)
@@ -25,17 +33,22 @@ enum TextFit {
                 let height = box.height / shrink
                 let shown = max(1, ((height + gap) / (font.lineHeight + gap)).rounded())
                 guard abs(shown * font.lineHeight + (shown - 1) * gap - height) <= 0.7 + 0.34 * (shown - 1) else { continue }
-                if lines(text, font: font, width: box.width / shrink + 1) <= Int(shown) { return .fits }
+                // 今天页的大标题字距收紧 0.36（TodayParts），别的字没有。
+                let kern: CGFloat? = style.size == 36 ? -0.36 : nil
+                if lines(text, font: font, kern: kern, width: box.width / shrink + 1) <= Int(shown) { return .fits }
                 answer = .cut
             }
         }
         return answer
     }
 
-    /// 按最细的一种排：同一段字，粗的只会更宽。所以说「放不下」是可靠的，粗体刚好差一点的可能漏掉。
-    private static func lines(_ text: String, font: UIFont, width: CGFloat) -> Int {
-        text.components(separatedBy: .newlines).reduce(0) { n, line in
-            let setter = CTTypesetterCreateWithAttributedString(NSAttributedString(string: line, attributes: [.font: font]))
+    /// 按常规粗细排：中文粗细一样宽，数字和字母粗的宽一点，所以刚好差一点的可能漏掉，说「放不下」是可靠的。
+    private static func lines(_ text: String, font: UIFont, kern: CGFloat?, width: CGFloat) -> Int {
+        // 没有收紧的不写 kern：写成 0 会关掉字体自己的字距和标点挤压。
+        var look: [NSAttributedString.Key: Any] = [.font: font]
+        if let kern { look[.kern] = kern }
+        return text.components(separatedBy: .newlines).reduce(0) { n, line in
+            let setter = CTTypesetterCreateWithAttributedString(NSAttributedString(string: line, attributes: look))
             var start = 0, count = 0
             let end = (line as NSString).length
             while start < end {
@@ -141,6 +154,12 @@ final class AccessibilityChecksTests: XCTestCase {
             .scaledFont(for: .systemFont(ofSize: 15), compatibleWith: UITraitCollection(preferredContentSizeCategory: largest))
         XCTAssertEqual(TextFit.check("最后一晚住哪还没定下选哪个", in: CGSize(width: 330, height: body.lineHeight), at: largest), .cut)
         XCTAssertEqual(TextFit.check("最后一晚", in: CGSize(width: 330, height: body.lineHeight), at: largest), .fits)
+        // 今天页的大标题，截图上是全的；窄掉一个字就不是。
+        XCTAssertEqual(TextFit.check("今天在雾川", in: CGSize(width: 287.67, height: 73.33), at: largest), .fits)
+        XCTAssertEqual(TextFit.check("今天在雾川", in: CGSize(width: 230, height: 73.33), at: largest), .cut)
+        // 备选卡片上真的只剩「…」过的两行。
+        XCTAssertEqual(TextFit.check("离车站近，第二天赶车方便。", in: CGSize(width: 215.33, height: 45), at: largest), .cut)
+        XCTAssertEqual(TextFit.check("JP¥8,000–9,500 每人", in: CGSize(width: 240, height: 45), at: largest), .cut)
         XCTAssertEqual(TextFit.check("最后一晚", in: CGSize(width: 330, height: 8), at: large), .unknown)
     }
 
