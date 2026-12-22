@@ -11,7 +11,10 @@ export function ConfirmOutcome({ done }: { done: Confirmed }) {
   const titles = skipped.flatMap((s) => {
     const op = done.ops.find((o: ChangeOp) => o.id === s.op_id)
     if (!op) return []
-    return [s.reason === 'settled' ? t.held.outcome.settled(opTitle(op)) : opTitle(op)]
+    const title = opTitle(op)
+    if (s.reason === 'settled') return [t.held.outcome.settled(title)]
+    if (s.reason === 'anchor_missing') return [t.held.outcome.anchorMissing(title)]
+    return [title]
   })
   return (
     <div

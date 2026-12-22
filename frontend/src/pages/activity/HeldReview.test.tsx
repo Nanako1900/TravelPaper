@@ -88,6 +88,22 @@ describe('ActivityPage — reviewing a held group', () => {
     expect(within(held).getByText(/早市（账已经结清）/)).toBeInTheDocument()
   })
 
+  it('says a move was skipped because what it was placed after is gone', async () => {
+    server.use(
+      http.post('*/api/v1/books/:bookId/changes/:csId/confirm', ({ params }) => {
+        const cs = db.changeSets.find((c) => c.id === params.csId)
+        if (!cs) return apiError('not_found')
+        const skipped = [{ op_id: `${cs.id}-0`, outcome: 'skipped', reason: 'anchor_missing' }]
+        return HttpResponse.json({ ...withOps(cs), op_count: 1, status: 'applied', skipped })
+      }),
+    )
+    const { user } = renderApp(path)
+    await screen.findByText(MINE)
+    await user.click(within(entry(MINE)).getByRole('button', { name: '生效' }))
+    const held = await screen.findByRole('region', { name: '等确认' })
+    expect(await within(held).findByText(/早市（原来放在它前面的那一项已经移走或删掉）/)).toBeInTheDocument()
+  })
+
   it('keeps 生效 off until every operation of a big group is loaded', async () => {
     const cs = db.changeSets.find((c) => c.id === SAMPLE_CHANGES.heldMine)
     const [first] = db.held.get(SAMPLE_CHANGES.heldMine) ?? []

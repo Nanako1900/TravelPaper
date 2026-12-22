@@ -53,7 +53,9 @@ export interface paths {
         };
         /**
          * 前往 Nanako 登录
-         * @description 浏览器通过顶层导航发起登录。仅接受同源站内返回路径，校验失败时拒绝跳转。非法 return_to 返回 400。发起授权时设置只在回调路径发送、十分钟有效的浏览器校验 cookie。
+         * @description 网页只接受站内 return_to，可省略。App 必须恰好各传一次 client、code_challenge、code_challenge_method、redirect_uri、state，不可混用 return_to。
+         *     App 未启用、地址未逐字匹配、参数缺失或无效均直接返回 400，不跳转，不降级到网页登录。
+         *     两种方式均通过系统浏览器前往 Nanako，仅设置十分钟有效的回调校验 cookie。上游使用独立的 state 和 PKCE。
          */
         get: operations["login"];
         put?: never;
@@ -73,9 +75,11 @@ export interface paths {
         };
         /**
          * 处理授权码回调
-         * @description 先校验与浏览器绑定的单次 state。用户拒绝授权（access_denied）时回到 /。
+         * @description 先校验与浏览器绑定的单次上游 state。网页用户拒绝授权（access_denied）时回到 /。
          *     其他授权错误回到 /?login_error=server_error、/?login_error=temporarily_unavailable 或 /?login_error=authorization_failed（其余错误）。
-         *     302 均清除临时校验 cookie。授权错误不签发会话，不回显上游详情。回调参数无效、state 校验失败或身份验证失败仍返回 401。
+         *     App 回调地址只从服务端登录状态取得，再次核对登记。成功带 code 和 App 原始 state，失败带 login_error 和 App 原始 state。
+         *     拒绝授权为 access_denied，其余错误沿用网页的三种分类。App 不签发网页会话。
+         *     302 均清除临时校验 cookie。不回显上游错误详情。上游 state 或浏览器校验失败、回调参数无效、网页身份验证失败返回 401。
          *     Nanako 的 token_type 按大小写不敏感的 Bearer 校验。scope 可以省略，提供时必须按空格分词包含 profile。
          *     账号以 sub 标识。上游缺少显示名或显示名为空时保留已有名称，新账号使用「同行人」。不从账号标识推导名字。
          */
@@ -98,8 +102,8 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * 注销当前网页会话
-         * @description 只注销会话，不操作旅书，不产生改动组。24 小时内只有同键、同一原会话及原 CSRF 校验均匹配的重试可重复返回 204 并清除 cookie。缺少原会话凭据返回 401。
+         * 注销当前网页或 App 会话
+         * @description 只注销当前会话，不产生改动组。网页须带原 cookie 和 CSRF，成功清除 cookie。App 只带 Bearer 令牌，响应不设 cookie。24 小时内同键、同一原凭据的重试可重复返回 204。缺少原凭据返回 401。
          */
         post: operations["logout"];
         delete?: never;
@@ -119,9 +123,91 @@ export interface paths {
         put?: never;
         /**
          * 使用开发模式登录
-         * @description 仅限 AUTH_MODE=dev 的本地实例，其余环境返回 404。此接口免交 X-TP-CSRF。只创建会话，不产生改动组。24 小时内同键同名重试仅在携带首次创建且仍有效的会话时重用该会话。缺少原会话凭据返回 401，应使用新键重新登录。幂等键不能用于领回 cookie。
+         * @description 仅限 AUTH_MODE=dev 的回环实例，其余环境返回 404。参数只放在 JSON 正文，带查询参数返回 400。免交 X-TP-CSRF，不产生改动组。配置了 APP_REDIRECT_URIS 时，可同时传 client=ios 和 device_name，返回 200 和 App 令牌，不接受幂等键或会话 cookie。仅传 name 仍创建网页会话，返回 204。24 小时内同键同名重试仅在携带首次创建且仍有效的会话时重用该会话。缺少原会话凭据返回 401，应使用新键重新登录。幂等键不能用于领回 cookie。
          */
         post: operations["devLogin"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/auth/app-sessions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 用一次性授权码和 PKCE 原值换取 App 会话
+         * @description 仅接受 JSON，不使用上游授权码、幂等键或其他凭据。未配置 App 登录返回 404。
+         *     本站生成的授权码有效两分钟，绑定客户端、已登记回调和 S256。客户端、授权码或校验值缺失或不匹配、过期和重放统一返回 401 unauthenticated。
+         *     同客户端携带匹配的校验值重放时撤销由此码签发的会话。响应丢失时须重新发起登录。
+         */
+        post: operations["exchangeAppSession"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/app-sessions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 列出本人的有效 App 会话
+         * @description 按创建时间从新到旧分页。不返回凭据或摘要。网页访问时 current 全为 false。未启用时返回 404。
+         */
+        get: operations["listAppSessions"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/app-sessions/{session_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * 立即撤销本人的一个 App 会话
+         * @description 按不可复用的会话编号撤销，可撤销自己当前的会话。不属于旅书改动，不带 If-Match。未启用、他人、已过期或不存在的会话均返回 404。
+         */
+        delete: operations["revokeAppSession"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/.well-known/apple-app-site-association": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 提供邀请链接的 Apple 关联文件
+         * @description 公开 JSON，仅声明 /join/*。不读写会话，不重定向，未配置应用关联时返回 404。
+         */
+        get: operations["appleAppSiteAssociation"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -137,7 +223,7 @@ export interface paths {
         };
         /**
          * 获取本人账号与防跨站请求值
-         * @description 仅本人网页会话可取。未登录返回 401。写请求使用当前会话返回的 csrf_token。
+         * @description 仅本人可取。未登录返回 401。网页写请求使用当前会话返回的 csrf_token。App 的 csrf_token 固定为 app，仅为兼容解码，不作为凭据。
          */
         get: operations["getMe"];
         put?: never;
@@ -157,7 +243,11 @@ export interface paths {
         };
         /**
          * 列出跨旅书的个人提醒
-         * @description 只展示本人的提醒。可用 book_id 在排序与分页前筛选一本书，也可筛选本人待确认的开书请求。书不存在、已删除或无权查看时返回 404。近期日期在前，无日期的排在最后，同日按目标标识排序。页大小无效或游标不属于可见列表时返回 400。未归档书中的未定日程若 decide_by 在旅书当地今天起三天内（含今天和第三天）或已过期，向全员发出 decision_due，目标为 item，date 为决定期限。预订提醒面向负责人或未分配时的全员。未归档书中，待订的 due_date 或已订的 free_cancel_until 位于当地今天到三天后（含）时列入。未归档书只提醒最近 7 天内其他同行人设立的当前定稿（final_set，指向 snapshot）和最近一次仍生效、本人可见的他人整版恢复（restored，指向 change_set）。未归档书中，本人的待整理按书合并为一条 inbox_pending，count 为数量，target.type 为 attachment，target.id 为本人最新待整理附件的标识，subject 为空。没有待整理时省略该条。对于明确指派给本人的待订交通项，订票网站当地今天到三天后（含）的提前受理和普通开售都会列为 sale_opens，目标为 item，date 为网站当地日期，subject 为日程项标题。
+         * @description 只展示本人的提醒。可用 book_id 在排序与分页前筛选一本书，也可筛选本人待确认的开书请求。书不存在、已删除或无权查看时返回 404。日期升序，无日期的排在最后，同日按目标标识排序。页大小无效或游标不属于可见列表时返回 400。
+         *     归档的书停止全部提醒。日期按旅书时区，含今天和第三天。旅行结束次日起停止下列行程提醒。
+         *     待订预订到期前 3 天起提示 booking_due，逾期继续并标 overdue，直至订好、放弃或改期。已订预订的 free_cancel_due、待订交通的 sale_opens 从今天到三天后显示，开售时刻先换到旅书时区。未定备选从 decide_by 前 3 天起向全员发 decision_due，直到选定或日程日结束。
+         *     预订、免费取消和开售只提醒已认领且在书的负责人，transfer_to_confirm 只提醒已认领且在书的收款人。未指派、未认领、已退出或被移除则转给全部已认领的在书同行人，并带 assignee_member_id。由收款人本人确认的转账在 7 天内向付款人发 transfer_received，撤销后消失。
+         *     只提醒最近 7 天内其他同行人设立的当前定稿 final_set 和最近一次仍生效、本人可见的他人整版恢复 restored。本人的待整理按书合并为一条 inbox_pending，count 为数量，target 指向本人最新待整理附件，subject 为空。没有待整理时省略该条。
          */
         get: operations["listAttention"];
         put?: never;
@@ -511,7 +601,7 @@ export interface paths {
         };
         /**
          * 读取邀请封面
-         * @description 可以匿名访问。无效或已关闭的链接返回 404。已登录且已加入时才返回 my_book_id。
+         * @description 可以匿名访问。显式提交失效的 Authorization 返回 401。无效或已关闭的链接返回 404。已登录且已加入时才返回 my_book_id。
          */
         get: operations["getInviteCover"];
         put?: never;
@@ -1065,7 +1155,7 @@ export interface paths {
         put?: never;
         /**
          * 撤回整组或部分操作
-         * @description 组没有版本。根据每条操作生效后的版本判断能否撤回。跳过之后被修改的内容，逆操作另开新组，撤回产生的组也可撤回。撤回手动快照或定稿会隐藏该版本，撤回这个隐藏操作后可重新看到它。定稿的撤回与重做都只能本人操作。未确认的转账标记与 DELETE 撤销权限一致，付款人本人或原标记人可在网页撤回。付款人已退出或被移除时，任一在书同行人都能撤销未确认标记。主动退出的原付款人可在网页撤销本人标记且仍在途的转账。仅可按编号和当前版本单独删除，或不传 op_ids 撤回本人只含这条标记的原组。不能借此读书、追加改动或操作他人的标记。非在书账号不满足这些条件时均返回 404 not_found，包括版本过时、已确认、已撤销后的重试、已移除、已归档及已删除的情况。标记时一步确认的例外只允许原标记人撤回。对在书同行人，收款已单独确认后，标记操作的版本已变，确认操作本身也不可逆，两者均跳过并返回 skipped 和 changed_since。全部跳过时 change_set 为 null，不返回 X-Change-Set。
+         * @description 组没有版本。根据每条操作生效后的版本判断能否撤回。跳过之后被修改的内容，逆操作另开新组，撤回产生的组也可撤回。撤回手动快照或定稿会隐藏该版本，撤回这个隐藏操作后可重新看到它。定稿的撤回与重做都只能本人操作。未确认的转账标记与 DELETE 撤销权限一致，付款人本人或原标记人可在网页或 App 撤回。付款人已退出或被移除时，任一在书同行人都能撤销未确认标记。主动退出的原付款人可在网页或 App 撤销本人标记且仍在途的转账。仅可按编号和当前版本单独删除，或不传 op_ids 撤回本人只含这条标记的原组。不能借此读书、追加改动或操作他人的标记。非在书账号不满足这些条件时均返回 404 not_found，包括版本过时、已确认、已撤销后的重试、已移除、已归档及已删除的情况。标记时一步确认的例外只允许原标记人撤回。对在书同行人，收款已单独确认后，标记操作的版本已变，确认操作本身也不可逆，两者均跳过并返回 skipped 和 changed_since。全部跳过时 change_set 为 null，不返回 X-Change-Set。
          */
         post: operations["revertChangeSet"];
         delete?: never;
@@ -1090,7 +1180,7 @@ export interface paths {
         put?: never;
         /**
          * 确认本人 AI 待确认的改动
-         * @description 仅该组的授权人可在网页操作。其他同行人返回 403 forbidden，AI 返回 403 human_only。逐项检查版本，跳过已变化的目标，其余操作按序生效。
+         * @description 仅该组的授权人可在网页或 App 操作。其他同行人返回 403 forbidden，AI 返回 403 human_only。同组连续修改按序合并，组外改动仍跳过。移动按确认时的目标日顺序重算。锚点已删除或不在目标日时跳过该命令，返回 anchor_missing。
          */
         post: operations["confirmChangeSet"];
         delete?: never;
@@ -1115,7 +1205,7 @@ export interface paths {
         put?: never;
         /**
          * 丢弃本人 AI 待确认的改动
-         * @description 仅该组的授权人可在网页操作。其他同行人返回 403 forbidden，AI 返回 403 human_only。丢弃整组，实体保持不变。
+         * @description 仅该组的授权人可在网页或 App 操作。其他同行人返回 403 forbidden，AI 返回 403 human_only。丢弃整组，实体保持不变。
          */
         post: operations["discardChangeSet"];
         delete?: never;
@@ -1295,9 +1385,34 @@ export interface paths {
         put?: never;
         /**
          * 标记已转账
-         * @description 使用结算货币。付款人标记已转。付款人未认领、已退出或被移除时，在书同行人可以代标。收款人未认领、已退出或被移除时，仅网页可标，直接成为 confirmed，AI 返回 403 human_only。其他转账先为 sent。
+         * @description 使用结算货币。付款人标记已转。付款人未认领、已退出或被移除时，在书同行人可以代标。收款人未认领、已退出或被移除时，仅本人会话可标，直接成为 confirmed，AI 返回 403 human_only。其他转账先为 sent。同书、同付款人和收款人、同金额已有 sent 时返回 422 transfer_already_sent，details.current 给出现有转账。已确认或已撤销后可再次标记。
          */
         post: operations["markTransferSent"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/books/{book_id}/transfers/received": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @example 0195f000-0000-7000-8000-000000000001 */
+                book_id: components["parameters"]["BookID"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 收款人本人记录已收到转账
+         * @description 只限网页或 App，AI 返回 403 human_only。to_member_id 必须是本人，不接受代收。正金额使用结算货币。必带 Idempotency-Key，不带 If-Match。
+         *     同付款人和收款人有 sent 时，只确认金额相同的原记录，返回 200，沿用两步确认不可撤销的规则。旧数据同金额多笔时取标识最小的一笔。只有不同金额时返回 422 transfer_already_sent，details.current 为同方向标识最小的在途记录。
+         *     没有在途记录时直接创建 confirmed，返回 201。金额不得超过当前付款人净欠额和收款人净应收额的较小值，超出返回 422 rule_violation，details.rule 为 receipt_exceeds_balance。只有记录账号能撤销这笔一步确认。两种成功结果都会提醒付款人。
+         */
+        post: operations["recordTransferReceived"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1322,8 +1437,8 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * 在网页上确认收到转账
-         * @description 收款人本人在网页确认 sent 转账，须带转账版本。收款人已退出、被移除或不再被认领时，在书同行人都可代为确认。其他无权者收到 403 forbidden，AI 收到 403 human_only。
+         * 确认收到转账
+         * @description 收款人本人在网页或 App 确认 sent 转账，须带转账版本。收款人已退出、被移除或不再被认领时，在书同行人都可代为确认。其他无权者收到 403 forbidden，AI 收到 403 human_only。
          */
         post: operations["confirmTransfer"];
         delete?: never;
@@ -1351,8 +1466,8 @@ export interface paths {
         put?: never;
         post?: never;
         /**
-         * 在网页上撤销转账标记
-         * @description 未确认时付款人本人或原标记人可撤销。付款人已退出或被移除时，任一在书同行人都能撤销未确认标记。主动退出的原付款人可在网页撤销本人标记且仍在途的转账。仅可按编号和当前版本单独删除，或不传 op_ids 撤回本人只含这条标记的原组。不能借此读书、追加改动或操作他人的标记。非在书账号不满足这些条件时均返回 404 not_found，包括版本过时、已确认、已撤销后的重试、已移除、已归档及已删除的情况。标记时一步确认的转账仅原标记人可撤销。撤销要带版本，经改动组。分两步确认的转账不能撤销，纠错另记反向转账。无权的在书同行人收到 403 forbidden，AI 收到 403 human_only。
+         * 撤销转账标记
+         * @description 未确认时付款人本人或原标记人可撤销。付款人已退出或被移除时，任一在书同行人都能撤销未确认标记。主动退出的原付款人可在网页或 App 撤销本人标记且仍在途的转账。仅可按编号和当前版本单独删除，或不传 op_ids 撤回本人只含这条标记的原组。不能借此读书、追加改动或操作他人的标记。非在书账号不满足这些条件时均返回 404 not_found，包括版本过时、已确认、已撤销后的重试、已移除、已归档及已删除的情况。标记时一步确认的转账仅原标记人可撤销。撤销要带版本，经改动组。分两步确认的转账不能撤销，纠错另记反向转账。无权的在书同行人收到 403 forbidden，AI 收到 403 human_only。
          */
         delete: operations["cancelTransfer"];
         options?: never;
@@ -1489,7 +1604,7 @@ export interface paths {
         };
         /**
          * 列出本人的 AI 连接
-         * @description 按游标分页列出本人授权的连接。只有本人能在网页上查看和管理连接。
+         * @description 按游标分页列出本人授权的连接。只有本人能在网页或 App 查看和管理连接。
          */
         get: operations["listAIConnections"];
         put?: never;
@@ -1548,7 +1663,7 @@ export interface paths {
         put?: never;
         /**
          * 存一版快照，可同时设为定稿
-         * @description 使用给定的名字保存本书当前内容。final 省略或为 false 时创建手动快照。仅网页可传 final 为 true，直接保存为一版定稿，一个改动组内完成，不额外创建手动副本。撤回该组恢复上一版定稿。AI 尝试定稿返回 403 human_only。
+         * @description 使用给定的名字保存本书当前内容。final 省略或为 false 时创建手动快照。仅本人会话可传 final 为 true，直接保存为一版定稿，一个改动组内完成，不额外创建手动副本。撤回该组恢复上一版定稿。AI 尝试定稿返回 403 human_only。
          */
         post: operations["createSnapshot"];
         delete?: never;
@@ -1576,7 +1691,7 @@ export interface paths {
         put?: never;
         /**
          * 本人将此快照设为定稿
-         * @description 仅本人在网页上操作。复制所选快照的内容并创建新的定稿，保留源快照和旧定稿。省略 name 时继承原名，源快照无名时须提供 name，否则返回 400。AI 开书前的空快照可用于对比，不能设为定稿，返回 400，fields 包含 snapshot_id。
+         * @description 仅本人在网页或 App 操作。复制所选快照的内容并创建新的定稿，保留源快照和旧定稿。省略 name 时继承原名，源快照无名时须提供 name，否则返回 400。AI 开书前的空快照可用于对比，不能设为定稿，返回 400，fields 包含 snapshot_id。
          */
         post: operations["setFinalSnapshot"];
         delete?: never;
@@ -1627,7 +1742,7 @@ export interface paths {
         put?: never;
         /**
          * 本人选择范围并整版恢复
-         * @description 仅本人在网页上操作。恢复前自动存一版。可选择行程和路段、预订、账本、页面。默认不恢复账本，已结清的账始终跳过。
+         * @description 仅本人在网页或 App 操作。恢复前自动存一版。可选择行程和路段、预订、账本、页面。默认不恢复账本，已结清的账始终跳过。
          */
         post: operations["restoreSnapshot"];
         delete?: never;
@@ -1993,12 +2108,12 @@ export interface paths {
         };
         /**
          * 读取只读链接设置
-         * @description 仅网页同行人可读取当前设置。归档后仍可管理访问权限。
+         * @description 仅同行人本人可读取当前设置。归档后仍可管理访问权限。
          */
         get: operations["getShare"];
         /**
          * 修改只读链接设置
-         * @description 使用设置自己的版本。仅网页本人可修改，归档后也可操作。新开、重新开启、过期续期或轮换时签发新链接。设置 final 模式需有包含旅书的定稿，否则返回 422 no_final。动态只记录 share_enabled，撤回不能恢复旧凭证。
+         * @description 使用设置自己的版本。仅本人可修改，归档后也可操作。新开、重新开启、过期续期或轮换时签发新链接。设置 final 模式需有包含旅书的定稿，否则返回 422 no_final。动态只记录 share_enabled，撤回不能恢复旧凭证。
          */
         put: operations["setShare"];
         post?: never;
@@ -2071,7 +2186,7 @@ export interface paths {
         };
         /**
          * 导出 Markdown 或包含附件的数据包
-         * @description 下载当前成员可见的 Markdown 或 ZIP。外部和 AI 生成的配图、文件、标识及其历史引用不导出。同一对象或相同文件内容的其他配图一并隐藏，以已生效的记录、快照和历史为准。待确认的上传不改变现有图片的导出范围。Markdown 路段只用固定词表和分钟数，例如「→ 地铁 · 20 分钟」。format 缺失、重复或无效时返回 400。ZIP 依次写入 attachments/<附件标识>-<安全文件名>、book.json、history.json。文件名移除路径分隔符和控制字符，含标识与连字符最多 255 字节。文件读取失败时，中断已经开始的下载，解压前请检查 ZIP 完整性。
+         * @description 下载当前成员可见的 Markdown 或 ZIP。外部和 AI 生成的配图、文件、标识及其历史引用不导出。同一对象或相同文件内容的其他配图一并隐藏，以已生效的记录、快照和历史为准。待确认的上传不改变现有图片的导出范围。Markdown 路段只用固定词表和分钟数，例如「→ 地铁 · 20 分钟」。format 缺失、重复或无效时返回 400。ZIP 依次写入 attachments/<附件标识>-<安全文件名>、book.json、history.json。文件名移除路径分隔符和控制字符，含标识与连字符最多 255 字节。缺失文件跳过，在 ZIP 末尾追加 missing.json，仅含按导出顺序排列的可见缺件标识数组 attachment_ids。没有缺件时不写清单。其余存储、校验或传输错误仍中断下载。
          */
         get: operations["exportBook"];
         put?: never;
@@ -2573,9 +2688,9 @@ export interface components {
             readonly display_name: string;
             readonly avatar_url: components["schemas"]["HttpUrl"] | null;
         };
-        /** @description 会话绑定的防跨站请求值。保存在内存，登录状态变化后重新读取。 */
+        /** @description 网页会话绑定的防跨站请求值。App 会话固定返回 app，不用于鉴权。 */
         CsrfToken: string;
-        /** @description 当前网页会话的账号资料。 */
+        /** @description 当前网页或 App 会话的账号资料。 */
         Me: {
             readonly id: components["schemas"]["User"]["id"];
             readonly display_name: components["schemas"]["User"]["display_name"];
@@ -2588,18 +2703,22 @@ export interface components {
             readonly type: "booking" | "item" | "transfer" | "expense" | "change_set" | "snapshot" | "book" | "member" | "attachment";
             readonly id: components["schemas"]["Id"];
         };
-        /** @description decision_due 指仍未决定且 decide_by 已到或距旅书当地今天不超过三天的日程，target.type 为 item，date 是决定期限。提醒中的 subject 只含用户写的相关标题。前端按 kind 和 target 拼提示并决定跳转地址。 */
+        /** @description decision_due 只用于旅行及日程日尚未结束的未定日程，target.type 为 item，date 是决定期限。transfer_received 的 target.type 为 transfer，actor_member_id 为收款人。提醒中的 subject 只含用户写的相关标题。前端按 kind 和 target 拼提示并决定跳转地址。 */
         Attention: {
             /** @enum {string} */
-            readonly kind: "booking_due" | "decision_due" | "free_cancel_due" | "sale_opens" | "transfer_to_confirm" | "expense_changed" | "held_change_set" | "restored" | "final_set" | "approval_needed" | "inbox_pending";
+            readonly kind: "booking_due" | "decision_due" | "free_cancel_due" | "sale_opens" | "transfer_to_confirm" | "transfer_received" | "expense_changed" | "held_change_set" | "restored" | "final_set" | "approval_needed" | "inbox_pending";
             readonly target: components["schemas"]["AttentionTarget"];
             readonly subject: string | null;
             readonly date: components["schemas"]["DateString"] | null;
             readonly actor_member_id: components["schemas"]["Id"] | null;
+            /** @description 转全员时提供原负责人或原收款人，未指派为 null。actor_member_id 仍是触发者。 */
+            readonly assignee_member_id?: components["schemas"]["Id"] | null;
+            /** @description booking_due 返回。due_date 早于旅书当地今天时为 true。 */
+            readonly overdue?: boolean;
             /** @description 仅 inbox_pending 提供，表示本书中本人待整理的文件数。 */
             readonly count?: number;
         };
-        /** @description 网页操作的两个 AI 字段为 null。通过 AI 连接操作时只返回连接标识与客户端名称。 */
+        /** @description 本人操作的两个 AI 字段为 null。通过 AI 连接操作时只返回连接标识与客户端名称。 */
         Actor: {
             readonly member_id: components["schemas"]["Id"];
             /** @enum {string} */
@@ -2987,7 +3106,7 @@ export interface components {
         };
         /** @enum {string} */
         ChangeSetStatus: "applied" | "held" | "reverted" | "partially_reverted" | "discarded";
-        /** @description 网页操作的 summary 为 null，AI 提供的说明按原文返回。op_count 是整组操作数。改动历史只追加，组没有 version。 */
+        /** @description 本人操作的 summary 为 null，AI 提供的说明按原文返回。op_count 是整组操作数。改动历史只追加，组没有 version。 */
         ChangeSetFields: {
             readonly id: components["schemas"]["Id"];
             readonly book_id: components["schemas"]["Id"];
@@ -3024,10 +3143,10 @@ export interface components {
             /** @constant */
             readonly outcome: "skipped";
             /**
-             * @description settled 表示待确认的恢复操作涉及已经结清的公共账本。
+             * @description anchor_missing 表示移动的锚点已不在目标日。settled 表示待确认的恢复操作涉及已经结清的公共账本。
              * @enum {string}
              */
-            readonly reason: "changed_since" | "settled";
+            readonly reason: "changed_since" | "settled" | "anchor_missing";
         };
         RevertOpOutcome: components["schemas"]["RevertedOp"] | components["schemas"]["SkippedOp"];
         /** @description 每条选中操作返回一个结果。全被跳过时 change_set 为 null 且响应没有 X-Change-Set。 */
@@ -3073,8 +3192,53 @@ export interface components {
         TrashList: {
             items: components["schemas"]["TrashEntry"][];
         } & components["schemas"]["CursorList"];
+        /** @description 32 字节的无填充 base64url 编码。 */
+        AppCode: string;
+        /** @description 设备名须有非空格字符，禁用控制、格式、行分隔和段落分隔字符。 */
+        DeviceName: string;
+        AppExchangeInput: {
+            /** @constant */
+            client: "ios";
+            code: components["schemas"]["AppCode"];
+            code_verifier: string;
+            device_name: components["schemas"]["DeviceName"];
+        };
+        AppLoginResult: {
+            /** @description App 专用不透明令牌，仅在签发时提供。 */
+            token: string;
+        };
+        AppSessionInfo: {
+            /** @description 仅供撤销的公开编号，不能用作凭据。 */
+            id: components["schemas"]["Id"];
+            /** @constant */
+            client: "ios";
+            device_name: components["schemas"]["DeviceName"];
+            created_at: components["schemas"]["Timestamp"];
+            /** @description 签发时等于创建时间。 */
+            last_used_at: components["schemas"]["Timestamp"];
+            expires_at: components["schemas"]["Timestamp"];
+            current: boolean;
+        };
+        AppSessionList: {
+            items: components["schemas"]["AppSessionInfo"][];
+            next_cursor: components["schemas"]["Cursor"] | null;
+        };
+        AppleAssociation: {
+            applinks: {
+                details: {
+                    appIDs: string[];
+                    components: {
+                        /** @constant */
+                        "/": "/join/*";
+                    }[];
+                }[];
+            };
+        };
         DevLoginInput: {
             name: components["schemas"]["NameInput"];
+            /** @constant */
+            client?: "ios";
+            device_name?: components["schemas"]["DeviceName"];
         };
         /** @description 无参数的动作可以不发正文，也可以发送空对象。 */
         EmptyAction: Record<string, never>;
@@ -3413,14 +3577,31 @@ export interface components {
                 readonly details: components["schemas"]["OversizeBody"];
             };
         };
-        RuleViolationError: {
-            readonly error: {
+        MarkTransferError: {
+            readonly error: components["schemas"]["RuleProblem"] | {
                 /** @constant */
-                readonly code: "rule_violation";
+                readonly code: "transfer_already_sent";
                 /** @constant */
-                readonly message: "rule violation";
-                readonly details: components["schemas"]["RuleDetails"];
+                readonly message: "transfer already sent";
+                details: {
+                    current: components["schemas"]["StoredTransfer"] & ({
+                        /** @constant */
+                        status?: "sent";
+                    } & {
+                        [key: string]: unknown;
+                    });
+                };
             };
+        };
+        RuleViolationError: {
+            readonly error: components["schemas"]["RuleProblem"];
+        };
+        RuleProblem: {
+            /** @constant */
+            readonly code: "rule_violation";
+            /** @constant */
+            readonly message: "rule violation";
+            readonly details: components["schemas"]["RuleDetails"];
         };
         RateLimitedError: {
             readonly error: {
@@ -3485,7 +3666,26 @@ export interface components {
             readonly paid: components["schemas"]["Money"];
             readonly owed: components["schemas"]["Money"];
             readonly net: components["schemas"]["Money"];
+            /** @description 共同账中此人付款份额的在途退税，已排除未达门槛的购买。 */
             readonly pending_refunds: components["schemas"]["NonNegativeMoney"];
+        };
+        /** @description 均为结算币。已到账及失败的消费不计。海关已确认的预计退税无须再判门槛。 */
+        RefundAmounts: {
+            /** @description 已达门槛待出境确认及已确认未到账的预计退税额。 */
+            readonly in_transit: components["schemas"]["NonNegativeMoney"];
+            /** @description 待出境但未达门槛的预计退税额，不计入 in_transit。 */
+            readonly below_threshold: components["schemas"]["NonNegativeMoney"];
+            /** @description 以上两类中因缺少结算汇率未计入金额的消费笔数，每个口径每笔最多计一次。 */
+            readonly missing_rate_count: number;
+            /** @description 没有对应币种门槛规则的待出境消费笔数，不推断达标，不重复计入缺汇率笔数。 */
+            readonly unknown_threshold_count: number;
+        };
+        /** @description 同护照、同店、同购买日合计每笔去税取整金额，排除失败记录。多人付款时先将预计退税换算到结算币，再按付款比例和既有分摊规则分配。 */
+        RefundSummary: {
+            /** @description 全部共同账，只用共同购买判断门槛。 */
+            readonly shared: components["schemas"]["RefundAmounts"];
+            /** @description 我付款的共同份额和我的个人购买，用本人可见购买判断门槛。与 shared 有重叠，不可相加。 */
+            readonly mine: components["schemas"]["RefundAmounts"];
         };
         /**
          * @description 每位同行人各一项。my_spent 包含本人的个人花费。汇总排除他人的个人花费及相关退税。
@@ -3561,6 +3761,32 @@ export interface components {
          *         "amount": 0,
          *         "currency": "CNY"
          *       },
+         *       "refund_summary": {
+         *         "shared": {
+         *           "in_transit": {
+         *             "amount": 0,
+         *             "currency": "CNY"
+         *           },
+         *           "below_threshold": {
+         *             "amount": 0,
+         *             "currency": "CNY"
+         *           },
+         *           "missing_rate_count": 0,
+         *           "unknown_threshold_count": 0
+         *         },
+         *         "mine": {
+         *           "in_transit": {
+         *             "amount": 0,
+         *             "currency": "CNY"
+         *           },
+         *           "below_threshold": {
+         *             "amount": 0,
+         *             "currency": "CNY"
+         *           },
+         *           "missing_rate_count": 0,
+         *           "unknown_threshold_count": 0
+         *         }
+         *       },
          *       "suggested_payer_member_id": "0195f000-0000-7000-8000-000000000102",
          *       "settled": false
          *     }
@@ -3569,7 +3795,9 @@ export interface components {
             readonly balances: components["schemas"]["Balance"][];
             readonly my_net: components["schemas"]["Money"];
             readonly my_spent: components["schemas"]["Money"];
+            /** @description 本人可见的在途退税总额，含共同与本人个人购买。已排除未达门槛的购买。分开显示请使用 refund_summary。 */
             readonly pending_refunds: components["schemas"]["NonNegativeMoney"];
+            readonly refund_summary: components["schemas"]["RefundSummary"];
             readonly suggested_payer_member_id: components["schemas"]["Id"] | null;
             /** @description 有共同账且每笔 effective 均非 null、没有到账退税因缺汇率未计入、所有净额为零、没有在途转账时为 true。个人花费不影响结清。 */
             readonly settled: boolean;
@@ -3789,7 +4017,7 @@ export interface components {
             readonly attachment_ids: components["schemas"]["AttachmentIDs"];
         };
         /**
-         * @description 按护照所属同行人分组。仅包含本人可见的退税账。按旅书当地货币合计，其他币种只列明细。departure_date 为返程日，rules 为规则资料国家代码。
+         * @description 按护照所属同行人分组，只包含本人可见的退税账。refund_summary 与余额使用同一结算币口径。兼容原 totals 和护照分组金额，按旅书当地币和登记状态统计，含未达门槛的购买，不可当作在途金额。departure_date 为返程日，rules 为规则资料国家代码。
          * @example {
          *       "totals": {
          *         "pending_customs": {
@@ -3803,6 +4031,32 @@ export interface components {
          *         "refunded": {
          *           "amount": 0,
          *           "currency": "CNY"
+         *         }
+         *       },
+         *       "refund_summary": {
+         *         "shared": {
+         *           "in_transit": {
+         *             "amount": 0,
+         *             "currency": "CNY"
+         *           },
+         *           "below_threshold": {
+         *             "amount": 0,
+         *             "currency": "CNY"
+         *           },
+         *           "missing_rate_count": 0,
+         *           "unknown_threshold_count": 0
+         *         },
+         *         "mine": {
+         *           "in_transit": {
+         *             "amount": 0,
+         *             "currency": "CNY"
+         *           },
+         *           "below_threshold": {
+         *             "amount": 0,
+         *             "currency": "CNY"
+         *           },
+         *           "missing_rate_count": 0,
+         *           "unknown_threshold_count": 0
          *         }
          *       },
          *       "groups": [],
@@ -3824,6 +4078,7 @@ export interface components {
             }[];
             readonly departure_date: components["schemas"]["DateString"];
             readonly rules: string;
+            readonly refund_summary: components["schemas"]["RefundSummary"];
         };
         PendingApproval: {
             requested_by_member_id: components["schemas"]["Id"];
@@ -3833,7 +4088,7 @@ export interface components {
          * @description 规则名闭集。客户端根据名称选择本地文案。
          * @enum {string}
          */
-        RuleName: "already_confirmed" | "already_exists" | "amount_out_of_range" | "attachment_already_filed" | "attachment_limit" | "booking_already_claimed" | "booking_payment_required" | "candidate_limit" | "candidate_selected" | "candidate_type" | "change_set_not_appendable" | "date_outside_book" | "day_item_limit" | "expense_visibility_fixed" | "idempotency_key_reused" | "invalid_date_range" | "invalid_leg_endpoints" | "invalid_move_target" | "invalid_refund_transition" | "invalid_time_range" | "item_type_details_mismatch" | "item_undecided" | "member_already_claimed" | "member_limit" | "member_name_taken" | "no_final" | "no_pending_request" | "not_applied" | "not_held" | "not_sent" | "payers_total" | "pending_request_exists" | "personal_is_mine" | "photo_limit" | "photo_origin_restricted" | "refunded_amount_required" | "settle_currency_locked" | "split_total" | "tax_refund_exceeds_included";
+        RuleName: "already_confirmed" | "already_exists" | "amount_out_of_range" | "attachment_already_filed" | "attachment_limit" | "booking_already_claimed" | "booking_payment_required" | "candidate_limit" | "candidate_selected" | "candidate_type" | "change_set_not_appendable" | "date_outside_book" | "day_item_limit" | "expense_visibility_fixed" | "idempotency_key_reused" | "invalid_date_range" | "invalid_leg_endpoints" | "invalid_move_target" | "invalid_refund_transition" | "invalid_time_range" | "item_type_details_mismatch" | "item_undecided" | "member_already_claimed" | "member_limit" | "member_name_taken" | "no_final" | "no_pending_request" | "not_applied" | "not_held" | "not_sent" | "payers_total" | "pending_request_exists" | "personal_is_mine" | "photo_limit" | "photo_origin_restricted" | "receipt_exceeds_balance" | "refunded_amount_required" | "settle_currency_locked" | "split_total" | "storage_quota_exceeded" | "tax_included_exceeds_amount" | "tax_refund_exceeds_included";
         VersionConflict: {
             /** @constant */
             readonly code: "version_conflict";
@@ -3889,7 +4144,7 @@ export interface components {
             mode?: "equal" | "subset" | "shares" | "exact" | "personal";
             parts?: components["schemas"]["SplitPart"][];
         };
-        /** @description 所有金额同原币，省略 estimated_refund 时按含税价和税率向下取整。refunded 状态须填实际到账金额，不得超过 tax_included，超出时返回 422 rule_violation，details.rule 为 tax_refund_exceeds_included。其余状态该金额留空。 */
+        /** @description 所有金额同原币。tax_included 不得大于该笔账的 amount，超出时返回 422 rule_violation，details.rule 为 tax_included_exceeds_amount。省略 estimated_refund 时按含税价和税率向下取整。refunded 状态须填实际到账金额，不得超过 tax_included，超出时返回 422 rule_violation，details.rule 为 tax_refund_exceeds_included。其余状态该金额留空。 */
         TaxRefundInput: {
             /** @enum {string} */
             status: "pending_customs" | "customs_confirmed" | "refunded" | "failed";
@@ -3903,7 +4158,7 @@ export interface components {
             refunded?: components["schemas"]["NonNegativeMoney"] | null;
             refund_method?: string | null;
         };
-        /** @description 允许从待确认到海关已确认、已到账或失败，从海关已确认到已到账或失败。同一状态仍可编辑。合并后的 refunded 不得超过 tax_included。旧账可读。若更新后仍超出（即使只改其他字段），返回 422 rule_violation，details.rule 为 tax_refund_exceeds_included。须在同次请求改正金额或清除退税。 */
+        /** @description 允许从待确认到海关已确认、已到账或失败，从海关已确认到已到账或失败。同一状态仍可编辑。合并后的 tax_included 不得大于账款原币金额，违反时返回 422 rule_violation，details.rule 为 tax_included_exceeds_amount。refunded 不得超过 tax_included。旧账可读。若更新后仍超出（即使只改其他字段），返回 422 rule_violation，details.rule 为 tax_refund_exceeds_included。须在同次请求改正金额或清除退税。 */
         TaxRefundPatch: {
             /** @enum {string} */
             status?: "pending_customs" | "customs_confirmed" | "refunded" | "failed";
@@ -4063,7 +4318,7 @@ export interface components {
         CreateSnapshotInput: {
             name: components["schemas"]["Title"];
             /**
-             * @description 仅网页可以传 true，同时设为当前定稿。
+             * @description 仅本人会话可以传 true，同时设为当前定稿。
              * @default false
              */
             final: boolean;
@@ -4072,7 +4327,7 @@ export interface components {
         SetFinalSnapshotInput: {
             name?: components["schemas"]["Title"];
         };
-        /** @description 只读快照的元数据。自动快照没有名字。change_set_id 可关联 AI 改动组或整版恢复组。is_current_final 和当前身份可见的差异数 diff_to_now 随查询计算。 */
+        /** @description 只读快照的元数据。自动快照没有名字。auto_daily 的创建者始终为 null，个人内容和仅因个人改动生成的自动快照仅本人可见。change_set_id 可关联 AI 改动组或整版恢复组。is_current_final 和当前身份可见的差异数 diff_to_now 随查询计算。 */
         Snapshot: {
             readonly id: components["schemas"]["Id"];
             readonly book_id: components["schemas"]["Id"];
@@ -4084,7 +4339,7 @@ export interface components {
             readonly change_set_id: components["schemas"]["Id"] | null;
             readonly is_current_final: boolean;
             readonly diff_to_now: number;
-        } & (unknown & unknown);
+        } & (unknown & unknown & unknown);
         SnapshotList: {
             items: components["schemas"]["Snapshot"][];
         } & components["schemas"]["CursorList"];
@@ -4150,7 +4405,7 @@ export interface components {
             readonly label: string;
             readonly entries: components["schemas"]["CompareEntry"][];
         };
-        /** @description created_at 是建组时间。与动态详情一致，网页操作、未填写说明或包含查看者无权读取的操作时，summary 为 null。 */
+        /** @description created_at 是建组时间。与动态详情一致，网页或 App 操作、未填写说明或包含查看者无权读取的操作时，summary 为 null。 */
         CompareChangeSet: {
             readonly id: components["schemas"]["Id"];
             readonly actor: components["schemas"]["Actor"];
@@ -4599,6 +4854,7 @@ export interface components {
          *     snapshots 为可见 Snapshot 数组，每项另含 data，其结构与当前数据相同。创建旅书之前的快照中 book 为 null。
          *     所有内容均排除外部或 AI 生成的配图、文件和关联引用，包括历史及已删除项。
          *     快照中的附件只保留 id、role、target，且要求现在仍可读。history.json 包含可见的 changes（ChangeSet 数组）和 trash（TrashEntry 数组）。
+         *     若有文件丢失，缺件仍保留在 attachments 元数据中，missing.json 的 attachment_ids 数组按导出顺序列出标识，各出现一次。
          */
         BookArchive: string;
         /** @description 只投影业务字段。原件位置、EXIF、存储键和上传账号均不返回。上传中 mime 暂为 application/octet-stream。 */
@@ -4773,7 +5029,7 @@ export interface components {
             };
         };
         AlbumVideoError: {
-            error: {
+            error: components["schemas"]["RuleProblem"] | {
                 /** @constant */
                 code: "video_not_supported";
                 /** @constant */
@@ -4832,7 +5088,7 @@ export interface components {
                 details: components["schemas"]["NoDetails"];
             };
         };
-        /** @description 32 字节随机值，按无填充 base64url 编码。只在五分钟内对原网页会话有效。 */
+        /** @description 32 字节随机值，按无填充 base64url 编码。只在五分钟内对原网页或 App 会话有效。 */
         AlbumSelectionToken: string;
         AlbumTicket: {
             selection: components["schemas"]["AlbumSelectionToken"];
@@ -4858,6 +5114,17 @@ export interface components {
                     /** @constant */
                     readonly status: "ok";
                 };
+            };
+        };
+        /** @description 返回一次 App 令牌，不重定向、不设 cookie。 */
+        AppLoggedIn: {
+            headers: {
+                "X-Request-ID": components["headers"]["RequestID"];
+                "Cache-Control": components["headers"]["NoStore"];
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["AppLoginResult"];
             };
         };
         /** @description 已创建开发会话，无正文。 */
@@ -5013,10 +5280,24 @@ export interface components {
                 "application/json": components["schemas"]["RuleViolationError"];
             };
         };
-        /** @description 请求过于频繁。 */
+        /** @description 本地存储可用空间不足或无法检查余量。按 Retry-After 的秒数等待后重试。 */
+        StorageUnavailable: {
+            headers: {
+                "X-Request-ID": components["headers"]["RequestID"];
+                /** @example 30 */
+                "Retry-After": "30";
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["UnavailableError"];
+            };
+        };
+        /** @description 请求过于频繁。附件内容、缩略图、公开配图及旅书 ZIP 的并发名额用完时按 Retry-After 重试。 */
         RateLimited: {
             headers: {
                 "X-Request-ID": components["headers"]["RequestID"];
+                /** @example 5 */
+                "Retry-After"?: string;
                 [name: string]: unknown;
             };
             content: {
@@ -5427,7 +5708,7 @@ export interface components {
                 "application/json": components["schemas"]["AlbumCoverTargetConflictError"];
             };
         };
-        /** @description 文件名或声明为视频，不支持视频登记。 */
+        /** @description 文件名或声明为视频，或账号、全站存储额度不足。 */
         AlbumVideo: {
             headers: {
                 "X-Request-ID": components["headers"]["RequestID"];
@@ -5515,11 +5796,6 @@ export interface components {
          */
         ChangeStatus: components["schemas"]["ChangeSetStatus"];
         /**
-         * @description 网页写入必传，值取自同一会话的 GET /api/v1/me。
-         * @example mock-csrf-token
-         */
-        Csrf: components["schemas"]["CsrfToken"];
-        /**
          * @description 使用会话 cookie 时必传，使用 Bearer 时省略。
          * @example mock-csrf-token
          */
@@ -5529,6 +5805,11 @@ export interface components {
          * @example 0195f000-0000-7000-8000-000000000502
          */
         ChangeSet: components["schemas"]["Id"];
+        /**
+         * @description 每次收款生成新键，重试复用。24 小时内同一行动者仍有访问权时同键同请求返回首次结果。不同请求返回 422 idempotency_key_reused。缺失、重复头或格式错误返回 400。
+         * @example sample-trip-receipt-001
+         */
+        RequiredIdempotencyKey: string;
         /**
          * @description 24 小时内，同一行动者仍有访问权时，以同键重发相同请求可取回首次结果。替换目标、请求体、版本或分组返回 422 idempotency_key_reused。会话操作还需证明持有原会话。
          * @example sample-trip-001
@@ -5732,7 +6013,7 @@ export interface components {
          */
         SessionCookie: string;
         /**
-         * @description 清除浏览器中的会话。
+         * @description 网页注销时清除浏览器会话。App 注销不返回此头。
          * @example tp_session=; Path=/; Max-Age=0; HttpOnly; Secure; SameSite=Lax
          */
         ClearSessionCookie: string;
@@ -5803,6 +6084,28 @@ export interface operations {
                  * @example /join/sample-invite-token
                  */
                 return_to?: string;
+                /**
+                 * @description 原生 App 客户端标识。
+                 * @example ios
+                 */
+                client?: "ios";
+                /**
+                 * @description code_verifier 的 SHA-256 摘要，无填充 base64url 编码。
+                 * @example E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM
+                 */
+                code_challenge?: components["schemas"]["AppCode"];
+                /** @example S256 */
+                code_challenge_method?: "S256";
+                /**
+                 * @description 与 APP_REDIRECT_URIS 中的一项逐字匹配。私有协议后只有一个斜杠。
+                 * @example org.example.app:/login/callback
+                 */
+                redirect_uri?: string;
+                /**
+                 * @description App 生成的随机值，成功和失败均原样返回，App 须校验。
+                 * @example sample-app-state
+                 */
+                state?: string;
             };
             header?: never;
             path?: never;
@@ -5825,6 +6128,7 @@ export interface operations {
                 };
                 content?: never;
             };
+            400: components["responses"]["InvalidRequest"];
             403: components["responses"]["WebOnly"];
             404: components["responses"]["NotFound"];
             429: components["responses"]["RateLimited"];
@@ -5863,14 +6167,14 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description 成功时建立本地会话并跳回站内路径，用户拒绝时回到 /，其他授权错误回到带 login_error 的首页。 */
+            /** @description 网页成功建立会话后跳回站内路径，失败回首页。App 成功或授权失败均跳到登记的回调地址。 */
             302: {
                 headers: {
                     "X-Request-ID": components["headers"]["RequestID"];
                     /** @example / */
-                    Location: string;
+                    Location: string & (unknown | unknown);
                     /**
-                     * @description 清除临时浏览器校验 cookie。成功登录时还会设置本地会话 cookie。
+                     * @description 清除临时浏览器校验 cookie。仅网页成功登录时还会设置本地会话 cookie。
                      * @example tp_login=; Path=/auth/callback; Max-Age=0; HttpOnly; Secure; SameSite=Lax
                      */
                     "Set-Cookie": string;
@@ -5888,12 +6192,12 @@ export interface operations {
     logout: {
         parameters: {
             query?: never;
-            header: {
+            header?: {
                 /**
-                 * @description 网页写入必传，值取自同一会话的 GET /api/v1/me。
+                 * @description 使用会话 cookie 时必传，使用 Bearer 时省略。
                  * @example mock-csrf-token
                  */
-                "X-TP-CSRF": components["parameters"]["Csrf"];
+                "X-TP-CSRF"?: components["parameters"]["CsrfForSession"];
                 /**
                  * @description 24 小时内，同一行动者仍有访问权时，以同键重发相同请求可取回首次结果。替换目标、请求体、版本或分组返回 422 idempotency_key_reused。会话操作还需证明持有原会话。
                  * @example sample-trip-001
@@ -5943,6 +6247,7 @@ export interface operations {
             };
         };
         responses: {
+            200: components["responses"]["AppLoggedIn"];
             204: components["responses"]["LoggedIn"];
             400: components["responses"]["InvalidRequest"];
             401: components["responses"]["Unauthenticated"];
@@ -5960,6 +6265,126 @@ export interface operations {
                 };
             };
             429: components["responses"]["RateLimited"];
+            500: components["responses"]["Internal"];
+        };
+    };
+    exchangeAppSession: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AppExchangeInput"];
+            };
+        };
+        responses: {
+            200: components["responses"]["AppLoggedIn"];
+            400: components["responses"]["InvalidRequest"];
+            401: components["responses"]["Unauthenticated"];
+            404: components["responses"]["NotFound"];
+            413: components["responses"]["TooLarge"];
+            429: components["responses"]["RateLimited"];
+            500: components["responses"]["Internal"];
+        };
+    };
+    listAppSessions: {
+        parameters: {
+            query?: {
+                /**
+                 * @description 首页省略。继续请求时传入上一页的 next_cursor。
+                 * @example 0195f000-0000-7000-8000-000000000502
+                 */
+                cursor?: components["parameters"]["Cursor"];
+                /**
+                 * @description 每页条数。
+                 * @example 20
+                 */
+                limit?: components["parameters"]["Limit"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 本人的有效 App 会话。 */
+            200: {
+                headers: {
+                    "X-Request-ID": components["headers"]["RequestID"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AppSessionList"];
+                };
+            };
+            400: components["responses"]["InvalidRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["WebOnly"];
+            404: components["responses"]["NotFound"];
+            429: components["responses"]["RateLimited"];
+            500: components["responses"]["Internal"];
+        };
+    };
+    revokeAppSession: {
+        parameters: {
+            query?: never;
+            header?: {
+                /**
+                 * @description 使用会话 cookie 时必传，使用 Bearer 时省略。
+                 * @example mock-csrf-token
+                 */
+                "X-TP-CSRF"?: components["parameters"]["CsrfForSession"];
+            };
+            path: {
+                /** @example 0195f000-0000-7000-8000-000000009003 */
+                session_id: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 该 App 会话已失效。 */
+            204: {
+                headers: {
+                    "X-Request-ID": components["headers"]["RequestID"];
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["InvalidRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["WebOnly"];
+            404: components["responses"]["NotFound"];
+            413: components["responses"]["TooLarge"];
+            429: components["responses"]["RateLimited"];
+            500: components["responses"]["Internal"];
+        };
+    };
+    appleAppSiteAssociation: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 仅关联已配置的 iOS 应用和邀请路径。 */
+            200: {
+                headers: {
+                    "X-Request-ID": components["headers"]["RequestID"];
+                    /** @example public, max-age=3600 */
+                    "Cache-Control": "public, max-age=3600";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AppleAssociation"];
+                };
+            };
+            404: components["responses"]["NotFound"];
             500: components["responses"]["Internal"];
         };
     };
@@ -6331,10 +6756,10 @@ export interface operations {
             query?: never;
             header: {
                 /**
-                 * @description 网页写入必传，值取自同一会话的 GET /api/v1/me。
+                 * @description 使用会话 cookie 时必传，使用 Bearer 时省略。
                  * @example mock-csrf-token
                  */
-                "X-TP-CSRF": components["parameters"]["Csrf"];
+                "X-TP-CSRF"?: components["parameters"]["CsrfForSession"];
                 /**
                  * @description 目标实体的已读版本。缺失或格式不符返回 400，版本过时返回 409。
                  * @example "1"
@@ -6388,12 +6813,12 @@ export interface operations {
     cancelBookDeletion: {
         parameters: {
             query?: never;
-            header: {
+            header?: {
                 /**
-                 * @description 网页写入必传，值取自同一会话的 GET /api/v1/me。
+                 * @description 使用会话 cookie 时必传，使用 Bearer 时省略。
                  * @example mock-csrf-token
                  */
-                "X-TP-CSRF": components["parameters"]["Csrf"];
+                "X-TP-CSRF"?: components["parameters"]["CsrfForSession"];
                 /**
                  * @description 仅撤销待批准申请时必填。恢复已删除的书时省略。
                  * @example "1"
@@ -6430,10 +6855,10 @@ export interface operations {
             query?: never;
             header: {
                 /**
-                 * @description 网页写入必传，值取自同一会话的 GET /api/v1/me。
+                 * @description 使用会话 cookie 时必传，使用 Bearer 时省略。
                  * @example mock-csrf-token
                  */
-                "X-TP-CSRF": components["parameters"]["Csrf"];
+                "X-TP-CSRF"?: components["parameters"]["CsrfForSession"];
                 /**
                  * @description 目标实体的已读版本。缺失或格式不符返回 400，版本过时返回 409。
                  * @example "1"
@@ -6526,12 +6951,12 @@ export interface operations {
     createMember: {
         parameters: {
             query?: never;
-            header: {
+            header?: {
                 /**
-                 * @description 网页写入必传，值取自同一会话的 GET /api/v1/me。
+                 * @description 使用会话 cookie 时必传，使用 Bearer 时省略。
                  * @example mock-csrf-token
                  */
-                "X-TP-CSRF": components["parameters"]["Csrf"];
+                "X-TP-CSRF"?: components["parameters"]["CsrfForSession"];
                 /**
                  * @description 仅允许同书、同一账号和同行人、同来源及同一 AI 连接追加到已生效且未撤回的组。
                  * @example 0195f000-0000-7000-8000-000000000502
@@ -6649,10 +7074,10 @@ export interface operations {
             query?: never;
             header: {
                 /**
-                 * @description 网页写入必传，值取自同一会话的 GET /api/v1/me。
+                 * @description 使用会话 cookie 时必传，使用 Bearer 时省略。
                  * @example mock-csrf-token
                  */
-                "X-TP-CSRF": components["parameters"]["Csrf"];
+                "X-TP-CSRF"?: components["parameters"]["CsrfForSession"];
                 /**
                  * @description 目标实体的已读版本。缺失或格式不符返回 400，版本过时返回 409。
                  * @example "1"
@@ -6710,10 +7135,10 @@ export interface operations {
             query?: never;
             header: {
                 /**
-                 * @description 网页写入必传，值取自同一会话的 GET /api/v1/me。
+                 * @description 使用会话 cookie 时必传，使用 Bearer 时省略。
                  * @example mock-csrf-token
                  */
-                "X-TP-CSRF": components["parameters"]["Csrf"];
+                "X-TP-CSRF"?: components["parameters"]["CsrfForSession"];
                 /**
                  * @description 目标实体的已读版本。缺失或格式不符返回 400，版本过时返回 409。
                  * @example "1"
@@ -6769,10 +7194,10 @@ export interface operations {
             query?: never;
             header: {
                 /**
-                 * @description 网页写入必传，值取自同一会话的 GET /api/v1/me。
+                 * @description 使用会话 cookie 时必传，使用 Bearer 时省略。
                  * @example mock-csrf-token
                  */
-                "X-TP-CSRF": components["parameters"]["Csrf"];
+                "X-TP-CSRF"?: components["parameters"]["CsrfForSession"];
                 /**
                  * @description 目标实体的已读版本。缺失或格式不符返回 400，版本过时返回 409。
                  * @example "1"
@@ -6830,10 +7255,10 @@ export interface operations {
             query?: never;
             header: {
                 /**
-                 * @description 网页写入必传，值取自同一会话的 GET /api/v1/me。
+                 * @description 使用会话 cookie 时必传，使用 Bearer 时省略。
                  * @example mock-csrf-token
                  */
-                "X-TP-CSRF": components["parameters"]["Csrf"];
+                "X-TP-CSRF"?: components["parameters"]["CsrfForSession"];
                 /**
                  * @description 目标实体的已读版本。缺失或格式不符返回 400，版本过时返回 409。
                  * @example "1"
@@ -6880,10 +7305,10 @@ export interface operations {
             query?: never;
             header: {
                 /**
-                 * @description 网页写入必传，值取自同一会话的 GET /api/v1/me。
+                 * @description 使用会话 cookie 时必传，使用 Bearer 时省略。
                  * @example mock-csrf-token
                  */
-                "X-TP-CSRF": components["parameters"]["Csrf"];
+                "X-TP-CSRF"?: components["parameters"]["CsrfForSession"];
                 /**
                  * @description 目标实体的已读版本。缺失或格式不符返回 400，版本过时返回 409。
                  * @example "1"
@@ -6977,12 +7402,12 @@ export interface operations {
     setInvite: {
         parameters: {
             query?: never;
-            header: {
+            header?: {
                 /**
-                 * @description 网页写入必传，值取自同一会话的 GET /api/v1/me。
+                 * @description 使用会话 cookie 时必传，使用 Bearer 时省略。
                  * @example mock-csrf-token
                  */
-                "X-TP-CSRF": components["parameters"]["Csrf"];
+                "X-TP-CSRF"?: components["parameters"]["CsrfForSession"];
                 /**
                  * @description 仅允许同书、同一账号和同行人、同来源及同一 AI 连接追加到已生效且未撤回的组。
                  * @example 0195f000-0000-7000-8000-000000000502
@@ -7038,6 +7463,7 @@ export interface operations {
                     "application/json": components["schemas"]["InviteCover"];
                 };
             };
+            401: components["responses"]["Unauthenticated"];
             404: components["responses"]["NotFound"];
             429: components["responses"]["RateLimited"];
             500: components["responses"]["Internal"];
@@ -7046,12 +7472,12 @@ export interface operations {
     acceptInvite: {
         parameters: {
             query?: never;
-            header: {
+            header?: {
                 /**
-                 * @description 网页写入必传，值取自同一会话的 GET /api/v1/me。
+                 * @description 使用会话 cookie 时必传，使用 Bearer 时省略。
                  * @example mock-csrf-token
                  */
-                "X-TP-CSRF": components["parameters"]["Csrf"];
+                "X-TP-CSRF"?: components["parameters"]["CsrfForSession"];
                 /**
                  * @description 24 小时内，同一行动者仍有访问权时，以同键重发相同请求可取回首次结果。替换目标、请求体、版本或分组返回 422 idempotency_key_reused。会话操作还需证明持有原会话。
                  * @example sample-trip-001
@@ -8497,12 +8923,12 @@ export interface operations {
     confirmChangeSet: {
         parameters: {
             query?: never;
-            header: {
+            header?: {
                 /**
-                 * @description 网页写入必传，值取自同一会话的 GET /api/v1/me。
+                 * @description 使用会话 cookie 时必传，使用 Bearer 时省略。
                  * @example mock-csrf-token
                  */
-                "X-TP-CSRF": components["parameters"]["Csrf"];
+                "X-TP-CSRF"?: components["parameters"]["CsrfForSession"];
                 /**
                  * @description 24 小时内，同一行动者仍有访问权时，以同键重发相同请求可取回首次结果。替换目标、请求体、版本或分组返回 422 idempotency_key_reused。会话操作还需证明持有原会话。
                  * @example sample-trip-001
@@ -8557,12 +8983,12 @@ export interface operations {
     discardChangeSet: {
         parameters: {
             query?: never;
-            header: {
+            header?: {
                 /**
-                 * @description 网页写入必传，值取自同一会话的 GET /api/v1/me。
+                 * @description 使用会话 cookie 时必传，使用 Bearer 时省略。
                  * @example mock-csrf-token
                  */
-                "X-TP-CSRF": components["parameters"]["Csrf"];
+                "X-TP-CSRF"?: components["parameters"]["CsrfForSession"];
                 /**
                  * @description 24 小时内，同一行动者仍有访问权时，以同键重发相同请求可取回首次结果。替换目标、请求体、版本或分组返回 422 idempotency_key_reused。会话操作还需证明持有原会话。
                  * @example sample-trip-001
@@ -9091,7 +9517,90 @@ export interface operations {
             404: components["responses"]["NotFound"];
             409: components["responses"]["BookArchived"];
             413: components["responses"]["TooLarge"];
-            422: components["responses"]["RuleViolation"];
+            /** @description 同方向同金额已有在途转账，或违反其他业务规则。 */
+            422: {
+                headers: {
+                    "X-Request-ID": components["headers"]["RequestID"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MarkTransferError"];
+                };
+            };
+            429: components["responses"]["RateLimited"];
+            500: components["responses"]["Internal"];
+        };
+    };
+    recordTransferReceived: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description 使用会话 cookie 时必传，使用 Bearer 时省略。
+                 * @example mock-csrf-token
+                 */
+                "X-TP-CSRF"?: components["parameters"]["CsrfForSession"];
+                /**
+                 * @description 仅允许同书、同一账号和同行人、同来源及同一 AI 连接追加到已生效且未撤回的组。
+                 * @example 0195f000-0000-7000-8000-000000000502
+                 */
+                "X-Change-Set"?: components["parameters"]["ChangeSet"];
+                /**
+                 * @description 每次收款生成新键，重试复用。24 小时内同一行动者仍有访问权时同键同请求返回首次结果。不同请求返回 422 idempotency_key_reused。缺失、重复头或格式错误返回 400。
+                 * @example sample-trip-receipt-001
+                 */
+                "Idempotency-Key": components["parameters"]["RequiredIdempotencyKey"];
+            };
+            path: {
+                /** @example 0195f000-0000-7000-8000-000000000001 */
+                book_id: components["parameters"]["BookID"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewTransfer"];
+            };
+        };
+        responses: {
+            /** @description 已确认现有的在途记录。 */
+            200: {
+                headers: {
+                    "X-Request-ID": components["headers"]["RequestID"];
+                    "X-Change-Set": components["headers"]["ChangeSetID"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StoredTransfer"];
+                };
+            };
+            /** @description 已创建一步确认的收款记录。 */
+            201: {
+                headers: {
+                    "X-Request-ID": components["headers"]["RequestID"];
+                    "X-Change-Set": components["headers"]["ChangeSetID"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StoredTransfer"];
+                };
+            };
+            400: components["responses"]["InvalidRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["WebOnly"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["BookArchived"];
+            413: components["responses"]["TooLarge"];
+            /** @description 超出可收金额、同方向在途金额不符或其他业务规则不允许。 */
+            422: {
+                headers: {
+                    "X-Request-ID": components["headers"]["RequestID"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MarkTransferError"];
+                };
+            };
             429: components["responses"]["RateLimited"];
             500: components["responses"]["Internal"];
         };
@@ -9101,10 +9610,10 @@ export interface operations {
             query?: never;
             header: {
                 /**
-                 * @description 网页写入必传，值取自同一会话的 GET /api/v1/me。
+                 * @description 使用会话 cookie 时必传，使用 Bearer 时省略。
                  * @example mock-csrf-token
                  */
-                "X-TP-CSRF": components["parameters"]["Csrf"];
+                "X-TP-CSRF"?: components["parameters"]["CsrfForSession"];
                 /**
                  * @description 目标实体的已读版本。缺失或格式不符返回 400，版本过时返回 409。
                  * @example "1"
@@ -9174,10 +9683,10 @@ export interface operations {
             query?: never;
             header: {
                 /**
-                 * @description 网页写入必传，值取自同一会话的 GET /api/v1/me。
+                 * @description 使用会话 cookie 时必传，使用 Bearer 时省略。
                  * @example mock-csrf-token
                  */
-                "X-TP-CSRF": components["parameters"]["Csrf"];
+                "X-TP-CSRF"?: components["parameters"]["CsrfForSession"];
                 /**
                  * @description 目标实体的已读版本。缺失或格式不符返回 400，版本过时返回 409。
                  * @example "1"
@@ -9466,10 +9975,10 @@ export interface operations {
             query?: never;
             header: {
                 /**
-                 * @description 网页写入必传，值取自同一会话的 GET /api/v1/me。
+                 * @description 使用会话 cookie 时必传，使用 Bearer 时省略。
                  * @example mock-csrf-token
                  */
-                "X-TP-CSRF": components["parameters"]["Csrf"];
+                "X-TP-CSRF"?: components["parameters"]["CsrfForSession"];
                 /**
                  * @description 目标实体的已读版本。缺失或格式不符返回 400，版本过时返回 409。
                  * @example "1"
@@ -9510,10 +10019,10 @@ export interface operations {
             query?: never;
             header: {
                 /**
-                 * @description 网页写入必传，值取自同一会话的 GET /api/v1/me。
+                 * @description 使用会话 cookie 时必传，使用 Bearer 时省略。
                  * @example mock-csrf-token
                  */
-                "X-TP-CSRF": components["parameters"]["Csrf"];
+                "X-TP-CSRF"?: components["parameters"]["CsrfForSession"];
                 /**
                  * @description 目标实体的已读版本。缺失或格式不符返回 400，版本过时返回 409。
                  * @example "1"
@@ -9658,12 +10167,12 @@ export interface operations {
     setFinalSnapshot: {
         parameters: {
             query?: never;
-            header: {
+            header?: {
                 /**
-                 * @description 网页写入必传，值取自同一会话的 GET /api/v1/me。
+                 * @description 使用会话 cookie 时必传，使用 Bearer 时省略。
                  * @example mock-csrf-token
                  */
-                "X-TP-CSRF": components["parameters"]["Csrf"];
+                "X-TP-CSRF"?: components["parameters"]["CsrfForSession"];
                 /**
                  * @description 24 小时内，同一行动者仍有访问权时，以同键重发相同请求可取回首次结果。替换目标、请求体、版本或分组返回 422 idempotency_key_reused。会话操作还需证明持有原会话。
                  * @example sample-trip-001
@@ -9758,12 +10267,12 @@ export interface operations {
     restoreSnapshot: {
         parameters: {
             query?: never;
-            header: {
+            header?: {
                 /**
-                 * @description 网页写入必传，值取自同一会话的 GET /api/v1/me。
+                 * @description 使用会话 cookie 时必传，使用 Bearer 时省略。
                  * @example mock-csrf-token
                  */
-                "X-TP-CSRF": components["parameters"]["Csrf"];
+                "X-TP-CSRF"?: components["parameters"]["CsrfForSession"];
                 /**
                  * @description 24 小时内，同一行动者仍有访问权时，以同键重发相同请求可取回首次结果。替换目标、请求体、版本或分组返回 422 idempotency_key_reused。会话操作还需证明持有原会话。
                  * @example sample-trip-001
@@ -9921,6 +10430,7 @@ export interface operations {
             422: components["responses"]["AttachmentRuleViolation"];
             429: components["responses"]["RateLimited"];
             500: components["responses"]["Internal"];
+            503: components["responses"]["StorageUnavailable"];
         };
     };
     listInbox: {
@@ -10252,6 +10762,7 @@ export interface operations {
             422: components["responses"]["PhotoRuleViolation"];
             429: components["responses"]["RateLimited"];
             500: components["responses"]["Internal"];
+            503: components["responses"]["StorageUnavailable"];
         };
     };
     getRules: {
@@ -10682,10 +11193,10 @@ export interface operations {
             query?: never;
             header: {
                 /**
-                 * @description 网页写入必传，值取自同一会话的 GET /api/v1/me。
+                 * @description 使用会话 cookie 时必传，使用 Bearer 时省略。
                  * @example mock-csrf-token
                  */
-                "X-TP-CSRF": components["parameters"]["Csrf"];
+                "X-TP-CSRF"?: components["parameters"]["CsrfForSession"];
                 /**
                  * @description 填写当前 ShareSettings.version，从未保存时传 "0"。
                  * @example "0"
@@ -10985,12 +11496,12 @@ export interface operations {
     registerAlbumPhoto: {
         parameters: {
             query?: never;
-            header: {
+            header?: {
                 /**
-                 * @description 网页写入必传，值取自同一会话的 GET /api/v1/me。
+                 * @description 使用会话 cookie 时必传，使用 Bearer 时省略。
                  * @example mock-csrf-token
                  */
-                "X-TP-CSRF": components["parameters"]["Csrf"];
+                "X-TP-CSRF"?: components["parameters"]["CsrfForSession"];
             };
             path: {
                 /** @example 0195f000-0000-7000-8000-000000000001 */
@@ -11033,17 +11544,18 @@ export interface operations {
             422: components["responses"]["AlbumVideo"];
             429: components["responses"]["RateLimited"];
             500: components["responses"]["Internal"];
+            503: components["responses"]["StorageUnavailable"];
         };
     };
     uploadAlbumContent: {
         parameters: {
             query?: never;
-            header: {
+            header?: {
                 /**
-                 * @description 网页写入必传，值取自同一会话的 GET /api/v1/me。
+                 * @description 使用会话 cookie 时必传，使用 Bearer 时省略。
                  * @example mock-csrf-token
                  */
-                "X-TP-CSRF": components["parameters"]["Csrf"];
+                "X-TP-CSRF"?: components["parameters"]["CsrfForSession"];
             };
             path: {
                 /** @example 0195f000-0000-7000-8000-000000000001 */
@@ -11079,6 +11591,7 @@ export interface operations {
             422: components["responses"]["AlbumContent"];
             429: components["responses"]["AlbumTransferLimit"];
             500: components["responses"]["Internal"];
+            503: components["responses"]["StorageUnavailable"];
         };
     };
     getAlbumPreview: {
@@ -11147,12 +11660,12 @@ export interface operations {
     uploadAlbumPreview: {
         parameters: {
             query?: never;
-            header: {
+            header?: {
                 /**
-                 * @description 网页写入必传，值取自同一会话的 GET /api/v1/me。
+                 * @description 使用会话 cookie 时必传，使用 Bearer 时省略。
                  * @example mock-csrf-token
                  */
-                "X-TP-CSRF": components["parameters"]["Csrf"];
+                "X-TP-CSRF"?: components["parameters"]["CsrfForSession"];
             };
             path: {
                 /** @example 0195f000-0000-7000-8000-000000000001 */
@@ -11187,17 +11700,18 @@ export interface operations {
             413: components["responses"]["TooLarge"];
             429: components["responses"]["AlbumTransferLimit"];
             500: components["responses"]["Internal"];
+            503: components["responses"]["StorageUnavailable"];
         };
     };
     completeAlbumPhoto: {
         parameters: {
             query?: never;
-            header: {
+            header?: {
                 /**
-                 * @description 网页写入必传，值取自同一会话的 GET /api/v1/me。
+                 * @description 使用会话 cookie 时必传，使用 Bearer 时省略。
                  * @example mock-csrf-token
                  */
-                "X-TP-CSRF": components["parameters"]["Csrf"];
+                "X-TP-CSRF"?: components["parameters"]["CsrfForSession"];
             };
             path: {
                 /** @example 0195f000-0000-7000-8000-000000000001 */
@@ -11276,10 +11790,10 @@ export interface operations {
             query?: never;
             header: {
                 /**
-                 * @description 网页写入必传，值取自同一会话的 GET /api/v1/me。
+                 * @description 使用会话 cookie 时必传，使用 Bearer 时省略。
                  * @example mock-csrf-token
                  */
-                "X-TP-CSRF": components["parameters"]["Csrf"];
+                "X-TP-CSRF"?: components["parameters"]["CsrfForSession"];
                 /**
                  * @description 目标实体的已读版本。缺失或格式不符返回 400，版本过时返回 409。
                  * @example "1"
@@ -11332,10 +11846,10 @@ export interface operations {
             query?: never;
             header: {
                 /**
-                 * @description 网页写入必传，值取自同一会话的 GET /api/v1/me。
+                 * @description 使用会话 cookie 时必传，使用 Bearer 时省略。
                  * @example mock-csrf-token
                  */
-                "X-TP-CSRF": components["parameters"]["Csrf"];
+                "X-TP-CSRF"?: components["parameters"]["CsrfForSession"];
                 /**
                  * @description 目标实体的已读版本。缺失或格式不符返回 400，版本过时返回 409。
                  * @example "1"
@@ -11528,12 +12042,12 @@ export interface operations {
     deleteAlbumPhotos: {
         parameters: {
             query?: never;
-            header: {
+            header?: {
                 /**
-                 * @description 网页写入必传，值取自同一会话的 GET /api/v1/me。
+                 * @description 使用会话 cookie 时必传，使用 Bearer 时省略。
                  * @example mock-csrf-token
                  */
-                "X-TP-CSRF": components["parameters"]["Csrf"];
+                "X-TP-CSRF"?: components["parameters"]["CsrfForSession"];
             };
             path: {
                 /** @example 0195f000-0000-7000-8000-000000000001 */
@@ -11570,12 +12084,12 @@ export interface operations {
     restoreAlbumPhotos: {
         parameters: {
             query?: never;
-            header: {
+            header?: {
                 /**
-                 * @description 网页写入必传，值取自同一会话的 GET /api/v1/me。
+                 * @description 使用会话 cookie 时必传，使用 Bearer 时省略。
                  * @example mock-csrf-token
                  */
-                "X-TP-CSRF": components["parameters"]["Csrf"];
+                "X-TP-CSRF"?: components["parameters"]["CsrfForSession"];
             };
             path: {
                 /** @example 0195f000-0000-7000-8000-000000000001 */
@@ -11612,12 +12126,12 @@ export interface operations {
     moveAlbumPhotos: {
         parameters: {
             query?: never;
-            header: {
+            header?: {
                 /**
-                 * @description 网页写入必传，值取自同一会话的 GET /api/v1/me。
+                 * @description 使用会话 cookie 时必传，使用 Bearer 时省略。
                  * @example mock-csrf-token
                  */
-                "X-TP-CSRF": components["parameters"]["Csrf"];
+                "X-TP-CSRF"?: components["parameters"]["CsrfForSession"];
             };
             path: {
                 /** @example 0195f000-0000-7000-8000-000000000001 */
@@ -11656,10 +12170,10 @@ export interface operations {
             query?: never;
             header: {
                 /**
-                 * @description 网页写入必传，值取自同一会话的 GET /api/v1/me。
+                 * @description 使用会话 cookie 时必传，使用 Bearer 时省略。
                  * @example mock-csrf-token
                  */
-                "X-TP-CSRF": components["parameters"]["Csrf"];
+                "X-TP-CSRF"?: components["parameters"]["CsrfForSession"];
                 /**
                  * @description 目标实体的已读版本。缺失或格式不符返回 400，版本过时返回 409。
                  * @example "1"
@@ -11708,10 +12222,10 @@ export interface operations {
             query?: never;
             header: {
                 /**
-                 * @description 网页写入必传，值取自同一会话的 GET /api/v1/me。
+                 * @description 使用会话 cookie 时必传，使用 Bearer 时省略。
                  * @example mock-csrf-token
                  */
-                "X-TP-CSRF": components["parameters"]["Csrf"];
+                "X-TP-CSRF"?: components["parameters"]["CsrfForSession"];
                 /**
                  * @description 目标实体的已读版本。缺失或格式不符返回 400，版本过时返回 409。
                  * @example "1"
@@ -11765,17 +12279,18 @@ export interface operations {
             422: components["responses"]["PhotoRuleViolation"];
             429: components["responses"]["RateLimited"];
             500: components["responses"]["Internal"];
+            503: components["responses"]["StorageUnavailable"];
         };
     };
     createAlbumDownload: {
         parameters: {
             query?: never;
-            header: {
+            header?: {
                 /**
-                 * @description 网页写入必传，值取自同一会话的 GET /api/v1/me。
+                 * @description 使用会话 cookie 时必传，使用 Bearer 时省略。
                  * @example mock-csrf-token
                  */
-                "X-TP-CSRF": components["parameters"]["Csrf"];
+                "X-TP-CSRF"?: components["parameters"]["CsrfForSession"];
             };
             path: {
                 /** @example 0195f000-0000-7000-8000-000000000001 */

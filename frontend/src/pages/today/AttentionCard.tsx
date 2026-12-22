@@ -3,7 +3,6 @@ import { useAttention } from '@/api/attention'
 import type { Book, Member } from '@/api/types'
 import { Reveal, SectionHeading } from '@/components/ui'
 import { copy } from '@/copy'
-import { nameOf } from '@/features/ledger/people'
 import { attentionPath, attentionText, mergeAttention } from '@/lib/attention'
 
 const t = copy.today.attention
@@ -28,7 +27,12 @@ export function AttentionCard({
   const mine = (attention.data?.items ?? []).filter(
     (a) => a.target.book_id === book.id && !(withoutInbox && a.kind === 'inbox_pending'),
   )
-  const items = mergeAttention(mine)
+  const who = (id: string) => (id === book.me ? copy.common.you : (members.find((m) => m.id === id)?.name ?? null))
+  // A kind this version has no words for is left out, not shown as an empty line.
+  const items = mergeAttention(mine).flatMap((a) => {
+    const text = attentionText(a, who)
+    return text === null ? [] : [{ a, text }]
+  })
   if (attention.isError) {
     return (
       <p role="status" className="mx-page mt-5 mb-0 text-secondary text-ink-3">
@@ -36,13 +40,12 @@ export function AttentionCard({
       </p>
     )
   }
-  const who = (id: string) => nameOf(id, book.me, members)
   return (
     <Reveal show={items.length > 0}>
       <section aria-labelledby="attention-h" className="flex flex-col gap-3 px-page pt-6">
         <SectionHeading id="attention-h">{t.heading}</SectionHeading>
         <ul className="m-0 flex list-none flex-col rounded-card border border-line bg-attention-faint p-0">
-          {items.map((a, i) => (
+          {items.map(({ a, text }, i) => (
             <li
               key={`${a.kind}:${a.target.type}:${a.target.id}:${i}`}
               className="border-b border-divider last:border-b-0"
@@ -51,7 +54,7 @@ export function AttentionCard({
                 to={attentionPath(a)}
                 className="flex min-h-target items-center px-4 py-3 text-[14px] font-medium text-attention no-underline hover:underline"
               >
-                {attentionText(a, who)}
+                {text}
               </Link>
             </li>
           ))}

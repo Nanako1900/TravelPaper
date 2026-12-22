@@ -1,6 +1,8 @@
 import { queryOptions, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { getJson, request } from './client'
+import { isApiError } from './errors'
 import { keys } from './keys'
+import { forgetReceiptKey, receiptKey } from './receiptKeys'
 import type { BalanceSummary, Budget, Money, Rate, RateTable, Settlement, TaxRefundOverview, Transfer } from './types'
 
 const enc = encodeURIComponent
@@ -64,17 +66,24 @@ export function useTaxRefunds(bookId: string) {
 export type TransferWrite =
   /** 标为已转: the payer, or anyone on behalf of a payer nobody has claimed (`onBehalfOf`, for the wording only). */
   | { kind: 'mark'; from_member_id: string; to_member_id: string; amount: Money; onBehalfOf?: string | null }
+  /**
+   * 已收到: the recipient records a payment nobody marked. When the payer has marked that amount
+   * meanwhile, the server confirms that one instead. Retries send the same Idempotency-Key.
+   */
+  | { kind: 'receive'; from_member_id: string; to_member_id: string; amount: Money }
   /** 确认收到: the recipient, or anyone for a recipient with no account or gone (`onBehalfOf`, for the wording). */
   | { kind: 'confirm'; transfer: Transfer; onBehalfOf?: string | null }
   /**
    * Take back a 已转 nobody has confirmed (the payer, whoever marked it, anyone once the payer is gone),
-   * or a one-step confirmation (only whoever marked it).
+   * or a one-step confirmation (only whoever marked it; `receipt` when I recorded it as received, for the wording).
    */
-  | { kind: 'cancel'; transfer: Transfer; onBehalfOf?: string | null }
+  | { kind: 'cancel'; transfer: Transfer; onBehalfOf?: string | null; receipt?: boolean }
 
 export interface TransferWriteResult {
   transfer: Transfer | null
   changeSetId: string | null
+  /** 已收到 only: a new record (which I can take back), not a confirmation of the payer's 已转 (final). */
+  created?: boolean
 }
 
 export async function writeTransfer(bookId: string, w: TransferWrite): Promise<TransferWriteResult> {
@@ -83,6 +92,14 @@ export async function writeTransfer(bookId: string, w: TransferWrite): Promise<T
     const { from_member_id, to_member_id, amount } = w
     const res = await request<Transfer>(base, { method: 'POST', body: { from_member_id, to_member_id, amount } })
     return { transfer: res.data, changeSetId: res.changeSetId }
+  }
+  if (w.kind === 'receive') {
+    const { from_member_id, to_member_id, amount } = w
+    const body = { from_member_id, to_member_id, amount }
+    const idempotencyKey = receiptKey(bookId, body)
+    const res = await request<Transfer>(`${base}/received`, { method: 'POST', body, idempotencyKey })
+    forgetReceiptKey(bookId, body)
+    return { transfer: res.data, changeSetId: res.changeSetId, created: res.status === 201 }
   }
   const id = enc(w.transfer.id ?? '')
   const ifMatch = w.transfer.version ?? undefined
@@ -98,7 +115,15 @@ export function useTransferWrite(bookId: string) {
   const qc = useQueryClient()
   return useMutation({
     mutationFn: (w: TransferWrite) => writeTransfer(bookId, w),
-    onSuccess: () => qc.invalidateQueries({ queryKey: keys.ledger(bookId) }),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: keys.attention })
+      return qc.invalidateQueries({ queryKey: keys.ledger(bookId) })
+    },
+    onError: (err, w) => {
+      // Refused because the ledger moved on since the page read it: show it as it is now.
+      if ((w.kind === 'mark' || w.kind === 'receive') && isApiError(err) && err.status === 422)
+        void qc.invalidateQueries({ queryKey: keys.ledger(bookId) })
+    },
   })
 }
 

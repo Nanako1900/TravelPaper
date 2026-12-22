@@ -550,6 +550,8 @@ export type AttentionKind =
   | 'free_cancel_due'
   | 'sale_opens'
   | 'transfer_to_confirm'
+  /** The recipient confirmed or recorded my payment, within the last 7 days. */
+  | 'transfer_received'
   | 'expense_changed'
   | 'held_change_set'
   | 'restored'
@@ -576,6 +578,13 @@ export interface Attention {
   actor_member_id: Id | null
   /** `inbox_pending` only: how many of my files wait in 待整理 in that book (openapi 0.7.0). */
   count?: number
+  /** `booking_due` only: its last day has passed (openapi 0.13.0). */
+  overdue?: boolean
+  /**
+   * There only when the reminder went to everyone because whoever it was meant for cannot act
+   * (openapi 0.13.0): that member, or null when nobody was assigned.
+   */
+  assignee_member_id?: Id | null
 }
 
 // ---------------------------------------------------------------------------
@@ -693,6 +702,9 @@ export type RevertOpOutcome = components['schemas']['RevertOpOutcome']
  */
 export type RevertResult = components['schemas']['RevertResult']
 
+/** Expected refunds in the settle currency (openapi 0.13.0). `shared` and `mine` overlap: never add them up. */
+export type RefundSummary = components['schemas']['RefundSummary']
+
 /** GET /books/{id}/balances */
 export interface BalanceSummary {
   /** One per member. */
@@ -701,8 +713,9 @@ export interface BalanceSummary {
   my_net: Money
   /** What this trip cost me in all, personal expenses included. */
   my_spent: Money
-  /** Refunds of the whole book that have not arrived yet. */
+  /** Every refund on its way that I can see. The pages show `refund_summary`, which tells them apart. */
   pending_refunds: Money
+  refund_summary: RefundSummary
   /** Who should pay next: who has paid least so far. */
   suggested_payer_member_id: Id | null
   settled: boolean
@@ -756,6 +769,7 @@ export interface TaxRefundOverview {
   departure_date: DateString
   /** Which rules file, e.g. `jp`. */
   rules: string
+  refund_summary: RefundSummary
 }
 
 /** The 202 body when an AI's write is held for its owner to confirm. */

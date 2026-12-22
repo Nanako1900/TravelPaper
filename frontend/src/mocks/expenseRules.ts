@@ -110,7 +110,7 @@ function checkSplit(split: unknown, amount: Money, ids: Set<Id>, active: Id[]): 
   return { ok: { mode, parts } }
 }
 
-function checkTaxRefund(v: unknown, ids: Set<Id>): RuleResult<TaxRefund | null> {
+function checkTaxRefund(v: unknown, amount: Money, ids: Set<Id>): RuleResult<TaxRefund | null> {
   if (v === null) return { ok: null }
   const bad = { invalid: ['tax_refund'] }
   if (!isObj(v)) return bad
@@ -119,13 +119,15 @@ function checkTaxRefund(v: unknown, ids: Set<Id>): RuleResult<TaxRefund | null> 
   if (typeof v.store !== 'string' || !v.store.trim() || v.store.length > 80) return bad
   if (typeof v.purchase_date !== 'string' || !DATE.test(v.purchase_date)) return bad
   if (typeof v.tax_rate !== 'string' || !TAX_RATES.includes(v.tax_rate)) return bad
-  if (!isMoney(v.tax_included) || !isMoney(v.estimated_refund, true)) return bad
+  if (!isMoney(v.tax_included) || v.tax_included.currency !== amount.currency || !isMoney(v.estimated_refund, true))
+    return bad
   if (v.refunded !== null && v.refunded !== undefined && !isMoney(v.refunded, true)) return bad
   if (!optText(v.refund_method ?? null, 80)) return bad
   if (v.status === 'refunded' && !v.refunded) return { rule: 'refunded_amount_required' }
-  // 0.7.0: what arrived can never be more than the tax-included price (400 tax_refund).
-  if (isObj(v.refunded) && isObj(v.tax_included) && Number(v.refunded.amount) > Number(v.tax_included.amount))
-    return bad
+  if (v.tax_included.amount > amount.amount) return { rule: 'tax_included_exceeds_amount' }
+  // What arrived can never be more than the tax-included price.
+  if (isObj(v.refunded) && Number(v.refunded.amount) > v.tax_included.amount)
+    return { rule: 'tax_refund_exceeds_included' }
   const tr = v as unknown as TaxRefund
   return {
     ok: {
@@ -170,7 +172,7 @@ export function validateExpense(v: ExpenseFields, book: Book, members: Member[])
   if (!('ok' in split)) return split
   if (split.ok.mode === 'personal' && (payers.ok.length !== 1 || payers.ok[0]?.member_id !== book.me))
     return { rule: 'personal_is_mine' }
-  const taxRefund = checkTaxRefund(v.tax_refund, ids)
+  const taxRefund = checkTaxRefund(v.tax_refund, v.amount, ids)
   if (!('ok' in taxRefund)) return taxRefund
   const parts = split.ok.mode === 'personal' ? [{ member_id: book.me }] : split.ok.parts
   return {
