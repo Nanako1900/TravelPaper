@@ -92,9 +92,10 @@ struct NewBookSheet: View {
                     // 最大的字时上下排，说明占整行：和标题挤在一行只剩三个字宽。
                     AdaptiveStack(spacing: 8, verticalSpacing: 4) {
                         Text(Copy.newBook.form.more).tpFont(.control, .semibold).foregroundStyle(.tp(.ink))
-                        Spacer(minLength: 0)
+                            .frame(maxWidth: .infinity, alignment: .leading)
                         Text("\(Copy.newBook.timezones[form.timezone]) · \(NewBookForm.currencyLabel(form.localCurrency))")
                             .tpFont(.secondary).foregroundStyle(.tp(.ink3)).multilineTextAlignment(.leading)
+                            .fixedSize(horizontal: false, vertical: true) // 要三行就给三行（iOS 26 的全角括号更宽）
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                     Image(systemName: showMore ? "chevron.up" : "chevron.down").foregroundStyle(.tp(.ink3))

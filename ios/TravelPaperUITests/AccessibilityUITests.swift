@@ -157,7 +157,7 @@ final class AccessibilityUITests: AccessibilityPages {
 
     /// 屏幕上的字：被挤成一个字一行的、伸出屏幕的、放不下只剩「…」的。
     @MainActor
-    private func crushed() throws -> [String] {
+    private func crushed(reader: Bool = false) throws -> [String] {
         let screen = app.windows.firstMatch.frame
         var bad: [String] = []
         // 横着滑的那一块里可以伸出屏幕：日期条、表格，和页面的滚动里面再套着的滚动（备选、类别，都是横的）。
@@ -169,7 +169,7 @@ final class AccessibilityUITests: AccessibilityPages {
                 // 最大的字，正文一个字约 48 点宽：窄过两个字、又高过四行，就是一个字一行了。
                 if e.frame.width < 96, e.frame.height > e.frame.width * 3 { bad.append("一个字一行：\(e.label) \(e.frame)") }
                 if e.identifier != "excerpt", TextFit.isDrawnText(e, in: parent),
-                   TextFit.check(e.label, in: e.frame.size, at: Self.largest) == .cut { bad.append("放不下：\(e.label) \(e.frame)") }
+                   TextFit.check(e.label, in: e.frame.size, at: Self.largest, reader: reader) == .cut { bad.append("放不下：\(e.label) \(e.frame)") }
                 if !sideways, e.frame.minX < screen.minX - 1 || e.frame.maxX > screen.maxX + 1 {
                     bad.append("伸出屏幕：\(e.label) \(e.frame)")
                 }
@@ -196,7 +196,7 @@ final class AccessibilityUITests: AccessibilityPages {
             }
             save(n == 1 ? name : "\(name)-\(n)")
             last = XCUIScreen.main.screenshot().pngRepresentation
-            bad += try crushed()
+            bad += try crushed(reader: name.hasPrefix("reader"))
         }
         XCTAssertEqual(bad, [], "\(name)")
     }
@@ -343,41 +343,6 @@ final class AccessibilityAuditUITests: AccessibilityPages {
         case atLargest
     }
 
-    /// 真的是导航栏里的东西。只比位置不行：滚到半透明的栏后面的内容，位置也在栏里。
-    @MainActor
-    private func inBar(_ e: any XCUIElementSnapshot) -> Bool {
-        func has(_ s: any XCUIElementSnapshot) -> Bool {
-            (s.elementType == e.elementType && s.label == e.label && s.frame == e.frame) || s.children.contains { has($0) }
-        }
-        return app.navigationBars.allElementsBoundByIndex.contains { bar in
-            bar.isHittable && ((try? bar.snapshot()).map { has($0) } ?? false)
-        }
-    }
-
-    /// 系统说这一屏有字对比度不够，但没说是哪一处：露出来的字全部量一遍，都够才放过。
-    @MainActor
-    private func allTextMeasures(_ covers: Covers) -> Bool {
-        guard let page = try? app.snapshot(), let shot = XCUIScreen.main.screenshot().image.cgImage else { return false }
-        let screen = app.frame
-        var ok = true, count = 0
-        func walk(_ e: any XCUIElementSnapshot) {
-            // 不能点的按钮不要求对比度（WCAG 1.4.3）。
-            if e.elementType == .button, !e.isEnabled { return }
-            let leaf = e.elementType == .staticText || (e.elementType == .button && e.children.isEmpty)
-            if leaf, !e.label.isEmpty, !e.frame.isEmpty, screen.contains(e.frame), !covers.hide(e.frame) {
-                count += 1
-                let ratio = Contrast.measure(shot, e.frame, screen: screen.width)
-                if (ratio ?? 0) < 4.5 {
-                    ok = false
-                    print("AUDIT 对比度不够或量不出（\(ratio.map { String(format: "%.1f", $0) } ?? "量不出")）「\(e.label)」 \(e.frame)")
-                }
-            }
-            for child in e.children { walk(child) }
-        }
-        walk(page)
-        return ok && count > 0
-    }
-
     @MainActor
     private func judge(_ finding: Finding, covers: Covers, noElement: inout Int) -> Verdict {
         let issue = finding.issue
@@ -388,6 +353,7 @@ final class AccessibilityAuditUITests: AccessibilityPages {
                 noElement -= 1
                 return .fine("输入框的名字由输入框念")
             }
+            if issue.auditType == .hitRegion, !finding.vanished, allTargetsAreLarge(covers) { return .fine("能点的都有 44×44") }
             if issue.auditType == .contrast, !finding.vanished, allTextMeasures(covers) { return .fine("这一屏的字全部量过，都够") }
             return .problem
         }
@@ -402,7 +368,8 @@ final class AccessibilityAuditUITests: AccessibilityPages {
             return TextFit.check(e.label, in: e.frame.size, at: .large) == .cut ? .problem : .atLargest
         case .dynamicType:
             // 系统导航栏里的按钮：系统自己不放大，长按有大字的提示。
-            return e.elementType == .button && inBar(e) ? .fine("系统导航栏的按钮") : .atLargest
+            if e.elementType == .button, inBar(e) { return .fine("系统导航栏的按钮") }
+            return isInitial(e) ? .fine("头像里的字，圆是固定大小，名字在下面、照样放大") : .atLargest
         case .sufficientElementDescription: return described(e) ? .fine("文件名或金额，旁边有话") : .problem
         default: return .problem
         }
@@ -414,17 +381,15 @@ final class AccessibilityAuditUITests: AccessibilityPages {
         let frame = e.frame
         let inBar = inBar(e)
         if !inBar, covers.hide(frame) { return .covered }
-        // 记一笔里没选中的人，头像淡到 0.4（和网页一样）：里面那一个字是装饰，全名写在同一个按钮里，另外量。
-        if e.label.count == 1, app.buttons.matching(NSPredicate(
-            format: "identifier BEGINSWITH 'expense.payer.' OR identifier BEGINSWITH 'expense.sharer.'"))
-            .allElementsBoundByIndex.contains(where: { $0.frame.contains(frame) }) { return .fine("头像里的字，名字在下面") }
+        // 没选中的人，头像淡到 0.4（和网页一样）。
+        if isInitial(e) { return .fine("头像里的字，名字在下面") }
         // 系统的检查把玻璃上的、细笔画的字算低了：从截图里量。检查时字放大过，页面会挪：截图前后位置一样才算数。
         for _ in 0..<3 {
             guard let before = finding.frameNow else { return .problem }
             let shot = XCUIScreen.main.screenshot().image.cgImage
             guard finding.frameNow == before else { continue }
             if !inBar, covers.hide(before) { return .covered }
-            guard let shot, let ratio = Contrast.measure(shot, before, screen: app.frame.width) else { return .problem }
+            guard let shot, let ratio = Contrast.measure(shot, onScreen(before), screen: app.frame.width) else { return .problem }
             return ratio >= 4.5 ? .fine(String(format: "量出来 %.1f", ratio)) : .problem
         }
         return .problem
@@ -533,7 +498,7 @@ final class AccessibilityAuditUITests: AccessibilityPages {
             last = shot
             let place = "\(page.name)-\(n)"
             keep(shot, place)
-            let covers = Covers(app)
+            let covers = Covers(app, atTop: n == 1)
             var noElement = app.textFields.count + app.textViews.count + 1
             for finding in try findings(extra ? .contrast : nil) {
                 let line = describe(finding, place), label = finding.seen?.label ?? ""
@@ -548,7 +513,10 @@ final class AccessibilityAuditUITests: AccessibilityPages {
             shown.formUnion(try visible(covers))
             owed = owed.filter { !shown.contains($0.key) }
         }
-        found += owed.values.map { "一直盖着，没查清：\($0)" }
+        for (label, line) in owed.sorted(by: { $0.key < $1.key }) {
+            if let why = try await settle(label) { found.append("一直盖着，没查清（\(why)）：\(line)") }
+            else { print("AUDIT 放过（挪出来量过，够） \(line)") }
+        }
         if !later.isEmpty { found += try await atLargest(page, later) }
         return found.sorted()
     }
@@ -577,7 +545,7 @@ final class AccessibilityAuditUITests: AccessibilityPages {
         return later.compactMap { one in
             guard let found = boxes[one.label] else { return "最大的字时没找到：\(one.line)" }
             let grew = found.contains { $0.size.height >= one.height * 1.25 }
-            let cut = found.contains { $0.drawn && TextFit.check(one.label, in: $0.size, at: Self.largest) == .cut }
+            let cut = found.contains { $0.drawn && TextFit.check(one.label, in: $0.size, at: Self.largest, reader: page.name.hasPrefix("reader")) == .cut }
             if grew, !cut {
                 print("AUDIT 放过（最大的字时放大了，也放得下 \(found[0].size)） \(one.line)")
                 return nil

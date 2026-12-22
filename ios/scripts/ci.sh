@@ -37,6 +37,10 @@ if [ -z "${TP_DESTINATION:-}" ]; then
 fi
 export TP_DESTINATION
 echo "$TP_DESTINATION"
+# CI 上的模拟器头几分钟在后台建索引，慢到一个空请求要 20 秒：先开机，趁构建的时候缓过来。
+if [ -n "${CI:-}" ]; then
+    xcrun simctl bootstatus "${TP_DESTINATION##*id=}" -b > /dev/null 2>&1 &
+fi
 
 echo "== 构建 App 和测试（警告即错误）"
 scripts/build.sh build-for-testing
@@ -54,6 +58,16 @@ until curl -sf "http://127.0.0.1:$port/__mock/health" > /dev/null; do
     if [ $i -gt 60 ]; then echo "假后端没有起来："; cat "$log"; exit 1; fi
     sleep 1
 done
+
+if [ -n "${CI:-}" ]; then
+    echo "== 等机器空下来（最多 3 分钟）"
+    for _ in $(seq 1 18); do
+        idle=$(top -l 2 -s 3 -n 0 | awk '/CPU usage/ { v = $7 } END { print int(v) }')
+        echo "空闲 $idle%"
+        [ "$idle" -lt 60 ] || break
+        sleep 7
+    done
+fi
 
 echo "== 单元测试和界面测试"
 # 以 TEST_RUNNER_ 开头的变量由 xcodebuild 传给测试进程。

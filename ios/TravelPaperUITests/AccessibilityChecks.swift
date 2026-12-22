@@ -10,6 +10,13 @@ enum TextFit {
         (14, 21, .subheadline), (13, 19, .footnote), (12, 17, .caption1), (11, 14, .caption2),
     ]
 
+    /// 阅读页的标题是宋体（`Theme/TPReaderFont.swift`）：一行高是字号的 1.4 倍，比苹方高。测试进程里没有这个字体，
+    /// 高度按倍数算，宽度用差不多宽的西文衬线体排（汉字都是一个字一个字号宽）。
+    static let songti: [(size: CGFloat, line: CGFloat, scaledAs: UIFont.TextStyle)] = [
+        (36, 42, .largeTitle), (24, 32, .title2), (22, 32, .title2), (20, 32, .title3), (19, 28, .title3),
+        (18, 32.4, .body), (18, 28, .body), (17, 24, .body),
+    ]
+
     enum Answer: Equatable { case fits, cut, unknown }
 
     /// 框里画的就是这段名字吗？几段字合在一起念的、整个按钮的框、只念给读屏听的写全的日期（「2026年12月10日 周四」，
@@ -22,20 +29,22 @@ enum TextFit {
     }
 
     /// `unknown`：框的高度不是任何一种字号的整数行（不是设计里的字，或者外面又包了东西）。
-    static func check(_ text: String, in box: CGSize, at category: UIContentSizeCategory) -> Answer {
+    static func check(_ text: String, in box: CGSize, at category: UIContentSizeCategory, reader: Bool = false) -> Answer {
         let traits = UITraitCollection(preferredContentSizeCategory: category)
         var answer = Answer.unknown
-        for style in styles {
+        for (style, serif) in styles.map({ ($0, false) }) + (reader ? songti.map { ($0, true) } : []) {
             let metrics = UIFontMetrics(forTextStyle: style.scaledAs)
-            let font = UIFont.systemFont(ofSize: metrics.scaledValue(for: style.size, compatibleWith: traits))
-            let gap = max(0, metrics.scaledValue(for: style.line, compatibleWith: traits) - font.lineHeight)
+            let size = metrics.scaledValue(for: style.size, compatibleWith: traits)
+            let font = serif ? UIFont(name: "TimesNewRomanPS-BoldMT", size: size) ?? .systemFont(ofSize: size) : .systemFont(ofSize: size)
+            let one = serif ? size * 1.4 : font.lineHeight
+            let gap = max(0, metrics.scaledValue(for: style.line, compatibleWith: traits) - one)
             // 一半高的面板会整个缩小一点（374/390）。
             for shrink in [1, 374.0 / 390] {
                 let height = box.height / shrink
-                let shown = max(1, ((height + gap) / (font.lineHeight + gap)).rounded())
-                guard abs(shown * font.lineHeight + (shown - 1) * gap - height) <= 0.7 + 0.34 * (shown - 1) else { continue }
+                let shown = max(1, ((height + gap) / (one + gap)).rounded())
+                guard abs(shown * one + (shown - 1) * gap - height) <= 0.7 + 0.34 * (shown - 1) else { continue }
                 // 今天页的大标题字距收紧 0.36（TodayParts），别的字没有。
-                let kern: CGFloat? = style.size == 36 ? -0.36 : nil
+                let kern: CGFloat? = style.size == 36 && !serif ? -0.36 : nil
                 if lines(text, font: font, kern: kern, width: box.width / shrink + 1) <= Int(shown) { return .fits }
                 answer = .cut
             }
@@ -111,9 +120,12 @@ struct Covers {
     let top: CGFloat
     let bottom: CGFloat
     let others: [CGRect]
+    /// 栏的下边缘还有一小段在淡出。刚打开、没滚过的一屏没有这一段。
+    private let fading: CGFloat
 
     @MainActor
-    init(_ app: XCUIApplication) {
+    init(_ app: XCUIApplication, atTop: Bool = false) {
+        fading = atTop ? 0 : 16
         let screen = app.frame
         // 面板打开时，后面那一页的栏还在，但是点不到，也盖不住面板。
         let navs = app.navigationBars.allElementsBoundByIndex.filter { $0.exists && $0.isHittable }
@@ -126,7 +138,7 @@ struct Covers {
     }
 
     func hide(_ f: CGRect) -> Bool {
-        f.minY < top + 16 || f.maxY > bottom || others.contains { $0.intersects(f) }
+        f.minY < top + fading || f.maxY > bottom || others.contains { $0.intersects(f) }
     }
 }
 
@@ -168,6 +180,14 @@ final class AccessibilityChecksTests: XCTestCase {
         XCTAssertEqual(TextFit.check("离车站近，第二天赶车方便。", in: CGSize(width: 215.33, height: 45), at: largest), .cut)
         XCTAssertEqual(TextFit.check("JP¥8,000–9,500 每人", in: CGSize(width: 240, height: 45), at: largest), .cut)
         XCTAssertEqual(TextFit.check("最后一晚", in: CGSize(width: 330, height: 8), at: large), .unknown)
+    }
+
+    /// 阅读页的宋体标题（CI 上记下的框，截图上是全的）；窄掉一个字就不是。别的页面不按宋体认。
+    @MainActor
+    func testReaderHeadings() {
+        XCTAssertEqual(TextFit.check("总览", in: CGSize(width: 104, height: 73), at: largest, reader: true), .fits)
+        XCTAssertEqual(TextFit.check("总览", in: CGSize(width: 60, height: 73), at: largest, reader: true), .cut)
+        XCTAssertNotEqual(TextFit.check("总览", in: CGSize(width: 104, height: 73), at: largest), .fits)
     }
 
     @MainActor

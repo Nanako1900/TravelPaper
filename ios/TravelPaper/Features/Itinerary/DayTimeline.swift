@@ -60,7 +60,10 @@ struct AlbumEntry: View {
             .buttonStyle(.plain)
             Spacer(minLength: 0)
             if !archived {
-                Button(Copy.album.entry.upload) { open(true) }.buttonStyle(.tp(.link))
+                Button { open(true) } label: {
+                    Text(Copy.album.entry.upload).frame(minWidth: TPSpace.target, alignment: .trailing)
+                }
+                .buttonStyle(.tp(.link))
             }
         }
     }

@@ -85,6 +85,7 @@ jobs:
           path: |
             ios/build/xcodebuild.log
             ios/build/audit-*.log
+            ios/build/audit/
             ios/build/top.log
             ios/build/mock.log
           retention-days: 7

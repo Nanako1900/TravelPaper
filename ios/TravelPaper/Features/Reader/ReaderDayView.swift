@@ -262,13 +262,13 @@ struct ReaderLegLine: View {
         }
         .tpFont(.secondary)
         .foregroundStyle(.tp(.ink3))
+        .accessibilityElement(children: .combine)
         .padding(.vertical, 4)
         .padding(.leading, 14)
         .overlay(alignment: .leading) {
             DashedLine().stroke(Color.tp(.lineStrong), style: StrokeStyle(lineWidth: 2, dash: [5, 4])).frame(width: 2)
         }
         .padding(.leading, type.isAccessibilitySize ? 0 : 60)
-        .accessibilityElement(children: .combine)
     }
 
     private struct DashedLine: Shape {

@@ -22,11 +22,15 @@ struct CopyButton: View {
     @State private var copied = false
 
     var body: some View {
-        Button(copied ? Copy.itemDetail.place.copied : label) {
+        Button {
             UIPasteboard.general.string = text
             copied = true
             Haptics.light()
             UIAccessibility.post(notification: .announcement, argument: Copy.itemDetail.place.copied)
+        } label: {
+            // 「复制」两个字只有 28 宽：能点的地方补到 44。
+            Text(copied ? Copy.itemDetail.place.copied : label)
+                .frame(minWidth: TPSpace.target, alignment: .leading)
         }
         .buttonStyle(.tp(.link))
         .accessibilityLabel(name ?? label)

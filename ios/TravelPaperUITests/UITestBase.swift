@@ -143,6 +143,16 @@ class TPUITestCase: XCTestCase {
         return !(undo.exists && undo.frame == frame)
     }
 
+    /// 正中间在标签栏后面：系统照样说点得到，点下去点中的是标签。
+    @MainActor
+    private func underTabBar(_ e: XCUIElement) -> Bool {
+        let bar = app.tabBars.firstMatch
+        guard bar.exists, bar.buttons.firstMatch.isHittable, e.exists else { return false }
+        let frame = e.frame
+        return bar.frame.contains(CGPoint(x: frame.midX, y: frame.midY))
+            && !bar.buttons.allElementsBoundByIndex.contains { $0.frame == frame }
+    }
+
     /// 点得到：在屏幕上，正中间没有被提示盖住。
     @MainActor
     func reachable(_ e: XCUIElement) -> Bool { e.exists && e.isHittable && !coveredByToast(e) }
@@ -186,6 +196,10 @@ class TPUITestCase: XCTestCase {
         waitFor(e, file: file, line: line)
         let screen = app.frame
         for _ in 0..<6 {
+            if underTabBar(e) {
+                drag(down: false)
+                continue
+            }
             if reachable(e) {
                 e.tap()
                 return
