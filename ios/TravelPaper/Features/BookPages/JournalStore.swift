@@ -5,7 +5,7 @@ import Observation
 /// 一本书一个，挂在 `BookStore.journal` 上：阅读页和手记页共用 `day(date)`，写完它就是新的。
 ///
 /// 写只写本人的那一条（`PUT`，请求体只有 `body_md`）：已经有时带看到的版本（If-Match），还没有时不带；空着保存就是删掉。
-/// 没保存的草稿按天留在内存里：换一天、离开再回来还在（「有改动，还没保存」），不会被后台重读冲掉。
+/// 没保存的草稿按天留在内存里（`EditorDrafts`）：换一天、离开这本书再回来还在（「有改动，还没保存」），不会被后台重读冲掉。
 @MainActor
 @Observable
 final class JournalStore {
@@ -18,7 +18,10 @@ final class JournalStore {
     enum Outcome: Equatable { case done, conflict, failed, busy }
 
     let bookID: String
-    private(set) var drafts: [String: Draft] = [:]
+    private(set) var drafts: [String: Draft] {
+        get { env.drafts.journals[mineHere] ?? [:] }
+        set { env.drafts.journals[mineHere] = newValue.isEmpty ? nil : newValue }
+    }
     /// 服务端现在的我的那一条（别处刚改过：另一台设备，或者我的 AI）。
     private(set) var conflicts: [String: Journal] = [:]
     /// 正在保存哪一天。
@@ -26,12 +29,16 @@ final class JournalStore {
 
     /// 撤回之后书里读过的都重新读（`BookStore.refreshAfterChange`）。
     @ObservationIgnored var refresh: (@MainActor () async -> Void)?
+    /// 自己写完之后书的概览重新读（离定稿改了几处）。
+    @ObservationIgnored var overviewChanged: (@MainActor () async -> Void)?
+    @ObservationIgnored private let mineHere: EditorDrafts.Book
     @ObservationIgnored private var days: [String: Resource<DayJournal>] = [:]
     @ObservationIgnored private let env: AppEnvironment
 
     init(bookID: String, env: AppEnvironment) {
         self.bookID = bookID
         self.env = env
+        mineHere = .init(owner: env.session.account?.id ?? "", id: bookID)
     }
 
     /// 某一天所有人的手记（`GET /books/{id}/journal/{date}`），存手机。同一天只建一个。
@@ -63,8 +70,8 @@ final class JournalStore {
 
     func edit(_ date: String, text: String, me: String) {
         let base = drafts[date].map(\.base) ?? mine(date, me: me)
-        // 改回了原样：没有草稿了（冲突没解决时留着，要人选）。
-        if conflicts[date] == nil, text == base?.bodyMd ?? "" {
+        // 改回了原样：没有草稿了（冲突没解决时留着，要人选；正在存别的字时也留着，存完框里还是现在的字）。
+        if conflicts[date] == nil, saving != date, text == base?.bodyMd ?? "" {
             drafts[date] = nil
         } else {
             drafts[date] = Draft(text: text, base: base)
@@ -73,7 +80,10 @@ final class JournalStore {
 
     func isDirty(_ date: String) -> Bool { drafts[date] != nil }
 
-    static func tooLong(_ text: String) -> Bool { text.unicodeScalars.count > PageForm.markdownMax }
+    /// 数的是存下来的样子（表格的分隔行换回连字符，会长一点）。
+    static func tooLong(_ text: String) -> Bool {
+        Markdown.repairTableRules(text).unicodeScalars.count > PageForm.markdownMax
+    }
 
     // MARK: - 写
 
@@ -87,7 +97,7 @@ final class JournalStore {
         defer { saving = nil }
         let bookID = bookID
         let text = draft.text
-        let body = text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : text
+        let body = text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : Markdown.repairTableRules(text)
         let ifMatch = draft.base.map { APIClient.ifMatch($0.version) }
         do {
             let raw = JSONValue.data(["body_md": body.map(JSONValue.string) ?? .null])
@@ -108,6 +118,7 @@ final class JournalStore {
                             undo: ChangeSets.undoAction(changeSet, bookID: bookID, env: env) { [weak self] in
                 await self?.refresh?()
             })
+            if let overviewChanged { Task { await overviewChanged() } }
             return .done
         } catch {
             guard error.isConflict, let theirs = error.current(as: Journal.self) else {
@@ -144,7 +155,8 @@ final class JournalStore {
         guard let theirs = conflicts[date], let draft = drafts[date], saving == nil else { return .busy }
         drafts[date] = Draft(text: draft.text, base: theirs)
         let outcome = await save(date, me: me)
-        if outcome == .failed { conflicts[date] = theirs }
+        // 没发成：冲突留着，还能再选。对方的那一条也被删掉了就不用选了，再点「保存」是第一次写。
+        if outcome == .failed, drafts[date]?.base != nil { conflicts[date] = theirs }
         return outcome
     }
 

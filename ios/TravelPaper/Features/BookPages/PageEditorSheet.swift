@@ -14,11 +14,13 @@ struct PageEditorSheet: View {
     @State private var failure: String?
     @State private var preview = false
 
-    init(page: Page?, dates: [String], close: @escaping () -> Void) {
+    /// `draft`：上次没写完的，接着写（版本也是那时看到的，撞上别人改过会问）。
+    init(page: Page?, draft: EditorDrafts.PageDraft?, dates: [String], close: @escaping () -> Void) {
+        let page = draft?.page ?? page
         self.page = page
         self.dates = dates
         self.close = close
-        _values = State(initialValue: PageForm.Values(page))
+        _values = State(initialValue: draft?.values ?? PageForm.Values(page))
     }
 
     var body: some View {
@@ -57,7 +59,10 @@ struct PageEditorSheet: View {
         .presentationDetents([.large])
         // 写了东西时不让一下子拉掉（长的正文），右上的关闭照样能用。
         .interactiveDismissDisabled(busy || values != PageForm.Values(page))
-        .onChange(of: values) { if submitted { errors = PageForm.validate(values) } }
+        .onChange(of: values) {
+            bookStore.pages.keep(values, of: page)
+            if submitted { errors = PageForm.validate(values) }
+        }
     }
 
     private var dayOptions: [(value: String, title: String)] {
@@ -75,7 +80,7 @@ struct PageEditorSheet: View {
                 Text(Copy.book.pages.editor.previewEmpty).tpFont(.body).foregroundStyle(.tp(.ink3))
             } else {
                 // 链接交给系统浏览器（网页在新标签页打开）：在 App 里跳走会把没保存的正文一起收掉。
-                MarkdownView(source: values.body, style: .note)
+                MarkdownView(source: Markdown.repairTableRules(values.body), style: .note)
                     .environment(\.openURL, OpenURLAction { _ in .systemAction })
             }
         }
