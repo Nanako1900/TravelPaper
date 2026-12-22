@@ -28,7 +28,7 @@
 		<true/>
 	</dict>
 	<key>NSCameraUsageDescription</key>
-	<string>记一笔时拍小票要用相机。</string>
+	<string>拍小票、凭证和旅行照片，加进你的旅书。</string>
 	<key>NSPhotoLibraryAddUsageDescription</key>
 	<string>在图册里点「存到手机」时，把原图原样存进你的相册。只往相册里加，不读你的相册。</string>
 	<key>TPAssociatedDomain</key>
@@ -48,5 +48,7 @@
 	<array>
 		<string>UIInterfaceOrientationPortrait</string>
 	</array>
+	<key>UIUserInterfaceStyle</key>
+	<string>Light</string>
 </dict>
 </plist>

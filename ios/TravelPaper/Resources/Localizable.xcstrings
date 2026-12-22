@@ -10858,6 +10858,28 @@
         }
       }
     },
+    "ios.share.linkOff": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "链接是关着的"
+          }
+        }
+      }
+    },
+    "ios.share.linkOn": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "链接是打开的"
+          }
+        }
+      }
+    },
     "ios.taxRefunds.rules.item1": {
       "extractionState": "manual",
       "localizations": {

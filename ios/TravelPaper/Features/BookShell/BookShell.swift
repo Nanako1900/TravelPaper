@@ -30,8 +30,13 @@ final class BookStore {
     let history: HistoryStore
     /// 这本书的设置（书名、同行人、邀请链接、归档、删除、退出）和上面的写入。
     let settings: SettingsStore
-    /// 旅书的阅读页：自由页面、每一天的手记（各天和配图用 `itinerary` 的）。
+    /// 旅书的阅读页：把概览、各天、自由页面、手记合成一本书（都用上面和下面各自的那一份，不另存）。
     let reader: ReaderStore
+    /// 自由页面、手记和上面的写入；阅读页读同一份，写完它就是新的。
+    let pages: BookPagesStore
+    let journal: JournalStore
+    /// 只读链接的设置（不存手机）。
+    let share: ShareStore
 
     init(bookID: String, env: AppEnvironment) {
         self.bookID = bookID
@@ -46,12 +51,20 @@ final class BookStore {
         self.overview = overview
         ledger = LedgerStore(bookID: bookID, env: env, overview: overview, bookings: bookings.list)
         album = AlbumStore(bookID: bookID, env: env, summary: itinerary.album)
-        reader = ReaderStore(bookID: bookID, env: env, overview: overview, itinerary: itinerary)
         edits = ItineraryEdits(bookID: bookID, env: env, itinerary: itinerary, overview: overview)
         inbox = InboxStore(bookID: bookID, env: env)
         activity = ActivityStore(bookID: bookID, env: env)
         history = HistoryStore(bookID: bookID, env: env)
         settings = SettingsStore(bookID: bookID, env: env)
+        let pages = BookPagesStore(bookID: bookID, env: env)
+        let journal = JournalStore(bookID: bookID, env: env)
+        self.pages = pages
+        self.journal = journal
+        reader = ReaderStore(bookID: bookID, overview: overview, itinerary: itinerary, pages: pages, journal: journal)
+        share = ShareStore(bookID: bookID, env: env)
+        pages.refresh = { [weak self] in await self?.refreshAfterChange() }
+        pages.overviewChanged = { [weak self] in await self?.overview.load() }
+        journal.refresh = { [weak self] in await self?.refreshAfterChange() }
         settings.refresh = { [weak self] in
             guard let self else { return }
             await self.refreshAfterChange()
@@ -78,7 +91,7 @@ final class BookStore {
     }
 
     /// 撤回、恢复、生效一组改动之后（网页 invalidate keys.book：这本书的查询都重新取）：概览、预订清单、读过的每一天
-    /// 和它的缺口、读过的账、图册、待整理、动态、历史。改动可能落在书里的任何地方。
+    /// 和它的缺口、读过的账、图册、待整理、动态、历史、自由页面、手记。改动可能落在书里的任何地方。
     func refreshAfterChange() async {
         async let o: Void = overview.load()
         async let b: Void = bookings.list.load()
@@ -89,7 +102,10 @@ final class BookStore {
         if album.summary.value != nil { await album.reloadAll() }
         if inbox.list.value != nil { await inbox.reload() }
         if history.snapshots.value != nil { await history.reload() }
+        if pages.list.value != nil { await pages.list.load() }
+        await journal.reloadLoaded()
         await reader.reload()
+        if share.settings.value != nil { await share.settings.load() }
     }
 
     var book: Book? { overview.value?.book }
@@ -246,9 +262,11 @@ enum BookDestination: Hashable {
     case settings
     /// 连接 AI（我的连接，不属于哪本书；书里的入口推在当前标签里）。
     case connectAI
-    /// 自由页面、手记（哪一天看 `router.journalDate`）、只读链接：从阅读页推入。
+    /// 自由页面（列表和编辑）。
     case pages
+    /// 手记（看哪一天在 `AppRouter.journalDate`）。
     case journal
+    /// 只读链接的设置。
     case share
 
     @MainActor @ViewBuilder var view: some View {
@@ -265,17 +283,11 @@ enum BookDestination: Hashable {
         case .history(let params): HistoryPage(initial: params)
         case .settings: SettingsPage()
         case .connectAI: ConnectAIPage()
-        case .pages: PendingPage(title: Copy.book.pages.title)
-        case .journal: PendingPage(title: Copy.book.reader.journals)
-        case .share: PendingPage(title: Copy.book.share.title)
+        case .pages: PagesPage()
+        case .journal: JournalPage()
+        case .share: ShareSettingsPage()
         }
     }
-}
-
-/// 还没做到的推入页面（第 7 段 B 换掉）：只有标题和系统的返回。
-private struct PendingPage: View {
-    let title: String
-    var body: some View { Color.tp(.ground).ignoresSafeArea().navigationTitle(title) }
 }
 
 /// 书里的页面先等这本书的概览：显示旧内容时页顶有说明，没读到时是骨架，读不到时是出错和重试

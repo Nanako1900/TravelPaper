@@ -5,48 +5,34 @@ import Observation
 /// 每一份都走 `Resource`，在 `CachePolicy` 的白名单里，所以读过一次之后离线也能从头看到尾。
 /// 配图的描述不存手机（网页 policy.ts：附件只在内存里）：读不到的图不放，不算出错。
 ///
-/// 各天、配图用行程的那一份（`ItineraryStore`），改了行程这里跟着变。
+/// 各天、配图用行程的那一份（`ItineraryStore`），自由页面和手记用 `BookPagesStore`、`JournalStore` 的：在哪里改了这里都跟着变。
 @MainActor
 @Observable
 final class ReaderStore {
     let bookID: String
     let overview: Resource<BookOverview>
     /// 全部自由页面（`GET /books/{id}/pages`），按 `sort`。
-    let pages: Resource<PageList>
+    var pages: Resource<PageList> { pageStore.list }
 
     @ObservationIgnored private let itinerary: ItineraryStore
-    @ObservationIgnored private var journals: [String: Resource<DayJournal>] = [:]
-    @ObservationIgnored private let api: APIClient?
-    @ObservationIgnored private let cache: LocalCache
+    @ObservationIgnored private let pageStore: BookPagesStore
+    @ObservationIgnored private let journalStore: JournalStore
     @ObservationIgnored private var loadedAt: Date?
 
     /// 这么久之内读全过就不再整本重读（网页 queryClient 的 staleTime）：一本 30 天的书是六十多个请求。
     static let staleAfter: TimeInterval = 30
 
-    init(bookID: String, env: AppEnvironment, overview: Resource<BookOverview>, itinerary: ItineraryStore) {
+    init(bookID: String, overview: Resource<BookOverview>, itinerary: ItineraryStore, pages: BookPagesStore,
+         journal: JournalStore) {
         self.bookID = bookID
         self.overview = overview
         self.itinerary = itinerary
-        let api = env.api
-        self.api = api
-        cache = env.cache
-        pages = Resource(key: .pages(bookID), cache: env.cache) { () async throws(APIError) -> PageList in
-            guard let api else { throw APIError.network }
-            return try await api.call { try await $0.listPages(path: .init(bookId: bookID)).ok.body.json }
-        }
+        pageStore = pages
+        journalStore = journal
     }
 
-    /// 某一天每个人的手记（`GET /books/{id}/journal/{date}`）。同一天只建一个。
-    func journal(_ date: String) -> Resource<DayJournal> {
-        if let r = journals[date] { return r }
-        let api = api, bookID = bookID
-        let r = Resource(key: .journal(bookID, date), cache: cache) { () async throws(APIError) -> DayJournal in
-            guard let api else { throw APIError.network }
-            return try await api.call { try await $0.listJournals(path: .init(bookId: bookID, date: date)).ok.body.json }
-        }
-        journals[date] = r
-        return r
-    }
+    /// 某一天每个人的手记（`GET /books/{id}/journal/{date}`）。
+    func journal(_ date: String) -> Resource<DayJournal> { journalStore.day(date) }
 
     private var dates: [String] { overview.value?.days.map(\.date) ?? [] }
 
@@ -84,13 +70,9 @@ final class ReaderStore {
         await ItineraryStore.loadAll(missing)
     }
 
-    /// 撤回、恢复了一组改动之后（`BookStore.refreshAfterChange`）：读过的页面和手记重新读，各天由行程那边重读。
+    /// 撤回、恢复了一组改动之后（`BookStore.refreshAfterChange`）：各天、页面、手记由各自的那一份重读，这里只补新的配图。
     func reload() async {
-        async let p: Void = pages.value == nil ? () : pages.load()
-        await withTaskGroup(of: Void.self) { group in
-            for r in journals.values where r.value != nil { group.addTask { await r.load() } }
-        }
-        await p
+        guard loadedAt != nil else { return }
         await loadPhotos()
     }
 

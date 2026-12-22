@@ -1,5 +1,5 @@
 {
-  "_comment": "只在 App 里用的文案。键不与网页重名。ios.today.* / ios.attention.* / ios.inbox.* 是网页里带判断、只导出了一个分支的文案函数的其他分支，逐字照抄网页（见 TodayCopy.swift）；ios.itinerary.* / ios.itemDetail.* / ios.candidates.* / ios.completeness.* / ios.album.* 同理（见 ItineraryCopy.swift、AlbumCopy）；ios.route.* / ios.bookings.* 同理（见 RouteCopy、BookingsCopy）。 ios.taxRefunds.rules.* 是网页 taxRefunds.rules.items（返回数组的函数，没导出）的五条，逐字照抄（见 TaxRefundLogic.rules）。 ios.activity.* / ios.history.* / ios.ui.diffByAi 是网页 activity.phrase.many、activity.phrase.day（没有字段时）、history.baseline.finalOn（不知道是谁时）、history.baseline.changed、history.compare.summary、history.outcome.restored、history.versions.diff（为 0 时）、ui.diff.by（经 AI 时）的其他分支（见 ChangeDescribe、HistoryLogic）。ios.activity.ops* 是动态一组的读屏说明。 ios.join.* 是网页 join.invitedBy（没有名字时）、join.span、join.alreadyIn 的其他分支（见 InviteCopy）。 ios.unknown.* 是服务端给了这一版不认识的取值时的说法（见 API/TolerantEnum.swift）。 ios.reader.* 是网页 book.reader.route（用数组的函数，没导出）的连接符，和 book.reader.versionFinal（之后没有改动时）、book.reader.ticket（没有车次时）的其他分支（见 ReaderCopy）。",
+  "_comment": "只在 App 里用的文案。键不与网页重名。ios.today.* / ios.attention.* / ios.inbox.* 是网页里带判断、只导出了一个分支的文案函数的其他分支，逐字照抄网页（见 TodayCopy.swift）；ios.itinerary.* / ios.itemDetail.* / ios.candidates.* / ios.completeness.* / ios.album.* 同理（见 ItineraryCopy.swift、AlbumCopy）；ios.route.* / ios.bookings.* 同理（见 RouteCopy、BookingsCopy）。 ios.taxRefunds.rules.* 是网页 taxRefunds.rules.items（返回数组的函数，没导出）的五条，逐字照抄（见 TaxRefundLogic.rules）。 ios.activity.* / ios.history.* / ios.ui.diffByAi 是网页 activity.phrase.many、activity.phrase.day（没有字段时）、history.baseline.finalOn（不知道是谁时）、history.baseline.changed、history.compare.summary、history.outcome.restored、history.versions.diff（为 0 时）、ui.diff.by（经 AI 时）的其他分支（见 ChangeDescribe、HistoryLogic）。ios.activity.ops* 是动态一组的读屏说明。 ios.join.* 是网页 join.invitedBy（没有名字时）、join.span、join.alreadyIn 的其他分支（见 InviteCopy）。 ios.unknown.* 是服务端给了这一版不认识的取值时的说法（见 API/TolerantEnum.swift）。 ios.reader.* 是网页 book.reader.route（用数组的函数，没导出）的连接符，和 book.reader.versionFinal（之后没有改动时）、book.reader.ticket（没有车次时）的其他分支（见 ReaderCopy）。 ios.share.* 是网页 book.share.theirs 的两个分支（见 ShareLogic）。",
   "ios.login.notYet": "这个版本还不能用 Nanako 登录：要等后端给 App 的登录方式上线。",
   "ios.server.missing": "这个版本没有配置要连的站点。",
   "ui.avatarLabelUnclaimed": "%1$@（还没登录）",
@@ -91,5 +91,7 @@
   "ios.reader.emptyArchived": "这本书是空的。",
   "ios.reader.routeSeparator": " → ",
   "ios.reader.versionFinalNone": "按 %1$@ 的定稿，之后没有改动。",
-  "ios.reader.ticketNoNumber": "%1$@ → %2$@ · %3$@"
+  "ios.reader.ticketNoNumber": "%1$@ → %2$@ · %3$@",
+  "ios.share.linkOn": "链接是打开的",
+  "ios.share.linkOff": "链接是关着的"
 }

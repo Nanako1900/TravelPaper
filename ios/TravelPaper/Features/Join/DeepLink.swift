@@ -36,6 +36,12 @@ enum DeepLink: Equatable, Sendable {
         case reader
         case settings
         case album
+        /// 自由页面 `/b/:bookId/book/pages`
+        case bookPages
+        /// 某一天的手记 `/b/:bookId/book/journal/:date`
+        case journal(String)
+        /// 只读链接的设置 `/b/:bookId/book/share`
+        case shareSettings
     }
 
     /// 认一个地址。`hosts` 是自己的站点（小写，不带端口）；空的主机（相对路径）也认，方便调试。
@@ -87,7 +93,10 @@ enum DeepLink: Equatable, Sendable {
         case ("days", 4) where rest[2] == "items": return .item(date: rest[1], id: rest[3])
         case ("items", 2): return .itemByID(rest[1])
         case ("ledger", 2) where rest[1] == "tax-refunds": return .taxRefunds
-        // 旅书标签下的几页（页面、手记、只读链接）属于第 7 段，先打开旅书标签。
+        case ("book", 2) where rest[1] == "pages": return .bookPages
+        case ("book", 2) where rest[1] == "share": return .shareSettings
+        case ("book", 3) where rest[1] == "journal": return .journal(rest[2])
+        // 旅书标签下别的地址，打开旅书标签。
         case ("book", _): return .reader
         default: return nil
         }

@@ -1,8 +1,5 @@
 import Foundation
 
-typealias PageList = Components.Schemas.PageList
-typealias DayJournal = Components.Schemas.DayJournal
-
 /// 阅读页要的整本书（网页 api/book.types.ts 的 ReaderBook，由 features/book/fromApp.ts 从书内的接口拼出来）：
 /// 概览、每一天、自由页面、每一天的手记。同行人什么都看得到，所以没有「没有公开」的内容；花费和退税只在公开的
 /// 只读页上有（书内的阅读页从来没有这一节），App 用浏览器打开那一页，这里不带。

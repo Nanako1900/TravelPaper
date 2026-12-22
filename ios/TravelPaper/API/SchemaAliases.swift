@@ -51,6 +51,12 @@ extension ItemTime {
     }
 }
 
+typealias Page = Components.Schemas.Page
+typealias PageList = Components.Schemas.PageList
+typealias Journal = Components.Schemas.Journal
+typealias DayJournal = Components.Schemas.DayJournal
+typealias ShareSettings = Components.Schemas.ShareSettings
+
 extension Components.Schemas.Money {
     var value: MoneyValue { MoneyValue(amount: amount, currency: currency) }
 }
