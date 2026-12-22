@@ -16,7 +16,7 @@ permissions:
 
 concurrency:
   # 手动跑的整套单独一组，不被后来的推送取消。
-  group: ios-${{ github.event_name == 'workflow_dispatch' && 'full-' || '' }}${{ github.ref }}
+  group: ios-${{ github.event_name == 'workflow_dispatch' && 'full-' || 'quick-' }}${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
