@@ -33,6 +33,7 @@ struct TimelineRow<Trailing: View>: View {
                 }
                 if let note, !note.isEmpty {
                     Text(note).tpFont(.secondary).foregroundStyle(.tp(.ink3)).lineLimit(3)
+                        .accessibilityIdentifier("excerpt") // 只露个头，全文在详情里（无障碍检查认这个名字）
                 }
                 if !tags.isEmpty {
                     FlowRow(spacing: 6) { ForEach(Array(tags.enumerated()), id: \.offset) { $0.element } }

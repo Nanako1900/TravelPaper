@@ -50,6 +50,7 @@ private struct RouteCard: View {
 
 private struct SegmentCell: View {
     let segment: TodayLogic.RouteSegment
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
@@ -58,7 +59,8 @@ private struct SegmentCell: View {
             Text(segment.city ?? Copy.today.noCity).tpFont(.city, .bold).foregroundStyle(.tp(.ink))
             Text(Copy.today.nights(segment.nights)).tpFont(.secondary).foregroundStyle(.tp(.ink2))
             if let stay = segment.stayTitle {
-                Text(stay).tpFont(.label).foregroundStyle(.tp(.ink3)).lineLimit(2)
+                Text(stay).tpFont(.label).foregroundStyle(.tp(.ink3))
+                    .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 2)
             }
         }
         .padding(.horizontal, 16)
