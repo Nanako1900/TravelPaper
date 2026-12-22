@@ -24,7 +24,7 @@ enum AppLoginContract {
     /// 换成 https 回调要 Associated Domains 的 `webcredentials:`，也就是所有者的域名和团队（README「正式登录」）。
     static let callbackPath = "/login/callback"
     static let codeParameter = "code"
-    /// 服务端原样带回 `state`。任务书没有提到它；没带回来时 App 拒绝这次登录。
+    /// 服务端原样带回 `state`。B9 任务书 v2 写了必须支持；没带回来时 App 拒绝这次登录。
     static let stateParameter = "state"
     /// 出错的分类和网页同名（openapi loginCallback 的 `login_error`）。
     static let errorParameter = "login_error"
