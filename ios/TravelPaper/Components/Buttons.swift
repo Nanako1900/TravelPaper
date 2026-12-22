@@ -33,11 +33,14 @@ struct TPButtonStyle: ButtonStyle {
     let kind: TPButtonKind
     var fullWidth = false
     @Environment(\.isEnabled) private var isEnabled
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .tpFont(.control, .semibold)
-            .lineLimit(1)
+            // 平常一行；辅助功能的大字一行放不下时换行，不截断。
+            .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 1)
+            .multilineTextAlignment(.center)
             .foregroundStyle(foreground)
             .padding(.horizontal, horizontalPadding)
             .frame(minHeight: TPSpace.target)
@@ -99,6 +102,38 @@ struct TPButtonStyle: ButtonStyle {
 extension ButtonStyle where Self == TPButtonStyle {
     static func tp(_ kind: TPButtonKind, fullWidth: Bool = false) -> TPButtonStyle {
         TPButtonStyle(kind: kind, fullWidth: fullWidth)
+    }
+}
+
+/// 自己定字号和颜色的文字或图标按钮：样子不变，可点的范围至少 44 高（ui.md §2、§6）。
+/// 尺寸要写在按钮里面：写在外面的 `.frame(minHeight:)` 只占位置，点上去没有反应。
+struct TapTargetButtonStyle: ButtonStyle {
+    /// 夹在行里的：多出来的可点范围伸到上下，不占排版的位置。
+    var inline = false
+    @Environment(\.isEnabled) private var isEnabled
+
+    func makeBody(configuration: Configuration) -> some View {
+        Group {
+            if inline {
+                configuration.label.expandedTapTarget()
+            } else {
+                configuration.label.frame(minHeight: TPSpace.target).contentShape(Rectangle())
+            }
+        }
+        .opacity(isEnabled ? (configuration.isPressed ? 0.75 : 1) : 0.5)
+    }
+}
+
+extension ButtonStyle where Self == TapTargetButtonStyle {
+    static var tapTarget: TapTargetButtonStyle { TapTargetButtonStyle() }
+    static var inlineTapTarget: TapTargetButtonStyle { TapTargetButtonStyle(inline: true) }
+}
+
+extension View {
+    /// 行内的小链接：样子不变，可点的范围上下各扩到 44（ui.md §6，reference/README「给原生实现的提示」）。
+    /// 写在按钮或链接的里面（label 上），写在外面不起作用。
+    func expandedTapTarget() -> some View {
+        padding(.vertical, 14).contentShape(Rectangle()).padding(.vertical, -14)
     }
 }
 

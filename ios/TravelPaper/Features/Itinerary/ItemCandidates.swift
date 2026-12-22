@@ -160,7 +160,9 @@ struct CandidateCard: View {
                 if !links.isEmpty {
                     fact(t.links) {
                         ForEach(links, id: \.url) { l in
-                            Link(l.label, destination: l.url).tpFont(.secondary).foregroundStyle(.tp(.accent))
+                            Link(destination: l.url) {
+                                Text(l.label).tpFont(.secondary).foregroundStyle(.tp(.accent)).expandedTapTarget()
+                            }
                         }
                     }
                 }

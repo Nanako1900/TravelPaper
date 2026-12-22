@@ -159,7 +159,7 @@ private struct BookingListRow: View {
         let pending = store.pending[b.id]
         let money = MoneyBook(localCurrency: book.localCurrency, settleCurrency: book.settleCurrency)
         VStack(alignment: .leading, spacing: 10) {
-            HStack(alignment: .top, spacing: 12) {
+            AdaptiveStack(alignment: .top) {
                 VStack(alignment: .leading, spacing: 3) {
                     Text(b.title).tpFont(.body, .semibold).foregroundStyle(.tp(b.status == .dropped ? .ink3 : .ink))
                     Text(BookingsLogic.ownerLine(b, me: book.me, members: members))

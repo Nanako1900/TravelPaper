@@ -90,6 +90,8 @@ struct VoucherTile: View {
                         .foregroundStyle(.tp(.done))
                         .lineLimit(1)
                         .minimumScaleFactor(0.8)
+                        // 小图的宽度不变，字太大就写不下。
+                        .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
                         .padding(.horizontal, 4)
                         .padding(.vertical, 2)
                         .frame(maxWidth: .infinity)

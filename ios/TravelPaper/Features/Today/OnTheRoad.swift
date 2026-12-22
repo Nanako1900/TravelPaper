@@ -73,7 +73,7 @@ private struct DayOnTheRoad: View {
             Button(Copy.today.during.route) { router.follow(.route(today)) }
                 .tpFont(.secondary, .semibold)
                 .foregroundStyle(.tp(.accent))
-                .frame(minHeight: TPSpace.target)
+                .buttonStyle(.tapTarget)
         } content: {
             if items.isEmpty {
                 NoteCard(text: Copy.today.during.empty)

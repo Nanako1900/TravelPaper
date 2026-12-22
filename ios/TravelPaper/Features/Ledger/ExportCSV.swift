@@ -22,7 +22,7 @@ struct ExportCSVButton: View {
         Button(busy ? t.csvBusy : t.csv) { Task { await export() } }
             .tpFont(.secondary, .semibold)
             .foregroundStyle(.tp(.accent))
-            .frame(minHeight: TPSpace.target)
+            .buttonStyle(.tapTarget)
             .disabled(busy)
             .accessibilityIdentifier("ledger.csv")
             .sheet(item: $file, onDismiss: cleanUp) { file in

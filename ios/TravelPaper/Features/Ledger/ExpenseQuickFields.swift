@@ -21,7 +21,7 @@ struct AmountField: View {
             AdaptiveStack(spacing: 8) {
                 Text(t.amount).tpFont(.secondary, .medium).foregroundStyle(.tp(.ink2)).accessibilityHidden(true)
                 Spacer(minLength: 0)
-                CurrencyPicker(model: model, rates: rates)
+                CurrencyPicker(model: model, rates: rates).layoutPriority(1)
             }
             TextField("", text: $model.values.amount, prompt: Text(verbatim: "0").foregroundStyle(Color.tp(.lineStrong)))
                 .keyboardType(.decimalPad)
@@ -84,7 +84,7 @@ private struct CurrencyPicker: View {
         for c in (rates ?? []).map(\.currency) + [current] + AmountField.otherCurrencies
         where !main.contains(c) && !others.contains(c) { others.append(c) }
         let isOther = !main.contains(current)
-        return HStack(spacing: 6) {
+        return FlowRow(spacing: 6) {
             ForEach(main, id: \.self) { c in
                 ChoiceChip(title: c, selected: current == c) { model.values.currency = c }
                     .accessibilityIdentifier("expense.currency.\(c)")
@@ -96,7 +96,7 @@ private struct CurrencyPicker: View {
                 }
             } label: {
                 HStack(spacing: 8) {
-                    Text(isOther ? current : q.otherCurrencyNone).tpFont(.emphasis, .semibold)
+                    Text(isOther ? current : q.otherCurrencyNone).tpFont(.emphasis, .semibold).fixedSize()
                     Image(systemName: "chevron.down").font(.system(size: 11, weight: .semibold))
                 }
                 .foregroundStyle(.tp(isOther ? .white : .ink))

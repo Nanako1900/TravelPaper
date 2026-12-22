@@ -18,7 +18,10 @@ struct ReaderDayView: View {
                 ReaderDayHeading(day: day, number: number)
                 Spacer(minLength: 0)
                 if !archived {
-                    Button(Copy.book.reader.edit) { router.follow(.day(day.date)) }
+                    // 只有一个字：可点的范围至少 44 宽，字还是靠右。
+                    Button { router.follow(.day(day.date)) } label: {
+                        Text(Copy.book.reader.edit).frame(minWidth: TPSpace.target, alignment: .trailing)
+                    }
                         .buttonStyle(.tp(.link))
                         .accessibilityLabel(Copy.book.reader.editItinerary(number))
                         .accessibilityIdentifier("reader.edit.\(day.date)")
@@ -170,12 +173,13 @@ struct ReaderTag: View {
     let text: String
     let ink: TPColor
     let background: TPColor
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     var body: some View {
         Text(text).tpFont(.label, .medium).foregroundStyle(.tp(ink))
             .padding(.horizontal, 6)
             .background(Color.tp(background), in: RoundedRectangle(cornerRadius: TPRadius.tag, style: .continuous))
-            .fixedSize()
+            .fixedSize(horizontal: !dynamicTypeSize.isAccessibilitySize, vertical: true)
     }
 }
 

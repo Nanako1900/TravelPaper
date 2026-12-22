@@ -155,6 +155,7 @@ struct TPSelect: View {
     @Binding var selection: String
     /// 界面测试找这个选择框用（加在按钮本身上，不加在标签上）。
     var identifier: String?
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     var body: some View {
         let current = options.first { $0.value == selection }?.title ?? ""
@@ -166,7 +167,8 @@ struct TPSelect: View {
                 }
             } label: {
                 HStack(spacing: 8) {
-                    Text(current).tpFont(.emphasis).foregroundStyle(.tp(.ink)).lineLimit(1)
+                    Text(current).tpFont(.emphasis).foregroundStyle(.tp(.ink))
+                        .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 1).multilineTextAlignment(.leading)
                     Spacer(minLength: 0)
                     Image(systemName: "chevron.down").font(.system(size: 12, weight: .semibold))
                         .foregroundStyle(.tp(.ink2))

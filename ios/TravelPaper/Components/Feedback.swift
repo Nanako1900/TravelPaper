@@ -57,11 +57,11 @@ struct UndoToastView: View {
             Text(toast.message).tpFont(.control).foregroundStyle(.tp(.white))
                 .frame(maxWidth: .infinity, alignment: .leading)
             if toast.undo != nil {
-                Button(Copy.common.undo, action: onUndo)
-                    .tpFont(.control, .semibold)
-                    .foregroundStyle(.tp(.white))
-                    .padding(.horizontal, 12)
-                    .frame(minHeight: TPSpace.target)
+                Button(action: onUndo) {
+                    Text(Copy.common.undo).tpFont(.control, .semibold).foregroundStyle(.tp(.white))
+                        .padding(.horizontal, 12)
+                }
+                .buttonStyle(.tapTarget)
             }
         }
         .padding(.leading, 16)
@@ -149,7 +149,7 @@ struct DiffRow: View {
                         Image(systemName: select.checked ? "checkmark.square.fill" : "square")
                             .font(.system(size: 20))
                             .foregroundStyle(.tp(select.checked ? .accent : .ink3))
-                            .frame(width: TPSpace.target, height: TPSpace.target)
+                            .frame(width: TPSpace.target, height: TPSpace.target).contentShape(Rectangle())
                     }
                     .padding(.leading, -8)
                     .accessibilityLabel(select.label)
@@ -234,7 +234,9 @@ struct PhotoCredit: View {
                 }
                 Text(Copy.common.photoCredit.source).tpFont(.label).foregroundStyle(.tp(.ink3))
                 if let sourceURL, ["http", "https"].contains(sourceURL.scheme ?? "") {
-                    Link(sourceName, destination: sourceURL).tpFont(.label).foregroundStyle(.tp(.accent))
+                    Link(destination: sourceURL) {
+                        Text(sourceName).tpFont(.label).foregroundStyle(.tp(.accent)).expandedTapTarget()
+                    }
                 } else {
                     Text(sourceName).tpFont(.label).foregroundStyle(.tp(.ink3))
                 }

@@ -129,7 +129,7 @@ struct SectionHeader: View {
     var aside: String?
 
     var body: some View {
-        HStack(alignment: .firstTextBaseline) {
+        AdaptiveStack(alignment: .firstTextBaseline, spacing: 8, verticalSpacing: 0) {
             Text(title).tpFont(.section, .bold).foregroundStyle(.tp(.ink))
                 .accessibilityAddTraits(.isHeader)
             Spacer(minLength: 8)
@@ -152,6 +152,7 @@ struct FreshnessNote: View {
                 .foregroundStyle(.tp(.ink3))
             if !refreshing, let retry {
                 Button(Copy.ui.freshness.retry, action: retry).tpFont(.label, .semibold).foregroundStyle(.tp(.accent))
+                    .buttonStyle(.inlineTapTarget)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)

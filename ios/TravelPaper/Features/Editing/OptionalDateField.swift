@@ -30,13 +30,14 @@ struct OptionalDateField: View {
                                                          set: { date = SheetDateField.format($0) }),
                                displayedComponents: .date)
                         .labelsHidden()
+                        .fitsDatePicker()
                         .environment(\.locale, Locale(identifier: "zh_CN"))
                         .environment(\.timeZone, SheetDateField.utc)
                         .accessibilityIdentifier(identifier)
                     Spacer(minLength: 0)
                     Button { date = "" } label: {
                         Image(systemName: "xmark.circle.fill").font(.system(size: 17)).foregroundStyle(.tp(.ink3))
-                            .frame(width: TPSpace.target, height: TPSpace.target)
+                            .frame(width: TPSpace.target, height: TPSpace.target).contentShape(Rectangle())
                     }
                     .accessibilityLabel(Copy.ios.form.clearDate(label))
                     .accessibilityIdentifier("\(identifier).clear")
@@ -51,4 +52,9 @@ struct OptionalDateField: View {
             }
         }
     }
+}
+
+extension View {
+    /// 系统的日期选择器不换行：字开到最大时「2026年12月8日」比屏幕还宽，会把整个面板撑出去。停在 AX2。
+    func fitsDatePicker() -> some View { dynamicTypeSize(...DynamicTypeSize.accessibility2) }
 }

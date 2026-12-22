@@ -84,7 +84,7 @@ private struct RouteDay: View {
                     Button(Copy.route.wholeDay) { openURL(wholeDay) }
                         .tpFont(.control, .medium)
                         .foregroundStyle(.tp(.accent))
-                        .frame(minHeight: TPSpace.target)
+                        .buttonStyle(.tapTarget)
                         .accessibilityAddTraits(.isLink)
                     Text(Copy.route.wholeDayHint).tpFont(.label).foregroundStyle(.tp(.ink3))
                 }

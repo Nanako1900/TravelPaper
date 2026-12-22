@@ -111,7 +111,7 @@ private struct InboxContent: View {
                 Button(t.connectAi) { router.follow(.connectAI) }
                     .tpFont(.secondary, .medium)
                     .foregroundStyle(.tp(.accent))
-                    .frame(minHeight: TPSpace.target)
+                    .buttonStyle(.tapTarget)
                     .accessibilityIdentifier("inbox.connectAI")
             }
         }

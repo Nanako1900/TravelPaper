@@ -43,7 +43,7 @@ struct ReceiptPicker: View {
                         self.file = nil
                     } label: {
                         Image(systemName: "xmark").font(.system(size: 13, weight: .semibold)).foregroundStyle(.tp(.ink3))
-                            .frame(width: 36, height: TPSpace.target)
+                            .frame(width: 36, height: TPSpace.target).contentShape(Rectangle())
                     }
                     .accessibilityLabel(q.receiptRemove)
                 }

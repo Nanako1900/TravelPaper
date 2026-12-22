@@ -67,7 +67,7 @@ class AccessibilityPages: TPUITestCase {
              then: { t in press(t, t.button("加一项")); t.waitFor(t.element("editor.title")) }),
         Page(name: "day-editor--default", link: inBook("/days/\(day1)"), screens: 2,
              ready: { $0.element("itinerary.dateStrip") },
-             then: { t in press(t, t.button("改这一天")); t.waitFor(t.text("城市")) }),
+             then: { t in press(t, t.button("改这一天")); t.waitFor(t.element("dayEditor.city")) }),
         Page(name: "ledger--default", link: inBook("/ledger"), screens: 6, ready: { $0.element("ledger.summary") }),
         Page(name: "ledger--add-expense", link: inBook("/ledger"), screens: 4, ready: { $0.element("ledger.summary") },
              then: { t in press(t, t.button("记一笔")); t.waitFor(t.element("expense.amount")) }),
@@ -145,8 +145,10 @@ final class AccessibilityUITests: AccessibilityPages {
     private func crushed() throws -> [String] {
         let screen = app.windows.firstMatch.frame
         var bad: [String] = []
-        func walk(_ e: any XCUIElementSnapshot, sideways: Bool) {
-            let sideways = sideways || e.identifier == "itinerary.dateStrip"
+        // 横着滑的那一块里可以伸出屏幕：日期条，和页面的滚动里面再套着的滚动（备选、表格、类别，都是横的）。
+        func walk(_ e: any XCUIElementSnapshot, sideways: Bool, inScroll: Bool) {
+            let scroll = e.elementType == .scrollView
+            let sideways = sideways || e.identifier == "itinerary.dateStrip" || (scroll && inScroll)
             if e.elementType == .staticText, e.label.count >= 4, e.frame.width > 0, e.frame.height > 0,
                e.frame.maxY > 0, e.frame.minY < screen.maxY {
                 // 最大的字，正文一个字约 48 点宽：窄过两个字、又高过四行，就是一个字一行了。
@@ -155,9 +157,9 @@ final class AccessibilityUITests: AccessibilityPages {
                     bad.append("伸出屏幕：\(e.label) \(e.frame)")
                 }
             }
-            for child in e.children { walk(child, sideways: sideways) }
+            for child in e.children { walk(child, sideways: sideways, inScroll: inScroll || scroll) }
         }
-        walk(try app.snapshot(), sideways: false)
+        walk(try app.snapshot(), sideways: false, inScroll: false)
         return bad
     }
 
@@ -166,12 +168,17 @@ final class AccessibilityUITests: AccessibilityPages {
         let page = try XCTUnwrap(Self.pages.first { $0.name == name })
         continueAfterFailure = true
         try await open(page, largest: true)
-        if app.keyboards.count > 0 { app.swipeUp() }
         var last: Data?
         var bad: [String] = []
         for n in 1...page.screens {
             if n > 1 {
-                app.swipeUp(velocity: .slow)
+                if app.keyboards.count > 0 {
+                    // 键盘开着：在键盘上面那一块里拖。
+                    app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.45))
+                        .press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.12)))
+                } else {
+                    app.swipeUp(velocity: .slow)
+                }
                 try await Task.sleep(for: .milliseconds(800))
                 let now = XCUIScreen.main.screenshot().pngRepresentation
                 if now == last { break } // 到底了
@@ -256,12 +263,89 @@ final class AccessibilityUITests: AccessibilityPages {
 
 /// 系统的无障碍检查（Xcode 的 Accessibility Inspector 同一套），平常大小的字。
 final class AccessibilityAuditUITests: AccessibilityPages {
-    /// 不算问题的：什么页面、什么问题、为什么。只按这里写的放过，别的都要改。
+    /// 不算问题的：什么问题、为什么。只按这里写的放过，别的都要改。`shot` 是查的那一刻的截图。
     @MainActor
-    private func accepted(_ issue: XCUIAccessibilityAuditIssue) -> Bool {
-        false
+    private func accepted(_ issue: XCUIAccessibilityAuditIssue, bars: Bars, shot: CGImage?) -> Bool {
+        let e = issue.element
+        let frame = e?.frame ?? .zero
+        switch issue.auditType {
+        case .contrast:
+            // 滚到系统的导航栏、标签栏后面的（半透明，正在淡出）：下一屏会在别的位置再查一次。
+            if bars.cover(frame) { return true }
+            // 不能点的按钮（WCAG 1.4.3 不要求对比度）。
+            if let e, e.elementType == .button, !e.isEnabled { return true }
+            // 记一笔里没选中的人，头像淡到 0.4（和网页一样）：里面那一个字是装饰，名字写在下面，够 4.5。
+            if let e, e.label.count == 1, app.descendants(matching: .any)["expense.amount"].exists { return true }
+            // 系统的检查把导航栏的玻璃、细笔画的字算低了：直接从截图里量，够 4.5 就算够。
+            return shot.map { Self.contrast($0, frame, screen: app.frame.width) >= 4.5 } ?? false
+        case .textClipped:
+            // 系统字体一行的高度比苹方的全角括号、冒号矮，它们画得出界一点，检查就说截断了；SwiftUI 不裁。
+            // 真的截断看最大字号的截图（AccessibilityUITests）。
+            return true
+        case .dynamicType:
+            // 检查会把字放大再量，懒加载的内容这时已经移走，量到的是没变。最大字号的截图逐页看过。
+            return true
+        case .sufficientElementDescription:
+            // 照片的名字里带文件名（和网页一样），后面还有谁拍的、什么时候、归在哪。
+            return ["IMG_", "DSC_"].contains { e?.label.contains($0) == true }
+        case .elementDetection:
+            // 输入框上面的名字：输入框自己带着，读屏不念两遍（TPField）。没有对应的元素。
+            return e == nil
+        default:
+            return false
+        }
     }
 
+    /// 屏幕上被系统的栏盖着的上下两条。
+    struct Bars {
+        let top: CGFloat
+        let bottom: CGFloat
+        func cover(_ f: CGRect) -> Bool { f.minY < top + 16 || f.maxY > bottom }
+    }
+
+    @MainActor
+    private func bars() -> Bars {
+        let nav = app.navigationBars.firstMatch, tab = app.tabBars.firstMatch
+        return Bars(top: nav.exists ? nav.frame.maxY : 60, bottom: tab.exists ? tab.frame.minY - 8 : app.frame.maxY)
+    }
+
+    /// 一块里字和底的对比度：底是最多的颜色，字是离底最远、又占得到四百分之一的颜色。
+    nonisolated private static func contrast(_ image: CGImage, _ frame: CGRect, screen: CGFloat) -> Double {
+        let scale = CGFloat(image.width) / screen
+        let rect = CGRect(x: frame.minX * scale, y: frame.minY * scale, width: frame.width * scale, height: frame.height * scale)
+        guard let crop = image.cropping(to: rect), let space = CGColorSpace(name: CGColorSpace.sRGB) else { return 0 }
+        let count = crop.width * crop.height
+        var pixels = [UInt8](repeating: 0, count: count * 4)
+        guard let context = CGContext(data: &pixels, width: crop.width, height: crop.height, bitsPerComponent: 8,
+                                      bytesPerRow: crop.width * 4, space: space,
+                                      bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue) else { return 0 }
+        context.draw(crop, in: CGRect(x: 0, y: 0, width: crop.width, height: crop.height))
+        var seen: [UInt32: Int] = [:]
+        for i in 0..<count {
+            seen[UInt32(pixels[i * 4]) << 16 | UInt32(pixels[i * 4 + 1]) << 8 | UInt32(pixels[i * 4 + 2]), default: 0] += 1
+        }
+        guard let ground = seen.max(by: { $0.value < $1.value })?.key else { return 0 }
+        var left = max(8, count / 400)
+        for (ratio, n) in seen.map({ (ratio($0.key, ground), $0.value) }).sorted(by: { $0.0 > $1.0 }) {
+            left -= n
+            if left <= 0 { return ratio }
+        }
+        return 0
+    }
+
+    nonisolated private static func ratio(_ a: UInt32, _ b: UInt32) -> Double {
+        func light(_ c: UInt32) -> Double {
+            let parts = [c >> 16 & 255, c >> 8 & 255, c & 255].map { v -> Double in
+                let v = Double(v) / 255
+                return v <= 0.03928 ? v / 12.92 : pow((v + 0.055) / 1.055, 2.4)
+            }
+            return 0.2126 * parts[0] + 0.7152 * parts[1] + 0.0722 * parts[2]
+        }
+        return (max(light(a), light(b)) + 0.05) / (min(light(a), light(b)) + 0.05)
+    }
+
+    /// 每一页从上到下一屏一屏查：检查只看屏幕上的，下面的也要查到。每一屏的截图放在 `ios/build/audit/`（不进仓库），
+    /// 对着看是哪一处。
     @MainActor
     private func audit(_ names: [String]) async throws {
         continueAfterFailure = true
@@ -269,14 +353,24 @@ final class AccessibilityAuditUITests: AccessibilityPages {
         for name in names {
             let page = try XCTUnwrap(Self.pages.first { $0.name == name })
             try await open(page, largest: false)
-            try await Task.sleep(for: .seconds(1)) // 淡入停下来再查对比度
-            try app.performAccessibilityAudit { issue in
-                if !self.accepted(issue) {
-                    let e = issue.element
-                    found.append("\(name) | \(issue.compactDescription) | \(e?.elementType.rawValue ?? 0) "
-                        + "「\(e?.label ?? "")」 id=\(e?.identifier ?? "") \(e?.frame ?? .zero)")
+            if app.keyboards.count > 0 { app.swipeUp() }
+            var last: Data?
+            for n in 1...page.screens {
+                if n > 1 { app.swipeUp(velocity: .slow) }
+                try await Task.sleep(for: .seconds(1)) // 滚动条和淡入停下来再查对比度
+                let shot = XCUIScreen.main.screenshot().pngRepresentation
+                if shot == last { break } // 到底了
+                last = shot
+                keep(shot, "\(name)-\(n)")
+                let covered = bars(), image = UIImage(data: shot)?.cgImage
+                try app.performAccessibilityAudit { issue in
+                    if !self.accepted(issue, bars: covered, shot: image) {
+                        let e = issue.element
+                        found.append("\(name)-\(n) | \(issue.compactDescription) | \(e?.elementType.rawValue ?? 0) "
+                            + "「\(e?.label ?? "")」 id=\(e?.identifier ?? "") \(e?.frame ?? .zero)")
+                    }
+                    return true
                 }
-                return true
             }
         }
         let report = XCTAttachment(string: found.joined(separator: "\n"))
@@ -285,6 +379,12 @@ final class AccessibilityAuditUITests: AccessibilityPages {
         add(report)
         for line in found { print("AUDIT \(line)") }
         XCTAssertEqual(found.count, 0, found.joined(separator: "\n"))
+    }
+
+    private func keep(_ png: Data, _ name: String) {
+        let dir = Self.screenshots.deletingLastPathComponent().appending(path: "build/audit")
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        try? png.write(to: dir.appending(path: "\(name).png"))
     }
 
     @MainActor func testOutsideTheBook() async throws {

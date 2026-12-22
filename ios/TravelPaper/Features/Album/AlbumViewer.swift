@@ -23,6 +23,7 @@ struct AlbumViewer: View {
     @Environment(BookStore.self) private var bookStore
     @Environment(\.dismiss) private var dismiss
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     init(request: AlbumViewerRequest, pages: AlbumPages, names: AlbumNames, readOnly: Bool, me: String) {
         self.pages = pages
@@ -82,13 +83,22 @@ struct AlbumViewer: View {
             Text(v.position(index + 1, count)).tpFont(.secondary, digits: true).foregroundStyle(.tp(.white))
                 .accessibilityIdentifier("album.viewer.position")
             Spacer(minLength: 8)
-            Button(v.prev) { go(photos, index - 1) }.disabled(index == 0)
+            Button { go(photos, index - 1) } label: { stepLabel(v.prev, "chevron.left") }.disabled(index == 0)
                 .buttonStyle(ViewerTextButton())
-            Button(v.next) { go(photos, index + 1) }.disabled(index == count - 1)
+            Button { go(photos, index + 1) } label: { stepLabel(v.next, "chevron.right") }.disabled(index == count - 1)
                 .buttonStyle(ViewerTextButton())
         }
         .padding(.horizontal, 8)
         .padding(.top, 8)
+    }
+
+    /// 辅助功能的大字时一行放不下两个「上一张 / 下一张」，换成箭头（读屏名字不变）。
+    @ViewBuilder private func stepLabel(_ title: String, _ icon: String) -> some View {
+        if dynamicTypeSize.isAccessibilitySize {
+            Image(systemName: icon).accessibilityLabel(title)
+        } else {
+            Text(title)
+        }
     }
 
     /// 一张一张横排，按页停；只建出附近的几张（懒加载）。放大时不翻页，拖动的是图。
@@ -125,6 +135,7 @@ struct AlbumViewer: View {
                 .fixedSize(horizontal: false, vertical: true)
             Text("\(v.original(AlbumLogic.fileKind(photo.filename), AlbumLogic.formatBytes(photo.size))) · \(photo.filename)")
                 .tpFont(.label).foregroundStyle(.tp(.ink3))
+                .fixedSize(horizontal: false, vertical: true)
             if photo.preview != .ready {
                 Text(photo.preview == .pending ? v.pendingPreview : v.noPreview)
                     .tpFont(.secondary).foregroundStyle(.tp(.ink3))

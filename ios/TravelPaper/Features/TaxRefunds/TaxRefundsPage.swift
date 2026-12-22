@@ -157,7 +157,7 @@ private struct RulesSection: View {
     private func link(_ label: String, _ url: String) -> some View {
         Button(label) { if let u = URL(string: url) { openURL(u) } }
             .tpFont(.label).foregroundStyle(.tp(.accent))
-            .frame(minHeight: TPSpace.target)
+            .buttonStyle(.tapTarget)
             .accessibilityAddTraits(.isLink)
     }
 }

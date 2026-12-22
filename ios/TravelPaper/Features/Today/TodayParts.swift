@@ -10,7 +10,7 @@ struct TodaySection<Aside: View, Content: View>: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            HStack(alignment: .center, spacing: 8) {
+            AdaptiveStack(spacing: 8, verticalSpacing: 0) {
                 Text(title).tpFont(.section, .bold).foregroundStyle(.tp(.ink))
                     .accessibilityAddTraits(.isHeader)
                 Spacer(minLength: 8)
