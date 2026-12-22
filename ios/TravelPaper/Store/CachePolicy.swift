@@ -46,6 +46,9 @@ struct CacheKey: Hashable, Sendable, ExpressibleByArrayLiteral, CustomStringConv
     static func heldChanges(_ book: String) -> CacheKey { .book(book, "changes", "held") }
     /// 回收站（网页 keys.trash）：不存。
     static func trash(_ book: String) -> CacheKey { .book(book, "trash") }
+    /// 全部自由页面、某一天每个人的手记（网页 keys.pages、keys.journal），存手机。
+    static func pages(_ book: String) -> CacheKey { .book(book, "pages") }
+    static func journal(_ book: String, _ date: String) -> CacheKey { .book(book, "journal", date) }
     /// 历史的各版（网页 keys.snapshots），存手机。
     static func snapshots(_ book: String) -> CacheKey { .book(book, "snapshots") }
     /// 一次对比（网页 keys.compare(bookId, params)）：不存。`params` 是 `CompareParams.keyPart`。

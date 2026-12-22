@@ -30,6 +30,8 @@ final class BookStore {
     let history: HistoryStore
     /// 这本书的设置（书名、同行人、邀请链接、归档、删除、退出）和上面的写入。
     let settings: SettingsStore
+    /// 旅书的阅读页：自由页面、每一天的手记（各天和配图用 `itinerary` 的）。
+    let reader: ReaderStore
 
     init(bookID: String, env: AppEnvironment) {
         self.bookID = bookID
@@ -44,6 +46,7 @@ final class BookStore {
         self.overview = overview
         ledger = LedgerStore(bookID: bookID, env: env, overview: overview, bookings: bookings.list)
         album = AlbumStore(bookID: bookID, env: env, summary: itinerary.album)
+        reader = ReaderStore(bookID: bookID, env: env, overview: overview, itinerary: itinerary)
         edits = ItineraryEdits(bookID: bookID, env: env, itinerary: itinerary, overview: overview)
         inbox = InboxStore(bookID: bookID, env: env)
         activity = ActivityStore(bookID: bookID, env: env)
@@ -86,6 +89,7 @@ final class BookStore {
         if album.summary.value != nil { await album.reloadAll() }
         if inbox.list.value != nil { await inbox.reload() }
         if history.snapshots.value != nil { await history.reload() }
+        await reader.reload()
     }
 
     var book: Book? { overview.value?.book }
@@ -242,6 +246,10 @@ enum BookDestination: Hashable {
     case settings
     /// 连接 AI（我的连接，不属于哪本书；书里的入口推在当前标签里）。
     case connectAI
+    /// 自由页面、手记（哪一天看 `router.journalDate`）、只读链接：从阅读页推入。
+    case pages
+    case journal
+    case share
 
     @MainActor @ViewBuilder var view: some View {
         switch self {
@@ -257,31 +265,17 @@ enum BookDestination: Hashable {
         case .history(let params): HistoryPage(initial: params)
         case .settings: SettingsPage()
         case .connectAI: ConnectAIPage()
+        case .pages: PendingPage(title: Copy.book.pages.title)
+        case .journal: PendingPage(title: Copy.book.reader.journals)
+        case .share: PendingPage(title: Copy.book.share.title)
         }
     }
 }
 
-/// 还没做到的标签：书的标题、标签名和一句说明。随着各段完成逐个换掉。
-struct PendingSegmentPage: View {
+/// 还没做到的推入页面（第 7 段 B 换掉）：只有标题和系统的返回。
+private struct PendingPage: View {
     let title: String
-    @Environment(BookStore.self) private var store
-    @Environment(AppRouter.self) private var router
-
-    var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 16) {
-                BookGate { book in
-                    PageTitle(eyebrow: book.book.title, title: title)
-                    Button(Copy.home.title) { router.goHome() }
-                        .buttonStyle(.tp(.link))
-                        .padding(.horizontal, TPSpace.page)
-                }
-            }
-            .padding(.bottom, 28)
-        }
-        .background(Color.tp(.ground))
-        .toolbar(.hidden, for: .navigationBar)
-    }
+    var body: some View { Color.tp(.ground).ignoresSafeArea().navigationTitle(title) }
 }
 
 /// 书里的页面先等这本书的概览：显示旧内容时页顶有说明，没读到时是骨架，读不到时是出错和重试
@@ -339,4 +333,4 @@ extension PageTitle where Action == EmptyView {
 struct ItineraryTab: View { var body: some View { ItineraryPage() } }
 struct LedgerTab: View { var body: some View { LedgerPage() } }
 struct AlbumTab: View { var body: some View { AlbumPage() } }
-struct BookReaderTab: View { var body: some View { PendingSegmentPage(title: Copy.nav.book) } }
+struct BookReaderTab: View { var body: some View { ReaderPage() } }
