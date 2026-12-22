@@ -21,7 +21,7 @@ final class ItineraryUITests: TPUITestCase {
     @MainActor
     func openItem(_ title: String, file: StaticString = #filePath, line: UInt = #line) {
         let row = element("itinerary.item.\(title)")
-        for _ in 0..<4 where !(row.exists && row.isHittable) { app.swipeUp() }
+        scroll(to: row, 4)
         waitFor(row, file: file, line: line).tap()
         waitFor(element("item.title"), file: file, line: line)
     }
@@ -205,7 +205,7 @@ final class ItineraryUITests: TPUITestCase {
         waitFor(button("撤回决定")).tap()
         waitFor(text("已撤回决定"))
         waitFor(text("还在选：2 个备选"))
-        waitFor(button("定下这家：雾川拉面")).tap()
+        tapVisible(button("定下这家：雾川拉面"))
         waitFor(text("已定下：雾川拉面"))
     }
 

@@ -3,7 +3,11 @@
 // 网页版的逐页规格（docs/design/reference/）就是用这套假数据截的，App 连它，两边的数据就一致。
 // 只读 frontend/ 的源码，不改它。需要先在 frontend/ 里 `npm ci`。
 //
-//   node ios/Tools/MockServer/server.mjs [--port 5318]
+//   node ios/Tools/MockServer/server.mjs [--port 5318] [--log-requests] [--delay 毫秒]
+//
+// --log-requests：每个请求回答完记一行（时刻、方法、路径、状态、用了多少毫秒），给 CI 失败时查。
+// 不记查询参数、请求头和内容；没等到回答就断开的记 `closed`。
+// --delay：每个接口都晚这么久才回答，在本机上模仿慢的 CI 机器。
 //
 // 控制接口（只给测试用）：
 //   POST /__mock/reset  {"scenario":"default","tripDay":"1 16:00","cover":"bright","now":"2026-12-01T10:00:00+09:00"}
@@ -31,6 +35,8 @@ const { getResponse } = await import(pathToFileURL(require.resolve('msw')).href)
 
 const SPEC_NOW = '2026-12-01T10:00:00+09:00'
 const port = Number(process.argv[process.argv.indexOf('--port') + 1]) || 5318
+const logRequests = process.argv.includes('--log-requests')
+const delayMs = Number(process.argv[process.argv.indexOf('--delay') + 1]) || 0
 
 // 规格截图时浏览器的时钟是固定的（Playwright clock），假数据按「今天」排日期。
 // 这里同样把整个进程的「现在」固定住：不带参数的 new Date() 和 Date.now() 都返回设定的时刻。
@@ -123,9 +129,25 @@ function json(res, status, value) {
   res.end(JSON.stringify(value))
 }
 
+/** One line per finished request: real time, method, path without the query, status, duration. */
+function logWhenDone(req, res) {
+  const started = performance.now()
+  const path = (req.url ?? '/').split('?')[0]
+  let done = false
+  const line = (status) => {
+    if (done) return
+    done = true
+    const at = new RealDate().toISOString().slice(11, 23)
+    console.log(`${at} ${req.method} ${path} ${status} ${Math.round(performance.now() - started)}ms`)
+  }
+  res.on('finish', () => line(res.statusCode))
+  res.on('close', () => line('closed'))
+}
+
 await load()
 
 const server = createHttpServer(async (req, res) => {
+  if (logRequests) logWhenDone(req, res)
   try {
     const url = new URL(req.url ?? '/', `http://127.0.0.1:${port}`)
     const body = await readBody(req)
@@ -134,6 +156,7 @@ const server = createHttpServer(async (req, res) => {
       await load(body.length ? JSON.parse(body.toString('utf8')) : {})
       return json(res, 200, { status: 'ok' })
     }
+    if (delayMs) await new Promise((done) => setTimeout(done, delayMs))
     const headers = new Headers()
     for (const [k, v] of Object.entries(req.headers)) {
       if (typeof v === 'string') headers.set(k, v)

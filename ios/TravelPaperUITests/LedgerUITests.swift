@@ -14,7 +14,7 @@ final class LedgerUITests: TPUITestCase {
     @MainActor
     @discardableResult
     func scrollTo(_ e: XCUIElement, file: StaticString = #filePath, line: UInt = #line) -> XCUIElement {
-        for _ in 0..<10 where !(e.exists && e.isHittable) { app.swipeUp() }
+        scroll(to: e, 10)
         XCTAssertTrue(e.isHittable, "\(e) 滑不到", file: file, line: line)
         return e
     }

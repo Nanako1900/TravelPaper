@@ -21,7 +21,7 @@ final class AlbumUITests: TPUITestCase {
     @MainActor
     @discardableResult
     func scrollTo(_ e: XCUIElement, file: StaticString = #filePath, line: UInt = #line) -> XCUIElement {
-        for _ in 0..<12 where !(e.exists && e.isHittable) { app.swipeUp() }
+        scroll(to: e, 12)
         XCTAssertTrue(e.isHittable, "\(e) 滑不到", file: file, line: line)
         return e
     }

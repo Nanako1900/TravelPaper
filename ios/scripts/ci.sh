@@ -41,7 +41,7 @@ echo "== 假后端"
 port=${TP_MOCK_PORT:-5318}
 log="$root/build/mock.log"
 mkdir -p build
-node Tools/MockServer/server.mjs --port "$port" > "$log" 2>&1 &
+node Tools/MockServer/server.mjs --port "$port" --log-requests > "$log" 2>&1 &
 mock=$!
 trap 'kill $mock 2>/dev/null || true' EXIT INT TERM
 i=0

@@ -12,7 +12,7 @@ final class BookingEditUITests: TPUITestCase {
         try await launch(Mock(), extraEnv: ["TP_OPEN_BOOK": Self.book].merging(extraEnv) { $1 })
         waitFor(text("还有 9 天出发"))
         let all = app.buttons.matching(NSPredicate(format: "label BEGINSWITH '看全部'")).firstMatch
-        for _ in 0..<6 where !(all.exists && all.isHittable) { app.swipeUp() }
+        scroll(to: all, 6)
         waitFor(all).tap()
         waitFor(element("bookings.page"))
         waitFor(text("轮到你"))
@@ -20,7 +20,7 @@ final class BookingEditUITests: TPUITestCase {
 
     @MainActor
     func scrollTo(_ e: XCUIElement, file: StaticString = #filePath, line: UInt = #line) {
-        for _ in 0..<8 where !(e.exists && e.isHittable) { app.swipeUp() }
+        scroll(to: e, 8)
         waitFor(e, file: file, line: line)
     }
 
@@ -142,7 +142,7 @@ final class BookingEditUITests: TPUITestCase {
         waitFor(element("voucher.tile.示例-湖.png"))
         waitFor(element("voucher.tile.示例-山.png"))
         waitFor(text("已加上"))
-        button("删掉 示例-湖.png").tap()
+        tapVisible(button("删掉 示例-湖.png"))
         waitFor(text("已删掉"))
         XCTAssertTrue(element("voucher.tile.示例-湖.png").waitForNonExistence(timeout: TPUITestCase.timeout))
     }
@@ -155,7 +155,7 @@ final class BookingEditUITests: TPUITestCase {
         scrollTo(row)
         row.buttons["我来订"].tap()
         waitFor(text("已认领"))
-        waitFor(row.buttons["标为已订"]).tap()
+        tapVisible(row.buttons["标为已订"])
         waitFor(text("标为已订：办电话卡"))
         let amount = waitFor(element("mark.amount"))
         amount.tap()
@@ -169,7 +169,7 @@ final class BookingEditUITests: TPUITestCase {
         app.buttons["关闭面板"].firstMatch.tap()
         waitFor(app.tabBars.buttons["账本"]).tap()
         let line = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS '办电话卡'")).firstMatch
-        for _ in 0..<12 where !(line.exists && line.isHittable) { app.swipeUp() }
+        scroll(to: line, 12)
         waitFor(line)
     }
 
@@ -182,7 +182,7 @@ final class BookingEditUITests: TPUITestCase {
         row.buttons["我来订"].tap()
         waitFor(text("已认领"))
         edit("办电话卡")
-        element("booking.unclaim").tap()
+        tapVisible(element("booking.unclaim"))
         waitFor(text("已放弃认领"))
         waitFor(row.buttons["我来订"])
     }

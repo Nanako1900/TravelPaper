@@ -177,7 +177,7 @@ final class ActivityHistoryUITests: TPUITestCase {
         app.launch()
         waitFor(element("activity.page"))
         let restore = app.buttons["恢复「日程 · 竹林步道」"]
-        for _ in 0..<10 where !restore.exists || !restore.isHittable { app.swipeUp() }
+        scroll(to: restore, 10)
         tapVisible(restore)
         try await waitForServer("竹林步道回到第 1 天") {
             try await self.dayItems("2026-12-11").contains { $0["title"] as? String == "竹林步道" }

@@ -44,7 +44,7 @@ final class SettingsAIUITests: TPUITestCase {
         snap(Self.segment, "connect-ai--default")
         // 往下：再连一个，MCP 地址是这台服务器的 /mcp，复制。
         let copy = element("ai.copyAddress")
-        for _ in 0..<6 where !copy.isHittable { app.swipeUp() }
+        scroll(to: copy, 6)
         XCTAssertTrue(text("再连一个").exists)
         XCTAssertEqual(element("ai.address").value as? String, "\(Self.mockURL)/mcp")
         copy.tap()
@@ -75,7 +75,7 @@ final class SettingsAIUITests: TPUITestCase {
         XCTAssertTrue(element("settings.leave").exists)
         snap(Self.segment, "settings--default")
         let delete = element("settings.deletion.request")
-        for _ in 0..<8 where !delete.isHittable { app.swipeUp() }
+        scroll(to: delete, 8)
         XCTAssertTrue(text("归档之后这本书只能看，不能改。任何人都可以取消归档。").exists)
         XCTAssertTrue(text("旧链接马上失效。").exists)
     }
@@ -85,7 +85,7 @@ final class SettingsAIUITests: TPUITestCase {
     func testArchivedTodayAndDay() async throws {
         try await openSettings(toastSeconds: "1")
         let archive = element("settings.archive")
-        for _ in 0..<8 where !archive.isHittable { app.swipeUp() }
+        scroll(to: archive, 8)
         archive.tap()
         waitFor(text("这本书已归档，只能看，不能改。"))
         // 归档的书：设置页也只看（没有保存书名、加一个名字、换一个新链接）。
@@ -148,7 +148,7 @@ final class SettingsAIUITests: TPUITestCase {
     func testInviteCloseOpenRotate() async throws {
         try await openSettings()
         let url = element("settings.invite.url")
-        for _ in 0..<6 where !url.isHittable { app.swipeUp() }
+        scroll(to: url, 6)
         let first = url.value as? String
         XCTAssertEqual(first, "\(Self.mockURL)/join/sample-invite-token")
         tapVisible(element("settings.invite.switch"))
@@ -176,7 +176,7 @@ final class SettingsAIUITests: TPUITestCase {
     func testAddMemberThenUndo() async throws {
         try await openSettings()
         let field = element("settings.addName")
-        for _ in 0..<4 where !field.isHittable { app.swipeUp() }
+        scroll(to: field, 4)
         field.tap()
         field.typeText("示例新人")
         tapVisible(element("settings.addMember"))

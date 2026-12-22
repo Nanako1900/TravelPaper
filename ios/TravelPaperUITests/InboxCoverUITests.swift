@@ -8,7 +8,8 @@ final class InboxCoverUITests: TPUITestCase {
     @MainActor
     func openToday(_ extraEnv: [String: String] = [:], mock: Mock = Mock()) async throws {
         try await launch(mock, extraEnv: ["TP_OPEN_BOOK": Self.book].merging(extraEnv) { $1 })
-        if mock.tripDay == nil { waitFor(text("还有 9 天出发")) }
+        // 路上没有「还有几天」：等悬浮的「拍一张」。页面还没读到就往下滑，要点的会跑到屏幕上面去（慢的 CI 上见过）。
+        waitFor(mock.tripDay == nil ? text("还有 9 天出发") : button("拍一张"))
     }
 
     /// 今天页的「去整理」进待整理。
@@ -16,7 +17,7 @@ final class InboxCoverUITests: TPUITestCase {
     func openInbox(_ extraEnv: [String: String] = [:]) async throws {
         try await openToday(extraEnv)
         let go = element("today.inbox.go")
-        for _ in 0..<6 where !(go.exists && go.isHittable) { app.swipeUp() }
+        scroll(to: go, 6)
         tapVisible(waitFor(go))
         waitFor(element("inbox.page"))
         waitFor(element("inbox.tile.IMG_0412.png"))
@@ -75,10 +76,10 @@ final class InboxCoverUITests: TPUITestCase {
         // 预订清单里那一项的凭证有它。
         app.navigationBars.buttons.firstMatch.tap()
         let all = app.buttons.matching(NSPredicate(format: "label BEGINSWITH '看全部'")).firstMatch
-        for _ in 0..<6 where !(all.exists && all.isHittable) { app.swipeUp() }
+        scroll(to: all, 6)
         tapVisible(waitFor(all))
         let open = button("「星原山庄 2 晚」的凭证")
-        for _ in 0..<6 where !(open.exists && open.isHittable) { app.swipeUp() }
+        scroll(to: open, 6)
         tapVisible(waitFor(open))
         waitFor(element("voucher.tile.IMG_0412.png"))
     }
@@ -115,11 +116,11 @@ final class InboxCoverUITests: TPUITestCase {
     func testCaptureFromTodayGoesToTheInbox() async throws {
         try await openToday(["TP_PICKER_SAMPLES": "示例-湖.png:120,170,210"], mock: Mock(tripDay: "1 16:00"))
         let capture = button("拍一张")
-        for _ in 0..<6 where !(capture.exists && capture.isHittable) { app.swipeUp() }
+        scroll(to: capture, 6)
         tapVisible(waitFor(capture))
         waitFor(text("放进待整理了"))
         let go = element("today.inbox.go")
-        for _ in 0..<6 where !(go.exists && go.isHittable) { app.swipeUp() }
+        scroll(to: go, 6)
         tapVisible(waitFor(go))
         waitFor(element("inbox.tile.示例-湖.png"))
     }
