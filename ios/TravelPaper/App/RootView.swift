@@ -41,13 +41,10 @@ struct RootView: View {
         .onChange(of: session.account?.id) { _, id in if id != nil { Task { await env.outbox.run(force: true) } } }
         .onChange(of: env.network.systemOffline) { _, offline in if !offline { Task { await env.outbox.run(force: true) } } }
         .onChange(of: scenePhase) { _, phase in if phase == .active { Task { await env.outbox.run() } } }
-        // 图册的上传队列：换了人登录时上一个人的全部删掉；登录了、网络回来、回到前台时接着传。
-        .onChange(of: session.account?.id, initial: true) { _, id in
-            if let id { env.uploads.keepOnly(owner: id) }
-            env.uploads.wake()
-        }
-        .onChange(of: env.network.systemOffline) { _, offline in if !offline { env.uploads.wake() } }
-        .onChange(of: scenePhase) { _, phase in if phase == .active { env.uploads.wake() } }
+        // 图册和附件的待传队列：换了人登录时上一个人的停下（留着，不显示不发）；登录了、网络回来、回到前台时接着传。
+        .onChange(of: session.account?.id, initial: true) { env.wakeUploads() }
+        .onChange(of: env.network.systemOffline) { _, offline in if !offline { env.wakeUploads() } }
+        .onChange(of: scenePhase) { _, phase in if phase == .active { env.wakeUploads() } }
         .task { env.uploads.onBusy = { [time = UploadBackgroundTime()] busy in time.set(busy) } }
         // 通用链接（applinks，设计文档 §3：邀请链接 /join/:token 打开 App）和别的打开 App 的地址：照网页的路由去那一页。
         .onOpenURL { url in open(url) }

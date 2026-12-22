@@ -14,6 +14,8 @@
 //   POST /__mock/reset  {"scenario":"default","tripDay":"1 16:00","cover":"bright","now":"2026-12-01T10:00:00+09:00"}
 //     重新载入假数据（回到示例之旅的初始状态），再按参数设场景、行程中的某一天、封面和时钟。
 //     不带 tripDay 和 now 时，时钟固定在规格的那一刻：2026-12-01 10:00（东京）。
+//     带 "uploadsDown":true 时，传附件一律回答 503（像服务器忙），直到下面这个接口放开。
+//   POST /__mock/uploads  {"down":false}
 //   GET  /__mock/health
 //
 // App 的正式登录（后端任务书 B9，契约里还没有）：/auth/login?client=ios、/auth/app-sessions 和 Authorization 头照 App 猜的样子
@@ -77,6 +79,7 @@ const vite = await createViteServer({
 })
 
 let handlers = []
+let uploadsDown = false
 
 // App 的正式登录：等着换的授权码，和发出去的令牌。
 const appCodes = new Map() // code -> code_challenge
@@ -133,6 +136,7 @@ async function appSession(url, req, res, headers, body) {
 async function load(settings = {}) {
   appCodes.clear()
   appTokens.clear()
+  uploadsDown = settings.uploadsDown === true
   fixedAt = new RealDate(settings.now ?? SPEC_NOW).getTime()
   vite.moduleGraph.invalidateAll()
   const mod = (p) => vite.ssrLoadModule(p)
@@ -214,6 +218,13 @@ const server = createHttpServer(async (req, res) => {
     if (url.pathname === '/__mock/reset' && req.method === 'POST') {
       await load(body.length ? JSON.parse(body.toString('utf8')) : {})
       return json(res, 200, { status: 'ok' })
+    }
+    if (url.pathname === '/__mock/uploads' && req.method === 'POST') {
+      uploadsDown = JSON.parse(body.toString('utf8')).down === true
+      return json(res, 200, { status: 'ok' })
+    }
+    if (uploadsDown && req.method === 'POST' && url.pathname.endsWith('/attachments')) {
+      return json(res, 503, { error: { code: 'unavailable', message: 'x', details: {} } })
     }
     if (delayMs) await new Promise((done) => setTimeout(done, delayMs))
     const headers = new Headers()

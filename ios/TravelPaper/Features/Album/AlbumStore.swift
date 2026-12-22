@@ -21,6 +21,10 @@ final class AlbumStore {
     /// 第 4 段 B 的入口：要选照片了（从相册选、拍照），传到哪。面板在 `AlbumPage` 上打开。
     var pickerRequest: AlbumPickerRequest?
 
+    /// 最近一次选的里有几张没取出来（iCloud 上的下载不下来、手机空间不够）。
+    private(set) var pickFailed = 0
+    func clearPickFailed() { pickFailed = 0 }
+
     /// 正在改归属、删除、恢复（一次只做一件）。
     private(set) var writing = false
     /// 正在取原图的照片 → 百分比和在做什么（下载原图、存到手机）。
@@ -41,6 +45,7 @@ final class AlbumStore {
     @ObservationIgnored let writer: any PhotoLibraryWriter
     @ObservationIgnored let queue: UploadQueue
     @ObservationIgnored private weak var session: SessionStore?
+    @ObservationIgnored private let opener: String?
 
     init(bookID: String, env: AppEnvironment, summary: Resource<AlbumSummary>,
          writer: any PhotoLibraryWriter = SystemPhotoLibrary()) {
@@ -56,6 +61,7 @@ final class AlbumStore {
         deleted = Self.mine(bookID, "deleted", api: api, cache: env.cache)
         queue = env.uploads
         session = env.session
+        opener = env.session.account?.id
         queue.listen(book: bookID) { [weak self] in await self?.photosChanged() }
     }
 
@@ -135,17 +141,24 @@ final class AlbumStore {
     /// 相册选好的：复制进队列自己的文件夹，再加进队列。
     func addPicked(_ providers: [NSItemProvider], to place: AlbumPlace) async {
         guard !providers.isEmpty else { return }
-        add(await PickedImport.load(providers, store: queue.store), to: place)
+        let files = await PickedImport.load(providers, store: queue.store)
+        pickFailed = providers.count - files.count
+        add(files, to: place)
     }
 
     /// 相机拍下的一张。
     func addCamera(_ image: UIImage, metadata: [String: Any]?, to place: AlbumPlace) {
-        guard let file = PickedImport.camera(image, metadata: metadata, store: queue.store, now: Date()) else { return }
+        guard let file = PickedImport.camera(image, metadata: metadata, store: queue.store, now: Date()) else {
+            pickFailed = 1
+            return
+        }
+        pickFailed = 0
         add([file], to: place)
     }
 
     func add(_ files: [PickedFile], to place: AlbumPlace) {
-        guard let owner = session?.account?.id, !files.isEmpty else {
+        // 正在选的时候登录过期了：记在打开图册的人名下，再登录后接着传。
+        guard let owner = session?.account?.id ?? opener, !files.isEmpty else {
             for f in files { queue.store.removeFile(f.file) }
             return
         }

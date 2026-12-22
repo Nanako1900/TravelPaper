@@ -125,6 +125,40 @@ final class InboxCoverUITests: TPUITestCase {
         waitFor(element("inbox.tile.示例-湖.png"))
     }
 
+    /// 拍了传不上去（服务器忙）：说「已存到手机」；关掉 App 重开，服务器好了，照片自己传上去（iOS 03 第 1 条）。
+    @MainActor
+    func testACaptureSurvivesKillingTheApp() async throws {
+        let onDisk = ["TP_IN_MEMORY_STORE": "0"]
+        try await openToday(["TP_PICKER_SAMPLES": "示例-湖.png:120,170,210"].merging(onDisk) { $1 },
+                            mock: Mock(tripDay: "1 16:00", uploadsDown: true))
+        tapVisible(waitFor(button("拍一张")))
+        waitFor(text("已存到手机，会自己接着传。"))
+        snap("editing", "capture--waiting")
+        app.terminate()
+
+        // 还是传不上去时重开：照片还在，退出登录前会说。
+        app.launchEnvironment["TP_RESET"] = "0"
+        app.launchEnvironment["TP_OPEN_BOOK"] = nil
+        app.launch()
+        tapVisible(waitFor(element("home.logout")))
+        waitFor(text("还有 1 份照片或文件没传完，退出后会从这台手机上删掉。"))
+        snap("editing", "sign-out--unsent")
+        tapVisible(waitFor(button("先不退出")))
+        app.terminate()
+
+        var request = URLRequest(url: URL(string: "\(Self.mockURL)/__mock/uploads")!)
+        request.httpMethod = "POST"
+        request.httpBody = Data(#"{"down":false}"#.utf8)
+        _ = try await URLSession.shared.data(for: request)
+        app.launchEnvironment["TP_OPEN_BOOK"] = Self.book
+        app.launch()
+        waitFor(text("放进待整理了"))
+        let go = element("today.inbox.go")
+        scroll(to: go, 6)
+        tapVisible(waitFor(go))
+        waitFor(element("inbox.tile.示例-湖.png"))
+    }
+
     /// 做完的标准：加封面（自己拍的）→ 今天页有封面，「换封面」里能看到它、设主图和删掉。
     @MainActor
     func testSetACover() async throws {

@@ -43,10 +43,9 @@ struct HomeView: View {
     let account: Account
     @Environment(AppEnvironment.self) private var env
     @Environment(AppRouter.self) private var router
-    @Environment(SessionStore.self) private var session
     @State private var store: HomeStore?
-    /// 退出登录前提醒：还有几笔没同步的账（退出后会丢失）。
-    @State private var unsent = 0
+    /// 退出登录前提醒：还有几份没传完的照片、几笔没同步的账（确认后一起删掉）。
+    @State private var unsent = Unsent()
 
     var body: some View {
         @Bindable var router = router
@@ -64,6 +63,8 @@ struct HomeView: View {
                     if let store { BookListSection(store: store).padding(.horizontal, TPSpace.page) }
                     if let store, store.answeredNow {
                         UnreachableOutbox(store: store).padding(.horizontal, TPSpace.page)
+                        UnreachableUploads(books: store.books.value?.items ?? [], openable: Set(store.live.map(\.id)))
+                            .padding(.horizontal, TPSpace.page)
                     }
                     if let left = router.leftBook {
                         LeftMarksSection(left: left) { await store?.books.load() }.padding(.horizontal, TPSpace.page)
@@ -78,7 +79,7 @@ struct HomeView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
             .safeAreaInset(edge: .bottom, spacing: 0) {
-                if unsent > 0 { logoutWarning }
+                if !unsent.isEmpty { logoutWarning }
                 HStack {
                     Button(Copy.home.logout) { signOut() }
                         .buttonStyle(.tp(.link))
@@ -123,28 +124,30 @@ struct HomeView: View {
         .onChange(of: router.booksChanged) { Task { await store?.books.load() } }
     }
 
-    /// 退出登录：手机上还有我没同步的账时先说一声（网页 BookList 的 signOut）。
+    /// 退出登录：手机上还有我没传完的照片、没同步的账时先说一声（网页 BookList 的 signOut 只说账）。
     private func signOut() {
-        let n = env.outbox.count(owner: account.id)
-        if n > 0 { unsent = n } else { leave() }
+        unsent = env.unsent(of: account.id)
+        if unsent.isEmpty { leave() }
     }
 
-    /// 真的退出：没同步的账照提醒里说的丢掉。
+    /// 真的退出：照提醒里说的删掉。提醒之后又多了几份（不会比说的少）时再说一次。
     private func leave() {
-        unsent = 0
-        let me = account.id
-        Task {
-            await session.logout()
-            env.outbox.discardOwner(me)
+        let now = env.unsent(of: account.id)
+        guard now.photos <= unsent.photos, now.expenses <= unsent.expenses else {
+            unsent = now
+            return
         }
+        unsent = Unsent()
+        let me = account.id
+        Task { await env.signOut(me) }
     }
 
     private var logoutWarning: some View {
         let t = Copy.offline.logout.self
         return VStack(alignment: .leading, spacing: 8) {
-            Text(t.warn(unsent)).tpFont(.body).foregroundStyle(.tp(.payable))
+            Text(unsent.warning).tpFont(.body).foregroundStyle(.tp(.payable))
             HStack(spacing: 8) {
-                Button(t.cancel) { unsent = 0 }.buttonStyle(.tp(.secondary))
+                Button(t.cancel) { unsent = Unsent() }.buttonStyle(.tp(.secondary))
                 Button(t.confirm) { leave() }.buttonStyle(.tp(.link)).foregroundStyle(.tp(.removed))
                     .accessibilityIdentifier("home.logoutAnyway")
             }

@@ -27,7 +27,8 @@ struct PhotoAddSheet: View {
             if let failure {
                 Text(failure).tpFont(.secondary).foregroundStyle(.tp(.payable)).accessibilityIdentifier("photo.error")
             }
-            ImagePickField(label: t.file, hint: t.fileHint, error: fileError, file: file) { picked in
+            ImagePickField(label: t.file, hint: t.fileHint, error: fileError, file: file,
+                           pickFailed: { fileError = Copy.ios.uploads.pickFailed(1) }) { picked in
                 file = picked
                 fileError = FileChecks.check(picked, imagesOnly: true)
             }
@@ -125,6 +126,8 @@ struct ImagePickField: View {
     let hint: String
     let error: String?
     let file: LocalFile?
+    /// 选的那张没取出来。
+    let pickFailed: () -> Void
     let pick: (LocalFile) -> Void
     @State private var choosing = false
     @State private var camera = false
@@ -160,20 +163,26 @@ struct ImagePickField: View {
         .fullScreenCover(isPresented: $camera) {
             AlbumCamera { image, metadata in
                 camera = false
-                if let image, let f = CameraFile.make(image, metadata: metadata, now: Date()) { pick(f) }
+                if let image { take(CameraFile.picked(image, metadata: metadata, now: Date())) }
             }
             .ignoresSafeArea()
         }
         .sheet(isPresented: $library) {
             AttachmentPhotoPicker(single: true) { providers in
                 library = false
-                Task { if let f = await AttachmentPhotoPicker.load(providers).first { pick(f) } }
+                Task { take(await AttachmentPhotoPicker.load(providers)) }
             }
             .ignoresSafeArea()
         }
         .fileImporter(isPresented: $files, allowedContentTypes: FilePickers.fileTypes(imagesOnly: true)) { result in
-            if case .success(let url) = result, let f = FilePickers.read(url) { pick(f) }
+            if case .success(let url) = result {
+                take(FilePickers.read(url).map { PickedFiles(files: [$0]) } ?? PickedFiles(failed: 1))
+            }
         }
+    }
+
+    private func take(_ picked: PickedFiles) {
+        if let f = picked.files.first { pick(f) } else if picked.failed > 0 { pickFailed() }
     }
 
     private func choose() {

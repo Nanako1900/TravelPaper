@@ -314,7 +314,7 @@ enum UploadSample {
         await eventually { first.content() != nil }
         let key = try #require(q1.items.first?.key)
         #expect(q1.items.first?.status == .uploading)
-        #expect(store.load().first?.photo?.id == "p1") // 登记已经存在手机上
+        #expect(store.load()?.first?.photo?.id == "p1") // 登记已经存在手机上
 
         // 「重开」：新的队列读同一个文件夹；系统说这个传输还在，而且已经传完了（204）。
         let second = FakeTransfer()
@@ -332,7 +332,7 @@ enum UploadSample {
         let paths = t.requests.compactMap { $0.0.path }
         #expect(paths.filter { $0.hasSuffix("/album/photos") }.count == 1)
         #expect(paths.filter { $0.hasSuffix("/complete") }.count == 1)
-        #expect(store.load().isEmpty)
+        #expect(store.load() == [])
     }
 
     /// 没有在跑的传输（上次还没开始、或者系统没留下）：重开后用同一个登记再传一次原件（服务端收齐了会回 204，不会多一条）。
@@ -382,7 +382,7 @@ enum UploadSample {
         let busy = TransferResult.response(status: 429, body: Data(), retryAfter: 5, requestID: nil)
         #expect(second.finishUnwatched(tag, busy) == false) // 没传好的不接
         #expect(second.finishUnwatched(tag, ok))
-        #expect(store.load().first?.contentSent == true)
+        #expect(store.load()?.first?.contentSent == true)
         #expect(t.requests.filter { $0.0.path?.hasSuffix("/album/photos") == true }.count == 1)
 
         // 又被收回；人打开 App。
@@ -524,42 +524,93 @@ enum UploadSample {
                           size: file.size, destination: UploadDestination())
     }
 
-    @Test func anotherPersonsPhotosAreNeverSentNorShownAndGoWhenSomeoneElseLogsIn() async throws {
+    /// 换了人登录：不显示、不发，但留着；原来的人再登录就接着传（iOS 03 第 2 条，原来是删掉）。
+    @Test func anotherPersonsPhotosAreNeverSentNorShownButStay() async throws {
         let store = UploadStore.make(inMemory: true)
         let mine = try saved(store, owner: "a")
         store.save([mine])
         let t = FakeTransport()
         let transfer = FakeTransfer()
         let q = UploadSample.queue(t, transfer, store: store, owner: "b")
+        q.pause(except: "b")
         q.wake()
-        try await Task.sleep(for: .milliseconds(200))
+        for _ in 0..<50 { await Task.yield() }
         #expect(t.requests.isEmpty) // 不用 b 的身份替 a 传
         #expect(q.mine(book: "b", owner: "b").isEmpty)
-        #expect(q.mine(book: "b", owner: "a").count == 1)
         #expect(q.mine(book: "b", owner: nil).isEmpty)
-        q.keepOnly(owner: "b")
-        #expect(q.items.isEmpty)
-        #expect(store.load().isEmpty)
-        #expect(!FileManager.default.fileExists(atPath: store.url(try #require(mine.file)).path))
-        #expect(transfer.cancelled.contains(UploadQueue.tag(mine.key, "content")))
+        #expect(q.unsent(owner: "b").isEmpty)
+        #expect(q.othersWaiting)
+        #expect(transfer.cancelled.contains(UploadQueue.tag(mine.key, "content"))) // 还在路上的也停下
+        #expect(store.load()?.map(\.key) == [mine.key])
+        #expect(store.exists(try #require(mine.file)))
+        UploadSample.register(t)
+        UploadSample.complete(t)
+        q.owner = { "a" }
+        q.wake()
+        await eventually { q.items.first?.status == .done }
+        #expect(transfer.content() != nil)
     }
 
-    @Test func loggingOutOrExpiringClearsTheQueueAndItsFiles() async throws {
+    /// 传到一半登录过期：停下，原件和登记留着；同一个人再登录，从停下的那一步接着传，不重新登记。
+    @Test func anExpiredLoginStopsAndTheSamePersonGoesOn() async throws {
         let store = UploadStore.make(inMemory: true)
         let t = FakeTransport()
-        t.reply("getMe", .init(status: 200, body: #"{"id":"me","display_name":"阿树","avatar_url":null,"csrf_token":"tok"}"#))
-        let item = try saved(store, owner: "me")
-        store.save([item])
-        let config = AppConfig(serverURL: URL(string: "http://127.0.0.1:9"), devLogin: false, fixedNow: nil,
-                               resetState: false, inMemoryStore: true)
-        let env = AppEnvironment(config: config, network: NetworkState(startMonitoring: false), api: makeAPI(t),
-                                 cache: LocalCache.make(inMemory: true), uploads: store, transfer: FakeTransfer())
-        #expect(env.uploads.items.count == 1)
+        t.reply("getMe", .init(status: 200, body: PhotoSample.me()))
+        let transfer = FakeTransfer()
+        transfer.hold = [".content"]
+        let env = PhotoSample.env(t, uploads: store, transfer: transfer)
         await env.session.refresh()
+        UploadSample.register(t)
+        let picked = try UploadSample.picked(store)
+        env.uploads.add([picked], UploadSample.opts())
+        await eventually { transfer.content() != nil }
         env.session.expired()
-        #expect(env.uploads.items.isEmpty)
-        #expect(store.load().isEmpty)
-        #expect(!FileManager.default.fileExists(atPath: store.url(try #require(item.file)).path))
+        #expect(env.uploads.items.map(\.status) == [.queued])
+        #expect(store.exists(picked.file))
+        #expect(store.load()?.first?.photo?.id == "p1")
+        transfer.hold = []
+        UploadSample.complete(t)
+        t.reply("getMe", .init(status: 200, body: PhotoSample.me()))
+        await env.session.refresh()
+        env.wakeUploads()
+        await eventually { env.uploads.items.first?.status == .done }
+        #expect(t.requests.filter { $0.0.method == .post && $0.0.path?.hasSuffix("/album/photos") == true }.count == 1)
+        #expect(!store.exists(picked.file))
+    }
+
+    /// 后台传的时候服务端说登录过期（401）：不是「没传上」，还在队列里等同一个人登录。
+    @Test func aPutAnswering401LeavesThePhotoWaiting() async throws {
+        let store = UploadStore.make(inMemory: true)
+        let t = FakeTransport()
+        t.reply("getMe", .init(status: 200, body: PhotoSample.me()))
+        let transfer = FakeTransfer()
+        transfer.reply = { _ in
+            .response(status: 401, body: Data(#"{"error":{"code":"unauthenticated","message":"x","details":{}}}"#.utf8),
+                      retryAfter: nil, requestID: nil)
+        }
+        let env = PhotoSample.env(t, uploads: store, transfer: transfer)
+        await env.session.refresh()
+        UploadSample.register(t)
+        env.uploads.add([try UploadSample.picked(store)], UploadSample.opts())
+        await eventually { env.session.state == .loggedOut }
+        #expect(env.uploads.items.map(\.status) == [.queued])
+        #expect(store.load()?.count == 1)
+    }
+
+    /// 上一版写下的清单（字段和日期的样子不变）照样读得出来。
+    @Test func readsTheIndexWrittenByTheVersionBefore() throws {
+        let store = UploadStore.make(inMemory: true)
+        let old = """
+        [{"attempts":0,"bookID":"b","contentSent":false,"destination":{"date":"2026-12-11"},"file":"f1/IMG_0001.JPG",
+        "key":"u1","livePhoto":false,"loaded":0,"mime":"image/jpeg","name":"IMG_0001.JPG","owner":"me","prepared":true,
+        "previewSent":false,"sha256":"aa","size":10,"status":"waiting","takenAt":1796950800000,"wasDeleted":false,
+        "wait":{"reason":"network","until":1796950800000}}]
+        """
+        try Data(old.utf8).write(to: store.root.appending(path: "index.json"))
+        let item = try #require(store.load()?.first)
+        #expect(item.key == "u1" && item.status == .waiting)
+        #expect(item.takenAt == Date(timeIntervalSince1970: 1_796_950_800))
+        #expect(store.broken.isEmpty)
     }
 
     /// 选好、复制进来，还没加进队列 App 就被收回了的副本：下次启动时删掉；队列里的原件和预览留着。

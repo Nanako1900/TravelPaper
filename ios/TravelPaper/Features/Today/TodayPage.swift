@@ -206,7 +206,7 @@ struct OnTheRoadActions: ViewModifier {
         content.safeAreaInset(edge: .bottom, spacing: 0) {
             if during {
                 VStack(alignment: .trailing, spacing: 8) {
-                    if !uploads.entries.isEmpty {
+                    if !uploads.isEmpty {
                         UploadList(uploads: uploads)
                             .padding(8)
                             .background(Color.tp(.ground), in: RoundedRectangle(cornerRadius: TPRadius.card, style: .continuous))
@@ -228,7 +228,7 @@ struct OnTheRoadActions: ViewModifier {
         .fullScreenCover(isPresented: $camera) {
             AlbumCamera { image, metadata in
                 camera = false
-                if let image, let file = CameraFile.make(image, metadata: metadata, now: Date()) { uploads.add([file]) }
+                if let image { uploads.add(CameraFile.picked(image, metadata: metadata, now: Date())) }
             }
             .ignoresSafeArea()
         }

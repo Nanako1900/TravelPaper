@@ -86,6 +86,11 @@ private struct InboxContent: View {
                 FilePickers(cameraPrimary: true, identifier: "inbox") { inbox.uploads.add($0) }
             }
             UploadList(uploads: inbox.uploads)
+            if !inbox.uploads.elsewhere.isEmpty {
+                Text(Copy.ios.uploads.elsewhere).tpFont(.body, .semibold).foregroundStyle(.tp(.ink))
+                    .accessibilityAddTraits(.isHeader)
+                UploadRows(uploads: inbox.uploads, entries: inbox.uploads.elsewhere)
+            }
         }
         .padding(.horizontal, TPSpace.page)
         .padding(.top, 8)

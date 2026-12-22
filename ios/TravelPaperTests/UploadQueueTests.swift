@@ -217,7 +217,7 @@ final class QueueHarness {
         t.add(H.file("a.jpg"), H.file("b.jpg"))
         await t.flush()
         #expect(t.queue.items.map(\.wait?.reason) == [.offline, .offline])
-        #expect(t.store.load().map(\.name) == ["a.jpg", "b.jpg"])
+        #expect(t.store.load()?.map(\.name) == ["a.jpg", "b.jpg"])
         // 网络回来：接着传（网页 wake）。
         t.deps.register = { _, body throws(APIError) in (try H.photo("p-\(body.filename)", name: body.filename), false) }
         t.queue.deps = t.deps
@@ -225,7 +225,7 @@ final class QueueHarness {
         t.queue.wake()
         await t.flush()
         #expect(t.status == [.done, .done])
-        #expect(t.store.load().isEmpty)
+        #expect(t.store.load() == [])
     }
 
     @Test func stopsOnAFullAlbumAndARefusedFileWithWhatTheServerSaid() async {

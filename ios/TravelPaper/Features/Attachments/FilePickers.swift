@@ -10,7 +10,7 @@ struct FilePickers: View {
     var disabled = false
     var imagesOnly = false
     var identifier = "files"
-    let onFiles: ([LocalFile]) -> Void
+    let onFiles: (PickedFiles) -> Void
     @State private var camera = false
     @State private var library = false
     @State private var files = false
@@ -34,7 +34,7 @@ struct FilePickers: View {
         .fullScreenCover(isPresented: $camera) {
             AlbumCamera { image, metadata in
                 camera = false
-                if let image, let file = CameraFile.make(image, metadata: metadata, now: Date()) { onFiles([file]) }
+                if let image { onFiles(CameraFile.picked(image, metadata: metadata, now: Date())) }
             }
             .ignoresSafeArea()
         }
@@ -48,7 +48,8 @@ struct FilePickers: View {
         .fileImporter(isPresented: $files, allowedContentTypes: Self.fileTypes(imagesOnly: imagesOnly),
                       allowsMultipleSelection: !imagesOnly) { result in
             guard case .success(let urls) = result else { return }
-            onFiles(urls.compactMap(Self.read))
+            let read = urls.compactMap(Self.read)
+            onFiles(PickedFiles(files: read, failed: urls.count - read.count))
         }
     }
 
@@ -66,7 +67,7 @@ struct FilePickers: View {
     private func deliverSamples() -> Bool {
         #if DEBUG
         if let spec = ProcessInfo.processInfo.environment["TP_PICKER_SAMPLES"] {
-            onFiles(SamplePhotos.files(spec: spec).map { LocalFile(data: $0.data, name: $0.name) })
+            onFiles(PickedFiles(files: SamplePhotos.files(spec: spec).map { LocalFile(data: $0.data, name: $0.name) }))
             return true
         }
         #endif
@@ -93,6 +94,12 @@ struct FilePickers: View {
 
 /// 拍下的：照相机给的图和拍摄信息写成一个 JPEG（和图册的拍照一样，`PickedImport.jpeg`）。
 enum CameraFile {
+    /// 拍下的一张；写不成 JPEG 时报一张没取出来。
+    @MainActor
+    static func picked(_ image: UIImage, metadata: [String: Any]?, now: Date) -> PickedFiles {
+        make(image, metadata: metadata, now: now).map { PickedFiles(files: [$0]) } ?? PickedFiles(failed: 1)
+    }
+
     @MainActor
     static func make(_ image: UIImage, metadata: [String: Any]?, now: Date) -> LocalFile? {
         guard let data = PickedImport.jpeg(image, metadata: metadata) else { return nil }
@@ -136,8 +143,8 @@ struct AttachmentPhotoPicker: UIViewControllerRepresentable {
     /// 服务端收的几种，按这个次序找。
     static let kept: [UTType] = [.jpeg, .png, .gif, .webP]
 
-    /// 一个一个取出原样的字节（按选的次序）；取不到的跳过。
-    static func load(_ providers: [NSItemProvider]) async -> [LocalFile] {
+    /// 一个一个取出原样的字节（按选的次序）；取不到的数出来，由那一处告诉人。
+    static func load(_ providers: [NSItemProvider]) async -> PickedFiles {
         var out: [LocalFile] = []
         for provider in providers {
             let registered = provider.registeredTypeIdentifiers.compactMap(UTType.init)
@@ -152,6 +159,6 @@ struct AttachmentPhotoPicker: UIViewControllerRepresentable {
             let name = PickedImport.fileName(suggested: suggested, fileURL: nil, type: type)
             out.append(LocalFile(data: data, name: name))
         }
-        return out
+        return PickedFiles(files: out, failed: providers.count - out.count)
     }
 }
