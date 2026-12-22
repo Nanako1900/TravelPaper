@@ -43,6 +43,7 @@ final class DayStore {
   - 发：`env.outbox.run(force:)`，一次一轮、旧的在前、一笔一笔发，每一次都是同样的请求体和键；没回答就停下（后面的也会失败），按 5 秒、10 秒…最多 5 分钟再来；拒收的标成「没记上」并记下原因，接着发下一笔；401 全部停下等登录；一次发出可能在 23 小时前就到了的不自己重发（「请核对」）。账记上后小票（≤ 10 MB 才存）用 `<键>-r` 传进那笔账的改动组。什么时候跑：登录（`RootView` 看 `session.account?.id`，force）、系统网络回来（`NetworkState.systemOffline` 变 false，force）、回到前台、账本出现、刚放进去一笔、「现在同步」、到了下一次该发的时候。
   - 看：`env.outbox.mine(in: bookID)`（账本的「还没同步」和余额下的估算，`PendingExpenses.swift`）、`mine(outside:)`（我的旅书）、`count(owner:)`、`othersWaiting`、`sending`。收下一笔后 `outbox.synced[bookID]` 加一，`BookShell` 看到它变就重新读整本账。
   - 估算：`LedgerMath.pendingNetChange`（照 estimate.ts，128 位整数精确换算、按加入次序分），只用来写「算上它们估计…，同步后以账本为准」。余额和结算仍然只用服务端的。
+- 动态和历史：改动列表的第一页、等确认的组、各版存着（网页 policy.ts 一样）；回收站、对比、一组的全部操作不存（没网时出错，写着「这一步需要联网」）。撤回、生效、恢复、存一版都要网。
 - 图册：照片的列表（每种筛选的第一页）和计数存着（离线能看墙，图片本身不存，格子是中性底）；我没传完的、我删掉的不存。测试 `AlbumOfflineTests`。
 - 测试：单元测试 `OfflineTests`（一个在线的环境读一遍存进同一个缓存，再用 `FakeTransport.failWith = URLError(.notConnectedToInternet)` 的环境新建仓库对象，断言值还在、`showsStale`、错误是 network）；界面测试 `RouteBookingsUITests.testOfflineRelaunchShowsWhatWasSeen`（第一次 `TP_IN_MEMORY_STORE=0` 用磁盘上的存储；重开时 `TP_SERVER_URL` 换成没人听的端口、`TP_RESET=0`）。
 - 发件箱的测试：单元测试 `OutboxSyncTests`（照 sync.test.ts，假的服务端）、`OutboxLiveTests`（真的接口客户端 + `FakeTransport.failWith`：没网连记三笔、网络回来三笔按次序各发一次、重试用原来的键、拒收、401、换人、退出）；界面测试 `ExpenseUITests.testThreeRecordedOfflineArriveOnceEachInOrder`（第一次在线存到磁盘，重开连没人听的端口记三笔，再重开连假后端，直接问假后端三笔各一次、次序、余额）。
@@ -114,6 +115,14 @@ final class DayStore {
 - **附件**（`Features/Attachments/`）：`AttachmentsSection(target:ids:readOnly:personal:)` 一块画好（方块、删掉、拍一张 / 选文件、上传列表、冲突），放在预订的「改」面板、凭证面板、编辑面板「改这一条」、改一笔账里。`FilePickers` 是两个按钮（相机或相册、相册或「文件」），交出 `[LocalFile]`；`FileChecks` 照 fileChecks.ts。上传 `AttachmentUploads`（一张一张、第一张的改动组给后面的、失败能重试），删 `AttachmentRemoval`；请求都在 `AttachmentAPI`。写完 `bookStore.refreshAfterAttachments()`（概览、预订、读过的那几天、读过的账本和待整理）。
 - **配图和封面**（`Features/Photos/`）：`PhotoSlot(target:photoIDs:primaryID:version:alt:isPlace:readOnly:cover:)`（主图和来源、每一张的设为主图和删掉、再加一张），这一天的 `DayPhoto`、编辑面板里的日程项、封面面板 `CoverSheet` 都用它。加一张 `PhotoAddSheet`（`PhotoForm` 照 photoForm.ts：来源三种、校验、`credit`）；设为主图是 PATCH 书 `cover_photo_id` / 这一天 `photo_id` / 日程项 `cover_photo_id`（If-Match）。
 - **待整理**（`Features/Inbox/`）：`BookStore.inbox`（`InboxStore`：只有本人的列表，不存手机；上传、归、删、冲突）。`InboxPage` 推入，点开一张 `InboxSheet`：记成一笔账先收起这个面板，`InboxPage` 在面板的 onDismiss 里 `ledger.presentFromAttachment(a) { expense, changeSet in … }`（记好以后归到那笔账上，同一组改动）、归到… `FileTargetSheet`（`InboxTargets` 照 targets.ts）、删掉。今天页的「拍一张」「选文件」也传进 `bookStore.inbox.uploads`。
+
+### 动态和历史（`Features/Activity/`、`Features/History/`，第 6 段 A）
+
+- 入口：`BookLink.activity(held:)` → `BookDestination.activity(held:)`（`ActivityPage`，`held` 时滚到等确认）；`.history` / `.compare(from:)` / `.compareDay(date)` → `BookDestination.history(CompareParams?)`（`HistoryPage`，带条件时滚到对比）。调试版 `TP_OPEN_LINK=activity|history` 启动时直接推入（界面测试用）。
+- 状态在 `BookStore.activity`（`ActivityStore`：改动列表第一页 + 再看更早的、等确认的全部、回收站、点开的组的全部操作、每组撤回的结果、生效的结果、不许的组）和 `BookStore.history`（`HistoryStore`：各版、按条件缓存的对比 `compare(from:params:)`、上一次恢复的结果）。两个都有 `refresh`，`BookStore` 设成 `refreshAfterChange()`：概览、预订、读过的那几天和缺口（`itinerary.reloadLoaded()`）、动态，读过的账本、图册、待整理、各版。
+- 怎么说一处改动是纯函数（有单元测试）：`ChangeDescribe`（网页 describe.ts：谁、实体、字段名、值怎么写、一处和几处怎么说；值是 `ChangeJSON`，从生成的 `OpenAPIValueContainer` 转来）、`HistoryLogic`（snapshotName.ts、compareView.ts：版本的名字、对比的分类、按改动组分、跳过的原因、余额变化、网页拼的几句）。
+- 写入：撤回 `ChangeSets.revertOps(id, opIDs:)`（整组不带 `op_ids`），返回每一处的结果和新的改动组（撤回本身能撤回）；生效 / 丢弃 `confirmChangeSet` / `discardChangeSet`（403 记进 `forbidden`，不再给按钮）；回收站 `restoreTrashEntry`；恢复一处 `restoreDifference`（If-Match 是对比里那一处现在的版本，不在了是 "0"；一天按日期），恢复一组（`change_set_id`，不带 If-Match），整版 `restoreSnapshot(scopes)`；存一版 `createSnapshot(name, final)`；设为定稿 `setFinalSnapshot`（自动的版本带上给它起的名字，撤回是把上一份定稿再设回来）。都带 X-TP-CSRF 和 Idempotency-Key，成功后撤回提示，冲突说一句再重读。
+- 一处改动的样子是 `DiffRow`（`Components/Feedback.swift`，网页 ui/DiffRow：种类标签、标题和上下文、字段旧 → 新、谁什么时候、勾选框、说明、恢复按钮），动态和对比都用它。
 
 ### 时间、金额、名字
 
