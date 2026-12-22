@@ -274,7 +274,7 @@ enum Markdown {
     }
 
     /// 表头下面那一行：`|---|:--:|`。
-    private static func isTableRule(_ line: Line) -> Bool {
+    static func isTableRule(_ line: Line) -> Bool {
         cells(line).allSatisfy { cell in
             var dashes = cell[...]
             if dashes.first == ":" { dashes = dashes.dropFirst() }
