@@ -65,6 +65,8 @@ struct DayHeader: View {
                 .tpFont(.section, .bold)
                 .foregroundStyle(.tp(.ink))
                 .accessibilityAddTraits(.isHeader)
+                // 上面多了「等确认」那一块时，滚动里的高度会算少一行，标题被压成「到…」。
+                .fixedSize(horizontal: false, vertical: true)
             Text("\(day.city.map { t.city($0) } ?? t.noCity) · \(day.stayTitle.map { t.stay($0) } ?? t.noStay)")
                 .tpFont(.secondary)
                 .foregroundStyle(.tp(.ink2))

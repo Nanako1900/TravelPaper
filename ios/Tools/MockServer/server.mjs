@@ -20,6 +20,7 @@
 //     「传到一半」因此停在那里，测试不用碰时机。
 //   POST /__mock/photos  {"held":false}
 //   POST /__mock/sent    {"amount":50000}   阿树刚在自己手机上标了一笔已转给小禾（分）
+//   POST /__mock/held    {}                 等确认的 AI 改动都已经在别处处理掉了
 //   GET  /__mock/health
 //
 // 开发登录：网页的假数据不管填什么名字都是阿树。这里名字和书里一位登录过的同行人一样时（阿树、小禾），登录的就是那位，
@@ -31,6 +32,7 @@
 // 恢复时带 `"me":"小禾"`：一开始登录的就是小禾。带 `"refundGaps":true`：多两笔韩元的退税，一笔缺汇率，一笔不知道门槛。
 //
 // 日程和旅行日期里网页的假数据还没有的规矩（住宿和交通按合并改、挪动时住宿跟着挪、日期外面有内容时拒绝）在 itinerary.mjs 里补上。
+// 恢复时带 `"emptyTrip":"both"`：行程一项都没有，阿树和小禾的 AI 各有一组改动在等确认；`"theirs"` 时只有小禾的。
 //
 // 和网页假数据的一处不同：示例封面是画出来的 SVG，而契约里图片只有 JPEG 和 PNG（App 也解不了 SVG）。
 // 这里把 SVG 的图片转成 PNG 再发（macOS 的 qlmanage 画、sips 裁到原尺寸），附件的 `mime` 也写成 image/png。
@@ -44,7 +46,7 @@ import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { createRequire } from 'node:module'
 import { Script } from 'node:vm'
-import { itinerary } from './itinerary.mjs'
+import { emptyTrip, itinerary, settleHeld } from './itinerary.mjs'
 import { addRefundGaps, markSent, receive, refundSummary, withReceived } from './ledger.mjs'
 
 const here = dirname(fileURLToPath(import.meta.url))
@@ -217,6 +219,7 @@ function load(settings = {}) {
   if (settings.tripDay) applyDevTripDay(String(settings.tripDay))
   if (settings.cover) applyDevCover(String(settings.cover))
   if (settings.refundGaps) addRefundGaps(mocks)
+  if (settings.emptyTrip) emptyTrip(mocks, settings.emptyTrip)
   first = { account: mocks.db.user.id, members: new Set(mocks.db.books.map((b) => b.me)) }
   if (settings.me) signInAs(String(settings.me))
 }
@@ -316,6 +319,10 @@ const server = createHttpServer(async (req, res) => {
     }
     if (url.pathname === '/__mock/sent' && req.method === 'POST') {
       markSent(mocks, JSON.parse(body.toString('utf8')).amount)
+      return json(res, 200, { status: 'ok' })
+    }
+    if (url.pathname === '/__mock/held' && req.method === 'POST') {
+      settleHeld(mocks)
       return json(res, 200, { status: 'ok' })
     }
     if (url.pathname === '/__mock/photos' && req.method === 'POST') {

@@ -93,3 +93,25 @@ async function bookDates(m, request, book) {
   ]
   return dates.some(out) ? refuse(m, 'date_outside_book') : null
 }
+
+/** 界面测试用：行程还空着，AI 填好的几项在等确认。原来等确认的几处改动换成「加上这几项」。 */
+export function emptyTrip(m, waiting = 'both') {
+  const { db } = m
+  const { bookId, members } = m.SAMPLE
+  const items = db.items.filter((i) => i.book_id === bookId)
+  for (const cs of db.changeSets.filter((c) => c.book_id === bookId && c.status === 'held')) {
+    if (waiting === 'theirs' && cs.actor.member_id === members.me) cs.status = 'discarded'
+    const ids = (db.held.get(cs.id) ?? []).map((op) => op.id)
+    const added = items.filter((i) => ids.includes(i.id))
+    db.held.set(cs.id, added.map((i) => ({ collection: 'items', id: i.id, action: 'create', before: null, after: { ...i } })))
+    cs.op_count = added.length
+    cs.summary = '填好了最后一天的安排'
+  }
+  db.items = db.items.filter((i) => i.book_id !== bookId)
+  db.legs = db.legs.filter((l) => l.book_id !== bookId)
+}
+
+/** 界面测试用：等确认的都已经在别处处理掉了（那个人在电脑上丢弃了，或者 AI 撤回了）。 */
+export function settleHeld(m) {
+  for (const cs of m.db.changeSets) if (cs.status === 'held') cs.status = 'discarded'
+}

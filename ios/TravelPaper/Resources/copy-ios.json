@@ -233,5 +233,10 @@
   "ios.dates.stay": "「%1$@」%2$@ 才退房",
   "ios.dates.option": "备选「%1$@」%2$@ 才退房",
   "ios.dates.openDay": "看 %1$@",
-  "ios.dates.checking": "正在看哪几天有内容"
+  "ios.dates.checking": "正在看哪几天有内容",
+  "ios.held.mine": "你的 AI 填好了内容，等你确认。你点了生效，行程里才会有。",
+  "ios.held.theirs": "%1$@的 AI 填好了内容，要等%1$@本人确认，行程里才会有。",
+  "ios.held.review": "去确认",
+  "ios.held.look": "先看看",
+  "ios.held.gone": "这些改动刚刚已经处理过了。"
 }

@@ -76,6 +76,8 @@ class AccessibilityPages: TPUITestCase {
              ready: { $0.element("item.title") }, then: edit),
         Page(name: "item-editor--transport", link: inBook("/days/2026-12-12/items/0195f000-0000-7000-8000-00000000020a"), screens: 11,
              ready: { $0.element("item.title") }, then: edit),
+        Page(name: "itinerary--held", link: inBook("/days/\(day1)"), mock: Mock(emptyTrip: "both"), screens: 2,
+             ready: { $0.element("itinerary.held.open") }),
         Page(name: "day-editor--default", link: inBook("/days/\(day1)"), screens: 2,
              ready: { $0.element("itinerary.dateStrip") },
              then: { t in press(t, t.button("改这一天")); t.waitFor(t.element("dayEditor.city")) }),
@@ -116,7 +118,7 @@ class AccessibilityPages: TPUITestCase {
     static let readingPages = ["today--before", "today--on-the-road", "itinerary--day1", "itinerary--day4-candidates", "item--stay", "item--candidates", "route--day1", "bookings--default"]
     static let ledgerPages = ["ledger--default", "ledger--add-expense", "tax-refunds--default"]
     static let albumAndInboxPages = ["album--by-day", "album--viewer", "inbox--default", "inbox--open"]
-    static let editingPages = ["item-editor--new", "item-editor--stay", "item-editor--transport", "day-editor--default", "booking-editor--default"]
+    static let editingPages = ["item-editor--new", "item-editor--stay", "item-editor--transport", "itinerary--held", "day-editor--default", "booking-editor--default"]
     static let activityHistorySettingsPages = ["activity--default", "history--default", "settings--default"]
     static let bookPages = ["reader--default", "reader--export-sheet", "book-pages--default", "book-pages--editor", "page-editor--new", "journal--default", "share-settings--default"]
 
@@ -251,6 +253,7 @@ final class AccessibilityUITests: AccessibilityPages {
     @MainActor func testItemEditor() async throws { try await look("item-editor--new") }
     @MainActor func testItemEditorStay() async throws { try await look("item-editor--stay") }
     @MainActor func testItemEditorTransport() async throws { try await look("item-editor--transport") }
+    @MainActor func testItineraryHeld() async throws { try await look("itinerary--held") }
     @MainActor func testDayEditor() async throws { try await look("day-editor--default") }
     @MainActor func testLedger() async throws { try await look("ledger--default") }
     @MainActor func testAddExpense() async throws { try await look("ledger--add-expense") }

@@ -1368,6 +1368,14 @@ enum Copy {
             static subscript(_ key: String) -> String { L("ios.form.\(key)") }
             static func clearDate(_ a1: some CustomStringConvertible) -> String { L("ios.form.clearDate", a1) }
         }
+        enum held {
+            static subscript(_ key: String) -> String { L("ios.held.\(key)") }
+            static var gone: String { L("ios.held.gone") }
+            static var look: String { L("ios.held.look") }
+            static var mine: String { L("ios.held.mine") }
+            static var review: String { L("ios.held.review") }
+            static func theirs(_ a1: some CustomStringConvertible) -> String { L("ios.held.theirs", a1) }
+        }
         enum history {
             static subscript(_ key: String) -> String { L("ios.history.\(key)") }
             static func changedAi(_ a1: some CustomStringConvertible, _ a2: some CustomStringConvertible) -> String { L("ios.history.changedAi", a1, a2) }

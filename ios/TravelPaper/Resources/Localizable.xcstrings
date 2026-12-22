@@ -11320,6 +11320,61 @@
         }
       }
     },
+    "ios.held.gone": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "这些改动刚刚已经处理过了。"
+          }
+        }
+      }
+    },
+    "ios.held.look": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "先看看"
+          }
+        }
+      }
+    },
+    "ios.held.mine": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "你的 AI 填好了内容，等你确认。你点了生效，行程里才会有。"
+          }
+        }
+      }
+    },
+    "ios.held.review": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "去确认"
+          }
+        }
+      }
+    },
+    "ios.held.theirs": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@的 AI 填好了内容，要等%1$@本人确认，行程里才会有。"
+          }
+        }
+      }
+    },
     "ios.history.changedAi": {
       "extractionState": "manual",
       "localizations": {
