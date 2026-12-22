@@ -117,6 +117,19 @@ class AccessibilityPages: TPUITestCase {
         waitForContent()
     }
 
+    nonisolated static let largest = UIContentSizeCategory.accessibilityExtraExtraExtraLarge
+
+    /// 往下一屏。键盘开着：在键盘上面那一块里拖（从屏幕中间滑会滑在键盘上，页面不动）。
+    @MainActor
+    func scrollOn() {
+        if app.keyboards.count > 0 {
+            app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.45))
+                .press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.12)))
+        } else {
+            app.swipeUp(velocity: .slow)
+        }
+    }
+
     /// 骨架都换成内容了（骨架的读屏名字是「正在加载」）。
     @MainActor
     func waitForContent() {
@@ -142,26 +155,28 @@ final class AccessibilityUITests: AccessibilityPages {
         try? small.write(to: dir.appending(path: "\(name).jpg"))
     }
 
-    /// 屏幕上的字：被挤成一个字一行的、伸出屏幕的。
+    /// 屏幕上的字：被挤成一个字一行的、伸出屏幕的、放不下只剩「…」的。
     @MainActor
     private func crushed() throws -> [String] {
         let screen = app.windows.firstMatch.frame
         var bad: [String] = []
         // 横着滑的那一块里可以伸出屏幕：日期条、表格，和页面的滚动里面再套着的滚动（备选、类别，都是横的）。
-        func walk(_ e: any XCUIElementSnapshot, sideways: Bool, inScroll: Bool) {
+        func walk(_ e: any XCUIElementSnapshot, in parent: (any XCUIElementSnapshot)?, sideways: Bool, inScroll: Bool) {
             let scroll = e.elementType == .scrollView
             let sideways = sideways || ["itinerary.dateStrip", "reader.table"].contains(e.identifier) || (scroll && inScroll)
             if e.elementType == .staticText, e.label.count >= 4, e.frame.width > 0, e.frame.height > 0,
                e.frame.maxY > 0, e.frame.minY < screen.maxY {
                 // 最大的字，正文一个字约 48 点宽：窄过两个字、又高过四行，就是一个字一行了。
                 if e.frame.width < 96, e.frame.height > e.frame.width * 3 { bad.append("一个字一行：\(e.label) \(e.frame)") }
+                if e.identifier != "excerpt", TextFit.isDrawnText(e, in: parent),
+                   TextFit.check(e.label, in: e.frame.size, at: Self.largest) == .cut { bad.append("放不下：\(e.label) \(e.frame)") }
                 if !sideways, e.frame.minX < screen.minX - 1 || e.frame.maxX > screen.maxX + 1 {
                     bad.append("伸出屏幕：\(e.label) \(e.frame)")
                 }
             }
-            for child in e.children { walk(child, sideways: sideways, inScroll: inScroll || scroll) }
+            for child in e.children { walk(child, in: e, sideways: sideways, inScroll: inScroll || scroll) }
         }
-        walk(try app.snapshot(), sideways: false, inScroll: false)
+        walk(try app.snapshot(), in: nil, sideways: false, inScroll: false)
         return bad
     }
 
@@ -174,13 +189,7 @@ final class AccessibilityUITests: AccessibilityPages {
         var bad: [String] = []
         for n in 1...page.screens {
             if n > 1 {
-                if app.keyboards.count > 0 {
-                    // 键盘开着：在键盘上面那一块里拖。
-                    app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.45))
-                        .press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.12)))
-                } else {
-                    app.swipeUp(velocity: .slow)
-                }
+                scrollOn()
                 try await Task.sleep(for: .milliseconds(800))
                 let now = XCUIScreen.main.screenshot().pngRepresentation
                 if now == last { break } // 到底了
@@ -228,6 +237,36 @@ final class AccessibilityUITests: AccessibilityPages {
 
     @MainActor func testPageEditor() async throws { try await look("page-editor--new") }
 
+    /// 系统的检查说能选中的字「太小，不好点」。它们不是按钮：点一下页面不变，长按才出来「拷贝」。
+    /// 地址、确认号、阅读页的备注各试一处。
+    @MainActor
+    func testSelectableTextIsNotTappable() async throws {
+        for (name, label) in [("item--stay", "雾川市河畔町 2-8"), ("today--on-the-road", "确认号 SAMPLE-0001"),
+                              ("reader--default", "出站后走东口")] {
+            try await open(try XCTUnwrap(Self.pages.first { $0.name == name }), largest: false)
+            let text = app.staticTexts.matching(NSPredicate(format: "identifier == 'selectable' AND label == %@", label)).firstMatch
+            scroll(to: text, 14)
+            func shown() throws -> [String] {
+                var out: [String] = []
+                func walk(_ e: any XCUIElementSnapshot) {
+                    if [.staticText, .button, .navigationBar, .sheet, .alert].contains(e.elementType) { out.append("\(e.label) \(e.frame)") }
+                    e.children.forEach(walk)
+                }
+                walk(try app.snapshot())
+                return out
+            }
+            try await Task.sleep(for: .seconds(1))
+            let before = try shown()
+            let middle = text.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+            middle.tap()
+            try await Task.sleep(for: .seconds(1))
+            XCTAssertEqual(try shown(), before, "点了\(label)，页面变了")
+            middle.press(forDuration: 1.2)
+            let copy = app.descendants(matching: .any).matching(NSPredicate(format: "label IN {'拷贝', 'Copy', '复制'}")).firstMatch
+            XCTAssertTrue(copy.waitForExistence(timeout: Self.timeout), "长按\(label)没有出来「拷贝」")
+        }
+    }
+
     /// 手机设成深色：App 照样是浅色（页面、面板、系统的日期选择器）。
     @MainActor
     func testStaysLightWhenThePhoneIsDark() async throws {
@@ -264,93 +303,136 @@ final class AccessibilityUITests: AccessibilityPages {
     }
 }
 
-/// 系统的无障碍检查（Xcode 的 Accessibility Inspector 同一套），平常大小的字。
+/// 系统的无障碍检查（Xcode 的 Accessibility Inspector 同一套），平常大小的字。每一条都要有结论：
+/// 不算问题的要当场量过（`judge`），量不出的算问题；放过的也写进日志（`AUDIT 放过`），带着理由。
 final class AccessibilityAuditUITests: AccessibilityPages {
-    /// 不算问题的：什么问题、为什么。只按这里写的放过，别的都要改。`shot` 是查的那一刻的截图。
-    @MainActor
-    private func accepted(_ issue: XCUIAccessibilityAuditIssue, bars: Bars, shot: CGImage?) -> Bool {
-        let e = issue.element
-        let frame = e?.frame ?? .zero
-        switch issue.auditType {
-        case .contrast:
-            // 滚到系统的导航栏、标签栏后面的（半透明，正在淡出）：下一屏会在别的位置再查一次。
-            if bars.cover(frame) { return true }
-            // 不能点的按钮（WCAG 1.4.3 不要求对比度）。
-            if let e, e.elementType == .button, !e.isEnabled { return true }
-            // 记一笔里没选中的人，头像淡到 0.4（和网页一样）：里面那一个字是装饰，名字写在下面，够 4.5。
-            if let e, e.label.count == 1, app.descendants(matching: .any)["expense.amount"].exists { return true }
-            // 系统的检查把导航栏的玻璃、细笔画的字算低了：直接从截图里量，够 4.5 就算够。
-            if let shot, Self.contrast(shot, frame, screen: app.frame.width) >= 4.5 { return true }
-            // 检查时字放大过，页面会挪一下，那张截图对不上位置：查完再截一张，按现在的位置量。面板底部的按钮盖住的点不到。
-            guard let e, e.exists else { return false }
-            if !e.isHittable { return true }
-            return XCUIScreen.main.screenshot().image.cgImage
-                .map { Self.contrast($0, e.frame, screen: app.frame.width) >= 4.5 } ?? false
-        case .textClipped:
-            // 系统字体一行的高度比苹方的全角括号、冒号矮，它们画得出界一点，检查就说截断了；SwiftUI 不裁。
-            // 真的截断看最大字号的截图（AccessibilityUITests）。
-            return true
-        case .dynamicType:
-            // 检查会把字放大再量，懒加载的内容这时已经移走，量到的是没变。最大字号的截图逐页看过。
-            return true
-        case .sufficientElementDescription:
-            // 照片的名字里带文件名（和网页一样），后面还有谁拍的、什么时候、归在哪。
-            // 「你给小禾、CN¥1,142.02」这种名字加金额也被它当成不是话。
-            return ["IMG_", "DSC_", "¥"].contains { e?.label.contains($0) == true }
-        case .elementDetection:
-            // 输入框上面的名字：输入框自己带着，读屏不念两遍（TPField）。没有对应的元素。
-            return e == nil
-        default:
-            return false
-        }
-    }
-
-    /// 屏幕上被系统的栏盖着的上下两条。
-    struct Bars {
-        let top: CGFloat
-        let bottom: CGFloat
-        func cover(_ f: CGRect) -> Bool { f.minY < top + 16 || f.maxY > bottom }
+    private enum Verdict {
+        /// 不是问题，为什么。
+        case fine(String)
+        case problem
+        /// 盖住了，这一屏看不清：要在露出来的时候查过才算（`owed`）。
+        case covered
+        /// 说的是「字再大时会怎样」：用最大的字打开这一页，找到同一段字再看。
+        case atLargest
     }
 
     @MainActor
-    private func bars() -> Bars {
-        let nav = app.navigationBars.firstMatch, tab = app.tabBars.firstMatch
-        return Bars(top: nav.exists ? nav.frame.maxY : 60, bottom: tab.exists ? tab.frame.minY - 8 : app.frame.maxY)
-    }
-
-    /// 一块里字和底的对比度：底是最多的颜色，字是离底最远、又占得到四百分之一的颜色。
-    nonisolated private static func contrast(_ image: CGImage, _ frame: CGRect, screen: CGFloat) -> Double {
-        let scale = CGFloat(image.width) / screen
-        let rect = CGRect(x: frame.minX * scale, y: frame.minY * scale, width: frame.width * scale, height: frame.height * scale)
-        guard let crop = image.cropping(to: rect), let space = CGColorSpace(name: CGColorSpace.sRGB) else { return 0 }
-        let count = crop.width * crop.height
-        var pixels = [UInt8](repeating: 0, count: count * 4)
-        guard let context = CGContext(data: &pixels, width: crop.width, height: crop.height, bitsPerComponent: 8,
-                                      bytesPerRow: crop.width * 4, space: space,
-                                      bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue) else { return 0 }
-        context.draw(crop, in: CGRect(x: 0, y: 0, width: crop.width, height: crop.height))
-        var seen: [UInt32: Int] = [:]
-        for i in 0..<count {
-            seen[UInt32(pixels[i * 4]) << 16 | UInt32(pixels[i * 4 + 1]) << 8 | UInt32(pixels[i * 4 + 2]), default: 0] += 1
-        }
-        guard let ground = seen.max(by: { $0.value < $1.value })?.key else { return 0 }
-        var left = max(8, count / 400)
-        for (ratio, n) in seen.map({ (ratio($0.key, ground), $0.value) }).sorted(by: { $0.0 > $1.0 }) {
-            left -= n
-            if left <= 0 { return ratio }
-        }
-        return 0
-    }
-
-    nonisolated private static func ratio(_ a: UInt32, _ b: UInt32) -> Double {
-        func light(_ c: UInt32) -> Double {
-            let parts = [c >> 16 & 255, c >> 8 & 255, c & 255].map { v -> Double in
-                let v = Double(v) / 255
-                return v <= 0.03928 ? v / 12.92 : pow((v + 0.055) / 1.055, 2.4)
+    private func judge(_ finding: Finding, covers: Covers, noElement: inout Int) -> Verdict {
+        let issue = finding.issue
+        guard let e = finding.seen else {
+            // 没有说是哪一处。输入框上面的名字由输入框自己带着（TPField），检查说这段字读不到：每个输入框一条，
+            // 另加状态栏那一条；多出来的算问题。
+            if issue.auditType == .elementDetection, noElement > 0 {
+                noElement -= 1
+                return .fine("输入框的名字由输入框念")
             }
-            return 0.2126 * parts[0] + 0.7152 * parts[1] + 0.0722 * parts[2]
+            return .problem
         }
-        return (max(light(a), light(b)) + 0.05) / (min(light(a), light(b)) + 0.05)
+        switch issue.auditType {
+        case .contrast: return contrast(finding, e, covers)
+        case .hitRegion:
+            // 点一下没有反应、只能长按选中的字（`selectableText`；`testSelectableTextIsNotTappable`）。
+            return e.identifier == "selectable" ? .fine("不是按钮，只能长按选中") : .problem
+        case .textClipped:
+            if e.identifier == "excerpt" { return .fine("只露个头，全文点开看") }
+            // 系统说的是「字再大时可能放不下」；现在就放不下的更是问题。
+            return TextFit.check(e.label, in: e.frame.size, at: .large) == .cut ? .problem : .atLargest
+        case .dynamicType:
+            // 系统导航栏里的按钮：系统自己不放大，长按有大字的提示。
+            let bars = app.navigationBars.allElementsBoundByIndex.map(\.frame)
+            return e.elementType == .button && bars.contains { $0.contains(e.frame) } ? .fine("系统导航栏的按钮") : .atLargest
+        case .sufficientElementDescription: return described(e) ? .fine("文件名或金额，旁边有话") : .problem
+        default: return .problem
+        }
+    }
+
+    @MainActor
+    private func contrast(_ finding: Finding, _ e: any XCUIElementSnapshot, _ covers: Covers) -> Verdict {
+        if e.elementType == .button, !e.isEnabled { return .fine("不能点的按钮") }
+        let frame = e.frame
+        let inBar = app.navigationBars.allElementsBoundByIndex.contains { $0.frame.contains(frame) && $0.isHittable }
+        if !inBar, covers.hide(frame) { return .covered }
+        // 记一笔里没选中的人，头像淡到 0.4（和网页一样）：里面那一个字是装饰，全名写在同一个按钮里，另外量。
+        if e.label.count == 1, app.buttons.matching(NSPredicate(
+            format: "identifier BEGINSWITH 'expense.payer.' OR identifier BEGINSWITH 'expense.sharer.'"))
+            .allElementsBoundByIndex.contains(where: { $0.frame.contains(frame) }) { return .fine("头像里的字，名字在下面") }
+        // 系统的检查把玻璃上的、细笔画的字算低了：从截图里量。检查时字放大过，页面会挪：截图前后位置一样才算数。
+        for _ in 0..<3 {
+            guard let before = finding.frameNow else { return .problem }
+            let shot = XCUIScreen.main.screenshot().image.cgImage
+            guard finding.frameNow == before else { continue }
+            if !inBar, covers.hide(before) { return .covered }
+            guard let shot, let ratio = Contrast.measure(shot, before, screen: app.frame.width) else { return .problem }
+            return ratio >= 4.5 ? .fine(String(format: "量出来 %.1f", ratio)) : .problem
+        }
+        return .problem
+    }
+
+    /// 检查把带文件名、金额的名字当成不是话。文件名是人自己的（照片没有别的名字）；按钮除了它还要说清是干什么的。
+    @MainActor
+    private func described(_ e: any XCUIElementSnapshot) -> Bool {
+        let label = e.label
+        let file = label.range(of: #"(IMG|DSC)_\d+\.[A-Z]+"#, options: .regularExpression) != nil
+        let words = label.unicodeScalars.filter { (0x4E00...0x9FFF).contains($0.value) }.count
+        if e.elementType == .button { return words >= 2 && (file || label.contains("¥")) }
+        return file || (label.contains("¥") && words >= 2)
+    }
+
+    private struct Later {
+        let line: String
+        let label: String
+        let height: CGFloat
+    }
+
+    /// 检查报的一条，和报的那个元素当时的样子。元素随时会从页面上换掉（懒加载、图片读到了），直接读它的
+    /// 名字和位置会让整个测试断掉：先存一份。
+    @MainActor
+    private struct Finding {
+        let issue: XCUIAccessibilityAuditIssue
+        let seen: (any XCUIElementSnapshot)?
+
+        init(_ issue: XCUIAccessibilityAuditIssue) {
+            self.issue = issue
+            seen = try? issue.element?.snapshot()
+        }
+
+        /// 报的时候有元素，再去读已经没有了。
+        var vanished: Bool { issue.element != nil && seen == nil }
+        var frameNow: CGRect? { (try? issue.element?.snapshot())?.frame }
+    }
+
+    /// 查一遍。有元素在读它之前就不见了：这一类在同一屏上再查一次（页面这时已经停下来），用新的结果；
+    /// 还是不见的照样留着，当问题报。
+    @MainActor
+    private func findings(_ kinds: XCUIAccessibilityAuditType?) throws -> [Finding] {
+        let all = (try kinds.map { try issues(for: $0) } ?? issues()).map(Finding.init)
+        let again = Set(all.filter(\.vanished).map(\.issue.auditType.rawValue))
+        guard !again.isEmpty else { return all }
+        print("AUDIT 有元素不见了，再查一次：\(again)")
+        Thread.sleep(forTimeInterval: 2)
+        return all.filter { !again.contains($0.issue.auditType.rawValue) }
+            + (try again.sorted().flatMap { try issues(for: .init(rawValue: $0)).map(Finding.init) })
+    }
+
+    @MainActor
+    private func describe(_ finding: Finding, _ place: String) -> String {
+        let e = finding.seen
+        let what = "\(place) | \(finding.issue.compactDescription) | \(e?.elementType.rawValue ?? 0) "
+            + "「\(e?.label ?? "")」 id=\(e?.identifier ?? "") \(e?.frame ?? .zero)"
+        return e == nil ? "\(what) \(finding.issue.detailedDescription)" : what
+    }
+
+    /// 这一屏上露出来的字。
+    @MainActor
+    private func visible(_ covers: Covers) throws -> Set<String> {
+        var labels: Set<String> = []
+        let screen = app.frame
+        func walk(_ e: any XCUIElementSnapshot) {
+            if !e.label.isEmpty, !e.frame.isEmpty, screen.contains(e.frame), !covers.hide(e.frame) { labels.insert(e.label) }
+            e.children.forEach(walk)
+        }
+        walk(try app.snapshot())
+        return labels
     }
 
     /// 每一页从上到下一屏一屏查：检查只看屏幕上的，下面的也要查到。每一屏的截图放在 `ios/build/audit/`（不进仓库），
@@ -361,23 +443,7 @@ final class AccessibilityAuditUITests: AccessibilityPages {
         var found: [String] = []
         for name in names {
             let page = try XCTUnwrap(Self.pages.first { $0.name == name })
-            try await open(page, largest: false)
-            if app.keyboards.count > 0 { app.swipeUp() }
-            var last: Data?
-            for n in 1...page.screens {
-                if n > 1 { app.swipeUp(velocity: .slow) }
-                try await Task.sleep(for: .seconds(1)) // 滚动条和淡入停下来再查对比度
-                let shot = XCUIScreen.main.screenshot().pngRepresentation
-                if shot == last { break } // 到底了
-                last = shot
-                keep(shot, "\(name)-\(n)")
-                let covered = bars(), image = UIImage(data: shot)?.cgImage
-                for issue in try issues() where !accepted(issue, bars: covered, shot: image) {
-                    let e = issue.element
-                    found.append("\(name)-\(n) | \(issue.compactDescription) | \(e?.elementType.rawValue ?? 0) "
-                        + "「\(e?.label ?? "")」 id=\(e?.identifier ?? "") \(e?.frame ?? .zero)")
-                }
-            }
+            found += try await audit(page)
         }
         let report = XCTAttachment(string: found.joined(separator: "\n"))
         report.name = "audit"
@@ -385,6 +451,77 @@ final class AccessibilityAuditUITests: AccessibilityPages {
         add(report)
         for line in found { print("AUDIT \(line)") }
         XCTAssertEqual(found.count, 0, found.joined(separator: "\n"))
+    }
+
+    @MainActor
+    private func audit(_ page: Page) async throws -> [String] {
+        try await open(page, largest: false)
+        var found: [String] = [], later: [Later] = []
+        /// 盖住时报的，和已经露出来过（所以检查看得清）的字。
+        var owed: [String: String] = [:], shown: Set<String> = []
+        var last: Data?
+        // 规定的几屏之后，还有没露出来过的就再往下看一两屏，只查对比度。
+        for n in 1...(page.screens + 2) {
+            let extra = n > page.screens
+            if extra, owed.isEmpty { break }
+            if n > 1 { scrollOn() }
+            try await Task.sleep(for: .seconds(1)) // 滚动条和淡入停下来再查对比度
+            let shot = XCUIScreen.main.screenshot().pngRepresentation
+            if shot == last { break } // 到底了
+            last = shot
+            let place = "\(page.name)-\(n)"
+            keep(shot, place)
+            let covers = Covers(app)
+            var noElement = app.textFields.count + app.textViews.count + 1
+            for finding in try findings(extra ? .contrast : nil) {
+                let line = describe(finding, place), label = finding.seen?.label ?? ""
+                switch judge(finding, covers: covers, noElement: &noElement) {
+                case .fine(let why): print("AUDIT 放过（\(why)） \(line)")
+                case .problem: found.append(line)
+                case .covered: if !extra { owed[label] = line }
+                case .atLargest:
+                    later.append(Later(line: line, label: label, height: finding.seen?.frame.height ?? 0))
+                }
+            }
+            shown.formUnion(try visible(covers))
+            owed = owed.filter { !shown.contains($0.key) }
+        }
+        found += owed.values.map { "一直盖着，没查清：\($0)" }
+        if !later.isEmpty { found += try await atLargest(page, later) }
+        return found.sorted()
+    }
+
+    /// 用最大的字再打开这一页，往下找到同一段字：放大了吗，放得下吗。找不到也算问题。
+    @MainActor
+    private func atLargest(_ page: Page, _ later: [Later]) async throws -> [String] {
+        try await open(page, largest: true)
+        var boxes: [String: [(size: CGSize, drawn: Bool)]] = [:]
+        let wanted = Set(later.map(\.label))
+        var last: Data?
+        for n in 0..<40 {
+            if n > 0 { scrollOn() }
+            func walk(_ e: any XCUIElementSnapshot, in parent: (any XCUIElementSnapshot)?) {
+                if wanted.contains(e.label), !e.frame.isEmpty {
+                    boxes[e.label, default: []].append((e.frame.size, TextFit.isDrawnText(e, in: parent)))
+                }
+                e.children.forEach { walk($0, in: e) }
+            }
+            walk(try app.snapshot(), in: nil)
+            if wanted.allSatisfy({ boxes[$0] != nil }) { break }
+            let shot = XCUIScreen.main.screenshot().pngRepresentation
+            if shot == last { break }
+            last = shot
+        }
+        return later.compactMap { one in
+            guard let found = boxes[one.label] else { return "最大的字时没找到：\(one.line)" }
+            let grew = found.contains { $0.size.height >= one.height * 1.25 }
+            let cut = found.contains { $0.drawn && TextFit.check(one.label, in: $0.size, at: Self.largest) == .cut }
+            if grew, !cut {
+                print("AUDIT 放过（最大的字时放大了，也放得下 \(found[0].size)） \(one.line)")
+                return nil
+            }
+            return "\(grew ? "最大的字时放不下" : "没有跟着放大") \(found.map(\.size))：\(one.line)"
+        }
     }
 
     /// 先收齐再逐条判断。机器忙的时候系统的检查会说「没有在时间内做完」（不是页面的问题）：改成一类一类地查，

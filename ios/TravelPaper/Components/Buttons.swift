@@ -134,11 +134,13 @@ struct InlineLink: View {
     let title: String
     let url: URL
     let style: TPTextStyle
+    /// 上下挨着的几个网址：各占 44 高，不往外伸（伸出去的会盖住上面那一个）。
+    var stacked = false
     @Environment(\.openURL) private var openURL
 
     var body: some View {
         Button { openURL(url) } label: { Text(title).tpFont(style).foregroundStyle(.tp(.accent)) }
-            .buttonStyle(.inlineTapTarget)
+            .buttonStyle(TapTargetButtonStyle(inline: !stacked))
             .accessibilityAddTraits(.isLink)
             .accessibilityRemoveTraits(.isButton)
     }
@@ -149,6 +151,14 @@ extension View {
     /// 写在按钮或链接的里面（label 上），写在外面不起作用。
     func expandedTapTarget() -> some View {
         padding(.vertical, 14).contentShape(Rectangle()).padding(.vertical, -14)
+    }
+}
+
+extension View {
+    /// 能长按选中来拷贝的一段字，点一下没有反应：不是按钮，不用 44 高。`selectable` 这个名字给无障碍检查认
+    /// （系统把能选的字也当成能点的）；字里有链接的不要用它，要放在里面最小的那个 `Text` 上。
+    func selectableText() -> some View {
+        textSelection(.enabled).accessibilityIdentifier("selectable")
     }
 }
 

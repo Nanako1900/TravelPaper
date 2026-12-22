@@ -108,6 +108,7 @@
   "ios.join.spanSameDay": "%1$@ · 当天往返",
   "ios.join.alreadyIn": "%1$@已经在书里了",
   "ios.unknown.value": "其他",
+  "ios.unknown.split": "这笔的分法这个版本还看不懂，更新 App 后能看到。改别的内容不会动它。",
   "ios.unknown.notice": "有一条提醒这个版本还看不懂，更新 App 后能看到。",
   "ios.unknown.attention": "「%1$@」有一件事要你看看",
   "ios.reader.emptyArchived": "这本书是空的。",

@@ -127,6 +127,7 @@ private struct PageRow: View {
                 let excerpt = PageForm.excerpt(page)
                 if !excerpt.isEmpty {
                     Text(excerpt).tpFont(.secondary).foregroundStyle(.tp(.ink2)).lineLimit(2)
+                        .accessibilityIdentifier("excerpt") // 只露个头，全文点开看（无障碍检查认这个名字）
                 }
                 Text(t.lastBy(name(page.updatedByMemberId) ?? Copy.book.reader.untitledMember,
                               DateText.timestamp(page.updatedAt, timeZone: timezone)))

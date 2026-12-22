@@ -61,14 +61,16 @@ private struct BudgetRowView: View {
             Button { drill(row.filters) } label: {
                 VStack(alignment: .trailing, spacing: 0) {
                     Text(t.actual).tpFont(.label).foregroundStyle(.tp(.ink3))
-                    Text(actual).tpFont(.control, .semibold, digits: true).foregroundStyle(.tp(.accent))
+                    Text(actual).tpFont(.control, .semibold, digits: true).foregroundStyle(.tp(row.canDrill ? .accent : .ink))
                 }
                 .padding(.horizontal, 8)
                 .frame(minHeight: TPSpace.target)
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .accessibilityLabel(t.seeItems(row.label, actual))
+            .allowsHitTesting(row.canDrill)
+            .accessibilityRemoveTraits(row.canDrill ? [] : .isButton)
+            .accessibilityLabel(row.canDrill ? t.seeItems(row.label, actual) : "\(t.actual) \(actual)")
             .accessibilityIdentifier("ledger.budget.\(row.id)")
         }
         .padding(.leading, 16)

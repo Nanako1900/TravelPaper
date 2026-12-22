@@ -140,7 +140,7 @@ struct PlaceBlock: View {
                 Text(place.name).tpFont(.body, .semibold).foregroundStyle(.tp(.ink))
                 if let address = place.address?.trimmingCharacters(in: .whitespacesAndNewlines), !address.isEmpty {
                     AdaptiveStack(spacing: 12, verticalSpacing: 0) {
-                        Text(address).tpFont(.body).foregroundStyle(.tp(.ink2)).textSelection(.enabled)
+                        Text(address).tpFont(.body).foregroundStyle(.tp(.ink2)).selectableText()
                             .fixedSize(horizontal: false, vertical: true)
                         CopyButton(text: address, label: Copy.itemDetail.place.copyAddress)
                     }
@@ -228,7 +228,7 @@ struct MoreBlocks: View {
         let m = Copy.itemDetail.more.self
         if let note = item.note?.trimmingCharacters(in: .whitespacesAndNewlines), !note.isEmpty {
             DetailSection(title: m.note) {
-                Text(note).tpFont(.body).foregroundStyle(.tp(.ink)).textSelection(.enabled)
+                Text(note).tpFont(.body).foregroundStyle(.tp(.ink)).selectableText()
                     .fixedSize(horizontal: false, vertical: true)
             }
         }

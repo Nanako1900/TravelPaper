@@ -204,14 +204,14 @@ private struct ReaderItemDetails: View {
         if let note = item.note {
             VStack(alignment: .leading, spacing: 8) {
                 ForEach(Array(ReaderLogic.paragraphs(note).enumerated()), id: \.offset) { _, paragraph in
-                    Text(paragraph).readerFont(.note).foregroundStyle(.tp(.ink))
+                    Text(paragraph).readerFont(.note).foregroundStyle(.tp(.ink)).selectableText()
                 }
             }
-            .textSelection(.enabled)
         }
         let links = DetailFacts.links(item.links)
         if !links.isEmpty {
-            FlowRow(spacing: 12, lineSpacing: 0) {
+            // 折成几行时行距 20：每个链接上下各伸 10，正好不压到上下一行的。
+            FlowRow(spacing: 12, lineSpacing: 20) {
                 ForEach(Array(links.enumerated()), id: \.offset) { _, link in ReaderLink(title: link.label, url: link.url) }
             }
         }

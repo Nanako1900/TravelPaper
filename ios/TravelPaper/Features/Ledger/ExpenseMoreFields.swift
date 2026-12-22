@@ -23,7 +23,7 @@ struct MoreSection: View {
                 }
             }
             if model.more {
-                SplitFields(model: model, money: money)
+                if !model.unknownSplit { SplitFields(model: model, money: money) }
                 SecondPayerFields(model: model, money: money)
                 SheetDateField(label: t.date, hint: t.quick.dateHint, date: $model.values.date, error: model.issues["date"],
                                identifier: "expense.date")

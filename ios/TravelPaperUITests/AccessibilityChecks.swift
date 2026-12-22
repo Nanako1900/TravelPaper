@@ -1,0 +1,190 @@
+import CoreText
+import XCTest
+
+/// 一段字在给它的那一块里放不放得下。UI 测试看不到「…」，只看得到整段文字和它占的框：
+/// 照设计的字号（ui.md §4，TPTextStyle）在这个字号大小下的行高，先认出框里是几行，再排一遍这段字，看要几行。
+enum TextFit {
+    /// 字号、行高、按哪个系统样式缩放。和 `Theme/TPFont.swift` 一样（界面测试看不到 App 里的类型）。
+    static let styles: [(size: CGFloat, line: CGFloat, scaledAs: UIFont.TextStyle)] = [
+        (36, 42, .largeTitle), (24, 32, .title2), (17, 24, .headline), (16, 21, .body), (20, 28, .title3), (15, 21, .body),
+        (14, 21, .subheadline), (13, 19, .footnote), (12, 17, .caption1), (11, 14, .caption2),
+    ]
+
+    enum Answer: Equatable { case fits, cut, unknown }
+
+    /// 框里画的就是这段名字吗？几段字合在一起念的、整个按钮的框、只念给读屏听的写全的日期（「2026年12月10日 周四」，
+    /// 屏幕上是「12/10」），名字和框对不上，不能量。
+    static func isDrawnText(_ e: any XCUIElementSnapshot, in parent: (any XCUIElementSnapshot)?) -> Bool {
+        e.elementType == .staticText && !e.children.contains { $0.elementType == .staticText }
+            && !(parent?.elementType == .button && parent?.frame == e.frame)
+            && e.label.range(of: #"\d{4}年\d+月\d+日"#, options: .regularExpression) == nil
+    }
+
+    /// `unknown`：框的高度不是任何一种字号的整数行（不是设计里的字，或者外面又包了东西）。
+    static func check(_ text: String, in box: CGSize, at category: UIContentSizeCategory) -> Answer {
+        let traits = UITraitCollection(preferredContentSizeCategory: category)
+        var answer = Answer.unknown
+        for style in styles {
+            let metrics = UIFontMetrics(forTextStyle: style.scaledAs)
+            let font = UIFont.systemFont(ofSize: metrics.scaledValue(for: style.size, compatibleWith: traits))
+            let gap = max(0, metrics.scaledValue(for: style.line, compatibleWith: traits) - font.lineHeight)
+            // 一半高的面板会整个缩小一点（374/390）。
+            for shrink in [1, 374.0 / 390] {
+                let height = box.height / shrink
+                let shown = max(1, ((height + gap) / (font.lineHeight + gap)).rounded())
+                guard abs(shown * font.lineHeight + (shown - 1) * gap - height) <= 0.7 + 0.34 * (shown - 1) else { continue }
+                // 今天页的大标题字距收紧 0.36（TodayParts），别的字没有。
+                let kern: CGFloat? = style.size == 36 ? -0.36 : nil
+                if lines(text, font: font, kern: kern, width: box.width / shrink + 1) <= Int(shown) { return .fits }
+                answer = .cut
+            }
+        }
+        return answer
+    }
+
+    /// 按常规粗细排：中文粗细一样宽，数字和字母粗的宽一点，所以刚好差一点的可能漏掉，说「放不下」是可靠的。
+    private static func lines(_ text: String, font: UIFont, kern: CGFloat?, width: CGFloat) -> Int {
+        // 没有收紧的不写 kern：写成 0 会关掉字体自己的字距和标点挤压。
+        var look: [NSAttributedString.Key: Any] = [.font: font]
+        if let kern { look[.kern] = kern }
+        return text.components(separatedBy: .newlines).reduce(0) { n, line in
+            let setter = CTTypesetterCreateWithAttributedString(NSAttributedString(string: line, attributes: look))
+            var start = 0, count = 0
+            let end = (line as NSString).length
+            while start < end {
+                start += max(1, CTTypesetterSuggestLineBreak(setter, start, width))
+                count += 1
+            }
+            return n + max(1, count)
+        }
+    }
+}
+
+/// 从截图里量一块字和底的对比度。
+enum Contrast {
+    /// 底是最多的颜色，字是离底最远、又占得到四百分之一的颜色。底不到四成（字压在图上、量错了地方）时量不出：nil。
+    static func measure(_ image: CGImage, _ frame: CGRect, screen: CGFloat) -> Double? {
+        let scale = CGFloat(image.width) / screen
+        let rect = CGRect(x: frame.minX * scale, y: frame.minY * scale, width: frame.width * scale, height: frame.height * scale)
+        guard CGRect(x: 0, y: 0, width: image.width, height: image.height).insetBy(dx: -1, dy: -1).contains(rect),
+              let crop = image.cropping(to: rect), let space = CGColorSpace(name: CGColorSpace.sRGB) else { return nil }
+        let count = crop.width * crop.height
+        var pixels = [UInt8](repeating: 0, count: count * 4)
+        guard count > 0,
+              let context = CGContext(data: &pixels, width: crop.width, height: crop.height, bitsPerComponent: 8,
+                                      bytesPerRow: crop.width * 4, space: space,
+                                      bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue) else { return nil }
+        context.draw(crop, in: CGRect(x: 0, y: 0, width: crop.width, height: crop.height))
+        var seen: [UInt32: Int] = [:]
+        for i in 0..<count {
+            seen[UInt32(pixels[i * 4]) << 16 | UInt32(pixels[i * 4 + 1]) << 8 | UInt32(pixels[i * 4 + 2]), default: 0] += 1
+        }
+        guard let ground = seen.max(by: { $0.value < $1.value })?.key,
+              seen.reduce(0, { $0 + (near($1.key, ground) ? $1.value : 0) }) * 10 >= count * 4 else { return nil }
+        var left = max(8, count / 400)
+        for (ratio, n) in seen.map({ (ratio($0.key, ground), $0.value) }).sorted(by: { $0.0 > $1.0 }) {
+            left -= n
+            if left <= 0 { return ratio }
+        }
+        return nil
+    }
+
+    private static func near(_ a: UInt32, _ b: UInt32) -> Bool {
+        [16, 8, 0].allSatisfy { abs(Int(a >> $0 & 255) - Int(b >> $0 & 255)) <= 6 }
+    }
+
+    static func ratio(_ a: UInt32, _ b: UInt32) -> Double {
+        func light(_ c: UInt32) -> Double {
+            let parts = [c >> 16 & 255, c >> 8 & 255, c & 255].map { v -> Double in
+                let v = Double(v) / 255
+                return v <= 0.03928 ? v / 12.92 : pow((v + 0.055) / 1.055, 2.4)
+            }
+            return 0.2126 * parts[0] + 0.7152 * parts[1] + 0.0722 * parts[2]
+        }
+        return (max(light(a), light(b)) + 0.05) / (min(light(a), light(b)) + 0.05)
+    }
+}
+
+/// 这一屏上盖着内容的东西：系统的导航栏、标签栏（半透明，后面的字正在淡出），键盘，面板底部的按钮那一条。
+struct Covers {
+    let top: CGFloat
+    let bottom: CGFloat
+    let others: [CGRect]
+
+    @MainActor
+    init(_ app: XCUIApplication) {
+        let screen = app.frame
+        // 面板打开时，后面那一页的栏还在，但是点不到，也盖不住面板。
+        let navs = app.navigationBars.allElementsBoundByIndex.filter { $0.exists && $0.isHittable }
+        top = navs.map(\.frame.maxY).max() ?? 60
+        let tab = app.tabBars.firstMatch
+        bottom = tab.exists && tab.buttons.firstMatch.isHittable ? tab.frame.minY - 8 : screen.maxY
+        let footer = app.descendants(matching: .any)["sheet.footer"].firstMatch
+        let keyboard = app.keyboards.firstMatch
+        others = [footer, keyboard].filter(\.exists).map(\.frame).filter { !$0.isEmpty }
+    }
+
+    func hide(_ f: CGRect) -> Bool {
+        f.minY < top + 16 || f.maxY > bottom || others.contains { $0.intersects(f) }
+    }
+}
+
+/// `TextFit` 和 `Contrast` 自己对不对：已知放得下、放不下、够、不够的几种。不启动 App。
+final class AccessibilityChecksTests: XCTestCase {
+    private let large = UIContentSizeCategory.large
+    private let largest = UIContentSizeCategory.accessibilityExtraExtraExtraLarge
+
+    /// 系统检查说「截断了」、截图上看是全的那几处（iOS 26.5 和 27 上记下的框）。
+    @MainActor
+    func testTextThatIsWhole() {
+        let seen: [(String, CGFloat, CGFloat)] = [
+            ("含税 JP¥22,000（税率 10%）", 170, 15.67), ("小禾的 AI（Claude） · 12/1 00:00 · 经 AI", 211, 14.33),
+            ("阿树（你）", 64.67, 18), ("DSC_0420.DNG", 90.67, 14.33), ("所有日子", 63.67, 19.33),
+            ("例如：雾川一日", 80.23, 13.75), ("导出的文件只有你能看到的内容，别人的个人花费不会在里面。", 309.43, 33.24),
+        ]
+        for (text, width, height) in seen {
+            XCTAssertEqual(TextFit.check(text, in: CGSize(width: width, height: height), at: large), .fits, text)
+        }
+    }
+
+    @MainActor
+    func testTextThatIsCut() {
+        XCTAssertEqual(TextFit.check("含税 JP¥22,000（税率 10%）", in: CGSize(width: 111, height: 15.67), at: large), .cut)
+        let body = UIFontMetrics(forTextStyle: .body)
+            .scaledFont(for: .systemFont(ofSize: 15), compatibleWith: UITraitCollection(preferredContentSizeCategory: largest))
+        XCTAssertEqual(TextFit.check("最后一晚住哪还没定下选哪个", in: CGSize(width: 330, height: body.lineHeight), at: largest), .cut)
+        XCTAssertEqual(TextFit.check("最后一晚", in: CGSize(width: 330, height: body.lineHeight), at: largest), .fits)
+        // 今天页的大标题，截图上是全的；窄掉一个字就不是。
+        XCTAssertEqual(TextFit.check("今天在雾川", in: CGSize(width: 287.67, height: 73.33), at: largest), .fits)
+        XCTAssertEqual(TextFit.check("今天在雾川", in: CGSize(width: 230, height: 73.33), at: largest), .cut)
+        // 备选卡片上真的只剩「…」过的两行。
+        XCTAssertEqual(TextFit.check("离车站近，第二天赶车方便。", in: CGSize(width: 215.33, height: 45), at: largest), .cut)
+        XCTAssertEqual(TextFit.check("JP¥8,000–9,500 每人", in: CGSize(width: 240, height: 45), at: largest), .cut)
+        XCTAssertEqual(TextFit.check("最后一晚", in: CGSize(width: 330, height: 8), at: large), .unknown)
+    }
+
+    @MainActor
+    func testContrastIsMeasuredOnlyWhereTextSitsOnAPlainGround() throws {
+        func picture(_ ink: UIColor, striped: Bool = false) throws -> CGImage {
+            let format = UIGraphicsImageRendererFormat()
+            format.scale = 1
+            return try XCTUnwrap(UIGraphicsImageRenderer(size: CGSize(width: 100, height: 40), format: format).image { c in
+                UIColor.white.setFill()
+                c.fill(CGRect(x: 0, y: 0, width: 100, height: 40))
+                if striped {
+                    for x in 0..<100 {
+                        UIColor(white: CGFloat(x) / 100, alpha: 1).setFill()
+                        c.fill(CGRect(x: x, y: 0, width: 1, height: 40))
+                    }
+                }
+                ink.setFill()
+                c.fill(CGRect(x: 10, y: 10, width: 40, height: 4))
+            }.cgImage)
+        }
+        let all = CGRect(x: 0, y: 0, width: 100, height: 40)
+        XCTAssertEqual(try XCTUnwrap(Contrast.measure(try picture(.black), all, screen: 100)), 21, accuracy: 0.1)
+        XCTAssertLessThan(try XCTUnwrap(Contrast.measure(try picture(UIColor(white: 0.7, alpha: 1)), all, screen: 100)), 4.5)
+        XCTAssertNil(Contrast.measure(try picture(.black, striped: true), all, screen: 100), "字压在图上")
+        XCTAssertNil(Contrast.measure(try picture(.black), all.offsetBy(dx: 0, dy: 30), screen: 100), "有一半在截图外面")
+    }
+}

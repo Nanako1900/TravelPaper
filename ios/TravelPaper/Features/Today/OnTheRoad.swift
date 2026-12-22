@@ -178,7 +178,7 @@ struct TonightStay: View {
                         if let confirmation {
                             Text(Copy.today.during.confirmation(confirmation))
                                 .tpFont(.secondary, digits: true).foregroundStyle(.tp(.ink2))
-                                .textSelection(.enabled)
+                                .selectableText()
                         }
                         if let stayItem { NavigateLink(item: stayItem) }
                     } else {
@@ -209,7 +209,7 @@ struct TodayBookings: View {
                                 if b.status == .booked {
                                     Text(no.map { Copy.today.during.confirmation($0) } ?? Copy.today.during.noConfirmation)
                                         .tpFont(.secondary, digits: true).foregroundStyle(.tp(.ink2))
-                                        .textSelection(.enabled)
+                                        .selectableText()
                                 }
                             }
                             .frame(maxWidth: .infinity, alignment: .leading)

@@ -126,8 +126,8 @@ private struct ExpenseListBody: View {
     private func countLine(_ items: [Expense], member: String?) -> String {
         let t = Copy.ledger.list.self
         if pages.hasMore { return t.countShown(items.count) }
-        let total = MoneyFormat.format(MoneyValue(amount: LedgerLogic.listTotal(items, member: member, members: members),
-                                                  currency: book.settleCurrency), book: money)
+        guard let amount = LedgerLogic.listTotal(items, member: member, members: members) else { return t.count(items.count) }
+        let total = MoneyFormat.format(MoneyValue(amount: amount, currency: book.settleCurrency), book: money)
         let sum = member.map { t.memberTotal(LedgerLogic.nameOf($0, me: book.me, members: members), total) } ?? t.total(total)
         return "\(t.count(items.count)) · \(sum)"
     }

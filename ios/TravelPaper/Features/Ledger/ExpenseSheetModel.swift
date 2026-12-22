@@ -150,6 +150,9 @@ final class ExpenseSheetModel {
         return expense.split.mode == .personal ? .personal : .equal
     }
 
+    /// 这笔的分法这一版不认识：不画成平分，也不让在这里换（会盖掉原来的分法）。
+    var unknownSplit: Bool { expense?.split.mode == .unknownValue }
+
     static func context(book: Book, members: [Member], expense: Expense?, today: String) -> ExpenseForm.Context {
         let active = LedgerLogic.activeInOrder(members)
         var past: [Member] = []

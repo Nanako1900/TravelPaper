@@ -140,7 +140,9 @@ struct SharersRow: View {
     var body: some View {
         let t = Copy.ledger.sheet.self
         let v = model.values
-        if v.mode != .equal && v.mode != .subset {
+        if model.unknownSplit {
+            Text(Copy.ios.unknown.split).tpFont(.secondary).foregroundStyle(.tp(.ink2))
+        } else if v.mode != .equal && v.mode != .subset {
             Text(v.mode == .personal ? t.personalHint : t.quick.splitElsewhere(Copy.ledger.sheet.modes[v.mode.rawValue]))
                 .tpFont(.secondary).foregroundStyle(.tp(.ink2))
         } else {

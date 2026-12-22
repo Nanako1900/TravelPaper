@@ -290,7 +290,7 @@ struct SheetContainer<Content: View, Footer: View>: View {
                 Button { dismiss() } label: {
                     Image(systemName: "xmark").font(.system(size: 17, weight: .semibold))
                         .foregroundStyle(.tp(.ink2))
-                        .frame(width: 44, height: 44)
+                        .frame(width: 44, height: 44).contentShape(Rectangle())
                 }
                 .accessibilityLabel(Copy.ui.sheetClose)
             }
@@ -312,7 +312,7 @@ struct SheetContainer<Content: View, Footer: View>: View {
             }
             // 面板盖住了根视图上的撤回提示：在面板里也挂一个，就在底部按钮的上面（同一个 ToastCenter，内容一样）。
             .toastHost()
-            footer
+            footer.accessibilityElement(children: .contain).accessibilityIdentifier("sheet.footer")
         }
         .background(Color.tp(.surface))
     }

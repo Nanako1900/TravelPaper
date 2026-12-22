@@ -94,7 +94,7 @@ enum ExpenseForm {
         v.trPassport = tr?.passportMemberID ?? first?.memberID ?? ctx.me
         v.trStore = tr?.store ?? ""
         v.trDate = tr?.purchaseDate ?? e.date
-        v.trRate = tr?.taxRate == "0.08" ? "0.08" : "0.10"
+        v.trRate = tr?.taxRate ?? "0.10" // 不认识的税率照原样留着：换成 10% 会在改别的格子时悄悄写回去
         v.trIncluded = text(tr?.taxIncluded)
         v.trEstimate = text(tr?.estimatedRefund)
         v.trMethod = tr?.refundMethod ?? ""
@@ -279,7 +279,7 @@ enum ExpenseForm {
         return ExpenseFields.TaxRefund(
             status: previous?.status ?? "pending_customs", passportMemberID: v.trPassport, store: trimmed(v.trStore),
             purchaseDate: v.trDate, taxRate: v.trRate, taxIncluded: included,
-            estimatedRefund: estimated ?? MoneyValue(amount: 0, currency: v.currency),
+            estimatedRefund: estimated ?? previous?.estimatedRefund ?? MoneyValue(amount: 0, currency: v.currency),
             refunded: previous?.refunded, refundMethod: method.isEmpty ? nil : method)
     }
 
@@ -300,7 +300,14 @@ enum ExpenseForm {
             patch["payers"] = nextJSON["payers"]
         }
         if patch["amount"] != nil && fields.split.mode == .exact { patch["split"] = new["split"] }
+        if let refund = patch["tax_refund"] { patch["tax_refund"] = withoutUnknown(refund) }
         return patch
+    }
+
+    /// 退税里没动过、这一版不认识的状态或税率不写进补丁：合并补丁里不写就是不变。
+    private static func withoutUnknown(_ refund: JSONValue) -> JSONValue {
+        guard case .object(let fields) = refund else { return refund }
+        return .object(fields.filter { $0.value != .string(TolerantValue.unknownRaw) })
     }
 
     // MARK: - 小工具
@@ -340,7 +347,8 @@ extension ExpensePrefill {
     /// 「记这一项的花费」（网页 detailFacts 的 expensePrefill）：说明是这一项的名字，类别跟着它，参加的人来分，
     /// 记在这一项（和它的预订）上。日期照常是目的地的今天。
     init(item: Item) {
-        self.init(description: item.title, participants: item.participantIds, category: item._type.rawValue,
+        self.init(description: item.title, participants: item.participantIds,
+                  category: item._type == .unknownValue ? nil : item._type.rawValue,
                   itemID: item.id, bookingID: item.bookingId)
     }
 }

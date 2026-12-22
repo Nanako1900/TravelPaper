@@ -139,7 +139,7 @@ struct NewBookSheet: View {
                         errors.companions[companion.id] = nil
                         form.companions.removeAll { $0.id == companion.id }
                     } label: {
-                        Image(systemName: "xmark").frame(width: 44, height: 44)
+                        Image(systemName: "xmark").frame(width: 44, height: 44).contentShape(Rectangle())
                     }
                     .foregroundStyle(.tp(.ink2))
                     .accessibilityLabel(Copy.newBook.form.removeCompanion(i + 1, Names.trim(companion.name))
