@@ -1251,9 +1251,11 @@ enum Copy {
         enum attention {
             static subscript(_ key: String) -> String { L("ios.attention.\(key)") }
             static func bookingDueSoon(_ a1: some CustomStringConvertible) -> String { L("ios.attention.bookingDueSoon", a1) }
+            static func bookingOverdue(_ a1: some CustomStringConvertible, _ a2: some CustomStringConvertible) -> String { L("ios.attention.bookingOverdue", a1, a2) }
             static func decisionDueOpen(_ a1: some CustomStringConvertible) -> String { L("ios.attention.decisionDueOpen", a1) }
             static func freeCancelDueSoon(_ a1: some CustomStringConvertible) -> String { L("ios.attention.freeCancelDueSoon", a1) }
             static func saleOpensSoon(_ a1: some CustomStringConvertible) -> String { L("ios.attention.saleOpensSoon", a1) }
+            static func transferReceived(_ a1: some CustomStringConvertible) -> String { L("ios.attention.transferReceived", a1) }
         }
         enum bookings {
             static subscript(_ key: String) -> String { L("ios.bookings.\(key)") }
@@ -1275,6 +1277,10 @@ enum Copy {
         enum dayEditor {
             static subscript(_ key: String) -> String { L("ios.dayEditor.\(key)") }
             static var noTitle: String { L("ios.dayEditor.noTitle") }
+        }
+        enum errors {
+            static subscript(_ key: String) -> String { L("ios.errors.\(key)") }
+            static var transfer_already_sent: String { L("ios.errors.transfer_already_sent") }
         }
         enum form {
             static subscript(_ key: String) -> String { L("ios.form.\(key)") }
@@ -1347,6 +1353,10 @@ enum Copy {
             static func ticketNoNumber(_ a1: some CustomStringConvertible, _ a2: some CustomStringConvertible, _ a3: some CustomStringConvertible) -> String { L("ios.reader.ticketNoNumber", a1, a2, a3) }
             static func versionFinalNone(_ a1: some CustomStringConvertible) -> String { L("ios.reader.versionFinalNone", a1) }
         }
+        enum refunds {
+            static subscript(_ key: String) -> String { L("ios.refunds.\(key)") }
+            static var incomplete: String { L("ios.refunds.incomplete") }
+        }
         enum route {
             static subscript(_ key: String) -> String { L("ios.route.\(key)") }
             enum stay {
@@ -1363,6 +1373,12 @@ enum Copy {
                 static func departs(_ a1: some CustomStringConvertible) -> String { L("ios.route.ticket.departs", a1) }
                 static func fillInNoSeat(_ a1: some CustomStringConvertible, _ a2: some CustomStringConvertible, _ a3: some CustomStringConvertible, _ a4: some CustomStringConvertible) -> String { L("ios.route.ticket.fillInNoSeat", a1, a2, a3, a4) }
             }
+        }
+        enum rules {
+            static subscript(_ key: String) -> String { L("ios.rules.\(key)") }
+            static var receipt_exceeds_balance: String { L("ios.rules.receipt_exceeds_balance") }
+            static var storage_quota_exceeded: String { L("ios.rules.storage_quota_exceeded") }
+            static var tax_included_exceeds_amount: String { L("ios.rules.tax_included_exceeds_amount") }
         }
         enum server {
             static subscript(_ key: String) -> String { L("ios.server.\(key)") }
