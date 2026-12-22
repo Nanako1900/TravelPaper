@@ -7,14 +7,10 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
-// New binds an engine to the service's PostgreSQL pool.
-func New(pool *pgxpool.Pool) *Engine {
-	return NewWithRepository(storage.New(pool))
-}
-
-// NewWithQuotas applies the configured global and per-account limits.
-func NewWithQuotas(pool *pgxpool.Pool, quotas capacity.Quotas) *Engine {
-	return NewWithRepository(storage.NewWithQuotas(pool, quotas))
+// New binds the engine to PostgreSQL. An optional quota configuration
+// overrides the default limits for uploads by account and site.
+func New(pool *pgxpool.Pool, quotas ...capacity.Quotas) *Engine {
+	return NewWithRepository(storage.New(pool, quotas...))
 }
 
 // FileRegistry reserves objects for transactional adoption and cleanup.

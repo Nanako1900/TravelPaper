@@ -27,13 +27,16 @@ type Repository interface {
 }
 
 // New binds the engine to PostgreSQL without exposing the transaction to handlers.
-func New(pool *pgxpool.Pool) Repository {
-	return NewWithQuotas(pool, capacity.Quotas{})
-}
-
-// NewWithQuotas shares upload accounting across albums and attachments.
-func NewWithQuotas(pool *pgxpool.Pool, quotas capacity.Quotas) Repository {
-	return &repository{pool: pool, quotas: quotas}
+func New(pool *pgxpool.Pool, quotas ...capacity.Quotas) Repository {
+	r := &repository{pool: pool}
+	switch len(quotas) {
+	case 0: // default account and site limits
+	case 1:
+		r.quotas = quotas[0]
+	default:
+		panic("storage: expected a single quota configuration")
+	}
+	return r
 }
 
 func (r *repository) Run(ctx context.Context, scope state.Scope, fn func(*state.Image) (*state.Delta, error)) error {

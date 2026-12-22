@@ -71,7 +71,7 @@ func run(ctx context.Context, args []string, get func(string) string, out io.Wri
 		return 1
 	}
 	defer pool.Close()
-	engine := changes.NewWithQuotas(pool, cfg.UploadQuotas)
+	engine := changes.New(pool, cfg.UploadQuotas)
 	if seed {
 		sessions := session.New(pool, cfg.SessionSecret)
 		// Register real commands and replay guards without opening file storage.
