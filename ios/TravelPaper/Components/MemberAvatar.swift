@@ -13,6 +13,8 @@ struct MemberAvatar: View {
         Text(Self.initial(name))
             .tpFont(.label, .semibold)
             .foregroundStyle(.tp(.white))
+            // 圆的大小是固定的，里面那个字不跟着放到圆外面去；名字写在旁边，那里照样放大。
+            .dynamicTypeSize(...DynamicTypeSize.large)
             .frame(width: size, height: size)
             .background(Circle().fill(Color.tp(TPColor.member(color))))
             .overlay(Circle().strokeBorder(Color.tp(ring), lineWidth: 2))

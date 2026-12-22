@@ -51,6 +51,18 @@ final class BookPagesUITests: TPUITestCase {
         snap("book", "journal--default")
     }
 
+    /// 读不到时一句中文和「重试」，不是空白；三页各看一次。
+    @MainActor
+    func testErrorsCanBeRetried() async throws {
+        for path in ["pages", "journal/2026-12-10", "share"] {
+            try await launch(.init(scenario: "error"),
+                             extraEnv: ["TP_OPEN_LINK": "\(Self.mockURL)/b/\(Self.book)/book/\(path)"])
+            waitFor(button("重试"))
+            XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS '服务器出了点问题'")).firstMatch.exists, path)
+            app.terminate()
+        }
+    }
+
     // MARK: - 流程
 
     @MainActor
@@ -66,8 +78,13 @@ final class BookPagesUITests: TPUITestCase {
         let body = element("page.body")
         body.tap()
         body.typeText("- 雨衣\n**充电器**")
-        app.swipeUp()
-        tapVisible(element("page.preview"))
+        // 在键盘上方拖：在键盘上划会打出字来。拖到「预览」离开底部的按钮和键盘为止。
+        let preview = element("page.preview")
+        for _ in 0..<6 where preview.frame.maxY > element("page.submit").frame.minY - 8 {
+            body.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.8))
+                .press(forDuration: 0.05, thenDragTo: body.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.1)))
+        }
+        preview.tap()
         waitFor(element("page.previewBox"))
         element("page.submit").tap()
         waitFor(title("示例清单"))
@@ -158,6 +175,23 @@ final class BookPagesUITests: TPUITestCase {
         XCTAssertFalse(element("journal.save").exists)
     }
 
+    /// 手记里指向另一天手记的链接：还在这一页，换成那一天。
+    @MainActor
+    func testALinkToAnotherDaysJournalShowsThatDay() async throws {
+        try await launch(Mock())
+        let link = "\(Self.mockURL)/b/\(Self.book)/book/journal/2026-12-10"
+        try await send("PUT", "\(Self.api)/journal/2026-12-11", version: nil, body: ["body_md": "[前一天](\(link))"])
+        // 归档的书里我的手记是排好的字，链接能点。
+        try await archiveBook(Self.book)
+        app.terminate()
+        app.launchEnvironment["TP_OPEN_LINK"] = "\(Self.mockURL)/b/\(Self.book)/book/journal/2026-12-11"
+        app.launch()
+        waitFor(text("前一天"))
+        app.links["前一天"].firstMatch.tap()
+        waitFor(element("journal.entry.小禾"))
+        XCTAssertFalse(element("journal.previous").exists)
+    }
+
     /// 最大的辅助功能字号：按钮换行，都还点得到。
     @MainActor
     func testLargestTextStillFits() async throws {
@@ -193,10 +227,10 @@ final class BookPagesUITests: TPUITestCase {
     }
 
     @MainActor
-    func send(_ method: String, _ path: String, version: Int, body: [String: String]) async throws {
+    func send(_ method: String, _ path: String, version: Int?, body: [String: String]) async throws {
         var request = URLRequest(url: URL(string: "\(Self.mockURL)\(path)")!)
         request.httpMethod = method
-        request.setValue("\"\(version)\"", forHTTPHeaderField: "If-Match")
+        if let version { request.setValue("\"\(version)\"", forHTTPHeaderField: "If-Match") }
         request.setValue("mock-csrf-token", forHTTPHeaderField: "X-TP-CSRF")
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.httpBody = try JSONEncoder().encode(body)

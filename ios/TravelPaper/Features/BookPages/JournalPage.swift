@@ -30,7 +30,15 @@ struct JournalPage: View {
         .background(Color.tp(.ground))
         .navigationTitle("")
         .navigationBarTitleDisplayMode(.inline)
+        .refreshable {
+            async let o: Void = bookStore.overview.load()
+            if let day = date ?? bookStore.book.map(initialDate) { await bookStore.journal.day(day).load() }
+            await o
+        }
         .onAppear { if date == nil { date = router.journalDate } }
+        // 手记里写着指向另一天手记的链接：路径没变，还是这一页，换成那一天。
+        .onChange(of: router.journalDate) { _, new in if let new { date = new } }
+        .opensBookLinks()
         .accessibilityIdentifier("journal.page")
     }
 
@@ -101,7 +109,7 @@ private struct JournalDay: View {
                             }
                             Text(name).tpFont(.control, .semibold).foregroundStyle(.tp(.ink))
                         }
-                        PageMarkdownView(source: entry.bodyMd)
+                        MarkdownView(source: entry.bodyMd, style: .note, ground: .surface)
                     }
                 }
                 .accessibilityElement(children: .contain)
@@ -146,14 +154,14 @@ private struct MyJournalCard: View {
             VStack(alignment: .leading, spacing: 12) {
                 if book.archived {
                     if let mine {
-                        PageMarkdownView(source: mine.bodyMd)
+                        MarkdownView(source: mine.bodyMd, style: .note, ground: .surface)
                     } else {
                         Text(j.nothingYet).tpFont(.body).foregroundStyle(.tp(.ink3))
                     }
                 } else {
                     if let theirs = store.conflicts[date] {
                         ConflictNotice(by: Copy.common.you,
-                                       theirs: String(PageMarkdown.plainText(theirs.bodyMd).prefix(120)),
+                                       theirs: String(Markdown.plainText(theirs.bodyMd).prefix(120)),
                                        useTheirs: { store.useTheirs(date) },
                                        keepMine: { Task { await store.useMine(date, me: book.me) } })
                             .disabled(store.saving != nil)

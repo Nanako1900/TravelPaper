@@ -83,8 +83,22 @@ enum TPReaderStyle: CaseIterable, Sendable {
         return UIFontMetrics(forTextStyle: relativeTo).scaledValue(for: value, compatibleWith: traits)
     }
 
+    /// 标题是系统宋体（`TPSongti`，只有常规和粗两种）；它还没到手机上时先用系统的衬线体，汉字是苹方。
+    @MainActor
     func font(_ type: DynamicTypeSize, weight: Font.Weight? = nil) -> Font {
-        .system(size: scaledSize(type), weight: weight ?? self.weight, design: serif ? .serif : .default)
+        let weight = weight ?? self.weight
+        guard serif, TPSongti.shared.isReady else {
+            return .system(size: scaledSize(type), weight: weight, design: serif ? .serif : .default)
+        }
+        return .custom(TPSongti.name(weight != .regular), fixedSize: scaledSize(type))
+    }
+
+    /// 这种字自己一行多高，差多少补到规格的行高。
+    @MainActor
+    func naturalLineHeight(_ type: DynamicTypeSize) -> CGFloat {
+        let size = scaledSize(type)
+        let songti = serif && TPSongti.shared.isReady ? UIFont(name: TPSongti.bold, size: size) : nil
+        return (songti ?? UIFont.systemFont(ofSize: size)).lineHeight
     }
 }
 
@@ -96,7 +110,7 @@ private struct TPReaderFontModifier: ViewModifier {
 
     func body(content: Content) -> some View {
         let font = style.font(type, weight: weight)
-        let natural = UIFont.systemFont(ofSize: style.scaledSize(type)).lineHeight
+        let natural = style.naturalLineHeight(type)
         let extra = max(0, style.scaledLineHeight(type) - natural)
         return content
             .font(digits ? font.monospacedDigit() : font)

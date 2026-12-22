@@ -74,7 +74,7 @@ final class ShareUITests: TPUITestCase {
         var include = try await share()["include"] as? [String: Any]
         XCTAssertEqual(include?["stay_names"] as? Bool, true)
         button("撤回").tap()
-        waitFor(text("已改回去"))
+        waitFor(text("已撤回"))
         include = try await share()["include"] as? [String: Any]
         XCTAssertEqual(include?["stay_names"] as? Bool, false)
     }
@@ -96,6 +96,21 @@ final class ShareUITests: TPUITestCase {
         XCTAssertTrue(element("share.expires.clear.button").waitForNonExistence(timeout: Self.timeout))
         saved = try await share()
         XCTAssertTrue(saved["expires_on"] is NSNull)
+    }
+
+    /// 重新读没读到：不留着可能已经作废的链接，说明和「重试」。
+    @MainActor
+    func testAFailedRefreshDoesNotKeepShowingTheLink() async throws {
+        try await openShare()
+        try await reset(Mock(scenario: "error"))
+        // 从标题往下拖到底：轻轻一划不够触发下拉刷新。
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.22))
+            .press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.9)))
+        waitFor(button("重试"))
+        XCTAssertFalse(element("share.url").exists)
+        try await reset(Mock())
+        button("重试").tap()
+        waitFor(element("share.url"))
     }
 
     // MARK: - 直接问假后端

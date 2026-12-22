@@ -3,6 +3,7 @@ import SwiftUI
 /// 只读链接（网页 pages/share/ShareSettingsPage，产品设计 §7.5）：开、关、换一个新链接，复制、系统分享、用浏览器打开，
 /// 显示哪一版、到哪天为止、可以打开的几样，和一直包含、永远不会出现的。归档的书照样能改。
 struct ShareSettingsPage: View {
+    @Environment(AppEnvironment.self) private var env
     @Environment(BookStore.self) private var bookStore
 
     var body: some View {
@@ -14,10 +15,17 @@ struct ShareSettingsPage: View {
                 Text(s.intro).tpFont(.secondary).foregroundStyle(.tp(.ink2))
                     .padding(.horizontal, TPSpace.page).padding(.vertical, 16)
                 BookGate { overview in
-                    ResourceView(resource: store.settings, scope: .part) {
-                        BookPagesSkeleton(heights: [128, 192])
-                    } content: { share in
-                        content(share, overview: overview)
+                    Group {
+                        // 重新读没读到时不留着旧的（网页也是）：那个链接可能已经关掉或者换过了，不能让人照着发出去。
+                        if let error = store.settings.error {
+                            ErrorState(error: error, offline: !env.network.isOnline) { Task { await load() } }
+                        } else {
+                            ResourceView(resource: store.settings, scope: .part) {
+                                BookPagesSkeleton(heights: [128, 192])
+                            } content: { share in
+                                content(share, overview: overview)
+                            }
+                        }
                     }
                     .padding(.horizontal, TPSpace.page)
                 }
