@@ -178,13 +178,14 @@ private struct CompareSections: View {
     var body: some View {
         let sets = Dictionary(changeSets.map { ($0.id, $0) }) { a, _ in a }
         VStack(alignment: .leading, spacing: 16) {
-            ForEach(sections, id: \.self) { s in
+            // 用网页的键（CompareSections.tsx 的 s.key、entryKey）：不拿整个值做标识，一处的前后可能是很长的正文。
+            ForEach(sections, id: \.listID) { s in
                 let title = HistoryLogic.sectionTitle(s, days: days)
                 VStack(alignment: .leading, spacing: 4) {
                     Text(title).tpFont(.body, .bold).foregroundStyle(.tp(.ink)).accessibilityAddTraits(.isHeader)
                     if HistoryLogic.sectionKey(s) == "ledger" { BalanceEffects(entries: s.entries, people: people) }
                     VStack(alignment: .leading, spacing: 0) {
-                        ForEach(s.entries, id: \.self) { e in entry(e, sets: sets) }
+                        ForEach(s.entries, id: \.listID) { e in entry(e, sets: sets) }
                     }
                 }
                 .accessibilityElement(children: .contain)

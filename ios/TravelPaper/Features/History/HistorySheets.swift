@@ -1,6 +1,7 @@
 import SwiftUI
 
-/// 存一版的表单（网页 SaveVersionSheet 的 zod 规则）：名字去掉首尾空白后 1–40 个字。
+/// 存一版的表单（网页 SaveVersionSheet 的 zod 规则）：名字去掉首尾空白后 1–40 个字。按码点数（和书名、名字一样，
+/// 契约的 Title 按码点）：按字形数时 40 个合成的表情有两百多个码点，过了这里却被服务端拒绝，只得到一句笼统的提示。
 enum SaveVersionForm {
     static let maxLength = 40
 
@@ -8,7 +9,7 @@ enum SaveVersionForm {
     static func error(_ name: String) -> String? {
         let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
         if trimmed.isEmpty { return Copy.history.saveSheet.nameRequired }
-        if trimmed.count > maxLength { return Copy.history.saveSheet.nameTooLong }
+        if Names.pointCount(trimmed) > maxLength { return Copy.history.saveSheet.nameTooLong }
         return nil
     }
 }

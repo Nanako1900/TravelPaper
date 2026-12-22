@@ -348,6 +348,9 @@ enum ChangeSample {
         #expect(SaveVersionForm.error(String(repeating: "长", count: 40)) == nil)
         #expect(SaveVersionForm.error(String(repeating: "长", count: 41)) == "名字太长了，最多 40 个字。")
         #expect(SaveVersionForm.error("  订完酒店  ") == nil)
+        // 按码点数：一家人的表情是 7 个码点，6 个就过了 40。
+        #expect(SaveVersionForm.error(String(repeating: "👨‍👩‍👧‍👦", count: 6)) == "名字太长了，最多 40 个字。")
+        #expect(SaveVersionForm.error(String(repeating: "👨‍👩‍👧‍👦", count: 5)) == nil)
     }
 }
 
@@ -547,6 +550,48 @@ enum ChangeSample {
         #expect(store.reachedEnd)
     }
 
+    /// 改动组按新的在前、两组一页回答的服务端；游标是上一页最后一组的 id。
+    final class PagedChanges: @unchecked Sendable {
+        private let lock = NSLock()
+        private var ids: [String]
+        init(_ ids: [String]) { self.ids = ids }
+        func insertNewest(_ id: String) { lock.withLock { ids.insert(id, at: 0) } }
+
+        func reply(_ request: HTTPRequest, _ operation: String) -> FakeTransport.Reply? {
+            let path = request.path ?? ""
+            if operation == "listTrash" { return .init(status: 200, body: #"{"items":[],"next_cursor":null}"#) }
+            guard operation == "listChanges" else { return nil }
+            if path.contains("status=held") { return .init(status: 200, body: ChangeSample.list([])) }
+            let cursor = URLComponents(string: path)?.queryItems?.first { $0.name == "cursor" }?.value
+            let all = lock.withLock { ids }
+            let start = cursor.flatMap { c in all.firstIndex(of: c).map { $0 + 1 } } ?? 0
+            let slice = Array(all[start..<min(start + 2, all.count)])
+            let next = start + 2 < all.count ? slice.last : nil
+            return .init(status: 200, body: ChangeSample.list(slice.map { ChangeSample.set($0) }, next: next))
+        }
+    }
+
+    /// 翻过页之后重读（下拉、写完、回到这一页）：往后的页从新的第一页接着重读，新来的组不会把中间的挤丢。
+    @Test func aRefreshAfterPagingReadsTheLaterPagesAgainWithoutAGap() async throws {
+        let server = PagedChanges(["a", "b", "c", "d", "e"])
+        let t = FakeTransport()
+        t.respond = { server.reply($0, $1) }
+        let store = ActivityStore(bookID: "b", env: EditBSample.env(t))
+        await store.load()
+        await store.loadMore()
+        #expect(store.items.map(\.id) == ["a", "b", "c", "d"])
+        server.insertNewest("n")
+        await store.load()
+        #expect(store.items.map(\.id) == ["n", "a", "b", "c"])
+        #expect(store.hasMore)
+        await store.loadMore()
+        #expect(store.items.map(\.id) == ["n", "a", "b", "c", "d", "e"])
+        #expect(store.reachedEnd)
+        // 写完之后（reload）也一样，往后翻过的页不丢。
+        await store.reload()
+        #expect(store.items.map(\.id) == ["n", "a", "b", "c", "d", "e"])
+    }
+
     @Test func loadsEveryOperationOfAGroupOnlyWhenAsked() async throws {
         let t = FakeTransport()
         t.reply("getChangeSet", .init(status: 200, body: ChangeSample.set("cs1", opCount: 2,
@@ -686,6 +731,47 @@ enum ChangeSample {
         #expect(json["final"] as? Bool == false)
         #expect(env.toasts.current?.message == "已存一版「订完酒店」")
         #expect(env.toasts.current?.undo == nil)
+    }
+
+    /// 写成之后不等整本书重读完：面板马上能收起、按钮马上能点（网页 onSuccess 收起面板，重读在后台）。
+    @Test func aWriteIsDoneBeforeTheWholeBookIsReadAgain() async throws {
+        let t = FakeTransport()
+        t.reply("createSnapshot", .init(status: 201, body: ChangeSample.snapshot("s9", name: "订完酒店"), headers: ["X-Change-Set": "cs9"]))
+        t.reply("restoreSnapshot", Self.restored(3))
+        let env = EditBSample.env(t)
+        let store = HistoryStore(bookID: "b", env: env)
+        let gate = ResourceTests.Gate()
+        store.refresh = { _ = await gate.next() }
+        #expect(await store.save(name: "订完酒店", final: false))
+        #expect(!store.busy)
+        #expect(env.toasts.current?.message == "已存一版「订完酒店」")
+        await gate.open()
+        #expect(await store.restoreVersion(try ChangeSample.snap("s4"), scopes: [.itinerary]))
+        #expect(!store.busy)
+        await gate.open()
+        #expect(gate.calls == 2)
+    }
+
+    /// 回到这一页、写完之后：只重读正在显示的那一次对比，看过的别的条件不一个一个重读。
+    @Test func aReloadReadsOnlyTheComparisonOnScreen() async throws {
+        let t = FakeTransport()
+        let empty = #"{"from":"s1","to":"now","summary":{"total":0,"via_ai":0,"by_category":{"items":0,"legs":0,"bookings":0,"ledger":0,"attachments":0,"pages":0},"by_kind":{"add":0,"remove":0,"modify":0},"budget":{"before":{"estimate":null,"actual":{"amount":0,"currency":"CNY"}},"after":{"estimate":null,"actual":{"amount":0,"currency":"CNY"}}}},"sections":[],"change_sets":[]}"#
+        t.respond = { _, op in
+            switch op {
+            case "compareVersions": .init(status: 200, body: empty)
+            case "listSnapshots": .init(status: 200, body: #"{"items":[],"next_cursor":null}"#)
+            default: nil
+            }
+        }
+        let store = HistoryStore(bookID: "b", env: EditBSample.env(t))
+        await store.compare(from: "s1", params: CompareParams(ai: true)).load()
+        await store.compare(from: "s1", params: CompareParams()).load()
+        let before = t.requests.count
+        await store.reload()
+        let paths = t.requests[before...].compactMap { $0.0.path }
+        #expect(paths.filter { $0.contains("/compare") }.count == 1)
+        #expect(paths.first { $0.contains("/compare") }?.contains("via_ai_only") == false)
+        #expect(paths.contains { $0.contains("/snapshots") })
     }
 
     @Test func savesNowAsTheFinalInOneRequestAndTheUndoRevertsIt() async throws {

@@ -43,6 +43,12 @@ final class ActivityStore {
     /// 写完之后书里跟着变的都重新读（`BookStore.refreshAfterChange`）。
     @ObservationIgnored var refresh: (@MainActor () async -> Void)?
     @ObservationIgnored private var moreCursor: String?
+    /// 往后翻过几页（网页 useInfiniteQuery 的 pages.count - 1）。第一页重读时这几页也按顺序重读。
+    @ObservationIgnored private var morePages = 0
+    /// 每次重读第一页加一：之前发出、晚回来的「再看更早的」不再放进来（接的是重读之前的游标）。
+    @ObservationIgnored private var generation = 0
+    /// 写完重读明细时加一：之前发出、晚回来的明细是写之前的样子，不再放进来。
+    @ObservationIgnored private var detailGeneration = 0
     @ObservationIgnored private let env: AppEnvironment
     @ObservationIgnored private let page: @MainActor (String?) async throws(APIError) -> ChangeSetList
 
@@ -86,57 +92,100 @@ final class ActivityStore {
     // MARK: - 读
 
     /// 动态里的改动组：读到的每一页，去掉等确认的（它们在上面单独一块）。
-    var items: [ChangeSetEntry] { ((feed.value?.items ?? []) + more).filter { $0.status != .held } }
+    var items: [ChangeSetEntry] {
+        var seen = Set<String>()
+        return ((feed.value?.items ?? []) + more).filter { $0.status != .held && seen.insert($0.id).inserted }
+    }
     var heldItems: [ChangeSetEntry] { held.value?.items ?? [] }
-    var hasMore: Bool { (more.isEmpty ? feed.value?.nextCursor : moreCursor) != nil }
+    var hasMore: Bool { (morePages == 0 ? feed.value?.nextCursor : moreCursor) != nil }
     /// 往后翻过、已经到底了（网页「没有更早的了」只在翻过页之后说）。
-    var reachedEnd: Bool { !more.isEmpty && moreCursor == nil }
+    var reachedEnd: Bool { morePages > 0 && moreCursor == nil }
 
+    /// 读（页面出现、下拉）：第一页、等确认、回收站；往后翻过的那几页接着第一页按顺序重读（网页 useInfiniteQuery
+    /// 重读时每一页都重读）。只重读第一页而留着后面的会漏：新的组把第一页的末尾挤到第二页，旧的游标却从更后面开始。
     func load() async {
+        generation += 1
+        let gen = generation
         async let f: Void = feed.load()
         async let h: Void = held.load()
         async let t: Void = trash.load()
         _ = await (f, h, t)
+        await reloadMore(gen)
     }
 
-    /// 写了之后：读过的都重新读，往后翻的页丢掉，明细重新读。
+    /// 写了之后：读过的都重新读（往后翻过的页也是），明细重新读。
     func reload() async {
         let wanted = Set(details.keys)
-        more = []
-        moreCursor = nil
+        detailGeneration += 1
         details = [:]
         detailErrors = [:]
+        loadingDetails = []
         await load()
         for id in wanted { await loadDetail(id) }
     }
 
+    /// 第一页刚重读过：往后翻过的几页从新的第一页的游标开始按顺序重读。第一页没读到（没网）时什么都不动；
+    /// 后面的某一页没读到时只留第一页（宁可少，不能漏一段）。
+    private func reloadMore(_ gen: Int) async {
+        guard morePages > 0, feed.error == nil, !feed.showsStale else { return }
+        var items: [ChangeSetEntry] = []
+        var cursor = feed.value?.nextCursor
+        var pages = 0
+        var failed = false
+        while pages < morePages, let c = cursor {
+            do {
+                let p = try await page(c)
+                items += p.items
+                cursor = p.nextCursor
+                pages += 1
+            } catch {
+                failed = true
+                break
+            }
+        }
+        guard gen == generation else { return }
+        if failed {
+            (more, moreCursor, morePages) = ([], nil, 0)
+        } else {
+            (more, moreCursor, morePages) = (items, cursor, pages)
+        }
+    }
+
     func loadMore() async {
-        guard let cursor = more.isEmpty ? feed.value?.nextCursor : moreCursor, !loadingMore else { return }
+        guard let cursor = morePages == 0 ? feed.value?.nextCursor : moreCursor, !loadingMore else { return }
         loadingMore = true
         defer { loadingMore = false }
+        let gen = generation
         do {
             let p = try await page(cursor)
+            // 途中第一页重读过了：这一页接的是旧的游标，丢掉（再点一次从新的接着读）。
+            guard gen == generation else { return }
             more += p.items
             moreCursor = p.nextCursor
+            morePages += 1
         } catch {
             env.toasts.show(ErrorText.text(for: error, offline: !env.network.isOnline))
         }
     }
 
-    /// 一组的全部明细（`GET /changes/{id}`）。
+    /// 一组的全部明细（`GET /changes/{id}`）。写入之后重读过（`reload`）的话，之前发出的那次读到的不放进来。
     func loadDetail(_ id: String) async {
         guard !loadingDetails.contains(id), let api = env.api else { return }
         loadingDetails.insert(id)
-        defer { loadingDetails.remove(id) }
+        let gen = detailGeneration
         let bookID = bookID
         do {
-            details[id] = try await api.call {
+            let detail = try await api.call {
                 try await $0.getChangeSet(path: .init(bookId: bookID, changeSetId: id)).ok.body.json
             }
+            guard gen == detailGeneration else { return }
+            details[id] = detail
             detailErrors[id] = nil
         } catch {
+            guard gen == detailGeneration else { return }
             detailErrors[id] = error
         }
+        loadingDetails.remove(id)
     }
 
     // MARK: - 撤回
@@ -157,7 +206,7 @@ final class ActivityStore {
             Haptics.success()
             let n = result.revertedCount
             env.toasts.show(n > 0 ? Copy.activity.undoneToast(n) : Copy.activity.nothingUndone,
-                            undo: undo(result.changeSet))
+                            undo: undo(result.changeSet, outcomeOf: id))
             await afterWrite()
             return result
         } catch {
@@ -167,8 +216,12 @@ final class ActivityStore {
     }
 
     /// 提示里的「撤回」：整组撤回那一组，说撤回了什么，再重新读。
-    func undo(_ changeSet: String?) -> (@MainActor () async -> Void)? {
-        ChangeSets.undoAction(changeSet, bookID: bookID, env: env) { [weak self] in await self?.afterWrite() }
+    /// `outcomeOf`：撤回的是这一组的撤回，撤回之后这一组上「撤回了几处」的说明不再留着。
+    func undo(_ changeSet: String?, outcomeOf group: String? = nil) -> (@MainActor () async -> Void)? {
+        ChangeSets.undoAction(changeSet, bookID: bookID, env: env) { [weak self] in
+            if let group { self?.outcomes[group] = nil }
+            await self?.afterWrite()
+        }
     }
 
     // MARK: - 等确认的组

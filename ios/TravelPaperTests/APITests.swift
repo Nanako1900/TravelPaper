@@ -19,6 +19,8 @@ final class FakeTransport: ClientTransport, @unchecked Sendable {
     var failWith: URLError?
     /// 每个回答前等这么久，取消了也照样等（像一个慢的、不理会取消的请求）。
     var delay: Duration = .zero
+    /// 按请求回答（排好的回答用完之后，或者没有为这个操作排回答时）：像一个有状态的服务端。
+    var respond: (@Sendable (HTTPRequest, String) -> Reply?)?
 
     func reply(_ operationID: String, _ reply: Reply) {
         lock.withLock { replies[operationID, default: []].append(reply) }
@@ -33,7 +35,7 @@ final class FakeTransport: ClientTransport, @unchecked Sendable {
             if let failWith { return (failWith, nil) }
             let r = replies[operationID]?.first
             if r != nil { replies[operationID]?.removeFirst() }
-            return (nil, r)
+            return (nil, r ?? respond?(request, operationID))
         }
         if delay > .zero {
             let wait = delay

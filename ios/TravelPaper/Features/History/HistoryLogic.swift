@@ -5,6 +5,16 @@ typealias SnapshotList = Components.Schemas.SnapshotList
 typealias CompareResult = Components.Schemas.Compare
 typealias CompareEntry = Components.Schemas.CompareEntry
 typealias CompareSection = Components.Schemas.CompareSection
+
+extension CompareSection {
+    /// 列表里的标识（网页 CompareSections 的 `s.key`）。
+    var listID: String { HistoryLogic.sectionKey(self) }
+}
+
+extension CompareEntry {
+    /// 列表里的标识（网页 `entryKey`）。
+    var listID: String { HistoryLogic.entryKey(self) }
+}
 typealias CompareChangeSet = Components.Schemas.CompareChangeSet
 typealias RestoreSkipped = Components.Schemas.RestoreSkipped
 typealias RestoreScope = Components.Schemas.RestoreSnapshotInput.ScopesPayloadPayload

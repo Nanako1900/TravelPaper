@@ -26,6 +26,8 @@ final class HistoryStore {
     /// 写完之后书里跟着变的都重新读（`BookStore.refreshAfterChange`）。
     @ObservationIgnored var refresh: (@MainActor () async -> Void)?
     @ObservationIgnored private var compares: [String: Resource<CompareResult>] = [:]
+    /// 页面上正在显示的那一次对比（最后一次 `compare(from:params:)` 的条件）。
+    @ObservationIgnored private var shown: String?
     @ObservationIgnored private let env: AppEnvironment
 
     init(bookID: String, env: AppEnvironment) {
@@ -48,6 +50,7 @@ final class HistoryStore {
     /// 这几个条件的对比（`GET /compare`），同样的条件只建一个。`from` 已经换成了具体的一版。
     func compare(from: String, params: CompareParams) -> Resource<CompareResult> {
         let part = params.keyPart(from: from)
+        shown = part
         if let r = compares[part] { return r }
         let api = env.api, bookID = bookID, to = params.to, ai = params.ai
         let r = Resource(key: .compare(bookID, part), cache: env.cache) { () async throws(APIError) -> CompareResult in
@@ -66,10 +69,12 @@ final class HistoryStore {
     /// 已经有一次对比读到了：之后换条件时只在对比那一块里转圈，不再整页等（网页 anyCompared）。
     var anyCompared: Bool { compares.values.contains { $0.value != nil } }
 
-    /// 写了之后：各版和读过的对比重新读。
+    /// 写了之后、回到这一页：各版和正在显示的那一次对比重新读。别的条件的对比留着旧的，换回去时页面的
+    /// `.task(id:)` 再读（网页 invalidate 只重新取正在用的查询）；不一个一个全读一遍，大的书一次对比就不小。
     func reload() async {
-        await snapshots.load()
-        for r in compares.values where r.value != nil || r.error != nil { await r.load() }
+        async let s: Void = snapshots.load()
+        if let shown, let r = compares[shown], r.value != nil || r.error != nil { await r.load() }
+        await s
     }
 
     func clearOutcome() { outcome = nil }
@@ -99,9 +104,9 @@ final class HistoryStore {
                                    kind: RestoreOutcome.Kind, entries: [CompareEntry]) async {
         guard !busy, let api = requireAPI() else { return }
         busy = true
-        defer { busy = false }
         let bookID = bookID
         do {
+            defer { busy = false }
             let (result, header) = try await api.call {
                 let ok = try await $0.restoreDifference(
                     path: .init(bookId: bookID),
@@ -112,7 +117,7 @@ final class HistoryStore {
                 return (try ok.body.json, ok.headers.xChangeSet)
             }
             restored(result, header: header, kind: kind, titles: Self.titles(entries))
-            await afterWrite()
+            refreshAfterWrite()
         } catch {
             // 版本冲突：这一处刚被人改过。重新读，对比换成它现在的样子。
             env.toasts.show(error.isConflict ? Copy.history.toast.conflict
@@ -138,7 +143,7 @@ final class HistoryStore {
                 return (try ok.body.json, ok.headers.xChangeSet)
             }
             restored(result, header: header, kind: .version, titles: [:])
-            await afterWrite()
+            refreshAfterWrite()
             return true
         } catch {
             env.toasts.show(ErrorText.text(for: error, offline: !env.network.isOnline))
@@ -184,7 +189,7 @@ final class HistoryStore {
             } else {
                 env.toasts.show(Copy.history.toast.saved(snapshot.name ?? name))
             }
-            await afterWrite()
+            refreshAfterWrite()
             return true
         } catch {
             env.toasts.show(ErrorText.text(for: error, offline: !env.network.isOnline))
@@ -219,7 +224,7 @@ final class HistoryStore {
                     body: .json(.init(name: name))
                 ).created.body.json
             }
-            await afterWrite()
+            refreshAfterWrite()
             return true
         } catch {
             env.toasts.show(ErrorText.text(for: error, offline: !env.network.isOnline))
@@ -244,5 +249,11 @@ final class HistoryStore {
 
     private func afterWrite() async {
         if let refresh { await refresh() } else { await reload() }
+    }
+
+    /// 写成之后整本书重读，但不等它：面板马上收起、按钮马上能点、提示马上出来（网页在 onSuccess 里收起面板，
+    /// invalidate 在后台重新取）。大的书重读一遍要好一会儿，等着它面板就一直转圈、关不上。
+    private func refreshAfterWrite() {
+        Task { await afterWrite() }
     }
 }

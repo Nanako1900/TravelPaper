@@ -43,7 +43,8 @@ struct ActivityPage: View {
                 }
                 .padding(.bottom, 28)
             }
-            .onChange(of: store.held.value != nil) { reveal(proxy) }
+            // 等确认那一块要等概览、改动列表、等确认都读到才出来（`ActivityContent`）：出来了再滚。
+            .onChange(of: heldShown) { reveal(proxy) }
             .onAppear { reveal(proxy) }
         }
         .background(Color.tp(.ground))
@@ -62,9 +63,16 @@ struct ActivityPage: View {
             timeZone: book.timezone, readOnly: book.archived)
     }
 
+    /// 等确认的组已经显示出来了（`ActivityContent` 的条件，加上有等确认的组）。
+    private var heldShown: Bool {
+        let store = bookStore.activity
+        func loaded<V>(_ r: Resource<V>) -> Bool { r.value != nil || r.error != nil }
+        return bookStore.overview.value != nil && loaded(store.feed) && loaded(store.held) && !store.heldItems.isEmpty
+    }
+
     /// 从「等确认」的提醒进来：等确认的组出来以后滚过去一次（网页 `#held`）。
     private func reveal(_ proxy: ScrollViewProxy) {
-        guard scrollToHeld, !scrolled, !bookStore.activity.heldItems.isEmpty else { return }
+        guard scrollToHeld, !scrolled, heldShown else { return }
         scrolled = true
         Task { @MainActor in
             await Task.yield()
