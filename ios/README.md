@@ -66,11 +66,26 @@
 | `TP_RESET=1` | 启动时清掉钥匙串里的会话、离线缓存和存在手机上的凭证 |
 | `TP_IN_MEMORY_STORE=1` | 离线缓存只放内存，凭证放临时目录（断网重开的界面测试不设它） |
 | `TP_OPEN_BOOK` | 登录后直接打开这本书（书的 id） |
+| `TP_OPEN_LINK` | 启动时打开一个站点地址，和通用链接走同一条路，例如 `http://127.0.0.1:5318/join/sample-invite-token`（没登录也能看邀请的封面；要登录的页面登录后再去）。和 `TP_OPEN_BOOK` 一起时写 `activity` / `history` 是推入那一页 |
 | `TP_PICKER_SAMPLES` | 图册「从相册选」不开系统选择器，直接上传画出来的几张图，例如 `示例-湖.png:120,170,210`（界面测试的参考图用） |
 
 ### 真机和发布版
 
 签名不进仓库。复制 `Config/Signing.example.xcconfig` 为 `Config/Signing.local.xcconfig`（已在 `.gitignore`），填自己的 `DEVELOPMENT_TEAM`、`TP_BUNDLE_ID` 和发布版要连的站点 `TP_RELEASE_SERVER_URL`，再 `xcodegen generate`。调试版不读 `TP_RELEASE_SERVER_URL`，只连 `TP_DEBUG_SERVER_URL`（默认本机 8080；真机调试时写这台 Mac 的局域网地址）。开发登录只在调试版、并且后端在本机或局域网时出现。
+
+### 通用链接（邀请链接直接打开 App）
+
+邀请链接 `https://<站点>/join/<token>` 在装了 App 的手机上直接打开 App 的「加入」页，靠 Associated Domains。仓库里不开（`TP_ASSOCIATED_DOMAIN`、`TP_ENTITLEMENTS` 都是空的，不带任何 entitlements，模拟器和 CI 不用签名）。所有者要用时：
+
+1. 在 `Config/Signing.local.xcconfig` 里填 `TP_ASSOCIATED_DOMAIN = <站点的域名>`（不带 `https://`）和 `TP_ENTITLEMENTS = Config/AssociatedDomains.entitlements`，再 `xcodegen generate`。开发者账号里这个 App ID 要打开 Associated Domains。
+2. 站点在 `https://<站点的域名>/.well-known/apple-app-site-association` 放一个 JSON（`Content-Type: application/json`，不跳转）：
+
+   ```json
+   {"applinks": {"details": [{"appIDs": ["<TEAM_ID>.<TP_BUNDLE_ID>"], "components": [{"/": "/join/*"}]}]}}
+   ```
+
+   `<TEAM_ID>` 只写在服务器上，不进这个仓库。只认 `/join/*`：其余的地址（分享页 `/s/…`、书里的页面）还在浏览器里打开。
+3. App 收到的地址（`onContinueUserActivity(NSUserActivityTypeBrowsingWeb)`，以及 `onOpenURL`）只认连的服务器和这个域名，照网页的路由去那一页（`Features/Join/DeepLink.swift`）。真机上怎么验见 `DEVICE-CHECKLIST.md`。
 
 ## 检查
 

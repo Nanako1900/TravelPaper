@@ -124,6 +124,13 @@ final class DayStore {
 - 写入：撤回 `ChangeSets.revertOps(id, opIDs:)`（整组不带 `op_ids`），返回每一处的结果和新的改动组（撤回本身能撤回）；生效 / 丢弃 `confirmChangeSet` / `discardChangeSet`（403 记进 `forbidden`，不再给按钮）；回收站 `restoreTrashEntry`；恢复一处 `restoreDifference`（If-Match 是对比里那一处现在的版本，不在了是 "0"；一天按日期），恢复一组（`change_set_id`，不带 If-Match），整版 `restoreSnapshot(scopes)`；存一版 `createSnapshot(name, final)`；设为定稿 `setFinalSnapshot`（自动的版本带上给它起的名字，撤回是把上一份定稿再设回来）。都带 X-TP-CSRF 和 Idempotency-Key，成功后撤回提示，冲突说一句再重读。
 - 一处改动的样子是 `DiffRow`（`Components/Feedback.swift`，网页 ui/DiffRow：种类标签、标题和上下文、字段旧 → 新、谁什么时候、勾选框、说明、恢复按钮），动态和对比都用它。
 
+### 连接 AI、设置、加入（`Features/AI/`、`Features/Settings/`、`Features/Join/`，第 6 段 B）
+
+- 连接 AI（`ConnectAIPage`）：我的旅书的「连接 AI」卡片（`HomeRoute.connectAI`）和书里的 `BookLink.connectAI`（推在当前标签里）。状态在 `AIConnectionsStore`：连接（`["me","ai-connections"]`，读全部页）和我的书（给范围面板）。改「改动先等我确认」和范围都是 `patchAIConnection`（X-TP-CSRF、If-Match），成功后撤回提示（把这次改的那几个字段改回去）；冲突留在卡片上（`ConflictNotice`：用别人的、用我的＝带着现在的版本再发一次）；断开 `deleteAIConnection`（不能撤回）。契约里没有「新建令牌」：连接由 AI 客户端走 OAuth（MCP 地址 + Nanako 的授权页），App 只显示地址和步骤。这些只有本人能做（App 用自己的登录，不开放给 AI）。新书的「下一步」卡片里 `ConnectAILine` 说我的 AI 能不能碰这本。
+- 设置（`SettingsPage`，`BookLink.settings`）：书名、同行人（改名、加名字、移出和同意 / 取消、退出）、邀请链接（开关、换新的、复制、系统分享）、归档 / 取消归档、删除（请求、同意、取消）。写入都在 `SettingsStore.run(SettingsWrite, key:done:undoable:)`：`SettingsAPI.send` 按种类带 X-TP-CSRF、If-Match（书或那个名字的版本）、Idempotency-Key（归档、删除、退出、移出、加名字）；成功后撤回提示（`ChangeSets.undoAction`）和 `BookStore.refreshAfterChange()` + 重读同行人；冲突留在那一节（`key`），「用我的」换成现在的版本再发。退出：`router.left(book:marks:)` 清掉这本书在手机上的一切（`LocalCache.removeAll(under: .book(id))`、凭证），回到我的旅书，还能撤回的「已转」（`LeftMarksSection`，`cancelTransfer`）显示一次。删掉了（只剩我一个人）：`router.bookGone()`。我的旅书的「最近删除」能恢复（`cancelBookDeletion` 不带 If-Match）。
+- 链接（`DeepLink.parse(url, hosts:)`）：照网页 app/paths.ts 认路径，只认连的服务器和 `TP_ASSOCIATED_DOMAIN`。`RootView` 的 `onOpenURL`、`onContinueUserActivity(NSUserActivityTypeBrowsingWeb)`、调试版 `TP_OPEN_LINK` 都交给 `AppRouter.handle(_:loggedIn:)`；要登录的页面没登录时记在 `pendingLink`，登录后再去；分享页 `/s/…` 交给系统浏览器。
+- 加入（`InviteFlow`）：`AppRouter.Place.invite(token, .cover / .claim)`，没登录也显示封面（`RootView` 的登录分支）；「用 Nanako 登录并加入」设 `wantsLogin` 显示登录页（能返回封面），登录后 `router.loggedIn()` 到认领那一步。封面 `getInviteCover`（不存手机；不挂在页面的 `.task` 上，登录状态一变不会被取消），`my_book_id` 有就是已经在书里。认领 `acceptInvite`（带 `member_id` 认领，不带用账号的名字；422 `member_already_claimed` 说一句并重读名单），没有可认领的名字就直接用账号的名字加入。404 是「这个邀请链接用不了了」。
+
 ### 时间、金额、名字
 
 - 「现在」一律 `env.clock.now()`（界面测试固定在 2026-12-01 10:00 东京）。目的地的今天：`DateText.today(in: book.timezone, now:)`。日期字符串都是 `YYYY-MM-DD`，按目的地时区理解，`DateText` 里的函数照网页 `lib/time.ts`。
@@ -154,6 +161,7 @@ final class DayStore {
 
 - 单元测试（Swift Testing，`TravelPaperTests/`）：仓库对象和纯函数。假的接口用 `FakeTransport`（`APITests.swift`），按 operationId 放准备好的响应；`makeAPI(transport)` 得到 `APIClient`。离线缓存用 `LocalCache.make(inMemory: true)`。
 - 界面测试（XCUITest，`TravelPaperUITests/`）：继承 `TPUITestCase`。`try await launch(.init(scenario: "default", tripDay: "1 16:00", cover: "busy"))` 先把假后端恢复成网页规格截图的那个状态，再启动 App；`snap("<段>", "<页>--<状态>")` 截图存进 `Screenshots/<段>/`。场景和设置照 `frontend/scripts/visual-spec/states.mjs` 里同名的状态。`TP_OPEN_BOOK` 可以直接进到示例之旅（id 见假后端 `/api/v1/books`）。
+- 链接：界面测试用调试版 `TP_OPEN_LINK=<完整地址>`，走和通用链接同一个入口（`XCUIDevice.shared.system.open` 在模拟器上会把 https 地址交给 Safari，没有验证过的 AASA，不用它）；路径的认法由单元测试核对（`JoinTests`）。
 - 跑：`scripts/build.sh test -only-testing:TravelPaperTests`；界面测试先起假后端 `node Tools/MockServer/server.mjs`。全部：`scripts/ci.sh`。
 - 并排对照：`swift scripts/side-by-side.swift <段> <输出目录>`。
 
