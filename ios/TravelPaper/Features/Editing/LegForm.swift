@@ -78,6 +78,36 @@ enum LegForm {
         return body
     }
 
+    /// 还是用我的：我改过的（和打开时看到的 `base` 比）用我的，没动的用对方的，不把对方改的改回去。
+    /// 多少钱和「每人还是合计」是一件事，一起算。
+    static func onto(_ theirs: Leg, mine: [String: JSONValue], base: Leg?) -> [String: JSONValue] {
+        // 两个人同时写了新的一段：我空着的算没动。
+        let blank: [String: JSONValue] = ["line": .null, "minutes": .null, "note": .null, "cost": .null,
+                                          "cost_per_person": .bool(false)]
+        let old = base.map(stored) ?? blank, now = stored(theirs)
+        var out = mine
+        for keys in [["mode"], ["line"], ["minutes"], ["note"], ["cost", "cost_per_person"]]
+        where keys.allSatisfy({ mine[$0] == old[$0] }) {
+            for key in keys { out[key] = now[key] }
+        }
+        return out
+    }
+
+    /// 存着的一段，写成请求体的样子（拿来和我填的比）。
+    private static func stored(_ leg: Leg) -> [String: JSONValue] {
+        let target = LegTarget(date: leg.date, fromItemID: leg.fromItemId, toItemID: leg.toItemId, leg: nil)
+        return upsertBody(values(leg), target: target, currency: leg.cost?.currency ?? "") ?? [:]
+    }
+
+    /// 两头一样：是同一段。
+    static func sameEnds(_ leg: Leg, _ body: [String: JSONValue]) -> Bool {
+        let now = stored(leg)
+        return ["date", "from_item_id", "to_item_id"].allSatisfy { now[$0] == body[$0] }
+    }
+
+    /// 存着的和我填的一模一样。
+    static func isSame(_ leg: Leg, _ body: [String: JSONValue]) -> Bool { stored(leg) == body }
+
     /// 先画出来的样子：已经有的那一段换上新写的。
     static func applying(_ body: [String: JSONValue], to leg: Leg) -> Leg {
         var next = leg
@@ -110,10 +140,17 @@ enum DayForm {
         return errors
     }
 
-    /// `PATCH /days/{date}` 的合并补丁：空着的写 null（清掉）。
-    static func patch(city: String, title: String) -> [String: JSONValue] {
-        let c = trim(city), t = trim(title)
-        return ["city": c.isEmpty ? .null : .string(c), "title": t.isEmpty ? .null : .string(t)]
+    /// `PATCH /days/{date}` 的合并补丁：只有和打开时看到的 `base` 不同的（没动的不发，「还是用我的」才不会把对方
+    /// 改的另一栏改回去），空着的写 null（清掉）。
+    static func patch(_ base: DaySummary, city: String, title: String) -> [String: JSONValue] {
+        var patch: [String: JSONValue] = [:]
+        func put(_ key: String, _ text: String, _ old: String?) {
+            let new = trim(text)
+            if new != (old ?? "") { patch[key] = new.isEmpty ? .null : .string(new) }
+        }
+        put("city", city, base.city)
+        put("title", title, base.title)
+        return patch
     }
 
     /// 冲突时对方的版本：「雾川 · 到雾川」，没写的说「还没写城市」「没有标题」（网页 dayEditor.theirs）。

@@ -83,7 +83,7 @@ extension ItemForm {
 }
 
 extension LegForm {
-    /// 对方的这一段和我填的不同在哪。`PUT /legs` 整段换掉，「还是用我的」会盖掉这里的每一栏。
+    /// 对方的这一段和我填的不同在哪。「还是用我的」盖掉的只有我也改过的几栏（`onto`）。
     /// 方式和几分钟在概括里。`currency`：我填的金额是什么币种。
     static func differences(_ theirs: Leg, mine: LegFormValues, currency: String) -> [FieldDifference] {
         let t = Copy.route.legEditor.self

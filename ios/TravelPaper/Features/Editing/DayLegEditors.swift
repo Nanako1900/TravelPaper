@@ -64,7 +64,7 @@ struct DayEditorSheet: View {
     private func save() async {
         errors = DayForm.validate(city: city, title: title)
         guard errors.isEmpty, let base else { return }
-        if await bookStore.edits.saveDay(base, patch: DayForm.patch(city: city, title: title), env: env) == .done {
+        if await bookStore.edits.saveDay(base, patch: DayForm.patch(base, city: city, title: title), env: env) == .done {
             router.edit = nil
         }
     }
@@ -73,8 +73,11 @@ struct DayEditorSheet: View {
     private func keepMine() async {
         let edits = bookStore.edits
         errors = DayForm.validate(city: city, title: title)
-        guard errors.isEmpty, let theirs = edits.dayConflict?.theirs else { return }
-        edits.dayConflict = .init(theirs: theirs, patch: DayForm.patch(city: city, title: title))
+        guard errors.isEmpty, let base, let theirs = edits.dayConflict?.theirs else { return }
+        let patch = DayForm.patch(base, city: city, title: title)
+        // 我的又都改回去了：没有要写的，就是对方的。
+        if patch.isEmpty { return useTheirs() }
+        edits.dayConflict = .init(theirs: theirs, patch: patch)
         if await edits.useMineDay(env: env) == .done { router.edit = nil }
     }
 
@@ -188,7 +191,7 @@ struct LegEditorSheet: View {
             let cur = currency(target)
             errors = LegForm.validate(values, currency: cur)
             guard errors.isEmpty, let body = LegForm.upsertBody(values, target: target, currency: cur) else { return }
-            edits.legConflict = .save(theirs: theirs, body: body)
+            edits.legConflict = .save(theirs: theirs, body: LegForm.onto(theirs, mine: body, base: target.leg))
         }
         if await edits.useMineLeg(env: env) == .done { router.edit = nil }
     }

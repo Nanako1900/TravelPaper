@@ -8,6 +8,10 @@ extension ItineraryEdits {
     /// 先画出来（这一天的标题、书的概览里的摘要），不成再放回。
     func saveDay(_ day: DaySummary, patch: [String: JSONValue], env: AppEnvironment) async -> Outcome {
         dayConflict = nil
+        if patch.isEmpty {
+            env.toasts.show(Copy.itinerary.editor.noChange)
+            return .done
+        }
         let resource = itinerary.day(day.date)
         let before = (resource.value, overview.value)
         put(Self.applying(patch, to: day))
@@ -104,7 +108,21 @@ extension ItineraryEdits {
             return .done
         case .failure(let e):
             if let before { day.set(before) }
-            return legFailed(e, env: env) { .save(theirs: $0, body: body) }
+            // 我以为是新的一段，其实已经有了（别人刚写的，或者我上一次写上了、没等到回答）：服务端回 400 If-Match
+            // （契约 IfMatchExistingLeg），里面没有现在的那一段，自己读一遍。
+            if existing == nil, e.code == .invalidRequest, e.fields.contains("If-Match") {
+                await day.load()
+                if day.error == nil, let theirs = day.value?.legs.first(where: { LegForm.sameEnds($0, body) }) {
+                    if LegForm.isSame(theirs, body) {
+                        env.toasts.show(Copy.route.legEditor.saved)
+                        return .done
+                    }
+                    legConflict = .save(theirs: theirs, body: LegForm.onto(theirs, mine: body, base: nil))
+                    return .conflict
+                }
+            }
+            // 「还是用我的」只带我改过的。
+            return legFailed(e, env: env) { .save(theirs: $0, body: LegForm.onto($0, mine: body, base: existing)) }
         }
     }
 
