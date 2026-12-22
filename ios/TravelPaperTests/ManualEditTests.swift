@@ -66,7 +66,7 @@ enum EditBSample {
     }
 
     /// 从「文件」选了一个很大的 PDF：不整个读进内存，只读到刚好超过上限，照样说太大了。
-    @Test func aHugeFileFromFilesIsNotReadWhole() throws {
+    @Test @MainActor func aHugeFileFromFilesIsNotReadWhole() throws {
         let url = FileManager.default.temporaryDirectory.appendingPathComponent("tp-huge-\(UUID().uuidString).pdf")
         var big = Data("%PDF-1.7\n".utf8)
         big.append(Data(count: FileChecks.maxBytes + 4096))

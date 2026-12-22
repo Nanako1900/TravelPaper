@@ -52,6 +52,13 @@ import Testing
         #expect(CachePolicy.shouldPersist(.albumPhotos("b", AlbumFilter(date: "2026-12-10").keyPart)))
         #expect(!CachePolicy.shouldPersist(.albumMine("b", "uploading")))
         #expect(!CachePolicy.shouldPersist(.albumMine("b", "deleted")))
+        // 动态和历史（第 6 段 A）：改动组的第一页、等确认的组、各版存着；回收站、对比、一组的明细不存（网页 policy.ts）。
+        #expect(CachePolicy.shouldPersist(.changeFeed("b")))
+        #expect(CachePolicy.shouldPersist(.heldChanges("b")))
+        #expect(CachePolicy.shouldPersist(.snapshots("b")))
+        #expect(!CachePolicy.shouldPersist(.trash("b")))
+        #expect(!CachePolicy.shouldPersist(.compare("b", CompareParams().keyPart(from: "s1"))))
+        #expect(!CachePolicy.shouldPersist(.book("b", "changes", "set", "cs1")))
     }
 
     @Test func storesOnlyForAKnownPersonAndDropsSecrets() {
