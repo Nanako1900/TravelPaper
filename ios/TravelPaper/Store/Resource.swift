@@ -17,6 +17,9 @@ final class Resource<Value: Codable & Sendable> {
     private(set) var savedAt: Date?
     private(set) var error: APIError?
     private(set) var isLoading = false
+    @ObservationIgnored private var running: Task<Void, Never>?
+    /// 读的途中又有人要读：这次读完再读一次。
+    @ObservationIgnored private var again = false
 
     let key: CacheKey?
     private let cache: LocalCache?
@@ -33,14 +36,36 @@ final class Resource<Value: Codable & Sendable> {
     }
 
     /// 已经有值时只在后台刷新，不清掉正在显示的内容。
+    ///
+    /// 正在读的时候又要读（写完之后重读，而页面的读还在路上）：不另发，也不直接返回，等这一次读完再读一次，
+    /// 读完才返回。在路上的那次可能是写入之前就回答了的，直接返回会让写完之后显示的还是写之前的内容。
+    /// 读放在自己的任务里：页面的 `.task` 被取消（换了条件、离开页面）不会让读到一半的变成「没有网络」。
     func load() async {
         if value == nil, let cached = stored() {
             value = cached.value
             savedAt = cached.savedAt
         }
-        guard !isLoading else { return }
+        if let running {
+            again = true
+            await running.value
+            return
+        }
+        let task = Task { await self.fetchUntilCurrent() }
+        running = task
+        await task.value
+    }
+
+    private func fetchUntilCurrent() async {
         isLoading = true
-        defer { isLoading = false }
+        repeat {
+            again = false
+            await fetchOnce()
+        } while again
+        isLoading = false
+        running = nil
+    }
+
+    private func fetchOnce() async {
         do {
             let fresh = try await fetcher()
             value = fresh

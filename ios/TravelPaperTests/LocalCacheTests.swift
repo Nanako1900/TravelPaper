@@ -142,4 +142,64 @@ import Testing
         #expect(r.value == nil)
         #expect((cache.get(.book("b")) as Cached<V>?) == nil)
     }
+
+    /// 一个读要等到放行才回答（像一个慢的请求）。
+    @MainActor final class Gate {
+        var calls = 0
+        var finished = false
+        var waiting: [CheckedContinuation<Void, Never>] = []
+
+        func next() async -> Int {
+            calls += 1
+            let n = calls
+            await withCheckedContinuation { waiting.append($0) }
+            return n
+        }
+
+        func open() async {
+            while waiting.isEmpty { await Task.yield() }
+            waiting.removeFirst().resume()
+        }
+    }
+
+    /// 写完之后重读时，页面的读还在路上（可能是写之前回答的）：等它回来再读一次，读完才返回，显示的是写之后的。
+    @Test func aLoadWhileOneIsInFlightReadsAgainAfterIt() async {
+        let gate = Gate()
+        let r = Resource<V>(key: nil, cache: nil) { () async throws(APIError) -> V in V(n: await gate.next()) }
+        let first = Task { await r.load() }
+        while gate.waiting.isEmpty { await Task.yield() }
+        let second = Task {
+            await r.load()
+            gate.finished = true
+        }
+        for _ in 0..<20 { await Task.yield() }
+        await gate.open()
+        // 第一次的回答到了，但第二个读还没返回：它在等再读的那一次。
+        while gate.calls < 2 { await Task.yield() }
+        #expect(r.value == V(n: 1))
+        #expect(!gate.finished)
+        await gate.open()
+        await first.value
+        await second.value
+        #expect(gate.calls == 2)
+        #expect(r.value == V(n: 2))
+        #expect(!r.isLoading)
+    }
+
+    /// 页面的 `.task` 被取消（换了对比的条件）：读照样读完，不会变成「没有网络」。
+    @Test func aCancelledCallerDoesNotTurnTheReadIntoAnError() async {
+        let gate = Gate()
+        let r = Resource<V>(key: nil, cache: nil) { () async throws(APIError) -> V in
+            let n = await gate.next()
+            if Task.isCancelled { throw APIError.network }
+            return V(n: n)
+        }
+        let caller = Task { await r.load() }
+        while gate.waiting.isEmpty { await Task.yield() }
+        caller.cancel()
+        await gate.open()
+        await caller.value
+        #expect(r.value == V(n: 1))
+        #expect(r.error == nil)
+    }
 }
