@@ -78,8 +78,13 @@ final class BookPagesUITests: TPUITestCase {
         let body = element("page.body")
         body.tap()
         body.typeText("- 雨衣\n**充电器**")
-        app.swipeUp()
-        tapVisible(element("page.preview"))
+        // 在键盘上方拖：在键盘上划会打出字来。拖到「预览」离开底部的按钮和键盘为止。
+        let preview = element("page.preview")
+        for _ in 0..<6 where preview.frame.maxY > element("page.submit").frame.minY - 8 {
+            body.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.8))
+                .press(forDuration: 0.05, thenDragTo: body.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.1)))
+        }
+        preview.tap()
         waitFor(element("page.previewBox"))
         element("page.submit").tap()
         waitFor(title("示例清单"))

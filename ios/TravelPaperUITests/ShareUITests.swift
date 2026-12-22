@@ -74,7 +74,7 @@ final class ShareUITests: TPUITestCase {
         var include = try await share()["include"] as? [String: Any]
         XCTAssertEqual(include?["stay_names"] as? Bool, true)
         button("撤回").tap()
-        waitFor(text("已改回去"))
+        waitFor(text("已撤回"))
         include = try await share()["include"] as? [String: Any]
         XCTAssertEqual(include?["stay_names"] as? Bool, false)
     }
@@ -103,7 +103,9 @@ final class ShareUITests: TPUITestCase {
     func testAFailedRefreshDoesNotKeepShowingTheLink() async throws {
         try await openShare()
         try await reset(Mock(scenario: "error"))
-        app.swipeDown(velocity: .slow)
+        // 从标题往下拖到底：轻轻一划不够触发下拉刷新。
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.22))
+            .press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.9)))
         waitFor(button("重试"))
         XCTAssertFalse(element("share.url").exists)
         try await reset(Mock())

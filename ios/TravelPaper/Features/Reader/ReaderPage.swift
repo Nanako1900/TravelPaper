@@ -27,6 +27,7 @@ struct ReaderPage: View {
         .background(Color.tp(.ground))
         .toolbar(.hidden, for: .navigationBar)
         .task { await reader.load() }
+        .task { await TPSongti.shared.prepare() }
         .opensBookLinks()
         .sheet(isPresented: $exporting) { ExportSheet(bookID: store.bookID) }
     }
