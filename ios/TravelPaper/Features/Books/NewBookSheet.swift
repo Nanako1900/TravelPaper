@@ -7,6 +7,7 @@ struct NewBookSheet: View {
     @Environment(AppEnvironment.self) private var env
     @Environment(AppRouter.self) private var router
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @State private var form = NewBookForm()
     @State private var errors: NewBookForm.Errors = .init()
     @State private var showMore = false
@@ -85,6 +86,19 @@ struct NewBookSheet: View {
         .scrollDismissesKeyboard(.interactively)
     }
 
+    /// 收起时写着现在选的时区和货币。最大的字时一样一行，不从「（东京时间）」中间接着排货币。
+    @ViewBuilder private var defaults: some View {
+        let zone = Copy.newBook.timezones[form.timezone], currency = NewBookForm.currencyLabel(form.localCurrency)
+        if dynamicTypeSize.isAccessibilitySize {
+            VStack(alignment: .leading, spacing: 0) {
+                Text(zone)
+                Text(currency)
+            }
+        } else {
+            Text("\(zone) · \(currency)")
+        }
+    }
+
     private var moreCard: some View {
         Card.list {
             Button { showMore.toggle() } label: {
@@ -93,9 +107,8 @@ struct NewBookSheet: View {
                     AdaptiveStack(spacing: 8, verticalSpacing: 4) {
                         Text(Copy.newBook.form.more).tpFont(.control, .semibold).foregroundStyle(.tp(.ink))
                             .frame(maxWidth: .infinity, alignment: .leading)
-                        Text("\(Copy.newBook.timezones[form.timezone]) · \(NewBookForm.currencyLabel(form.localCurrency))")
-                            .tpFont(.secondary).foregroundStyle(.tp(.ink3)).multilineTextAlignment(.leading)
-                            .fixedSize(horizontal: false, vertical: true) // 要三行就给三行（iOS 26 的全角括号更宽）
+                        defaults.tpFont(.secondary).foregroundStyle(.tp(.ink3)).multilineTextAlignment(.leading)
+                            .fixedSize(horizontal: false, vertical: true)
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                     Image(systemName: showMore ? "chevron.up" : "chevron.down").foregroundStyle(.tp(.ink3))

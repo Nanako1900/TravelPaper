@@ -38,7 +38,9 @@ fi
 export TP_DESTINATION
 echo "$TP_DESTINATION"
 # CI 上的模拟器头几分钟在后台建索引，慢到一个空请求要 20 秒：先开机，趁构建的时候缓过来。
+# 机器自己的 Spotlight 会给构建产物建索引，占掉大半个核，也用不着，关掉。
 if [ -n "${CI:-}" ]; then
+    sudo -n mdutil -a -i off > /dev/null 2>&1 || true
     xcrun simctl bootstatus "${TP_DESTINATION##*id=}" -b > /dev/null 2>&1 &
 fi
 

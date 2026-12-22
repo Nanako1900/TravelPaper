@@ -37,6 +37,26 @@ extension AccessibilityPages {
         return ok && count > 0
     }
 
+    /// 系统说有个名字不是话，但没说是哪一处（图册滚动时格子换掉了）：整页的按钮和链接全部看一遍，
+    /// 都有中文的词才放过；单独的文件名、标识符、空名字都不行。
+    @MainActor
+    func allNamesAreWords() -> Bool {
+        guard let page = try? app.snapshot() else { return false }
+        var ok = true, count = 0
+        func walk(_ e: any XCUIElementSnapshot) {
+            if [.button, .link].contains(e.elementType), !e.frame.isEmpty {
+                count += 1
+                if !e.label.unicodeScalars.contains(where: { (0x4E00...0x9FFF).contains($0.value) }) {
+                    ok = false
+                    print("AUDIT 名字里没有话「\(e.label)」 \(e.identifier) \(e.frame)")
+                }
+            }
+            for child in e.children { walk(child) }
+        }
+        walk(page)
+        return ok && count > 0
+    }
+
     /// 系统说这一屏有东西太小不好点，但没说是哪一处：露出来的按钮和链接都有 44×44 才放过，
     /// 剩下的只能是「长按选中」的字（`testSelectableTextIsNotTappable`）。
     @MainActor

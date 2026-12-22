@@ -97,7 +97,7 @@ enum Markdown {
         var out: [MarkdownInline] = []
         var last = 0, i = 0
         // 从这里往后找不到配对的了，不用再找（正文很长时不重复扫）。
-        var noBoldBefore = 0, noLinkBefore = 0
+        var noBoldBefore = 0, noLinkBefore = 0, noAddressBefore = 0
         func flush(to end: Int) {
             if end > last { out.append(.text(string(s[last..<end]))) }
         }
@@ -113,7 +113,7 @@ enum Markdown {
                 case .none(let end): noBoldBefore = end
                 }
             } else if s[i] == "[", i >= noLinkBefore {
-                switch link(s, from: i) {
+                switch link(s, from: i, noAddressBefore: &noAddressBefore) {
                 case .found(let label, let address, let end):
                     flush(to: i)
                     let children = parseInline(Array(s[label]))
@@ -148,14 +148,20 @@ enum Markdown {
 
     private enum LinkMatch { case found(label: Range<Int>, address: Range<Int>, end: Int), none(until: Int) }
 
-    private static func link(_ s: Line, from i: Int) -> LinkMatch {
+    private static func link(_ s: Line, from i: Int, noAddressBefore: inout Int) -> LinkMatch {
         var j = i + 1
         while j < s.count, s[j] != "]", s[j] != "\n" { j += 1 }
         // 这个「]」之前的每一个「[」都会停在同一个地方。
         guard j < s.count, s[j] == "]", j > i + 1, j + 1 < s.count, s[j + 1] == "(" else { return .none(until: j) }
+        // 上一个地址从前面一直读到那里都没有「)」，从中间开始读也一样没有。
+        guard j + 2 >= noAddressBefore else { return .none(until: j) }
         var k = j + 2
         while k < s.count, s[k] != ")", !isSpace(s[k]) { k += 1 }
-        guard k < s.count, s[k] == ")", k > j + 2 else { return .none(until: j) }
+        guard k < s.count, s[k] == ")" else {
+            noAddressBefore = k
+            return .none(until: j)
+        }
+        guard k > j + 2 else { return .none(until: j) }
         return .found(label: (i + 1)..<j, address: (j + 2)..<k, end: k + 1)
     }
 

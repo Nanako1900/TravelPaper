@@ -353,6 +353,9 @@ final class AccessibilityAuditUITests: AccessibilityPages {
                 noElement -= 1
                 return .fine("输入框的名字由输入框念")
             }
+            if issue.auditType == .sufficientElementDescription, !finding.vanished, allNamesAreWords() {
+                return .fine("能点的都有话，带文件名的旁边也有")
+            }
             if issue.auditType == .hitRegion, !finding.vanished, allTargetsAreLarge(covers) { return .fine("能点的都有 44×44") }
             if issue.auditType == .contrast, !finding.vanished, allTextMeasures(covers) { return .fine("这一屏的字全部量过，都够") }
             return .problem

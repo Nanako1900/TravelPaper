@@ -227,7 +227,10 @@ struct AlbumUploadPanel: View {
                                 .tpFont(.label).foregroundStyle(.tp(.ink3))
                         }
                         Spacer(minLength: 0)
-                        Button(Copy.album.queue.giveUp) { onGiveUp(p) }.buttonStyle(.tp(.link))
+                        Button { onGiveUp(p) } label: {
+                            Text(Copy.album.queue.giveUp).frame(minWidth: TPSpace.target, alignment: .trailing)
+                        }
+                        .buttonStyle(.tp(.link))
                             .disabled(givingUp != nil)
                             .accessibilityLabel("\(Copy.album.queue.giveUp) \(p.filename)")
                     }

@@ -62,8 +62,20 @@ import UIKit
     /// 正文最长 64 KB，里面写什么都不能卡住（没有配对的括号和星号是最坏的情况）。
     @Test(.timeLimit(.minutes(1))) func hostileBodiesAreReadInLinearTime() {
         for piece in ["[", "**", "[a](", "| ", "> ", "**a [b]("] {
-            _ = Markdown.parse(String(repeating: piece, count: 65536 / piece.utf8.count))
+            let took = ContinuousClock().measure {
+                _ = Markdown.parse(String(repeating: piece, count: 65536 / piece.utf8.count))
+            }
+            // 线性的不到一秒；「[a](」每一处都读到底的时候，本机要十几秒。
+            #expect(took < .seconds(10), "\(piece)")
         }
+    }
+
+    /// 没有右括号的地址后面，照样认得出下一个链接。
+    @Test func aLinkAfterAnUnclosedOneIsStillALink() throws {
+        let url = try #require(URL(string: "https://example.org/a"))
+        #expect(Markdown.parse("[a](https://x [b](https://example.org/a) [c]() [d](https://example.org/a)") == [.paragraph([
+            .text("[a](https://x "), .link(url, [.text("b")]), .text(" [c]() "), .link(url, [.text("d")]),
+        ])])
     }
 }
 
