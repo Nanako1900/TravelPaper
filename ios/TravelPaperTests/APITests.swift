@@ -6,42 +6,67 @@ import Testing
 
 /// 手写的假传输层：按操作返回准备好的响应，记下发出的请求。不联网。
 final class FakeTransport: ClientTransport, @unchecked Sendable {
-    // 只在测试里用，读写都在同一个测试任务里串行发生。
+    // `@unchecked`：请求在别的线程上发出，测试在主线程上看，所以每个可变的字段都由 `lock` 护着，读和写都是。
     struct Reply: Sendable {
         var status: Int
         var body: String?
         var headers: [String: String] = [:]
     }
 
+    private struct State {
+        var replies: [String: [Reply]] = [:]
+        var requests: [(HTTPRequest, String?)] = []
+        var failWith: URLError?
+        var delay: Duration = .zero
+        var respond: (@Sendable (HTTPRequest, String) -> Reply?)?
+        var onRequest: (@Sendable (String) async -> Void)?
+    }
+
     private let lock = NSLock()
-    private var replies: [String: [Reply]] = [:]
-    private(set) var requests: [(HTTPRequest, String?)] = []
-    var failWith: URLError?
+    private var state = State()
+
+    /// 发出过的请求和它的请求体，按次序。
+    var requests: [(HTTPRequest, String?)] { lock.withLock { state.requests } }
+    var failWith: URLError? {
+        get { lock.withLock { state.failWith } }
+        set { lock.withLock { state.failWith = newValue } }
+    }
     /// 每个回答前等这么久，取消了也照样等（像一个慢的、不理会取消的请求）。
-    var delay: Duration = .zero
+    var delay: Duration {
+        get { lock.withLock { state.delay } }
+        set { lock.withLock { state.delay = newValue } }
+    }
     /// 按请求回答（排好的回答用完之后，或者没有为这个操作排回答时）：像一个有状态的服务端。
-    var respond: (@Sendable (HTTPRequest, String) -> Reply?)?
+    var respond: (@Sendable (HTTPRequest, String) -> Reply?)? {
+        get { lock.withLock { state.respond } }
+        set { lock.withLock { state.respond = newValue } }
+    }
     /// 请求记下之后、回答之前：测试在这里看这一刻手机上存着什么，或者让请求停在半路上（`Gate`）。
-    var onRequest: (@Sendable (String) async -> Void)?
+    var onRequest: (@Sendable (String) async -> Void)? {
+        get { lock.withLock { state.onRequest } }
+        set { lock.withLock { state.onRequest = newValue } }
+    }
 
     func reply(_ operationID: String, _ reply: Reply) {
-        lock.withLock { replies[operationID, default: []].append(reply) }
+        lock.withLock { state.replies[operationID, default: []].append(reply) }
     }
 
     func send(_ request: HTTPRequest, body: HTTPBody?, baseURL: URL, operationID: String) async throws
         -> (HTTPResponse, HTTPBody?) {
         var text: String?
         if let body { text = try await String(collecting: body, upTo: 1 << 20) }
-        let (error, next): (URLError?, Reply?) = lock.withLock {
-            requests.append((request, text))
-            if let failWith { return (failWith, nil) }
-            let r = replies[operationID]?.first
-            if r != nil { replies[operationID]?.removeFirst() }
-            return (nil, r ?? respond?(request, operationID))
+        let (error, queued): (URLError?, Reply?) = lock.withLock {
+            state.requests.append((request, text))
+            if let failWith = state.failWith { return (failWith, nil) }
+            let r = state.replies[operationID]?.first
+            if r != nil { state.replies[operationID]?.removeFirst() }
+            return (nil, r)
         }
+        // 在锁外面叫：它自己可能也要看 `requests`。
+        let next = error == nil ? queued ?? respond?(request, operationID) : nil
         await onRequest?(operationID)
-        if delay > .zero {
-            let wait = delay
+        let wait = delay
+        if wait > .zero {
             await Task.detached { try? await Task.sleep(for: wait) }.value
         }
         if let error { throw error }
