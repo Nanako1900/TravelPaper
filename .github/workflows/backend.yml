@@ -1,13 +1,8 @@
 name: backend
 
 on:
-  pull_request:
-    paths:
-      - 'docker-compose.coolify.yml'
-      - 'backend/**'
-      - 'frontend/**'
-      - 'docs/contract/**'
-      - '.github/workflows/backend.yml'
+  # PR 由 gate.yml 调用：它按改到的目录决定跑哪几个，main 的保护只认它。
+  workflow_call:
   push:
     branches: [main]
     paths:

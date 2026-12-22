@@ -1,0 +1,51 @@
+name: watch
+
+# 定时从外面看正式站和预发站是不是好的（ops/smoke.py）。地址在仓库的密钥里，没填的跳过。
+# 从好变坏时通知一次 Multica，之后一直坏着不重复通知；这个工作流失败，GitHub 也会发邮件。
+on:
+  schedule:
+    - cron: '7,37 * * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: watch
+
+jobs:
+  smoke:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        site: [production, staging]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Look at ${{ matrix.site }}
+        env:
+          SITE_URL: ${{ matrix.site == 'production' && secrets.PRODUCTION_URL || secrets.STAGING_URL }}
+        run: if [ -n "$SITE_URL" ]; then ops/smoke.py; else echo "没有填地址，跳过"; fi
+
+  tell:
+    needs: smoke
+    if: failure()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Tell Multica once per outage
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ALERT_URL: ${{ secrets.MULTICA_ALERT_URL }}
+          RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          before=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/watch.yml/runs?status=completed&per_page=1" \
+            --jq '.workflow_runs[0].conclusion // "success"')
+          if [ "$before" = failure ] || [ -z "$ALERT_URL" ]; then echo "不用通知"; exit 0; fi
+          jq -n --arg run "$RUN" '{event: "site_down", run: $run}' |
+            curl -fsS -m 20 -o /dev/null -H 'Content-Type: application/json' --data-binary @- "$ALERT_URL"
