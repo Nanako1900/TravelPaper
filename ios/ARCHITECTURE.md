@@ -208,6 +208,9 @@ final class DayStore {
 - 文字按钮和行内链接用 `.tapTarget`、`.inlineTapTarget`、`InlineLink`：高度写在按钮里面，写在 `Button` 外面的 `minHeight: 44` 只占地方、点不到。
 - 字号都随动态字体（`tpFont` 已经处理）；布局在最大字号下不截断要换行。文字旁边有按钮的行用 `AdaptiveStack`（辅助功能字号时改成竖排）。
 - 界面测试要找的元素加 `accessibilityIdentifier("段.元素")`。
+- 能长按选中的字用 `selectableText()`（`Components/Buttons.swift`），它带 `selectable` 标识；字里有链接的不用它。有意只露个头的摘要标 `excerpt`。面板 `SheetContainer` 底部按钮那一条的标识是 `sheet.footer`。无障碍检查按这几个标识认人。
+- 不认识的取值：编码时拦住是最后一道；表单里要留着原样，补丁里不写。
+- `TravelPaperUITests/AccessibilityChecks.swift`：`TextFit`（放不放得下）、`Contrast`（从截图量对比度）、`Covers`（什么盖住了内容），它们自己不启动 App。`TextFit.styles` 和 `Theme/TPFont.swift` 的字号表是两份，改字号时一起改。
 
 ## 测试
 
@@ -218,6 +221,7 @@ final class DayStore {
 - 并排对照：`swift scripts/side-by-side.swift <段> <输出目录>`。
 - `scripts/ci.sh` 后面可以跟 `-only-testing` / `-skip-testing`；CI 把测试分到四台机器，另有一台编译发布版（`.github/workflows/ios.yml`，新加的测试类不用登记，在「rest」那一台跑）。
 - CI 失败时：`build/xcodebuild.log` 里搜「失败时的界面」（提示、键盘、界面树）；`build/mock.log` 是假后端的请求记录（`--log-requests`）。本机模仿慢机器：假后端加 `--delay <毫秒>`。
+- 假后端启动时把网页的假数据代码编译一次，每次恢复只在内存里重新执行；改了 `frontend/src/mocks` 要重启它。
 
 ## 不做的
 
