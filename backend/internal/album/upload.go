@@ -91,6 +91,11 @@ func (s *Service) Upload(ctx context.Context, q Scope, id string, r io.Reader) e
 		if p.Size > s.Max {
 			return core.ErrTooLarge
 		}
+		release, err := s.Disk.Reserve(p.Size)
+		if err != nil {
+			return err
+		}
+		defer release()
 		typ, err := s.storeOriginal(ctx, p, r)
 		if err != nil {
 			return err
@@ -190,6 +195,11 @@ func (s *Service) ClientPreview(ctx context.Context, q Scope, id string, r io.Re
 		if err != nil {
 			return core.Invalid("file")
 		}
+		release, err := s.Disk.Reserve(int64(len(img)))
+		if err != nil {
+			return err
+		}
+		defer release()
 		if err = s.Files.PutAlbum(ctx, key, bytes.NewReader(img), int64(len(img))); err != nil {
 			return err
 		}

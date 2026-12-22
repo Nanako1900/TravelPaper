@@ -142,6 +142,7 @@ func NewImage() *Image {
 // Delta lists only touched rows. Operations are inserted once. Group updates
 // never overwrite the operations on an existing group.
 type Delta struct {
+	UploadBytes                int64 // newly staged logical attachments, never a restore or approval
 	AddSnapshots               []*Snapshot
 	RemoveSnapshots            []string
 	GrantConnection, GrantUser string

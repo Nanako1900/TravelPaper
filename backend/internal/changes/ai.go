@@ -261,7 +261,7 @@ func (ed *Editor) hold(latest *state.Group, reply *Result, restoring bool) error
 	g.UpdatedAt = ed.Now
 	*ed.image = *ed.previous
 	ed.group = &g
-	ed.delta = &state.Delta{Groups: []*state.Group{&g}}
+	ed.delta = &state.Delta{Groups: []*state.Group{&g}, UploadBytes: ed.delta.UploadBytes}
 	if ed.image.Groups[g.ID] == nil && ed.Book().ID != "" {
 		ed.autoSnapshot("auto_ai")
 	}

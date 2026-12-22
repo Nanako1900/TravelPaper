@@ -71,7 +71,7 @@ func run(ctx context.Context, args []string, get func(string) string, out io.Wri
 		return 1
 	}
 	defer pool.Close()
-	engine := changes.New(pool)
+	engine := changes.NewWithQuotas(pool, cfg.UploadQuotas)
 	if seed {
 		sessions := session.New(pool, cfg.SessionSecret)
 		// Register real commands and replay guards without opening file storage.
@@ -90,6 +90,9 @@ func run(ctx context.Context, args []string, get func(string) string, out io.Wri
 		return 1
 	}
 	transfers := attachments.New(engine, files, logger)
+	if cfg.Storage.Driver == "local" {
+		transfers.SetLocalSpace(cfg.Storage.Dir, cfg.StorageMinFree)
+	}
 	gallery := transfers.Album
 	gallery.Max, gallery.Quota = cfg.AlbumMax, cfg.AlbumQuota
 	job := maintenanceJob{album: gallery.Clean, purge: engine.Purge, registry: engine.FileRegistry(), files: files, logger: logger}

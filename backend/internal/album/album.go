@@ -8,6 +8,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/Nanako1900/TravelPaper/backend/internal/capacity"
 	"github.com/Nanako1900/TravelPaper/backend/internal/core"
 	"github.com/Nanako1900/TravelPaper/backend/internal/imagebudget"
 )
@@ -152,6 +153,7 @@ type Repository interface {
 
 // Service coordinates the book repository, object store and bounded transfer slots.
 type Service struct {
+	Disk          *capacity.Disk
 	DB            Repository
 	Files         Files
 	Max, Quota    int64

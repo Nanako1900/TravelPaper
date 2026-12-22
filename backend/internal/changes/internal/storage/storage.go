@@ -9,12 +9,16 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/Nanako1900/TravelPaper/backend/internal/attachments/object"
+	"github.com/Nanako1900/TravelPaper/backend/internal/capacity"
 	"github.com/Nanako1900/TravelPaper/backend/internal/changes/internal/state"
 	"github.com/Nanako1900/TravelPaper/backend/internal/core"
 	"github.com/Nanako1900/TravelPaper/backend/internal/diagnostic"
 )
 
-type repository struct{ pool *pgxpool.Pool }
+type repository struct {
+	pool   *pgxpool.Pool
+	quotas capacity.Quotas
+}
 
 // Repository reserves file objects in the same database used by book writes.
 type Repository interface {
@@ -23,7 +27,14 @@ type Repository interface {
 }
 
 // New binds the engine to PostgreSQL without exposing the transaction to handlers.
-func New(pool *pgxpool.Pool) Repository { return &repository{pool: pool} }
+func New(pool *pgxpool.Pool) Repository {
+	return NewWithQuotas(pool, capacity.Quotas{})
+}
+
+// NewWithQuotas shares upload accounting across albums and attachments.
+func NewWithQuotas(pool *pgxpool.Pool, quotas capacity.Quotas) Repository {
+	return &repository{pool: pool, quotas: quotas}
+}
 
 func (r *repository) Run(ctx context.Context, scope state.Scope, fn func(*state.Image) (*state.Delta, error)) error {
 	opts := pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly}
@@ -77,6 +88,11 @@ func (r *repository) Run(ctx context.Context, scope state.Scope, fn func(*state.
 	}
 	if !scope.Write {
 		return diagnostic.At("storage", "validate transaction", errors.New("write in read transaction"))
+	}
+	if delta.UploadBytes > 0 {
+		if err = admitUpload(ctx, tx, r.quotas, scope.UserID, delta.UploadBytes); err != nil {
+			return err
+		}
 	}
 	if err = save(ctx, tx, scope, delta); err != nil {
 		return err

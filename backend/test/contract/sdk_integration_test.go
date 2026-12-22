@@ -127,9 +127,15 @@ func visit(t *testing.T) *sdkVisit {
 
 func visitWithApp(t *testing.T, app *config.App) *sdkVisit {
 	t.Helper()
+	return visitWithConfig(t, config.Config{App: app})
+}
+
+func visitWithConfig(t *testing.T, cfg config.Config) *sdkVisit {
+	t.Helper()
 	local := httptest.NewUnstartedServer(nil)
 	origin := "https://" + local.Listener.Addr().String()
-	s := newSite(t, config.Config{App: app, AuthMode: "dev", PublicURL: origin, SessionSecret: rand.Text() + rand.Text()})
+	cfg.AuthMode, cfg.PublicURL, cfg.SessionSecret = "dev", origin, rand.Text()+rand.Text()
+	s := newSite(t, cfg)
 	local.Config.Handler = s.handler
 	local.StartTLS()
 	t.Cleanup(local.Close)
