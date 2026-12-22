@@ -1,6 +1,6 @@
 #!/bin/sh
 # 用真的后端（不是假数据后端）走一遍 App。在任意目录运行：
-#   ios/scripts/real-backend.sh                起后端、跑 RealBackend* 单元测试、收拾干净
+#   ios/scripts/real-backend.sh                起后端、跑 RealBackendTests、收拾干净
 #   ios/scripts/real-backend.sh serve          起后端，一直开着（手动在模拟器里看），Ctrl-C 收拾干净
 #   ios/scripts/real-backend.sh run <命令…>    起后端，跑这条命令（环境里有地址），收拾干净
 # 需要：Go、Docker、Node、Xcode。数据都是新的：自己的 Postgres 容器（名字 TP_REAL_NAME，默认 tp-ios-walk）、
@@ -91,7 +91,6 @@ case $mode in
     serve) wait "$server" ;;
     run) "$@" ;;
     test)
-        scripts/build.sh test -only-testing:TravelPaperTests/RealBackendReadingTests \
-            -only-testing:TravelPaperTests/RealBackendWritingTests -only-testing:TravelPaperTests/RealBackendSafetyTests ;;
+        scripts/build.sh test -only-testing:TravelPaperTests/RealBackendTests ;;
     *) echo "不认识：$mode" >&2; exit 2 ;;
 esac
