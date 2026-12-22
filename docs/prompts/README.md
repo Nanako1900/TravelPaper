@@ -15,7 +15,8 @@
 | [backend/B4-attachments.md](backend/B4-attachments.md) | 里程碑 4：附件、待整理、配图 | B3 之后 |
 | [backend/B5-book.md](backend/B5-book.md) | 里程碑 5：页面、手记、只读链接、导出、部署 | B4 之后 |
 | [backend/B8-album.md](backend/B8-album.md) | 共享图册 | 已完成 |
-| [backend/B9-app-session.md](backend/B9-app-session.md) | 给原生 App 的会话、邀请的通用链接 | 做 iOS 之前 |
+| [backend/B9-app-session.md](backend/B9-app-session.md) | 给原生 App 的会话、邀请的通用链接 | 现在。iOS 正式登录在等它 |
+| [backend/B11-correctness.md](backend/B11-correctness.md) | 数据正确、资源上限、提醒、退税口径和收款确认 | B9 之后 |
 
 ### 怎么发给 GPT
 
@@ -49,6 +50,7 @@ GPT 读不到仓库时，把 `00-lead.md` 和当次任务书的全文依次贴�
 | [ios/00-lead.md](ios/00-lead.md) | 长期提示词：角色、先读什么、外观怎么对齐、质量门槛、不要做的事 | 每次开新的 iOS 会话 |
 | [ios/01-preflight.md](ios/01-preflight.md) | 环境自检：工具链、编译和模拟器、本机后端、长时间命令、GitHub 权限 | 正式开工前跑一次 |
 | [ios/02-build-all.md](ios/02-build-all.md) | 一次做完整个 App：八段，连续执行，一个分支一个 PR | 自检全部通过之后 |
+| [ios/03-fix-and-improve.md](ios/03-fix-and-improve.md) | 合并 PR #57 之前必须修的，和之后的体验改进 | 现在，和第八段一起做 |
 
 设计见 [原生 iOS App](../design/2026-12-21-ios-app.md)。Codex 要在装有 Xcode 的 Mac 上运行，审批设为不询问，允许联网和执行命令。
 
@@ -92,3 +94,4 @@ GPT 读不到仓库时，把 `00-lead.md` 和当次任务书的全文依次贴�
 | 2026-12-19 | B1 升到 v2：B0 评审（PR #13）留下的事放在开头；否决 AI 私有暂存；Issue #10 的结论；分三个 PR 交；验收加上和前端联调 |
 | 2026-12-19 | 写了 B2 到 B5。`00-lead.md` 加"连续执行"：后端一路做完，不在 PR 之间等评审。B1 升到 v3：Nanako 登录是 OAuth 2.0 不是 OIDC，写明接入方式和配置 |
 | 2026-12-21 | 加 iOS：`ios/00-lead.md`、`ios/01-preflight.md`（环境自检）、`ios/02-build-all.md`（不分阶段，连续做完）；后端加 `B9-app-session.md`（给原生 App 的会话和通用链接） |
+| 2026-12-22 | 代码分析之后：B9 升到 v2（补上 iOS 客户端需要的约定）；加 `backend/B11-correctness.md`、`ios/03-fix-and-improve.md`；`ios/00-lead.md` 升到 v2，网页版从「参考实现」降为参考 |
