@@ -14,7 +14,8 @@ extension APIClient {
         guard var url = base else { return nil }
         if !query.isEmpty { url.append(queryItems: query) }
         var http = HTTPRequest(method: method, url: url)
-        if url.host() == serverURL.host(), url.port == serverURL.port {
+        // 协议也要一样：同一个主机的 http 地址不能把令牌明文带出去。
+        if url.scheme?.lowercased() == serverURL.scheme?.lowercased(), url.host() == serverURL.host(), url.port == serverURL.port {
             await auth.authorize(&http)
         }
         var request = URLRequest(url: url)
@@ -49,8 +50,7 @@ extension APIClient {
             let e = APIError.parse(status: result.status, body: body.map { Data($0) }, retryAfter: result.retryAfter,
                                    requestID: result.requestID)
             if e.code == .unauthenticated || result.status == 401 {
-                await auth.invalidate()
-                await events.expired()
+                await rejected(request)
             }
             throw e
         }

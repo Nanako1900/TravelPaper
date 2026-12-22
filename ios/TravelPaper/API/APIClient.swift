@@ -58,6 +58,13 @@ final class APIClient: Sendable {
         }
     }
 
+    /// 不经过生成的客户端的请求（下载、上传）收到 401：带的是现在的凭据才退出登录。
+    func rejected(_ request: URLRequest) async {
+        guard await auth.isCurrent(authorization: request.value(forHTTPHeaderField: "Authorization")) else { return }
+        await auth.invalidate()
+        await events.expired()
+    }
+
     static func unwrap(_ error: any Error) -> APIError {
         if let e = error as? APIError { return e }
         if let e = error as? ClientError { return unwrap(e.underlyingError) }
@@ -217,7 +224,19 @@ struct AuthMiddleware: ClientMiddleware {
         async throws -> (HTTPResponse, HTTPBody?) {
         var request = request
         await auth.authorize(&request)
-        let (response, responseBody) = try await next(request, body, baseURL)
+        let response: HTTPResponse
+        let responseBody: HTTPBody?
+        do {
+            (response, responseBody) = try await next(request, body, baseURL)
+        } catch where APIClient.unwrap(error).code == .unauthenticated {
+            // 换了令牌之后才回来的旧请求：不是现在的登录过期了，不当成 401。
+            guard await auth.isCurrent(authorization: request.headerFields[.authorization]) else { throw APIError.network }
+            throw error
+        }
+        // 换了人之后才回来的、上一个人的答案：丢掉，不会显示给、也不会存成新的人的。
+        if let used = request.headerFields[.authorization], await !auth.isCurrent(authorization: used) {
+            throw APIError.network
+        }
         await auth.observe(response, for: request)
         return (response, responseBody)
     }

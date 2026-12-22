@@ -15,11 +15,14 @@
 //     不带 tripDay 和 now 时，时钟固定在规格的那一刻：2026-12-01 10:00（东京）。
 //   GET  /__mock/health
 //
+// App 的正式登录（后端任务书 B9，契约里还没有）：/auth/login?client=ios、/auth/app-sessions 和 Authorization 头照 App 猜的样子
+// （TravelPaper/API/Auth/AppLoginContract.swift）做了一份假的，登录的人总是阿树。B9 合并后照契约改。
+//
 // 和网页假数据的一处不同：示例封面是画出来的 SVG，而契约里图片只有 JPEG 和 PNG（App 也解不了 SVG）。
 // 这里把 SVG 的图片转成 PNG 再发（macOS 的 qlmanage 画、sips 裁到原尺寸），附件的 `mime` 也写成 image/png。
 // 转不了时原样发 SVG。
 import { execFileSync } from 'node:child_process'
-import { createHash } from 'node:crypto'
+import { createHash, randomBytes } from 'node:crypto'
 import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { createServer as createHttpServer } from 'node:http'
 import { tmpdir } from 'node:os'
@@ -73,7 +76,61 @@ const vite = await createViteServer({
 
 let handlers = []
 
+// App 的正式登录：等着换的授权码，和发出去的令牌。
+const appCodes = new Map() // code -> code_challenge
+const appTokens = new Set()
+
+const unauthenticated = (res) => json(res, 401, { error: { code: 'unauthenticated', message: 'x', details: {} } })
+
+/** 假的 B9。处理了就返回 true；带着有效令牌的请求补上网页会话的 CSRF 头，交给网页的假后端。 */
+async function appSession(url, req, res, headers, body) {
+  if (url.pathname === '/auth/login' && url.searchParams.get('client') === 'ios') {
+    const q = (name) => url.searchParams.get(name) ?? ''
+    const redirect = q('redirect_uri')
+    if (!/^[A-Za-z][A-Za-z0-9.-]*:\/login\/callback$/.test(redirect) || q('code_challenge_method') !== 'S256') {
+      json(res, 400, { error: { code: 'invalid_request', message: 'x', details: {} } })
+      return true
+    }
+    const code = randomBytes(16).toString('hex')
+    appCodes.set(code, q('code_challenge'))
+    res.writeHead(302, { Location: `${redirect}?${new URLSearchParams({ code, state: q('state') })}` })
+    res.end()
+    return true
+  }
+  if (url.pathname === '/auth/app-sessions' && req.method === 'POST') {
+    const input = JSON.parse(body.toString('utf8'))
+    const challenge = appCodes.get(input.code)
+    appCodes.delete(input.code)
+    const made = createHash('sha256').update(String(input.code_verifier)).digest('base64url')
+    if (!challenge || made !== challenge || input.client !== 'ios') {
+      unauthenticated(res)
+      return true
+    }
+    const login = new Request(new URL('/auth/dev-login', url), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name: '阿树' }),
+    })
+    await getResponse(handlers, login)
+    const token = randomBytes(32).toString('base64url')
+    appTokens.add(token)
+    json(res, 201, { token })
+    return true
+  }
+  const bearer = /^Bearer (.+)$/.exec(headers.get('authorization') ?? '')?.[1]
+  if (!bearer) return false
+  if (!appTokens.has(bearer)) {
+    unauthenticated(res)
+    return true
+  }
+  headers.set('X-TP-CSRF', 'mock-csrf-token')
+  if (url.pathname === '/auth/logout') appTokens.delete(bearer)
+  return false
+}
+
 async function load(settings = {}) {
+  appCodes.clear()
+  appTokens.clear()
   fixedAt = new RealDate(settings.now ?? SPEC_NOW).getTime()
   vite.moduleGraph.invalidateAll()
   const mod = (p) => vite.ssrLoadModule(p)
@@ -162,6 +219,7 @@ const server = createHttpServer(async (req, res) => {
       if (typeof v === 'string') headers.set(k, v)
       else if (Array.isArray(v)) for (const one of v) headers.append(k, one)
     }
+    if (await appSession(url, req, res, headers, body)) return
     const request = new Request(url, {
       method: req.method,
       headers,

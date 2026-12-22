@@ -5,7 +5,7 @@ import HTTPTypes
 /// 给请求加上凭据、现在是不是登录着、退出。
 ///
 /// - `DevSessionAuth`：后端已有的开发登录（cookie 会话加 `X-TP-CSRF`），只在调试版存在，只连本机后端。
-/// - 正式登录（设计文档 §3，后端 B9 的 App 会话）在 B9 的接口进契约后接上，发布版只用它。
+/// - `AppSessionAuth`：正式登录（设计文档 §3，后端 B9 的 App 会话），发布版只用它。由 `TP_APP_LOGIN` 打开（README「正式登录」）。
 protocol AuthProvider: Sendable {
     /// 给即将发出的请求加上凭据。`needsCSRF` 是网页会话的写请求要带的 `X-TP-CSRF`。
     func authorize(_ request: inout HTTPRequest) async
@@ -15,6 +15,12 @@ protocol AuthProvider: Sendable {
     func hasCredential() async -> Bool
     /// 服务端说凭据失效（401）时清掉。
     func invalidate() async
+    /// 收到 401 的那个请求带的 `Authorization` 是不是现在的凭据。不是的话（换了令牌之后才回来），不退出登录。
+    func isCurrent(authorization: String?) async -> Bool
+}
+
+extension AuthProvider {
+    func isCurrent(authorization: String?) async -> Bool { true }
 }
 
 extension HTTPRequest {
