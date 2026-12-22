@@ -77,6 +77,8 @@ jobs:
     timeout-minutes: 120
     strategy:
       fail-fast: false
+      # 留出机器给 PR 的快检查：全占满时它要排在整套检查后面等。
+      max-parallel: 2
       matrix:
         include:
           - part: book-login-accessibility
