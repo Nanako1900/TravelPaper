@@ -11,7 +11,7 @@ enum TextFit {
     ]
 
     /// 阅读页的标题是宋体（`Theme/TPReaderFont.swift`）：一行高是字号的 1.4 倍，比苹方高。测试进程里没有这个字体，
-    /// 高度按倍数算，宽度用差不多宽的西文衬线体排（汉字都是一个字一个字号宽）。
+    /// 高度按倍数算；宽度用西文衬线体排，数字和「·」补到宋体的宽（量过：0.469、1 个字号；汉字和空格两种字体一样）。
     static let songti: [(size: CGFloat, line: CGFloat, scaledAs: UIFont.TextStyle)] = [
         (36, 42, .largeTitle), (24, 32, .title2), (22, 32, .title2), (20, 32, .title3), (19, 28, .title3),
         (18, 32.4, .body), (18, 28, .body), (17, 24, .body),
@@ -45,7 +45,7 @@ enum TextFit {
                 guard abs(shown * one + (shown - 1) * gap - height) <= 0.7 + 0.34 * (shown - 1) else { continue }
                 // 今天页的大标题字距收紧 0.36（TodayParts），别的字没有。
                 let kern: CGFloat? = style.size == 36 && !serif ? -0.36 : nil
-                if lines(text, font: font, kern: kern, width: box.width / shrink + 1) <= Int(shown) { return .fits }
+                if lines(text, font: font, kern: kern, songti: serif, width: box.width / shrink + 1) <= Int(shown) { return .fits }
                 answer = .cut
             }
         }
@@ -53,12 +53,19 @@ enum TextFit {
     }
 
     /// 按常规粗细排：中文粗细一样宽，数字和字母粗的宽一点，所以刚好差一点的可能漏掉，说「放不下」是可靠的。
-    private static func lines(_ text: String, font: UIFont, kern: CGFloat?, width: CGFloat) -> Int {
+    private static func lines(_ text: String, font: UIFont, kern: CGFloat?, songti: Bool, width: CGFloat) -> Int {
         // 没有收紧的不写 kern：写成 0 会关掉字体自己的字距和标点挤压。
         var look: [NSAttributedString.Key: Any] = [.font: font]
         if let kern { look[.kern] = kern }
         return text.components(separatedBy: .newlines).reduce(0) { n, line in
-            let setter = CTTypesetterCreateWithAttributedString(NSAttributedString(string: line, attributes: look))
+            let run = NSMutableAttributedString(string: line, attributes: look)
+            if songti {
+                for (i, c) in line.utf16.enumerated() {
+                    let wider: CGFloat = (48...57).contains(c) ? 0.469 - 0.5 : c == 0xB7 ? 1 - 0.333 : 0
+                    if wider != 0 { run.addAttribute(.kern, value: wider * font.pointSize, range: NSRange(location: i, length: 1)) }
+                }
+            }
+            let setter = CTTypesetterCreateWithAttributedString(run)
             var start = 0, count = 0
             let end = (line as NSString).length
             while start < end {
@@ -187,6 +194,9 @@ final class AccessibilityChecksTests: XCTestCase {
     func testReaderHeadings() {
         XCTAssertEqual(TextFit.check("总览", in: CGSize(width: 104, height: 73), at: largest, reader: true), .fits)
         XCTAssertEqual(TextFit.check("总览", in: CGSize(width: 60, height: 73), at: largest, reader: true), .cut)
+        let day = CGSize(width: 168.33, height: 79.33)
+        XCTAssertEqual(TextFit.check("第 1 天", in: day, at: largest, reader: true), .fits)
+        XCTAssertEqual(TextFit.check("第 12 天", in: day, at: largest, reader: true), .cut)
         XCTAssertNotEqual(TextFit.check("总览", in: CGSize(width: 104, height: 73), at: largest), .fits)
     }
 
