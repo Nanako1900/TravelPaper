@@ -91,8 +91,8 @@ struct DayHeader: View {
     }
 }
 
-/// 这一天的配图（网页 features/photos DayPhoto → PhotoSlot）：主图和来源，几张时下面一排小图标出主图，
-/// 设为主图、删掉、加配图（第 5 段）。归档的书没有图时什么也不画。
+/// 这一天的配图（网页 features/photos DayPhoto → PhotoSlot）：一张大图和来源，几张时下面一排小图，
+/// 设为主图、删掉、加配图收在「配图」后面。归档的书没有图时什么也不画。
 struct DayPhoto: View {
     let day: DaySummary
     let archived: Bool

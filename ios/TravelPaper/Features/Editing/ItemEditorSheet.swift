@@ -40,7 +40,7 @@ struct ItemEditorSheet: View {
                     let current = bookStore.itinerary.day(base.date).value?.items.first { $0.id == base.id } ?? base
                     PhotoSlot(target: .init(_type: .item, id: current.id), photoIDs: current.photoIds,
                               primaryID: current.coverPhotoId, version: current.version,
-                              alt: Copy.photos.itemAlt(current.title), isPlace: current._type == .stay || current._type == .sight,
+                              alt: Copy.photos.itemAlt(current.title), isPlace: current._type == .stay || current._type == .sight, managing: true,
                               onWritten: rebase)
                         .accessibilityElement(children: .contain)
                         .accessibilityLabel(Copy.photos.heading)

@@ -21,6 +21,8 @@
   "ios.rules.tax_included_exceeds_amount": "含税金额不能超过这笔账的金额。",
   "ios.rules.receipt_exceeds_balance": "超过了现在还差的钱，先看看最新的结算。",
   "ios.errors.transfer_already_sent": "已经有一笔转账在等确认，先看看最新的结算。",
+  "ios.photos.opened": "已展开",
+  "ios.photos.folded": "已收起",
   "ios.refunds.incomplete": "有的退税缺汇率，或者不知道够不够退税门槛，没算进去。",
   "ios.attention.decisionDueOpen": "「%1$@」还没定下选哪个",
   "ios.attention.freeCancelDueSoon": "「%1$@」快过免费取消的期限了",

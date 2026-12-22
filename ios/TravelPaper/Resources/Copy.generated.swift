@@ -1342,6 +1342,8 @@ enum Copy {
         }
         enum photos {
             static subscript(_ key: String) -> String { L("ios.photos.\(key)") }
+            static var folded: String { L("ios.photos.folded") }
+            static var opened: String { L("ios.photos.opened") }
             static var pick: String { L("ios.photos.pick") }
             static func picked(_ a1: some CustomStringConvertible) -> String { L("ios.photos.picked", a1) }
             static var repick: String { L("ios.photos.repick") }

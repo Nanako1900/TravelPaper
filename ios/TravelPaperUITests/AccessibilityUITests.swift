@@ -210,6 +210,18 @@ final class AccessibilityUITests: AccessibilityPages {
     @MainActor func testTodayBefore() async throws { try await look("today--before") }
     @MainActor func testTodayOnTheRoad() async throws { try await look("today--on-the-road") }
     @MainActor func testItineraryDay() async throws { try await look("itinerary--day1") }
+    /// 展开配图那几行：最大的字也放得下，按钮都在。
+    @MainActor
+    func testPhotoControls() async throws {
+        try await open(try XCTUnwrap(Self.pages.first { $0.name == "itinerary--day1" }), largest: true)
+        Self.press(self, element("photos.fold"))
+        waitFor(element("photos.remove.1"))
+        scrollOn()
+        try await Task.sleep(for: .milliseconds(800))
+        save("itinerary--photos-open")
+        XCTAssertEqual(try crushed(), [])
+    }
+
     @MainActor func testItineraryCandidates() async throws { try await look("itinerary--day4-candidates") }
     @MainActor func testItemStay() async throws { try await look("item--stay") }
     @MainActor func testItemCandidates() async throws { try await look("item--candidates") }

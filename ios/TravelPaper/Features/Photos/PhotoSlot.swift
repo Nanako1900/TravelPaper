@@ -1,7 +1,8 @@
 import SwiftUI
 
-/// 配图放在设计里该在的地方（网页 features/photos/PhotoSlot，产品设计 §8.6）：主图和它的来源，下面是这里的每一张（最多 6 张）
-/// 小图，标出主图，别的可以「设为主图」，每张可以「删掉」（都能撤回）。加一张从不替换。归档的书没有图时什么也不画。
+/// 配图放在设计里该在的地方（网页 features/photos/PhotoSlot，产品设计 §8.6）：一张大图和它的来源，几张时下面一排小图，点了换大图。
+/// 能做的事收在「配图」后面：每张一行，标出主图，别的「设为主图」，每张「删掉」（都能撤回），再加一张（最多 6 张，从不替换）。
+/// 归档的书没有图时什么也不画。
 /// 书的封面、某一天、一项日程共用（`cover`：用封面的说法）。
 struct PhotoSlot: View {
     let target: PhotoTarget
@@ -15,6 +16,8 @@ struct PhotoSlot: View {
     var isPlace = false
     var readOnly = false
     var cover = false
+    /// 本来就是来改配图的地方（编辑面板、换封面）：能做的事一直展开。
+    var managing = false
     /// 主图的高度上限（网页 max-h-56）。
     var maxHeight: CGFloat = 224
     /// 选了主图、删了一张、加了一张之后（目标的版本变了，编辑面板要换上最新的）。
@@ -26,6 +29,9 @@ struct PhotoSlot: View {
     @State private var adding = false
     @State private var width: CGFloat = 350
     @State private var viewer: ViewerRequest?
+    @State private var expanded = false
+    /// 点了小图、正在看的那一张；nil 是主图。
+    @State private var shownID: String?
 
     static let maxPhotos = 6
 
@@ -74,12 +80,16 @@ struct PhotoSlot: View {
                     Task { for r in entries where r.error != nil { await r.load() } }
                 }
             }
-            if let main { figure(main, photos: photos) }
-            if photos.count > 1 || (!locked && !photos.isEmpty) {
-                thumbnails(photos, mainID: main?.id, locked: locked)
+            let shown = photos.first { $0.id == shownID } ?? main
+            let controls = !locked && (managing || expanded || photos.isEmpty)
+            if let shown { figure(shown, photos: photos, foldable: !locked && !managing) }
+            if controls, !photos.isEmpty {
+                rows(photos, mainID: main?.id)
+            } else if photos.count > 1 {
+                strip(photos, shownID: shown?.id)
             }
             notices
-            if !locked {
+            if controls {
                 if ids.count < Self.maxPhotos {
                     Button(ids.isEmpty ? word("add") : word("addMore")) { adding = true }
                         .buttonStyle(.tp(.link))
@@ -92,8 +102,8 @@ struct PhotoSlot: View {
         }
     }
 
-    /// 主图（点开看大图）和它的来源：自己拍的不写，网上的写来源（可点），AI 生成的写「AI 生成」。
-    private func figure(_ main: Attachment, photos: [Attachment]) -> some View {
+    /// 大图（点开全屏看）和它的来源：自己拍的不写，网上的写来源（可点），AI 生成的写「AI 生成」。
+    private func figure(_ main: Attachment, photos: [Attachment], foldable: Bool) -> some View {
         VStack(alignment: .leading, spacing: 4) {
             Button {
                 viewer = ViewerRequest(photos: photos.map { .init(id: $0.id, path: $0.urls.content, label: alt) },
@@ -107,36 +117,87 @@ struct PhotoSlot: View {
             .buttonStyle(.plain)
             .accessibilityLabel(alt)
             .accessibilityHint(Copy.attachments.viewer.title)
-            if let credit = main.photo, credit.origin != .own { PhotoCredit(credit) }
+            // 最大的字时上下排：挤在一行会把来源截成「…」。
+            AdaptiveStack(spacing: 12, verticalSpacing: 0) {
+                let credit = main.photo.flatMap { $0.origin == .own ? nil : $0 }
+                if let credit { PhotoCredit(credit).frame(maxWidth: .infinity, alignment: .leading) }
+                if foldable { fold.frame(maxWidth: credit == nil ? .infinity : nil, alignment: .trailing) }
+            }
         }
     }
 
-    /// 这里的每一张：哪一张是主图，别的「设为主图」，每张「删掉」。
-    private func thumbnails(_ photos: [Attachment], mainID: String?, locked: Bool) -> some View {
+    /// 「配图 ⌄」：展开和收起能做的事。
+    private var fold: some View {
+        Button { expanded.toggle() } label: {
+            HStack(spacing: 4) {
+                Text(Copy.photos.heading)
+                Image(systemName: expanded ? "chevron.up" : "chevron.down").font(.system(size: 12, weight: .semibold))
+                    .accessibilityHidden(true)
+            }
+        }
+        .buttonStyle(.tp(.link))
+        .frame(minHeight: TPSpace.target)
+        .fixedSize()
+        .accessibilityValue(expanded ? Copy.ios.photos.opened : Copy.ios.photos.folded)
+        .accessibilityIdentifier("photos.fold")
+    }
+
+    /// 几张时的一排小图：点一张，上面的大图换成它（不改主图）。
+    private func strip(_ photos: [Attachment], shownID: String?) -> some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
+                ForEach(Array(photos.enumerated()), id: \.element.id) { i, photo in
+                    let on = photo.id == shownID
+                    Button { self.shownID = photo.id } label: { thumb(photo, i) }
+                        .buttonStyle(.plain)
+                        .overlay {
+                            if on {
+                                RoundedRectangle(cornerRadius: TPRadius.control, style: .continuous)
+                                    .strokeBorder(Color.tp(.accent), lineWidth: 2)
+                            }
+                        }
+                        .accessibilityLabel(Copy.photos.nth(alt, i + 1))
+                        .accessibilityAddTraits(on ? [.isSelected] : [])
+                        .accessibilityIdentifier("photos.show.\(i + 1)")
+                }
+            }
+        }
+        .padding(.bottom, 4)
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel(Copy.photos.all(photos.count))
+    }
+
+    private func thumb(_ photo: Attachment, _ i: Int) -> some View {
+        Color.clear.frame(width: 56, height: 56)
+            .overlay { RemoteImage(path: photo.urls.thumb) }
+            .clipShape(RoundedRectangle(cornerRadius: TPRadius.control, style: .continuous))
+            .contentShape(Rectangle())
+    }
+
+    /// 这里的每一张，一张一行：哪一张是主图，别的「设为主图」，每张「删掉」。
+    private func rows(_ photos: [Attachment], mainID: String?) -> some View {
         let t = Copy.photos.self
         let busy = primary.busy || removal?.busy == true
-        return LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8, alignment: .top), count: 3),
-                         alignment: .leading, spacing: 8) {
+        return VStack(spacing: 0) {
             ForEach(Array(photos.enumerated()), id: \.element.id) { i, photo in
-                VStack(alignment: .leading, spacing: 4) {
-                    Color.clear
-                        .aspectRatio(1, contentMode: .fit)
-                        .overlay { RemoteImage(path: photo.urls.thumb) }
-                        .clipShape(RoundedRectangle(cornerRadius: TPRadius.control, style: .continuous))
+                if i > 0 { TPDivider() }
+                HStack(spacing: 12) {
+                    thumb(photo, i)
                         .accessibilityElement()
                         .accessibilityLabel(t.nth(alt, i + 1))
                         .accessibilityAddTraits(.isImage)
-                    if photo.id == mainID {
-                        StatusTag(text: t.primary, tone: .accent)
-                    } else if !locked {
-                        Button(t.makePrimary) { Task { await choose(photo.id, version: version) } }
-                            .buttonStyle(.tp(.link))
-                            .frame(minHeight: TPSpace.target)
-                            .disabled(busy)
-                            .accessibilityLabel(t.makePrimaryNamed(i + 1))
-                            .accessibilityIdentifier("photos.primary.\(i + 1)")
-                    }
-                    if !locked {
+                    AdaptiveStack(spacing: 12, verticalSpacing: 0) {
+                        if photo.id == mainID {
+                            StatusTag(text: t.primary, tone: .accent).frame(maxWidth: .infinity, alignment: .leading)
+                        } else {
+                            Button(t.makePrimary) { Task { await choose(photo.id, version: version) } }
+                                .buttonStyle(.tp(.link))
+                                .frame(minHeight: TPSpace.target)
+                                .disabled(busy)
+                                .accessibilityLabel(t.makePrimaryNamed(i + 1))
+                                .accessibilityIdentifier("photos.primary.\(i + 1)")
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                        }
                         Button(t.removeShort) { Task { await removal?.remove(photo, message: t.toast.removed) } }
                             .buttonStyle(.tp(.removedLink))
                             .frame(minHeight: TPSpace.target)
@@ -144,9 +205,14 @@ struct PhotoSlot: View {
                             .accessibilityLabel(t.removeNamed(i + 1))
                             .accessibilityIdentifier("photos.remove.\(i + 1)")
                     }
+                    .frame(maxWidth: .infinity, alignment: .leading)
                 }
+                .padding(.horizontal, 12)
+                .padding(.vertical, 8)
             }
         }
+        .background(Color.tp(.surface), in: RoundedRectangle(cornerRadius: TPRadius.control, style: .continuous))
+        .overlay { RoundedRectangle(cornerRadius: TPRadius.control, style: .continuous).strokeBorder(Color.tp(.line)) }
         .accessibilityElement(children: .contain)
         .accessibilityLabel(t.all(photos.count))
     }
@@ -197,6 +263,7 @@ struct PhotoSlot: View {
             let cs = try await AttachmentAPI.setPrimary(api: api, bookID: book.bookID, target: target, version: version,
                                                         photoID: photoID)
             primary = PrimaryState()
+            shownID = nil
             Haptics.success()
             let written = onWritten
             env.toasts.show(Copy.photos.toast.primary, undo: ChangeSets.undoAction(cs, bookID: book.bookID, env: env) {
@@ -245,7 +312,7 @@ struct CoverSheet: View {
                     SheetContainer(title: Copy.photos.sheet.titleCover) {
                         PhotoSlot(target: .init(_type: .book, id: book.id), photoIDs: book.photoIds,
                                   primaryID: book.coverPhotoId, version: book.version,
-                                  alt: Copy.photos.coverAlt(book.title), readOnly: book.archived, cover: true)
+                                  alt: Copy.photos.coverAlt(book.title), readOnly: book.archived, cover: true, managing: true)
                     }
                     .presentationDetents([.medium, .large])
                 }

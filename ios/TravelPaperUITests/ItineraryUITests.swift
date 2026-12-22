@@ -26,6 +26,23 @@ final class ItineraryUITests: TPUITestCase {
         waitFor(element("item.title"), file: file, line: line)
     }
 
+    /// 一天只有一张配图时只画一次，能改的收在「配图」后面；点开才有「删掉」和「再加一张配图」。
+    @MainActor
+    func testPhotoControlsAreFoldedAway() async throws {
+        try await openItinerary()
+        let fold = waitFor(element("photos.fold"))
+        XCTAssertFalse(element("photos.remove.1").exists)
+        XCTAssertFalse(element("photos.show.1").exists, "只有一张，不重复画小图")
+        XCTAssertFalse(element("photos.add").exists)
+        fold.tap()
+        waitFor(element("photos.remove.1"))
+        XCTAssertTrue(element("photos.add").exists)
+        XCTAssertFalse(element("photos.primary.1").exists, "它就是主图")
+        snap("reading", "itinerary--photos-open")
+        fold.tap()
+        XCTAssertTrue(element("photos.remove.1").waitForNonExistence(timeout: Self.timeout))
+    }
+
     @MainActor
     func testDay1() async throws {
         try await openItinerary()
