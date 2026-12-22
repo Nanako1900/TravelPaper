@@ -1,7 +1,8 @@
 import { screen, waitFor, within } from '@testing-library/react'
 import { getResponse, http, HttpResponse } from 'msw'
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { request } from '@/api/client'
+import { newReceiptKey } from '@/api/receiptKeys'
 import type { Transfer } from '@/api/types'
 import { routes } from '@/app/paths'
 import { db } from '@/mocks/db'
@@ -64,6 +65,10 @@ function watch(answer: (n: number, request: Request) => Promise<Response | undef
   return seen
 }
 
+const receipt = { from_member_id: me, to_member_id: he, amount: cny(OWED) } as const
+
+afterEach(() => vi.restoreAllMocks())
+
 describe('已收到', () => {
   it('records a payment nobody marked in one step, with a key and no If-Match, and can be taken back', async () => {
     const seen = watch(() => undefined)
@@ -120,6 +125,68 @@ describe('已收到', () => {
     await first.user.click(await receiveFromMe())
     expect(await screen.findByText('已记下这笔收款')).toBeInTheDocument()
     expect(seen).toHaveLength(2)
+    expect(seen[1]?.key).toBe(seen[0]?.key)
+    expect(db.transfers).toHaveLength(1)
+  })
+
+  it('records it again under a new key when the lost one was taken back elsewhere meanwhile', async () => {
+    const seen = watch(async (n, r) => {
+      if (n > 1) return undefined
+      await getResponse(handlers, r.clone())
+      return HttpResponse.error()
+    })
+    viewAsHe()
+    const { user } = renderApp(path)
+    await user.click(await receiveFromMe())
+    expect(await screen.findByText('连不上服务器，看看网络再试。')).toBeInTheDocument()
+    const lost = db.transfers[0]?.id
+    db.transfers = []
+
+    await user.click(await receiveFromMe())
+    expect(await screen.findByText('已记下这笔收款')).toBeInTheDocument()
+    expect(seen.map((s) => s.key === seen[0]?.key)).toEqual([true, true, false])
+    expect(db.transfers).toHaveLength(1)
+    expect(db.transfers[0]?.id).not.toBe(lost)
+  })
+
+  it('forgets the key once it went through, was taken back, or is no longer suggested', async () => {
+    const kept = () => Object.keys(localStorage).filter((k) => k.startsWith('tp:receipt:'))
+    const fail = watch((n) => (n === 1 ? Promise.resolve(apiError('internal')) : undefined))
+    viewAsHe()
+    const { user, unmount } = renderApp(path)
+    await user.click(await receiveFromMe())
+    await screen.findByText('服务器出了点问题，过一会儿再试。')
+    expect(kept()).toHaveLength(1)
+    await user.click(await receiveFromMe())
+    await screen.findByText('已记下这笔收款')
+    expect(fail).toHaveLength(2)
+    expect(kept()).toHaveLength(0)
+    unmount()
+
+    // Another try of the same payment is left over when the page opens: 阿树 is even now, so it goes.
+    newReceiptKey(db.user.id, SAMPLE.bookId, receipt)
+    renderApp(path)
+    await row('阿树给你')
+    await waitFor(() => expect(kept()).toHaveLength(0))
+    newReceiptKey(db.user.id, SAMPLE.bookId, receipt)
+    await user.click(within(await row('阿树给你')).getByRole('button', { name: '撤回收款' }))
+    await screen.findByText('已撤回这笔收款')
+    expect(kept()).toHaveLength(0)
+  })
+
+  it('works, and still retries with the same key, where storage is blocked', async () => {
+    const blocked = () => {
+      throw new DOMException('blocked', 'SecurityError')
+    }
+    for (const m of ['getItem', 'setItem', 'removeItem'] as const)
+      vi.spyOn(Storage.prototype, m).mockImplementation(blocked)
+    const seen = watch((n) => (n === 1 ? Promise.resolve(apiError('internal')) : undefined))
+    viewAsHe()
+    const { user } = renderApp(path)
+    await user.click(await receiveFromMe())
+    await screen.findByText('服务器出了点问题，过一会儿再试。')
+    await user.click(await receiveFromMe())
+    expect(await screen.findByText('已记下这笔收款')).toBeInTheDocument()
     expect(seen[1]?.key).toBe(seen[0]?.key)
     expect(db.transfers).toHaveLength(1)
   })
