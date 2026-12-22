@@ -397,6 +397,8 @@ final class AlbumPages {
     let first: Resource<AlbumPhotoList>
     private(set) var more: [AlbumPhoto] = []
     private var moreCursor: String?
+    /// 收回第一页几次了：在那之前发出、之后才读到的后面几页不接上去（中间会少几条）。
+    @ObservationIgnored private var resets = 0
     private(set) var loadingMore = false
     private(set) var moreError: APIError?
 
@@ -426,12 +428,14 @@ final class AlbumPages {
         guard !more.isEmpty, !loadingMore else { return await reload() }
         loadingMore = true
         defer { loadingMore = false }
+        let before = resets
         await first.load()
         guard first.error == nil else { return }
         let again = await PagedReload.more(count: more.count, from: first.value?.nextCursor) { c throws(APIError) in
             let page = try await fetch(c)
             return (page.items, page.nextCursor)
         }
+        guard before == resets else { return }
         more = again?.items ?? []
         moreCursor = again?.cursor
         moreError = nil
@@ -440,6 +444,7 @@ final class AlbumPages {
     /// 重新读：只留第一页，后面的等滚到再取。
     func reload() async {
         await first.load()
+        resets += 1
         more = []
         moreCursor = nil
         moreError = nil
@@ -449,8 +454,10 @@ final class AlbumPages {
         guard let cursor, !loadingMore else { return }
         loadingMore = true
         defer { loadingMore = false }
+        let before = resets
         do {
             let page = try await fetch(cursor)
+            guard before == resets else { return }
             more += page.items
             moreCursor = page.nextCursor
             moreError = nil
