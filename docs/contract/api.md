@@ -18,7 +18,7 @@
 | 局部修改 | `PATCH` 用 JSON Merge Patch：不写的字段不变，写 `null` 表示清空 |
 | 并发 | 凡是修改已有实体的请求都必须带 `If-Match: "<version>"`：`PATCH`、`DELETE`，以及动作型的 `POST`（认领、放弃认领、标为已订、移动、归档、两人同意的发起和同意等）。版本不对返回 409 `version_conflict`，`details.current` 是最新内容 |
 | 改动组 | 每个写入的返回带 `X-Change-Set` 头，值是所在改动组的标识。请求里带同名的头，可以把多次写入归到一组 |
-| 幂等 | 支持幂等的 `POST` 可以带 `Idempotency-Key`，24 小时内重复提交返回第一次的结果；同一个键用于不同的请求返回 422，`details.rule` 为 `idempotency_key_reused` |
+| 幂等 | 直接收款必须带 `Idempotency-Key`，其他支持幂等的 `POST` 可选，24 小时内重复提交返回第一次的结果；同一个键用于不同的请求返回 422，`details.rule` 为 `idempotency_key_reused` |
 | 时间 | 见 [技术方案 §4.8](../architecture.md) |
 
 ## 错误
@@ -66,6 +66,10 @@ AI 的写入被转为等确认时，返回 202，正文是 `HeldResult`：`chang
 | POST | `/auth/dev-login` | 仅开发模式。传名字，直接登录，返回 204 |
 | GET | `/me` | 账号资料、`csrf_token` |
 | GET | `/me/attention` | 和我有关的提醒，跨我还在的所有书，分页。近的日期在前，没有日期的在后。可以用 `book_id` 只看一本书（在排序和分页之前筛选；只能传一次，空、重复或格式不对返回 400；书不存在、已删除或我看不到返回 404）。未归档的书里，我的待整理每本书合成一条 `inbox_pending`，`count` 是件数，`target` 指向最新的一件；没有待整理时没有这一条 |
+
+归档的书停止全部提醒。行程类提醒以旅书时区为准，从截止前 3 天起显示，含今天及第三天，旅行结束次日全部停止。待订的 `booking_due` 逾期继续显示，`overdue` 为 `true`，订好、放弃或改期后重算。`decision_due` 在选定或日程日结束后消失。开售时刻先转旅书日期，开售与免费取消只显示今天到第三天。
+
+预订、开售、免费取消只给已认领且仍在书里的负责人，待确认转账只给同样条件的收款人。未指派、未认领、已退出或被移除时，全体已认领的在书同行人都收到，`assignee_member_id` 保留原负责人或收款人，未指派为 `null`。收款人本人确认后，付款人收到为期 7 天的 `transfer_received`，撤销后消失。
 
 ### 原生 App 会话与通用链接（里程碑 9）
 
@@ -148,6 +152,7 @@ AI 的写入被转为等确认时，返回 202，正文是 `HeldResult`：`chang
 | GET | `/books/{book_id}/balances` | `BalanceSummary`：每个人的余额、我的应收应付、下一笔建议谁付。换算不了的账不计入。`settled` 见下 |
 | GET | `/books/{book_id}/settlement` | `Settlement`：建议的转账，加已经标记的转账。`settled` 为 `true` 要同时满足：有共同的账、每笔共同账的 `effective` 都不为 `null`、没有因为缺汇率而没计入的到账退税、每个人的净额为零、没有在途的转账。个人花费不影响 |
 | POST | `/books/{book_id}/transfers` | 标为已转。已有同付款人、收款人和金额的 `sent` 时返回 422 `transfer_already_sent` 和 `details.current`，确认或撤销后可再标。请求体：`from_member_id`、`to_member_id`、`amount`（结算货币）。付款人本人标；付款人还没登录、已经退出或被移除时，在书的同行人都可以代标。收款人还没登录、已经退出或被移除时，只能由本人在网页或 App 标记，标了直接成为 `confirmed`（一步结清），AI 返回 403 `human_only`；其余先为 `sent` |
+| POST | `/books/{book_id}/transfers/received` | 网页或 App 的收款人本人记录收款，必带 `Idempotency-Key`，缺失返回 400，AI 返回 403 `human_only`。请求与标记已转相同，`to_member_id` 必须是本人。已有同方向 `sent` 时，确认同金额且标识最小的原记录并返回 200，不再新建。仅有不同金额在途时返回 422 `transfer_already_sent` 和同方向标识最小的 `details.current`。没有在途时直接存为 `confirmed` 并返回 201，不能超过付款人净欠和收款人净应收的较小值，超出返回 422 `rule_violation`，`details.rule=receipt_exceeds_balance`。只有记录账号能撤销这笔一步确认。成功均返回 `StoredTransfer` |
 | POST | `/books/{book_id}/transfers/{transfer_id}/confirm` | 确认收到，带 `If-Match`，仅限本人在网页或 App 操作（AI 返回 403 `human_only`）。收款人本人确认；收款人已经退出、被移除或不再被认领时，在书的同行人都可以代为确认。别的人返回 403 `forbidden`。已经确认过返回 422 `not_sent` |
 | DELETE | `/books/{book_id}/transfers/{transfer_id}` | 撤销"已转"，带 `If-Match`，仅限本人在网页或 App 操作，成功返回 204，经改动组。还没确认的：付款人本人或标记的人能撤；付款人已经退出或被移除时，在书的同行人都能撤。一步结清的（标记时直接 `confirmed`）：只有标记的人能撤。分两步确认的不能撤，纠错另记一笔反向转账。无权的在书同行人返回 403 `forbidden`；已经确认的返回 422 `already_confirmed`。**主动退出的付款人**仍可撤销自己标的、还在途的那笔（按编号和当前版本；或者不传 `op_ids` 撤回只含这条标记的原改动组），不能借此读书或做别的；不满足条件时（版本过时、已确认、已撤销后重试、被移除、书已归档或删除）一律 404。已知现象：撤销成功后用同一个 `Idempotency-Key` 重试整组撤回也返回 404，前端当作"已经处理过了" |
 | GET | `/books/{book_id}/rates` | `RateTable`。`missing` 也列出到账或在途退税用到、还没约定汇率的币种 |
@@ -155,6 +160,8 @@ AI 的写入被转为等确认时，返回 202，正文是 `HeldResult`：`chang
 | GET | `/books/{book_id}/budget` | `Budget`：预算和实际，按天、按类别、按人 |
 | GET | `/books/{book_id}/tax-refunds` | `TaxRefundOverview`：退税清单，按护照分组，三个合计。推进一笔的状态用 `PATCH` 那笔账的 `tax_refund`；标为已到账时 `refunded` 不能超过 `tax_included`，超出时返回 422 `rule_violation`（`details.rule=tax_refund_exceeds_included`），新建和合并修改都一样 |
 | GET | `/books/{book_id}/expenses.csv` | 导出明细，靠网页或 App 会话。`text/csv`，UTF-8 带 BOM，`Content-Disposition: attachment; filename="expenses.csv"`。共同的账和我自己的个人花费。列：`id`、`date`、`description`、`category`、`amount`、`currency`、`charged_amount`、`charged_currency`、`effective_amount`、`settle_currency`、`split_mode`、`tax_refund_status`、`payers`、`participants`；金额按各自币种的小数位输出（例如 `660.00`、`13200`），没填的扣款和换算不了的实际花费为空；`payers`、`participants` 是付款人和分摊人在书里的名字，按保存的顺序用顿号连接；可能被表格当成公式的说明和名字前面加一个单引号 |
+
+`/balances` 与 `/tax-refunds` 同时返回结算币的 `refund_summary`。`shared` 是全部共同购买，`mine` 是我付款的共同份额加我的个人购买，两者不能相加。每个口径分别返回在途预计金额 `in_transit`、未达门槛预计金额 `below_threshold`、以上两类缺汇率而未计入的消费笔数 `missing_rate_count`，以及无适用门槛的待确认笔数 `unknown_threshold_count`。旧 `pending_refunds` 改为排除未达门槛的购买。原清单 `totals` 仍按当地币和登记状态统计，含未达门槛的购买，显示在途金额请读新字段。
 
 ### AI 连接与历史（里程碑 3）
 
