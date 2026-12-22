@@ -96,49 +96,58 @@ struct FlowRow: Layout {
     /// 一行里竖直居中（默认顶对齐）。
     var centered = false
 
+    /// 量和放用同一种分法。放的时候给的宽就是量出来的宽，算出来的小数会差一点点：不留余量，
+    /// 量的时候一行、放的时候变成两行，第二行就压在下面的字上。
+    static let slack: CGFloat = 0.5
+
+    /// 每一行放哪几个（传进来的是每个的宽）。
+    static func lines(_ widths: [CGFloat], spacing: CGFloat, width: CGFloat) -> [Range<Int>] {
+        var out: [Range<Int>] = [], start = 0, x: CGFloat = 0
+        for (i, w) in widths.enumerated() {
+            if i > start, x + w > width + slack {
+                out.append(start..<i)
+                start = i
+                x = 0
+            }
+            x += w + spacing
+        }
+        if start < widths.count { out.append(start..<widths.count) }
+        return out
+    }
+
     private func size(of view: LayoutSubview, width: CGFloat) -> CGSize {
         let ideal = view.sizeThatFits(.unspecified)
-        return ideal.width > width ? view.sizeThatFits(ProposedViewSize(width: width, height: nil)) : ideal
+        return ideal.width > width + Self.slack ? view.sizeThatFits(ProposedViewSize(width: width, height: nil)) : ideal
     }
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
         let width = proposal.width ?? .infinity
-        var x: CGFloat = 0, y: CGFloat = 0, lineHeight: CGFloat = 0, maxX: CGFloat = 0
-        for view in subviews {
-            let size = size(of: view, width: width)
-            if x > 0, x + size.width > width {
-                y += lineHeight + (lineSpacing ?? spacing)
-                x = 0
-                lineHeight = 0
+        let sizes = subviews.map { size(of: $0, width: width) }
+        let lines = Self.lines(sizes.map(\.width), spacing: spacing, width: width)
+        var widest: CGFloat = 0, height: CGFloat = 0
+        for (n, line) in lines.enumerated() {
+            var x = spacing * CGFloat(line.count - 1), tallest: CGFloat = 0
+            for i in line {
+                x += sizes[i].width
+                tallest = max(tallest, sizes[i].height)
             }
-            x += size.width + spacing
-            maxX = max(maxX, x - spacing)
-            lineHeight = max(lineHeight, size.height)
+            widest = max(widest, x)
+            height += tallest + (n > 0 ? lineSpacing ?? spacing : 0)
         }
-        return CGSize(width: min(maxX, width), height: y + lineHeight)
+        return CGSize(width: min(widest, width), height: height)
     }
 
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
         // 先分行，再按行放：`centered` 时一行里的高矮不一的（文字和标签）竖直居中（网页 items-center）。
-        var lines: [[(LayoutSubview, CGSize)]] = [[]]
-        var x = bounds.minX
-        for view in subviews {
-            let size = size(of: view, width: bounds.width)
-            if x > bounds.minX, x + size.width > bounds.maxX {
-                lines.append([])
-                x = bounds.minX
-            }
-            lines[lines.count - 1].append((view, size))
-            x += size.width + spacing
-        }
+        let sizes = subviews.map { size(of: $0, width: bounds.width) }
         var y = bounds.minY
-        for line in lines {
-            let lineHeight = line.map(\.1.height).max() ?? 0
+        for line in Self.lines(sizes.map(\.width), spacing: spacing, width: bounds.width) {
+            let lineHeight = sizes[line].map(\.height).max() ?? 0
             var x = bounds.minX
-            for (view, size) in line {
-                let dy = centered ? (lineHeight - size.height) / 2 : 0
-                view.place(at: CGPoint(x: x, y: y + dy), proposal: ProposedViewSize(size))
-                x += size.width + spacing
+            for i in line {
+                let dy = centered ? (lineHeight - sizes[i].height) / 2 : 0
+                subviews[i].place(at: CGPoint(x: x, y: y + dy), proposal: ProposedViewSize(sizes[i]))
+                x += sizes[i].width + spacing
             }
             y += lineHeight + (lineSpacing ?? spacing)
         }

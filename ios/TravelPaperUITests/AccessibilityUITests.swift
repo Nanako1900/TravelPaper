@@ -100,6 +100,15 @@ class AccessibilityPages: TPUITestCase {
         Page(name: "share-settings--default", link: inBook("/book/share"), screens: 6, ready: { $0.element("share.url") }),
     ]
 
+    // 系统的检查和量对比度都按这几组跑。
+    static let outsideTheBookPages = ["login--default", "home--default", "new-book--default", "connect-ai--default", "connect-ai--scope-sheet", "join--logged-out"]
+    static let readingPages = ["today--before", "today--on-the-road", "itinerary--day1", "itinerary--day4-candidates", "item--stay", "item--candidates", "route--day1", "bookings--default"]
+    static let ledgerPages = ["ledger--default", "ledger--add-expense", "tax-refunds--default"]
+    static let albumAndInboxPages = ["album--by-day", "album--viewer", "inbox--default", "inbox--open"]
+    static let editingPages = ["item-editor--new", "day-editor--default", "booking-editor--default"]
+    static let activityHistorySettingsPages = ["activity--default", "history--default", "settings--default"]
+    static let bookPages = ["reader--default", "reader--export-sheet", "book-pages--default", "book-pages--editor", "page-editor--new", "journal--default", "share-settings--default"]
+
     @MainActor
     func open(_ page: Page, largest: Bool) async throws {
         try await reset(page.mock)
@@ -337,8 +346,6 @@ final class AccessibilityAuditUITests: AccessibilityPages {
         /// 不是问题，为什么。
         case fine(String)
         case problem
-        /// 盖住了，这一屏看不清：要在露出来的时候查过才算（`owed`）。
-        case covered
         /// 说的是「字再大时会怎样」：用最大的字打开这一页，找到同一段字再看。
         case atLargest
     }
@@ -357,11 +364,9 @@ final class AccessibilityAuditUITests: AccessibilityPages {
                 return .fine("能点的都有话，带文件名的旁边也有")
             }
             if issue.auditType == .hitRegion, !finding.vanished, allTargetsAreLarge(covers) { return .fine("能点的都有 44×44") }
-            if issue.auditType == .contrast, !finding.vanished, allTextMeasures(covers) { return .fine("这一屏的字全部量过，都够") }
             return .problem
         }
         switch issue.auditType {
-        case .contrast: return contrast(finding, e, covers)
         case .hitRegion:
             // 点一下没有反应、只能长按选中的字（`selectableText`；`testSelectableTextIsNotTappable`）。
             return e.identifier == "selectable" ? .fine("不是按钮，只能长按选中") : .problem
@@ -376,26 +381,6 @@ final class AccessibilityAuditUITests: AccessibilityPages {
         case .sufficientElementDescription: return described(e) ? .fine("文件名或金额，旁边有话") : .problem
         default: return .problem
         }
-    }
-
-    @MainActor
-    private func contrast(_ finding: Finding, _ e: any XCUIElementSnapshot, _ covers: Covers) -> Verdict {
-        if e.elementType == .button, !e.isEnabled { return .fine("不能点的按钮") }
-        let frame = e.frame
-        let inBar = inBar(e)
-        if !inBar, covers.hide(frame) { return .covered }
-        // 没选中的人，头像淡到 0.4（和网页一样）。
-        if isInitial(e) { return .fine("头像里的字，名字在下面") }
-        // 系统的检查把玻璃上的、细笔画的字算低了：从截图里量。检查时字放大过，页面会挪：截图前后位置一样才算数。
-        for _ in 0..<3 {
-            guard let before = finding.frameNow else { return .problem }
-            let shot = XCUIScreen.main.screenshot().image.cgImage
-            guard finding.frameNow == before else { continue }
-            if !inBar, covers.hide(before) { return .covered }
-            guard let shot, let ratio = Contrast.measure(shot, onScreen(before), screen: app.frame.width) else { return .problem }
-            return ratio >= 4.5 ? .fine(String(format: "量出来 %.1f", ratio)) : .problem
-        }
-        return .problem
     }
 
     /// 检查把带文件名、金额的名字当成不是话。文件名是人自己的（照片没有别的名字）；按钮除了它还要说清是干什么的。
@@ -452,19 +437,6 @@ final class AccessibilityAuditUITests: AccessibilityPages {
         return e == nil ? "\(what) \(finding.issue.detailedDescription)" : what
     }
 
-    /// 这一屏上露出来的字。
-    @MainActor
-    private func visible(_ covers: Covers) throws -> Set<String> {
-        var labels: Set<String> = []
-        let screen = app.frame
-        func walk(_ e: any XCUIElementSnapshot) {
-            if !e.label.isEmpty, !e.frame.isEmpty, screen.contains(e.frame), !covers.hide(e.frame) { labels.insert(e.label) }
-            for child in e.children { walk(child) }
-        }
-        walk(try app.snapshot())
-        return labels
-    }
-
     /// 每一页从上到下一屏一屏查：检查只看屏幕上的，下面的也要查到。每一屏的截图放在 `ios/build/audit/`（不进仓库），
     /// 对着看是哪一处。
     @MainActor
@@ -487,15 +459,10 @@ final class AccessibilityAuditUITests: AccessibilityPages {
     private func audit(_ page: Page) async throws -> [String] {
         try await open(page, largest: false)
         var found: [String] = [], later: [Later] = []
-        /// 盖住时报的，和已经露出来过（所以检查看得清）的字。
-        var owed: [String: String] = [:], shown: Set<String> = []
         var last: Data?
-        // 规定的几屏之后，还有没露出来过的就再往下看一两屏，只查对比度。
-        for n in 1...(page.screens + 2) {
-            let extra = n > page.screens
-            if extra, owed.isEmpty { break }
+        for n in 1...page.screens {
             if n > 1 { scrollOn() }
-            try await Task.sleep(for: .seconds(1)) // 滚动条和淡入停下来再查对比度
+            try await Task.sleep(for: .seconds(1)) // 滚动条和淡入停下来再查
             let shot = XCUIScreen.main.screenshot().pngRepresentation
             if shot == last { break } // 到底了
             last = shot
@@ -503,22 +470,15 @@ final class AccessibilityAuditUITests: AccessibilityPages {
             keep(shot, place)
             let covers = Covers(app, atTop: n == 1)
             var noElement = app.textFields.count + app.textViews.count + 1
-            for finding in try findings(extra ? .contrast : nil) {
-                let line = describe(finding, place), label = finding.seen?.label ?? ""
+            for finding in try findings(nil) {
+                let line = describe(finding, place)
                 switch judge(finding, covers: covers, noElement: &noElement) {
                 case .fine(let why): print("AUDIT 放过（\(why)） \(line)")
                 case .problem: found.append(line)
-                case .covered: if !extra { owed[label] = line }
                 case .atLargest:
-                    later.append(Later(line: line, label: label, height: finding.seen?.frame.height ?? 0))
+                    later.append(Later(line: line, label: finding.seen?.label ?? "", height: finding.seen?.frame.height ?? 0))
                 }
             }
-            shown.formUnion(try visible(covers))
-            owed = owed.filter { !shown.contains($0.key) }
-        }
-        for (label, line) in owed.sorted(by: { $0.key < $1.key }) {
-            if let why = try await settle(label) { found.append("一直盖着，没查清（\(why)）：\(line)") }
-            else { print("AUDIT 放过（挪出来量过，够） \(line)") }
         }
         if !later.isEmpty { found += try await atLargest(page, later) }
         return found.sorted()
@@ -557,20 +517,23 @@ final class AccessibilityAuditUITests: AccessibilityPages {
         }
     }
 
+    /// 不含对比度：系统查它的时候，它自己的测试进程会在某些屏上一直占满一个核，再也不回来（账本、阅读页都遇到过）。
+    /// 对比度由 `AccessibilityTextUITests` 每一段字都从截图里量，比系统挑出来的多。
+    private static let kinds: [XCUIAccessibilityAuditType] = [
+        .elementDetection, .hitRegion, .sufficientElementDescription, .dynamicType, .textClipped, .trait,
+    ]
+
     /// 先收齐再逐条判断。机器忙的时候系统的检查会说「没有在时间内做完」（不是页面的问题）：改成一类一类地查，
     /// 每次轻得多，一类也不少；某一类两次都查不完才算失败。
     @MainActor
     private func issues() throws -> [XCUIAccessibilityAuditIssue] {
         do {
-            return try issues(for: .all)
+            return try issues(for: Self.kinds.reduce(into: []) { $0.formUnion($1) })
         } catch where Self.ranOutOfTime(error) {
             print("AUDIT 没查完，一类一类地查：\(error.localizedDescription)")
             Thread.sleep(forTimeInterval: 10) // 上一次可能还在 App 里没做完，马上再查也会超时。
         }
-        let kinds: [XCUIAccessibilityAuditType] = [
-            .contrast, .elementDetection, .hitRegion, .sufficientElementDescription, .dynamicType, .textClipped, .trait,
-        ]
-        return try kinds.flatMap { kind in
+        return try Self.kinds.flatMap { kind in
             do {
                 return try issues(for: kind)
             } catch where Self.ranOutOfTime(error) {
@@ -602,34 +565,11 @@ final class AccessibilityAuditUITests: AccessibilityPages {
         try? png.write(to: dir.appending(path: "\(name).png"))
     }
 
-    @MainActor func testOutsideTheBook() async throws {
-        try await audit(["login--default", "home--default", "new-book--default", "connect-ai--default",
-                         "connect-ai--scope-sheet", "join--logged-out"])
-    }
-
-    @MainActor func testReading() async throws {
-        try await audit(["today--before", "today--on-the-road", "itinerary--day1", "itinerary--day4-candidates",
-                         "item--stay", "item--candidates", "route--day1", "bookings--default"])
-    }
-
-    @MainActor func testLedger() async throws {
-        try await audit(["ledger--default", "ledger--add-expense", "tax-refunds--default"])
-    }
-
-    @MainActor func testAlbumAndInbox() async throws {
-        try await audit(["album--by-day", "album--viewer", "inbox--default", "inbox--open"])
-    }
-
-    @MainActor func testEditing() async throws {
-        try await audit(["item-editor--new", "day-editor--default", "booking-editor--default"])
-    }
-
-    @MainActor func testActivityHistorySettings() async throws {
-        try await audit(["activity--default", "history--default", "settings--default"])
-    }
-
-    @MainActor func testBook() async throws {
-        try await audit(["reader--default", "reader--export-sheet", "book-pages--default", "book-pages--editor", "page-editor--new",
-                         "journal--default", "share-settings--default"])
-    }
+    @MainActor func testOutsideTheBook() async throws { try await audit(Self.outsideTheBookPages) }
+    @MainActor func testReading() async throws { try await audit(Self.readingPages) }
+    @MainActor func testLedger() async throws { try await audit(Self.ledgerPages) }
+    @MainActor func testAlbumAndInbox() async throws { try await audit(Self.albumAndInboxPages) }
+    @MainActor func testEditing() async throws { try await audit(Self.editingPages) }
+    @MainActor func testActivityHistorySettings() async throws { try await audit(Self.activityHistorySettingsPages) }
+    @MainActor func testBook() async throws { try await audit(Self.bookPages) }
 }

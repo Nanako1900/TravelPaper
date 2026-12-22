@@ -43,7 +43,7 @@ jobs:
           - part: book-login-accessibility
             tests: >-
               -only-testing:TravelPaperUITests/AccessibilityUITests -only-testing:TravelPaperUITests/ReaderUITests -only-testing:TravelPaperUITests/BookPagesUITests -only-testing:TravelPaperUITests/ShareUITests -only-testing:TravelPaperUITests/AppLoginUITests
-          # 系统的无障碍检查：每一页一屏一屏查，最慢，分两台；怎么分见 ci.sh，新加的测试不用登记。
+          # 系统的无障碍检查，和每一段字的对比度、有没有叠在一起：每一页一屏一屏查，分两台；怎么分见 ci.sh，新加的测试不用登记。
           - part: accessibility-audit-1
             tests: audit 1 2
           - part: accessibility-audit-2
@@ -54,7 +54,7 @@ jobs:
           # 单元测试和其余的全部：新加的测试类不用登记也会在这里跑。
           - part: rest
             tests: >-
-              -skip-testing:TravelPaperUITests/AccessibilityUITests -skip-testing:TravelPaperUITests/AccessibilityAuditUITests -skip-testing:TravelPaperUITests/ReaderUITests -skip-testing:TravelPaperUITests/BookPagesUITests -skip-testing:TravelPaperUITests/ShareUITests -skip-testing:TravelPaperUITests/AppLoginUITests -skip-testing:TravelPaperUITests/EditingUITests -skip-testing:TravelPaperUITests/ItineraryUITests -skip-testing:TravelPaperUITests/AlbumUITests -skip-testing:TravelPaperUITests/AlbumUploadUITests -skip-testing:TravelPaperUITests/BookingEditUITests
+              -skip-testing:TravelPaperUITests/AccessibilityUITests -skip-testing:TravelPaperUITests/AccessibilityAuditUITests -skip-testing:TravelPaperUITests/AccessibilityTextUITests -skip-testing:TravelPaperUITests/ReaderUITests -skip-testing:TravelPaperUITests/BookPagesUITests -skip-testing:TravelPaperUITests/ShareUITests -skip-testing:TravelPaperUITests/AppLoginUITests -skip-testing:TravelPaperUITests/EditingUITests -skip-testing:TravelPaperUITests/ItineraryUITests -skip-testing:TravelPaperUITests/AlbumUITests -skip-testing:TravelPaperUITests/AlbumUploadUITests -skip-testing:TravelPaperUITests/BookingEditUITests
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0

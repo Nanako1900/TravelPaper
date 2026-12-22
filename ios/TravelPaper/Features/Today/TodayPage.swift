@@ -220,6 +220,7 @@ struct OnTheRoadActions: ViewModifier {
                     OnTheRoadBar(onCapture: capture, onAddExpense: { bookStore.ledger.presentAddExpense() })
                         .accessibilityElement(children: .contain)
                         .accessibilityLabel(Copy.today.actions.label)
+                        .accessibilityIdentifier("today.actions")
                 }
                 .frame(maxWidth: .infinity, alignment: .trailing)
                 .padding(.bottom, 8)

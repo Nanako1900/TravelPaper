@@ -84,3 +84,21 @@ import Testing
         #expect(TPColor.member(-1) == .member7)
     }
 }
+
+/// 会换行的一排（`FlowRow`）。
+@Suite struct FlowRowTests {
+    /// 放的时候给的宽就是量出来的宽，小数差一点点也还是一行（原来会变成两行，压在下面的字上）。
+    @Test func theWidthItMeasuredStillHoldsOneLine() {
+        let widths: [CGFloat] = [175.66666666666666, 50.33333333333333]
+        let whole = widths[0] + 6 + widths[1]
+        #expect(FlowRow.lines(widths, spacing: 6, width: 318) == [0..<2])
+        #expect(FlowRow.lines(widths, spacing: 6, width: whole - 0.01) == [0..<2])
+        #expect(FlowRow.lines(widths, spacing: 6, width: whole - 1) == [0..<1, 1..<2])
+    }
+
+    @Test func wrapsAndGivesAWideOneItsOwnLine() {
+        #expect(FlowRow.lines([100, 100, 100], spacing: 10, width: 220) == [0..<2, 2..<3])
+        #expect(FlowRow.lines([500, 40], spacing: 10, width: 220) == [0..<1, 1..<2])
+        #expect(FlowRow.lines([], spacing: 10, width: 220).isEmpty)
+    }
+}

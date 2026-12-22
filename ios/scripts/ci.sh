@@ -88,15 +88,16 @@ udid=${TP_DESTINATION##*id=}
 sampler=$!
 trap 'kill $mock $sampler 2>/dev/null || true' EXIT INT TERM
 rc=0 n=0 ran=0
-for t in $(sed -n '/^final class AccessibilityAuditUITests/,/^}/s/.*func \(test[A-Za-z]*\)().*/\1/p' TravelPaperUITests/AccessibilityUITests.swift); do
+tests() { sed -n "/^final class $1/,/^}/s/.*func \(test[A-Za-z]*\)().*/$1\/\1/p" TravelPaperUITests/*.swift; }
+for t in $(tests AccessibilityAuditUITests; tests AccessibilityTextUITests); do
     n=$((n + 1))
     [ $((n % parts)) -eq $((part % parts)) ] || continue
     ran=$((ran + 1))
     echo "== $t"
     xcrun simctl shutdown "$udid" 2>/dev/null || true
-    scripts/build.sh test-without-building "-only-testing:TravelPaperUITests/AccessibilityAuditUITests/$t" || rc=1
-    grep -h "^AUDIT" build/xcodebuild.log | cut -c1-300 | sort | uniq -c || true
-    mv build/xcodebuild.log "build/audit-$t.log"
+    scripts/build.sh test-without-building "-only-testing:TravelPaperUITests/$t" || rc=1
+    grep -hE "^(AUDIT|TEXT)" build/xcodebuild.log | cut -c1-300 | sort | uniq -c || true
+    mv build/xcodebuild.log "build/audit-${t##*/}-${t%%UITests*}.log"
 done
 [ $ran -gt 0 ] || { echo "没有找到无障碍检查的测试" >&2; exit 1; }
 exit $rc

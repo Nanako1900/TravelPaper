@@ -127,6 +127,8 @@ struct Covers {
     let top: CGFloat
     let bottom: CGFloat
     let others: [CGRect]
+    /// 浮在内容上面的：面板底部的按钮、账本右下的「记一笔」、路上的「拍一张 · 记一笔」。
+    static let floating = ["sheet.footer", "ledger.add", "today.actions"]
     /// 栏的下边缘还有一小段在淡出。刚打开、没滚过的一屏没有这一段。
     private let fading: CGFloat
 
@@ -136,12 +138,13 @@ struct Covers {
         let screen = app.frame
         // 面板打开时，后面那一页的栏还在，但是点不到，也盖不住面板。
         let navs = app.navigationBars.allElementsBoundByIndex.filter { $0.exists && $0.isHittable }
-        top = navs.map { $0.frame.maxY }.max() ?? 60
+        // 刚打开、没滚过的一屏，页面自己的内容不会放在栏后面。
+        top = atTop ? 0 : navs.map { $0.frame.maxY }.max() ?? 60
         let tab = app.tabBars.firstMatch
         bottom = tab.exists && tab.buttons.firstMatch.isHittable ? tab.frame.minY - 8 : screen.maxY
-        let footer = app.descendants(matching: .any)["sheet.footer"].firstMatch
-        let keyboard = app.keyboards.firstMatch
-        others = [footer, keyboard].filter { $0.exists }.map { $0.frame }.filter { !$0.isEmpty }
+        let floating = Self.floating.map { app.descendants(matching: .any)[$0].firstMatch }
+            + [app.buttons.matching(NSPredicate(format: "label == '记一笔'")).firstMatch] // 名字被标签页的盖掉了
+        others = (floating + [app.keyboards.firstMatch]).filter { $0.exists }.map { $0.frame }.filter { !$0.isEmpty }
     }
 
     func hide(_ f: CGRect) -> Bool {
