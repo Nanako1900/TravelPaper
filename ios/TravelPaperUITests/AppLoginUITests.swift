@@ -24,6 +24,17 @@ final class AppLoginUITests: TPUITestCase {
         waitFor(element("login.nanako"))
     }
 
+    /// 一种能用的登录都没有（开关关着、连的不是开发后端，和发布版一样）：没有登录按钮，只说还不能登录。
+    @MainActor
+    func testNoLoginButtonWhileTheSwitchIsOff() async throws {
+        app = XCUIApplication()
+        app.launchEnvironment = ["TP_SERVER_URL": "https://travel.example.invalid", "TP_RESET": "1", "TP_IN_MEMORY_STORE": "1"]
+        app.launch()
+        waitFor(element("login.note"))
+        XCTAssertFalse(element("login.nanako").exists)
+        XCTAssertFalse(element("login.devName").exists)
+    }
+
     /// 假后端先退出登录，再打开开着正式登录的 App。
     @MainActor
     private func launchLoggedOut(_ extra: [String: String] = [:]) async throws {

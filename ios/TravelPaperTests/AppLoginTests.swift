@@ -472,8 +472,12 @@ struct LoginRig {
         let urls = LoginURLProtocol.seen(rig.host).compactMap { $0.request.url?.absoluteString }
         #expect(!urls.isEmpty && urls.allSatisfy(clean))
 
+        // 先写一句自己的，确认读得到这个进程的日志。
+        let canary = "canary-\(UUID().uuidString)"
+        Logger(subsystem: "tests", category: "login").notice("\(canary, privacy: .public)")
         let log = try OSLogStore(scope: .currentProcessIdentifier)
-        let entries = try log.getEntries(at: log.position(date: started))
+        let entries = Array(try log.getEntries(at: log.position(date: started)))
+        #expect(entries.contains { $0.composedMessage.contains(canary) })
         #expect(entries.allSatisfy { clean($0.composedMessage) })
     }
 
