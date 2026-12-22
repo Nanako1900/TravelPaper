@@ -87,6 +87,15 @@ class AccessibilityPages: TPUITestCase {
         Page(name: "history--default", link: inBook("/history"), screens: 4,
              ready: { $0.element("history.compare.summary") }),
         Page(name: "settings--default", link: inBook("/settings"), screens: 5, ready: { $0.element("settings.invite.url") }),
+        Page(name: "reader--default", link: inBook("/book"), screens: 6, ready: { $0.element("reader.title") }),
+        Page(name: "reader--export", link: inBook("/book"), ready: { $0.element("reader.title") },
+             then: { t in press(t, t.element("reader.export")); t.waitFor(t.element("export.markdown")) }),
+        Page(name: "book-pages--default", link: inBook("/book/pages"), screens: 4, ready: { $0.element("pages.title.留意") }),
+        Page(name: "page-editor--new", link: inBook("/book/pages"), ready: { $0.element("pages.title.留意") },
+             then: { t in press(t, t.element("pages.add")); t.waitFor(t.element("page.title")) }),
+        Page(name: "journal--default", link: inBook("/book/journal/\(day1)"), screens: 4,
+             ready: { $0.element("journal.text") }),
+        Page(name: "share-settings--default", link: inBook("/book/share"), screens: 5, ready: { $0.element("share.url") }),
     ]
 
     @MainActor
@@ -202,6 +211,13 @@ final class AccessibilityUITests: AccessibilityPages {
     @MainActor func testHistory() async throws { try await look("history--default") }
     @MainActor func testSettings() async throws { try await look("settings--default") }
 
+    @MainActor func testReader() async throws { try await look("reader--default") }
+    @MainActor func testReaderExport() async throws { try await look("reader--export") }
+    @MainActor func testBookPages() async throws { try await look("book-pages--default") }
+    @MainActor func testPageEditor() async throws { try await look("page-editor--new") }
+    @MainActor func testJournal() async throws { try await look("journal--default") }
+    @MainActor func testShareSettings() async throws { try await look("share-settings--default") }
+
     /// 手机设成深色：App 照样是浅色（页面、面板、系统的日期选择器）。
     @MainActor
     func testStaysLightWhenThePhoneIsDark() async throws {
@@ -295,5 +311,10 @@ final class AccessibilityAuditUITests: AccessibilityPages {
 
     @MainActor func testActivityHistorySettings() async throws {
         try await audit(["activity--default", "history--default", "settings--default"])
+    }
+
+    @MainActor func testBook() async throws {
+        try await audit(["reader--default", "reader--export", "book-pages--default", "page-editor--new",
+                         "journal--default", "share-settings--default"])
     }
 }

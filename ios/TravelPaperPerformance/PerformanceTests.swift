@@ -36,10 +36,14 @@ final class PerformanceTests: XCTestCase {
         let meter = app.descendants(matching: .any)["perf.frames"].firstMatch
         XCTAssertTrue(meter.waitForExistence(timeout: 10))
         Thread.sleep(forTimeInterval: 2)
+        // 先停着量五秒：这台机器此刻自己抖多少，看下面的数时要减掉它。
+        meter.tap()
+        Thread.sleep(forTimeInterval: 5)
+        report("\(name) 停着", meter.label)
         meter.tap() // 从零记起
         for _ in 0..<8 { app.swipeUp(velocity: .fast) }
         for _ in 0..<4 { app.swipeDown(velocity: .fast) }
-        report(name, meter.label)
+        report("\(name) 滑动", meter.label)
         XCTAssertFalse(meter.label.isEmpty)
     }
 

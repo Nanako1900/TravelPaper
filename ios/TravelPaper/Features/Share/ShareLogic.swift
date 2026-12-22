@@ -35,7 +35,11 @@ enum ShareLogic {
     static func undo(_ before: ShareSettings, _ patch: Patch) -> Patch? {
         if patch["rotate"] != nil || patch["enabled"] != nil { return nil }
         var back: Patch = [:]
-        if patch["mode"] != nil { back["mode"] = .string(before.mode.rawValue) }
+        if patch["mode"] != nil {
+            // 原来的是这一版不认识的一种：写不回去，不给撤回。
+            guard before.mode.isKnown else { return nil }
+            back["mode"] = .string(before.mode.rawValue)
+        }
         if patch["expires_on"] != nil { back["expires_on"] = before.expiresOn.map(JSONValue.string) ?? .null }
         if case .object(let changed)? = patch["include"] {
             let old = Part.allCases.filter { changed[$0.rawValue] != nil }

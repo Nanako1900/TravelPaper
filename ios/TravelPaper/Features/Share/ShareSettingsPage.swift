@@ -179,7 +179,9 @@ private struct ShareOptions: View {
                     chip(.live, s.modeLive, allowed: true)
                     chip(.final, s.modeFinal, allowed: book.baseline != nil)
                 }
-                Text(share.mode == .live ? s.modeLiveHint : s.modeFinalHint).tpFont(.label).foregroundStyle(.tp(.ink3))
+                if share.mode.isKnown {
+                    Text(share.mode == .live ? s.modeLiveHint : s.modeFinalHint).tpFont(.label).foregroundStyle(.tp(.ink3))
+                }
                 if book.baseline == nil {
                     Text(s.modeFinalNone).tpFont(.label).foregroundStyle(.tp(.ink3))
                 }
