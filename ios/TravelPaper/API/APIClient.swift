@@ -43,11 +43,12 @@ final class APIClient: Sendable {
         return URLSession(configuration: config)
     }
 
-    /// 调一个接口。抛出的一律是 `APIError`。`stillMe`：只能用点它的那个人的身份发时传（见 `SendAs`）。
+    /// 调一个接口。抛出的一律是 `APIError`。`stillMe`：只能用点它的那个人的身份发时传（见 `SendAs`）；
+    /// 不传时外面定好的照样有效。
     func call<T: Sendable>(stillMe: (@Sendable () async -> Bool)? = nil,
                            _ operation: @Sendable (Client) async throws -> T) async throws(APIError) -> T {
         do {
-            return try await SendAs.$stillMe.withValue(stillMe) { try await operation(client) }
+            return try await SendAs.$stillMe.withValue(stillMe ?? SendAs.stillMe) { try await operation(client) }
         } catch {
             let e = Self.unwrap(error)
             // 运行时会把中间件抛出的错误包一层，所以 401 在这里统一处理：清掉凭据，界面回到登录。
@@ -218,9 +219,26 @@ struct MultipartLikeBrowserMiddleware: ClientMiddleware {
     }
 }
 
-/// 只能用点它的那个人的身份发的写入（转账）：`stillMe` 说现在登录的还是不是那个人。
+/// 只能用点它的那个人的身份发的写入（转账、手动编辑、设置）：`stillMe` 说现在登录的还是不是那个人。
 enum SendAs {
     @TaskLocal static var stillMe: (@Sendable () async -> Bool)?
+
+    /// 在 `me` 里面用：现在登录的还是不是开始时的那个人。
+    static func isStillMe() async -> Bool { await stillMe?() ?? true }
+
+    /// 用现在登录的这个人的身份做一件事，返回结果和做完时还是不是这个人。路上换了人的：没发的不会用新的人的身份发，
+    /// 发了的答案也不该给新的人看。
+    @MainActor
+    static func me<T>(_ outbox: Outbox, _ work: @MainActor () async -> T) async -> (result: T, stillMe: Bool) {
+        // 套着用时（分两步的写入），外面那一层开始时的人也要还在：第二步不会重新认一个人。
+        let owner = outbox.owner(), outer = stillMe
+        let still: @Sendable () async -> Bool = { @MainActor in
+            guard outbox.owner() == owner else { return false }
+            return await outer?() ?? true
+        }
+        let result = await $stillMe.withValue(still) { await work() }
+        return (result, await still())
+    }
 }
 
 /// 给请求加凭据，并把响应交给鉴权层看（开发登录从这里拿到会话 cookie）。

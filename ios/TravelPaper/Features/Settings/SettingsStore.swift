@@ -47,7 +47,7 @@ final class SettingsStore {
     }
 
     struct Conflict: Equatable {
-        /// 属于哪一块：`book-name`、`book`、`deletion`、`member:<id>`。
+        /// 属于哪一块：`book-name`、`book-dates`、`book`、`deletion`、`member:<id>`。
         let key: String
         let write: SettingsWrite
         let current: Current
@@ -60,6 +60,8 @@ final class SettingsStore {
     /// 正在写的那一块（按钮转圈）。一次只写一样，和网页一样。
     private(set) var pendingKey: String?
     private(set) var conflict: Conflict?
+    /// 改日期没改成：哪几天还有内容在新的日期之外。
+    private(set) var outside: OutsideTrip?
 
     /// 写完之后书里跟着变的重新读（`BookStore` 接上：概览、全部同行人，以及别的读过的）。
     @ObservationIgnored var refresh: (@MainActor () async -> Void)?
@@ -86,10 +88,17 @@ final class SettingsStore {
             return nil
         }
         conflict = nil
+        outside = nil
         pendingKey = key
         defer { pendingKey = nil }
-        do {
-            let (sent, changeSet) = try await SettingsAPI.send(write, bookID: bookID, api: api)
+        // 只用点它的那个人的身份发；路上换了人的，答案不给新的人看（`SendAs`）。
+        let bookID = bookID
+        let answer = await SendAs.me(env.outbox) { () async -> Result<(Sent, String?), APIError> in
+            do throws(APIError) { return .success(try await SettingsAPI.send(write, bookID: bookID, api: api)) } catch { return .failure(error) }
+        }
+        guard answer.stillMe else { return nil }
+        do throws(APIError) {
+            let (sent, changeSet) = try Self.alreadyThere(answer.result, write).get()
             if case .invite(let state) = sent { invite.set(state) }
             Haptics.success()
             env.toasts.show(done, undo: undoable ? undo(changeSet) : nil)
@@ -101,6 +110,9 @@ final class SettingsStore {
         } catch {
             if error.isConflict, let current = Self.current(error, for: write) {
                 conflict = Conflict(key: key, write: write, current: current, done: done, undoable: undoable)
+            } else if error.rule == "date_outside_book", case .changeDates(let book, _, _) = write, let to = write.dates(on: book) {
+                let found = await SendAs.me(env.outbox) { await OutsideTrip.find(book: book, start: to.start, end: to.end, api: api) }
+                if found.stillMe { outside = found.result }
             } else {
                 env.toasts.show(ErrorText.text(for: error, offline: !env.network.isOnline))
             }
@@ -118,10 +130,26 @@ final class SettingsStore {
     @discardableResult
     func useMine() async -> Sent? {
         guard let c = conflict else { return nil }
-        return await run(c.write.on(version: c.current.version), key: c.key, done: c.done, undoable: c.undoable)
+        var write = c.write.on(version: c.current.version)
+        // 改日期：另一头是对方现在的，落在外面的也照对方那一版找。
+        if case .changeDates(_, let start, let end) = c.write, case .book(let now) = c.current {
+            write = .changeDates(now, start: start, end: end)
+        }
+        return await run(write, key: c.key, done: c.done, undoable: c.undoable)
     }
 
-    func dismissConflict() { conflict = nil }
+    func dismissConflict() {
+        conflict = nil
+        outside = nil
+    }
+
+    /// 上一次其实改好了日期、回答丢了的：再点会是版本冲突，而服务端现在的就是我改的那样——算改好了，不拿自己的改动问人。
+    private static func alreadyThere(_ result: Result<(Sent, String?), APIError>, _ write: SettingsWrite) -> Result<(Sent, String?), APIError> {
+        guard case .failure(let e) = result, e.isConflict, case .changeDates(let book, _, _) = write,
+              let now = e.current(as: Book.self), now.version == book.version + 1, now.updatedByMemberId == book.me,
+              let mine = write.dates(on: book), mine == (now.startDate, now.endDate) else { return result }
+        return .success((.book(now), nil))
+    }
 
     /// 这次写入之后这本书对我已经打不开了：退出、同意删除、只有我一个时直接删（网页 ArchiveDeleteSection 的 gone）。
     static func endsBook(_ write: SettingsWrite, _ sent: Sent) -> Bool {
@@ -134,7 +162,7 @@ final class SettingsStore {
 
     private static func current(_ error: APIError, for write: SettingsWrite) -> Current? {
         switch write {
-        case .renameBook, .archive, .unarchive, .requestDeletion, .approveDeletion, .cancelDeletion:
+        case .renameBook, .changeDates, .archive, .unarchive, .requestDeletion, .approveDeletion, .cancelDeletion:
             return error.current(as: Book.self).map(Current.book)
         case .renameMember, .leave, .requestRemoval, .approveRemoval, .cancelRemoval:
             return error.current(as: Member.self).map(Current.member)

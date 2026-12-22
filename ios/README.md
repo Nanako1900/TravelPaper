@@ -79,7 +79,7 @@
 
 ### 正式登录（「用 Nanako 登录」）
 
-App 这一侧写好了，后端给 App 的会话接口（B9）也合并了，地址和字段照契约对过；**还没有和真的 Nanako 联调过**，只用假的服务端测过。
+App 这一侧写好了，后端给 App 的会话接口（B9）也合并了，地址和字段照契约对过；所有者在 TestFlight 上试过，没有问题；自动测试只用假的服务端。
 
 一个开关：xcconfig 的 `TP_APP_LOGIN`，仓库里是 `NO`。关着时发布版不放登录按钮，只说「这个版本还不能用 Nanako 登录」；调试版用开发登录。打开之后只有正式登录，没有开发登录。它只对 `https` 的站点有用（调试版另外准许本机）。
 
@@ -237,6 +237,8 @@ ios/scripts/ci.sh
 
 另有一次不签名的发布版编译（警告即错误），不在 `ci.sh` 里，CI 的整套里用单独一台机器跑一遍（`release build (unsigned)`）：`ios/scripts/release-build.sh`。
 
+假数据后端（`Tools/MockServer/`）跑的是网页的假数据；契约里有、网页假数据还没有的，账本在 `ledger.mjs`、日程和旅行日期在 `itinerary.mjs` 里补，网页有了就删掉。
+
 界面测试失败时：`build/xcodebuild.log` 里搜「失败时的界面」，是那个用例第一次失败那一刻的提示、键盘和界面树；`build/mock.log` 里是假后端每个请求的时刻、方法、路径、状态和耗时（`server.mjs --log-requests`，`ci.sh` 会带上，不记参数、请求头和内容）。CI 失败时这两个文件在 `ios-test-results` 里。`ci.sh` 后面可以跟 `-only-testing:…`、`-skip-testing:…`，只跑一部分测试。
 
 `build.sh` 默认用 `iPhone 17e` 模拟器（390 点宽，和规格截图一样），可以用 `TP_DESTINATION` 换。跑测试前它还会把十张画出来的示例风景（`scripts/sample-photos.swift`，没有人）放进那台模拟器的相册（已经有了就不放），图册「选十张上传」的界面测试要用。
@@ -257,6 +259,7 @@ ios/scripts/real-backend.sh serve    # 只起后端，一直开着；把打印�
 - 每次都是新的：自己的 Postgres 容器（`tp-ios-walk`，用 `TP_REAL_NAME` 换）、随机端口（`TP_REAL_PORT` 可以指定）、示例之旅。只监听本机，结束时都删掉；后端的日志留在 `build/real-backend/server.log`。不碰别的数据库，后端目录里什么也不写。
 - App 和后端之间有一个小代理（`Tools/RealBackend/proxy.mjs`），测试让它把某一次的答案丢掉（服务端已经做完），或者根本不送到，然后去服务端数：账、小票、附件、照片、转账是不是正好一份。
 - 测试是单元测试里的 `RealBackend*Tests.swift`，用 App 真的那一套对象，两台「手机」两个人；环境里没有 `TP_REAL_URL` 时跳过。
+- 手动编辑（改旅行日期、改入住日、换类型、两个人同时改每一栏）在 `RealBackendEditTests.swift`；只跑这一组：`ios/scripts/real-backend.sh run scripts/build.sh test -only-testing:TravelPaperTests/RealBackendTests/EditComplete`。
 - 界面测试 `RealBackendUITests` 用调试版把今天、行程、账本、图册、阅读页走一遍，要单独点名跑；给了 `TP_REAL_SHOTS` 就把截图写到那个目录（不进仓库）。
 
 ## 契约或网页文案变了以后

@@ -35,6 +35,7 @@ extension ItineraryEdits {
             Task { await refresh([day.date]) }
             return .done
         case .failure(let e):
+            guard e != Self.ownerChanged else { return .failed }
             if let d = before.0 { resource.set(d) }
             if let o = before.1 { overview.set(o) }
             if e.isConflict, let theirs = e.current(as: DaySummary.self) {
@@ -107,6 +108,7 @@ extension ItineraryEdits {
             Task { await refresh([date]) }
             return .done
         case .failure(let e):
+            guard e != Self.ownerChanged else { return .failed }
             if let before { day.set(before) }
             // 我以为是新的一段，其实已经有了（别人刚写的，或者我上一次写上了、没等到回答）：服务端回 400 If-Match
             // （契约 IfMatchExistingLeg），里面没有现在的那一段，自己读一遍。
@@ -147,6 +149,7 @@ extension ItineraryEdits {
             Task { await refresh([leg.date]) }
             return .done
         case .failure(let e):
+            guard e != Self.ownerChanged else { return .failed }
             if let before { day.set(before) }
             return legFailed(e, env: env) { .delete(theirs: $0) }
         }

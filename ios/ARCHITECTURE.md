@@ -131,11 +131,14 @@ final class DayStore {
 
 - 入口一律 `router.follow(.newItem(date:) / .editItem(date:id:) / .editDay / .editLeg(date:from:to:))`，它设 `router.edit`（`EditRequest`），`BookShell` 在各个标签之上用系统面板打开 `EditSheet`（和记一笔一样）。收起：`router.edit = nil`。归档的书不画入口。
 - 表单是纯函数（有单元测试）：`ItemForm`（网页 itemForm.ts：值、`validate` 一次说出全部问题、`fields` 变成契约字段、`diff` 只发改了的字段的合并补丁、`applying` 先画出来的样子、`clock` 整理手打的钟点）、`Moves`（moves.ts：上移下移、拖放、挪到另一天、按服务端的 `sort` 放进一天）、`LegForm`、`DayForm`。补丁和请求体都是 `[String: JSONValue]`（能写 null）。
-- 写入在 `BookStore.edits`（`ItineraryEdits` + `ItemWrites.swift`、`DayLegWrites.swift`），面板收起后撤回提示还要能撤回。每个写入返回 `.done / .conflict / .failed`：`.done` 面板收起；`.conflict` 时 `itemConflict` / `dayConflict` / `legConflict` 上是服务端现在的版本，面板顶上 `ConflictNotice`，「用对方的」`useTheirs…()` 返回对方的版本给面板重填表单，「还是用我的」`useMine…(env:)` 带对方的版本再发我的；`.failed` 时原因在 `edits.error`（面板底部，填的不丢）。`busy` 是在做什么（按钮转圈、都不能点）。
+- 写入在 `BookStore.edits`（`ItineraryEdits` + `ItemWrites.swift`、`DayLegWrites.swift`），面板收起后撤回提示还要能撤回。每个写入返回 `.done / .conflict / .failed`：`.done` 面板收起；`.conflict` 时 `itemConflict` / `dayConflict` / `legConflict` 上是服务端现在的版本，面板顶上 `ConflictNotice`，「用对方的」`useTheirs…()` 返回对方的版本给面板重填表单，「还是用我的」`useMine…(env:)` 带对方的版本再发我的（日程项是 `ItemEditorModel.keepMine`）；`.failed` 时原因在 `edits.error`（面板底部，填的不丢）。`busy` 是在做什么（按钮转圈、都不能点）。
 - 先画出来再发：改一项、同一天里挪、改这一天、改或删一段路先改 `itinerary.day(date)`（和概览里这一天的摘要），不成就放回原来的；加一项、删一项等服务端回答。成功后 `done(...)` 出撤回提示（`ChangeSets.revert` 整组撤回，再重读那几天），`refresh(dates)` 重读概览、那几天、预订清单、缺口。
 - 请求体：PATCH 用 `MergePatchBodyMiddleware.$body`，POST 新的一项和 PUT 路段用 `RawJSONBodyMiddleware.$override`（操作名 `createItem` / `upsertLeg`），生成的请求体只占位。头照契约：改、删、挪带 If-Match（看到的版本；这一天从没改过是 "0"），加一项、挪带 Idempotency-Key，都带 X-TP-CSRF；路段已经有的带 If-Match 和 `leg_id`。
 - 面板打开时记下看到的那一项（`base`），保存时和它比、带它的版本：面板开着时别人改了就是冲突，不会悄悄盖掉。面板里上移、下移成功后 `base` 换成挪过之后的（版本变了）。在面板里换主图、删主图后 `base` 只在面板管的字段没被别人改过时换成新的（`ItemForm.sameFormFields`）。冲突出现时 `SheetContainer(revealTop:)` 滚回最上面。
 - 幂等键：会重试的「加」在面板里留一个键（`@State`，请求体变了才换新的），传给 `edits.add(…, key:)`、`bookings.create(…, key:)`、`AttachmentAPI.addPhoto(…, key:)`；附件的键和改动组存在待传队列里（见上面「待传队列」），重试原样再用。
+- 日程项的面板背后是 `ItemEditorModel`（填的东西、校验、保存、用对方的、还是用我的），单元测试和真后端测试也走它。预估花费、链接、住宿、交通在 `ItemDetailValues.swift`。「还是用我的」先用 `ItemForm.merged` 把我改过的合到对方的版本上，再存一次。
+- 改入住日是另一个请求（`POST …/move`）：`ItemForm.nextStep` 决定先存哪一步，`ItineraryEdits.save` 最多两步，第二步带第一步的 `X-Change-Set`；每存好一步面板的 `base` 就换成新的。整个过程包在 `SendAs.me` 里：嵌套时外层的人也要还在，换了人第二步不发。
+- 改旅行日期被拒（`date_outside_book`）后由 `OutsideTrip` 去找是哪几天，规矩照后端 `books/settings.go` 的 `checkContentDates`；后端那边加了一种内容，这里也要加。
 - 冲突说明用 `ConflictText.text(概括, 不同的几栏)`（`ConflictDiff.swift`），列出双方不同的每一栏；表单加了一栏，`ItemForm.differences`、`LegForm.differences`、`BookingsLogic.differences` 里也要加。
 - 改地点名时，服务端自动生成的地图链接（只搜旧地点名的那种）当成没填，不存回去（`ItemForm`、`Support/Maps.swift`）。
 - 时间线上直接挪：`ReorderRow`（拖到另一条上、长按菜单和读屏动作的上移下移、编辑），日期条的 `onDrop` 收拖过来的一项挪到那一天（`ItemDrag` 的前缀文字）。都走 `edits.move(…, inSheet: false)`：冲突时换上最新的并说一句。

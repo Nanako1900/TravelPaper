@@ -4,6 +4,13 @@ import Foundation
 struct FieldDifference: Equatable, Sendable {
     let label: String
     let theirs: String?
+    /// 整组替换的（链接）：只看对方的不知道会盖掉什么，把我填的也写出来。
+    var mine: FieldDifference.Mine?
+
+    struct Mine: Equatable, Sendable {
+        let label: String
+        let value: String?
+    }
 }
 
 /// 冲突说明里对方的版本（iOS 03 第 10 条）：第一行是一句概括，下面一行一栏，列出概括里没说到的每一处不同——
@@ -13,8 +20,15 @@ enum ConflictText {
     static let valueMax = 200
 
     static func text(_ summary: String, _ differences: [FieldDifference]) -> String {
-        ([summary] + differences.map { "\($0.label)\(Copy.ui.diff.colon)\(value($0.theirs))" })
-            .filter { !$0.isEmpty }.joined(separator: "\n")
+        ([summary] + differences.flatMap { d in
+            guard let mine = d.mine else { return [line(d.label, value(d.theirs))] }
+            // 两边都列的（链接）写全，不截短。
+            return [line(d.label, d.theirs ?? ""), line(mine.label, mine.value ?? "")]
+        }).filter { !$0.isEmpty }.joined(separator: "\n")
+    }
+
+    private static func line(_ label: String, _ text: String) -> String {
+        "\(label)\(Copy.ui.diff.colon)\(text.isEmpty ? Copy.ios.conflict.empty : text)"
     }
 
     private static func value(_ s: String?) -> String {
@@ -34,7 +48,7 @@ enum ConflictText {
 
 extension ItemForm {
     /// 对方的这一项和我的不同在哪。`mine` 是面板里填的，`base` 是打开面板时看到的这一项
-    /// （面板里不能改的几样——花费、链接、住宿、交通、哪一天——拿它比）。做什么和时间在概括里，这里不重复。
+    /// （哪一天，和面板里不能改的几样——房型、确认号、票价这些——拿它比）。做什么和时间在概括里，这里不重复。
     static func differences(_ theirs: Item, mine: ItemFormValues, base: Item, members: [Member],
                             book: MoneyBook) -> [FieldDifference] {
         let t = Copy.itinerary.editor.self, more = Copy.itemDetail.more.self
@@ -59,14 +73,25 @@ extension ItemForm {
             if: a["participant_ids"] != b["participant_ids"])
         add(t.needsBooking, ConflictText.yesNo(theirs.needsBooking), if: mine.needsBooking != theirs.needsBooking)
         add(t.highlight, ConflictText.yesNo(theirs.highlight), if: mine.highlight != theirs.highlight)
-        add(more.estimate, estimate(theirs, book: book), if: estimate(theirs, book: book) != estimate(base, book: book))
-        add(more.links, theirs.links.map { trim($0.label).isEmpty ? $0.url : $0.label }.joined(separator: Copy.activity.phrase.fieldSeparator),
-            if: theirs.links != base.links)
-        out += ConflictText.facts(DetailFacts.stay(base.stay), DetailFacts.stay(theirs.stay))
+        let theirEstimate = estimate(theirs.estimate, theirs.estimatePerPerson, book: book)
+        add(more.estimate, theirEstimate, if: a["estimate"] != b["estimate"]
+            || theirEstimate != nil && mine.estimate.perPerson != theirs.estimatePerPerson)
+        let myLinks = links(mine)
+        if myLinks != theirs.links {
+            out.append(.init(label: more.links, theirs: linkText(theirs.links),
+                             mine: .init(label: Copy.ios.editor.mineLinks, value: linkText(myLinks))))
+        }
+        out += ConflictText.facts(DetailFacts.stay(stay(mine, base: base)), DetailFacts.stay(theirs.stay))
+        let ride = transport(mine, base: base)
         add(Copy.activity.fields.transport, theirs.transport.map { Copy.itemDetail.transport.route($0.from, $0.to) },
-            if: theirs.transport?.from != base.transport?.from || theirs.transport?.to != base.transport?.to)
-        out += ConflictText.facts(DetailFacts.transport(base.transport, book: book), DetailFacts.transport(theirs.transport, book: book))
+            if: theirs.transport?.from != ride?.from || theirs.transport?.to != ride?.to)
+        out += ConflictText.facts(DetailFacts.transport(ride, book: book), DetailFacts.transport(theirs.transport, book: book))
         return out
+    }
+
+    /// 「旅舍主页（https://…）、订单（https://…）」：两边只差网址时也看得出来。
+    private static func linkText(_ links: [Components.Schemas.Link]) -> String {
+        links.map { "\($0.label)（\($0.url)）" }.joined(separator: Copy.activity.phrase.fieldSeparator)
     }
 
     private static func link(_ fields: [String: JSONValue]) -> JSONValue {
@@ -74,10 +99,11 @@ extension ItemForm {
         return place["maps_url"] ?? .null
     }
 
-    private static func estimate(_ item: Item, book: MoneyBook) -> String? {
-        item.estimate.map {
+    /// 「¥3,000–5,000 每人」：金额、币种、每人还是合计三样写在一起。
+    private static func estimate(_ e: Components.Schemas.MoneyRange?, _ perPerson: Bool, book: MoneyBook) -> String? {
+        e.map {
             MoneyFormat.formatRange(min: $0.min, max: $0.max, currency: $0.currency, book: book)
-                + (item.estimatePerPerson ? " \(Copy.itemDetail.more.perPerson)" : "")
+                + " \(perPerson ? Copy.itemDetail.more.perPerson : Copy.route.legEditor.total)"
         }
     }
 }

@@ -139,7 +139,10 @@ struct Covers {
         // 面板打开时，后面那一页的栏还在，但是点不到，也盖不住面板。
         let navs = app.navigationBars.allElementsBoundByIndex.filter { $0.exists && $0.isHittable }
         // 刚打开、没滚过的一屏，页面自己的内容不会放在栏后面。
-        top = atTop ? 0 : navs.map { $0.frame.maxY }.max() ?? 60
+        // 面板的标题行是自己画的（`SheetContainer`），不是系统的栏：认右边的「关闭面板」，下面还有 4 点边距。
+        let close = app.buttons["关闭面板"].firstMatch
+        let sheet = close.exists && close.isHittable ? [close.frame.maxY + 4] : []
+        top = atTop ? 0 : (navs.map { $0.frame.maxY } + sheet).max() ?? 60
         let tab = app.tabBars.firstMatch
         bottom = tab.exists && tab.buttons.firstMatch.isHittable ? tab.frame.minY - 8 : screen.maxY
         let floating = Self.floating.map { app.descendants(matching: .any)[$0].firstMatch }

@@ -349,6 +349,10 @@ enum EditSample {
         let edits: ItineraryEdits
         var day: Resource<DayDetail> { edits.itinerary.day("2026-12-10") }
         func item(_ id: String) -> Item? { day.value?.items.first { $0.id == id } }
+        /// 打开这一项的编辑面板。
+        func editor(_ item: Item) -> ItemEditorModel {
+            ItemEditorModel(item: item, date: item.date, activeIDs: EditSample.ids, book: nil, edits: edits)
+        }
         func request(_ suffix: String, _ method: HTTPRequest.Method) -> (HTTPRequest, String?)? {
             t.requests.last { $0.0.method == method && $0.0.path?.hasSuffix(suffix) == true }
         }
@@ -379,7 +383,7 @@ enum EditSample {
         return o
     }
 
-    static func conflict(_ current: String) -> FakeTransport.Reply {
+    nonisolated static func conflict(_ current: String) -> FakeTransport.Reply {
         .init(status: 409, body: #"{"error":{"code":"version_conflict","message":"x","details":{"current":\#(current)}}}"#)
     }
 
@@ -389,9 +393,9 @@ enum EditSample {
         let saved = EditSample.itemJSON("a", title: "雾川美术馆", sort: "a1", version: 2, extra: EditSample.place)
         s.t.reply("patchItem", .init(status: 200, body: saved, headers: ["X-Change-Set": "cs-1"]))
         s.t.delay = .milliseconds(300)
-        var v = ItemForm.values(item, activeIDs: EditSample.ids)
-        v.title = "雾川美术馆"
-        let write = Task { await s.edits.save(item, fields: ItemForm.fields(v, activeIDs: EditSample.ids), env: s.env) }
+        let editor = s.editor(item)
+        editor.values.title = "雾川美术馆"
+        let write = Task { await editor.submit(env: s.env) }
         try await Task.sleep(for: .milliseconds(100))
         // 先画出来：服务端还没回答，这一天里已经是新的名字。
         #expect(s.item("a")?.title == "雾川美术馆")
@@ -411,7 +415,9 @@ enum EditSample {
         let s = await setup()
         let item = try #require(s.item("a"))
         s.t.reply("patchItem", .init(status: 422, body: #"{"error":{"code":"rule_violation","message":"x","details":{"rule":"item_type_details_mismatch"}}}"#))
-        let outcome = await s.edits.send(item, patch: ["title": .string("改了")], env: s.env)
+        let editor = s.editor(item)
+        editor.values.title = "改了"
+        let outcome = await editor.submit(env: s.env)
         #expect(outcome == .failed)
         #expect(s.item("a")?.title == "雾川博物馆")
         #expect(s.edits.error?.isEmpty == false)
@@ -422,7 +428,9 @@ enum EditSample {
         let s = await setup()
         let item = try #require(s.item("a"))
         s.t.failWith = URLError(.notConnectedToInternet)
-        let outcome = await s.edits.send(item, patch: ["note": .string("带伞")], env: s.env)
+        let editor = s.editor(item)
+        editor.values.note = "带伞"
+        let outcome = await editor.submit(env: s.env)
         #expect(outcome == .failed)
         #expect(s.edits.error == Copy.offline.needsNetwork)
         #expect(s.item("a")?.note == nil)
@@ -434,7 +442,9 @@ enum EditSample {
         let theirs = EditSample.itemJSON("b", title: "河边午饭", sort: "a2", time: Sample.exact("12:30"), type: "food", version: 3)
             .replacingOccurrences(of: #""updated_by_member_id":"m1""#, with: #""updated_by_member_id":"m2""#)
         s.t.reply("patchItem", Self.conflict(theirs))
-        let outcome = await s.edits.send(item, patch: ["note": .string("带伞")], env: s.env)
+        let editor = s.editor(item)
+        editor.values.note = "带伞"
+        let outcome = await editor.submit(env: s.env)
         #expect(outcome == .conflict)
         #expect(s.edits.itemConflict?.theirs.title == "河边午饭")
         #expect(s.edits.itemConflict?.mineTitle == "还是用我的")
@@ -442,7 +452,7 @@ enum EditSample {
         #expect(s.item("b")?.title == "午饭")
         // 还是用我的：在对方的版本上只发我改的那一栏，带对方的版本。
         s.t.reply("patchItem", .init(status: 200, body: theirs.replacingOccurrences(of: #""note":null"#, with: #""note":"带伞""#)))
-        #expect(await s.edits.useMineItem(env: s.env) == .done)
+        #expect(await editor.keepMine(env: s.env) == .done)
         let (request, body) = try #require(s.request("/items/b", .patch))
         #expect(header(request, "If-Match") == "\"3\"")
         #expect(body == #"{"note":"带伞"}"#)
@@ -464,8 +474,7 @@ enum EditSample {
     @Test func nothingChangedSendsNothing() async throws {
         let s = await setup()
         let item = try #require(s.item("a"))
-        let fields = ItemForm.fields(ItemForm.values(item, activeIDs: EditSample.ids), activeIDs: EditSample.ids)
-        #expect(await s.edits.save(item, fields: fields, env: s.env) == .done)
+        #expect(await s.editor(item).submit(env: s.env) == .done)
         #expect(s.request("/items/a", .patch) == nil)
         #expect(s.env.toasts.current?.message == "没有改动")
     }

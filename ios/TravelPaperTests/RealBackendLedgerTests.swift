@@ -5,12 +5,9 @@ import Testing
 extension RealBackendTests {
     /// 账本对着真的后端（iOS 03 第二部分 C）：收款人直接记收款，退税的两个口径。
     @Suite(.serialized) @MainActor struct Receipts {
-        private static var phones: (me: RealPhone, friend: RealPhone)?
-
         /// 新的一本书，两台手机共用。书名不叫「示例之旅」：读示例书的那组按书名找。
         private func newBook() async throws -> RealTrip {
-            if Self.phones == nil { Self.phones = (try await .signedIn("阿树"), try await .signedIn("小禾")) }
-            return try await RealTrip.make("示例之旅：收款", phones: Self.phones)
+            try await RealTrip.make("示例之旅：收款", phones: try await RealTrip.pair())
         }
 
         /// 我付了 90.00 元，小禾该给我 `owed`。

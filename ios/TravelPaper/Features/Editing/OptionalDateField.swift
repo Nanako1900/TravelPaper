@@ -7,6 +7,7 @@ struct OptionalDateField: View {
     @Binding var date: String
     /// 点「选日期」时先填的一天（例如旅行的第一天）。
     var fallback: String?
+    var error: String?
     var identifier = ""
 
     var body: some View {
@@ -48,8 +49,9 @@ struct OptionalDateField: View {
             .background(Color.tp(.surface), in: RoundedRectangle(cornerRadius: TPRadius.control, style: .continuous))
             .overlay {
                 RoundedRectangle(cornerRadius: TPRadius.control, style: .continuous)
-                    .strokeBorder(Color.tp(.lineStrong), lineWidth: 1)
+                    .strokeBorder(Color.tp(error == nil ? .lineStrong : .payable), lineWidth: 1)
             }
+            if let error { Text(error).tpFont(.secondary).foregroundStyle(.tp(.payable)) }
         }
     }
 }

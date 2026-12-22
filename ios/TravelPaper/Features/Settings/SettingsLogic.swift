@@ -3,6 +3,8 @@ import Foundation
 /// 这本书的设置上的每一种写入（网页 api/settings.ts 的 SettingsWrite）。带版本的带着人看到的那一版。
 enum SettingsWrite: Equatable, Sendable {
     case renameBook(Book, title: String)
+    /// 改旅行日期：只带改了的那一头，另一头 nil（「还是用我的」不会把对方改的另一头改回去）。
+    case changeDates(Book, start: String?, end: String?)
     case archive(Book)
     case unarchive(Book)
     case requestDeletion(Book)
@@ -22,6 +24,7 @@ enum SettingsWrite: Equatable, Sendable {
         func m(_ member: Member) -> Member { var x = member; x.version = version; return x }
         switch self {
         case .renameBook(let x, let title): return .renameBook(b(x), title: title)
+        case .changeDates(let x, let start, let end): return .changeDates(b(x), start: start, end: end)
         case .archive(let x): return .archive(b(x))
         case .unarchive(let x): return .unarchive(b(x))
         case .requestDeletion(let x): return .requestDeletion(b(x))
@@ -34,6 +37,18 @@ enum SettingsWrite: Equatable, Sendable {
         case .cancelRemoval(let x): return .cancelRemoval(m(x))
         case .addMember, .invite: return self
         }
+    }
+
+    /// 人填的日期和他看到的那一版比，只带改了的。没改是 nil。
+    static func dates(_ book: Book, start: String, end: String) -> SettingsWrite? {
+        let s = start == book.startDate ? nil : start, e = end == book.endDate ? nil : end
+        return s == nil && e == nil ? nil : .changeDates(book, start: s, end: e)
+    }
+
+    /// 改日期：写在 `book` 上之后是哪天到哪天。不是改日期的是 nil。
+    func dates(on book: Book) -> (start: String, end: String)? {
+        guard case .changeDates(_, let start, let end) = self else { return nil }
+        return (start ?? book.startDate, end ?? book.endDate)
     }
 }
 
@@ -79,6 +94,22 @@ enum SettingsLogic {
         if trimmed.isEmpty { return t.required }
         if Names.pointCount(trimmed) > 80 { return t.tooLong }
         return nil
+    }
+
+    /// 旅行日期：回来不早于出发，整趟最长 366 天（后端 fields.BookDates）。没问题时 nil。
+    static func datesError(_ start: String, _ end: String) -> String? {
+        let days = DateText.daysBetween(start, end)
+        if days < 0 { return Copy.newBook.errors.endBeforeStart }
+        return days > 365 ? Copy.ios.dates.tooLong : nil
+    }
+
+    /// 冲突时对方的版本：书名、名字，或者对方的日期和我填的日期。
+    static func theirs(_ conflict: SettingsStore.Conflict) -> String {
+        guard case .book(let theirs) = conflict.current, let mine = conflict.write.dates(on: theirs) else {
+            return Copy.settings.theirsName(conflict.current.name)
+        }
+        return [Copy.ios.dates.theirs(DateText.dayLabel(theirs.startDate), DateText.dayLabel(theirs.endDate)),
+                Copy.ios.dates.mine(DateText.dayLabel(mine.start), DateText.dayLabel(mine.end))].joined(separator: "\n")
     }
 
     /// 同行人的名字（openapi NameInput，网页 nameSchema）。没问题时 nil。

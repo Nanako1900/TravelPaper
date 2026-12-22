@@ -1274,9 +1274,91 @@ enum Copy {
             static subscript(_ key: String) -> String { L("ios.conflict.\(key)") }
             static var empty: String { L("ios.conflict.empty") }
         }
+        enum dates {
+            static subscript(_ key: String) -> String { L("ios.dates.\(key)") }
+            static var checking: String { L("ios.dates.checking") }
+            static var dayInfo: String { L("ios.dates.dayInfo") }
+            static var heading: String { L("ios.dates.heading") }
+            static func items(_ a1: some CustomStringConvertible) -> String { L("ios.dates.items", a1) }
+            static func journals(_ a1: some CustomStringConvertible) -> String { L("ios.dates.journals", a1) }
+            static func legs(_ a1: some CustomStringConvertible) -> String { L("ios.dates.legs", a1) }
+            static func mine(_ a1: some CustomStringConvertible, _ a2: some CustomStringConvertible) -> String { L("ios.dates.mine", a1, a2) }
+            static func openDay(_ a1: some CustomStringConvertible) -> String { L("ios.dates.openDay", a1) }
+            static func option(_ a1: some CustomStringConvertible, _ a2: some CustomStringConvertible) -> String { L("ios.dates.option", a1, a2) }
+            static func outside(_ a1: some CustomStringConvertible, _ a2: some CustomStringConvertible) -> String { L("ios.dates.outside", a1, a2) }
+            static var outsideMore: String { L("ios.dates.outsideMore") }
+            static var outsidePartly: String { L("ios.dates.outsidePartly") }
+            static func outsideUnknown(_ a1: some CustomStringConvertible, _ a2: some CustomStringConvertible) -> String { L("ios.dates.outsideUnknown", a1, a2) }
+            static func page(_ a1: some CustomStringConvertible) -> String { L("ios.dates.page", a1) }
+            static var photos: String { L("ios.dates.photos") }
+            static var save: String { L("ios.dates.save") }
+            static var saved: String { L("ios.dates.saved") }
+            static func stay(_ a1: some CustomStringConvertible, _ a2: some CustomStringConvertible) -> String { L("ios.dates.stay", a1, a2) }
+            static func theirs(_ a1: some CustomStringConvertible, _ a2: some CustomStringConvertible) -> String { L("ios.dates.theirs", a1, a2) }
+            static var tooLong: String { L("ios.dates.tooLong") }
+        }
         enum dayEditor {
             static subscript(_ key: String) -> String { L("ios.dayEditor.\(key)") }
             static var noTitle: String { L("ios.dayEditor.noTitle") }
+        }
+        enum editor {
+            static subscript(_ key: String) -> String { L("ios.editor.\(key)") }
+            static var amountInvalid: String { L("ios.editor.amountInvalid") }
+            static var arriveTime: String { L("ios.editor.arriveTime") }
+            static func changeTypeBody(_ a1: some CustomStringConvertible) -> String { L("ios.editor.changeTypeBody", a1) }
+            static var changeTypeConfirm: String { L("ios.editor.changeTypeConfirm") }
+            static func changeTypeTitle(_ a1: some CustomStringConvertible) -> String { L("ios.editor.changeTypeTitle", a1) }
+            static var checkInDate: String { L("ios.editor.checkInDate") }
+            static var checkInTime: String { L("ios.editor.checkInTime") }
+            static var checkOutDate: String { L("ios.editor.checkOutDate") }
+            static var checkOutOrder: String { L("ios.editor.checkOutOrder") }
+            static var checkOutRequired: String { L("ios.editor.checkOutRequired") }
+            static var checkOutTime: String { L("ios.editor.checkOutTime") }
+            static var currency: String { L("ios.editor.currency") }
+            static func dayMoveOutside(_ a1: some CustomStringConvertible) -> String { L("ios.editor.dayMoveOutside", a1) }
+            static func dayMoveStay(_ a1: some CustomStringConvertible, _ a2: some CustomStringConvertible) -> String { L("ios.editor.dayMoveStay", a1, a2) }
+            static var departTime: String { L("ios.editor.departTime") }
+            static var estimate: String { L("ios.editor.estimate") }
+            static var estimateFrom: String { L("ios.editor.estimateFrom") }
+            static var estimateFromRequired: String { L("ios.editor.estimateFromRequired") }
+            static var estimateOrder: String { L("ios.editor.estimateOrder") }
+            static var estimateTo: String { L("ios.editor.estimateTo") }
+            static var estimateToHint: String { L("ios.editor.estimateToHint") }
+            static var from: String { L("ios.editor.from") }
+            static var fromRequired: String { L("ios.editor.fromRequired") }
+            static var linkAdd: String { L("ios.editor.linkAdd") }
+            static var linkInvalid: String { L("ios.editor.linkInvalid") }
+            static func linkName(_ a1: some CustomStringConvertible) -> String { L("ios.editor.linkName", a1) }
+            static var linkNameHint: String { L("ios.editor.linkNameHint") }
+            static var linkNameTooLong: String { L("ios.editor.linkNameTooLong") }
+            static func linkRemove(_ a1: some CustomStringConvertible) -> String { L("ios.editor.linkRemove", a1) }
+            static func linkURL(_ a1: some CustomStringConvertible) -> String { L("ios.editor.linkURL", a1) }
+            static var links: String { L("ios.editor.links") }
+            static var linksHint: String { L("ios.editor.linksHint") }
+            static var mineLinks: String { L("ios.editor.mineLinks") }
+            static var number: String { L("ios.editor.number") }
+            static func optionOutside(_ a1: some CustomStringConvertible, _ a2: some CustomStringConvertible) -> String { L("ios.editor.optionOutside", a1, a2) }
+            static var optional: String { L("ios.editor.optional") }
+            static var optionsMoveToo: String { L("ios.editor.optionsMoveToo") }
+            static func outsideTrip(_ a1: some CustomStringConvertible, _ a2: some CustomStringConvertible) -> String { L("ios.editor.outsideTrip", a1, a2) }
+            static var partConflict: String { L("ios.editor.partConflict") }
+            static func partMoved(_ a1: some CustomStringConvertible, _ a2: some CustomStringConvertible) -> String { L("ios.editor.partMoved", a1, a2) }
+            static func partSaved(_ a1: some CustomStringConvertible) -> String { L("ios.editor.partSaved", a1) }
+            static func paxNote(_ a1: some CustomStringConvertible) -> String { L("ios.editor.paxNote", a1) }
+            static func savedAndMoved(_ a1: some CustomStringConvertible) -> String { L("ios.editor.savedAndMoved", a1) }
+            static var seatClass: String { L("ios.editor.seatClass") }
+            static var seats: String { L("ios.editor.seats") }
+            static var seatsHint: String { L("ios.editor.seatsHint") }
+            static var service: String { L("ios.editor.service") }
+            static var serviceHint: String { L("ios.editor.serviceHint") }
+            static var serviceRequired: String { L("ios.editor.serviceRequired") }
+            static var timeInvalid: String { L("ios.editor.timeInvalid") }
+            static var to: String { L("ios.editor.to") }
+            static var toRequired: String { L("ios.editor.toRequired") }
+            static func tooLong(_ a1: some CustomStringConvertible) -> String { L("ios.editor.tooLong", a1) }
+            static func willAddOn(_ a1: some CustomStringConvertible) -> String { L("ios.editor.willAddOn", a1) }
+            static func willMove(_ a1: some CustomStringConvertible) -> String { L("ios.editor.willMove", a1) }
+            static func willMoveStay(_ a1: some CustomStringConvertible, _ a2: some CustomStringConvertible, _ a3: some CustomStringConvertible) -> String { L("ios.editor.willMoveStay", a1, a2, a3) }
         }
         enum errors {
             static subscript(_ key: String) -> String { L("ios.errors.\(key)") }

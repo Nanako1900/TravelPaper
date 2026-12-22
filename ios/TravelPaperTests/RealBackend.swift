@@ -209,6 +209,16 @@ struct RealTrip {
         return RealTrip(me: me, friend: friend, id: book.id, store: store, theirs: theirs)
     }
 
+    private static var shared: (me: RealPhone, friend: RealPhone)?
+
+    /// 阿树和小禾各一台登录着的手机，不换人、不断网的几组共用（开发登录有限额）。
+    static func pair() async throws -> (me: RealPhone, friend: RealPhone) {
+        if let shared { return shared }
+        let made = (me: try await RealPhone.signedIn("阿树"), friend: try await RealPhone.signedIn("小禾"))
+        shared = made
+        return made
+    }
+
     static func inviteToken(_ phone: RealPhone, _ book: String) async throws -> String {
         let url = try await phone.call(.put, "/books/\(book)/invite", ["enabled": .bool(true)])["url"].text
         return try #require(url.flatMap { URL(string: $0)?.lastPathComponent })
@@ -222,6 +232,11 @@ struct RealTrip {
         try #require(ItemForm.validate(v).isEmpty)
         return try #require(await store.edits.add(ItemForm.createBody(v, activeIDs: activeIDs, date: Self.days[0]),
                                                   date: Self.days[0], env: me.env))
+    }
+
+    /// 我打开这一项的编辑面板。
+    func editor(_ item: Item) -> ItemEditorModel {
+        ItemEditorModel(item: item, date: item.date, activeIDs: activeIDs, book: store.book, edits: store.edits)
     }
 
     /// 服务端现在的这一项。

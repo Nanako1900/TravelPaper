@@ -25,13 +25,27 @@ struct ItemFormValues: Equatable, Sendable {
     var participants: [String] = []
     var needsBooking = false
     var highlight = false
+    var estimate = EstimateValues()
+    var links: [LinkValues] = []
+    var stay = StayValues()
+    var transport = TransportValues()
     /// 这一版不认识的时间写法（契约以后新增的）：表单里显示成「不写时间」，没选别的就原样留着、不发。
     var unknownTime: ItemTime?
 }
 
 /// 出错的是哪一栏（错误写在那一栏下面）。
-enum ItemField: String, Hashable, Sendable {
+enum ItemField: Hashable, Sendable {
     case title, start, end, label, note, placeName, placeURL, participants
+    case estimateMin, estimateMax, linkLabel(Int), linkURL(Int)
+    case checkIn, checkOut, checkInTime, checkOutTime
+    case from, to, service, number, departTime, arriveTime, seatClass, seats
+
+    /// 表单里从上往下的次序：几处都要改时，读屏先念第一处。
+    static let order: [ItemField] = [
+        .title, .start, .end, .label, .checkIn, .checkInTime, .checkOut, .checkOutTime,
+        .from, .to, .service, .number, .departTime, .arriveTime, .seatClass, .seats, .note, .placeName, .placeURL,
+        .estimateMin, .estimateMax,
+    ] + (0..<ItemForm.linksMax).flatMap { [.linkLabel($0), .linkURL($0)] } + [.participants]
 }
 
 /// 编辑日程项的表单（网页 pages/itinerary/itemForm.ts，产品设计 §5.8）：值、校验（一次说出全部问题）、
@@ -47,9 +61,13 @@ enum ItemForm {
     static let placeNameMax = 120
 
     /// 一项现在的样子（改的时候），或者空白的（新的一项：玩、不写时间、所有人都去）。
-    static func values(_ item: Item?, activeIDs: [String]) -> ItemFormValues {
-        guard let item else { return ItemFormValues(participants: activeIDs) }
-        var v = ItemFormValues(title: item.title, type: item._type)
+    /// `currency`：还没写过花费时先用哪种货币；`date`：新的一项加在哪天（住宿的入住日先填它）。
+    static func values(_ item: Item?, activeIDs: [String], currency: String = "JPY", date: String = "") -> ItemFormValues {
+        guard let item else {
+            return ItemFormValues(participants: activeIDs, estimate: .init(currency: currency), stay: .init(checkIn: date))
+        }
+        var v = ItemFormValues(title: item.title, type: item._type, estimate: .init(currency: currency))
+        detailValues(item, into: &v)
         switch item.time {
         case .case1(let t): v.timeKind = .exact; v.start = t.start
         case .case2(let t): v.timeKind = .range; v.start = t.start; v.end = t.end
@@ -89,7 +107,7 @@ enum ItemForm {
     }
 
     /// 全部问题，一次说出（网页 itemSchema 的 superRefine）。空的是没问题。
-    static func validate(_ v: ItemFormValues) -> [ItemField: String] {
+    static func validate(_ v: ItemFormValues, _ context: ItemFormContext = .init()) -> [ItemField: String] {
         let t = Copy.itinerary.editor.self
         var errors: [ItemField: String] = [:]
         func issue(_ field: ItemField, _ message: String) { if errors[field] == nil { errors[field] = message } }
@@ -106,6 +124,7 @@ enum ItemForm {
         if placeName.count > placeNameMax { issue(.placeName, t.placeNameTooLong) }
         if !placeURL.isEmpty && !Maps.isGoogleMapsURL(placeURL) { issue(.placeURL, t.placeLinkInvalid) }
         if v.participants.isEmpty { issue(.participants, t.whoRequired) }
+        validateDetails(v, context, issue)
         return errors
     }
 
@@ -120,7 +139,8 @@ enum ItemForm {
     }
 
     /// 人手改的那几个字段，按契约的名字（网页 toItemFields）。都勾上 = `[]`（所有人，包括以后加入的）。
-    static func fields(_ v: ItemFormValues, activeIDs: [String]) -> [String: JSONValue] {
+    /// `date`：住宿写在哪一天上，不写是表单里的入住日（见 `detailFields`）。
+    static func fields(_ v: ItemFormValues, activeIDs: [String], on date: String? = nil) -> [String: JSONValue] {
         let everyone = activeIDs.allSatisfy { v.participants.contains($0) }
         let placeName = trim(v.placeName), address = trim(v.placeAddress)
         let url = Maps.isAutomaticSearch(trim(v.placeURL), name: placeName) ? "" : trim(v.placeURL)
@@ -139,7 +159,7 @@ enum ItemForm {
             "participant_ids": .array(everyone ? [] : activeIDs.filter { v.participants.contains($0) }.map(JSONValue.string)),
             "needs_booking": .bool(v.needsBooking),
             "highlight": .bool(v.highlight),
-        ]
+        ].merging(detailFields(v, people: v.participants.count, on: date ?? v.stay.checkIn)) { $1 }
     }
 
     /// 新的一项的请求体（网页 `{ ...fields, date }`）。服务端按时间放到这一天里（没写时间的排最后）。
@@ -156,8 +176,17 @@ enum ItemForm {
         if let place = item.place, Maps.isAutomaticSearch(place.mapsUrl, name: place.name) { item.place?.mapsUrl = nil }
         guard case .object(let stored) = JSONValue(encoding: item) else { return fields }
         var patch: [String: JSONValue] = [:]
-        for (key, value) in fields where (stored[key] ?? .null).withoutNulls != value.withoutNulls {
-            patch[key] = value
+        for (key, value) in fields {
+            if key == "stay" || key == "transport" {
+                patch[key] = detailPatch(value, stored: stored[key] ?? .null)
+            } else if (stored[key] ?? .null).withoutNulls != value.withoutNulls {
+                patch[key] = value
+            }
+        }
+        // 金额和「每人还是合计」是一件事：只发一半，另一半用了对方的，意思就变了。没有金额时单独的「每人」没有意义。
+        if patch["estimate"] != nil || patch["estimate_per_person"] != nil {
+            let none = fields["estimate"] == .null && item.estimate == nil
+            for key in ["estimate", "estimate_per_person"] { patch[key] = none ? nil : fields[key] }
         }
         if case .string(let type) = patch["type"] {
             if type != ItemType.transport.rawValue && item.transport != nil { patch["transport"] = .null }
@@ -166,8 +195,7 @@ enum ItemForm {
         return patch
     }
 
-    /// 两个版本里面板管的字段（做什么、时间、类型、备注、地点、谁去、要预订、重点）是不是一样
-    /// （只差配图、版本这些面板不管的）。
+    /// 两个版本里面板管的字段是不是一样（只差配图、版本这些面板不管的）。
     static func sameFormFields(_ a: Item, _ b: Item, activeIDs: [String]) -> Bool {
         fields(values(a, activeIDs: activeIDs), activeIDs: activeIDs).mapValues(\.withoutNulls)
             == fields(values(b, activeIDs: activeIDs), activeIDs: activeIDs).mapValues(\.withoutNulls)
@@ -188,12 +216,62 @@ enum ItemForm {
             case ("participant_ids", let ids): next.participantIds = ids.decoded(as: [String].self) ?? next.participantIds
             case ("needs_booking", .bool(let b)): next.needsBooking = b
             case ("highlight", .bool(let b)): next.highlight = b
-            case ("transport", .null): next.transport = nil
-            case ("stay", .null): next.stay = nil
+            case ("transport", let t): next.transport = merging(t, into: next.transport)
+            case ("stay", let s): next.stay = merging(s, into: next.stay)
+            case ("estimate", let e): next.estimate = e.decoded(as: Components.Schemas.MoneyRange.self)
+            case ("estimate_per_person", .bool(let b)): next.estimatePerPerson = b
+            case ("links", let l): next.links = l.decoded(as: [Components.Schemas.Link].self) ?? next.links
             default: break
             }
         }
         return next
+    }
+
+    // MARK: - 一次保存要发的几步
+
+    /// 改入住日要走「移动」，别的字段走补丁：两样都改了是两个请求。
+    enum Step: Equatable { case patch([String: JSONValue]), move(String) }
+
+    /// 从服务端现在的这一项 `item` 走到表单里的样子，下一步发什么；已经一样了是 nil。每一步都从服务端刚回来的那一项算起，
+    /// 所以前一步存好了就不会再发。
+    ///
+    /// 次序：入住日往后挪时先改别的（退房日先按新的住几晚写），往前挪时先挪。反过来的话，中间那一刻的退房日
+    /// 可能超出旅行，明明最后的日期没问题，服务端也会拒绝。
+    static func nextStep(_ item: Item, _ v: ItemFormValues, activeIDs: [String]) -> Step? {
+        let patch = diff(item, fields(v, activeIDs: activeIDs, on: item.date))
+        guard v.type == .stay, v.stay.checkIn != item.date else { return patch.isEmpty ? nil : .patch(patch) }
+        return patch.isEmpty || v.stay.checkIn < item.date ? .move(v.stay.checkIn) : .patch(patch)
+    }
+
+    /// 还是用我的：我改过的（和打开时看到的 `base` 比）用我的，没动的用对方的。之后在对方的版本上再保存一次。
+    static func merged(_ mine: ItemFormValues, base: Item, onto theirs: Item, activeIDs: [String],
+                       currency: String = "JPY") -> ItemFormValues {
+        let old = values(base, activeIDs: activeIDs, currency: currency)
+        let now = values(theirs, activeIDs: activeIDs, currency: currency)
+        var out = mine
+        func take<T: Equatable>(_ key: WritableKeyPath<ItemFormValues, T>) {
+            if mine[keyPath: key] == old[keyPath: key] { out[keyPath: key] = now[keyPath: key] }
+        }
+        take(\.title); take(\.type); take(\.note); take(\.needsBooking); take(\.highlight); take(\.estimate); take(\.links)
+        if time(mine) == time(old) {
+            (out.timeKind, out.start, out.end, out.label) = (now.timeKind, now.start, now.end, now.label)
+            out.unknownTime = now.unknownTime
+        }
+        if [\ItemFormValues.placeName, \.placeAddress, \.placeURL].allSatisfy({ mine[keyPath: $0] == old[keyPath: $0] }) {
+            (out.placeName, out.placeAddress, out.placeURL) = (now.placeName, now.placeAddress, now.placeURL)
+        }
+        if Set(mine.participants) == Set(old.participants) { out.participants = now.participants }
+        // 我改了住宿或交通的细节，对方却换掉了类型：用我的就是连类型一起用我的。
+        if mine.type != now.type, mine.type == .stay ? mine.stay != old.stay
+            : mine.type == .transport && mine.transport != old.transport {
+            out.type = mine.type
+            return out
+        }
+        take(\.stay.checkIn); take(\.stay.checkOut); take(\.stay.checkInTime); take(\.stay.checkOutTime)
+        take(\.transport.from); take(\.transport.to); take(\.transport.service); take(\.transport.number)
+        take(\.transport.departTime); take(\.transport.arriveTime); take(\.transport.seatClass)
+        take(\.transport.seats); take(\.transport.pax)
+        return out
     }
 
     /// 冲突时对方的版本怎么写：「17:30 老街和码头」（网页 ItemEditor 的 theirsText 和 editor.theirs）。

@@ -9,9 +9,9 @@ extension RealBackendTests {
 
         /// 编辑面板里保存：只发和打开时不同的。
         func save(_ trip: RealTrip, _ base: Item, _ change: (inout ItemFormValues) -> Void) async -> ItineraryEdits.Outcome {
-            var v = ItemForm.values(base, activeIDs: trip.activeIDs)
-            change(&v)
-            return await trip.store.edits.save(base, fields: ItemForm.fields(v, activeIDs: trip.activeIDs), env: trip.me.env)
+            let editor = trip.editor(base)
+            change(&editor.values)
+            return await editor.submit(env: trip.me.env)
         }
 
         @Test func anItemIsAddedEditedAndUndone() async throws {
@@ -44,11 +44,13 @@ extension RealBackendTests {
             let trip = try await RealTrip.make()
             let item = try await trip.item("湖边散步")
             try await trip.friend.call(.patch, "\(trip.path)/items/\(item.id)", ["note": .string("小禾写的")], version: item.version)
-            #expect(await save(trip, item) { $0.title = "湖边骑车" } == .conflict)
+            let editor = trip.editor(item)
+            editor.values.title = "湖边骑车"
+            #expect(await editor.submit(env: trip.me.env) == .conflict)
             let theirs = try #require(trip.store.edits.itemConflict?.theirs)
             #expect(theirs.note == "小禾写的")
             #expect(trip.store.edits.name(theirs.updatedByMemberId) == "小禾")
-            #expect(await trip.store.edits.useMineItem(env: trip.me.env) == .done)
+            #expect(await editor.keepMine(env: trip.me.env) == .done)
             var now = try await trip.server(item)
             #expect(now.title == "湖边骑车" && now.note == "小禾写的")
             #expect(await trip.me.undo() == Copy.common.revert.done)

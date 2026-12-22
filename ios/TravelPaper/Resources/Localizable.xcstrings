@@ -10451,6 +10451,226 @@
         }
       }
     },
+    "ios.dates.checking": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在看哪几天有内容"
+          }
+        }
+      }
+    },
+    "ios.dates.dayInfo": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "这一天的城市或标题"
+          }
+        }
+      }
+    },
+    "ios.dates.heading": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "旅行日期"
+          }
+        }
+      }
+    },
+    "ios.dates.items": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ 项日程"
+          }
+        }
+      }
+    },
+    "ios.dates.journals": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ 篇手记"
+          }
+        }
+      }
+    },
+    "ios.dates.legs": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ 段路"
+          }
+        }
+      }
+    },
+    "ios.dates.mine": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "你填的是 %1$@ 到 %2$@"
+          }
+        }
+      }
+    },
+    "ios.dates.openDay": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "看 %1$@"
+          }
+        }
+      }
+    },
+    "ios.dates.option": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "备选「%1$@」%2$@ 才退房"
+          }
+        }
+      }
+    },
+    "ios.dates.outside": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "没有改成 %1$@ 到 %2$@：下面这几天还有内容在新的日期之外。先挪走或删掉，再来改。"
+          }
+        }
+      }
+    },
+    "ios.dates.outsideMore": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "都处理完还是改不了的话，可能有定下来之前的住宿日期没列在这里。"
+          }
+        }
+      }
+    },
+    "ios.dates.outsidePartly": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "有几处没读到，可能还有别的内容也在新的日期之外。"
+          }
+        }
+      }
+    },
+    "ios.dates.outsideUnknown": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "没有改成 %1$@ 到 %2$@：有内容在新的日期之外，但没找到是哪几天。去行程、手记和页面里看看，或者过一会儿再试。"
+          }
+        }
+      }
+    },
+    "ios.dates.page": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "页面「%1$@」挂在这一天"
+          }
+        }
+      }
+    },
+    "ios.dates.photos": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "配图"
+          }
+        }
+      }
+    },
+    "ios.dates.save": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "保存日期"
+          }
+        }
+      }
+    },
+    "ios.dates.saved": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已改旅行日期"
+          }
+        }
+      }
+    },
+    "ios.dates.stay": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "「%1$@」%2$@ 才退房"
+          }
+        }
+      }
+    },
+    "ios.dates.theirs": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "现在是 %1$@ 到 %2$@"
+          }
+        }
+      }
+    },
+    "ios.dates.tooLong": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "整趟最长 366 天"
+          }
+        }
+      }
+    },
     "ios.dayEditor.noTitle": {
       "extractionState": "manual",
       "localizations": {
@@ -10458,6 +10678,622 @@
           "stringUnit": {
             "state": "translated",
             "value": "没有标题"
+          }
+        }
+      }
+    },
+    "ios.editor.amountInvalid": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "填一个金额，例如 1200 或 12.50"
+          }
+        }
+      }
+    },
+    "ios.editor.arriveTime": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "到达时刻"
+          }
+        }
+      }
+    },
+    "ios.editor.changeTypeBody": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "保存后会清掉这些信息：\n%1$@"
+          }
+        }
+      }
+    },
+    "ios.editor.changeTypeConfirm": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "换类型"
+          }
+        }
+      }
+    },
+    "ios.editor.changeTypeTitle": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "换成「%1$@」？"
+          }
+        }
+      }
+    },
+    "ios.editor.checkInDate": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "入住日"
+          }
+        }
+      }
+    },
+    "ios.editor.checkInTime": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "入住时刻"
+          }
+        }
+      }
+    },
+    "ios.editor.checkOutDate": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "退房日"
+          }
+        }
+      }
+    },
+    "ios.editor.checkOutOrder": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "退房日要晚于入住日"
+          }
+        }
+      }
+    },
+    "ios.editor.checkOutRequired": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "选一下退房日"
+          }
+        }
+      }
+    },
+    "ios.editor.checkOutTime": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "退房时刻"
+          }
+        }
+      }
+    },
+    "ios.editor.currency": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "货币"
+          }
+        }
+      }
+    },
+    "ios.editor.dayMoveOutside": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "挪过去以后退房日是 %1$@，超出了这趟旅行。先把退房日改早，或者在设置里改旅行日期。"
+          }
+        }
+      }
+    },
+    "ios.editor.dayMoveStay": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "挪过去以后，入住日是 %1$@，退房日是 %2$@。"
+          }
+        }
+      }
+    },
+    "ios.editor.departTime": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "出发时刻"
+          }
+        }
+      }
+    },
+    "ios.editor.estimate": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "预估花费"
+          }
+        }
+      }
+    },
+    "ios.editor.estimateFrom": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "大约多少"
+          }
+        }
+      }
+    },
+    "ios.editor.estimateFromRequired": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "先填大约多少"
+          }
+        }
+      }
+    },
+    "ios.editor.estimateOrder": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "不能比前面那个数小"
+          }
+        }
+      }
+    },
+    "ios.editor.estimateTo": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "最多多少"
+          }
+        }
+      }
+    },
+    "ios.editor.estimateToHint": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "只有一个数就空着"
+          }
+        }
+      }
+    },
+    "ios.editor.from": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "从哪里"
+          }
+        }
+      }
+    },
+    "ios.editor.fromRequired": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "写一下从哪里出发"
+          }
+        }
+      }
+    },
+    "ios.editor.linkAdd": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "加一个链接"
+          }
+        }
+      }
+    },
+    "ios.editor.linkInvalid": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "写完整的网址，以 https:// 或 http:// 开头"
+          }
+        }
+      }
+    },
+    "ios.editor.linkName": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "第 %1$@ 个链接的名字"
+          }
+        }
+      }
+    },
+    "ios.editor.linkNameHint": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "空着就用网址"
+          }
+        }
+      }
+    },
+    "ios.editor.linkNameTooLong": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "名字最多 80 个字"
+          }
+        }
+      }
+    },
+    "ios.editor.linkRemove": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "去掉第 %1$@ 个链接"
+          }
+        }
+      }
+    },
+    "ios.editor.linkURL": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "第 %1$@ 个链接的网址"
+          }
+        }
+      }
+    },
+    "ios.editor.links": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "链接"
+          }
+        }
+      }
+    },
+    "ios.editor.linksHint": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "官网、订单页这些，点开就能看。地图链接写在地点里。"
+          }
+        }
+      }
+    },
+    "ios.editor.mineLinks": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "你填的链接"
+          }
+        }
+      }
+    },
+    "ios.editor.number": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "车次或航班号"
+          }
+        }
+      }
+    },
+    "ios.editor.optionOutside": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "备选「%1$@」的退房日会变成 %2$@，超出了这趟旅行。"
+          }
+        }
+      }
+    },
+    "ios.editor.optional": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "可不填"
+          }
+        }
+      }
+    },
+    "ios.editor.optionsMoveToo": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "备选的住宿也会跟着挪同样的天数。"
+          }
+        }
+      }
+    },
+    "ios.editor.outsideTrip": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "要在这趟旅行里：%1$@ 到 %2$@"
+          }
+        }
+      }
+    },
+    "ios.editor.partConflict": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "有人刚改过这条，看一下上面的说明。"
+          }
+        }
+      }
+    },
+    "ios.editor.partMoved": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "入住日已经改到 %1$@，别的改动还没存上：%2$@ 再点「保存」只会存剩下的。"
+          }
+        }
+      }
+    },
+    "ios.editor.partSaved": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "别的改动已经存好了，入住日还没改成：%1$@ 再点「保存」只会改入住日。"
+          }
+        }
+      }
+    },
+    "ios.editor.paxNote": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "人数先按勾上的 %1$@ 个人算。"
+          }
+        }
+      }
+    },
+    "ios.editor.savedAndMoved": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已保存，这一项在 %1$@"
+          }
+        }
+      }
+    },
+    "ios.editor.seatClass": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "座席"
+          }
+        }
+      }
+    },
+    "ios.editor.seats": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "座位"
+          }
+        }
+      }
+    },
+    "ios.editor.seatsHint": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "例如：3 车 5A、5B"
+          }
+        }
+      }
+    },
+    "ios.editor.service": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "坐什么"
+          }
+        }
+      }
+    },
+    "ios.editor.serviceHint": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "例如：特急、飞机、渡轮"
+          }
+        }
+      }
+    },
+    "ios.editor.serviceRequired": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "写一下坐什么"
+          }
+        }
+      }
+    },
+    "ios.editor.timeInvalid": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "时刻写成 15:00 这样"
+          }
+        }
+      }
+    },
+    "ios.editor.to": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "到哪里"
+          }
+        }
+      }
+    },
+    "ios.editor.toRequired": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "写一下到哪里"
+          }
+        }
+      }
+    },
+    "ios.editor.tooLong": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "最多 %1$@ 个字"
+          }
+        }
+      }
+    },
+    "ios.editor.willAddOn": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "会加在 %1$@ 这一天。"
+          }
+        }
+      }
+    },
+    "ios.editor.willMove": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "保存后这一项会挪到 %1$@。"
+          }
+        }
+      }
+    },
+    "ios.editor.willMoveStay": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "保存后这一项会挪到 %1$@，退房日是 %2$@，住 %3$@ 晚。"
           }
         }
       }

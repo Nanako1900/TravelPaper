@@ -307,9 +307,9 @@ extension RealBackendTests {
             await eventuallyReal("没记上") { env.outbox.mine(in: trip.id).first?.state == .failed }
             #expect(env.outbox.mine(in: trip.id).first?.error?.code == "book_archived")
             let said = Copy.errorMessages["book_archived"]
-            var v = ItemForm.values(item, activeIDs: trip.activeIDs)
-            v.title = "改不了"
-            #expect(await store.edits.save(item, fields: ItemForm.fields(v, activeIDs: trip.activeIDs), env: env) == .failed)
+            let editor = trip.editor(item)
+            editor.values.title = "改不了"
+            #expect(await editor.submit(env: env) == .failed)
             #expect(store.edits.error == said)
             await store.overview.load()
             #expect(store.archived)

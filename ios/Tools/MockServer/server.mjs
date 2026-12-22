@@ -30,6 +30,8 @@
 // 网页的假数据还没有的账本新接口和字段（记收款、`transfer_received`、`refund_summary`）在 ledger.mjs 里照契约补上。
 // 恢复时带 `"me":"小禾"`：一开始登录的就是小禾。带 `"refundGaps":true`：多两笔韩元的退税，一笔缺汇率，一笔不知道门槛。
 //
+// 日程和旅行日期里网页的假数据还没有的规矩（住宿和交通按合并改、挪动时住宿跟着挪、日期外面有内容时拒绝）在 itinerary.mjs 里补上。
+//
 // 和网页假数据的一处不同：示例封面是画出来的 SVG，而契约里图片只有 JPEG 和 PNG（App 也解不了 SVG）。
 // 这里把 SVG 的图片转成 PNG 再发（macOS 的 qlmanage 画、sips 裁到原尺寸），附件的 `mime` 也写成 image/png。
 // 转不了时原样发 SVG。
@@ -42,6 +44,7 @@ import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { createRequire } from 'node:module'
 import { Script } from 'node:vm'
+import { itinerary } from './itinerary.mjs'
 import { addRefundGaps, markSent, receive, refundSummary, withReceived } from './ledger.mjs'
 
 const here = dirname(fileURLToPath(import.meta.url))
@@ -338,7 +341,9 @@ const server = createHttpServer(async (req, res) => {
       body: req.method === 'GET' || req.method === 'HEAD' || body.length === 0 ? undefined : body,
     })
     const received = req.method === 'POST' && /^\/api\/v1\/books\/([^/]+)\/transfers\/received$/.exec(url.pathname)
-    const response = received ? await receive(mocks, request, received[1]) : await getResponse(handlers, request)
+    const ruled = body.length ? await itinerary(mocks, request, url.pathname) : null
+    const answer = (r) => (received ? receive(mocks, r, received[1]) : getResponse(handlers, r))
+    const response = ruled?.response ?? (await answer(ruled?.request ?? request))
     if (!response) {
       return json(res, 404, { error: { code: 'not_found', message: 'not found', details: {} } })
     }
@@ -364,6 +369,10 @@ const server = createHttpServer(async (req, res) => {
     }
     if (response.status === 200 && req.method === 'GET' && /^\/api\/v1\/books\/[^/]+\/(balances|tax-refunds)$/.test(url.pathname)) {
       bytes = Buffer.from(JSON.stringify(withRefundSummary(url, JSON.parse(bytes.toString('utf8')))))
+      delete out['content-length']
+    }
+    if (response.status === 200 && ruled?.after) {
+      bytes = Buffer.from(JSON.stringify(ruled.after(JSON.parse(bytes.toString('utf8')))))
       delete out['content-length']
     }
     if (response.status === 200 && url.pathname === '/api/v1/me/attention') {
