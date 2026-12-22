@@ -234,9 +234,9 @@
 | `amount` | `Money`，结算货币 |
 | `status` | `suggested`（未存）、`sent`、`confirmed` |
 | `id` | `suggested` 时为 `null` |
-| `version` | `suggested` 时为 `null`。存下来的转账（`StoredTransfer`）有公共字段（`id`、`book_id`、`version`、`created_at`、`updated_at`、`updated_by_member_id`），确认和撤销时带上 `version`。`updated_by_member_id` 是最后动它的人：没撤回重做过时就是标记的人；撤回后重做可能变成重做的人，服务端按原来标记的账号判断权限 |
+| `version` | `suggested` 时为 `null`。存下来的转账（`StoredTransfer`）有公共字段（`id`、`book_id`、`version`、`created_at`、`updated_at`、`updated_by_member_id`），按转账 ID 确认和撤销时用 `If-Match` 传入 `version`。`updated_by_member_id` 是最后一次标记、确认或重做的人。判断一步确认的撤销权限时，服务端核对创建记录的账号 |
 
-`recordTransferReceived` 仅限收款人本人在网页或 App 操作，幂等键必填。同方向已有 `sent` 时只确认同金额的原记录，金额不一致返回现有记录供核对。没有在途时，按当前净欠额及净应收额中较小者封顶，直接建 `confirmed`。只有该笔的原记录账号能撤销一步确认，仍按历史中首个创建操作判断，重做也检查权限和余额。
+`recordTransferReceived` 仅限收款人本人在网页或 App 操作，必须带幂等键，不传 `If-Match`。同方向已有 `sent` 时只确认同金额的原记录，只有其他金额时返回 422 `transfer_already_sent`，`details.current` 提供同方向标识最小的在途记录供核对。没有在途时，按当前净欠额及净应收额中较小者封顶，直接建 `confirmed`。只有该笔的原记录账号能撤销一步确认，仍按历史中首个创建操作判断，重做也检查权限和余额。
 
 谁能做什么：付款人标"已转"，付款人还没登录、已经退出或被移除时在书的人都能代标；收款人还没登录、已经退出或被移除时，网页上一标就是 `confirmed`（一步结清，只有标记的人能撤）。`sent` 由收款人确认，收款人不在书里或不再被认领时在书的人都能代为确认；`sent` 由付款人或标记的人撤销，付款人离开后在书的人都能撤。主动退出的付款人还能撤销自己标的、还在途的那笔，其余一律 404。分两步确认的转账不能撤。
 
@@ -373,7 +373,7 @@
 |---|---|
 | `kind` | `booking_due`、`decision_due`、`free_cancel_due`、`sale_opens`、`transfer_to_confirm`、`transfer_received`（收款人本人确认后 7 天内通知付款人）、`expense_changed`、`held_change_set`、`approval_needed`（有一个删除旅书或移除同行人的请求等我同意）、`restored`、`final_set`、`inbox_pending`（我在一本未归档的书里有文件在待整理：每本书一条，带 `count`，`target.type` 为 `attachment`、指向最新的一件，`subject`、`date`、`actor_member_id` 为 `null`；没有待整理时没有这一条） |
 | `overdue` | `booking_due` 的截止日早于旅书当地今天时为 `true`，否则为 `false` |
-| `assignee_member_id` | 由指派给本人改为提醒全员时提供，保留原负责人或收款人，未分配时为 `null` |
+| `assignee_member_id` | 预订、开售、免费取消或待确认转账转给全员时提供，保留原负责人或收款人，未指派时为 `null` |
 | `count` | 只有 `inbox_pending` 有：这本书里我待整理的文件数，至少 1 |
 | `target` | `{book_id, type, id}`。`type`：`booking` `item` `transfer` `expense` `change_set` `snapshot` `book` `member` `attachment`。`approval_needed` 的目标是要删除的书（`book`，`subject` 是书名）或要移除的同行人（`member`，`subject` 是这个人在书里的名字），`actor_member_id` 是发起的人。跳到哪个页面由前端决定 |
 | `subject` | 相关那条内容的标题，用户写的原文，可空 |

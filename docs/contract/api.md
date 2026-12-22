@@ -42,7 +42,7 @@
 | 409 | `needs_second_approval` | 需要另一位同行人同意，或者没有足够的人能同意 |
 | 409 | `book_archived` | 书已归档，只读 |
 | 413 | `payload_too_large` | 请求体超过上限 |
-| 422 | `transfer_already_sent` | 同方向同金额已有一笔 `sent`，`details.current` 是它的 `StoredTransfer` |
+| 422 | `transfer_already_sent` | 标记已转时同方向已有同金额的 `sent`，或记录收款时同方向只有其他金额的 `sent`。`details.current` 是对应的 `StoredTransfer` |
 | 422 | `rule_violation` | 违反业务规则。`details.rule` 是规则名，取值是 `openapi.yaml` 里 `RuleName` 的封闭列表，前端按它做中文对照 |
 | 429 | `rate_limited` | 公开分享按来源限流，有效和无效的链接分开计数。OAuth 的授权和注册限流时按 OAuth 的格式返回 `temporarily_unavailable` |
 | 500 | `internal` | |
@@ -69,7 +69,7 @@ AI 的写入被转为等确认时，返回 202，正文是 `HeldResult`：`chang
 
 归档的书停止全部提醒。行程类提醒以旅书时区为准，从截止前 3 天起显示，含今天及第三天，旅行结束次日全部停止。待订的 `booking_due` 逾期继续显示，`overdue` 为 `true`，订好、放弃或改期后重算。`decision_due` 在选定或日程日结束后消失。开售时刻先转旅书日期，开售与免费取消只显示今天到第三天。
 
-预订、开售、免费取消只给已认领且仍在书里的负责人，待确认转账只给同样条件的收款人。未指派、未认领、已退出或被移除时，全体已认领的在书同行人都收到，`assignee_member_id` 保留原负责人或收款人，未指派为 `null`。收款人本人确认后，付款人收到为期 7 天的 `transfer_received`，撤销后消失。
+预订、开售、免费取消只给已认领且仍在书里的负责人，待确认转账只给同样条件的收款人。未指派、未认领、已退出或被移除时，全体已认领的在书同行人都收到，`assignee_member_id` 保留原负责人或收款人，未指派为 `null`。已退出或被移除的负责人仍保留在预订中。接手时先带版本号 `PATCH` 预订，把 `assignee_member_id` 改为自己的同行人编号，再用新版本标为已订。收款人本人确认后，付款人收到为期 7 天的 `transfer_received`，撤销后消失。
 
 ### 原生 App 会话与通用链接（里程碑 9）
 

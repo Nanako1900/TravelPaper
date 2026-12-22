@@ -32,6 +32,46 @@ func TestOverdueUnclaimedBookingReachesClaimedPeers(t *testing.T) {
 	}
 }
 
+func TestBookingReminderFollowsReassignmentAfterDepartureOrRemoval(t *testing.T) {
+	for _, status := range []string{"left", "removed"} {
+		t.Run(status, func(t *testing.T) {
+			s, owner, id := openTrip(t)
+			peer, third := s.login(t, "小禾"), s.login(t, "团团")
+			invite := openInvite(t, s, owner, id)
+			join := func(b browser) string {
+				return textField(t, s.call(t, b, "acceptInvite", invite, "", 201).body, "member_id")
+			}
+			former, next := join(peer), join(third)
+			due := time.Now().UTC().AddDate(0, 0, -1).Format(time.DateOnly)
+			body := fmt.Sprintf(`{"title":"星原","assignee_member_id":%q,"due_date":%q}`, former, due)
+			booking := textField(t, s.call(t, owner, "createBooking", id, body, 201).body, "id")
+			path := id + "/" + booking
+			row := object{"kind": "booking_due", "date": due, "overdue": true, "actor_member_id": nil, "subject": "星原",
+				"target": object{"book_id": id, "type": "booking", "id": booking}}
+			wantAttention(t, s, peer, row)
+			wantAttention(t, s, third)
+			if status == "left" {
+				s.call(t, peer, "leaveBook", id, "", 200, "If-Match", `"1"`)
+			} else {
+				s.call(t, owner, "requestMemberRemoval", id+"/"+former, "", 200, "If-Match", `"1"`)
+				s.call(t, third, "approveMemberRemoval", id+"/"+former, "", 200, "If-Match", `"2"`)
+			}
+			row["assignee_member_id"] = former
+			wantAttention(t, s, peer)
+			wantAttention(t, s, owner, row)
+			wantAttention(t, s, third, row)
+			patch := fmt.Sprintf(`{"assignee_member_id":%q}`, next)
+			updated := s.call(t, third, "patchBooking", path, patch, 200, "If-Match", `"1"`)
+			wantFields(t, updated.body, object{"assignee_member_id": next, "version": 2})
+			delete(row, "assignee_member_id")
+			wantAttention(t, s, owner)
+			wantAttention(t, s, third, row)
+			s.call(t, third, "markBookingBooked", path, "", 200, "If-Match", `"2"`)
+			wantAttention(t, s, third)
+		})
+	}
+}
+
 func TestOffPageOperationBodiesAreNotRead(t *testing.T) {
 	s, a, id, _ := newItinerary(t)
 	first := s.call(t, a, "createBooking", id, itineraryBooking, 201)
