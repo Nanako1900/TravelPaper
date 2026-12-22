@@ -3,7 +3,7 @@
 B1 已接入[改动组引擎](docs/changes.md)、网页登录、我的旅书、同行人、邀请、移除与删书审批、行程、路段、预订、动态、撤回、确认、丢弃和回收站。B2 加入记账、汇率、分摊、结算、预算、退税和 CSV 导出。B3 加入 MCP 授权与工具、快照、定稿、对比和恢复。B4 加入待整理、附件、配图、取图和开售提醒。B5 加入自由页面、手记、只读链接、Markdown 与 ZIP 导出，以及[部署到 Coolify](#部署到-coolify) 的单镜像流程。B7 为 MCP 增加 [建书指引、批内引用、候选和完整度检查](../docs/contract/mcp-tools.md)。网页接口见 [OpenAPI](../docs/contract/openapi.yaml)。
 
 ```sh
-go test -tags=integration -race -count=1 -v ./test/contract
+go test -tags=integration -race -count=1 -timeout=15m -v ./test/contract
 ```
 
 ## 从新克隆启动
@@ -244,7 +244,7 @@ make test-integration
 - `make test` 中的账本对照测试也需要 Node.js 22.13+，直接读取仓库内的前端算钱引擎与示例账本，逐项对比 Go 计算结果。无需安装前端依赖。
 - `make openapi-lint` 用 Redocly 校验全量 OpenAPI 结构和参数、模型、请求及响应示例。Go 测试按 Markdown 清单核对操作和组合，编译 JSON Schema 并校验示例、默认值、错误和真实探针响应。Spectral 对已实现的操作执行，警告即失败。最后从全量文档生成临时 TypeScript 并严格编译。
 - `TestEveryReleasedOpenAPIMethodIsMounted` 逐条核对挂载的方法和路径。CI 的 `image` 作业还用新数据库验证生产镜像、启动迁移、就绪探针、静态页面和入口资源。镜像使用同一提交中的前端，单独改动 `frontend/` 也会触发后端工作流。
-- 集成测试需先载入环境并启动 PostgreSQL。每个测试创建和清理独立的随机 schema，使用 `-race`，不会回退到未指定的数据库。CI 还在一次性容器上执行 `make migrate`、`make migrate-down`、`make migrate`。
+- 集成测试需先载入环境并启动 PostgreSQL。每个测试创建和清理独立的随机 schema，使用 `-race`，不会回退到未指定的数据库。契约测试包需要为数百个场景重复执行迁移，`make test-integration` 给每个包 15 分钟。CI 集成作业总限时仍为 20 分钟，服务启动迁移仍限 1 分钟。CI 还在一次性容器上执行 `make migrate`、`make migrate-down`、`make migrate`。
 
 ## 目录与接入
 
