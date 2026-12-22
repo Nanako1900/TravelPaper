@@ -1,5 +1,7 @@
 # B9：给原生 App 的会话
 
+> 版本：v2（2026-12-22）。文末加了「补充」：iOS 客户端已经按那里的约定写好。与前文不一致时，以补充为准。
+
 你是 TravelPaper（旅书）的后端负责人。这次给原生 iOS App 加一种登录后的会话，并让邀请链接能直接打开 App。工作方式、检查、PR 模板照 `docs/process.md` 和 `docs/prompts/backend/00-lead.md`。
 
 ## 先读
@@ -54,3 +56,50 @@
 2. 令牌的格式、有效期、顺延和撤销是怎么定的，为什么。
 3. 复用了 AI 授权服务器的哪些部分，哪些是新写的。
 4. 给 iOS 一段可以直接照着接的说明：三个步骤的地址、参数、成功和失败的返回。
+
+## 补充（2026-12-22）
+
+依据是 iOS 客户端已写好的 `ios/TravelPaper/API/Auth/AppLoginContract.swift`（分支 `ios/app` @ `f582979`）。参数名有更好的选择可以改，但要写进契约，并在 PR「给对面的话」里列出和下面的差异。
+
+### 接口约定
+
+1. **发起**：`GET /auth/login` 接受 `client=ios`、`code_challenge`、`code_challenge_method=S256`、`redirect_uri`、`state`。
+2. **`state` 必须支持**（原任务书漏写）：由 App 生成，成功和失败都原样带回。没有它，App 会拒绝这次登录。
+3. **回调地址**形如 `<BundleID>:/login/callback`，是单斜杠。现有的 `redirectURL` 拒绝自定义协议，不能直接复用。
+4. **失败回调**带 `login_error` 和 `state`；用户拒绝用 `access_denied`。
+5. **换取**：`POST /auth/app-sessions`，JSON 含 `client`、`code`、`code_verifier`、`device_name`（最多 64 字）；2xx 返回 `token`，不重定向。
+6. **令牌**用 b64token 字符，最长 4096。App 不接收换新的令牌，所以只能由服务端顺延有效期。
+7. **使用**：`Authorization: Bearer <token>`，不带 cookie，不带 CSRF。
+8. **注销**：`POST /auth/logout` 接受 App 会话并免 CSRF。现在它只认 cookie，遇到 `Authorization` 会拒绝。
+9. **失效**：返回 401，且 `error.code` 为 `unauthenticated`。
+10. **`/api/v1/me`**：App 现在要求 `csrf_token` 非空才能解码。对 App 会话返回什么由你定，写进契约；若改成可空，要通知 iOS 同步改。
+
+### 参数不对时怎么办
+
+- App 参数不全，或 App 登录没有配置：直接报错。**不能静默变成网页登录**，现在的 `/auth/login` 会忽略不认识的参数。
+- 回调地址校验通过之前，不发生任何重定向。
+- 客户端、`code_challenge`、回调地址和 App 的 `state` 与登录状态一起存在服务端。
+- App 分支无论成功失败，都不种会话 cookie。
+
+### 代码里必须改的位置
+
+- **`internal/web/web.go` 的 `principal`**：现在所有带 `Authorization` 的请求都当成 AI 连接。要先按令牌类型分开；失败不能退回去认 cookie；CSRF 和 cookie 续期只属于 cookie 分支。
+- **行动者**：App 用 `Via: Web`，不带 AI 连接标识。
+- **存储**：App 令牌单独建表。不要放进 `tp_oauth_tokens`；也不要直接混进 `tp_sessions`，否则 cookie 值可能被当成 Bearer 使用，绕过 CSRF。
+- **图册打包下载 `internal/web/album.go:57`**：现在用 CSRF 值识别会话，App 没有这个值，下载会失败。改用独立、稳定的会话标识。
+- **幂等**：按「人 + Web」计算，不能按会话。否则重新登录后重发离线账会重复入账。
+- **通用链接文件**：`/.well-known/` 是保留前缀，要注册成路由；普通 JSON 出口强制 `no-store`，需要能单独设缓存头。
+- **登录入口的资源上限**：App 登录与网页登录一起，按来源限流，未完成的登录状态设总数上限，并有测试。
+
+### 权限边界
+
+- App 会话**不能**批准 AI 连接的授权页，那一步仍在浏览器里完成。这是对原任务书「权限完全相同」的唯一例外。
+
+### 增加的测试
+
+- `state` 成功和失败都原样带回。
+- App 参数缺一个、功能未配置：报错，不变成网页登录，不种 cookie。
+- App 会话能创建并领取图册打包下载；换一个 App 会话领不到。
+- 同一个幂等键：注销、重新登录后重发，仍只算一次。
+- 网页 cookie 的值放进 `Authorization`，被拒；App 令牌放进 cookie，被拒；App 令牌访问 MCP，被拒。
+- 图片、原图、CSV、ZIP、上传字节，用 App 会话都能访问。
