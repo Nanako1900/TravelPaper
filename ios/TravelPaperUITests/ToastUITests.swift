@@ -55,6 +55,25 @@ final class ToastUITests: TPUITestCase {
         snap("toast", "ledger--deleted")
     }
 
+    /// 标签里和推入的页面：滑到最底下，最后一行在提示上面。
+    @MainActor
+    func testTheEndOfAPageScrollsAboveTheToast() async throws {
+        try await launch(extraEnv: ["TP_OPEN_BOOK": Self.book])
+        waitFor(text("还有 9 天出发"))
+        let all = app.buttons.matching(NSPredicate(format: "label BEGINSWITH '看全部'")).firstMatch
+        scroll(to: all, 6)
+        tapVisible(all)
+        let row = element("bookings.row.办电话卡")
+        scroll(to: row, 8)
+        tapVisible(row.buttons["我来订"])
+        waitForToast("已认领")
+        for _ in 0..<6 { app.swipeUp() }
+        let rows = app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH 'bookings.row.'"))
+        let bottom = rows.allElementsBoundByIndex.map(\.frame.maxY).max() ?? .infinity
+        XCTAssertLessThanOrEqual(bottom, toast.frame.minY, "最后一行 \(bottom) 在提示 \(toast.frame) 下面")
+        snap("toast", "bookings--end")
+    }
+
     /// 面板里：提示在底部「保存」的上面；内容最下面的按钮能滚到提示上面。
     @MainActor
     func testInASheetTheFooterAndTheLastButtonStayReachable() async throws {

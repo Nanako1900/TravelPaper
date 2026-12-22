@@ -57,11 +57,15 @@ struct UndoToastView: View {
             Text(toast.message).tpFont(.control).foregroundStyle(.tp(.white))
                 .frame(maxWidth: .infinity, alignment: .leading)
             if toast.undo != nil {
-                Button(Copy.common.undo, action: onUndo)
-                    .tpFont(.control, .semibold)
-                    .foregroundStyle(.tp(.white))
-                    .padding(.horizontal, 12)
-                    .frame(minHeight: TPSpace.target)
+                // 边距和高度写在按钮里面：写在外面只占地方，点不到（只有两个字能点）。
+                Button(action: onUndo) {
+                    Text(Copy.common.undo)
+                        .tpFont(.control, .semibold)
+                        .foregroundStyle(.tp(.white))
+                        .padding(.horizontal, 12)
+                        .frame(minWidth: TPSpace.target, minHeight: TPSpace.target)
+                        .contentShape(Rectangle())
+                }
             }
         }
         .padding(.leading, 16)
@@ -78,7 +82,10 @@ struct UndoToastView: View {
 /// 把撤回提示挂在页面底部。`enabled` 为 false 时不画（书里由各个标签自己挂，提示在标签栏上面）。
 /// 提示占一段底部的安全区，不是盖在内容上：它在的那几秒里，页面和面板最下面的按钮能滚到它上面来点，
 /// 悬浮的「拍一张」「记一笔」让到它上面。
+/// 里面是 `NavigationStack` 时这一段传不进它的页面（安全区不跟着变）：每一页自己再挂 `toastRoom()`。
 struct ToastHost: ViewModifier {
+    /// 提示和下面（标签栏、面板底部的按钮）之间的空。
+    static let gap: CGFloat = 12
     var enabled = true
     @Environment(ToastCenter.self) private var toasts
 
@@ -88,7 +95,7 @@ struct ToastHost: ViewModifier {
             ZStack(alignment: .bottom) {
                 if enabled, let toast = toasts.current {
                     UndoToastView(toast: toast) { toasts.performUndo() }
-                        .padding(.bottom, 12)
+                        .padding(.bottom, Self.gap)
                         .transition(.move(edge: .bottom).combined(with: .opacity))
                         .id(toast.id)
                 }
@@ -100,6 +107,27 @@ struct ToastHost: ViewModifier {
 
 extension View {
     func toastHost(enabled: Bool = true) -> some View { modifier(ToastHost(enabled: enabled)) }
+    /// `NavigationStack` 里的一页：提示在的时候，底部空出和它一样高的一段。提示由外面的 `toastHost()` 画。
+    func toastRoom() -> some View { modifier(ToastRoom()) }
+}
+
+/// 高度就用同一条提示排出来（看不见、点不到、读屏读不到），字号大、折成几行时也一样高。
+private struct ToastRoom: ViewModifier {
+    @Environment(ToastCenter.self) private var toasts
+
+    func body(content: Content) -> some View {
+        content
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                if let toast = toasts.current {
+                    UndoToastView(toast: toast) {}
+                        .padding(.bottom, ToastHost.gap)
+                        .hidden()
+                        .allowsHitTesting(false)
+                        .accessibilityHidden(true)
+                }
+            }
+            .tpAnimation(TPMotion.toastIn, value: toasts.current?.id)
+    }
 }
 
 /// 对比的一行的类型（ui.md §6）：契约的新增、删除、修改，加上只改了日期或次序的「移动」。

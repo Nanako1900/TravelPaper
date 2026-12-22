@@ -96,16 +96,20 @@ struct HomeView: View {
                 .padding(.bottom, 8)
                 .background(Color.tp(.ground))
             }
+            .toastRoom()
             .refreshable { await store?.books.load() }
             .background(Color.tp(.ground))
             .toolbar(.hidden, for: .navigationBar)
             .navigationDestination(for: HomeRoute.self) { route in
-                switch route {
-                case .connectAI: ConnectAIPage()
-                #if DEBUG
-                case .gallery: ComponentGallery()
-                #endif
+                Group {
+                    switch route {
+                    case .connectAI: ConnectAIPage()
+                    #if DEBUG
+                    case .gallery: ComponentGallery()
+                    #endif
+                    }
                 }
+                .toastRoom()
             }
         }
         .task {
