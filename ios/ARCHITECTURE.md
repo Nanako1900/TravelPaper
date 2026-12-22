@@ -22,7 +22,7 @@ final class DayStore {
 }
 ```
 
-- `Resource` 先拿离线副本（如果 `CachePolicy` 允许存这个键），再取新的；取不到时保留旧的并记下 `savedAt`。
+- `Resource` 先拿离线副本（如果 `CachePolicy` 允许存这个键），再取新的；取不到时保留旧的并记下 `savedAt`。正在读时又 `load()`（写完之后重读，而页面的读还在路上）：不另发，等这一次读完再读一次才返回，写之后的重读不会被跳过。读在自己的任务里，页面的 `.task` 被取消不会把读到一半的变成「没有网络」。
 - 视图里：`StaleNote(resource:)` 放在内容最上面（显示「没连上网络 · 显示的是…的内容」）；`ResourceView(resource:) { 骨架 } content: { value in … }` 处理加载、出错（带重试）、没有权限（回到我的旅书）。书里的一部分（某一天）用 `ResourceView(resource:, scope: .part)`：不存在只说读不到（日期改了），没有权限才回到我的旅书——回到我的旅书时会删掉这本书存下的凭证。**空**和**归档**由页面按内容判断（ui.md §7 的六种状态）。
 - 缓存键照网页的 React Query 键（`frontend/src/api/keys.ts`）写成 `CacheKey`，白名单在 `Store/CachePolicy.swift`（照 `app/localCache/policy.ts`）。新的键要先在白名单里加，并在 `LocalCacheTests.policyIsAnAllowList` 里加一行。
 - 页面出现时 `.task { await store.x.load() }`；下拉刷新 `.refreshable`。
@@ -119,16 +119,16 @@ final class DayStore {
 ### 动态和历史（`Features/Activity/`、`Features/History/`，第 6 段 A）
 
 - 入口：`BookLink.activity(held:)` → `BookDestination.activity(held:)`（`ActivityPage`，`held` 时滚到等确认）；`.history` / `.compare(from:)` / `.compareDay(date)` → `BookDestination.history(CompareParams?)`（`HistoryPage`，带条件时滚到对比）。调试版 `TP_OPEN_LINK=activity|history` 启动时直接推入（界面测试用）。
-- 状态在 `BookStore.activity`（`ActivityStore`：改动列表第一页 + 再看更早的、等确认的全部、回收站、点开的组的全部操作、每组撤回的结果、生效的结果、不许的组）和 `BookStore.history`（`HistoryStore`：各版、按条件缓存的对比 `compare(from:params:)`、上一次恢复的结果）。两个都有 `refresh`，`BookStore` 设成 `refreshAfterChange()`：概览、预订、读过的那几天和缺口（`itinerary.reloadLoaded()`）、动态，读过的账本、图册、待整理、各版。
+- 状态在 `BookStore.activity`（`ActivityStore`：改动列表第一页 + 再看更早的、等确认的全部、回收站、点开的组的全部操作、每组撤回的结果、生效的结果、不许的组）和 `BookStore.history`（`HistoryStore`：各版、按条件缓存的对比 `compare(from:params:)`、上一次恢复的结果）。两个都有 `refresh`，`BookStore` 设成 `refreshAfterChange()`：概览、预订、读过的那几天和缺口（`itinerary.reloadLoaded()`）、动态（第一页和往后翻过的几页按顺序重读，翻页途中重读过的丢掉），读过的账本、图册、待整理、各版和正在显示的那一次对比。
 - 怎么说一处改动是纯函数（有单元测试）：`ChangeDescribe`（网页 describe.ts：谁、实体、字段名、值怎么写、一处和几处怎么说；值是 `ChangeJSON`，从生成的 `OpenAPIValueContainer` 转来）、`HistoryLogic`（snapshotName.ts、compareView.ts：版本的名字、对比的分类、按改动组分、跳过的原因、余额变化、网页拼的几句）。
-- 写入：撤回 `ChangeSets.revertOps(id, opIDs:)`（整组不带 `op_ids`），返回每一处的结果和新的改动组（撤回本身能撤回）；生效 / 丢弃 `confirmChangeSet` / `discardChangeSet`（403 记进 `forbidden`，不再给按钮）；回收站 `restoreTrashEntry`；恢复一处 `restoreDifference`（If-Match 是对比里那一处现在的版本，不在了是 "0"；一天按日期），恢复一组（`change_set_id`，不带 If-Match），整版 `restoreSnapshot(scopes)`；存一版 `createSnapshot(name, final)`；设为定稿 `setFinalSnapshot`（自动的版本带上给它起的名字，撤回是把上一份定稿再设回来）。都带 X-TP-CSRF 和 Idempotency-Key，成功后撤回提示，冲突说一句再重读。
+- 写入：撤回 `ChangeSets.revertOps(id, opIDs:)`（整组不带 `op_ids`），返回每一处的结果和新的改动组（撤回本身能撤回）；生效 / 丢弃 `confirmChangeSet` / `discardChangeSet`（403 记进 `forbidden`，不再给按钮）；回收站 `restoreTrashEntry`；恢复一处 `restoreDifference`（If-Match 是对比里那一处现在的版本，不在了是 "0"；一天按日期），恢复一组（`change_set_id`，不带 If-Match），整版 `restoreSnapshot(scopes)`；存一版 `createSnapshot(name, final)`；设为定稿 `setFinalSnapshot`（自动的版本带上给它起的名字，撤回是把上一份定稿再设回来）。都带 X-TP-CSRF 和 Idempotency-Key，成功后撤回提示，冲突说一句再重读。历史的写入成功后不等整本书重读完（面板马上收起，重读在后台）。
 - 一处改动的样子是 `DiffRow`（`Components/Feedback.swift`，网页 ui/DiffRow：种类标签、标题和上下文、字段旧 → 新、谁什么时候、勾选框、说明、恢复按钮），动态和对比都用它。
 
 ### 连接 AI、设置、加入（`Features/AI/`、`Features/Settings/`、`Features/Join/`，第 6 段 B）
 
 - 连接 AI（`ConnectAIPage`）：我的旅书的「连接 AI」卡片（`HomeRoute.connectAI`）和书里的 `BookLink.connectAI`（推在当前标签里）。状态在 `AIConnectionsStore`：连接（`["me","ai-connections"]`，读全部页）和我的书（给范围面板）。改「改动先等我确认」和范围都是 `patchAIConnection`（X-TP-CSRF、If-Match），成功后撤回提示（把这次改的那几个字段改回去）；冲突留在卡片上（`ConflictNotice`：用别人的、用我的＝带着现在的版本再发一次）；断开 `deleteAIConnection`（不能撤回）。契约里没有「新建令牌」：连接由 AI 客户端走 OAuth（MCP 地址 + Nanako 的授权页），App 只显示地址和步骤。这些只有本人能做（App 用自己的登录，不开放给 AI）。新书的「下一步」卡片里 `ConnectAILine` 说我的 AI 能不能碰这本。
-- 设置（`SettingsPage`，`BookLink.settings`）：书名、同行人（改名、加名字、移出和同意 / 取消、退出）、邀请链接（开关、换新的、复制、系统分享）、归档 / 取消归档、删除（请求、同意、取消）。写入都在 `SettingsStore.run(SettingsWrite, key:done:undoable:)`：`SettingsAPI.send` 按种类带 X-TP-CSRF、If-Match（书或那个名字的版本）、Idempotency-Key（归档、删除、退出、移出、加名字）；成功后撤回提示（`ChangeSets.undoAction`）和 `BookStore.refreshAfterChange()` + 重读同行人；冲突留在那一节（`key`），「用我的」换成现在的版本再发。退出：`router.left(book:marks:)` 清掉这本书在手机上的一切（`LocalCache.removeAll(under: .book(id))`、凭证），回到我的旅书，还能撤回的「已转」（`LeftMarksSection`，`cancelTransfer`）显示一次。删掉了（只剩我一个人）：`router.bookGone()`。我的旅书的「最近删除」能恢复（`cancelBookDeletion` 不带 If-Match）。
-- 链接（`DeepLink.parse(url, hosts:)`）：照网页 app/paths.ts 认路径，只认连的服务器和 `TP_ASSOCIATED_DOMAIN`。`RootView` 的 `onOpenURL`、`onContinueUserActivity(NSUserActivityTypeBrowsingWeb)`、调试版 `TP_OPEN_LINK` 都交给 `AppRouter.handle(_:loggedIn:)`；要登录的页面没登录时记在 `pendingLink`，登录后再去；分享页 `/s/…` 交给系统浏览器。
+- 设置（`SettingsPage`，`BookLink.settings`）：书名、同行人（改名、加名字、移出和同意 / 取消、退出）、邀请链接（开关、换新的、复制、系统分享）、归档 / 取消归档、删除（请求、同意、取消）。写入都在 `SettingsStore.run(SettingsWrite, key:done:undoable:)`：`SettingsAPI.send` 按种类带 X-TP-CSRF、If-Match（书或那个名字的版本）、Idempotency-Key（归档、删除、退出、移出、加名字）；成功后撤回提示（`ChangeSets.undoAction`）和 `BookStore.refreshAfterChange()` + 重读同行人（退出、删掉了这本书的不重读：`SettingsStore.endsBook`）；冲突留在那一节（`key`），「用我的」换成现在的版本再发。退出：`router.left(book:marks:)` 清掉这本书在手机上的一切（`LocalCache.removeAll(under: .book(id))`、凭证），回到我的旅书，还能撤回的「已转」（`LeftMarksSection`，`cancelTransfer`）显示一次。删掉了（只剩我一个人）：`router.bookGone()`。我的旅书的「最近删除」能恢复（`cancelBookDeletion` 不带 If-Match）。
+- 链接（`DeepLink.parse(url, hosts:)`）：照网页 app/paths.ts 认路径，只认连的服务器和 `TP_ASSOCIATED_DOMAIN`。认领链接 `/join/:token/claim` 从外面来也只到封面（认领那一步可能直接加入，要人点过「加入」）。`RootView` 的 `onOpenURL`、`onContinueUserActivity(NSUserActivityTypeBrowsingWeb)`、调试版 `TP_OPEN_LINK` 都交给 `AppRouter.handle(_:loggedIn:)`；要登录的页面没登录时记在 `pendingLink`，登录后再去；分享页 `/s/…` 交给系统浏览器。
 - 加入（`InviteFlow`）：`AppRouter.Place.invite(token, .cover / .claim)`，没登录也显示封面（`RootView` 的登录分支）；「用 Nanako 登录并加入」设 `wantsLogin` 显示登录页（能返回封面），登录后 `router.loggedIn()` 到认领那一步。封面 `getInviteCover`（不存手机；不挂在页面的 `.task` 上，登录状态一变不会被取消），`my_book_id` 有就是已经在书里。认领 `acceptInvite`（带 `member_id` 认领，不带用账号的名字；422 `member_already_claimed` 说一句并重读名单），没有可认领的名字就直接用账号的名字加入。404 是「这个邀请链接用不了了」。
 
 ### 时间、金额、名字
