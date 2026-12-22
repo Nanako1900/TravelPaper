@@ -1,0 +1,7 @@
+#include "Shared.xcconfig"
+// 发布版的服务器地址只从本机的 Signing.local.xcconfig 读（TP_RELEASE_SERVER_URL），仓库里不写所有者的域名。
+// 没填时 App 启动后显示「没有配置服务器」，不会连到任何地方。
+TP_RELEASE_SERVER_URL =
+TP_DEV_LOGIN = NO
+#include? "Signing.local.xcconfig"
+TP_SERVER_URL = $(TP_RELEASE_SERVER_URL)

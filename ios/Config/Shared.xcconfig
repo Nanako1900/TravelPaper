@@ -1,0 +1,9 @@
+// 仓库里只有占位值。所有者在本机的 Signing.local.xcconfig 里填自己的应用标识、团队和服务器（见 README）。
+TP_BUNDLE_ID = org.example.travelpaper
+DEVELOPMENT_TEAM =
+CODE_SIGN_STYLE = Automatic
+// 正式登录「用 Nanako 登录」（README「正式登录」）。后端 B9 上线、联调过之前是 NO：App 不放登录按钮，只说还不能登录。
+TP_APP_LOGIN = NO
+// 通用链接（Associated Domains）：仓库里是空的，不带 entitlements。所有者在 Signing.local.xcconfig 里填（见 README）。
+TP_ASSOCIATED_DOMAIN =
+TP_ENTITLEMENTS =

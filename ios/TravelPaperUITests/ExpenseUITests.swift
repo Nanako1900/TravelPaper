@@ -1,0 +1,220 @@
+import XCTest
+
+/// 第 3 段 B：记一笔面板和离线发件箱。截图照 reference/ledger/ledger--add-expense（states.mjs 同名的状态）；
+/// 没网时记的账另截 `ledger/offline--queued`（没有参考图）。
+///
+/// 做完的标准（任务书第 3 段）：没网时连记三笔，网络回来后三笔按次序各出现一次，余额和服务端（网页看到的）一样。
+final class ExpenseUITests: TPUITestCase {
+    static let book = TodayUITests.book
+
+    @MainActor
+    func open(_ mock: Mock = Mock(), extraEnv: [String: String] = [:]) async throws {
+        try await launch(mock, extraEnv: ["TP_OPEN_BOOK": Self.book, "TP_OPEN_TAB": "ledger"].merging(extraEnv) { $1 })
+    }
+
+    @MainActor
+    @discardableResult
+    func scrollTo(_ e: XCUIElement, file: StaticString = #filePath, line: UInt = #line) -> XCUIElement {
+        scroll(to: e, 12)
+        XCTAssertTrue(e.isHittable, "\(e) 滑不到", file: file, line: line)
+        return e
+    }
+
+    /// 打开记一笔面板，金额框已经有焦点。
+    @MainActor
+    func openSheet() {
+        waitFor(element("ledger.summary"))
+        waitFor(button("记一笔")).tap()
+        waitFor(element("expense.amount"))
+    }
+
+    /// 数字键盘没有「完成」键：先往上滑一点，再从面板中间往下拖进键盘（面板的内容是「拖动时收起键盘」）。
+    /// 直接往下拖会把面板拖走。
+    @MainActor
+    func hideKeyboard() {
+        app.swipeUp()
+        let from = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        let to = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.95))
+        from.press(forDuration: 0.05, thenDragTo: to, withVelocity: .slow, thenHoldForDuration: 0.1)
+        XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 5), "键盘没收起")
+        XCTAssertTrue(element("expense.amount").waitForExistence(timeout: TPUITestCase.timeout), "面板被拖走了")
+    }
+
+    /// 写金额和说明，点「记下」。金额框一打开就有焦点（数字键盘）。
+    @MainActor
+    func record(_ amount: String, _ description: String) {
+        let field = element("expense.amount")
+        let focused = NSPredicate(format: "hasKeyboardFocus == true")
+        _ = XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: focused, object: field)], timeout: 3)
+        if !(field.value(forKey: "hasKeyboardFocus") as? Bool ?? false) { field.tap() }
+        app.typeText(amount)
+        element("expense.description").tap()
+        app.typeText(description)
+        element("expense.submit").tap()
+    }
+
+    @MainActor
+    func testAddExpenseSheet() async throws {
+        try await open()
+        openSheet()
+        // 默认值：当地货币、我付的、大家平分；金额框有焦点。
+        XCTAssertTrue(element("expense.currency.JPY").isSelected)
+        XCTAssertTrue(element("expense.payer.阿树").isSelected)
+        XCTAssertTrue(element("expense.sharer.小禾").isSelected)
+        XCTAssertTrue(text("分法、多人付款、实际扣款、退税、日期").exists)
+        XCTAssertEqual(element("expense.amount").value(forKey: "hasKeyboardFocus") as? Bool, true)
+        // 参考图是在没有屏幕键盘的浏览器里截的：收起键盘再截，才对照得上（键盘盖住了面板的下半）。
+        hideKeyboard()
+        snap("ledger", "ledger--add-expense")
+        element("expense.amount").tap()
+
+        // 没写金额就记下：一句中文，面板留着。
+        element("expense.submit").tap()
+        waitFor(text("写一下金额"))
+        waitFor(text("有地方要改一下，看上面标出来的。"))
+        app.typeText("3000")
+        XCTAssertFalse(text("写一下金额").exists)
+        waitFor(text("3 个人，每人 JP¥1,000"))
+        // 点掉一个人：只算一部分人。
+        element("expense.sharer.团团").tap()
+        waitFor(text("2 个人，每人 JP¥1,500"))
+    }
+
+    @MainActor
+    func testAddOnlineAndSeeItInTheList() async throws {
+        try await open()
+        openSheet()
+        record("1200", "示例便当")
+        waitFor(element("expense.saved"))
+        XCTAssertTrue(text("JP¥1,200 · 示例便当").exists)
+        // 再记一笔：金额和说明清掉，谁付的、谁分留着。
+        element("expense.again").tap()
+        waitFor(element("expense.submit"))
+        XCTAssertEqual(element("expense.description").value as? String ?? "", "")
+        app.buttons["关闭面板"].firstMatch.tap()
+        waitFor(element("ledger.summary"))
+        let row = element("ledger.expense.示例便当")
+        scrollTo(row)
+        // 点开它：改这笔账，带删除。
+        row.tap()
+        waitFor(text("改这笔账"))
+        XCTAssertEqual(element("expense.description").value as? String, "示例便当")
+        tapVisible(element("expense.delete"))
+        waitFor(text("已删除"))
+        XCTAssertTrue(element("ledger.expense.示例便当").waitForNonExistence(timeout: 10))
+    }
+
+    @MainActor
+    func testUndoToastShowsAboveTheSheet() async throws {
+        try await open()
+        openSheet()
+        record("800", "撤回试试")
+        waitFor(element("expense.saved"))
+        element("expense.undo").tap()
+        // 撤回之后：填过的放回来，撤回的结果提示在面板里看得到（不被面板盖住）。
+        waitFor(element("expense.submit"))
+        XCTAssertEqual(element("expense.description").value as? String, "撤回试试")
+        let toasts = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH '已撤回'"))
+        waitFor(toasts.firstMatch)
+        XCTAssertTrue(toasts.allElementsBoundByIndex.contains { $0.isHittable }, "撤回的提示被面板盖住了")
+    }
+
+    /// 做完的标准：服务端连不上时连记三笔（标着待同步），恢复后三笔按次序各出现一次，余额和服务端的一样。
+    @MainActor
+    func testThreeRecordedOfflineArriveOnceEachInOrder() async throws {
+        // 第一次在线、存到磁盘上（之后断网重开要用存下的账号和账本）。
+        try await open(extraEnv: ["TP_IN_MEMORY_STORE": "0"])
+        waitFor(text("你还欠大家 CN¥1,142.02"))
+        let before = try await serverExpenses()
+
+        app.terminate()
+        app.launchEnvironment["TP_SERVER_URL"] = "http://127.0.0.1:9"
+        app.launchEnvironment["TP_RESET"] = "0"
+        app.launch()
+        openSheet()
+        record("1100", "离线一")
+        waitFor(element("expense.queued"))
+        XCTAssertTrue(text("已记下 · 待同步").exists)
+        element("expense.again").tap()
+        record("1200", "离线二")
+        waitFor(element("expense.queued"))
+        element("expense.again").tap()
+        record("1300", "离线三")
+        waitFor(element("expense.queued"))
+        element("expense.done").tap()
+
+        waitFor(element("ledger.pendingNote"))
+        XCTAssertTrue((element("ledger.pendingNote").label).hasPrefix("还有 3 笔没同步"))
+        let pending = element("ledger.pending")
+        scrollTo(pending)
+        for name in ["离线一", "离线二", "离线三"] { XCTAssertTrue(element("ledger.pending.\(name)").exists) }
+        XCTAssertEqual(app.staticTexts.matching(identifier: "ledger.pending.tag").count, 3)
+        app.swipeUp()
+        snap("ledger", "offline--queued")
+        let unchanged = try await serverExpenses()
+        XCTAssertEqual(unchanged.count, before.count, "断网时什么也没到服务端")
+
+        // 网络回来：重开连上假后端。
+        app.terminate()
+        app.launchEnvironment["TP_SERVER_URL"] = Self.mockURL
+        app.launch()
+        waitFor(element("ledger.summary"))
+        XCTAssertTrue(element("ledger.pending").waitForNonExistence(timeout: 20), "待同步的标记没有消失")
+        XCTAssertFalse(element("ledger.pendingNote").exists)
+
+        let after = try await serverExpenses()
+        XCTAssertEqual(after.count, before.count + 3)
+        let mine = after.filter { ["离线一", "离线二", "离线三"].contains($0.description ?? "") }
+        XCTAssertEqual(mine.count, 3, "三笔各一次")
+        // 服务端的标识按收到的次序递增：一、二、三。
+        XCTAssertEqual(mine.sorted { $0.id < $1.id }.map(\.description), ["离线一", "离线二", "离线三"])
+        XCTAssertEqual(mine.sorted { $0.id < $1.id }.map(\.amount.amount), [1100, 1200, 1300])
+
+        // 余额和服务端算的一样（网页显示的也是这个数）。
+        let net = try await serverMyNet()
+        XCTAssertNotEqual(net, -114_202, "余额应该变了")
+        waitFor(text(Self.summaryLine(net)), 15)
+    }
+
+    // MARK: - 直接问假后端
+
+    struct ServerExpense: Decodable {
+        struct Money: Decodable { let amount: Int }
+        let id: String
+        let description: String?
+        let amount: Money
+    }
+
+    @MainActor
+    func serverExpenses() async throws -> [ServerExpense] {
+        struct Page: Decodable { let items: [ServerExpense] }
+        let url = URL(string: "\(Self.mockURL)/api/v1/books/\(Self.book)/expenses?limit=100")!
+        let (data, _) = try await URLSession.shared.data(from: url)
+        return try JSONDecoder().decode(Page.self, from: data).items
+    }
+
+    /// `GET /balances` 的 `my_net`（结算货币的最小单位）。
+    @MainActor
+    func serverMyNet() async throws -> Int {
+        struct Summary: Decodable {
+            struct Money: Decodable { let amount: Int }
+            let my_net: Money // swiftlint:disable:this identifier_name
+        }
+        let url = URL(string: "\(Self.mockURL)/api/v1/books/\(Self.book)/balances")!
+        let (data, _) = try await URLSession.shared.data(from: url)
+        return try JSONDecoder().decode(Summary.self, from: data).my_net.amount
+    }
+
+    /// 「你还欠大家 CN¥1,234.56」/「大家一共还欠你 …」（这本书有日元和人民币，人民币写 CN¥）。
+    static func summaryLine(_ net: Int) -> String {
+        let abs = Swift.abs(net)
+        let whole = String(abs / 100)
+        var grouped = ""
+        for (i, ch) in whole.reversed().enumerated() {
+            if i > 0, i % 3 == 0 { grouped.append(",") }
+            grouped.append(ch)
+        }
+        let amount = "CN¥\(String(grouped.reversed())).\(String(format: "%02d", abs % 100))"
+        return net < 0 ? "你还欠大家 \(amount)" : "大家一共还欠你 \(amount)"
+    }
+}
