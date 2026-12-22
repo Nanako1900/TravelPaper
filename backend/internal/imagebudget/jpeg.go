@@ -1,4 +1,4 @@
-package album
+package imagebudget
 
 import (
 	"bufio"
@@ -12,8 +12,8 @@ import (
 // DecodeConfig validates the frame but doesn't expose its sampling factors
 // or whether it needs a full set of progressive coefficients. Read only
 // marker headers and the first SOF, skipping APP payloads by their lengths.
-func jpegFrameBytes(r io.Reader, cfg image.Config) (int64, error) {
-	b := bufio.NewReader(io.LimitReader(r, 4<<20))
+func jpegFrameBytes(r io.ReaderAt, cfg image.Config) (int64, error) {
+	b := bufio.NewReader(io.NewSectionReader(r, 0, 4<<20))
 	var block [18]byte
 	if _, err := io.ReadFull(b, block[:2]); err != nil || block[0] != 0xff || block[1] != 0xd8 {
 		return 0, fs.ErrInvalid

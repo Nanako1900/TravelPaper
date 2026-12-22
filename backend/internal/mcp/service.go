@@ -121,7 +121,9 @@ func Handler(engine *changes.Engine, access *Access, origin string, files attach
 			return
 		}
 		state := &request{actor: actor, access: access, log: server.Logger(r), uploadDeadline: deadline}
-		stream.ServeHTTP(&privateStream{ResponseWriter: w}, r.WithContext(context.WithValue(r.Context(), authContext{}, state)))
+		ctx, release := attachments.WithFileResponse(r.Context())
+		defer release()
+		stream.ServeHTTP(&privateStream{ResponseWriter: w}, r.WithContext(context.WithValue(ctx, authContext{}, state)))
 	})
 }
 

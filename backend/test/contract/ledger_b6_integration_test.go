@@ -206,11 +206,11 @@ func TestLedgerClaimedPayerCanCancelSentButOnlyMarkerCanCancelOneStep(t *testing
 	b, peer := itineraryPeer(t, s, a, id)
 	payer := textField(t, s.call(t, a, "createMember", id, `{"name":"团团"}`, 201).body, "id")
 	recipient := textField(t, s.call(t, a, "createMember", id, `{"name":"星原"}`, 201).body, "id")
-	mark := func(to string) reply {
+	mark := func(to string, amount int) reply {
 		t.Helper()
-		return s.call(t, a, "markTransferSent", id, ledgerTransfer(payer, to, 100), 201)
+		return s.call(t, a, "markTransferSent", id, ledgerTransfer(payer, to, amount), 201)
 	}
-	first, second, immediate := mark(peer), mark(peer), mark(recipient)
+	first, second, immediate := mark(peer, 100), mark(peer, 101), mark(recipient, 100)
 	wantFields(t, first.body, object{"status": "sent"})
 	wantFields(t, second.body, object{"status": "sent"})
 	wantFields(t, immediate.body, object{"status": "confirmed"})
@@ -234,14 +234,14 @@ func TestLedgerAITransferRequiresClaimedRecipientEvenWhenHeld(t *testing.T) {
 	rest := v.call(t, browser{}, "markTransferSent", v.book, input, 201, v.bearer()...)
 	want := object{"status": "sent", "version": 1, "from_member_id": v.member, "to_member_id": peer}
 	wantFields(t, rest.body, want)
-	amount := object{"amount": 100, "currency": "CNY"}
+	amount := object{"amount": 101, "currency": "CNY"}
 	batch := object{"book_id": v.book, "ops": []object{
 		{"tool": "mark_transfer_sent", "arguments": object{"to_member_id": peer, "amount": amount}},
 	}}
 	result := v.tool(t, "apply_changes", batch, "")
 	wantFields(t, rowsOf(t, result, "results", 1)[0], want)
 	v.holdEdits(t)
-	args := object{"book_id": v.book, "to_member_id": peer, "amount": amount}
+	args := object{"book_id": v.book, "to_member_id": peer, "amount": object{"amount": 102, "currency": "CNY"}}
 	group := v.held(t, "mark_transfer_sent", args)
 	path := v.book + "/" + group
 	pending := rowsOf(t, v.call(t, v.owner, "getChangeSet", path, "", 200).body, "ops", 1)[0]

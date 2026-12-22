@@ -25,7 +25,7 @@ func Register(e *changes.Engine) {
 	}
 	e.Project("item", project)
 	e.Guard("item", guard)
-	e.PositionNewItem(approvedPosition)
+	e.PositionItem(approvedPosition)
 	e.TrackLink("booking", "item_id", "item", "booking_id")
 }
 
@@ -128,6 +128,9 @@ func writeItem(ed *changes.Editor, c changes.Command) (changes.Result, error) {
 			return changes.Result{}, err
 		}
 		next, createErr := ed.Create("item", item.ID, item.Data, "")
+		if _, supplied := c.Input["after"]; supplied && createErr == nil {
+			ed.NoteInsertAfter(c.Input.String("after"))
+		}
 		return saved(ed, next, c.Input, 201, diagnostic.At("itinerary", "create item", createErr))
 	}
 	next, err := ed.Update(item, c.Version, item.Data)

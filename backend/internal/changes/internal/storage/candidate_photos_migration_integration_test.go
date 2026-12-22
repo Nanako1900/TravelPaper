@@ -37,6 +37,7 @@ func TestCandidatePhotoMigrationExtendsOnlyPhotoTargets(t *testing.T) {
 		wantConstraint(t, insert(bad), "23514", "tp_attachments_role")
 	}
 	testdb.Require(t, insert(photo))
+	downgradeTo(t, pool, 15)
 	before := read(t, repo, f.Scope)
 	wantConstraint(t, store.Migrate(t.Context(), pool, "down"), "23514", "tp_attachments_role")
 	if !reflect.DeepEqual(read(t, repo, f.Scope), before) {

@@ -75,7 +75,12 @@ func (ed *Editor) CreateAttachment(data core.Data, upload Command, privateTo str
 	}
 	d := maps.Clone(data)
 	d["_object"] = key
-	return ed.Create("attachment", "", d, privateTo)
+	r, err := ed.Create("attachment", "", d, privateTo)
+	if err == nil {
+		size, _ := core.Int64(d["size"]) // validated by the upload command
+		ed.delta.UploadBytes += size
+	}
+	return r, err
 }
 
 const maxObjectChecks = 4

@@ -1,6 +1,6 @@
 # 接口约定与清单
 
-> **状态**：v0.4（2026-12-20）。后端已经交付，`openapi.yaml`（0.7.0）是接口的唯一权威：请求和返回的完整结构、状态码、规则名都以它为准。本文只给人看，写约定和一张接口清单，帮读者快速找到接口；和 `openapi.yaml` 有出入时，以 `openapi.yaml` 为准，并改本文。
+> **状态** v0.7（2026-12-22）。B11 补充提醒、确认、转账、收款、退税、存储和导出规则。B9 补充原生 App 会话与邀请通用链接。本文提供约定和接口清单。请求和返回的结构、状态码、规则名以 [`openapi.yaml`](openapi.yaml)（0.13.0）为准。
 > v0.3 按 `openapi.yaml` 改正了 v0.2 里和后端不一致的地方：分页的默认值、两人同意的规则和返回、路段的 `leg_id`、附件与配图的上传字段、快照、对比与恢复的结构、等确认改动的确认结果、CSV 的列。
 > v0.4 跟上 0.7.0：登录失败回首页带 `login_error`；提醒可按书筛选、待整理每本书一条带 `count`；未认领的名字直接移除；最后一个已认领的人退出时删书并可由这个人恢复；名字规则；转账的代标、代确认、代撤和离书付款人自撤；汇率并发首设返回 409；到账退税不超过含税价；CSV 新格式；快照可同时定稿；对比返回 `change_sets`；本人配图可省略原址和许可；只读的 AI 连接不能开书。
 > 字段说明见 [data-model.md](data-model.md)。
@@ -11,13 +11,14 @@
 |---|---|
 | 基础路径 | `/api/v1`。例外：`/auth/*`、`/oauth/*`、`/mcp`、`/.well-known/*` 在根路径 |
 | 格式 | JSON，`snake_case`。上传用 `multipart/form-data`，其中的结构化部分（`target`、`photo`）各是一个 `application/json` 部分 |
-| 网页鉴权 | 会话 cookie。所有非 `GET` 请求必须带 `X-TP-CSRF` 头，值来自 `GET /me` 返回的 `csrf_token`。唯一的例外是 `POST /auth/dev-login`，这时还没有会话 |
+| 网页鉴权 | `tp_session` cookie。带会话的写请求必须带 `X-TP-CSRF`，取自 `GET /me` 的 `csrf_token`。开发登录免交 |
+| App 鉴权 | `Authorization: Bearer <App 令牌>`，不带会话 cookie 或 CSRF。下文的网页本人接口均接受 App 会话，包含图册、文件下载和本人专属操作。批准 AI 授权仍只在浏览器完成。不能用于 `/mcp` |
 | AI 和脚本鉴权 | `Authorization: Bearer <令牌>`，令牌绑定在一个 AI 连接上 |
 | 列表 | `{"items": [...], "next_cursor": "..."}`。没有下一页时 `next_cursor` 为 `null`。`limit` 默认 20，范围 1–100；继续取时把上一页的 `next_cursor` 作为 `cursor` 传回。`limit` 不对返回 400；游标不认识时多数接口返回 400，回收站和改动组列表返回 404。例外：`GET /books/{book_id}/pages` 一次返回全部 |
 | 局部修改 | `PATCH` 用 JSON Merge Patch：不写的字段不变，写 `null` 表示清空 |
-| 并发 | 凡是修改已有实体的请求都必须带 `If-Match: "<version>"`：`PATCH`、`DELETE`，以及动作型的 `POST`（认领、放弃认领、标为已订、移动、归档、两人同意的发起和同意等）。版本不对返回 409 `version_conflict`，`details.current` 是最新内容 |
+| 并发 | 除直接收款外，修改已有实体的请求都必须带 `If-Match: "<version>"`：`PATCH`、`DELETE`，以及动作型的 `POST`（认领、放弃认领、标为已订、移动、归档、两人同意的发起和同意等）。版本不对返回 409 `version_conflict`，`details.current` 是最新内容 |
 | 改动组 | 每个写入的返回带 `X-Change-Set` 头，值是所在改动组的标识。请求里带同名的头，可以把多次写入归到一组 |
-| 幂等 | `POST` 可以带 `Idempotency-Key`，24 小时内重复提交返回第一次的结果；同一个键用于不同的请求返回 422，`details.rule` 为 `idempotency_key_reused` |
+| 幂等 | 直接收款必须带 `Idempotency-Key`，其他支持幂等的 `POST` 可选，24 小时内重复提交返回第一次的结果；同一个键用于不同的请求返回 422，`details.rule` 为 `idempotency_key_reused` |
 | 时间 | 见 [技术方案 §4.8](../architecture.md) |
 
 ## 错误
@@ -34,19 +35,20 @@
 | 400 | `invalid_request` | 校验没过。`details.fields` 列出有问题的字段或请求头（例如 `If-Match`） |
 | 401 | `unauthenticated` | 没登录，或令牌失效 |
 | 403 | `forbidden` | 不是这本书的同行人、AI 连接的范围不够，或这件事只能由特定的人做（例如撤销别人发起的申请） |
-| 403 | `human_only` | 这件事只能本人在网页上做 |
+| 403 | `human_only` | 仅限本人通过网页或 App 操作 |
 | 404 | `not_found` | 不存在，或者无权知道它存在 |
 | 405 | `method_not_allowed` | 这个路径不支持这个方法。带 `Allow` 头 |
 | 409 | `version_conflict` | 版本不对。`details.current` 是最新内容，其中的 `updated_by_member_id` 说明是谁刚改过 |
 | 409 | `needs_second_approval` | 需要另一位同行人同意，或者没有足够的人能同意 |
 | 409 | `book_archived` | 书已归档，只读 |
 | 413 | `payload_too_large` | 请求体超过上限 |
+| 422 | `transfer_already_sent` | 标记已转时同方向已有同金额的 `sent`，或记录收款时同方向只有其他金额的 `sent`。`details.current` 是对应的 `StoredTransfer` |
 | 422 | `rule_violation` | 违反业务规则。`details.rule` 是规则名，取值是 `openapi.yaml` 里 `RuleName` 的封闭列表，前端按它做中文对照 |
 | 429 | `rate_limited` | 公开分享按来源限流，有效和无效的链接分开计数。OAuth 的授权和注册限流时按 OAuth 的格式返回 `temporarily_unavailable` |
 | 500 | `internal` | |
 | 503 | `unavailable` | 服务暂时不可用，例如数据库连不上 |
 
-AI 的写入被转为等确认时，返回 202，正文是 `HeldResult`：`change_set_id` 和 `status: "held"`。网页会话不会收到 202。
+AI 的写入被转为等确认时，返回 202，正文是 `HeldResult`：`change_set_id` 和 `status: "held"`。网页和 App 会话不会收到 202。
 
 ## 接口清单
 
@@ -54,7 +56,7 @@ AI 的写入被转为等确认时，返回 202，正文是 `HeldResult`：`chang
 
 ### 登录与我（里程碑 1）
 
-`/auth` 开头的四个接口在根路径，其余在 `/api/v1` 下。
+本表说明网页登录。原生 App 的登录和注销见下一节。`/auth` 开头的接口在根路径，其余在 `/api/v1` 下。
 
 | 方法 | 路径 | 作用 |
 |---|---|---|
@@ -64,6 +66,25 @@ AI 的写入被转为等确认时，返回 202，正文是 `HeldResult`：`chang
 | POST | `/auth/dev-login` | 仅开发模式。传名字，直接登录，返回 204 |
 | GET | `/me` | 账号资料、`csrf_token` |
 | GET | `/me/attention` | 和我有关的提醒，跨我还在的所有书，分页。近的日期在前，没有日期的在后。可以用 `book_id` 只看一本书（在排序和分页之前筛选；只能传一次，空、重复或格式不对返回 400；书不存在、已删除或我看不到返回 404）。未归档的书里，我的待整理每本书合成一条 `inbox_pending`，`count` 是件数，`target` 指向最新的一件；没有待整理时没有这一条 |
+
+归档的书停止全部提醒。行程类提醒以旅书时区为准，从截止前 3 天起显示，含今天及第三天，旅行结束次日全部停止。待订的 `booking_due` 逾期继续显示，`overdue` 为 `true`，订好、放弃或改期后重算。`decision_due` 在选定或日程日结束后消失。开售时刻先转旅书日期，开售与免费取消只显示今天到第三天。
+
+预订、开售、免费取消只给已认领且仍在书里的负责人，待确认转账只给同样条件的收款人。未指派、未认领、已退出或被移除时，全体已认领的在书同行人都收到，`assignee_member_id` 保留原负责人或收款人，未指派为 `null`。已退出或被移除的负责人仍保留在预订中。接手时先带版本号 `PATCH` 预订，把 `assignee_member_id` 改为自己的同行人编号，再用新版本标为已订。收款人本人确认后，付款人收到为期 7 天的 `transfer_received`，撤销后消失。
+
+### 原生 App 会话与通用链接（里程碑 9）
+
+`/auth` 和 `/.well-known` 在根路径。从 OpenAPI 0.11.0 起，`AppSession` 与 AI 的 `Bearer` 分别校验。有 `Authorization` 时不会改用 cookie。App 的行动者为本人（`via=web`），旅书写入的幂等键跨会话有效。令牌为 `tpapp.` 加 32 个随机字节的无填充 base64url 编码，仅签发时返回，服务端只存摘要。使用后顺延 30 天，不替换令牌。失效返回 401 `unauthenticated`。邀请封面允许匿名访问，显式提交失效令牌时同样返回 401。
+
+1. 在系统浏览器打开 `GET /auth/login`，同时传 `client=ios`、`code_challenge`、`code_challenge_method=S256`、`redirect_uri`、`state`。回调必须与配置的 `<BundleID>:/login/callback` 逐字一致。缺参数、混用 `return_to` 或未启用时返回 400，不跳转。发起登录两端共用来源限额，每来源每秒补充 1 次、容量 60，未完成状态全库最多 1024 个，10 分钟失效。
+2. Nanako 回调由服务端校验，跳回登记地址时带 App 原始 `state` 和一次性 `code` 或 `login_error`。拒绝授权为 `access_denied`，其余失败同网页的三个分类。不创建网页会话。App 必须核对回调地址和 `state`。
+3. 用下面的接口换取令牌。开发模式的回环实例配置了 `APP_REDIRECT_URIS` 后，也可向 `POST /auth/dev-login` 同传 `name`、`client: "ios"`、`device_name`，返回 200 和相同的 `token`。开发登录只接受 JSON 正文，带查询参数时返回 400。仅传名字仍为网页登录。App 的 `GET /me` 返回固定的 `csrf_token: "app"`，只为兼容解码。用 App 令牌调用 `POST /auth/logout` 注销当前会话，返回 204，免 CSRF。
+
+| 方法 | 路径 | 作用 |
+|---|---|---|
+| POST | `/auth/app-sessions` | JSON 传 `client`、`code`、`code_verifier`、`device_name`。设备名 1–64 个码点，不能全空格或含控制、格式、行段分隔符。成功 200 返回 `{"token":"…"}`。授权码两分钟有效，绑定客户端、回调和 S256。凭据校验失败统一 401。携正确校验值重放会撤销所签发会话，结果丢失须重新登录。换取按来源另计与发起相同的限额 |
+| GET | `/me/app-sessions` | 本人的有效 App 会话，新的在前，分页。返回撤销用编号、客户端、设备名、创建时间、最近使用时间、过期时间及是否当前会话。网页访问时 `current` 全为假 |
+| DELETE | `/me/app-sessions/{session_id}` | 撤销本人的一个会话，立即生效。返回 204。不带版本，不经过改动组。别人的、已过期或不存在的会话均为 404 |
+| GET | `/.well-known/apple-app-site-association` | 无需登录。仅声明 `/join/*` 的应用关联，公开缓存一小时。未配置时 404 |
 
 ### 旅书（里程碑 1）
 
@@ -118,7 +139,7 @@ AI 的写入被转为等确认时，返回 202，正文是 `HeldResult`：`chang
 | GET | `/books/{book_id}/changes` | 改动组列表，新的在前，分页。可以用 `status` 过滤，例如 `status=held` 只看等确认的。列表里每一组都带 `ops`，最多前 20 条；`op_count` 是总数，超出的用详情接口取 |
 | GET | `/books/{book_id}/changes/{change_set_id}` | 一组改动的每一条 |
 | POST | `/books/{book_id}/changes/{change_set_id}/revert` | 整组撤回，或者用 `op_ids` 只撤其中几条。返回 `RevertResult`：逐条的结果，被跳过的写明原因 |
-| POST | `/books/{book_id}/changes/{change_set_id}/confirm`、`/discard` | 让等确认的一组生效，或者丢弃。只能是这组改动所属的那个人，在网页上做：别的同行人调用返回 403 `forbidden`，AI 调用返回 403 `human_only`。两者都返回这一组（`ChangeSet`）和新状态。`confirm` 逐条检查版本，没能生效的放在 `skipped` 里（原因 `changed_since` 或 `settled`）；全部跳过时这一组变成 `discarded` |
+| POST | `/books/{book_id}/changes/{change_set_id}/confirm`、`/discard` | 让等确认的一组生效，或者丢弃。仅限这组改动的本人在网页或 App 操作。别的同行人调用返回 403 `forbidden`，AI 调用返回 403 `human_only`。两者都返回这一组（`ChangeSet`）和新状态。`confirm` 按序合并同组连续编辑，仍跳过组外改动。移动以确认时目标日的顺序和原锚点为准。跳过的操作在 `skipped` 里，原因包括 `changed_since`、`settled` 和锚点已不在目标日的 `anchor_missing`；全部跳过时这一组变成 `discarded` |
 | GET | `/books/{book_id}/trash` | 最近 30 天删掉的东西，`TrashEntry` 的列表，分页。别人的个人花费和别人看不到的附件不在里面 |
 | POST | `/books/{book_id}/trash/{trash_id}/restore` | 恢复回收站里的一条。`trash_id` 是这一次删除的标识，不是那条内容的标识，所以旧页面不会误恢复后来的另一次删除。我看不到的那几种返回 404。返回恢复后的那条内容 |
 
@@ -127,21 +148,29 @@ AI 的写入被转为等确认时，返回 202，正文是 `HeldResult`：`chang
 | 方法 | 路径 | 作用 |
 |---|---|---|
 | GET POST | `/books/{book_id}/expenses` | 列表新的在前，分页（默认 20，最多 100）。可以用 `date`、`category`、`member_id`（付了钱或者分摊到的人）、`item_id`、`tax_refund`（`any` 或某个状态）筛选。别人的个人花费不出现在列表里。新建时只有 `amount` 必填，其余的默认值：`date` 是目的地的今天，`payers` 是我，`split` 是所有人均分，`category` 是 `other` |
-| GET PATCH DELETE | `/books/{book_id}/expenses/{expense_id}` | 编辑时 `split` 没改就不用带；原来分摊里已经退出的人仍然合法 |
+| GET PATCH DELETE | `/books/{book_id}/expenses/{expense_id}` | 写入合并后 `tax_refund.tax_included` 不得大于原币 `amount`，超出时返回 422 `rule_violation` 和 `details.rule=tax_included_exceeds_amount`。旧账仍可读，编辑时须同时更正或清除退税。编辑时 `split` 没改就不用带；原来分摊里已经退出的人仍然合法 |
 | GET | `/books/{book_id}/balances` | `BalanceSummary`：每个人的余额、我的应收应付、下一笔建议谁付。换算不了的账不计入。`settled` 见下 |
 | GET | `/books/{book_id}/settlement` | `Settlement`：建议的转账，加已经标记的转账。`settled` 为 `true` 要同时满足：有共同的账、每笔共同账的 `effective` 都不为 `null`、没有因为缺汇率而没计入的到账退税、每个人的净额为零、没有在途的转账。个人花费不影响 |
-| POST | `/books/{book_id}/transfers` | 标为已转。请求体：`from_member_id`、`to_member_id`、`amount`（结算货币）。付款人本人标；付款人还没登录、已经退出或被移除时，在书的同行人都可以代标。收款人还没登录、已经退出或被移除时，只能在网页上标，标了直接成为 `confirmed`（一步结清），AI 返回 403 `human_only`；其余先为 `sent` |
-| POST | `/books/{book_id}/transfers/{transfer_id}/confirm` | 确认收到，带 `If-Match`，只能在网页上做（AI 返回 403 `human_only`）。收款人本人确认；收款人已经退出、被移除或不再被认领时，在书的同行人都可以代为确认。别的人返回 403 `forbidden`。已经确认过返回 422 `not_sent` |
-| DELETE | `/books/{book_id}/transfers/{transfer_id}` | 撤销"已转"，带 `If-Match`，只能在网页上做，成功返回 204，经改动组。还没确认的：付款人本人或标记的人能撤；付款人已经退出或被移除时，在书的同行人都能撤。一步结清的（标记时直接 `confirmed`）：只有标记的人能撤。分两步确认的不能撤，纠错另记一笔反向转账。无权的在书同行人返回 403 `forbidden`；已经确认的返回 422 `already_confirmed`。**主动退出的付款人**仍可撤销自己标的、还在途的那笔（按编号和当前版本；或者不传 `op_ids` 撤回只含这条标记的原改动组），不能借此读书或做别的；不满足条件时（版本过时、已确认、已撤销后重试、被移除、书已归档或删除）一律 404。已知现象：撤销成功后用同一个 `Idempotency-Key` 重试整组撤回也返回 404，前端当作"已经处理过了" |
+| POST | `/books/{book_id}/transfers` | 标为已转。已有同付款人、收款人和金额的 `sent` 时返回 422 `transfer_already_sent` 和 `details.current`，确认或撤销后可再标。请求体：`from_member_id`、`to_member_id`、`amount`（结算货币）。付款人本人标；付款人还没登录、已经退出或被移除时，在书的同行人都可以代标。收款人还没登录、已经退出或被移除时，只能由本人在网页或 App 标记，标了直接成为 `confirmed`（一步结清），AI 返回 403 `human_only`；其余先为 `sent` |
+| POST | `/books/{book_id}/transfers/{transfer_id}/confirm` | 确认收到，带 `If-Match`，仅限本人在网页或 App 操作（AI 返回 403 `human_only`）。收款人本人确认；收款人已经退出、被移除或不再被认领时，在书的同行人都可以代为确认。别的人返回 403 `forbidden`。已经确认过返回 422 `not_sent` |
+| DELETE | `/books/{book_id}/transfers/{transfer_id}` | 撤销"已转"，带 `If-Match`，仅限本人在网页或 App 操作，成功返回 204，经改动组。还没确认的：付款人本人或标记的人能撤；付款人已经退出或被移除时，在书的同行人都能撤。一步结清的（标记时直接 `confirmed`）：只有标记的人能撤。分两步确认的不能撤，纠错另记一笔反向转账。无权的在书同行人返回 403 `forbidden`；已经确认的返回 422 `already_confirmed`。**主动退出的付款人**仍可撤销自己标的、还在途的那笔（按编号和当前版本；或者不传 `op_ids` 撤回只含这条标记的原改动组），不能借此读书或做别的；不满足条件时（版本过时、已确认、已撤销后重试、被移除、书已归档或删除）一律 404。已知现象：撤销成功后用同一个 `Idempotency-Key` 重试整组撤回也返回 404，前端当作"已经处理过了" |
 | GET | `/books/{book_id}/rates` | `RateTable`。`missing` 也列出到账或在途退税用到、还没约定汇率的币种 |
 | PUT | `/books/{book_id}/rates/{currency}` | 约定或修改一种货币的汇率。请求体：`rate`。新建时不带 `If-Match`，已经有的要带；已经有却没带（例如两个人同时第一次约定，后到的那个）或者版本过时，都返回 409 `version_conflict`，`details.current` 是现在的汇率；`If-Match` 格式不对返回 400。改了之后全书重算，实际扣款仍优先 |
 | GET | `/books/{book_id}/budget` | `Budget`：预算和实际，按天、按类别、按人 |
-| GET | `/books/{book_id}/tax-refunds` | `TaxRefundOverview`：退税清单，按护照分组，三个合计。推进一笔的状态用 `PATCH` 那笔账的 `tax_refund`；标为已到账时 `refunded` 不能超过 `tax_included`，否则返回 400 `invalid_request`（字段 `tax_refund`），新建和合并修改都一样 |
-| GET | `/books/{book_id}/expenses.csv` | 导出明细，靠会话 cookie。`text/csv`，UTF-8 带 BOM，`Content-Disposition: attachment; filename="expenses.csv"`。共同的账和我自己的个人花费。列：`id`、`date`、`description`、`category`、`amount`、`currency`、`charged_amount`、`charged_currency`、`effective_amount`、`settle_currency`、`split_mode`、`tax_refund_status`、`payers`、`participants`；金额按各自币种的小数位输出（例如 `660.00`、`13200`），没填的扣款和换算不了的实际花费为空；`payers`、`participants` 是付款人和分摊人在书里的名字，按保存的顺序用顿号连接；可能被表格当成公式的说明和名字前面加一个单引号 |
+| GET | `/books/{book_id}/tax-refunds` | `TaxRefundOverview`：退税清单，按护照分组，三个合计。推进一笔的状态用 `PATCH` 那笔账的 `tax_refund`；标为已到账时 `refunded` 不能超过 `tax_included`，超出时返回 422 `rule_violation`（`details.rule=tax_refund_exceeds_included`），新建和合并修改都一样 |
+| GET | `/books/{book_id}/expenses.csv` | 导出明细，靠网页或 App 会话。`text/csv`，UTF-8 带 BOM，`Content-Disposition: attachment; filename="expenses.csv"`。共同的账和我自己的个人花费。列：`id`、`date`、`description`、`category`、`amount`、`currency`、`charged_amount`、`charged_currency`、`effective_amount`、`settle_currency`、`split_mode`、`tax_refund_status`、`payers`、`participants`；金额按各自币种的小数位输出（例如 `660.00`、`13200`），没填的扣款和换算不了的实际花费为空；`payers`、`participants` 是付款人和分摊人在书里的名字，按保存的顺序用顿号连接；可能被表格当成公式的说明和名字前面加一个单引号 |
+
+`/balances` 与 `/tax-refunds` 同时返回结算币的 `refund_summary`。`shared` 是全部共同购买，`mine` 是我付款的共同份额加我的个人购买，两者不能相加。每个口径分别返回在途预计金额 `in_transit`、未达门槛预计金额 `below_threshold`、以上两类缺汇率而未计入的消费笔数 `missing_rate_count`，以及无适用门槛的待确认笔数 `unknown_threshold_count`。旧 `pending_refunds` 改为排除未达门槛的购买。原清单 `totals` 仍按当地币和登记状态统计，含未达门槛的购买，显示在途金额请读新字段。
+
+### 收款人记录收款（里程碑 11）
+
+| 方法 | 路径 | 作用 |
+|---|---|---|
+| POST | `/books/{book_id}/transfers/received` | 网页或 App 的收款人本人记录收款。无论新建还是确认已有记录，都要传 `Idempotency-Key`，不能传 `If-Match`。缺少幂等键或传入版本都返回 400，AI 返回 403 `human_only`。请求与标记已转相同，`to_member_id` 必须是本人。已有同方向 `sent` 时，确认同金额且标识最小的原记录并返回 200，不再新建。仅有不同金额在途时返回 422 `transfer_already_sent` 和同方向标识最小的 `details.current`。没有在途时直接存为 `confirmed` 并返回 201，不能超过付款人净欠和收款人净应收的较小值，超出返回 422 `rule_violation`，`details.rule=receipt_exceeds_balance`。只有记录账号能撤销这笔一步确认。成功均返回 `StoredTransfer` |
 
 ### AI 连接与历史（里程碑 3）
 
-"只能本人"指本人在网页上做：AI 调用返回 403 `human_only`。
+“只能本人”指由本人在网页或 App 操作。AI 调用返回 403 `human_only`。
 
 | 方法 | 路径 | 作用 |
 |---|---|---|
@@ -149,7 +178,7 @@ AI 的写入被转为等确认时，返回 202，正文是 `HeldResult`：`chang
 | PATCH | `/me/ai-connections/{connection_id}` | 改范围和开关，带 `If-Match`。请求体是下面任意几项：`book_ids`（只能是我在的书，否则 400）、`access`、`can_create_books`、`hold_changes`。只有能写的连接能开书：合并后 `access` 为 `read` 而 `can_create_books` 为 `true` 时返回 400（字段 `can_create_books`），降为只读要同时传 `"can_create_books": false`。返回改好的 `AIConnection`。只能本人 |
 | DELETE | `/me/ai-connections/{connection_id}` | 断开，带 `If-Match`。立刻生效，发出的令牌马上失效，不能撤回。返回 204。之前的改动组不受影响。只能本人 |
 | GET | `/books/{book_id}/snapshots` | 各版，新的在前，`SnapshotList`，分页 |
-| POST | `/books/{book_id}/snapshots` | 存一版。请求体：`name`（必填）、`final`（布尔，默认 `false`）。返回 201 和这一版（`kind` 为 `manual`），带 `X-Change-Set`。`final: true` 只能本人在网页上传（AI 返回 403 `human_only`）：直接存为当前定稿（`kind` 为 `final`），一个改动组完成，不另存手动版；撤回这个改动组恢复上一版定稿 |
+| POST | `/books/{book_id}/snapshots` | 存一版。请求体：`name`（必填）、`final`（布尔，默认 `false`）。返回 201 和这一版（`kind` 为 `manual`），带 `X-Change-Set`。`final: true` 仅限本人通过网页或 App 提交（AI 返回 403 `human_only`）：直接存为当前定稿（`kind` 为 `final`），一个改动组完成，不另存手动版；撤回这个改动组恢复上一版定稿 |
 | POST | `/books/{book_id}/snapshots/{snapshot_id}/set-final` | 设为定稿：复制所选的那一版，新建一版 `kind` 为 `final` 的当前定稿，原来那版和旧定稿都保留。请求体可带 `name`；不带时沿用原名，原来那版没有名字（自动存的）时必须带，否则 400。返回 201 和新的定稿。只能本人 |
 | GET | `/books/{book_id}/compare` | `Compare`。参数：`from`（快照标识）、`to`（快照标识或 `now`）、`via_ai_only`。返回 `from`、`to`、`summary`、`sections`、`change_sets`；每节是 `key`（日期，或 `bookings` `ledger` `pages`）、`label`、`entries`（`CompareEntry` 的数组）。`change_sets` 是返回的条目引用到、我看得到的改动组（`CompareChangeSet`），按条目第一次引用的顺序去重，没有时为 `[]` |
 | POST | `/books/{book_id}/snapshots/{snapshot_id}/restore` | 整版恢复。请求体：`scopes`（`itinerary` `bookings` `ledger` `pages`，不写时是除账本外的三项）。先自动存一版 `auto_restore`，再改回去，作为一个改动组，已结清的账跳过。返回 `RestoreResult`。只能本人 |
@@ -161,7 +190,9 @@ MCP 服务在 `/mcp`，授权相关的端点在 `/oauth` 和 `/.well-known` 下�
 
 ### 附件、待整理、配图（里程碑 4）
 
-附件只收图片和 PDF，单个不超过 20 MiB；服务端处理后存为 JPEG、PNG 或 PDF。文件不合要求返回 400 `invalid_request`；太大返回 413 `payload_too_large`。别人看不到的附件（别人的待整理、别人个人花费的小票），对我一律是 404，在动态和回收站里也不出现。
+附件只收图片和 PDF，单个不超过 20 MiB；服务端处理后存为 JPEG、PNG 或 PDF。文件不合要求返回 400 `invalid_request`；太大或超过按格式估算的解码预算返回 413 `payload_too_large`。别人看不到的附件（别人的待整理、别人个人花费的小票），对我一律是 404，在动态和回收站里也不出现。
+
+附件、独立配图与图册原件共用账号和全站配额，超额时返回 422 `rule_violation` 和 `details.rule=storage_quota_exceeded`。本地存储可用空间不足时，新上传返回 503 `unavailable` 和 `Retry-After: 30`。附件原件、缩略图、公开配图和旅书 ZIP 的并发名额占满时返回 429 `rate_limited` 和 `Retry-After: 5`。
 
 挂在某条内容上的附件**没有列表接口**：账、预订、日程项各自带 `attachment_ids`（没有时省略），逐个用 `GET /books/{book_id}/attachments/{attachment_id}` 取。
 
@@ -170,7 +201,7 @@ MCP 服务在 `/mcp`，授权相关的端点在 `/oauth` 和 `/.well-known` 下�
 | POST | `/books/{book_id}/attachments` | 上传，`multipart/form-data`，字段见 `UploadAttachmentInput`：`file`（必填，只一个）、`target`（可选，一个 `application/json` 部分：`{"type": "expense" \| "booking" \| "item", "id": "…"}`）、`taken_at`（可选）。不带 `target` 进我的待整理。每个目标最多 100 份凭证（`attachment_limit`）。返回 201 和 `Attachment`，带 `X-Change-Set`；请求带 `X-Change-Set` 可以把一次选的几张归到同一组 |
 | GET | `/books/{book_id}/inbox` | 我的待整理，`InboxList`，新的在前，分页。只有自己的 |
 | GET DELETE | `/books/{book_id}/attachments/{attachment_id}` | `DELETE` 带 `If-Match`，进回收站，返回 204 和 `X-Change-Set` |
-| GET | `/books/{book_id}/attachments/{attachment_id}/content`、`/thumb` | 文件本身和缩略图，过权限检查，靠会话 cookie。网页不把这两个地址直接放进 `<img src>` 给别人，也没有可以猜到的公开地址 |
+| GET | `/books/{book_id}/attachments/{attachment_id}/content`、`/thumb` | 文件本身和缩略图，过权限检查，靠网页或 App 会话。网页不把这两个地址直接放进 `<img src>` 给别人，也没有可以猜到的公开地址 |
 | POST | `/books/{book_id}/attachments/{attachment_id}/file` | 把我的待整理归到某笔账、某个预订或某条日程。带 `If-Match`（附件的版本）。请求体 `FileAttachmentInput`：`{"target": {"type": …, "id": …}}`。归到账上 `role` 变成 `receipt`，其余变成 `voucher`。已经归档过返回 422 `attachment_already_filed` |
 | POST | `/books/{book_id}/photos` | 加配图，`multipart/form-data`，字段见 `AddPhotoInput`：`file`（必填，只能是图片）、`target`（JSON 部分：`{"type": "book" \| "item" \| "day", "id": …}`，`day` 的 `id` 是日期）、`photo`（JSON 部分，`PhotoSourceInput`：`origin` 必填；`external` 和 `ai_generated` 还必须有 `source_name`、`source_url`（https）、`author`、`license`；本人拍的 `own` 可以省略 `source_url` 和 `license`（或传 `null`），省略的 `source_name`、`author` 取上传当时自己在书里的名字）、`taken_at`（可选）。**不带** `If-Match`。每个目标最多 6 张（`photo_limit`），默认显示最早的一张。AI 生成的图不能放到住宿或景点的日程项上（`photo_origin_restricted`）。返回 201 和 `Attachment` |
 | GET | `/rules/{country}` | 规则资料：退税门槛、订票开售时间、核实日期、来源。不用登录 |
@@ -186,14 +217,14 @@ MCP 服务在 `/mcp`，授权相关的端点在 `/oauth` 和 `/.well-known` 下�
 | GET | `/books/{book_id}/journal/{date}` | `DayJournal`：这一天所有人的手记。日期不在旅行范围内返回 404 |
 | PUT | `/books/{book_id}/journal/{date}` | 写**本人**的这一天，请求体只有 `body_md`。本人这天已经有手记时必须带 `If-Match`，没带或者版本不对都返回 409，`details.current` 是本人现在的那条；还没有时不带。`body_md` 为 `null` 或空字符串表示删掉。返回 `DayJournal` |
 | GET | `/books/{book_id}/share` | `ShareSettings` |
-| PUT | `/books/{book_id}/share` | 只能本人在网页上做。请求体 `SharePatch`（都可以不带，不带的不变）：`enabled`、`mode`、`expires_at` 或 `expires_on`（至多一个）、`include`（按键合并）、`rotate: true`。`include.journals` 只能是 `false`：手记不公开。必须带 `If-Match`（`ShareSettings.version`，从没保存过为 `"0"`）。`mode` 设为 `final` 而书没有定稿时返回 422 `no_final`。返回 `ShareSettings`。书归档后仍然可以改 |
+| PUT | `/books/{book_id}/share` | 仅限本人在网页或 App 操作。请求体 `SharePatch`（都可以不带，不带的不变）：`enabled`、`mode`、`expires_at` 或 `expires_on`（至多一个）、`include`（按键合并）、`rotate: true`。`include.journals` 只能是 `false`：手记不公开。必须带 `If-Match`（`ShareSettings.version`，从没保存过为 `"0"`）。`mode` 设为 `final` 而书没有定稿时返回 422 `no_final`。返回 `ShareSettings`。书归档后仍然可以改 |
 | GET | `/public/books/{token}` | 不用登录，不看 cookie，不要 CSRF。返回 `PublicBook`，由服务端按白名单拼出来。链接关了、换过、过期、从来不存在，一律返回同样的 404。响应禁止索引和缓存 |
 | GET | `/public/books/{token}/photos/{photo_id}` | 只读链接里的配图文件，只对此刻出现在这本 `PublicBook` 里的配图有效，其余 404 |
-| GET | `/books/{book_id}/export` | 文件下载。`format=markdown` 或 `format=archive`（ZIP：`attachments/` 下的文件、`book.json`、`history.json`）。只含本人能看到的内容。Markdown 里的路段写成固定的词和分钟数，例如"→ 地铁 · 20 分钟"。`format` 缺失、重复或不对返回 400 |
+| GET | `/books/{book_id}/export` | 文件下载。`format=markdown` 或 `format=archive`（ZIP：`attachments/` 下的文件、`book.json`、`history.json`）。只含本人能看到的内容。跳过已丢失的附件，有缺件时追加 `missing.json`，其中 `attachment_ids` 按导出顺序列出缺件标识。其他读取、校验或传输错误仍会中断导出。Markdown 里的路段写成固定的词和分钟数，例如"→ 地铁 · 20 分钟"。`format` 缺失、重复或不对返回 400 |
 
 ### 共享图册（里程碑 8）
 
-仅限已认领名字的同行人的网页会话。非同行人统一返回 404，分享链接和 Bearer 无权读取。非 GET 请求仍须带 X-TP-CSRF。只有设为配图使用改动组和可选的 Idempotency-Key。便携导出（`format=archive`）不含图册。原件和 ZIP 均为 private, no-store。两档预览均为 private, max-age=31536000, immutable，带 ETag，匹配 If-None-Match 时仍先鉴权再返回 304。两档预览的 200 和 304 都带 `Vary: Cookie, Authorization`，按会话和认证头隔离浏览器缓存。
+仅限已认领名字的同行人的网页或 App 会话。非同行人统一返回 404，分享链接和 AI 连接无权读取。使用网页会话的写请求仍须带 X-TP-CSRF。只有设为配图使用改动组和可选的 Idempotency-Key。便携导出（`format=archive`）不含图册。原件和 ZIP 均为 private, no-store。两档预览均为 private, max-age=31536000, immutable，带 ETag，匹配 If-None-Match 时仍先鉴权再返回 304。两档预览的 200 和 304 都带 `Vary: Cookie, Authorization`，按会话和认证头隔离浏览器缓存。
 
 | 方法 | 路径 | 作用 |
 |---|---|---|

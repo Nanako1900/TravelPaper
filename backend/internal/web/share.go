@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/Nanako1900/TravelPaper/backend/internal/attachments"
 	"github.com/Nanako1900/TravelPaper/backend/internal/changes"
 	"github.com/Nanako1900/TravelPaper/backend/internal/core"
 	"github.com/Nanako1900/TravelPaper/backend/internal/diagnostic"
@@ -76,7 +77,9 @@ func (a API) publicPhoto(w http.ResponseWriter, r *http.Request, row core.Record
 	if a.Files == nil {
 		return diagnostic.At("sharing", "configure photos", fs.ErrInvalid)
 	}
-	file, err := a.Files.Open(r.Context(), row)
+	ctx, release := attachments.WithFileResponse(r.Context())
+	defer release()
+	file, err := a.Files.Open(ctx, row)
 	if err != nil {
 		return diagnostic.At("sharing", "open public photo", err)
 	}

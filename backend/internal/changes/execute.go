@@ -109,6 +109,9 @@ func (e *Engine) run(ctx context.Context, req Request, cmd Command, b binding) (
 		if gateErr != nil {
 			return nil, gateErr
 		}
+		if policy.RequireIdempotency && fp == nil {
+			return nil, core.Invalid("Idempotency-Key")
+		}
 		if fp != nil && img.Replay != nil && fp.Request != img.Replay.Request {
 			return nil, core.Rule("idempotency_key_reused")
 		}
@@ -162,7 +165,7 @@ func (e *Engine) run(ctx context.Context, req Request, cmd Command, b binding) (
 		if (policy.Join || policy.CreateBook) && !view.bound() {
 			return nil, diagnostic.At("changes", "check new membership", errors.New("missing account binding"))
 		}
-		if prepareErr := ed.prepareGroup(cmd.Name, &reply); prepareErr != nil {
+		if prepareErr := ed.prepareGroup(cmd, &reply); prepareErr != nil {
 			return nil, diagnostic.At("changes", "prepare change set", prepareErr)
 		}
 		if finishErr := ed.finish(&reply, fp); finishErr != nil {

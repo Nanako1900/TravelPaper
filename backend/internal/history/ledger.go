@@ -78,7 +78,7 @@ func (a accounts) balances(in calc.Input, r core.Record, currency string) ([]cal
 		// The absence of a rate is itself a valuation state. Already
 		// charged purchases may still have a known cost on this side.
 		in.Expenses = a.unchanged[currency]
-		return calc.Balances(in)
+		return calc.CostBalances(in)
 	}
 	if r.ID == "" || r.PrivateTo != "" {
 		return nil, nil
@@ -92,7 +92,7 @@ func (a accounts) balances(in calc.Input, r core.Record, currency string) ([]cal
 			Amount: model.Money(r.Data["amount"]), Status: r.Data.String("status"),
 		}}
 	}
-	return calc.Balances(in)
+	return calc.CostBalances(in)
 }
 
 type account struct{ id, currency string }

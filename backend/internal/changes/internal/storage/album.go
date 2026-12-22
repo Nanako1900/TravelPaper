@@ -7,11 +7,13 @@ import (
 	"time"
 
 	"github.com/Nanako1900/TravelPaper/backend/internal/album"
+	"github.com/Nanako1900/TravelPaper/backend/internal/capacity"
 	"github.com/Nanako1900/TravelPaper/backend/internal/core"
 	"github.com/jackc/pgx/v5"
 )
 
 type albumTx struct {
+	quotas             capacity.Quotas
 	ctx                context.Context
 	tx                 pgx.Tx
 	book, user, member string
@@ -32,7 +34,7 @@ func (r *repository) Album(ctx context.Context, q album.Scope, mode album.Access
 			return err
 		}
 	}
-	t := &albumTx{ctx: ctx, tx: tx, book: q.Book, user: q.Actor.UserID}
+	t := &albumTx{quotas: r.quotas, ctx: ctx, tx: tx, book: q.Book, user: q.Actor.UserID}
 	v, err := t.authorize(q.Actor, mode == album.Write)
 	if err != nil {
 		return err
@@ -122,6 +124,9 @@ func (t *albumTx) Reservations() (int64, int64, error) {
 	return count, bytes, err
 }
 func (t *albumTx) Insert(p album.Photo) (album.Photo, error) {
+	if err := admitUpload(t.ctx, t.tx, t.quotas, t.user, p.Size); err != nil {
+		return p, err
+	}
 	id := core.NewID()
 	_, err := t.tx.Exec(t.ctx, `INSERT INTO album_photos(id,book_id,uploaded_by_member_id,uploaded_by_user_id,
  updated_by_member_id,filename,size,sha256,taken_at,taken_at_source,date,item_id,auto_date,needs_client_preview,width,height)

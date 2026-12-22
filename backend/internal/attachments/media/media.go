@@ -11,15 +11,16 @@ import (
 	"github.com/Nanako1900/TravelPaper/backend/internal/attachments/object"
 	"github.com/Nanako1900/TravelPaper/backend/internal/core"
 	"github.com/Nanako1900/TravelPaper/backend/internal/diagnostic"
+	"github.com/Nanako1900/TravelPaper/backend/internal/imagebudget"
 )
 
-// ErrTooLarge identifies a source or sanitized file over the upload limit.
+// ErrTooLarge identifies a file over its byte limit or image decode budget.
 var ErrTooLarge = errors.New("attachment too large")
 
 // Decoded images and PDF runtimes need much more memory than their inputs.
 // Serialize each independently so a document cannot block all photo uploads.
 var (
-	imageSlot = make(chan struct{}, 1)
+	imageSlot = imagebudget.DecoderSlot()
 	pdfSlot   = make(chan struct{}, 1)
 )
 

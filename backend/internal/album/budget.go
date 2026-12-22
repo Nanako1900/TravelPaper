@@ -3,23 +3,25 @@ package album
 import (
 	"errors"
 	"image/color"
+
+	"github.com/Nanako1900/TravelPaper/backend/internal/imagebudget"
 )
 
 // ErrDecodeBudget is a permanent outcome for this original. Retrying the
 // same decoder cannot make the image smaller. A client JPEG can still work.
-var ErrDecodeBudget = errors.New("album image exceeds decode budget")
+var ErrDecodeBudget = imagebudget.ErrExceeded
+
+// PermanentPreviewError reports original-image failures that cannot be
+// resolved by trying the same decoder again. A later client JPEG can help.
+func PermanentPreviewError(err error) bool {
+	return errors.Is(err, ErrDecodeBudget) || errors.Is(err, ErrUnsupportedMatrix)
+}
 
 const (
-	decodeBytes  = 192 << 20
-	maxEdge      = 16384
-	maxPixels    = 50_000_000
-	cameraPixels = 32_000_000
-	tiffPixels   = 4_000_000
+	decodeBytes = imagebudget.Bytes
+	maxEdge     = imagebudget.MaxEdge
+	tiffPixels  = 4_000_000
 )
-
-func safeSize(w, h int) bool {
-	return w > 0 && h > 0 && w <= maxEdge && h <= maxEdge && w*h <= maxPixels
-}
 
 func validAspect(w, h int) bool {
 	return max(w, h) <= 20*min(w, h)
@@ -47,19 +49,10 @@ func needsPreview(p Photo, typ string) bool {
 // working copies, not just the pixels in the final JPEG. This is a per-job
 // estimate, distinct from a process memory limit.
 func frameLimit(typ string, model color.Model, extra heifLayout, fileBytes int64) int {
-	deep := extra.deep || model == color.RGBA64Model || model == color.NRGBA64Model || model == color.Gray16Model || model == color.Alpha16Model
-	cost, limit, available := 4, maxPixels, int64(decodeBytes)
-	if deep {
-		cost = 8
-	}
+	deep := extra.deep || imagebudget.Deep(model)
+	var cost, limit int
+	available := int64(decodeBytes)
 	switch typ {
-	case "image/jpeg":
-		// Decode checks actual SOF sampling and coefficient storage as well.
-		limit = cameraPixels
-	case "image/gif":
-		cost = 5
-	case "image/webp":
-		cost = 12
 	case "image/tiff":
 		// Strips and decompression buffers may coexist with the decoded raster.
 		limit = tiffPixels
@@ -71,7 +64,7 @@ func frameLimit(typ string, model color.Model, extra heifLayout, fileBytes int64
 	case "image/heic", "image/heif":
 		// Native 8-bit 4:2:0 planes use 1.5 bytes/pixel. Leave room for
 		// tile buffers, a combined grid and alpha. Only previews rotate.
-		limit = cameraPixels
+		limit = imagebudget.CameraPixels
 		cost = 6
 		if deep {
 			cost = 28
@@ -80,6 +73,8 @@ func frameLimit(typ string, model color.Model, extra heifLayout, fileBytes int64
 			return 0
 		}
 		available -= int64(extra.total) + maxHEIFHeader
+	default:
+		return imagebudget.FrameLimit(typ, model)
 	}
 	return min(limit, int(max(0, available)/int64(cost)))
 }

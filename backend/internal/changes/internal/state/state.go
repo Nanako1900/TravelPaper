@@ -9,11 +9,26 @@ import (
 	"github.com/Nanako1900/TravelPaper/backend/internal/core"
 )
 
+// ReadPlan restricts read-only transactions. An empty plan keeps the
+// ordinary book image. Only activity needs page coordinates up front.
+type ReadPlan struct {
+	Attention bool
+	Trash     bool
+	Activity  *Activity
+}
+
+// Activity selects a window of visible groups, in descending history order.
+type Activity struct {
+	Cursor, Status string
+	Limit          int
+}
+
 // Scope selects one consistent view. Member checks in the query run before
 // loading data. Only create and verified invitations omit UserID.
 type Scope struct {
 	BookID    string
 	UserID    string
+	ReadPlan  ReadPlan
 	Write     bool
 	History   bool
 	Snapshots bool
@@ -85,7 +100,8 @@ type Operation struct {
 	Restoring   bool             `json:",omitempty"`
 	Day         string           `json:",omitempty"` // held reorder precondition
 	DayVersions map[string]int64 `json:",omitempty"`
-	InsertAfter *string          `json:",omitempty"` // held insertion: nil uses time, empty means first
+	InsertAfter *string          `json:",omitempty"` // empty means first, nil for timed creations and legacy moves
+	Explicit    core.Data        `json:",omitempty"` // submitted PATCH field names, never the request body
 	Seq         int
 	Action      string
 	Before      *core.Record
@@ -97,6 +113,7 @@ type Operation struct {
 // with the same timestamp. Day is the local date at the destination.
 type Snapshot struct {
 	ID, BookID, Kind, MemberID, GroupID, Day string
+	PrivateTo                                string // upload or expense account for a private daily save
 	Name                                     *string
 	CreatedAt                                time.Time
 	Records                                  map[core.Key]core.Record
@@ -123,6 +140,8 @@ type Image struct {
 	Reversed  map[string]string
 	Trash     map[string]Trash
 	Replay    *Memo
+	// Current edits selected separately from whole-book restores, which can overlap.
+	ExpenseEdits []Operation
 	// Derived from account rows and excluded from history snapshots.
 	Avatars map[string]*string
 }
@@ -140,6 +159,7 @@ func NewImage() *Image {
 // Delta lists only touched rows. Operations are inserted once. Group updates
 // never overwrite the operations on an existing group.
 type Delta struct {
+	UploadBytes                int64 // newly staged logical attachments, never a restore or approval
 	AddSnapshots               []*Snapshot
 	RemoveSnapshots            []string
 	GrantConnection, GrantUser string

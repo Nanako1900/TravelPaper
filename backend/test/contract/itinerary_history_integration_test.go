@@ -98,6 +98,15 @@ func TestItineraryChangePreviewPaginationAndStatus(t *testing.T) {
 	}
 }
 
+func TestActivityRejectsNonTextStatusBeforeQueryingHistory(t *testing.T) {
+	s, a, id, _ := newItinerary(t)
+	for _, value := range []string{"%00", "%FF"} {
+		t.Run(value, func(t *testing.T) {
+			wantProblem(t, s.call(t, a, "listChanges", id+"?status="+value, "", 404), "not_found", nil)
+		})
+	}
+}
+
 func TestItineraryTrashPagesAndPerDeletionRecovery(t *testing.T) {
 	s, a, id, me := newItinerary(t)
 	b, peer := itineraryPeer(t, s, a, id)

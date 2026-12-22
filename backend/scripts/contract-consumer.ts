@@ -1,8 +1,22 @@
 // Compile actual assignments and callback inference, not just declarations.
 // The API source is generated beside this file in a temporary directory.
-import type { components } from "./api"
+import type { components, operations } from "./api"
 
 type S = components["schemas"]
+
+type Exchange = operations["exchangeAppSession"]
+declare const code: string, verifier: string
+const appLogin: Exchange["requestBody"]["content"]["application/json"] = {
+  client: "ios", code, code_verifier: verifier, device_name: "模拟器"
+}
+declare const issued: Exchange["responses"][200]["content"]["application/json"]
+const credential: string = issued.token
+declare const devices: operations["listAppSessions"]["responses"][200]["content"]["application/json"]
+const deviceIds: string[] = devices.items.filter(d => !d.current).map(d => d.id)
+// @ts-expect-error - session management must never return a reusable credential
+const leaked = devices.items[0].token
+const webDev: S["DevLoginInput"] = { name: "阿树" }
+const appDev: S["DevLoginInput"] = { ...webDev, client: "ios", device_name: "模拟器" }
 
 declare const member: S["Member"]
 declare const book: S["BookListEntry"]

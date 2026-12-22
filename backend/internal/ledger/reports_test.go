@@ -100,10 +100,12 @@ func TestRefundsGroupVisiblePurchasesChronologicallyByPassportInLocalUnits(t *te
 	hidden := f.add(t, f.Actor, mine)
 	other := core.Data{"passport_member_id": peer, "expenses": []core.Data{failed, waiting, got, foreign}, "estimated": yen(122), "refunded": yen(101)}
 	want := core.Data{"departure_date": "2026-12-20", "rules": "jp", "totals": core.Data{"pending_customs": yen(100), "customs_confirmed": yen(20), "refunded": yen(101)}, "groups": []core.Data{
-		{"passport_member_id": me, "expenses": []core.Data{hidden}, "estimated": yen(100), "refunded": yen(0)}, other}}
+		{"passport_member_id": me, "expenses": []core.Data{hidden}, "estimated": yen(100), "refunded": yen(0)}, other},
+		"refund_summary": core.Data{"shared": wantAmounts(97, 0, 1, 0), "mine": wantAmounts(97, 485, 1, 0)}}
 	equal(t, f.read(t, f.Actor, TaxRefunds), want)
 	want["groups"] = []core.Data{other}
 	core.Object(want["totals"])["pending_customs"] = yen(0)
+	core.Object(want["refund_summary"])["mine"] = wantAmounts(0, 0, 0, 0)
 	equal(t, f.read(t, f.peer, TaxRefunds), want)
 }
 

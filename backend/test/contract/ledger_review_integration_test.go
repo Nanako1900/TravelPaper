@@ -9,11 +9,11 @@ func TestLedgerPeersCanCancelSentAfterPayerDeparture(t *testing.T) {
 		t.Run(state, func(t *testing.T) {
 			v := visit(t)
 			from, third, thirdID := v.ledgerMembers(t)
-			mark := func() reply {
+			mark := func(amount int) reply {
 				t.Helper()
-				return v.call(t, v.peer, "markTransferSent", v.book, ledgerTransfer(from, v.member, 100), 201)
+				return v.call(t, v.peer, "markTransferSent", v.book, ledgerTransfer(from, v.member, amount), 201)
 			}
-			recipientDelete, recipientUndo, thirdDelete, thirdUndo := mark(), mark(), mark(), mark()
+			recipientDelete, recipientUndo, thirdDelete, thirdUndo := mark(100), mark(101), mark(102), mark(103)
 			for _, who := range []browser{v.owner, third} {
 				path := v.book + "/" + textField(t, recipientDelete.body, "id")
 				wantProblem(t, v.call(t, who, "cancelTransfer", path, "", 403, "If-Match", `"1"`), "forbidden", nil)

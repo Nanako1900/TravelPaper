@@ -48,21 +48,28 @@ func TestImageWorkflowWatchesBuildInputs(t *testing.T) {
 		})
 	}
 }
-func TestCoolifyForwardsTrustedProxiesToApp(t *testing.T) {
-	data, err := os.ReadFile("../../../docker-compose.coolify.yml")
+
+type composeService struct {
+	Environment map[string]string
+	Ports       []any
+}
+
+func deploymentServices(t *testing.T, data []byte, err error) map[string]composeService {
+	t.Helper()
 	if err != nil {
 		t.Fatal(err)
 	}
-	var compose struct {
-		Services map[string]struct {
-			Environment map[string]string
-			Ports       []any
-		}
-	}
+	var compose struct{ Services map[string]composeService }
 	if err = yaml.Unmarshal(data, &compose); err != nil {
 		t.Fatal(err)
 	}
-	for name, service := range compose.Services {
+	return compose.Services
+}
+
+func TestCoolifyForwardsTrustedProxiesToApp(t *testing.T) {
+	data, err := os.ReadFile("../../../docker-compose.coolify.yml")
+	services := deploymentServices(t, data, err)
+	for name, service := range services {
 		if len(service.Ports) > 0 {
 			t.Errorf("%s exposes a direct host port", name)
 		}
@@ -70,7 +77,28 @@ func TestCoolifyForwardsTrustedProxiesToApp(t *testing.T) {
 			t.Errorf("unexpected proxy setting on %s", name)
 		}
 	}
-	if compose.Services["app"].Environment["TRUSTED_PROXIES"] != "${TRUSTED_PROXIES:-}" {
+	if services["app"].Environment["TRUSTED_PROXIES"] != "${TRUSTED_PROXIES:-}" {
 		t.Fatal("app must receive the runtime proxy list with an empty default")
+	}
+}
+
+func TestNativeSettingsReachOnlyApplicationContainersAndDefaultOff(t *testing.T) {
+	coolify, err := os.ReadFile("../../../docker-compose.coolify.yml")
+	checkNativeSettings(t, deploymentServices(t, coolify, err), "app")
+	local, err := os.ReadFile("../../docker-compose.yml")
+	checkNativeSettings(t, deploymentServices(t, local, err), "backend")
+}
+
+func checkNativeSettings(t *testing.T, services map[string]composeService, app string) {
+	t.Helper()
+	for _, key := range []string{"APP_REDIRECT_URIS", "IOS_APP_ID_PREFIX", "IOS_BUNDLE_ID"} {
+		if services[app].Environment[key] != "${"+key+":-}" {
+			t.Errorf("%s must forward %s with an empty default", app, key)
+		}
+		for name, svc := range services {
+			if _, ok := svc.Environment[key]; ok && name != app {
+				t.Errorf("unexpected %s on %s", key, name)
+			}
+		}
 	}
 }

@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/Nanako1900/TravelPaper/backend/internal/capacity"
 	"github.com/Nanako1900/TravelPaper/backend/internal/clientip"
 )
 
@@ -26,10 +27,13 @@ type Config struct {
 	ListenAddr         string
 	StaticDir          string
 	TrustedProxies     *clientip.Proxies
+	App                *App
 	Storage            Storage
 	LogLevel           slog.Level
 
 	AlbumMax, AlbumQuota int64
+	UploadQuotas         capacity.Quotas
+	StorageMinFree       int64
 }
 
 // Load accepts os.Getenv or an isolated test environment.
@@ -68,6 +72,9 @@ func Load(get func(string) string) (Config, error) {
 		return Config{}, errors.New("LOG_LEVEL must be debug, info, warn or error")
 	}
 	if err := c.validate(); err != nil {
+		return Config{}, err
+	}
+	if err := c.app(get); err != nil {
 		return Config{}, err
 	}
 	if err := c.album(get); err != nil {

@@ -52,11 +52,12 @@ func TestInboxAttentionOnlyForMyUnfiledFilesOfActiveBooks(t *testing.T) {
 	}
 }
 
-func TestSaleAttentionFollowsAssignedTodoAndTicketSiteCalendar(t *testing.T) {
+func TestSaleAttentionConvertsTicketSiteOpeningsToBookCalendar(t *testing.T) {
 	f := testkit.New()
-	book := f.Seed("book", f.BookID, core.Data{"timezone": "UTC"})
+	book := f.Seed("book", f.BookID, core.Data{"timezone": "UTC", "end_date": "2028-01-02"})
 	me := f.Actor.MemberID
-	add := func(kind, key, date, status, assignee string, removed bool) string {
+	other := f.Seed("member", "", core.Data{"status": "active", "_user_id": core.NewID()})
+	add := func(kind, key, date, status string, assignee any, removed bool) string {
 		item := f.Seed("item", "", core.Data{"title": "雾川", "type": kind, "transport": core.Data{"booking_rule": key}, "date": date})
 		if removed {
 			item.DeletedAt = &item.CreatedAt
@@ -65,45 +66,31 @@ func TestSaleAttentionFollowsAssignedTodoAndTicketSiteCalendar(t *testing.T) {
 		f.Seed("booking", "", core.Data{"item_id": item.ID, "title": "星原", "status": status, "assignee_member_id": assignee})
 		return item.ID
 	}
-	// At 15:00 UTC the site is one date ahead of the book.
-	today := add("transport", "jp.ekinet", "2027-02-01", "todo", me, false)
-	last := add("transport", "jp.ekinet", "2027-02-11", "todo", me, false)
+	// The site is already on Jan 1. The book still includes Dec 31,
+	// and the Jan 2 smartEX advance opening is Jan 1 at 20:30 UTC.
+	f.Now = time.Date(2026, 12, 31, 15, 0, 0, 0, time.UTC)
+	today := add("transport", "jp.ekinet", "2027-01-31", "todo", me, false)
+	tomorrow := add("transport", "jp.ekinet", "2027-02-01", "todo", me, false)
+	last := add("transport", "jp.ekinet", "2027-02-10", "todo", me, false)
 	year := add("transport", "jp.smartex", "2028-01-02", "todo", me, false)
-	add("transport", "jp.ekinet", "2027-01-31", "todo", me, false)
+	open := add("transport", "jp.ekinet", "2027-02-01", "todo", nil, false)
+	add("transport", "jp.ekinet", "2027-01-30", "todo", me, false)
+	add("transport", "jp.ekinet", "2027-02-11", "todo", me, false)
 	add("transport", "jp.ekinet", "2027-02-05", "todo", me, false)
-	add("transport", "jp.ekinet", "2027-02-01", "todo", "", false)
-	add("transport", "jp.ekinet", "2027-02-01", "todo", core.NewID(), false)
+	add("transport", "jp.ekinet", "2027-02-01", "todo", other.ID, false)
 	add("transport", "jp.ekinet", "2027-02-01", "booked", me, false)
 	add("transport", "jp.ekinet", "2027-02-01", "dropped", me, false)
 	add("transport", "jp.ekinet", "2027-02-01", "todo", me, true)
 	add("transport", "unknown", "2027-02-01", "todo", me, false)
 	add("other", "jp.ekinet", "2027-02-01", "todo", me, false)
-	for _, archived := range []bool{false, true} {
-		book.Data["archived"] = archived
-		f.Image.Records[book.Key] = book
-		if err := f.Engine.ReadHistory(t.Context(), f.Actor, f.BookID, func(v *changes.View) error {
-			v.Now = time.Date(2026, 12, 31, 15, 0, 0, 0, time.UTC)
-			rows, err := attentionFor(v)
-			if err != nil {
-				return err
-			}
-			want := map[string]string{today: "2027-01-01", last: "2027-01-04", year: "2027-01-02"}
-			if archived {
-				clear(want)
-			}
-			for _, row := range rows {
-				id := core.Object(row["target"]).String("id")
-				if want[id] == "" || !reflect.DeepEqual(row, alert(v, "sale_opens", "item", id, "雾川", want[id], nil)) {
-					t.Fatalf("unexpected sale alert %+v", row)
-				}
-				delete(want, id)
-			}
-			if len(want) > 0 {
-				t.Fatalf("missing sale alerts %v", want)
-			}
-			return nil
-		}); err != nil {
-			t.Fatal(err)
-		}
+	sale := func(id, date string) core.Data {
+		return alert(&changes.View{BookID: f.BookID}, "sale_opens", "item", id, "雾川", date, nil)
 	}
+	unassigned := sale(open, "2027-01-01")
+	unassigned["assignee_member_id"] = nil
+	checkAttention(t, f, f.Actor, sale(today, "2026-12-31"), sale(tomorrow, "2027-01-01"),
+		sale(last, "2027-01-03"), sale(year, "2027-01-01"), unassigned)
+	book.Data["archived"] = true
+	f.Image.Records[book.Key] = book
+	checkAttention(t, f, f.Actor)
 }

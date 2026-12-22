@@ -33,6 +33,7 @@ var statusByCode = map[core.Code]int{
 	core.VersionConflict:     http.StatusConflict,
 	core.NeedsSecondApproval: http.StatusConflict,
 	core.BookArchived:        http.StatusConflict,
+	core.TransferAlreadySent: http.StatusUnprocessableEntity,
 	core.RuleViolation:       http.StatusUnprocessableEntity,
 	core.RateLimited:         http.StatusTooManyRequests,
 
@@ -53,7 +54,7 @@ func classify(err error) (int, problem) {
 	switch {
 	case errors.Is(err, errMethod):
 		return http.StatusMethodNotAllowed, problem{"method_not_allowed", errMethod.Error(), details}
-	case errors.Is(err, ErrUnavailable):
+	case errors.Is(err, ErrUnavailable), errors.Is(err, core.ErrStorageUnavailable):
 		return http.StatusServiceUnavailable, problem{"unavailable", ErrUnavailable.Error(), details}
 	case errors.Is(err, errTooLarge), errors.As(err, &large):
 		details["fields"] = []string{"body"}
@@ -77,7 +78,7 @@ func publicDetails(domain *core.Error, details map[string]any) bool {
 	case core.InvalidRequest:
 		details["fields"] = domain.Fields
 		return validFields(domain.Fields)
-	case core.VersionConflict:
+	case core.VersionConflict, core.TransferAlreadySent:
 		// Check the actual wire value. A non-nil interface can encode as
 		// null, and a custom marshaler must not be called a second time.
 		raw, err := json.Marshal(domain.Current)
@@ -127,8 +128,16 @@ func PublicError(err error) (int, core.Data) {
 func WriteError(w http.ResponseWriter, req *http.Request, err error) {
 	status, p := classify(err)
 	switch p.Code {
+	case core.RateLimited:
+		if errors.Is(err, core.ErrFileBusy) {
+			w.Header().Set("Retry-After", "5")
+		}
 	case "album_busy", "upload_in_progress":
 		w.Header().Set("Retry-After", "5")
+	case "unavailable":
+		if errors.Is(err, core.ErrStorageUnavailable) {
+			w.Header().Set("Retry-After", "30")
+		}
 	case "download_limit":
 		w.Header().Set("Retry-After", "30")
 	}

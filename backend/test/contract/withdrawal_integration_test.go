@@ -39,15 +39,15 @@ func wantOnlyWithdrawal(t *testing.T, mark, inverse reply, originalOp object) {
 func TestDepartedPayerWithdrawsOnlyOwnPendingMark(t *testing.T) {
 	v := visit(t)
 	from, third, _ := v.ledgerMembers(t)
-	mark := func(headers ...string) reply {
+	mark := func(amount int, headers ...string) reply {
 		t.Helper()
-		return v.call(t, v.peer, "markTransferSent", v.book, ledgerTransfer(from, v.member, 100), 201, headers...)
+		return v.call(t, v.peer, "markTransferSent", v.book, ledgerTransfer(from, v.member, amount), 201, headers...)
 	}
 	transfer := func(m reply) string { return v.book + "/" + textField(t, m.body, "id") }
 	group := func(m reply) string { return v.book + "/" + m.header.Get("X-Change-Set") }
-	direct, revert, confirmed, mixed := mark(), mark(), mark(), mark()
+	direct, revert, confirmed, mixed := mark(101), mark(102), mark(103), mark(104)
 	op := rowsOf(t, itineraryChange(t, v.site, v.peer, v.book, revert), "ops", 1)[0]
-	extra := mark("X-Change-Set", mixed.header.Get("X-Change-Set"))
+	extra := mark(105, "X-Change-Set", mixed.header.Get("X-Change-Set"))
 	v.call(t, v.owner, "confirmTransfer", transfer(confirmed), "", 200, "If-Match", `"1"`)
 	v.releaseLedgerPeer(t, from, third, "left")
 	// Once the payer is absent, an active member can mark on their behalf.
@@ -122,7 +122,7 @@ func TestDepartedWithdrawalRacesReceiptUnderTheBookLock(t *testing.T) {
 	from, third, _ := v.ledgerMembers(t)
 	marks := make([]reply, 8)
 	for i := range marks {
-		marks[i] = v.call(t, v.peer, "markTransferSent", v.book, ledgerTransfer(from, v.member, 100), 201)
+		marks[i] = v.call(t, v.peer, "markTransferSent", v.book, ledgerTransfer(from, v.member, 100+i), 201)
 	}
 	v.releaseLedgerPeer(t, from, third, "left")
 	for i, m := range marks {

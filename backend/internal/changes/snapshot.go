@@ -35,10 +35,13 @@ func (e *Engine) ReadSnapshots(ctx context.Context, a core.Actor, id string, fn 
 	return e.read(ctx, a, id, Policy{History: true, Snapshots: true}, fn)
 }
 
-func (v *View) currentFinal() *state.Snapshot {
+func (v *View) currentFinal() *state.Snapshot { return v.latestFinal(false) }
+
+// Attention only needs the current final's name, creator and date.
+func (v *View) latestFinal(metadata bool) *state.Snapshot {
 	var best *state.Snapshot
 	for _, s := range v.image.Snapshots {
-		if !s.Hidden && s.Records != nil && s.BookID == v.BookID && s.Kind == "final" && (best == nil || s.Seq > best.Seq) {
+		if !s.Hidden && (metadata || s.Records != nil) && s.BookID == v.BookID && s.Kind == "final" && (best == nil || s.Seq > best.Seq) {
 			best = s
 		}
 	}
@@ -60,19 +63,76 @@ func (v *View) snapshot(s, current *state.Snapshot) Snapshot {
 	img.Records = s.Records
 	img.Avatars = v.image.Avatars
 	old := &View{BookID: v.BookID, Actor: v.Actor, Now: s.CreatedAt, image: img, engine: v.engine}
-	return Snapshot{ID: s.ID, Kind: s.Kind, MemberID: s.MemberID, GroupID: s.GroupID, Name: core.Clone(s.Name), CreatedAt: s.CreatedAt, CurrentFinal: current == s, View: old}
+	member := s.MemberID
+	if s.Kind == "auto_daily" || s.Kind == "auto_import" {
+		member = ""
+	}
+	return Snapshot{ID: s.ID, Kind: s.Kind, MemberID: member, GroupID: s.GroupID, Name: core.Clone(s.Name), CreatedAt: s.CreatedAt, CurrentFinal: current == s, View: old}
 }
 
-func (v *View) visibleSnapshot(s *state.Snapshot) bool {
-	return s != nil && !s.Hidden && s.BookID == v.BookID && s.Records != nil && (s.GroupID == "" || v.journal().StatusOf(v.image.Groups[s.GroupID]) != "")
+func (v *View) visibleSnapshot(s *state.Snapshot, legacy map[dailyTrigger]bool) bool {
+	if s == nil || s.Hidden || s.BookID != v.BookID || s.Records == nil {
+		return false
+	}
+	if s.Kind == "auto_daily" {
+		if s.PrivateTo != "" {
+			return s.PrivateTo == v.Actor.UserID
+		}
+		if s.MemberID != "" && !legacy[trigger(s.MemberID, s.CreatedAt)] {
+			return false
+		}
+	}
+	return s.GroupID == "" || v.journal().StatusOf(v.image.Groups[s.GroupID]) != ""
+}
+
+type dailyTrigger struct {
+	member string
+	at     int64
+}
+
+func trigger(member string, at time.Time) dailyTrigger {
+	return dailyTrigger{member, at.UnixMicro()}
+}
+
+// Pre-upgrade rows recorded the first member but no audience. Index only
+// matching trigger instants, once per listing. Never let a later public
+// operation in the same group disclose an earlier private save. If the
+// corresponding journal entry is missing, fail closed.
+func (v *View) legacyDailyVisibility() map[dailyTrigger]bool {
+	var visible map[dailyTrigger]bool
+	for _, s := range v.image.Snapshots {
+		if s.BookID == v.BookID && s.Kind == "auto_daily" && s.MemberID != "" {
+			if visible == nil {
+				visible = make(map[dailyTrigger]bool)
+			}
+			visible[trigger(s.MemberID, s.CreatedAt)] = false
+		}
+	}
+	if visible == nil {
+		return nil
+	}
+	j := v.journal()
+	for _, group := range v.image.Groups {
+		if group.BookID != v.BookID {
+			continue
+		}
+		for _, op := range group.Ops {
+			key := trigger(group.MemberID, op.After.UpdatedAt)
+			if _, ok := visible[key]; ok && j.Visible(op) {
+				visible[key] = true
+			}
+		}
+	}
+	return visible
 }
 
 // Snapshots returns newest first, omitting private-only groups before paging.
 func (v *View) Snapshots() []Snapshot {
 	current := v.currentFinal()
+	legacy := v.legacyDailyVisibility()
 	rows := make([]*state.Snapshot, 0, len(v.image.Snapshots))
 	for _, s := range v.image.Snapshots {
-		if v.visibleSnapshot(s) {
+		if v.visibleSnapshot(s, legacy) {
 			rows = append(rows, s)
 		}
 	}
@@ -87,7 +147,11 @@ func (v *View) Snapshots() []Snapshot {
 // Snapshot returns one visible version within ReadSnapshots.
 func (v *View) Snapshot(id string) (Snapshot, error) {
 	s := v.image.Snapshots[id]
-	if !v.visibleSnapshot(s) {
+	var legacy map[dailyTrigger]bool
+	if s != nil && s.Kind == "auto_daily" && s.MemberID != "" {
+		legacy = v.legacyDailyVisibility()
+	}
+	if !v.visibleSnapshot(s, legacy) {
 		return Snapshot{}, &core.Error{Code: core.NotFound}
 	}
 	return v.snapshot(s, v.currentFinal()), nil
@@ -103,17 +167,45 @@ func (ed *Editor) localDay() string {
 }
 
 func (ed *Editor) dailySnapshot() {
-	day := ed.localDay()
+	day, private := ed.localDay(), ed.privateWrite()
+	j := ed.journal()
+	if !private {
+		j.Actor.UserID = "" // a shared save must cover other members too
+	}
 	for _, s := range ed.image.Snapshots {
-		if s.BookID == ed.BookID && s.Day == day && strings.HasPrefix(s.Kind, "auto_") {
+		if s.BookID != ed.BookID || s.Day != day || !strings.HasPrefix(s.Kind, "auto_") {
+			continue
+		}
+		if s.Kind == "auto_daily" && s.MemberID != "" {
+			// A legacy save may have been private. On the upgrade day
+			// prefer one extra before-image over missing a shared one.
+			continue
+		}
+		if g := ed.image.Groups[s.GroupID]; g != nil && j.StatusOf(g) == "" {
+			continue
+		}
+		if s.PrivateTo == "" || private && s.PrivateTo == ed.Actor.UserID {
 			return
 		}
 	}
 	ed.autoSnapshot("auto_daily")
 }
 
+// Visibility follows both sides of the write, just like the journal.
+func (ed *Editor) privateWrite() bool {
+	return len(ed.delta.Ops) != 0 && !slices.ContainsFunc(ed.delta.Ops, func(op state.Operation) bool {
+		return op.After.PrivateTo == "" && (op.Before == nil || op.Before.PrivateTo == "")
+	})
+}
+
 func (ed *Editor) autoSnapshot(kind string) {
 	s := ed.saveImage(core.NewID(), kind, nil, ed.previous.Records)
+	if kind == "auto_daily" {
+		s.MemberID = ""
+		if ed.privateWrite() {
+			s.PrivateTo = ed.Actor.UserID
+		}
+	}
 	if kind == "auto_ai" || kind == "auto_restore" {
 		s.GroupID = ed.group.ID
 		ed.group.PreSnapshotID = s.ID

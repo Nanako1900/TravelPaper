@@ -79,6 +79,9 @@ func TestTransferMarkUsesOriginalAccountAndInitialStatus(t *testing.T) {
 		row.By = core.NewID()
 		f.Image.Records[row.Key] = row
 		check(row.ID, true, status == "confirmed")
+		group.Via = core.MCP
+		check(row.ID, status == "sent", status == "confirmed")
+		group.Via = core.Web
 		group.UserID = core.NewID()
 		check(row.ID, false, status == "confirmed")
 		group.BookID = core.NewID()
@@ -91,4 +94,47 @@ func TestTransferMarkUsesOriginalAccountAndInitialStatus(t *testing.T) {
 		check(row.ID, false, false)
 	}
 	check(f.Seed("transfer", "", core.Data{"status": "confirmed"}).ID, false, false)
+}
+
+func TestRecordedReceiptRequiresOriginalRecipientAndUnchangedTerms(t *testing.T) {
+	f := testkit.New()
+	f.Engine.Register("receive", changes.Policy{HumanOnly: true}, func(ed *changes.Editor, c changes.Command) (changes.Result, error) {
+		r, err := ed.Create("transfer", "", c.Input, "")
+		return changes.Result{Body: r.Public()}, err
+	})
+	payer := f.Seed("member", "", core.Data{"name": "阿树", "status": "active"})
+	input := core.Data{"from_member_id": payer.ID, "to_member_id": f.Actor.MemberID, "status": "confirmed",
+		"amount": core.Data{"amount": 100, "currency": "CNY"}}
+	result := success(t, f, f.Request(), changes.Command{Name: "receive", Input: input})
+	g := f.Image.Groups[result.GroupID]
+	original := g.Ops[0].After
+	check := func(want bool) {
+		t.Helper()
+		err := f.Engine.ReadHistory(t.Context(), f.Actor, f.BookID, func(v *changes.View) error {
+			if v.RecordedReceipt(original.ID) != want {
+				t.Errorf("proof of a direct receipt = %v, want %v", !want, want)
+			}
+			return nil
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	check(true)
+	g.Via = core.MCP
+	check(false)
+	g.Via, g.MemberID = core.Web, payer.ID
+	check(false)
+	g.MemberID, g.Ops[0].After.By = f.Actor.MemberID, payer.ID
+	check(false)
+	g.Ops[0].After = original
+	row := core.Clone(original)
+	row.By = payer.ID
+	f.Image.Records[row.Key] = row
+	check(true)
+	row.Data["amount"] = core.Data{"amount": 99, "currency": "CNY"}
+	check(false)
+	f.Image.Records[row.Key] = original
+	g.Ops[0].After.Data["to_member_id"] = payer.ID
+	check(false)
 }

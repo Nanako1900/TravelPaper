@@ -1,7 +1,6 @@
 package web
 
 import (
-	"crypto/sha256"
 	"errors"
 	"net/http"
 	"net/url"
@@ -53,10 +52,7 @@ func (g gallery) scope(r *http.Request) (album.Scope, error) {
 	if g.service == nil || g.service.Album == nil {
 		return album.Scope{}, &core.Error{Code: core.Internal}
 	}
-	q := album.Scope{Actor: p.Actor, Book: r.PathValue("book_id")}
-	if p.CSRF != "" {
-		q.SessionHash = sha256.Sum256([]byte(p.CSRF))
-	}
+	q := album.Scope{Actor: p.Actor, Book: r.PathValue("book_id"), SessionHash: p.SessionHash}
 	return q, g.service.Album.Check(r.Context(), q)
 }
 

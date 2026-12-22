@@ -173,6 +173,7 @@ func sqlViolations(dir, s string) []string {
 		if dir == session {
 			switch table {
 			case "tp_users", "tp_sessions", "tp_login_states", "tp_session_replays",
+				"tp_app_codes", "tp_app_sessions",
 				"tp_oauth_clients", "tp_oauth_codes", "tp_oauth_tokens", "tp_ai_connections":
 				continue
 			}

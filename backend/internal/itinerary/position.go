@@ -35,6 +35,9 @@ func move(ed *changes.Editor, item core.Record, input core.Data) (changes.Result
 		return changes.Result{}, err
 	}
 	next, err := ed.Move(item, &item.Version, item.Data)
+	if err == nil {
+		ed.NoteInsertAfter(after)
+	}
 	return saved(ed, next, nil, 200, diagnostic.At("itinerary", "move item", err))
 }
 
@@ -102,21 +105,35 @@ func position(ed *changes.Editor, next *core.Record, after *string) error {
 	return deleteLegs(ed, schedule.Displaced(ed.View, *next))
 }
 
-// A peer can reorder a day while an insertion waits for approval. Sort
-// keys can change or be reused. Only delete a previously checked leg if
-// its endpoints still bracket the new item, including the two open ends.
+// A peer can reorder a day while a move or insertion waits for approval.
+// Resolve the gap without the moving item, just as position does. Recheck
+// any proposed leg deletions against both the source and destination.
 func approvedPosition(v *changes.View, next core.Record, removed []core.Record, after *string) string {
 	date := next.Data.String("date")
 	rows := schedule.Items(v, date)
+	old, moving := v.Get("item", next.ID)
+	if moving {
+		if moveStays(v, next.Data, date) != nil {
+			return ""
+		}
+		rows = slices.DeleteFunc(rows, func(r core.Record) bool { return r.ID == next.ID })
+	}
 	at := insertionIndex(rows, next, after)
 	if at < 0 {
 		return ""
 	}
 	left, right := neighbors(rows, at)
 	for _, leg := range removed {
-		if leg.Data.String("date") != date || leg.Data.String("from_item_id") != left.ID || leg.Data.String("to_item_id") != right.ID {
-			return ""
+		from, to := leg.Data.String("from_item_id"), leg.Data.String("to_item_id")
+		if leg.Data.String("date") == date && from == left.ID && to == right.ID {
+			continue
 		}
+		if moving && leg.Data["date"] == old.Data["date"] &&
+			(from == next.ID && (leg.Data["date"] != date || to != right.ID) ||
+				to == next.ID && (leg.Data["date"] != date || from != left.ID)) {
+			continue
+		}
+		return ""
 	}
 	return between(left.Data.String("sort"), right.Data.String("sort"))
 }

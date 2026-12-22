@@ -1,27 +1,14 @@
 package oauth
 
 import (
-	"encoding/base64"
 	"net/http"
 	"net/url"
-	"regexp"
 	"strings"
 	"time"
 
 	"github.com/Nanako1900/TravelPaper/backend/internal/core"
+	"github.com/Nanako1900/TravelPaper/backend/internal/pkce"
 )
-
-var verifier = regexp.MustCompile(`^[A-Za-z0-9._~-]{43,128}$`)
-
-func pkceChallenge(raw string) string {
-	sum := digest(raw)
-	return base64.RawURLEncoding.EncodeToString(sum[:])
-}
-
-func validChallenge(value string) bool {
-	b, err := base64.RawURLEncoding.Strict().DecodeString(value)
-	return len(value) == 43 && err == nil && len(b) == 32
-}
 
 func publicRequest(w http.ResponseWriter, r *http.Request) (url.Values, bool) {
 	if len(r.Header.Values("Authorization")) != 0 {
@@ -61,7 +48,7 @@ func (s *Server) token(w http.ResponseWriter, r *http.Request) {
 	if q.Get("grant_type") == "authorization_code" {
 		code := Code{
 			Hash: digest(q.Get("code")), ClientID: q.Get("client_id"),
-			RedirectURI: q.Get("redirect_uri"), Challenge: pkceChallenge(q.Get("code_verifier")),
+			RedirectURI: q.Get("redirect_uri"), Challenge: pkce.Challenge(q.Get("code_verifier")),
 		}
 		granted, err = s.Store.Exchange(r.Context(), code, pair)
 	} else {
@@ -98,7 +85,7 @@ func (s *Server) validateGrant(q url.Values) string {
 	case "":
 		return invalidRequest
 	case "authorization_code":
-		if q.Get("code") == "" || !verifier.MatchString(q.Get("code_verifier")) || q.Has("refresh_token") {
+		if q.Get("code") == "" || !pkce.ValidVerifier(q.Get("code_verifier")) || q.Has("refresh_token") {
 			return invalidRequest
 		}
 		// OAuth 2.1 omits this field. OAuth 2.0 clients send it, in which

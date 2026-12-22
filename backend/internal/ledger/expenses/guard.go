@@ -63,11 +63,16 @@ func checkWrite(v *changes.View, current *core.Record, d core.Data) error {
 	}
 	// Check the merged receipt on every write, including historical replay.
 	// Older receipts must remain readable so their amounts can be corrected.
-	if tr := core.Object(d["tax_refund"]); tr["refunded"] != nil &&
-		model.Money(tr["refunded"]).Amount > model.Money(tr["tax_included"]).Amount {
-		return core.Rule("tax_refund_exceeds_included")
-	}
 	expense := model.Expense(d)
+	if tr := expense.TaxRefund; tr != nil {
+		included := model.Money(core.Object(d["tax_refund"])["tax_included"]).Amount
+		if tr.Refunded != nil && tr.Refunded.Amount > included {
+			return core.Rule("tax_refund_exceeds_included")
+		}
+		if included > expense.Amount.Amount {
+			return core.Rule("tax_included_exceeds_amount")
+		}
+	}
 	if personal(d) && !mine(v.Actor, previous, d, expense) {
 		return core.Rule("personal_is_mine")
 	}

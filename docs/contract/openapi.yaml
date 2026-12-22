@@ -1,13 +1,17 @@
 openapi: '3.1.2'
 info:
   title: TravelPaper
-  version: '0.10.0'
+  version: '0.13.0'
   contact: {url: 'https://github.com/Nanako1900/TravelPaper'}
   license: {name: All rights reserved, url: 'https://github.com/Nanako1900/TravelPaper/blob/main/README.md'}
   description: |-
     B0 实现健康检查和就绪检查。里程碑 1 至 5 的接口均已定义。B7 增加行程自查，用 x-milestone 标明新增接口的里程碑。
 
-    网页请求使用会话 cookie。除开发登录外，网页写请求必须带 X-TP-CSRF。Bearer 令牌绑定 AI 连接，不能执行仅限本人的动作。
+    网页会话使用 tp_session，除开发登录外，网页写请求必须带 X-TP-CSRF。所有支持网页会话的接口也接受 AppSession。
+    AppSession 和 AI 连接均使用 Authorization: Bearer。前者以本人身份操作（via=web），不带 cookie 或 CSRF，后者按 AI 连接收窄权限，不能执行仅限本人的动作。
+    同一请求不可同时携带 App 令牌和 tp_session。有 Authorization 时不回退到 cookie。App 令牌不能访问 /mcp 或批准 /oauth/authorize。
+    旅书写入的幂等作用域使用账号和入口，App 与网页相同，注销重新登录不改变幂等键的作用域。
+    发起登录按来源 IPv4 或 IPv6 /64 限流，网页和 App 共用每进程每来源容量 60、每秒补充 1 次的额度。未完成的登录全库至多 1024 个，十分钟失效。换取 App 会话和开发登录各自另计同样的来源额度。
     涉及旅书的请求先验证当前同行人和连接范围，再校验关联对象属于同一本书。主动退出后的本人在途转账撤销仅适用下述受限例外。邀请封面和接受邀请按有效邀请校验。只返回调用者可见的内容。
 
     时间按旅书所在地解释，时间戳使用 UTC。字符串长度按 Unicode 码点计，没有值时用 null。只读属性标记 readOnly，写入以请求模型为准。
@@ -15,7 +19,7 @@ info:
     PATCH 的两种媒体类型都按 JSON Merge Patch 处理。省略属性保留原值，null 只清空可空属性，数组整体替换，合并结果重新校验。
     GET 查询参数校验失败时使用 x-routing-errors 中的 400 invalid_request 结构。列表使用 cursor 和 limit。下一页用原筛选条件和返回的 next_cursor 请求，null 表示结束。
 
-    每次业务写入都经过改动组。网页单次保存默认开新组，传 X-Change-Set 可追加到本人在本书同一入口已生效且未撤回的组。
+    每次业务写入都经过改动组。网页和 App 单次保存默认开新组，传 X-Change-Set 可追加到本人在本书同一入口已生效且未撤回的组。
     越权追加返回 403，状态不允许追加返回 422 change_set_not_appendable。普通 AI 写入立即可见。只有待确认操作返回 202 和 HeldResult，确认前不改变业务实体。
     MCP apply_changes 失败时，能定位到单项的错误在 error.details.op_index 返回从 0 开始的 ops 下标。整批错误不带下标。网页接口不返回该字段。
     所有响应带 X-Request-ID。未知路径返回 404 not_found，消息为 not found。方法不支持时返回 405 method_not_allowed，
@@ -23,7 +27,7 @@ info:
     公开分享、OAuth 授权和注册按来源 IPv4 或 IPv6 /64 在单进程限流。仅直连地址在 TRUSTED_PROXIES 时，自右向左跳过 X-Forwarded-For 中的可信代理，取首个非代理地址。未配置或无法识别时使用直连地址。
     已配置可信代理时，OAuth 授权页与同意提交每来源合用每秒补充 1 次、容量 60 的额度。未登录的待续请求每来源最多 16 个。未配置可信代理时，忽略转发头，授权页与同意提交按直连来源每秒补充 60 次、容量 4096，待续请求不设每来源上限。两种配置下，未登录待续请求和已登录同意页各自每进程最多 1024 个，保留 10 分钟。动态注册每来源每 6 秒补充 1 次、容量 12。无授权码及连接的注册满 4096 时暂停注册，创建满 24 小时后可清理。超限返回 429 temporarily_unavailable。
     同意页不接受只读并允许开书。重复使用已兑换的授权码且绑定校验通过时，返回 invalid_grant 并撤销由该码签发的整组令牌，包括已轮换的令牌。
-    请求体默认上限 1 MiB。上传附件与添加配图时，完整请求体上限为 20 MiB + 64 KiB。超过上限返回 413 payload_too_large。就绪检查无法连接数据库时返回 503 unavailable。
+    请求体默认上限 1 MiB。上传附件与添加配图时，完整请求体上限为 20 MiB + 64 KiB。附件图片超出按格式估算的解码预算也按超限处理。超过上限返回 413 payload_too_large。附件、独立配图和图册登记共用上传账号及全站存储额度，超限返回 422 rule_violation，details.rule 为 storage_quota_exceeded。本地磁盘余量不足时新上传返回 503 unavailable。就绪检查无法连接数据库时返回 503 unavailable。
 
 servers:
   - {url: /}
@@ -32,7 +36,7 @@ tags:
   - name: 服务状态
     description: '进程与数据库状态。'
   - name: 登录与我
-    description: '网页登录、账号和提醒。'
+    description: '网页和 App 登录、账号和提醒。'
   - name: 旅书
     description: '旅书的创建、设置、归档和删除。'
   - name: 同行人与邀请
@@ -49,8 +53,8 @@ tags:
   - {name: 附件与配图, description: 本人待整理、凭证、小票和有来源的配图。每次访问都校验旅书和目标的可见性。}
   - name: 旅书与分享
     description: 页面、手记、只读链接和便携导出。
-  - {name: 共享图册, description: 仅同行人网页会话。除设配图外不使用改动组或幂等键。上传按账号和摘要去重。非同行人返回 404。}
-security: [Session: [], Bearer: []]
+  - {name: 共享图册, description: 仅同行人的网页或 App 会话。除设配图外不使用改动组或幂等键。上传按账号和摘要去重。非同行人返回 404。}
+security: [Session: [], AppSession: [], Bearer: []]
 
 # A rejected method has no matching operation under paths.
 x-routing-errors:
@@ -85,7 +89,10 @@ paths:
       tags: [登录与我]
       operationId: login
       summary: 前往 Nanako 登录
-      description: '浏览器通过顶层导航发起登录。仅接受同源站内返回路径，校验失败时拒绝跳转。非法 return_to 返回 400。发起授权时设置只在回调路径发送、十分钟有效的浏览器校验 cookie。'
+      description: |-
+        网页只接受站内 return_to，可省略。App 必须恰好各传一次 client、code_challenge、code_challenge_method、redirect_uri、state，不可混用 return_to。
+        App 未启用、地址未逐字匹配、参数缺失或无效均直接返回 400，不跳转，不降级到网页登录。
+        两种方式均通过系统浏览器前往 Nanako，仅设置十分钟有效的回调校验 cookie。上游使用独立的 state 和 PKCE。
       security: []
       parameters:
         - name: return_to
@@ -100,6 +107,30 @@ paths:
             description: '站内绝对路径。服务端解码后核验同源，拒绝协议相对地址、反斜杠和控制字符。'
             default: /
           example: /join/sample-invite-token
+        - name: client
+          in: query
+          description: '原生 App 客户端标识。'
+          schema: {type: string, const: ios}
+          example: ios
+        - name: code_challenge
+          in: query
+          description: 'code_verifier 的 SHA-256 摘要，无填充 base64url 编码。'
+          schema: {$ref: '#/components/schemas/AppCode'}
+          example: E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM
+        - name: code_challenge_method
+          in: query
+          schema: {type: string, const: S256}
+          example: S256
+        - name: redirect_uri
+          in: query
+          description: '与 APP_REDIRECT_URIS 中的一项逐字匹配。私有协议后只有一个斜杠。'
+          schema: {type: string, maxLength: 512, pattern: '^[A-Za-z][A-Za-z0-9-]*(\.[A-Za-z0-9-]+)+:/login/callback$'}
+          example: 'org.example.app:/login/callback'
+        - name: state
+          in: query
+          description: 'App 生成的随机值，成功和失败均原样返回，App 须校验。'
+          schema: {type: string, minLength: 1, maxLength: 512, pattern: '^[!-~]+$'}
+          example: sample-app-state
       responses:
         '302':
           description: '无正文。浏览器前往 Nanako 登录，示例省略授权请求中的动态参数。'
@@ -114,6 +145,7 @@ paths:
               required: true
               schema: {type: string, minLength: 1, maxLength: 4096}
               example: tp_login=example; Path=/auth/callback; Max-Age=600; HttpOnly; Secure; SameSite=Lax
+        '400': {$ref: '#/components/responses/InvalidRequest'}
         '403': {$ref: '#/components/responses/WebOnly'}
         '404': {$ref: '#/components/responses/NotFound'}
         '429': {$ref: '#/components/responses/RateLimited'}
@@ -125,9 +157,11 @@ paths:
       operationId: loginCallback
       summary: 处理授权码回调
       description: |-
-        先校验与浏览器绑定的单次 state。用户拒绝授权（access_denied）时回到 /。
+        先校验与浏览器绑定的单次上游 state。网页用户拒绝授权（access_denied）时回到 /。
         其他授权错误回到 /?login_error=server_error、/?login_error=temporarily_unavailable 或 /?login_error=authorization_failed（其余错误）。
-        302 均清除临时校验 cookie。授权错误不签发会话，不回显上游详情。回调参数无效、state 校验失败或身份验证失败仍返回 401。
+        App 回调地址只从服务端登录状态取得，再次核对登记。成功带 code 和 App 原始 state，失败带 login_error 和 App 原始 state。
+        拒绝授权为 access_denied，其余错误沿用网页的三种分类。App 不签发网页会话。
+        302 均清除临时校验 cookie。不回显上游错误详情。上游 state 或浏览器校验失败、回调参数无效、网页身份验证失败返回 401。
         Nanako 的 token_type 按大小写不敏感的 Bearer 校验。scope 可以省略，提供时必须按空格分词包含 profile。
         账号以 sub 标识。上游缺少显示名或显示名为空时保留已有名称，新账号使用「同行人」。不从账号标识推导名字。
       security: []
@@ -163,7 +197,7 @@ paths:
           example: 'https://accounts.example.org/errors'
       responses:
         '302':
-          description: '成功时建立本地会话并跳回站内路径，用户拒绝时回到 /，其他授权错误回到带 login_error 的首页。'
+          description: '网页成功建立会话后跳回站内路径，失败回首页。App 成功或授权失败均跳到登记的回调地址。'
           headers:
             X-Request-ID: {$ref: '#/components/headers/RequestID'}
             Location:
@@ -171,13 +205,15 @@ paths:
               schema:
                 type: string
                 minLength: 1
-                maxLength: 2048
-                pattern: '^/([^/\\\s\x00-\x1f\x7f][^\\\s\x00-\x1f\x7f]*)?$'
-                description: '站内绝对路径。服务端解码后核验同源，拒绝协议相对地址、反斜杠和控制字符。'
+                maxLength: 4096
+                oneOf:
+                  - pattern: '^/([^/\\\s\x00-\x1f\x7f][^\\\s\x00-\x1f\x7f]*)?$'
+                    maxLength: 2048
+                  - pattern: '^[A-Za-z][A-Za-z0-9-]*(\.[A-Za-z0-9-]+)+:/login/callback\?(code=[A-Za-z0-9_-]{43}|login_error=(access_denied|server_error|temporarily_unavailable|authorization_failed))&state=[A-Za-z0-9._~%-]+$'
               example: /
             Set-Cookie:
               required: true
-              description: 清除临时浏览器校验 cookie。成功登录时还会设置本地会话 cookie。
+              description: 清除临时浏览器校验 cookie。仅网页成功登录时还会设置本地会话 cookie。
               schema: {type: string, minLength: 1, maxLength: 4096}
               example: tp_login=; Path=/auth/callback; Max-Age=0; HttpOnly; Secure; SameSite=Lax
         '401': {$ref: '#/components/responses/Unauthenticated'}
@@ -190,10 +226,10 @@ paths:
     post:
       tags: [登录与我]
       operationId: logout
-      summary: 注销当前网页会话
-      description: '只注销会话，不操作旅书，不产生改动组。24 小时内只有同键、同一原会话及原 CSRF 校验均匹配的重试可重复返回 204 并清除 cookie。缺少原会话凭据返回 401。'
-      security: [{Session: [], Csrf: []}]
-      parameters: [$ref: '#/components/parameters/Csrf', $ref: '#/components/parameters/IdempotencyKey']
+      summary: 注销当前网页或 App 会话
+      description: '只注销当前会话，不产生改动组。网页须带原 cookie 和 CSRF，成功清除 cookie。App 只带 Bearer 令牌，响应不设 cookie。24 小时内同键、同一原凭据的重试可重复返回 204。缺少原凭据返回 401。'
+      security: [{Session: [], Csrf: []}, AppSession: []]
+      parameters: [$ref: '#/components/parameters/CsrfForSession', $ref: '#/components/parameters/IdempotencyKey']
       responses:
         '204': {$ref: '#/components/responses/LoggedOut'}
         '400': {$ref: '#/components/responses/InvalidRequest'}
@@ -215,7 +251,7 @@ paths:
       tags: [登录与我]
       operationId: devLogin
       summary: 使用开发模式登录
-      description: '仅限 AUTH_MODE=dev 的本地实例，其余环境返回 404。此接口免交 X-TP-CSRF。只创建会话，不产生改动组。24 小时内同键同名重试仅在携带首次创建且仍有效的会话时重用该会话。缺少原会话凭据返回 401，应使用新键重新登录。幂等键不能用于领回 cookie。'
+      description: '仅限 AUTH_MODE=dev 的回环实例，其余环境返回 404。参数只放在 JSON 正文，带查询参数返回 400。免交 X-TP-CSRF，不产生改动组。配置了 APP_REDIRECT_URIS 时，可同时传 client=ios 和 device_name，返回 200 和 App 令牌，不接受幂等键或会话 cookie。仅传 name 仍创建网页会话，返回 204。24 小时内同键同名重试仅在携带首次创建且仍有效的会话时重用该会话。缺少原会话凭据返回 401，应使用新键重新登录。幂等键不能用于领回 cookie。'
       security: []
       parameters: [$ref: '#/components/parameters/IdempotencyKey']
       requestBody:
@@ -223,8 +259,11 @@ paths:
         content:
           application/json:
             schema: {$ref: '#/components/schemas/DevLoginInput'}
-            examples: {default: {$ref: '#/components/examples/DevLoginInput'}}
+            examples:
+              default: {$ref: '#/components/examples/DevLoginInput'}
+              app: {$ref: '#/components/examples/AppDevLogin'}
       responses:
+        '200': {$ref: '#/components/responses/AppLoggedIn'}
         '204': {$ref: '#/components/responses/LoggedIn'}
         '400': {$ref: '#/components/responses/InvalidRequest'}
         '401': {$ref: '#/components/responses/Unauthenticated'}
@@ -241,13 +280,119 @@ paths:
         '429': {$ref: '#/components/responses/RateLimited'}
         '500': {$ref: '#/components/responses/Internal'}
 
+  /auth/app-sessions:
+    post:
+      tags: [登录与我]
+      operationId: exchangeAppSession
+      summary: 用一次性授权码和 PKCE 原值换取 App 会话
+      description: |-
+        仅接受 JSON，不使用上游授权码、幂等键或其他凭据。未配置 App 登录返回 404。
+        本站生成的授权码有效两分钟，绑定客户端、已登记回调和 S256。客户端、授权码或校验值缺失或不匹配、过期和重放统一返回 401 unauthenticated。
+        同客户端携带匹配的校验值重放时撤销由此码签发的会话。响应丢失时须重新发起登录。
+      x-milestone: 9
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/AppExchangeInput'}
+            examples:
+              default: {$ref: '#/components/examples/AppExchangeInput'}
+      responses:
+        '200': {$ref: '#/components/responses/AppLoggedIn'}
+        '400': {$ref: '#/components/responses/InvalidRequest'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '413': {$ref: '#/components/responses/TooLarge'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '500': {$ref: '#/components/responses/Internal'}
+
+  /api/v1/me/app-sessions:
+    get:
+      tags: [登录与我]
+      operationId: listAppSessions
+      summary: 列出本人的有效 App 会话
+      description: '按创建时间从新到旧分页。不返回凭据或摘要。网页访问时 current 全为 false。未启用时返回 404。'
+      x-milestone: 9
+      security: [Session: [], AppSession: []]
+      parameters:
+        - {$ref: '#/components/parameters/Cursor'}
+        - {$ref: '#/components/parameters/Limit'}
+      responses:
+        '200':
+          description: '本人的有效 App 会话。'
+          headers: {X-Request-ID: {$ref: '#/components/headers/RequestID'}}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/AppSessionList'}
+              examples:
+                default: {$ref: '#/components/examples/AppSessionList'}
+        '400': {$ref: '#/components/responses/InvalidRequest'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/WebOnly'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '500': {$ref: '#/components/responses/Internal'}
+
+  /api/v1/me/app-sessions/{session_id}:
+    delete:
+      tags: [登录与我]
+      operationId: revokeAppSession
+      summary: 立即撤销本人的一个 App 会话
+      description: '按不可复用的会话编号撤销，可撤销自己当前的会话。不属于旅书改动，不带 If-Match。未启用、他人、已过期或不存在的会话均返回 404。'
+      x-milestone: 9
+      security: [{Session: [], Csrf: []}, AppSession: []]
+      parameters:
+        - name: session_id
+          in: path
+          required: true
+          schema: {$ref: '#/components/schemas/Id'}
+          example: '0195f000-0000-7000-8000-000000009003'
+        - {$ref: '#/components/parameters/CsrfForSession'}
+      responses:
+        '204':
+          description: '该 App 会话已失效。'
+          headers: {X-Request-ID: {$ref: '#/components/headers/RequestID'}}
+        '400': {$ref: '#/components/responses/InvalidRequest'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/WebOnly'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '413': {$ref: '#/components/responses/TooLarge'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '500': {$ref: '#/components/responses/Internal'}
+
+  /.well-known/apple-app-site-association:
+    get:
+      tags: [登录与我]
+      operationId: appleAppSiteAssociation
+      summary: 提供邀请链接的 Apple 关联文件
+      description: '公开 JSON，仅声明 /join/*。不读写会话，不重定向，未配置应用关联时返回 404。'
+      x-milestone: 9
+      security: []
+      responses:
+        '200':
+          description: '仅关联已配置的 iOS 应用和邀请路径。'
+          headers:
+            X-Request-ID: {$ref: '#/components/headers/RequestID'}
+            Cache-Control:
+              required: true
+              schema: {type: string, const: 'public, max-age=3600'}
+              example: 'public, max-age=3600'
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/AppleAssociation'}
+              examples:
+                default: {$ref: '#/components/examples/AppleAssociation'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '500': {$ref: '#/components/responses/Internal'}
+
   /api/v1/me:
     get:
       tags: [登录与我]
       operationId: getMe
       summary: 获取本人账号与防跨站请求值
-      description: '仅本人网页会话可取。未登录返回 401。写请求使用当前会话返回的 csrf_token。'
-      security: [Session: []]
+      description: '仅本人可取。未登录返回 401。网页写请求使用当前会话返回的 csrf_token。App 的 csrf_token 固定为 app，仅为兼容解码，不作为凭据。'
+      security: [Session: [], AppSession: []]
       responses:
         '200':
           description: '查询成功。'
@@ -266,8 +411,13 @@ paths:
       tags: [登录与我]
       operationId: listAttention
       summary: 列出跨旅书的个人提醒
-      description: '只展示本人的提醒。可用 book_id 在排序与分页前筛选一本书，也可筛选本人待确认的开书请求。书不存在、已删除或无权查看时返回 404。近期日期在前，无日期的排在最后，同日按目标标识排序。页大小无效或游标不属于可见列表时返回 400。未归档书中的未定日程若 decide_by 在旅书当地今天起三天内（含今天和第三天）或已过期，向全员发出 decision_due，目标为 item，date 为决定期限。预订提醒面向负责人或未分配时的全员。未归档书中，待订的 due_date 或已订的 free_cancel_until 位于当地今天到三天后（含）时列入。未归档书只提醒最近 7 天内其他同行人设立的当前定稿（final_set，指向 snapshot）和最近一次仍生效、本人可见的他人整版恢复（restored，指向 change_set）。未归档书中，本人的待整理按书合并为一条 inbox_pending，count 为数量，target.type 为 attachment，target.id 为本人最新待整理附件的标识，subject 为空。没有待整理时省略该条。对于明确指派给本人的待订交通项，订票网站当地今天到三天后（含）的提前受理和普通开售都会列为 sale_opens，目标为 item，date 为网站当地日期，subject 为日程项标题。'
-      security: [Session: []]
+      description: |-
+        只展示本人的提醒。可用 book_id 在排序与分页前筛选一本书，也可筛选本人待确认的开书请求。书不存在、已删除或无权查看时返回 404。日期升序，无日期的排在最后，同日按目标标识排序。页大小无效或游标不属于可见列表时返回 400。
+        归档的书停止全部提醒。日期按旅书时区，含今天和第三天。旅行结束次日起停止下列行程提醒。
+        待订预订到期前 3 天起提示 booking_due，逾期继续并标 overdue，直至订好、放弃或改期。已订预订的 free_cancel_due、待订交通的 sale_opens 从今天到三天后显示，开售时刻先换到旅书时区。未定备选从 decide_by 前 3 天起向全员发 decision_due，直到选定或日程日结束。
+        预订、免费取消和开售只提醒已认领且在书的负责人，transfer_to_confirm 只提醒已认领且在书的收款人。未指派、未认领、已退出或被移除则转给全部已认领的在书同行人，并带 assignee_member_id。由收款人本人确认的转账在 7 天内向付款人发 transfer_received，撤销后消失。
+        只提醒最近 7 天内其他同行人设立的当前定稿 final_set 和最近一次仍生效、本人可见的他人整版恢复 restored。本人的待整理按书合并为一条 inbox_pending，count 为数量，target 指向本人最新待整理附件，subject 为空。没有待整理时省略该条。
+      security: [Session: [], AppSession: []]
       parameters: [$ref: '#/components/parameters/AttentionBook', $ref: '#/components/parameters/Cursor', $ref: '#/components/parameters/Limit']
       responses:
         '200':
@@ -289,7 +439,7 @@ paths:
       operationId: listBooks
       summary: 列出我的旅书
       description: '按更新时间倒序，同一时刻按标识倒序。只列本人加入且当前连接可以访问的旅书。删除后 7 天内仍显示，deleted_at 为删除时刻。页大小无效或游标不属于可见列表时返回 400。'
-      security: [Session: [], Bearer: []]
+      security: [Session: [], AppSession: [], Bearer: []]
       parameters: [$ref: '#/components/parameters/Cursor', $ref: '#/components/parameters/Limit']
       responses:
         '200':
@@ -308,7 +458,7 @@ paths:
       operationId: createBook
       summary: 开一本旅书
       description: '开书者没有额外权限。可写且有开书许可的 AI 可以填待认领的名字，不能发出邀请或绑定他人账号。成功后这本书加入该连接的范围，至多 100 本。开启先确认时，只生成开书请求，可在本人提醒里查看。首次写入单独开组。账号显示名过长时先截到 20 字，自动加入时重名用 ·2、·3 依次区分。重试已经生效的开书时仍需有原同行人身份，否则返回 404。'
-      security: [{Session: [], Csrf: []}, Bearer: []]
+      security: [{Session: [], Csrf: []}, AppSession: [], Bearer: []]
       parameters: [$ref: '#/components/parameters/CsrfForSession', $ref: '#/components/parameters/IdempotencyKey']
       requestBody:
         required: true
@@ -349,7 +499,7 @@ paths:
       operationId: getBook
       summary: 读取旅书概览
       description: '返回旅书、有效同行人、逐日摘要和本人可见的计数。定稿与变更摘要包含在 book.baseline 中。'
-      security: [Session: [], Bearer: []]
+      security: [Session: [], AppSession: [], Bearer: []]
       responses:
         '200':
           description: '查询成功。'
@@ -368,7 +518,7 @@ paths:
       operationId: patchBook
       summary: 修改旅书
       description: '修改日期范围时，若现有日程、住宿、路段、有内容的某一天、手记或页面的置顶日期落在新范围外，返回 422（date_outside_book）。'
-      security: [{Session: [], Csrf: []}, Bearer: []]
+      security: [{Session: [], Csrf: []}, AppSession: [], Bearer: []]
       parameters:
         - {$ref: '#/components/parameters/CsrfForSession'}
         - {$ref: '#/components/parameters/IfMatch'}
@@ -410,7 +560,7 @@ paths:
       operationId: archiveBook
       summary: 归档旅书
       description: '归档后旅书只读，仍可取消归档。'
-      security: [{Session: [], Csrf: []}, Bearer: []]
+      security: [{Session: [], Csrf: []}, AppSession: [], Bearer: []]
       parameters:
         - {$ref: '#/components/parameters/CsrfForSession'}
         - {$ref: '#/components/parameters/IfMatch'}
@@ -450,7 +600,7 @@ paths:
       operationId: unarchiveBook
       summary: 取消归档
       description: '当前同行人可以恢复写入。取消归档本身不受只读限制，409 book_archived 为公共预留项。'
-      security: [{Session: [], Csrf: []}, Bearer: []]
+      security: [{Session: [], Csrf: []}, AppSession: [], Bearer: []]
       parameters:
         - {$ref: '#/components/parameters/CsrfForSession'}
         - {$ref: '#/components/parameters/IfMatch'}
@@ -490,9 +640,9 @@ paths:
       operationId: requestBookDeletion
       summary: 发起整本删除
       description: '发起申请并提高旅书版本。只有一个已认领的有效账号时直接删除，否则需要另一位已认领的有效同行人同意。'
-      security: [{Session: [], Csrf: []}]
+      security: [{Session: [], Csrf: []}, AppSession: []]
       parameters:
-        - {$ref: '#/components/parameters/Csrf'}
+        - {$ref: '#/components/parameters/CsrfForSession'}
         - {$ref: '#/components/parameters/IfMatch'}
         - {$ref: '#/components/parameters/ChangeSet'}
         - {$ref: '#/components/parameters/IdempotencyKey'}
@@ -526,9 +676,9 @@ paths:
       operationId: cancelBookDeletion
       summary: 撤销删除申请或恢复已删除的旅书
       description: '撤销本人未生效的申请时必传 If-Match。删除后 7 天内，删除时的有效同行人可直接恢复，不需要 If-Match。因最后一位已认领的同行人退出而删除的旅书，只能由该账号恢复，同时恢复原成员身份。超期返回 404。'
-      security: [{Session: [], Csrf: []}]
+      security: [{Session: [], Csrf: []}, AppSession: []]
       parameters:
-        - {$ref: '#/components/parameters/Csrf'}
+        - {$ref: '#/components/parameters/CsrfForSession'}
         - {$ref: '#/components/parameters/IfMatchPendingDeletion'}
         - {$ref: '#/components/parameters/ChangeSet'}
       responses:
@@ -550,9 +700,9 @@ paths:
       operationId: approveBookDeletion
       summary: 同意另一人的删除申请
       description: '只能由发起人之外的有效同行人批准。按申请后的 Book.version 校验，成功时返回删除后的最后版本，保留 7 天用于恢复。'
-      security: [{Session: [], Csrf: []}]
+      security: [{Session: [], Csrf: []}, AppSession: []]
       parameters:
-        - {$ref: '#/components/parameters/Csrf'}
+        - {$ref: '#/components/parameters/CsrfForSession'}
         - {$ref: '#/components/parameters/IfMatch'}
         - {$ref: '#/components/parameters/ChangeSet'}
         - {$ref: '#/components/parameters/IdempotencyKey'}
@@ -587,7 +737,7 @@ paths:
       operationId: listMembers
       summary: 列出同行人
       description: '按加入次序排列，包括未认领的名字和已经退出或被移除的记录。页大小无效或游标不属于可见列表时返回 400。'
-      security: [Session: [], Bearer: []]
+      security: [Session: [], AppSession: [], Bearer: []]
       parameters: [$ref: '#/components/parameters/Cursor', $ref: '#/components/parameters/Limit']
       responses:
         '200':
@@ -607,9 +757,9 @@ paths:
       operationId: createMember
       summary: 添加一个未认领的名字
       description: '由已登录的当前同行人添加。名字未认领时也可参加行程。'
-      security: [{Session: [], Csrf: []}]
+      security: [{Session: [], Csrf: []}, AppSession: []]
       parameters:
-        - {$ref: '#/components/parameters/Csrf'}
+        - {$ref: '#/components/parameters/CsrfForSession'}
         - {$ref: '#/components/parameters/ChangeSet'}
         - {$ref: '#/components/parameters/IdempotencyKey'}
       requestBody:
@@ -651,7 +801,7 @@ paths:
       operationId: patchMember
       summary: 修改同行人的显示名
       description: '已认领的名字只能由本人修改。'
-      security: [{Session: [], Csrf: []}, Bearer: []]
+      security: [{Session: [], Csrf: []}, AppSession: [], Bearer: []]
       parameters:
         - {$ref: '#/components/parameters/CsrfForSession'}
         - {$ref: '#/components/parameters/IfMatch'}
@@ -699,9 +849,9 @@ paths:
       operationId: unclaimMember
       summary: 解除本人对名字的认领
       description: '只能对自己操作。原名字和历史保留，名字重新可认领。'
-      security: [{Session: [], Csrf: []}]
+      security: [{Session: [], Csrf: []}, AppSession: []]
       parameters:
-        - {$ref: '#/components/parameters/Csrf'}
+        - {$ref: '#/components/parameters/CsrfForSession'}
         - {$ref: '#/components/parameters/IfMatch'}
         - {$ref: '#/components/parameters/ChangeSet'}
         - {$ref: '#/components/parameters/IdempotencyKey'}
@@ -738,9 +888,9 @@ paths:
       operationId: leaveBook
       summary: 退出旅书
       description: 'If-Match 使用本人 Member.version。余额未结清不阻止退出，名字和历史保留。最后一位已认领的同行人退出会在同一改动组删除旅书，即使仍有未认领的名字。退出者可在书架看到已删除的书，7 天内可通过 cancelBookDeletion 恢复，过期清除。'
-      security: [{Session: [], Csrf: []}]
+      security: [{Session: [], Csrf: []}, AppSession: []]
       parameters:
-        - {$ref: '#/components/parameters/Csrf'}
+        - {$ref: '#/components/parameters/CsrfForSession'}
         - {$ref: '#/components/parameters/IfMatch'}
         - {$ref: '#/components/parameters/ChangeSet'}
         - {$ref: '#/components/parameters/IdempotencyKey'}
@@ -777,9 +927,9 @@ paths:
       operationId: requestMemberRemoval
       summary: 移除未认领的名字或申请移除已认领的同行人
       description: '按目标 Member.version 发起并升版。未认领时，任何在书同行人可直接移除，不限人数，返回 status=removed、pending_removal=null。改动组可撤回，历史安排与账目保留。已认领时需要另一人同意，目标不计入同意人数。发起人和同意人都要是已认领名字的有效同行人。'
-      security: [{Session: [], Csrf: []}]
+      security: [{Session: [], Csrf: []}, AppSession: []]
       parameters:
-        - {$ref: '#/components/parameters/Csrf'}
+        - {$ref: '#/components/parameters/CsrfForSession'}
         - {$ref: '#/components/parameters/IfMatch'}
         - {$ref: '#/components/parameters/ChangeSet'}
         - {$ref: '#/components/parameters/IdempotencyKey'}
@@ -816,9 +966,9 @@ paths:
       operationId: cancelMemberRemoval
       summary: 撤销移除同行人的申请
       description: '仅发起人可以使用目标同行人的当前版本撤销待处理的申请。'
-      security: [{Session: [], Csrf: []}]
+      security: [{Session: [], Csrf: []}, AppSession: []]
       parameters:
-        - {$ref: '#/components/parameters/Csrf'}
+        - {$ref: '#/components/parameters/CsrfForSession'}
         - {$ref: '#/components/parameters/IfMatch'}
         - {$ref: '#/components/parameters/ChangeSet'}
       responses:
@@ -844,9 +994,9 @@ paths:
       operationId: approveMemberRemoval
       summary: 同意移除另一位同行人
       description: '按申请后的目标 Member.version 校验。批准人必须是发起人和目标以外的有效同行人。移除已认领的成员时，在同一改动组中关闭仍启用的邀请链接，以免用旧链接重新加入。'
-      security: [{Session: [], Csrf: []}]
+      security: [{Session: [], Csrf: []}, AppSession: []]
       parameters:
-        - {$ref: '#/components/parameters/Csrf'}
+        - {$ref: '#/components/parameters/CsrfForSession'}
         - {$ref: '#/components/parameters/IfMatch'}
         - {$ref: '#/components/parameters/ChangeSet'}
         - {$ref: '#/components/parameters/IdempotencyKey'}
@@ -889,7 +1039,7 @@ paths:
       operationId: getInvite
       summary: 读取邀请链接的状态
       description: '只有当前同行人本人能取得邀请地址，链接关闭时 url 为 null。'
-      security: [Session: []]
+      security: [Session: [], AppSession: []]
       responses:
         '200':
           description: '查询成功。'
@@ -908,8 +1058,8 @@ paths:
       operationId: setInvite
       summary: '开启、关闭或轮换邀请链接'
       description: '邀请开关不修改旅书版本。重复开启保留原链接，rotate 为 true 时换新链接并使旧链接失效。关闭后重新开启会换新链接。'
-      security: [{Session: [], Csrf: []}]
-      parameters: [$ref: '#/components/parameters/Csrf', $ref: '#/components/parameters/ChangeSet']
+      security: [{Session: [], Csrf: []}, AppSession: []]
+      parameters: [$ref: '#/components/parameters/CsrfForSession', $ref: '#/components/parameters/ChangeSet']
       requestBody:
         required: true
         content:
@@ -934,8 +1084,8 @@ paths:
       tags: [同行人与邀请]
       operationId: getInviteCover
       summary: 读取邀请封面
-      description: '可以匿名访问。无效或已关闭的链接返回 404。已登录且已加入时才返回 my_book_id。'
-      security: [{}, Session: []]
+      description: '可以匿名访问。显式提交失效的 Authorization 返回 401。无效或已关闭的链接返回 404。已登录且已加入时才返回 my_book_id。'
+      security: [{}, Session: [], AppSession: []]
       responses:
         '200':
           description: '查询成功。'
@@ -944,6 +1094,7 @@ paths:
             application/json:
               schema: {$ref: '#/components/schemas/InviteCover'}
               examples: {default: {$ref: '#/components/examples/GetInviteCover200'}}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
         '404': {$ref: '#/components/responses/NotFound'}
         '429': {$ref: '#/components/responses/RateLimited'}
         '500': {$ref: '#/components/responses/Internal'}
@@ -955,8 +1106,8 @@ paths:
       operationId: acceptInvite
       summary: 接受邀请或认领名字
       description: '登录后原子校验邀请与待认领状态，无需 If-Match。已是同行人时直接返回身份。不带 member_id 时使用账号显示名加入。'
-      security: [{Session: [], Csrf: []}]
-      parameters: [$ref: '#/components/parameters/Csrf', $ref: '#/components/parameters/IdempotencyKey']
+      security: [{Session: [], Csrf: []}, AppSession: []]
+      parameters: [$ref: '#/components/parameters/CsrfForSession', $ref: '#/components/parameters/IdempotencyKey']
       requestBody:
         required: false
         content:
@@ -1006,7 +1157,7 @@ paths:
       description: |-
         与 MCP check_book 共用同一份只读结果。按当地日期升序，包含空白日。只列缺项代码和相关标识，不改数据。
         可用 date 单查一天。日期在书外返回 404。待确认的内容、回收站、私人文件和手记都不参与检查。
-      security: [Session: [], Bearer: []]
+      security: [Session: [], AppSession: [], Bearer: []]
       parameters:
         - name: date
           in: query
@@ -1033,7 +1184,7 @@ paths:
       operationId: listDays
       summary: 列出每天的摘要
       description: '从出发日到结束日按当地日期升序，包含没有日程的日期。'
-      security: [Session: [], Bearer: []]
+      security: [Session: [], AppSession: [], Bearer: []]
       parameters: [$ref: '#/components/parameters/Cursor', $ref: '#/components/parameters/Limit']
       responses:
         '200':
@@ -1056,7 +1207,7 @@ paths:
       operationId: getDay
       summary: 读取一天的时间线与路段
       description: '只返回同一本书、同一当地日期的内容。日期不在行程范围内时返回 404。 当晚入住至退房前一晚纳入住处。重叠时取最近入住，同日取时间线靠前者。衔接过紧指前项结束加路段分钟超过下项开始，路上合计超过 180 分钟提示，最后一段回住处达到 23 点提示晚归。'
-      security: [Session: [], Bearer: []]
+      security: [Session: [], AppSession: [], Bearer: []]
       responses:
         '200':
           description: '查询成功。'
@@ -1075,7 +1226,7 @@ paths:
       operationId: patchDay
       summary: '修改当天的城市、标题或配图'
       description: '以日期定位当天元数据，首次编辑传 If-Match "0"。返回新的每日摘要。'
-      security: [{Session: [], Csrf: []}, Bearer: []]
+      security: [{Session: [], Csrf: []}, AppSession: [], Bearer: []]
       parameters:
         - {$ref: '#/components/parameters/CsrfForSession'}
         - {$ref: '#/components/parameters/IfMatchDay'}
@@ -1121,7 +1272,7 @@ paths:
         已有项的相对顺序保留，读取始终按 sort。只有主动移动或显式调用 MCP reorder_day 才调整既有顺序。重排检查当天全部日程和路段的编号及版本。
         等确认的新项按确认时的顺序初排。若需要改动未获确认的路段，或原计划删除路段但插入位置已变，跳过该次新建及其连带操作。
         每天至多 300 条，超过返回 422 day_item_limit。需要预订时同组创建待订项。插入、移动或删除造成不再相邻的路段同组移入回收站。
-      security: [{Session: [], Csrf: []}, Bearer: []]
+      security: [{Session: [], Csrf: []}, AppSession: [], Bearer: []]
       parameters:
         - {$ref: '#/components/parameters/CsrfForSession'}
         - {$ref: '#/components/parameters/ChangeSet'}
@@ -1160,7 +1311,7 @@ paths:
       operationId: getItem
       summary: 读取日程项
       description: '按书和日程项标识读取完整内容及当前版本。'
-      security: [Session: [], Bearer: []]
+      security: [Session: [], AppSession: [], Bearer: []]
       responses:
         '200':
           description: '查询成功。'
@@ -1179,7 +1330,7 @@ paths:
       operationId: patchItem
       summary: 修改日程项
       description: '修改时刻不自动改变位置。日程项只能关联本书的同行人、预订和配图。切换类型前如有不兼容的交通或住宿详情，须由用户确认并在同一补丁里将原详情显式设为 null。否则返回 422 item_type_details_mismatch，保留原内容。 关闭 needs_booking 保留已有预订并解除关联。'
-      security: [{Session: [], Csrf: []}, Bearer: []]
+      security: [{Session: [], Csrf: []}, AppSession: [], Bearer: []]
       parameters:
         - {$ref: '#/components/parameters/CsrfForSession'}
         - {$ref: '#/components/parameters/IfMatch'}
@@ -1224,7 +1375,7 @@ paths:
       operationId: deleteItem
       summary: 删除日程项
       description: '按当前日程项版本软删除，原标识保留在回收站。 关联预订保留为独立记录。'
-      security: [{Session: [], Csrf: []}, Bearer: []]
+      security: [{Session: [], Csrf: []}, AppSession: [], Bearer: []]
       parameters:
         - {$ref: '#/components/parameters/CsrfForSession'}
         - {$ref: '#/components/parameters/IfMatch'}
@@ -1250,7 +1401,7 @@ paths:
       x-milestone: 7
       summary: 追加候选
       description: '以所属日程的版本为准。已有两个以上候选才能追加，最多六个。首次在新建或修改日程时设置完整列表。'
-      security: [{Session: [], Csrf: []}, Bearer: []]
+      security: [{Session: [], Csrf: []}, AppSession: [], Bearer: []]
       parameters:
         - {$ref: '#/components/parameters/CsrfForSession'}
         - {$ref: '#/components/parameters/IfMatch'}
@@ -1283,7 +1434,7 @@ paths:
       x-milestone: 7
       summary: 修改候选
       description: '以所属日程的版本为准。已选候选的内容同时更新到日程。'
-      security: [{Session: [], Csrf: []}, Bearer: []]
+      security: [{Session: [], Csrf: []}, AppSession: [], Bearer: []]
       parameters:
         - {$ref: '#/components/parameters/CsrfForSession'}
         - {$ref: '#/components/parameters/IfMatch'}
@@ -1315,7 +1466,7 @@ paths:
       x-milestone: 7
       summary: 移除候选
       description: '以所属日程的版本为准。至少保留两个，移除前先取消对该候选的选择。其配图一并移除，可随改动组撤回。'
-      security: [{Session: [], Csrf: []}, Bearer: []]
+      security: [{Session: [], Csrf: []}, AppSession: [], Bearer: []]
       parameters:
         - {$ref: '#/components/parameters/CsrfForSession'}
         - {$ref: '#/components/parameters/IfMatch'}
@@ -1341,7 +1492,7 @@ paths:
       x-milestone: 7
       summary: 调整候选顺序
       description: '以所属日程的版本为准。列出所有候选编号各一次。首位不代表已定。'
-      security: [{Session: [], Csrf: []}, Bearer: []]
+      security: [{Session: [], Csrf: []}, AppSession: [], Bearer: []]
       parameters:
         - {$ref: '#/components/parameters/CsrfForSession'}
         - {$ref: '#/components/parameters/IfMatch'}
@@ -1373,7 +1524,7 @@ paths:
       x-milestone: 7
       summary: 定下候选或改选
       description: '以所属日程的版本为准。任何在书同行人都可操作。日程采用该候选的名称、地点、估价、链接、说明、配图和专属详情。改选时已有预订保留为独立记录。撤回时仅在原候选重新选中后才恢复关联，否则跳过关联并返回 changed_since。'
-      security: [{Session: [], Csrf: []}, Bearer: []]
+      security: [{Session: [], Csrf: []}, AppSession: [], Bearer: []]
       parameters:
         - {$ref: '#/components/parameters/CsrfForSession'}
         - {$ref: '#/components/parameters/IfMatch'}
@@ -1402,7 +1553,7 @@ paths:
       x-milestone: 7
       summary: 取消定下
       description: '以所属日程的版本为准。恢复占位内容，保留候选列表及其顺序，解除与已有预订的关联并保留预订。'
-      security: [{Session: [], Csrf: []}, Bearer: []]
+      security: [{Session: [], Csrf: []}, AppSession: [], Bearer: []]
       parameters:
         - {$ref: '#/components/parameters/CsrfForSession'}
         - {$ref: '#/components/parameters/IfMatch'}
@@ -1427,7 +1578,7 @@ paths:
       operationId: moveItem
       summary: 移动日程项
       description: '带上移动前的 Item.version。前一项须属于同一本书的目标日期，且不能是自身。 住宿随入住日等距移动，退房日须在书内。'
-      security: [{Session: [], Csrf: []}, Bearer: []]
+      security: [{Session: [], Csrf: []}, AppSession: [], Bearer: []]
       parameters:
         - {$ref: '#/components/parameters/CsrfForSession'}
         - {$ref: '#/components/parameters/IfMatch'}
@@ -1467,7 +1618,7 @@ paths:
       operationId: upsertLeg
       summary: 按日期和两端日程项写入路段
       description: '原子判断路段是否存在。更新时必须带 If-Match，新建时省略。若路段已被人创建，未带版本的请求不能覆盖它。更新时保留所有省略的可选字段，包括手填的 maps_url。显式传 null 才清除覆盖，恢复自动生成。 两端须按时间线顺序相邻，null 只可出现在第一条之前或最后一条之后。'
-      security: [{Session: [], Csrf: []}, Bearer: []]
+      security: [{Session: [], Csrf: []}, AppSession: [], Bearer: []]
       parameters:
         - {$ref: '#/components/parameters/CsrfForSession'}
         - {$ref: '#/components/parameters/IfMatchExistingLeg'}
@@ -1525,7 +1676,7 @@ paths:
       operationId: patchLeg
       summary: 修改路段
       description: '更新方式、耗时、费用、备注或地图链接。日期和两端标识不在此修改。'
-      security: [{Session: [], Csrf: []}, Bearer: []]
+      security: [{Session: [], Csrf: []}, AppSession: [], Bearer: []]
       parameters:
         - {$ref: '#/components/parameters/CsrfForSession'}
         - {$ref: '#/components/parameters/IfMatch'}
@@ -1564,7 +1715,7 @@ paths:
       operationId: deleteLeg
       summary: 删除路段
       description: '只删除当前版本的路段，保留两端的日程项。'
-      security: [{Session: [], Csrf: []}, Bearer: []]
+      security: [{Session: [], Csrf: []}, AppSession: [], Bearer: []]
       parameters:
         - {$ref: '#/components/parameters/CsrfForSession'}
         - {$ref: '#/components/parameters/IfMatch'}
@@ -1589,7 +1740,7 @@ paths:
       operationId: listBookings
       summary: 列出预订项
       description: '按最晚预订日期升序，无日期的排在最后，同日按标识升序。'
-      security: [Session: [], Bearer: []]
+      security: [Session: [], AppSession: [], Bearer: []]
       parameters: [$ref: '#/components/parameters/Cursor', $ref: '#/components/parameters/Limit']
       responses:
         '200':
@@ -1609,7 +1760,7 @@ paths:
       operationId: createBooking
       summary: 添加预订项
       description: '可关联本书日程项，也可单独创建。默认待订且未认领。 同一日程限一条关联，重复返回 422 already_exists。有关联时日程的 needs_booking 为 true，解除关联或删除预订后为 false。'
-      security: [{Session: [], Csrf: []}, Bearer: []]
+      security: [{Session: [], Csrf: []}, AppSession: [], Bearer: []]
       parameters:
         - {$ref: '#/components/parameters/CsrfForSession'}
         - {$ref: '#/components/parameters/ChangeSet'}
@@ -1648,7 +1799,7 @@ paths:
       operationId: patchBooking
       summary: 修改预订项
       description: '更新预订详情、负责人或状态。标记不用了传 dropped，重新开启传 todo。'
-      security: [{Session: [], Csrf: []}, Bearer: []]
+      security: [{Session: [], Csrf: []}, AppSession: [], Bearer: []]
       parameters:
         - {$ref: '#/components/parameters/CsrfForSession'}
         - {$ref: '#/components/parameters/IfMatch'}
@@ -1679,7 +1830,7 @@ paths:
       operationId: deleteBooking
       summary: 删除预订项
       description: '按当前版本移入回收站，独立的预订项也可以恢复。'
-      security: [{Session: [], Csrf: []}, Bearer: []]
+      security: [{Session: [], Csrf: []}, AppSession: [], Bearer: []]
       parameters:
         - {$ref: '#/components/parameters/CsrfForSession'}
         - {$ref: '#/components/parameters/IfMatch'}
@@ -1704,7 +1855,7 @@ paths:
       operationId: claimBooking
       summary: 认领预订项
       description: '将本人设为负责人。若他人已先修改这条预订，返回 409 和最新预订项。 版本正确但已有其他负责人时返回 422 booking_already_claimed。'
-      security: [{Session: [], Csrf: []}, Bearer: []]
+      security: [{Session: [], Csrf: []}, AppSession: [], Bearer: []]
       parameters:
         - {$ref: '#/components/parameters/CsrfForSession'}
         - {$ref: '#/components/parameters/IfMatch'}
@@ -1744,7 +1895,7 @@ paths:
       operationId: unclaimBooking
       summary: 放弃认领预订项
       description: '当前负责人可以放弃自己的认领，其他调用者返回 403。'
-      security: [{Session: [], Csrf: []}, Bearer: []]
+      security: [{Session: [], Csrf: []}, AppSession: [], Bearer: []]
       parameters:
         - {$ref: '#/components/parameters/CsrfForSession'}
         - {$ref: '#/components/parameters/IfMatch'}
@@ -1784,7 +1935,7 @@ paths:
       operationId: markBookingBooked
       summary: 标为已订
       description: '可同时填写实付和确认号，未认领的预订由本人负责。record_expense 为 true 时同组记一笔本人支付、全员均分的账，关联预订及其日程项。'
-      security: [{Session: [], Csrf: []}, Bearer: []]
+      security: [{Session: [], Csrf: []}, AppSession: [], Bearer: []]
       parameters:
         - {$ref: '#/components/parameters/CsrfForSession'}
         - {$ref: '#/components/parameters/IfMatch'}
@@ -1824,7 +1975,7 @@ paths:
       operationId: listChanges
       summary: 列出改动组
       description: '默认返回全部可见状态，按创建时间和标识倒序。status=held 只列待确认组。ops 展示前 20 条，op_count 为总数。 无效状态或不存在、不可见的游标返回 404。'
-      security: [Session: [], Bearer: []]
+      security: [Session: [], AppSession: [], Bearer: []]
       parameters:
         - {$ref: '#/components/parameters/ChangeStatus'}
         - {$ref: '#/components/parameters/Cursor'}
@@ -1852,7 +2003,7 @@ paths:
       operationId: getChangeSet
       summary: 读取改动组的全部操作
       description: '按记录顺序返回作用于可见内容的全部操作与字段变化。超过 20 条时须读完完整明细再确认。'
-      security: [Session: [], Bearer: []]
+      security: [Session: [], AppSession: [], Bearer: []]
       responses:
         '200':
           description: '查询成功。'
@@ -1873,8 +2024,8 @@ paths:
       tags: [动态与回收站]
       operationId: revertChangeSet
       summary: 撤回整组或部分操作
-      description: '组没有版本。根据每条操作生效后的版本判断能否撤回。跳过之后被修改的内容，逆操作另开新组，撤回产生的组也可撤回。撤回手动快照或定稿会隐藏该版本，撤回这个隐藏操作后可重新看到它。定稿的撤回与重做都只能本人操作。未确认的转账标记与 DELETE 撤销权限一致，付款人本人或原标记人可在网页撤回。付款人已退出或被移除时，任一在书同行人都能撤销未确认标记。主动退出的原付款人可在网页撤销本人标记且仍在途的转账。仅可按编号和当前版本单独删除，或不传 op_ids 撤回本人只含这条标记的原组。不能借此读书、追加改动或操作他人的标记。非在书账号不满足这些条件时均返回 404 not_found，包括版本过时、已确认、已撤销后的重试、已移除、已归档及已删除的情况。标记时一步确认的例外只允许原标记人撤回。对在书同行人，收款已单独确认后，标记操作的版本已变，确认操作本身也不可逆，两者均跳过并返回 skipped 和 changed_since。全部跳过时 change_set 为 null，不返回 X-Change-Set。'
-      security: [{Session: [], Csrf: []}, Bearer: []]
+      description: '组没有版本。根据每条操作生效后的版本判断能否撤回。跳过之后被修改的内容，逆操作另开新组，撤回产生的组也可撤回。撤回手动快照或定稿会隐藏该版本，撤回这个隐藏操作后可重新看到它。定稿的撤回与重做都只能本人操作。未确认的转账标记与 DELETE 撤销权限一致，付款人本人或原标记人可在网页或 App 撤回。付款人已退出或被移除时，任一在书同行人都能撤销未确认标记。主动退出的原付款人可在网页或 App 撤销本人标记且仍在途的转账。仅可按编号和当前版本单独删除，或不传 op_ids 撤回本人只含这条标记的原组。不能借此读书、追加改动或操作他人的标记。非在书账号不满足这些条件时均返回 404 not_found，包括版本过时、已确认、已撤销后的重试、已移除、已归档及已删除的情况。标记时一步确认的例外只允许原标记人撤回。对在书同行人，收款已单独确认后，标记操作的版本已变，确认操作本身也不可逆，两者均跳过并返回 skipped 和 changed_since。全部跳过时 change_set 为 null，不返回 X-Change-Set。'
+      security: [{Session: [], Csrf: []}, AppSession: [], Bearer: []]
       parameters: [$ref: '#/components/parameters/CsrfForSession', $ref: '#/components/parameters/IdempotencyKey']
       requestBody:
         required: false
@@ -1925,9 +2076,9 @@ paths:
       tags: [动态与回收站]
       operationId: confirmChangeSet
       summary: 确认本人 AI 待确认的改动
-      description: '仅该组的授权人可在网页操作。其他同行人返回 403 forbidden，AI 返回 403 human_only。逐项检查版本，跳过已变化的目标，其余操作按序生效。'
-      security: [{Session: [], Csrf: []}]
-      parameters: [$ref: '#/components/parameters/Csrf', $ref: '#/components/parameters/IdempotencyKey']
+      description: '仅该组的授权人可在网页或 App 操作。其他同行人返回 403 forbidden，AI 返回 403 human_only。同组连续修改按序合并，组外改动仍跳过。移动按确认时的目标日顺序重算。锚点已删除或不在目标日时跳过该命令，返回 anchor_missing。'
+      security: [{Session: [], Csrf: []}, AppSession: []]
+      parameters: [$ref: '#/components/parameters/CsrfForSession', $ref: '#/components/parameters/IdempotencyKey']
       requestBody:
         required: false
         content:
@@ -1973,9 +2124,9 @@ paths:
       tags: [动态与回收站]
       operationId: discardChangeSet
       summary: 丢弃本人 AI 待确认的改动
-      description: '仅该组的授权人可在网页操作。其他同行人返回 403 forbidden，AI 返回 403 human_only。丢弃整组，实体保持不变。'
-      security: [{Session: [], Csrf: []}]
-      parameters: [$ref: '#/components/parameters/Csrf', $ref: '#/components/parameters/IdempotencyKey']
+      description: '仅该组的授权人可在网页或 App 操作。其他同行人返回 403 forbidden，AI 返回 403 human_only。丢弃整组，实体保持不变。'
+      security: [{Session: [], Csrf: []}, AppSession: []]
+      parameters: [$ref: '#/components/parameters/CsrfForSession', $ref: '#/components/parameters/IdempotencyKey']
       requestBody:
         required: false
         content:
@@ -2016,7 +2167,7 @@ paths:
       operationId: listTrash
       summary: 列出回收站内容
       description: '列出最近 30 天内删除且本人有权查看的内容。按删除时间和标识倒序。 不存在或不可见的游标返回 404。'
-      security: [Session: [], Bearer: []]
+      security: [Session: [], AppSession: [], Bearer: []]
       parameters: [$ref: '#/components/parameters/Cursor', $ref: '#/components/parameters/Limit']
       responses:
         '200':
@@ -2039,7 +2190,7 @@ paths:
       operationId: restoreTrashEntry
       summary: 恢复回收站中的一项
       description: '按 trash_id 定位本次删除，原子校验同书、仍在保留期且实体仍为该次删除状态。失效或不可见时返回 404，实体已经恢复时返回 422。支持日程项、路段、预订项、账目和仍可取回文件的附件。'
-      security: [{Session: [], Csrf: []}, Bearer: []]
+      security: [{Session: [], Csrf: []}, AppSession: [], Bearer: []]
       parameters:
         - {$ref: '#/components/parameters/CsrfForSession'}
         - {$ref: '#/components/parameters/ChangeSet'}
@@ -2099,7 +2250,7 @@ paths:
       summary: '按日期、类别、同行人或日程筛选账目'
       description: '先排除其他同行人的个人花费，再按所有筛选条件取交集。按 date、created_at、id 依次降序。每页默认 20 条，最多 100 条，下一页沿用相同的筛选条件。'
       x-milestone: 2
-      security: [Session: [], Bearer: []]
+      security: [Session: [], AppSession: [], Bearer: []]
       parameters:
         - {$ref: '#/components/parameters/ExpenseDate'}
         - {$ref: '#/components/parameters/ExpenseCategory'}
@@ -2127,7 +2278,7 @@ paths:
       summary: 记一笔账
       description: '只需填写原币金额 amount。默认用目的地的今天、本人付款、全体同行人均分、类别 other。允许记录旅书日期以外的开销。付款金额合计和指定分摊金额合计都须与原币金额相等。个人花费仅本人可见。'
       x-milestone: 2
-      security: [{Session: [], Csrf: []}, Bearer: []]
+      security: [{Session: [], Csrf: []}, AppSession: [], Bearer: []]
       parameters:
         - {$ref: '#/components/parameters/CsrfForSession'}
         - {$ref: '#/components/parameters/ChangeSet'}
@@ -2171,7 +2322,7 @@ paths:
       summary: 读取一笔账
       description: '返回账目及当前计算的 effective 和退税提示。无法换算且没有可用实际扣款时 effective 为 null。其他同行人的个人花费与不存在的账目均返回 404。'
       x-milestone: 2
-      security: [Session: [], Bearer: []]
+      security: [Session: [], AppSession: [], Bearer: []]
       responses:
         '200':
           description: '查询成功。'
@@ -2191,7 +2342,7 @@ paths:
       summary: 修改一笔账
       description: '按账目版本合并修改。可只提交 tax_refund 中变化的字段，清除退税记录传 null。到账金额参与重算。不可见的账目返回 404。'
       x-milestone: 2
-      security: [{Session: [], Csrf: []}, Bearer: []]
+      security: [{Session: [], Csrf: []}, AppSession: [], Bearer: []]
       parameters:
         - {$ref: '#/components/parameters/CsrfForSession'}
         - {$ref: '#/components/parameters/IfMatch'}
@@ -2231,7 +2382,7 @@ paths:
       summary: 删除一笔账
       description: '按账目版本删除。可见的账目移入回收站，保留 30 天。不可见的账目返回 404。'
       x-milestone: 2
-      security: [{Session: [], Csrf: []}, Bearer: []]
+      security: [{Session: [], Csrf: []}, AppSession: [], Bearer: []]
       parameters:
         - {$ref: '#/components/parameters/CsrfForSession'}
         - {$ref: '#/components/parameters/IfMatch'}
@@ -2257,7 +2408,7 @@ paths:
       summary: 查看余额和下一笔付款建议
       description: '以结算货币统计每人的垫付、分摊和净额。净额为正表示应收。无法换算的账和个人花费不参与共同分摊，my_spent 包括本人的个人花费。下一笔建议由垫付最少的同行人支付。合计超过安全整数范围时返回 422 amount_out_of_range。'
       x-milestone: 2
-      security: [Session: [], Bearer: []]
+      security: [Session: [], AppSession: [], Bearer: []]
       responses:
         '200':
           description: '查询成功。'
@@ -2281,7 +2432,7 @@ paths:
       summary: 查看建议转账与已有转账
       description: '先列出建议的转账，再列出已标记的转账。已转未确认的款项在生成建议时按在途处理，确认后才改变净额。合计超过安全整数范围时返回 422 amount_out_of_range。'
       x-milestone: 2
-      security: [Session: [], Bearer: []]
+      security: [Session: [], AppSession: [], Bearer: []]
       responses:
         '200':
           description: '查询成功。'
@@ -2303,9 +2454,9 @@ paths:
       tags: [账本]
       operationId: markTransferSent
       summary: 标记已转账
-      description: '使用结算货币。付款人标记已转。付款人未认领、已退出或被移除时，在书同行人可以代标。收款人未认领、已退出或被移除时，仅网页可标，直接成为 confirmed，AI 返回 403 human_only。其他转账先为 sent。'
+      description: '使用结算货币。付款人标记已转。付款人未认领、已退出或被移除时，在书同行人可以代标。收款人未认领、已退出或被移除时，仅本人会话可标，直接成为 confirmed，AI 返回 403 human_only。其他转账先为 sent。同书、同付款人和收款人、同金额已有 sent 时返回 422 transfer_already_sent，details.current 给出现有转账。已确认或已撤销后可再次标记。'
       x-milestone: 2
-      security: [{Session: [], Csrf: []}, Bearer: []]
+      security: [{Session: [], Csrf: []}, AppSession: [], Bearer: []]
       parameters:
         - {$ref: '#/components/parameters/CsrfForSession'}
         - {$ref: '#/components/parameters/ChangeSet'}
@@ -2337,7 +2488,77 @@ paths:
         '404': {$ref: '#/components/responses/NotFound'}
         '409': {$ref: '#/components/responses/BookArchived'}
         '413': {$ref: '#/components/responses/TooLarge'}
-        '422': {$ref: '#/components/responses/RuleViolation'}
+        '422':
+          description: 同方向同金额已有在途转账，或违反其他业务规则。
+          headers: {X-Request-ID: {$ref: '#/components/headers/RequestID'}}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/MarkTransferError'}
+              examples:
+                default: {$ref: '#/components/examples/TransferAlreadySent'}
+                reused: {$ref: '#/components/examples/IdempotencyKeyReused'}
+                notAppendable: {$ref: '#/components/examples/ChangeSetNotAppendable'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '500': {$ref: '#/components/responses/Internal'}
+
+  '/api/v1/books/{book_id}/transfers/received':
+    parameters: [$ref: '#/components/parameters/BookID']
+    post:
+      tags: [账本]
+      operationId: recordTransferReceived
+      summary: 收款人本人记录已收到转账
+      description: |-
+        只限网页或 App，AI 返回 403 human_only。to_member_id 必须是本人，不接受代收。正金额使用结算货币。必带 Idempotency-Key，不带 If-Match。
+        同付款人和收款人有 sent 时，只确认金额相同的原记录，返回 200，沿用两步确认不可撤销的规则。旧数据同金额多笔时取标识最小的一笔。只有不同金额时返回 422 transfer_already_sent，details.current 为同方向标识最小的在途记录。
+        没有在途记录时直接创建 confirmed，返回 201。金额不得超过当前付款人净欠额和收款人净应收额的较小值，超出返回 422 rule_violation，details.rule 为 receipt_exceeds_balance。只有记录账号能撤销这笔一步确认。两种成功结果都会提醒付款人。
+      x-milestone: 11
+      security: [{Session: [], Csrf: []}, AppSession: []]
+      parameters:
+        - {$ref: '#/components/parameters/CsrfForSession'}
+        - {$ref: '#/components/parameters/ChangeSet'}
+        - {$ref: '#/components/parameters/RequiredIdempotencyKey'}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/NewTransfer'}
+            examples: {default: {$ref: '#/components/examples/MarkTransferSentInput'}}
+      responses:
+        '200':
+          description: 已确认现有的在途记录。
+          headers:
+            X-Request-ID: {$ref: '#/components/headers/RequestID'}
+            X-Change-Set: {$ref: '#/components/headers/ChangeSetID'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/StoredTransfer'}
+              examples: {default: {$ref: '#/components/examples/ConfirmTransfer200'}}
+        '201':
+          description: 已创建一步确认的收款记录。
+          headers:
+            X-Request-ID: {$ref: '#/components/headers/RequestID'}
+            X-Change-Set: {$ref: '#/components/headers/ChangeSetID'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/StoredTransfer'}
+              examples: {default: {$ref: '#/components/examples/RecordTransferReceived201'}}
+        '400': {$ref: '#/components/responses/InvalidRequest'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/WebOnly'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/BookArchived'}
+        '413': {$ref: '#/components/responses/TooLarge'}
+        '422':
+          description: 超出可收金额、同方向在途金额不符或其他业务规则不允许。
+          headers: {X-Request-ID: {$ref: '#/components/headers/RequestID'}}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/MarkTransferError'}
+              examples:
+                default: {$ref: '#/components/examples/ReceiptExceedsBalance'}
+                differentAmount: {$ref: '#/components/examples/TransferAlreadySent'}
+                reused: {$ref: '#/components/examples/IdempotencyKeyReused'}
+                notAppendable: {$ref: '#/components/examples/ChangeSetNotAppendable'}
         '429': {$ref: '#/components/responses/RateLimited'}
         '500': {$ref: '#/components/responses/Internal'}
 
@@ -2346,12 +2567,12 @@ paths:
     post:
       tags: [账本]
       operationId: confirmTransfer
-      summary: 在网页上确认收到转账
-      description: '收款人本人在网页确认 sent 转账，须带转账版本。收款人已退出、被移除或不再被认领时，在书同行人都可代为确认。其他无权者收到 403 forbidden，AI 收到 403 human_only。'
+      summary: 确认收到转账
+      description: '收款人本人在网页或 App 确认 sent 转账，须带转账版本。收款人已退出、被移除或不再被认领时，在书同行人都可代为确认。其他无权者收到 403 forbidden，AI 收到 403 human_only。'
       x-milestone: 2
-      security: [{Session: [], Csrf: []}]
+      security: [{Session: [], Csrf: []}, AppSession: []]
       parameters:
-        - {$ref: '#/components/parameters/Csrf'}
+        - {$ref: '#/components/parameters/CsrfForSession'}
         - {$ref: '#/components/parameters/IfMatch'}
         - {$ref: '#/components/parameters/ChangeSet'}
         - {$ref: '#/components/parameters/IdempotencyKey'}
@@ -2392,12 +2613,12 @@ paths:
     delete:
       tags: [账本]
       operationId: cancelTransfer
-      summary: 在网页上撤销转账标记
-      description: '未确认时付款人本人或原标记人可撤销。付款人已退出或被移除时，任一在书同行人都能撤销未确认标记。主动退出的原付款人可在网页撤销本人标记且仍在途的转账。仅可按编号和当前版本单独删除，或不传 op_ids 撤回本人只含这条标记的原组。不能借此读书、追加改动或操作他人的标记。非在书账号不满足这些条件时均返回 404 not_found，包括版本过时、已确认、已撤销后的重试、已移除、已归档及已删除的情况。标记时一步确认的转账仅原标记人可撤销。撤销要带版本，经改动组。分两步确认的转账不能撤销，纠错另记反向转账。无权的在书同行人收到 403 forbidden，AI 收到 403 human_only。'
+      summary: 撤销转账标记
+      description: '未确认时付款人本人或原标记人可撤销。付款人已退出或被移除时，任一在书同行人都能撤销未确认标记。主动退出的原付款人可在网页或 App 撤销本人标记且仍在途的转账。仅可按编号和当前版本单独删除，或不传 op_ids 撤回本人只含这条标记的原组。不能借此读书、追加改动或操作他人的标记。非在书账号不满足这些条件时均返回 404 not_found，包括版本过时、已确认、已撤销后的重试、已移除、已归档及已删除的情况。标记时一步确认的转账仅原标记人可撤销。撤销要带版本，经改动组。分两步确认的转账不能撤销，纠错另记反向转账。无权的在书同行人收到 403 forbidden，AI 收到 403 human_only。'
       x-milestone: 2
-      security: [{Session: [], Csrf: []}]
+      security: [{Session: [], Csrf: []}, AppSession: []]
       parameters:
-        - {$ref: '#/components/parameters/Csrf'}
+        - {$ref: '#/components/parameters/CsrfForSession'}
         - {$ref: '#/components/parameters/IfMatch'}
         - {$ref: '#/components/parameters/ChangeSet'}
       responses:
@@ -2430,7 +2651,7 @@ paths:
       summary: 列出约定汇率及缺少汇率的币种
       description: '返回结算货币、已约定的汇率和可见账目中缺少汇率的币种。'
       x-milestone: 2
-      security: [Session: [], Bearer: []]
+      security: [Session: [], AppSession: [], Bearer: []]
       responses:
         '200':
           description: '查询成功。'
@@ -2453,7 +2674,7 @@ paths:
       summary: 按币种设置或修改约定汇率并重算全书
       description: '1 单位外币折合的结算货币数用正十进制字符串表示。新建时省略 If-Match，已有汇率必须携带已读版本。并发首次设置只有一人新建成功，后到者收到 409 version_conflict 和 details.current。修改后整本书重新换算，实际扣款仍优先。撤回后重新设置的版本继续递增。'
       x-milestone: 2
-      security: [{Session: [], Csrf: []}, Bearer: []]
+      security: [{Session: [], Csrf: []}, AppSession: [], Bearer: []]
       parameters:
         - {$ref: '#/components/parameters/CsrfForSession'}
         - {$ref: '#/components/parameters/IfMatchExistingRate'}
@@ -2504,7 +2725,7 @@ paths:
       summary: '按天、类别和同行人对照预算与实际支出'
       description: '日程项与路段的估价保留金额区间。按天、类别和同行人汇总共同花费，使用结算货币。按人统计的实际花费取每人的分摊金额。合计超过安全整数范围时返回 422 amount_out_of_range。'
       x-milestone: 2
-      security: [Session: [], Bearer: []]
+      security: [Session: [], AppSession: [], Bearer: []]
       responses:
         '200':
           description: '查询成功。'
@@ -2528,7 +2749,7 @@ paths:
       summary: 按同行人查看退税清单与各状态合计
       description: '按护照所属同行人分组，列出可见的退税记录和待出境、等退款、已到账三项合计。修改退税状态请更新对应账目的 tax_refund。合计超过安全整数范围时返回 422 amount_out_of_range。'
       x-milestone: 2
-      security: [Session: [], Bearer: []]
+      security: [Session: [], AppSession: [], Bearer: []]
       responses:
         '200':
           description: '查询成功。'
@@ -2552,7 +2773,7 @@ paths:
       summary: 导出 CSV 账本
       description: '下载带 UTF-8 BOM 的账本，包含共同账目和调用者本人的个人花费。响应类型为 text/csv，文件名为 expenses.csv。'
       x-milestone: 2
-      security: [Session: [], Bearer: []]
+      security: [Session: [], AppSession: [], Bearer: []]
       responses:
         '200':
           description: 'UTF-8 BOM 后首行为列名。原额、扣款和实际花费按各自币种的小数位数输出，未填的扣款和无法换算的实际花费留空。charged_currency 保留原扣款币种，settle_currency 是当前结算币种。末两列 payers、participants 按保存顺序用顿号连接付款人和分摊人的书内名字。姓名内反斜杠写作 \\，顿号写作 \、。按从左至右的转义顺序解码，仅未转义的顿号分隔姓名。可能触发表格公式的说明及姓名列加单引号前缀。'
@@ -2578,9 +2799,9 @@ paths:
       tags: [AI 连接]
       operationId: listAIConnections
       summary: 列出本人的 AI 连接
-      description: '按游标分页列出本人授权的连接。只有本人能在网页上查看和管理连接。'
+      description: '按游标分页列出本人授权的连接。只有本人能在网页或 App 查看和管理连接。'
       x-milestone: 3
-      security: [Session: []]
+      security: [Session: [], AppSession: []]
       parameters: [$ref: '#/components/parameters/Cursor', $ref: '#/components/parameters/Limit']
       responses:
         '200':
@@ -2603,8 +2824,8 @@ paths:
       summary: 修改本人 AI 连接的权限范围
       description: '凭连接版本修改至少一项权限。只能选择本人仍可访问的旅书。合并后 access 为 read 且 can_create_books 为 true 时返回 400 invalid_request，字段为 can_create_books。其他账号的连接返回 404。'
       x-milestone: 3
-      security: [{Session: [], Csrf: []}]
-      parameters: [$ref: '#/components/parameters/Csrf', $ref: '#/components/parameters/IfMatch']
+      security: [{Session: [], Csrf: []}, AppSession: []]
+      parameters: [$ref: '#/components/parameters/CsrfForSession', $ref: '#/components/parameters/IfMatch']
       requestBody:
         required: true
         content:
@@ -2648,8 +2869,8 @@ paths:
       summary: 断开本人的 AI 连接
       description: '凭连接版本断开本人的连接，使该连接的令牌立即失效。其他账号的连接返回 404。'
       x-milestone: 3
-      security: [{Session: [], Csrf: []}]
-      parameters: [$ref: '#/components/parameters/Csrf', $ref: '#/components/parameters/IfMatch']
+      security: [{Session: [], Csrf: []}, AppSession: []]
+      parameters: [$ref: '#/components/parameters/CsrfForSession', $ref: '#/components/parameters/IfMatch']
       responses:
         '204':
           description: '已断开连接，无正文。'
@@ -2671,7 +2892,7 @@ paths:
       summary: 列出旅书快照
       description: '按游标分页列出本书的快照，新的在前。数量和关联信息只反映当前身份可见的内容。'
       x-milestone: 3
-      security: [Session: [], Bearer: []]
+      security: [Session: [], AppSession: [], Bearer: []]
       parameters: [$ref: '#/components/parameters/Cursor', $ref: '#/components/parameters/Limit']
       responses:
         '200':
@@ -2690,9 +2911,9 @@ paths:
       tags: [快照与对比]
       operationId: createSnapshot
       summary: 存一版快照，可同时设为定稿
-      description: '使用给定的名字保存本书当前内容。final 省略或为 false 时创建手动快照。仅网页可传 final 为 true，直接保存为一版定稿，一个改动组内完成，不额外创建手动副本。撤回该组恢复上一版定稿。AI 尝试定稿返回 403 human_only。'
+      description: '使用给定的名字保存本书当前内容。final 省略或为 false 时创建手动快照。仅本人会话可传 final 为 true，直接保存为一版定稿，一个改动组内完成，不额外创建手动副本。撤回该组恢复上一版定稿。AI 尝试定稿返回 403 human_only。'
       x-milestone: 3
-      security: [{Session: [], Csrf: []}, Bearer: []]
+      security: [{Session: [], Csrf: []}, AppSession: [], Bearer: []]
       parameters: [$ref: '#/components/parameters/CsrfForSession', $ref: '#/components/parameters/IdempotencyKey']
       requestBody:
         required: true
@@ -2731,10 +2952,10 @@ paths:
       tags: [快照与对比]
       operationId: setFinalSnapshot
       summary: 本人将此快照设为定稿
-      description: '仅本人在网页上操作。复制所选快照的内容并创建新的定稿，保留源快照和旧定稿。省略 name 时继承原名，源快照无名时须提供 name，否则返回 400。AI 开书前的空快照可用于对比，不能设为定稿，返回 400，fields 包含 snapshot_id。'
+      description: '仅本人在网页或 App 操作。复制所选快照的内容并创建新的定稿，保留源快照和旧定稿。省略 name 时继承原名，源快照无名时须提供 name，否则返回 400。AI 开书前的空快照可用于对比，不能设为定稿，返回 400，fields 包含 snapshot_id。'
       x-milestone: 3
-      security: [{Session: [], Csrf: []}]
-      parameters: [$ref: '#/components/parameters/Csrf', $ref: '#/components/parameters/IdempotencyKey']
+      security: [{Session: [], Csrf: []}, AppSession: []]
+      parameters: [$ref: '#/components/parameters/CsrfForSession', $ref: '#/components/parameters/IdempotencyKey']
       requestBody:
         required: false
         content:
@@ -2771,7 +2992,7 @@ paths:
       summary: '对比两版，可只看 AI 的改动'
       description: '以 from 为起点，对比同一本书的另一版或当前内容。via_ai_only 为 true 时只显示经 AI 的差异。对比的两端都按当前权限过滤。'
       x-milestone: 3
-      security: [Session: [], Bearer: []]
+      security: [Session: [], AppSession: [], Bearer: []]
       parameters:
         - {$ref: '#/components/parameters/CompareFrom'}
         - {$ref: '#/components/parameters/CompareTo'}
@@ -2799,10 +3020,10 @@ paths:
       tags: [快照与对比]
       operationId: restoreSnapshot
       summary: 本人选择范围并整版恢复
-      description: '仅本人在网页上操作。恢复前自动存一版。可选择行程和路段、预订、账本、页面。默认不恢复账本，已结清的账始终跳过。'
+      description: '仅本人在网页或 App 操作。恢复前自动存一版。可选择行程和路段、预订、账本、页面。默认不恢复账本，已结清的账始终跳过。'
       x-milestone: 3
-      security: [{Session: [], Csrf: []}]
-      parameters: [$ref: '#/components/parameters/Csrf', $ref: '#/components/parameters/IdempotencyKey']
+      security: [{Session: [], Csrf: []}, AppSession: []]
+      parameters: [$ref: '#/components/parameters/CsrfForSession', $ref: '#/components/parameters/IdempotencyKey']
       requestBody:
         required: false
         content:
@@ -2839,7 +3060,7 @@ paths:
       summary: 恢复对比中的一处或一组改动
       description: '单处恢复按 from 的内容还原条目或字段。传入当前版本，缺失或格式错误返回 400，过时返回 409。整组恢复只提交 change_set_id，逐条核对版本，跳过之后被修改的内容。已结清的账始终跳过。'
       x-milestone: 3
-      security: [{Session: [], Csrf: []}, Bearer: []]
+      security: [{Session: [], Csrf: []}, AppSession: [], Bearer: []]
       parameters:
         - {$ref: '#/components/parameters/CsrfForSession'}
         - {$ref: '#/components/parameters/IfMatchRestore'}
@@ -2884,7 +3105,7 @@ paths:
       summary: '上传附件'
       description: '省略 target 进入本人的待整理。提供 target 时直接挂到本书可见的账目、预订或日程项，权限随目标。每个目标最多 100 份凭证，不含配图。'
       x-milestone: 4
-      security: [{Session: [], Csrf: []}, Bearer: []]
+      security: [{Session: [], Csrf: []}, AppSession: [], Bearer: []]
       parameters:
         - {$ref: '#/components/parameters/CsrfForSession'}
         - {$ref: '#/components/parameters/ChangeSet'}
@@ -2932,6 +3153,7 @@ paths:
         '422': {$ref: '#/components/responses/AttachmentRuleViolation'}
         '429': {$ref: '#/components/responses/RateLimited'}
         '500': {$ref: '#/components/responses/Internal'}
+        '503': {$ref: '#/components/responses/StorageUnavailable'}
 
   '/api/v1/books/{book_id}/inbox':
     parameters: [$ref: '#/components/parameters/BookID']
@@ -2941,7 +3163,7 @@ paths:
       summary: '列出本人的待整理附件'
       description: '只返回本人的待整理图片和 PDF。按 created_at、id 依次降序。每页默认 20 条，最多 100 条。页大小无效或游标不属于可见列表时返回 400。'
       x-milestone: 4
-      security: [Session: [], Bearer: []]
+      security: [Session: [], AppSession: [], Bearer: []]
       parameters: [$ref: '#/components/parameters/Cursor', $ref: '#/components/parameters/Limit']
       responses:
         '200':
@@ -2966,7 +3188,7 @@ paths:
       summary: '读取附件资料'
       description: '读取时重新校验本书同行人身份和附件可见性。不存在、已删除或不可见时均返回 404。 返回文件信息和受保护的站内路径。'
       x-milestone: 4
-      security: [Session: [], Bearer: []]
+      security: [Session: [], AppSession: [], Bearer: []]
       responses:
         '200':
           description: '可见附件的完整资料。'
@@ -2990,7 +3212,7 @@ paths:
       summary: '删除附件或配图'
       description: '按附件版本移入回收站。30 天内可恢复，期满清理文件。不可见的附件返回 404。'
       x-milestone: 4
-      security: [{Session: [], Csrf: []}, Bearer: []]
+      security: [{Session: [], Csrf: []}, AppSession: [], Bearer: []]
       parameters:
         - {$ref: '#/components/parameters/CsrfForSession'}
         - {$ref: '#/components/parameters/IfMatch'}
@@ -3016,7 +3238,7 @@ paths:
       summary: '读取附件内容'
       description: '读取时重新校验本书同行人身份和附件可见性。不存在、已删除或不可见时均返回 404。 按处理后的实际媒体类型返回二进制内容，不回显上传的文件名。'
       x-milestone: 4
-      security: [Session: [], Bearer: []]
+      security: [Session: [], AppSession: [], Bearer: []]
       responses:
         '200':
           description: '返回处理后的文件。JPEG 和 PNG 内联显示，PDF 强制下载。'
@@ -3052,7 +3274,7 @@ paths:
       summary: '读取附件缩略图'
       description: '读取时重新校验本书同行人身份和附件可见性。不存在、已删除或不可见时均返回 404。 只返回 JPEG 缩略图。'
       x-milestone: 4
-      security: [Session: [], Bearer: []]
+      security: [Session: [], AppSession: [], Bearer: []]
       responses:
         '200':
           description: 'JPEG 缩略图。'
@@ -3080,7 +3302,7 @@ paths:
       summary: '将待整理附件归档到账目、预订或日程项'
       description: '按附件版本将本人的待整理附件挂到本书内可见的目标。个人花费的小票仍仅本人可见。其他小票和凭证归档后同行人可见。已归档时返回 422 attachment_already_filed。'
       x-milestone: 4
-      security: [{Session: [], Csrf: []}, Bearer: []]
+      security: [{Session: [], Csrf: []}, AppSession: [], Bearer: []]
       parameters:
         - {$ref: '#/components/parameters/CsrfForSession'}
         - {$ref: '#/components/parameters/IfMatch'}
@@ -3126,7 +3348,7 @@ paths:
       summary: '添加注明来源的配图'
       description: '挂到本书封面、日程项、候选或某一天。已有候选的日程须指定 candidate 目标（含已选定的日程），传 item 返回 400 invalid_request。仅允许图片。每个目标最多 6 张，默认最早一张为主图。本人拍摄可只传 photo.origin=own。禁止把 ai_generated 配图挂在 stay 或 sight 日程项及其候选上。'
       x-milestone: 4
-      security: [{Session: [], Csrf: []}, Bearer: []]
+      security: [{Session: [], Csrf: []}, AppSession: [], Bearer: []]
       parameters:
         - {$ref: '#/components/parameters/CsrfForSession'}
         - {$ref: '#/components/parameters/ChangeSet'}
@@ -3184,6 +3406,7 @@ paths:
         '422': {$ref: '#/components/responses/PhotoRuleViolation'}
         '429': {$ref: '#/components/responses/RateLimited'}
         '500': {$ref: '#/components/responses/Internal'}
+        '503': {$ref: '#/components/responses/StorageUnavailable'}
 
   '/api/v1/rules/{country}':
     parameters:
@@ -3219,7 +3442,7 @@ paths:
       summary: 列出自由页面
       description: '一次返回全部页面，包括 original。按 sort 升序，同值按标识排序。next_cursor 固定为 null。'
       x-milestone: 5
-      security: [Session: [], Bearer: []]
+      security: [Session: [], AppSession: [], Bearer: []]
       responses:
         '200':
           description: 读取成功。
@@ -3241,7 +3464,7 @@ paths:
       summary: 添加自由页面
       description: '标题必填，挂载的日期须在书内。新建时省略排序键可追加到末尾。'
       x-milestone: 5
-      security: [{Session: [], Csrf: []}, Bearer: []]
+      security: [{Session: [], Csrf: []}, AppSession: [], Bearer: []]
       parameters:
         - {$ref: '#/components/parameters/CsrfForSession'}
         - {$ref: '#/components/parameters/ChangeSet'}
@@ -3285,7 +3508,7 @@ paths:
       summary: 读取自由页面
       description: '读取未删除的页面。正文和手记均按不可信文本返回，不渲染 HTML。'
       x-milestone: 5
-      security: [Session: [], Bearer: []]
+      security: [Session: [], AppSession: [], Bearer: []]
       responses:
         '200':
           description: 读取成功。
@@ -3307,7 +3530,7 @@ paths:
       summary: 修改自由页面
       description: '省略的属性保持原值。pinned_date 为 null 时取消日期挂载。'
       x-milestone: 5
-      security: [{Session: [], Csrf: []}, Bearer: []]
+      security: [{Session: [], Csrf: []}, AppSession: [], Bearer: []]
       parameters:
         - {$ref: '#/components/parameters/CsrfForSession'}
         - {$ref: '#/components/parameters/IfMatch'}
@@ -3350,7 +3573,7 @@ paths:
       summary: 删除自由页面
       description: '按页面版本移入回收站，在保留期内可恢复。'
       x-milestone: 5
-      security: [{Session: [], Csrf: []}, Bearer: []]
+      security: [{Session: [], Csrf: []}, AppSession: [], Bearer: []]
       parameters:
         - {$ref: '#/components/parameters/CsrfForSession'}
         - {$ref: '#/components/parameters/IfMatch'}
@@ -3377,7 +3600,7 @@ paths:
       summary: 调整自由页面的顺序
       description: '移动到给定页面之后或开头。使用移动前的 Page.version，返回移动后的页面。'
       x-milestone: 5
-      security: [{Session: [], Csrf: []}, Bearer: []]
+      security: [{Session: [], Csrf: []}, AppSession: [], Bearer: []]
       parameters:
         - {$ref: '#/components/parameters/CsrfForSession'}
         - {$ref: '#/components/parameters/IfMatch'}
@@ -3420,7 +3643,7 @@ paths:
       summary: 查看当天所有人的手记
       description: '按同行人加入顺序返回当天所有手记。日期超出旅行范围返回 404。'
       x-milestone: 5
-      security: [Session: [], Bearer: []]
+      security: [Session: [], AppSession: [], Bearer: []]
       responses:
         '200':
           description: 读取成功。
@@ -3442,7 +3665,7 @@ paths:
       summary: 写本人的当天手记
       description: '只写本人的手记。重新认领同一名字不会继承原作者的写权限，改写或清空原作者仍在的手记返回 403。更新或删除自己的手记缺少 If-Match 返回 409，details.current 是本人当前的手记。清空不存在的手记不创建改动组。'
       x-milestone: 5
-      security: [{Session: [], Csrf: []}, Bearer: []]
+      security: [{Session: [], Csrf: []}, AppSession: [], Bearer: []]
       parameters:
         - {$ref: '#/components/parameters/CsrfForSession'}
         - {$ref: '#/components/parameters/IfMatchJournal'}
@@ -3482,9 +3705,9 @@ paths:
       tags: [旅书与分享]
       operationId: getShare
       summary: 读取只读链接设置
-      description: '仅网页同行人可读取当前设置。归档后仍可管理访问权限。'
+      description: '仅同行人本人可读取当前设置。归档后仍可管理访问权限。'
       x-milestone: 5
-      security: [Session: []]
+      security: [Session: [], AppSession: []]
       responses:
         '200':
           description: 读取成功。
@@ -3505,11 +3728,11 @@ paths:
       tags: [旅书与分享]
       operationId: setShare
       summary: 修改只读链接设置
-      description: '使用设置自己的版本。仅网页本人可修改，归档后也可操作。新开、重新开启、过期续期或轮换时签发新链接。设置 final 模式需有包含旅书的定稿，否则返回 422 no_final。动态只记录 share_enabled，撤回不能恢复旧凭证。'
+      description: '使用设置自己的版本。仅本人可修改，归档后也可操作。新开、重新开启、过期续期或轮换时签发新链接。设置 final 模式需有包含旅书的定稿，否则返回 422 no_final。动态只记录 share_enabled，撤回不能恢复旧凭证。'
       x-milestone: 5
-      security: [{Session: [], Csrf: []}]
+      security: [{Session: [], Csrf: []}, AppSession: []]
       parameters:
-        - {$ref: '#/components/parameters/Csrf'}
+        - {$ref: '#/components/parameters/CsrfForSession'}
         - {$ref: '#/components/parameters/IfMatchShare'}
         - {$ref: '#/components/parameters/ChangeSet'}
       requestBody:
@@ -3606,9 +3829,9 @@ paths:
       tags: [旅书与分享]
       operationId: exportBook
       summary: 导出 Markdown 或包含附件的数据包
-      description: '下载当前成员可见的 Markdown 或 ZIP。外部和 AI 生成的配图、文件、标识及其历史引用不导出。同一对象或相同文件内容的其他配图一并隐藏，以已生效的记录、快照和历史为准。待确认的上传不改变现有图片的导出范围。Markdown 路段只用固定词表和分钟数，例如「→ 地铁 · 20 分钟」。format 缺失、重复或无效时返回 400。ZIP 依次写入 attachments/<附件标识>-<安全文件名>、book.json、history.json。文件名移除路径分隔符和控制字符，含标识与连字符最多 255 字节。文件读取失败时，中断已经开始的下载，解压前请检查 ZIP 完整性。'
+      description: '下载当前成员可见的 Markdown 或 ZIP。外部和 AI 生成的配图、文件、标识及其历史引用不导出。同一对象或相同文件内容的其他配图一并隐藏，以已生效的记录、快照和历史为准。待确认的上传不改变现有图片的导出范围。Markdown 路段只用固定词表和分钟数，例如「→ 地铁 · 20 分钟」。format 缺失、重复或无效时返回 400。ZIP 依次写入 attachments/<附件标识>-<安全文件名>、book.json、history.json。文件名移除路径分隔符和控制字符，含标识与连字符最多 255 字节。缺失文件跳过，在 ZIP 末尾追加 missing.json，仅含按导出顺序排列的可见缺件标识数组 attachment_ids。没有缺件时不写清单。其余存储、校验或传输错误仍中断下载。'
       x-milestone: 5
-      security: [Session: [], Bearer: []]
+      security: [Session: [], AppSession: [], Bearer: []]
       parameters:
         - name: format
           in: query
@@ -3654,6 +3877,7 @@ paths:
       x-milestone: 8
       security:
         - Session: []
+        - AppSession: []
       responses:
         '200':
           description: 成功。
@@ -3681,6 +3905,7 @@ paths:
       x-milestone: 8
       security:
         - Session: []
+        - AppSession: []
       parameters:
         - $ref: "#/components/parameters/Cursor"
         - $ref: "#/components/parameters/Limit"
@@ -3712,6 +3937,7 @@ paths:
       x-milestone: 8
       security:
         - Session: []
+        - AppSession: []
       parameters:
         - $ref: "#/components/parameters/AlbumDate"
         - $ref: "#/components/parameters/AlbumItem"
@@ -3750,8 +3976,9 @@ paths:
       security:
         - Session: []
           Csrf: []
+        - AppSession: []
       parameters:
-        - $ref: "#/components/parameters/Csrf"
+        - $ref: "#/components/parameters/CsrfForSession"
       requestBody:
         required: true
         content:
@@ -3787,6 +4014,7 @@ paths:
         '422': {$ref: '#/components/responses/AlbumVideo'}
         '429': {$ref: '#/components/responses/RateLimited'}
         '500': {$ref: '#/components/responses/Internal'}
+        '503': {$ref: '#/components/responses/StorageUnavailable'}
   "/api/v1/books/{book_id}/album/photos/{id}/content":
     parameters:
       - $ref: "#/components/parameters/BookID"
@@ -3803,8 +4031,9 @@ paths:
       security:
         - Session: []
           Csrf: []
+        - AppSession: []
       parameters:
-        - $ref: "#/components/parameters/Csrf"
+        - $ref: "#/components/parameters/CsrfForSession"
       requestBody:
         required: true
         content:
@@ -3826,6 +4055,7 @@ paths:
         '422': {$ref: '#/components/responses/AlbumContent'}
         '429': {$ref: '#/components/responses/AlbumTransferLimit'}
         '500': {$ref: '#/components/responses/Internal'}
+        '503': {$ref: '#/components/responses/StorageUnavailable'}
   "/api/v1/books/{book_id}/album/photos/{id}/preview":
     parameters:
       - $ref: "#/components/parameters/BookID"
@@ -3840,8 +4070,9 @@ paths:
       security:
         - Session: []
           Csrf: []
+        - AppSession: []
       parameters:
-        - $ref: "#/components/parameters/Csrf"
+        - $ref: "#/components/parameters/CsrfForSession"
       requestBody:
         required: true
         content:
@@ -3862,6 +4093,7 @@ paths:
         '413': {$ref: '#/components/responses/TooLarge'}
         '429': {$ref: '#/components/responses/AlbumTransferLimit'}
         '500': {$ref: '#/components/responses/Internal'}
+        '503': {$ref: '#/components/responses/StorageUnavailable'}
     get:
       tags:
         - 共享图册
@@ -3871,6 +4103,7 @@ paths:
       x-milestone: 8
       security:
         - Session: []
+        - AppSession: []
       parameters:
         - $ref: "#/components/parameters/AlbumIfNoneMatch"
       responses:
@@ -3940,8 +4173,9 @@ paths:
       security:
         - Session: []
           Csrf: []
+        - AppSession: []
       parameters:
-        - $ref: "#/components/parameters/Csrf"
+        - $ref: "#/components/parameters/CsrfForSession"
       requestBody:
         required: false
         content:
@@ -3981,6 +4215,7 @@ paths:
       x-milestone: 8
       security:
         - Session: []
+        - AppSession: []
       responses:
         '200':
           description: 成功。
@@ -4006,8 +4241,9 @@ paths:
       security:
         - Session: []
           Csrf: []
+        - AppSession: []
       parameters:
-        - $ref: "#/components/parameters/Csrf"
+        - $ref: "#/components/parameters/CsrfForSession"
         - $ref: "#/components/parameters/IfMatch"
       requestBody:
         required: true
@@ -4048,8 +4284,9 @@ paths:
       security:
         - Session: []
           Csrf: []
+        - AppSession: []
       parameters:
-        - $ref: "#/components/parameters/Csrf"
+        - $ref: "#/components/parameters/CsrfForSession"
         - $ref: "#/components/parameters/IfMatch"
       responses:
         '200':
@@ -4086,6 +4323,7 @@ paths:
       x-milestone: 8
       security:
         - Session: []
+        - AppSession: []
       parameters:
         - $ref: "#/components/parameters/AlbumIfNoneMatch"
       responses:
@@ -4155,6 +4393,7 @@ paths:
       x-milestone: 8
       security:
         - Session: []
+        - AppSession: []
       parameters:
         - $ref: "#/components/parameters/AlbumRange"
       responses:
@@ -4262,8 +4501,9 @@ paths:
       security:
         - Session: []
           Csrf: []
+        - AppSession: []
       parameters:
-        - $ref: "#/components/parameters/Csrf"
+        - $ref: "#/components/parameters/CsrfForSession"
       requestBody:
         required: true
         content:
@@ -4302,8 +4542,9 @@ paths:
       security:
         - Session: []
           Csrf: []
+        - AppSession: []
       parameters:
-        - $ref: "#/components/parameters/Csrf"
+        - $ref: "#/components/parameters/CsrfForSession"
       requestBody:
         required: true
         content:
@@ -4342,8 +4583,9 @@ paths:
       security:
         - Session: []
           Csrf: []
+        - AppSession: []
       parameters:
-        - $ref: "#/components/parameters/Csrf"
+        - $ref: "#/components/parameters/CsrfForSession"
       requestBody:
         required: true
         content:
@@ -4383,8 +4625,9 @@ paths:
       security:
         - Session: []
           Csrf: []
+        - AppSession: []
       parameters:
-        - $ref: "#/components/parameters/Csrf"
+        - $ref: "#/components/parameters/CsrfForSession"
         - $ref: "#/components/parameters/IfMatch"
       requestBody:
         required: false
@@ -4426,8 +4669,9 @@ paths:
       security:
         - Session: []
           Csrf: []
+        - AppSession: []
       parameters:
-        - $ref: "#/components/parameters/Csrf"
+        - $ref: "#/components/parameters/CsrfForSession"
         - $ref: "#/components/parameters/IfMatch"
         - $ref: "#/components/parameters/ChangeSet"
         - $ref: "#/components/parameters/IdempotencyKey"
@@ -4458,6 +4702,7 @@ paths:
         '422': {$ref: '#/components/responses/PhotoRuleViolation'}
         '429': {$ref: '#/components/responses/RateLimited'}
         '500': {$ref: '#/components/responses/Internal'}
+        '503': {$ref: '#/components/responses/StorageUnavailable'}
   "/api/v1/books/{book_id}/album/downloads":
     parameters:
       - $ref: "#/components/parameters/BookID"
@@ -4472,8 +4717,9 @@ paths:
       security:
         - Session: []
           Csrf: []
+        - AppSession: []
       parameters:
-        - $ref: "#/components/parameters/Csrf"
+        - $ref: "#/components/parameters/CsrfForSession"
       requestBody:
         required: true
         content:
@@ -4515,6 +4761,7 @@ paths:
       x-milestone: 8
       security:
         - Session: []
+        - AppSession: []
       parameters:
         - $ref: "#/components/parameters/AlbumDate"
         - $ref: "#/components/parameters/AlbumItem"
@@ -4572,6 +4819,14 @@ components:
       in: header
       name: X-TP-CSRF
       description: '同一会话 GET /api/v1/me 返回的 csrf_token。与 Session 一起使用。'
+    AppSession:
+      type: http
+      scheme: bearer
+      bearerFormat: tpapp
+      description: >-
+        专供原生 App 的本人会话，tpapp. 加 32 字节随机值的无填充 base64url 编码。
+        服务端只保存摘要，使用后顺延 30 天，不换令牌。过期或撤销均为 401 unauthenticated。
+        不发送 tp_session 或 X-TP-CSRF，不续期网页 cookie。仅 AI 连接的授权同意页仍须使用浏览器。
     Bearer:
       type: http
       scheme: bearer
@@ -4667,13 +4922,6 @@ components:
       description: '省略时返回全部可见状态。'
       schema: {$ref: '#/components/schemas/ChangeSetStatus'}
       example: held
-    Csrf:
-      name: X-TP-CSRF
-      in: header
-      required: true
-      description: '网页写入必传，值取自同一会话的 GET /api/v1/me。'
-      schema: {$ref: '#/components/schemas/CsrfToken'}
-      example: mock-csrf-token
     CsrfForSession:
       name: X-TP-CSRF
       in: header
@@ -4688,6 +4936,13 @@ components:
       description: '仅允许同书、同一账号和同行人、同来源及同一 AI 连接追加到已生效且未撤回的组。'
       schema: {$ref: '#/components/schemas/Id'}
       example: '0195f000-0000-7000-8000-000000000502'
+    RequiredIdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: true
+      description: '每次收款生成新键，重试复用。24 小时内同一行动者仍有访问权时同键同请求返回首次结果。不同请求返回 422 idempotency_key_reused。缺失、重复头或格式错误返回 400。'
+      schema: {type: string, minLength: 1, maxLength: 128, pattern: '^[!-~]+$'}
+      example: sample-trip-receipt-001
     IdempotencyKey:
       name: Idempotency-Key
       in: header
@@ -4980,8 +5235,8 @@ components:
       schema: {type: string, minLength: 1, maxLength: 4096}
       example: 'tp_session=example; Path=/; HttpOnly; Secure; SameSite=Lax'
     ClearSessionCookie:
-      description: '清除浏览器中的会话。'
-      required: true
+      description: '网页注销时清除浏览器会话。App 注销不返回此头。'
+      required: false
       schema: {type: string, minLength: 1, maxLength: 4096}
       example: 'tp_session=; Path=/; Max-Age=0; HttpOnly; Secure; SameSite=Lax'
     HeldChangeSetID:
@@ -5047,6 +5302,16 @@ components:
             additionalProperties: false
             properties: {status: {type: string, const: ok, readOnly: true}}
           examples: {default: {$ref: '#/components/examples/Healthy'}}
+    AppLoggedIn:
+      description: '返回一次 App 令牌，不重定向、不设 cookie。'
+      headers:
+        X-Request-ID: {$ref: '#/components/headers/RequestID'}
+        Cache-Control: {$ref: '#/components/headers/NoStore'}
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/AppLoginResult'}
+          examples:
+            default: {$ref: '#/components/examples/AppLoginResult'}
     LoggedIn:
       description: '已创建开发会话，无正文。'
       headers:
@@ -5169,9 +5434,20 @@ components:
             amountOutOfRange: {$ref: '#/components/examples/AmountOutOfRange'}
             bookingPaymentRequired: {$ref: '#/components/examples/BookingPaymentRequired'}
             settleCurrencyLocked: {$ref: '#/components/examples/SettleCurrencyLocked'}
+    StorageUnavailable:
+      description: 本地存储可用空间不足或无法检查余量。按 Retry-After 的秒数等待后重试。
+      headers:
+        X-Request-ID: {$ref: '#/components/headers/RequestID'}
+        Retry-After: {required: true, schema: {type: string, const: '30'}, example: '30'}
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/UnavailableError'}
+          examples: {default: {$ref: '#/components/examples/Unavailable'}}
     RateLimited:
-      description: '请求过于频繁。'
-      headers: {X-Request-ID: {$ref: '#/components/headers/RequestID'}}
+      description: 请求过于频繁。附件内容、缩略图、公开配图及旅书 ZIP 的并发名额用完时按 Retry-After 重试。
+      headers:
+        X-Request-ID: {$ref: '#/components/headers/RequestID'}
+        Retry-After: {schema: {type: string, pattern: '^[1-9][0-9]*$'}, example: '5'}
       content:
         application/json:
           schema: {$ref: '#/components/schemas/RateLimitedError'}
@@ -5339,6 +5615,7 @@ components:
             personalIsMine: {$ref: '#/components/examples/PersonalIsMine'}
             refundedAmountRequired: {$ref: '#/components/examples/RefundedAmountRequired'}
             excessRefund: {$ref: '#/components/examples/ExcessRefund'}
+            excessIncluded: {$ref: '#/components/examples/ExcessIncluded'}
             expenseVisibilityFixed: {$ref: '#/components/examples/ExpenseVisibilityFixed'}
             invalidRefundTransition: {$ref: '#/components/examples/InvalidRefundTransition'}
     AIConnectionConflict:
@@ -5442,6 +5719,7 @@ components:
           schema: {$ref: '#/components/schemas/RuleViolationError'}
           examples:
             default: {$ref: '#/components/examples/AttachmentLimit'}
+            storage: {$ref: '#/components/examples/StorageQuota'}
             alreadyFiled: {$ref: '#/components/examples/AttachmentAlreadyFiled'}
             keyReused: {$ref: '#/components/examples/IdempotencyKeyReused'}
             notAppendable: {$ref: '#/components/examples/ChangeSetNotAppendable'}
@@ -5453,6 +5731,7 @@ components:
           schema: {$ref: '#/components/schemas/RuleViolationError'}
           examples:
             default: {$ref: '#/components/examples/PhotoLimit'}
+            storage: {$ref: '#/components/examples/StorageQuota'}
             origin: {$ref: '#/components/examples/PhotoOriginRestricted'}
             keyReused: {$ref: '#/components/examples/IdempotencyKeyReused'}
             notAppendable: {$ref: '#/components/examples/ChangeSetNotAppendable'}
@@ -5553,12 +5832,12 @@ components:
           schema: {$ref: '#/components/schemas/AlbumCoverTargetConflictError'}
           examples: {default: {$ref: '#/components/examples/ItemConflictVersionConflict'}, archived: {$ref: '#/components/examples/BookArchived'}, preview: {$ref: '#/components/examples/AlbumNotReady'}}
     AlbumVideo:
-      description: 文件名或声明为视频，不支持视频登记。
+      description: 文件名或声明为视频，或账号、全站存储额度不足。
       headers: {X-Request-ID: {$ref: '#/components/headers/RequestID'}}
       content:
         application/json:
           schema: {$ref: '#/components/schemas/AlbumVideoError'}
-          examples: {default: {$ref: '#/components/examples/AlbumVideo'}}
+          examples: {default: {$ref: '#/components/examples/AlbumVideo'}, storage: {$ref: '#/components/examples/StorageQuota'}}
     AlbumContent:
       description: 大小或摘要不符、原件确认为视频或内容未知且没有允许的图片扩展名。
       headers: {X-Request-ID: {$ref: '#/components/headers/RequestID'}}
@@ -5711,7 +5990,7 @@ components:
       minLength: 1
       maxLength: 256
       pattern: '^[A-Za-z0-9._~-]+$'
-      description: '会话绑定的防跨站请求值。保存在内存，登录状态变化后重新读取。'
+      description: '网页会话绑定的防跨站请求值。App 会话固定返回 app，不用于鉴权。'
     Me:
       type: object
       not: {$ref: '#/components/schemas/User'}
@@ -5722,7 +6001,7 @@ components:
         display_name: {$ref: '#/components/schemas/User/properties/display_name', readOnly: true}
         avatar_url: {$ref: '#/components/schemas/User/properties/avatar_url', readOnly: true}
         csrf_token: {$ref: '#/components/schemas/CsrfToken', readOnly: true}
-      description: '当前网页会话的账号资料。'
+      description: '当前网页或 App 会话的账号资料。'
     AttentionTarget:
       type: object
       required: [book_id, type, id]
@@ -5744,6 +6023,7 @@ components:
             - free_cancel_due
             - sale_opens
             - transfer_to_confirm
+            - transfer_received
             - expense_changed
             - held_change_set
             - restored
@@ -5755,8 +6035,10 @@ components:
         subject: {type: [string, 'null'], minLength: 1, maxLength: 200, readOnly: true}
         date: {anyOf: [$ref: '#/components/schemas/DateString', type: 'null'], readOnly: true}
         actor_member_id: {anyOf: [$ref: '#/components/schemas/Id', type: 'null'], readOnly: true}
+        assignee_member_id: {anyOf: [$ref: '#/components/schemas/Id', type: 'null'], readOnly: true, description: '转全员时提供原负责人或原收款人，未指派为 null。actor_member_id 仍是触发者。'}
+        overdue: {type: boolean, readOnly: true, description: 'booking_due 返回。due_date 早于旅书当地今天时为 true。'}
         count: {type: integer, minimum: 1, maximum: 2147483647, readOnly: true, description: '仅 inbox_pending 提供，表示本书中本人待整理的文件数。'}
-      description: 'decision_due 指仍未决定且 decide_by 已到或距旅书当地今天不超过三天的日程，target.type 为 item，date 是决定期限。提醒中的 subject 只含用户写的相关标题。前端按 kind 和 target 拼提示并决定跳转地址。'
+      description: 'decision_due 只用于旅行及日程日尚未结束的未定日程，target.type 为 item，date 是决定期限。transfer_received 的 target.type 为 transfer，actor_member_id 为收款人。提醒中的 subject 只含用户写的相关标题。前端按 kind 和 target 拼提示并决定跳转地址。'
       if: {properties: {kind: {const: inbox_pending}}, additionalProperties: true}
       then:
         required: [count]
@@ -5782,7 +6064,7 @@ components:
         via: {type: string, enum: [web, mcp], readOnly: true}
         ai_connection_id: {anyOf: [$ref: '#/components/schemas/Id', type: 'null'], readOnly: true}
         client_name: {type: [string, 'null'], minLength: 1, maxLength: 120, readOnly: true}
-      description: '网页操作的两个 AI 字段为 null。通过 AI 连接操作时只返回连接标识与客户端名称。'
+      description: '本人操作的两个 AI 字段为 null。通过 AI 连接操作时只返回连接标识与客户端名称。'
     BaselineHighlight:
       type: object
       required: [change_set_id, actor, summary, op_count]
@@ -6464,7 +6746,7 @@ components:
         status: {$ref: '#/components/schemas/ChangeSetStatus', readOnly: true}
         op_count: {type: integer, minimum: 1, maximum: 10000, readOnly: true}
         pre_snapshot_id: {anyOf: [$ref: '#/components/schemas/Id', type: 'null'], readOnly: true}
-      description: '网页操作的 summary 为 null，AI 提供的说明按原文返回。op_count 是整组操作数。改动历史只追加，组没有 version。'
+      description: '本人操作的 summary 为 null，AI 提供的说明按原文返回。op_count 是整组操作数。改动历史只追加，组没有 version。'
     ChangeSet:
       type: object
       allOf:
@@ -6524,7 +6806,7 @@ components:
       properties:
         op_id: {$ref: '#/components/schemas/Id', readOnly: true}
         outcome: {type: string, const: skipped, readOnly: true}
-        reason: {type: string, enum: [changed_since, settled], readOnly: true, description: 'settled 表示待确认的恢复操作涉及已经结清的公共账本。'}
+        reason: {type: string, enum: [changed_since, settled, anchor_missing], readOnly: true, description: 'anchor_missing 表示移动的锚点已不在目标日。settled 表示待确认的恢复操作涉及已经结清的公共账本。'}
     RevertOpOutcome:
       oneOf:
         - {$ref: '#/components/schemas/RevertedOp'}
@@ -6640,12 +6922,103 @@ components:
               items: {$ref: '#/components/schemas/TrashEntry'}
           required: [items]
         - {$ref: '#/components/schemas/CursorList'}
+    AppCode:
+      type: string
+      minLength: 43
+      maxLength: 43
+      pattern: '^[A-Za-z0-9_-]{42}[AEIMQUYcgkosw048]$'
+      description: '32 字节的无填充 base64url 编码。'
+    DeviceName:
+      type: string
+      minLength: 1
+      maxLength: 64
+      pattern: '^[^\p{Cc}\p{Cf}\p{Zl}\p{Zp}]+$'
+      not: {pattern: '^\p{Zs}+$'}
+      description: '设备名须有非空格字符，禁用控制、格式、行分隔和段落分隔字符。'
+    AppExchangeInput:
+      type: object
+      additionalProperties: false
+      required: [client, code, code_verifier, device_name]
+      properties:
+        client: {type: string, const: ios}
+        code: {$ref: '#/components/schemas/AppCode'}
+        code_verifier: {type: string, minLength: 43, maxLength: 128, pattern: '^[A-Za-z0-9._~-]+$'}
+        device_name: {$ref: '#/components/schemas/DeviceName'}
+    AppLoginResult:
+      type: object
+      required: [token]
+      additionalProperties: false
+      properties:
+        token:
+          type: string
+          minLength: 49
+          maxLength: 49
+          pattern: '^tpapp\.[A-Za-z0-9_-]{42}[AEIMQUYcgkosw048]$'
+          description: 'App 专用不透明令牌，仅在签发时提供。'
+    AppSessionInfo:
+      type: object
+      additionalProperties: false
+      required: [id, client, device_name, created_at, last_used_at, expires_at, current]
+      properties:
+        id: {$ref: '#/components/schemas/Id', description: '仅供撤销的公开编号，不能用作凭据。'}
+        client: {type: string, const: ios}
+        device_name: {$ref: '#/components/schemas/DeviceName'}
+        created_at: {$ref: '#/components/schemas/Timestamp'}
+        last_used_at: {$ref: '#/components/schemas/Timestamp', description: '签发时等于创建时间。'}
+        expires_at: {$ref: '#/components/schemas/Timestamp'}
+        current: {type: boolean}
+    AppSessionList:
+      type: object
+      additionalProperties: false
+      required: [items, next_cursor]
+      properties:
+        items: {type: array, maxItems: 100, items: {$ref: '#/components/schemas/AppSessionInfo'}}
+        next_cursor: {anyOf: [{$ref: '#/components/schemas/Cursor'}, {type: 'null'}]}
+    AppleAssociation:
+      type: object
+      additionalProperties: false
+      required: [applinks]
+      properties:
+        applinks:
+          type: object
+          additionalProperties: false
+          required: [details]
+          properties:
+            details:
+              type: array
+              minItems: 1
+              maxItems: 1
+              items:
+                type: object
+                additionalProperties: false
+                required: [appIDs, components]
+                properties:
+                  appIDs:
+                    type: array
+                    minItems: 1
+                    maxItems: 1
+                    items: {type: string, pattern: '^[A-Z0-9]{10}\.[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+$'}
+                  components:
+                    type: array
+                    minItems: 1
+                    maxItems: 1
+                    items:
+                      type: object
+                      additionalProperties: false
+                      required: ['/']
+                      properties:
+                        '/': {type: string, const: '/join/*'}
     DevLoginInput:
       type: object
       required: [name]
       additionalProperties: false
       properties:
         name: {$ref: '#/components/schemas/NameInput'}
+        client: {type: string, const: ios}
+        device_name: {$ref: '#/components/schemas/DeviceName'}
+      dependentRequired:
+        client: [device_name]
+        device_name: [client]
     EmptyAction:
       type: object
       additionalProperties: false
@@ -7141,20 +7514,47 @@ components:
             message: {type: string, const: request body too large, readOnly: true}
             details: {$ref: '#/components/schemas/OversizeBody', readOnly: true}
           readOnly: true
-    RuleViolationError:
+    MarkTransferError:
       type: object
       required: [error]
       additionalProperties: false
       properties:
         error:
-          type: object
-          required: [code, message, details]
-          additionalProperties: false
-          properties:
-            code: {type: string, const: rule_violation, readOnly: true}
-            message: {type: string, const: rule violation, readOnly: true}
-            details: {$ref: '#/components/schemas/RuleDetails', readOnly: true}
+          oneOf:
+            - {$ref: '#/components/schemas/RuleProblem'}
+            - type: object
+              required: [code, message, details]
+              additionalProperties: false
+              properties:
+                code: {type: string, const: transfer_already_sent, readOnly: true}
+                message: {type: string, const: transfer already sent, readOnly: true}
+                details:
+                  type: object
+                  required: [current]
+                  additionalProperties: false
+                  properties:
+                    current:
+                      allOf:
+                        - {$ref: '#/components/schemas/StoredTransfer'}
+                        - type: object
+                          properties:
+                            status: {type: string, const: sent}
+                          additionalProperties: true
           readOnly: true
+    RuleViolationError:
+      type: object
+      required: [error]
+      additionalProperties: false
+      properties:
+        error: {$ref: '#/components/schemas/RuleProblem', readOnly: true}
+    RuleProblem:
+      type: object
+      required: [code, message, details]
+      additionalProperties: false
+      properties:
+        code: {type: string, const: rule_violation, readOnly: true}
+        message: {type: string, const: rule violation, readOnly: true}
+        details: {$ref: '#/components/schemas/RuleDetails', readOnly: true}
     RateLimitedError:
       type: object
       required: [error]
@@ -7273,12 +7673,30 @@ components:
         paid: {$ref: '#/components/schemas/Money', readOnly: true}
         owed: {$ref: '#/components/schemas/Money', readOnly: true}
         net: {$ref: '#/components/schemas/Money', readOnly: true}
-        pending_refunds: {$ref: '#/components/schemas/NonNegativeMoney', readOnly: true}
+        pending_refunds: {$ref: '#/components/schemas/NonNegativeMoney', readOnly: true, description: '共同账中此人付款份额的在途退税，已排除未达门槛的购买。'}
       description: '金额均为结算货币。net 为正表示应收，为负表示应付。'
+    RefundAmounts:
+      type: object
+      additionalProperties: false
+      required: [in_transit, below_threshold, missing_rate_count, unknown_threshold_count]
+      properties:
+        in_transit: {$ref: '#/components/schemas/NonNegativeMoney', readOnly: true, description: '已达门槛待出境确认及已确认未到账的预计退税额。'}
+        below_threshold: {$ref: '#/components/schemas/NonNegativeMoney', readOnly: true, description: '待出境但未达门槛的预计退税额，不计入 in_transit。'}
+        missing_rate_count: {type: integer, minimum: 0, readOnly: true, description: '以上两类中因缺少结算汇率未计入金额的消费笔数，每个口径每笔最多计一次。'}
+        unknown_threshold_count: {type: integer, minimum: 0, readOnly: true, description: '没有对应币种门槛规则的待出境消费笔数，不推断达标，不重复计入缺汇率笔数。'}
+      description: '均为结算币。已到账及失败的消费不计。海关已确认的预计退税无须再判门槛。'
+    RefundSummary:
+      type: object
+      additionalProperties: false
+      required: [shared, mine]
+      properties:
+        shared: {$ref: '#/components/schemas/RefundAmounts', readOnly: true, description: '全部共同账，只用共同购买判断门槛。'}
+        mine: {$ref: '#/components/schemas/RefundAmounts', readOnly: true, description: '我付款的共同份额和我的个人购买，用本人可见购买判断门槛。与 shared 有重叠，不可相加。'}
+      description: '同护照、同店、同购买日合计每笔去税取整金额，排除失败记录。多人付款时先将预计退税换算到结算币，再按付款比例和既有分摊规则分配。'
     BalanceSummary:
       x-milestone: 2
       type: object
-      required: [balances, my_net, my_spent, pending_refunds, suggested_payer_member_id, settled]
+      required: [balances, my_net, my_spent, pending_refunds, refund_summary, suggested_payer_member_id, settled]
       additionalProperties: false
       properties:
         balances:
@@ -7288,7 +7706,8 @@ components:
           readOnly: true
         my_net: {$ref: '#/components/schemas/Money', readOnly: true}
         my_spent: {$ref: '#/components/schemas/Money', readOnly: true}
-        pending_refunds: {$ref: '#/components/schemas/NonNegativeMoney', readOnly: true}
+        pending_refunds: {$ref: '#/components/schemas/NonNegativeMoney', readOnly: true, description: '本人可见的在途退税总额，含共同与本人个人购买。已排除未达门槛的购买。分开显示请使用 refund_summary。'}
+        refund_summary: {$ref: '#/components/schemas/RefundSummary', readOnly: true}
         suggested_payer_member_id: {anyOf: [$ref: '#/components/schemas/Id', type: 'null'], readOnly: true}
         settled: {type: boolean, readOnly: true, description: '有共同账且每笔 effective 均非 null、没有到账退税因缺汇率未计入、所有净额为零、没有在途转账时为 true。个人花费不影响结清。'}
       description: '每位同行人各一项。my_spent 包含本人的个人花费。汇总排除他人的个人花费及相关退税。'
@@ -7312,6 +7731,13 @@ components:
           my_net: {amount: 48000, currency: CNY}
           my_spent: {amount: 24000, currency: CNY}
           pending_refunds: {amount: 0, currency: CNY}
+          refund_summary: &emptyRefundSummary
+            shared: &emptyRefundAmounts
+              in_transit: {amount: 0, currency: CNY}
+              below_threshold: {amount: 0, currency: CNY}
+              missing_rate_count: 0
+              unknown_threshold_count: 0
+            mine: *emptyRefundAmounts
           suggested_payer_member_id: '0195f000-0000-7000-8000-000000000102'
           settled: false
     Transfer:
@@ -7577,7 +8003,7 @@ components:
     TaxRefundOverview:
       x-milestone: 2
       type: object
-      required: [totals, groups, departure_date, rules]
+      required: [totals, groups, departure_date, rules, refund_summary]
       additionalProperties: false
       properties:
         totals:
@@ -7608,12 +8034,14 @@ components:
           readOnly: true
         departure_date: {$ref: '#/components/schemas/DateString', readOnly: true}
         rules: {type: string, minLength: 2, maxLength: 2, pattern: '^[a-z]{2}$', readOnly: true}
-      description: '按护照所属同行人分组。仅包含本人可见的退税账。按旅书当地货币合计，其他币种只列明细。departure_date 为返程日，rules 为规则资料国家代码。'
+        refund_summary: {$ref: '#/components/schemas/RefundSummary', readOnly: true}
+      description: '按护照所属同行人分组，只包含本人可见的退税账。refund_summary 与余额使用同一结算币口径。兼容原 totals 和护照分组金额，按旅书当地币和登记状态统计，含未达门槛的购买，不可当作在途金额。departure_date 为返程日，rules 为规则资料国家代码。'
       examples:
         - totals:
             pending_customs: {amount: 0, currency: CNY}
             customs_confirmed: {amount: 0, currency: CNY}
             refunded: {amount: 0, currency: CNY}
+          refund_summary: *emptyRefundSummary
           groups: []
           departure_date: '2027-01-01'
           rules: jp
@@ -7662,9 +8090,12 @@ components:
         - personal_is_mine
         - photo_limit
         - photo_origin_restricted
+        - receipt_exceeds_balance
         - refunded_amount_required
         - settle_currency_locked
         - split_total
+        - storage_quota_exceeded
+        - tax_included_exceeds_amount
         - tax_refund_exceeds_included
       description: 规则名闭集。客户端根据名称选择本地文案。
     VersionConflict:
@@ -7816,7 +8247,7 @@ components:
         refunded: {anyOf: [$ref: '#/components/schemas/NonNegativeMoney', type: 'null']}
         refund_method: {type: [string, 'null'], minLength: 1, maxLength: 200}
       additionalProperties: false
-      description: 所有金额同原币，省略 estimated_refund 时按含税价和税率向下取整。refunded 状态须填实际到账金额，不得超过 tax_included，超出时返回 422 rule_violation，details.rule 为 tax_refund_exceeds_included。其余状态该金额留空。
+      description: 所有金额同原币。tax_included 不得大于该笔账的 amount，超出时返回 422 rule_violation，details.rule 为 tax_included_exceeds_amount。省略 estimated_refund 时按含税价和税率向下取整。refunded 状态须填实际到账金额，不得超过 tax_included，超出时返回 422 rule_violation，details.rule 为 tax_refund_exceeds_included。其余状态该金额留空。
     TaxRefundPatch:
       type: object
       properties:
@@ -7834,7 +8265,7 @@ components:
         refund_method: {type: [string, 'null'], minLength: 1, maxLength: 200}
       additionalProperties: false
       minProperties: 1
-      description: 允许从待确认到海关已确认、已到账或失败，从海关已确认到已到账或失败。同一状态仍可编辑。合并后的 refunded 不得超过 tax_included。旧账可读。若更新后仍超出（即使只改其他字段），返回 422 rule_violation，details.rule 为 tax_refund_exceeds_included。须在同次请求改正金额或清除退税。
+      description: 允许从待确认到海关已确认、已到账或失败，从海关已确认到已到账或失败。同一状态仍可编辑。合并后的 tax_included 不得大于账款原币金额，违反时返回 422 rule_violation，details.rule 为 tax_included_exceeds_amount。refunded 不得超过 tax_included。旧账可读。若更新后仍超出（即使只改其他字段），返回 422 rule_violation，details.rule 为 tax_refund_exceeds_included。须在同次请求改正金额或清除退税。
     NewExpense:
       type: object
       required: [amount]
@@ -8104,7 +8535,7 @@ components:
       additionalProperties: false
       properties:
         name: {$ref: '#/components/schemas/Title'}
-        final: {type: boolean, default: false, description: '仅网页可以传 true，同时设为当前定稿。'}
+        final: {type: boolean, default: false, description: '仅本人会话可以传 true，同时设为当前定稿。'}
     SetFinalSnapshotInput:
       type: object
       additionalProperties: false
@@ -8132,7 +8563,9 @@ components:
           else: {properties: {name: {type: 'null'}}, additionalProperties: true}
         - if: {properties: {is_current_final: {const: true}}, additionalProperties: true}
           then: {properties: {kind: {const: final}}, additionalProperties: true}
-      description: '只读快照的元数据。自动快照没有名字。change_set_id 可关联 AI 改动组或整版恢复组。is_current_final 和当前身份可见的差异数 diff_to_now 随查询计算。'
+        - if: {properties: {kind: {enum: [auto_daily, auto_import]}}, additionalProperties: true}
+          then: {properties: {created_by_member_id: {type: 'null'}}, additionalProperties: true}
+      description: '只读快照的元数据。自动快照没有名字。auto_daily 的创建者始终为 null，个人内容和仅因个人改动生成的自动快照仅本人可见。change_set_id 可关联 AI 改动组或整版恢复组。is_current_final 和当前身份可见的差异数 diff_to_now 随查询计算。'
     SnapshotList:
       allOf:
         - type: object
@@ -8280,7 +8713,7 @@ components:
         via_ai: {type: boolean, readOnly: true, description: 'actor.via 为 mcp 时为 true。'}
         summary: {$ref: '#/components/schemas/ChangeSetFields/properties/summary', readOnly: true}
         created_at: {$ref: '#/components/schemas/Timestamp', readOnly: true}
-      description: 'created_at 是建组时间。与动态详情一致，网页操作、未填写说明或包含查看者无权读取的操作时，summary 为 null。'
+      description: 'created_at 是建组时间。与动态详情一致，网页或 App 操作、未填写说明或包含查看者无权读取的操作时，summary 为 null。'
     Compare:
       x-milestone: 3
       type: object
@@ -9116,6 +9549,7 @@ components:
         snapshots 为可见 Snapshot 数组，每项另含 data，其结构与当前数据相同。创建旅书之前的快照中 book 为 null。
         所有内容均排除外部或 AI 生成的配图、文件和关联引用，包括历史及已删除项。
         快照中的附件只保留 id、role、target，且要求现在仍可读。history.json 包含可见的 changes（ChangeSet 数组）和 trash（TrashEntry 数组）。
+        若有文件丢失，缺件仍保留在 attachments 元数据中，missing.json 的 attachment_ids 数组按导出顺序列出标识，各出现一次。
     # B8 共享图册
     AlbumPhoto:
       allOf:
@@ -9654,20 +10088,15 @@ components:
         - error
       properties:
         error:
-          type: object
-          additionalProperties: false
-          required:
-            - code
-            - message
-            - details
-          properties:
-            code:
-              type: string
-              const: video_not_supported
-            message:
-              type: string
-              const: video not supported
-            details: {$ref: '#/components/schemas/NoDetails'}
+          oneOf:
+            - {$ref: '#/components/schemas/RuleProblem'}
+            - type: object
+              required: [code, message, details]
+              additionalProperties: false
+              properties:
+                code: {type: string, const: video_not_supported}
+                message: {type: string, const: video not supported}
+                details: {$ref: '#/components/schemas/NoDetails'}
     AlbumContentError:
       type: object
       additionalProperties: false
@@ -9763,7 +10192,7 @@ components:
     AlbumSelectionToken:
       type: string
       pattern: '^[A-Za-z0-9_-]{43}$'
-      description: 32 字节随机值，按无填充 base64url 编码。只在五分钟内对原网页会话有效。
+      description: 32 字节随机值，按无填充 base64url 编码。只在五分钟内对原网页或 App 会话有效。
     AlbumTicket:
       type: object
       additionalProperties: false
@@ -10015,12 +10444,39 @@ components:
               note: '对号座，一个月前开售'
               expense_id: null
     IdempotencyKeyReused: {value: {error: {code: rule_violation, message: rule violation, details: {rule: idempotency_key_reused}}}}
+    AppDevLogin: {value: {name: 示例, client: ios, device_name: 模拟器}}
+    AppExchangeInput:
+      value:
+        client: ios
+        code: AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
+        code_verifier: dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk
+        device_name: 示例设备
+    AppSessionList:
+      value:
+        items:
+          - id: '0195f000-0000-7000-8000-000000009003'
+            client: ios
+            device_name: 示例设备
+            created_at: '2026-12-01T00:00:00Z'
+            last_used_at: '2026-12-02T00:00:00Z'
+            expires_at: '2027-01-01T00:00:00Z'
+            current: true
+        next_cursor: null
+    AppleAssociation:
+      value:
+        applinks:
+          details:
+            - appIDs: ['XXXXXXXXXX.org.example.app']
+              components: [{'/': '/join/*'}]
+    AppLoginResult:
+      value: {token: tpapp.AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA}
     DevLoginInput: {value: {name: 阿树}}
     GetMe200: {value: {id: '0195f000-0000-7000-8000-000000009001', display_name: 阿树, avatar_url: null, csrf_token: mock-csrf-token}}
     ListAttention200:
       value:
         items:
           - kind: booking_due
+            overdue: false
             target: {book_id: '0195f000-0000-7000-8000-000000000001', type: booking, id: '0195f000-0000-7000-8000-000000000403'}
             subject: 雾川到星原的特急
             date: '2026-12-25'
@@ -11148,6 +11604,10 @@ components:
       value: {error: {code: rule_violation, message: rule violation, details: {rule: payers_total}}}
     PersonalIsMine:
       value: {error: {code: rule_violation, message: rule violation, details: {rule: personal_is_mine}}}
+    StorageQuota:
+      value: {error: {code: rule_violation, message: rule violation, details: {rule: storage_quota_exceeded}}}
+    ExcessIncluded:
+      value: {error: {code: rule_violation, message: rule violation, details: {rule: tax_included_exceeds_amount}}}
     ExcessRefund:
       value: {error: {code: rule_violation, message: rule violation, details: {rule: tax_refund_exceeds_included}}}
     RefundedAmountRequired:
@@ -11290,6 +11750,13 @@ components:
         my_net: {amount: 44000, currency: CNY}
         my_spent: {amount: 22000, currency: CNY}
         pending_refunds: {amount: 6000, currency: CNY}
+        refund_summary: &sampleRefundSummary
+          shared: &sampleRefundAmounts
+            in_transit: {amount: 6000, currency: CNY}
+            below_threshold: {amount: 0, currency: CNY}
+            missing_rate_count: 0
+            unknown_threshold_count: 0
+          mine: *sampleRefundAmounts
         suggested_payer_member_id: '0195f000-0000-7000-8000-000000000102'
         settled: false
     GetSettlement200:
@@ -11323,6 +11790,8 @@ components:
         from_member_id: '0195f000-0000-7000-8000-000000000101'
         to_member_id: '0195f000-0000-7000-8000-000000000103'
         amount: {amount: 22000, currency: CNY}
+    TransferAlreadySent:
+      value: {error: {code: transfer_already_sent, message: transfer already sent, details: {current: *sampleSent}}}
     MarkTransferSent201:
       value: *sampleSent
     MarkTransferSent201UnclaimedRecipient:
@@ -11339,6 +11808,20 @@ components:
         status: confirmed
     NotSent:
       value: {error: {code: rule_violation, message: rule violation, details: {rule: not_sent}}}
+    ReceiptExceedsBalance:
+      value: {error: {code: rule_violation, message: rule violation, details: {rule: receipt_exceeds_balance}}}
+    RecordTransferReceived201:
+      value:
+        id: '0195f000-0000-7000-8000-000000000a06'
+        book_id: '0195f000-0000-7000-8000-000000000001'
+        version: 1
+        created_at: '2026-12-30T04:00:00Z'
+        updated_at: '2026-12-30T04:00:00Z'
+        updated_by_member_id: '0195f000-0000-7000-8000-000000000101'
+        from_member_id: '0195f000-0000-7000-8000-000000000102'
+        to_member_id: '0195f000-0000-7000-8000-000000000101'
+        amount: {amount: 22000, currency: CNY}
+        status: confirmed
     ConfirmTransfer200:
       value: *sampleReceived
     AlreadyConfirmed:
@@ -11390,6 +11873,7 @@ components:
             actual: {amount: 22000, currency: CNY}
     ListTaxRefunds200:
       value:
+        refund_summary: *sampleRefundSummary
         totals:
           pending_customs: {amount: 1200, currency: JPY}
           customs_confirmed: {amount: 0, currency: JPY}
