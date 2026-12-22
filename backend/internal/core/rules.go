@@ -43,6 +43,8 @@ var rules = []string{
 	"refunded_amount_required",
 	"settle_currency_locked",
 	"split_total",
+	"storage_quota_exceeded",
+	"tax_included_exceeds_amount",
 	"tax_refund_exceeds_included",
 }
 

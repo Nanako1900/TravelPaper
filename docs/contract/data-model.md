@@ -182,9 +182,9 @@
 | `passport_member_id` | 用谁的护照 |
 | `store` `purchase_date` | 店名和购买日 |
 | `tax_rate` | 十进制字符串，`"0.10"` 或 `"0.08"` |
-| `tax_included` | `Money`，含税金额 |
+| `tax_included` | `Money`，含税金额。写入时与账款同币种且不得超过账款金额，否则超额返回 422 `rule_violation`（`tax_included_exceeds_amount`） |
 | `estimated_refund` | `Money` |
-| `refunded` | `Money`，可空，实际到账。不能超过 `tax_included`，否则 400 `invalid_request`（字段 `tax_refund`） |
+| `refunded` | `Money`，可空，实际到账。不能超过 `tax_included`，超出时返回 422 `rule_violation`（`tax_refund_exceeds_included`） |
 | `refund_method` | 字符串，可空 |
 | `hints` | 计算，数组。按规则资料给出的提示，不带句子。每项有 `kind`：`below_threshold`（同店同日没到门槛，带 `store_day_total`、`shortfall`，都是不含税的 `Money`）、`leave_by`（最晚哪天出境，带 `date`）、`consumable`（吃掉用掉的不能退） |
 
@@ -210,6 +210,8 @@
 `BalanceSummary.settled` 和 `Settlement.settled` 为 `true` 要同时满足：有共同的账、每笔共同账的 `effective` 都不为 `null`、没有因为缺汇率而没计入的到账退税、每个人的净额为零、没有在途（`sent`）的转账。个人花费不影响。
 
 ## 转账 `Transfer`
+
+同一本书中同方向、同金额的 `sent` 只能标一次。重复标记返回 `transfer_already_sent`，`details.current` 为现有的 `StoredTransfer`。确认或撤销后可以再标。
 
 建议的转账是算出来的，不存。有人点了"标为已转"才生成一条记录。
 
@@ -265,7 +267,7 @@
 | `status` | `applied` `held` `reverted` `partially_reverted` `discarded` |
 | `op_count` | 操作条数 |
 | `pre_snapshot_id` | 这组改动之前自动存的快照，可空 |
-| `skipped` | 只在确认（`confirm`）的返回里、有跳过时出现：`op_id`、`outcome: "skipped"`、`reason`（`changed_since`：AI 读到之后被别人改过；`settled`：涉及已结清的账）。全部跳过时这一组变成 `discarded` |
+| `skipped` | 只在确认（`confirm`）的返回里、有跳过时出现：`op_id`、`outcome: "skipped"`、`reason`（`changed_since`：AI 读到之后被别人改过；`settled`：涉及已结清的账，`anchor_missing`：移动锚点已不在目标日）。全部跳过时这一组变成 `discarded` |
 | `ops` | 数组：`id`、`entity`（单数：`book` `member` `day` `item` `leg` `booking` `expense` `transfer` `rate` `page` `attachment` `journal` `snapshot`）、`entity_id`（`day` 没有标识，为 `null`）、`date`（`day` 和 `journal` 有，是哪一天；手记没有标题，网页用日期称呼它，例如"改了 12/29 的手记"；其余没有这个字段）、`action`（`create` `update` `delete` `move`）、`title`（那条内容自己的标题，用户写的原文；没有标题的内容，例如路段，为 `null`）、`fields`（`{name, before, after}`）、`reverted` |
 
 ## 快照 `Snapshot`
@@ -275,7 +277,7 @@
 | `id` `book_id` `created_at` | 快照不可修改，没有 `version` |
 | `kind` | `auto_ai` `auto_daily` `auto_restore` `auto_import` `manual` `final`。设为定稿时复制那一版、新建一版 `final`，原来那版保留 |
 | `name` | `manual` 和 `final` 有名字（1–80 个码点，openapi `Title`；网页限 40 字）；自动存的为 `null`，由前端按 `kind`、时间和人拼出名字。网页"存一版"可以传 `final: true` 直接存成当前定稿（`kind` 为 `final`），一个改动组完成，撤回它恢复上一版定稿 |
-| `created_by_member_id` | 可空。`auto_ai`：是谁的 AI 改的；`auto_restore`：谁点的整版恢复；`manual` `final`：谁存的；`auto_daily` `auto_import`：`null` |
+| `created_by_member_id` | 可空。`auto_ai`：是谁的 AI 改的；`auto_restore`：谁点的整版恢复；`manual` `final`：谁存的；`auto_daily` `auto_import`：`null`，旧数据同样处理。仅因个人改动生成的自动快照只对本人可见，所有快照按当前访问者权限过滤个人内容 |
 | `change_set_id` | 可空。`auto_ai` 时紧接着的那个改动组；`auto_restore` 时那次整版恢复的改动组 |
 | `is_current_final` | 计算。是不是当前的定稿，一本书同一时间只有一个；为 `true` 时 `kind` 一定是 `final`。`kind` 为 `final` 而这里为 `false` 的，是以前的定稿 |
 | `diff_to_now` | 计算。和现在相比有几处不同，等于这一版和现在对比的 `summary.total` |

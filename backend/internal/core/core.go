@@ -7,6 +7,12 @@ import "errors"
 // ErrTooLarge applies to a whole request or an individual uploaded file.
 var ErrTooLarge = errors.New("request body too large")
 
+// ErrStorageUnavailable refuses new uploads without disabling ordinary book writes.
+var ErrStorageUnavailable = errors.New("storage unavailable")
+
+// ErrFileBusy signals temporary exhaustion of file response capacity.
+var ErrFileBusy = &Error{Code: RateLimited}
+
 // Via identifies how an actor reached the core.
 type Via string
 
@@ -43,6 +49,7 @@ const (
 	VersionConflict     Code = "version_conflict"
 	NeedsSecondApproval Code = "needs_second_approval"
 	BookArchived        Code = "book_archived"
+	TransferAlreadySent Code = "transfer_already_sent"
 	RuleViolation       Code = "rule_violation"
 	RateLimited         Code = "rate_limited"
 	Internal            Code = "internal"

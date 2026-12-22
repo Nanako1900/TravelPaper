@@ -1,7 +1,7 @@
 openapi: '3.1.2'
 info:
   title: TravelPaper
-  version: '0.11.0'
+  version: '0.12.0'
   contact: {url: 'https://github.com/Nanako1900/TravelPaper'}
   license: {name: All rights reserved, url: 'https://github.com/Nanako1900/TravelPaper/blob/main/README.md'}
   description: |-
@@ -27,7 +27,7 @@ info:
     公开分享、OAuth 授权和注册按来源 IPv4 或 IPv6 /64 在单进程限流。仅直连地址在 TRUSTED_PROXIES 时，自右向左跳过 X-Forwarded-For 中的可信代理，取首个非代理地址。未配置或无法识别时使用直连地址。
     已配置可信代理时，OAuth 授权页与同意提交每来源合用每秒补充 1 次、容量 60 的额度。未登录的待续请求每来源最多 16 个。未配置可信代理时，忽略转发头，授权页与同意提交按直连来源每秒补充 60 次、容量 4096，待续请求不设每来源上限。两种配置下，未登录待续请求和已登录同意页各自每进程最多 1024 个，保留 10 分钟。动态注册每来源每 6 秒补充 1 次、容量 12。无授权码及连接的注册满 4096 时暂停注册，创建满 24 小时后可清理。超限返回 429 temporarily_unavailable。
     同意页不接受只读并允许开书。重复使用已兑换的授权码且绑定校验通过时，返回 invalid_grant 并撤销由该码签发的整组令牌，包括已轮换的令牌。
-    请求体默认上限 1 MiB。上传附件与添加配图时，完整请求体上限为 20 MiB + 64 KiB。超过上限返回 413 payload_too_large。就绪检查无法连接数据库时返回 503 unavailable。
+    请求体默认上限 1 MiB。上传附件与添加配图时，完整请求体上限为 20 MiB + 64 KiB。附件图片超出按格式估算的解码预算也按超限处理。超过上限返回 413 payload_too_large。附件、独立配图和图册登记共用上传账号及全站存储额度，超限返回 422 rule_violation，details.rule 为 storage_quota_exceeded。本地磁盘余量不足时新上传返回 503 unavailable。就绪检查无法连接数据库时返回 503 unavailable。
 
 servers:
   - {url: /}
@@ -2071,7 +2071,7 @@ paths:
       tags: [动态与回收站]
       operationId: confirmChangeSet
       summary: 确认本人 AI 待确认的改动
-      description: '仅该组的授权人可在网页或 App 操作。其他同行人返回 403 forbidden，AI 返回 403 human_only。逐项检查版本，跳过已变化的目标，其余操作按序生效。'
+      description: '仅该组的授权人可在网页或 App 操作。其他同行人返回 403 forbidden，AI 返回 403 human_only。同组连续修改按序合并，组外改动仍跳过。移动按确认时的目标日顺序重算。锚点已删除或不在目标日时跳过该命令，返回 anchor_missing。'
       security: [{Session: [], Csrf: []}, AppSession: []]
       parameters: [$ref: '#/components/parameters/CsrfForSession', $ref: '#/components/parameters/IdempotencyKey']
       requestBody:
@@ -2449,7 +2449,7 @@ paths:
       tags: [账本]
       operationId: markTransferSent
       summary: 标记已转账
-      description: '使用结算货币。付款人标记已转。付款人未认领、已退出或被移除时，在书同行人可以代标。收款人未认领、已退出或被移除时，仅本人会话可标，直接成为 confirmed，AI 返回 403 human_only。其他转账先为 sent。'
+      description: '使用结算货币。付款人标记已转。付款人未认领、已退出或被移除时，在书同行人可以代标。收款人未认领、已退出或被移除时，仅本人会话可标，直接成为 confirmed，AI 返回 403 human_only。其他转账先为 sent。同书、同付款人和收款人、同金额已有 sent 时返回 422 transfer_already_sent，details.current 给出现有转账。已确认或已撤销后可再次标记。'
       x-milestone: 2
       security: [{Session: [], Csrf: []}, AppSession: [], Bearer: []]
       parameters:
@@ -2483,7 +2483,16 @@ paths:
         '404': {$ref: '#/components/responses/NotFound'}
         '409': {$ref: '#/components/responses/BookArchived'}
         '413': {$ref: '#/components/responses/TooLarge'}
-        '422': {$ref: '#/components/responses/RuleViolation'}
+        '422':
+          description: 同方向同金额已有在途转账，或违反其他业务规则。
+          headers: {X-Request-ID: {$ref: '#/components/headers/RequestID'}}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/MarkTransferError'}
+              examples:
+                default: {$ref: '#/components/examples/TransferAlreadySent'}
+                reused: {$ref: '#/components/examples/IdempotencyKeyReused'}
+                notAppendable: {$ref: '#/components/examples/ChangeSetNotAppendable'}
         '429': {$ref: '#/components/responses/RateLimited'}
         '500': {$ref: '#/components/responses/Internal'}
 
@@ -3078,6 +3087,7 @@ paths:
         '422': {$ref: '#/components/responses/AttachmentRuleViolation'}
         '429': {$ref: '#/components/responses/RateLimited'}
         '500': {$ref: '#/components/responses/Internal'}
+        '503': {$ref: '#/components/responses/StorageUnavailable'}
 
   '/api/v1/books/{book_id}/inbox':
     parameters: [$ref: '#/components/parameters/BookID']
@@ -3330,6 +3340,7 @@ paths:
         '422': {$ref: '#/components/responses/PhotoRuleViolation'}
         '429': {$ref: '#/components/responses/RateLimited'}
         '500': {$ref: '#/components/responses/Internal'}
+        '503': {$ref: '#/components/responses/StorageUnavailable'}
 
   '/api/v1/rules/{country}':
     parameters:
@@ -3752,7 +3763,7 @@ paths:
       tags: [旅书与分享]
       operationId: exportBook
       summary: 导出 Markdown 或包含附件的数据包
-      description: '下载当前成员可见的 Markdown 或 ZIP。外部和 AI 生成的配图、文件、标识及其历史引用不导出。同一对象或相同文件内容的其他配图一并隐藏，以已生效的记录、快照和历史为准。待确认的上传不改变现有图片的导出范围。Markdown 路段只用固定词表和分钟数，例如「→ 地铁 · 20 分钟」。format 缺失、重复或无效时返回 400。ZIP 依次写入 attachments/<附件标识>-<安全文件名>、book.json、history.json。文件名移除路径分隔符和控制字符，含标识与连字符最多 255 字节。文件读取失败时，中断已经开始的下载，解压前请检查 ZIP 完整性。'
+      description: '下载当前成员可见的 Markdown 或 ZIP。外部和 AI 生成的配图、文件、标识及其历史引用不导出。同一对象或相同文件内容的其他配图一并隐藏，以已生效的记录、快照和历史为准。待确认的上传不改变现有图片的导出范围。Markdown 路段只用固定词表和分钟数，例如「→ 地铁 · 20 分钟」。format 缺失、重复或无效时返回 400。ZIP 依次写入 attachments/<附件标识>-<安全文件名>、book.json、history.json。文件名移除路径分隔符和控制字符，含标识与连字符最多 255 字节。缺失文件跳过，在 ZIP 末尾追加 missing.json，仅含按导出顺序排列的可见缺件标识数组 attachment_ids。没有缺件时不写清单。其余存储、校验或传输错误仍中断下载。'
       x-milestone: 5
       security: [Session: [], AppSession: [], Bearer: []]
       parameters:
@@ -3937,6 +3948,7 @@ paths:
         '422': {$ref: '#/components/responses/AlbumVideo'}
         '429': {$ref: '#/components/responses/RateLimited'}
         '500': {$ref: '#/components/responses/Internal'}
+        '503': {$ref: '#/components/responses/StorageUnavailable'}
   "/api/v1/books/{book_id}/album/photos/{id}/content":
     parameters:
       - $ref: "#/components/parameters/BookID"
@@ -3977,6 +3989,7 @@ paths:
         '422': {$ref: '#/components/responses/AlbumContent'}
         '429': {$ref: '#/components/responses/AlbumTransferLimit'}
         '500': {$ref: '#/components/responses/Internal'}
+        '503': {$ref: '#/components/responses/StorageUnavailable'}
   "/api/v1/books/{book_id}/album/photos/{id}/preview":
     parameters:
       - $ref: "#/components/parameters/BookID"
@@ -4014,6 +4027,7 @@ paths:
         '413': {$ref: '#/components/responses/TooLarge'}
         '429': {$ref: '#/components/responses/AlbumTransferLimit'}
         '500': {$ref: '#/components/responses/Internal'}
+        '503': {$ref: '#/components/responses/StorageUnavailable'}
     get:
       tags:
         - 共享图册
@@ -4622,6 +4636,7 @@ paths:
         '422': {$ref: '#/components/responses/PhotoRuleViolation'}
         '429': {$ref: '#/components/responses/RateLimited'}
         '500': {$ref: '#/components/responses/Internal'}
+        '503': {$ref: '#/components/responses/StorageUnavailable'}
   "/api/v1/books/{book_id}/album/downloads":
     parameters:
       - $ref: "#/components/parameters/BookID"
@@ -5346,9 +5361,20 @@ components:
             amountOutOfRange: {$ref: '#/components/examples/AmountOutOfRange'}
             bookingPaymentRequired: {$ref: '#/components/examples/BookingPaymentRequired'}
             settleCurrencyLocked: {$ref: '#/components/examples/SettleCurrencyLocked'}
+    StorageUnavailable:
+      description: 本地存储可用空间不足或无法检查余量。按 Retry-After 的秒数等待后重试。
+      headers:
+        X-Request-ID: {$ref: '#/components/headers/RequestID'}
+        Retry-After: {required: true, schema: {type: string, const: '30'}, example: '30'}
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/UnavailableError'}
+          examples: {default: {$ref: '#/components/examples/Unavailable'}}
     RateLimited:
-      description: '请求过于频繁。'
-      headers: {X-Request-ID: {$ref: '#/components/headers/RequestID'}}
+      description: 请求过于频繁。附件内容、缩略图、公开配图及旅书 ZIP 的并发名额用完时按 Retry-After 重试。
+      headers:
+        X-Request-ID: {$ref: '#/components/headers/RequestID'}
+        Retry-After: {schema: {type: string, pattern: '^[1-9][0-9]*$'}, example: '5'}
       content:
         application/json:
           schema: {$ref: '#/components/schemas/RateLimitedError'}
@@ -5516,6 +5542,7 @@ components:
             personalIsMine: {$ref: '#/components/examples/PersonalIsMine'}
             refundedAmountRequired: {$ref: '#/components/examples/RefundedAmountRequired'}
             excessRefund: {$ref: '#/components/examples/ExcessRefund'}
+            excessIncluded: {$ref: '#/components/examples/ExcessIncluded'}
             expenseVisibilityFixed: {$ref: '#/components/examples/ExpenseVisibilityFixed'}
             invalidRefundTransition: {$ref: '#/components/examples/InvalidRefundTransition'}
     AIConnectionConflict:
@@ -5619,6 +5646,7 @@ components:
           schema: {$ref: '#/components/schemas/RuleViolationError'}
           examples:
             default: {$ref: '#/components/examples/AttachmentLimit'}
+            storage: {$ref: '#/components/examples/StorageQuota'}
             alreadyFiled: {$ref: '#/components/examples/AttachmentAlreadyFiled'}
             keyReused: {$ref: '#/components/examples/IdempotencyKeyReused'}
             notAppendable: {$ref: '#/components/examples/ChangeSetNotAppendable'}
@@ -5630,6 +5658,7 @@ components:
           schema: {$ref: '#/components/schemas/RuleViolationError'}
           examples:
             default: {$ref: '#/components/examples/PhotoLimit'}
+            storage: {$ref: '#/components/examples/StorageQuota'}
             origin: {$ref: '#/components/examples/PhotoOriginRestricted'}
             keyReused: {$ref: '#/components/examples/IdempotencyKeyReused'}
             notAppendable: {$ref: '#/components/examples/ChangeSetNotAppendable'}
@@ -5730,12 +5759,12 @@ components:
           schema: {$ref: '#/components/schemas/AlbumCoverTargetConflictError'}
           examples: {default: {$ref: '#/components/examples/ItemConflictVersionConflict'}, archived: {$ref: '#/components/examples/BookArchived'}, preview: {$ref: '#/components/examples/AlbumNotReady'}}
     AlbumVideo:
-      description: 文件名或声明为视频，不支持视频登记。
+      description: 文件名或声明为视频，或账号、全站存储额度不足。
       headers: {X-Request-ID: {$ref: '#/components/headers/RequestID'}}
       content:
         application/json:
           schema: {$ref: '#/components/schemas/AlbumVideoError'}
-          examples: {default: {$ref: '#/components/examples/AlbumVideo'}}
+          examples: {default: {$ref: '#/components/examples/AlbumVideo'}, storage: {$ref: '#/components/examples/StorageQuota'}}
     AlbumContent:
       description: 大小或摘要不符、原件确认为视频或内容未知且没有允许的图片扩展名。
       headers: {X-Request-ID: {$ref: '#/components/headers/RequestID'}}
@@ -6701,7 +6730,7 @@ components:
       properties:
         op_id: {$ref: '#/components/schemas/Id', readOnly: true}
         outcome: {type: string, const: skipped, readOnly: true}
-        reason: {type: string, enum: [changed_since, settled], readOnly: true, description: 'settled 表示待确认的恢复操作涉及已经结清的公共账本。'}
+        reason: {type: string, enum: [changed_since, settled, anchor_missing], readOnly: true, description: 'anchor_missing 表示移动的锚点已不在目标日。settled 表示待确认的恢复操作涉及已经结清的公共账本。'}
     RevertOpOutcome:
       oneOf:
         - {$ref: '#/components/schemas/RevertedOp'}
@@ -7409,20 +7438,47 @@ components:
             message: {type: string, const: request body too large, readOnly: true}
             details: {$ref: '#/components/schemas/OversizeBody', readOnly: true}
           readOnly: true
-    RuleViolationError:
+    MarkTransferError:
       type: object
       required: [error]
       additionalProperties: false
       properties:
         error:
-          type: object
-          required: [code, message, details]
-          additionalProperties: false
-          properties:
-            code: {type: string, const: rule_violation, readOnly: true}
-            message: {type: string, const: rule violation, readOnly: true}
-            details: {$ref: '#/components/schemas/RuleDetails', readOnly: true}
+          oneOf:
+            - {$ref: '#/components/schemas/RuleProblem'}
+            - type: object
+              required: [code, message, details]
+              additionalProperties: false
+              properties:
+                code: {type: string, const: transfer_already_sent, readOnly: true}
+                message: {type: string, const: transfer already sent, readOnly: true}
+                details:
+                  type: object
+                  required: [current]
+                  additionalProperties: false
+                  properties:
+                    current:
+                      allOf:
+                        - {$ref: '#/components/schemas/StoredTransfer'}
+                        - type: object
+                          properties:
+                            status: {type: string, const: sent}
+                          additionalProperties: true
           readOnly: true
+    RuleViolationError:
+      type: object
+      required: [error]
+      additionalProperties: false
+      properties:
+        error: {$ref: '#/components/schemas/RuleProblem', readOnly: true}
+    RuleProblem:
+      type: object
+      required: [code, message, details]
+      additionalProperties: false
+      properties:
+        code: {type: string, const: rule_violation, readOnly: true}
+        message: {type: string, const: rule violation, readOnly: true}
+        details: {$ref: '#/components/schemas/RuleDetails', readOnly: true}
     RateLimitedError:
       type: object
       required: [error]
@@ -7933,6 +7989,8 @@ components:
         - refunded_amount_required
         - settle_currency_locked
         - split_total
+        - storage_quota_exceeded
+        - tax_included_exceeds_amount
         - tax_refund_exceeds_included
       description: 规则名闭集。客户端根据名称选择本地文案。
     VersionConflict:
@@ -8084,7 +8142,7 @@ components:
         refunded: {anyOf: [$ref: '#/components/schemas/NonNegativeMoney', type: 'null']}
         refund_method: {type: [string, 'null'], minLength: 1, maxLength: 200}
       additionalProperties: false
-      description: 所有金额同原币，省略 estimated_refund 时按含税价和税率向下取整。refunded 状态须填实际到账金额，不得超过 tax_included，超出时返回 422 rule_violation，details.rule 为 tax_refund_exceeds_included。其余状态该金额留空。
+      description: 所有金额同原币。tax_included 不得大于该笔账的 amount，超出时返回 422 rule_violation，details.rule 为 tax_included_exceeds_amount。省略 estimated_refund 时按含税价和税率向下取整。refunded 状态须填实际到账金额，不得超过 tax_included，超出时返回 422 rule_violation，details.rule 为 tax_refund_exceeds_included。其余状态该金额留空。
     TaxRefundPatch:
       type: object
       properties:
@@ -8102,7 +8160,7 @@ components:
         refund_method: {type: [string, 'null'], minLength: 1, maxLength: 200}
       additionalProperties: false
       minProperties: 1
-      description: 允许从待确认到海关已确认、已到账或失败，从海关已确认到已到账或失败。同一状态仍可编辑。合并后的 refunded 不得超过 tax_included。旧账可读。若更新后仍超出（即使只改其他字段），返回 422 rule_violation，details.rule 为 tax_refund_exceeds_included。须在同次请求改正金额或清除退税。
+      description: 允许从待确认到海关已确认、已到账或失败，从海关已确认到已到账或失败。同一状态仍可编辑。合并后的 tax_included 不得大于账款原币金额，违反时返回 422 rule_violation，details.rule 为 tax_included_exceeds_amount。refunded 不得超过 tax_included。旧账可读。若更新后仍超出（即使只改其他字段），返回 422 rule_violation，details.rule 为 tax_refund_exceeds_included。须在同次请求改正金额或清除退税。
     NewExpense:
       type: object
       required: [amount]
@@ -8400,7 +8458,9 @@ components:
           else: {properties: {name: {type: 'null'}}, additionalProperties: true}
         - if: {properties: {is_current_final: {const: true}}, additionalProperties: true}
           then: {properties: {kind: {const: final}}, additionalProperties: true}
-      description: '只读快照的元数据。自动快照没有名字。change_set_id 可关联 AI 改动组或整版恢复组。is_current_final 和当前身份可见的差异数 diff_to_now 随查询计算。'
+        - if: {properties: {kind: {enum: [auto_daily, auto_import]}}, additionalProperties: true}
+          then: {properties: {created_by_member_id: {type: 'null'}}, additionalProperties: true}
+      description: '只读快照的元数据。自动快照没有名字。auto_daily 的创建者始终为 null，个人内容和仅因个人改动生成的自动快照仅本人可见。change_set_id 可关联 AI 改动组或整版恢复组。is_current_final 和当前身份可见的差异数 diff_to_now 随查询计算。'
     SnapshotList:
       allOf:
         - type: object
@@ -9922,20 +9982,15 @@ components:
         - error
       properties:
         error:
-          type: object
-          additionalProperties: false
-          required:
-            - code
-            - message
-            - details
-          properties:
-            code:
-              type: string
-              const: video_not_supported
-            message:
-              type: string
-              const: video not supported
-            details: {$ref: '#/components/schemas/NoDetails'}
+          oneOf:
+            - {$ref: '#/components/schemas/RuleProblem'}
+            - type: object
+              required: [code, message, details]
+              additionalProperties: false
+              properties:
+                code: {type: string, const: video_not_supported}
+                message: {type: string, const: video not supported}
+                details: {$ref: '#/components/schemas/NoDetails'}
     AlbumContentError:
       type: object
       additionalProperties: false
@@ -11442,6 +11497,10 @@ components:
       value: {error: {code: rule_violation, message: rule violation, details: {rule: payers_total}}}
     PersonalIsMine:
       value: {error: {code: rule_violation, message: rule violation, details: {rule: personal_is_mine}}}
+    StorageQuota:
+      value: {error: {code: rule_violation, message: rule violation, details: {rule: storage_quota_exceeded}}}
+    ExcessIncluded:
+      value: {error: {code: rule_violation, message: rule violation, details: {rule: tax_included_exceeds_amount}}}
     ExcessRefund:
       value: {error: {code: rule_violation, message: rule violation, details: {rule: tax_refund_exceeds_included}}}
     RefundedAmountRequired:
@@ -11617,6 +11676,8 @@ components:
         from_member_id: '0195f000-0000-7000-8000-000000000101'
         to_member_id: '0195f000-0000-7000-8000-000000000103'
         amount: {amount: 22000, currency: CNY}
+    TransferAlreadySent:
+      value: {error: {code: transfer_already_sent, message: transfer already sent, details: {current: *sampleSent}}}
     MarkTransferSent201:
       value: *sampleSent
     MarkTransferSent201UnclaimedRecipient:
