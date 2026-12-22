@@ -332,7 +332,9 @@ enum EditSample {
     @Test func dayFormLimitsAndClears() throws {
         #expect(DayForm.validate(city: String(repeating: "城", count: 41), title: "")[.city] == "城市最多 40 个字")
         #expect(DayForm.validate(city: "", title: String(repeating: "题", count: 81))[.title] == "标题最多 80 个字")
-        #expect(DayForm.patch(city: " ", title: "雾川一日") == ["city": .null, "title": .string("雾川一日")])
+        let had: DaySummary = try decodeSchema(#"{"date":"2026-12-10","version":1,"drift":0,"item_count":0,"city":"雾川"}"#)
+        #expect(DayForm.patch(had, city: "雾川", title: "") == [:])
+        #expect(DayForm.patch(had, city: " ", title: "雾川一日") == ["city": .null, "title": .string("雾川一日")])
         let day: DaySummary = try decodeSchema(#"{"date":"2026-12-10","version":0,"drift":0,"item_count":0}"#)
         #expect(DayForm.theirs(day) == "还没写城市 · 没有标题")
     }
@@ -585,7 +587,7 @@ enum EditSample {
         let day = try #require(s.day.value?.day)
         let saved = #"{"date":"2026-12-10","version":1,"drift":0,"item_count":3,"city":null,"title":"雾川第一天"}"#
         s.t.reply("patchDay", .init(status: 200, body: saved, headers: ["X-Change-Set": "cs-5"]))
-        #expect(await s.edits.saveDay(day, patch: DayForm.patch(city: "", title: "雾川第一天"), env: s.env) == .done)
+        #expect(await s.edits.saveDay(day, patch: DayForm.patch(day, city: "", title: "雾川第一天"), env: s.env) == .done)
         let (request, body) = try #require(s.request("/days/2026-12-10", .patch))
         #expect(header(request, "If-Match") == "\"0\"")
         #expect(body == #"{"city":null,"title":"雾川第一天"}"#)
@@ -599,11 +601,66 @@ enum EditSample {
         let day = try #require(s.day.value?.day)
         let theirs = #"{"date":"2026-12-10","version":2,"drift":0,"item_count":3,"city":"星原","title":"改了","updated_by_member_id":"m2"}"#
         s.t.reply("patchDay", Self.conflict(theirs))
-        #expect(await s.edits.saveDay(day, patch: DayForm.patch(city: "雾川", title: "x"), env: s.env) == .conflict)
+        #expect(await s.edits.saveDay(day, patch: DayForm.patch(day, city: "雾川", title: "x"), env: s.env) == .conflict)
         #expect(s.day.value?.day.title == "到雾川")
         #expect(s.edits.dayConflict.map { DayForm.theirs($0.theirs) } == "星原 · 改了")
         #expect(s.edits.useTheirsDay()?.version == 2)
         #expect(s.day.value?.day.city == "星原")
+    }
+
+    /// 「还是用我的」只带我改过的：对方同时改的另一栏不改回去（iOS 03，真后端走查发现）。
+    @Test func useMineOnADaySendsOnlyMyChange() async throws {
+        let s = await setup()
+        let day = try #require(s.day.value?.day)
+        let theirs = #"{"date":"2026-12-10","version":2,"drift":0,"item_count":3,"city":"星原","title":"到雾川","updated_by_member_id":"m2"}"#
+        s.t.reply("patchDay", Self.conflict(theirs))
+        let patch = DayForm.patch(day, city: day.city ?? "", title: "雾川第一天")
+        #expect(await s.edits.saveDay(day, patch: patch, env: s.env) == .conflict)
+        s.t.reply("patchDay", .init(status: 200, body: theirs.replacingOccurrences(of: "到雾川", with: "雾川第一天")))
+        #expect(await s.edits.useMineDay(env: s.env) == .done)
+        #expect(try #require(s.request("/days/2026-12-10", .patch)).1 == #"{"title":"雾川第一天"}"#)
+        #expect(await s.edits.saveDay(day, patch: [:], env: s.env) == .done)
+        #expect(s.env.toasts.current?.message == Copy.itinerary.editor.noChange)
+    }
+
+    @Test func useMineOnALegKeepsWhatTheyChanged() async throws {
+        let s = await setup(legs: [EditSample.legJSON(from: "a", to: "b")])
+        let leg = try #require(s.day.value?.legs.first)
+        var v = LegForm.values(leg)
+        v.note = "坐左边"
+        let target = LegTarget(date: "2026-12-10", fromItemID: "a", toItemID: "b", leg: leg)
+        let body = try #require(LegForm.upsertBody(v, target: target, currency: "JPY"))
+        s.t.reply("upsertLeg", Self.conflict(EditSample.legJSON(from: "a", to: "b", version: 5, minutes: "35")))
+        #expect(await s.edits.saveLeg(body, existing: leg, date: "2026-12-10", env: s.env) == .conflict)
+        s.t.reply("upsertLeg", .init(status: 200, body: EditSample.legJSON(from: "a", to: "b", version: 6, minutes: "35")))
+        #expect(await s.edits.useMineLeg(env: s.env) == .done)
+        let sent = json(try #require(s.request("/books/b/legs", .put)).1)
+        #expect(sent?["minutes"] == .int(35) && sent?["note"] == .string("坐左边"))
+    }
+
+    /// 新的一段其实已经有了：真的后端回 400 If-Match（不是 409），不能就停在「内容不对」。
+    @Test func aNewLegThatAlreadyExistsBecomesAConflict() async throws {
+        let s = await setup()
+        let target = LegTarget(date: "2026-12-10", fromItemID: "a", toItemID: "b", leg: nil)
+        let needsVersion = FakeTransport.Reply(
+            status: 400, body: #"{"error":{"code":"invalid_request","message":"x","details":{"fields":["If-Match"]}}}"#)
+        let now = EditSample.day([EditSample.museum, EditSample.lunch], legs: [EditSample.legJSON(from: "a", to: "b", minutes: "35")])
+        s.t.reply("upsertLeg", needsVersion)
+        s.t.reply("getDay", .init(status: 200, body: now))
+        let mine = try #require(LegForm.upsertBody(LegFormValues(mode: .taxi), target: target, currency: "JPY"))
+        #expect(await s.edits.saveLeg(mine, existing: nil, date: "2026-12-10", env: s.env) == .conflict)
+        guard case .save(let theirs, let body) = s.edits.legConflict else { Issue.record("没有冲突"); return }
+        #expect(theirs.minutes == 35)
+        // 我空着的不清掉已经写着的。
+        #expect(body["mode"] == .string("taxi") && body["minutes"] == .int(35))
+
+        // 就是我上一次写的（没等到回答）：说已保存。
+        s.edits.reset()
+        s.t.reply("upsertLeg", needsVersion)
+        s.t.reply("getDay", .init(status: 200, body: now))
+        let same = try #require(LegForm.upsertBody(LegForm.values(theirs), target: target, currency: "JPY"))
+        #expect(await s.edits.saveLeg(same, existing: nil, date: "2026-12-10", env: s.env) == .done)
+        #expect(s.env.toasts.current?.message == "已保存")
     }
 
     @Test func aNewLegIsAPutWithoutIfMatch() async throws {
