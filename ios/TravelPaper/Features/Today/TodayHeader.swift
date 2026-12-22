@@ -58,8 +58,7 @@ struct TodayHeader: View {
                 if !book.archived {
                     if onImage {
                         Button { inviteOpen = true } label: { GlassPill(text: Copy.today.invite) }
-                            .buttonStyle(.plain)
-                            .frame(minHeight: TPSpace.target)
+                            .buttonStyle(.tapTarget)
                             .accessibilityIdentifier("today.invite")
                     } else {
                         Button(Copy.today.invite) { inviteOpen = true }

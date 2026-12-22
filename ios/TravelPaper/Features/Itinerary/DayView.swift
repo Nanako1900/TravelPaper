@@ -76,7 +76,7 @@ struct DayHeader: View {
                         }
                         .tpFont(.secondary, .medium)
                         .foregroundStyle(.tp(.accent))
-                        .frame(minHeight: TPSpace.target)
+                        .buttonStyle(.tapTarget)
                     }
                     if !book.archived {
                         Button(t.edit) { router.follow(.editDay(day.date)) }.buttonStyle(.tp(.link))

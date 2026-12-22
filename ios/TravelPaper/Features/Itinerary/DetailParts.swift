@@ -36,26 +36,49 @@ struct CopyButton: View {
 /// 标签和值一行一个（网页 FactList）：中性底，圆角 10；柜台上要念的号码加粗，可以复制。
 struct FactList: View {
     let facts: [Fact]
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
+    private func name(_ f: Fact) -> some View {
+        Text(f.label).tpFont(.secondary).foregroundStyle(.tp(.ink3))
+    }
+
+    private func value(_ f: Fact) -> some View {
+        AdaptiveStack(alignment: .firstTextBaseline, verticalSpacing: 0) {
+            Text(f.value)
+                .tpFont(.body, f.copyable ? .semibold : .regular, digits: f.tabular)
+                .foregroundStyle(.tp(.ink))
+                .textSelection(.enabled)
+                .fixedSize(horizontal: false, vertical: true)
+            if f.copyable {
+                CopyButton(text: f.value, label: Copy.itemDetail.place.copy,
+                           name: Copy.itemDetail.place.copyNamed(f.label))
+            }
+        }
+    }
 
     var body: some View {
         if !facts.isEmpty {
-            Grid(alignment: .leadingFirstTextBaseline, horizontalSpacing: 16, verticalSpacing: 4) {
-                ForEach(facts, id: \.self) { f in
-                    GridRow {
-                        Text(f.label).tpFont(.secondary).foregroundStyle(.tp(.ink3))
-                        HStack(alignment: .firstTextBaseline, spacing: 12) {
-                            Text(f.value)
-                                .tpFont(.body, f.copyable ? .semibold : .regular, digits: f.tabular)
-                                .foregroundStyle(.tp(.ink))
-                                .textSelection(.enabled)
-                                .fixedSize(horizontal: false, vertical: true)
-                            if f.copyable {
-                                CopyButton(text: f.value, label: Copy.itemDetail.place.copy,
-                                           name: Copy.itemDetail.place.copyNamed(f.label))
+            Group {
+                if dynamicTypeSize.isAccessibilitySize {
+                    // 两列时右边只剩半个屏幕，金额和确认号会从中间断开：名字放在上面。
+                    VStack(alignment: .leading, spacing: 8) {
+                        ForEach(facts, id: \.self) { f in
+                            VStack(alignment: .leading, spacing: 0) {
+                                name(f)
+                                value(f)
                             }
                         }
-                        .frame(minHeight: 28, alignment: .leading)
-                        .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                } else {
+                    Grid(alignment: .leadingFirstTextBaseline, horizontalSpacing: 16, verticalSpacing: 4) {
+                        ForEach(facts, id: \.self) { f in
+                            GridRow {
+                                name(f)
+                                value(f)
+                                    .frame(minHeight: 28, alignment: .leading)
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                            }
+                        }
                     }
                 }
             }
@@ -257,7 +280,7 @@ struct NextLegBlock: View {
                     Button(Copy.ui.leg.view) { openURL(url) }
                         .tpFont(.secondary, .semibold)
                         .foregroundStyle(.tp(.accent))
-                        .frame(minHeight: TPSpace.target)
+                        .buttonStyle(.tapTarget)
                 }
             }
             .padding(.vertical, 8)

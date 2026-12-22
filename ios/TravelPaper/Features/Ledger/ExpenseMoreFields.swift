@@ -252,6 +252,7 @@ struct SheetDateField: View {
                 DatePicker(label, selection: Binding(get: { Self.parse(date) ?? Date() }, set: { date = Self.format($0) }),
                            displayedComponents: .date)
                     .labelsHidden()
+                    .fitsDatePicker()
                     .environment(\.locale, Locale(identifier: "zh_CN"))
                     .environment(\.timeZone, Self.utc)
                     .accessibilityIdentifier(identifier)

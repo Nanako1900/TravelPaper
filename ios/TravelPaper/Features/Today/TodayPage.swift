@@ -86,6 +86,9 @@ private struct TodayContent: View {
                 }
             }
             .tpAnimation(0.2, value: store.attention.value?.items.count)
+            #if DEBUG
+            .onAppear { LaunchClock.contentAppeared() }
+            #endif
         } else if overview.value == nil, let error = overview.error {
             if !error.isNoAccess {
                 ErrorState(error: error, offline: !env.network.isOnline) { Task { await overview.load() } }

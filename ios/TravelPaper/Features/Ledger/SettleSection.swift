@@ -55,7 +55,7 @@ private struct TransferRow: View {
         let name = { (id: String) in LedgerLogic.nameOf(id, me: book.me, members: members) }
         VStack(alignment: .leading, spacing: 8) {
             AdaptiveStack(alignment: .top) {
-                HStack(alignment: .firstTextBaseline, spacing: 4) {
+                AdaptiveStack(alignment: .firstTextBaseline, spacing: 4, verticalSpacing: 0) {
                     Text(Copy.ledger.settle.line(name(x.from), name(x.to))).tpFont(.body)
                     Text(MoneyFormat.format(x.amount, book: money)).tpFont(.body, .semibold, digits: true)
                 }

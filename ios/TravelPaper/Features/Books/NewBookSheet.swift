@@ -58,7 +58,7 @@ struct NewBookSheet: View {
                         }
                         VStack(alignment: .leading, spacing: 6) {
                             Text(Copy.newBook.form.datesLegend).tpFont(.secondary, .semibold).foregroundStyle(.tp(.ink2))
-                            HStack(alignment: .top, spacing: 12) {
+                            AdaptiveStack(alignment: .top) {
                                 DateField(label: Copy.newBook.form.startLabel, date: $form.start, error: errors.start)
                                 DateField(label: Copy.newBook.form.endLabel, date: $form.end, error: errors.end,
                                           suggested: form.start)
@@ -98,6 +98,7 @@ struct NewBookSheet: View {
                 }
                 .padding(.horizontal, 16)
                 .frame(minHeight: TPSpace.target)
+                .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("newBook.more")
@@ -198,6 +199,7 @@ private struct DateField: View {
                     DatePicker(label, selection: Binding(get: { date }, set: { self.date = $0 }),
                                displayedComponents: .date)
                         .labelsHidden()
+                        .fitsDatePicker()
                         .accessibilityIdentifier("date.\(label)")
                         .environment(\.locale, Locale(identifier: "zh_CN"))
                         .environment(\.timeZone, TimeZone(identifier: "UTC")!)
@@ -351,7 +353,7 @@ struct NewBookNextSteps: View {
                 Text(t.mix).tpFont(.secondary).foregroundStyle(.tp(.ink3))
                 Button(t.enter, action: enter)
                     .tpFont(.body, .semibold).foregroundStyle(.tp(.accent))
-                    .frame(minHeight: TPSpace.target)
+                    .buttonStyle(.tapTarget)
                     .accessibilityIdentifier("newBook.enter")
             }
             .padding(.horizontal, TPSpace.page)

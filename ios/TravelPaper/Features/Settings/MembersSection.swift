@@ -216,7 +216,7 @@ struct InviteSection: View {
                 .accessibilityLabel(t.url)
                 .accessibilityValue(url.absoluteString)
                 .accessibilityIdentifier("settings.invite.url")
-            HStack(spacing: 8) {
+            FlowRow(spacing: 8) {
                 ShareLink(item: url, subject: Text(t.heading)) { Text(s.share) }
                     .buttonStyle(.tp(.secondary))
                     .accessibilityIdentifier("settings.invite.share")

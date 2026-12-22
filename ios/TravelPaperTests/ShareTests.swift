@@ -52,6 +52,15 @@ enum ShareSample {
         #expect(env.toasts.current?.message == Copy.common.revert.done && env.toasts.current?.undo == nil)
     }
 
+    /// 服务端多出一种这一版不认识的显示方式：能换成认识的，但不给撤回（写不回去）。
+    @Test func aModeThisVersionDoesNotKnowIsNotWrittenBack() throws {
+        let before = try ShareSample.settings(mode: "frozen")
+        #expect(before.mode == .unknownValue)
+        #expect(ShareLogic.undo(before, ShareLogic.mode(.live)) == nil)
+        #expect(ShareLogic.undo(before, ShareLogic.include(.ledger, true)) != nil)
+        #expect(ShareLogic.undo(try ShareSample.settings(), ShareLogic.mode(.final)) == ShareLogic.mode(.live))
+    }
+
     @Test func anUndoThatHitsAConflictSaysSo() async throws {
         let (store, env) = make()
         t.reply("setShare", .init(status: 200, body: ShareSample.json(stay: true, version: 3)))

@@ -50,7 +50,7 @@ struct LegConnector: View {
                 Button(Copy.ui.leg.view, action: onView)
                     .tpFont(.secondary, .semibold)
                     .foregroundStyle(.tp(.accent))
-                    .frame(minHeight: TPSpace.target)
+                    .buttonStyle(.tapTarget)
             }
         }
         .fixedSize(horizontal: false, vertical: true)

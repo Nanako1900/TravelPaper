@@ -57,15 +57,12 @@ struct UndoToastView: View {
             Text(toast.message).tpFont(.control).foregroundStyle(.tp(.white))
                 .frame(maxWidth: .infinity, alignment: .leading)
             if toast.undo != nil {
-                // 边距和高度写在按钮里面：写在外面只占地方，点不到（只有两个字能点）。
+                // 边距和高度写在按钮里面（`.tapTarget`）：写在外面只占地方，点不到（只有两个字能点）。
                 Button(action: onUndo) {
-                    Text(Copy.common.undo)
-                        .tpFont(.control, .semibold)
-                        .foregroundStyle(.tp(.white))
+                    Text(Copy.common.undo).tpFont(.control, .semibold).foregroundStyle(.tp(.white))
                         .padding(.horizontal, 12)
-                        .frame(minWidth: TPSpace.target, minHeight: TPSpace.target)
-                        .contentShape(Rectangle())
                 }
+                .buttonStyle(.tapTarget)
             }
         }
         .padding(.leading, 16)
@@ -177,7 +174,7 @@ struct DiffRow: View {
                         Image(systemName: select.checked ? "checkmark.square.fill" : "square")
                             .font(.system(size: 20))
                             .foregroundStyle(.tp(select.checked ? .accent : .ink3))
-                            .frame(width: TPSpace.target, height: TPSpace.target)
+                            .frame(width: TPSpace.target, height: TPSpace.target).contentShape(Rectangle())
                     }
                     .padding(.leading, -8)
                     .accessibilityLabel(select.label)
@@ -262,7 +259,7 @@ struct PhotoCredit: View {
                 }
                 Text(Copy.common.photoCredit.source).tpFont(.label).foregroundStyle(.tp(.ink3))
                 if let sourceURL, ["http", "https"].contains(sourceURL.scheme ?? "") {
-                    Link(sourceName, destination: sourceURL).tpFont(.label).foregroundStyle(.tp(.accent))
+                    InlineLink(title: sourceName, url: sourceURL, style: .label)
                 } else {
                     Text(sourceName).tpFont(.label).foregroundStyle(.tp(.ink3))
                 }

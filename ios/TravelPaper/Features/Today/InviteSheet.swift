@@ -54,7 +54,7 @@ private struct InviteLink: View {
                 .accessibilityLabel(Copy.today.inviteSheet.title)
                 .accessibilityValue(url.absoluteString)
             VStack(alignment: .leading, spacing: 8) {
-                HStack(spacing: 8) {
+                FlowRow(spacing: 8) {
                     ShareLink(item: url, subject: Text(Copy.today.inviteSheet.title)) {
                         Text(Copy.ui.shareLink.share)
                     }

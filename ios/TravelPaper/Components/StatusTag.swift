@@ -18,6 +18,7 @@ struct StatusTag: View {
 
     let text: String
     var tone: Tone = .neutral
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     var body: some View {
         Text(text)
@@ -26,7 +27,8 @@ struct StatusTag: View {
             .padding(.horizontal, 8)
             .padding(.vertical, 4)
             .background(background, in: RoundedRectangle(cornerRadius: TPRadius.tag, style: .continuous))
-            .fixedSize()
+            // 平常不折行；辅助功能的大字时长的标签（「待定 · 3 个备选 · …」）比屏幕宽，折行而不是伸出去。
+            .fixedSize(horizontal: !dynamicTypeSize.isAccessibilitySize, vertical: true)
     }
 
     private var foreground: Color {

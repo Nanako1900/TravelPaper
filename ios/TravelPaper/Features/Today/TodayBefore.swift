@@ -142,9 +142,9 @@ struct DepartureDay: View {
                         ForEach(detail.items.prefix(Self.preview), id: \.id) { item in
                             Button { router.follow(.item(date: book.startDate, id: item.id)) } label: {
                                 TimelineRow(time: item.time.timelineTime, title: item.title, compact: true)
+                                    .expandedTapArea()
                             }
                             .buttonStyle(.plain)
-                            .expandedTapArea()
                         }
                         ForEach(Array(detail.checks.enumerated()), id: \.offset) { _, check in
                             Text(TodayCopy.check(check))

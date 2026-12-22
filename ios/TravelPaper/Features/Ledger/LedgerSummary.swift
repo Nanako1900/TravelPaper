@@ -38,7 +38,7 @@ struct MySummary: View {
                         Text(t.unconverted(unconverted)).tpFont(.secondary).foregroundStyle(.tp(.attention))
                         Button(t.fixRates, action: toRates)
                             .tpFont(.secondary, .medium).foregroundStyle(.tp(.accent))
-                            .expandedTapTarget()
+                            .buttonStyle(.inlineTapTarget)
                             .accessibilityIdentifier("ledger.fixRates")
                     }
                 }
@@ -49,7 +49,7 @@ struct MySummary: View {
                 if all?.contains(where: { $0.taxRefund != nil }) == true {
                     Button(Copy.ledger.toTaxRefunds) { router.follow(.taxRefunds) }
                         .tpFont(.control, .medium).foregroundStyle(.tp(.accent))
-                        .frame(minHeight: TPSpace.target)
+                        .buttonStyle(.tapTarget)
                         .accessibilityIdentifier("ledger.toTaxRefunds")
                 }
             }
@@ -158,12 +158,5 @@ struct NetTag: View {
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(Text(verbatim: "\(label) \(MoneyFormat.format(MoneyValue(amount: abs(net.amount), currency: net.currency), book: money))"))
         }
-    }
-}
-
-extension View {
-    /// 行内的小链接：样子不变，可点的范围上下各扩到 44（ui.md §6，reference/README「给原生实现的提示」）。
-    func expandedTapTarget() -> some View {
-        padding(.vertical, 14).contentShape(Rectangle()).padding(.vertical, -14)
     }
 }

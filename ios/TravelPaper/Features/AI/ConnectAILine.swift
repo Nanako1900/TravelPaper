@@ -15,7 +15,7 @@ struct ConnectAILine: View {
             Button(line.link, action: open)
                 .tpFont(.secondary, .semibold)
                 .foregroundStyle(.tp(.accent))
-                .frame(minHeight: TPSpace.target)
+                .buttonStyle(.tapTarget)
                 .accessibilityIdentifier("newBook.connectAI")
         }
         .task {

@@ -24,8 +24,7 @@ struct TodayFrame<Content: View>: View {
                         Button { router.follow(.coverSheet) } label: {
                             GlassPill(text: book.archived ? Copy.photos.coverAbout : Copy.photos.coverManage, small: true)
                         }
-                        .buttonStyle(.plain)
-                        .frame(minHeight: TPSpace.target)
+                        .buttonStyle(.tapTarget)
                     }
                     .padding(.horizontal, TPSpace.page)
                     .padding(.bottom, 10)
