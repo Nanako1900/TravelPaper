@@ -160,7 +160,7 @@ func refunds(v *changes.View, args core.Data) (core.Data, error) {
 	if err != nil {
 		return nil, err
 	}
-	for _, key := range []string{"totals", "departure_date", "rules"} {
+	for _, key := range []string{"totals", "refund_summary", "departure_date", "rules"} {
 		out[key] = report[key]
 	}
 	return out, nil

@@ -109,6 +109,9 @@ func (e *Engine) run(ctx context.Context, req Request, cmd Command, b binding) (
 		if gateErr != nil {
 			return nil, gateErr
 		}
+		if policy.RequireIdempotency && fp == nil {
+			return nil, core.Invalid("Idempotency-Key")
+		}
 		if fp != nil && img.Replay != nil && fp.Request != img.Replay.Request {
 			return nil, core.Rule("idempotency_key_reused")
 		}

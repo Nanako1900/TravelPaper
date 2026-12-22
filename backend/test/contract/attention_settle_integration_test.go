@@ -1,0 +1,112 @@
+//go:build integration
+
+package contract_test
+
+import (
+	"fmt"
+	"testing"
+	"time"
+)
+
+func openTrip(t *testing.T) (*site, browser, string) {
+	t.Helper()
+	s := devSite(t)
+	a := s.login(t, "阿树")
+	today := time.Now().UTC()
+	body := fmt.Sprintf(`{"title":"示例之旅","start_date":%q,"end_date":%q,"timezone":"UTC","local_currency":"JPY","settle_currency":"CNY"}`,
+		today.AddDate(0, 0, -2).Format(time.DateOnly), today.AddDate(0, 0, 10).Format(time.DateOnly))
+	return s, a, textField(t, s.call(t, a, "createBook", "", body, 201).body, "id")
+}
+
+func TestOverdueUnclaimedBookingReachesClaimedPeers(t *testing.T) {
+	s, a, id := openTrip(t)
+	b, _ := itineraryPeer(t, s, a, id)
+	guest := textField(t, s.call(t, a, "createMember", id, `{"name":"团团"}`, 201).body, "id")
+	yesterday := time.Now().UTC().AddDate(0, 0, -1).Format(time.DateOnly)
+	body := fmt.Sprintf(`{"title":"星原","assignee_member_id":%q,"due_date":%q}`, guest, yesterday)
+	booking := s.call(t, a, "createBooking", id, body, 201)
+	for _, viewer := range []browser{a, b} {
+		row := rowsOf(t, s.call(t, viewer, "listAttention", "?book_id="+id, "", 200).body, "items", 1)[0]
+		wantFields(t, row, object{"kind": "booking_due", "date": yesterday, "overdue": true,
+			"assignee_member_id": guest, "target": object{"type": "booking", "book_id": id, "id": booking.body["id"]}})
+	}
+}
+
+func TestOffPageOperationBodiesAreNotRead(t *testing.T) {
+	s, a, id, _ := newItinerary(t)
+	first := s.call(t, a, "createBooking", id, itineraryBooking, 201)
+	s.call(t, a, "createBooking", id, itineraryBooking, 201)
+	// Fault injection in the isolated test schema. Reading the older
+	// operation's field list would now fail. Keep metadata intact
+	// so the older group still counts for pagination and visibility.
+	_, err := s.pool.Exec(t.Context(), `UPDATE tp_operations SET fields='[1]' WHERE change_set_id=$1`, first.header.Get("X-Change-Set"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct{ op, ids string }{
+		{"listAttention", ""}, {"listAttention", "?book_id=" + id}, {"listChanges", id + "?limit=1"}, {"listTrash", id},
+	} {
+		t.Run(tc.op, func(t *testing.T) {
+			body := s.call(t, a, tc.op, tc.ids, "", 200).body
+			if tc.op == "listChanges" {
+				rowsOf(t, body, "items", 1)
+				textField(t, body, "next_cursor")
+			} else {
+				rowsOf(t, body, "items", 0)
+			}
+		})
+	}
+}
+
+func TestInTransitRefundSeparatesBelowThresholdAndPrivatePurchases(t *testing.T) {
+	s, a, id, me := newItinerary(t)
+	b, _ := itineraryPeer(t, s, a, id)
+	add := func(n int, personal bool) {
+		t.Helper()
+		r := ledgerRefund(me, n)
+		input := object{"amount": r["tax_included"], "tax_refund": r}
+		if personal {
+			input["split"] = object{"mode": "personal", "parts": []any{}}
+		}
+		s.call(t, a, "createExpense", id, ledgerInput(t, input), 201)
+	}
+	add(2200, false)
+	check := func(viewer browser, sharedBelow, mine, missingShared, missingMine int) {
+		t.Helper()
+		for _, op := range []string{"listBalances", "listTaxRefunds"} {
+			d := obj(t, s.call(t, viewer, op, id, "", 200).body["refund_summary"])
+			shared, own := obj(t, d["shared"]), obj(t, d["mine"])
+			wantMoney(t, shared, "in_transit", "CNY", 0)
+			wantMoney(t, shared, "below_threshold", "CNY", sharedBelow)
+			wantFields(t, shared, object{"missing_rate_count": missingShared, "unknown_threshold_count": 0})
+			wantMoney(t, own, "in_transit", "CNY", mine)
+			wantMoney(t, own, "below_threshold", "CNY", 0)
+			wantFields(t, own, object{"missing_rate_count": missingMine, "unknown_threshold_count": 0})
+		}
+	}
+	check(b, 0, 0, 1, 0)
+	add(3300, true)
+	check(b, 0, 0, 1, 0)
+	check(a, 0, 0, 1, 2)
+	s.call(t, a, "setRate", id+"/JPY", ledgerRate, 201)
+	check(a, 1000, 2500, 0, 0)
+	check(b, 1000, 0, 0, 0)
+	wantMoney(t, s.call(t, b, "listBalances", id, "", 200).body, "pending_refunds", "CNY", 0)
+}
+
+func TestRecipientCanRecordDirectReceiptAndNotifyOnlyPayer(t *testing.T) {
+	s, a, id, me := newItinerary(t)
+	b, peer := itineraryPeer(t, s, a, id)
+	s.call(t, b, "createExpense", id, ledgerExpense, 201)
+	body := ledgerTransfer(me, peer, 100)
+	created := s.call(t, b, "recordTransferReceived", id, body, 201, "Idempotency-Key", "direct")
+	wantFields(t, created.body, object{"status": "confirmed", "version": 1, "updated_by_member_id": peer})
+	wantReplay(t, created, s.call(t, b, "recordTransferReceived", id, body, 201, "Idempotency-Key", "direct"))
+	wantFields(t, s.call(t, a, "getSettlement", id, "", 200).body, object{"settled": true, "transfers": []any{created.body}})
+	receipt := transferAlert(id, textField(t, created.body, "id"), peer)
+	receipt["kind"] = "transfer_received"
+	wantAttention(t, s, a, receipt)
+	wantAttention(t, s, b)
+	wantTransferCanceled(t, s, b, id, peer, created)
+	wantAttention(t, s, a)
+}

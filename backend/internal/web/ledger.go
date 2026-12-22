@@ -33,6 +33,7 @@ func (a API) ledgerRoutes(r *server.Routes) {
 	r.Handle("PATCH", expense, a.write("patchExpense", "expense_id", matchRequired, requiredObject))
 	r.Handle("DELETE", expense, a.write("deleteExpense", "expense_id", matchRequired, optionalObject))
 	r.Handle("POST", bookPath+"/transfers", a.write("markTransferSent", "", noMatch, requiredObject))
+	r.Handle("POST", bookPath+"/transfers/received", a.write("recordTransferReceived", "", noMatch, requiredObject))
 	r.Handle("POST", bookPath+"/transfers/{transfer_id}/confirm", a.write("confirmTransfer", "transfer_id", matchRequired, optionalObject))
 	r.Handle("DELETE", bookPath+"/transfers/{transfer_id}", a.write("cancelTransfer", "transfer_id", matchRequired, optionalObject))
 	r.Handle("PUT", bookPath+"/rates/{currency}", a.write("setRate", "currency", matchOptional, requiredObject))
