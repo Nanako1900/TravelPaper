@@ -32,15 +32,40 @@ enum LaunchClock {
     }
 }
 
-final class FrameMeterView: UIView {
+/// 一段时间里的帧。
+private struct FrameTally {
     /// 一帧该有多长（60 帧）。
-    private static let frame = 1.0 / 60
+    static let frame = 1.0 / 60
+    var frames = 0
+    var late = 0
+    var lateTime: CFTimeInterval = 0
+    var total: CFTimeInterval = 0
+    var worst: CFTimeInterval = 0
+
+    mutating func add(_ gap: CFTimeInterval) {
+        frames += 1
+        total += gap
+        worst = max(worst, gap)
+        if gap > Self.frame * 1.5 {
+            late += 1
+            lateTime += gap - Self.frame
+        }
+    }
+
+    var text: String {
+        String(format: "frames=%d late=%d late_ms=%.0f total_s=%.1f hitch_ms_per_s=%.1f worst_ms=%.0f",
+               frames, late, lateTime * 1000, total, total > 0 ? lateTime * 1000 / total : 0, worst * 1000)
+    }
+}
+
+/// 两份数：全部的帧，和页面在动的帧（`moving`：这一帧里有滚动视图的位置变了）。两次滑动之间 XCUITest 在主线程上读一遍界面，
+/// 一读几十到上千毫秒，那时画面停着，没有掉帧可看；只有第二份说的是滑动。滑动中间被它卡住的仍算在第二份里。
+final class FrameMeterView: UIView {
     private var last: CFTimeInterval?
-    private var frames = 0
-    private var late = 0
-    private var lateTime: CFTimeInterval = 0
-    private var total: CFTimeInterval = 0
-    private var worst: CFTimeInterval = 0
+    private var all = FrameTally()
+    private var moving = FrameTally()
+    private var scrolls: [UIScrollView] = []
+    private var offsets: [CGPoint] = []
     private var link: CADisplayLink?
 
     override init(frame: CGRect) {
@@ -66,28 +91,28 @@ final class FrameMeterView: UIView {
 
     override var accessibilityLabel: String? {
         get {
-            String(format: "frames=%d late=%d late_ms=%.0f total_s=%.1f hitch_ms_per_s=%.1f worst_ms=%.0f content_s=%.2f",
-                   frames, late, lateTime * 1000, total, total > 0 ? lateTime * 1000 / total : 0, worst * 1000,
-                   LaunchClock.contentSeconds ?? -1)
+            "moving: \(moving.text) | all: \(all.text) content_s=\(String(format: "%.2f", LaunchClock.contentSeconds ?? -1))"
         }
         set {}
     }
 
     @objc private func clear() {
-        (frames, late, lateTime, total, worst, last) = (0, 0, 0, 0, 0, nil)
+        (all, moving, last) = (FrameTally(), FrameTally(), nil)
+        scrolls = window.map(Self.scrollViews) ?? []
+        offsets = scrolls.map(\.contentOffset)
+    }
+
+    private static func scrollViews(in view: UIView) -> [UIScrollView] {
+        ((view as? UIScrollView).map { [$0] } ?? []) + view.subviews.flatMap(scrollViews)
     }
 
     @objc private func tick(_ link: CADisplayLink) {
-        defer { last = link.timestamp }
+        let now = scrolls.map(\.contentOffset)
+        defer { (last, offsets) = (link.timestamp, now) }
         guard let last else { return }
         let gap = link.timestamp - last
-        frames += 1
-        total += gap
-        worst = max(worst, gap)
-        if gap > Self.frame * 1.5 {
-            late += 1
-            lateTime += gap - Self.frame
-        }
+        all.add(gap)
+        if now != offsets { moving.add(gap) }
     }
 }
 #endif

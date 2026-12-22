@@ -188,7 +188,7 @@ ios/scripts/perf.sh
 - `Tools/PerfServer` 站在假后端前面，把示例之旅放大：600 张照片（每张小图各取一次），一天 60 项。
 - 方案 `TravelPaperPerformance`（`PerformanceTests`）用 `Performance` 配置构建：发布版的优化，加上调试版的启动参数。
 - 每次先停着量五秒，再快滑：停着时的数是这台机器自己的抖动。
-- 滑动由 App 自己每一帧记一次（`FrameMeter`，带 `TP_FRAME_LOG` 才有）：`hitch_ms_per_s` 是每滑一秒里迟到了多少毫秒，苹果的说法是 5 以下感觉不到、10 以上明显。冷启动用 `XCTApplicationLaunchMetric`，另有从进程开始到「今天」有内容的时间，由 App 自己记（`LaunchClock`）：从外面量会多出 XCUITest 等界面停下来、隔一秒看一次的两秒多。
+- 滑动由 App 自己每一帧记一次（`FrameMeter`，带 `TP_FRAME_LOG` 才有）：`hitch_ms_per_s` 是每滑一秒里迟到了多少毫秒，苹果的说法是 5 以下感觉不到、10 以上明显。看 `moving` 那一份（画面在动的帧）；`all` 里还有两次滑动之间 XCUITest 读界面占住主线程的时间，那时画面停着。冷启动用 `XCTApplicationLaunchMetric`，另有从进程开始到「今天」有内容的时间，由 App 自己记（`LaunchClock`）：从外面量会多出 XCUITest 等界面停下来、隔一秒看一次的两秒多。
 - 模拟器用的是 Mac 的处理器，别的程序在忙时数会差几倍：只和同一台机器、差不多忙的时候比，不当作手机上的数。手机上用 Instruments 的 Animation Hitches 和 App Launch 量（DEVICE-CHECKLIST.md）。
 
 ## 检查
