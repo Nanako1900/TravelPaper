@@ -1325,6 +1325,13 @@ enum Copy {
             static func picked(_ a1: some CustomStringConvertible) -> String { L("ios.photos.picked", a1) }
             static var repick: String { L("ios.photos.repick") }
         }
+        enum reader {
+            static subscript(_ key: String) -> String { L("ios.reader.\(key)") }
+            static var emptyArchived: String { L("ios.reader.emptyArchived") }
+            static var routeSeparator: String { L("ios.reader.routeSeparator") }
+            static func ticketNoNumber(_ a1: some CustomStringConvertible, _ a2: some CustomStringConvertible, _ a3: some CustomStringConvertible) -> String { L("ios.reader.ticketNoNumber", a1, a2, a3) }
+            static func versionFinalNone(_ a1: some CustomStringConvertible) -> String { L("ios.reader.versionFinalNone", a1) }
+        }
         enum route {
             static subscript(_ key: String) -> String { L("ios.route.\(key)") }
             enum stay {

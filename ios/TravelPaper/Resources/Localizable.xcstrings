@@ -10715,6 +10715,50 @@
         }
       }
     },
+    "ios.reader.emptyArchived": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "这本书是空的。"
+          }
+        }
+      }
+    },
+    "ios.reader.routeSeparator": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": " → "
+          }
+        }
+      }
+    },
+    "ios.reader.ticketNoNumber": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ → %2$@ · %3$@"
+          }
+        }
+      }
+    },
+    "ios.reader.versionFinalNone": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "按 %1$@ 的定稿，之后没有改动。"
+          }
+        }
+      }
+    },
     "ios.route.stay.checkInDate": {
       "extractionState": "manual",
       "localizations": {
