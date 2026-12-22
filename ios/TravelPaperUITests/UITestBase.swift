@@ -207,7 +207,8 @@ class TPUITestCase: XCTestCase {
     func waitFor(_ e: XCUIElement, _ timeout: TimeInterval = TPUITestCase.timeout, file: StaticString = #filePath,
                  line: UInt = #line)
         -> XCUIElement {
-        XCTAssertTrue(e.waitForExistence(timeout: timeout), "没等到 \(e)", file: file, line: line)
+        // 先看一眼：`waitForExistence` 要过一秒才看第一次，已经在的元素也白等一秒（全套测试里有七百多次）。
+        XCTAssertTrue(e.exists || e.waitForExistence(timeout: timeout), "没等到 \(e)", file: file, line: line)
         return e
     }
 
