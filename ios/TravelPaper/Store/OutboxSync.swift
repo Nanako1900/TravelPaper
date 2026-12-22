@@ -12,6 +12,20 @@ import Foundation
 enum OutboxSync {
     /// 比服务端的 24 小时短，给对不上的钟留余地。
     static let replayWindow: TimeInterval = 23 * 60 * 60
+    /// 手机的时间往回调了一点点（自动对时）不算。
+    static let clockSlack: TimeInterval = 5 * 60
+    /// 自己定的等待都比这短；下一次该发的时候比这还远，是手机的时间往回调了，不再等。
+    static let longestWait: TimeInterval = 10 * 60
+
+    /// 那次发出可能已经超过服务端记得幂等键的时间。发出的时刻在将来（时间往回调过）时不知道过了多久，也算。
+    static func mayBeForgotten(_ sentAt: Date, now: Date) -> Bool {
+        let age = now.timeIntervalSince(sentAt)
+        return age > replayWindow || age < -clockSlack
+    }
+
+    /// 到时候了没有。
+    static func isDue(_ at: Date, now: Date) -> Bool { at <= now || at.timeIntervalSince(now) > longestWait }
+
     /// 连着这么多次服务器出错，一笔等着的就显示成「没记上」（还可以再发）。
     static let maxServerErrors = 6
 
@@ -107,8 +121,8 @@ enum OutboxSync {
     @MainActor private static func sync(_ deps: Deps, _ item: QueuedExpense) async -> Step {
         guard item.state == .waiting else { return .next }
         let now = deps.now()
-        if !deps.force && item.nextTryAt > now { return .stopOffline }
-        if item.created == nil, let first = item.firstSentAt, now.timeIntervalSince(first) > replayWindow {
+        if !deps.force && !isDue(item.nextTryAt, now: now) { return .stopOffline }
+        if item.created == nil, let first = item.firstSentAt, mayBeForgotten(first, now: now) {
             var check = item
             check.state = .check
             deps.store.update(check)

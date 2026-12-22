@@ -330,7 +330,7 @@ final class UploadQueue {
         if item.status == .queued { return true }
         guard item.status == .waiting, let wait = item.wait else { return false }
         if wait.reason == .offline { return deps.online() }
-        return wait.until.map { $0 <= now } ?? false
+        return wait.until.map { OutboxSync.isDue($0, now: now) } ?? false
     }
 
     private func schedule() {

@@ -359,12 +359,13 @@ final class Outbox {
     func uploadReceipt(_ file: ReceiptFile, key: String, bookID: String, expenseID: String,
                        changeSetID: String?) async -> APIError? {
         guard let api else { return .network }
+        let me = owner()
         // 发件箱正在传这一张：等它有结果，传好了就不用再传。
         while sending == key, let runTask { await runTask.value }
         let item = store.item(key)
         if item == nil, receiptsSent.contains(key) { return nil }
         // 换了人：不用新的人的身份传，留着等他自己回来。
-        if let item, item.owner != owner() {
+        if owner() != me || item.map({ $0.owner != me }) == true {
             release(key)
             return .network
         }
@@ -428,6 +429,9 @@ final class Outbox {
         }
     }
 
+    /// 登录好了：之前那次「登录过期」不再算数。不清的话，登录后第一笔又碰上没网、服务器出错时，会一直不自己再试。
+    func loggedIn() { needsLogin = false }
+
     private func once(force: Bool) async {
         // 开机后还没解锁时读不出的，现在再读一次。
         store.reread()
@@ -480,7 +484,7 @@ final class Outbox {
         guard !needsLogin, let me = owner() else { return }
         let due = items.filter { $0.owner == me && $0.state == .waiting && !inFlight.contains($0.key) }.map(\.nextTryAt).min()
         guard let due else { return }
-        let wait = max(1, due.timeIntervalSince(now()))
+        let wait = OutboxSync.isDue(due, now: now()) ? 1 : max(1, due.timeIntervalSince(now()))
         timer = Task { [weak self] in
             try? await Task.sleep(for: .seconds(wait))
             guard !Task.isCancelled else { return }
