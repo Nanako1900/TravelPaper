@@ -78,6 +78,8 @@ private final class Phase {
 final class PutServer {
     private let listener: NWListener
     private(set) var requests = 0
+    /// 最近一个请求的请求行和头。
+    private(set) var lastHead = ""
     var url: URL { URL(string: "http://127.0.0.1:\(listener.port?.rawValue ?? 0)/content")! }
 
     init() async throws {
@@ -101,6 +103,7 @@ final class PutServer {
                 let all = before + (data ?? Data())
                 if Self.complete(all) {
                     self.requests += 1
+                    self.lastHead = String(decoding: all, as: UTF8.self).components(separatedBy: "\r\n\r\n")[0]
                     let reply = Data("HTTP/1.1 204 No Content\r\nConnection: close\r\n\r\n".utf8)
                     connection.send(content: reply, completion: .contentProcessed { _ in connection.cancel() })
                 } else if done || error != nil {

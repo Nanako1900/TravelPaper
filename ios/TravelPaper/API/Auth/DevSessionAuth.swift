@@ -1,3 +1,4 @@
+#if DEBUG
 import Foundation
 import HTTPTypes
 
@@ -85,3 +86,4 @@ actor DevSessionAuth: AuthProvider {
         return expired ? "" : value
     }
 }
+#endif

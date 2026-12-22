@@ -58,7 +58,7 @@ final class BackgroundSessionEvents {
 /// - 每个任务的 `taskDescription` 是它的名字（`<队列的键>.content` / `.preview`），系统和任务一起存着；重开后
 ///   `runningTags()` 按名字接上，队列的 `put` 同名时等那一个，不重开一个。
 /// - 代理的回调在主线程的队列上（`delegateQueue: .main`），所以在回调里用 `MainActor.assumeIsolated` 进到主线程的状态。
-/// - 凭据只在请求头里（Cookie、X-TP-CSRF，由接口层的鉴权填），不进地址；会话不存 cookie、不用缓存。
+/// - 凭据只在请求头里（Authorization，开发登录是 Cookie 和 X-TP-CSRF，由接口层的鉴权填），不进地址；会话不存 cookie、不用缓存。
 /// - 在后台时开始的传输，系统一律当作「不急」的（discretionary，不管 `isDiscretionary` 设的什么），什么时候发由它定，
 ///   回到前台也不改。所以回到前台、过 `grace` 秒还一个字节没发的，停掉重新开始（这时开始的马上发）；已经在发的不动。
 @MainActor

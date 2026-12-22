@@ -55,7 +55,7 @@
 
 6. 打开 `ios/TravelPaper.xcodeproj`，选一个 iPhone 模拟器，运行。在登录页下方「开发模式登录」里填一个名字（例如 `阿树`），点「直接登录」，就进到「我的旅书」。
 
-   开发登录只在调试版里有，只连本机：App 把会话 cookie 存在钥匙串里，写请求带 `X-TP-CSRF`。正式的「用 Nanako 登录」等后端给 App 的会话接口（B9）上线后接上。
+   开发登录只在调试版里有，只连本机：App 把会话 cookie 存在钥匙串里，写请求带 `X-TP-CSRF`。正式的「用 Nanako 登录」见下面「正式登录」。
 
 ### 调试版的开关（环境变量，只在调试版生效）
 
@@ -63,6 +63,7 @@
 |---|---|
 | `TP_SERVER_URL` | 换后端地址，例如假数据后端 `http://127.0.0.1:5318` |
 | `TP_FIXED_NOW` | 固定「现在」，ISO 8601，例如 `2026-12-01T10:00:00+09:00` |
+| `TP_APP_LOGIN=1` | 打开正式登录、关掉开发登录（只对 https 或本机的后端有用）。假数据后端里有一份假的正式登录，登录的总是阿树 |
 | `TP_RESET=1` | 启动时清掉钥匙串里的会话、离线缓存和存在手机上的凭证 |
 | `TP_IN_MEMORY_STORE=1` | 离线缓存只放内存，凭证放临时目录（断网重开的界面测试不设它） |
 | `TP_OPEN_BOOK` | 登录后直接打开这本书（书的 id） |
@@ -72,6 +73,21 @@
 ### 真机和发布版
 
 签名不进仓库。复制 `Config/Signing.example.xcconfig` 为 `Config/Signing.local.xcconfig`（已在 `.gitignore`），填自己的 `DEVELOPMENT_TEAM`、`TP_BUNDLE_ID` 和发布版要连的站点 `TP_RELEASE_SERVER_URL`，再 `xcodegen generate`。调试版不读 `TP_RELEASE_SERVER_URL`，只连 `TP_DEBUG_SERVER_URL`（默认本机 8080；真机调试时写这台 Mac 的局域网地址）。真机连假数据后端：`node ios/Tools/MockServer/server.mjs --host 0.0.0.0`，`TP_DEBUG_SERVER_URL` 写 `http:/$()/<Mac 的局域网地址>:5318`，用完停掉。后端自己的开发登录（`AUTH_MODE=dev`）只许监听本机地址，真机连不上。开发登录只在调试版、并且后端在本机或局域网时出现。
+
+### 正式登录（「用 Nanako 登录」）
+
+App 这一侧写好了，**还没有和后端联调过**：后端给 App 的会话接口（任务书 `docs/prompts/backend/B9-app-session.md`）还没合并，契约里没有。只用假的服务端测过。
+
+一个开关：xcconfig 的 `TP_APP_LOGIN`，仓库里是 `NO`。关着时发布版不放登录按钮，只说「这个版本还不能用 Nanako 登录」；调试版用开发登录。打开之后只有正式登录，没有开发登录。它只对 `https` 的站点有用（调试版另外准许本机）。
+
+B9 上线以后：
+
+1. 对着契约改 `TravelPaper/API/Auth/AppLoginContract.swift`。契约没写、由 App 猜的地址、参数名和字段名全在这一个文件里。假数据后端里的那一份（`Tools/MockServer/server.mjs` 的 `appSession`）跟着改。
+2. 在服务器的配置里登记 App 的回调地址，逐字是 `<TP_BUNDLE_ID>:/login/callback`（例如 `org.example.travelpaper:/login/callback`）。
+3. 在本机的 `Config/Signing.local.xcconfig` 里写 `TP_APP_LOGIN = YES`，`xcodegen generate`，在真机上照 `DEVICE-CHECKLIST.md` 走一遍登录、退出、换人。
+4. 都通过以后，把 `Config/Shared.xcconfig` 里的 `TP_APP_LOGIN` 改成 `YES`。
+
+令牌只在钥匙串里（只在这台设备上，不进备份），请求带 `Authorization` 头。登录窗口不和 Safari 共用 cookie，所以退出后再登录会重新问是谁。回调用自定义协议名，靠 PKCE、`state` 和「协议名不登记在 Info.plist」防冒领；换成 `https` 的回调更稳，要所有者在 Associated Domains 里加 `webcredentials:<域名>`，站点的 `apple-app-site-association` 也要有 `webcredentials` 一节。
 
 ### 通用链接（邀请链接直接打开 App）
 
@@ -123,10 +139,10 @@
    ```sh
    (cd ios && xcodegen generate)
    xcodebuild -project ios/TravelPaper.xcodeproj -scheme TravelPaper -configuration Release -showBuildSettings \
-     | grep -E ' (TP_SERVER_URL|TP_DEV_LOGIN|PRODUCT_BUNDLE_IDENTIFIER|DEVELOPMENT_TEAM|MARKETING_VERSION|CURRENT_PROJECT_VERSION) ='
+     | grep -E ' (TP_SERVER_URL|TP_DEV_LOGIN|TP_APP_LOGIN|PRODUCT_BUNDLE_IDENTIFIER|DEVELOPMENT_TEAM|MARKETING_VERSION|CURRENT_PROJECT_VERSION) ='
    ```
 
-   `TP_SERVER_URL` 要是完整的 `https://…`，`TP_DEV_LOGIN` 要是 `NO`。地址是空的话，装上以后只会显示「这个版本没有配置要连的站点」。
+   `TP_SERVER_URL` 要是完整的 `https://…`，`TP_DEV_LOGIN` 要是 `NO`，`TP_APP_LOGIN` 要是 `YES`。地址是空的话，装上以后只会显示「这个版本没有配置要连的站点」。
 4. 用 Xcode 打开 `ios/TravelPaper.xcodeproj`，运行目标选 **Any iOS Device (arm64)**（选着模拟器时「Archive」是灰的），菜单 Product › Archive。归档用的是 Release 配置。
 5. 归档好以后 Organizer 会打开（或者 Window › Organizer）。选刚才那一份：
    - 先点 **Validate App**，有问题在这里就会说；
@@ -145,7 +161,7 @@ xcodebuild -project TravelPaper.xcodeproj -scheme TravelPaper -configuration Rel
 
 然后双击 `build/TravelPaper.xcarchive` 在 Organizer 里打开，接着第 5 步。
 
-**正式登录还没接上时不要发给别人**：发布版没有开发登录，后端给 App 的会话接口（B9）上线、「用 Nanako 登录」接好之前，装上也登录不进去。
+**正式登录还没打开时不要发给别人**：发布版没有开发登录，`TP_APP_LOGIN` 是 `NO` 时装上也登录不进去（见上面「正式登录」）。
 
 ### 隐私清单和 App 隐私
 

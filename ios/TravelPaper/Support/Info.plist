@@ -31,6 +31,8 @@
 	<string>拍小票、凭证和旅行照片，加进你的旅书。</string>
 	<key>NSPhotoLibraryAddUsageDescription</key>
 	<string>在图册里点「存到手机」时，把原图原样存进你的相册。只往相册里加，不读你的相册。</string>
+	<key>TPAppLogin</key>
+	<string>$(TP_APP_LOGIN)</string>
 	<key>TPAssociatedDomain</key>
 	<string>$(TP_ASSOCIATED_DOMAIN)</string>
 	<key>TPDevLogin</key>

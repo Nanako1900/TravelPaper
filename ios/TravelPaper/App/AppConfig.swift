@@ -17,6 +17,11 @@ struct AppConfig: Sendable {
     /// 通用链接的域名（Associated Domains 的 `applinks:`，来自 xcconfig 的 `TP_ASSOCIATED_DOMAIN`，见 README）。
     /// 仓库里是空的：没有它时只认连的服务器自己的链接。
     var associatedDomain: String? = nil
+    /// 正式登录开没开（xcconfig 的 `TP_APP_LOGIN`，后端 B9 上线后才开，见 README「正式登录」）。和开发登录二选一。
+    var appLogin = false
+
+    /// 有没有一种能用的登录。没有时不显示登录按钮，只说还不能登录。
+    var canLogIn: Bool { appLogin || devLogin }
 
     /// 认哪些主机的链接：连的服务器，加上配的通用链接域名。
     var linkHosts: Set<String> {
@@ -28,19 +33,23 @@ struct AppConfig: Sendable {
         let devLogin = (bundle.object(forInfoDictionaryKey: "TPDevLogin") as? String) == "YES"
         let domain = (bundle.object(forInfoDictionaryKey: "TPAssociatedDomain") as? String)
             .map { $0.trimmingCharacters(in: .whitespaces) }.flatMap { $0.isEmpty ? nil : $0 }
+        let wantsAppLogin = (bundle.object(forInfoDictionaryKey: "TPAppLogin") as? String) == "YES"
         #if DEBUG
         let server = environment["TP_SERVER_URL"].flatMap(Self.validURL) ?? plistURL
         let fixedNow = environment["TP_FIXED_NOW"].flatMap { ISO8601DateFormatter().date(from: $0) }
+        // 令牌不走明文：正式登录要 https，调试版另外准许本机的假后端。
+        let appLogin = (wantsAppLogin || environment["TP_APP_LOGIN"] == "1")
+            && server.map { $0.scheme == "https" || Self.isDevHost($0) } == true
         // 开发登录只对本机或局域网里的开发后端开放，指向别处时不出现。
-        return AppConfig(serverURL: server, devLogin: devLogin && server.map(Self.isDevHost) == true,
+        return AppConfig(serverURL: server, devLogin: devLogin && !appLogin && server.map(Self.isDevHost) == true,
                          fixedNow: fixedNow,
                          resetState: environment["TP_RESET"] == "1",
                          inMemoryStore: environment["TP_IN_MEMORY_STORE"] == "1",
                          toastSeconds: environment["TP_TOAST_SECONDS"].flatMap(Double.init).flatMap { $0 > 0 ? $0 : nil },
-                         associatedDomain: domain)
+                         associatedDomain: domain, appLogin: appLogin)
         #else
         return AppConfig(serverURL: plistURL, devLogin: false, fixedNow: nil, resetState: false, inMemoryStore: false,
-                         associatedDomain: domain)
+                         associatedDomain: domain, appLogin: wantsAppLogin && plistURL?.scheme == "https")
         #endif
     }
 
