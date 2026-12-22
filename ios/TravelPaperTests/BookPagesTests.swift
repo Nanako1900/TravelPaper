@@ -183,7 +183,10 @@ enum PagesSample {
         let (store, _) = make()
         let body = PageForm.newBody(.init(title: "新的一页"))
         t.failWith = URLError(.timedOut)
-        guard case .failed(let why) = await store.run(.create(body)) else { return Issue.record("expected a failure") }
+        guard case .failed(let why) = await store.run(.create(body)) else {
+            Issue.record("expected a failure")
+            return
+        }
         #expect(!why.isEmpty)
         t.failWith = nil
         t.reply("createPage", PagesSample.error(500, "internal"))
@@ -203,7 +206,8 @@ enum PagesSample {
         let (store, _) = make()
         t.reply("createPage", PagesSample.error(500, "internal"))
         guard case .failed(let why) = await store.run(.create(["title": .string("x")])) else {
-            return Issue.record("expected a failure")
+            Issue.record("expected a failure")
+            return
         }
         #expect(!why.contains("secret"))
     }
