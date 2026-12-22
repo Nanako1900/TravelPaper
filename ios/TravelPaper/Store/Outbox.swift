@@ -312,6 +312,7 @@ final class Outbox {
             return false
         }
         item.created = .init(expenseID: expenseID, changeSetID: changeSetID)
+        item.nextTryAt = now()
         store.update(item)
         return true
     }
@@ -420,9 +421,10 @@ final class Outbox {
     private func loop(_ force: Bool) async {
         var next: Bool? = force
         while let f = next {
-            again = nil
+            // `again` 用过才清：这一轮还没开始跑时记下的「再来一轮」不会丢。
             await once(force: f)
             next = again
+            again = nil
         }
     }
 
@@ -436,15 +438,22 @@ final class Outbox {
         let me = owner()
         let outcome = await OutboxSync.run(deps(api: api, force: force))
         // 上一个人的结果不改新的人的状态；新的人的从头再来一轮。
-        if owner() == nil || owner() == me { needsLogin = outcome == .login }
-        if let now = owner(), now != me { again = true }
+        if let now = owner(), now != me {
+            needsLogin = false
+            again = true
+        } else if outcome == .login {
+            needsLogin = true
+        } else if outcome == .done {
+            // 还没到时候、什么也没发的一轮不说明登录好了，不动它。
+            needsLogin = false
+        }
         mirror()
         scheduleNext()
     }
 
     private func deps(api: APIClient, force: Bool) -> OutboxSync.Deps {
         var d = OutboxSync.Deps(
-            store: store, owner: owner, now: now, force: force,
+            store: store, owner: { [weak self] in self?.owner() }, now: now, force: force,
             createExpense: { bookID, body, key throws(APIError) in
                 let (e, cs) = try await Self.create(api: api, bookID: bookID, body: body, key: key)
                 return (e.id, cs)
@@ -467,7 +476,8 @@ final class Outbox {
     /// 下一笔该发的时候再跑一轮（至少隔 1 秒）。
     private func scheduleNext() {
         timer?.cancel()
-        guard let me = owner() else { return }
+        // 登录过期：等登录（`RootView` 看到登录了会再发），不自己一直试。
+        guard !needsLogin, let me = owner() else { return }
         let due = items.filter { $0.owner == me && $0.state == .waiting && !inFlight.contains($0.key) }.map(\.nextTryAt).min()
         guard let due else { return }
         let wait = max(1, due.timeIntervalSince(now()))
