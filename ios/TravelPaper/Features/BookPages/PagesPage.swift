@@ -3,6 +3,7 @@ import SwiftUI
 /// 自由页面（网页 pages/book/PagesPage，产品设计 §7.3）：按次序列出，加、改、上移下移、删，都能撤回。
 /// 冲突留在那一行上。归档的书只看。
 struct PagesPage: View {
+    @Environment(AppEnvironment.self) private var env
     @Environment(BookStore.self) private var bookStore
     @Environment(AppRouter.self) private var router
     @State private var editing: PageEditing?
@@ -47,8 +48,12 @@ struct PagesPage: View {
         .refreshable { await load() }
         .task { await load() }
         .sheet(item: $editing) { target in
-            PageEditorSheet(page: target.page, dates: bookStore.overview.value?.days.map(\.date) ?? []) { editing = nil }
+            PageEditorSheet(page: target.page, draft: store.draft(target.page), dates: bookStore.overview.value?.days.map(\.date) ?? []) { editing = nil }
                 .environment(bookStore)
+        }
+        // 人自己关掉面板（或者存好了）才走到这里；登录过期、跟着链接离开时整页都没了，草稿留着。
+        .onChange(of: editing) { old, new in
+            if new == nil, let old, env.session.account != nil { store.forget(old.page?.id) }
         }
         .accessibilityIdentifier("pages.page")
     }
@@ -84,7 +89,7 @@ struct PagesPage: View {
 }
 
 /// 开着的编辑面板：新的一页，或者改哪一页（点「改」时看到的那一版）。
-enum PageEditing: Identifiable {
+enum PageEditing: Identifiable, Equatable {
     case new
     case page(Page)
 
@@ -139,10 +144,10 @@ private struct PageRow: View {
 
     @ViewBuilder private var conflict: some View {
         let store = bookStore.pages
-        if let c = store.conflict, c.theirs.id == page.id {
+        if let c = store.conflict(on: page.id) {
             ConflictNotice(by: name(c.theirs.updatedByMemberId), theirs: Copy.book.pages.theirs(c.theirs.title),
-                           useTheirs: { Task { await store.useTheirs() } },
-                           keepMine: { Task { say(await store.useMine()) } })
+                           useTheirs: { Task { await store.useTheirs(page.id) } },
+                           keepMine: { Task { say(await store.useMine(page.id)) } })
                 .disabled(store.busy)
                 .accessibilityIdentifier("pages.conflict")
         }
@@ -151,11 +156,13 @@ private struct PageRow: View {
     private var actions: some View {
         let t = Copy.book.pages.self
         let store = bookStore.pages
+        // 冲突还没选时这一页先不能再改：不然没选的那份字就没了。
+        let blocked = store.busy || store.conflict(on: page.id) != nil
         let up = PageForm.moveTarget(pages, id: page.id, .up)
         let down = PageForm.moveTarget(pages, id: page.id, .down)
         return FlowRow(spacing: 8) {
             Button(t.editShort, action: edit)
-                .buttonStyle(.tp(.secondary)).disabled(store.busy)
+                .buttonStyle(.tp(.secondary)).disabled(blocked)
                 .accessibilityLabel(t.edit(page.title))
             button(t.up, label: t.moveUp(page.title), write: up.map { .move(page, after: $0.after) })
             button(t.down, label: t.moveDown(page.title), write: down.map { .move(page, after: $0.after) })
@@ -170,7 +177,7 @@ private struct PageRow: View {
             guard let write else { return }
             Task { say(await store.run(write)) }
         }
-        .disabled(store.busy || write == nil)
+        .disabled(store.busy || write == nil || store.conflict(on: page.id) != nil)
         .accessibilityLabel(label)
     }
 

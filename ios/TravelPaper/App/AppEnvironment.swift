@@ -24,6 +24,8 @@ final class AppEnvironment {
     let login: AppLogin?
     let images: ImageLoader
     let toasts = ToastCenter()
+    /// 页面和手记里没保存的字（只在内存里）。
+    let drafts = EditorDrafts()
 
     init(config: AppConfig, network: NetworkState, api: APIClient?, cache: LocalCache, vouchers: Vouchers? = nil,
          outbox: OutboxStore? = nil, uploads: UploadStore? = nil, transfer: (any FileTransfer)? = nil,
@@ -56,12 +58,16 @@ final class AppEnvironment {
             uploads.clearAll()
             Task { await images.clear() }
         }
+        session.onSignOut = { [drafts] in drafts.clear() }
+        session.onAccount = { [drafts] in drafts.keepOnly(owner: $0) }
         // 上一次启动留下的、已经不在队列里的后台传输停掉；还在传的由队列按名字接上。
         Task { uploads.start(running: await transfer.runningTags(), stop: { transfer.cancel($0) }) }
     }
 
     static func live() -> AppEnvironment {
         let config = AppConfig.load()
+        // 上次分享面板开着时 App 被结束掉，导出的整本书、原图还留在临时目录里：删掉。
+        try? FileManager.default.removeItem(at: DownloadTask.root)
         let network = NetworkState()
         let keychain = Keychain()
         let cache = LocalCache.make(inMemory: config.inMemoryStore)

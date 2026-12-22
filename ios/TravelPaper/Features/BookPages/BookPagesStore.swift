@@ -63,7 +63,10 @@ final class BookPagesStore {
     let list: Resource<PageList>
     /// 正在写的（按钮转圈，都不能点）。
     private(set) var pending: Write?
-    private(set) var conflict: Conflict?
+    /// 还没选的冲突，一页最多一个（在别的页面上接着写，这里的不会丢）。
+    private(set) var conflicts: [Conflict] = []
+    /// 最近的一个。
+    var conflict: Conflict? { conflicts.last }
 
     /// 撤回之后书里读过的都重新读（`BookStore.refreshAfterChange`）。
     @ObservationIgnored var refresh: (@MainActor () async -> Void)?
@@ -71,11 +74,13 @@ final class BookPagesStore {
     @ObservationIgnored var overviewChanged: (@MainActor () async -> Void)?
     /// 上一次没成的写入和它的幂等键：一模一样再来一次时用同一个键（服务端其实收到了的话不会加出两页）；内容变了就换。
     @ObservationIgnored private var unanswered: (write: Write, key: String)?
+    @ObservationIgnored private let mineHere: EditorDrafts.Book
     @ObservationIgnored private let env: AppEnvironment
 
     init(bookID: String, env: AppEnvironment) {
         self.bookID = bookID
         self.env = env
+        mineHere = .init(owner: env.session.account?.id ?? "", id: bookID)
         let api = env.api
         list = Resource(key: .pages(bookID), cache: env.cache) { () async throws(APIError) -> PageList in
             guard let api else { throw APIError.network }
@@ -85,12 +90,33 @@ final class BookPagesStore {
 
     var busy: Bool { pending != nil }
 
+    func conflict(on pageID: String) -> Conflict? { conflicts.first { $0.theirs.id == pageID } }
+
+    // MARK: - 草稿
+
+    /// 上次没写完就离开了的（登录过期、跟着链接走了、冲突还没选）：再打开这一页时接着写。
+    func draft(_ page: Page?) -> EditorDrafts.PageDraft? { env.drafts.pages[mineHere]?[page?.id ?? ""] }
+
+    /// 编辑面板里每改一下记一次；和打开时一样就没有草稿。
+    func keep(_ values: PageForm.Values, of page: Page?) {
+        guard values != PageForm.Values(page) else { return forget(page?.id) }
+        env.drafts.pages[mineHere, default: [:]][page?.id ?? ""] = .init(page: page, values: values)
+    }
+
+    /// 存好了，或者人自己关掉了面板。冲突还没选时留着。
+    func forget(_ pageID: String?) {
+        if let pageID, conflict(on: pageID) != nil { return }
+        env.drafts.pages[mineHere]?[pageID ?? ""] = nil
+    }
+
+    // MARK: - 写
+
     /// 写一次。写完（成不成都）列表重新读。
     @discardableResult
     func run(_ write: Write) async -> Outcome {
         guard pending == nil else { return .busy }
         guard let api = env.api else { return .failed(ErrorText.text(for: APIError.network, offline: true)) }
-        conflict = nil
+        conflicts.removeAll { $0.theirs.id == write.page?.id }
         pending = write
         defer { pending = nil }
         let key = unanswered.flatMap { $0.write == write ? $0.key : nil } ?? APIClient.idempotencyKey()
@@ -98,6 +124,7 @@ final class BookPagesStore {
         do {
             let changeSet = try await send(write, key: key, api: api)
             unanswered = nil
+            if case .move = write {} else { forget(write.page?.id) }
             Haptics.success()
             env.toasts.show(write.done, undo: ChangeSets.undoAction(changeSet, bookID: bookID, env: env) { [weak self] in
                 await self?.refresh?()
@@ -107,7 +134,7 @@ final class BookPagesStore {
             return .done
         } catch {
             if error.isConflict, write.page != nil, let theirs = error.current(as: Page.self) {
-                conflict = Conflict(write: write, theirs: theirs)
+                conflicts.append(Conflict(write: write, theirs: theirs))
                 await list.load()
                 return .conflict
             }
@@ -118,18 +145,20 @@ final class BookPagesStore {
     }
 
     /// 用对方的：丢掉我的，列表换成最新的。
-    func useTheirs() async {
-        conflict = nil
+    func useTheirs(_ pageID: String? = nil) async {
+        guard let c = pageID.map(conflict(on:)) ?? conflict else { return }
+        conflicts.removeAll { $0 == c }
+        if case .edit = c.write { forget(c.theirs.id) }
         await list.load()
     }
 
     /// 还是用我的：同一个写入带对方的版本再发。
     @discardableResult
-    func useMine() async -> Outcome {
-        guard let c = conflict else { return .busy }
+    func useMine(_ pageID: String? = nil) async -> Outcome {
+        guard let c = pageID.map(conflict(on:)) ?? conflict else { return .busy }
         let outcome = await run(c.write.on(c.theirs))
         // 没发成（例如没网）：冲突留着，写的不丢，还能再选。
-        if case .failed = outcome { conflict = c }
+        if case .failed = outcome, conflict(on: c.theirs.id) == nil { conflicts.append(c) }
         return outcome
     }
 

@@ -65,6 +65,7 @@ final class BookStore {
         pages.refresh = { [weak self] in await self?.refreshAfterChange() }
         pages.overviewChanged = { [weak self] in await self?.overview.load() }
         journal.refresh = { [weak self] in await self?.refreshAfterChange() }
+        journal.overviewChanged = { [weak self] in await self?.overview.load() }
         settings.refresh = { [weak self] in
             guard let self else { return }
             await self.refreshAfterChange()

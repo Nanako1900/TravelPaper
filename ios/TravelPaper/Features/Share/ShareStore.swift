@@ -65,6 +65,8 @@ final class ShareStore {
         } catch {
             if error.isConflict, let theirs = error.current(as: ShareSettings.self) {
                 conflict = Conflict(patch: patch, theirs: theirs)
+                // 页面马上换成服务端现在的：旧的链接可能已经换掉了，不能让人照着发出去。
+                settings.set(theirs)
                 // 从提示里撤回时人可能已经不在这一页了：也说一句，不让「正在撤回」悄悄消失。
                 if undoing { env.toasts.show(ErrorText.text(for: error, offline: false)) }
                 return .conflict
@@ -76,14 +78,12 @@ final class ShareStore {
     /// 提示里的「撤回」：把原来的值写回去。撤不回的（开关链接、换链接）没有。
     private func undoAction(_ back: ShareLogic.Patch?, on saved: ShareSettings) -> (@MainActor () async -> Void)? {
         guard let back else { return nil }
-        return { [weak self] in await self?.run(back, on: saved, undoing: true) }
+        // 不用 weak：离开这本书之后提示还在，点「撤回」要真的撤回（提示走了就放开）。
+        return { await self.run(back, on: saved, undoing: true) }
     }
 
-    /// 用对方的：显示服务端现在的设置。
-    func useTheirs() {
-        if let conflict { settings.set(conflict.theirs) }
-        conflict = nil
-    }
+    /// 用对方的：页面上已经是服务端现在的设置，丢掉我的。
+    func useTheirs() { conflict = nil }
 
     /// 还是用我的：同样的补丁带对方的版本再发，对方改的别的几样留着。
     @discardableResult
