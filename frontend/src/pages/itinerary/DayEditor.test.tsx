@@ -194,6 +194,7 @@ describe('DayEditor — an answer that comes after the sheet was closed', () => 
     const other = within(await screen.findByRole('dialog'))
     await release()
     expect(other.queryByRole('alert')).not.toBeInTheDocument()
+    expect(screen.getByText(LATE)).toBeInTheDocument()
     await user.type(other.getByRole('textbox', { name: '城市' }), '北')
     await user.click(other.getByRole('button', { name: '保存' }))
     await closed()

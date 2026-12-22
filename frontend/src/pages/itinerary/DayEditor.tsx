@@ -1,6 +1,6 @@
 import { zodResolver } from '@hookform/resolvers/zod'
 import { useQueryClient } from '@tanstack/react-query'
-import { useId, useState } from 'react'
+import { useId, useRef, useState } from 'react'
 import { useForm } from 'react-hook-form'
 import { z } from 'zod'
 import { useRevertChangeSet } from '@/api/changes'
@@ -54,34 +54,49 @@ export function DayEditor({ bookId, day, me, members, open, onClose }: Props) {
   if (!open && seen !== day) setSeen(day)
   const form = useForm<Values>({ resolver: zodResolver(schema), values: toValues(seen) })
 
+  // Counts the times the sheet was closed: an answer that comes later is not for the sheet opened since.
+  const closings = useRef(0)
+  const close = () => {
+    closings.current += 1
+    setTheirs(null)
+    patch.reset()
+    onClose()
+  }
+
   const send = (on: DaySummary, body: DayPatch) => {
+    const from = closings.current
+    const here = () => closings.current === from
     setTheirs(null)
     if (Object.keys(body).length === 0) {
+      // After a conflict `on` is what is stored now: show that from here on.
+      putDayInCache(qc, bookId, on)
       toast.show({ message: copy.itinerary.editor.noChange })
-      onClose()
+      close()
       return
     }
-    patch.mutate(
-      { day: on, patch: body },
-      {
-        onSuccess: ({ changeSetId }) => {
-          onClose()
-          toast.show({
-            message: t.saved,
-            onUndo: changeSetId
-              ? () =>
-                  revert.mutate(changeSetId, {
-                    onSuccess: (res) => toast.show({ message: revertMessage(res) }),
-                    onError: (err) => toast.show({ message: errorText(err) }),
-                  })
-              : undefined,
-          })
-        },
-        onError: (err) => {
-          const current = isApiError(err) ? (err.details.current as DaySummary | undefined) : undefined
-          if (isConflict(err) && current) setTheirs(current)
-          else toast.show({ message: errorText(err) })
-        },
+    // mutateAsync, not mutate: mutate's per-call callbacks only run for the latest call.
+    patch.mutateAsync({ day: on, patch: body }).then(
+      ({ changeSetId }) => {
+        if (here()) close()
+        toast.show({
+          message: t.saved,
+          onUndo: changeSetId
+            ? () =>
+                revert.mutate(changeSetId, {
+                  onSuccess: (res) => toast.show({ message: revertMessage(res) }),
+                  onError: (err) => toast.show({ message: errorText(err) }),
+                })
+            : undefined,
+        })
+      },
+      (err: unknown) => {
+        const current = isApiError(err) ? (err.details.current as DaySummary | undefined) : undefined
+        if (!isConflict(err) || !current) toast.show({ message: errorText(err) })
+        else if (here()) setTheirs(current)
+        else {
+          putDayInCache(qc, bookId, current)
+          toast.show({ message: copy.error.conflictLate })
+        }
       },
     )
   }
@@ -101,7 +116,7 @@ export function DayEditor({ bookId, day, me, members, open, onClose }: Props) {
   return (
     <BottomSheet
       open={open}
-      onClose={onClose}
+      onClose={close}
       title={t.title}
       footer={
         <Button type="submit" form={formId} variant="primary" block busy={patch.isPending}>
