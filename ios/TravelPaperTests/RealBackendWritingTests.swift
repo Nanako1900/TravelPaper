@@ -290,5 +290,75 @@ extension RealBackendTests {
             #expect(activity.heldItems.isEmpty)
             #expect(try await trip.me.call(.get, "\(trip.path)/days/\(day)")["items"].array.isEmpty)
         }
+
+        /// 待整理归到一笔账、图册的移动和删除、回收站、改名字、退出、AI 连接：每一种写入都走一次，能撤回的撤回。
+        @Test func theOtherWrites() async throws {
+            let trip = try await RealTrip.make()
+            let env = trip.me.env, store = trip.store, toasts = env.toasts
+            let png = try #require(SamplePhotos.make(width: 320, height: 240, rgb: (210, 170, 120)))
+
+            let model = try trip.expense("1200", "午饭")
+            await model.submit(ledger: store.ledger, env: env) {}
+            let expense = try #require(model.saved?.expense)
+            store.inbox.uploads.add([LocalFile(data: png, name: "小票.png")])
+            await eventuallyReal("待整理传好") { env.attachments.items.isEmpty && toasts.current?.undo != nil }
+            await store.inbox.reload()
+            let photo = try #require(store.inbox.items.first)
+            #expect(await store.inbox.file(photo, to: .init(_type: .expense, id: expense.id)))
+            #expect(store.inbox.items.isEmpty)
+            #expect(try await trip.expenses().first?["attachment_ids"].array.count == 1)
+            #expect(await trip.me.undo() == Copy.common.revert.done)
+            #expect(store.inbox.items.count == 1)
+            #expect(await store.inbox.remove(try #require(store.inbox.items.first)))
+            #expect(await trip.me.undo() == Copy.common.revert.done)
+
+            await store.album.summary.load()
+            store.album.add([try trip.me.pick(png, "山.png")], to: .day(day))
+            await eventuallyReal("图册传好") { store.album.uploads.allSatisfy(\.isFinished) }
+            let pages = store.album.pages(AlbumFilter())
+            await pages.reload()
+            var shot = try #require(pages.first.value?.items.first)
+            #expect(await store.album.move([shot], to: .unsorted))
+            #expect(!(await store.album.move([shot], to: .day(day))), "旧的版本")
+            #expect(toasts.current?.message == Copy.errorMessages["version_conflict"])
+            shot = try #require(pages.first.value?.items.first)
+            #expect(shot.date == nil)
+            #expect(await store.album.delete([shot]))
+            #expect(pages.first.value?.items.isEmpty == true)
+            #expect(await trip.me.undo() == Copy.album.select.restored(1))
+            #expect(pages.first.value?.items.count == 1)
+
+            let item = try await trip.item("不去了")
+            #expect(await store.edits.remove(item, env: env) == .done)
+            await store.activity.load()
+            await store.activity.restore(try #require(store.activity.trash.value?.items.first))
+            #expect(try await trip.server(item).title == "不去了")
+
+            let member = try #require(store.members.first { $0.name == "团团" })
+            try await trip.friend.call(.patch, "\(trip.path)/members/\(member.id)", ["name": .string("团子")], version: member.version)
+            #expect(await store.settings.run(.renameMember(member, name: "小团"), key: "member:\(member.id)", done: "好", undoable: true) == nil)
+            #expect(store.settings.conflict?.current.name == "团子")
+            #expect(await store.settings.useMine() != nil)
+            #expect(await trip.me.undo() == Copy.common.revert.done)
+            await store.overview.load()
+            #expect(store.members.contains { $0.id == member.id && $0.name == "团子" })
+
+            _ = try await RealAI.connect(trip.me, book: trip.id)
+            let ai = AIConnectionsStore(env: env)
+            await ai.load()
+            let conn = try #require(ai.items.first { $0.bookIds.contains(trip.id) })
+            await ai.setHold(conn, on: false)
+            #expect(ai.items.first { $0.id == conn.id }?.holdChanges == false)
+            await trip.me.undo()
+            #expect(ai.items.first { $0.id == conn.id }?.holdChanges == true)
+            await ai.disconnect(try #require(ai.items.first { $0.id == conn.id }))
+            #expect(!ai.items.contains { $0.id == conn.id })
+
+            // 小禾退出：她再也读不到，说得出中文。
+            let mine = try #require(trip.theirs.members.first { $0.id == trip.friendID })
+            #expect(await trip.theirs.settings.run(.leave(mine), key: "leave", done: "好") != nil)
+            await trip.theirs.overview.load()
+            #expect(trip.theirs.overview.value == nil && trip.theirs.overview.error?.isNoAccess == true)
+        }
     }
 }
