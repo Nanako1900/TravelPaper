@@ -20,6 +20,8 @@ final class SessionStore {
     private let api: APIClient?
     private let cache: LocalCache
     private let vouchers: Vouchers
+    /// 退出时最多等服务端多久。
+    @ObservationIgnored var logoutWait: Duration = .seconds(5)
 
     init(api: APIClient?, cache: LocalCache, vouchers: Vouchers) {
         self.api = api
@@ -73,7 +75,15 @@ final class SessionStore {
 
     func logout() async {
         if let api {
-            _ = try? await api.call { try await $0.logout(headers: .init(xTpCsrf: APIClient.csrfFromSession)) }
+            // 告诉服务端作废这个会话，最多等几秒：没网时人不该等半分钟才退得出去。
+            await withTaskGroup(of: Void.self) { group in
+                group.addTask {
+                    _ = try? await api.call { try await $0.logout(headers: .init(xTpCsrf: APIClient.csrfFromSession)) }
+                }
+                group.addTask { [logoutWait] in try? await Task.sleep(for: logoutWait) }
+                await group.next()
+                group.cancelAll()
+            }
             await api.auth.invalidate()
         }
         clearLocal()

@@ -222,6 +222,7 @@ struct AuthMiddleware: ClientMiddleware {
     func intercept(_ request: HTTPRequest, body: HTTPBody?, baseURL: URL, operationID: String,
                    next: @Sendable (HTTPRequest, HTTPBody?, URL) async throws -> (HTTPResponse, HTTPBody?))
         async throws -> (HTTPResponse, HTTPBody?) {
+        guard await !auth.isLocked() else { throw APIError.network }
         var request = request
         await auth.authorize(&request)
         let response: HTTPResponse

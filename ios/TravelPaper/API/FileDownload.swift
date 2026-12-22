@@ -16,6 +16,7 @@ extension APIClient {
         var http = HTTPRequest(method: method, url: url)
         // 协议也要一样：同一个主机的 http 地址不能把令牌明文带出去。
         if url.scheme?.lowercased() == serverURL.scheme?.lowercased(), url.host() == serverURL.host(), url.port == serverURL.port {
+            guard await !auth.isLocked() else { return nil }
             await auth.authorize(&http)
         }
         var request = URLRequest(url: url)

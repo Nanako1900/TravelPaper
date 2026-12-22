@@ -29,6 +29,8 @@ actor AppSessionAuth: AuthProvider {
 
     func hasCredential() async -> Bool { current() != nil }
 
+    func isLocked() async -> Bool { token == nil && keychain.isLocked(account) }
+
     /// 退出，或者服务端不认了。读不到令牌时不碰钥匙串：重启后第一次解锁之前读不到，但令牌还在、还有效。
     func invalidate() async {
         guard current() != nil else { return }

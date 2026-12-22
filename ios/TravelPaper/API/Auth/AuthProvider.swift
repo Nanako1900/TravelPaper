@@ -17,10 +17,13 @@ protocol AuthProvider: Sendable {
     func invalidate() async
     /// 收到 401 的那个请求带的 `Authorization` 是不是现在的凭据。不是的话（换了令牌之后才回来），不退出登录。
     func isCurrent(authorization: String?) async -> Bool
+    /// 凭据可能有，但现在读不到（重启后还没解锁过）。这时不发请求：不带凭据发出去会收到 401，把还登录着的人退出去。
+    func isLocked() async -> Bool
 }
 
 extension AuthProvider {
     func isCurrent(authorization: String?) async -> Bool { true }
+    func isLocked() async -> Bool { false }
 }
 
 extension HTTPRequest {

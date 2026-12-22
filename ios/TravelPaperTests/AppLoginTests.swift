@@ -2,6 +2,8 @@ import Foundation
 import HTTPTypes
 import OSLog
 import Synchronization
+import OpenAPIRuntime
+import Security
 import Testing
 @testable import TravelPaper
 
@@ -522,5 +524,57 @@ struct LoginRig {
         #expect(AppLogin.cleanDeviceName("  示例\u{0}\n iPhone\u{202E} ") == "示例 iPhone")
         #expect(AppLogin.cleanDeviceName("\u{200B}") == "iPhone")
         #expect(AppLogin.cleanDeviceName(String(repeating: "长", count: 200)).count == 64)
+    }
+}
+
+/// 一直不回答的服务端；取消了就停（和 URLSession 一样）。
+private struct SilentTransport: ClientTransport {
+    func send(_ request: HTTPRequest, body: HTTPBody?, baseURL: URL, operationID: String) async throws
+        -> (HTTPResponse, HTTPBody?) {
+        try await Task.sleep(for: .seconds(30))
+        throw URLError(.timedOut)
+    }
+}
+
+@Suite @MainActor struct SessionEdgeTests {
+    let server = URL(string: "https://travel.example.invalid")!
+
+    /// 重启后还没解锁：钥匙串读不到。不发请求，也不当成退出，手机上的东西都留着。
+    @Test func aLockedKeychainNeitherSendsNorSignsOut() async throws {
+        var keychain = Keychain(service: "org.travelpaper.tests.\(UUID().uuidString)")
+        keychain.copy = { _ in (errSecInteractionNotAllowed, nil) }
+        let t = FakeTransport()
+        t.reply("getMe", .init(status: 401, body: LoginRig.unauthenticated))
+        let api = makeAPI(t, auth: AppSessionAuth(serverURL: server, keychain: keychain))
+        let cache = LocalCache.make(inMemory: true)
+        let me: Me = try decodeSchema(#"{"id":"u1","display_name":"阿树","avatar_url":null,"csrf_token":"c"}"#)
+        cache.put(Account(me), for: .me)
+        let env = AppEnvironment(config: AppConfig(serverURL: server, devLogin: false, fixedNow: nil, resetState: false,
+                                                   inMemoryStore: true),
+                                 network: NetworkState(startMonitoring: false), api: api, cache: cache)
+        await env.session.refresh()
+        #expect(t.requests.isEmpty)
+        #expect(env.session.account?.id == "u1")
+        #expect(cache.owner == "u1")
+        #expect(await api.urlRequest(for: "/files/x") == nil)
+        // 读得到、但没有令牌：照常问服务端，401 就是没登录。
+        keychain.copy = { _ in (errSecItemNotFound, nil) }
+        #expect(await !AppSessionAuth(serverURL: server, keychain: keychain).isLocked())
+    }
+
+    /// 没网时退出不用等到请求超时。
+    @Test func signingOutDoesNotWaitForASilentServer() async throws {
+        let auth = NoAuth()
+        let api = APIClient(serverURL: server, auth: auth, session: .shared, network: NetworkState(startMonitoring: false),
+                            transport: SilentTransport())
+        let env = AppEnvironment(config: AppConfig(serverURL: server, devLogin: false, fixedNow: nil, resetState: false,
+                                                   inMemoryStore: true),
+                                 network: NetworkState(startMonitoring: false), api: api, cache: .make(inMemory: true))
+        env.session.logoutWait = .milliseconds(100)
+        let start = ContinuousClock.now
+        await env.session.logout()
+        #expect(ContinuousClock.now - start < .seconds(10))
+        #expect(env.session.state == .loggedOut)
+        #expect(await auth.invalidated == 1)
     }
 }
