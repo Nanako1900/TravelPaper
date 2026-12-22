@@ -1,33 +1,60 @@
 # 协作方式
 
-> **状态**：v0.1（2026-12-19）。
+> **状态**：v0.2（2026-12-22）。开发改由 Multica 上的小队来做，不再由所有者在几个会话之间转发提示词。
 
 ## 谁负责什么
 
-| 角色 | 是谁 | 负责 |
-|---|---|---|
-| 所有者 | Nanako | 定方向，合并 PR，转发提示词 |
-| PM | Claude | 产品设计、契约、里程碑、提示词；评审后端 PR 是否符合契约；带前端 |
-| 后端 | GPT，带若干子代理 | `backend/` 的全部代码；把契约落成 `openapi.yaml` |
-| 前端 | Claude 的子代理 | `frontend/` 的全部代码 |
-| iOS | Codex | `ios/` 的全部代码。设计和里程碑见 [原生 iOS App](design/2026-12-21-ios-app.md) |
+任务在 Multica 的 TravelPaper 项目里，issue 指派给小队，由 delivery-lead 派活。每个角色用哪个模型在 Multica 里设，不写在这里。
+
+| 角色 | 负责 |
+|---|---|
+| 所有者（Nanako） | 定方向，确认需求和契约，合并 PR，部署，App 的签名和上传 TestFlight，真机验收 |
+| delivery-lead | 判断规模，写需求和验收标准，拆任务，派活，核对证据，向所有者汇报。不写代码 |
+| backend-engineer | `backend/` 的全部代码；先提契约再实现 |
+| frontend-engineer | `frontend/` 的全部代码 |
+| ios-engineer | `ios/` 的全部代码。设计见 [原生 iOS App](design/2026-12-21-ios-app.md) |
+| code-reviewer | 独立审查每个 PR，给出通过或退回。涉及登录、权限、个人信息、上传、密钥、新依赖时加做安全审查。不改被审的代码 |
+| qa-engineer | 按验收标准实际运行，逐条给出通过、不通过或未验证 |
 
 | 目录 | 谁可以改 |
 |---|---|
-| `backend/`、`.github/workflows/backend*.yml` | 后端 |
-| `frontend/`、`.github/workflows/frontend*.yml` | 前端 |
-| `ios/`、`.github/workflows/ios*.yml` | iOS |
-| `docs/contract/openapi.yaml` | 后端写，PM 评审。前端可以提改动请求 |
-| `docs/contract/` 的其余文件、`docs/design/`、`docs/architecture.md`、`docs/process.md`、`docs/prompts/`、`AGENTS.md` | PM。别人想改就在 PR 里提出来 |
-| `rules/` | PM 写资料，后端读 |
+| `backend/`、`.github/workflows/backend*.yml` | backend-engineer |
+| `frontend/`、`.github/workflows/frontend*.yml` | frontend-engineer |
+| `ios/`、`.github/workflows/ios*.yml` | ios-engineer |
+| `docs/contract/`、`rules/` | backend-engineer 提，所有者确认。别的角色要改动就在 issue 里提 |
+| `docs/design/`、`docs/architecture.md`、`docs/process.md`、`docs/prompts/`、`AGENTS.md` | 所有者定。agent 只在任务点名时改，同样走 PR |
+
+自己的改动让某份文档过时了，在同一个 PR 里改那一处，不受上表限制。
+
+### 任务书里的旧称呼
+
+`docs/prompts/` 是以前按「所有者转发提示词」写的，内容仍然有效，称呼照下表读：
+
+| 任务书里写的 | 现在是谁 |
+|---|---|
+| PM，PM（Claude） | 写需求、拆任务、派活：delivery-lead。评审 PR：code-reviewer。确认设计和契约：所有者 |
+| GPT，后端 Codex | backend-engineer |
+| Codex，iOS Codex | ios-engineer |
+| 前端 agent，Claude 的子代理 | frontend-engineer |
+
+### 什么时候先问人
+
+小的分歧按最合理的假设做，写进 PR 的「假设」。下面几种先在 issue 里问所有者，等到回答再做：
+
+- 需求有两种以上合理的解释，结果差别大。
+- 不兼容的契约改动，会丢数据的迁移，权限或登录规则的变化。
+- 新增付费服务或重大依赖，任何生产环境上的操作。
+- 同一个问题返工两轮还没解决。
 
 ## 一切经过 GitHub
 
 - `main` 只通过 PR 进入。不直接往 `main` 推代码。
 - 分支名：`backend/<里程碑>-<主题>`、`frontend/<里程碑>-<主题>`、`ios/<里程碑>-<主题>`、`docs/<主题>`。例如 `backend/b1-core`。
-- 一个里程碑一个 PR；太大就拆成几个，每个都能独立通过检查。
+  没有里程碑的任务用 `<目录>/<主题>`。
+- 一个任务一位负责人、一个分支、一个 PR；太大就拆成几个，每个都能独立通过检查。iOS 例外：尽量攒成一次大的更新。
 - 提交信息：`<type>: <description>`，`type` 取 `feat` `fix` `refactor` `docs` `test` `chore` `perf` `ci` 之一。
-- 有问题就开 issue，标签 `question`。不要停下来等回答：按最合理的假设继续做，并把假设写进 PR。
+- 派活、提问和交接在 Multica 的 issue 里；代码、评审结论和契约改动留在 GitHub。仓库是公开的：Multica 里的私人内容不抄进 PR 或 GitHub issue。
+- PR 要有 code-reviewer 针对最新提交的「通过」，由所有者合并。审查之后又改了代码，要复审新的部分。
 
 ## PR 里要写什么
 
@@ -42,16 +69,17 @@
 
 ## 契约怎么改
 
-前后端都按 `docs/contract/` 干活，所以它不能悄悄变。
+后端、网页和 App 都按 `docs/contract/` 干活，所以它不能悄悄变。
 
 1. 要改接口或字段，先改 `openapi.yaml`，和实现放在同一个 PR 里。
 2. PR 标题带 `[contract]`，并在"契约改动"里逐条列出：加了什么、改了什么、删了什么、会不会让已有的调用出错。
-3. 不兼容的改动要在 PR 里说明为什么非改不可，由 PM 评审。
-4. 前端需要后端没有的东西时，开 issue，标签 `contract`。
+3. 不兼容的改动要在 PR 里说明为什么非改不可，并先在 issue 里得到所有者确认。
+4. 网页或 App 需要后端没有的东西时，在任务的 issue 里提出来，由 delivery-lead 安排。
+5. 契约合并后，网页和 App 各自重新生成类型、补上新错误码的文案。delivery-lead 为两端各建一个任务，不要漏。
 
 ## 里程碑
 
-前后端按同一张表推进。同一个里程碑里，前端先用 mock 开发，后端的接口合并后再接真的。
+下表是第一版的里程碑，都已经做完，留作记录。当时前后端按同一张表推进。同一个里程碑里，前端先用 mock 开发，后端的接口合并后再接真的。
 
 | 里程碑 | 后端 | 前端 | 做完能怎样 |
 |---|---|---|---|

@@ -39,7 +39,7 @@ docs/architecture.md   本文
 docs/contract/         前后端共享的契约：数据模型、接口约定、OpenAPI、MCP 工具
 docs/process.md        协作方式和里程碑
 docs/prompts/          给各个 agent 的提示词
-backend/               后端（GPT 负责）
+backend/               后端
 frontend/              前端（Claude 负责）
 rules/                 国家规则资料（退税门槛、订票开售时间），带核实日期和来源
 ```
