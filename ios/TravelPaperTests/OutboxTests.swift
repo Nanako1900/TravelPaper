@@ -227,6 +227,17 @@ import Testing
         #expect(item?.state == .failed && item?.created?.expenseID == "e-1" && item?.error?.code == "payload_too_large")
     }
 
+    /// 记上过又被删掉的那笔等人决定，不挡住后面的：同一轮里就接着发。
+    @Test func whatWasRemovedDoesNotHoldUpTheRest() async {
+        let s = Setup()
+        s.add("k1", sentAt: s.clock.now)
+        s.add("k2", body: Self.body(2))
+        s.server.failures = [OutboxSync.removed]
+        #expect(await OutboxSync.run(s.deps(force: true)) == .done)
+        #expect(s.server.sent.map(\.0) == ["k1", "k2"])
+        #expect(s.store.items.map(\.key) == ["k1"] && s.store.items.first?.state == .check)
+    }
+
     @Test func keepsAReceiptUpToASizeABiggerOneIsLeftOut() {
         let s = Setup()
         s.add("small", receipt: ReceiptFile(data: Data(count: 10), name: "r.jpg", type: "image/jpeg"))
