@@ -124,7 +124,7 @@ class AccessibilityPages: TPUITestCase {
 }
 
 final class AccessibilityUITests: AccessibilityPages {
-    /// 存成 @1x（390 点宽）：只看排版，不和参考图比，仓库里小一些。
+    /// 存成 @1x（390 点宽）的 JPEG：只看排版，不和参考图比，一百多张在仓库里小一些。
     @MainActor
     private func save(_ name: String) {
         Thread.sleep(forTimeInterval: 0.6) // 等滚动条淡出、图片淡入
@@ -132,12 +132,12 @@ final class AccessibilityUITests: AccessibilityPages {
         let format = UIGraphicsImageRendererFormat()
         format.scale = 1
         format.opaque = true
-        let small = UIGraphicsImageRenderer(size: image.size, format: format).pngData { _ in
+        let small = UIGraphicsImageRenderer(size: image.size, format: format).jpegData(withCompressionQuality: 0.7) { _ in
             image.draw(in: CGRect(origin: .zero, size: image.size))
         }
         let dir = Self.screenshots.appending(path: "accessibility")
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        try? small.write(to: dir.appending(path: "\(name).png"))
+        try? small.write(to: dir.appending(path: "\(name).jpg"))
     }
 
     /// 屏幕上的字：被挤成一个字一行的、伸出屏幕的。
@@ -277,7 +277,12 @@ final class AccessibilityAuditUITests: AccessibilityPages {
             // 记一笔里没选中的人，头像淡到 0.4（和网页一样）：里面那一个字是装饰，名字写在下面，够 4.5。
             if let e, e.label.count == 1, app.descendants(matching: .any)["expense.amount"].exists { return true }
             // 系统的检查把导航栏的玻璃、细笔画的字算低了：直接从截图里量，够 4.5 就算够。
-            return shot.map { Self.contrast($0, frame, screen: app.frame.width) >= 4.5 } ?? false
+            if let shot, Self.contrast(shot, frame, screen: app.frame.width) >= 4.5 { return true }
+            // 检查时字放大过，页面会挪一下，那张截图对不上位置：查完再截一张，按现在的位置量。面板底部的按钮盖住的点不到。
+            guard let e, e.exists else { return false }
+            if !e.isHittable { return true }
+            return XCUIScreen.main.screenshot().image.cgImage
+                .map { Self.contrast($0, e.frame, screen: app.frame.width) >= 4.5 } ?? false
         case .textClipped:
             // 系统字体一行的高度比苹方的全角括号、冒号矮，它们画得出界一点，检查就说截断了；SwiftUI 不裁。
             // 真的截断看最大字号的截图（AccessibilityUITests）。
@@ -287,7 +292,8 @@ final class AccessibilityAuditUITests: AccessibilityPages {
             return true
         case .sufficientElementDescription:
             // 照片的名字里带文件名（和网页一样），后面还有谁拍的、什么时候、归在哪。
-            return ["IMG_", "DSC_"].contains { e?.label.contains($0) == true }
+            // 「你给小禾、CN¥1,142.02」这种名字加金额也被它当成不是话。
+            return ["IMG_", "DSC_", "¥"].contains { e?.label.contains($0) == true }
         case .elementDetection:
             // 输入框上面的名字：输入框自己带着，读屏不念两遍（TPField）。没有对应的元素。
             return e == nil
@@ -363,13 +369,10 @@ final class AccessibilityAuditUITests: AccessibilityPages {
                 last = shot
                 keep(shot, "\(name)-\(n)")
                 let covered = bars(), image = UIImage(data: shot)?.cgImage
-                try app.performAccessibilityAudit { issue in
-                    if !self.accepted(issue, bars: covered, shot: image) {
-                        let e = issue.element
-                        found.append("\(name)-\(n) | \(issue.compactDescription) | \(e?.elementType.rawValue ?? 0) "
-                            + "「\(e?.label ?? "")」 id=\(e?.identifier ?? "") \(e?.frame ?? .zero)")
-                    }
-                    return true
+                for issue in try issues() where !accepted(issue, bars: covered, shot: image) {
+                    let e = issue.element
+                    found.append("\(name)-\(n) | \(issue.compactDescription) | \(e?.elementType.rawValue ?? 0) "
+                        + "「\(e?.label ?? "")」 id=\(e?.identifier ?? "") \(e?.frame ?? .zero)")
                 }
             }
         }
@@ -379,6 +382,24 @@ final class AccessibilityAuditUITests: AccessibilityPages {
         add(report)
         for line in found { print("AUDIT \(line)") }
         XCTAssertEqual(found.count, 0, found.joined(separator: "\n"))
+    }
+
+    /// 先收齐再逐条判断。机器忙的时候系统的检查会说「没有在时间内做完」：那不是页面的问题，再查一次，还不行才算失败。
+    @MainActor
+    private func issues() throws -> [XCUIAccessibilityAuditIssue] {
+        for attempt in 1...2 {
+            var all: [XCUIAccessibilityAuditIssue] = []
+            do {
+                try app.performAccessibilityAudit { issue in
+                    all.append(issue)
+                    return true
+                }
+                return all
+            } catch where attempt == 1 && (error as NSError).domain == "com.apple.xcode.xctest.accessibilityAudit" {
+                print("AUDIT 没查完，再来一次：\(error.localizedDescription)")
+            }
+        }
+        return []
     }
 
     private func keep(_ png: Data, _ name: String) {

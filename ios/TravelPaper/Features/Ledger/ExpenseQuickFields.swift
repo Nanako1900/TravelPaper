@@ -220,6 +220,7 @@ private struct Person: View {
     let radio: Bool
     let checked: Bool
     let action: () -> Void
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     var body: some View {
         let label = member.id == me ? Copy.ledger.sheet.payerYou(member.name) : member.name
@@ -231,6 +232,7 @@ private struct Person: View {
             VStack(spacing: 2) {
                 Text(MemberAvatar.initial(member.name))
                     .tpFont(.body, .semibold).foregroundStyle(.tp(.white))
+                    .dynamicTypeSize(...DynamicTypeSize.xLarge) // 圆不变大，字也不出圆（同 MemberAvatar）
                     .frame(width: 40, height: 40)
                     .background(Circle().fill(Color.tp(TPColor.member(member.color))))
                     .overlay {
@@ -255,7 +257,8 @@ private struct Person: View {
                     .strikethrough(!checked && !radio)
                     .lineLimit(1)
             }
-            .frame(width: 60)
+            // 大字时 60 宽连两个字都写不下（只剩「…」），放宽；一排本来就能左右滑。
+            .frame(width: dynamicTypeSize.isAccessibilitySize ? 132 : 60)
             .frame(minHeight: TPSpace.target)
             .padding(.vertical, 4)
             .contentShape(Rectangle())
@@ -300,7 +303,7 @@ struct DescriptionRow: View {
         let category = Copy.ledger.categories[model.values.category.isEmpty ? "other" : model.values.category]
         VStack(alignment: .leading, spacing: 6) {
             Text(t.description).tpFont(.secondary, .medium).foregroundStyle(.tp(.ink2)).accessibilityHidden(true)
-            HStack(spacing: 8) {
+            AdaptiveStack(spacing: 8) {
                 TextField("", text: $model.values.description,
                           prompt: Text(t.quick.descriptionPlaceholder(category)).foregroundStyle(Color.tp(.ink3)))
                     .tpFont(.emphasis)

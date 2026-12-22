@@ -129,6 +129,21 @@ extension ButtonStyle where Self == TapTargetButtonStyle {
     static var inlineTapTarget: TapTargetButtonStyle { TapTargetButtonStyle(inline: true) }
 }
 
+/// 夹在一行字里的网址。不用系统的 `Link`：它的可点范围只有字那么高，里面再撑也没有用。
+struct InlineLink: View {
+    let title: String
+    let url: URL
+    let style: TPTextStyle
+    @Environment(\.openURL) private var openURL
+
+    var body: some View {
+        Button { openURL(url) } label: { Text(title).tpFont(style).foregroundStyle(.tp(.accent)) }
+            .buttonStyle(.inlineTapTarget)
+            .accessibilityAddTraits(.isLink)
+            .accessibilityRemoveTraits(.isButton)
+    }
+}
+
 extension View {
     /// 行内的小链接：样子不变，可点的范围上下各扩到 44（ui.md §6，reference/README「给原生实现的提示」）。
     /// 写在按钮或链接的里面（label 上），写在外面不起作用。

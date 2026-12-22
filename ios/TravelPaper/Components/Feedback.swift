@@ -234,9 +234,7 @@ struct PhotoCredit: View {
                 }
                 Text(Copy.common.photoCredit.source).tpFont(.label).foregroundStyle(.tp(.ink3))
                 if let sourceURL, ["http", "https"].contains(sourceURL.scheme ?? "") {
-                    Link(destination: sourceURL) {
-                        Text(sourceName).tpFont(.label).foregroundStyle(.tp(.accent)).expandedTapTarget()
-                    }
+                    InlineLink(title: sourceName, url: sourceURL, style: .label)
                 } else {
                     Text(sourceName).tpFont(.label).foregroundStyle(.tp(.ink3))
                 }

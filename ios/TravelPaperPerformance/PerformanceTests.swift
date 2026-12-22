@@ -55,8 +55,8 @@ final class PerformanceTests: XCTestCase {
 
     @MainActor
     func testTimelineWith60Items() {
-        let app = app(["TP_OPEN_BOOK": Self.book, "TP_OPEN_LINK": "\(Self.server)/b/\(Self.book)/days/2026-12-10",
-                       "TP_FRAME_LOG": "1"])
+        // 不带 TP_OPEN_BOOK：它会在登录后再开一次书，回到「今天」。
+        let app = app(["TP_OPEN_LINK": "\(Self.server)/b/\(Self.book)/days/2026-12-10", "TP_FRAME_LOG": "1"])
         scroll("一天 60 项", app, ready: app.descendants(matching: .any).matching(
             NSPredicate(format: "identifier BEGINSWITH 'itinerary.item.'")).firstMatch)
     }
@@ -70,19 +70,25 @@ final class PerformanceTests: XCTestCase {
         measure(metrics: [XCTApplicationLaunchMetric()], options: options) { app.launch() }
     }
 
-    /// 冷启动到「今天」有内容（从点图标到那句话出现；含 XCUITest 查一次界面的零点几秒）。
+    /// 冷启动到「今天」有内容。App 自己记（`LaunchClock`）：从进程开始到倒计时和提醒画出来，含登录状态和两个请求。
+    /// 从外面量的那个数也写着，它多出 XCUITest 等界面停下来、隔一秒看一次的时间。
     @MainActor
-    func testColdStartToContent() {
-        let app = app(["TP_OPEN_BOOK": Self.book])
-        var seconds: [Double] = []
+    func testColdStartToContent() throws {
+        let app = app(["TP_OPEN_BOOK": Self.book, "TP_FRAME_LOG": "1"])
+        var inside: [String] = [], outside: [String] = []
         for _ in 0..<Self.runs {
             app.terminate()
             let start = ContinuousClock.now
             app.launch()
             XCTAssertTrue(app.staticTexts["还有 9 天出发"].firstMatch.waitForExistence(timeout: 40))
             let took = start.duration(to: .now)
-            seconds.append(Double(took.components.seconds) + Double(took.components.attoseconds) / 1e18)
+            outside.append(String(format: "%.2f s", Double(took.components.seconds) + Double(took.components.attoseconds) / 1e18))
+            let label = app.descendants(matching: .any)["perf.frames"].firstMatch.label
+            let content = try XCTUnwrap(label.split(separator: " ").first { $0.hasPrefix("content_s=") })
+            XCTAssertFalse(content.contains("-"), label)
+            inside.append(content.dropFirst("content_s=".count) + " s")
         }
-        report("冷启动到有内容", seconds.map { String(format: "%.2f s", $0) }.joined(separator: "，"))
+        report("冷启动到有内容（App 自己记）", inside.joined(separator: "，"))
+        report("冷启动到有内容（从外面看）", outside.joined(separator: "，"))
     }
 }
