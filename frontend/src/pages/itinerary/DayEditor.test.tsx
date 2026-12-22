@@ -6,10 +6,12 @@ import { routes } from '@/app/paths'
 import { daySummary } from '@/mocks/db'
 import { SAMPLE } from '@/mocks/fixtures/sampleTrip'
 import { server } from '@/mocks/server'
+import { formatDayLabel } from '@/lib/time'
+import { holdResponse } from '@/test/holdResponse'
 import { renderApp } from '@/test/render'
 import { tripDay } from '@/test/sampleData'
 
-const stored = () => daySummary(SAMPLE.bookId, tripDay(0))
+const stored = (n = 0) => daySummary(SAMPLE.bookId, tripDay(n))
 /** Another member saves the day first. */
 const theySave = (patch: DayPatch) => patchDay(SAMPLE.bookId, stored(), patch)
 
@@ -24,10 +26,17 @@ async function openDay() {
     if (text) await user.type(input, text)
   }
   const press = async (name: string) => user.click(await sheet.findByRole('button', { name }))
-  return { city, title, write, press, sheet }
+  return { user, city, title, write, press, sheet }
 }
 
 const closed = () => waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+
+/** Back in the tab after a minute: the day is read again behind the sheet. */
+function readAgain() {
+  vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 60_000)
+  focusManager.setFocused(false)
+  focusManager.setFocused(true)
+}
 
 /** The bodies of the PATCHes sent from now on. */
 function recordPatches(): unknown[] {
@@ -104,10 +113,7 @@ describe('DayEditor — 还是用我的 keeps what I did not touch', () => {
     const { city, write, press } = await openDay()
     await write(city, '星原')
     await theySave({ title: '到达和夜市' })
-    // Back in the tab after a minute: the day is read again behind the sheet.
-    vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 60_000)
-    focusManager.setFocused(false)
-    focusManager.setFocused(true)
+    readAgain()
     await screen.findByRole('heading', { level: 2, name: /到达和夜市/, hidden: true })
     expect(city).toHaveValue('星原')
     await press('保存')
@@ -134,5 +140,96 @@ describe('DayEditor — sends only what changed', () => {
     await closed()
     expect(screen.getByText('没有改动')).toBeInTheDocument()
     expect(sent).toEqual([])
+  })
+})
+
+describe('DayEditor — 还是用我的 after taking back all of my changes', () => {
+  it('sends nothing, and opening it again shows what is stored now', async () => {
+    const sent = recordPatches()
+    const { user, city, write, press, sheet } = await openDay()
+    await theySave({ title: '到达和夜市' })
+    await write(city, '星原')
+    await press('保存')
+    await sheet.findByRole('alert')
+    await write(city, '雾川')
+    sent.length = 0
+    await press('还是用我的')
+    await closed()
+    expect(sent).toEqual([])
+    await user.click(screen.getByRole('button', { name: '改这一天' }))
+    expect(await screen.findByRole('textbox', { name: '这一天叫什么' })).toHaveValue('到达和夜市')
+  })
+
+  it('does not put an older version over one that was read since', async () => {
+    const { user, city, write, press, sheet } = await openDay()
+    await theySave({ title: '到达和夜市' })
+    await write(city, '星原')
+    await press('保存')
+    await sheet.findByRole('alert')
+    await theySave({ title: '到达、夜市和温泉' })
+    readAgain()
+    await screen.findByRole('heading', { level: 2, name: /到达、夜市和温泉/, hidden: true })
+    await write(city, '雾川')
+    await press('还是用我的')
+    await closed()
+    await user.click(screen.getByRole('button', { name: '改这一天' }))
+    expect(await screen.findByRole('textbox', { name: '这一天叫什么' })).toHaveValue('到达、夜市和温泉')
+  })
+})
+
+describe('DayEditor — an answer that comes after the sheet was closed', () => {
+  const LATE = '刚才的改动没有保存，有人先改过。'
+
+  it('a conflict on one day does not show on another day, which saves as usual', async () => {
+    const { user, city, write, press } = await openDay()
+    await theySave({ title: '到达和夜市' })
+    await write(city, '星原')
+    const { answered, release } = holdResponse('PATCH')
+    await press('保存')
+    expect(await answered).toBe(409)
+    await press('关闭面板')
+    await user.click(screen.getByRole('button', { name: formatDayLabel(tripDay(1)) }))
+    await screen.findByRole('heading', { level: 2, name: /雾川一日/ })
+    await user.click(await screen.findByRole('button', { name: '改这一天' }))
+    const other = within(await screen.findByRole('dialog'))
+    await release()
+    expect(other.queryByRole('alert')).not.toBeInTheDocument()
+    await user.type(other.getByRole('textbox', { name: '城市' }), '北')
+    await user.click(other.getByRole('button', { name: '保存' }))
+    await closed()
+    expect(stored(1)).toMatchObject({ city: '雾川北', title: '雾川一日' })
+    expect(stored(0)).toMatchObject({ city: '雾川', title: '到达和夜市' })
+  })
+
+  it('a conflict does not show in the same day opened again', async () => {
+    const { user, city, write, press } = await openDay()
+    await theySave({ title: '到达和夜市' })
+    await write(city, '星原')
+    const { answered, release } = holdResponse('PATCH')
+    await press('保存')
+    expect(await answered).toBe(409)
+    await press('关闭面板')
+    await user.click(screen.getByRole('button', { name: '改这一天' }))
+    const again = within(await screen.findByRole('dialog'))
+    expect(again.getByRole('button', { name: '保存' })).toBeEnabled()
+    await release()
+    expect(again.queryByRole('alert')).not.toBeInTheDocument()
+    expect(screen.getByText(LATE)).toBeInTheDocument()
+  })
+
+  it('a success does not close the sheet opened since', async () => {
+    const { user, city, write, press } = await openDay()
+    await write(city, '星原')
+    const { answered, release } = holdResponse('PATCH')
+    await press('保存')
+    expect(await answered).toBe(200)
+    await press('关闭面板')
+    await user.click(screen.getByRole('button', { name: '改这一天' }))
+    const title = await screen.findByRole('textbox', { name: '这一天叫什么' })
+    await write(title, '看夜景')
+    await release()
+    expect(title).toBeInTheDocument()
+    expect(title).toHaveValue('看夜景')
+    expect(screen.getByText('已保存')).toBeInTheDocument()
   })
 })
