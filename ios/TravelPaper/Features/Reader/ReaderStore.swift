@@ -45,22 +45,28 @@ final class ReaderStore {
         async let o: Void = overview.load()
         if overview.value == nil { await o }
         async let p: Void = pages.load()
-        await loadDays()
+        let first = dates
+        await loadDays(first)
         _ = await (o, p)
         // 概览刚换成新的，日子可能多了几天。
-        await loadDays(onlyMissing: true)
+        await loadDays(dates.filter { !first.contains($0) })
         await loadPhotos()
         loadedAt = isComplete && stale.isEmpty ? Date() : nil
     }
 
-    private func loadDays(onlyMissing: Bool = false) async {
+    private func loadDays(_ dates: [String]) async {
         await withTaskGroup(of: Void.self) { group in
             for date in dates {
                 let day = itinerary.day(date), journal = journal(date)
-                if !onlyMissing || (day.value == nil && day.error == nil) { group.addTask { await day.load() } }
-                if !onlyMissing || (journal.value == nil && journal.error == nil) { group.addTask { await journal.load() } }
+                group.addTask { await day.load() }
+                group.addTask { await journal.load() }
             }
         }
+    }
+
+    /// 还没有内容的几天（以前没读到的也算）。
+    private var missingDates: [String] {
+        dates.filter { itinerary.day($0).value == nil || journal($0).value == nil }
     }
 
     private func loadPhotos() async {
@@ -70,24 +76,24 @@ final class ReaderStore {
         await ItineraryStore.loadAll(missing)
     }
 
-    /// 撤回、恢复了一组改动之后（`BookStore.refreshAfterChange`）：各天、页面、手记由各自的那一份重读，这里只补新的配图。
+    /// 撤回、恢复了一组改动之后（`BookStore.refreshAfterChange`）：各天、页面、手记由各自的那一份重读，这里补它们没有的：
+    /// 日期改了又撤回时多出来的几天，和新的配图。
     func reload() async {
         guard loadedAt != nil else { return }
+        await loadDays(missingDates)
         await loadPhotos()
     }
 
     /// 重试没读到的那几份。
     func retry() async {
         if overview.error != nil { await overview.load() }
-        await withTaskGroup(of: Void.self) { group in
-            if pages.error != nil || pages.value == nil { group.addTask { await self.pages.load() } }
-            for date in dates {
-                let day = itinerary.day(date), journal = journal(date)
-                if day.error != nil { group.addTask { await day.load() } }
-                if journal.error != nil { group.addTask { await journal.load() } }
-            }
-        }
-        await loadDays(onlyMissing: true)
+        let pages = pages.value == nil || pages.error != nil ? pages : nil
+        async let p: Void? = pages?.load()
+        await loadDays(dates.filter {
+            let day = itinerary.day($0), journal = journal($0)
+            return day.value == nil || day.error != nil || journal.value == nil || journal.error != nil
+        })
+        _ = await p
         await loadPhotos()
     }
 

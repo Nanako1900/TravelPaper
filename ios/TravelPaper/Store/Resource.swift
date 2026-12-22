@@ -21,6 +21,9 @@ final class Resource<Value: Codable & Sendable> {
     /// 读的途中又有人要读：这次读完再读一次。
     @ObservationIgnored private var again = false
 
+    /// 放进来过几次新值（`set`）：读的途中有写入成功了，那次读到的可能是写之前的，不用它，再读一次。
+    @ObservationIgnored private var writes = 0
+
     let key: CacheKey?
     private let cache: LocalCache?
     /// 不在离线缓存里、但手机上另有存放的（凭证的信息存在凭证那里，`Vouchers`）。
@@ -67,7 +70,12 @@ final class Resource<Value: Codable & Sendable> {
 
     private func fetchOnce() async {
         do {
+            let before = writes
             let fresh = try await fetcher()
+            guard before == writes else {
+                again = true
+                return
+            }
             value = fresh
             savedAt = nil
             error = nil
@@ -90,8 +98,10 @@ final class Resource<Value: Codable & Sendable> {
 
     /// 写入之后把新值直接放进来（乐观更新或服务端返回的新版本），同时更新副本。
     func set(_ newValue: Value) {
+        writes += 1
         value = newValue
         savedAt = nil
+        error = nil
         if let key { cache?.put(newValue, for: key) }
     }
 
