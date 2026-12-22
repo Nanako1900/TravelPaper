@@ -64,7 +64,8 @@ enum UploadErrors {
             // 原件被拒之后登记还在：放弃它，不占着空间。
             return .fail(UploadFailure(err.code), retryable: false, cancelRegistration: step != .register)
         case .invalidRequest, .bookArchived, .forbidden:
-            return .fail(UploadFailure(err.code), retryable: false)
+            // 网页这里不能重试；不能重试的会删掉手机上的原件，而在 App 里拍的只有这一份。书取消归档、日期改回来后还能再传。
+            return .fail(UploadFailure(err.code), retryable: true)
         default:
             return .fail(UploadFailure(err.code), retryable: true)
         }
