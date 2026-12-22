@@ -423,9 +423,17 @@ final class UploadQueue {
         }
     }
 
-    /// 放弃了（任务取消、这一张不在队列里了）就不再往下走。
+    /// 放弃了（任务取消、这一张不在队列里了）就不再往下走。换了人也是：平常 `pause` 已经先停下了，这里每一步再核对一次，
+    /// 绝不用别人的身份接着传；放回队列，等他自己再登录。
     private func alive(_ key: String) throws {
-        if Task.isCancelled || get(key) == nil { throw Halt(.aborted) }
+        guard !Task.isCancelled, let item = get(key) else { throw Halt(.aborted) }
+        guard item.owner == owner() else {
+            update(key) {
+                $0.status = .queued
+                $0.loaded = 0
+            }
+            throw Halt(.aborted)
+        }
     }
 
     private func prepare(_ key: String) async throws {

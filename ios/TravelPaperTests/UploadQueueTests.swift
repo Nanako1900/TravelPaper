@@ -330,6 +330,27 @@ final class QueueHarness {
         #expect(t.log.first == "content p9") // 接着用那个登记，没有再登记
     }
 
+    /// 传到一半换了人，就算没有先 `pause`：后面的几步不用新的人的身份走；原来的人回来后接着，不重新登记、不重传原件。
+    @Test func neverGoesOnUnderAnotherAccountMidway() async {
+        var me: String? = H.me
+        let t = H { t, d in
+            d.putContent = { _, id, _, _, _ throws(APIError) in
+                t.log.append("content \(id)")
+                me = "someone-else"
+            }
+        }
+        t.queue.owner = { me }
+        t.add(H.file("a.jpg"))
+        await t.flush()
+        #expect(t.log == ["register a.jpg", "content p1"])
+        #expect(t.status == [.queued])
+        me = H.me
+        t.queue.wake()
+        await t.flush()
+        #expect(t.log == ["register a.jpg", "content p1", "preview p1", "complete p1", "changed"])
+        #expect(t.status == [.done])
+    }
+
     @Test func cancelsTheRegistrationWhenAPhotoIsRemovedFromTheQueue() async {
         let t = H { _, d in
             d.putContent = { _, _, _, _, _ throws(APIError) in
