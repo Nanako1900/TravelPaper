@@ -12,7 +12,7 @@ import { revertMessage } from '@/features/changes/revertMessage'
 
 const t = copy.route.legEditor
 
-export type LegConflict = { kind: 'save'; theirs: Leg; body: LegUpsert } | { kind: 'delete'; theirs: Leg }
+export type LegConflict = { kind: 'save' | 'delete'; theirs: Leg }
 
 /**
  * Leg writes, same pattern as useItemActions. Kept on RoutePage (always
@@ -46,13 +46,15 @@ export function useLegActions(bookId: string, onDone: () => void) {
     else toast.show({ message: errorText(err) })
   }
 
-  const save = (body: LegUpsert, existing: Leg | null) => {
+  /** `body` null = nothing changed. */
+  const save = (body: LegUpsert | null, existing: Leg | null) => {
     setConflict(null)
+    if (!body) return done(copy.itinerary.editor.noChange, null)
     upsert.mutate(
       { body, existing },
       {
         onSuccess: ({ changeSetId }) => done(t.saved, changeSetId),
-        onError: (err) => failed(err, (theirs) => ({ kind: 'save', theirs, body })),
+        onError: (err) => failed(err, (theirs) => ({ kind: 'save', theirs })),
       },
     )
   }
@@ -74,19 +76,12 @@ export function useLegActions(bookId: string, onDone: () => void) {
     setConflict(null)
   }
 
-  const useMine = () => {
-    if (!conflict) return
-    if (conflict.kind === 'save') save(conflict.body, conflict.theirs)
-    else remove(conflict.theirs)
-  }
-
   return {
     save,
     remove,
     conflict,
     clearConflict: () => setConflict(null),
     useTheirs,
-    useMine,
     busy: upsert.isPending || del.isPending || revert.isPending,
     saving: upsert.isPending,
     removing: del.isPending,

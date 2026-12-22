@@ -22,6 +22,15 @@ type Values = z.infer<typeof schema>
 
 const toValues = (day: DaySummary): Values => ({ city: day.city ?? '', title: day.title ?? '' })
 
+/** Only what I changed since `seen`, so what someone else changed meanwhile stays. A cleared field is null. */
+function changed(seen: DaySummary, v: Values): DayPatch {
+  const old = toValues(seen)
+  const patch: DayPatch = {}
+  if (v.city !== old.city.trim()) patch.city = v.city || null
+  if (v.title !== old.title.trim()) patch.title = v.title || null
+  return patch
+}
+
 interface Props {
   bookId: string
   day: DaySummary
@@ -38,13 +47,22 @@ export function DayEditor({ bookId, day, me, members, open, onClose }: Props) {
   const toast = useUndoToast()
   const patch = usePatchDay(bookId)
   const revert = useRevertChangeSet(bookId)
-  const [theirs, setTheirs] = useState<{ day: DaySummary; patch: DayPatch } | null>(null)
-  const form = useForm<Values>({ resolver: zodResolver(schema), values: toValues(day) })
+  const [theirs, setTheirs] = useState<DaySummary | null>(null)
+  // The day as the form was filled from it. It stays while the sheet is open, even when the day is read
+  // again behind it: what I changed is measured against this, and its version is the one I saw.
+  const [seen, setSeen] = useState(day)
+  if (!open && seen !== day) setSeen(day)
+  const form = useForm<Values>({ resolver: zodResolver(schema), values: toValues(seen) })
 
-  const send = (base: DaySummary, body: DayPatch) => {
+  const send = (on: DaySummary, body: DayPatch) => {
     setTheirs(null)
+    if (Object.keys(body).length === 0) {
+      toast.show({ message: copy.itinerary.editor.noChange })
+      onClose()
+      return
+    }
     patch.mutate(
-      { day: base, patch: body },
+      { day: on, patch: body },
       {
         onSuccess: ({ changeSetId }) => {
           onClose()
@@ -61,15 +79,22 @@ export function DayEditor({ bookId, day, me, members, open, onClose }: Props) {
         },
         onError: (err) => {
           const current = isApiError(err) ? (err.details.current as DaySummary | undefined) : undefined
-          if (isConflict(err) && current) setTheirs({ day: current, patch: body })
+          if (isConflict(err) && current) setTheirs(current)
           else toast.show({ message: errorText(err) })
         },
       },
     )
   }
 
-  const submit = form.handleSubmit((v) => send(day, { city: v.city || null, title: v.title || null }))
-  const by = theirs?.day.updated_by_member_id
+  /** Read from the form each time, so what I typed after a conflict goes too. */
+  const save = (on: DaySummary) => form.handleSubmit((v) => send(on, changed(seen, v)))()
+  const pickTheirs = (current: DaySummary) => {
+    putDayInCache(qc, bookId, current)
+    setSeen(current)
+    form.reset(toValues(current))
+    setTheirs(null)
+  }
+  const by = theirs?.updated_by_member_id
   const byName = by ? (by === me ? copy.common.you : members.find((m) => m.id === by)?.name) : null
   const err = form.formState.errors
 
@@ -84,16 +109,21 @@ export function DayEditor({ bookId, day, me, members, open, onClose }: Props) {
         </Button>
       }
     >
-      <form id={formId} noValidate className="flex flex-col gap-4" onSubmit={(e) => void submit(e)}>
+      <form
+        id={formId}
+        noValidate
+        className="flex flex-col gap-4"
+        onSubmit={(e) => {
+          e.preventDefault()
+          void save(seen)
+        }}
+      >
         {theirs && (
           <ConflictNotice
             by={byName}
-            theirs={t.theirs(theirs.day.city, theirs.day.title)}
-            onUseTheirs={() => {
-              putDayInCache(qc, bookId, theirs.day)
-              setTheirs(null)
-            }}
-            onUseMine={() => send(theirs.day, theirs.patch)}
+            theirs={t.theirs(theirs.city, theirs.title)}
+            onUseTheirs={() => pickTheirs(theirs)}
+            onUseMine={() => void save(theirs)}
             busy={patch.isPending}
           />
         )}
