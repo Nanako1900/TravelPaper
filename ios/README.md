@@ -82,8 +82,8 @@ App 这一侧写好了，后端给 App 的会话接口（B9）也合并了，地
 
 后端部署并配置好以后：
 
-1. 对着契约改 `TravelPaper/API/Auth/AppLoginContract.swift`。契约没写、由 App 猜的地址、参数名和字段名全在这一个文件里。假数据后端里的那一份（`Tools/MockServer/server.mjs` 的 `appSession`）跟着改。
-2. 在服务器的配置里登记 App 的回调地址，逐字是 `<TP_BUNDLE_ID>:/login/callback`（例如 `org.example.travelpaper:/login/callback`）。
+1. 契约以后有变时改 `TravelPaper/API/Auth/AppLoginContract.swift`（地址、参数名和字段名全在这一个文件里），假数据后端里的那一份（`Tools/MockServer/server.mjs` 的 `appSession`）跟着改。
+2. 在服务器的 `APP_REDIRECT_URIS` 里登记 App 的回调地址，逐字是 `<TP_BUNDLE_ID>:/login/callback`（例如 `org.example.travelpaper:/login/callback`）。
 3. 在本机的 `Config/Signing.local.xcconfig` 里写 `TP_APP_LOGIN = YES`，`xcodegen generate`，在真机上照 `DEVICE-CHECKLIST.md` 走一遍登录、退出、换人。
 4. 都通过以后，把 `Config/Shared.xcconfig` 里的 `TP_APP_LOGIN` 改成 `YES`。
 
@@ -94,7 +94,7 @@ App 这一侧写好了，后端给 App 的会话接口（B9）也合并了，地
 邀请链接 `https://<站点>/join/<token>` 在装了 App 的手机上直接打开 App 的「加入」页，靠 Associated Domains。仓库里不开（`TP_ASSOCIATED_DOMAIN`、`TP_ENTITLEMENTS` 都是空的，不带任何 entitlements，模拟器和 CI 不用签名）。所有者要用时：
 
 1. 在 `Config/Signing.local.xcconfig` 里填 `TP_ASSOCIATED_DOMAIN = <站点的域名>`（不带 `https://`）和 `TP_ENTITLEMENTS = Config/AssociatedDomains.entitlements`，再 `xcodegen generate`。开发者账号里这个 App ID 要打开 Associated Domains。
-2. 站点在 `https://<站点的域名>/.well-known/apple-app-site-association` 放一个 JSON（`Content-Type: application/json`，不跳转）：
+2. 后端配置 `IOS_APP_ID_PREFIX`（团队标识）和 `IOS_BUNDLE_ID`，站点就会在 `https://<站点的域名>/.well-known/apple-app-site-association` 回答下面这样的 JSON（`Content-Type: application/json`，不跳转）：
 
    ```json
    {"applinks": {"details": [{"appIDs": ["<TEAM_ID>.<TP_BUNDLE_ID>"], "components": [{"/": "/join/*"}]}]}}
