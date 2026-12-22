@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Nanako1900/TravelPaper/backend/internal/account"
 	"github.com/Nanako1900/TravelPaper/backend/internal/core"
 )
 
@@ -76,6 +77,18 @@ func TestBearerOnlyAcceptsOneHeaderAndAResolvedMCPActor(t *testing.T) {
 	g.err = fs.ErrInvalid
 	if _, err = a.Authenticate(r); !errors.Is(err, fs.ErrInvalid) {
 		t.Fatal("resolver failure reported as a bad credential")
+	}
+}
+
+func TestNativePrefixNeverSelectsAnAIConnection(t *testing.T) {
+	grant, r := authorized(t)
+	raw := account.AppTokenPrefix + core.RandomToken()
+	// A matching row must never override the token's transport boundary.
+	grant.digest = sha256.Sum256([]byte(raw))
+	r.Header.Set("Authorization", "Bearer "+raw)
+	actor, err := NewAccess(grant).Authenticate(r)
+	if e, ok := errors.AsType[*core.Error](err); !ok || e.Code != core.Unauthenticated || actor.Connection != nil {
+		t.Fatal("a native credential reached the AI resolver")
 	}
 }
 

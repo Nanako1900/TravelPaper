@@ -11,7 +11,7 @@ info:
     AppSession 和 AI 连接均使用 Authorization: Bearer。前者以本人身份操作（via=web），不带 cookie 或 CSRF，后者按 AI 连接收窄权限，不能执行仅限本人的动作。
     同一请求不可同时携带 App 令牌和 tp_session。有 Authorization 时不回退到 cookie。App 令牌不能访问 /mcp 或批准 /oauth/authorize。
     旅书写入的幂等作用域使用账号和入口，App 与网页相同，注销重新登录不改变幂等键的作用域。
-    发起登录按来源 IPv4 或 IPv6 /64 限流，网页和 App 共用每进程每来源容量 60、每秒补充 1 次的额度。未完成的登录全库至多 1024 个，十分钟失效。换取 App 会话另计同样的来源额度。
+    发起登录按来源 IPv4 或 IPv6 /64 限流，网页和 App 共用每进程每来源容量 60、每秒补充 1 次的额度。未完成的登录全库至多 1024 个，十分钟失效。换取 App 会话和开发登录各自另计同样的来源额度。
     涉及旅书的请求先验证当前同行人和连接范围，再校验关联对象属于同一本书。主动退出后的本人在途转账撤销仅适用下述受限例外。邀请封面和接受邀请按有效邀请校验。只返回调用者可见的内容。
 
     时间按旅书所在地解释，时间戳使用 UTC。字符串长度按 Unicode 码点计，没有值时用 null。只读属性标记 readOnly，写入以请求模型为准。
@@ -19,7 +19,7 @@ info:
     PATCH 的两种媒体类型都按 JSON Merge Patch 处理。省略属性保留原值，null 只清空可空属性，数组整体替换，合并结果重新校验。
     GET 查询参数校验失败时使用 x-routing-errors 中的 400 invalid_request 结构。列表使用 cursor 和 limit。下一页用原筛选条件和返回的 next_cursor 请求，null 表示结束。
 
-    每次业务写入都经过改动组。网页单次保存默认开新组，传 X-Change-Set 可追加到本人在本书同一入口已生效且未撤回的组。
+    每次业务写入都经过改动组。网页和 App 单次保存默认开新组，传 X-Change-Set 可追加到本人在本书同一入口已生效且未撤回的组。
     越权追加返回 403，状态不允许追加返回 422 change_set_not_appendable。普通 AI 写入立即可见。只有待确认操作返回 202 和 HeldResult，确认前不改变业务实体。
     MCP apply_changes 失败时，能定位到单项的错误在 error.details.op_index 返回从 0 开始的 ops 下标。整批错误不带下标。网页接口不返回该字段。
     所有响应带 X-Request-ID。未知路径返回 404 not_found，消息为 not found。方法不支持时返回 405 method_not_allowed，
@@ -145,6 +145,7 @@ paths:
               required: true
               schema: {type: string, minLength: 1, maxLength: 4096}
               example: tp_login=example; Path=/auth/callback; Max-Age=600; HttpOnly; Secure; SameSite=Lax
+        '400': {$ref: '#/components/responses/InvalidRequest'}
         '403': {$ref: '#/components/responses/WebOnly'}
         '404': {$ref: '#/components/responses/NotFound'}
         '429': {$ref: '#/components/responses/RateLimited'}
@@ -250,7 +251,7 @@ paths:
       tags: [登录与我]
       operationId: devLogin
       summary: 使用开发模式登录
-      description: '仅限 AUTH_MODE=dev 的回环实例，其余环境返回 404。免交 X-TP-CSRF，不产生改动组。配置了 APP_REDIRECT_URIS 时，可同时传 client=ios 和 device_name，返回 200 和 App 令牌，不接受幂等键或会话 cookie。仅传 name 仍创建网页会话，返回 204。24 小时内同键同名重试仅在携带首次创建且仍有效的会话时重用该会话。缺少原会话凭据返回 401，应使用新键重新登录。幂等键不能用于领回 cookie。'
+      description: '仅限 AUTH_MODE=dev 的回环实例，其余环境返回 404。参数只放在 JSON 正文，带查询参数返回 400。免交 X-TP-CSRF，不产生改动组。配置了 APP_REDIRECT_URIS 时，可同时传 client=ios 和 device_name，返回 200 和 App 令牌，不接受幂等键或会话 cookie。仅传 name 仍创建网页会话，返回 204。24 小时内同键同名重试仅在携带首次创建且仍有效的会话时重用该会话。缺少原会话凭据返回 401，应使用新键重新登录。幂等键不能用于领回 cookie。'
       security: []
       parameters: [$ref: '#/components/parameters/IdempotencyKey']
       requestBody:
@@ -326,6 +327,7 @@ paths:
               schema: {$ref: '#/components/schemas/AppSessionList'}
               examples:
                 default: {$ref: '#/components/examples/AppSessionList'}
+        '400': {$ref: '#/components/responses/InvalidRequest'}
         '401': {$ref: '#/components/responses/Unauthenticated'}
         '403': {$ref: '#/components/responses/WebOnly'}
         '404': {$ref: '#/components/responses/NotFound'}
@@ -1077,7 +1079,7 @@ paths:
       tags: [同行人与邀请]
       operationId: getInviteCover
       summary: 读取邀请封面
-      description: '可以匿名访问。无效或已关闭的链接返回 404。已登录且已加入时才返回 my_book_id。'
+      description: '可以匿名访问。显式提交失效的 Authorization 返回 401。无效或已关闭的链接返回 404。已登录且已加入时才返回 my_book_id。'
       security: [{}, Session: [], AppSession: []]
       responses:
         '200':
@@ -1087,6 +1089,7 @@ paths:
             application/json:
               schema: {$ref: '#/components/schemas/InviteCover'}
               examples: {default: {$ref: '#/components/examples/GetInviteCover200'}}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
         '404': {$ref: '#/components/responses/NotFound'}
         '429': {$ref: '#/components/responses/RateLimited'}
         '500': {$ref: '#/components/responses/Internal'}
@@ -8545,7 +8548,7 @@ components:
         via_ai: {type: boolean, readOnly: true, description: 'actor.via 为 mcp 时为 true。'}
         summary: {$ref: '#/components/schemas/ChangeSetFields/properties/summary', readOnly: true}
         created_at: {$ref: '#/components/schemas/Timestamp', readOnly: true}
-      description: 'created_at 是建组时间。与动态详情一致，网页操作、未填写说明或包含查看者无权读取的操作时，summary 为 null。'
+      description: 'created_at 是建组时间。与动态详情一致，网页或 App 操作、未填写说明或包含查看者无权读取的操作时，summary 为 null。'
     Compare:
       x-milestone: 3
       type: object

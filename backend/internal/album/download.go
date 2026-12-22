@@ -21,8 +21,8 @@ import (
 	"github.com/Nanako1900/TravelPaper/backend/internal/core"
 )
 
-// CreateDownload lets the browser stream the response with its ordinary
-// session cookie. A ticket alone never grants access to the book.
+// CreateDownload binds a selection to the requesting browser or App
+// session. A ticket alone never grants access to the book.
 func (s *Service) CreateDownload(ctx context.Context, q Scope, ids []string) (result core.Data, err error) {
 	err = s.access(ctx, q, Ticket, func(v Session) error {
 		if v.Actor.Via != core.Web || q.SessionHash == ([32]byte{}) {
