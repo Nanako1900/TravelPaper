@@ -8,6 +8,7 @@ import (
 	"github.com/Nanako1900/TravelPaper/backend/internal/changes"
 	"github.com/Nanako1900/TravelPaper/backend/internal/core"
 	"github.com/Nanako1900/TravelPaper/backend/internal/fields"
+	"github.com/Nanako1900/TravelPaper/backend/internal/ledger/model"
 )
 
 // Register installs the write policies and the checks used to replay history.
@@ -64,7 +65,17 @@ func initialStatus(v *changes.View, d core.Data) (string, error) {
 		return "", &core.Error{Code: core.HumanOnly}
 	case from != v.Actor.MemberID && payer:
 		return "", &core.Error{Code: core.Forbidden}
-	case !recipient:
+	}
+	// Recheck under the book lock on both creation and replay. Even if the
+	// recipient has since left, an earlier mark still awaits confirmation.
+	value := model.Money(amount)
+	for _, row := range v.List("transfer") {
+		if row.Data.String("status") == "sent" && row.Data.String("from_member_id") == from &&
+			row.Data.String("to_member_id") == to && model.Money(row.Data["amount"]) == value {
+			return "", &core.Error{Code: core.TransferAlreadySent, Current: v.Render(row)}
+		}
+	}
+	if !recipient {
 		return "confirmed", nil
 	}
 	return "sent", nil
