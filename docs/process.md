@@ -21,7 +21,7 @@
 | `backend/`、`.github/workflows/backend*.yml` | backend-engineer |
 | `frontend/`、`.github/workflows/frontend*.yml` | frontend-engineer |
 | `ios/`、`.github/workflows/ios*.yml` | ios-engineer |
-| `ops/`、`.github/` 的其余文件、`docker-compose.coolify.yml` | backend-engineer 提，所有者确认 |
+| `ops/`、`.github/` 里没有列在上面的、`docker-compose.coolify.yml` | backend-engineer 提，所有者确认 |
 | `docs/contract/`、`rules/` | backend-engineer 提，所有者确认。别的角色要改动就在 issue 里提 |
 | `docs/design/`、`docs/architecture.md`、`docs/process.md`、`docs/prompts/`、`AGENTS.md` | 所有者定。agent 只在任务点名时改，同样走 PR |
 
@@ -55,17 +55,19 @@
 - 一个任务一位负责人、一个分支、一个 PR；太大就拆成几个，每个都能独立通过检查。iOS 例外：尽量攒成一次大的更新。
 - 提交信息：`<type>: <description>`，`type` 取 `feat` `fix` `refactor` `docs` `test` `chore` `perf` `ci` 之一。
 - 派活、提问和交接在 Multica 的 issue 里；代码、评审结论和契约改动留在 GitHub。仓库是公开的：Multica 里的私人内容不抄进 PR 或 GitHub issue。
-- PR 要有 code-reviewer 针对最新提交的「通过」，由所有者合并。审查之后又改了代码，要复审新的部分。
+- PR 要有 code-reviewer 针对最新提交的「通过」，由所有者合并（低风险的见「风险分级」）。审查之后又改了代码，要复审新的部分。
 
 ## 风险分级
 
-每个 PR 都跑 `gate`（`.github/workflows/gate.yml`）：按改到的目录跑对应的检查，并判断风险，写在运行页的摘要里。`main` 只接受 `gate` 通过的 PR。等级只看路径和行数（`.github/scripts/risk.py`），不看 PR 里怎么说。
+每个 PR 都跑 `gate`（`.github/workflows/gate.yml`）：按改到的目录跑对应的检查，并判断风险，写在运行页的摘要里。`main` 只接受 `gate` 通过的 PR。等级只看改了什么（`.github/scripts/risk.py`），不看 PR 里怎么说。
+
+`gate` 只对目标是 `main` 的 PR 跑。先叠在别的分支上、后来把目标改成 `main` 的，要关掉再打开或再推一次才会跑。改了 `.github/` 的 PR 用的是它自己带的规则，绿灯说明不了问题，必须看代码。
 
 | 等级 | 是什么 | 谁放行 |
 |---|---|---|
-| 低 | 只改已有的 `frontend/src/copy/*.ts`（测试除外）和 `frontend/src/` 下的 `.css`，合计不超过 120 行 | 审查员通过后自动合并（开关打开时，每天最多 5 个），否则所有者 |
+| 低 | 只改 `frontend/src/` 下已有的 `.css`，合计不超过 120 行，新增的行里没有可能取外部内容的写法（`url`、`@import`、图片、字体、反斜杠）。文案文件是代码，不算 | 审查员通过后自动合并（开关打开时，每天最多 5 个），否则所有者 |
 | 中 | 其余 | 所有者 |
-| 高 | 契约、数据迁移、账本、登录、改动组和后端配置、网页的账本算法、App 的登录和本机数据、检查、部署、备份、协作规则 | 所有者。code-reviewer 加做安全审查；有数据迁移的，部署前先单独备份一次 |
+| 高 | 契约、数据迁移、账本、登录、改动组和后端配置、分享、同行人、附件和图册、网页的账本算法、App 的登录和本机数据、检查、部署、备份、协作规则 | 所有者。code-reviewer 加做安全审查；有数据迁移的，部署前先运行 `backup keep` |
 
 自动合并的开关、运维和备份见 [ops/README.md](../ops/README.md)。
 

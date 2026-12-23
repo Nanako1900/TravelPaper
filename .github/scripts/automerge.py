@@ -3,13 +3,14 @@
 
 一个 PR 要同时满足下面全部条件才合并，少一条就留给人：
   不是草稿，目标是 main，来自本仓库；作者是 TEAM_LOGIN；风险为「低」（risk.py）；
-  `gate` 在最新提交上通过；REVIEWER_LOGIN 对最新提交给了通过，之后没有人要求修改；
+  gate.yml 对这个 PR 的最新提交跑过并且通过；REVIEWER_LOGIN 对最新提交给了通过，之后没有人要求修改；
   没有 `hold` 标签；今天自动合并的还不到 DAILY_LIMIT 个。
 """
 import datetime
 import json
 import os
 import subprocess
+import sys
 
 from risk import classify
 
@@ -26,13 +27,13 @@ def pages(path):
     out = subprocess.run(
         ["gh", "api", "--paginate", "--slurp", path], check=True, capture_output=True, text=True
     ).stdout
-    return [item for page in json.loads(out) for item in (page if isinstance(page, list) else page["check_runs"])]
+    return [item for page in json.loads(out) for item in (page if isinstance(page, list) else page["workflow_runs"])]
 
 
 STATUS = {"modified": "M", "added": "A", "removed": "D", "renamed": "R"}
 
 
-def blocker(pr, files, reviews, gates, team, reviewer, repo):
+def blocker(pr, files, reviews, runs, team, reviewer, repo):
     """为什么不能自动合并；可以就返回 None。"""
     head = pr["head"]["sha"]
     if pr["draft"] or pr["base"]["ref"] != "main":
@@ -44,20 +45,31 @@ def blocker(pr, files, reviews, gates, team, reviewer, repo):
     if any(label["name"] == "hold" for label in pr["labels"]):
         return "有 hold 标签"
     level, reasons = classify(
-        [(f["filename"], STATUS.get(f["status"], "?"), f["additions"], f["deletions"]) for f in files]
+        [
+            (f["filename"], STATUS.get(f["status"], "?"), f["additions"], f["deletions"], f.get("patch"))
+            for f in files
+        ]
     )
     if level != "low":
         return "；".join(reasons)
     if len(files) != pr["changed_files"]:
         return "文件列表不完整"
-    # 只认 GitHub Actions 自己写的结果；同名的别的检查不算。重跑过的以最后一次为准。
-    mine = [g for g in gates if g["name"] == "gate" and g["app"]["slug"] == "github-actions"]
-    if not mine or max(mine, key=lambda g: g["id"])["conclusion"] != "success":
+    # 不看「有没有一条叫 gate 的绿灯」：别的 PR、别的工作流也能在同一个提交上写一条。
+    # 要的是 gate.yml 这个工作流、由这个 PR 触发、对着 main 的那一次；重跑过的以最后一次为准。
+    mine = [
+        r
+        for r in runs
+        if r["path"] == ".github/workflows/gate.yml"
+        and r["event"] == "pull_request"
+        and r["head_sha"] == head
+        and any(p["number"] == pr["number"] and p["base"]["ref"] == "main" for p in r["pull_requests"])
+    ]
+    if not mine or max(mine, key=lambda r: r["id"])["conclusion"] != "success":
         return "gate 还没通过"
     latest = {}
     for r in reviews:
         if r["state"] in ("APPROVED", "CHANGES_REQUESTED", "DISMISSED"):
-            latest[r["user"]["login"]] = r
+            latest[(r["user"] or {}).get("login")] = r
     if any(r["state"] == "CHANGES_REQUESTED" for r in latest.values()):
         return "有人要求修改"
     ok = latest.get(reviewer) if reviewer and reviewer != team else None
@@ -72,33 +84,48 @@ def merged_today(repo):
     return found["total_count"]
 
 
+def consider(repo, number, team, reviewer, left):
+    """处理一个 PR，合并了返回 True。"""
+    pr = api(f"repos/{repo}/pulls/{number}")
+    head = pr["head"]["sha"]
+    why = blocker(
+        pr,
+        pages(f"repos/{repo}/pulls/{number}/files?per_page=100"),
+        pages(f"repos/{repo}/pulls/{number}/reviews?per_page=100"),
+        pages(f"repos/{repo}/actions/workflows/gate.yml/runs?head_sha={head}&per_page=100"),
+        team,
+        reviewer,
+        repo,
+    )
+    if why is None and left <= 0:
+        why = f"今天已经自动合并了 {DAILY_LIMIT} 个"
+    if why:
+        print(f"#{number}: 留给人（{why}）")
+        return False
+    # 先贴标签再合并：反过来的话，贴标签失败时当天的计数会少算。没合并成的不计数，标签拿掉。
+    api(f"repos/{repo}/issues/{number}/labels", "-X", "POST", "-f", f"labels[]={LABEL}")
+    try:
+        api(f"repos/{repo}/pulls/{number}/merge", "-X", "PUT", "-f", f"sha={head}", "-f", "merge_method=merge")
+    except subprocess.CalledProcessError:
+        api(f"repos/{repo}/issues/{number}/labels/{LABEL}", "-X", "DELETE")
+        raise
+    print(f"#{number}: 已合并")
+    return True
+
+
 def main():
     repo = os.environ["GITHUB_REPOSITORY"]
     team, reviewer = os.environ.get("TEAM_LOGIN", ""), os.environ.get("REVIEWER_LOGIN", "")
     left = DAILY_LIMIT - merged_today(repo)
+    failed = False
     for item in pages(f"repos/{repo}/pulls?state=open&base=main&per_page=100"):
-        number = item["number"]
-        pr = api(f"repos/{repo}/pulls/{number}")
-        head = pr["head"]["sha"]
-        why = blocker(
-            pr,
-            pages(f"repos/{repo}/pulls/{number}/files?per_page=100"),
-            pages(f"repos/{repo}/pulls/{number}/reviews?per_page=100"),
-            pages(f"repos/{repo}/commits/{head}/check-runs?check_name=gate&per_page=100"),
-            team,
-            reviewer,
-            repo,
-        )
-        if why is None and left <= 0:
-            why = f"今天已经自动合并了 {DAILY_LIMIT} 个"
-        if why:
-            print(f"#{number}: 留给人（{why}）")
-            continue
-        # 先贴标签：合并之后才失败的话，当天的计数也不会少算。
-        api(f"repos/{repo}/issues/{number}/labels", "-X", "POST", "-f", f"labels[]={LABEL}")
-        api(f"repos/{repo}/pulls/{number}/merge", "-X", "PUT", "-f", f"sha={head}", "-f", "merge_method=merge")
-        left -= 1
-        print(f"#{number}: 已合并")
+        # 一个 PR 出错不挡住后面的，最后整次算失败，让人看到。
+        try:
+            left -= consider(repo, item["number"], team, reviewer, left)
+        except (subprocess.CalledProcessError, KeyError, TypeError) as e:
+            failed = True
+            print(f"#{item['number']}: 出错（{type(e).__name__}）")
+    sys.exit(failed)
 
 
 if __name__ == "__main__":

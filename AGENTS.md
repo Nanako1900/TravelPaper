@@ -23,7 +23,7 @@ TravelPaper（旅书）是一个开源的多人旅行站点：一趟旅行是一
 | `backend/` | backend-engineer |
 | `frontend/` | frontend-engineer |
 | `ios/` | ios-engineer |
-| `ops/`、`.github/`、`docker-compose.coolify.yml` | backend-engineer 提，所有者确认 |
+| `ops/`、`docker-compose.coolify.yml`、`.github/`（各端自己的工作流归各端） | backend-engineer 提，所有者确认 |
 | `docs/contract/openapi.yaml` | backend-engineer 写，所有者确认 |
 | `docs/contract/` 的其余文件、`rules/` | backend-engineer 提，所有者确认 |
 | `docs/design/`、`docs/architecture.md`、`docs/process.md`、`docs/prompts/`、`AGENTS.md` | 所有者定；agent 只在任务点名时改，同样走 PR |
@@ -54,7 +54,7 @@ TravelPaper（旅书）是一个开源的多人旅行站点：一趟旅行是一
 | `backend/` | `make vet` · `make lint` · `make test`（带 `-race`） |
 | `frontend/` | `npx tsc -b` · `npm run lint` · `npm run format:check` · `npm test` · `npm run build` |
 | `ios/` | `ios/scripts/quick.sh`（编译和单元测试），加上改到的页面的界面测试。整套只在大更新时跑，见 `ios/README.md`「检查」 |
-| `ops/`、`.github/` | `ops/backup/test.sh`（要 Docker）· `python3 -m unittest discover -s .github/scripts -p 'test_*.py'` |
+| `ops/`、`.github/` | `actionlint` · `ops/backup/test.sh`（要 Docker）· `python3 -m unittest discover -s .github/scripts -p 'test_*.py'` |
 
 以实际的 Makefile、`package.json` 和 `ios/scripts/` 为准，并保持这张表同步。
 
