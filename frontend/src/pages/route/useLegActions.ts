@@ -64,21 +64,19 @@ export function useLegActions(bookId: string, onDone: () => void) {
       },
       (err: unknown) => {
         const current = isApiError(err) ? (err.details.current as Leg | undefined) : undefined
-        if (!isConflict(err) || !current) toast.show({ message: errorText(err) })
-        else if (here()) setConflict({ kind, theirs: current })
-        else {
-          putLegInCache(qc, bookId, current)
-          toast.show({ message: copy.error.conflictLate })
-        }
+        if (!isConflict(err) || !current) return toast.show({ message: errorText(err) })
+        // Now, not when I choose: by then the day may have been read again without this leg.
+        putLegInCache(qc, bookId, current)
+        if (here()) setConflict({ kind, theirs: current })
+        else toast.show({ message: copy.error.conflictLate })
       },
     )
   }
 
-  /** `body` null = nothing changed. After a conflict `existing` is what is stored now: show that from here on. */
+  /** `body` null = nothing changed. */
   const save = (body: LegUpsert | null, existing: Leg | null) => {
     setConflict(null)
     if (body) return run('save', upsert.mutateAsync({ body, existing }))
-    if (existing) putLegInCache(qc, bookId, existing)
     onDone()
     report(copy.itinerary.editor.noChange, null)
   }
@@ -88,11 +86,8 @@ export function useLegActions(bookId: string, onDone: () => void) {
     run('delete', del.mutateAsync(leg))
   }
 
-  const useTheirs = () => {
-    if (!conflict) return
-    putLegInCache(qc, bookId, conflict.theirs)
-    setConflict(null)
-  }
+  /** The page shows theirs already (see `run`). */
+  const useTheirs = () => setConflict(null)
 
   return {
     save,
