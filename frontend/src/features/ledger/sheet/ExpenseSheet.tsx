@@ -5,6 +5,7 @@ import type { ExpenseFields, ExpenseWriteResult } from '@/api/expenses'
 import type { Attachment, Book, Expense, Member } from '@/api/types'
 import { BottomSheet, ConflictNotice, useUndoToast } from '@/components/ui'
 import { copy } from '@/copy'
+import { offlineMore } from '@/copy/offlineMore'
 import { Attachments, AuthImage } from '@/features/attachments'
 import { discardQueued } from '@/features/outbox/ops'
 import { receiptFits } from '@/features/outbox/queue'
@@ -24,7 +25,7 @@ import {
   type FormContext,
 } from '../expenseForm'
 import { activeInOrder, nameOf } from '../people'
-import type { ExpenseActions } from '../useExpenseActions'
+import type { ExpenseActions, Here } from '../useExpenseActions'
 import { holdKeyboard, releaseKeyboard } from './keyboard'
 import { readLastCategory, rememberCategory } from './lastCategory'
 import { MORE_FIELDS, usesMore } from './more'
@@ -121,10 +122,19 @@ function staysOpen(target: SheetTarget): boolean {
   )
 }
 
+const queuedKey = (target: SheetTarget) => (target.kind === 'create' ? target.fromQueued?.key : undefined)
+
 /** After 改一改 on an unsent expense was recorded (sent or queued again): the old one goes. */
 function replaceQueued(target: SheetTarget): void {
-  if (target.kind === 'create' && target.fromQueued) void discardQueued(target.fromQueued.key)
+  const key = queuedKey(target)
+  if (key) void discardQueued(key)
 }
+
+/**
+ * Unsent expenses whose 改一改 was sent. Until the answer they are still listed and can be opened again;
+ * recording one again then would record it twice.
+ */
+const resent = new Set<string>()
 
 /**
  * 记一笔 / 改这笔账, built for one hand at the till (product design §6.1):
@@ -156,6 +166,7 @@ export function ExpenseSheet({ book, members, target, actions, onClose }: Props)
   })
   const [noChange, setNoChange] = useState(false)
   const [invalid, setInvalid] = useState(false)
+  const [twice, setTwice] = useState(false)
   const [receipt, setReceipt] = useState<File | null>(null)
   const [receiptProblem, setReceiptProblem] = useState<string | null>(null)
   const upload = useReceiptUpload(book.id)
@@ -187,14 +198,41 @@ export function ExpenseSheet({ book, members, target, actions, onClose }: Props)
   const toastCreated = (res: ExpenseWriteResult) =>
     toast.show({ message: t.toast.create, onUndo: actions.undo(res.changeSetId) })
 
-  const afterCreate = async (res: ExpenseWriteResult, values: ExpenseFormValues, file: File | null) => {
+  const afterCreate = async (res: ExpenseWriteResult, values: ExpenseFormValues, file: File | null, here: Here) => {
     rememberCategory(book.id, values.category)
     replaceQueued(target)
-    const receiptOk = file && res.expense ? await upload.run(file, res.expense.id, res.changeSetId) : true
-    if (staysOpen(target) || !receiptOk) return setSaved({ res, values, file })
-    toastCreated(res)
+    const problem = file && res.expense ? await upload.run(file, res.expense.id, res.changeSetId) : null
+    if (here() && (staysOpen(target) || problem)) return setSaved({ res, values, file })
+    if (problem) toast.show({ message: t.saved.receiptFailed(problem), onUndo: actions.undo(res.changeSetId) })
+    else toastCreated(res)
     if (target.kind === 'create') target.onCreated?.(res)
-    onClose()
+    if (here()) onClose()
+  }
+
+  const create = (values: ExpenseFormValues, body: ExpenseFields) => {
+    const file = receipt
+    const old = queuedKey(target)
+    if (old && resent.has(old)) return setTwice(true)
+    if (old) resent.add(old)
+    actions.run(
+      { kind: 'create', body },
+      {
+        quiet: true,
+        receipt: file,
+        onDone: (res, here) => void afterCreate(res, values, file, here),
+        onFailed: () => old && resent.delete(old),
+        onQueued: (key, here) => {
+          rememberCategory(book.id, values.category)
+          replaceQueued(target)
+          if (!here()) toast.show({ message: offlineMore.outbox.queuedTitle })
+          else if (staysOpen(target)) setQueued({ key, body, values, file })
+          else onClose()
+        },
+      },
+    )
+  }
+  const closeAfter = (_: ExpenseWriteResult, here: Here) => {
+    if (here()) onClose()
   }
 
   const onInvalid = (errors: FieldErrors<ExpenseFormValues>) => {
@@ -202,46 +240,41 @@ export function ExpenseSheet({ book, members, target, actions, onClose }: Props)
     if (MORE_FIELDS.some((k) => k in errors)) setMore(true)
   }
 
-  const submit = form.handleSubmit((values) => {
-    setNoChange(false)
-    setInvalid(false)
-    if (actions.busy || upload.state === 'uploading') return
-    const fields = toFields(values, ctx, link, expense)
-    if (!expense) {
-      const file = receipt
-      return actions.run(
-        { kind: 'create', body: fields },
-        {
-          quiet: true,
-          receipt: file,
-          onDone: (res) => void afterCreate(res, values, file),
-          onQueued: (key) => {
-            rememberCategory(book.id, values.category)
-            replaceQueued(target)
-            if (staysOpen(target)) return setQueued({ key, body: fields, values, file })
-            onClose()
-          },
-        },
-      )
-    }
-    // 算谁的 not touched: keep the stored split and do not send it (B10).
-    const patch = editPatch(expense, fields, !splitTouched(initial, values))
-    if (Object.keys(patch).length === 0) return setNoChange(true)
-    actions.run({ kind: 'edit', expense, patch }, { onDone: onClose })
-  }, onInvalid)
+  /**
+   * `on`: the expense stored now, as I saw it: the one the form was filled from, or theirs after a conflict.
+   * Read from the form each time, so what I typed after a conflict goes too.
+   */
+  const save = (on: Expense | null) =>
+    form.handleSubmit((values) => {
+      setNoChange(false)
+      setInvalid(false)
+      setTwice(false)
+      if (actions.busy || upload.state === 'uploading') return
+      const fields = toFields(values, ctx, link, expense)
+      if (!expense || !on) return create(values, fields)
+      // 算谁的 not touched: keep the stored split and do not send it (B10).
+      const patch = editPatch(expense, fields, !splitTouched(initial, values), on)
+      if (Object.keys(patch).length > 0)
+        return actions.run({ kind: 'edit', expense: on, patch }, { onDone: closeAfter })
+      if (on === expense) return setNoChange(true)
+      actions.useTheirs(on)
+      toast.show({ message: t.noChange })
+      onClose()
+    }, onInvalid)()
 
-  const pickTheirs = () => {
-    const theirs = actions.useTheirs()
-    if (!theirs) return
+  const pickTheirs = (theirs: Expense) => {
+    actions.useTheirs(theirs)
     setExpense(theirs)
     const values = expenseValues(theirs, contextOf(book, members, theirs))
     setInitial(values)
     form.reset(values)
   }
+  const remove = (on: Expense) => actions.run({ kind: 'delete', expense: on }, { onDone: closeAfter })
 
   const again = () => {
     const last = saved ?? queued
     if (!last) return
+    resent.delete(queuedKey(target) ?? '')
     holdKeyboard()
     form.reset(nextValues(last.values, ctx))
     setReceipt(null)
@@ -262,6 +295,7 @@ export function ExpenseSheet({ book, members, target, actions, onClose }: Props)
   }
   const undo = () => {
     if (!saved) return
+    resent.delete(queuedKey(target) ?? '')
     holdKeyboard()
     actions.undo(saved.res.changeSetId)?.()
     form.reset(saved.values)
@@ -274,6 +308,8 @@ export function ExpenseSheet({ book, members, target, actions, onClose }: Props)
     onClose()
   }
 
+  const problem = twice ? offlineMore.outbox.alreadySent : invalid ? t.quick.fixErrors : null
+  const conflict = actions.conflict
   const title = readOnly ? t.viewTitle : expense ? t.editTitle : t.addTitle
   const footer = readOnly ? undefined : (
     <SheetFooter
@@ -281,10 +317,10 @@ export function ExpenseSheet({ book, members, target, actions, onClose }: Props)
       editing={expense}
       saved={done}
       busy={actions.busy || upload.state === 'uploading'}
-      error={done ? null : (actions.error ?? (invalid ? t.quick.fixErrors : null))}
+      error={done ? null : (actions.error ?? problem)}
       onAgain={again}
       onFinish={finish}
-      onDelete={() => expense && actions.run({ kind: 'delete', expense }, { onDone: onClose })}
+      onDelete={() => expense && remove(expense)}
     />
   )
 
@@ -330,16 +366,16 @@ export function ExpenseSheet({ book, members, target, actions, onClose }: Props)
             skeletonClassName="h-32"
           />
         )}
-        {actions.conflict && (
+        {conflict && (
           <ConflictNotice
-            by={nameOf(actions.conflict.theirs.updated_by_member_id, book.me, members)}
+            by={nameOf(conflict.theirs.updated_by_member_id, book.me, members)}
             theirs={t.theirs(
-              formatMoney(actions.conflict.theirs.amount, book),
-              actions.conflict.theirs.description ?? copy.ledger.categories[actions.conflict.theirs.category] ?? '',
+              formatMoney(conflict.theirs.amount, book),
+              conflict.theirs.description ?? copy.ledger.categories[conflict.theirs.category] ?? '',
             )}
-            onUseTheirs={pickTheirs}
-            onUseMine={() => actions.useMine({ onDone: onClose })}
-            mineLabel={actions.conflict.kind === 'delete' ? t.deleteAnyway : copy.error.useMine}
+            onUseTheirs={() => pickTheirs(conflict.theirs)}
+            onUseMine={() => (conflict.kind === 'delete' ? remove(conflict.theirs) : void save(conflict.theirs))}
+            mineLabel={conflict.kind === 'delete' ? t.deleteAnyway : copy.error.useMine}
             busy={actions.busy}
           />
         )}
@@ -348,7 +384,14 @@ export function ExpenseSheet({ book, members, target, actions, onClose }: Props)
             {t.noChange}
           </p>
         )}
-        <form id={formId} noValidate onSubmit={(e) => void submit(e)}>
+        <form
+          id={formId}
+          noValidate
+          onSubmit={(e) => {
+            e.preventDefault()
+            void save(expense)
+          }}
+        >
           <fieldset disabled={readOnly} className="m-0 flex min-w-0 flex-col gap-4 border-0 p-0">
             <AmountField form={form} book={book} amountRef={amountRef} />
             <PayerRow form={form} people={people} me={book.me} />
