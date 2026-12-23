@@ -1,5 +1,6 @@
 import { focusManager } from '@tanstack/react-query'
 import { act, screen, waitFor, within } from '@testing-library/react'
+import { http } from 'msw'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { AiConnection, AiConnectionPatch } from '@/api/ai.types'
 import { request } from '@/api/client'
@@ -7,12 +8,14 @@ import { routes } from '@/app/paths'
 import { db } from '@/mocks/db'
 import { SAMPLE_HISTORY } from '@/mocks/fixtures/sampleHistory'
 import { SAMPLE } from '@/mocks/fixtures/sampleTrip'
+import { apiError } from '@/mocks/http'
 import { uuid } from '@/mocks/ids'
 import { server } from '@/mocks/server'
 import { holdResponse } from '@/test/holdResponse'
 import { renderApp } from '@/test/render'
 
 const WINTER = uuid(0x2)
+const NEW = uuid(0x3)
 const LATE = '刚才的改动没有保存，有人先改过。'
 const READ_ONLY: AiConnectionPatch = { access: 'read', can_create_books: false }
 
@@ -67,11 +70,13 @@ function recordPatches(): unknown[] {
   return sent
 }
 
-beforeEach(() => {
+function addBook(id: string, title: string) {
   const book = db.books[0]
   if (!book) throw new Error('fixture')
-  db.books.push({ ...book, id: WINTER, book_id: WINTER, title: '示例之旅（冬）' })
-})
+  db.books.push({ ...book, id, book_id: id, title })
+}
+
+beforeEach(() => addBook(WINTER, '示例之旅（冬）'))
 
 afterEach(() => {
   server.events.removeAllListeners()
@@ -292,6 +297,141 @@ describe('ScopeSheet — after a conflict the form shows what 还是用我的 wi
     await waitFor(() => expect(app.sheet.getByRole('button', { name: '保存' })).toBeEnabled())
     expect(app.sheet.getByRole('alert')).toBeInTheDocument()
     expect(stored()).toMatchObject({ version, book_ids: [SAMPLE.bookId] })
+  })
+})
+
+describe('ScopeSheet — a book in the scope that this page has not read yet', () => {
+  const NEW_BOOK = '示例之旅（新）'
+  const UNREAD = '没有保存：书的列表没能加载出来，再试一次。'
+  const LOOK_AGAIN = '还没有保存：书的列表刚更新，看一下再保存。'
+
+  /** Another device (or the AI itself) opens a book, and it joins the scope. */
+  const newBookJoins = async (patch: AiConnectionPatch = {}) => {
+    addBook(NEW, NEW_BOOK)
+    await otherDevice({ ...patch, book_ids: [...stored().book_ids, NEW] })
+  }
+  const booksFail = () => server.use(http.get('*/api/v1/books', () => apiError('internal')))
+
+  /** GET /books waits until the returned function is called. */
+  function holdBooks() {
+    let letGo = () => {}
+    const released = new Promise<void>((resolve) => (letGo = resolve))
+    server.use(
+      http.get('*/api/v1/books', async () => {
+        await released
+      }),
+    )
+    return () => letGo()
+  }
+
+  /** Read-only when I opened; the new book joined; I only picked 可以改, and pressed 保存. */
+  async function saveWrite(prepare: () => void = () => {}) {
+    await otherDevice(READ_ONLY)
+    const app = await openScope()
+    await newBookJoins()
+    prepare()
+    await app.pick('可以改')
+    await app.press('保存')
+    return app
+  }
+
+  /** The list of connections has the new book, the list of books does not: a conflict on the switch read only the first. */
+  async function openWithUnreadBook() {
+    const app = await openScope()
+    await app.press('关闭面板')
+    await newBookJoins(READ_ONLY)
+    await app.user.click(card().getByRole('switch'))
+    await app.press('用对方的')
+    await waitFor(() => expect(card().getByText('只读')).toBeInTheDocument())
+    const sheet = await app.open()
+    expect(sheet.queryByRole('checkbox', { name: NEW_BOOK })).not.toBeInTheDocument()
+    await app.user.click(sheet.getByRole('radio', { name: '可以改' }))
+    return { ...app, sheet }
+  }
+
+  it('after a conflict the form shows it, ticked, before 还是用我的 makes it writable', async () => {
+    const { sheet, press } = await saveWrite()
+    expect(await sheet.findByRole('alert')).toHaveTextContent('只读 · 能碰：示例之旅、示例之旅（新）')
+    expect(sheet.getByRole('checkbox', { name: NEW_BOOK })).toBeChecked()
+    await press('还是用我的')
+    await closed()
+    expect(stored()).toMatchObject({ access: 'write', book_ids: [SAMPLE.bookId, NEW] })
+  })
+
+  it('after a conflict the form shows it, not ticked, when I changed the books too', async () => {
+    const { sheet, toggle, press } = await openScope()
+    await newBookJoins()
+    await toggle('示例之旅（冬）')
+    await press('保存')
+    await sheet.findByRole('alert')
+    expect(sheet.getByRole('checkbox', { name: NEW_BOOK })).not.toBeChecked()
+    await press('还是用我的')
+    await closed()
+    expect(stored().book_ids).toEqual([SAMPLE.bookId, WINTER])
+  })
+
+  it('does not offer 还是用我的 before the books are read', async () => {
+    let release = () => {}
+    const { sheet } = await saveWrite(() => (release = holdBooks()))
+    await waitFor(() => expect(card().getByText(/一本你已经不在的书/)).toBeInTheDocument())
+    expect(sheet.queryByRole('button', { name: '还是用我的' })).not.toBeInTheDocument()
+    expect(sheet.getByRole('button', { name: '正在保存' })).toBeDisabled()
+    release()
+    expect(await sheet.findByRole('button', { name: '还是用我的' })).toBeEnabled()
+    expect(sheet.getByRole('checkbox', { name: NEW_BOOK })).toBeChecked()
+  })
+
+  it('says it was not saved when the books could not be read after a conflict, and asks at the next try', async () => {
+    const { sheet, press } = await saveWrite(booksFail)
+    expect(await screen.findByText(UNREAD)).toBeInTheDocument()
+    expect(sheet.queryByRole('button', { name: '还是用我的' })).not.toBeInTheDocument()
+    await press('保存')
+    await waitFor(() => expect(sheet.getByRole('button', { name: '保存' })).toBeEnabled())
+    expect(stored()).toMatchObject(READ_ONLY)
+
+    server.resetHandlers()
+    await press('保存')
+    await sheet.findByRole('alert')
+    expect(sheet.getByRole('checkbox', { name: NEW_BOOK })).toBeChecked()
+    expect(stored()).toMatchObject(READ_ONLY)
+  })
+
+  it('says it was not saved when I closed the sheet while the books were being read', async () => {
+    let release = () => {}
+    const { press } = await saveWrite(() => (release = holdBooks()))
+    await waitFor(() => expect(card().getByText(/一本你已经不在的书/)).toBeInTheDocument())
+    await press('关闭面板')
+    release()
+    expect(await screen.findByText(LATE)).toBeInTheDocument()
+    expect(stored()).toMatchObject(READ_ONLY)
+  })
+
+  it('without a conflict, shows it first and saves only at the next 保存', async () => {
+    const { sheet, press } = await openWithUnreadBook()
+    await press('保存')
+    expect(await screen.findByText(LOOK_AGAIN)).toBeInTheDocument()
+    expect(sheet.getByRole('checkbox', { name: NEW_BOOK })).toBeChecked()
+    expect(stored()).toMatchObject(READ_ONLY)
+    await press('保存')
+    await closed()
+    expect(stored()).toMatchObject({ access: 'write', book_ids: [SAMPLE.bookId, NEW] })
+  })
+
+  it('without a conflict, saves nothing when the books could not be read', async () => {
+    const { press } = await openWithUnreadBook()
+    booksFail()
+    await press('保存')
+    expect(await screen.findByText(UNREAD)).toBeInTheDocument()
+    expect(stored()).toMatchObject(READ_ONLY)
+  })
+
+  it('a book I am no longer in does not stop me from saving', async () => {
+    Object.assign(stored(), { book_ids: [SAMPLE.bookId, NEW] })
+    const { pick, press } = await openScope()
+    await pick('只读')
+    await press('保存')
+    await closed()
+    expect(stored()).toMatchObject({ ...READ_ONLY, book_ids: [SAMPLE.bookId, NEW] })
   })
 })
 
