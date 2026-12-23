@@ -19,7 +19,8 @@ function fieldsOf(w: BookingWrite): string[] {
     case 'unclaim':
       return ['assignee_member_id']
     case 'mark-booked':
-      return ['status', ...Object.keys(w.body ?? {})]
+      // 记到账本 left off is not sent, but it is an answer; an amount or number left empty is not.
+      return ['status', 'record_expense', ...Object.keys(w.body ?? {})]
     case 'drop':
     case 'reopen':
       return ['status']
