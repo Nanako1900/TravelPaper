@@ -53,13 +53,16 @@ describe('writes to a booking that wait for a choice', () => {
       ])
     })
 
-    it('标为已订 again leaves what the second one did not fill in', () => {
-      expect(left(mark({ paid: booked(3).paid }), booked(3))).toEqual([
-        mark({ confirmation_no: 'A-1', record_expense: true }),
-      ])
-      const [both, ...rest] = afterConflict(waiting, mark({ paid: booked(3).paid }), at(3, he))
-      expect(both?.write).toEqual(mark({ confirmation_no: 'A-1', record_expense: true, paid: booked(3).paid }))
+    it('标为已订 again leaves what the second one did not fill in, but 记到账本 is as it was left there', () => {
+      const again = { paid: booked(3).paid }
+      expect(left(mark(again), booked(3))).toEqual([mark({ confirmation_no: 'A-1' })])
+      const [both, ...rest] = afterConflict(waiting, mark(again), at(3, he))
+      expect(both?.write).toEqual(mark({ ...again, confirmation_no: 'A-1' }))
       expect(rest).toEqual([])
+      const off = afterConflict([], mark({ paid, confirmation_no: 'A-1' }), at(2, he))
+      expect(afterConflict(off, mark({ ...again, record_expense: true }), at(3, he))[0]?.write).toEqual(
+        mark({ ...again, confirmation_no: 'A-1', record_expense: true }),
+      )
     })
 
     it('does not record twice, nor without an amount', () => {

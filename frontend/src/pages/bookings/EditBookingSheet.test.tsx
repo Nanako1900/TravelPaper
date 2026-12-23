@@ -438,3 +438,41 @@ describe('EditBookingSheet — only the amount saved again while my 标为已订
     expect(sim().expense_id).toBe(theirs)
   })
 })
+
+describe('标为已订 sent again while the first waits — 记到账本 is as I left it the last time', () => {
+  it.each([
+    { first: true, last: false, saved: false },
+    { first: true, last: false, saved: true },
+    { first: false, last: true, saved: false },
+    { first: false, last: true, saved: true },
+  ])('on at first: $first, the last time: $last (the second one saved: $saved)', async ({ first, last, saved }) => {
+    Object.assign(sim(), { assignee_member_id: SAMPLE.members.me })
+    const before = db.expenses.length
+    const { user } = renderApp(routes.bookings(SAMPLE.bookId))
+    await screen.findByText(SIM)
+    const mark = async (amount: string, record: boolean, confirmation?: string) => {
+      await user.click(within(row(SIM)).getByRole('button', { name: '标为已订' }))
+      const sheet = within(await screen.findByRole('dialog', { name: `标为已订：${SIM}` }))
+      await user.type(sheet.getByLabelText('实付金额'), amount)
+      if (confirmation) await user.type(sheet.getByLabelText('确认号'), confirmation)
+      if (record) await user.click(sheet.getByRole('switch', { name: '记到账本' }))
+      if (confirmation) theySave({ note: '机场柜台' })
+      await user.click(sheet.getByRole('button', { name: '标为已订' }))
+      await waitFor(() => expect(screen.queryByRole('dialog', { name: `标为已订：${SIM}` })).not.toBeInTheDocument())
+    }
+    await mark('200', first, 'MINE-1')
+    await within(row(SIM)).findByRole('alert')
+    if (saved) await readAgain('机场柜台')
+    await mark('300', last)
+    // Recorded right away, it is opened to check the split.
+    if (saved && last)
+      await user.click(
+        within(await screen.findByRole('dialog', { name: '改这笔账' })).getByRole('button', { name: '关闭面板' }),
+      )
+    await user.click(within(await within(row(SIM)).findByRole('alert')).getByRole('button', { name: '还是标为已订' }))
+    await waitFor(() => expect(sim().confirmation_no).toBe('MINE-1'))
+    await waitFor(() => expect(screen.queryByRole('alert')).not.toBeInTheDocument())
+    expect(sim()).toMatchObject({ status: 'booked', paid: { amount: 300 }, note: '机场柜台' })
+    expect(db.expenses.slice(before).map((e) => [e.booking_id, e.amount.amount])).toEqual(last ? [[sim().id, 300]] : [])
+  })
+})
