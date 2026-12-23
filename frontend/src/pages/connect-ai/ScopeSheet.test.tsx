@@ -188,6 +188,113 @@ describe('ScopeSheet — 还是用我的 never gives back what I did not touch',
   })
 })
 
+describe('ScopeSheet — after a conflict the form shows what 还是用我的 will save', () => {
+  type Sheet = Awaited<ReturnType<typeof openScope>>['sheet']
+
+  /** What the form shows, as the server would store it. */
+  const shown = (sheet: Sheet) => {
+    const ticked = (name: string) => sheet.getByRole<HTMLInputElement>('checkbox', { name }).checked
+    return {
+      book_ids: [...(ticked('示例之旅') ? [SAMPLE.bookId] : []), ...(ticked('示例之旅（冬）') ? [WINTER] : [])],
+      access: sheet.getByRole<HTMLInputElement>('radio', { name: '只读' }).checked ? 'read' : 'write',
+      can_create_books: ticked('能替我开新书'),
+    }
+  }
+
+  /** The form shows `scope`; 还是用我的 then stores just that. */
+  async function saves(app: Awaited<ReturnType<typeof openScope>>, scope: ReturnType<typeof shown>) {
+    expect(shown(app.sheet)).toEqual(scope)
+    await app.press('还是用我的')
+    await closed()
+    expect(stored()).toMatchObject(scope)
+  }
+
+  /** Open on `before`; add a book while another device saves `theirs`; save, and get the conflict. */
+  async function conflictOn(before: AiConnectionPatch, theirs: AiConnectionPatch) {
+    await otherDevice(before)
+    const app = await openScope()
+    await otherDevice(theirs)
+    await app.toggle('示例之旅（冬）')
+    await app.press('保存')
+    await app.sheet.findByRole('alert')
+    return app
+  }
+
+  const BOTH = [SAMPLE.bookId, WINTER]
+  const NO_CREATE = { access: 'write', can_create_books: false } as const
+
+  it('shows 可以改 when another device gave the write access', async () => {
+    const app = await conflictOn(READ_ONLY, { access: 'write' })
+    await saves(app, { book_ids: BOTH, ...NO_CREATE })
+  })
+
+  it('shows 能替我开新书 on when another device turned it on', async () => {
+    const app = await conflictOn(NO_CREATE, { can_create_books: true })
+    await saves(app, { book_ids: BOTH, access: 'write', can_create_books: true })
+  })
+
+  it('sends 只读 when I pick it after the conflict, though it was 只读 when I opened', async () => {
+    const app = await conflictOn(READ_ONLY, { access: 'write', can_create_books: true })
+    await app.pick('只读')
+    await saves(app, { book_ids: BOTH, access: 'read', can_create_books: false })
+  })
+
+  it('sends 能替我开新书 off when I turn it off after the conflict, though it was off when I opened', async () => {
+    const app = await conflictOn(NO_CREATE, { can_create_books: true })
+    await app.toggle('能替我开新书')
+    await saves(app, { book_ids: BOTH, ...NO_CREATE })
+  })
+
+  it('follows them again at a second conflict', async () => {
+    const app = await conflictOn(READ_ONLY, { access: 'write', can_create_books: true })
+    expect(shown(app.sheet)).toEqual({ book_ids: BOTH, access: 'write', can_create_books: true })
+    await otherDevice(READ_ONLY)
+    await app.press('还是用我的')
+    await waitFor(() => expect(app.sheet.getByRole('alert')).toHaveTextContent('只读'))
+    await saves(app, { book_ids: BOTH, access: 'read', can_create_books: false })
+  })
+
+  it('keeps the 只读 I picked at a second conflict, also when theirs was the same in between', async () => {
+    const app = await openScope()
+    await otherDevice(READ_ONLY)
+    await app.pick('只读')
+    await app.toggle('示例之旅（冬）')
+    await app.press('保存')
+    await app.sheet.findByRole('alert')
+    await otherDevice({ access: 'write' })
+    await app.press('还是用我的')
+    await waitFor(() => expect(app.sheet.getByRole('alert')).toHaveTextContent('可以改'))
+    await saves(app, { book_ids: BOTH, access: 'read', can_create_books: false })
+  })
+
+  it('saves the books I had when I opened, when I go back to them after both of us changed them', async () => {
+    const app = await conflictOn({ hold_changes: true }, { book_ids: [WINTER] })
+    await app.toggle('示例之旅（冬）')
+    await saves(app, { book_ids: [SAMPLE.bookId], access: 'write', can_create_books: true })
+  })
+
+  it('keeps what I changed while the answer was on its way', async () => {
+    const app = await openScope()
+    await otherDevice(READ_ONLY)
+    await app.toggle('示例之旅（冬）')
+    const { answered, release } = holdResponse('PATCH')
+    await app.press('保存')
+    expect(await answered).toBe(409)
+    await app.toggle('示例之旅')
+    await release()
+    await saves(app, { book_ids: [WINTER], access: 'read', can_create_books: false })
+  })
+
+  it('保存 is not a choice: it asks again and stores nothing', async () => {
+    const app = await conflictOn(READ_ONLY, { access: 'write' })
+    const { version } = stored()
+    await app.press('保存')
+    await waitFor(() => expect(app.sheet.getByRole('button', { name: '保存' })).toBeEnabled())
+    expect(app.sheet.getByRole('alert')).toBeInTheDocument()
+    expect(stored()).toMatchObject({ version, book_ids: [SAMPLE.bookId] })
+  })
+})
+
 describe('ScopeSheet — sends only what changed', () => {
   it('sends the books alone when only they changed', async () => {
     const sent = recordPatches()
