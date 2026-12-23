@@ -3,7 +3,7 @@ import type { Booking, Member } from '@/api/types'
 import { Button, ConflictNotice, StatusTag } from '@/components/ui'
 import { copy } from '@/copy'
 import { formatMonthDay } from '@/lib/time'
-import type { Conflict } from '@/features/bookings/useBookingRowActions'
+import type { Conflict } from '@/features/bookings/conflicts'
 
 const t = copy.today.bookings
 

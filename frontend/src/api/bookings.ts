@@ -45,7 +45,7 @@ export async function bookingAction(
   return { booking: res.data, changeSetId: res.changeSetId }
 }
 
-/** Replace one booking in the cached list, unless a newer version is there already. */
+/** Replace one booking in the cached list with what the server answered, unless that version or a newer one is there already. */
 export function putBookingInCache(qc: ReturnType<typeof useQueryClient>, bookId: string, next: Booking): void {
   qc.setQueryData<ListResponse<Booking>>(keys.bookings(bookId), (old) =>
     old ? { ...old, items: old.items.map((b) => (b.id === next.id && b.version < next.version ? next : b)) } : old,

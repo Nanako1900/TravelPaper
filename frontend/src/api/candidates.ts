@@ -70,7 +70,9 @@ export function useChoice(bookId: string) {
       const key = keys.day(bookId, item.date)
       await qc.cancelQueries({ queryKey: key })
       const before = qc.getQueryData<DayDetail>(key)
-      putItemInCache(qc, bookId, optimisticChoice(item, candidate))
+      // Not putItemInCache: this is not a newer version, only what the item is about to look like.
+      const drawn = optimisticChoice(item, candidate)
+      if (before) qc.setQueryData(key, { ...before, items: before.items.map((i) => (i.id === item.id ? drawn : i)) })
       return { before }
     },
     onError: (err, { item }, ctx) => {

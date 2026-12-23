@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router'
 import { useBookings, useCreateBooking, type BookingWrite, type MarkBookedBody, type NewBooking } from '@/api/bookings'
 import { useBook, useNamedMembers } from '@/api/books'
@@ -61,10 +61,15 @@ function BookingsView({ book, members, bookings }: { book: Book; members: Member
   const close = () => setSheet(null)
   /** For an answer that comes later: closes the sheet it was sent from, not one opened since. */
   const closeThis = () => setSheet((now) => (now === sheet ? null : now))
+  const latest = useRef(sheet)
+  useEffect(() => {
+    latest.current = sheet
+  }, [sheet])
+  const isCovered = () => latest.current !== null && latest.current !== sheet
 
   const write = (b: Booking, w: BookingWrite, fromSheet = false, more: RunOptions = {}) => {
     setPinned((m) => new Map(m).set(b.id, m.get(b.id) ?? groupOf(b, book.me)))
-    actions.run(b, w, fromSheet ? { ...more, onSettled: closeThis } : more)
+    actions.run(b, w, { ...more, isCovered, onSettled: fromSheet ? closeThis : undefined })
   }
 
   /** 记到账本 recorded an expense with the defaults; open it in the 记一笔 sheet to check how it is split. */
@@ -129,7 +134,7 @@ function BookingsView({ book, members, bookings }: { book: Book; members: Member
                 readOnly={readOnly}
                 busy={actions.pending.has(b.id)}
                 pendingKind={actions.pending.get(b.id)}
-                conflict={actions.conflicts.get(b.id) ?? null}
+                conflict={actions.conflictOn(b.id)}
                 onClaim={() => write(b, { kind: 'claim' })}
                 onMarkBooked={() => setSheet({ kind: 'mark', id: b.id })}
                 onEdit={() => setSheet({ kind: 'edit', id: b.id })}

@@ -72,7 +72,7 @@ export async function moveItem(bookId: string, item: Item, target: MoveTarget): 
   return { item: res.data, changeSetId: res.changeSetId }
 }
 
-/** Replace one item in its day's cached detail, unless a newer version is there already. */
+/** Replace one item in its day's cached detail with what the server answered, unless that version or a newer one is there already. */
 export function putItemInCache(qc: QueryClient, bookId: string, next: Item): void {
   qc.setQueryData<DayDetail>(keys.day(bookId, next.date), (old) =>
     old ? { ...old, items: old.items.map((i) => (i.id === next.id && i.version < next.version ? next : i)) } : old,

@@ -38,7 +38,7 @@ export function MyBookings({ book, members, total }: { book: Book; members: Memb
               readOnly={book.archived}
               busy={actions.pending.has(b.id)}
               pendingKind={actions.pending.get(b.id)}
-              conflict={actions.conflicts.get(b.id) ?? null}
+              conflict={actions.conflictOn(b.id)}
               onAction={actions.run}
               onUseTheirs={() => actions.useTheirs(b.id)}
               onUseMine={() => actions.useMine(b.id)}
