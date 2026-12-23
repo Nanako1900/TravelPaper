@@ -55,6 +55,10 @@ function RouteDay({ overview, date }: { overview: BookOverview; date: string }) 
   const bookings = useBookings(book.id)
   const [editingKey, setEditingKey] = useState<string | null>(null)
   const actions = useLegActions(book.id, () => setEditingKey(null))
+  const edit = (key: string | null) => {
+    actions.reset()
+    setEditingKey(key)
+  }
   const readOnly = book.archived
 
   const index = days.findIndex((d) => d.date === date)
@@ -101,10 +105,7 @@ function RouteDay({ overview, date }: { overview: BookOverview; date: string }) 
       label={t.legBetween(name(gap.from, morningStay), name(gap.to, nightStay))}
       mapsUrl={gapMapsUrl(gap, stayPlace)}
       readOnly={readOnly}
-      onEdit={() => {
-        actions.clearConflict()
-        setEditingKey(gap.key)
-      }}
+      onEdit={() => edit(gap.key)}
     />
   )
 
@@ -160,14 +161,7 @@ function RouteDay({ overview, date }: { overview: BookOverview; date: string }) 
         )}
         <p className="m-0 pt-4 text-secondary text-ink-3">{t.hint}</p>
       </div>
-      <LegSheet
-        book={book}
-        members={members}
-        date={date}
-        gap={editing}
-        actions={actions}
-        onClose={() => setEditingKey(null)}
-      />
+      <LegSheet book={book} members={members} date={date} gap={editing} actions={actions} onClose={() => edit(null)} />
     </>
   )
 }

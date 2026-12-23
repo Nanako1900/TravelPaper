@@ -2,6 +2,7 @@ import { z } from 'zod'
 import type { LegUpsert } from '@/api/legs'
 import type { Leg, LegMode } from '@/api/types'
 import { copy } from '@/copy'
+import { sameValue } from '@/lib/equal'
 import { moneyInputText, parseMoney } from '@/lib/money'
 import type { Gap } from './routeSequence'
 
@@ -62,10 +63,28 @@ export function toLegUpsert(v: LegFormValues, gap: Gap, date: string, currency: 
     from_item_id: gap.from?.id ?? null,
     to_item_id: gap.to?.id ?? null,
     mode: v.mode,
-    line: v.line || null,
+    line: v.line.trim() || null,
     minutes: v.minutes === '' ? null : Number(v.minutes),
     cost: amount === null ? null : { amount, currency },
     cost_per_person: v.costScope === 'person',
-    note: v.note || null,
+    note: v.note.trim() || null,
   }
+}
+
+/** What counts as one field: an amount and 每人 / 合计 only mean something together (as in the app). */
+const FIELDS = [['line'], ['minutes'], ['cost', 'cost_per_person'], ['note']] as const
+
+/**
+ * The PUT body that writes only what I changed (`mine` against `seen`, the leg
+ * the form was filled from) onto `on`, the leg as it is now. The rest is left
+ * out and keeps its stored value, except `mode`, which PUT always needs.
+ * null when I changed nothing.
+ */
+export function onlyMine(mine: LegUpsert, seen: Leg, gap: Gap, on: Leg): LegUpsert | null {
+  const old = toLegUpsert(toLegValues(seen), gap, mine.date, seen.cost?.currency ?? '')
+  const keys = FIELDS.filter((f) => f.some((k) => !sameValue(mine[k], old?.[k]))).flat()
+  if (keys.length === 0 && mine.mode === seen.mode) return null
+  const { date, from_item_id, to_item_id } = mine
+  const mode = mine.mode === seen.mode ? on.mode : mine.mode
+  return { date, from_item_id, to_item_id, mode, ...Object.fromEntries(keys.map((k) => [k, mine[k]])) }
 }

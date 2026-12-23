@@ -38,6 +38,7 @@ export const errorCopy = {
   conflictTitle: '有人刚改过这条',
   conflictBy: (name: string) => `${name}刚改过这条`,
   conflictTheirs: '现在的样子',
+  conflictLate: '刚才的改动没有保存，有人先改过。',
   useTheirs: '用对方的',
   useMine: '还是用我的',
 }

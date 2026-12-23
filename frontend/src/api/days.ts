@@ -46,8 +46,11 @@ export async function patchDay(bookId: string, day: DaySummary, patch: DayPatch)
   return { day: res.data, changeSetId: res.changeSetId }
 }
 
+/** Put a day the server answered with in the cache, unless a newer one is there already. */
 export function putDayInCache(qc: QueryClient, bookId: string, day: DaySummary): void {
-  qc.setQueryData<DayDetail>(keys.day(bookId, day.date), (old) => (old ? { ...old, day } : old))
+  qc.setQueryData<DayDetail>(keys.day(bookId, day.date), (old) =>
+    old && old.day.version < day.version ? { ...old, day } : old,
+  )
 }
 
 export function usePatchDay(bookId: string) {
