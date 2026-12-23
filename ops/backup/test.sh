@@ -28,7 +28,7 @@ database() {
 }
 sql() { docker exec -i "$1" psql -qAt -v ON_ERROR_STOP=1 -U travelpaper; }
 tool() {
-    docker run --rm --network "$id" -v "$id-data:/data" -v "$id-repo:/repo" -v "$id-state:/var/lib/backup" \
+    ${RUN:-docker run --rm} --network "$id" -v "$id-data:/data" -v "$id-repo:/repo" -v "$id-state:/var/lib/backup" \
         -e PGHOST="$id-db" -e PGUSER=travelpaper -e PGPASSWORD=x -e PGDATABASE=travelpaper \
         -e RESTIC_REPOSITORY="${REPO-/repo}" -e RESTIC_PASSWORD="${PASS-correct}" "$@"
 }
@@ -104,10 +104,23 @@ tool "$id" once | tee /dev/stderr | grep -q "备份完成" || fail "有旧锁时
 tool --entrypoint sh "$id" -c 'restic unlock --remove-all > /dev/null 2>&1'
 tool "$id" once > /dev/null
 
+echo "== 备份成了、清理没成，不等第二天就补上"
+tool --entrypoint sh "$id" -c '
+    rm /var/lib/backup/pruned
+    backup health || exit 1
+    timeout 20 backup run
+    [ -f /var/lib/backup/pruned ]' > /dev/null || fail "没有补上清理"
+
 echo "== 两次同时跑，每一份里都有数据库"
-tool -d --name "$id-both" --entrypoint sh "$id" -c 'backup once & backup once & wait' > /dev/null
-[ "$(docker wait "$id-both" 2> /dev/null || echo 0)" = 0 ] || fail "同时跑出错"
-tool "$id" drill > /dev/null || fail "同时跑之后演练不通过"
+(RUN="docker run -d" && tool --name "$id-both" --entrypoint sh "$id" -ec '
+    backup keep & a=$!; backup keep & b=$!; wait $a; wait $b') > /dev/null
+[ "$(docker wait "$id-both")" = 0 ] || { docker logs "$id-both"; fail "同时跑出错"; }
+docker rm "$id-both" > /dev/null
+[ "$(snapshots '--tag keep')" = 3 ] || fail "同时跑少了一份"
+tool --entrypoint sh "$id" -ec '
+    for s in $(restic snapshots --json | jq -r ".[].id"); do
+        restic dump "$s" /var/lib/backup/db.dump | pg_restore --list > /dev/null
+    done' || fail "有一份里没有完整的数据库"
 
 echo "== 恢复会出错的备份，演练要发现"
 sql "$id-db" <<SQL

@@ -14,8 +14,8 @@ LOW_MAX_LINES = 120
 
 # 文案（copy/*.ts）不算：那是代码，能做任何事，改成纯数据之前都要人看。
 LOW = [re.compile(r"^frontend/src/(?:[^/]+/)*[^/]+\.css$")]
-# 样式里能从外面取东西的写法；反斜杠能把它们藏起来。
-REACHES_OUT = re.compile(r"url|import|image|src|@font-face|\\", re.IGNORECASE)
+# 样式里能从外面取东西的写法。反斜杠能把它们藏起来；@ 开头的指令里有的能加载代码（Tailwind 的 @plugin）。
+REACHES_OUT = re.compile(r"url|import|image|src|@|\\", re.IGNORECASE)
 HIGH = [
     (re.compile(r"^docs/contract/"), "接口契约"),
     (re.compile(r"^backend/.*migrations/"), "数据迁移"),
@@ -60,9 +60,12 @@ def classify(files):
         return "normal", [f"改了 {lines} 行，超过 {LOW_MAX_LINES} 行"]
     for path, _, added, _, patch in files:
         # 补丁太大时接口不给，或者给不全：数一数，对不上就不算。
-        new = [line[1:] for line in (patch or "").splitlines() if line.startswith("+")]
+        new = [line[1:] for line in (patch or "").split("\n") if line.startswith("+")]
         if len(new) != added:
             return "normal", ["看不到完整的改动"]
+        # 看不见的字符（别的换行符、零宽字符等）没有正当用处，只会骗过检查和人眼。
+        if any(not c.isprintable() and c != "\t" for line in new for c in line):
+            return "normal", ["样式里有看不见的字符"]
         if any(REACHES_OUT.search(line) for line in new):
             return "normal", ["样式里有可能取外部内容的写法"]
     return "low", ["只改了网页的样式"]
@@ -70,11 +73,11 @@ def classify(files):
 
 def parse(numstat, name_status):
     status = {}
-    for line in name_status.splitlines():
+    for line in filter(None, name_status.split("\n")):
         kind, path = line.split("\t", 1)
         status[path] = kind
     files = []
-    for line in numstat.splitlines():
+    for line in filter(None, numstat.split("\n")):
         added, removed, path = line.split("\t", 2)
         number = lambda v: None if v == "-" else int(v)  # noqa: E731
         # git 给名字里有引号、制表符的文件加引号：去掉开头的，目录照样认得；结尾的留着，它就不会算低风险。
@@ -91,7 +94,8 @@ def hunks(patch):
 def main():
     def diff(*args):
         cmd = ["git", "-c", "core.quotepath=off", "diff", "--no-renames", *args]
-        return subprocess.run(cmd, check=True, capture_output=True, text=True).stdout
+        # 不用 text=True：它会把单独的回车换成换行。
+        return subprocess.run(cmd, check=True, capture_output=True).stdout.decode("utf-8", "replace")
 
     span = sys.argv[1:3]
     files = parse(diff("--numstat", *span), diff("--name-status", *span))

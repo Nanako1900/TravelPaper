@@ -44,15 +44,29 @@ alone() {
 # once [keep]：keep 是手动备份，不参加自动清理。
 once() {
     work=$(mktemp -d)
-    if back_up "$work" "${1:-}"; then rc=0; touch "$state/ok"; say "备份完成"; else rc=1; say "备份失败"; fi
+    if back_up "$work" "${1:-}"; then
+        rc=0
+        touch "$state/ok"
+        [ -f "$state/first" ] || touch "$state/first"
+        say "备份完成"
+    else
+        rc=1
+        say "备份失败"
+    fi
     rm -rf "$work" "$state/db.dump"
     [ $rc -eq 0 ] || return $rc
     # 新的一份已经存好了；清理旧的不成功单独说，不算备份失败。
+    prune || true
+}
+
+prune() {
+    quiet restic unlock || return 1
     if quiet restic forget --host "$tag" --tag "$tag" --keep-tag keep --prune \
         --keep-daily 14 --keep-weekly 8 --keep-monthly 12; then
         touch "$state/pruned"
     else
-        say "旧备份没有清理成，下次再试"
+        say "旧备份没有清理成，一小时后再试"
+        return 1
     fi
 }
 
@@ -89,6 +103,7 @@ drill() {
 drill_in() {
     work=$1
     chmod 755 "$work"
+    quiet restic unlock || return 1
     quiet restic restore latest --host "$tag" --tag "$tag" --include "$state/db.dump" --target "$work/out" || return 1
     dump="$work/out$state/db.dump"
     [ -s "$dump" ] || { say "备份里没有数据库"; return 1; }
@@ -126,7 +141,10 @@ health() {
     # 没配置就不算坏：应用照常部署，只是没有备份。
     if ! partly; then echo "没有配置备份"; return 0; fi
     [ "$(age "$state/ok")" -lt 93600 ] || { echo "超过 26 小时没有成功的备份"; return 1; }
-    [ "$(age "$state/pruned")" -lt 345600 ] || { echo "超过 4 天没能清理旧备份"; return 1; }
+    # 刚部署的容器还没有清理过，从第一次备份算起。
+    since=$state/pruned
+    [ -f "$since" ] || since=$state/first
+    [ "$(age "$since")" -lt 345600 ] || { echo "超过 4 天没能清理旧备份"; return 1; }
     [ "$(age "$state/drilled")" -lt 777600 ] || { echo "超过 9 天没有通过恢复演练"; return 1; }
     echo ok
 }
@@ -141,7 +159,12 @@ run() {
     [ "${ATTACHMENT_STORAGE:-local}" = local ] || say "注意：附件在 S3 里，这里只备份数据库"
     # 容器刚起来就备份一次，所以每次部署都会先留一份。之后每天一次，失败了一小时后再试。
     while :; do
-        if [ "$(age "$state/ok")" -ge 86400 ]; then (alone once) || true; fi
+        if [ "$(age "$state/ok")" -ge 86400 ]; then
+            (alone once) || true
+        elif [ "$(age "$state/pruned")" -ge 90000 ]; then
+            # 上一次备份成了、清理没成（多半是旧锁还没过期）。
+            (alone prune) || true
+        fi
         if [ -f "$state/ok" ] && [ "$(age "$state/drilled")" -ge 604800 ]; then (alone drill) || true; fi
         sleep 3600 & wait $!
     done

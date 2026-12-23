@@ -50,25 +50,33 @@ class Risk(unittest.TestCase):
     def test_styles_that_can_fetch_are_not_low(self):
         for line in [
             "background: url(https://x.invalid/a)", "background: URL(x)", '@import "x"', "background: u\\72l(x)",
-            "background: image-set('x' 1x)", "@font-face { src: local(x) }",
+            "background: image-set('x' 1x)", "@font-face { src: local(x) }", '@plugin "x"', "@source inline(x)",
         ]:
             self.assertEqual(self.level(("frontend/src/a.css", "M", 1, 0, "@@ @@\n+" + line)), "normal", line)
+
+    def test_hidden_characters_are_not_low(self):
+        for c in "\u2028\u2029\x85\x0b\x0c\r\x1c\u200b\u202e\ufeff\0":
+            patch = f"@@ @@\n+a {{ color: /* {c} */ red }}"
+            self.assertEqual(self.level(("frontend/src/a.css", "M", 1, 0, patch)), "normal", repr(c))
+            patch = f"@@ @@\n+a {{ background: /* {c} */ url(x) }}"
+            self.assertEqual(self.level(("frontend/src/a.css", "M", 1, 0, patch)), "normal", repr(c))
 
     def test_real_diffs(self):
         with tempfile.TemporaryDirectory() as d:
             path = pathlib.Path(d) / "frontend/src/样式.css"
             path.parent.mkdir(parents=True)
             git(d, "init", "-q")
-            for i, text in enumerate(["a {}\n", "a { color: red }\n", "a { background: url(x) }\n"]):
-                path.write_text(text)
+            for i, text in enumerate(["a {}\n", "a { color: red }\n", "a { background: url(x) }\n", "a { /* \r */ color: red }\n"]):
+                path.write_bytes(text.encode())
                 git(d, "add", "-A")
                 git(d, "commit", "-qm", str(i))
             run = lambda a, b: subprocess.run(  # noqa: E731
                 [sys.executable, str(ROOT / ".github/scripts/risk.py"), a, b], cwd=d, check=True, capture_output=True,
                 text=True, env={k: v for k, v in os.environ.items() if not k.startswith("GITHUB_")},
             ).stdout.split()
-            self.assertIn("risk=low", run("HEAD~2", "HEAD~1"))
-            self.assertIn("frontend=true", run("HEAD~2", "HEAD~1"))
+            self.assertIn("risk=low", run("HEAD~3", "HEAD~2"))
+            self.assertIn("frontend=true", run("HEAD~3", "HEAD~2"))
+            self.assertIn("risk=normal", run("HEAD~2", "HEAD~1"))
             self.assertIn("risk=normal", run("HEAD~1", "HEAD"))
 
     def test_high_wins_over_everything(self):
