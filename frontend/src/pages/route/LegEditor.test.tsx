@@ -1,6 +1,8 @@
 import { focusManager } from '@tanstack/react-query'
-import { screen, waitFor, within } from '@testing-library/react'
+import { act, screen, waitFor, within } from '@testing-library/react'
+import { http, HttpResponse } from 'msw'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { deleteLeg, upsertLeg, type LegUpsert } from '@/api/legs'
 import type { Leg } from '@/api/types'
 import { routes } from '@/app/paths'
 import { db } from '@/mocks/db'
@@ -8,7 +10,7 @@ import { SAMPLE } from '@/mocks/fixtures/sampleTrip'
 import { server } from '@/mocks/server'
 import { holdResponse } from '@/test/holdResponse'
 import { renderApp } from '@/test/render'
-import { tripDay } from '@/test/sampleData'
+import { dbItem, tripDay } from '@/test/sampleData'
 
 /** 第 3 天的巴士：35 分钟，每人 600 日元。 */
 function stored(): Leg {
@@ -27,7 +29,7 @@ async function openLeg() {
     )
   }
   const title = (itemId: string | null) => db.items.find((i) => i.id === itemId)?.title ?? ''
-  const { user } = renderApp(routes.route(SAMPLE.bookId, tripDay(2)))
+  const { user, router } = renderApp(routes.route(SAMPLE.bookId, tripDay(2)))
   const open = async (l: Leg) => {
     const name = `改这一段：${title(l.from_item_id)} → ${title(l.to_item_id)}`
     await user.click(await screen.findByRole('button', { name }))
@@ -40,9 +42,10 @@ async function openLeg() {
     if (text) await user.type(box(label), text)
   }
   const press = async (label: string) => user.click(await sheet.findByRole('button', { name: label }))
-  return { user, leg, theySave, open, box, write, press, sheet }
+  return { user, router, leg, theySave, open, box, write, press, sheet }
 }
 
+const LATE = '刚才的改动没有保存，有人先改过。'
 const COST = '多少钱（JPY）'
 const MINUTES = '大约几分钟'
 const yen = (amount: number) => ({ amount, currency: 'JPY' })
@@ -217,7 +220,6 @@ describe('LegEditor — 还是用我的 after taking back all of my changes', ()
 })
 
 describe('LegEditor — an answer that comes after the sheet was closed', () => {
-  const LATE = '刚才的改动没有保存，有人先改过。'
   const taxi = () => db.legs.find((l) => l.date === tripDay(2) && l.mode === 'taxi')
 
   it.each([
@@ -284,5 +286,188 @@ describe('LegEditor — an answer that comes after the sheet was closed', () => 
     await release()
     expect(await screen.findByText(LATE)).toBeInTheDocument()
     expect(leg().version).toBe(2)
+  })
+})
+
+describe('LegEditor — the same leg deleted and added again by someone else', () => {
+  it.each([
+    ['用对方的', 24],
+    ['还是用我的', 19],
+  ])('%s: opening it again shows what is stored, once', async (pick, minutes) => {
+    const { leg, open, box, write, press } = await openLeg()
+    const old = leg()
+    const { date, from_item_id, to_item_id } = old
+    const ends = { date, from_item_id, to_item_id }
+    await write(MINUTES, '19')
+    await deleteLeg(SAMPLE.bookId, old)
+    const { leg: next } = await upsertLeg(SAMPLE.bookId, { ...ends, mode: 'tram', minutes: 24, note: '北口' }, null)
+    expect(next).toMatchObject({ version: old.version })
+    expect(next.id).not.toBe(old.id)
+    await press('保存')
+    await press(pick)
+    if (pick === '用对方的') {
+      expect(box(MINUTES)).toHaveValue('24')
+      await press('关闭面板')
+    }
+    await closed()
+    const again = await open(next)
+    expect(again.getByRole('textbox', { name: MINUTES })).toHaveValue(String(minutes))
+    expect(again.getByRole('textbox', { name: '备注' })).toHaveValue('北口')
+    const same = db.legs.filter((l) => l.from_item_id === from_item_id && l.to_item_id === to_item_id)
+    expect(same).toEqual([expect.objectContaining({ id: next.id, mode: 'tram', minutes, note: '北口' })])
+  })
+})
+
+/** 第 1 天的最后一段还没写。 */
+async function openNewLeg() {
+  const { user } = renderApp(routes.route(SAMPLE.bookId, tripDay(0)))
+  const from = dbItem('河边晚饭').id
+  const leg = () => db.legs.find((l) => l.from_item_id === from)
+  const open = async () => {
+    await user.click(await screen.findByRole('button', { name: /^(加一段怎么走|改这一段)：河边晚饭 → 河畔旅舍$/ }))
+    await screen.findByRole('dialog', { name: '这一段怎么走' })
+  }
+  await open()
+  const sheet = () => within(screen.getByRole('dialog'))
+  const box = (label: string) => sheet().getByRole('textbox', { name: label })
+  const write = (label: string, text: string) => user.type(box(label), text)
+  const press = async (label: string) => user.click(await sheet().findByRole('button', { name: label }))
+  /** Another member adds the leg first. */
+  const theyAdd = async () => {
+    const theirs: LegUpsert = {
+      date: tripDay(0),
+      from_item_id: from,
+      to_item_id: null,
+      mode: 'bus',
+      line: '星原线',
+      minutes: 24,
+      cost: yen(900),
+      cost_per_person: true,
+      note: '走西口',
+    }
+    const { leg: added } = await upsertLeg(SAMPLE.bookId, theirs, null)
+    db.legs = db.legs.map((l) => (l.id === added.id ? { ...l, updated_by_member_id: SAMPLE.members.he } : l))
+    return theirs
+  }
+  return { user, leg, open, sheet, box, write, press, theyAdd }
+}
+
+describe('LegEditor — someone else added the same new leg first', () => {
+  it('shows theirs and keeps what I typed; 用对方的 goes on from theirs', async () => {
+    const { leg, open, sheet, box, write, press, theyAdd } = await openNewLeg()
+    const theirs = await theyAdd()
+    await write(MINUTES, '16')
+    await press('保存')
+    expect(await sheet().findByRole('alert')).toHaveTextContent('巴士 · 约 24 分钟')
+    expect(box(MINUTES)).toHaveValue('16')
+    await press('用对方的')
+    expect(box(MINUTES)).toHaveValue('24')
+    expect(leg()).toMatchObject({ ...theirs, version: 1 })
+    await write('备注', '，上二楼')
+    await press('保存')
+    await closed()
+    expect(leg()).toMatchObject({ ...theirs, note: '走西口，上二楼' })
+    await open()
+    expect(box('备注')).toHaveValue('走西口，上二楼')
+  })
+
+  it('还是用我的 writes what I filled in and keeps the rest of theirs, their mode too', async () => {
+    const { leg, sheet, write, press, theyAdd } = await openNewLeg()
+    const theirs = await theyAdd()
+    await write(MINUTES, '16')
+    await press('保存')
+    await sheet().findByRole('alert')
+    const sent = recordPuts()
+    await press('还是用我的')
+    await closed()
+    const { date, from_item_id, to_item_id } = theirs
+    expect(sent).toEqual([{ leg_id: leg()?.id, date, from_item_id, to_item_id, mode: 'bus', minutes: 16 }])
+    expect(leg()).toMatchObject({ ...theirs, minutes: 16 })
+  })
+
+  it('还是用我的 writes my mode when I chose one', async () => {
+    const { user, leg, sheet, press, theyAdd } = await openNewLeg()
+    const theirs = await theyAdd()
+    await user.selectOptions(sheet().getByRole('combobox', { name: '方式' }), '有轨电车')
+    await press('保存')
+    await press('还是用我的')
+    await closed()
+    expect(leg()).toMatchObject({ ...theirs, mode: 'tram' })
+  })
+
+  it('每人 without an amount does not clear their cost', async () => {
+    const { user, leg, sheet, write, press, theyAdd } = await openNewLeg()
+    const theirs = await theyAdd()
+    await user.click(sheet().getByRole('radio', { name: '每人' }))
+    await write(MINUTES, '16')
+    await press('保存')
+    await press('还是用我的')
+    await closed()
+    expect(leg()).toMatchObject({ ...theirs, minutes: 16 })
+  })
+
+  it('told after the sheet was closed, and opening it again shows theirs', async () => {
+    const { leg, open, box, write, press, theyAdd } = await openNewLeg()
+    await theyAdd()
+    await write(MINUTES, '16')
+    const { answered, release } = holdResponse('PUT')
+    await press('保存')
+    expect(await answered).toBe(400)
+    await press('关闭面板')
+    await release()
+    expect(await screen.findByText(LATE)).toBeInTheDocument()
+    await open()
+    expect(box(MINUTES)).toHaveValue('24')
+    expect(leg()?.minutes).toBe(24)
+  })
+
+  it('a field that is really wrong still says so', async () => {
+    const { sheet, box, write, press, theyAdd } = await openNewLeg()
+    await theyAdd()
+    const error = { code: 'invalid_request', message: 'invalid request', details: { fields: ['minutes'] } }
+    server.use(http.put('*/books/:bookId/legs', () => HttpResponse.json({ error }, { status: 400 })))
+    await write(MINUTES, '16')
+    await press('保存')
+    expect(await screen.findByText('有几处填得不对，改一下再试。')).toBeInTheDocument()
+    expect(sheet().queryByRole('alert')).not.toBeInTheDocument()
+    expect(box(MINUTES)).toHaveValue('16')
+  })
+
+  it.each(['before', 'after'])('it was me: the first answer comes %s the second save, both are kept', async (when) => {
+    const { leg, open, sheet, box, write, press } = await openNewLeg()
+    await write(MINUTES, '16')
+    const { answered, release } = holdResponse('PUT')
+    await press('保存')
+    expect(await answered).toBe(201)
+    await press('关闭面板')
+    await open()
+    await write('备注', '走东口')
+    if (when === 'before') await release()
+    await press('保存')
+    expect(await sheet().findByRole('alert')).toHaveTextContent('步行 · 约 16 分钟')
+    expect(box('备注')).toHaveValue('走东口')
+    await press('还是用我的')
+    await closed()
+    if (when === 'after') await release()
+    expect(leg()).toMatchObject({ minutes: 16, note: '走东口' })
+  })
+})
+
+describe('LegEditor — the page was left before the answer', () => {
+  it.each([
+    ['保存', 'PUT'],
+    ['删掉这一段', 'DELETE'],
+  ])('a conflict from %s is still told', async (button, method) => {
+    const { router, leg, theySave, write, press } = await openLeg()
+    theySave({ minutes: 24 })
+    await write('备注', '走东口')
+    const { answered, release } = holdResponse(method)
+    await press(button)
+    expect(await answered).toBe(409)
+    await act(() => router.navigate('/'))
+    await closed()
+    await release()
+    expect(screen.getByText(LATE)).toBeInTheDocument()
+    expect(leg()).toMatchObject({ minutes: 24, version: 2 })
   })
 })
