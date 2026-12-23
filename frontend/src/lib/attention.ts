@@ -33,25 +33,37 @@ export function mergeAttention(items: Attention[]): AttentionLine[] {
   return out
 }
 
+type NameOf = (memberId: string) => string | null
+
+/** Says who a reminder sent to everyone was meant for (`assignee_member_id`); others stay as they are. */
+function withAssignee(text: string, a: AttentionLine, nameOf: NameOf): string {
+  if (a.assignee_member_id === undefined) return text
+  if (a.assignee_member_id === null) return t.unclaimed(text)
+  return t.reassigned(text, nameOf(a.assignee_member_id) ?? t.someoneElse)
+}
+
 /**
- * One 提醒 in words. `nameOf` turns `actor_member_id` into a name (or 你);
- * unknown people are 有人.
+ * One 提醒 in words, or null for a kind this version does not know (leave it
+ * out). `nameOf` turns a member id into a name (or 你), null when unknown.
  */
-export function attentionText(a: AttentionLine, nameOf: (memberId: string) => string | null): string {
+export function attentionText(a: AttentionLine, nameOf: NameOf): string | null {
   const subject = a.subject ?? t.untitled
   const date = a.date ? formatMonthDay(a.date) : null
   const who = (a.actor_member_id && nameOf(a.actor_member_id)) || t.someone
   switch (a.kind) {
     case 'booking_due':
-      return t.booking_due(subject, date)
+      return withAssignee(a.overdue ? t.booking_overdue(subject, date) : t.booking_due(subject, date), a, nameOf)
     case 'decision_due':
       return t.decision_due(subject, date)
     case 'free_cancel_due':
-      return t.free_cancel_due(subject, date)
+      return withAssignee(t.free_cancel_due(subject, date), a, nameOf)
     case 'sale_opens':
-      return t.sale_opens(subject, date)
+      return withAssignee(t.sale_opens(subject, date), a, nameOf)
     case 'transfer_to_confirm':
-      return t.transfer_to_confirm(who)
+      if (a.assignee_member_id === undefined) return t.transfer_to_confirm(who)
+      return t.transfer_to_confirm_for(who, (a.assignee_member_id && nameOf(a.assignee_member_id)) || t.someoneElse)
+    case 'transfer_received':
+      return t.transfer_received(who)
     case 'expense_changed':
       return t.expense_changed(who, subject)
     case 'held_change_set':
@@ -64,6 +76,9 @@ export function attentionText(a: AttentionLine, nameOf: (memberId: string) => st
       return a.target.type === 'member' ? t.removal_needed(who, subject) : t.deletion_needed(who)
     case 'inbox_pending':
       return copy.inbox.attention(a.count ?? 1)
+    default:
+      a.kind satisfies never
+      return null
   }
 }
 
@@ -89,5 +104,8 @@ export function attentionPath(a: Attention): string {
       return routes.settings(book)
     case 'attachment':
       return routes.inbox(book)
+    default:
+      a.target.type satisfies never
+      return routes.today(book)
   }
 }

@@ -6,6 +6,7 @@ import { defineNetwork, InterceptorSource } from 'msw/experimental'
 import { applyDevTripDay, TRIP_DAY_STORAGE_KEY } from './devClock'
 import { applyDevCover, COVER_STORAGE_KEY } from './devCover'
 import { seedDepartures } from './fixtures/departures'
+import { seedPayee } from './fixtures/payee'
 import { handlers } from './handlers'
 import { SCENARIO_STORAGE_KEY, setScenario, type Scenario } from './scenario'
 
@@ -22,6 +23,7 @@ function applyStoredSettings(): void {
     window.localStorage.getItem(SCENARIO_STORAGE_KEY)) as Scenario | null
   if (saved) setScenario(saved)
   if (saved === 'departures') seedDepartures()
+  if (saved === 'payee') seedPayee()
   applyDevTripDay(import.meta.env.VITE_MOCK_TRIP_DAY ?? window.localStorage.getItem(TRIP_DAY_STORAGE_KEY))
   applyDevCover(import.meta.env.VITE_MOCK_COVER ?? window.localStorage.getItem(COVER_STORAGE_KEY))
 }

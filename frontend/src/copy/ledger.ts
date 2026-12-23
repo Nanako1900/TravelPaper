@@ -13,7 +13,6 @@ export const ledger = {
     empty: '还没有记账。',
     receivable: '应收',
     payable: '应付',
-    pending: (amount: string) => `还有 ${amount} 退税在路上`,
     unconverted: (n: number) => `有 ${n} 笔换算不了，没算进余额。`,
     fixRates: '去看汇率',
     spent: (amount: string) => `你这趟一共花了 ${amount}，含只算你自己的。`,
