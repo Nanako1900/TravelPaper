@@ -18,24 +18,10 @@ import { copy } from '@/copy'
 import { ai as aiCopy } from '@/copy/ai'
 import { errorText, isConflict } from '@/lib/errors'
 import { scopeLine } from './describe'
+import { mayCreate, needsWrite, openForm, toggleBook, toPatch, withConflict } from './scopeForm'
 import { previousOf } from './useConnectionActions'
 
 const t = aiCopy.scope
-
-type Scope = Pick<AiConnection, 'book_ids' | 'access' | 'can_create_books'>
-
-const sameBooks = (a: string[], b: string[]) => a.length === b.length && a.every((id) => b.includes(id))
-
-/** Only what I changed since `seen`, to write onto `on`, the connection as it is now: the rest keeps its stored value. */
-function changed(seen: Scope, mine: Scope, on: Scope): AiConnectionPatch {
-  const patch: AiConnectionPatch = {}
-  if (!sameBooks(mine.book_ids, seen.book_ids)) patch.book_ids = mine.book_ids
-  if (mine.access !== seen.access) patch.access = mine.access
-  if (mine.can_create_books !== seen.can_create_books) patch.can_create_books = mine.can_create_books
-  // The server refuses read-only that may still open books, also when that was turned on meanwhile.
-  if (patch.access === 'read' && on.can_create_books) patch.can_create_books = false
-  return patch
-}
 
 interface ScopeSheetProps {
   conn: AiConnection
@@ -52,15 +38,9 @@ export function ScopeSheet({ conn, onClose }: ScopeSheetProps) {
   const toast = useUndoToast()
   const books = useBooks()
   const update = useUpdateAiConnection()
-  // The connection as the form was filled from it. It stays when the list is read again behind the sheet:
-  // what I changed is measured against this, and its version is the one I saw.
-  const [seen, setSeen] = useState(conn)
-  const [theirs, setTheirs] = useState<AiConnection | null>(null)
-  const [bookIds, setBookIds] = useState<ReadonlySet<string>>(new Set(conn.book_ids))
-  const [access, setAccess] = useState(conn.access)
-  const [canCreate, setCanCreate] = useState(conn.can_create_books)
-  // Opening a book is a write: read-only with "能替我开新书" is never saved.
-  const mayCreate = access === 'write' && canCreate
+  // Filled once: when the list is read again behind the sheet, what I saw and its version stay.
+  const [form, setForm] = useState(() => openForm(conn))
+  const { theirs } = form
   // GET /books also lists books deleted in the last 7 days (api.md), with `deleted_at`.
   const mine = (books.data?.items ?? []).filter((b) => !('deleted_at' in b && b.deleted_at))
 
@@ -71,13 +51,6 @@ export function ScopeSheet({ conn, onClose }: ScopeSheetProps) {
       here.current = false
     }
   }, [])
-
-  const toggle = (id: string) =>
-    setBookIds((s) => {
-      const next = new Set(s)
-      if (!next.delete(id)) next.add(id)
-      return next
-    })
 
   const undo = (next: AiConnection, patch: AiConnectionPatch) => () =>
     update.mutateAsync({ id: next.id, version: next.version, patch }).then(
@@ -97,33 +70,18 @@ export function ScopeSheet({ conn, onClose }: ScopeSheetProps) {
         if (!isConflict(err) || !current) return toast.show({ message: errorText(err) })
         // The card behind shows what is stored now, whatever I choose.
         putConnectionInCache(qc, current)
-        if (here.current) setTheirs(current)
+        if (here.current) setForm((f) => withConflict(f, current))
         else toast.show({ message: copy.error.conflictLate })
       },
     )
 
-  /** Save what I changed onto `on`: the connection I saw, or after a conflict the one stored now. */
+  /** `on`: the version I saw, or after a conflict the one stored now. */
   const save = (on: AiConnection) => {
-    // Keep books the list does not show (e.g. still loading), so saving never drops them silently.
-    const patch = changed(seen, { book_ids: [...bookIds], access, can_create_books: mayCreate }, on)
-    setTheirs(null)
-    if (on.access === 'read' && !patch.access && patch.can_create_books) {
-      // It may not write any more, and I did not ask for that: go on from read-only and let me choose.
-      setSeen(on)
-      setAccess('read')
-      if (!patch.book_ids) setBookIds(new Set(on.book_ids))
-    } else if (Object.keys(patch).length === 0) {
-      toast.show({ message: copy.itinerary.editor.noChange })
-      onClose()
-    } else void send(on, patch)
-  }
-
-  const pickTheirs = (current: AiConnection) => {
-    setSeen(current)
-    setBookIds(new Set(current.book_ids))
-    setAccess(current.access)
-    setCanCreate(current.can_create_books)
-    setTheirs(null)
+    const patch = toPatch(form)
+    if (Object.keys(patch).length > 0) return void send(on, patch)
+    if (theirs && needsWrite(form)) return setForm({ ...form, base: theirs, theirs: null })
+    toast.show({ message: copy.itinerary.editor.noChange })
+    onClose()
   }
 
   return (
@@ -143,13 +101,13 @@ export function ScopeSheet({ conn, onClose }: ScopeSheetProps) {
         className="flex flex-col gap-4"
         onSubmit={(e) => {
           e.preventDefault()
-          save(seen)
+          save(form.base)
         }}
       >
         {theirs && (
           <ConflictNotice
             theirs={scopeLine(theirs, books.data?.items)}
-            onUseTheirs={() => pickTheirs(theirs)}
+            onUseTheirs={() => setForm(openForm(theirs))}
             onUseMine={() => save(theirs)}
             busy={update.isPending}
           />
@@ -166,8 +124,8 @@ export function ScopeSheet({ conn, onClose }: ScopeSheetProps) {
                 key={b.id}
                 type="checkbox"
                 label={b.title}
-                checked={bookIds.has(b.id)}
-                onChange={() => toggle(b.id)}
+                checked={form.bookIds.includes(b.id)}
+                onChange={() => setForm((f) => toggleBook(f, b.id))}
               />
             ))}
           </div>
@@ -180,8 +138,8 @@ export function ScopeSheet({ conn, onClose }: ScopeSheetProps) {
                 type="radio"
                 name={`${formId}-access`}
                 label={t[a]}
-                checked={access === a}
-                onChange={() => setAccess(a)}
+                checked={form.access === a}
+                onChange={() => setForm((f) => ({ ...f, access: a }))}
               />
             ))}
           </div>
@@ -190,11 +148,11 @@ export function ScopeSheet({ conn, onClose }: ScopeSheetProps) {
           <Choice
             type="checkbox"
             label={t.canCreate}
-            checked={mayCreate}
-            disabled={access !== 'write'}
-            onChange={() => setCanCreate((v) => !v)}
+            checked={mayCreate(form)}
+            disabled={form.access !== 'write'}
+            onChange={() => setForm((f) => ({ ...f, canCreate: !f.canCreate }))}
           />
-          {access !== 'write' && <p className="m-0 text-label text-ink-3">{t.canCreateNeedsWrite}</p>}
+          {form.access !== 'write' && <p className="m-0 text-label text-ink-3">{t.canCreateNeedsWrite}</p>}
         </div>
       </form>
     </BottomSheet>
