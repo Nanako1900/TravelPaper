@@ -40,7 +40,6 @@ export const offlineMore = {
     receiptQueued: '小票也存好了，账发出后跟着传。',
     receiptTooBig: '小票太大，没法先存在手机里。账发出后，到这笔账里再补拍。',
     undo: '撤回这笔',
-    alreadySent: '这一笔刚才已经发出去了，关掉这里看结果。',
     summaryNote: (n: number) => `还有 ${n} 笔没同步，上面的数还没算进去。`,
     summaryEstimate: (text: string) => `算上它们估计${text}，同步后以账本为准。`,
   },

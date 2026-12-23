@@ -33,6 +33,7 @@ import { MoreSection } from './MoreSection'
 import { AmountField, CategoryChips, DescriptionField, PayerRow, SharersRow } from './QuickFields'
 import { ReceiptPicker } from './ReceiptPicker'
 import { SavedView } from './SavedView'
+import { doneSending, sentFrom, startSending, timesRecorded, type Source } from './sending'
 import { SheetFooter } from './SheetFooter'
 import { useReceiptUpload } from './useReceiptUpload'
 
@@ -44,8 +45,8 @@ export type SheetTarget =
       prefill?: ExpensePrefill
       /** Milestone 4: recording from a 待整理 picture — shown above the form (product design §8.2). */
       fromAttachment?: Attachment
-      /** Milestone 4: after the expense is created, e.g. to file that picture onto it. */
-      onCreated?: (res: ExpenseWriteResult) => void
+      /** Milestone 4: after the expense is created, e.g. to file that picture onto it. Settles once that is done. */
+      onCreated?: (res: ExpenseWriteResult) => Promise<void>
       /** 改一改 on an unsent expense (features/outbox): starts from it, and replaces it once recorded. */
       fromQueued?: { key: string; body: ExpenseFields }
     }
@@ -122,19 +123,18 @@ function staysOpen(target: SheetTarget): boolean {
   )
 }
 
-const queuedKey = (target: SheetTarget) => (target.kind === 'create' ? target.fromQueued?.key : undefined)
-
 /** After 改一改 on an unsent expense was recorded (sent or queued again): the old one goes. */
 function replaceQueued(target: SheetTarget): void {
-  const key = queuedKey(target)
-  if (key) void discardQueued(key)
+  if (target.kind === 'create' && target.fromQueued) void discardQueued(target.fromQueued.key)
 }
 
-/**
- * Unsent expenses whose 改一改 was sent. Until the answer they are still listed and can be opened again;
- * recording one again then would record it twice.
- */
-const resent = new Set<string>()
+/** What this expense is recorded from, when recording it twice by mistake is possible (./sending). */
+function sourceOf(target: SheetTarget): Source | null {
+  if (target.kind === 'edit') return null
+  const once = target.fromQueued?.key ?? target.fromAttachment?.id
+  if (once) return { key: once, once: true }
+  return target.prefill?.item_id ? { key: target.prefill.item_id, once: false } : null
+}
 
 /**
  * 记一笔 / 改这笔账, built for one hand at the till (product design §6.1):
@@ -167,6 +167,8 @@ export function ExpenseSheet({ book, members, target, actions, onClose }: Props)
   const [noChange, setNoChange] = useState(false)
   const [invalid, setInvalid] = useState(false)
   const [twice, setTwice] = useState(false)
+  const source = sourceOf(target)
+  const [times, setTimes] = useState(() => timesRecorded(source))
   const [receipt, setReceipt] = useState<File | null>(null)
   const [receiptProblem, setReceiptProblem] = useState<string | null>(null)
   const upload = useReceiptUpload(book.id)
@@ -205,23 +207,30 @@ export function ExpenseSheet({ book, members, target, actions, onClose }: Props)
     if (here() && (staysOpen(target) || problem)) return setSaved({ res, values, file })
     if (problem) toast.show({ message: t.saved.receiptFailed(problem), onUndo: actions.undo(res.changeSetId) })
     else toastCreated(res)
-    if (target.kind === 'create') target.onCreated?.(res)
+    const filed = target.kind === 'create' ? target.onCreated?.(res) : undefined
     if (here()) onClose()
+    await filed
   }
 
   const create = (values: ExpenseFormValues, body: ExpenseFields) => {
     const file = receipt
-    const old = queuedKey(target)
-    if (old && resent.has(old)) return setTwice(true)
-    if (old) resent.add(old)
+    if (source && !startSending(source, times)) return setTwice(true)
+    const settled = () => source && doneSending(source)
     actions.run(
       { kind: 'create', body },
       {
         quiet: true,
         receipt: file,
-        onDone: (res, here) => void afterCreate(res, values, file, here),
-        onFailed: () => old && resent.delete(old),
+        onDone: (res, here) => {
+          if (source) sentFrom(source)
+          if (!source?.once) settled()
+          // The picture is still in 待整理 until it is filed.
+          void afterCreate(res, values, file, here).finally(() => source?.once && settled())
+        },
+        onFailed: settled,
         onQueued: (key, here) => {
+          if (source) sentFrom(source)
+          settled()
           rememberCategory(book.id, values.category)
           replaceQueued(target)
           if (!here()) toast.show({ message: offlineMore.outbox.queuedTitle })
@@ -274,7 +283,7 @@ export function ExpenseSheet({ book, members, target, actions, onClose }: Props)
   const again = () => {
     const last = saved ?? queued
     if (!last) return
-    resent.delete(queuedKey(target) ?? '')
+    setTimes(timesRecorded(source))
     holdKeyboard()
     form.reset(nextValues(last.values, ctx))
     setReceipt(null)
@@ -295,7 +304,7 @@ export function ExpenseSheet({ book, members, target, actions, onClose }: Props)
   }
   const undo = () => {
     if (!saved) return
-    resent.delete(queuedKey(target) ?? '')
+    setTimes(timesRecorded(source))
     holdKeyboard()
     actions.undo(saved.res.changeSetId)?.()
     form.reset(saved.values)
@@ -308,7 +317,8 @@ export function ExpenseSheet({ book, members, target, actions, onClose }: Props)
     onClose()
   }
 
-  const problem = twice ? offlineMore.outbox.alreadySent : invalid ? t.quick.fixErrors : null
+  const refused = source?.once ? t.alreadySent : t.stillSending
+  const problem = twice ? refused : invalid ? t.quick.fixErrors : null
   const conflict = actions.conflict
   const title = readOnly ? t.viewTitle : expense ? t.editTitle : t.addTitle
   const footer = readOnly ? undefined : (
