@@ -65,6 +65,15 @@ final class ReceiptUITests: TPUITestCase {
         let told = button("小禾确认收到你的转账了")
         scroll(to: waitFor(told), 8)
         snap("ledger", "receipt--payer-told")
+
+        // 最大的字：重开以后阿树还登录着。
+        app.terminate()
+        app.launchArguments = Self.largest
+        app.launchEnvironment["TP_RESET"] = "0"
+        app.launchEnvironment["TP_OPEN_TAB"] = "today"
+        app.launch()
+        scroll(to: waitFor(told), 14)
+        snap("ledger", "receipt--payer-told--largest")
         tapVisible(told)
         waitFor(element("ledger.summary"))
     }
@@ -83,14 +92,16 @@ final class ReceiptUITests: TPUITestCase {
     /// 阿树已经标过同样的一笔（小禾手里还是旧的一页）：替那笔确认，没有撤回。
     @MainActor
     func testWhatWasAlreadyMarkedHasNoUndo() async throws {
-        try await open(Mock(me: "小禾"))
-        waitFor(received)
-        try await ashuMarks(114_202)
-        tapReceived()
-        waitFor(text("阿树给你的这笔之前就标过已转，现在确认收到了。确认过的不能撤回。"))
-        XCTAssertFalse(toast.buttons["撤回"].exists)
-        snap("ledger", "receipt--already-marked")
-        XCTAssertFalse(button("撤回收款").exists)
+        for largest in [false, true] {
+            try await open(Mock(me: "小禾"), largest: largest)
+            waitFor(received)
+            try await ashuMarks(114_202)
+            tapReceived(30)
+            waitFor(text("阿树给你的这笔之前就标过已转，现在确认收到了。确认过的不能撤回。"))
+            XCTAssertFalse(toast.buttons["撤回"].exists)
+            snap("ledger", largest ? "receipt--already-marked--largest" : "receipt--already-marked")
+            XCTAssertFalse(button("撤回收款").exists)
+        }
     }
 
     /// 阿树标的是另一个金额：写出那笔多少，能去确认它。

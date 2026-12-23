@@ -46,16 +46,18 @@ final class HeldNoticeUITests: TPUITestCase {
     /// 画着提示的时候，那边已经处理掉了：不进空的页面，说一句，提示跟着走。
     @MainActor
     func testWhatWasAlreadyHandledDoesNotOpenAnEmptyPage() async throws {
-        try await open("/days/2026-12-10", Mock(emptyTrip: "both"))
-        waitFor(element("itinerary.held.open"))
-        var request = URLRequest(url: URL(string: "\(Self.mockURL)/__mock/held")!)
-        request.httpMethod = "POST"
-        _ = try await URLSession.shared.data(for: request)
-        tapVisible(element("itinerary.held.open"))
-        waitFor(text("这些改动刚刚已经处理过了。"))
-        XCTAssertTrue(element("itinerary.held").waitForNonExistence(timeout: Self.timeout))
-        XCTAssertFalse(element("activity.page").exists)
-        XCTAssertTrue(app.tabBars.buttons["行程"].isSelected)
-        snap("editing", "itinerary--held-gone")
+        for largest in [false, true] {
+            try await open("/days/2026-12-10", Mock(emptyTrip: "both"), largest: largest)
+            waitFor(element("itinerary.held.open"))
+            var request = URLRequest(url: URL(string: "\(Self.mockURL)/__mock/held")!)
+            request.httpMethod = "POST"
+            _ = try await URLSession.shared.data(for: request)
+            tapVisible(element("itinerary.held.open"))
+            waitFor(text("这些改动刚刚已经处理过了。"))
+            XCTAssertTrue(element("itinerary.held").waitForNonExistence(timeout: Self.timeout))
+            XCTAssertFalse(element("activity.page").exists)
+            XCTAssertTrue(app.tabBars.buttons["行程"].isSelected)
+            snap("editing", largest ? "itinerary--held-gone--largest" : "itinerary--held-gone")
+        }
     }
 }

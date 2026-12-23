@@ -123,12 +123,14 @@ final class EditCompleteUITests: TPUITestCase {
     /// 「挪到另一天」也先说清退房日。
     @MainActor
     func testMovingAStayToAnotherDaySaysTheCheckOutDay() async throws {
-        try await openEditor(Self.inn)
-        XCTAssertEqual(reveal("editor.dayMoveNote").label, "挪过去以后，入住日是 12/11 周五，退房日是 12/13 周日。")
-        choose("editor.toDay", "12/14 周一")
-        XCTAssertEqual(reveal("editor.dayMoveNote").label, "挪过去以后退房日是 12/16 周三，超出了这趟旅行。先把退房日改早，或者在设置里改旅行日期。")
-        XCTAssertFalse(element("editor.moveToDay").isEnabled)
-        shot("edit--stay-day-outside", false)
+        for largest in [false, true] {
+            try await openEditor(Self.inn, largest: largest)
+            XCTAssertEqual(reveal("editor.dayMoveNote").label, "挪过去以后，入住日是 12/11 周五，退房日是 12/13 周日。")
+            choose("editor.toDay", "12/14 周一")
+            XCTAssertEqual(reveal("editor.dayMoveNote").label, "挪过去以后退房日是 12/16 周三，超出了这趟旅行。先把退房日改早，或者在设置里改旅行日期。")
+            XCTAssertFalse(element("editor.moveToDay").isEnabled)
+            shot("edit--stay-day-outside", largest)
+        }
     }
 
     // MARK: - 换类型
