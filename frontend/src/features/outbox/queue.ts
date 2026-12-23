@@ -1,21 +1,15 @@
 import { writeExpense, type ExpenseFields, type ExpenseWriteResult } from '@/api/expenses'
+import { newIdempotencyKey } from '@/lib/idempotencyKey'
 import { browserOffline } from '@/lib/network'
 import { outboxChanged, outboxStore, type OutboxStore, type QueuedExpense, type QueuedReceipt } from './store'
 import { failureOf } from './sync'
+
+export { newIdempotencyKey }
 
 /** 记一笔 waits this long for the server; then the expense is kept in the outbox and the sheet says so. */
 export const SLOW_MS = 8_000
 /** A receipt bigger than this is not kept on the phone (the expense still is). */
 export const MAX_RECEIPT_BYTES = 10 * 1024 * 1024
-
-/** A fresh `Idempotency-Key` (openapi: 1–128 printable ASCII characters). */
-export function newIdempotencyKey(): string {
-  const c = globalThis.crypto
-  if (typeof c?.randomUUID === 'function') return `exp-${c.randomUUID()}`
-  const bytes = new Uint8Array(16)
-  c.getRandomValues(bytes)
-  return `exp-${[...bytes].map((b) => b.toString(16).padStart(2, '0')).join('')}`
-}
 
 /** Whether a picked receipt can wait on the phone with its expense. */
 export function receiptFits(file: File | null): boolean {

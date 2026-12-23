@@ -51,8 +51,8 @@ describe('记一笔 with 退税', () => {
       estimated_refund: { amount: 420, currency: 'JPY' },
       refund_method: '退到卡上',
     })
-    // The money on its way, in the settle currency: JP¥420 → CN¥20.37.
-    expect(await screen.findByText('还有 CN¥20.37 退税在路上')).toBeInTheDocument()
+    // JP¥420 → CN¥20.37, and the shop's day is below the threshold: not on its way yet.
+    expect(await screen.findByRole('row', { name: '我的 CN¥0.00 CN¥20.37' })).toBeInTheDocument()
     expect(db.expenses).toHaveLength(1)
   })
 

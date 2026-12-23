@@ -26,6 +26,8 @@ export const activity = {
       none: '一处都没生效，因为这期间都有人改过：',
       /** A restore the AI proposed that touches a ledger settled meanwhile. */
       settled: (title: string) => `${title}（账已经结清）`,
+      /** A move whose anchor is gone from that day. */
+      anchorMissing: (title: string) => `${title}（原来放在它前面的那一项已经移走或删掉）`,
     },
   },
   compareFinal: '和定稿比一比',

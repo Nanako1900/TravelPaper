@@ -13,7 +13,7 @@ const path = routes.taxRefunds(SAMPLE.bookId)
 const E = SAMPLE_LEDGER.expenses
 
 const stored = (id: string) => db.expenses.find((e) => e.id === id) as Expense
-const totals = () => screen.getByRole('region', { name: '三个合计' })
+const totals = () => screen.getByRole('region', { name: '按状态合计' })
 const steps = (title: string) => screen.getByRole('group', { name: `「${title}」的退税` })
 const row = (title: string) => {
   const li = screen.getByText(title).closest('li')
@@ -28,10 +28,11 @@ afterEach(() => {
 describe('退税', () => {
   it('shows the three totals, one group per passport, and the hints in words', async () => {
     renderApp(path)
-    const sum = await screen.findByRole('region', { name: '三个合计' })
+    const sum = await screen.findByRole('region', { name: '按状态合计' })
     expect(within(sum).getByText('待出境确认').nextElementSibling).toHaveTextContent('JP¥2,420')
     expect(within(sum).getByText('等退款').nextElementSibling).toHaveTextContent('JP¥1,500')
     expect(within(sum).getByText('已到账').nextElementSibling).toHaveTextContent('JP¥950')
+    expect(within(sum).getByText('按登记的状态合计，没到门槛的也算在内，不等于在路上的退税。')).toBeInTheDocument()
 
     expect(screen.getByRole('heading', { name: '你的护照' })).toBeInTheDocument()
     expect(screen.getByRole('heading', { name: '小禾的护照' })).toBeInTheDocument()

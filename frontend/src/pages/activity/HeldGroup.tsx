@@ -49,10 +49,7 @@ export function HeldGroup({ cs, ctx, onConfirmed }: Props) {
   const detail = useChangeSet(ctx.bookId, cs.id, wantAll && !complete)
   const ops = complete ? cs.ops : (detail.data?.ops ?? cs.ops)
   const allLoaded = ops.length >= cs.op_count
-  const confirm = useConfirmHeld(ctx.bookId)
-  const decide = useDecideHeld(ctx.bookId)
   const revert = useRevertChangeSet(ctx.bookId)
-  const busy = confirm.isPending || decide.isPending
   const text = aiSummary(cs) ?? phraseOps(cs.ops, cs.op_count)
 
   const failed = (err: unknown) => {
@@ -60,37 +57,31 @@ export function HeldGroup({ cs, ctx, onConfirmed }: Props) {
     else toast.show({ message: errorText(err) })
   }
 
-  const undo = (id: string | null) =>
-    id
-      ? () =>
-          revert.mutate(id, {
-            onSuccess: (res) => toast.show({ message: revertMessage(res) }),
-            onError: (err) => toast.show({ message: errorText(err) }),
-          })
-      : undefined
-
-  const onConfirm = () =>
-    confirm.mutate(cs.id, {
-      onSuccess: (res) => {
-        const applied = appliedCount(res)
-        const skipped = res.skipped ?? []
-        const message =
-          skipped.length === 0
-            ? t.held.confirmed
-            : applied === 0
-              ? t.held.noneApplied
-              : t.held.confirmedSome(applied, skipped.length)
-        toast.show({ message, onUndo: applied > 0 ? undo(res.id) : undefined })
-        if (skipped.length > 0) onConfirmed({ text, ops, applied, skipped })
-      },
-      onError: failed,
-    })
-
-  const onDiscard = () =>
-    decide.mutate(
-      { changeSetId: cs.id, decision: 'discard' },
-      { onSuccess: () => toast.show({ message: t.held.discarded }), onError: failed },
+  // By now the group has left the held list and taken this component with it, so wait on the
+  // promise: callbacks passed to `mutate` would never run.
+  const undo = (id: string) => () =>
+    void revert.mutateAsync(id).then(
+      (res) => toast.show({ message: revertMessage(res) }),
+      (err: unknown) => toast.show({ message: errorText(err) }),
     )
+
+  const confirm = useConfirmHeld(ctx.bookId, (res) => {
+    const applied = appliedCount(res)
+    const skipped = res.skipped ?? []
+    const message =
+      skipped.length === 0
+        ? t.held.confirmed
+        : applied === 0
+          ? t.held.noneApplied
+          : t.held.confirmedSome(applied, skipped.length)
+    toast.show({ message, onUndo: applied > 0 ? undo(res.id) : undefined })
+    if (skipped.length > 0) onConfirmed({ text, ops, applied, skipped })
+  })
+  const decide = useDecideHeld(ctx.bookId, () => toast.show({ message: t.held.discarded }))
+  const busy = confirm.isPending || decide.isPending
+
+  const onConfirm = () => confirm.mutate(cs.id, { onError: failed })
+  const onDiscard = () => decide.mutate({ changeSetId: cs.id, decision: 'discard' }, { onError: failed })
 
   const canDecide = mine && !ctx.readOnly && !forbidden
   return (
