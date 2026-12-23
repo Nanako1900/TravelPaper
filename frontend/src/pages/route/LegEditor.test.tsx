@@ -29,10 +29,10 @@ async function openLeg() {
     )
   }
   const title = (itemId: string | null) => db.items.find((i) => i.id === itemId)?.title ?? ''
+  const ends = (l: Leg) => `${title(l.from_item_id)} → ${title(l.to_item_id)}`
   const { user, router } = renderApp(routes.route(SAMPLE.bookId, tripDay(2)))
   const open = async (l: Leg) => {
-    const name = `改这一段：${title(l.from_item_id)} → ${title(l.to_item_id)}`
-    await user.click(await screen.findByRole('button', { name }))
+    await user.click(await screen.findByRole('button', { name: `改这一段：${ends(l)}` }))
     return within(await screen.findByRole('dialog', { name: '这一段怎么走' }))
   }
   const sheet = await open(leg())
@@ -42,7 +42,15 @@ async function openLeg() {
     if (text) await user.type(box(label), text)
   }
   const press = async (label: string) => user.click(await sheet.findByRole('button', { name: label }))
-  return { user, router, leg, theySave, open, box, write, press, sheet }
+  /** Another member deletes the leg, and the page reads the day again. */
+  const theyDelete = async () => {
+    const name = `加一段怎么走：${ends(leg())}`
+    db.legs = db.legs.filter((l) => l.id !== id)
+    readAgain()
+    await screen.findByRole('button', { name, hidden: true })
+    return name
+  }
+  return { user, router, leg, theySave, theyDelete, open, box, write, press, sheet }
 }
 
 const LATE = '刚才的改动没有保存，有人先改过。'
@@ -470,4 +478,54 @@ describe('LegEditor — the page was left before the answer', () => {
     expect(screen.getByText(LATE)).toBeInTheDocument()
     expect(leg()).toMatchObject({ minutes: 24, version: 2 })
   })
+})
+
+describe('LegEditor — the leg was deleted and the day read again behind the sheet', () => {
+  it('用对方的 does not put the deleted leg back on the page', async () => {
+    const { theySave, theyDelete, write, press, sheet } = await openLeg()
+    theySave({ minutes: 50 })
+    await write('备注', '走东口')
+    await press('保存')
+    await sheet.findByRole('alert')
+    const add = await theyDelete()
+    await press('用对方的')
+    await press('关闭面板')
+    await closed()
+    expect(screen.getByRole('button', { name: add })).toBeInTheDocument()
+    expect(screen.queryByText(/约 50 分钟/)).not.toBeInTheDocument()
+  })
+
+  it('nor does 还是用我的 when I took back all of my changes', async () => {
+    const { theySave, theyDelete, write, press, sheet } = await openLeg()
+    theySave({ minutes: 50 })
+    await write(COST, '700')
+    await press('保存')
+    await sheet.findByRole('alert')
+    const add = await theyDelete()
+    await write(COST, '600')
+    await press('还是用我的')
+    await closed()
+    expect(screen.getByRole('button', { name: add })).toBeInTheDocument()
+  })
+
+  it('nor does 保存 when I changed nothing', async () => {
+    const { theyDelete, press } = await openLeg()
+    const add = await theyDelete()
+    await press('保存')
+    await closed()
+    expect(screen.getByRole('button', { name: add })).toBeInTheDocument()
+  })
+})
+
+it('LegEditor — reading the day again after 用对方的 keeps what I typed since', async () => {
+  const { theySave, box, write, press } = await openLeg()
+  theySave({ minutes: 50 })
+  await write('备注', '走东口')
+  await press('保存')
+  await press('用对方的')
+  await write('备注', '走西口')
+  theySave({ minutes: 55 })
+  readAgain()
+  await screen.findByText(/^巴士 · 约 55 分钟/)
+  expect(box('备注')).toHaveValue('走西口')
 })
