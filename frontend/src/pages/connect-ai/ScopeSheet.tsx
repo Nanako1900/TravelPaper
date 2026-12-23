@@ -2,8 +2,9 @@ import { useQueryClient } from '@tanstack/react-query'
 import { useEffect, useId, useRef, useState } from 'react'
 import { putConnectionInCache, useUpdateAiConnection } from '@/api/ai'
 import type { AiConnection, AiConnectionPatch } from '@/api/ai.types'
-import { useBooks } from '@/api/books'
+import { readBooksAgain, useBooks } from '@/api/books'
 import { isApiError } from '@/api/errors'
+import type { BookListEntry } from '@/api/types'
 import {
   BottomSheet,
   Button,
@@ -23,6 +24,9 @@ import { previousOf } from './useConnectionActions'
 
 const t = aiCopy.scope
 
+/** GET /books also lists books deleted in the last 7 days (api.md), with `deleted_at`. */
+const inList = (books: BookListEntry[]) => books.filter((b) => !('deleted_at' in b && b.deleted_at))
+
 interface ScopeSheetProps {
   conn: AiConnection
   onClose: () => void
@@ -41,8 +45,8 @@ export function ScopeSheet({ conn, onClose }: ScopeSheetProps) {
   // Filled once: when the list is read again behind the sheet, what I saw and its version stay.
   const [form, setForm] = useState(() => openForm(conn))
   const { theirs } = form
-  // GET /books also lists books deleted in the last 7 days (api.md), with `deleted_at`.
-  const mine = (books.data?.items ?? []).filter((b) => !('deleted_at' in b && b.deleted_at))
+  const mine = inList(books.data?.items ?? [])
+  const [busy, setBusy] = useState(false)
 
   const here = useRef(false)
   useEffect(() => {
@@ -58,27 +62,51 @@ export function ScopeSheet({ conn, onClose }: ScopeSheetProps) {
       (err: unknown) => toast.show({ message: errorText(err) }),
     )
 
-  const send = (on: AiConnection, patch: AiConnectionPatch) =>
-    // The promise, not mutate's callbacks: those do not run once the sheet is gone.
-    update.mutateAsync({ id: on.id, version: on.version, patch }).then(
-      (next) => {
-        if (here.current) onClose()
-        toast.show({ message: aiCopy.toast.scopeSaved, onUndo: undo(next, previousOf(on, patch)) })
-      },
-      (err: unknown) => {
-        const current = isApiError(err) ? (err.details.current as AiConnection | undefined) : undefined
-        if (!isConflict(err) || !current) return toast.show({ message: errorText(err) })
-        // The card behind shows what is stored now, whatever I choose.
-        putConnectionInCache(qc, current)
-        if (here.current) setForm((f) => withConflict(f, current))
-        else toast.show({ message: copy.error.conflictLate })
-      },
-    )
+  /**
+   * The scope can hold a book the list does not have yet (opened on another device, or by the AI): never
+   * save it unseen. False when that is so; the form shows it from now on. A book still missing after
+   * reading the list again is one I am no longer in, which the AI cannot reach either.
+   */
+  const allSeen = async () => {
+    const unseen = form.bookIds.filter((id) => !mine.some((b) => b.id === id))
+    if (unseen.length === 0) return true
+    const fresh = await readBooksAgain(qc).catch(() => null)
+    if (fresh && !inList(fresh).some((b) => unseen.includes(b.id))) return true
+    toast.show({ message: fresh ? t.booksUpdated : t.booksUnread })
+    return false
+  }
+
+  const onConflict = async (current: AiConnection) => {
+    // The card behind shows what is stored now, whatever I choose.
+    putConnectionInCache(qc, current)
+    // Ask only once the form can show every book in their scope. Until then the next 保存 conflicts again.
+    const read = here.current && (await readBooksAgain(qc).catch(() => null))
+    if (!here.current) toast.show({ message: copy.error.conflictLate })
+    else if (read) setForm((f) => withConflict(f, current))
+    else toast.show({ message: t.booksUnread })
+  }
+
+  const send = async (on: AiConnection, patch: AiConnectionPatch) => {
+    try {
+      if (!(await allSeen())) return
+      // mutateAsync, not mutate's callbacks: those do not run once the sheet is gone.
+      const next = await update.mutateAsync({ id: on.id, version: on.version, patch })
+      if (here.current) onClose()
+      toast.show({ message: aiCopy.toast.scopeSaved, onUndo: undo(next, previousOf(on, patch)) })
+    } catch (err) {
+      const current = isApiError(err) ? (err.details.current as AiConnection | undefined) : undefined
+      if (isConflict(err) && current) await onConflict(current)
+      else toast.show({ message: errorText(err) })
+    }
+  }
 
   /** `on`: the version I saw, or after a conflict the one stored now. */
   const save = (on: AiConnection) => {
     const patch = toPatch(form)
-    if (Object.keys(patch).length > 0) return void send(on, patch)
+    if (Object.keys(patch).length > 0) {
+      setBusy(true)
+      return void send(on, patch).finally(() => setBusy(false))
+    }
     if (theirs && needsWrite(form)) return setForm({ ...form, base: theirs, theirs: null })
     toast.show({ message: copy.itinerary.editor.noChange })
     onClose()
@@ -90,8 +118,8 @@ export function ScopeSheet({ conn, onClose }: ScopeSheetProps) {
       onClose={onClose}
       title={t.title(conn.client_name)}
       footer={
-        <Button type="submit" form={formId} variant="primary" block busy={update.isPending}>
-          {update.isPending ? t.saving : t.save}
+        <Button type="submit" form={formId} variant="primary" block busy={busy}>
+          {busy ? t.saving : t.save}
         </Button>
       }
     >
@@ -109,7 +137,7 @@ export function ScopeSheet({ conn, onClose }: ScopeSheetProps) {
             theirs={scopeLine(theirs, books.data?.items)}
             onUseTheirs={() => setForm(openForm(theirs))}
             onUseMine={() => save(theirs)}
-            busy={update.isPending}
+            busy={busy}
           />
         )}
         <FieldGroup legend={t.books} hint={t.booksHint}>
