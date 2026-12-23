@@ -1,10 +1,12 @@
 import { focusManager } from '@tanstack/react-query'
 import { act, screen, waitFor, within } from '@testing-library/react'
+import { http, HttpResponse } from 'msw'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { Booking } from '@/api/types'
 import { routes } from '@/app/paths'
 import { db } from '@/mocks/db'
 import { SAMPLE } from '@/mocks/fixtures/sampleTrip'
+import { api } from '@/mocks/http'
 import { server } from '@/mocks/server'
 import { holdResponse } from '@/test/holdResponse'
 import { renderApp } from '@/test/render'
@@ -265,5 +267,124 @@ describe('EditBookingSheet — left or opened again before the answer came', () 
     expect(await within(row('办两张电话卡')).findByRole('alert')).toHaveTextContent('你刚改过这条')
     await choose('办两张电话卡', '还是用我的')
     await waitFor(() => expect(sim()).toMatchObject({ title: '办两张电话卡', note: '提前买' }))
+  })
+})
+
+describe('EditBookingSheet — saved again while an earlier change still waits for a choice', () => {
+  const MINE = '办两张电话卡'
+  const alertOn = (title: string) => within(row(title)).findByRole('alert')
+
+  /** My title was refused because they changed `patch` first; the choice waits on the row. */
+  async function waiting(patch: Partial<Booking>) {
+    const app = await openBooking()
+    theySave(patch)
+    await app.write(TITLE, MINE)
+    await app.press('保存')
+    await closed()
+    await alertOn(SIM)
+    return app
+  }
+
+  it('the refusal comes while I type in the same booking: says so, and keeps both', async () => {
+    const { open, choose, write, press } = await openBooking()
+    theySave({ due_date: '2030-01-01' })
+    await write(TITLE, MINE)
+    const { answered, release } = holdResponse('PATCH')
+    await press('保存')
+    expect(await answered).toBe(409)
+    await press('关闭面板')
+    const again = await open()
+    await again.write(NOTE, '提前买')
+    await release()
+    expect(screen.getByText(LATE)).toBeInTheDocument()
+    expect(again.box(NOTE)).toHaveValue('提前买')
+    await again.press('保存')
+    await closed()
+    await alertOn(SIM)
+    expect(sim()).toMatchObject({ title: SIM, note: null })
+    await choose(SIM, '还是用我的')
+    await waitFor(() => expect(sim()).toMatchObject({ title: MINE, note: '提前买', due_date: '2030-01-01' }))
+    await waitFor(() => expect(screen.queryByRole('alert')).not.toBeInTheDocument())
+  })
+
+  it.each([false, true])('keeps the waiting title through a second save (list read again: %s)', async (again) => {
+    const { open, choose } = await waiting({ note: '机场柜台' })
+    if (again) await readAgain('机场柜台')
+    const second = await open()
+    await second.write(NOTE, '提前买')
+    await second.press('保存')
+    await closed()
+    await alertOn(SIM)
+    await choose(SIM, '还是用我的')
+    await waitFor(() => expect(sim()).toMatchObject({ title: MINE, note: '提前买' }))
+    await waitFor(() => expect(screen.queryByRole('alert')).not.toBeInTheDocument())
+  })
+
+  it.each([
+    ['还是用我的', MINE],
+    ['用对方的', '办当地电话卡'],
+  ])('never sends my title before I choose when they changed it too: %s', async (choice, title) => {
+    const { open, choose } = await waiting({ title: '办当地电话卡', note: '机场柜台' })
+    vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 60_000)
+    focusManager.setFocused(false)
+    focusManager.setFocused(true)
+    const sent = recordPatches()
+    const second = await screen.findByText('办当地电话卡').then(() => open('办当地电话卡'))
+    await second.write(NOTE, '提前买')
+    await second.press('保存')
+    await closed()
+    await waitFor(() => expect(sim().note).toBe('提前买'))
+    expect(sent).toEqual([{ note: '提前买' }])
+    const alert = await alertOn('办当地电话卡')
+    expect(alert).toHaveTextContent('小禾刚改过这条')
+    await choose('办当地电话卡', choice)
+    await waitFor(() => expect(screen.queryByRole('alert')).not.toBeInTheDocument())
+    expect(sim()).toMatchObject({ title, note: '提前买' })
+    expect(within(row(title)).getByText('提前买')).toBeInTheDocument()
+  })
+
+  it('用对方的 after both were refused shows what is stored', async () => {
+    const { open, choose } = await waiting({ title: '办当地电话卡', note: '机场柜台' })
+    const second = await open()
+    await second.write(NOTE, '提前买')
+    await second.press('保存')
+    await closed()
+    await alertOn(SIM)
+    await choose(SIM, '用对方的')
+    expect(await screen.findByText('办当地电话卡')).toBeInTheDocument()
+    expect(within(row('办当地电话卡')).getByText('机场柜台')).toBeInTheDocument()
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    expect(sim()).toMatchObject({ title: '办当地电话卡', note: '机场柜台', version: 2 })
+  })
+
+  it('a later title that was saved is not replaced by the waiting one', async () => {
+    const { open } = await waiting({ note: '机场柜台' })
+    await readAgain('机场柜台')
+    const second = await open()
+    await second.write(TITLE, '办三张电话卡')
+    await second.press('保存')
+    await closed()
+    await waitFor(() => expect(sim().title).toBe('办三张电话卡'))
+    await waitFor(() => expect(screen.queryByRole('alert')).not.toBeInTheDocument())
+  })
+
+  it('keeps the waiting title when I then drop the booking', async () => {
+    const { open, choose } = await waiting({ note: '机场柜台' })
+    const second = await open()
+    await second.press('不用了')
+    await closed()
+    await choose(SIM, '还是标为不用了')
+    await waitFor(() => expect(sim().status).toBe('dropped'))
+    await choose(SIM, '还是用我的')
+    await waitFor(() => expect(sim()).toMatchObject({ title: MINE, status: 'dropped', note: '机场柜台' }))
+  })
+
+  it('还是用我的 that does not get through can be tried again', async () => {
+    const { choose } = await waiting({ note: '机场柜台' })
+    server.use(http.patch(api('/books/:bookId/bookings/:bookingId'), () => HttpResponse.error(), { once: true }))
+    await choose(SIM, '还是用我的')
+    await waitFor(() => expect(within(row(SIM)).getByRole('button', { name: '还是用我的' })).toBeEnabled())
+    await choose(SIM, '还是用我的')
+    await waitFor(() => expect(sim().title).toBe(MINE))
   })
 })
