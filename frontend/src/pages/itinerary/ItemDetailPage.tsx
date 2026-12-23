@@ -10,6 +10,7 @@ import { expensePrefill } from './detailFacts'
 import { ItemDetail } from './ItemDetail'
 import { ItemEditor } from './ItemEditor'
 import { useItemActions } from './useItemActions'
+import { useOpening } from './useOpening'
 
 const t = itemDetail
 
@@ -64,8 +65,12 @@ export function ItemDetailPage({ book, members, dates, date, itemId }: Props) {
   const expenseSheet = useExpenseSheet(book, members)
   const readOnly = book.archived
   const closeEditor = () => setParams({}, { replace: true })
+  const opening = useOpening()
   const actions = useItemActions(book.id, {
-    onSaved: closeEditor,
+    onSaved: () => {
+      opening.finish()
+      closeEditor()
+    },
     onGone: () => navigate(routes.day(book.id, date), { replace: true }),
   })
 
@@ -91,7 +96,7 @@ export function ItemDetailPage({ book, members, dates, date, itemId }: Props) {
   const item = items.find((i) => i.id === itemId)
   // Deleted, or moved to another day by someone: back to the day it was on.
   if (!item) return <Navigate to={routes.day(book.id, date)} replace />
-  const editing = params.get('edit') === '1' && !readOnly
+  const editing = params.get('edit') === '1' && !opening.isFinished && !readOnly
 
   return (
     <div className="flex flex-col gap-3 pb-6">
@@ -114,7 +119,7 @@ export function ItemDetailPage({ book, members, dates, date, itemId }: Props) {
       <BottomSheet open={editing} onClose={closeEditor} title={t.editTitle}>
         {editing && (
           <ItemEditor
-            key={item.id}
+            key={`${item.id} ${opening.formKey}`}
             actions={actions}
             me={book.me}
             members={members}

@@ -3,7 +3,7 @@ import type { BookingWrite } from '@/api/bookings'
 import type { Booking } from '@/api/types'
 import { db } from '@/mocks/db'
 import { SAMPLE } from '@/mocks/fixtures/sampleTrip'
-import { afterConflict, afterSaved } from './conflicts'
+import { afterConflict, afterSaved, toSend } from './conflicts'
 
 const { he, me } = SAMPLE.members
 const sim = db.bookings.find((b) => b.id === SAMPLE.bookings.sim) as Booking
@@ -63,9 +63,10 @@ describe('writes to a booking that wait for a choice', () => {
     })
 
     it('does not record twice, nor without an amount', () => {
-      const number = [mark({ confirmation_no: 'A-1' })]
-      expect(left(edit({ paid: booked(3).paid }), booked(3, { expense_id: 'e1' }))).toEqual(number)
-      expect(left(edit({ paid: null }), booked(3, { paid: null }))).toEqual(number)
+      const both = mark({ confirmation_no: 'A-1', record_expense: true })
+      expect(toSend(both, booked(3))).toEqual(both)
+      expect(toSend(both, booked(3, { expense_id: 'e1' }))).toEqual(mark({ confirmation_no: 'A-1' }))
+      expect(toSend(both, booked(3, { paid: null }))).toEqual(mark({ confirmation_no: 'A-1' }))
     })
 
     it('不用了 takes back 已订, the amount and the number wait as an edit', () => {
@@ -77,6 +78,8 @@ describe('writes to a booking that wait for a choice', () => {
     it('stops waiting when nothing is left of it', () => {
       const only = afterConflict([], mark({ paid }), at(2, he))
       expect(afterSaved(only, edit({ paid: booked(3).paid }), booked(3))).toEqual([])
+      const recorded = afterConflict([], mark({ paid, record_expense: true }), at(2, he))
+      expect(afterSaved(recorded, edit({ paid: booked(3).paid }), booked(3, { expense_id: 'e1' }))).toEqual([])
     })
   })
 })

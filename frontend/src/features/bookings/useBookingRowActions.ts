@@ -14,7 +14,7 @@ import { useUndoToast } from '@/components/ui'
 import { copy } from '@/copy'
 import { revertMessage } from '@/features/changes/revertMessage'
 import { errorText, isConflict } from '@/lib/errors'
-import { afterConflict, afterSaved, type Conflict } from './conflicts'
+import { afterConflict, afterSaved, toSend, type Conflict } from './conflicts'
 
 export interface RunOptions {
   /** The write is finished with: it succeeded, or it came back as a conflict shown on the row. */
@@ -71,13 +71,13 @@ export function useBookingRowActions(bookId: string) {
           })
       : undefined
 
-  const run = (booking: Booking, w: BookingWrite | BookingAction, opts: RunOptions = {}) => {
-    const write = asWrite(w)
+  /** `write` is what I asked for, `sent` what of it goes out. */
+  const send = (booking: Booking, write: BookingWrite, sent: BookingWrite, opts: RunOptions = {}) => {
     setTouched((s) => new Set(s).add(booking.id))
     setPending((m) => new Map(m).set(booking.id, write.kind))
     // mutateAsync, not mutate: mutate's per-call callbacks only run for the latest call.
     mutation
-      .mutateAsync({ booking, write })
+      .mutateAsync({ booking, write: sent })
       .then(
         ({ booking: saved, changeSetId }) => {
           toast.show({ message: opts.message ?? t[write.kind], onUndo: undo(changeSetId) })
@@ -107,6 +107,11 @@ export function useBookingRowActions(bookId: string) {
       )
   }
 
+  const run = (booking: Booking, w: BookingWrite | BookingAction, opts?: RunOptions) => {
+    const write = asWrite(w)
+    send(booking, write, write, opts)
+  }
+
   /** The conflict waiting for a choice on a row (the latest one, when there are more). */
   const conflictOn = (id: string): Conflict | null => conflicts.get(id)?.[0] ?? null
 
@@ -119,7 +124,7 @@ export function useBookingRowActions(bookId: string) {
 
   const useMine = (id: string) => {
     const conflict = conflictOn(id)
-    if (conflict) run(conflict.theirs, conflict.write)
+    if (conflict) send(conflict.theirs, conflict.write, toSend(conflict.write, conflict.theirs))
   }
 
   return {
