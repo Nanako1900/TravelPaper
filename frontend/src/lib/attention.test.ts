@@ -39,6 +39,33 @@ describe('attentionText', () => {
         names,
       ),
     ).toBe('小禾想把团团移出这本书，等你同意')
+    expect(attentionText({ ...base, kind: 'transfer_received', actor_member_id: 'he' }, names)).toBe(
+      '小禾确认收到了你转的钱',
+    )
+  })
+
+  it('says a booking is overdue only when the server says so', () => {
+    expect(attentionText({ ...base, overdue: true }, names)).toBe('「雾川到星原的特急」3/1 前要订，已经过期了')
+    expect(attentionText({ ...base, overdue: false }, names)).toBe('「雾川到星原的特急」最晚 3/1 要订')
+  })
+
+  it('says who a reminder sent to everyone was meant for, or that nobody has it', () => {
+    const to = (assignee_member_id: string | null, patch: Partial<Attention> = {}) =>
+      attentionText({ ...base, assignee_member_id, ...patch }, names)
+    expect(to('he')).toBe('「雾川到星原的特急」最晚 3/1 要订，原来指给小禾，现在没人接手')
+    expect(to('gone')).toBe('「雾川到星原的特急」最晚 3/1 要订，原来指给别人，现在没人接手')
+    expect(to(null, { overdue: true })).toBe('「雾川到星原的特急」3/1 前要订，已经过期了，还没人认领')
+    expect(to(null, { kind: 'free_cancel_due' })).toBe('「雾川到星原的特急」3/1 前可以免费取消，还没人认领')
+    expect(to('he', { kind: 'sale_opens' })).toBe('「雾川到星原的特急」3/1 开售，原来指给小禾，现在没人接手')
+    expect(to('he', { kind: 'transfer_to_confirm', actor_member_id: 'me' })).toBe(
+      '你标了一笔转给小禾的已转，对方现在确认不了，等同行人替TA确认',
+    )
+  })
+
+  it('has no words for a kind it does not know, and still a page', () => {
+    const later = { ...base, kind: 'something_new', target: { book_id: 'b1', type: 'something', id: 'x' } } as never
+    expect(attentionText(later, names)).toBeNull()
+    expect(attentionPath(later)).toBe('/b/b1')
   })
 })
 

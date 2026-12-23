@@ -5,7 +5,10 @@ import { taxRefunds as taxRefundsCopy } from '@/copy/taxRefunds'
 const t = taxRefundsCopy.totals
 const KEYS = ['pending_customs', 'customs_confirmed', 'refunded'] as const
 
-/** Three totals: waiting for customs, waiting for the money, arrived. */
+/**
+ * Three totals by status, in the local currency: waiting for customs, waiting for the money, arrived.
+ * They count purchases below the threshold too, so they are not what is on its way (`refund_summary`).
+ */
 export function Totals({ book, totals }: { book: Book; totals: TaxRefundOverview['totals'] }) {
   return (
     <section aria-label={t.label} className="px-page pt-4">
@@ -23,6 +26,7 @@ export function Totals({ book, totals }: { book: Book; totals: TaxRefundOverview
           </div>
         ))}
       </dl>
+      <p className="m-0 pt-2 text-label text-ink-3">{t.note}</p>
     </section>
   )
 }

@@ -78,7 +78,7 @@ function HeldSection({ ctx }: { ctx: GroupContext }) {
   return (
     <section id="held" aria-labelledby="held-h" className="flex scroll-mt-4 flex-col gap-3 px-page pt-6">
       <SectionHeading id="held-h">{t.held.heading}</SectionHeading>
-      <p className="m-0 text-secondary text-ink-3">{t.held.body}</p>
+      {items.length > 0 && <p className="m-0 text-secondary text-ink-3">{t.held.body}</p>}
       {done && <ConfirmOutcome done={done} />}
       {items.length > 0 && (
         <ul className="m-0 flex list-none flex-col rounded-card border border-attention-soft bg-surface p-0">

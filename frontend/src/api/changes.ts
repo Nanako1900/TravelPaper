@@ -84,8 +84,12 @@ export function useChangeSet(bookId: string, changeSetId: string, enabled: boole
 
 export type HeldDecision = 'confirm' | 'discard'
 
-/** POST …/confirm or …/discard. Only the person whose AI made the group; never an AI (human_only). */
-export function useDecideHeld(bookId: string) {
+/**
+ * POST …/confirm or …/discard. Only the person whose AI made the group; never an AI (human_only).
+ * `onDone` runs before the refetch: the group leaves the held list with it, and callbacks passed to
+ * `mutate` are dropped once the component that called it is gone.
+ */
+export function useDecideHeld(bookId: string, onDone: () => void) {
   const qc = useQueryClient()
   return useMutation({
     mutationFn: async ({ changeSetId, decision }: { changeSetId: string; decision: HeldDecision }) => {
@@ -95,7 +99,10 @@ export function useDecideHeld(bookId: string) {
       })
       return { changeSet: res.data, changeSetId: res.changeSetId }
     },
-    onSuccess: () => qc.invalidateQueries({ queryKey: keys.book(bookId) }),
+    onSuccess: () => {
+      onDone()
+      return qc.invalidateQueries({ queryKey: keys.book(bookId) })
+    },
   })
 }
 
@@ -142,9 +149,10 @@ export const appliedCount = (cs: ConfirmedChangeSet): number => (cs.status === '
 /**
  * POST …/confirm (milestone 3): the held group takes effect operation by
  * operation, each with a version check. Only the person whose AI made the
- * group, on the web; anyone else gets 403 `forbidden`.
+ * group, on the web; anyone else gets 403 `forbidden`. `onDone` runs before
+ * the refetch, as in `useDecideHeld`.
  */
-export function useConfirmHeld(bookId: string) {
+export function useConfirmHeld(bookId: string, onDone: (res: ConfirmedChangeSet) => void) {
   const qc = useQueryClient()
   return useMutation({
     mutationFn: async (changeSetId: string) => {
@@ -154,6 +162,9 @@ export function useConfirmHeld(bookId: string) {
       })
       return { ...res.data, changeSetId: res.changeSetId }
     },
-    onSuccess: () => qc.invalidateQueries({ queryKey: keys.book(bookId) }),
+    onSuccess: (res) => {
+      onDone(res)
+      return qc.invalidateQueries({ queryKey: keys.book(bookId) })
+    },
   })
 }

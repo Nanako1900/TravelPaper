@@ -73,7 +73,7 @@ describe('怎么结清', () => {
     const section = await screen.findByRole('region', { name: '怎么结清' })
     expect(within(section).queryByRole('button', { name: '撤回已转' })).not.toBeInTheDocument()
     await user.click(within(section).getByRole('button', { name: '确认收到' }))
-    expect(await within(settleSection()).findByText('已收到')).toBeInTheDocument()
+    expect(await within(settleSection()).findByText('已收到', { selector: 'span' })).toBeInTheDocument()
     expect(screen.getByText('已确认收到')).toBeInTheDocument()
     // The server never reverts a confirmation, so the toast offers no 撤回.
     expect(
@@ -102,7 +102,7 @@ describe('怎么结清', () => {
     const again = renderApp(path)
     const mine = await screen.findByRole('region', { name: '怎么结清' })
     await again.user.click(within(mine).getByRole('button', { name: '确认收到' }))
-    expect(await within(settleSection()).findByText('已收到')).toBeInTheDocument()
+    expect(await within(settleSection()).findByText('已收到', { selector: 'span' })).toBeInTheDocument()
     await expectNet('团团', '两清')
   })
 
@@ -234,7 +234,7 @@ describe('怎么结清', () => {
     viewAsHe()
     renderApp(path)
     const theirs = await screen.findByRole('region', { name: '怎么结清' })
-    await within(theirs).findByText('已收到')
+    await within(theirs).findByText('已收到', { selector: 'span' })
     expect(within(theirs).queryByRole('button', { name: '撤回已转' })).not.toBeInTheDocument()
     // The server agrees: only the marker.
     const { request } = await import('@/api/client')

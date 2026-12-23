@@ -110,8 +110,6 @@ export const today = {
     toConfirm: (who: string, amount: string) => `${who}说已经转给你 ${amount}，等你确认收到`,
     confirmInLedger: '去账本确认',
     refundsHeading: '退税',
-    refundsMine: (amount: string) => `你还有 ${amount} 退税在路上`,
-    refundsBook: (amount: string) => `全书还有 ${amount} 退税在路上`,
     toRefunds: '看退税清单',
     toLedger: '去账本',
     bookHeading: '这趟的旅书',

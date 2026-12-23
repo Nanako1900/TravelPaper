@@ -1,10 +1,10 @@
 import { zodResolver } from '@hookform/resolvers/zod'
-import { useId } from 'react'
+import { useId, useState } from 'react'
 import { useForm, useWatch } from 'react-hook-form'
 import type { Leg, Member } from '@/api/types'
 import { Button, Choice, ConflictNotice, Field, FieldGroup, inputClass, textareaClass } from '@/components/ui'
 import { copy } from '@/copy'
-import { LEG_MODES, legSchema, toLegUpsert, toLegValues, type LegFormValues } from './legForm'
+import { LEG_MODES, legSchema, onlyMine, toLegUpsert, toLegValues, type LegFormValues } from './legForm'
 import type { Gap } from './routeSequence'
 import type { LegActions } from './useLegActions'
 
@@ -27,20 +27,26 @@ function byName(leg: Leg, me: string, members: Member[]): string | null {
 /** Mode, minutes, cost (per person or total), note — saved with PUT /legs. */
 export function LegEditor({ actions, gap, date, currency, me, members }: Props) {
   const formId = useId()
-  const cur = gap.leg?.cost?.currency ?? currency
-  const form = useForm<LegFormValues>({ resolver: zodResolver(legSchema), defaultValues: toLegValues(gap.leg) })
+  // The leg as the form was filled from it. `gap.leg` moves on when the day is read again behind the
+  // sheet: what I changed is measured against this, and its version is the one I saw.
+  const [seen, setSeen] = useState(gap.leg)
+  const cur = seen?.cost?.currency ?? currency
+  const form = useForm<LegFormValues>({ resolver: zodResolver(legSchema), defaultValues: toLegValues(seen) })
   const { register, control, formState, setError } = form
   const err = formState.errors
   const scope = useWatch({ control, name: 'costScope' })
 
-  const submit = form.handleSubmit((v) => {
-    const body = toLegUpsert(v, gap, date, cur)
-    if (!body) setError('cost', { message: t.costInvalid })
-    else actions.save(body, gap.leg)
-  })
+  /** Read from the form each time, so what I typed after a conflict goes too. */
+  const save = (on: Leg | null) =>
+    form.handleSubmit((v) => {
+      const mine = toLegUpsert(v, gap, date, cur)
+      if (!mine) setError('cost', { message: t.costInvalid })
+      else actions.save(seen && on ? onlyMine(mine, seen, gap, on) : mine, on)
+    })()
 
-  const pickTheirs = () => {
-    if (actions.conflict) form.reset(toLegValues(actions.conflict.theirs))
+  const pickTheirs = (theirs: Leg) => {
+    setSeen(theirs)
+    form.reset(toLegValues(theirs))
     actions.useTheirs()
   }
 
@@ -51,13 +57,21 @@ export function LegEditor({ actions, gap, date, currency, me, members }: Props) 
         <ConflictNotice
           by={byName(c.theirs, me, members)}
           theirs={t.theirs(copy.ui.leg.modes[c.theirs.mode], c.theirs.minutes)}
-          onUseTheirs={pickTheirs}
-          onUseMine={actions.useMine}
+          onUseTheirs={() => pickTheirs(c.theirs)}
+          onUseMine={() => (c.kind === 'delete' ? actions.remove(c.theirs) : void save(c.theirs))}
           mineLabel={c.kind === 'delete' ? copy.itinerary.editor.deleteAnyway : undefined}
           busy={actions.busy}
         />
       )}
-      <form id={formId} noValidate className="flex flex-col gap-4" onSubmit={(e) => void submit(e)}>
+      <form
+        id={formId}
+        noValidate
+        className="flex flex-col gap-4"
+        onSubmit={(e) => {
+          e.preventDefault()
+          void save(seen)
+        }}
+      >
         <Field label={t.mode}>
           {(f) => (
             <select {...f} className={inputClass} {...register('mode')}>
@@ -107,12 +121,12 @@ export function LegEditor({ actions, gap, date, currency, me, members }: Props) 
         >
           {t.save}
         </Button>
-        {gap.leg && (
+        {seen && (
           <Button
             className="text-removed"
             disabled={actions.busy}
             busy={actions.removing}
-            onClick={() => gap.leg && actions.remove(gap.leg)}
+            onClick={() => actions.remove(seen)}
           >
             {t.delete}
           </Button>

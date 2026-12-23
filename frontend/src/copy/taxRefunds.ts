@@ -3,10 +3,25 @@ export const taxRefunds = {
   title: '退税',
   intro: '标了退税的账都在这里，按护照分组。一笔一笔往前推。',
   totals: {
-    label: '三个合计',
+    label: '按状态合计',
+    note: '按登记的状态合计，没到门槛的也算在内，不等于在路上的退税。',
     pending_customs: '待出境确认',
     customs_confirmed: '等退款',
     refunded: '已到账',
+  },
+  /** `refund_summary`: 账本 and 回来后. */
+  summary: {
+    label: '还没到账的退税',
+    scope: '谁的',
+    inTransit: '在路上',
+    below: '没到门槛',
+    mine: '我的',
+    shared: '共同的',
+    overlap: '两行有重叠，不能相加。',
+    count: (scope: string, n: number) => `${scope} ${n} 笔`,
+    /** `counts` is one or both scopes, each with its `count`. */
+    missingRate: (counts: string[]) => `还没有汇率，没算进来：${counts.join('，')}。`,
+    unknownThreshold: (counts: string[]) => `不知道退税门槛，没算进来：${counts.join('，')}。`,
   },
   status: {
     pending_customs: '待出境确认',

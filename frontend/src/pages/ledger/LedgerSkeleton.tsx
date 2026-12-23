@@ -12,7 +12,7 @@ export function LedgerSkeleton({ bookTitle }: { bookTitle?: string }) {
       <PageHeader title={copy.ledger.title} eyebrow={bookTitle ?? <Skeleton className="my-0.5 h-3.5 w-20" />} />
       <LoadingRegion>
         <div className="px-page pt-4">
-          <Skeleton className="h-[212px] rounded-card" />
+          <Skeleton className="h-[300px] rounded-card" />
         </div>
         <div className="flex flex-col gap-3 px-page pt-6">
           <Skeleton className="h-6 w-16" />
