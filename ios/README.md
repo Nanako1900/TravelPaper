@@ -237,7 +237,7 @@ ios/scripts/ci.sh
 
 另有一次不签名的发布版编译（警告即错误），不在 `ci.sh` 里，CI 的整套里用单独一台机器跑一遍（`release build (unsigned)`）：`ios/scripts/release-build.sh`。
 
-假数据后端（`Tools/MockServer/`）跑的是网页的假数据；契约里有、网页假数据还没有的，账本在 `ledger.mjs`、日程和旅行日期在 `itinerary.mjs` 里补，网页有了就删掉。
+假数据后端（`Tools/MockServer/`）跑的是网页的假数据；契约里有、网页假数据还没有的，日程和旅行日期在 `itinerary.mjs` 里补，网页有了就删掉；`ledger.mjs` 是给界面测试摆账本场景用的。
 
 界面测试失败时：`build/xcodebuild.log` 里搜「失败时的界面」，是那个用例第一次失败那一刻的提示、键盘和界面树；`build/mock.log` 里是假后端每个请求的时刻、方法、路径、状态和耗时（`server.mjs --log-requests`，`ci.sh` 会带上，不记参数、请求头和内容）。CI 失败时这两个文件在 `ios-test-results` 里。`ci.sh` 后面可以跟 `-only-testing:…`、`-skip-testing:…`，只跑一部分测试。
 

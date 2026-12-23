@@ -300,7 +300,7 @@
 - [x] 「怎么结清」里说有几笔共同的账缺汇率、没算进来，点「去看汇率」。它和退税的缺汇率笔数是两个数。测试：`RefundEstimateTests.theSettlementCounts…`，同一个界面测试。
 - [x] 收款人直接点「已收到」：带幂等键、不带 `If-Match`，重试沿用同一个键。新记下的能撤回（提示和那一行都有）；对方早就标过同样一笔的，是替那笔确认，说清楚、不给撤回；对方标的是另一个金额，写出是多少，能去确认那一笔；超过还差的钱说一句中文。路上换了账号就不发，也不拿结果打扰新的人。付款人看得到「确认收到你的转账了」，撤回后没有了。
   - 测试：`ReceiptTests`，真后端 `RealBackendTests/Receipts`，界面测试 `ReceiptUITests`。
-- 假数据后端：`Tools/MockServer/ledger.mjs` 补上网页假数据还没有的记收款、`transfer_received`、`refund_summary`。截图在 `Screenshots/ledger/`（`receipt--*`、`refund-estimates*`、`settle--missing-rate*`、`tax-refunds--estimates*`）。
+- 假数据后端：记收款、`transfer_received`、`refund_summary` 用网页假数据自己的（#69 以后有了）；`Tools/MockServer/ledger.mjs` 只剩给界面测试摆场景的两样。截图在 `Screenshots/ledger/`（`receipt--*`、`refund-estimates*`、`settle--missing-rate*`、`tax-refunds--estimates*`）。
 
 ### B. 手动编辑
 
@@ -435,7 +435,8 @@
 - 没等到回答的一笔账，人点「撤回这笔」、改了内容再记：第一次其实到了的话会有两笔。内容没改时认得出来，不会（例外是上面说的撤回之后关掉 App，或者又撤回了另一笔）。
 - 手机满了、有网、发出后回答之前 App 被关掉：手机上没有这一笔（也从没说过存好了），服务端可能有。
 - 改日程的地点名字时发的是整个地点；对方同时改了地址，选「还是用我的」会用回原来的地址（面板上会列出这一处）。
-- 网页的「改这一天」和路段编辑有同样的问题：「还是用我的」会带上没改过的栏（`DayEditor.tsx`、`useLegActions.ts`），没有改网页。
+- 提醒转给全体同行人时（负责的人没登录过、已经离开，或者没人认领），App 不说原来是谁的：只写「「河边食堂订位」12/9 就该订好，还没订」。替收款人确认的那种还会写成「等你确认收到」。契约给了 `assignee_member_id`，网页 #69 已经会说（「…，还没人认领」「…，原来指给团团，现在没人接手」），App 还没有跟上。
+- 退税清单上面按状态的三个合计，没到门槛的也算在内；网页 #69 在旁边写了一句，App 没写（下面的提示和「在路上」「没到门槛」两样是分开的）。
 - 给没有备选的日程加备选：真后端回 404，假后端回 422 `candidate_limit`，契约没有写明是哪一个。App 不走这个接口。
 - 手机空间满、清单写不进去时，附件照样发：发出的时刻没记下。这时 App 被关掉、隔一天多再传，可能多出一份（多一张照片，不会少）。发件箱同样的情况是先不发。
 - 图册选好的照片，清单没写成（空间满）时界面不说；App 这时被关掉，一小时后副本会被清掉。
@@ -446,7 +447,7 @@
 - 「选日期」没有给默认日期的地方用的是 UTC 的今天，不是书的时区（原来就这样）。
 - 回到前台重读翻过几页的列表时，新的第一页和旧的后几页会同时在一小会儿，可能有一条重复。
 
-- 新的 `refund_summary` 是必填的：服务端要先升级到 0.13，再发这一版 App，不然账本读不出来。网页的假数据还没有它，假后端里补上（`withRefundSummary`）。
+- 新的 `refund_summary` 是必填的：服务端要先升级到 0.13，再发这一版 App，不然账本读不出来。
 
 - 配图（2026-12-22，网页 #64 同样改）：只画一次大图，能改的收在「配图」后面；几张时一排小图，点了换大图看。编辑面板和换封面里一直展开。
 
@@ -455,7 +456,7 @@
 1. **接口代码提交进仓库**（`TravelPaper/API/Generated/`，约 5 MB，`.gitattributes` 标为生成物）。不用 Xcode 的构建插件：插件要在 Xcode 里点「信任」，CI 和命令行要加跳过校验的参数；提交生成物后评审能直接看到契约变化带来的类型变化，CI 用 `generate-api.sh --check` 保证一致。
 2. **生成前规范化契约**：可空属性生成为可选类型；去掉 `additionalProperties: false`（宽松读取：后端加字段不会让已经装在手机上的 App 解码失败）；响应头一律可选；`if/then/else`、`not` 等校验规则交给服务端。
 3. **工具包依赖 Yams**（MIT），只在 `Tools/APIGen` 里、只在开发机和 CI 上运行，不进 App。它本来就是 Apple 生成器的依赖，版本与之相同。App 本身只依赖 swift-openapi-runtime、swift-openapi-urlsession、swift-http-types（Apple）。
-4. **文案从网页导出**，键名是网页 `src/copy` 的「导出名.路径」。网页里带判断的文案函数（23 个）不导出，App 用导出的其他文案拼，清单在 `Copy.generated.swift` 末尾。只在 App 里用的文案放 `Resources/copy-ios.json`。
+4. **文案从网页导出**，键名是网页 `src/copy` 的「导出名.路径」。网页里带判断的文案函数（25 个）不导出，App 用导出的其他文案拼，清单在 `Copy.generated.swift` 末尾。只在 App 里用的文案放 `Resources/copy-ios.json`。
 5. **界面测试和截图连网页版的假数据后端**（`Tools/MockServer`），数据和网页规格截图完全相同。需要先在 `frontend/` 下 `npm ci`，只读网页源码。
 6. **开发登录的 cookie 由 App 自己管**：从 `Set-Cookie` 收进钥匙串，自己加 `Cookie` 头，不用系统 cookie 存储（会落盘），也避开「Secure cookie 不在 http 上发送」。
 7. 只认网页会话的接口在契约里把 `X-TP-CSRF` 写成必填参数，调用时传占位值 `APIClient.csrfFromSession`，由鉴权层换成真值。

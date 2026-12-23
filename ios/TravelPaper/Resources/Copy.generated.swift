@@ -101,6 +101,7 @@ enum Copy {
             static func notAllLoaded(_ a1: some CustomStringConvertible, _ a2: some CustomStringConvertible) -> String { L("activity.held.notAllLoaded", a1, a2) }
             enum outcome {
                 static subscript(_ key: String) -> String { L("activity.held.outcome.\(key)") }
+                static func anchorMissing(_ a1: some CustomStringConvertible) -> String { L("activity.held.outcome.anchorMissing", a1) }
                 static func applied(_ a1: some CustomStringConvertible) -> String { L("activity.held.outcome.applied", a1) }
                 static var none: String { L("activity.held.outcome.none") }
                 static func settled(_ a1: some CustomStringConvertible) -> String { L("activity.held.outcome.settled", a1) }
@@ -517,17 +518,23 @@ enum Copy {
     enum attention {
         static subscript(_ key: String) -> String { L("attention.\(key)") }
         static func booking_due(_ a1: some CustomStringConvertible, _ a2: some CustomStringConvertible) -> String { L("attention.booking_due", a1, a2) }
+        static func booking_overdue(_ a1: some CustomStringConvertible, _ a2: some CustomStringConvertible) -> String { L("attention.booking_overdue", a1, a2) }
         static func decision_due(_ a1: some CustomStringConvertible, _ a2: some CustomStringConvertible) -> String { L("attention.decision_due", a1, a2) }
         static func deletion_needed(_ a1: some CustomStringConvertible) -> String { L("attention.deletion_needed", a1) }
         static func expense_changed(_ a1: some CustomStringConvertible, _ a2: some CustomStringConvertible) -> String { L("attention.expense_changed", a1, a2) }
         static func final_set(_ a1: some CustomStringConvertible) -> String { L("attention.final_set", a1) }
         static func free_cancel_due(_ a1: some CustomStringConvertible, _ a2: some CustomStringConvertible) -> String { L("attention.free_cancel_due", a1, a2) }
         static var held_change_set: String { L("attention.held_change_set") }
+        static func reassigned(_ a1: some CustomStringConvertible, _ a2: some CustomStringConvertible) -> String { L("attention.reassigned", a1, a2) }
         static func removal_needed(_ a1: some CustomStringConvertible, _ a2: some CustomStringConvertible) -> String { L("attention.removal_needed", a1, a2) }
         static func restored(_ a1: some CustomStringConvertible) -> String { L("attention.restored", a1) }
         static func sale_opens(_ a1: some CustomStringConvertible, _ a2: some CustomStringConvertible) -> String { L("attention.sale_opens", a1, a2) }
         static var someone: String { L("attention.someone") }
+        static var someoneElse: String { L("attention.someoneElse") }
+        static func transfer_received(_ a1: some CustomStringConvertible) -> String { L("attention.transfer_received", a1) }
         static func transfer_to_confirm(_ a1: some CustomStringConvertible) -> String { L("attention.transfer_to_confirm", a1) }
+        static func transfer_to_confirm_for(_ a1: some CustomStringConvertible, _ a2: some CustomStringConvertible) -> String { L("attention.transfer_to_confirm_for", a1, a2) }
+        static func unclaimed(_ a1: some CustomStringConvertible) -> String { L("attention.unclaimed", a1) }
         static var untitled: String { L("attention.untitled") }
     }
     enum book {
@@ -928,6 +935,7 @@ enum Copy {
     enum errorCopy {
         static subscript(_ key: String) -> String { L("errorCopy.\(key)") }
         static func conflictBy(_ a1: some CustomStringConvertible) -> String { L("errorCopy.conflictBy", a1) }
+        static var conflictLate: String { L("errorCopy.conflictLate") }
         static var conflictTheirs: String { L("errorCopy.conflictTheirs") }
         static var conflictTitle: String { L("errorCopy.conflictTitle") }
         static var loadFailed: String { L("errorCopy.loadFailed") }
@@ -954,6 +962,7 @@ enum Copy {
         static var preview_not_ready: String { L("errorMessages.preview_not_ready") }
         static var rate_limited: String { L("errorMessages.rate_limited") }
         static var rule_violation: String { L("errorMessages.rule_violation") }
+        static var transfer_already_sent: String { L("errorMessages.transfer_already_sent") }
         static var unauthenticated: String { L("errorMessages.unauthenticated") }
         static var unavailable: String { L("errorMessages.unavailable") }
         static var unknown: String { L("errorMessages.unknown") }
@@ -1364,10 +1373,6 @@ enum Copy {
             static func willMove(_ a1: some CustomStringConvertible) -> String { L("ios.editor.willMove", a1) }
             static func willMoveStay(_ a1: some CustomStringConvertible, _ a2: some CustomStringConvertible, _ a3: some CustomStringConvertible) -> String { L("ios.editor.willMoveStay", a1, a2, a3) }
         }
-        enum errors {
-            static subscript(_ key: String) -> String { L("ios.errors.\(key)") }
-            static var transfer_already_sent: String { L("ios.errors.transfer_already_sent") }
-        }
         enum form {
             static subscript(_ key: String) -> String { L("ios.form.\(key)") }
             static func clearDate(_ a1: some CustomStringConvertible) -> String { L("ios.form.clearDate", a1) }
@@ -1489,12 +1494,6 @@ enum Copy {
                 static func departs(_ a1: some CustomStringConvertible) -> String { L("ios.route.ticket.departs", a1) }
                 static func fillInNoSeat(_ a1: some CustomStringConvertible, _ a2: some CustomStringConvertible, _ a3: some CustomStringConvertible, _ a4: some CustomStringConvertible) -> String { L("ios.route.ticket.fillInNoSeat", a1, a2, a3, a4) }
             }
-        }
-        enum rules {
-            static subscript(_ key: String) -> String { L("ios.rules.\(key)") }
-            static var receipt_exceeds_balance: String { L("ios.rules.receipt_exceeds_balance") }
-            static var storage_quota_exceeded: String { L("ios.rules.storage_quota_exceeded") }
-            static var tax_included_exceeds_amount: String { L("ios.rules.tax_included_exceeds_amount") }
         }
         enum server {
             static subscript(_ key: String) -> String { L("ios.server.\(key)") }
@@ -2101,7 +2100,6 @@ enum Copy {
             static var label: String { L("ledger.summary.label") }
             static func othersOweMe(_ a1: some CustomStringConvertible) -> String { L("ledger.summary.othersOweMe", a1) }
             static var payable: String { L("ledger.summary.payable") }
-            static func pending(_ a1: some CustomStringConvertible) -> String { L("ledger.summary.pending", a1) }
             static var receivable: String { L("ledger.summary.receivable") }
             static var settled: String { L("ledger.summary.settled") }
             static var settledBody: String { L("ledger.summary.settledBody") }
@@ -2320,14 +2318,25 @@ enum Copy {
         static var nameInvalid: String { L("peopleMore.nameInvalid") }
         enum settle {
             static subscript(_ key: String) -> String { L("peopleMore.settle.\(key)") }
+            static func alreadySent(_ a1: some CustomStringConvertible, _ a2: some CustomStringConvertible) -> String { L("peopleMore.settle.alreadySent", a1, a2) }
+            static var alreadySentTitle: String { L("peopleMore.settle.alreadySentTitle") }
             static func cancelFor(_ a1: some CustomStringConvertible) -> String { L("peopleMore.settle.cancelFor", a1) }
             static func cancelForHint(_ a1: some CustomStringConvertible) -> String { L("peopleMore.settle.cancelForHint", a1) }
             static var cancelOneStepHint: String { L("peopleMore.settle.cancelOneStepHint") }
+            static var cancelReceived: String { L("peopleMore.settle.cancelReceived") }
+            static var cancelReceivedHint: String { L("peopleMore.settle.cancelReceivedHint") }
             static func confirmFor(_ a1: some CustomStringConvertible) -> String { L("peopleMore.settle.confirmFor", a1) }
             static func confirmForHint(_ a1: some CustomStringConvertible) -> String { L("peopleMore.settle.confirmForHint", a1) }
             static func confirmForUnclaimedHint(_ a1: some CustomStringConvertible) -> String { L("peopleMore.settle.confirmForUnclaimedHint", a1) }
+            static var dismiss: String { L("peopleMore.settle.dismiss") }
+            static var received: String { L("peopleMore.settle.received") }
+            static func receivedHint(_ a1: some CustomStringConvertible) -> String { L("peopleMore.settle.receivedHint", a1) }
+            static var seeAlreadySent: String { L("peopleMore.settle.seeAlreadySent") }
             static func toastCancelFor(_ a1: some CustomStringConvertible) -> String { L("peopleMore.settle.toastCancelFor", a1) }
+            static var toastCancelReceived: String { L("peopleMore.settle.toastCancelReceived") }
             static func toastConfirmFor(_ a1: some CustomStringConvertible) -> String { L("peopleMore.settle.toastConfirmFor", a1) }
+            static var toastReceived: String { L("peopleMore.settle.toastReceived") }
+            static var toastReceivedConfirmed: String { L("peopleMore.settle.toastReceivedConfirmed") }
         }
     }
     enum phase {
@@ -2533,9 +2542,12 @@ enum Copy {
         static var personal_is_mine: String { L("ruleMessages.personal_is_mine") }
         static var photo_limit: String { L("ruleMessages.photo_limit") }
         static var photo_origin_restricted: String { L("ruleMessages.photo_origin_restricted") }
+        static var receipt_exceeds_balance: String { L("ruleMessages.receipt_exceeds_balance") }
         static var refunded_amount_required: String { L("ruleMessages.refunded_amount_required") }
         static var settle_currency_locked: String { L("ruleMessages.settle_currency_locked") }
         static var split_total: String { L("ruleMessages.split_total") }
+        static var storage_quota_exceeded: String { L("ruleMessages.storage_quota_exceeded") }
+        static var tax_included_exceeds_amount: String { L("ruleMessages.tax_included_exceeds_amount") }
         static var tax_refund_exceeds_included: String { L("ruleMessages.tax_refund_exceeds_included") }
     }
     enum settings {
@@ -2712,6 +2724,17 @@ enum Copy {
             static var pending_customs: String { L("taxRefunds.status.pending_customs") }
             static var refunded: String { L("taxRefunds.status.refunded") }
         }
+        enum summary {
+            static subscript(_ key: String) -> String { L("taxRefunds.summary.\(key)") }
+            static var below: String { L("taxRefunds.summary.below") }
+            static func count(_ a1: some CustomStringConvertible, _ a2: some CustomStringConvertible) -> String { L("taxRefunds.summary.count", a1, a2) }
+            static var inTransit: String { L("taxRefunds.summary.inTransit") }
+            static var label: String { L("taxRefunds.summary.label") }
+            static var mine: String { L("taxRefunds.summary.mine") }
+            static var overlap: String { L("taxRefunds.summary.overlap") }
+            static var scope: String { L("taxRefunds.summary.scope") }
+            static var shared: String { L("taxRefunds.summary.shared") }
+        }
         static func theirs(_ a1: some CustomStringConvertible) -> String { L("taxRefunds.theirs", a1) }
         static var title: String { L("taxRefunds.title") }
         enum toast {
@@ -2724,6 +2747,7 @@ enum Copy {
             static subscript(_ key: String) -> String { L("taxRefunds.totals.\(key)") }
             static var customs_confirmed: String { L("taxRefunds.totals.customs_confirmed") }
             static var label: String { L("taxRefunds.totals.label") }
+            static var note: String { L("taxRefunds.totals.note") }
             static var pending_customs: String { L("taxRefunds.totals.pending_customs") }
             static var refunded: String { L("taxRefunds.totals.refunded") }
         }
@@ -2744,9 +2768,7 @@ enum Copy {
             static var confirmInLedger: String { L("today.after.confirmInLedger") }
             static var heading: String { L("today.after.heading") }
             static func phaseLine(_ a1: some CustomStringConvertible) -> String { L("today.after.phaseLine", a1) }
-            static func refundsBook(_ a1: some CustomStringConvertible) -> String { L("today.after.refundsBook", a1) }
             static var refundsHeading: String { L("today.after.refundsHeading") }
-            static func refundsMine(_ a1: some CustomStringConvertible) -> String { L("today.after.refundsMine", a1) }
             static var settleHeading: String { L("today.after.settleHeading") }
             static var toBook: String { L("today.after.toBook") }
             static func toConfirm(_ a1: some CustomStringConvertible, _ a2: some CustomStringConvertible) -> String { L("today.after.toConfirm", a1, a2) }
@@ -2957,6 +2979,8 @@ enum CopyNotExported {
         "join.alreadyIn",
         "join.span",
         "taxRefunds.rules.items",
+        "taxRefunds.summary.missingRate",
+        "taxRefunds.summary.unknownThreshold",
         "today.compare.changed",
         "today.compare.manual",
         "today.during.heading",

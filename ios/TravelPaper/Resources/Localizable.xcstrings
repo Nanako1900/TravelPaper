@@ -947,6 +947,17 @@
         }
       }
     },
+    "activity.held.outcome.anchorMissing": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@（原来放在它前面的那一项已经移走或删掉）"
+          }
+        }
+      }
+    },
     "activity.held.outcome.applied": {
       "extractionState": "manual",
       "localizations": {
@@ -4181,6 +4192,17 @@
         }
       }
     },
+    "attention.booking_overdue": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "「%1$@」%2$@ 前要订，已经过期了"
+          }
+        }
+      }
+    },
     "attention.decision_due": {
       "extractionState": "manual",
       "localizations": {
@@ -4247,6 +4269,17 @@
         }
       }
     },
+    "attention.reassigned": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@，原来指给%2$@，现在没人接手"
+          }
+        }
+      }
+    },
     "attention.removal_needed": {
       "extractionState": "manual",
       "localizations": {
@@ -4291,6 +4324,28 @@
         }
       }
     },
+    "attention.someoneElse": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "别人"
+          }
+        }
+      }
+    },
+    "attention.transfer_received": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@确认收到了你转的钱"
+          }
+        }
+      }
+    },
     "attention.transfer_to_confirm": {
       "extractionState": "manual",
       "localizations": {
@@ -4298,6 +4353,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "%1$@说已经转给你了，等你确认收到"
+          }
+        }
+      }
+    },
+    "attention.transfer_to_confirm_for": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@标了一笔转给%2$@的已转，对方现在确认不了，等同行人替TA确认"
+          }
+        }
+      }
+    },
+    "attention.unclaimed": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@，还没人认领"
           }
         }
       }
@@ -7899,6 +7976,17 @@
         }
       }
     },
+    "errorCopy.conflictLate": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "刚才的改动没有保存，有人先改过。"
+          }
+        }
+      }
+    },
     "errorCopy.conflictTheirs": {
       "extractionState": "manual",
       "localizations": {
@@ -8148,6 +8236,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "这样改不符合规则，刷新看看再试。"
+          }
+        }
+      }
+    },
+    "errorMessages.transfer_already_sent": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已经有一笔已转在等确认，先处理那一笔，没有再记。"
           }
         }
       }
@@ -11342,17 +11441,6 @@
         }
       }
     },
-    "ios.errors.transfer_already_sent": {
-      "extractionState": "manual",
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "已经有一笔转账在等确认，先看看最新的结算。"
-          }
-        }
-      }
-    },
     "ios.form.clearDate": {
       "extractionState": "manual",
       "localizations": {
@@ -12163,39 +12251,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "照着填：%1$@ · %2$@ → %3$@ · %4$@ 人"
-          }
-        }
-      }
-    },
-    "ios.rules.receipt_exceeds_balance": {
-      "extractionState": "manual",
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "超过了现在还差的钱，先看看最新的结算。"
-          }
-        }
-      }
-    },
-    "ios.rules.storage_quota_exceeded": {
-      "extractionState": "manual",
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "存储空间不够了，这个文件传不上去。删掉一些不要的，或者找站点的管理员。"
-          }
-        }
-      }
-    },
-    "ios.rules.tax_included_exceeds_amount": {
-      "extractionState": "manual",
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "含税金额不能超过这笔账的金额。"
           }
         }
       }
@@ -17359,17 +17414,6 @@
         }
       }
     },
-    "ledger.summary.pending": {
-      "extractionState": "manual",
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "还有 %1$@ 退税在路上"
-          }
-        }
-      }
-    },
     "ledger.summary.receivable": {
       "extractionState": "manual",
       "localizations": {
@@ -19097,6 +19141,28 @@
         }
       }
     },
+    "peopleMore.settle.alreadySent": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@已经标了一笔 %2$@ 的已转，等你确认，和这次的金额对不上。先核对那一笔。"
+          }
+        }
+      }
+    },
+    "peopleMore.settle.alreadySentTitle": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "没有再记一笔"
+          }
+        }
+      }
+    },
     "peopleMore.settle.cancelFor": {
       "extractionState": "manual",
       "localizations": {
@@ -19126,6 +19192,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "这笔是你标的，标完就算结清。标错了可以撤回。"
+          }
+        }
+      }
+    },
+    "peopleMore.settle.cancelReceived": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "撤回收款"
+          }
+        }
+      }
+    },
+    "peopleMore.settle.cancelReceivedHint": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "这笔收款是你记的，记错了可以撤回。"
           }
         }
       }
@@ -19163,6 +19251,50 @@
         }
       }
     },
+    "peopleMore.settle.dismiss": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "知道了"
+          }
+        }
+      }
+    },
+    "peopleMore.settle.received": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已收到"
+          }
+        }
+      }
+    },
+    "peopleMore.settle.receivedHint": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "等%1$@标为已转。钱已经到了的话，直接点「已收到」就行。"
+          }
+        }
+      }
+    },
+    "peopleMore.settle.seeAlreadySent": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "看那一笔"
+          }
+        }
+      }
+    },
     "peopleMore.settle.toastCancelFor": {
       "extractionState": "manual",
       "localizations": {
@@ -19174,6 +19306,17 @@
         }
       }
     },
+    "peopleMore.settle.toastCancelReceived": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已撤回这笔收款"
+          }
+        }
+      }
+    },
     "peopleMore.settle.toastConfirmFor": {
       "extractionState": "manual",
       "localizations": {
@@ -19181,6 +19324,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "已替%1$@确认收到"
+          }
+        }
+      }
+    },
+    "peopleMore.settle.toastReceived": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已记下这笔收款"
+          }
+        }
+      }
+    },
+    "peopleMore.settle.toastReceivedConfirmed": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "对方已经标过已转，已确认收到那一笔"
           }
         }
       }
@@ -20868,6 +21033,17 @@
         }
       }
     },
+    "ruleMessages.receipt_exceeds_balance": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "超过了现在还欠的数，没有记。余额已经刷新，核对一下。"
+          }
+        }
+      }
+    },
     "ruleMessages.refunded_amount_required": {
       "extractionState": "manual",
       "localizations": {
@@ -20897,6 +21073,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "各人分摊的钱加起来要等于总额。"
+          }
+        }
+      }
+    },
+    "ruleMessages.storage_quota_exceeded": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "上传空间不够了，先删掉一些文件，或者联系管理员。"
+          }
+        }
+      }
+    },
+    "ruleMessages.tax_included_exceeds_amount": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "含税金额不能超过这笔账的金额。"
           }
         }
       }
@@ -22276,6 +22474,94 @@
         }
       }
     },
+    "taxRefunds.summary.below": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "没到门槛"
+          }
+        }
+      }
+    },
+    "taxRefunds.summary.count": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ %2$@ 笔"
+          }
+        }
+      }
+    },
+    "taxRefunds.summary.inTransit": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在路上"
+          }
+        }
+      }
+    },
+    "taxRefunds.summary.label": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "还没到账的退税"
+          }
+        }
+      }
+    },
+    "taxRefunds.summary.mine": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "我的"
+          }
+        }
+      }
+    },
+    "taxRefunds.summary.overlap": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "两行有重叠，不能相加。"
+          }
+        }
+      }
+    },
+    "taxRefunds.summary.scope": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "谁的"
+          }
+        }
+      }
+    },
+    "taxRefunds.summary.shared": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "共同的"
+          }
+        }
+      }
+    },
     "taxRefunds.theirs": {
       "extractionState": "manual",
       "localizations": {
@@ -22348,7 +22634,18 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "三个合计"
+            "value": "按状态合计"
+          }
+        }
+      }
+    },
+    "taxRefunds.totals.note": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "按登记的状态合计，没到门槛的也算在内，不等于在路上的退税。"
           }
         }
       }
@@ -22474,17 +22771,6 @@
         }
       }
     },
-    "today.after.refundsBook": {
-      "extractionState": "manual",
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "全书还有 %1$@ 退税在路上"
-          }
-        }
-      }
-    },
     "today.after.refundsHeading": {
       "extractionState": "manual",
       "localizations": {
@@ -22492,17 +22778,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "退税"
-          }
-        }
-      }
-    },
-    "today.after.refundsMine": {
-      "extractionState": "manual",
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "你还有 %1$@ 退税在路上"
           }
         }
       }

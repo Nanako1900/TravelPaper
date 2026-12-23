@@ -104,7 +104,7 @@ import Testing
         let t = FakeTransport(), env = base.env(t), ledger = LedgerStore(bookID: "b", env: env)
         t.respond = { _, op in op == "getSettlement" ? .init(status: 200, body: Self.still) : nil }
         t.reply("recordTransferReceived", .init(status: 422, body: #"{"error":{"code":"rule_violation","message":"x","details":{"rule":"receipt_exceeds_balance"}}}"#))
-        #expect(await ledger.transfer("row", .receive(owed), env: env) == .failed("超过了现在还差的钱，先看看最新的结算。"))
+        #expect(await ledger.transfer("row", .receive(owed), env: env) == .failed("超过了现在还欠的数，没有记。余额已经刷新，核对一下。"))
         #expect(!base.sent(t, "/settlement", .get).isEmpty, "被拒收以后重读")
         t.reply("recordTransferReceived", .init(status: 201, body: Self.stored()))
         await ledger.transfer("row", .receive(owed), env: env)

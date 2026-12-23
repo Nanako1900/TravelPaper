@@ -142,7 +142,7 @@ extension RealBackendTests {
             // 小禾后来付了一笔，欠的变少了；我手里还是旧的一页。
             try await trip.friend.call(.post, "\(trip.path)/expenses", [
                 "amount": .object(["amount": .int(3000), "currency": .string("CNY")]), "category": .string("food")])
-            #expect(await receive(trip, owed) == .failed("超过了现在还差的钱，先看看最新的结算。"))
+            #expect(await receive(trip, owed) == .failed("超过了现在还欠的数，没有记。余额已经刷新，核对一下。"))
             #expect(transfers(trip.store).allSatisfy { $0.status == .suggested })
         }
 
