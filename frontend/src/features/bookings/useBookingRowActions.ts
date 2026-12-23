@@ -1,5 +1,5 @@
 import { useQueryClient } from '@tanstack/react-query'
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import {
   putBookingInCache,
   useBookingWrite,
@@ -16,7 +16,6 @@ import { revertMessage } from '@/features/changes/revertMessage'
 import { errorText, isConflict } from '@/lib/errors'
 
 export interface Conflict {
-  bookingId: string
   action: BookingWriteKind
   write: BookingWrite
   theirs: Booking
@@ -39,7 +38,8 @@ const asWrite = (w: BookingWrite | BookingAction): BookingWrite => (typeof w ===
  * The write pattern every page copies (shared by 今天 and 预订清单):
  *  1. mutate with the version the user saw (If-Match);
  *  2. on success, show "… · 撤回" that reverts the returned change set;
- *  3. on version_conflict, keep both versions and let the user choose;
+ *  3. on version_conflict, keep both versions and let the user choose, on the row
+ *     (a toast says it was not saved when the page was left meanwhile);
  *  4. on anything else, a toast with the mapped Chinese error.
  */
 export function useBookingRowActions(bookId: string) {
@@ -47,10 +47,26 @@ export function useBookingRowActions(bookId: string) {
   const toast = useUndoToast()
   const mutation = useBookingWrite(bookId)
   const revert = useRevertChangeSet(bookId)
-  const [conflict, setConflict] = useState<Conflict | null>(null)
+  /** By booking: a write to one row must not drop the choice still waiting on another. */
+  const [conflicts, setConflicts] = useState<ReadonlyMap<string, Conflict>>(new Map())
   const [touched, setTouched] = useState<ReadonlySet<string>>(new Set())
   /** Every row with a write on the way (not just the latest: tapping row B must not re-enable row A). */
   const [pending, setPending] = useState<ReadonlyMap<string, BookingWriteKind>>(new Map())
+
+  const left = useRef(false)
+  useEffect(() => {
+    left.current = false
+    return () => {
+      left.current = true
+    }
+  }, [])
+
+  const settle = (id: string) =>
+    setConflicts((m) => {
+      const next = new Map(m)
+      next.delete(id)
+      return next
+    })
 
   const undo = (changeSetId: string | null) =>
     changeSetId
@@ -63,7 +79,7 @@ export function useBookingRowActions(bookId: string) {
 
   const run = (booking: Booking, w: BookingWrite | BookingAction, opts: RunOptions = {}) => {
     const write = asWrite(w)
-    setConflict(null)
+    settle(booking.id)
     setTouched((s) => new Set(s).add(booking.id))
     setPending((m) => new Map(m).set(booking.id, write.kind))
     // mutateAsync, not mutate: mutate's per-call callbacks only run for the latest call.
@@ -77,10 +93,14 @@ export function useBookingRowActions(bookId: string) {
         },
         (err: unknown) => {
           const current = isApiError(err) ? (err.details.current as Booking | undefined) : undefined
-          if (isConflict(err) && current) {
-            setConflict({ bookingId: booking.id, action: write.kind, write, theirs: current })
+          if (!isConflict(err) || !current) toast.show({ message: errorText(err) })
+          else if (left.current) {
+            putBookingInCache(qc, bookId, current)
+            toast.show({ message: copy.error.conflictLate })
+          } else {
+            setConflicts((m) => new Map(m).set(booking.id, { action: write.kind, write, theirs: current }))
             opts.onSettled?.()
-          } else toast.show({ message: errorText(err) })
+          }
         },
       )
       .finally(() =>
@@ -92,19 +112,22 @@ export function useBookingRowActions(bookId: string) {
       )
   }
 
-  const useTheirs = () => {
+  const useTheirs = (id: string) => {
+    const conflict = conflicts.get(id)
     if (!conflict) return
     putBookingInCache(qc, bookId, conflict.theirs)
-    setConflict(null)
+    settle(id)
   }
 
-  const useMine = () => {
+  const useMine = (id: string) => {
+    const conflict = conflicts.get(id)
     if (conflict) run(conflict.theirs, conflict.write)
   }
 
   return {
     run,
-    conflict,
+    /** Row id → the conflict waiting for a choice on it. */
+    conflicts,
     useTheirs,
     useMine,
     touched,

@@ -1,5 +1,5 @@
 import { zodResolver } from '@hookform/resolvers/zod'
-import { useId } from 'react'
+import { useEffect, useId, useState } from 'react'
 import { useForm } from 'react-hook-form'
 import type { Item, Member } from '@/api/types'
 import { Button, ConflictNotice } from '@/components/ui'
@@ -9,13 +9,13 @@ import { ItemPhoto } from '@/features/photos'
 import { formatItemTime } from '@/lib/time'
 import { ItemFormFields } from './ItemFormFields'
 import { ItemMoveControls } from './ItemMoveControls'
-import { itemSchema, toFormValues, toItemFields, type ItemFormValues } from './itemForm'
+import { diffItem, itemSchema, sameContent, toFormValues, toItemFields, type ItemFormValues } from './itemForm'
 import type { ItemActions, ItemConflict } from './useItemActions'
 
 const t = copy.itinerary.editor
 
 export interface ItemEditorProps {
-  /** From DayView, so writes outlive the sheet. */
+  /** From the page: what follows a write is its business. */
   actions: ItemActions
   me: string
   members: Member[]
@@ -54,34 +54,52 @@ export function ItemEditor(props: ItemEditorProps) {
   const formId = useId()
   const active = members.filter((m) => m.status === 'active')
   const activeIds = active.map((m) => m.id)
-  const form = useForm<ItemFormValues>({
-    resolver: zodResolver(itemSchema),
-    defaultValues: toFormValues(item, activeIds),
-  })
-  const pickTheirs = () => {
-    if (actions.conflict) form.reset(toFormValues(actions.conflict.theirs, activeIds))
+  // The item and the values the form was filled with. `item` moves on when the day is read again behind the
+  // form: what I changed is measured against these, and the version is the one I saw. A newer version that
+  // says the same (I moved it, or added a file) is as good as seen.
+  const [seen, setSeen] = useState(() => ({ item, values: toFormValues(item, activeIds) }))
+  if (item && seen.item && item.version > seen.item.version && sameContent(item, seen.item)) setSeen({ ...seen, item })
+  const form = useForm<ItemFormValues>({ resolver: zodResolver(itemSchema), defaultValues: seen.values })
+
+  const { leave } = actions
+  useEffect(() => leave, [leave])
+
+  /** Read from the form each time, so what I typed after a conflict goes too. */
+  const save = (on: Item | null) =>
+    form.handleSubmit((values) => {
+      const mine = toItemFields(values, activeIds)
+      if (on) actions.save(on, diffItem(on, mine, toItemFields(seen.values, activeIds)))
+      else actions.add({ ...mine, date })
+    })()
+
+  const pickTheirs = (theirs: Item) => {
+    const values = toFormValues(theirs, activeIds)
+    setSeen({ item: theirs, values })
+    form.reset(values)
     actions.useTheirs()
   }
-
-  const submit = form.handleSubmit((values) => {
-    const fields = toItemFields(values, activeIds)
-    if (item) actions.save(item, fields)
-    else actions.add({ ...fields, date })
-  })
+  const c = actions.conflict
 
   return (
     <div className="flex flex-col gap-4">
-      {actions.conflict && (
+      {c && (
         <ConflictNotice
-          by={conflictBy(actions.conflict, me, members)}
-          theirs={theirsText(actions.conflict.theirs)}
-          onUseTheirs={pickTheirs}
-          onUseMine={actions.useMine}
-          mineLabel={MINE_LABEL[actions.conflict.kind]}
+          by={conflictBy(c, me, members)}
+          theirs={theirsText(c.theirs)}
+          onUseTheirs={() => pickTheirs(c.theirs)}
+          onUseMine={() => (c.kind === 'save' ? void save(c.theirs) : c.again())}
+          mineLabel={MINE_LABEL[c.kind]}
           busy={actions.busy}
         />
       )}
-      <form id={formId} noValidate onSubmit={(e) => void submit(e)}>
+      <form
+        id={formId}
+        noValidate
+        onSubmit={(e) => {
+          e.preventDefault()
+          void save(seen.item)
+        }}
+      >
         <fieldset disabled={readOnly} className="m-0 flex flex-col gap-4 border-0 p-0">
           <ItemFormFields form={form} members={active} />
         </fieldset>
@@ -98,7 +116,7 @@ export function ItemEditor(props: ItemEditorProps) {
           busy={actions.busy}
           moving={actions.moving}
           onMove={(target) => actions.moveTo(item, target)}
-          onMoveToDay={(d) => void actions.moveToDay(item, d)}
+          onMoveToDay={(d) => actions.moveToDay(item, d)}
         />
       )}
       {!readOnly && (
@@ -113,12 +131,12 @@ export function ItemEditor(props: ItemEditorProps) {
           >
             {item ? t.save : t.add}
           </Button>
-          {item && (
+          {seen.item && (
             <Button
               className="text-removed"
               disabled={actions.busy}
               busy={actions.removing}
-              onClick={() => actions.remove(item)}
+              onClick={() => seen.item && actions.remove(seen.item)}
             >
               {t.delete}
             </Button>

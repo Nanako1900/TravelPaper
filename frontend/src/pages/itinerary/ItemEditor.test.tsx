@@ -406,4 +406,13 @@ describe('ItemEditor — a new item', () => {
     expect(sheet.box(TITLE)).toBeInTheDocument()
     expect(sheet.box(TITLE)).toHaveValue('散步回去')
   })
+  it('opens beside the day on a wide screen', async () => {
+    setViewport(1280)
+    const { user } = renderApp(routes.day(SAMPLE.bookId, tripDay(0)))
+    await user.click(await screen.findByRole('button', { name: '加一项' }))
+    const adding = hands(user, within(await screen.findByRole('complementary', { name: '加一项' })))
+    await adding.write(TITLE, '便利店买水')
+    await adding.press('加上')
+    expect(await screen.findByRole('article', { name: '便利店买水 的详情' })).toBeInTheDocument()
+  })
 })

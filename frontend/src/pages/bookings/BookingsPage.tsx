@@ -59,10 +59,12 @@ function BookingsView({ book, members, bookings }: { book: Book; members: Member
   const currencies = [...new Set([book.local_currency, book.settle_currency])]
   const open = sheet && sheet.kind !== 'add' ? bookings.find((b) => b.id === sheet.id) : undefined
   const close = () => setSheet(null)
+  /** For an answer that comes later: closes the sheet it was sent from, not one opened since. */
+  const closeThis = () => setSheet((now) => (now === sheet ? null : now))
 
   const write = (b: Booking, w: BookingWrite, fromSheet = false, more: RunOptions = {}) => {
     setPinned((m) => new Map(m).set(b.id, m.get(b.id) ?? groupOf(b, book.me)))
-    actions.run(b, w, fromSheet ? { ...more, onSettled: close } : more)
+    actions.run(b, w, fromSheet ? { ...more, onSettled: closeThis } : more)
   }
 
   /** 记到账本 recorded an expense with the defaults; open it in the 记一笔 sheet to check how it is split. */
@@ -85,7 +87,7 @@ function BookingsView({ book, members, bookings }: { book: Book; members: Member
     create.mutate(input, {
       onSuccess: ({ changeSetId }) => {
         toast.show({ message: t.toast.create, onUndo: actions.undo(changeSetId) })
-        close()
+        closeThis()
       },
     })
 
@@ -127,13 +129,13 @@ function BookingsView({ book, members, bookings }: { book: Book; members: Member
                 readOnly={readOnly}
                 busy={actions.pending.has(b.id)}
                 pendingKind={actions.pending.get(b.id)}
-                conflict={actions.conflict?.bookingId === b.id ? actions.conflict : null}
+                conflict={actions.conflicts.get(b.id) ?? null}
                 onClaim={() => write(b, { kind: 'claim' })}
                 onMarkBooked={() => setSheet({ kind: 'mark', id: b.id })}
                 onEdit={() => setSheet({ kind: 'edit', id: b.id })}
                 onVoucher={() => setSheet({ kind: 'voucher', id: b.id })}
-                onUseTheirs={actions.useTheirs}
-                onUseMine={actions.useMine}
+                onUseTheirs={() => actions.useTheirs(b.id)}
+                onUseMine={() => actions.useMine(b.id)}
               />
             ))}
           </ul>
@@ -163,7 +165,7 @@ function BookingsView({ book, members, bookings }: { book: Book; members: Member
           members={members}
           currencies={currencies}
           busy={actions.pending.has(open.id)}
-          onWrite={(w) => write(open, w, true)}
+          onWrite={(seen, w) => write(seen, w, true)}
           onClose={close}
         />
       )}

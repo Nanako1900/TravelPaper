@@ -1,4 +1,4 @@
-import { sameValue } from '@/lib/equal'
+import { sameFields, sameValue } from '@/lib/equal'
 import { z } from 'zod'
 import type { BookingPatch, MarkBookedBody } from '@/api/bookings'
 import type { Booking } from '@/api/types'
@@ -70,6 +70,19 @@ export function editDefaults(b: Booking, currency: string): EditValues {
     confirmation_no: b.confirmation_no ?? '',
   }
 }
+
+/** Nobody changed what the sheet shows: the booking only got a file, say. */
+export const sameContent = (a: Booking, b: Booking): boolean =>
+  sameFields(a, b, [
+    'title',
+    'status',
+    'assignee_member_id',
+    'due_date',
+    'free_cancel_until',
+    'note',
+    'paid',
+    'confirmation_no',
+  ])
 
 /** Only the fields that changed (JSON Merge Patch), so "还是用我的" re-applies just those. */
 export function editPatch(b: Booking, v: EditValues): BookingPatch {

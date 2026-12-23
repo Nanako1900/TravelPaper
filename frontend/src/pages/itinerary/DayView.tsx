@@ -63,7 +63,6 @@ export function DayView({ book, members, dates, date, summary, wide, itemId }: P
 
   const actions = useItemActions(book.id, {
     onSaved: (item: Item, created: boolean) => {
-      actions.clearConflict()
       // A new item opens beside the day on a wide screen; a saved one goes back from 编辑 to its detail.
       if (created && wide) openItem(item.id, true)
       else setParams({}, { replace: true, preventScrollReset: true })
@@ -182,10 +181,7 @@ export function DayView({ book, members, dates, date, summary, wide, itemId }: P
             editor={editor}
             bookings={bookings.data?.items ?? (bookings.isError ? [] : null)}
             onEdit={() => setParams({ edit: '1' }, { replace: true, preventScrollReset: true })}
-            onCloseEditor={() => {
-              actions.clearConflict()
-              setParams({}, { replace: true, preventScrollReset: true })
-            }}
+            onCloseEditor={() => setParams({}, { replace: true, preventScrollReset: true })}
             onRecordExpense={(item) => expenseSheet.open({ kind: 'create', prefill: expensePrefill(item) })}
           />
         )}

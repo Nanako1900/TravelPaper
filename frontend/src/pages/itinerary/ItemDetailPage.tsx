@@ -63,12 +63,9 @@ export function ItemDetailPage({ book, members, dates, date, itemId }: Props) {
   const bookings = useBookings(book.id)
   const expenseSheet = useExpenseSheet(book, members)
   const readOnly = book.archived
-  const closeEditor = () => {
-    actions.clearConflict()
-    setParams({}, { replace: true })
-  }
+  const closeEditor = () => setParams({}, { replace: true })
   const actions = useItemActions(book.id, {
-    onSaved: () => closeEditor(),
+    onSaved: closeEditor,
     onGone: () => navigate(routes.day(book.id, date), { replace: true }),
   })
 
