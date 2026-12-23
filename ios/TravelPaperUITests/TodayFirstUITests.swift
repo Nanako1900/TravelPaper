@@ -71,6 +71,77 @@ final class TodayFirstUITests: TPUITestCase {
         snap("today", "next-stop")
     }
 
+    /// 回程前一天和当天，打开 App 直接进「今天」就有「出境前先办退税」，不用先去账本。在「下一站」下面。
+    @MainActor
+    func testTheRefundReminderIsThereWithoutVisitingTheLedger() async throws {
+        for (day, line) in [("3 07:19", "明天 12/14 周一 回程。"), ("4 07:19", "今天 12/14 周一 回程。")] {
+            for largest in [false, true] {
+                try await launch(Mock(tripDay: day))
+                if largest { relaunchLargest() }
+                waitFor(text("示例之旅")).tap()
+                let pin = waitFor(element("today.taxRefunds"))
+                XCTAssertTrue(pin.staticTexts["出境前先办退税"].exists && pin.staticTexts[line].exists, pin.debugDescription)
+                XCTAssertLessThan(waitFor(element("today.next")).frame.maxY, pin.frame.minY)
+                // 平常的字滚到整块都露出来；最大的字一屏放不下，从标题看起。
+                let last = pin.staticTexts.matching(NSPredicate(format: "label BEGINSWITH '东西要带在身上'")).firstMatch
+                scroll(to: largest ? pin.staticTexts["出境前先办退税"] : last, 8)
+                snap("today", "refund--\(day.hasPrefix("3") ? "day-before" : "departure")\(largest ? "--largest" : "")")
+            }
+        }
+        // 平常的日子没有。
+        try await open("1 16:00")
+        XCTAssertFalse(element("today.taxRefunds").exists)
+    }
+
+    /// 退税清单没读到：别的照常；下拉再读，读到以后「下一站」不动。
+    @MainActor
+    func testTheRefundReminderIsReadAgainAfterAFailure() async throws {
+        try await launch(Mock(tripDay: "4 07:19", refundsDown: true), extraEnv: ["TP_OPEN_BOOK": Self.book])
+        let next = waitFor(element("today.next"))
+        waitFor(element("today.timeline"))
+        XCTAssertFalse(element("today.taxRefunds").waitForExistence(timeout: 2))
+        let before = next.frame
+        var request = URLRequest(url: URL(string: "\(Self.mockURL)/__mock/refunds")!)
+        request.httpMethod = "POST"
+        request.httpBody = Data(#"{"down":false}"#.utf8)
+        _ = try await URLSession.shared.data(for: request)
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.25))
+            .press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.85)))
+        waitFor(element("today.taxRefunds"))
+        settled(next)
+        XCTAssertEqual(next.frame, before, "下一站被推走了")
+    }
+
+    /// 换成最大的字重开。
+    @MainActor
+    private func relaunchLargest() {
+        app.terminate()
+        app.launchArguments = Self.largest
+        app.launch()
+    }
+
+    /// 最大的字一屏放不下几样：一点一点往上拖，直到它整个露在悬浮按钮上面。
+    @MainActor
+    private func bringUp(_ e: XCUIElement) {
+        for _ in 0..<12 where e.frame.maxY > actions.minY - 8 {
+            app.coordinate(withNormalizedOffset: CGVector(dx: 0.05, dy: 0.6))
+                .press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.05, dy: 0.45)),
+                       withVelocity: .default, thenHoldForDuration: 0.1)
+        }
+        settled(e)
+        XCTAssertLessThanOrEqual(e.frame.maxY, actions.minY)
+    }
+
+    /// 等它停下来。
+    @MainActor
+    private func settled(_ e: XCUIElement) {
+        for _ in 0..<20 {
+            let frame = e.frame
+            Thread.sleep(forTimeInterval: 0.3)
+            if e.frame == frame { return }
+        }
+    }
+
     /// 今天就到期的在「下一站」上面留一行，点进它的页面。
     @MainActor
     func testWhatIsDueTodayStaysOnTop() async throws {
@@ -84,7 +155,11 @@ final class TodayFirstUITests: TPUITestCase {
         XCTAssertLessThan(due.frame.maxY, waitFor(element("today.next")).frame.minY)
         XCTAssertLessThanOrEqual(element("today.next").frame.maxY, actions.minY)
         snap("today", "due-today")
-        due.tap()
+        relaunchLargest()
+        XCTAssertLessThan(waitFor(due).frame.maxY, waitFor(element("today.next")).frame.minY)
+        bringUp(due)
+        snap("today", "due-today--largest")
+        tapVisible(due)
         waitFor(element("bookings.page"))
     }
 
@@ -116,6 +191,13 @@ final class TodayFirstUITests: TPUITestCase {
         waitFor(element("voucher.saved"))
         waitFor(element("voucher.viewer"))
         snap("today", "voucher-offline")
+        relaunchLargest()
+        waitFor(text("示例之旅")).tap()
+        scroll(to: waitFor(ticket), 8)
+        tapVisible(ticket)
+        waitFor(element("voucher.saved"))
+        waitFor(element("voucher.viewer"))
+        snap("today", "voucher-offline--largest")
     }
 
     @MainActor
@@ -132,36 +214,47 @@ final class TodayFirstUITests: TPUITestCase {
     /// 分头行动的那天：阿树下午去工坊（只写了「下午」），小禾不去。两个人各自登录，各看到各自的下一站。
     @MainActor
     func testEachOfThemSeesTheirOwnNextStop() async throws {
-        try await launch(Mock(tripDay: "3 13:00"))
-        waitFor(text("示例之旅")).tap()
-        let next = waitFor(element("today.next.item"))
-        XCTAssertTrue(next.label.contains("手作工坊") && next.label.contains("下午"), next.label)
-        // 这天没有阿树不去的，不用切换。
-        XCTAssertFalse(element("today.whose").exists)
-        snap("today", "split--ashu")
+        for largest in [false, true] {
+            let end = largest ? "--largest" : ""
+            try await launch(Mock(tripDay: "3 13:00"))
+            if largest { relaunchLargest() }
+            waitFor(text("示例之旅")).tap()
+            let next = waitFor(element("today.next.item"))
+            XCTAssertTrue(next.label.contains("手作工坊") && next.label.contains("下午"), next.label)
+            // 这天没有阿树不去的，不用切换。
+            XCTAssertFalse(element("today.whose").exists)
+            if largest { bringUp(next) }
+            snap("today", "split--ashu\(end)")
 
-        element("today.allBooks").tap()
-        tapVisible(waitFor(element("home.logout")))
-        let name = waitFor(element("login.devName"))
-        name.tap()
-        name.typeText("小禾")
-        element("login.devSubmit").tap()
-        waitFor(text("示例之旅")).tap()
-        waitFor(next)
-        XCTAssertTrue(next.label.contains("看星星"), next.label)
-        XCTAssertFalse(element("today.open.星原手作工坊").exists)
-        snap("today", "split--xiaohe")
+            let back = element("today.allBooks")
+            for _ in 0..<4 where !back.isHittable { app.swipeDown() }
+            back.tap()
+            let logout = waitFor(element("home.logout"))
+            scroll(to: logout, 8)
+            tapVisible(logout)
+            let name = waitFor(element("login.devName"))
+            scroll(to: name, 8)
+            tapVisible(name)
+            name.typeText("小禾")
+            element("login.devSubmit").tap()
+            waitFor(text("示例之旅")).tap()
+            waitFor(next)
+            XCTAssertTrue(next.label.contains("看星星"), next.label)
+            XCTAssertFalse(element("today.open.星原手作工坊").exists)
+            if largest { bringUp(next) }
+            snap("today", "split--xiaohe\(end)")
 
-        // 安排默认只有自己的；换成「全部」看得到阿树他们的，下一站还是自己的。
-        let theirs = element("today.item.手作工坊")
-        XCTAssertFalse(theirs.exists)
-        let everyone = element("today.whose").buttons["全部"]
-        scroll(to: everyone, 5)
-        tapVisible(everyone)
-        waitFor(theirs)
-        XCTAssertTrue(theirs.label.contains("只有 阿树、团团 去"), theirs.label)
-        XCTAssertTrue(next.label.contains("看星星"), next.label)
-        snap("today", "split--everyone")
+            // 安排默认只有自己的；换成「全部」看得到阿树他们的，下一站还是自己的。
+            let theirs = element("today.item.手作工坊")
+            XCTAssertFalse(theirs.exists)
+            let everyone = element("today.whose").buttons["全部"]
+            scroll(to: everyone, 14)
+            tapVisible(everyone)
+            waitFor(theirs)
+            XCTAssertTrue(theirs.label.contains("只有 阿树、团团 去"), theirs.label)
+            XCTAssertTrue(next.label.contains("看星星"), next.label)
+            snap("today", "split--everyone\(end)")
+        }
     }
 
     /// 「拍一张」「记一笔」不挡页尾：滑到最底下，最后一样东西在它们上面。推入的页面也一样。

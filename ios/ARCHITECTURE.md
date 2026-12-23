@@ -25,7 +25,7 @@ final class DayStore {
 - `Resource` 先拿离线副本（如果 `CachePolicy` 允许存这个键），再取新的；取不到时保留旧的并记下 `savedAt`。正在读时又 `load()`（写完之后重读，而页面的读还在路上）：不另发，等这一次读完再读一次才返回，写之后的重读不会被跳过。读在自己的任务里，页面的 `.task` 被取消不会把读到一半的变成「没有网络」。
 - 视图里：`StaleNote(resource:)` 放在内容最上面（显示「没连上网络 · 显示的是…的内容」）；`ResourceView(resource:) { 骨架 } content: { value in … }` 处理加载、出错（带重试）、没有权限（回到我的旅书）。书里的一部分（某一天）用 `ResourceView(resource:, scope: .part)`：不存在只说读不到（日期改了），没有权限才回到我的旅书——回到我的旅书时会删掉这本书存下的凭证。**空**和**归档**由页面按内容判断（ui.md §7 的六种状态）。
 - 缓存键照网页的 React Query 键（`frontend/src/api/keys.ts`）写成 `CacheKey`，白名单在 `Store/CachePolicy.swift`（照 `app/localCache/policy.ts`）。新的键要先在白名单里加，并在 `LocalCacheTests.policyIsAnAllowList` 里加一行。
-- 页面出现时 `.task { await store.x.load() }`；下拉刷新 `.pageRefresh { … }`（不直接用 `.refreshable`，见下面「回到前台和现在」）。
+- 页面出现时 `.task { await store.x.load() }`；**挂在一直画着的东西上**：`Group` 或自定义视图里只有一个不成立的 `if` 时什么也没画，`.task`、`.onAppear` 不运行（`EmptyHostTests`）；下拉刷新 `.pageRefresh { … }`（不直接用 `.refreshable`，见下面「回到前台和现在」）。
 - 同一个接口在书里只建一个 `Resource`：预订清单在 `BookStore.bookings.list`（今天、行程、详情、这一天怎么走、预订清单共用），某一天在 `BookStore.itinerary.day(date)`。新的仓库对象要用它们时在 init 里传进去，不要自己再建一个同键的（两个对象各自在内存里，写完一个另一个不变）。
 
 ### 回到前台和「现在」（`App/Foreground.swift`、`AppClock`）

@@ -59,6 +59,8 @@ class TPUITestCase: XCTestCase {
         var refundGaps: Bool?
         /// 行程一项都没有，AI 的改动在等确认：`both` 是阿树和小禾各一组，`theirs` 只有小禾的。
         var emptyTrip: String?
+        /// 退税清单一律回答 503，直到 `POST /__mock/refunds`。
+        var refundsDown: Bool?
     }
 
     /// 恢复假后端，启动 App。`tripDay` 例如 "1 16:00"：时钟放到行程第 2 天（从 0 数）16:00。

@@ -289,6 +289,8 @@
 - [x] 「导航」优先用人贴的地图链接，今天页和「这一天怎么走」是同一个函数。测试：`PastedMapLinkTests`，界面测试 `testNavigationUsesThePastedLink`。
 - [x] 「拍一张」「记一笔」不挡：书里每一页底部空出它们的高度（`onTheRoadRoom()`，以前推入的页面和标签页的末尾会被压住），最大的几档字号时后面是实的底色。
   - 测试：界面测试 `testTheFloatingButtons…`、`testRoute…`。
+- [x] 验收走查出来的（`main` 上就有）：回程前一天和当天，直接进「今天」看不到「出境前先办退税」，要先去过账本。读退税清单的 `.task` 挂在没读到时什么也不画的视图上，这种 `.task` 不会运行。现在挂在今天页的标题上，下拉和回到前台也再读。同样的还有日程详情的配图：没读到过一次，再进来也不读，一起改了。
+  - 测试：界面测试 `testTheRefundReminderIsThereWithoutVisitingTheLedger`（两天各一次，不进账本）、`testTheRefundReminderIsReadAgainAfterAFailure`，单元测试 `EmptyHostTests`。
 - 假数据后端：开发登录填 `阿树` 或 `小禾` 就是那个人。截图在 `Screenshots/today/`。
 
 ### C. 账本

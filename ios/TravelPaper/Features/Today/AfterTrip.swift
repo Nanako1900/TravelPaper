@@ -115,18 +115,17 @@ private struct LeftToSettle: View {
 }
 
 /// 回程当天和前一天，今天页顶上钉着「出境前先办退税」（产品设计 §6.8，网页 TaxRefundPin）。
-/// 只在这两天读退税清单。
+/// 只在这两天读退税清单，读由 `OnTheRoad` 做：这里没读到时什么也不画，挂在空的视图上的 `.task` 不会运行。
 struct TaxRefundPin: View {
     let overview: BookOverview
     let today: String
     @Environment(TodayStore.self) private var store
 
     var body: some View {
-        if TodayLogic.departureCountdown(today: today, departure: overview.book.endDate) != nil {
-            Group {
-                if let data = store.taxRefunds.value { DepartureBlock(overview: overview, data: data, today: today) }
-            }
-            .task { await store.taxRefunds.load() }
+        if TodayLogic.departureCountdown(today: today, departure: overview.book.endDate) != nil,
+           let data = store.taxRefunds.value {
+            DepartureBlock(overview: overview, data: data, today: today)
+                .accessibilityIdentifier("today.taxRefunds")
         }
     }
 }

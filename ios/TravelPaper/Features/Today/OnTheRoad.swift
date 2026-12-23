@@ -15,12 +15,15 @@ struct OnTheRoad: View {
         let book = overview.book
         let summary = overview.days.first { $0.date == today }
         let detail = store.day(today)
+        let leaving = TodayLogic.departureCountdown(today: today, departure: book.endDate) != nil
         PhaseHeading(
             line: Copy.today.during.phaseLine(DateText.daysBetween(book.startDate, today) + 1, DateText.dayLabel(today)),
             heading: TodayCopy.duringHeading(city: summary?.city, title: summary?.title),
             subtitle: summary?.city != nil ? summary?.title : nil
         )
         .phaseBlock()
+        // 回程前一天和当天要提醒先办退税（`TaxRefundPin`）。挂在一直画着的标题上；没读到不影响别的，下拉、回到前台再读。
+        .task(id: leaving) { if leaving { await store.taxRefunds.load() } }
         DueTodayLine(overview: overview, today: today, showAll: showReminders)
         Group {
             if let value = detail.value {

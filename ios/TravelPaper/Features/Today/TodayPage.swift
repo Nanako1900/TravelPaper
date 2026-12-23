@@ -64,6 +64,9 @@ struct TodayPage: View {
         if let today = bookStore.today(now: env.clock.now()) {
             await store.day(today.date).load()
             if let start = bookStore.book?.startDate { await store.day(start).load() }
+            if let end = bookStore.book?.endDate, TodayLogic.departureCountdown(today: today.date, departure: end) != nil {
+                await store.taxRefunds.load()
+            }
             if today.phase == .after {
                 await store.balances.load()
                 await store.settlement.load()

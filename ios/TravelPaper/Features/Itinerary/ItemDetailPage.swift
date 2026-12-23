@@ -141,8 +141,9 @@ struct ItemDetail: View {
         let booking = bookings.value.flatMap { DetailFacts.bookingOf(item, in: $0.items) }
         let today = DateText.today(in: book.timezone, now: env.clock.now())
         let vouchers = DetailFacts.voucherIDs(item, booking: booking)
+        let photos = DetailFacts.orderedPhotoIDs(item.photoIds, main: item.coverPhotoId)
         VStack(alignment: .leading, spacing: 16) {
-            DetailPhotos(ids: DetailFacts.orderedPhotoIDs(item.photoIds, main: item.coverPhotoId), title: item.title)
+            DetailPhotos(ids: photos, title: item.title)
             VStack(alignment: .leading, spacing: 20) {
                 head(tags: ItemTags.head(item, booking: booking, me: book.me, members: overview.members,
                                          bookingsKnown: bookings.value != nil || bookings.error != nil, today: today))
@@ -180,6 +181,7 @@ struct ItemDetail: View {
             }
             .padding(.horizontal, TPSpace.page)
         }
+        .task(id: photos) { await ItineraryStore.loadAll(photos.map { store.attachment($0) }) }
         .accessibilityElement(children: .contain)
         .accessibilityLabel(Copy.itemDetail.label(item.title))
     }

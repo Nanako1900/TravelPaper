@@ -21,6 +21,7 @@
 //   POST /__mock/photos  {"held":false}
 //   POST /__mock/sent    {"amount":50000}   阿树刚在自己手机上标了一笔已转给小禾（分）
 //   POST /__mock/held    {}                 等确认的 AI 改动都已经在别处处理掉了
+//   POST /__mock/refunds {"down":false}    重置时带 "refundsDown":true 的话，退税清单一律 503，直到这里放开
 //   POST /__mock/lose    {}                 下一笔账记上，回答丢掉；同一个幂等键再来时照回那一次的
 //   GET  /__mock/health
 //
@@ -142,6 +143,7 @@ let mocks = null
 let first = { account: '', members: new Set() } // 假数据一开始登录的那个人（阿树）
 let uploadsDown = false
 let loseNext = false
+let refundsDown = false
 const lostAnswers = new Map() // 幂等键 -> 那一次的回答
 let photosLeft = Infinity // 还收几张原件，之后的扣着
 let heldPhotos = []
@@ -210,6 +212,7 @@ function load(settings = {}) {
   uploadsDown = settings.uploadsDown === true
   loseNext = false
   lostAnswers.clear()
+  refundsDown = settings.refundsDown === true
   releasePhotos()
   photosLeft = settings.photosHeldAfter ?? Infinity
   fixedAt = new RealDate(settings.now ?? SPEC_NOW).getTime()
@@ -326,6 +329,10 @@ const server = createHttpServer(async (req, res) => {
       markSent(mocks, JSON.parse(body.toString('utf8')).amount)
       return json(res, 200, { status: 'ok' })
     }
+    if (url.pathname === '/__mock/refunds' && req.method === 'POST') {
+      refundsDown = JSON.parse(body.toString('utf8')).down === true
+      return json(res, 200, { status: 'ok' })
+    }
     if (url.pathname === '/__mock/lose' && req.method === 'POST') {
       loseNext = true
       return json(res, 200, { status: 'ok' })
@@ -340,6 +347,9 @@ const server = createHttpServer(async (req, res) => {
     }
     if (req.method === 'PUT' && /\/album\/photos\/[^/]+\/content$/.test(url.pathname) && --photosLeft < 0) {
       await new Promise((go) => heldPhotos.push(go))
+    }
+    if (refundsDown && url.pathname.endsWith('/tax-refunds')) {
+      return json(res, 503, { error: { code: 'unavailable', message: 'x', details: {} } })
     }
     if (uploadsDown && req.method === 'POST' && url.pathname.endsWith('/attachments')) {
       return json(res, 503, { error: { code: 'unavailable', message: 'x', details: {} } })
