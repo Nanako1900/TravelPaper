@@ -388,3 +388,53 @@ describe('EditBookingSheet — saved again while an earlier change still waits f
     await waitFor(() => expect(sim().title).toBe(MINE))
   })
 })
+
+describe('EditBookingSheet — only the amount saved again while my 标为已订 waits', () => {
+  const yen = (amount: number) => ({ amount, currency: 'JPY' })
+
+  /** I marked it booked (200, MINE-1), they had already (900); then I only correct the amount to 300. */
+  async function corrected(record: boolean, theirs: Partial<Booking> = {}) {
+    Object.assign(sim(), { assignee_member_id: SAMPLE.members.me })
+    const { user } = renderApp(routes.bookings(SAMPLE.bookId))
+    await screen.findByText(SIM)
+    await user.click(within(row(SIM)).getByRole('button', { name: '标为已订' }))
+    const mark = within(await screen.findByRole('dialog'))
+    await user.type(mark.getByLabelText('实付金额'), '200')
+    await user.type(mark.getByLabelText('确认号'), 'MINE-1')
+    if (record) await user.click(mark.getByRole('switch', { name: '记到账本' }))
+    theySave({ status: 'booked', paid: yen(900), ...theirs })
+    await user.click(mark.getByRole('button', { name: '标为已订' }))
+    await closed()
+    await within(row(SIM)).findByRole('alert')
+    await readAgain('实付 JP¥900')
+    await user.click(screen.getByRole('button', { name: `改「${SIM}」` }))
+    const edit = within(await screen.findByRole('dialog', { name: '改预订项' }))
+    await user.clear(edit.getByLabelText('实付金额'))
+    await user.type(edit.getByLabelText('实付金额'), '300')
+    await user.click(edit.getByRole('button', { name: '保存' }))
+    await closed()
+    await waitFor(() => expect(sim().paid).toEqual(yen(300)))
+    const recorded = db.expenses.length
+    await user.click(within(await within(row(SIM)).findByRole('alert')).getByRole('button', { name: '还是标为已订' }))
+    await waitFor(() => expect(sim().confirmation_no).toBe('MINE-1'))
+    await waitFor(() => expect(screen.queryByRole('alert')).not.toBeInTheDocument())
+    return db.expenses.slice(recorded)
+  }
+
+  it('keeps the confirmation number, and the amount I saved last', async () => {
+    expect(await corrected(false)).toEqual([])
+    expect(sim()).toMatchObject({ status: 'booked', paid: yen(300) })
+  })
+
+  it('记到账本 records once, the amount I saved last', async () => {
+    expect(await corrected(true)).toMatchObject([{ booking_id: sim().id, amount: yen(300) }])
+    expect(sim().paid).toEqual(yen(300))
+  })
+
+  it('记到账本 does not record a second time when they had recorded it', async () => {
+    const theirs = db.expenses[0]?.id
+    expect(theirs).toBeDefined()
+    expect(await corrected(true, { expense_id: theirs })).toEqual([])
+    expect(sim().expense_id).toBe(theirs)
+  })
+})

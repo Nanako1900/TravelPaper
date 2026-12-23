@@ -1,5 +1,5 @@
 import { focusManager } from '@tanstack/react-query'
-import { act, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { http } from 'msw'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { Item } from '@/api/types'
@@ -63,6 +63,22 @@ async function onWide(title = WALK) {
 }
 
 const closed = () => waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+
+/** Do `press` in the very moment `text` is drawn in one of `where`: nothing drawn later has happened yet. */
+function whenShown(text: string, where: string, press: () => void): Promise<void> {
+  return new Promise((resolve) => {
+    const seen = new MutationObserver(() => {
+      if (![...document.querySelectorAll(where)].some((el) => el.textContent?.includes(text))) return
+      seen.disconnect()
+      press()
+      resolve()
+    })
+    seen.observe(document.body, { childList: true, subtree: true, characterData: true })
+  })
+}
+
+/** Everything under way has been drawn. */
+const settled = () => act(() => new Promise((resolve) => setTimeout(resolve, 300)))
 
 /** Back in the tab after a minute: the day is read again behind the editor. */
 async function readAgain(shown: RegExp) {
@@ -361,6 +377,24 @@ describe('ItemEditor — sends only what changed', () => {
   })
 })
 
+describe('ItemEditor — opened again in the moment it was saved', () => {
+  it('starts from what was saved, and saving that asks nothing', async () => {
+    const { user, stored, write, press } = await onPhone()
+    const edit = screen.getByRole('button', { name: '编辑', hidden: true })
+    await write(TITLE, '老街夜游')
+    const pressed = whenShown('老街夜游', 'h1', () => edit.click())
+    await press('保存')
+    await pressed
+    await settled()
+    const again = hands(user, within(await screen.findByRole('dialog', { name: '改这一条' })))
+    expect(again.box(TITLE)).toHaveValue('老街夜游')
+    await again.write(NOTE, '带伞')
+    await again.press('保存')
+    await closed()
+    expect(stored()).toMatchObject({ title: '老街夜游', note: '带伞', version: 3 })
+  })
+})
+
 describe('ItemEditor — the same item opened again before the answer came', () => {
   it.each(['before', 'after'])(
     'keeps both of my changes when the first answer comes %s the second save',
@@ -406,6 +440,42 @@ describe('ItemEditor — a new item', () => {
     expect(sheet.box(TITLE)).toBeInTheDocument()
     expect(sheet.box(TITLE)).toHaveValue('散步回去')
   })
+  it.each([
+    [390, 'dialog'],
+    [1280, 'complementary'],
+  ])('加一项 pressed in the moment the last one shows in the list opens an empty form (%i)', async (width, role) => {
+    setViewport(width)
+    const { user } = renderApp(routes.day(SAMPLE.bookId, tripDay(0)))
+    const add = await screen.findByRole('button', { name: '加一项' })
+    const opened = async () => hands(user, within(await screen.findByRole(role, { name: '加一项' })))
+    await user.click(add)
+    const first = await opened()
+    await first.write(TITLE, '放行李')
+    await user.click(first.editor.getByRole('radio', { name: '具体时刻' }))
+    fireEvent.change(first.editor.getByLabelText('时刻'), { target: { value: '16:00' } })
+    const pressed = whenShown('放行李', 'ol button, ul button', () => add.click())
+    await first.press('加上')
+    await pressed
+    await settled()
+    const next = await opened()
+    expect(next.box(TITLE)).toHaveValue('')
+    await user.type(next.box(TITLE), '散步回去')
+    await next.press('加上')
+    await waitFor(() => expect(dbItem('散步回去').time).toEqual({ kind: 'none' }))
+    expect(dbItem('放行李').time).toEqual({ kind: 'exact', start: '16:00' })
+  })
+
+  it('加一项 pressed again while I type keeps what I typed (wide)', async () => {
+    setViewport(1280)
+    const { user } = renderApp(routes.day(SAMPLE.bookId, tripDay(0)))
+    await user.click(await screen.findByRole('button', { name: '加一项' }))
+    const adding = hands(user, within(await screen.findByRole('complementary', { name: '加一项' })))
+    await adding.write(TITLE, '便利店买水')
+    await user.click(screen.getByRole('button', { name: '加一项' }))
+    await settled()
+    expect(adding.box(TITLE)).toHaveValue('便利店买水')
+  })
+
   it('opens beside the day on a wide screen', async () => {
     setViewport(1280)
     const { user } = renderApp(routes.day(SAMPLE.bookId, tripDay(0)))
