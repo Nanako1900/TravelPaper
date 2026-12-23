@@ -34,6 +34,7 @@ type heifLayout struct {
 	exif         []uint64
 	orientation  int
 	deep         bool
+	hasMoov      bool
 }
 
 func heifHeader(r *io.SectionReader) (heifLayout, bool) {
@@ -69,13 +70,16 @@ func heifHeader(r *io.SectionReader) (heifLayout, bool) {
 		}
 		next := off + size
 		off += header
-		switch string(h[4:8]) {
+		switch kind := string(h[4:8]); kind {
 		case "ftyp", "meta", "moov":
 			left -= next - off
 			if left < 0 {
 				return info, false
 			}
-			if string(h[4:8]) == "meta" {
+			if kind == "moov" {
+				info.hasMoov = true
+			}
+			if kind == "meta" {
 				if info.lengths != nil || next-off < 4 {
 					return info, false
 				}
