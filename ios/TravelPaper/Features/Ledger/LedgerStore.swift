@@ -38,7 +38,9 @@ final class LedgerStore {
     var refundConflict: RefundConflict?
 
     /// 记一笔、改一笔的面板。`BookShell` 用它弹出 `ExpenseSheet`（在各个标签之上）。
-    var expenseSheet: ExpenseSheetRequest?
+    var expenseSheet: ExpenseSheetRequest? { didSet { expenseSheetTurn += 1 } }
+    /// 面板打开、收起过几次。存的途中关掉面板、又打开另一笔时，晚到的回答认得出现在开着的不是自己那一个。
+    @ObservationIgnored private(set) var expenseSheetTurn = 0
     /// 从待整理记一笔时，记上之后要做的事（把那张图挂上去）。面板用一次就清掉。
     @ObservationIgnored var afterCreate: (@MainActor (Expense, String?) async -> Void)?
 
@@ -161,6 +163,11 @@ final class LedgerStore {
     var settled: Bool { LedgerLogic.settled(server: balances.value?.settled == true, expenses: expenses.value?.items) }
 
     // MARK: - 第 3 段 B 部分的入口
+
+    /// 收起第 `turn` 次的那个面板；已经不是它了就不动。
+    func closeExpenseSheet(_ turn: Int) {
+        if turn == expenseSheetTurn { expenseSheet = nil }
+    }
 
     /// 记一笔（账本的按钮、路上悬浮的「记一笔」、日程详情的「记这一项的花费」、退税清单空时的「加一项」）。
     func presentAddExpense(_ prefill: ExpensePrefill = ExpensePrefill()) { expenseSheet = .create(prefill) }
