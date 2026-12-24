@@ -17,6 +17,7 @@ import (
 	"github.com/Nanako1900/TravelPaper/backend/internal/companions"
 	"github.com/Nanako1900/TravelPaper/backend/internal/config"
 	"github.com/Nanako1900/TravelPaper/backend/internal/core"
+	"github.com/Nanako1900/TravelPaper/backend/internal/feedback"
 	"github.com/Nanako1900/TravelPaper/backend/internal/history"
 	"github.com/Nanako1900/TravelPaper/backend/internal/identity"
 	"github.com/Nanako1900/TravelPaper/backend/internal/mcp"
@@ -36,6 +37,8 @@ type BookFiles interface {
 
 // API binds one server to its engine and authenticated principal lookup.
 type API struct {
+	Feedback       feedback.Service
+	owners         map[string]bool
 	Engine         *changes.Engine
 	Files          BookFiles
 	Resolve        func(*http.Request) (session.Principal, error)
@@ -82,6 +85,9 @@ func New(e *changes.Engine, sessions session.Reader, cfg config.Config) API {
 		Login: identity.Flow{Store: sessions, Provider: provider}, Development: cfg.AuthMode == "dev",
 		Invites: i, Shares: links, TrustedProxies: cfg.TrustedProxies,
 	}
+	if cfg.Feedback != nil {
+		api.owners = cfg.Feedback.Owners
+	}
 	if cfg.App != nil {
 		api.associationID = cfg.App.AssociationID
 		if len(cfg.App.Redirects) > 0 {
@@ -111,6 +117,7 @@ const bookPath = "/api/v1/books/{book_id}"
 // Register installs the HTTP adapters. No command name comes from user input.
 func (a API) Register(r *server.Routes) {
 	a.identityRoutes(r)
+	a.feedbackRoutes(r)
 	r.Handle("PATCH", bookPath+"/members/{member_id}", a.write("patchMember", "member_id", matchRequired, requiredObject))
 	a.historyRoutes(r)
 	a.itineraryRoutes(r)

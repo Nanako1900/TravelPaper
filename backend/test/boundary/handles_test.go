@@ -95,7 +95,7 @@ func checkHandles(t *testing.T, config *types.Config, fset *token.FileSet, dir s
 			if !ok {
 				return true
 			}
-			if dir == store || dir == session {
+			if dir == store || dir == session || dir == feedback {
 				if sel, ok := expr.(*ast.SelectorExpr); ok && !allowedQuery(dir, sel, stack, info) {
 					violations = append(violations, fset.Position(sel.Pos()))
 				}
@@ -187,7 +187,7 @@ func poolDestination(dir string, stack []ast.Node, info *types.Info) bool {
 		if dir == command {
 			switch target {
 			case module + "internal/changes.New", module + "internal/server.New", module + session + ".New",
-				module + store + ".Migrate", module + store + ".MigrateVersions":
+				module + feedback + ".New", module + store + ".Migrate", module + store + ".MigrateVersions":
 				return true
 			}
 		}

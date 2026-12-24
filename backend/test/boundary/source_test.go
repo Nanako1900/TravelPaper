@@ -23,6 +23,7 @@ const (
 	command     = "cmd/travelpaper"
 	store       = "internal/store"
 	session     = "internal/session"
+	feedback    = "internal/feedback"
 	pgx         = "github.com/jackc/pgx/v5"
 )
 
@@ -117,7 +118,7 @@ func allowedImport(name, dep string) bool {
 	case module + session:
 		return dir == command || dir == "internal/web"
 	case pgx, pgx + "/pgxpool", pgx + "/pgconn":
-		return dir == storage || dir == store || dir == session ||
+		return dir == storage || dir == store || dir == session || dir == feedback && dep != pgx+"/pgconn" ||
 			dir == "internal/diagnostic" && dep == pgx+"/pgconn" ||
 			name == constructor && dep == pgx+"/pgxpool"
 	}
@@ -170,6 +171,16 @@ func sqlViolations(dir, s string) []string {
 		if dir == store && table == "tp_schema_migrations" {
 			continue
 		}
+		if dir == feedback {
+			switch table {
+			case "tp_feedback", "tp_feedback_images", "tp_feedback_events", "tp_feedback_replies", "tp_feedback_keys", "tp_feedback_rate", "tp_feedback_withdrawn":
+				continue
+			case "tp_users":
+				if strings.EqualFold(match[0], "JOIN tp_users") {
+					continue
+				}
+			}
+		}
 		if dir == session {
 			switch table {
 			case "tp_users", "tp_sessions", "tp_login_states", "tp_session_replays",
@@ -187,6 +198,7 @@ func sqlViolations(dir, s string) []string {
 // Pin the reviewed file as well as its path. Neither a new migration, an
 // application query, nor a new statement on an existing table inherits this.
 var dataMigrations = map[string]string{
+	"migrations/0020_feedback.down.sql":                    "26e771a3c934167e14834ffcc761e5983ab4a325fadb4b70c89855262be51414",
 	"migrations/0014_photo_sources_and_leg_modes.up.sql":   "6ff422542cb45bcd7186ade1e8c1dfab283c8ead17f6f087d2c7eaee18fd8cb9",
 	"migrations/0014_photo_sources_and_leg_modes.down.sql": "9b9e54cf662054f4042dbf676b9bacb30bb45736651c0eb3353435e63794d25d",
 	"migrations/0015_candidate_photos.down.sql":            "a3dc979249172eb1ac4d547499ef3851504feb904bba85ca0b4d9afec53cb42d",

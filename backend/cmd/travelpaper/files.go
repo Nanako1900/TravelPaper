@@ -80,6 +80,7 @@ func separateRoots(a, b string) error {
 }
 
 type maintenanceJob struct {
+	feedback func(context.Context) error
 	album    func(context.Context) error
 	purge    func(context.Context) (int64, error)
 	registry object.Registry
@@ -98,6 +99,9 @@ func (j maintenanceJob) run(ctx context.Context) (int64, error) {
 	}
 	// The album owns its own reservations and durable deletion queue.
 	// A broken attachment must not keep uploads above quota indefinitely.
+	if j.feedback != nil {
+		err = errors.Join(err, diagnostic.At("feedback", "expire feedback", j.feedback(ctx)))
+	}
 	if j.album != nil {
 		err = errors.Join(err, diagnostic.At("album", "remove expired files", j.album(ctx)))
 	}

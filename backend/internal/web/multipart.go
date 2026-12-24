@@ -15,10 +15,18 @@ import (
 
 func multipartUpload(r *http.Request, photo bool) (attachments.Upload, error) {
 	var in attachments.Upload
+	err := readMultipart(r, func(p *multipart.Part, seen map[string]bool) error { return readPart(p, seen, photo, &in) })
+	if err == nil && len(in.Data) == 0 {
+		err = core.Invalid("file")
+	}
+	return in, err
+}
+
+func readMultipart(r *http.Request, part func(*multipart.Part, map[string]bool) error) error {
 	typ, params, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
 	boundary := params["boundary"]
 	if len(r.Header.Values("Content-Type")) != 1 || err != nil || typ != "multipart/form-data" || boundary == "" || len(boundary) > 70 {
-		return in, core.Invalid("Content-Type")
+		return core.Invalid("Content-Type")
 	}
 	stream := multipart.NewReader(r.Body, boundary)
 	seen := map[string]bool{}
@@ -28,24 +36,21 @@ func multipartUpload(r *http.Request, photo bool) (attachments.Upload, error) {
 			break
 		}
 		if partErr != nil {
-			return in, uploadError(partErr)
+			return uploadError(partErr)
 		}
-		if err = readPart(p, seen, photo, &in); err != nil {
-			return in, err
+		if err = part(p, seen); err != nil {
+			return err
 		}
 		if err = p.Close(); err != nil {
-			return in, uploadError(err)
+			return uploadError(err)
 		}
 	}
 	// The multipart reader stops at its closing boundary. A chunked epilogue
 	// must not evade the request limit or arrive after a successful commit.
 	if _, err = io.Copy(io.Discard, r.Body); err != nil {
-		return in, uploadError(err)
+		return uploadError(err)
 	}
-	if len(in.Data) == 0 {
-		return in, core.Invalid("file")
-	}
-	return in, nil
+	return nil
 }
 
 func uploadError(err error) error {

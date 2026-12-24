@@ -30,6 +30,7 @@ var statusByCode = map[core.Code]int{
 	core.Forbidden:           http.StatusForbidden,
 	core.HumanOnly:           http.StatusForbidden,
 	core.NotFound:            http.StatusNotFound,
+	"feedback_gone":          http.StatusGone,
 	core.VersionConflict:     http.StatusConflict,
 	core.NeedsSecondApproval: http.StatusConflict,
 	core.BookArchived:        http.StatusConflict,
@@ -129,6 +130,12 @@ func WriteError(w http.ResponseWriter, req *http.Request, err error) {
 	status, p := classify(err)
 	switch p.Code {
 	case core.RateLimited:
+		if delay, ok := errors.AsType[interface {
+			error
+			RetryAfter() string
+		}](err); ok {
+			w.Header().Set("Retry-After", delay.RetryAfter())
+		}
 		if errors.Is(err, core.ErrFileBusy) {
 			w.Header().Set("Retry-After", "5")
 		}
@@ -166,7 +173,9 @@ func writeResult(w http.ResponseWriter, req *http.Request, result Result) {
 			w.Header()[http.CanonicalHeaderKey(key)] = values
 		}
 	}
-	w.Header().Set("Cache-Control", "no-store")
+	if w.Header().Get("Cache-Control") != "private, no-store" {
+		w.Header().Set("Cache-Control", "no-store")
+	}
 	w.WriteHeader(result.Status)
 	if req.Method != http.MethodHead && len(body) > 0 {
 		if _, err := w.Write(body); err != nil {

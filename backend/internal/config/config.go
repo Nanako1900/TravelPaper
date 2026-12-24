@@ -12,7 +12,11 @@ import (
 
 	"github.com/Nanako1900/TravelPaper/backend/internal/capacity"
 	"github.com/Nanako1900/TravelPaper/backend/internal/clientip"
+	"github.com/Nanako1900/TravelPaper/backend/internal/core"
 )
+
+// Feedback contains the optional site-wide operator settings.
+type Feedback struct{ Owners map[string]bool }
 
 // Config contains process settings including credentials. Do not log it.
 type Config struct {
@@ -28,6 +32,7 @@ type Config struct {
 	StaticDir          string
 	TrustedProxies     *clientip.Proxies
 	App                *App
+	Feedback           *Feedback
 	Storage            Storage
 	LogLevel           slog.Level
 
@@ -73,6 +78,15 @@ func Load(get func(string) string) (Config, error) {
 	}
 	if err := c.validate(); err != nil {
 		return Config{}, err
+	}
+	if value := get("FEEDBACK_OWNER_USER_IDS"); value != "" {
+		c.Feedback = &Feedback{Owners: map[string]bool{}}
+		for id := range strings.SplitSeq(value, ",") {
+			if !core.ValidID(id) {
+				return Config{}, errors.New("FEEDBACK_OWNER_USER_IDS must contain UUIDv7 values")
+			}
+			c.Feedback.Owners[id] = true
+		}
 	}
 	if err := c.app(get); err != nil {
 		return Config{}, err

@@ -54,6 +54,9 @@ type Routes struct {
 	methods map[string]methodTable
 }
 
+// HasPattern checks a literal route template, never a concrete request URL.
+func (r *Routes) HasPattern(path string) bool { return r.methods[path] != nil }
+
 // Handle registers an endpoint at startup. GET includes HEAD.
 func (r *Routes) Handle(method, pattern string, endpoint Endpoint) {
 	r.HandleWithLimits(method, pattern, endpoint, Limits{})
