@@ -168,3 +168,64 @@ describe('expense form', () => {
     expect(splitTouched(initial, { ...now, subset: ['a'] })).toBe(true)
   })
 })
+
+describe('退税 on top of what someone else changed', () => {
+  const refund: NonNullable<Expense['tax_refund']> = {
+    status: 'pending_customs',
+    passport_member_id: 'a',
+    store: '雾川药妆',
+    purchase_date: '2026-12-28',
+    tax_rate: '0.10',
+    tax_included: { amount: 2200, currency: 'JPY' },
+    estimated_refund: { amount: 200, currency: 'JPY' },
+    refunded: null,
+    refund_method: null,
+    hints: [],
+  }
+  const seen: Expense = {
+    id: 'e3',
+    book_id: 'b',
+    version: 1,
+    created_at: '',
+    updated_at: '',
+    updated_by_member_id: 'a',
+    date: '2026-12-28',
+    description: '药妆',
+    category: 'shop',
+    amount: { amount: 2200, currency: 'JPY' },
+    charged: null,
+    payers: [{ member_id: 'a', amount: 2200 }],
+    split: { mode: 'equal', parts: [{ member_id: 'a' }, { member_id: 'b' }, { member_id: 'c' }] },
+    item_id: null,
+    booking_id: null,
+    tax_refund: refund,
+    effective: null,
+    attachment_ids: [],
+  }
+  const patch = (from: Expense, on: Expense, mine: Partial<ExpenseFormValues>) =>
+    editPatch(from, toFields({ ...expenseValues(from, ctx), ...mine }, ctx, link, from), true, on).tax_refund
+
+  it('the price, the rate and the estimate go together', () => {
+    expect(patch(seen, seen, { trIncluded: '1100', trEstimate: '100' })).toEqual({
+      tax_rate: '0.10',
+      tax_included: { amount: 1100, currency: 'JPY' },
+      estimated_refund: { amount: 100, currency: 'JPY' },
+    })
+  })
+
+  it('is sent whole when they removed it, and removed when I removed it', () => {
+    const { hints: _, ...whole } = refund
+    expect(patch(seen, { ...seen, tax_refund: null }, { trStore: '本店' })).toEqual({ ...whole, store: '本店' })
+    const confirmed: Expense = { ...seen, tax_refund: { ...refund, status: 'customs_confirmed' } }
+    expect(patch(seen, confirmed, { taxRefund: false })).toBeNull()
+  })
+
+  it('leaves their status alone when we both added it', () => {
+    const before: Expense = { ...seen, tax_refund: null }
+    const confirmed: Expense = { ...seen, tax_refund: { ...refund, status: 'customs_confirmed' } }
+    const mine = patch(before, confirmed, { taxRefund: true, trStore: '本店', trIncluded: '2200' })
+    expect(mine).toMatchObject({ store: '本店' })
+    expect(mine).not.toHaveProperty('status')
+    expect(mine).not.toHaveProperty('refunded')
+  })
+})

@@ -5,11 +5,13 @@ import {
   useMutation,
   useQuery,
   useQueryClient,
+  type InfiniteData,
+  type QueryClient,
 } from '@tanstack/react-query'
 import { API_BASE, getAllPages, getJson, request } from './client'
 import { ApiError, parseErrorEnvelope } from './errors'
 import { keys } from './keys'
-import type { Expense, ListResponse, TaxRefundStatus } from './types'
+import type { Expense, ListResponse, TaxRefundOverview, TaxRefundStatus } from './types'
 
 const enc = encodeURIComponent
 
@@ -154,6 +156,25 @@ export async function writeExpense(bookId: string, w: ExpenseWrite): Promise<Exp
   }
   const res = await request<Expense>(path, { method: 'PATCH', ifMatch: w.expense.version, body: w.patch })
   return { expense: res.data, changeSetId: res.changeSetId }
+}
+
+/**
+ * Put an expense the server answered with in every list that shows it, unless a newer one is there
+ * already, and read the ledger again: the sums changed with it.
+ */
+export function putExpenseInCache(qc: QueryClient, bookId: string, e: Expense): void {
+  const put = (x: Expense) => (x.id === e.id && x.version < e.version ? e : x)
+  const inList = (l: ListResponse<Expense>) => ({ ...l, items: l.items.map(put) })
+  qc.setQueriesData<ListResponse<Expense> | InfiniteData<ListResponse<Expense>>>(
+    { queryKey: keys.expenses(bookId).slice(0, -1) },
+    (old) => old && ('pages' in old ? { ...old, pages: old.pages.map(inList) } : inList(old)),
+  )
+  qc.setQueryData<Expense>(keys.expense(bookId, e.id), (old) => old && put(old))
+  qc.setQueryData<TaxRefundOverview>(
+    keys.taxRefunds(bookId),
+    (old) => old && { ...old, groups: old.groups.map((g) => ({ ...g, expenses: g.expenses.map(put) })) },
+  )
+  void qc.invalidateQueries({ queryKey: keys.ledger(bookId) })
 }
 
 /**

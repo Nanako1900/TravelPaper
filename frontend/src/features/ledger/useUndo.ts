@@ -14,9 +14,10 @@ export function useUndo(bookId: string) {
   return (changeSetId: string | null) =>
     changeSetId
       ? () =>
-          revert.mutate(changeSetId, {
-            onSuccess: (res) => toast.show({ message: revertMessage(res) }),
-            onError: (err) => toast.show({ message: errorText(err) }),
-          })
+          // mutateAsync, not mutate: mutate's callbacks do not run once the page is left, the toast is still there.
+          void revert.mutateAsync(changeSetId).then(
+            (res) => toast.show({ message: revertMessage(res) }),
+            (err: unknown) => toast.show({ message: errorText(err) }),
+          )
       : undefined
 }

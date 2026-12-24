@@ -77,13 +77,8 @@ function InboxView({ overview, items, more }: InboxViewProps) {
     expenseSheet.open({
       kind: 'create',
       fromAttachment: att,
-      onCreated: (res) => {
-        if (res.expense)
-          actions.file(
-            att,
-            { type: 'expense', id: res.expense.id },
-            { changeSet: res.changeSetId, message: t.toast.recorded },
-          )
+      onCreated: async (res) => {
+        if (res.expense) await actions.fileOntoExpense(att, res.expense.id, res.changeSetId)
       },
     })
   }
@@ -133,7 +128,7 @@ function InboxView({ overview, items, more }: InboxViewProps) {
           book={book}
           days={days}
           busy={actions.busy}
-          onPick={(o) => actions.file(current, { type: o.type, id: o.id }, { onDone: close })}
+          onPick={(o) => actions.file(current, { type: o.type, id: o.id }, close)}
           onClose={() => setSheet({ kind: 'item', id: current.id })}
         />
       )}

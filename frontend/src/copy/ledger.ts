@@ -249,6 +249,9 @@ export const ledger = {
       receiptDone: '小票也传好了。',
     },
     noChange: '没有要保存的改动。',
+    /** 记下 on something whose expense is on its way already (features/ledger/sheet/sending). */
+    alreadySent: '这一笔刚才已经发出去了，关掉这里看结果。',
+    stillSending: '这一项刚才记的那笔还没有结果，等一下再记。',
     readOnly: '这本书已归档，只能看。',
   },
   entry: {
