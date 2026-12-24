@@ -110,7 +110,8 @@ func policy(mux *http.ServeMux, req *http.Request) (string, Limits) {
 	return "/", Limits{}
 }
 
-func serve(logger *slog.Logger, mux *http.ServeMux) http.HandlerFunc {
+func serve(logger *slog.Logger, routes *Routes) http.HandlerFunc {
+	mux := routes.mux
 	return func(w http.ResponseWriter, r *http.Request) {
 		start := time.Now()
 		var id [16]byte
@@ -154,6 +155,12 @@ func serve(logger *slog.Logger, mux *http.ServeMux) http.HandlerFunc {
 			}
 		}()
 
+		for _, guard := range routes.guards {
+			if err := guard(r, pattern); err != nil {
+				WriteError(sw, r, err)
+				return
+			}
+		}
 		if err := limits.apply(sw, r); err != nil {
 			WriteError(sw, r, err)
 			return

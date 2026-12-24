@@ -37,20 +37,21 @@ type BookFiles interface {
 
 // API binds one server to its engine and authenticated principal lookup.
 type API struct {
-	Feedback       feedback.Service
-	owners         map[string]bool
-	Engine         *changes.Engine
-	Files          BookFiles
-	Resolve        func(*http.Request) (session.Principal, error)
-	Login          identity.Flow
-	Development    bool
-	TrustedProxies *clientip.Proxies
-	Invites        companions.Service
-	Shares         sharing.Service
-	Access         *mcp.Access
-	OAuth          *oauth.Server
-	apps           appStore
-	associationID  string
+	Feedback                feedback.Service
+	owners                  map[string]bool
+	readDigest, writeDigest string
+	Engine                  *changes.Engine
+	Files                   BookFiles
+	Resolve                 func(*http.Request) (session.Principal, error)
+	Login                   identity.Flow
+	Development             bool
+	TrustedProxies          *clientip.Proxies
+	Invites                 companions.Service
+	Shares                  sharing.Service
+	Access                  *mcp.Access
+	OAuth                   *oauth.Server
+	apps                    appStore
+	associationID           string
 }
 
 // New wires the same domain commands into the application and HTTP tests.
@@ -87,6 +88,7 @@ func New(e *changes.Engine, sessions session.Reader, cfg config.Config) API {
 	}
 	if cfg.Feedback != nil {
 		api.owners = cfg.Feedback.Owners
+		api.readDigest, api.writeDigest = cfg.Feedback.ReadDigest, cfg.Feedback.WriteDigest
 	}
 	if cfg.App != nil {
 		api.associationID = cfg.App.AssociationID
@@ -118,6 +120,7 @@ const bookPath = "/api/v1/books/{book_id}"
 func (a API) Register(r *server.Routes) {
 	a.identityRoutes(r)
 	a.feedbackRoutes(r)
+	a.queueRoutes(r)
 	r.Handle("PATCH", bookPath+"/members/{member_id}", a.write("patchMember", "member_id", matchRequired, requiredObject))
 	a.historyRoutes(r)
 	a.itineraryRoutes(r)

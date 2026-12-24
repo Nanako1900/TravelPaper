@@ -52,6 +52,13 @@ type methodTable map[string]route
 type Routes struct {
 	mux     *http.ServeMux
 	methods map[string]methodTable
+	guards  []func(*http.Request, string) error
+}
+
+// BeforeBody applies credential restrictions to every route (even unknown
+// and public routes) before body processing or ServeMux redirects.
+func (r *Routes) BeforeBody(guard func(*http.Request, string) error) {
+	r.guards = append(r.guards, guard)
 }
 
 // HasPattern checks a literal route template, never a concrete request URL.
@@ -128,7 +135,7 @@ func New(addr, staticDir string, logger *slog.Logger, db Pinger, modules ...func
 	routes.mux.HandleFunc("/", staticFiles(staticDir))
 	return &http.Server{
 		Addr:              addr,
-		Handler:           serve(logger, routes.mux),
+		Handler:           serve(logger, routes),
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       15 * time.Second,
 		WriteTimeout:      30 * time.Second,

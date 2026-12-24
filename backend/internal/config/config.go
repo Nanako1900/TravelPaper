@@ -13,10 +13,14 @@ import (
 	"github.com/Nanako1900/TravelPaper/backend/internal/capacity"
 	"github.com/Nanako1900/TravelPaper/backend/internal/clientip"
 	"github.com/Nanako1900/TravelPaper/backend/internal/core"
+	"github.com/Nanako1900/TravelPaper/backend/internal/fields"
 )
 
 // Feedback contains the optional site-wide operator settings.
-type Feedback struct{ Owners map[string]bool }
+type Feedback struct {
+	Owners                  map[string]bool
+	ReadDigest, WriteDigest string
+}
 
 // Config contains process settings including credentials. Do not log it.
 type Config struct {
@@ -79,14 +83,8 @@ func Load(get func(string) string) (Config, error) {
 	if err := c.validate(); err != nil {
 		return Config{}, err
 	}
-	if value := get("FEEDBACK_OWNER_USER_IDS"); value != "" {
-		c.Feedback = &Feedback{Owners: map[string]bool{}}
-		for id := range strings.SplitSeq(value, ",") {
-			if !core.ValidID(id) {
-				return Config{}, errors.New("FEEDBACK_OWNER_USER_IDS must contain UUIDv7 values")
-			}
-			c.Feedback.Owners[id] = true
-		}
+	if err := c.feedback(get); err != nil {
+		return Config{}, err
 	}
 	if err := c.app(get); err != nil {
 		return Config{}, err
@@ -183,6 +181,29 @@ func ValidateDatabaseURL(raw string) error {
 	if err != nil || (u.Scheme != "postgres" && u.Scheme != "postgresql") ||
 		u.Hostname() == "" || strings.Trim(u.Path, "/") == "" || u.Fragment != "" {
 		return errors.New("DATABASE_URL must be a PostgreSQL URL with host and database")
+	}
+	return nil
+}
+
+func (c *Config) feedback(get func(string) string) error {
+	f := &Feedback{Owners: map[string]bool{}, ReadDigest: get("FEEDBACK_READ_TOKEN_SHA256"), WriteDigest: get("FEEDBACK_WRITE_TOKEN_SHA256")}
+	if f.ReadDigest != "" && !fields.Digest(f.ReadDigest) || f.WriteDigest != "" && !fields.Digest(f.WriteDigest) {
+		return errors.New("feedback token digests must be lowercase SHA-256 hex")
+	}
+	if f.ReadDigest != "" && f.ReadDigest == f.WriteDigest {
+		return errors.New("feedback read and write tokens must differ")
+	}
+	if value := get("FEEDBACK_OWNER_USER_IDS"); value != "" {
+
+		for id := range strings.SplitSeq(value, ",") {
+			if !core.ValidID(id) {
+				return errors.New("FEEDBACK_OWNER_USER_IDS must contain UUIDv7 values")
+			}
+			f.Owners[id] = true
+		}
+	}
+	if len(f.Owners) > 0 || f.ReadDigest != "" || f.WriteDigest != "" {
+		c.Feedback = f
 	}
 	return nil
 }
