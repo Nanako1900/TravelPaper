@@ -63,20 +63,24 @@ export function useBookingRowActions(bookId: string) {
   const update = (id: string, change: (waiting: readonly Conflict[]) => readonly Conflict[]) =>
     setConflicts((m) => new Map(m).set(id, change(m.get(id) ?? [])))
 
-  /** What waits on `id` then waits on the booking as the undo left it. `hidden`: a change waits on a row that is gone. */
-  const undo = (changeSetId: string | null, id?: string, hidden = false) =>
+  /**
+   * `undone`: the booking and the version the undo writes. What waits on it is then measured against that
+   * version, but only when the undo took effect and nobody wrote since: anything newer is still to be asked about.
+   * `hidden`: a change waits on a row that is gone.
+   */
+  const undo = (changeSetId: string | null, undone?: { id: string; version: number }, hidden = false) =>
     changeSetId
       ? () =>
           // mutateAsync: the toast outlives the page, and so must its answer.
           void revert.mutateAsync(changeSetId).then(
             (res) => {
-              const now = qc.getQueryData(bookingsQuery(bookId).queryKey)?.items.find((b) => b.id === id)
-              if (now)
+              const now = qc.getQueryData(bookingsQuery(bookId).queryKey)?.items.find((b) => b.id === undone?.id)
+              if (now && now.version === undone?.version && res.results.every((r) => r.outcome === 'reverted'))
                 update(now.id, (waiting) =>
                   waiting.map((c) => (c.theirs.version < now.version ? { ...c, theirs: now } : c)),
                 )
-              const undone = revertMessage(res)
-              toast.show({ message: hidden && left.current ? t.waitingLost(undone) : undone })
+              const message = revertMessage(res)
+              toast.show({ message: hidden && left.current ? t.waitingLost(message) : message })
             },
             (err: unknown) => toast.show({ message: errorText(err) }),
           )
@@ -93,7 +97,9 @@ export function useBookingRowActions(bookId: string) {
         ({ booking: saved, changeSetId }) => {
           const after = (waiting: readonly Conflict[]) => afterSaved(waiting, write, saved ?? booking)
           const hidden = !saved && after(conflicts.get(booking.id) ?? []).length > 0
-          toast.show({ message: opts.message ?? t[write.kind], onUndo: undo(changeSetId, booking.id, hidden) })
+          // Every write is one version on, and so is a delete, which answers without the booking.
+          const undone = { id: booking.id, version: (saved?.version ?? booking.version + 1) + 1 }
+          toast.show({ message: opts.message ?? t[write.kind], onUndo: undo(changeSetId, undone, hidden) })
           update(booking.id, after)
           opts.onSettled?.()
           opts.onSuccess?.(saved)
