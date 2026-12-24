@@ -278,7 +278,7 @@ describe('ScopeSheet — after a conflict the form shows what 还是用我的 wi
     await saves(app, { book_ids: [SAMPLE.bookId], access: 'write', can_create_books: true })
   })
 
-  it('keeps what I changed while the answer was on its way', async () => {
+  it('takes no changes while the answer is on its way, and again once it is in', async () => {
     const app = await openScope()
     await otherDevice(READ_ONLY)
     await app.toggle('示例之旅（冬）')
@@ -287,6 +287,8 @@ describe('ScopeSheet — after a conflict the form shows what 还是用我的 wi
     expect(await answered).toBe(409)
     await app.toggle('示例之旅')
     await release()
+    expect(shown(app.sheet)).toEqual({ book_ids: BOTH, access: 'read', can_create_books: false })
+    await app.toggle('示例之旅')
     await saves(app, { book_ids: [WINTER], access: 'read', can_create_books: false })
   })
 
@@ -297,6 +299,51 @@ describe('ScopeSheet — after a conflict the form shows what 还是用我的 wi
     await waitFor(() => expect(app.sheet.getByRole('button', { name: '保存' })).toBeEnabled())
     expect(app.sheet.getByRole('alert')).toBeInTheDocument()
     expect(stored()).toMatchObject({ version, book_ids: [SAMPLE.bookId] })
+  })
+})
+
+describe('ScopeSheet — while it is being saved', () => {
+  type App = Awaited<ReturnType<typeof openScope>>
+
+  /** Press `button`; before the answer is in, pick 只读. What is stored is what the form showed at the end. */
+  async function pickMeanwhile(app: App, button: string) {
+    const { answered, release } = holdResponse('PATCH')
+    await app.press(button)
+    expect(await answered).toBe(200)
+    await app.pick('只读')
+    const access = app.sheet.getByRole<HTMLInputElement>('radio', { name: '只读' }).checked ? 'read' : 'write'
+    await release()
+    await closed()
+    expect(screen.getByText('范围已保存')).toBeInTheDocument()
+    expect(stored().access).toBe(access)
+  }
+
+  it('says 范围已保存 only of what the form shows', async () => {
+    await otherDevice(READ_ONLY)
+    const app = await openScope()
+    await app.pick('可以改')
+    await pickMeanwhile(app, '保存')
+  })
+
+  it('also after 还是用我的', async () => {
+    await otherDevice(READ_ONLY)
+    const app = await openScope()
+    await otherDevice({ hold_changes: true })
+    await app.pick('可以改')
+    await app.press('保存')
+    await app.sheet.findByRole('alert')
+    await pickMeanwhile(app, '还是用我的')
+  })
+
+  it('can be changed again after it failed', async () => {
+    server.use(http.patch('*/api/v1/me/ai-connections/:id', () => apiError('internal'), { once: true }))
+    const { pick, press, sheet } = await openScope()
+    await pick('只读')
+    await press('保存')
+    await waitFor(() => expect(sheet.getByRole('button', { name: '保存' })).toBeEnabled())
+    expect(sheet.getByRole('radio', { name: '只读' })).toBeChecked()
+    await pick('可以改')
+    expect(sheet.getByRole('radio', { name: '可以改' })).toBeChecked()
   })
 })
 
@@ -376,6 +423,7 @@ describe('ScopeSheet — a book in the scope that this page has not read yet', (
     await waitFor(() => expect(card().getByText(/一本你已经不在的书/)).toBeInTheDocument())
     expect(sheet.queryByRole('button', { name: '还是用我的' })).not.toBeInTheDocument()
     expect(sheet.getByRole('button', { name: '正在保存' })).toBeDisabled()
+    expect(sheet.getByRole('radio', { name: '只读' })).toBeDisabled()
     release()
     expect(await sheet.findByRole('button', { name: '还是用我的' })).toBeEnabled()
     expect(sheet.getByRole('checkbox', { name: NEW_BOOK })).toBeChecked()
@@ -432,6 +480,110 @@ describe('ScopeSheet — a book in the scope that this page has not read yet', (
     await press('保存')
     await closed()
     expect(stored()).toMatchObject({ ...READ_ONLY, book_ids: [SAMPLE.bookId, NEW] })
+  })
+})
+
+describe('ScopeSheet — taking access back does not wait for the list of books', () => {
+  const UNREAD = '没有保存：书的列表没能加载出来，再试一次。'
+  const booksFail = () => server.use(http.get('*/api/v1/books', () => apiError('internal')))
+  const booksHang = () => server.use(http.get('*/api/v1/books', () => new Promise<never>(() => {})))
+
+  /** 改范围 on a page that has no list of books. */
+  async function openWithoutBooks() {
+    const { user } = renderApp(routes.connectAi())
+    await screen.findByRole('heading', { level: 3, name: 'Claude' })
+    await user.click(card().getByRole('button', { name: '改范围' }))
+    const sheet = within(await screen.findByRole('dialog', { name: 'Claude 能碰什么' }))
+    expect(sheet.queryByRole('checkbox', { name: '示例之旅' })).not.toBeInTheDocument()
+    return { user, sheet }
+  }
+
+  it.each([
+    ['failed', booksFail],
+    ['is still loading', booksHang],
+  ])('saves 只读 when the list %s', async (_how, noBooks) => {
+    noBooks()
+    const sent = recordPatches()
+    const { user, sheet } = await openWithoutBooks()
+    await user.click(sheet.getByRole('radio', { name: '只读' }))
+    await user.click(sheet.getByRole('button', { name: '保存' }))
+    await closed()
+    expect(sent).toEqual([READ_ONLY])
+    expect(stored()).toMatchObject({ ...READ_ONLY, book_ids: [SAMPLE.bookId] })
+  })
+
+  it('saves 能替我开新书 off, but not on', async () => {
+    booksFail()
+    const { user, sheet } = await openWithoutBooks()
+    await user.click(sheet.getByRole('checkbox', { name: '能替我开新书' }))
+    await user.click(sheet.getByRole('button', { name: '保存' }))
+    await closed()
+    expect(stored()).toMatchObject({ access: 'write', can_create_books: false })
+
+    await user.click(card().getByRole('button', { name: '改范围' }))
+    const again = within(await screen.findByRole('dialog'))
+    await user.click(again.getByRole('checkbox', { name: '能替我开新书' }))
+    await user.click(again.getByRole('button', { name: '保存' }))
+    expect(await screen.findByText(UNREAD)).toBeInTheDocument()
+    expect(stored()).toMatchObject({ access: 'write', can_create_books: false })
+  })
+
+  it('does not save 可以改', async () => {
+    await otherDevice(READ_ONLY)
+    booksFail()
+    const { user, sheet } = await openWithoutBooks()
+    await user.click(sheet.getByRole('radio', { name: '可以改' }))
+    await user.click(sheet.getByRole('button', { name: '保存' }))
+    expect(await screen.findByText(UNREAD)).toBeInTheDocument()
+    expect(stored()).toMatchObject(READ_ONLY)
+  })
+
+  /** A new book joined on another device, which also saved `theirs`; from now on the list cannot be read. */
+  async function theyAddBook(theirs: AiConnectionPatch, noBooks = booksFail) {
+    const app = await openScope()
+    addBook(NEW, '示例之旅（新）')
+    await otherDevice({ ...theirs, book_ids: [SAMPLE.bookId, NEW] })
+    noBooks()
+    return app
+  }
+
+  it.each([
+    ['cannot be read', booksFail],
+    ['does not answer', booksHang],
+  ])('after a conflict it still asks first, then saves 只读, when the list %s', async (_how, noBooks) => {
+    const { pick, press, sheet } = await theyAddBook({}, noBooks)
+    const { version } = stored()
+    const sent = recordPatches()
+    await pick('只读')
+    await press('保存')
+    expect(await sheet.findByRole('alert')).toHaveTextContent('可以改')
+    expect(stored()).toMatchObject({ version, access: 'write' })
+    await press('还是用我的')
+    await closed()
+    expect(sent).toEqual([READ_ONLY, READ_ONLY])
+    expect(stored()).toMatchObject({ ...READ_ONLY, book_ids: [SAMPLE.bookId, NEW] })
+  })
+
+  it('after that conflict, 可以改 still needs the list', async () => {
+    const { pick, press, sheet } = await theyAddBook(READ_ONLY)
+    await pick('只读')
+    await press('保存')
+    await sheet.findByRole('alert')
+    await pick('可以改')
+    await press('还是用我的')
+    expect(await screen.findByText(UNREAD)).toBeInTheDocument()
+    expect(stored()).toMatchObject(READ_ONLY)
+  })
+
+  it('after a conflict, 只读 together with other books still needs the list', async () => {
+    const { pick, toggle, press, sheet } = await theyAddBook({})
+    const { version } = stored()
+    await toggle('示例之旅（冬）')
+    await pick('只读')
+    await press('保存')
+    expect(await screen.findByText(UNREAD)).toBeInTheDocument()
+    expect(sheet.queryByRole('button', { name: '还是用我的' })).not.toBeInTheDocument()
+    expect(stored().version).toBe(version)
   })
 })
 
