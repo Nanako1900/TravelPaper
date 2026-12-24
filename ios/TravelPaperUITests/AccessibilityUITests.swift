@@ -190,8 +190,13 @@ final class AccessibilityUITests: AccessibilityPages {
                e.frame.maxY > 0, e.frame.minY < screen.maxY {
                 // 最大的字，正文一个字约 48 点宽：窄过两个字、又高过四行，就是一个字一行了。
                 if e.frame.width < 96, e.frame.height > e.frame.width * 3 { bad.append("一个字一行：\(e.label) \(e.frame)") }
-                if e.identifier != "excerpt", TextFit.isDrawnText(e, in: parent),
-                   TextFit.check(e.label, in: e.textFrame.size, at: Self.largest, reader: reader) == .cut { bad.append("放不下：\(e.label) \(e.frame)") }
+                if e.identifier != "excerpt", TextFit.isDrawnText(e, in: parent) {
+                    if let box = e.textFrame {
+                        if TextFit.check(e.label, in: box.size, at: Self.largest, reader: reader) == .cut { bad.append("放不下：\(e.label) \(e.frame)") }
+                    } else {
+                        bad.append("框扣完是空的，量不了：\(e.label) \(e.frame)")
+                    }
+                }
                 if !sideways, e.frame.minX < screen.minX - 1 || e.frame.maxX > screen.maxX + 1 {
                     bad.append("伸出屏幕：\(e.label) \(e.frame)")
                 }
@@ -382,6 +387,8 @@ final class AccessibilityAuditUITests: AccessibilityPages {
             if issue.auditType == .hitRegion, !finding.vanished, allTargetsAreLarge(covers) { return .fine("能点的都有 44×44") }
             return .problem
         }
+        // 框扣完是空的：放不放得下、放没放大都量不了（`TextFit.textFrame`）。
+        if e.textFrame == nil, [.textClipped, .dynamicType].contains(issue.auditType) { return .problem }
         switch issue.auditType {
         case .hitRegion:
             // 点一下没有反应、只能长按选中的字（`selectableText`；`testSelectableTextIsNotTappable`）。
@@ -389,7 +396,7 @@ final class AccessibilityAuditUITests: AccessibilityPages {
         case .textClipped:
             if e.identifier == "excerpt" { return .fine("只露个头，全文点开看") }
             // 系统说的是「字再大时可能放不下」；现在就放不下的更是问题。
-            return TextFit.check(e.label, in: e.textFrame.size, at: .large) == .cut ? .problem : .atLargest
+            return TextFit.check(e.label, in: (e.textFrame ?? .zero).size, at: .large) == .cut ? .problem : .atLargest
         case .dynamicType:
             // 系统导航栏里的按钮：系统自己不放大，长按有大字的提示。
             if e.elementType == .button, inBar(e) { return .fine("系统导航栏的按钮") }
@@ -492,7 +499,7 @@ final class AccessibilityAuditUITests: AccessibilityPages {
                 case .fine(let why): print("AUDIT 放过（\(why)） \(line)")
                 case .problem: found.append(line)
                 case .atLargest:
-                    later.append(Later(line: line, label: finding.seen?.label ?? "", height: finding.seen?.textFrame.height ?? 0))
+                    later.append(Later(line: line, label: finding.seen?.label ?? "", height: finding.seen?.textFrame?.height ?? 0))
                 }
             }
         }
@@ -505,13 +512,15 @@ final class AccessibilityAuditUITests: AccessibilityPages {
     private func atLargest(_ page: Page, _ later: [Later]) async throws -> [String] {
         try await open(page, largest: true)
         var boxes: [String: [(size: CGSize, drawn: Bool)]] = [:]
+        var lost: Set<String> = [] // 框扣完是空的
         let wanted = Set(later.map(\.label))
         var last: Data?
         for n in 0..<40 {
             if n > 0 { scrollOn() }
             func walk(_ e: any XCUIElementSnapshot, in parent: (any XCUIElementSnapshot)?) {
                 if wanted.contains(e.label), !e.frame.isEmpty {
-                    boxes[e.label, default: []].append((e.textFrame.size, TextFit.isDrawnText(e, in: parent)))
+                    if e.textFrame == nil { lost.insert(e.label) }
+                    boxes[e.label, default: []].append(((e.textFrame ?? .zero).size, TextFit.isDrawnText(e, in: parent)))
                 }
                 for child in e.children { walk(child, in: e) }
             }
@@ -523,6 +532,7 @@ final class AccessibilityAuditUITests: AccessibilityPages {
         }
         return later.compactMap { one in
             guard let found = boxes[one.label] else { return "最大的字时没找到：\(one.line)" }
+            if lost.contains(one.label) { return "最大的字时框扣完是空的，量不了：\(one.line)" }
             let grew = found.contains { $0.size.height >= one.height * 1.25 }
             let cut = found.contains { $0.drawn && TextFit.check(one.label, in: $0.size, at: Self.largest, reader: page.name.hasPrefix("reader")) == .cut }
             if grew, !cut {

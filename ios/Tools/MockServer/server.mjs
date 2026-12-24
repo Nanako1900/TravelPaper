@@ -19,7 +19,7 @@
 //     带 "photosHeldAfter":3 时，图册收下前 3 张的原件，之后的都扣着不回答，直到下面这个接口放行：
 //     「传到一半」因此停在那里，测试不用碰时机。
 //   POST /__mock/photos  {"held":false}
-//   POST /__mock/sent    {"amount":50000}   阿树刚在自己手机上标了一笔已转给小禾（分）
+//   POST /__mock/sent    {"amount":50000}   阿树刚在自己手机上标了一笔已转给小禾（分）；"from"、"to" 可以换人
 //   POST /__mock/held    {}                 等确认的 AI 改动都已经在别处处理掉了
 //   POST /__mock/refunds {"down":false}    重置时带 "refundsDown":true 的话，退税清单一律 503，直到这里放开
 //   POST /__mock/lose    {}                 下一笔账记上，回答丢掉；同一个幂等键再来时照回那一次的
@@ -310,7 +310,7 @@ const server = createHttpServer(async (req, res) => {
       return json(res, 200, { status: 'ok' })
     }
     if (url.pathname === '/__mock/sent' && req.method === 'POST') {
-      markSent(mocks, JSON.parse(body.toString('utf8')).amount)
+      markSent(mocks, JSON.parse(body.toString('utf8')))
       return json(res, 200, { status: 'ok' })
     }
     if (url.pathname === '/__mock/refunds' && req.method === 'POST') {

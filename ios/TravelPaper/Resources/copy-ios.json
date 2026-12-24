@@ -153,6 +153,7 @@
   "ios.ledger.receivedCancel": "撤回收款",
   "ios.ledger.receivedCancelled": "已撤回这笔收款",
   "ios.ledger.receivedCancelForbidden": "只有记下这笔收款的人能撤回。",
+  "ios.ledger.receivedTooMuchStale": "超过了现在还欠的数，没有记。余额没能刷新，下拉再读一次。",
   "ios.ledger.otherAmount": "%1$@给你的转账里，已经有一笔 %2$@ 在等你确认，金额和你要记的 %3$@ 不一样。先看看那笔收到没有。",
   "ios.ledger.confirmOther": "确认收到 %1$@",
   "ios.ledger.otherLater": "先不确认",

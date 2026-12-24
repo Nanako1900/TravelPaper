@@ -1888,7 +1888,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "一本你已经不在的书"
+            "value": "一本没能显示书名的书"
           }
         }
       }
@@ -11844,6 +11844,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "已记下收到了"
+          }
+        }
+      }
+    },
+    "ios.ledger.receivedTooMuchStale": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "超过了现在还欠的数，没有记。余额没能刷新，下拉再读一次。"
           }
         }
       }

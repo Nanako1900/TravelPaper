@@ -16,11 +16,14 @@ function transfer(m, bookId, from, to, amount, status, by) {
   }
 }
 
-/** 界面测试用：阿树在他自己的手机上标了一笔已转给小禾（一次只有一个人登录着，所以不经过登录）。 */
-export function markSent(m, amount) {
+/**
+ * 界面测试用：阿树在他自己的手机上标了一笔已转给小禾（一次只有一个人登录着，所以不经过登录）。
+ * `from`、`to` 换成别人（me 阿树、he 小禾、tuan 团团，没登录过）。
+ */
+export function markSent(m, { amount, from = 'me', to = 'he' }) {
   const { bookId, members } = m.SAMPLE
-  const t = transfer(m, bookId, members.me, members.he, { amount, currency: 'CNY' }, 'sent', members.me)
-  m.db.transferMarks.set(t.id, { marker: members.me, oneStep: false })
+  const t = transfer(m, bookId, members[from], members[to], { amount, currency: 'CNY' }, 'sent', members[from])
+  m.db.transferMarks.set(t.id, { marker: members[from], oneStep: false })
   m.commit(bookId, [{ collection: 'transfers', id: t.id, action: 'create', before: null, after: t }])
 }
 

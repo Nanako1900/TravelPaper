@@ -1433,6 +1433,7 @@ enum Copy {
             static func receivedExisting(_ a1: some CustomStringConvertible) -> String { L("ios.ledger.receivedExisting", a1) }
             static var receivedHint: String { L("ios.ledger.receivedHint") }
             static var receivedNew: String { L("ios.ledger.receivedNew") }
+            static var receivedTooMuchStale: String { L("ios.ledger.receivedTooMuchStale") }
             static func settleMissingRate(_ a1: some CustomStringConvertible) -> String { L("ios.ledger.settleMissingRate", a1) }
             static var sharerIn: String { L("ios.ledger.sharerIn") }
             static var sharerOut: String { L("ios.ledger.sharerOut") }

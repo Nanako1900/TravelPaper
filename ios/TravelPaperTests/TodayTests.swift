@@ -53,11 +53,13 @@ enum Sample {
 
     static func attention(_ kind: String, type: String = "booking", book: String = "b1", id: String = "k1",
                           subject: String? = "雾川到星原的特急", date: String? = "2030-03-01", actor: String? = nil,
-                          count: Int? = nil) throws -> Attention {
+                          count: Int? = nil, assignee: String?? = .none) throws -> Attention {
         func q(_ s: String?) -> String { s.map { "\"\($0)\"" } ?? "null" }
+        // 不写 `assignee` 就没有这一栏；写 nil 是 null（没人认领）。
+        let meant = assignee.map { ",\"assignee_member_id\":\(q($0))" } ?? ""
         return try decodeSchema("""
         {"kind":"\(kind)","target":{"book_id":"\(book)","type":"\(type)","id":"\(id)"},"subject":\(q(subject)),
-         "date":\(q(date)),"actor_member_id":\(q(actor))\(count.map { ",\"count\":\($0)" } ?? "")}
+         "date":\(q(date)),"actor_member_id":\(q(actor))\(count.map { ",\"count\":\($0)" } ?? "")\(meant)}
         """)
     }
 }
@@ -159,6 +161,41 @@ enum Sample {
                 == "小禾想删除这本书，等你同意")
         #expect(text(try Sample.attention("approval_needed", type: "member", id: "m3", subject: "团团", actor: "he"))
                 == "小禾想把团团移出这本书，等你同意")
+    }
+
+    /// 和 lib/attention.test.ts 的同一组逐字一样。
+    @Test func saysWhoAReminderSentToEveryoneWasMeantFor() throws {
+        func text(_ a: Attention) -> String { TodayLogic.attentionText(a, nameOf: names) }
+        #expect(text(try Sample.attention("booking_due", assignee: "he"))
+                == "「雾川到星原的特急」最晚 3/1 要订，原来指给小禾，现在没人接手")
+        #expect(text(try Sample.attention("booking_due", assignee: "gone"))
+                == "「雾川到星原的特急」最晚 3/1 要订，原来指给别人，现在没人接手")
+        #expect(text(try Sample.attention("booking_due", assignee: .some(nil))) == "「雾川到星原的特急」最晚 3/1 要订，还没人认领")
+        var late = try Sample.attention("booking_due", assignee: .some(nil))
+        late.overdue = true
+        #expect(text(late) == "「雾川到星原的特急」3/1 前要订，已经过期了，还没人认领")
+        #expect(text(try Sample.attention("free_cancel_due", assignee: .some(nil))) == "「雾川到星原的特急」3/1 前可以免费取消，还没人认领")
+        #expect(text(try Sample.attention("sale_opens", assignee: "he")) == "「雾川到星原的特急」3/1 开售，原来指给小禾，现在没人接手")
+    }
+
+    /// 收款人确认不了，转给了全体：不能写成转给我了。
+    @Test func aPaymentToSomeoneElseIsNotSaidToBeMine() throws {
+        func text(_ assignee: String??) throws -> String {
+            TodayLogic.attentionText(try Sample.attention("transfer_to_confirm", type: "transfer", id: "t", subject: nil, date: nil,
+                                                          actor: "me", assignee: assignee), nameOf: names)
+        }
+        #expect(try text("he") == "你标了一笔转给小禾的已转，对方现在确认不了，等同行人替TA确认")
+        #expect(try text("gone") == "你标了一笔转给别人的已转，对方现在确认不了，等同行人替TA确认")
+        #expect(try text(.none) == "你说已经转给你了，等你确认收到", "本来就是给我的，说法不变")
+    }
+
+    /// 「没人认领」（null）和「就是给我的」（没有这一栏）存进手机、断网再读出来还分得开。
+    @Test func whoItWasMeantForSurvivesTheOfflineCopy() throws {
+        for assignee: String?? in [.none, .some(nil), "he"] {
+            let sent = try Sample.attention("booking_due", assignee: assignee)
+            let kept = try CacheCoding.decoder.decode(Attention.self, from: CacheCoding.encode(sent))
+            #expect(TodayLogic.attentionText(kept, nameOf: names) == TodayLogic.attentionText(sent, nameOf: names))
+        }
     }
 
     @Test func picksThePageFromTheTargetType() throws {
