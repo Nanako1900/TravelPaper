@@ -10473,17 +10473,6 @@
         }
       }
     },
-    "ios.attention.bookingOverdue": {
-      "extractionState": "manual",
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "「%1$@」%2$@ 就该订好，还没订"
-          }
-        }
-      }
-    },
     "ios.attention.decisionDueOpen": {
       "extractionState": "manual",
       "localizations": {

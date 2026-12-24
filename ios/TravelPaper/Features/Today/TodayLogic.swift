@@ -135,9 +135,7 @@ enum TodayLogic {
         let who = a.actorMemberId.flatMap(nameOf) ?? Copy.attention.someone
         switch a.kind {
         case .bookingDue where a.overdue == true && date != nil:
-            // 给我的那句是 App 自己的说法；转给全体的整句照网页。
-            return a.meantFor == nil ? Copy.ios.attention.bookingOverdue(subject, date ?? "")
-                : withAssignee(Copy.attention.booking_overdue(subject, date ?? ""), a, nameOf)
+            return withAssignee(Copy.attention.booking_overdue(subject, date ?? ""), a, nameOf)
         case .bookingDue: return withAssignee(date.map { Copy.attention.booking_due(subject, $0) }
             ?? Copy.ios.attention.bookingDueSoon(subject), a, nameOf)
         case .decisionDue: return date.map { Copy.attention.decision_due(subject, $0) }

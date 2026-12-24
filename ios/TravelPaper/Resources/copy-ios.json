@@ -21,7 +21,6 @@
   "ios.today.tightConnectionPlain": "前后两项的时间排得太紧。",
   "ios.today.longTransitPlain": "这天花在路上的时间比较长。",
   "ios.attention.bookingDueSoon": "「%1$@」该订了",
-  "ios.attention.bookingOverdue": "「%1$@」%2$@ 就该订好，还没订",
   "ios.attention.transferReceived": "%1$@确认收到你的转账了",
   "ios.photos.opened": "已展开",
   "ios.photos.folded": "已收起",

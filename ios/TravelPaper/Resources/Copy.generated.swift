@@ -1263,7 +1263,6 @@ enum Copy {
         enum attention {
             static subscript(_ key: String) -> String { L("ios.attention.\(key)") }
             static func bookingDueSoon(_ a1: some CustomStringConvertible) -> String { L("ios.attention.bookingDueSoon", a1) }
-            static func bookingOverdue(_ a1: some CustomStringConvertible, _ a2: some CustomStringConvertible) -> String { L("ios.attention.bookingOverdue", a1, a2) }
             static func decisionDueOpen(_ a1: some CustomStringConvertible) -> String { L("ios.attention.decisionDueOpen", a1) }
             static func freeCancelDueSoon(_ a1: some CustomStringConvertible) -> String { L("ios.attention.freeCancelDueSoon", a1) }
             static func saleOpensSoon(_ a1: some CustomStringConvertible) -> String { L("ios.attention.saleOpensSoon", a1) }
