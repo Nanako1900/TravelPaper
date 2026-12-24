@@ -13,6 +13,11 @@ import (
 // Only the picture decoder reads the item payloads. Check every coded
 // item, including grid tiles, against its own hvcC before allocating pixels.
 func (h *heifLayout) checkHEVC(r *io.SectionReader) error {
+	// If the primary item is missing or unsupported, h265 may decode a
+	// moov track even when other items pass. Its SPS is outside these checks.
+	if len(h.coded) == 0 || h.hasMoov {
+		return ErrDecodeBudget
+	}
 	configs := make(map[uint16]*checkedHEVC)
 	for index, data := range h.configs {
 		cfg, err := checkHEVCConfig(data)
