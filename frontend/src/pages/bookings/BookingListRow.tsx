@@ -6,7 +6,7 @@ import { cn } from '@/lib/cn'
 import type { MoneyBook } from '@/lib/money'
 import { deadlineLines } from './deadline'
 import { conflictSummary, memberName, ownerLine, paidLine } from './describe'
-import type { Conflict } from '@/features/bookings/useBookingRowActions'
+import type { Conflict } from '@/features/bookings/conflicts'
 
 const t = copy.bookings
 
@@ -95,7 +95,7 @@ export function BookingListRow({
       )}
       {conflict && theirs && (
         <ConflictNotice
-          by={memberName(theirs.updated_by_member_id, me, members)}
+          by={memberName(conflict.by, me, members)}
           theirs={conflictSummary(theirs, me, members)}
           onUseTheirs={onUseTheirs}
           onUseMine={onUseMine}

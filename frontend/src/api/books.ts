@@ -1,4 +1,4 @@
-import { queryOptions, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { queryOptions, useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query'
 import { useMemo } from 'react'
 import { getAllPages, getJson, request } from './client'
 import { keys } from './keys'
@@ -25,6 +25,18 @@ export const booksQuery = () =>
 
 export function useBooks(enabled = true) {
   return useQuery({ ...booksQuery(), enabled })
+}
+
+/**
+ * Read the list again now, for a caller that has to wait for it. One try, unlike
+ * a refetch: without a network that keeps trying and never says it failed.
+ */
+export async function readBooksAgain(qc: QueryClient): Promise<BookListEntry[]> {
+  const fresh = await getAllPages<BookListEntry>('/books')
+  // A read that began earlier must not put its older answer over this one.
+  await qc.cancelQueries({ queryKey: keys.books, exact: true })
+  qc.setQueryData(booksQuery().queryKey, fresh)
+  return fresh.items
 }
 
 /** GET /books/{id} — the overview every in-book page shares. */

@@ -298,6 +298,8 @@ B1 起的模块按[分工](../docs/prompts/backend/subagents.md)落在 `internal
 
 ### 备份、恢复与演练
 
+每天自动的加密备份和恢复演练见 [ops/README.md](../ops/README.md)。下面是停站手动备份，以及从备份恢复的步骤。
+
 **备份。** 以下示例在 Docker 主机上用 Bash 执行，适用于上面的单实例 Compose 和本地卷。先用 `docker ps` 和 `docker inspect` 核对项目、镜像和挂载，设置 `APP`、`DB` 为运行中的 app 和 db 容器名，`BACKUP_ROOT` 为站外备份盘上的绝对目录。暂停自动部署、定时清理和其他写入实例。保留数据库运行。应用镜像没有 shell，使用 [Docker 的卷挂载](https://docs.docker.com/engine/storage/volumes/#back-up-a-volume)读取整个 `/data`，包含点目录。用 [pg_dump 自定义格式](https://www.postgresql.org/docs/16/app-pgdump.html)保存数据库。
 
 ```bash

@@ -34,7 +34,8 @@ func TestImageWorkflowWatchesBuildInputs(t *testing.T) {
 		}
 		inputs = append(inputs, args[1:len(args)-1]...)
 	}
-	for _, event := range []string{"pull_request", "push"} {
+	// Pull requests go through gate.yml; .github/scripts/test_scripts.py holds the same list against its rules.
+	for _, event := range []string{"push"} {
 		t.Run(event, func(t *testing.T) {
 			paths := workflow.On[event].Paths
 			for _, src := range inputs {
