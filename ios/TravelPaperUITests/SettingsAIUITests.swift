@@ -105,6 +105,51 @@ final class SettingsAIUITests: TPUITestCase {
 
     // MARK: - 流程
 
+    /// 等保存的回答时表单锁着：这时改的不会存下，却会提示「范围已保存」（E-2，网页 NNK-45）。
+    @MainActor
+    func testTheScopeIsLockedWhileItIsBeingSaved() async throws {
+        try await openConnectAI()
+        tapVisible(element("ai.scope.灯塔笔记"))
+        waitFor(element("ai.scope.book.示例之旅")).tap()
+        element("ai.scope.access.write").tap()
+        try await mock(.hold, "/me/ai-connections/", method: "PATCH")
+        element("ai.scope.save").tap()
+        waitFor(button("正在保存"))
+        for id in ["access.read", "access.write", "book.示例之旅", "canCreate"] {
+            XCTAssertFalse(element("ai.scope.\(id)").isEnabled, id)
+        }
+        try await mock(.hold)
+        waitFor(text("范围已保存"))
+        let saved = try await connections().first { $0["client_name"] as? String == "灯塔笔记" }
+        XCTAssertEqual(saved?["access"] as? String, "write")
+    }
+
+    /// 书的列表读不到：收回权限照样能存，但撤回会把没见过的书重新放开，不给「撤回」；放开权限要先看到书。
+    @MainActor
+    func testWithoutTheBooksAccessCanBeTakenBackButNotGiven() async throws {
+        try await launch(extraEnv: ["TP_OPEN_BOOK": Self.book])
+        waitFor(text("示例之旅"))
+        try await mock(.down, "^/api/v1/books$")
+        app.terminate()
+        app.launchEnvironment["TP_OPEN_LINK"] = "\(Self.mockURL)/me/ai"
+        app.launchEnvironment["TP_OPEN_BOOK"] = nil
+        app.launch()
+        tapVisible(waitFor(element("ai.scope.Claude")))
+        waitFor(element("ai.scope.access.read")).tap()
+        element("ai.scope.save").tap()
+        waitFor(text("范围已保存"))
+        XCTAssertFalse(toast.buttons["撤回"].exists, "撤回会放开没见过的书")
+        var claude = try await connections().first { $0["client_name"] as? String == "Claude" }
+        XCTAssertEqual(claude?["access"] as? String, "read")
+
+        tapVisible(element("ai.scope.Claude"))
+        waitFor(element("ai.scope.access.write")).tap()
+        element("ai.scope.save").tap()
+        waitFor(text("没有保存：书的列表没能加载出来，再试一次。"))
+        claude = try await connections().first { $0["client_name"] as? String == "Claude" }
+        XCTAssertEqual(claude?["access"] as? String, "read")
+    }
+
     /// 改范围：灯塔笔记能碰示例之旅、可以改；再断开 Claude。都直接问假后端。
     @MainActor
     func testChangeScopeThenDisconnect() async throws {
