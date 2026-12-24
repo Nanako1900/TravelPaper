@@ -49,7 +49,7 @@ enum SettingsSample {
         #expect(AILogic.booksLine([], titles: [:]) == "还没选书，它什么都碰不到")
         #expect(AILogic.booksLine(["b"], titles: ["b": "示例之旅"]) == "能碰：示例之旅")
         #expect(AILogic.booksLine(["b", "w"], titles: ["b": "示例之旅", "w": "周末小旅行"]) == "能碰：示例之旅、周末小旅行")
-        #expect(AILogic.booksLine(["gone"], titles: [:]) == "能碰：一本你已经不在的书")
+        #expect(AILogic.booksLine(["gone"], titles: [:]) == "能碰：一本没能显示书名的书")
     }
 
     @Test func readOnlyIsNeverSavedWithOpeningNewBooks() {

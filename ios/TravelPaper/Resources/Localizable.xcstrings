@@ -1888,7 +1888,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "一本你已经不在的书"
+            "value": "一本没能显示书名的书"
           }
         }
       }
