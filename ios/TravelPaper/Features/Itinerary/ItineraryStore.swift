@@ -139,9 +139,10 @@ final class ItineraryStore {
             if let current = day.value { day.set(ItineraryLogic.replacing(saved, in: current)) }
             Haptics.success()
             ok = true
-            var undo: (@MainActor () async -> Void)?
-            if let changeSetID {
-                undo = { [weak self] in await self?.undo(changeSetID, date: item.date, env: env, overview: overview) }
+            // 换了人登录不发（`ChangeSets.undoAction`）。
+            let undo = ChangeSets.undoAction(changeSetID, bookID: bookID, env: env) { [weak self] in
+                await self?.day(item.date).load()
+                await self?.refreshAfterWrite(date: item.date, overview: overview)
             }
             env.toasts.show(candidate.map { Copy.candidates.done($0.name) } ?? Copy.candidates.withdrawn, undo: undo)
         } catch {
@@ -184,17 +185,6 @@ final class ItineraryStore {
         guard let value = overview.value else { return Copy.candidates.someone }
         if id == value.book.me { return Copy.common.you }
         return value.members.first { $0.id == id }?.name ?? Copy.candidates.someone
-    }
-
-    private func undo(_ changeSetID: String, date: String, env: AppEnvironment, overview: Resource<BookOverview>) async {
-        guard let api else { return }
-        do {
-            env.toasts.show(try await ChangeSets.revert(changeSetID, bookID: bookID, api: api))
-        } catch {
-            env.toasts.show(ErrorText.text(for: error, offline: !env.network.isOnline))
-        }
-        await day(date).load()
-        await refreshAfterWrite(date: date, overview: overview)
     }
 
     /// 预订、缺口、提醒和书的概览都跟着一次选择变（网页 onSettled）。

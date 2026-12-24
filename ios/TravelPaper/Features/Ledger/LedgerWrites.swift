@@ -331,16 +331,9 @@ extension LedgerStore {
 
     // MARK: - 撤回、导出
 
-    /// 撤回整组改动的动作；没有改动组时为 nil（不给「撤回」）。
+    /// 撤回整组改动的动作；没有改动组时为 nil（不给「撤回」）。换了人登录不发（`ChangeSets.undoAction`）。
     func undo(_ changeSet: String?, env: AppEnvironment) -> (@MainActor () async -> Void)? {
-        guard let changeSet, let api else { return nil }
-        let bookID = bookID
-        return { [weak self] in
-            do {
-                env.toasts.show(try await ChangeSets.revert(changeSet, bookID: bookID, api: api))
-            } catch {
-                env.toasts.show(ErrorText.text(for: error, offline: !env.network.isOnline))
-            }
+        ChangeSets.undoAction(changeSet, bookID: bookID, env: env) { [weak self] in
             // 撤回改的可能不止账本（网页让这本书的全部查询重新读）。
             await self?.reloadAfterExpenseWrite()
             await self?.overview?.load()
