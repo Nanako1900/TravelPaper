@@ -106,6 +106,19 @@ class TPUITestCase: XCTestCase {
         }
     }
 
+    /// 假后端从现在起对得上的请求怎么办（`path` 是正则，`method` 不写是全部）：`down` 一律回 503，`hold` 扣着不回答。
+    /// 再调一次换成新的规则；不带 `path` 是恢复（扣着的都放行）。
+    enum MockRule: String { case down, hold }
+
+    @MainActor
+    func mock(_ rule: MockRule, _ path: String? = nil, method: String? = nil) async throws {
+        var request = URLRequest(url: URL(string: "\(Self.mockURL)/__mock/\(rule.rawValue)")!)
+        request.httpMethod = "POST"
+        request.httpBody = try JSONEncoder().encode(["path": path, "method": method].compactMapValues { $0 })
+        let (_, response) = try await URLSession.shared.data(for: request)
+        XCTAssertEqual((response as? HTTPURLResponse)?.statusCode, 200)
+    }
+
     /// 截一张图存进 ios/Screenshots/<segment>/<name>.png，同时附在测试结果里。
     @MainActor
     func snap(_ segment: String, _ name: String) {
