@@ -4,7 +4,10 @@ import type { Booking } from '@/api/types'
 export interface Conflict {
   action: BookingWriteKind
   write: BookingWrite
-  /** The booking as it is stored now. */
+  /**
+   * The booking as I was asked about it, or that with only my own writes on top: 还是用我的 is sent with its
+   * version, so anything of theirs since is asked about first. Moved on by `movedOn` and nowhere else.
+   */
   theirs: Booking
   /** Who changed it first. Stays when I save something else on top of `theirs`. */
   by: string | null
@@ -54,11 +57,18 @@ function isDone(w: BookingWrite, now: Booking): boolean {
   return Object.keys(omit(w.body ?? {}, now.expense_id ? ['record_expense'] : [])).length === 0
 }
 
-/** What still waits after `later`, measured against the booking as it is `now`. */
+/**
+ * My own write took the booking from `from` to `to`. What waits moves on with it, unless `from` was newer than
+ * what I was asked about: then they changed it in between, and moving on would pass that off as seen.
+ */
+export const movedOn = (waiting: readonly Conflict[], from: Booking, to: Booking): Conflict[] =>
+  waiting.map((c) => (c.theirs.version >= from.version && c.theirs.version < to.version ? { ...c, theirs: to } : c))
+
+/** What still waits after `later`, with the booking as it is `now`. */
 function remaining(waiting: readonly Conflict[], later: BookingWrite, now: Booking): Conflict[] {
   return waiting.flatMap((c) => {
     const write = without(c.write, later)
-    return write && !isDone(write, now) ? [{ ...c, action: write.kind, write, theirs: now }] : []
+    return write && !isDone(write, now) ? [{ ...c, action: write.kind, write }] : []
   })
 }
 
@@ -70,7 +80,7 @@ function together(newer: BookingWrite, older: BookingWrite): BookingWrite | null
   return null
 }
 
-/** `write` was refused too: it waits first in line, and writes of its kind wait as one. */
+/** `write` was refused too: it waits first in line, and writes of its kind wait as one. I am asked about these only. */
 export function afterConflict(waiting: readonly Conflict[], write: BookingWrite, current: Booking): Conflict[] {
   const by = current.updated_by_member_id
   let first = write
@@ -79,15 +89,20 @@ export function afterConflict(waiting: readonly Conflict[], write: BookingWrite,
     if (both) first = both
     return !both
   })
-  return [{ action: first.kind, write: first, theirs: current, by }, ...rest.map((c) => ({ ...c, by }))]
+  return [{ action: first.kind, write: first, theirs: current, by }, ...rest]
 }
 
 /**
- * `write` was saved: what else waits is now measured against `saved`. After a
- * delete that is the booking as it was deleted: 撤回 brings it back.
+ * `write` was saved onto `seen`, which made it `saved`. After a delete that is
+ * the booking as it was deleted: 撤回 brings it back.
  */
-export function afterSaved(waiting: readonly Conflict[], write: BookingWrite, saved: Booking): Conflict[] {
-  return remaining(waiting, write, saved)
+export function afterSaved(
+  waiting: readonly Conflict[],
+  write: BookingWrite,
+  seen: Booking,
+  saved: Booking,
+): Conflict[] {
+  return movedOn(remaining(waiting, write, saved), seen, saved)
 }
 
 /**
