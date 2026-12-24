@@ -4,6 +4,7 @@ import {
   useQueries,
   useQuery,
   useQueryClient,
+  type InfiniteData,
   type QueryClient,
 } from '@tanstack/react-query'
 import { apiUrl, getJson, request } from './client'
@@ -68,6 +69,14 @@ export function useInbox(bookId: string) {
     getNextPageParam: (last) => last.next_cursor,
     select: (data) => ({ items: data.pages.flatMap((p) => p.items), hasMore: data.pages.at(-1)?.next_cursor != null }),
   })
+}
+
+/** Take a filed picture out of the kept 待整理 list at once, so it is not offered until the list is read again. */
+export function dropFromInbox(qc: QueryClient, bookId: string, id: string): void {
+  qc.setQueryData<InfiniteData<InboxList>>(
+    keys.inbox(bookId),
+    (old) => old && { ...old, pages: old.pages.map((p) => ({ ...p, items: p.items.filter((a) => a.id !== id) })) },
+  )
 }
 
 /** One attachment by id, as a query any page can use (also with `useQueries`). */

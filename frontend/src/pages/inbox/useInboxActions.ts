@@ -1,5 +1,6 @@
+import { useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
-import { useAttachmentWrite } from '@/api/attachments'
+import { dropFromInbox, useAttachmentWrite } from '@/api/attachments'
 import type { FilingTargetType } from '@/api/attachments.types'
 import { isApiError } from '@/api/errors'
 import type { Attachment } from '@/api/types'
@@ -17,19 +18,13 @@ export interface InboxConflict {
   target: { type: FilingTargetType; id: string } | null
 }
 
-export interface FileOptions {
-  /** Join the change set that created the expense, so one 撤回 takes both back. */
-  changeSet?: string | null
-  message?: string
-  onDone?: () => void
-}
-
 /**
  * Filing and deleting from 待整理, following features/bookings/useBookingRowActions:
  * If-Match with the version seen, an undo toast, a ConflictNotice on a conflict.
  * Lives in the page so the toast outlives the sheets.
  */
 export function useInboxActions(bookId: string) {
+  const qc = useQueryClient()
   const toast = useUndoToast()
   const undo = useUndo(bookId)
   const write = useAttachmentWrite(bookId)
@@ -43,24 +38,43 @@ export function useInboxActions(bookId: string) {
     removal.reset()
   }
 
-  const file = (att: Attachment, target: { type: FilingTargetType; id: string }, opts: FileOptions = {}) => {
+  const file = (att: Attachment, target: { type: FilingTargetType; id: string }, onDone?: () => void) => {
     reset()
     write.mutate(
-      { kind: 'file', attachment: att, target, changeSet: opts.changeSet ?? undefined },
+      { kind: 'file', attachment: att, target },
       {
         onSuccess: ({ changeSetId }) => {
-          toast.show({ message: opts.message ?? t.filed, onUndo: undo(changeSetId) })
-          opts.onDone?.()
+          toast.show({ message: t.filed, onUndo: undo(changeSetId) })
+          onDone?.()
         },
         onError: (err) => {
           const current = isApiError(err) ? (err.details.current as Attachment | undefined) : undefined
-          if (opts.changeSet) toast.show({ message: t.fileFailed })
-          else if (isConflict(err) && current) setConflict({ kind: 'file', theirs: current, target })
+          if (isConflict(err) && current) setConflict({ kind: 'file', theirs: current, target })
           else setError(errorText(err))
         },
       },
     )
   }
+
+  /**
+   * File the picture onto the expense just recorded from it, in the change set that created it, so one 撤回
+   * takes both back. Also after the page was left (mutateAsync); settles once that is done.
+   */
+  const fileOntoExpense = (att: Attachment, expenseId: string, changeSet: string | null) =>
+    write
+      .mutateAsync({
+        kind: 'file',
+        attachment: att,
+        target: { type: 'expense', id: expenseId },
+        changeSet: changeSet ?? undefined,
+      })
+      .then(
+        ({ changeSetId }) => {
+          dropFromInbox(qc, bookId, att.id)
+          toast.show({ message: t.recorded, onUndo: undo(changeSetId) })
+        },
+        () => toast.show({ message: t.fileFailed }),
+      )
 
   const remove = (att: Attachment, onDone?: () => void) => {
     reset()
@@ -74,11 +88,12 @@ export function useInboxActions(bookId: string) {
   const useMine = (onDone?: () => void) => {
     if (!shownConflict) return
     if (shownConflict.kind === 'delete') remove(shownConflict.theirs, onDone)
-    else if (shownConflict.target) file(shownConflict.theirs, shownConflict.target, { onDone })
+    else if (shownConflict.target) file(shownConflict.theirs, shownConflict.target, onDone)
   }
 
   return {
     file,
+    fileOntoExpense,
     remove,
     useMine,
     reset,

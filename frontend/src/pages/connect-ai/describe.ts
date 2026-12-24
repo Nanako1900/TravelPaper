@@ -10,3 +10,10 @@ export function booksLine(conn: Pick<AiConnection, 'book_ids'>, books: BookListE
   const titles = conn.book_ids.map((id) => books?.find((b) => b.id === id)?.title ?? t.unknownBook)
   return t.books(titles.join(t.bookSeparator))
 }
+
+/** What a connection may do now, for a version conflict: "只读 · 能碰：示例之旅". */
+export function scopeLine(conn: AiConnection, books: BookListEntry[] | undefined): string {
+  const parts = [t[conn.access], booksLine(conn, books)]
+  if (conn.can_create_books) parts.push(t.canCreate)
+  return parts.join(' · ')
+}

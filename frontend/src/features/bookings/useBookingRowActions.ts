@@ -1,5 +1,5 @@
 import { useQueryClient } from '@tanstack/react-query'
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import {
   putBookingInCache,
   useBookingWrite,
@@ -14,17 +14,13 @@ import { useUndoToast } from '@/components/ui'
 import { copy } from '@/copy'
 import { revertMessage } from '@/features/changes/revertMessage'
 import { errorText, isConflict } from '@/lib/errors'
-
-export interface Conflict {
-  bookingId: string
-  action: BookingWriteKind
-  write: BookingWrite
-  theirs: Booking
-}
+import { afterConflict, afterSaved, toSend, type Conflict } from './conflicts'
 
 export interface RunOptions {
   /** The write is finished with: it succeeded, or it came back as a conflict shown on the row. */
   onSettled?: () => void
+  /** Is the row behind something else by now? Then a toast says too that it was not saved. */
+  isCovered?: () => boolean
   /** After a success, with the booking as saved (e.g. to open the expense it recorded). */
   onSuccess?: (booking: Booking | null) => void
   /** Toast text instead of the default for this kind of write. */
@@ -39,7 +35,9 @@ const asWrite = (w: BookingWrite | BookingAction): BookingWrite => (typeof w ===
  * The write pattern every page copies (shared by 今天 and 预订清单):
  *  1. mutate with the version the user saw (If-Match);
  *  2. on success, show "… · 撤回" that reverts the returned change set;
- *  3. on version_conflict, keep both versions and let the user choose;
+ *  3. on version_conflict, keep both versions and let the user choose, on the row
+ *     (a toast says it was not saved when the page was left meanwhile). It waits
+ *     there until it is saved or given up, also through other writes to the row;
  *  4. on anything else, a toast with the mapped Chinese error.
  */
 export function useBookingRowActions(bookId: string) {
@@ -47,10 +45,22 @@ export function useBookingRowActions(bookId: string) {
   const toast = useUndoToast()
   const mutation = useBookingWrite(bookId)
   const revert = useRevertChangeSet(bookId)
-  const [conflict, setConflict] = useState<Conflict | null>(null)
+  /** By booking, the latest first. */
+  const [conflicts, setConflicts] = useState<ReadonlyMap<string, readonly Conflict[]>>(new Map())
   const [touched, setTouched] = useState<ReadonlySet<string>>(new Set())
   /** Every row with a write on the way (not just the latest: tapping row B must not re-enable row A). */
   const [pending, setPending] = useState<ReadonlyMap<string, BookingWriteKind>>(new Map())
+
+  const left = useRef(false)
+  useEffect(() => {
+    left.current = false
+    return () => {
+      left.current = true
+    }
+  }, [])
+
+  const update = (id: string, change: (waiting: readonly Conflict[]) => readonly Conflict[]) =>
+    setConflicts((m) => new Map(m).set(id, change(m.get(id) ?? [])))
 
   const undo = (changeSetId: string | null) =>
     changeSetId
@@ -61,26 +71,31 @@ export function useBookingRowActions(bookId: string) {
           })
       : undefined
 
-  const run = (booking: Booking, w: BookingWrite | BookingAction, opts: RunOptions = {}) => {
-    const write = asWrite(w)
-    setConflict(null)
+  /** `write` is what I asked for, `sent` what of it goes out. */
+  const send = (booking: Booking, write: BookingWrite, sent: BookingWrite, opts: RunOptions = {}) => {
     setTouched((s) => new Set(s).add(booking.id))
     setPending((m) => new Map(m).set(booking.id, write.kind))
     // mutateAsync, not mutate: mutate's per-call callbacks only run for the latest call.
     mutation
-      .mutateAsync({ booking, write })
+      .mutateAsync({ booking, write: sent })
       .then(
         ({ booking: saved, changeSetId }) => {
           toast.show({ message: opts.message ?? t[write.kind], onUndo: undo(changeSetId) })
+          update(booking.id, (waiting) => afterSaved(waiting, write, saved))
           opts.onSettled?.()
           opts.onSuccess?.(saved)
         },
         (err: unknown) => {
           const current = isApiError(err) ? (err.details.current as Booking | undefined) : undefined
-          if (isConflict(err) && current) {
-            setConflict({ bookingId: booking.id, action: write.kind, write, theirs: current })
+          if (!isConflict(err) || !current) toast.show({ message: errorText(err) })
+          else if (left.current) {
+            putBookingInCache(qc, bookId, current)
+            toast.show({ message: copy.error.conflictLate })
+          } else {
+            update(booking.id, (waiting) => afterConflict(waiting, write, current))
+            if (opts.isCovered?.()) toast.show({ message: copy.error.conflictLate })
             opts.onSettled?.()
-          } else toast.show({ message: errorText(err) })
+          }
         },
       )
       .finally(() =>
@@ -92,19 +107,29 @@ export function useBookingRowActions(bookId: string) {
       )
   }
 
-  const useTheirs = () => {
-    if (!conflict) return
-    putBookingInCache(qc, bookId, conflict.theirs)
-    setConflict(null)
+  const run = (booking: Booking, w: BookingWrite | BookingAction, opts?: RunOptions) => {
+    const write = asWrite(w)
+    send(booking, write, write, opts)
   }
 
-  const useMine = () => {
-    if (conflict) run(conflict.theirs, conflict.write)
+  /** The conflict waiting for a choice on a row (the latest one, when there are more). */
+  const conflictOn = (id: string): Conflict | null => conflicts.get(id)?.[0] ?? null
+
+  const useTheirs = (id: string) => {
+    const conflict = conflictOn(id)
+    if (!conflict) return
+    putBookingInCache(qc, bookId, conflict.theirs)
+    update(id, (waiting) => waiting.slice(1))
+  }
+
+  const useMine = (id: string) => {
+    const conflict = conflictOn(id)
+    if (conflict) send(conflict.theirs, conflict.write, toSend(conflict.write, conflict.theirs))
   }
 
   return {
     run,
-    conflict,
+    conflictOn,
     useTheirs,
     useMine,
     touched,

@@ -4,7 +4,7 @@ import type { BookListEntry } from '@/api/types'
 import { BottomSheet, Button, Card, ConflictNotice, StatusTag, Switch } from '@/components/ui'
 import { ai as aiCopy } from '@/copy/ai'
 import { formatTimestamp } from '@/lib/time'
-import { booksLine } from './describe'
+import { booksLine, scopeLine } from './describe'
 import { ScopeSheet } from './ScopeSheet'
 import { useConnectionActions } from './useConnectionActions'
 
@@ -51,8 +51,9 @@ export function ConnectionCard({ conn, books }: { conn: AiConnection; books: Boo
   const headingId = useId()
   const zone = viewerZone()
   const g = useConnectionActions(conn)
-  const [sheet, setSheet] = useState<'scope' | 'disconnect' | null>(null)
-  const close = () => setSheet(null)
+  const [sheet, setSheet] = useState<{ kind: 'scope' | 'disconnect' } | null>(null)
+  // Closes the sheet of this render only: a late answer to 断开 never closes one opened since.
+  const close = () => setSheet((now) => (now === sheet ? null : now))
   const used = conn.last_used_at ? t.lastUsed(formatTimestamp(conn.last_used_at, zone)) : t.neverUsed
 
   return (
@@ -80,22 +81,20 @@ export function ConnectionCard({ conn, books }: { conn: AiConnection; books: Boo
         />
         {g.conflict && (
           <ConflictNotice
-            theirs={`${t[g.conflict.current.access]} · ${booksLine(g.conflict.current, books)}`}
+            theirs={scopeLine(g.conflict.current, books)}
             onUseTheirs={g.takeTheirs}
             onUseMine={() => g.keepMine()}
             busy={g.busy}
           />
         )}
         <div className="flex flex-wrap gap-2">
-          <Button onClick={() => setSheet('scope')}>{t.editScope}</Button>
-          <Button variant="link" className="px-2 text-payable" onClick={() => setSheet('disconnect')}>
+          <Button onClick={() => setSheet({ kind: 'scope' })}>{t.editScope}</Button>
+          <Button variant="link" className="px-2 text-payable" onClick={() => setSheet({ kind: 'disconnect' })}>
             {t.disconnect}
           </Button>
         </div>
-        {sheet === 'scope' && (
-          <ScopeSheet conn={conn} busy={g.busy} onSave={(patch) => g.saveScope(patch, close)} onClose={close} />
-        )}
-        {sheet === 'disconnect' && (
+        {sheet?.kind === 'scope' && <ScopeSheet conn={conn} onClose={close} />}
+        {sheet?.kind === 'disconnect' && (
           <DisconnectSheet conn={conn} busy={g.busy} onConfirm={() => g.disconnect(close)} onClose={close} />
         )}
       </Card>

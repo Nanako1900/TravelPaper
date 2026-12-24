@@ -339,13 +339,37 @@ export function splitTouched(initial: ExpenseFormValues, now: ExpenseFormValues)
   return SPLIT_KEYS.some((k) => !sameValue(initial[k], now[k]))
 }
 
+/** What counts as one 退税 field: the estimate comes from the price and the rate, so the three go together. */
+const REFUND_FIELDS = [
+  ['passport_member_id'],
+  ['store'],
+  ['purchase_date'],
+  ['tax_rate', 'tax_included', 'estimated_refund'],
+  ['refund_method'],
+] as const
+
 /**
- * Only what changed (JSON Merge Patch), so "还是用我的" re-applies just my
- * edits over theirs. Compared by value, never by key order. When the split
+ * What I changed in 退税, for `on`, the 退税 stored now. The status and what arrived are not on the form:
+ * they are sent only when there is no 退税 to keep them from.
+ */
+function refundPatch(
+  seen: ExpenseFields['tax_refund'],
+  next: ExpenseFields['tax_refund'],
+  on: Expense['tax_refund'],
+): ExpensePatch['tax_refund'] {
+  if (!next || !on) return next
+  const keys = REFUND_FIELDS.filter((f) => f.some((k) => !sameValue(next[k], seen?.[k]))).flat()
+  return Object.fromEntries(keys.map((k) => [k, next[k]]))
+}
+
+/**
+ * Only what I changed since `e`, the expense the form was filled from (JSON
+ * Merge Patch), so "还是用我的" re-applies just my edits over `on`, the
+ * expense stored now. Compared by value, never by key order. When the split
  * was not touched, the stored split is kept as it is and not sent (a member
  * who has left keeps their part).
  */
-export function editPatch(e: Expense, next: ExpenseFields, keepSplit = false): ExpensePatch {
+export function editPatch(e: Expense, next: ExpenseFields, keepSplit = false, on: Expense = e): ExpensePatch {
   const old = storedFields(e) as unknown as Record<string, unknown>
   const fields: ExpenseFields = keepSplit ? { ...next, split: e.split } : next
   const patch: Record<string, unknown> = {}
@@ -355,5 +379,6 @@ export function editPatch(e: Expense, next: ExpenseFields, keepSplit = false): E
   // Payers follow the amount: send both together so the server checks them as one.
   if ('amount' in patch || 'payers' in patch) Object.assign(patch, { amount: next.amount, payers: next.payers })
   if ('amount' in patch && fields.split.mode === 'exact') patch.split = fields.split
+  if ('tax_refund' in patch) patch.tax_refund = refundPatch(storedFields(e).tax_refund, next.tax_refund, on.tax_refund)
   return patch as ExpensePatch
 }

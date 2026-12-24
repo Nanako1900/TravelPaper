@@ -72,11 +72,21 @@ export async function moveItem(bookId: string, item: Item, target: MoveTarget): 
   return { item: res.data, changeSetId: res.changeSetId }
 }
 
-/** Replace one item in its day's cached detail. */
+/** Replace one item in its day's cached detail with what the server answered, unless that version or a newer one is there already. */
 export function putItemInCache(qc: QueryClient, bookId: string, next: Item): void {
   qc.setQueryData<DayDetail>(keys.day(bookId, next.date), (old) =>
-    old ? { ...old, items: old.items.map((i) => (i.id === next.id ? next : i)) } : old,
+    old ? { ...old, items: old.items.map((i) => (i.id === next.id && i.version < next.version ? next : i)) } : old,
   )
+}
+
+/** Put a new item in its day's cached detail, where its `sort` places it. */
+function addItemToCache(qc: QueryClient, bookId: string, item: Item): void {
+  qc.setQueryData<DayDetail>(keys.day(bookId, item.date), (old) => {
+    if (!old || old.items.some((i) => i.id === item.id)) return old
+    const at = old.items.findIndex((i) => i.sort > item.sort)
+    const before = at < 0 ? old.items : old.items.slice(0, at)
+    return { ...old, items: [...before, item, ...old.items.slice(before.length)] }
+  })
 }
 
 /** Everything in the book can change with an item: days, checks, legs, bookings. */
@@ -86,8 +96,16 @@ function useRefreshBook(bookId: string) {
 }
 
 export function useCreateItem(bookId: string) {
+  const qc = useQueryClient()
   const refresh = useRefreshBook(bookId)
-  return useMutation({ mutationFn: (body: ItemCreate) => createItem(bookId, body), onSuccess: refresh })
+  return useMutation({
+    mutationFn: (body: ItemCreate) => createItem(bookId, body),
+    // Not waiting for the book to be read again: the item would be in the list while its form is still open.
+    onSuccess: ({ item }) => {
+      addItemToCache(qc, bookId, item)
+      void refresh()
+    },
+  })
 }
 
 export function usePatchItem(bookId: string) {

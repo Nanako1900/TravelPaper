@@ -76,15 +76,20 @@ const FIELDS = [['line'], ['minutes'], ['cost', 'cost_per_person'], ['note']] as
 
 /**
  * The PUT body that writes only what I changed (`mine` against `seen`, the leg
- * the form was filled from) onto `on`, the leg as it is now. The rest is left
- * out and keeps its stored value, except `mode`, which PUT always needs.
- * null when I changed nothing.
+ * the form was filled from; null = an empty form) onto `on`, the leg as it is
+ * now. The rest is left out and keeps its stored value, except `mode`, which
+ * PUT always needs. null when I changed nothing.
  */
-export function onlyMine(mine: LegUpsert, seen: Leg, gap: Gap, on: Leg): LegUpsert | null {
-  const old = toLegUpsert(toLegValues(seen), gap, mine.date, seen.cost?.currency ?? '')
-  const keys = FIELDS.filter((f) => f.some((k) => !sameValue(mine[k], old?.[k]))).flat()
-  if (keys.length === 0 && mine.mode === seen.mode) return null
+export function onlyMine(mine: LegUpsert, seen: Leg | null, gap: Gap, on: Leg): LegUpsert | null {
+  const before = toLegValues(seen)
+  const old = toLegUpsert(before, gap, mine.date, seen?.cost?.currency ?? '')
+  // In a form that was empty, a field without a value is one I did not fill in (每人 alone says nothing).
+  const changed = (f: (typeof FIELDS)[number]) =>
+    seen ? f.some((k) => !sameValue(mine[k], old?.[k])) : mine[f[0]] !== null
+  const keys = FIELDS.filter(changed).flat()
+  const sameMode = mine.mode === before.mode
+  if (keys.length === 0 && sameMode) return null
   const { date, from_item_id, to_item_id } = mine
-  const mode = mine.mode === seen.mode ? on.mode : mine.mode
+  const mode = sameMode ? on.mode : mine.mode
   return { date, from_item_id, to_item_id, mode, ...Object.fromEntries(keys.map((k) => [k, mine[k]])) }
 }

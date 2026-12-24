@@ -53,6 +53,8 @@ export const ai = {
     save: '保存',
     saving: '正在保存',
     booksLoadFailed: '书的列表没能加载出来。',
+    booksUnread: '没有保存：书的列表没能加载出来，再试一次。',
+    booksUpdated: '还没有保存：书的列表刚更新，看一下再保存。',
   },
   disconnectSheet: {
     title: (client: string) => `断开 ${client}？`,
