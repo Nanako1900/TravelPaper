@@ -176,11 +176,16 @@ async function start(c: Case) {
       }
     })
     await settle()
-    // Asked = refused just now, and the question it left is about this field, on top of theirs as it is stored.
+    // Asked = refused just now, and the question it left is about this field, on top of theirs as it is stored, and says it is theirs.
     const shown = prompt()
     const about =
       shown?.write.kind === 'edit' ? shown.write.patch : shown?.write.kind === 'mark-booked' && shown.write.body
-    if (server().refused > refused && shown?.theirs.version === server().now.version && stake(about || undefined, c))
+    if (
+      server().refused > refused &&
+      shown?.theirs.version === server().now.version &&
+      shown.by === he &&
+      stake(about || undefined, c)
+    )
       server().asked.add(stake(shown.theirs, c))
     return true
   }

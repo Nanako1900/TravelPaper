@@ -745,6 +745,7 @@ describe('what I did, and its 撤回, while an earlier change still waits — is
       expect(await screen.findByText(THEIRS)).toBeInTheDocument()
       await mine()
       await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent(THEIRS))
+      expect(screen.getByRole('alert')).toHaveTextContent('小禾刚改过这条')
       expect(sim().title).toBe(THEIRS)
       await mine()
       await waitFor(() => expect(screen.queryByRole('alert')).not.toBeInTheDocument())
