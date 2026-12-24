@@ -1,6 +1,6 @@
 import { focusManager } from '@tanstack/react-query'
 import { act, screen, waitFor, within } from '@testing-library/react'
-import { http } from 'msw'
+import { http, HttpResponse } from 'msw'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { AiConnection, AiConnectionPatch } from '@/api/ai.types'
 import { request } from '@/api/client'
@@ -420,7 +420,7 @@ describe('ScopeSheet — a book in the scope that this page has not read yet', (
   it('does not offer 还是用我的 before the books are read', async () => {
     let release = () => {}
     const { sheet } = await saveWrite(() => (release = holdBooks()))
-    await waitFor(() => expect(card().getByText(/一本你已经不在的书/)).toBeInTheDocument())
+    await waitFor(() => expect(card().getByText(/一本没能显示书名的书/)).toBeInTheDocument())
     expect(sheet.queryByRole('button', { name: '还是用我的' })).not.toBeInTheDocument()
     expect(sheet.getByRole('button', { name: '正在保存' })).toBeDisabled()
     expect(sheet.getByRole('radio', { name: '只读' })).toBeDisabled()
@@ -447,7 +447,7 @@ describe('ScopeSheet — a book in the scope that this page has not read yet', (
   it('says it was not saved when I closed the sheet while the books were being read', async () => {
     let release = () => {}
     const { press } = await saveWrite(() => (release = holdBooks()))
-    await waitFor(() => expect(card().getByText(/一本你已经不在的书/)).toBeInTheDocument())
+    await waitFor(() => expect(card().getByText(/一本没能显示书名的书/)).toBeInTheDocument())
     await press('关闭面板')
     release()
     expect(await screen.findByText(LATE)).toBeInTheDocument()
@@ -562,6 +562,110 @@ describe('ScopeSheet — taking access back does not wait for the list of books'
     await closed()
     expect(sent).toEqual([READ_ONLY, READ_ONLY])
     expect(stored()).toMatchObject({ ...READ_ONLY, book_ids: [SAMPLE.bookId, NEW] })
+  })
+
+  describe('撤回 would give it back: only when I could see every book in the scope', () => {
+    const undoOffered = async () => {
+      expect(await screen.findByText('范围已保存')).toBeInTheDocument()
+      return screen.queryByRole('button', { name: '撤回' }) !== null
+    }
+
+    it.each([
+      ['failed', booksFail],
+      ['is still loading', booksHang],
+    ])('is not offered when the list %s', async (_how, noBooks) => {
+      noBooks()
+      const { user, sheet } = await openWithoutBooks()
+      await user.click(sheet.getByRole('radio', { name: '只读' }))
+      await user.click(sheet.getByRole('button', { name: '保存' }))
+      expect(await undoOffered()).toBe(false)
+    })
+
+    it('is not offered when the list is an old one, without a book of the scope', async () => {
+      const app = await openScope()
+      await app.press('关闭面板')
+      addBook(NEW, '示例之旅（新）')
+      await otherDevice({ book_ids: [SAMPLE.bookId, NEW] })
+      await app.user.click(card().getByRole('switch'))
+      await app.press('用对方的')
+      await waitFor(() => expect(card().getByText(/一本没能显示书名的书/)).toBeInTheDocument())
+      const sheet = await app.open()
+      await app.user.click(sheet.getByRole('radio', { name: '只读' }))
+      await app.press('保存')
+      expect(await undoOffered()).toBe(false)
+      expect(stored()).toMatchObject({ ...READ_ONLY, book_ids: [SAMPLE.bookId, NEW] })
+    })
+
+    it.each([
+      ['cannot be read', booksFail],
+      ['does not answer', booksHang],
+    ])('is not offered after a conflict when the list %s', async (_how, noBooks) => {
+      const { pick, press, sheet } = await theyAddBook({}, noBooks)
+      await pick('只读')
+      await press('保存')
+      expect(await sheet.findByRole('alert')).toHaveTextContent('能碰：示例之旅、一本没能显示书名的书')
+      await press('还是用我的')
+      expect(await undoOffered()).toBe(false)
+    })
+
+    it('is not offered on the word of a list asked for before the last conflict', async () => {
+      const { pick, press, sheet } = await openScope()
+      await otherDevice({ hold_changes: true })
+      let answer = () => {}
+      const old = { items: db.books.map((b) => ({ ...b })), next_cursor: null }
+      const released = new Promise<void>((resolve) => (answer = resolve))
+      server.use(http.get('*/api/v1/books', () => released.then(() => HttpResponse.json(old))))
+      await pick('只读')
+      await press('保存')
+      await sheet.findByRole('alert')
+      addBook(NEW, '示例之旅（新）')
+      await otherDevice({ book_ids: [SAMPLE.bookId, NEW] })
+      booksFail()
+      await press('还是用我的')
+      await waitFor(() => expect(sheet.getByRole('alert')).toHaveTextContent('一本没能显示书名的书'))
+      answer()
+      await act(() => new Promise((resolve) => setTimeout(resolve, 50)))
+      await press('还是用我的')
+      expect(await undoOffered()).toBe(false)
+    })
+
+    it('works when I could see them all, also after a conflict that added one', async () => {
+      const { pick, press, sheet } = await theyAddBook({}, () => {})
+      await pick('只读')
+      await press('保存')
+      await sheet.findByRole('alert')
+      expect(await sheet.findByRole('checkbox', { name: '示例之旅（新）' })).toBeChecked()
+      await press('还是用我的')
+      await closed()
+      expect(stored()).toMatchObject(READ_ONLY)
+      await press('撤回')
+      expect(await screen.findByText('已改回去')).toBeInTheDocument()
+      expect(stored()).toMatchObject({ access: 'write', can_create_books: true, book_ids: [SAMPLE.bookId, NEW] })
+    })
+
+    it('works when I could see them all, without a conflict', async () => {
+      const { pick, press } = await openScope()
+      await pick('只读')
+      await press('保存')
+      await closed()
+      await press('撤回')
+      expect(await screen.findByText('已改回去')).toBeInTheDocument()
+      expect(stored()).toMatchObject({ access: 'write', can_create_books: true })
+    })
+
+    it('is offered when the missing one is a book I am no longer in: not in the list read again either', async () => {
+      const { pick, press, sheet } = await openScope()
+      await otherDevice({ hold_changes: true })
+      Object.assign(stored(), { book_ids: [SAMPLE.bookId, NEW] })
+      const { answered, release } = holdResponse('GET')
+      await pick('只读')
+      await press('保存')
+      await sheet.findByRole('alert')
+      expect(await answered).toBe(200)
+      await release()
+      await press('还是用我的')
+      expect(await undoOffered()).toBe(true)
+    })
   })
 
   it('after that conflict, 可以改 still needs the list', async () => {
