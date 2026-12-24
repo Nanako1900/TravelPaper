@@ -127,6 +127,7 @@ func New(addr, staticDir string, logger *slog.Logger, db Pinger, modules ...func
 		return nil, err
 	}
 	routes := &Routes{mux: http.NewServeMux(), methods: make(map[string]methodTable)}
+	routes.Handle(http.MethodGet, "/api/v1/version", siteVersion)
 	routes.Handle(http.MethodGet, "/api/v1/healthz", healthy)
 	routes.Handle(http.MethodGet, "/api/v1/readyz", readiness(db))
 	for _, register := range modules {

@@ -12,7 +12,7 @@
 | 基础路径 | `/api/v1`。例外：`/auth/*`、`/oauth/*`、`/mcp`、`/.well-known/*` 在根路径 |
 | 格式 | JSON，`snake_case`。上传用 `multipart/form-data`，其中的结构化部分（`target`、`photo`）各是一个 `application/json` 部分 |
 | 网页鉴权 | `tp_session` cookie。带会话的写请求必须带 `X-TP-CSRF`，取自 `GET /me` 的 `csrf_token`。开发登录免交 |
-| App 鉴权 | `Authorization: Bearer <App 令牌>`，不带会话 cookie 或 CSRF。除 /owner/ 下的站点所有者接口外，下文的网页本人接口均接受 App 会话，包含图册、文件下载和本人专属操作。批准 AI 授权仍只在浏览器完成。不能用于 `/mcp` |
+| App 鉴权 | `Authorization: Bearer <App 令牌>`，不带会话 cookie 或 CSRF。除 `/owner/` 下的站点所有者接口外，下文的网页本人接口均接受 App 会话，包含图册、文件下载和本人专属操作。批准 AI 授权仍只在浏览器完成。不能用于 `/mcp` |
 | AI 和脚本鉴权 | `Authorization: Bearer <令牌>`，令牌绑定在一个 AI 连接上 |
 | 列表 | `{"items": [...], "next_cursor": "..."}`。没有下一页时 `next_cursor` 为 `null`。`limit` 默认 20，范围 1–100；继续取时把上一页的 `next_cursor` 作为 `cursor` 传回。`limit` 不对返回 400；游标不认识时多数接口返回 400，回收站和改动组列表返回 404。例外：`GET /books/{book_id}/pages` 一次返回全部 |
 | 局部修改 | `PATCH` 用 JSON Merge Patch：不写的字段不变，写 `null` 表示清空 |
@@ -34,7 +34,7 @@
 |---|---|---|
 | 400 | `invalid_request` | 校验没过。`details.fields` 列出有问题的字段或请求头（例如 `If-Match`） |
 | 401 | `unauthenticated` | 没登录，或令牌失效 |
-| 403 | `forbidden` | AI 连接只读却尝试写入，或这件事只能由特定的人做（例如撤销别人发起的申请） |
+| 403 | `forbidden` | AI 连接只读却尝试写入、可写但没有开书权限却开书，或这件事只能由特定的人做（例如撤销别人发起的申请） |
 | 403 | `human_only` | 仅限本人通过网页或 App 操作 |
 | 404 | `not_found` | 不存在，或者无权知道它存在，包括不在书里或 AI 连接未选中这本书 |
 | 405 | `method_not_allowed` | 这个路径不支持这个方法。带 `Allow` 头 |
@@ -291,7 +291,7 @@ MCP 服务在 `/mcp`，授权相关的端点在 `/oauth` 和 `/.well-known` 下�
 
 **鉴权和并发**　`/me/feedback` 系列收网页登录或 App 会话，AI 为 403 `human_only`，未登录或仅持分享链接为 401。`/owner/` 仅限 `FEEDBACK_OWNER_USER_IDS` 中的网页账号，其他身份（含 App）均 404。网页写请求校验 CSRF。别人的、过期、已删或不存在均 404。反馈不收 `X-Change-Set`。两种 PATCH、回复、解决必须且仅它们可带 `If-Match`，冲突 409 只返回本身份可见的 `details.current`。删除和已读成功为 204。本人及所有者列表按创建时间、编号倒序。读取无副作用，按通则分页，不持久缓存响应。
 
-队列仅收单个 `Authorization: Bearer`，令牌为 `tpfb.` 加随机 32 字节的无填充 base64url。两枚各生成一次，服务端只存完整令牌的 SHA-256 小写十六进制摘要。未配置对应入口 404，否则不匹配、混带会话均 401。专用令牌走其他入口（含 HEAD、公开页、MCP）始终 401。接口只传 HTTPS，不在查询参数传令牌。
+队列仅收单个 `Authorization: Bearer`，令牌为 `tpfb.` 加随机 32 字节的无填充 base64url。两枚各生成一次，服务端只存完整令牌的 SHA-256 小写十六进制摘要。未配置对应入口 404，否则不匹配、混带会话均 401。专用令牌走其他入口（含 HEAD、公开页、MCP）始终 401。只通过 HTTPS 访问队列，不在查询参数传令牌。
 
 **提交**　严格按 `FeedbackUpload` 发送 multipart，一个 `application/json` 的 `payload` 和可选一个 `screenshot`。总长 ≤10 MiB + 64 KiB。截图只收真实 JPEG、静态 PNG、单帧 GIF、静态 WebP，方向校正后去元数据，丢弃原件和文件名。前后各 ≤10 MiB，单边 ≤16384、≤3200 万像素，沿用附件解码预算。超限 413，伪造、动画、未知字段、重复或不合法值 400。全站处理后截图限 2 GiB，满时 422 `feedback_screenshot_quota_exceeded`，可去图重提。每账号滚动 1 小时 5 条、24 小时 20 条，只计首次成功，删除不返还。429 按 `Retry-After` 秒等待。
 

@@ -71,3 +71,25 @@ restic restore latest --tag travelpaper --target ./restored
 单个 PR 不想自动合并，加 `hold` 标签。
 
 打开之前要确认：小队的账号没有改工作流的权限（令牌不给 `workflow`），审查员和写代码的用不同厂商的模型。自动合并的提交不会触发 `main` 上的检查，出了问题靠巡检和下一个 PR 发现。
+
+## 反馈与站点版本
+
+首次部署 0020 前，在旧 `backup` 容器执行 `backup keep`，确认备份完成。先确保新的备份脚本已生效再开放反馈写入，避免旧脚本备走原文。每日、手动保留和停站导出均只保留 `tp_feedback*` 表结构。恢复后反馈、截图、事件、队列、撤回编号、限额和幂等记录为空，灾难恢复时需人工核对在途任务与待重发反馈。新代码可以回退到旧应用，保留新表。已有反馈数据时迁移拒绝向下回退。
+
+由所有者另行给 `docker-compose.coolify.yml` 的 `app` 服务补以下行。可选，留空时登录用户仍能提交、查看自己的反馈，缺少哪项就关闭该项对应的入口。
+
+```yaml
+# services.app.environment
+FEEDBACK_OWNER_USER_IDS: ${FEEDBACK_OWNER_USER_IDS:-}
+FEEDBACK_READ_TOKEN_SHA256: ${FEEDBACK_READ_TOKEN_SHA256:-}
+FEEDBACK_WRITE_TOKEN_SHA256: ${FEEDBACK_WRITE_TOKEN_SHA256:-}
+```
+
+```yaml
+# services.app.build.args
+SITE_COMMIT: ${SOURCE_COMMIT:-unknown}
+```
+
+- `FEEDBACK_OWNER_USER_IDS` 填站长各自登录后 `GET /api/v1/me` 返回的账号 `id`，小写 UUID v7，英文逗号分隔，不加空格。仅限网页。
+- 两枚令牌独立生成，各用 `tpfb.` 加 32 个安全随机字节的无填充 base64url 编码。对完整令牌（含前缀，无换行）取 SHA-256，分别填 64 位小写十六进制摘要。无效配置或相同摘要会阻止启动。替换或清空并重启全部实例可轮换或撤销。原值仅分别保存在 feedback-reader 进程和每日处理的独立密钥环境中，不进站点、命令参数、日志或仓库。按[反馈设计](../docs/design/2026-12-24-feedback.md#防止被反馈里的话带偏)核验全部上线前提，再启用自动处理。
+- `SOURCE_COMMIT` 必须在构建时取本次源码的 Git 提交号（40 位或前 12 位小写十六进制），不可用时传 `unknown`。构建后核对 `GET /api/v1/version` 的 `commit` 为同一提交前 12 位。网页从这个接口读取。没有提交号不能据此判断修复已上线。

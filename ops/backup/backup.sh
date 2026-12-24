@@ -73,7 +73,7 @@ prune() {
 back_up() {
     work=$1
     # 先导出数据库，再读文件：导出之后新加的文件只会多，不会少。
-    quiet pg_dump -Fc --no-owner --no-acl -f "$work/db.dump" || return 1
+    quiet pg_dump -Fc --no-owner --no-acl --exclude-table-data='*.tp_feedback*' -f "$work/db.dump" || return 1
     quiet pg_restore --list "$work/db.dump" || return 1
     open_repository || return 1
     # 上一次中途被停掉会留下锁。这里只清掉过期的，正在用的不动。
