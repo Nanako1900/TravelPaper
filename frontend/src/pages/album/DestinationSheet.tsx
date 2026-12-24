@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { useItineraryDay } from '@/api/days'
-import { BottomSheet, Button, Choice, FieldGroup } from '@/components/ui'
+import { BottomSheet, Button, Choice, FieldGroup, FormFields } from '@/components/ui'
 import { album } from '@/copy/album'
 import type { Place } from './grouping'
 
@@ -71,7 +71,7 @@ export function DestinationSheet({ open, bookId, days, mode, title, initial, bus
         </Button>
       }
     >
-      <div className="flex flex-col gap-4">
+      <FormFields saving={busy ?? false} className="flex flex-col gap-4">
         <FieldGroup legend={album.dest.pickDay}>
           <div className="flex flex-wrap gap-2">
             {mode === 'upload' ? (
@@ -104,7 +104,7 @@ export function DestinationSheet({ open, bookId, days, mode, title, initial, bus
           </div>
         </FieldGroup>
         {date && <Places bookId={bookId} date={date} value={value} onChange={setValue} />}
-      </div>
+      </FormFields>
     </BottomSheet>
   )
 }

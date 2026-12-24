@@ -12,6 +12,7 @@ import {
   ConflictNotice,
   ErrorState,
   FieldGroup,
+  FormFields,
   Skeleton,
   useUndoToast,
 } from '@/components/ui'
@@ -19,7 +20,7 @@ import { copy } from '@/copy'
 import { ai as aiCopy } from '@/copy/ai'
 import { errorText, isConflict } from '@/lib/errors'
 import { scopeLine } from './describe'
-import { mayCreate, needsWrite, openForm, toggleBook, toPatch, withConflict } from './scopeForm'
+import { mayCreate, needsWrite, onlyTakesBack, openForm, toggleBook, toPatch, withConflict } from './scopeForm'
 import { previousOf } from './useConnectionActions'
 
 const t = aiCopy.scope
@@ -64,7 +65,7 @@ export function ScopeSheet({ conn, onClose }: ScopeSheetProps) {
 
   /**
    * The scope can hold a book the list does not have yet (opened on another device, or by the AI): never
-   * save it unseen. False when that is so; the form shows it from now on. A book still missing after
+   * give access to it unseen. False when that is so; the form shows it from now on. A book still missing after
    * reading the list again is one I am no longer in, which the AI cannot reach either.
    */
   const allSeen = async () => {
@@ -79,16 +80,19 @@ export function ScopeSheet({ conn, onClose }: ScopeSheetProps) {
   const onConflict = async (current: AiConnection) => {
     // The card behind shows what is stored now, whatever I choose.
     putConnectionInCache(qc, current)
-    // Ask only once the form can show every book in their scope. Until then the next 保存 conflicts again.
-    const read = here.current && (await readBooksAgain(qc).catch(() => null))
+    const next = withConflict(form, current)
+    const reading = here.current ? readBooksAgain(qc).catch(() => null) : null
+    // Ask only once the form can show every book in their scope, unless mine only takes access back. Until
+    // then the next 保存 conflicts again.
+    const ready = onlyTakesBack(toPatch(next)) || (await reading)
     if (!here.current) toast.show({ message: copy.error.conflictLate })
-    else if (read) setForm((f) => withConflict(f, current))
+    else if (ready) setForm(next)
     else toast.show({ message: t.booksUnread })
   }
 
   const send = async (on: AiConnection, patch: AiConnectionPatch) => {
     try {
-      if (!(await allSeen())) return
+      if (!onlyTakesBack(patch) && !(await allSeen())) return
       // mutateAsync, not mutate's callbacks: those do not run once the sheet is gone.
       const next = await update.mutateAsync({ id: on.id, version: on.version, patch })
       if (here.current) onClose()
@@ -140,48 +144,50 @@ export function ScopeSheet({ conn, onClose }: ScopeSheetProps) {
             busy={busy}
           />
         )}
-        <FieldGroup legend={t.books} hint={t.booksHint}>
-          {books.isPending && <Skeleton className="h-11" />}
-          {books.isError && (
-            <ErrorState title={t.booksLoadFailed} error={books.error} onRetry={() => books.refetch()} />
-          )}
-          {books.isSuccess && mine.length === 0 && <p className="m-0 text-secondary text-ink-3">{t.noBooksYet}</p>}
-          <div className="flex flex-wrap gap-2">
-            {mine.map((b) => (
-              <Choice
-                key={b.id}
-                type="checkbox"
-                label={b.title}
-                checked={form.bookIds.includes(b.id)}
-                onChange={() => setForm((f) => toggleBook(f, b.id))}
-              />
-            ))}
+        <FormFields saving={busy} className="flex flex-col gap-4">
+          <FieldGroup legend={t.books} hint={t.booksHint}>
+            {books.isPending && <Skeleton className="h-11" />}
+            {books.isError && (
+              <ErrorState title={t.booksLoadFailed} error={books.error} onRetry={() => books.refetch()} />
+            )}
+            {books.isSuccess && mine.length === 0 && <p className="m-0 text-secondary text-ink-3">{t.noBooksYet}</p>}
+            <div className="flex flex-wrap gap-2">
+              {mine.map((b) => (
+                <Choice
+                  key={b.id}
+                  type="checkbox"
+                  label={b.title}
+                  checked={form.bookIds.includes(b.id)}
+                  onChange={() => setForm((f) => toggleBook(f, b.id))}
+                />
+              ))}
+            </div>
+          </FieldGroup>
+          <FieldGroup legend={t.access}>
+            <div className="flex flex-wrap gap-2">
+              {(['read', 'write'] as const).map((a) => (
+                <Choice
+                  key={a}
+                  type="radio"
+                  name={`${formId}-access`}
+                  label={t[a]}
+                  checked={form.access === a}
+                  onChange={() => setForm((f) => ({ ...f, access: a }))}
+                />
+              ))}
+            </div>
+          </FieldGroup>
+          <div className="flex flex-col gap-1">
+            <Choice
+              type="checkbox"
+              label={t.canCreate}
+              checked={mayCreate(form)}
+              disabled={form.access !== 'write'}
+              onChange={() => setForm((f) => ({ ...f, canCreate: !f.canCreate }))}
+            />
+            {form.access !== 'write' && <p className="m-0 text-label text-ink-3">{t.canCreateNeedsWrite}</p>}
           </div>
-        </FieldGroup>
-        <FieldGroup legend={t.access}>
-          <div className="flex flex-wrap gap-2">
-            {(['read', 'write'] as const).map((a) => (
-              <Choice
-                key={a}
-                type="radio"
-                name={`${formId}-access`}
-                label={t[a]}
-                checked={form.access === a}
-                onChange={() => setForm((f) => ({ ...f, access: a }))}
-              />
-            ))}
-          </div>
-        </FieldGroup>
-        <div className="flex flex-col gap-1">
-          <Choice
-            type="checkbox"
-            label={t.canCreate}
-            checked={mayCreate(form)}
-            disabled={form.access !== 'write'}
-            onChange={() => setForm((f) => ({ ...f, canCreate: !f.canCreate }))}
-          />
-          {form.access !== 'write' && <p className="m-0 text-label text-ink-3">{t.canCreateNeedsWrite}</p>}
-        </div>
+        </FormFields>
       </form>
     </BottomSheet>
   )

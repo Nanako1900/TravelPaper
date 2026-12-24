@@ -2,7 +2,7 @@ import { zodResolver } from '@hookform/resolvers/zod'
 import { useForm } from 'react-hook-form'
 import { z } from 'zod'
 import type { Book } from '@/api/types'
-import { Button, ConflictNotice, Field, inputClass, SectionHeading } from '@/components/ui'
+import { Button, ConflictNotice, Field, FormFields, inputClass, SectionHeading } from '@/components/ui'
 import { copy } from '@/copy'
 import { nameOf } from '@/features/ledger/people'
 import type { Member } from '@/api/types'
@@ -46,9 +46,11 @@ export function BookNameSection({
         onSubmit={(e) => void submit(e)}
         className="flex flex-col gap-3 rounded-card border border-line bg-surface p-card"
       >
-        <Field label={t.label} error={form.formState.errors.title?.message}>
-          {(f) => <input {...f} className={inputClass} disabled={book.archived} {...form.register('title')} />}
-        </Field>
+        <FormFields saving={actions.pendingKey === KEY} disabled={book.archived}>
+          <Field label={t.label} error={form.formState.errors.title?.message}>
+            {(f) => <input {...f} className={inputClass} {...form.register('title')} />}
+          </Field>
+        </FormFields>
         {!book.archived && (
           <Button type="submit" className="self-start" busy={actions.pendingKey === KEY}>
             {t.save}

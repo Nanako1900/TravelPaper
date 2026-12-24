@@ -3,7 +3,7 @@ import { useForm } from 'react-hook-form'
 import { z } from 'zod'
 import { MARKDOWN_MAX } from '@/api/book.types'
 import type { Journal } from '@/api/types'
-import { Button, Field, textareaClass } from '@/components/ui'
+import { Button, Field, FormFields, textareaClass } from '@/components/ui'
 import { copy } from '@/copy'
 import { cn } from '@/lib/cn'
 
@@ -33,11 +33,13 @@ export function JournalEditor({ mine, savedLabel, saving, onSave }: JournalEdito
   const status = saving ? j.saving : formState.isDirty ? j.unsaved : (savedLabel ?? j.nothingYet)
   return (
     <form noValidate className="flex flex-col gap-2" onSubmit={handleSubmit((v) => onSave(v.body))}>
-      <Field label={j.mineLabel} hint={j.mineHint} error={formState.errors.body?.message}>
-        {(x) => (
-          <textarea {...x} rows={6} className={cn(textareaClass, 'text-[15px] leading-7')} {...register('body')} />
-        )}
-      </Field>
+      <FormFields saving={saving}>
+        <Field label={j.mineLabel} hint={j.mineHint} error={formState.errors.body?.message}>
+          {(x) => (
+            <textarea {...x} rows={6} className={cn(textareaClass, 'text-[15px] leading-7')} {...register('body')} />
+          )}
+        </Field>
+      </FormFields>
       <div className="flex items-center justify-between gap-3">
         <p role="status" className={cn('m-0 text-secondary', formState.isDirty ? 'text-attention' : 'text-ink-3')}>
           {status}

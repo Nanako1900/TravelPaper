@@ -3,7 +3,7 @@ import { useId, type ReactNode } from 'react'
 import { useForm } from 'react-hook-form'
 import { useBalances } from '@/api/ledger'
 import type { Book, Member } from '@/api/types'
-import { BottomSheet, Button, Field, inputClass, Skeleton } from '@/components/ui'
+import { BottomSheet, Button, Field, FormFields, inputClass, Skeleton } from '@/components/ui'
 import { copy } from '@/copy'
 import { formatMoney } from '@/lib/money'
 import { nameSchema, type NameValues } from './nameSchema'
@@ -37,9 +37,11 @@ export function RenameSheet({
       }
     >
       <form id={formId} noValidate onSubmit={(e) => void submit(e)}>
-        <Field label={t.nameLabel} error={form.formState.errors.name?.message}>
-          {(f) => <input {...f} className={inputClass} {...form.register('name')} />}
-        </Field>
+        <FormFields saving={busy}>
+          <Field label={t.nameLabel} error={form.formState.errors.name?.message}>
+            {(f) => <input {...f} className={inputClass} {...form.register('name')} />}
+          </Field>
+        </FormFields>
       </form>
     </BottomSheet>
   )

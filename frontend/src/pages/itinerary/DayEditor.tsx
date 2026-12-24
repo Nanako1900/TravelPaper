@@ -7,7 +7,7 @@ import { useRevertChangeSet } from '@/api/changes'
 import { putDayInCache, usePatchDay, type DayPatch } from '@/api/days'
 import { isApiError } from '@/api/errors'
 import type { DaySummary, Member } from '@/api/types'
-import { BottomSheet, Button, ConflictNotice, Field, inputClass, useUndoToast } from '@/components/ui'
+import { BottomSheet, Button, ConflictNotice, Field, FormFields, inputClass, useUndoToast } from '@/components/ui'
 import { copy } from '@/copy'
 import { errorText, isConflict } from '@/lib/errors'
 import { revertMessage } from '@/features/changes/revertMessage'
@@ -149,12 +149,14 @@ export function DayEditor({ bookId, day, me, members, open, onClose }: Props) {
             busy={patch.isPending}
           />
         )}
-        <Field label={t.city} hint={t.cityHint} error={err.city?.message}>
-          {(f) => <input {...f} autoComplete="off" className={inputClass} {...form.register('city')} />}
-        </Field>
-        <Field label={t.dayTitle} hint={t.dayTitleHint} error={err.title?.message}>
-          {(f) => <input {...f} autoComplete="off" className={inputClass} {...form.register('title')} />}
-        </Field>
+        <FormFields saving={patch.isPending} className="flex flex-col gap-4">
+          <Field label={t.city} hint={t.cityHint} error={err.city?.message}>
+            {(f) => <input {...f} autoComplete="off" className={inputClass} {...form.register('city')} />}
+          </Field>
+          <Field label={t.dayTitle} hint={t.dayTitleHint} error={err.title?.message}>
+            {(f) => <input {...f} autoComplete="off" className={inputClass} {...form.register('title')} />}
+          </Field>
+        </FormFields>
       </form>
     </BottomSheet>
   )

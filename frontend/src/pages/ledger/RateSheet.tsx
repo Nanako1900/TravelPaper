@@ -5,7 +5,7 @@ import { z } from 'zod'
 import { isApiError } from '@/api/errors'
 import { useRates, useRateWrite } from '@/api/ledger'
 import type { Book, Member, Rate } from '@/api/types'
-import { BottomSheet, Button, ConflictNotice, Field, inputClass, useUndoToast } from '@/components/ui'
+import { BottomSheet, Button, ConflictNotice, Field, FormFields, inputClass, useUndoToast } from '@/components/ui'
 import { copy } from '@/copy'
 import { isPositiveDecimal } from '@/features/ledger/engine'
 import { nameOf } from '@/features/ledger/people'
@@ -110,15 +110,23 @@ export function RateSheet({ book, members, currency, current, undo, onClose }: P
           </p>
         )}
         <form id={formId} noValidate onSubmit={(e) => void submit(e)}>
-          <Field
-            label={t.field(currency, book.settle_currency)}
-            hint={t.hint}
-            error={form.formState.errors.rate?.message}
-          >
-            {(f) => (
-              <input {...f} inputMode="decimal" autoComplete="off" className={inputClass} {...form.register('rate')} />
-            )}
-          </Field>
+          <FormFields saving={write.isPending}>
+            <Field
+              label={t.field(currency, book.settle_currency)}
+              hint={t.hint}
+              error={form.formState.errors.rate?.message}
+            >
+              {(f) => (
+                <input
+                  {...f}
+                  inputMode="decimal"
+                  autoComplete="off"
+                  className={inputClass}
+                  {...form.register('rate')}
+                />
+              )}
+            </Field>
+          </FormFields>
         </form>
       </div>
     </BottomSheet>
