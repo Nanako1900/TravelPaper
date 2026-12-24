@@ -287,7 +287,9 @@ enum ExpenseForm {
 
     /// 和存着的比，只留改了的（JSON 合并补丁，按值比、不看键的次序）。没动「算谁的」时分摊照存着的不发
     /// （退出的人的那份留着）。金额和付款人一起发，服务端一起查；按金额分时金额变了分摊也一起发（网页 editPatch）。
-    static func editPatch(_ stored: ExpenseFields, _ next: ExpenseFields, keepSplit: Bool = false) -> [String: JSONValue] {
+    /// `on`：要写在哪一版上（「还是用我的」时是对方的那一版），不写就是 `stored`。
+    static func editPatch(_ stored: ExpenseFields, _ next: ExpenseFields, keepSplit: Bool = false,
+                          on: ExpenseFields? = nil) -> [String: JSONValue] {
         let old = stored.json
         var fields = next
         if keepSplit { fields.split = stored.split }
@@ -300,8 +302,24 @@ enum ExpenseForm {
             patch["payers"] = nextJSON["payers"]
         }
         if patch["amount"] != nil && fields.split.mode == .exact { patch["split"] = new["split"] }
-        if let refund = patch["tax_refund"] { patch["tax_refund"] = withoutUnknown(refund) }
+        if let refund = patch["tax_refund"] {
+            patch["tax_refund"] = withoutUnknown(refundPatch(old["tax_refund"], refund, on: (on ?? stored).taxRefund))
+        }
         return patch
+    }
+
+    /// 退税里哪些栏算一栏：预计退多少是从含税价和税率算出来的，三样一起。
+    private static let refundFields = [["passport_member_id"], ["store"], ["purchase_date"],
+                                       ["tax_rate", "tax_included", "estimated_refund"], ["refund_method"]]
+
+    /// 退税里我改过的几栏（网页 refundPatch）。状态和实际到账不在表单上，带着旧的发回去会把对方标的「海关已确认」改回来，
+    /// 服务端不收（422 invalid_refund_transition）。那一版上没有退税时没有地方合，整份发。
+    private static func refundPatch(_ seen: JSONValue?, _ next: JSONValue, on: ExpenseFields.TaxRefund?) -> JSONValue {
+        guard case .object(let mine) = next, on != nil else { return next }
+        var old: [String: JSONValue] = [:]
+        if case .object(let o)? = seen { old = o }
+        let keys = refundFields.filter { $0.contains { mine[$0] != old[$0] } }.flatMap { $0 }
+        return .object(mine.filter { keys.contains($0.key) })
     }
 
     /// 退税里没动过、这一版不认识的状态或税率不写进补丁：合并补丁里不写就是不变。

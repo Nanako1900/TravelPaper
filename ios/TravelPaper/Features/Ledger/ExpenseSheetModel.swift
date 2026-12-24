@@ -234,7 +234,8 @@ final class ExpenseSheetModel {
         }
         // 没动「算谁的」：分摊照存着的，不发（退出的人的那份留着，B10）。
         let patch = ExpenseForm.editPatch(ExpenseFields(stored: expense), fields,
-                                          keepSplit: !ExpenseForm.splitTouched(initial, values))
+                                          keepSplit: !ExpenseForm.splitTouched(initial, values),
+                                          on: base.map(ExpenseFields.init(stored:)))
         if patch.isEmpty {
             noChange = true
             return
