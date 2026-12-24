@@ -13,7 +13,7 @@ const t = copy.today.bookings
 /** 轮到你订的: claim / mark booked, each with an undo toast and conflict handling. */
 export function MyBookings({ book, members, total }: { book: Book; members: Member[]; total: number }) {
   const bookings = useBookings(book.id)
-  const actions = useBookingRowActions(book.id)
+  const actions = useBookingRowActions(book.id, book.me)
   const rows = bookings.data ? myTurn(bookings.data.items, book.me, actions.touched) : []
   const left = rows.filter((b) => b.status === 'todo').length
 

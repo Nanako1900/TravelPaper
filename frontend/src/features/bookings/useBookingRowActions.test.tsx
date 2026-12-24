@@ -136,7 +136,7 @@ async function start(c: Case) {
       <UndoToastContext value={api}>{children}</UndoToastContext>
     </QueryClientProvider>
   )
-  const { result, unmount } = renderHook(() => ({ actions: useBookingRowActions('b'), list: useBookings('b') }), {
+  const { result, unmount } = renderHook(() => ({ actions: useBookingRowActions('b', me), list: useBookings('b') }), {
     wrapper,
   })
   await settle()

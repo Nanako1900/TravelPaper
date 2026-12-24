@@ -11,6 +11,8 @@ export interface Conflict {
   theirs: Booking
   /** Who changed it first. Stays when I save something else on top of `theirs`. */
   by: string | null
+  /** Who changed it while this waited, which I was not asked about yet. */
+  since?: string | null
 }
 
 /** What a write sets. */
@@ -61,8 +63,15 @@ function isDone(w: BookingWrite, now: Booking): boolean {
  * My own write took the booking from `from` to `to`. What waits moves on with it, unless `from` was newer than
  * what I was asked about: then they changed it in between, and moving on would pass that off as seen.
  */
-export const movedOn = (waiting: readonly Conflict[], from: Booking, to: Booking): Conflict[] =>
-  waiting.map((c) => (c.theirs.version >= from.version && c.theirs.version < to.version ? { ...c, theirs: to } : c))
+export const movedOn = (waiting: readonly Conflict[], from: Booking, to: Booking, me: string): Conflict[] =>
+  waiting.map((c) => {
+    if (c.theirs.version < from.version) return heldBack(c, from, me)
+    return c.theirs.version < to.version ? { ...c, theirs: to } : c
+  })
+
+/** `c` stays as I was asked about it, though the booking is at `now`. Who else wrote that is named when I am asked again. */
+const heldBack = (c: Conflict, now: Booking, me: string): Conflict =>
+  c.theirs.version < now.version && now.updated_by_member_id !== me ? { ...c, since: now.updated_by_member_id } : c
 
 /** What still waits after `later`, with the booking as it is `now`. */
 function remaining(waiting: readonly Conflict[], later: BookingWrite, now: Booking): Conflict[] {
@@ -81,15 +90,22 @@ function together(newer: BookingWrite, older: BookingWrite): BookingWrite | null
 }
 
 /** `write` was refused too: it waits first in line, and writes of its kind wait as one. I am asked about these only. */
-export function afterConflict(waiting: readonly Conflict[], write: BookingWrite, current: Booking): Conflict[] {
-  const by = current.updated_by_member_id
+export function afterConflict(
+  waiting: readonly Conflict[],
+  write: BookingWrite,
+  current: Booking,
+  me: string,
+): Conflict[] {
+  // Mine may be the last write there, but not the one to ask about.
+  const since = waiting.find((c) => c.action === write.kind && c.since)?.since
+  const by = (current.updated_by_member_id === me && since) || current.updated_by_member_id
   let first = write
   const rest = remaining(waiting, write, current).filter((c) => {
     const both = together(first, c.write)
     if (both) first = both
     return !both
   })
-  return [{ action: first.kind, write: first, theirs: current, by }, ...rest]
+  return [{ action: first.kind, write: first, theirs: current, by }, ...rest.map((c) => heldBack(c, current, me))]
 }
 
 /**
@@ -101,8 +117,9 @@ export function afterSaved(
   write: BookingWrite,
   seen: Booking,
   saved: Booking,
+  me: string,
 ): Conflict[] {
-  return movedOn(remaining(waiting, write, saved), seen, saved)
+  return movedOn(remaining(waiting, write, saved), seen, saved, me)
 }
 
 /**
