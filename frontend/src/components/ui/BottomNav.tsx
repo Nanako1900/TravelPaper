@@ -65,33 +65,35 @@ export function BottomNav({ bookId, pathname }: { bookId: string; pathname: stri
   return (
     <nav
       aria-label={copy.nav.label}
-      className="sticky bottom-0 z-30 flex flex-wrap [view-transition-name:tp-bottom-nav] border-t border-line bg-surface px-2 pb-[max(10px,env(safe-area-inset-bottom))] pt-1.5 print:hidden"
+      className="sticky bottom-0 z-30 [view-transition-name:tp-bottom-nav] border-t border-line bg-surface px-2 pb-[max(10px,env(safe-area-inset-bottom))] pt-1.5 print:hidden"
     >
       <Suspense fallback={null}>
         <NavStatus />
       </Suspense>
-      {tabs.map(({ to, label, Icon, end, alsoActive }) => {
-        const active = isActive(pathname, to, end) || (alsoActive?.test(pathname) ?? false)
-        return (
-          <Link
-            key={label}
-            to={to}
-            aria-current={active ? 'page' : undefined}
-            onClick={(e) => {
-              if (!isOnTabPage(pathname, to)) return
-              e.preventDefault()
-              scrollToTop()
-            }}
-            className={cn(
-              'flex min-h-12 min-w-0 flex-1 flex-col items-center justify-center gap-[3px] text-nav no-underline',
-              active ? 'font-bold text-accent hover:text-accent' : 'font-medium text-ink-2 hover:text-ink',
-            )}
-          >
-            <Icon />
-            {label}
-          </Link>
-        )
-      })}
+      <div className="flex">
+        {tabs.map(({ to, label, Icon, end, alsoActive }) => {
+          const active = isActive(pathname, to, end) || (alsoActive?.test(pathname) ?? false)
+          return (
+            <Link
+              key={label}
+              to={to}
+              aria-current={active ? 'page' : undefined}
+              onClick={(e) => {
+                if (!isOnTabPage(pathname, to)) return
+                e.preventDefault()
+                scrollToTop()
+              }}
+              className={cn(
+                'flex min-h-12 min-w-0 flex-1 flex-col items-center justify-center gap-[3px] text-nav no-underline',
+                active ? 'font-bold text-accent hover:text-accent' : 'font-medium text-ink-2 hover:text-ink',
+              )}
+            >
+              <Icon />
+              {label}
+            </Link>
+          )
+        })}
+      </div>
     </nav>
   )
 }
