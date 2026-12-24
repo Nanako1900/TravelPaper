@@ -67,6 +67,30 @@ services:
       timeout: 3s
       retries: 30
 
+  # Daily encrypted off-site backup and a weekly restore drill (ops/README.md).
+  # Without BACKUP_REPOSITORY it stays idle. It reads the attachments, never writes them.
+  backup:
+    build:
+      context: ops/backup
+    restart: unless-stopped
+    mem_limit: 1g
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      PGHOST: db
+      PGUSER: travelpaper
+      PGDATABASE: travelpaper
+      PGPASSWORD: ${SERVICE_PASSWORD_64_POSTGRES}
+      ATTACHMENT_STORAGE: ${ATTACHMENT_STORAGE:-local}
+      RESTIC_REPOSITORY: ${BACKUP_REPOSITORY:-}
+      RESTIC_PASSWORD: ${BACKUP_PASSWORD:-}
+      AWS_ACCESS_KEY_ID: ${BACKUP_ACCESS_KEY:-}
+      AWS_SECRET_ACCESS_KEY: ${BACKUP_SECRET_KEY:-}
+      AWS_DEFAULT_REGION: ${BACKUP_REGION:-}
+    volumes:
+      - attachments:/data:ro
+
 volumes:
   pgdata:
   attachments:
