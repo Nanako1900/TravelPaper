@@ -1,10 +1,9 @@
 import { useQueryClient } from '@tanstack/react-query'
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useRevertChangeSet } from '@/api/changes'
 import { isApiError } from '@/api/errors'
-import { keys } from '@/api/keys'
-import { useDeleteLeg, useUpsertLeg, type LegUpsert } from '@/api/legs'
-import type { DayDetail, Leg } from '@/api/types'
+import { putLegInCache, useDeleteLeg, useUpsertLeg, type LegUpsert } from '@/api/legs'
+import type { Leg } from '@/api/types'
 import { useUndoToast } from '@/components/ui'
 import { copy } from '@/copy'
 import { errorText, isConflict } from '@/lib/errors'
@@ -26,20 +25,21 @@ export function useLegActions(bookId: string, onDone: () => void) {
   const del = useDeleteLeg(bookId)
   const [conflict, setConflict] = useState<LegConflict | null>(null)
 
-  // Counts the times the sheet was opened or closed: an answer that comes later is not for the leg opened since.
+  // Counts the times the sheet was opened or closed, or the page left: an answer that comes later is not for
+  // the leg opened since.
   const turns = useRef(0)
+  useEffect(
+    () => () => {
+      turns.current += 1
+    },
+    [],
+  )
   const reset = () => {
     turns.current += 1
     setConflict(null)
     upsert.reset()
     del.reset()
   }
-
-  /** Show what is stored now, unless a newer version is there already. */
-  const putInCache = (leg: Leg) =>
-    qc.setQueryData<DayDetail>(keys.day(bookId, leg.date), (old) =>
-      old ? { ...old, legs: old.legs.map((l) => (l.id === leg.id && l.version < leg.version ? leg : l)) } : old,
-    )
 
   const report = (message: string, changeSetId: string | null) =>
     toast.show({
@@ -64,21 +64,19 @@ export function useLegActions(bookId: string, onDone: () => void) {
       },
       (err: unknown) => {
         const current = isApiError(err) ? (err.details.current as Leg | undefined) : undefined
-        if (!isConflict(err) || !current) toast.show({ message: errorText(err) })
-        else if (here()) setConflict({ kind, theirs: current })
-        else {
-          putInCache(current)
-          toast.show({ message: copy.error.conflictLate })
-        }
+        if (!isConflict(err) || !current) return toast.show({ message: errorText(err) })
+        // Now, not when I choose: by then the day may have been read again without this leg.
+        putLegInCache(qc, bookId, current)
+        if (here()) setConflict({ kind, theirs: current })
+        else toast.show({ message: copy.error.conflictLate })
       },
     )
   }
 
-  /** `body` null = nothing changed. After a conflict `existing` is what is stored now: show that from here on. */
+  /** `body` null = nothing changed. */
   const save = (body: LegUpsert | null, existing: Leg | null) => {
     setConflict(null)
     if (body) return run('save', upsert.mutateAsync({ body, existing }))
-    if (existing) putInCache(existing)
     onDone()
     report(copy.itinerary.editor.noChange, null)
   }
@@ -88,11 +86,8 @@ export function useLegActions(bookId: string, onDone: () => void) {
     run('delete', del.mutateAsync(leg))
   }
 
-  const useTheirs = () => {
-    if (!conflict) return
-    putInCache(conflict.theirs)
-    setConflict(null)
-  }
+  /** The page shows theirs already (see `run`). */
+  const useTheirs = () => setConflict(null)
 
   return {
     save,

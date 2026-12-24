@@ -41,7 +41,7 @@ export function LegEditor({ actions, gap, date, currency, me, members }: Props) 
     form.handleSubmit((v) => {
       const mine = toLegUpsert(v, gap, date, cur)
       if (!mine) setError('cost', { message: t.costInvalid })
-      else actions.save(seen && on ? onlyMine(mine, seen, gap, on) : mine, on)
+      else actions.save(on ? onlyMine(mine, seen, gap, on) : mine, on)
     })()
 
   const pickTheirs = (theirs: Leg) => {

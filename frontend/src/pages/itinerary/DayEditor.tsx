@@ -1,6 +1,6 @@
 import { zodResolver } from '@hookform/resolvers/zod'
 import { useQueryClient } from '@tanstack/react-query'
-import { useId, useRef, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 import { useForm } from 'react-hook-form'
 import { z } from 'zod'
 import { useRevertChangeSet } from '@/api/changes'
@@ -54,8 +54,15 @@ export function DayEditor({ bookId, day, me, members, open, onClose }: Props) {
   if (!open && seen !== day) setSeen(day)
   const form = useForm<Values>({ resolver: zodResolver(schema), values: toValues(seen) })
 
-  // Counts the times the sheet was closed: an answer that comes later is not for the sheet opened since.
+  // Counts the times the sheet was closed or the page left: an answer that comes later is not for the sheet
+  // opened since.
   const closings = useRef(0)
+  useEffect(
+    () => () => {
+      closings.current += 1
+    },
+    [],
+  )
   const close = () => {
     closings.current += 1
     setTheirs(null)

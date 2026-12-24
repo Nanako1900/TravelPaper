@@ -1,5 +1,5 @@
 import { focusManager } from '@tanstack/react-query'
-import { screen, waitFor, within } from '@testing-library/react'
+import { act, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { patchDay, type DayPatch } from '@/api/days'
 import { routes } from '@/app/paths'
@@ -16,7 +16,7 @@ const stored = (n = 0) => daySummary(SAMPLE.bookId, tripDay(n))
 const theySave = (patch: DayPatch) => patchDay(SAMPLE.bookId, stored(), patch)
 
 async function openDay() {
-  const { user } = renderApp(routes.day(SAMPLE.bookId, tripDay(0)))
+  const { user, router } = renderApp(routes.day(SAMPLE.bookId, tripDay(0)))
   await user.click(await screen.findByRole('button', { name: '改这一天' }))
   const sheet = within(await screen.findByRole('dialog', { name: '改这一天' }))
   const city = sheet.getByRole('textbox', { name: '城市' })
@@ -26,7 +26,7 @@ async function openDay() {
     if (text) await user.type(input, text)
   }
   const press = async (name: string) => user.click(await sheet.findByRole('button', { name }))
-  return { user, city, title, write, press, sheet }
+  return { user, router, city, title, write, press, sheet }
 }
 
 const closed = () => waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
@@ -232,5 +232,22 @@ describe('DayEditor — an answer that comes after the sheet was closed', () => 
     expect(title).toBeInTheDocument()
     expect(title).toHaveValue('看夜景')
     expect(screen.getByText('已保存')).toBeInTheDocument()
+  })
+
+  it.each([
+    ['the book list', '/'],
+    ['another day', routes.day(SAMPLE.bookId, tripDay(1))],
+  ])('a conflict is still told after leaving for %s with the sheet open', async (_to, path) => {
+    const { router, city, write, press } = await openDay()
+    await theySave({ title: '到达和夜市' })
+    await write(city, '星原')
+    const { answered, release } = holdResponse('PATCH')
+    await press('保存')
+    expect(await answered).toBe(409)
+    await act(() => router.navigate(path))
+    await closed()
+    await release()
+    expect(screen.getByText(LATE)).toBeInTheDocument()
+    expect(stored()).toMatchObject({ city: '雾川', title: '到达和夜市' })
   })
 })
