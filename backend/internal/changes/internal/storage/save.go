@@ -108,7 +108,10 @@ func save(ctx context.Context, tx pgx.Tx, s state.Scope, d *state.Delta) error {
 		}
 		w.add("save replay", memoSQL, f.Actor[:], f.Key[:], m.Request[:], m.Status, m.Body, m.GroupID, s.Now, s.Now.Add(24*time.Hour), m.MemberID)
 	}
-	return w.flush(ctx, tx)
+	if err := w.flush(ctx, tx); err != nil {
+		return err
+	}
+	return clearMembershipGrants(ctx, tx, s.BookID, d.Ops)
 }
 
 func (w *writes) record(r core.Record, recreate bool) {

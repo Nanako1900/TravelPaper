@@ -79,6 +79,8 @@ func TestB5JournalReclaimWeb(t *testing.T) {
 
 func TestB5JournalReclaimMCP(t *testing.T) {
 	j := newReclaimedJournal(t, false)
+	j.tool(t, "get_day", object{"book_id": j.book, "date": b5Day}, "not_found")
+	j.reselectBook(t)
 	day := j.tool(t, "get_day", object{"book_id": j.book, "date": b5Day}, "")
 	wantFields(t, day, object{"journals": j.last.body["entries"]})
 	edit := object{"book_id": j.book, "date": b5Day, "body_md": "示例之旅", "version": 2}
@@ -157,6 +159,8 @@ func TestB5JournalReclaimHistory(t *testing.T) {
 				item["field"] = "body_md"
 			}
 			item["book_id"], item["version"] = j.book, tc.version
+			j.tool(t, "restore_change", item, "not_found")
+			j.reselectBook(t)
 			j.wantSkipped(t, j.tool(t, "restore_change", item, ""))
 			snapshotPath := j.book + "/" + j.snapshot
 			const scopes = `{"scopes":["pages"]}`
