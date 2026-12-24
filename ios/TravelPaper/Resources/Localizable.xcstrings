@@ -6964,6 +6964,17 @@
         }
       }
     },
+    "bookings.toast.waitingLost": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@。之前等着选的改动没有保存。"
+          }
+        }
+      }
+    },
     "bookings.unclaimed": {
       "extractionState": "manual",
       "localizations": {

@@ -815,6 +815,7 @@ enum Copy {
             static var edit: String { L("bookings.toast.edit") }
             static var reopen: String { L("bookings.toast.reopen") }
             static var unclaim: String { L("bookings.toast.unclaim") }
+            static func waitingLost(_ a1: some CustomStringConvertible) -> String { L("bookings.toast.waitingLost", a1) }
         }
         static var unclaimed: String { L("bookings.unclaimed") }
         enum urgency {
