@@ -62,14 +62,21 @@ extension LedgerStore {
                 return .conflict
             }
             let text = transferError(write, error, offline: !env.network.isOnline)
-            env.toasts.show(text)
+            // 这一句说「余额已经刷新」：重读完才知道是不是，读完再说。
+            let saysFresh = error.rule == "receipt_exceeds_balance"
+            if !saysFresh { env.toasts.show(text) }
             // 先重读（这时按钮还按不了），看到现在的样子再让人点：没等到回答的那次可能已经记上了。
             await reload()
             // 拒收的确定没记上；没等到回答又没重读成功的，下次点之前先读。
             tries.setNeedsReread(bookID, settlement.error != nil && OutboxSync.failureOf(error) != .refused)
             // 重读之后它已经不是原来的样子：下一次是另一次写入，不再用这个键。
             if settlement.error == nil, !stillAsSeen(write) { tries.answered(attempt) }
-            return .failed(text)
+            guard saysFresh else { return .failed(text) }
+            guard outbox.owner() == owner else { return .ownerChanged }
+            let fresh = settlement.error == nil && balances.error == nil
+            let told = fresh ? text : Copy.ios.ledger.receivedTooMuchStale
+            env.toasts.show(told)
+            return .failed(told)
         }
     }
 

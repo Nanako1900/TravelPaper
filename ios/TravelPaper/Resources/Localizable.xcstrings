@@ -11848,6 +11848,17 @@
         }
       }
     },
+    "ios.ledger.receivedTooMuchStale": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "超过了现在还欠的数，没有记。余额没能刷新，下拉再读一次。"
+          }
+        }
+      }
+    },
     "ios.ledger.settleMissingRate": {
       "extractionState": "manual",
       "localizations": {

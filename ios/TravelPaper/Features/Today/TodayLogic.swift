@@ -135,16 +135,20 @@ enum TodayLogic {
         let who = a.actorMemberId.flatMap(nameOf) ?? Copy.attention.someone
         switch a.kind {
         case .bookingDue where a.overdue == true && date != nil:
-            return Copy.ios.attention.bookingOverdue(subject, date ?? "")
-        case .bookingDue: return date.map { Copy.attention.booking_due(subject, $0) }
-            ?? Copy.ios.attention.bookingDueSoon(subject)
+            // 给我的那句是 App 自己的说法；转给全体的整句照网页。
+            return a.meantFor == nil ? Copy.ios.attention.bookingOverdue(subject, date ?? "")
+                : withAssignee(Copy.attention.booking_overdue(subject, date ?? ""), a, nameOf)
+        case .bookingDue: return withAssignee(date.map { Copy.attention.booking_due(subject, $0) }
+            ?? Copy.ios.attention.bookingDueSoon(subject), a, nameOf)
         case .decisionDue: return date.map { Copy.attention.decision_due(subject, $0) }
             ?? Copy.ios.attention.decisionDueOpen(subject)
-        case .freeCancelDue: return date.map { Copy.attention.free_cancel_due(subject, $0) }
-            ?? Copy.ios.attention.freeCancelDueSoon(subject)
-        case .saleOpens: return date.map { Copy.attention.sale_opens(subject, $0) }
-            ?? Copy.ios.attention.saleOpensSoon(subject)
-        case .transferToConfirm: return Copy.attention.transfer_to_confirm(who)
+        case .freeCancelDue: return withAssignee(date.map { Copy.attention.free_cancel_due(subject, $0) }
+            ?? Copy.ios.attention.freeCancelDueSoon(subject), a, nameOf)
+        case .saleOpens: return withAssignee(date.map { Copy.attention.sale_opens(subject, $0) }
+            ?? Copy.ios.attention.saleOpensSoon(subject), a, nameOf)
+        case .transferToConfirm:
+            return a.meantFor.map { Copy.attention.transfer_to_confirm_for(who, assigneeName($0, nameOf)) }
+                ?? Copy.attention.transfer_to_confirm(who)
         case .transferReceived: return Copy.ios.attention.transferReceived(who)
         case .expenseChanged: return Copy.attention.expense_changed(who, subject)
         case .heldChangeSet: return Copy.attention.held_change_set
@@ -156,6 +160,20 @@ enum TodayLogic {
         case .inboxPending: return TodayCopy.inboxAttention(a.count ?? 1)
         case .unknownValue: return a.subject.map(Copy.ios.unknown.attention) ?? Copy.ios.unknown.notice
         }
+    }
+
+    /// 转给了全体的，写明原来是谁的；本来就给我的不变。
+    private static func withAssignee(_ text: String, _ a: Attention, _ nameOf: (String) -> String?) -> String {
+        switch a.meantFor {
+        case nil: text
+        case .nobody: Copy.attention.unclaimed(text)
+        case .member?: Copy.attention.reassigned(text, assigneeName(a.meantFor, nameOf))
+        }
+    }
+
+    private static func assigneeName(_ who: Attention.MeantFor?, _ nameOf: (String) -> String?) -> String {
+        guard case .member(let id) = who else { return Copy.attention.someoneElse }
+        return nameOf(id) ?? Copy.attention.someoneElse
     }
 
     /// 一条提醒去哪一页：服务端说是什么东西，页面决定去哪（attentionPath）。

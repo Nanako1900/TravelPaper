@@ -52,6 +52,19 @@ enum TextFit {
         return answer
     }
 
+    /// iOS 27 起，能长按选中的字（`selectableText`）系统报的框四周各大 16。
+    static var selectableIsEnlarged: Bool {
+        if #available(iOS 27, *) { true } else { false }
+    }
+
+    /// 字实际占的框。原框不空、扣完是空的：系统报的已经不是放大过的框，这段字没法量，回答 nil。用的地方要当成检查失败，
+    /// 不能跳过。
+    static func textFrame(_ frame: CGRect, identifier: String, enlarged: Bool = selectableIsEnlarged) -> CGRect? {
+        guard enlarged, identifier == "selectable", !frame.isEmpty else { return frame }
+        let inner = frame.insetBy(dx: 16, dy: 16)
+        return inner.isEmpty ? nil : inner
+    }
+
     /// 按常规粗细排：中文粗细一样宽，数字和字母粗的宽一点，所以刚好差一点的可能漏掉，说「放不下」是可靠的。
     private static func lines(_ text: String, font: UIFont, kern: CGFloat?, songti: Bool, width: CGFloat) -> Int {
         // 没有收紧的不写 kern：写成 0 会关掉字体自己的字距和标点挤压。
@@ -78,11 +91,8 @@ enum TextFit {
 }
 
 extension XCUIElementSnapshot {
-    /// 字实际占的框。iOS 27 上能长按选中的字（`selectableText`），系统报的框四周各大 16。
-    @MainActor var textFrame: CGRect {
-        if #available(iOS 27, *), identifier == "selectable" { return frame.insetBy(dx: 16, dy: 16) }
-        return frame
-    }
+    /// 字实际占的框；nil 是扣没了（`TextFit.textFrame`）。
+    @MainActor var textFrame: CGRect? { TextFit.textFrame(frame, identifier: identifier) }
 }
 
 /// 从截图里量一块字和底的对比度。
@@ -201,6 +211,36 @@ final class AccessibilityChecksTests: XCTestCase {
         XCTAssertEqual(TextFit.check("离车站近，第二天赶车方便。", in: CGSize(width: 215.33, height: 45), at: largest), .cut)
         XCTAssertEqual(TextFit.check("JP¥8,000–9,500 每人", in: CGSize(width: 240, height: 45), at: largest), .cut)
         XCTAssertEqual(TextFit.check("最后一晚", in: CGSize(width: 330, height: 8), at: large), .unknown)
+    }
+
+    /// 系统哪天不再放大能长按选中的字：矮的框扣完是空的，要说量不了，不能当成放得下。
+    @MainActor
+    func testAFrameThatIsUsedUpIsNotMeasured() {
+        let plain = CGRect(x: 20, y: 100, width: 120, height: 21)
+        let enlarged = plain.insetBy(dx: -16, dy: -16)
+        XCTAssertEqual(TextFit.textFrame(enlarged, identifier: "selectable", enlarged: true), plain)
+        XCTAssertNil(TextFit.textFrame(plain, identifier: "selectable", enlarged: true), "扣完是空的")
+        XCTAssertNil(TextFit.textFrame(CGRect(x: 0, y: 0, width: 32, height: 90), identifier: "selectable", enlarged: true), "正好扣完")
+        XCTAssertEqual(TextFit.textFrame(.zero, identifier: "selectable", enlarged: true), .zero, "原来就是空的不算")
+        XCTAssertEqual(TextFit.textFrame(plain, identifier: "", enlarged: true), plain)
+    }
+
+    /// CI 在 iOS 26.5 上记下的、没有放大过的框（run 51229742854）：那里原样用。系统要是在认为会放大的版本上报出这样的框，
+    /// 就是量不了。
+    @MainActor
+    func testFramesSeenOnIOS26AreUsedAsTheyAre() {
+        let seen: [(String, CGFloat, CGFloat)] = [
+            ("雾川市河畔町 2-8", 118.33, 18), ("星原湖北岸 3 号", 92.67, 15.67), ("星原站前通 8 号", 93, 15.67),
+            ("确认号 SAMPLE-0001", 132.33, 15.67), ("出站后走东口", 89.33, 18), ("前台在二楼，到了按铃。", 164, 18),
+            ("小店只有 12 个座位", 128, 18), ("晚上 22:00 以后大门要用房卡开。", 227, 18),
+            ("老街比想的安静。记得明早早点出门。", 253.33, 18),
+        ]
+        for (text, width, height) in seen {
+            let frame = CGRect(x: 20, y: 100, width: width, height: height)
+            XCTAssertEqual(TextFit.textFrame(frame, identifier: "selectable", enlarged: false), frame, text)
+            XCTAssertEqual(TextFit.check(text, in: frame.size, at: large), .fits, text)
+            XCTAssertNil(TextFit.textFrame(frame, identifier: "selectable", enlarged: true), text)
+        }
     }
 
     /// 阅读页的宋体标题（CI 上记下的框，截图上是全的）；窄掉一个字就不是。别的页面不按宋体认。

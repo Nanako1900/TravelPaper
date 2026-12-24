@@ -134,6 +134,7 @@ final class LedgerUITests: TPUITestCase {
         waitFor(element("taxRefunds.page"))
         waitFor(text("你的护照"))
         XCTAssertTrue(text("够门槛的话预计退 JP¥420").exists)
+        XCTAssertTrue(text("按登记的状态合计，没到门槛的也算在内，不等于在路上的退税。").exists)
         snap("ledger", "tax-refunds--default")
         scrollTo(text("日本的退税规则"))
     }

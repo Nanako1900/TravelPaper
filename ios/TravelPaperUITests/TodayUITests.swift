@@ -57,6 +57,33 @@ final class TodayUITests: TPUITestCase {
         waitFor(text("确认号 SAMPLE-0001"))
     }
 
+    /// 收款人或负责的人没登录过、没人认领，提醒转给了全体：写明原来是谁的。小禾标了一笔转给团团（没登录过）的，阿树在看。
+    @MainActor
+    func testRemindersMeantForSomeoneElse() async throws {
+        try await open(.init(tripDay: "0 09:00"))
+        waitFor(text("今天在雾川"))
+        var request = URLRequest(url: URL(string: "\(Self.mockURL)/__mock/sent")!)
+        request.httpMethod = "POST"
+        request.httpBody = Data(#"{"amount":20000,"from":"he","to":"tuan"}"#.utf8)
+        let (_, response) = try await URLSession.shared.data(for: request)
+        XCTAssertEqual((response as? HTTPURLResponse)?.statusCode, 200)
+        for largest in [false, true] {
+            app.terminate()
+            if largest { app.launchArguments = TodayFirstUITests.largest }
+            app.launch()
+            let payment = button("小禾标了一笔转给团团的已转，对方现在确认不了，等同行人替TA确认")
+            // 最后一条是指给阿树自己的：说法不变。
+            for line in ["「河边食堂订位」12/9 前要订，已经过期了，原来指给团团，现在没人接手",
+                         "「办电话卡」12/9 前要订，已经过期了，还没人认领", "「雾川到星原的特急」12/7 就该订好，还没订"] {
+                waitFor(button(line))
+            }
+            waitFor(payment)
+            XCTAssertFalse(app.buttons.matching(NSPredicate(format: "label CONTAINS '等你确认收到'")).firstMatch.exists)
+            scroll(to: payment, 14)
+            snap("today", largest ? "reminders--for-others--largest" : "reminders--for-others")
+        }
+    }
+
     /// 隔夜回到前台（iOS 03 第 8 条）：今天页和行程都在新的一天。`TP_NOW_ON_RETURN` 让固定的时钟在回来时换成第二天早上。
     @MainActor
     func testOvernightReturnLandsOnTheNewDay() async throws {

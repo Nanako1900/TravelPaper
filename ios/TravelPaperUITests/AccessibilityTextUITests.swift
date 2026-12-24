@@ -7,6 +7,8 @@ final class AccessibilityTextUITests: AccessibilityPages {
         let label: String
         let frame: CGRect
         let inBar: Bool
+        /// 框扣完是空的（`TextFit.textFrame`）：量不了，算问题。
+        var lost = false
     }
 
     @MainActor
@@ -25,10 +27,12 @@ final class AccessibilityTextUITests: AccessibilityPages {
         for n in 1...page.screens {
             if n > 1 { scrollOn() }
             try await Task.sleep(for: .seconds(1))
-            guard let (all, shot) = try still() else {
+            guard let (seen, shot) = try still() else {
                 bad.append("\(page.name)-\(n) 停不下来")
                 continue
             }
+            bad += seen.filter(\.lost).map { "\(page.name)-\(n) 框扣完是空的，量不了「\($0.label)」 \($0.frame)" }
+            let all = seen.filter { !$0.lost }
             let covers = Covers(app, atTop: n == 1)
             let out = all.filter { $0.inBar || !covers.hide($0.frame) }
             for one in out {
@@ -77,9 +81,12 @@ final class AccessibilityTextUITests: AccessibilityPages {
             // 方的框里写不下一个名字：头像（`MemberAvatar`），圈里只画第一个字，名字在旁边。
             let avatar = text && abs(e.frame.width - e.frame.height) < 0.5
             if text || button, !avatar, label.count > 1, !e.frame.isEmpty, e.frame.minY >= screen.minY, e.frame.maxY <= screen.maxY {
-                var seen = onScreen(e.frame)
-                // iOS 27 上能长按选中的字，框四周各大 16。
-                if #available(iOS 27, *), e.identifier == "selectable" { seen = seen.insetBy(dx: 16, dy: 16) }
+                guard e.textFrame != nil else {
+                    out.append(Piece(label: label, frame: e.frame, inBar: inBar, lost: true))
+                    return
+                }
+                // 露出来的一截自己扣没了（横着滑的卡片只露一点边）的，和原来一样不量。
+                let seen = TextFit.textFrame(onScreen(e.frame), identifier: e.identifier) ?? .null
                 // 横着滑的卡片只露出一角：按钮的字在中间，可能一个也没露出来。同样的按钮在露全的那张卡片上量过。
                 if button, seen.width < e.frame.width { return }
                 // 按钮的框是能点的地方，字在中间。

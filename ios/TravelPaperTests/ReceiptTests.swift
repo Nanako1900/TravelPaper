@@ -27,6 +27,12 @@ import Testing
         #"{"settled":false,"transfers":[\#(ids.map { stored($0, status: status) }.joined(separator: ","))]}"#
     }
 
+    nonisolated static let balances = #"{"balances":[{"member_id":"me","paid":{"amount":100,"currency":"CNY"},"owed":{"amount":50,"currency":"CNY"},"net":{"amount":50,"currency":"CNY"},"pending_refunds":{"amount":0,"currency":"CNY"}}],"my_net":{"amount":50,"currency":"CNY"},"my_spent":{"amount":50,"currency":"CNY"},"pending_refunds":{"amount":0,"currency":"CNY"},"refund_summary":{"shared":{"in_transit":{"amount":0,"currency":"CNY"},"below_threshold":{"amount":0,"currency":"CNY"},"missing_rate_count":0,"unknown_threshold_count":0},"mine":{"in_transit":{"amount":0,"currency":"CNY"},"below_threshold":{"amount":0,"currency":"CNY"},"missing_rate_count":0,"unknown_threshold_count":0}},"suggested_payer_member_id":null,"settled":false}"#
+
+    /// 422：超过了现在还欠的。
+    nonisolated static let tooMuch = FakeTransport.Reply(
+        status: 422, body: #"{"error":{"code":"rule_violation","message":"x","details":{"rule":"receipt_exceeds_balance"}}}"#)
+
     func received(_ t: FakeTransport) -> [HTTPRequest] { base.sent(t, "/transfers/received") }
 
     // MARK: - 两种成功
@@ -102,13 +108,50 @@ import Testing
 
     @Test func moreThanWhatIsOwedIsRefusedInChineseAndTheNextTryIsAnotherOne() async throws {
         let t = FakeTransport(), env = base.env(t), ledger = LedgerStore(bookID: "b", env: env)
-        t.respond = { _, op in op == "getSettlement" ? .init(status: 200, body: Self.still) : nil }
-        t.reply("recordTransferReceived", .init(status: 422, body: #"{"error":{"code":"rule_violation","message":"x","details":{"rule":"receipt_exceeds_balance"}}}"#))
+        t.respond = { _, op in
+            switch op {
+            case "getSettlement": .init(status: 200, body: Self.still)
+            case "listBalances": .init(status: 200, body: Self.balances)
+            default: nil
+            }
+        }
+        t.reply("recordTransferReceived", Self.tooMuch)
         #expect(await ledger.transfer("row", .receive(owed), env: env) == .failed("超过了现在还欠的数，没有记。余额已经刷新，核对一下。"))
         #expect(!base.sent(t, "/settlement", .get).isEmpty, "被拒收以后重读")
         t.reply("recordTransferReceived", .init(status: 201, body: Self.stored()))
         await ledger.transfer("row", .receive(owed), env: env)
         #expect(Set(received(t).map(LedgerServer.key)).count == 2, "确定没记上，下一次是另一次写入")
+    }
+
+    /// 因超额被拒，接着余额或者怎么结清没重读成：页面上还是旧的数，不能说「已经刷新」。
+    @Test(arguments: ["listBalances", "getSettlement"])
+    func whenRereadingFailsItDoesNotSayTheBalanceIsFresh(_ down: String) async throws {
+        let t = FakeTransport(), env = base.env(t), ledger = LedgerStore(bookID: "b", env: env)
+        t.respond = { _, op in
+            switch op {
+            case down: .init(status: 503, body: nil)
+            case "getSettlement": .init(status: 200, body: Self.still)
+            case "listBalances": .init(status: 200, body: Self.balances)
+            default: nil
+            }
+        }
+        t.reply("recordTransferReceived", Self.tooMuch)
+        let said = "超过了现在还欠的数，没有记。余额没能刷新，下拉再读一次。"
+        #expect(await ledger.transfer("row", .receive(owed), env: env) == .failed(said))
+        #expect(env.toasts.current?.message == said)
+    }
+
+    /// 重读的途中换了人登录：上一个人的拒收不说给新的人听。
+    @Test func aRefusalIsNotShownToWhoeverSignsInWhileRereading() async throws {
+        let t = FakeTransport(), gate = Gate(), env = base.env(t), ledger = LedgerStore(bookID: "b", env: env)
+        t.reply("recordTransferReceived", Self.tooMuch)
+        t.onRequest = { op in if op == "getSettlement" { await gate.pass() } }
+        let tap = Task { await ledger.transfer("row", .receive(owed), env: env) }
+        await gate.arrived()
+        env.outbox.owner = { "u2" }
+        await gate.release()
+        #expect(await tap.value == .ownerChanged)
+        #expect(env.toasts.current == nil)
     }
 
     // MARK: - 断网、回答丢了

@@ -99,17 +99,20 @@ private struct TaxRefundsContent: View {
     }
 }
 
-/// 三个合计：待出境确认、等退款、已到账（网页 Totals）。
+/// 三个合计：待出境确认、等退款、已到账，和它们算了什么（网页 Totals）。
 private struct RefundTotals: View {
     let totals: TaxRefundOverview.TotalsPayload
     let money: MoneyBook
 
     var body: some View {
         let t = Copy.taxRefunds.totals.self
-        AdaptiveStack(spacing: 8) {
-            cell(t.pending_customs, totals.pendingCustoms.value)
-            cell(t.customs_confirmed, totals.customsConfirmed.value)
-            cell(t.refunded, totals.refunded.value, done: true)
+        VStack(alignment: .leading, spacing: 8) {
+            AdaptiveStack(spacing: 8) {
+                cell(t.pending_customs, totals.pendingCustoms.value)
+                cell(t.customs_confirmed, totals.customsConfirmed.value)
+                cell(t.refunded, totals.refunded.value, done: true)
+            }
+            Text(t.note).tpFont(.label).foregroundStyle(.tp(.ink3))
         }
         .padding(.horizontal, TPSpace.page)
         .padding(.top, 20)
