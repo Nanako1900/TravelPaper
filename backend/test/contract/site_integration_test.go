@@ -20,6 +20,7 @@ import (
 	"github.com/Nanako1900/TravelPaper/backend/internal/changes"
 	"github.com/Nanako1900/TravelPaper/backend/internal/config"
 	"github.com/Nanako1900/TravelPaper/backend/internal/diagnostic"
+	"github.com/Nanako1900/TravelPaper/backend/internal/feedback"
 	"github.com/Nanako1900/TravelPaper/backend/internal/server"
 	"github.com/Nanako1900/TravelPaper/backend/internal/session"
 	"github.com/Nanako1900/TravelPaper/backend/internal/testdb"
@@ -56,6 +57,7 @@ func newSite(t *testing.T, cfg config.Config) *site {
 	s.files = attachments.New(s.engine, store, log)
 	s.files.SetLocalSpace(s.dir, cfg.StorageMinFree)
 	app.Files = s.files
+	app.Feedback = feedback.New(s.pool)
 	srv, err := server.New("", "", log, s.pool, app.Register)
 	if err != nil {
 		t.Fatal(err)

@@ -1,6 +1,6 @@
 # 接口约定与清单
 
-> **状态** v0.7（2026-12-22）。B11 补充提醒、确认、转账、收款、退税、存储和导出规则。B9 补充原生 App 会话与邀请通用链接。本文提供约定和接口清单。请求和返回的结构、状态码、规则名以 [`openapi.yaml`](openapi.yaml)（0.13.0）为准。
+> **状态** v0.7（2026-12-22）。B11 补充提醒、确认、转账、收款、退税、存储和导出规则。B9 补充原生 App 会话与邀请通用链接。本文提供约定和接口清单。请求和返回的结构、状态码、规则名以 [`openapi.yaml`](openapi.yaml)（0.14.0）为准。
 > v0.3 按 `openapi.yaml` 改正了 v0.2 里和后端不一致的地方：分页的默认值、两人同意的规则和返回、路段的 `leg_id`、附件与配图的上传字段、快照、对比与恢复的结构、等确认改动的确认结果、CSV 的列。
 > v0.4 跟上 0.7.0：登录失败回首页带 `login_error`；提醒可按书筛选、待整理每本书一条带 `count`；未认领的名字直接移除；最后一个已认领的人退出时删书并可由这个人恢复；名字规则；转账的代标、代确认、代撤和离书付款人自撤；汇率并发首设返回 409；到账退税不超过含税价；CSV 新格式；快照可同时定稿；对比返回 `change_sets`；本人配图可省略原址；只读的 AI 连接不能开书。
 > 字段说明见 [data-model.md](data-model.md)。
@@ -12,13 +12,13 @@
 | 基础路径 | `/api/v1`。例外：`/auth/*`、`/oauth/*`、`/mcp`、`/.well-known/*` 在根路径 |
 | 格式 | JSON，`snake_case`。上传用 `multipart/form-data`，其中的结构化部分（`target`、`photo`）各是一个 `application/json` 部分 |
 | 网页鉴权 | `tp_session` cookie。带会话的写请求必须带 `X-TP-CSRF`，取自 `GET /me` 的 `csrf_token`。开发登录免交 |
-| App 鉴权 | `Authorization: Bearer <App 令牌>`，不带会话 cookie 或 CSRF。下文的网页本人接口均接受 App 会话，包含图册、文件下载和本人专属操作。批准 AI 授权仍只在浏览器完成。不能用于 `/mcp` |
+| App 鉴权 | `Authorization: Bearer <App 令牌>`，不带会话 cookie 或 CSRF。除 `/owner/` 下的站点所有者接口外，下文的网页本人接口均接受 App 会话，包含图册、文件下载和本人专属操作。批准 AI 授权仍只在浏览器完成。不能用于 `/mcp` |
 | AI 和脚本鉴权 | `Authorization: Bearer <令牌>`，令牌绑定在一个 AI 连接上 |
 | 列表 | `{"items": [...], "next_cursor": "..."}`。没有下一页时 `next_cursor` 为 `null`。`limit` 默认 20，范围 1–100；继续取时把上一页的 `next_cursor` 作为 `cursor` 传回。`limit` 不对返回 400；游标不认识时多数接口返回 400，回收站和改动组列表返回 404。例外：`GET /books/{book_id}/pages` 一次返回全部 |
 | 局部修改 | `PATCH` 用 JSON Merge Patch：不写的字段不变，写 `null` 表示清空 |
-| 并发 | 除直接收款外，修改已有实体的请求都必须带 `If-Match: "<version>"`：`PATCH`、`DELETE`，以及动作型的 `POST`（认领、放弃认领、标为已订、移动、归档、两人同意的发起和同意等）。版本不对返回 409 `version_conflict`，`details.current` 是最新内容 |
-| 改动组 | 每个写入的返回带 `X-Change-Set` 头，值是所在改动组的标识。请求里带同名的头，可以把多次写入归到一组 |
-| 幂等 | 直接收款必须带 `Idempotency-Key`，其他支持幂等的 `POST` 可选，24 小时内重复提交返回第一次的结果；同一个键用于不同的请求返回 422，`details.rule` 为 `idempotency_key_reused` |
+| 并发 | 除直接收款及下文明确豁免的操作外，修改已有实体的请求都必须带 `If-Match: "<version>"`：`PATCH`、`DELETE`，以及动作型的 `POST`（认领、放弃认领、标为已订、移动、归档、两人同意的发起和同意等）。版本不对返回 409 `version_conflict`，`details.current` 是最新内容 |
+| 改动组 | 每个旅书内容写入的返回带 `X-Change-Set` 头，值是所在改动组的标识。请求里带同名的头，可以把多次写入归到一组 |
+| 幂等 | 直接收款和反馈提交（另有 90 天规则）必须带 `Idempotency-Key`，其他支持幂等的 `POST` 可选，24 小时内重复提交返回第一次的结果；同一个键用于不同的请求返回 422，`details.rule` 为 `idempotency_key_reused` |
 | 时间 | 见 [技术方案 §4.8](../architecture.md) |
 
 ## 错误
@@ -34,7 +34,7 @@
 |---|---|---|
 | 400 | `invalid_request` | 校验没过。`details.fields` 列出有问题的字段或请求头（例如 `If-Match`） |
 | 401 | `unauthenticated` | 没登录，或令牌失效 |
-| 403 | `forbidden` | AI 连接只读却尝试写入，或这件事只能由特定的人做（例如撤销别人发起的申请） |
+| 403 | `forbidden` | AI 连接只读却尝试写入、可写但没有开书权限却开书，或这件事只能由特定的人做（例如撤销别人发起的申请） |
 | 403 | `human_only` | 仅限本人通过网页或 App 操作 |
 | 404 | `not_found` | 不存在，或者无权知道它存在，包括不在书里或 AI 连接未选中这本书 |
 | 405 | `method_not_allowed` | 这个路径不支持这个方法。带 `Allow` 头 |
@@ -270,3 +270,35 @@ MCP 服务在 `/mcp`，授权相关的端点在 `/oauth` 和 `/.well-known` 下�
 - 409 `upload_reservation_limit` 表示本人在本书尚未完成的登记达到 50 条或预留总量超限。默认上限 2 GB。若管理员提高单件上限到 2 GB 以上，至少允许登记一件。前端应边传边登记，完成或取消后再登记下一批，避免一次登记数百张照片。
 - 422 `unsupported_album_file` 表示内容未识别且扩展名不在上述清单中。登记仍在，需更正文件名时先取消原登记。
 - 429 传输限流附 `Retry-After` 秒数。`upload_in_progress` 表示同一照片正在传输或此账号已有两个并行 PUT，`album_busy` 表示服务器的同类名额已满，`download_limit` 表示此账号待用的勾选下载编号已满。上传和 ZIP 各有独立的名额，读写无进展 60 秒时断开。单次 PUT 最长 15 分钟，单次 ZIP 下载最长 6 小时。客户端应重用已登记的编号。
+
+### 站点反馈和版本（里程碑 12）
+
+| 方法 | 路径 | 作用 |
+|---|---|---|
+| GET | `/version` | 公开。`commit` 为构建时提交号的前 12 位小写十六进制，缺失为 `unknown`，网页也用这个值 |
+| POST | `/me/feedback` | 本人提交，返回 201 和 `FeedbackReceipt` |
+| GET | `/me/feedback` | 本人的反馈，含每条 `unread` |
+| GET DELETE | `/me/feedback/{id}` | 本人查看详情和时间线、撤回 |
+| POST | `/me/feedback/{id}/replies` | `answer` 回答、`still_broken` 还是不行、`reopen` 再说一句。除 `still_broken` 外必带 `text`（1–2000 码点） |
+| POST | `/me/feedback/{id}/resolve` | 已解决，发 `{}` |
+| POST | `/me/feedback/seen` | `{id,version}` 清除一条到所见版本为止的未读。旧版本不清新进展，未来版本 400 |
+| GET | `/owner/feedback` | 全站列表。可用 HEAD 探测权限 |
+| GET PATCH DELETE | `/owner/feedback/{id}` | 详情和完整事件、处理、删除 |
+| GET | `/owner/feedback/{id}/screenshot` | 取 JPEG 或 PNG，仅此接口可取图，无图 404 |
+| GET | `/feedback-queue` | 读取令牌。一次最多 20 条 `received`，跳过已关联或有草稿的。还是不行优先，其次出错了，其余按进入队列时间、编号升序。只带本人原文、本人历次补充和白名单字段，不带请求编号 |
+| GET | `/feedback-queue/status` | 写入令牌。现存状态 `items` 和近 30 天 `withdrawn_ids` 合并按编号升序分页，页大小是两者之和 |
+| PATCH | `/feedback-queue/{id}` | 写入令牌。成功和冲突都只给 `FeedbackState`，不含身份、原文、回复、截图、草稿内容 |
+
+**鉴权和并发**　`/me/feedback` 系列收网页登录或 App 会话，AI 为 403 `human_only`，未登录或仅持分享链接为 401。`/owner/` 仅限 `FEEDBACK_OWNER_USER_IDS` 中的网页账号，其他身份（含 App）均 404。网页写请求校验 CSRF。别人的、过期、已删或不存在均 404。反馈不收 `X-Change-Set`。两种 PATCH、回复、解决必须且仅它们可带 `If-Match`，冲突 409 只返回本身份可见的 `details.current`。删除和已读成功为 204。本人及所有者列表按创建时间、编号倒序。读取无副作用，按通则分页，不持久缓存响应。
+
+队列仅收单个 `Authorization: Bearer`，令牌为 `tpfb.` 加随机 32 字节的无填充 base64url。两枚各生成一次，服务端只存完整令牌的 SHA-256 小写十六进制摘要。未配置对应入口 404，否则不匹配、混带会话均 401。专用令牌走其他入口（含 HEAD、公开页、MCP）始终 401。只通过 HTTPS 访问队列，不在查询参数传令牌。
+
+**提交**　严格按 `FeedbackUpload` 发送 multipart，一个 `application/json` 的 `payload` 和可选一个 `screenshot`。总长 ≤10 MiB + 64 KiB。截图只收真实 JPEG、静态 PNG、单帧 GIF、静态 WebP，方向校正后去元数据，丢弃原件和文件名。前后各 ≤10 MiB，单边 ≤16384、≤3200 万像素，沿用附件解码预算。超限 413，伪造、动画、未知字段、重复或不合法值 400。全站处理后截图限 2 GiB，满时 422 `feedback_screenshot_quota_exceeded`，可去图重提。每账号滚动 1 小时 5 条、24 小时 20 条，只计首次成功，删除不返还。429 按 `Retry-After` 秒等待。
+
+首次实际发送前持久化 `Idempotency-Key`，格式 `fb1.<首次发送 Unix 秒>.<小写随机 UUID v4>`。按站点和账号隔离待发数据，重试用原键和原内容，刷新会话和 CSRF。首次提交与成功重放均为 201，如 `{"id":"0195f000-0000-7000-8000-000000000001","created_at":"2026-12-24T10:00:00Z"}`。比较规范化字段和截图字节，不比较 multipart 边界。不同内容 422 `idempotency_key_reused`，键龄满 90 天 422 `feedback_key_expired`，快超过 5 分钟、无键或多键 400。撤回后在窗口内重放返回 410 `{"error":{"code":"feedback_gone","message":"feedback gone","details":{}}}`。其他反馈操作不接受幂等键。
+
+**处理**　按[状态表](../design/2026-12-24-feedback.md#看进度)和 `OwnerFeedbackPatch`、`QueueFeedbackPatch`。一次 PATCH 可独立改 `task_id`。除此之外，变更状态、写决定、保存草稿、关联四种操作每次选一种。可空字段显式 null 清空。所有文字均按纯文本展示，关闭自动链接。后端不向外发送反馈。
+
+- `status` 取 `asking` 或 `declined` 时必须且仅能给一种消息。`phrase` 须匹配[固定句式](feedback-phrases.json)的目标状态。所有者还可发 `text` 或 `send_draft:true`（可同传 `draft` 改后发送）。仅写 `draft` 保存待审文字，1–300 码点，不产生公开进展。状态变更清除未发草稿。提问和回答合计最多 10 句，提问时预留回答名额。原因、还是不行和再说一句不计入。再说一句在一条反馈的生命周期内共一次。
+- `considering` 时所有者可单写 `decision`，`fix/decline/ask` 分别允许写入令牌转 `planned/declined/asking`。每次进入重新决定。`released` 必带网页 `fixed_in_commit` 或 App 正整数 `fixed_in_build`，按提交端选一种。退回清掉修复信息。
+- `duplicate_of` 只指向更早、未结束、没有指向别人的反馈，不能形成链。后来的只展示 `linked`，看不到对方的任何资料。跟随、解绑详见设计。操作不合法为 422 `feedback_transition_invalid`、`feedback_duplicate_invalid` 或 `feedback_reply_limit`。

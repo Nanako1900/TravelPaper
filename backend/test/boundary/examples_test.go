@@ -52,6 +52,11 @@ func TestSQLExamples(t *testing.T) {
 	}{
 		{domain, "`update member` // DELETE FROM tp_entities", ""},
 		{domain, `"UP" + "DATE " + "tp_members SET version = 1"`, "tp_members"},
+		{"internal/feedback/store.go", `"INSERT INTO tp_feedback (id) VALUES ($1)"`, ""},
+		{"internal/feedback/store.go", `"UPDATE tp_users SET display_name = $1"`, "tp_users"},
+		{"internal/feedback/store.go", `"DELETE FROM tp_change_sets"`, "tp_change_sets"},
+		{"internal/feedback/store.go", `"SELECT * FROM tp_books"`, "tp_books"},
+		{"internal/mcp/tools.go", `"SELECT * FROM tp_feedback"`, "tp_feedback"},
 		{"internal/store/migrate.go", `"INSERT INTO tp_schema_migrations VALUES ($1)"`, ""},
 		{"internal/store/migrate.go", `"insert into tp_change_sets values ($1)"`, "tp_change_sets"},
 		{"internal/session/login.go", `"UPDATE tp_users SET display_name=$1"`, ""},

@@ -14,7 +14,11 @@ RUN go mod download
 COPY backend/cmd ./cmd
 COPY backend/internal ./internal
 COPY backend/migrations ./migrations
-RUN CGO_ENABLED=0 go build -tags noasm -trimpath -o /out/travelpaper ./cmd/travelpaper
+ARG SITE_COMMIT=unknown
+RUN case "$SITE_COMMIT" in *[!0-9a-f]*) SITE_COMMIT=unknown ;; esac; \
+    CGO_ENABLED=0 go build -tags noasm -trimpath \
+    -ldflags="-X github.com/Nanako1900/TravelPaper/backend/internal/server.buildCommit=$SITE_COMMIT" \
+    -o /out/travelpaper ./cmd/travelpaper
 RUN mkdir -p /data/.local/attachments && chmod 0700 /data/.local/attachments
 
 FROM scratch

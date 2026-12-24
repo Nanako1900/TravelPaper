@@ -82,6 +82,10 @@ class Risk(unittest.TestCase):
     def test_high_wins_over_everything(self):
         for path in [
             "docs/contract/openapi.yaml",
+            "docs/contract/feedback-modules.json",
+            "docs/contract/feedback-phrases.json",
+            "backend/internal/feedback/store.go",
+            "backend/internal/web/feedback_queue.go",
             "backend/internal/ledger/expenses/guard.go",
             "backend/internal/identity/app.go",
             "backend/internal/sharing/x.go",

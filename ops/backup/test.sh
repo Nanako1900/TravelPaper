@@ -43,6 +43,19 @@ root=/data/.local/attachments
 sql "$id-db" <<SQL
 INSERT INTO tp_entities (book_id, kind, entity_key, version, data, created_at, updated_at, updated_by_member_id)
 VALUES ('$book', 'book', '$book', 1, '{"title": "示例之旅"}', now(), now(), '$book');
+-- 反馈的表结构要保留，所有行都不能进入备份。
+INSERT INTO tp_users (id,provider,subject,display_name) VALUES ('$book','dev','example','示例同行人');
+INSERT INTO tp_feedback (id,user_id,payload,status,created_at,updated_at,status_at,draft)
+VALUES ('$photo','$book','{"text":"示例之旅"}','received',now(),now(),now(),'待审');
+INSERT INTO tp_feedback_images VALUES ('$photo','image/jpeg','sample');
+WITH event AS (
+    INSERT INTO tp_feedback_events (feedback_id,occurred_at,actor,kind,new_status,visible)
+    VALUES ('$photo',now(),'submitter','submit','received',true) RETURNING feedback_id,seq
+)
+INSERT INTO tp_feedback_replies SELECT feedback_id,seq,NULL,'示例之旅' FROM event;
+INSERT INTO tp_feedback_keys VALUES (repeat('a',32)::bytea,'$photo',repeat('b',32)::bytea,now());
+INSERT INTO tp_feedback_rate VALUES ('$book',now());
+INSERT INTO tp_feedback_withdrawn VALUES ('$file',now());
 INSERT INTO album_photos (id, book_id, uploaded_by_member_id, uploaded_by_user_id, filename, size, sha256,
     state, received_at, completed_at, updated_by_member_id)
 VALUES ('$photo', '$book', '$book', '$book', '雾川.jpg', 6, repeat('a', 64), 'ready', now(), now(), '$book');
@@ -141,4 +154,7 @@ tool --entrypoint sh "$id" -ec "
     PGHOST=$id-new pg_restore --exit-on-error --no-owner --no-acl -d travelpaper /var/lib/backup/db.dump"
 [ "$(echo "SELECT filename FROM album_photos WHERE id = '$photo'" | sql "$id-new")" = 雾川.jpg ] || fail "数据库没恢复"
 [ "$(in_data "cat /data/.local/attachments/album/$book/$photo/original")" = 雾川 ] || fail "文件没恢复"
+for table in tp_feedback tp_feedback_images tp_feedback_events tp_feedback_replies tp_feedback_keys tp_feedback_rate tp_feedback_withdrawn; do
+    [ "$(echo "SELECT count(*) FROM $table" | sql "$id-new")" = 0 ] || fail "恢复后 $table 不为空或表结构丢失"
+done
 echo "全部通过"

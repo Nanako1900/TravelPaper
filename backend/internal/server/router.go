@@ -52,7 +52,17 @@ type methodTable map[string]route
 type Routes struct {
 	mux     *http.ServeMux
 	methods map[string]methodTable
+	guards  []func(*http.Request, string) error
 }
+
+// BeforeBody applies credential restrictions to every route (even unknown
+// and public routes) before body processing or ServeMux redirects.
+func (r *Routes) BeforeBody(guard func(*http.Request, string) error) {
+	r.guards = append(r.guards, guard)
+}
+
+// HasPattern checks a literal route template, never a concrete request URL.
+func (r *Routes) HasPattern(path string) bool { return r.methods[path] != nil }
 
 // Handle registers an endpoint at startup. GET includes HEAD.
 func (r *Routes) Handle(method, pattern string, endpoint Endpoint) {
@@ -117,6 +127,7 @@ func New(addr, staticDir string, logger *slog.Logger, db Pinger, modules ...func
 		return nil, err
 	}
 	routes := &Routes{mux: http.NewServeMux(), methods: make(map[string]methodTable)}
+	routes.Handle(http.MethodGet, "/api/v1/version", siteVersion)
 	routes.Handle(http.MethodGet, "/api/v1/healthz", healthy)
 	routes.Handle(http.MethodGet, "/api/v1/readyz", readiness(db))
 	for _, register := range modules {
@@ -125,7 +136,7 @@ func New(addr, staticDir string, logger *slog.Logger, db Pinger, modules ...func
 	routes.mux.HandleFunc("/", staticFiles(staticDir))
 	return &http.Server{
 		Addr:              addr,
-		Handler:           serve(logger, routes.mux),
+		Handler:           serve(logger, routes),
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       15 * time.Second,
 		WriteTimeout:      30 * time.Second,

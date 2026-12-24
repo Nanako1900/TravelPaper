@@ -1,6 +1,6 @@
 # 数据模型
 
-> **状态** v0.5（2026-12-22）。`openapi.yaml`（0.13.0）是字段和结构的唯一权威。本文只给人看，说明各个实体是什么、字段什么意思；和 `openapi.yaml` 有出入时以 `openapi.yaml` 为准，并改本文。结构名和 `openapi.yaml` 的 `components.schemas` 一致。
+> **状态** v0.5（2026-12-22）。`openapi.yaml`（0.14.0）是字段和结构的唯一权威。本文只给人看，说明各个实体是什么、字段什么意思；和 `openapi.yaml` 有出入时以 `openapi.yaml` 为准，并改本文。结构名和 `openapi.yaml` 的 `components.schemas` 一致。
 > v0.3 按 `openapi.yaml` 改正了：转账的存储字段、附件与配图的上传结构（`UploadAttachmentInput`、`FileAttachmentInput`、`AddPhotoInput`）、快照、对比（`Compare`）和恢复（`RestoreResult`）的结构、确认等确认改动的返回（`ChangeSet` 加 `skipped`）、手记不公开、提醒的 `inbox_pending`。
 > v0.4 跟上 0.7.0：名字规则（`NameInput`）、缺汇率的到账退税和 `effective`、结清的条件、转账的权限、配图来源字段、对比的 `change_sets`（`CompareChangeSet`）、提醒的 `count`、只读的 AI 连接不能开书。字符串长度一律按 Unicode 码点算。
 > 字段名用 `snake_case`。标 `计算` 的字段由服务端算出，只读。
@@ -10,7 +10,7 @@
 | 约定 | 内容 |
 |---|---|
 | 标识 | 字符串，UUID v7 |
-| 公共字段 | 每个可改的实体都有 `id`、`book_id`、`version`（整数，从 1 起，每次修改加一）、`created_at`、`updated_at`、`updated_by_member_id`（最后是谁改的，冲突时用来告诉用户） |
+| 公共字段 | 每个可改的旅书实体都有 `id`、`book_id`、`version`（整数，从 1 起，每次修改加一）、`created_at`、`updated_at`、`updated_by_member_id`（最后是谁改的，冲突时用来告诉用户） |
 | 语言 | 服务端不生成中文句子。需要一句话的地方，服务端给出种类和数据，由前端拼成句子。用户自己写的文字原样返回 |
 | 金额 `Money` | `{"amount": 13200, "currency": "JPY"}`。`amount` 是最小货币单位的整数 |
 | 金额区间 `MoneyRange` | `{"min": 210000, "max": 250000, "currency": "JPY"}`。`min` 等于 `max` 表示一个确定的数 |
@@ -450,3 +450,13 @@
 `state` 从 `uploading` 到 `ready`。仅上传账号仍是同行人时能删除或恢复，删除时为 `deleted` 并记录 `deleted_at`，其余状态该字段为空。每人每书未完成的登记最多 50 条，合计最多为 2 GB 和单件上限中的较大值。未完成登记保留 24 小时，上传者可取消并立即释放容量。已完成照片删除后保留 30 天，仍计入容量，期间重复登记返回原删除记录。登记在同一事务中按书加锁并检查容量计数，插入或硬删除时同步增减。后台清除记录和对象。新认领同名成员的其他账号不继承删除权。
 
 `preview` 为 `pending`、`ready` 或 `none`。`needs_client_preview` 在登记时按文件名、声明类型、字节数及可选尺寸估算，格式不支持或超预算时为真，预览失败时也会置为真。所有能在本地解码的照片都应在完成前传 JPEG 预览，服务端优先解码原件。完成后预览尚未就绪仍可由上传者补传 JPEG。长边上限 400 和 2048 的两档 JPEG 不带拍摄信息。位置信息只保留在原件中。未知格式仅在图片或 RAW 扩展名白名单内按 `application/octet-stream` 保存。图册不进入只读分享、改动组、回收站、快照、版本对比、恢复和便携导出（`format=archive`）。转成的独立配图遵循现有配图规则。
+
+## 站点反馈（里程碑 12）
+
+反馈独立于旅书，不写旅书、改动组、动态、回收站、快照或导出。所有者是站点运维身份。身份和接口见 [api.md](api.md#站点反馈和版本里程碑-12)。
+
+- `FeedbackPayload` 只收明列字段，均必传。`text` 为 1–2000 码点的非空白文字，`category` 为 `bug/usability/feature`。`page_type` 用页面分类，弹窗用所在页，未知为 `other`。`module` 是[清单](feedback-modules.json)内同页代码（含退役代码），整页或不定位填 null。`point` 可空，有模块才能传，x、y 均为 0–1000 整数。
+- `platform` 与会话一致。`client_version` 在网页为 12 位提交号，`build` 为 null。App 用三段数字和正整数构建号。读不到版本填 `unknown`，未知构建号为 null。`os_version` 只收列举的系统和数字版本或 `unknown`。字号、明暗、联网按枚举和布尔值。`recent_error` 可空，仅由客户端选取最近两分钟出错的本站模板、枚举码和可空的 32 位小写十六进制请求编号。不要传实际地址、书信息或设备标识。
+- `tp_feedback` 按 UUID v7 保存账号、表单、状态和版本、状态起点、公开进度时间、已读位置、是否再说过、队列优先级、决定、草稿、重复关联、任务和修复版本。`tp_feedback_events` 按条记录行动者类型、时间、前后状态和事件类型，`tp_feedback_replies` 保存对应句式或文字。时间线按事件顺序，`MyFeedbackDetail` 排除私有事件；`OwnerFeedbackDetail` 另带当前显示名和处理字段。草稿、决定、任务号、已读不触发小圆点或重置状态倒计时。
+- `tp_feedback_images` 单独保存处理后的字节和类型。`tp_feedback_keys` 按账号与键的摘要防重，键时刻满 90 天清除，撤回即清除请求摘要和关联。`tp_feedback_rate` 只留 24 小时受理时刻。`tp_feedback_withdrawn` 只留编号和撤回时间 30 天。写操作和系统跟随同事务提交。
+- 等回答 14 天、已修复或不改 30 天无回应自动结束。结束 90 天或未结束且最后进展满 180 天即不可读。启动和每小时清理，手动 `cleanup` 同理。撤回、删除、到期均清除原文、截图、回复、草稿和事件，队列仅保留撤回编号。备份只含表结构，恢复后反馈为空。

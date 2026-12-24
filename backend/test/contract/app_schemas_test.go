@@ -34,6 +34,12 @@ func TestNativeAuthMatchesEveryBrowserSessionAlternative(t *testing.T) {
 				}
 			}
 		}
+		if id == "listOwnerFeedback" || id == "getOwnerFeedback" || id == "patchOwnerFeedback" || id == "deleteOwnerFeedback" || id == "feedbackScreenshot" {
+			if web != 1 || apps != 0 || len(policy) != 1 {
+				t.Errorf("%s requires browser owner only", id)
+			}
+			return
+		}
 		if web != apps || apps > 1 {
 			t.Errorf("%s session alternatives web=%d app=%d", id, web, apps)
 		}

@@ -17,6 +17,7 @@ import (
 	"github.com/Nanako1900/TravelPaper/backend/internal/changes"
 	"github.com/Nanako1900/TravelPaper/backend/internal/config"
 	"github.com/Nanako1900/TravelPaper/backend/internal/diagnostic"
+	"github.com/Nanako1900/TravelPaper/backend/internal/feedback"
 	"github.com/Nanako1900/TravelPaper/backend/internal/sample"
 	"github.com/Nanako1900/TravelPaper/backend/internal/server"
 	"github.com/Nanako1900/TravelPaper/backend/internal/session"
@@ -95,7 +96,8 @@ func run(ctx context.Context, args []string, get func(string) string, out io.Wri
 	}
 	gallery := transfers.Album
 	gallery.Max, gallery.Quota = cfg.AlbumMax, cfg.AlbumQuota
-	job := maintenanceJob{album: gallery.Clean, purge: engine.Purge, registry: engine.FileRegistry(), files: files, logger: logger}
+	inbox := feedback.New(pool)
+	job := maintenanceJob{feedback: inbox.Cleanup, album: gallery.Clean, purge: engine.Purge, registry: engine.FileRegistry(), files: files, logger: logger}
 	if manual {
 		if _, err = job.run(ctx); err != nil {
 			diagnostic.Failure(logger, "expire data", diagnostic.At("changes", "purge expired data", err))
@@ -105,6 +107,7 @@ func run(ctx context.Context, args []string, get func(string) string, out io.Wri
 	}
 	api := web.New(engine, session.New(pool, cfg.SessionSecret), cfg)
 	api.Files = transfers
+	api.Feedback = inbox
 	srv, err := server.New(cfg.ListenAddr, cfg.StaticDir, logger, pool, api.Register)
 	if err != nil {
 		diagnostic.Failure(logger, "configure HTTP server", err)

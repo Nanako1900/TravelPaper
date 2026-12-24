@@ -298,7 +298,7 @@ B1 起的模块按[分工](../docs/prompts/backend/subagents.md)落在 `internal
 
 ### 备份、恢复与演练
 
-每天自动的加密备份和恢复演练见 [ops/README.md](../ops/README.md)。下面是停站手动备份，以及从备份恢复的步骤。
+每天自动的加密备份和恢复演练见 [ops/README.md](../ops/README.md)。每日和手动备份都排除 `tp_feedback*` 的数据，只保留表结构。恢复后反馈、截图、队列和防重记录均为空。下面是停站手动备份，以及从备份恢复的步骤。
 
 **备份。** 以下示例在 Docker 主机上用 Bash 执行，适用于上面的单实例 Compose 和本地卷。先用 `docker ps` 和 `docker inspect` 核对项目、镜像和挂载，设置 `APP`、`DB` 为运行中的 app 和 db 容器名，`BACKUP_ROOT` 为站外备份盘上的绝对目录。暂停自动部署、定时清理和其他写入实例。保留数据库运行。应用镜像没有 shell，使用 [Docker 的卷挂载](https://docs.docker.com/engine/storage/volumes/#back-up-a-volume)读取整个 `/data`，包含点目录。用 [pg_dump 自定义格式](https://www.postgresql.org/docs/16/app-pgdump.html)保存数据库。
 
@@ -312,7 +312,7 @@ B1 起的模块按[分工](../docs/prompts/backend/subagents.md)落在 `internal
   docker inspect -f '{{.Image}}' "$APP" > app.image
   trap 'docker start "$APP" >/dev/null' EXIT
   docker stop --time 90 "$APP"
-  docker exec "$DB" pg_dump -U travelpaper -d travelpaper -Fc --no-owner --no-acl > db.dump
+  docker exec "$DB" pg_dump -U travelpaper -d travelpaper -Fc --no-owner --no-acl --exclude-table-data='*.tp_feedback*' > db.dump
   docker run --rm --network none --volumes-from "$APP:ro" --entrypoint tar \
     postgres:16-alpine -C /data -czf - . > data.tgz
   docker start "$APP"
@@ -369,3 +369,9 @@ restore_compose exec -T app /travelpaper healthcheck
 - 前端对所有能在本地解码的图片都应在 `complete` 前上传 JPEG 预览，长边至多 2048 像素，长短边之比不超过 20，文件至多 8 MiB。服务端重新编码，优先采用原件生成的预览。上传人可在 `preview=none` 后补传。
 - 图册传输另有每实例 8 个上传名额和 8 个图册 ZIP 名额。每账号在同一实例最多并行上传 2 份，跨实例同时只能打一个包。原件和预览 PUT 每次最长 15 分钟，ZIP 最长 6 小时，PUT 读取及 ZIP 写入连续 60 秒无进展会断开。打包用跨实例的短租约，异常退出后最长约两分钟自动释放。
 - 每账号在同一本书最多保留 50 条未完成登记，合计上限取 2 GB 和单文件上限中的较大值。每账号最多持有 10 个尚未使用且未过期的勾选下载编号。限流时按 `Retry-After` 等待，再用原登记重试。
+
+## 反馈
+
+接口和角色见[站点反馈和版本](../docs/contract/api.md#站点反馈和版本里程碑-12)，部署变量与构建参数见[运维说明](../ops/README.md#反馈与站点版本)。启动后及每小时随 `cleanup` 处理超时和过期。表只存站点级数据。单站低频写入用事务级锁串行检查限额、关联和版本，验图在锁外完成。读取不等写锁，按游标分页。图片会占数据库空间，2 GiB 总量只统计处理后图片本身。
+
+修改 `docs/contract/feedback-modules.json` 或 `feedback-phrases.json` 的代码、页面、目标状态后，在 `backend/` 运行 `go generate ./internal/feedback`，一并提交生成的查找表。只改接入状态、中文或客户端路径无需重建。

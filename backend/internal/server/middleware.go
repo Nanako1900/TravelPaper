@@ -110,7 +110,8 @@ func policy(mux *http.ServeMux, req *http.Request) (string, Limits) {
 	return "/", Limits{}
 }
 
-func serve(logger *slog.Logger, mux *http.ServeMux) http.HandlerFunc {
+func serve(logger *slog.Logger, routes *Routes) http.HandlerFunc {
+	mux := routes.mux
 	return func(w http.ResponseWriter, r *http.Request) {
 		start := time.Now()
 		var id [16]byte
@@ -118,6 +119,9 @@ func serve(logger *slog.Logger, mux *http.ServeMux) http.HandlerFunc {
 		requestID := hex.EncodeToString(id[:])
 		w.Header().Set(requestIDHeader, requestID)
 		pattern, limits := policy(mux, r)
+		if strings.HasPrefix(pattern, "/api/v1/me/feedback") || strings.HasPrefix(pattern, "/api/v1/owner/feedback") || strings.HasPrefix(pattern, "/api/v1/feedback-queue") || pattern == "/api/v1/version" {
+			w.Header().Set("Cache-Control", "private, no-store")
+		}
 		log := logger.With("request_id", requestID, "route", pattern)
 		r = r.WithContext(context.WithValue(r.Context(), loggerKey{}, log))
 		r = r.WithContext(context.WithValue(r.Context(), cookieKey{}, w.Header()))
@@ -151,6 +155,12 @@ func serve(logger *slog.Logger, mux *http.ServeMux) http.HandlerFunc {
 			}
 		}()
 
+		for _, guard := range routes.guards {
+			if err := guard(r, pattern); err != nil {
+				WriteError(sw, r, err)
+				return
+			}
+		}
 		if err := limits.apply(sw, r); err != nil {
 			WriteError(sw, r, err)
 			return

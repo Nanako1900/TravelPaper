@@ -18,6 +18,7 @@ LOW = [re.compile(r"^frontend/src/(?:[^/]+/)*[^/]+\.css$")]
 REACHES_OUT = re.compile(r"url|import|image|src|@|\\", re.IGNORECASE)
 HIGH = [
     (re.compile(r"^docs/contract/"), "接口契约"),
+    (re.compile(r"^(backend/internal/(feedback/|web/feedback)|backend/scripts/feedback-catalog\.py$|docs/contract/feedback-(modules|phrases)\.json$)"), "反馈、处理令牌或清单"),
     (re.compile(r"^backend/.*migrations/"), "数据迁移"),
     (re.compile(r"^backend/internal/(ledger|identity|oauth|session|account|pkce|changes|config)/"), "账本、登录、改动组或配置"),
     (re.compile(r"^backend/internal/(sharing|publicbook|members|companions|attachments|album)/"), "分享、同行人或照片"),

@@ -9,6 +9,8 @@ import (
 // Map each mutation of an existing entity to its concurrency boundary.
 // Removing both the parameter and the conflict response must still fail.
 var versioned = map[string]string{
+	"replyFeedback": "MyFeedbackDetail", "resolveFeedback": "MyFeedbackDetail",
+	"patchOwnerFeedback": "OwnerFeedbackDetail", "patchFeedbackQueue": "FeedbackState",
 	"patchAlbumPhoto": "AlbumPhoto", "deleteAlbumPhoto": "AlbumPhoto",
 	"restoreAlbumPhoto": "AlbumPhoto", "useAlbumPhoto": "AlbumCoverTarget",
 	"patchBook": "Book", "archiveBook": "Book", "unarchiveBook": "Book",
@@ -75,7 +77,7 @@ func TestGETOperationsOmitRequestBodyErrors(t *testing.T) {
 		}
 		// B8 and B9 declare query validation on these endpoints.
 		id, _ := get["operationId"].(string)
-		query := slices.Contains([]string{"listAlbumPhotos", "listAlbumActivity", "downloadAlbum", "login", "listAppSessions"}, id)
+		query := get["x-milestone"] == 12.0 || slices.Contains([]string{"listAlbumPhotos", "listAlbumActivity", "downloadAlbum", "login", "listAppSessions"}, id)
 		if (responses["400"] != nil) != query || query && obj(t, responses["400"])["$ref"] != "#/components/responses/InvalidRequest" {
 			t.Errorf("GET %s unexpected query error policy", path)
 		}
@@ -167,20 +169,20 @@ func (d document) checkParameters(t *testing.T, item, op object, method, id stri
 			}
 		}
 	}
-	if (headers["X-TP-CSRF"] != nil) != (method != "get" && id != "devLogin" && id != "exchangeAppSession") {
+	if (headers["X-TP-CSRF"] != nil) != (method != "get" && id != "devLogin" && id != "exchangeAppSession" && id != "patchFeedbackQueue") {
 		t.Error("unexpected CSRF parameter policy")
 	}
 	album := op["x-milestone"] == 8.0
-	if (headers["Idempotency-Key"] != nil) != (method == "post" && id != "exchangeAppSession" && (!album || id == "useAlbumPhoto")) {
+	if (headers["Idempotency-Key"] != nil) != (method == "post" && id != "exchangeAppSession" && (!album || id == "useAlbumPhoto") && (op["x-milestone"] != 12.0 || id == "submitFeedback")) {
 		t.Error("unexpected POST idempotency policy")
 	}
-	if key := headers["Idempotency-Key"]; key != nil && key["required"] != (id == "recordTransferReceived") {
-		t.Error("only recording a receipt requires an idempotency key")
+	if key := headers["Idempotency-Key"]; key != nil && key["required"] != (id == "recordTransferReceived" || id == "submitFeedback") {
+		t.Error("only recording a receipt or submitting feedback requires an idempotency key")
 	}
 	checkVersionPolicy(t, op, id, headers["If-Match"], refs["version_conflict"])
 	if method != "get" {
 		checkWritePolicy(t, op, id, headers)
-		archivable := id != "createAlbumDownload" && id != "devLogin" && id != "logout" && id != "createBook" &&
+		archivable := op["x-milestone"] != 12.0 && id != "createAlbumDownload" && id != "devLogin" && id != "logout" && id != "createBook" &&
 			id != "patchAIConnection" && id != "deleteAIConnection" && id != "setShare" &&
 			id != "exchangeAppSession" && id != "revokeAppSession"
 		if _, ok := refs["book_archived"]; ok != archivable {
@@ -202,7 +204,7 @@ func (d document) checkParameters(t *testing.T, item, op object, method, id stri
 			typ = "application/octet-stream"
 		case "uploadAlbumPreview":
 			typ = "image/jpeg"
-		case "uploadAttachment", "addPhoto":
+		case "uploadAttachment", "addPhoto", "submitFeedback":
 			typ = "multipart/form-data"
 		}
 		d.checkExample(t, obj(t, content[typ]))
@@ -257,6 +259,12 @@ func checkWritePolicy(t *testing.T, op object, id string, headers map[string]obj
 		}
 		return
 	}
+	if id == "patchFeedbackQueue" {
+		if len(security) != 1 || len(obj(t, security[0])) != 1 || obj(t, security[0])["FeedbackWrite"] == nil || headers["X-TP-CSRF"] != nil || obj(t, op["responses"])["202"] != nil {
+			t.Error("queue writes require just FeedbackWrite")
+		}
+		return
+	}
 	var web, app, bearer bool
 	for _, raw := range security {
 		s := obj(t, raw)
@@ -271,7 +279,11 @@ func checkWritePolicy(t *testing.T, op object, id string, headers map[string]obj
 			t.Errorf("unexpected authentication alternative: %v", s)
 		}
 	}
-	if !web || !app || headers["X-TP-CSRF"]["required"] != false {
+	owner := id == "patchOwnerFeedback" || id == "deleteOwnerFeedback"
+	if op["x-milestone"] == 12.0 && bearer {
+		t.Error("feedback never accepts AI credentials")
+	}
+	if !web || app == owner || headers["X-TP-CSRF"]["required"] != false {
 		t.Error("web writes require session and CSRF together, Bearer writes omit CSRF")
 	}
 	switch id {
@@ -304,12 +316,12 @@ func (d document) checkExample(t *testing.T, media object) {
 
 func (d document) checkResponses(t *testing.T, op object, method, path string) map[string]string {
 	t.Helper()
-	account := strings.HasPrefix(path, "/api/v1/me/ai-connections") || strings.HasPrefix(path, "/api/v1/me/app-sessions")
+	account := op["x-milestone"] == 12.0 || strings.HasPrefix(path, "/api/v1/me/ai-connections") || strings.HasPrefix(path, "/api/v1/me/app-sessions")
 	album := strings.HasPrefix(path, "/api/v1/books/{book_id}/album") && op["operationId"] != "useAlbumPhoto"
 	businessWrite := method != "get" && !strings.HasPrefix(path, "/auth/") && !account && !album
 	responses := obj(t, op["responses"])
 	required := []string{"500"}
-	if path != "/.well-known/apple-app-site-association" {
+	if path != "/.well-known/apple-app-site-association" && (op["x-milestone"] != 12.0 || op["operationId"] == "submitFeedback") {
 		required = append(required, "429")
 	}
 	if method != "get" {
@@ -379,7 +391,7 @@ func (d document) checkResponses(t *testing.T, op object, method, path string) m
 				typ = "image/jpeg"
 			case "getAttachmentThumbnail":
 				typ = "image/jpeg"
-			case "getPublicPhoto":
+			case "getPublicPhoto", "feedbackScreenshot":
 				d.checkExample(t, obj(t, obj(t, resp["content"])["image/png"]))
 				typ = "image/jpeg"
 			case "exportBook":
@@ -399,7 +411,7 @@ func (d document) checkResponses(t *testing.T, op object, method, path string) m
 var codes = map[string][]string{
 	"400": {"invalid_request"}, "401": {"unauthenticated"}, "403": {"forbidden", "human_only"},
 	"404": {"not_found"}, "405": {"method_not_allowed"}, "409": {"book_archived", "version_conflict", "needs_second_approval"},
-	"413": {"payload_too_large"}, "422": {"rule_violation"}, "429": {"rate_limited"}, "500": {"internal"},
+	"410": {"feedback_gone"}, "413": {"payload_too_large"}, "422": {"rule_violation"}, "429": {"rate_limited"}, "500": {"internal"},
 	"503": {"unavailable"},
 }
 
