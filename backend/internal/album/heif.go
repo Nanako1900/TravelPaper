@@ -101,7 +101,11 @@ func heifBoxes(data []byte, visit func(string, []byte) bool) bool {
 			return false
 		}
 		size := binary.BigEndian.Uint32(data)
-		if size < 8 || int64(size) > int64(len(data)) || !visit(string(data[4:8]), data[8:size]) {
+		if size < 8 || int64(size) > int64(len(data)) {
+			return false
+		}
+		// Skip these as h265 does. They don't take up a property index.
+		if kind := string(data[4:8]); kind != "uuid" && !visit(kind, data[8:size]) {
 			return false
 		}
 		data = data[size:]
