@@ -1,5 +1,5 @@
 import { useQueryClient } from '@tanstack/react-query'
-import { useState } from 'react'
+import { useCallback, useRef, useState } from 'react'
 import { useRevertChangeSet } from '@/api/changes'
 import { fetchItineraryDay } from '@/api/days'
 import { isApiError } from '@/api/errors'
@@ -10,7 +10,6 @@ import {
   useMoveItem,
   usePatchItem,
   type ItemCreate,
-  type ItemFields,
   type ItemPatch,
   type MoveTarget,
 } from '@/api/items'
@@ -19,16 +18,17 @@ import { useUndoToast } from '@/components/ui'
 import { copy } from '@/copy'
 import { errorText, isConflict } from '@/lib/errors'
 import { formatDayLabel } from '@/lib/time'
-import { diffItem } from './itemForm'
 import { revertMessage } from '@/features/changes/revertMessage'
 
 const t = copy.itinerary
 
 export type ItemConflict =
-  /** `patch`: only what this user changed relative to the version they saw. */
-  | { kind: 'save'; theirs: Item; patch: ItemPatch }
-  | { kind: 'delete'; theirs: Item }
-  | { kind: 'move'; theirs: Item; target: MoveTarget }
+  /** The editor sends it again, from the form as it is then. */
+  | { kind: 'save'; theirs: Item }
+  /** `again`: do it to the item as it is now. */
+  | { kind: 'delete' | 'move'; theirs: Item; again: () => void }
+
+type Write = 'add' | ItemConflict['kind']
 
 interface Callbacks {
   /** After a create or a save. */
@@ -37,13 +37,23 @@ interface Callbacks {
   onGone: () => void
 }
 
+interface Job<R> {
+  write: Write
+  sent: Promise<R>
+  message: string
+  /** Only while the editor it was sent from is still open. */
+  then: (res: R) => void
+  onConflict?: (theirs: Item) => ItemConflict
+}
+
 /**
- * Item writes, following pages/today/useBookingRowActions.ts: If-Match with the
- * version the user saw, an undo toast that reverts the change set, the other
- * person's version on a conflict, and a toast for anything else.
+ * Item writes, following features/bookings/useBookingRowActions.ts: If-Match
+ * with the version the user saw, an undo toast that reverts the change set, the
+ * other person's version on a conflict, and a toast for anything else.
  *
- * Lives in DayView, not in the editor: the bottom sheet unmounts the editor
- * when it closes, and the undo toast must still be able to revert.
+ * Lives in the page, not in the editor, because what happens after a write is
+ * the page's. An answer only acts on the opening of the editor it was sent
+ * from (`leave` ends it); after that it is a toast, on whatever page.
  */
 export function useItemActions(bookId: string, cb: Callbacks) {
   const qc = useQueryClient()
@@ -54,111 +64,112 @@ export function useItemActions(bookId: string, cb: Callbacks) {
   const del = useDeleteItem(bookId)
   const move = useMoveItem(bookId)
   const [conflict, setConflict] = useState<ItemConflict | null>(null)
-  /** While "挪到另一天" fetches the target day, before the move itself is sent. */
-  const [locating, setLocating] = useState(false)
+  const [pending, setPending] = useState<Write | null>(null)
 
-  const done = (message: string, changeSetId: string | null) =>
-    toast.show({
-      message,
-      onUndo: changeSetId
-        ? () =>
-            revert.mutate(changeSetId, {
-              onSuccess: (res) => toast.show({ message: revertMessage(res) }),
-              onError: (err) => toast.show({ message: errorText(err) }),
-            })
-        : undefined,
-    })
+  // Counts the editors that were closed: an answer that comes later is not for the one opened since.
+  const closings = useRef(0)
+  const leave = useCallback(() => {
+    closings.current += 1
+    setConflict(null)
+    setPending(null)
+  }, [])
 
-  const failed = (err: unknown, onConflict: (theirs: Item) => ItemConflict) => {
-    const current = isApiError(err) ? (err.details.current as Item | undefined) : undefined
-    if (isConflict(err) && current) setConflict(onConflict(current))
-    else toast.show({ message: errorText(err) })
+  // Promises (mutateAsync) here and in `run`, not mutate's per-call callbacks: those stop when the page is left.
+  const undo = (changeSetId: string) =>
+    revert.mutateAsync(changeSetId).then(
+      (res) => toast.show({ message: revertMessage(res) }),
+      (err: unknown) => toast.show({ message: errorText(err) }),
+    )
+
+  const run = <R extends { changeSetId: string | null }>({ write, sent, message, then, onConflict }: Job<R>) => {
+    const from = closings.current
+    const here = () => closings.current === from
+    setConflict(null)
+    setPending(write)
+    sent.then(
+      (res) => {
+        const { changeSetId } = res
+        toast.show({ message, onUndo: changeSetId ? () => void undo(changeSetId) : undefined })
+        if (!here()) return
+        setPending(null)
+        then(res)
+      },
+      (err: unknown) => {
+        if (here()) setPending(null)
+        const current = isApiError(err) ? (err.details.current as Item | undefined) : undefined
+        if (!isConflict(err) || !current || !onConflict) toast.show({ message: errorText(err) })
+        else if (here()) setConflict(onConflict(current))
+        else {
+          putItemInCache(qc, bookId, current)
+          toast.show({ message: copy.error.conflictLate })
+        }
+      },
+    )
   }
 
   const add = (body: ItemCreate) =>
-    create.mutate(body, {
-      onSuccess: ({ item, changeSetId }) => {
-        done(t.editor.added, changeSetId)
-        cb.onSaved(item, true)
-      },
-      onError: (err) => toast.show({ message: errorText(err) }),
+    run({
+      write: 'add',
+      sent: create.mutateAsync(body),
+      message: t.editor.added,
+      then: ({ item }) => cb.onSaved(item, true),
     })
 
-  const save = (item: Item, fields: ItemFields) => sendPatch(item, diffItem(item, fields))
-
-  const sendPatch = (item: Item, diff: ItemPatch) => {
-    setConflict(null)
+  /** After a conflict `item` is what is stored now: when nothing of mine is left, show that from here on. */
+  const save = (item: Item, diff: ItemPatch) => {
     if (Object.keys(diff).length === 0) {
+      setConflict(null)
+      putItemInCache(qc, bookId, item)
       toast.show({ message: t.editor.noChange })
       cb.onSaved(item, false)
       return
     }
-    patch.mutate(
-      { item, patch: diff },
-      {
-        onSuccess: ({ item: next, changeSetId }) => {
-          done(t.editor.saved, changeSetId)
-          cb.onSaved(next, false)
-        },
-        onError: (err) => failed(err, (theirs) => ({ kind: 'save', theirs, patch: diff })),
-      },
-    )
-  }
-
-  const remove = (item: Item) => {
-    setConflict(null)
-    del.mutate(item, {
-      onSuccess: ({ changeSetId }) => {
-        done(t.editor.deleted, changeSetId)
-        cb.onGone()
-      },
-      onError: (err) => failed(err, (theirs) => ({ kind: 'delete', theirs })),
+    run({
+      write: 'save',
+      sent: patch.mutateAsync({ item, patch: diff }),
+      message: t.editor.saved,
+      then: ({ item: next }) => cb.onSaved(next, false),
+      onConflict: (theirs) => ({ kind: 'save', theirs }),
     })
   }
 
-  const moveTo = (item: Item, target: MoveTarget) => {
-    setConflict(null)
-    move.mutate(
-      { item, target },
-      {
-        onSuccess: ({ item: next, changeSetId }) => {
-          putItemInCache(qc, bookId, next)
-          const away = target.date !== item.date
-          done(away ? t.move.movedTo(formatDayLabel(target.date)) : t.move.moved, changeSetId)
-          if (away) cb.onGone()
-        },
-        onError: (err) => failed(err, (theirs) => ({ kind: 'move', theirs, target })),
+  const remove = (item: Item) =>
+    run({
+      write: 'delete',
+      sent: del.mutateAsync(item),
+      message: t.editor.deleted,
+      then: cb.onGone,
+      onConflict: (theirs) => ({ kind: 'delete', theirs, again: () => remove(theirs) }),
+    })
+
+  const moveWhere = (item: Item, date: string, locate: () => Promise<MoveTarget>) => {
+    const away = date !== item.date
+    run({
+      write: 'move',
+      sent: locate().then((target) => move.mutateAsync({ item, target })),
+      message: away ? t.move.movedTo(formatDayLabel(date)) : t.move.moved,
+      then: ({ item: next }) => {
+        putItemInCache(qc, bookId, next)
+        if (away) cb.onGone()
       },
-    )
+      onConflict: (theirs) => ({ kind: 'move', theirs, again: () => moveWhere(theirs, date, locate) }),
+    })
   }
 
+  const moveTo = (item: Item, target: MoveTarget) => moveWhere(item, target.date, () => Promise.resolve(target))
+
   /** To another day: after that day's last item (the day is fetched once if not cached). */
-  const moveToDay = async (item: Item, date: string) => {
-    if (locating || move.isPending) return
-    setLocating(true)
-    try {
+  const moveToDay = (item: Item, date: string) =>
+    moveWhere(item, date, async () => {
       const target = await fetchItineraryDay(qc, bookId, date)
       const last = target.items.filter((i) => i.id !== item.id).at(-1)
-      moveTo(item, { date, after_item_id: last?.id ?? null })
-    } catch (err) {
-      toast.show({ message: errorText(err) })
-    } finally {
-      setLocating(false)
-    }
-  }
+      return { date, after_item_id: last?.id ?? null }
+    })
 
   const useTheirs = () => {
     if (!conflict) return
     putItemInCache(qc, bookId, conflict.theirs)
     setConflict(null)
-  }
-
-  const useMine = () => {
-    if (!conflict) return
-    const { theirs } = conflict
-    if (conflict.kind === 'save') sendPatch(theirs, conflict.patch)
-    else if (conflict.kind === 'delete') remove(theirs)
-    else moveTo(theirs, conflict.target)
   }
 
   return {
@@ -168,13 +179,13 @@ export function useItemActions(bookId: string, cb: Callbacks) {
     moveTo,
     moveToDay,
     conflict,
-    clearConflict: () => setConflict(null),
+    /** Call when an editor closes, however it does (the editor's own unmount). */
+    leave,
     useTheirs,
-    useMine,
-    busy: create.isPending || patch.isPending || del.isPending || move.isPending || locating || revert.isPending,
-    saving: create.isPending || patch.isPending,
-    removing: del.isPending,
-    moving: move.isPending || locating,
+    busy: pending !== null || revert.isPending,
+    saving: pending === 'add' || pending === 'save',
+    removing: pending === 'delete',
+    moving: pending === 'move',
   }
 }
 
