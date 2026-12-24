@@ -1,0 +1,9 @@
+[
+  {"code": "ask.frequency", "status": "asking", "text": "每次都这样，还是偶尔？"},
+  {"code": "ask.network", "status": "asking", "text": "当时有网络吗？"},
+  {"code": "ask.steps", "status": "asking", "text": "出现问题之前，你做了哪些操作？"},
+  {"code": "ask.expected", "status": "asking", "text": "你希望这里怎样做？"},
+  {"code": "decline.by_design", "status": "declined", "text": "这是有意这样设计的。"},
+  {"code": "decline.available", "status": "declined", "text": "已有这个功能。"},
+  {"code": "decline.scope", "status": "declined", "text": "这超出了旅书目前的范围。"}
+]

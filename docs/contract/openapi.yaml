@@ -1,13 +1,13 @@
 openapi: '3.1.2'
 info:
   title: TravelPaper
-  version: '0.13.0'
+  version: '0.14.0'
   contact: {url: 'https://github.com/Nanako1900/TravelPaper'}
   license: {name: All rights reserved, url: 'https://github.com/Nanako1900/TravelPaper/blob/main/README.md'}
   description: |-
     B0 实现健康检查和就绪检查。里程碑 1 至 5 的接口均已定义。B7 增加行程自查，用 x-milestone 标明新增接口的里程碑。
 
-    网页会话使用 tp_session，除开发登录外，网页写请求必须带 X-TP-CSRF。所有支持网页会话的接口也接受 AppSession。
+    网页会话使用 tp_session，除开发登录外，网页写请求必须带 X-TP-CSRF。除所有者接口外，支持网页会话的接口也接受 AppSession。
     AppSession 和 AI 连接均使用 Authorization: Bearer。前者以本人身份操作（via=web），不带 cookie 或 CSRF，后者按 AI 连接收窄权限，不能执行仅限本人的动作。
     同一请求不可同时携带 App 令牌和 tp_session。有 Authorization 时不回退到 cookie。App 令牌不能访问 /mcp 或批准 /oauth/authorize。
     旅书写入的幂等作用域使用账号和入口，App 与网页相同，注销重新登录不改变幂等键的作用域。
@@ -20,7 +20,7 @@ info:
     PATCH 的两种媒体类型都按 JSON Merge Patch 处理。省略属性保留原值，null 只清空可空属性，数组整体替换，合并结果重新校验。
     GET 查询参数校验失败时使用 x-routing-errors 中的 400 invalid_request 结构。列表使用 cursor 和 limit。下一页用原筛选条件和返回的 next_cursor 请求，null 表示结束。
 
-    每次业务写入都经过改动组。网页和 App 单次保存默认开新组，传 X-Change-Set 可追加到本人在本书同一入口已生效且未撤回的组。
+    每次旅书内容写入都经过改动组。网页和 App 单次保存默认开新组，传 X-Change-Set 可追加到本人在本书同一入口已生效且未撤回的组。
     越权追加返回 403，状态不允许追加返回 422 change_set_not_appendable。普通 AI 写入立即可见。只有待确认操作返回 202 和 HeldResult，确认前不改变业务实体。
     MCP apply_changes 失败时，能定位到单项的错误在 error.details.op_index 返回从 0 开始的 ops 下标。整批错误不带下标。网页接口不返回该字段。
     所有响应带 X-Request-ID。未知路径返回 404 not_found，消息为 not found。方法不支持时返回 405 method_not_allowed，
@@ -34,6 +34,7 @@ servers:
   - {url: /}
 
 tags:
+  - {name: 反馈, description: 站点级反馈，不涉及旅书。处理令牌不能读取截图、提交人或操作旅书。}
   - name: 服务状态
     description: '进程与数据库状态。'
   - name: 登录与我
@@ -4808,8 +4809,361 @@ paths:
         '429': {$ref: '#/components/responses/AlbumTransferLimit'}
         '500': {$ref: '#/components/responses/Internal'}
 
+  /api/v1/version:
+    get:
+      tags: [反馈]
+      x-milestone: 12
+      operationId: getSiteVersion
+      summary: '查询部署的提交号'
+      description: '查询部署的提交号。未注入时为 unknown。'
+      security: []
+      responses:
+        '200':
+          description: '查询部署的提交号成功'
+          headers: {X-Request-ID: {$ref: '#/components/headers/RequestID'}, Cache-Control: {$ref: '#/components/headers/PrivateNoStore'}}
+          content:
+            application/json: {schema: {$ref: '#/components/schemas/SiteVersion'}, examples: {default: {$ref: '#/components/examples/SiteVersion'}}}
+        '400': {$ref: '#/components/responses/InvalidRequest'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '500': {$ref: '#/components/responses/Internal'}
+  /api/v1/me/feedback:
+    post:
+      tags: [反馈]
+      x-milestone: 12
+      operationId: submitFeedback
+      summary: '提交反馈'
+      description: '提交反馈。整包至多 10 MiB + 64 KiB，账号每小时 5 条、每天 20 条。详见 api.md。'
+      security: [{Session: [], Csrf: []}, {AppSession: []}]
+      parameters: [{$ref: '#/components/parameters/CsrfForSession'}, {$ref: '#/components/parameters/FeedbackKey'}]
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema: {$ref: '#/components/schemas/FeedbackUpload'}
+            examples: {default: {$ref: '#/components/examples/FeedbackUpload'}}
+            encoding:
+              payload: {contentType: application/json}
+      responses:
+        '201':
+          description: '提交反馈成功'
+          headers: {X-Request-ID: {$ref: '#/components/headers/RequestID'}, Cache-Control: {$ref: '#/components/headers/PrivateNoStore'}}
+          content:
+            application/json: {schema: {$ref: '#/components/schemas/FeedbackReceipt'}, examples: {default: {$ref: '#/components/examples/FeedbackReceipt'}}}
+        '400': {$ref: '#/components/responses/InvalidRequest'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/WebOnly'}
+        '410': {$ref: '#/components/responses/FeedbackGone'}
+        '413': {$ref: '#/components/responses/TooLarge'}
+        '422': {$ref: '#/components/responses/FeedbackRule'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '500': {$ref: '#/components/responses/Internal'}
+    get:
+      tags: [反馈]
+      x-milestone: 12
+      operationId: listMyFeedback
+      summary: '读取我的反馈'
+      description: '读取我的反馈。按创建时间、编号降序，不自动清除未读。'
+      security: [Session: [], AppSession: []]
+      parameters: [{$ref: '#/components/parameters/Cursor'}, {$ref: '#/components/parameters/Limit'}]
+      responses:
+        '200':
+          description: '读取我的反馈成功'
+          headers: {X-Request-ID: {$ref: '#/components/headers/RequestID'}, Cache-Control: {$ref: '#/components/headers/PrivateNoStore'}}
+          content:
+            application/json: {schema: {$ref: '#/components/schemas/MyFeedbackList'}, examples: {default: {$ref: '#/components/examples/MyFeedbackList'}}}
+        '400': {$ref: '#/components/responses/InvalidRequest'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/WebOnly'}
+        '500': {$ref: '#/components/responses/Internal'}
+  /api/v1/me/feedback/{id}:
+    get:
+      tags: [反馈]
+      x-milestone: 12
+      operationId: getMyFeedback
+      summary: '读取本人的反馈及公开时间线'
+      description: '读取本人的反馈及公开时间线。看不到关联目标、任务编号、决定和草稿。'
+      security: [Session: [], AppSession: []]
+      parameters: [{$ref: '#/components/parameters/FeedbackID'}]
+      responses:
+        '200':
+          description: '读取本人的反馈及公开时间线成功'
+          headers: {X-Request-ID: {$ref: '#/components/headers/RequestID'}, Cache-Control: {$ref: '#/components/headers/PrivateNoStore'}}
+          content:
+            application/json: {schema: {$ref: '#/components/schemas/MyFeedbackDetail'}, examples: {default: {$ref: '#/components/examples/MyFeedbackDetail'}}}
+        '400': {$ref: '#/components/responses/InvalidRequest'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/WebOnly'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '500': {$ref: '#/components/responses/Internal'}
+    delete:
+      tags: [反馈]
+      x-milestone: 12
+      operationId: deleteMyFeedback
+      summary: '撤回自己的反馈'
+      description: '撤回自己的反馈。无需版本。'
+      security: [{Session: [], Csrf: []}, {AppSession: []}]
+      parameters: [{$ref: '#/components/parameters/FeedbackID'}, {$ref: '#/components/parameters/CsrfForSession'}]
+      responses:
+        '204': {$ref: '#/components/responses/FeedbackDone'}
+        '400': {$ref: '#/components/responses/InvalidRequest'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/WebOnly'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '413': {$ref: '#/components/responses/TooLarge'}
+        '500': {$ref: '#/components/responses/Internal'}
+  /api/v1/me/feedback/{id}/replies:
+    post:
+      tags: [反馈]
+      x-milestone: 12
+      operationId: replyFeedback
+      summary: '回答、报告仍未解决或再说一句'
+      description: '回答、报告仍未解决或再说一句。answer、reopen 必须带 text，still_broken 可省略。'
+      security: [{Session: [], Csrf: []}, {AppSession: []}]
+      parameters: [{$ref: '#/components/parameters/FeedbackID'}, {$ref: '#/components/parameters/CsrfForSession'}, {$ref: '#/components/parameters/IfMatch'}]
+      requestBody:
+        required: true
+        content:
+          application/json: {schema: {$ref: '#/components/schemas/FeedbackReply'}, examples: {default: {$ref: '#/components/examples/FeedbackReply'}}}
+      responses:
+        '200':
+          description: '回答、报告仍未解决或再说一句成功'
+          headers: {X-Request-ID: {$ref: '#/components/headers/RequestID'}, Cache-Control: {$ref: '#/components/headers/PrivateNoStore'}}
+          content:
+            application/json: {schema: {$ref: '#/components/schemas/MyFeedbackDetail'}, examples: {default: {$ref: '#/components/examples/MyFeedbackDetail'}}}
+        '400': {$ref: '#/components/responses/InvalidRequest'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/WebOnly'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/MyFeedbackDetailConflict'}
+        '413': {$ref: '#/components/responses/TooLarge'}
+        '422': {$ref: '#/components/responses/FeedbackRule'}
+        '500': {$ref: '#/components/responses/Internal'}
+  /api/v1/me/feedback/{id}/resolve:
+    post:
+      tags: [反馈]
+      x-milestone: 12
+      operationId: resolveFeedback
+      summary: '确认已解决'
+      description: '确认已解决。仅本人在 released 时可用。'
+      security: [{Session: [], Csrf: []}, {AppSession: []}]
+      parameters: [{$ref: '#/components/parameters/FeedbackID'}, {$ref: '#/components/parameters/CsrfForSession'}, {$ref: '#/components/parameters/IfMatch'}]
+      requestBody:
+        required: true
+        content:
+          application/json: {schema: {$ref: '#/components/schemas/EmptyAction'}, examples: {default: {$ref: '#/components/examples/EmptyAction'}}}
+      responses:
+        '200':
+          description: '确认已解决成功'
+          headers: {X-Request-ID: {$ref: '#/components/headers/RequestID'}, Cache-Control: {$ref: '#/components/headers/PrivateNoStore'}}
+          content:
+            application/json: {schema: {$ref: '#/components/schemas/MyFeedbackDetail'}, examples: {default: {$ref: '#/components/examples/MyFeedbackDetail'}}}
+        '400': {$ref: '#/components/responses/InvalidRequest'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/WebOnly'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/MyFeedbackDetailConflict'}
+        '413': {$ref: '#/components/responses/TooLarge'}
+        '422': {$ref: '#/components/responses/FeedbackRule'}
+        '500': {$ref: '#/components/responses/Internal'}
+  /api/v1/me/feedback/seen:
+    post:
+      tags: [反馈]
+      x-milestone: 12
+      operationId: seenFeedback
+      summary: '标记一条为已读'
+      description: '标记一条为已读。仅清除该版本及以前的未读。'
+      security: [{Session: [], Csrf: []}, {AppSession: []}]
+      parameters: [{$ref: '#/components/parameters/CsrfForSession'}]
+      requestBody:
+        required: true
+        content:
+          application/json: {schema: {$ref: '#/components/schemas/FeedbackSeen'}, examples: {default: {$ref: '#/components/examples/FeedbackSeen'}}}
+      responses:
+        '204': {$ref: '#/components/responses/FeedbackDone'}
+        '400': {$ref: '#/components/responses/InvalidRequest'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/WebOnly'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '413': {$ref: '#/components/responses/TooLarge'}
+        '500': {$ref: '#/components/responses/Internal'}
+  /api/v1/owner/feedback:
+    get:
+      tags: [反馈]
+      x-milestone: 12
+      operationId: listOwnerFeedback
+      summary: '所有者查看全部反馈'
+      description: '所有者查看全部反馈。按创建时间、编号降序，HEAD 可探测权限。'
+      security: [Session: []]
+      parameters: [{$ref: '#/components/parameters/Cursor'}, {$ref: '#/components/parameters/Limit'}]
+      responses:
+        '200':
+          description: '所有者查看全部反馈成功'
+          headers: {X-Request-ID: {$ref: '#/components/headers/RequestID'}, Cache-Control: {$ref: '#/components/headers/PrivateNoStore'}}
+          content:
+            application/json: {schema: {$ref: '#/components/schemas/OwnerFeedbackList'}, examples: {default: {$ref: '#/components/examples/OwnerFeedbackList'}}}
+        '400': {$ref: '#/components/responses/InvalidRequest'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '500': {$ref: '#/components/responses/Internal'}
+  /api/v1/owner/feedback/{id}:
+    get:
+      tags: [反馈]
+      x-milestone: 12
+      operationId: getOwnerFeedback
+      summary: '所有者查看反馈和完整时间线'
+      description: '所有者查看反馈和完整时间线。仅网页会话。'
+      security: [Session: []]
+      parameters: [{$ref: '#/components/parameters/FeedbackID'}]
+      responses:
+        '200':
+          description: '所有者查看反馈和完整时间线成功'
+          headers: {X-Request-ID: {$ref: '#/components/headers/RequestID'}, Cache-Control: {$ref: '#/components/headers/PrivateNoStore'}}
+          content:
+            application/json: {schema: {$ref: '#/components/schemas/OwnerFeedbackDetail'}, examples: {default: {$ref: '#/components/examples/OwnerFeedbackDetail'}}}
+        '400': {$ref: '#/components/responses/InvalidRequest'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '500': {$ref: '#/components/responses/Internal'}
+    patch:
+      tags: [反馈]
+      x-milestone: 12
+      operationId: patchOwnerFeedback
+      summary: '所有者处理反馈'
+      description: '所有者处理反馈。写决定、改草稿、发送、变更状态或关联重复，组合规则见 api.md。'
+      security: [{Session: [], Csrf: []}]
+      parameters: [{$ref: '#/components/parameters/FeedbackID'}, {$ref: '#/components/parameters/CsrfForSession'}, {$ref: '#/components/parameters/IfMatch'}]
+      requestBody:
+        required: true
+        content:
+          application/json: {schema: {$ref: '#/components/schemas/OwnerFeedbackPatch'}, examples: {default: {$ref: '#/components/examples/OwnerFeedbackPatch'}}}
+          application/merge-patch+json: {schema: {$ref: '#/components/schemas/OwnerFeedbackPatch'}, examples: {default: {$ref: '#/components/examples/OwnerFeedbackPatch'}}}
+      responses:
+        '200':
+          description: '所有者处理反馈成功'
+          headers: {X-Request-ID: {$ref: '#/components/headers/RequestID'}, Cache-Control: {$ref: '#/components/headers/PrivateNoStore'}}
+          content:
+            application/json: {schema: {$ref: '#/components/schemas/OwnerFeedbackDetail'}, examples: {default: {$ref: '#/components/examples/OwnerFeedbackDetail'}}}
+        '400': {$ref: '#/components/responses/InvalidRequest'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/OwnerFeedbackDetailConflict'}
+        '413': {$ref: '#/components/responses/TooLarge'}
+        '422': {$ref: '#/components/responses/FeedbackRule'}
+        '500': {$ref: '#/components/responses/Internal'}
+    delete:
+      tags: [反馈]
+      x-milestone: 12
+      operationId: deleteOwnerFeedback
+      summary: '所有者删除反馈'
+      description: '所有者删除反馈。无需版本。'
+      security: [{Session: [], Csrf: []}]
+      parameters: [{$ref: '#/components/parameters/FeedbackID'}, {$ref: '#/components/parameters/CsrfForSession'}]
+      responses:
+        '204': {$ref: '#/components/responses/FeedbackDone'}
+        '400': {$ref: '#/components/responses/InvalidRequest'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '413': {$ref: '#/components/responses/TooLarge'}
+        '500': {$ref: '#/components/responses/Internal'}
+  /api/v1/owner/feedback/{id}/screenshot:
+    get:
+      tags: [反馈]
+      x-milestone: 12
+      operationId: feedbackScreenshot
+      summary: '所有者读取重编码截图'
+      description: '所有者读取重编码截图。无图或无权均为 404。'
+      security: [Session: []]
+      parameters: [{$ref: '#/components/parameters/FeedbackID'}]
+      responses:
+        '200':
+          description: '所有者读取重编码截图成功'
+          headers: {X-Request-ID: {$ref: '#/components/headers/RequestID'}, Cache-Control: {$ref: '#/components/headers/PrivateNoStore'}}
+          content:
+            image/jpeg: {schema: {$ref: '#/components/schemas/AttachmentBinary'}, examples: {default: {$ref: '#/components/examples/JPEGFile'}}}
+            image/png: {schema: {$ref: '#/components/schemas/AttachmentBinary'}, examples: {default: {$ref: '#/components/examples/PNGFile'}}}
+        '400': {$ref: '#/components/responses/InvalidRequest'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '500': {$ref: '#/components/responses/Internal'}
+  /api/v1/feedback-queue:
+    get:
+      tags: [反馈]
+      x-milestone: 12
+      operationId: readFeedbackQueue
+      summary: '取最多 20 条待处理原文'
+      description: '取最多 20 条待处理原文。仍未解决优先，其次出错，再按时间升序。无账号、截图或请求编号。'
+      security: [FeedbackRead: []]
+      responses:
+        '200':
+          description: '取最多 20 条待处理原文成功'
+          headers: {X-Request-ID: {$ref: '#/components/headers/RequestID'}, Cache-Control: {$ref: '#/components/headers/PrivateNoStore'}}
+          content:
+            application/json: {schema: {$ref: '#/components/schemas/FeedbackQueue'}, examples: {default: {$ref: '#/components/examples/FeedbackQueue'}}}
+        '400': {$ref: '#/components/responses/InvalidRequest'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '500': {$ref: '#/components/responses/Internal'}
+  /api/v1/feedback-queue/status:
+    get:
+      tags: [反馈]
+      x-milestone: 12
+      operationId: listFeedbackStates
+      summary: '读取状态和 30 天内撤回的编号'
+      description: '读取状态和 30 天内撤回的编号。合在一起按编号升序分页。'
+      security: [FeedbackWrite: []]
+      parameters: [{$ref: '#/components/parameters/Cursor'}, {$ref: '#/components/parameters/Limit'}]
+      responses:
+        '200':
+          description: '读取状态和 30 天内撤回的编号成功'
+          headers: {X-Request-ID: {$ref: '#/components/headers/RequestID'}, Cache-Control: {$ref: '#/components/headers/PrivateNoStore'}}
+          content:
+            application/json: {schema: {$ref: '#/components/schemas/FeedbackStates'}, examples: {default: {$ref: '#/components/examples/FeedbackStates'}}}
+        '400': {$ref: '#/components/responses/InvalidRequest'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '500': {$ref: '#/components/responses/Internal'}
+  /api/v1/feedback-queue/{id}:
+    patch:
+      tags: [反馈]
+      x-milestone: 12
+      operationId: patchFeedbackQueue
+      summary: '推进状态或保存草稿'
+      description: '推进状态或保存草稿。仅可发固定句式，不返回原文或草稿。'
+      security: [FeedbackWrite: []]
+      parameters: [{$ref: '#/components/parameters/FeedbackID'}, {$ref: '#/components/parameters/IfMatch'}]
+      requestBody:
+        required: true
+        content:
+          application/json: {schema: {$ref: '#/components/schemas/QueueFeedbackPatch'}, examples: {default: {$ref: '#/components/examples/QueueFeedbackPatch'}}}
+          application/merge-patch+json: {schema: {$ref: '#/components/schemas/QueueFeedbackPatch'}, examples: {default: {$ref: '#/components/examples/QueueFeedbackPatch'}}}
+      responses:
+        '200':
+          description: '推进状态或保存草稿成功'
+          headers: {X-Request-ID: {$ref: '#/components/headers/RequestID'}, Cache-Control: {$ref: '#/components/headers/PrivateNoStore'}}
+          content:
+            application/json: {schema: {$ref: '#/components/schemas/FeedbackState'}, examples: {default: {$ref: '#/components/examples/FeedbackState'}}}
+        '400': {$ref: '#/components/responses/InvalidRequest'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/FeedbackStateConflict'}
+        '413': {$ref: '#/components/responses/TooLarge'}
+        '422': {$ref: '#/components/responses/FeedbackRule'}
+        '500': {$ref: '#/components/responses/Internal'}
+
 components:
   securitySchemes:
+    FeedbackRead:
+      type: http
+      scheme: bearer
+      bearerFormat: tpfb
+      description: 专用读取令牌，仅取原文队列。
+    FeedbackWrite:
+      type: http
+      scheme: bearer
+      bearerFormat: tpfb
+      description: 专用写入令牌，仅查处理状态、更新进展。任何响应都不含原文、截图、提交人。
     Session:
       type: apiKey
       in: cookie
@@ -4827,13 +5181,26 @@ components:
       description: >-
         专供原生 App 的本人会话，tpapp. 加 32 字节随机值的无填充 base64url 编码。
         服务端只保存摘要，使用后顺延 30 天，不换令牌。过期或撤销均为 401 unauthenticated。
-        不发送 tp_session 或 X-TP-CSRF，不续期网页 cookie。仅 AI 连接的授权同意页仍须使用浏览器。
+        不发送 tp_session 或 X-TP-CSRF，不续期网页 cookie。所有者接口和 AI 授权同意页须使用浏览器。
     Bearer:
       type: http
       scheme: bearer
       description: '绑定到 AI 连接的令牌。按本人、连接权限和书的范围共同收窄，里程碑 3 接入。'
 
   parameters:
+    FeedbackID:
+      name: id
+      in: path
+      required: true
+      schema: {$ref: '#/components/schemas/Id'}
+      example: '0195f000-0000-7000-8000-000000000001'
+    FeedbackKey:
+      name: Idempotency-Key
+      in: header
+      required: true
+      description: 按账号独立，首次发送的 Unix 秒和随机 UUID v4。90 天内同内容重放返回原回执，不能晚于服务器 5 分钟以上。
+      schema: {type: string, pattern: '^fb1\.[1-9][0-9]{9}\.[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$'}
+      example: fb1.1798110000.0195f000-0000-4000-8000-000000000001
     BookID:
       name: book_id
       in: path
@@ -5290,6 +5657,41 @@ components:
       schema: {type: string}
       example: 'Cookie, Authorization'
   responses:
+    MyFeedbackDetailConflict:
+      description: 版本冲突，仅返回本身份可见的最新值。
+      headers: {X-Request-ID: {$ref: '#/components/headers/RequestID'}, Cache-Control: {$ref: '#/components/headers/PrivateNoStore'}}
+      content:
+        application/json: {schema: {$ref: '#/components/schemas/MyFeedbackDetailConflictError'}, examples: {versionConflict: {$ref: '#/components/examples/MyFeedbackDetailConflict'}}}
+    OwnerFeedbackDetailConflict:
+      description: 版本冲突，仅返回本身份可见的最新值。
+      headers: {X-Request-ID: {$ref: '#/components/headers/RequestID'}, Cache-Control: {$ref: '#/components/headers/PrivateNoStore'}}
+      content:
+        application/json: {schema: {$ref: '#/components/schemas/OwnerFeedbackDetailConflictError'}, examples: {versionConflict: {$ref: '#/components/examples/OwnerFeedbackDetailConflict'}}}
+    FeedbackStateConflict:
+      description: 版本冲突，仅返回本身份可见的最新值。
+      headers: {X-Request-ID: {$ref: '#/components/headers/RequestID'}, Cache-Control: {$ref: '#/components/headers/PrivateNoStore'}}
+      content:
+        application/json: {schema: {$ref: '#/components/schemas/FeedbackStateConflictError'}, examples: {versionConflict: {$ref: '#/components/examples/FeedbackStateConflict'}}}
+    FeedbackGone:
+      description: 原反馈已撤回，禁止重新创建。
+      headers: {X-Request-ID: {$ref: '#/components/headers/RequestID'}, Cache-Control: {$ref: '#/components/headers/PrivateNoStore'}}
+      content:
+        application/json: {schema: {$ref: '#/components/schemas/FeedbackGoneError'}, examples: {default: {$ref: '#/components/examples/FeedbackGone'}}}
+    FeedbackDone:
+      description: 操作成功，无正文。
+      headers: {X-Request-ID: {$ref: '#/components/headers/RequestID'}, Cache-Control: {$ref: '#/components/headers/PrivateNoStore'}}
+    FeedbackRule:
+      description: 反馈键重用、超期、截图空间不足、非法状态转换、重复关联无效或往来超限。
+      headers: {X-Request-ID: {$ref: '#/components/headers/RequestID'}}
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/RuleViolationError'}
+          examples:
+            feedback_duplicate_invalid: {$ref: '#/components/examples/FeedbackDuplicateInvalid'}
+            feedback_key_expired: {$ref: '#/components/examples/FeedbackKeyExpired'}
+            feedback_reply_limit: {$ref: '#/components/examples/FeedbackReplyLimit'}
+            feedback_screenshot_quota_exceeded: {$ref: '#/components/examples/FeedbackScreenshotQuotaExceeded'}
+            feedback_transition_invalid: {$ref: '#/components/examples/FeedbackTransitionInvalid'}
 
     # 探针与登录
     Healthy:
@@ -5870,6 +6272,383 @@ components:
           examples: {default: {$ref: '#/components/examples/AlbumDownloadConflict'}}
 
   schemas:
+    SiteVersion:
+      type: object
+      additionalProperties: false
+      required: [commit]
+      properties:
+        commit: {type: string, pattern: '^(unknown|[0-9a-f]{12})$'}
+    FeedbackStatus:
+      type: string
+      enum: [received, asking, considering, planned, fixing, released, declined, closed]
+    FeedbackModule:
+      type: [string, 'null']
+      description: feedback-modules.json 中属于本页的代码。整页或未标记时为 null。
+      pattern: '^[a-z_]+[.][a-z_]+$'
+    FeedbackPhrase:
+      type: string
+      description: feedback-phrases.json 中匹配目标状态的句式代码。
+      pattern: '^(ask|decline)[.][a-z_]+$'
+    FeedbackPoint:
+      type: object
+      additionalProperties: false
+      required: [x, y]
+      properties:
+        x: {type: integer, minimum: 0, maximum: 1000}
+        y: {type: integer, minimum: 0, maximum: 1000}
+    FeedbackErrorHint:
+      type: object
+      additionalProperties: false
+      required: [code, path_template]
+      properties:
+        code: {type: string, enum: [internal, unavailable, http_5xx, invalid_request, client_timeout, client_network, client_decode_failed]}
+        path_template: {type: string, description: '本站 OpenAPI 的 /api/v1/ 模板，排除探针、公开、队列和报错上报。'}
+    FeedbackRecentError:
+      type: object
+      additionalProperties: false
+      required: [code, path_template, request_id]
+      properties:
+        code: {type: string, enum: [internal, unavailable, http_5xx, invalid_request, client_timeout, client_network, client_decode_failed]}
+        path_template: {type: string, description: '本站 OpenAPI 的 /api/v1/ 模板，排除探针、公开、队列和报错上报。'}
+        request_id: {type: [string, 'null'], pattern: '^[a-f0-9]{32}$'}
+    FeedbackPayload:
+      type: object
+      additionalProperties: false
+      required: [category, text, page_type, module, point, platform, client_version, build, os_version, theme, font_size, online, recent_error]
+      properties:
+        category: {type: string, enum: [bug, usability, feature]}
+        text: {type: string, minLength: 1, maxLength: 2000}
+        page_type: {type: string, enum: [home, new_book, join, today, itinerary, item, route, bookings, ledger, tax_refunds, album, inbox, reader, pages, journal, share, activity, history, members, ai_connections, settings, feedback, other]}
+        module: {$ref: '#/components/schemas/FeedbackModule'}
+        point: {oneOf: [{$ref: '#/components/schemas/FeedbackPoint'}, {type: 'null'}]}
+        platform: {type: string, enum: [web, ios]}
+        client_version: {type: string, pattern: '^(unknown|[0-9a-f]{12}|[0-9]{1,4}[.][0-9]{1,4}[.][0-9]{1,4})$'}
+        build: {type: [integer, 'null'], minimum: 1, maximum: 2147483647}
+        os_version: {type: string, pattern: '^(unknown|(ios|android|macos|windows|linux) [0-9]{1,3}([.][0-9]{1,3}){0,2})$'}
+        theme: {type: string, enum: [light, dark]}
+        font_size: {type: string, enum: [small, normal, large, accessibility]}
+        online: {type: boolean}
+        recent_error: {oneOf: [{$ref: '#/components/schemas/FeedbackRecentError'}, {type: 'null'}]}
+    FeedbackUpload:
+      type: object
+      required: [payload]
+      additionalProperties: false
+      properties:
+        payload: {$ref: '#/components/schemas/FeedbackPayload'}
+        screenshot: {type: string, format: binary, description: 单张静图，处理前后各不超过 10 MiB。}
+    FeedbackReceipt:
+      type: object
+      additionalProperties: false
+      required: [id, created_at]
+      properties:
+        id: {$ref: '#/components/schemas/Id'}
+        created_at: {$ref: '#/components/schemas/Timestamp'}
+    FeedbackEvent:
+      type: object
+      additionalProperties: false
+      required: [at, actor, kind, from, to, phrase, text]
+      properties:
+        at: {$ref: '#/components/schemas/Timestamp'}
+        actor: {type: string, enum: [submitter, owner, processor, system]}
+        kind: {type: string, enum: [submit, transition, answer, still_broken, reopen, resolve, link, unlink, follow, draft, decision, task, seen]}
+        from: {oneOf: [{$ref: '#/components/schemas/FeedbackStatus'}, {type: 'null'}]}
+        to: {$ref: '#/components/schemas/FeedbackStatus'}
+        phrase: {oneOf: [{$ref: '#/components/schemas/FeedbackPhrase'}, {type: 'null'}]}
+        text: {type: [string, 'null'], maxLength: 2000}
+    MyFeedback:
+      type: object
+      additionalProperties: false
+      required: [id, created_at, category, text, page_type, module, point, platform, client_version, build, os_version, theme, font_size, online, recent_error, version, status, updated_at, has_screenshot, unread, linked, fixed_in_build, fixed_in_commit, reopened]
+      properties:
+        id: {$ref: '#/components/schemas/Id'}
+        created_at: {$ref: '#/components/schemas/Timestamp'}
+        category: {type: string, enum: [bug, usability, feature]}
+        text: {type: string, minLength: 1, maxLength: 2000}
+        page_type: {type: string, enum: [home, new_book, join, today, itinerary, item, route, bookings, ledger, tax_refunds, album, inbox, reader, pages, journal, share, activity, history, members, ai_connections, settings, feedback, other]}
+        module: {$ref: '#/components/schemas/FeedbackModule'}
+        point: {oneOf: [{$ref: '#/components/schemas/FeedbackPoint'}, {type: 'null'}]}
+        platform: {type: string, enum: [web, ios]}
+        client_version: {type: string, pattern: '^(unknown|[0-9a-f]{12}|[0-9]{1,4}[.][0-9]{1,4}[.][0-9]{1,4})$'}
+        build: {type: [integer, 'null'], minimum: 1, maximum: 2147483647}
+        os_version: {type: string, pattern: '^(unknown|(ios|android|macos|windows|linux) [0-9]{1,3}([.][0-9]{1,3}){0,2})$'}
+        theme: {type: string, enum: [light, dark]}
+        font_size: {type: string, enum: [small, normal, large, accessibility]}
+        online: {type: boolean}
+        recent_error: {oneOf: [{$ref: '#/components/schemas/FeedbackRecentError'}, {type: 'null'}]}
+        version: {type: integer, minimum: 1}
+        status: {$ref: '#/components/schemas/FeedbackStatus'}
+        updated_at: {$ref: '#/components/schemas/Timestamp'}
+        has_screenshot: {type: boolean}
+        unread: {type: boolean}
+        linked: {type: boolean}
+        fixed_in_build: {type: [integer, 'null'], minimum: 1, maximum: 2147483647}
+        fixed_in_commit: {type: [string, 'null'], pattern: '^[0-9a-f]{12}$'}
+        reopened: {type: boolean}
+    MyFeedbackDetail:
+      type: object
+      additionalProperties: false
+      required: [id, created_at, category, text, page_type, module, point, platform, client_version, build, os_version, theme, font_size, online, recent_error, version, status, updated_at, has_screenshot, unread, linked, fixed_in_build, fixed_in_commit, reopened, events]
+      properties:
+        id: {$ref: '#/components/schemas/Id'}
+        created_at: {$ref: '#/components/schemas/Timestamp'}
+        category: {type: string, enum: [bug, usability, feature]}
+        text: {type: string, minLength: 1, maxLength: 2000}
+        page_type: {type: string, enum: [home, new_book, join, today, itinerary, item, route, bookings, ledger, tax_refunds, album, inbox, reader, pages, journal, share, activity, history, members, ai_connections, settings, feedback, other]}
+        module: {$ref: '#/components/schemas/FeedbackModule'}
+        point: {oneOf: [{$ref: '#/components/schemas/FeedbackPoint'}, {type: 'null'}]}
+        platform: {type: string, enum: [web, ios]}
+        client_version: {type: string, pattern: '^(unknown|[0-9a-f]{12}|[0-9]{1,4}[.][0-9]{1,4}[.][0-9]{1,4})$'}
+        build: {type: [integer, 'null'], minimum: 1, maximum: 2147483647}
+        os_version: {type: string, pattern: '^(unknown|(ios|android|macos|windows|linux) [0-9]{1,3}([.][0-9]{1,3}){0,2})$'}
+        theme: {type: string, enum: [light, dark]}
+        font_size: {type: string, enum: [small, normal, large, accessibility]}
+        online: {type: boolean}
+        recent_error: {oneOf: [{$ref: '#/components/schemas/FeedbackRecentError'}, {type: 'null'}]}
+        version: {type: integer, minimum: 1}
+        status: {$ref: '#/components/schemas/FeedbackStatus'}
+        updated_at: {$ref: '#/components/schemas/Timestamp'}
+        has_screenshot: {type: boolean}
+        unread: {type: boolean}
+        linked: {type: boolean}
+        fixed_in_build: {type: [integer, 'null'], minimum: 1, maximum: 2147483647}
+        fixed_in_commit: {type: [string, 'null'], pattern: '^[0-9a-f]{12}$'}
+        reopened: {type: boolean}
+        events: {type: array, items: {$ref: '#/components/schemas/FeedbackEvent'}}
+    MyFeedbackList:
+      allOf:
+        - type: object
+          required: [items]
+          properties:
+            items: {type: array, items: {$ref: '#/components/schemas/MyFeedback'}}
+        - {$ref: '#/components/schemas/CursorList'}
+    OwnerFeedback:
+      type: object
+      additionalProperties: false
+      required: [id, created_at, category, text, page_type, module, point, platform, client_version, build, os_version, theme, font_size, online, recent_error, version, status, updated_at, has_screenshot, unread, linked, fixed_in_build, fixed_in_commit, reopened, display_name, decision, draft, duplicate_of, task_id]
+      properties:
+        id: {$ref: '#/components/schemas/Id'}
+        created_at: {$ref: '#/components/schemas/Timestamp'}
+        category: {type: string, enum: [bug, usability, feature]}
+        text: {type: string, minLength: 1, maxLength: 2000}
+        page_type: {type: string, enum: [home, new_book, join, today, itinerary, item, route, bookings, ledger, tax_refunds, album, inbox, reader, pages, journal, share, activity, history, members, ai_connections, settings, feedback, other]}
+        module: {$ref: '#/components/schemas/FeedbackModule'}
+        point: {oneOf: [{$ref: '#/components/schemas/FeedbackPoint'}, {type: 'null'}]}
+        platform: {type: string, enum: [web, ios]}
+        client_version: {type: string, pattern: '^(unknown|[0-9a-f]{12}|[0-9]{1,4}[.][0-9]{1,4}[.][0-9]{1,4})$'}
+        build: {type: [integer, 'null'], minimum: 1, maximum: 2147483647}
+        os_version: {type: string, pattern: '^(unknown|(ios|android|macos|windows|linux) [0-9]{1,3}([.][0-9]{1,3}){0,2})$'}
+        theme: {type: string, enum: [light, dark]}
+        font_size: {type: string, enum: [small, normal, large, accessibility]}
+        online: {type: boolean}
+        recent_error: {oneOf: [{$ref: '#/components/schemas/FeedbackRecentError'}, {type: 'null'}]}
+        version: {type: integer, minimum: 1}
+        status: {$ref: '#/components/schemas/FeedbackStatus'}
+        updated_at: {$ref: '#/components/schemas/Timestamp'}
+        has_screenshot: {type: boolean}
+        unread: {type: boolean}
+        linked: {type: boolean}
+        fixed_in_build: {type: [integer, 'null'], minimum: 1, maximum: 2147483647}
+        fixed_in_commit: {type: [string, 'null'], pattern: '^[0-9a-f]{12}$'}
+        reopened: {type: boolean}
+        display_name: {type: string}
+        decision: {type: [string, 'null'], enum: [fix, decline, ask, null]}
+        draft: {type: [string, 'null'], maxLength: 300}
+        duplicate_of: {oneOf: [{$ref: '#/components/schemas/Id'}, {type: 'null'}]}
+        task_id: {type: [string, 'null'], pattern: '^[A-Z][A-Z0-9]{0,15}-[1-9][0-9]{0,9}$'}
+    OwnerFeedbackDetail:
+      type: object
+      additionalProperties: false
+      required: [id, created_at, category, text, page_type, module, point, platform, client_version, build, os_version, theme, font_size, online, recent_error, version, status, updated_at, has_screenshot, unread, linked, fixed_in_build, fixed_in_commit, reopened, display_name, decision, draft, duplicate_of, task_id, events]
+      properties:
+        id: {$ref: '#/components/schemas/Id'}
+        created_at: {$ref: '#/components/schemas/Timestamp'}
+        category: {type: string, enum: [bug, usability, feature]}
+        text: {type: string, minLength: 1, maxLength: 2000}
+        page_type: {type: string, enum: [home, new_book, join, today, itinerary, item, route, bookings, ledger, tax_refunds, album, inbox, reader, pages, journal, share, activity, history, members, ai_connections, settings, feedback, other]}
+        module: {$ref: '#/components/schemas/FeedbackModule'}
+        point: {oneOf: [{$ref: '#/components/schemas/FeedbackPoint'}, {type: 'null'}]}
+        platform: {type: string, enum: [web, ios]}
+        client_version: {type: string, pattern: '^(unknown|[0-9a-f]{12}|[0-9]{1,4}[.][0-9]{1,4}[.][0-9]{1,4})$'}
+        build: {type: [integer, 'null'], minimum: 1, maximum: 2147483647}
+        os_version: {type: string, pattern: '^(unknown|(ios|android|macos|windows|linux) [0-9]{1,3}([.][0-9]{1,3}){0,2})$'}
+        theme: {type: string, enum: [light, dark]}
+        font_size: {type: string, enum: [small, normal, large, accessibility]}
+        online: {type: boolean}
+        recent_error: {oneOf: [{$ref: '#/components/schemas/FeedbackRecentError'}, {type: 'null'}]}
+        version: {type: integer, minimum: 1}
+        status: {$ref: '#/components/schemas/FeedbackStatus'}
+        updated_at: {$ref: '#/components/schemas/Timestamp'}
+        has_screenshot: {type: boolean}
+        unread: {type: boolean}
+        linked: {type: boolean}
+        fixed_in_build: {type: [integer, 'null'], minimum: 1, maximum: 2147483647}
+        fixed_in_commit: {type: [string, 'null'], pattern: '^[0-9a-f]{12}$'}
+        reopened: {type: boolean}
+        display_name: {type: string}
+        decision: {type: [string, 'null'], enum: [fix, decline, ask, null]}
+        draft: {type: [string, 'null'], maxLength: 300}
+        duplicate_of: {oneOf: [{$ref: '#/components/schemas/Id'}, {type: 'null'}]}
+        task_id: {type: [string, 'null'], pattern: '^[A-Z][A-Z0-9]{0,15}-[1-9][0-9]{0,9}$'}
+        events: {type: array, items: {$ref: '#/components/schemas/FeedbackEvent'}}
+    OwnerFeedbackList:
+      allOf:
+        - type: object
+          required: [items]
+          properties:
+            items: {type: array, items: {$ref: '#/components/schemas/OwnerFeedback'}}
+        - {$ref: '#/components/schemas/CursorList'}
+    FeedbackState:
+      type: object
+      additionalProperties: false
+      required: [id, status, version, platform, module, decision, task_id, duplicate_of, has_draft]
+      properties:
+        id: {$ref: '#/components/schemas/Id'}
+        status: {$ref: '#/components/schemas/FeedbackStatus'}
+        version: {type: integer, minimum: 1}
+        platform: {type: string, enum: [web, ios]}
+        module: {$ref: '#/components/schemas/FeedbackModule'}
+        decision: {type: [string, 'null'], enum: [fix, decline, ask, null]}
+        task_id: {type: [string, 'null'], pattern: '^[A-Z][A-Z0-9]{0,15}-[1-9][0-9]{0,9}$'}
+        duplicate_of: {oneOf: [{$ref: '#/components/schemas/Id'}, {type: 'null'}]}
+        has_draft: {type: boolean}
+    QueuedFeedback:
+      type: object
+      additionalProperties: false
+      required: [id, created_at, category, text, page_type, module, point, platform, client_version, build, os_version, theme, font_size, online, recent_error, has_screenshot, replies]
+      properties:
+        id: {$ref: '#/components/schemas/Id'}
+        created_at: {$ref: '#/components/schemas/Timestamp'}
+        category: {type: string, enum: [bug, usability, feature]}
+        text: {type: string, minLength: 1, maxLength: 2000}
+        page_type: {type: string, enum: [home, new_book, join, today, itinerary, item, route, bookings, ledger, tax_refunds, album, inbox, reader, pages, journal, share, activity, history, members, ai_connections, settings, feedback, other]}
+        module: {$ref: '#/components/schemas/FeedbackModule'}
+        point: {oneOf: [{$ref: '#/components/schemas/FeedbackPoint'}, {type: 'null'}]}
+        platform: {type: string, enum: [web, ios]}
+        client_version: {type: string, pattern: '^(unknown|[0-9a-f]{12}|[0-9]{1,4}[.][0-9]{1,4}[.][0-9]{1,4})$'}
+        build: {type: [integer, 'null'], minimum: 1, maximum: 2147483647}
+        os_version: {type: string, pattern: '^(unknown|(ios|android|macos|windows|linux) [0-9]{1,3}([.][0-9]{1,3}){0,2})$'}
+        theme: {type: string, enum: [light, dark]}
+        font_size: {type: string, enum: [small, normal, large, accessibility]}
+        online: {type: boolean}
+        recent_error: {oneOf: [{$ref: '#/components/schemas/FeedbackErrorHint'}, {type: 'null'}]}
+        has_screenshot: {type: boolean}
+        replies: {type: array, items: {type: string, minLength: 1, maxLength: 2000}}
+    FeedbackQueue:
+      type: object
+      additionalProperties: false
+      required: [items]
+      properties:
+        items: {type: array, maxItems: 20, items: {$ref: '#/components/schemas/QueuedFeedback'}}
+    FeedbackStates:
+      type: object
+      additionalProperties: false
+      required: [items, withdrawn_ids, next_cursor]
+      properties:
+        items: {type: array, items: {$ref: '#/components/schemas/FeedbackState'}}
+        withdrawn_ids: {type: array, items: {$ref: '#/components/schemas/Id'}}
+        next_cursor: {oneOf: [{$ref: '#/components/schemas/Cursor'}, {type: 'null'}]}
+    FeedbackSeen:
+      type: object
+      additionalProperties: false
+      required: [id, version]
+      properties:
+        id: {$ref: '#/components/schemas/Id'}
+        version: {type: integer, minimum: 1}
+    FeedbackReply:
+      type: object
+      additionalProperties: false
+      required: [kind]
+      properties:
+        kind: {type: string, enum: [answer, still_broken, reopen]}
+        text: {type: string, minLength: 1, maxLength: 2000}
+    QueueFeedbackPatch:
+      minProperties: 1
+      type: object
+      additionalProperties: false
+      properties:
+        status: {$ref: '#/components/schemas/FeedbackStatus'}
+        phrase: {$ref: '#/components/schemas/FeedbackPhrase'}
+        task_id: {type: [string, 'null'], pattern: '^[A-Z][A-Z0-9]{0,15}-[1-9][0-9]{0,9}$'}
+        duplicate_of: {oneOf: [{$ref: '#/components/schemas/Id'}, {type: 'null'}]}
+        fixed_in_build: {type: [integer, 'null'], minimum: 1, maximum: 2147483647}
+        fixed_in_commit: {type: [string, 'null'], pattern: '^[0-9a-f]{12}$'}
+        draft: {type: [string, 'null'], minLength: 1, maxLength: 300}
+    OwnerFeedbackPatch:
+      minProperties: 1
+      type: object
+      additionalProperties: false
+      properties:
+        status: {$ref: '#/components/schemas/FeedbackStatus'}
+        phrase: {$ref: '#/components/schemas/FeedbackPhrase'}
+        task_id: {type: [string, 'null'], pattern: '^[A-Z][A-Z0-9]{0,15}-[1-9][0-9]{0,9}$'}
+        duplicate_of: {oneOf: [{$ref: '#/components/schemas/Id'}, {type: 'null'}]}
+        fixed_in_build: {type: [integer, 'null'], minimum: 1, maximum: 2147483647}
+        fixed_in_commit: {type: [string, 'null'], pattern: '^[0-9a-f]{12}$'}
+        draft: {type: [string, 'null'], minLength: 1, maxLength: 300}
+        decision: {type: [string, 'null'], enum: [fix, decline, ask, null]}
+        send_draft: {type: boolean, const: true}
+        text: {type: string, minLength: 1, maxLength: 300}
+    FeedbackGoneError:
+      type: object
+      required: [error]
+      additionalProperties: false
+      properties:
+        error:
+          type: object
+          required: [code, message, details]
+          additionalProperties: false
+          properties:
+            code: {type: string, const: feedback_gone}
+            message: {type: string, const: feedback gone}
+            details: {type: object, additionalProperties: false}
+    MyFeedbackDetailConflictError:
+      type: object
+      required: [error]
+      additionalProperties: false
+      properties:
+        error:
+          allOf:
+            - type: object
+              required: [details]
+              properties:
+                details:
+                  type: object
+                  required: [current]
+                  properties:
+                    current: {$ref: '#/components/schemas/MyFeedbackDetail'}
+            - {$ref: '#/components/schemas/VersionConflict'}
+    OwnerFeedbackDetailConflictError:
+      type: object
+      required: [error]
+      additionalProperties: false
+      properties:
+        error:
+          allOf:
+            - type: object
+              required: [details]
+              properties:
+                details:
+                  type: object
+                  required: [current]
+                  properties:
+                    current: {$ref: '#/components/schemas/OwnerFeedbackDetail'}
+            - {$ref: '#/components/schemas/VersionConflict'}
+    FeedbackStateConflictError:
+      type: object
+      required: [error]
+      additionalProperties: false
+      properties:
+        error:
+          allOf:
+            - type: object
+              required: [details]
+              properties:
+                details:
+                  type: object
+                  required: [current]
+                  properties:
+                    current: {$ref: '#/components/schemas/FeedbackState'}
+            - {$ref: '#/components/schemas/VersionConflict'}
 
     # 标识、时间、金额与实体公共字段
     Id:
@@ -8070,6 +8849,11 @@ components:
         - date_outside_book
         - day_item_limit
         - expense_visibility_fixed
+        - feedback_duplicate_invalid
+        - feedback_key_expired
+        - feedback_reply_limit
+        - feedback_screenshot_quota_exceeded
+        - feedback_transition_invalid
         - idempotency_key_reused
         - invalid_date_range
         - invalid_leg_endpoints
@@ -10223,6 +11007,52 @@ components:
         source_name: {$ref: '#/components/schemas/Name'}
 
   examples:
+    SiteVersion:
+      value: {"commit": "0123456789ab"}
+    FeedbackReceipt:
+      value: {"id": "0195f000-0000-7000-8000-000000000001", "created_at": "2026-12-24T10:00:00Z"}
+    FeedbackUpload:
+      value: {"payload": {"category": "bug", "text": "示例之旅的按钮被遮住了", "page_type": "today", "module": "today.next_stop", "point": {"x": 100, "y": 800}, "platform": "web", "client_version": "0123456789ab", "build": null, "os_version": "unknown", "theme": "light", "font_size": "normal", "online": true, "recent_error": null}}
+    FeedbackReply:
+      value: {"kind": "answer", "text": "每次都这样"}
+    FeedbackSeen:
+      value: {"id": "0195f000-0000-7000-8000-000000000001", "version": 1}
+    QueueFeedbackPatch:
+      value: {"status": "asking", "phrase": "ask.frequency"}
+    OwnerFeedbackPatch:
+      value: {"status": "asking", "text": "当时在哪一步？"}
+    FeedbackState:
+      value: {"id": "0195f000-0000-7000-8000-000000000001", "status": "received", "version": 1, "platform": "web", "module": "today.next_stop", "decision": null, "task_id": null, "duplicate_of": null, "has_draft": false}
+    FeedbackStates:
+      value: {"items": [{"id": "0195f000-0000-7000-8000-000000000001", "status": "received", "version": 1, "platform": "web", "module": "today.next_stop", "decision": null, "task_id": null, "duplicate_of": null, "has_draft": false}], "next_cursor": null, "withdrawn_ids": []}
+    FeedbackQueue:
+      value: {"items": [{"category": "bug", "text": "示例之旅的按钮被遮住了", "page_type": "today", "module": "today.next_stop", "point": {"x": 100, "y": 800}, "platform": "web", "client_version": "0123456789ab", "build": null, "os_version": "unknown", "theme": "light", "font_size": "normal", "online": true, "recent_error": null, "id": "0195f000-0000-7000-8000-000000000001", "created_at": "2026-12-24T10:00:00Z", "has_screenshot": false, "replies": []}]}
+    MyFeedbackList:
+      value: {"items": [{"id": "0195f000-0000-7000-8000-000000000001", "created_at": "2026-12-24T10:00:00Z", "category": "bug", "text": "示例之旅的按钮被遮住了", "page_type": "today", "module": "today.next_stop", "point": {"x": 100, "y": 800}, "platform": "web", "client_version": "0123456789ab", "build": null, "os_version": "unknown", "theme": "light", "font_size": "normal", "online": true, "recent_error": null, "version": 1, "status": "received", "updated_at": "2026-12-24T10:00:00Z", "has_screenshot": false, "unread": false, "linked": false, "fixed_in_build": null, "fixed_in_commit": null, "reopened": false}], "next_cursor": null}
+    MyFeedbackDetail:
+      value: {"id": "0195f000-0000-7000-8000-000000000001", "created_at": "2026-12-24T10:00:00Z", "category": "bug", "text": "示例之旅的按钮被遮住了", "page_type": "today", "module": "today.next_stop", "point": {"x": 100, "y": 800}, "platform": "web", "client_version": "0123456789ab", "build": null, "os_version": "unknown", "theme": "light", "font_size": "normal", "online": true, "recent_error": null, "version": 1, "status": "received", "updated_at": "2026-12-24T10:00:00Z", "has_screenshot": false, "unread": false, "linked": false, "fixed_in_build": null, "fixed_in_commit": null, "reopened": false, "events": [{"at": "2026-12-24T10:00:00Z", "kind": "submit", "actor": "submitter", "from": null, "to": "received", "text": null, "phrase": null}]}
+    OwnerFeedbackList:
+      value: {"items": [{"id": "0195f000-0000-7000-8000-000000000001", "created_at": "2026-12-24T10:00:00Z", "category": "bug", "text": "示例之旅的按钮被遮住了", "page_type": "today", "module": "today.next_stop", "point": {"x": 100, "y": 800}, "platform": "web", "client_version": "0123456789ab", "build": null, "os_version": "unknown", "theme": "light", "font_size": "normal", "online": true, "recent_error": null, "version": 1, "status": "received", "updated_at": "2026-12-24T10:00:00Z", "has_screenshot": false, "unread": false, "linked": false, "fixed_in_build": null, "fixed_in_commit": null, "reopened": false, "display_name": "同行人", "decision": null, "draft": null, "duplicate_of": null, "task_id": null}], "next_cursor": null}
+    OwnerFeedbackDetail:
+      value: {"id": "0195f000-0000-7000-8000-000000000001", "created_at": "2026-12-24T10:00:00Z", "category": "bug", "text": "示例之旅的按钮被遮住了", "page_type": "today", "module": "today.next_stop", "point": {"x": 100, "y": 800}, "platform": "web", "client_version": "0123456789ab", "build": null, "os_version": "unknown", "theme": "light", "font_size": "normal", "online": true, "recent_error": null, "version": 1, "status": "received", "updated_at": "2026-12-24T10:00:00Z", "has_screenshot": false, "unread": false, "linked": false, "fixed_in_build": null, "fixed_in_commit": null, "reopened": false, "display_name": "同行人", "decision": null, "draft": null, "duplicate_of": null, "task_id": null, "events": [{"at": "2026-12-24T10:00:00Z", "kind": "submit", "actor": "submitter", "from": null, "to": "received", "text": null, "phrase": null}]}
+    MyFeedbackDetailConflict:
+      value: {"error": {"code": "version_conflict", "message": "version conflict", "details": {"current": {"id": "0195f000-0000-7000-8000-000000000001", "created_at": "2026-12-24T10:00:00Z", "category": "bug", "text": "示例之旅的按钮被遮住了", "page_type": "today", "module": "today.next_stop", "point": {"x": 100, "y": 800}, "platform": "web", "client_version": "0123456789ab", "build": null, "os_version": "unknown", "theme": "light", "font_size": "normal", "online": true, "recent_error": null, "version": 1, "status": "received", "updated_at": "2026-12-24T10:00:00Z", "has_screenshot": false, "unread": false, "linked": false, "fixed_in_build": null, "fixed_in_commit": null, "reopened": false, "events": [{"at": "2026-12-24T10:00:00Z", "kind": "submit", "actor": "submitter", "from": null, "to": "received", "text": null, "phrase": null}]}}}}
+    OwnerFeedbackDetailConflict:
+      value: {"error": {"code": "version_conflict", "message": "version conflict", "details": {"current": {"id": "0195f000-0000-7000-8000-000000000001", "created_at": "2026-12-24T10:00:00Z", "category": "bug", "text": "示例之旅的按钮被遮住了", "page_type": "today", "module": "today.next_stop", "point": {"x": 100, "y": 800}, "platform": "web", "client_version": "0123456789ab", "build": null, "os_version": "unknown", "theme": "light", "font_size": "normal", "online": true, "recent_error": null, "version": 1, "status": "received", "updated_at": "2026-12-24T10:00:00Z", "has_screenshot": false, "unread": false, "linked": false, "fixed_in_build": null, "fixed_in_commit": null, "reopened": false, "display_name": "同行人", "decision": null, "draft": null, "duplicate_of": null, "task_id": null, "events": [{"at": "2026-12-24T10:00:00Z", "kind": "submit", "actor": "submitter", "from": null, "to": "received", "text": null, "phrase": null}]}}}}
+    FeedbackStateConflict:
+      value: {"error": {"code": "version_conflict", "message": "version conflict", "details": {"current": {"id": "0195f000-0000-7000-8000-000000000001", "status": "received", "version": 1, "platform": "web", "module": "today.next_stop", "decision": null, "task_id": null, "duplicate_of": null, "has_draft": false}}}}
+    FeedbackGone:
+      value: {"error": {"code": "feedback_gone", "message": "feedback gone", "details": {}}}
+    FeedbackDuplicateInvalid:
+      value: {"error": {"code": "rule_violation", "message": "rule violation", "details": {"rule": "feedback_duplicate_invalid"}}}
+    FeedbackKeyExpired:
+      value: {"error": {"code": "rule_violation", "message": "rule violation", "details": {"rule": "feedback_key_expired"}}}
+    FeedbackReplyLimit:
+      value: {"error": {"code": "rule_violation", "message": "rule violation", "details": {"rule": "feedback_reply_limit"}}}
+    FeedbackScreenshotQuotaExceeded:
+      value: {"error": {"code": "rule_violation", "message": "rule violation", "details": {"rule": "feedback_screenshot_quota_exceeded"}}}
+    FeedbackTransitionInvalid:
+      value: {"error": {"code": "rule_violation", "message": "rule violation", "details": {"rule": "feedback_transition_invalid"}}}
     Healthy: {value: {status: ok}}
     Held: {value: {change_set_id: '0195f000-0000-7000-8000-000000000504', status: held}}
     BookChanged:
