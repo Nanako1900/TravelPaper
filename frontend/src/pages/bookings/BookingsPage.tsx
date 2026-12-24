@@ -48,7 +48,7 @@ export function BookingsPage() {
 function BookingsView({ book, members, bookings }: { book: Book; members: Member[]; bookings: Booking[] }) {
   const navigate = useNavigate()
   const toast = useUndoToast()
-  const actions = useBookingRowActions(book.id)
+  const actions = useBookingRowActions(book.id, book.me)
   const create = useCreateBooking(book.id)
   const expenseSheet = useExpenseSheet(book, members)
   const [sheet, setSheet] = useState<Sheet>(null)
@@ -159,7 +159,7 @@ function BookingsView({ book, members, bookings }: { book: Book; members: Member
           booking={open}
           currencies={currencies}
           busy={actions.pending.has(open.id)}
-          onSubmit={(body) => markBooked(open, body)}
+          onSubmit={markBooked}
           onClose={close}
         />
       )}

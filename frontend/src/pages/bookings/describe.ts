@@ -31,6 +31,6 @@ export function paidLine(b: Booking, book: MoneyBook): string | null {
 }
 
 /** Their version, short, for the conflict notice. */
-export function conflictSummary(b: Booking, me: string, members: Member[]): string {
-  return [b.title, ownerLine(b, me, members), t.status[b.status], b.note].filter(Boolean).join(' · ')
+export function conflictSummary(b: Booking, book: MoneyBook, me: string, members: Member[]): string {
+  return [b.title, ownerLine(b, me, members), t.status[b.status], paidLine(b, book), b.note].filter(Boolean).join(' · ')
 }

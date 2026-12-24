@@ -4,10 +4,15 @@ import type { Booking } from '@/api/types'
 export interface Conflict {
   action: BookingWriteKind
   write: BookingWrite
-  /** The booking as it is stored now. */
+  /**
+   * The booking as I was asked about it, or that with only my own writes on top: 还是用我的 is sent with its
+   * version, so anything of theirs since is asked about first. Moved on by `movedOn` and nowhere else.
+   */
   theirs: Booking
   /** Who changed it first. Stays when I save something else on top of `theirs`. */
   by: string | null
+  /** Who changed it while this waited, which I was not asked about yet. */
+  since?: string | null
 }
 
 /** What a write sets. */
@@ -54,11 +59,25 @@ function isDone(w: BookingWrite, now: Booking): boolean {
   return Object.keys(omit(w.body ?? {}, now.expense_id ? ['record_expense'] : [])).length === 0
 }
 
-/** What still waits after `later`, measured against the booking as it is `now`. */
+/**
+ * My own write took the booking from `from` to `to`. What waits moves on with it, unless `from` was newer than
+ * what I was asked about: then they changed it in between, and moving on would pass that off as seen.
+ */
+export const movedOn = (waiting: readonly Conflict[], from: Booking, to: Booking, me: string): Conflict[] =>
+  waiting.map((c) => {
+    if (c.theirs.version < from.version) return heldBack(c, from, me)
+    return c.theirs.version < to.version ? { ...c, theirs: to } : c
+  })
+
+/** `c` stays as I was asked about it, though the booking is at `now`. Who else wrote that is named when I am asked again. */
+const heldBack = (c: Conflict, now: Booking, me: string): Conflict =>
+  c.theirs.version < now.version && now.updated_by_member_id !== me ? { ...c, since: now.updated_by_member_id } : c
+
+/** What still waits after `later`, with the booking as it is `now`. */
 function remaining(waiting: readonly Conflict[], later: BookingWrite, now: Booking): Conflict[] {
   return waiting.flatMap((c) => {
     const write = without(c.write, later)
-    return write && !isDone(write, now) ? [{ ...c, action: write.kind, write, theirs: now }] : []
+    return write && !isDone(write, now) ? [{ ...c, action: write.kind, write }] : []
   })
 }
 
@@ -70,21 +89,37 @@ function together(newer: BookingWrite, older: BookingWrite): BookingWrite | null
   return null
 }
 
-/** `write` was refused too: it waits first in line, and writes of its kind wait as one. */
-export function afterConflict(waiting: readonly Conflict[], write: BookingWrite, current: Booking): Conflict[] {
-  const by = current.updated_by_member_id
+/** `write` was refused too: it waits first in line, and writes of its kind wait as one. I am asked about these only. */
+export function afterConflict(
+  waiting: readonly Conflict[],
+  write: BookingWrite,
+  current: Booking,
+  me: string,
+): Conflict[] {
+  // Mine may be the last write there, but not the one to ask about.
+  const since = waiting.find((c) => c.action === write.kind && c.since)?.since
+  const by = (current.updated_by_member_id === me && since) || current.updated_by_member_id
   let first = write
   const rest = remaining(waiting, write, current).filter((c) => {
     const both = together(first, c.write)
     if (both) first = both
     return !both
   })
-  return [{ action: first.kind, write: first, theirs: current, by }, ...rest.map((c) => ({ ...c, by }))]
+  return [{ action: first.kind, write: first, theirs: current, by }, ...rest.map((c) => heldBack(c, current, me))]
 }
 
-/** `write` was saved: what else waits is now measured against `saved` (null = deleted). */
-export function afterSaved(waiting: readonly Conflict[], write: BookingWrite, saved: Booking | null): Conflict[] {
-  return saved ? remaining(waiting, write, saved) : []
+/**
+ * `write` was saved onto `seen`, which made it `saved`. After a delete that is
+ * the booking as it was deleted: 撤回 brings it back.
+ */
+export function afterSaved(
+  waiting: readonly Conflict[],
+  write: BookingWrite,
+  seen: Booking,
+  saved: Booking,
+  me: string,
+): Conflict[] {
+  return movedOn(remaining(waiting, write, saved), seen, saved, me)
 }
 
 /**

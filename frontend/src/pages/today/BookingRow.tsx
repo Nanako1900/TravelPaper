@@ -48,7 +48,6 @@ export function BookingRow({
   onUseMine,
 }: BookingRowProps) {
   const mine = b.assignee_member_id === me
-  const theirsName = conflict ? who(conflict.theirs.assignee_member_id, me, members) : null
   return (
     <li className="flex flex-col gap-2.5 border-b border-divider px-4 py-3.5 last:border-b-0">
       <div className="flex items-center gap-3">
@@ -75,7 +74,7 @@ export function BookingRow({
       </div>
       {conflict && (
         <ConflictNotice
-          by={theirsName}
+          by={who(conflict.by, me, members)}
           theirs={metaLine(conflict.theirs, me, members)}
           onUseTheirs={onUseTheirs}
           onUseMine={onUseMine}

@@ -1,6 +1,7 @@
 import { useQueryClient } from '@tanstack/react-query'
 import { useEffect, useRef, useState } from 'react'
 import {
+  bookingsQuery,
   putBookingInCache,
   useBookingWrite,
   type BookingAction,
@@ -14,7 +15,7 @@ import { useUndoToast } from '@/components/ui'
 import { copy } from '@/copy'
 import { revertMessage } from '@/features/changes/revertMessage'
 import { errorText, isConflict } from '@/lib/errors'
-import { afterConflict, afterSaved, toSend, type Conflict } from './conflicts'
+import { afterConflict, afterSaved, movedOn, toSend, type Conflict } from './conflicts'
 
 export interface RunOptions {
   /** The write is finished with: it succeeded, or it came back as a conflict shown on the row. */
@@ -40,7 +41,7 @@ const asWrite = (w: BookingWrite | BookingAction): BookingWrite => (typeof w ===
  *     there until it is saved or given up, also through other writes to the row;
  *  4. on anything else, a toast with the mapped Chinese error.
  */
-export function useBookingRowActions(bookId: string) {
+export function useBookingRowActions(bookId: string, me: string) {
   const qc = useQueryClient()
   const toast = useUndoToast()
   const mutation = useBookingWrite(bookId)
@@ -62,13 +63,25 @@ export function useBookingRowActions(bookId: string) {
   const update = (id: string, change: (waiting: readonly Conflict[]) => readonly Conflict[]) =>
     setConflicts((m) => new Map(m).set(id, change(m.get(id) ?? [])))
 
-  const undo = (changeSetId: string | null) =>
+  /**
+   * `undone`: the booking as the write left it, and the version the undo makes of it. What waits moves on to
+   * that version only when the undo took effect and nobody wrote since: anything newer is still to be asked about.
+   * `hidden`: a change waits on a row that is gone.
+   */
+  const undo = (changeSetId: string | null, undone?: { from: Booking; version: number }, hidden = false) =>
     changeSetId
       ? () =>
-          revert.mutate(changeSetId, {
-            onSuccess: (res) => toast.show({ message: revertMessage(res) }),
-            onError: (err) => toast.show({ message: errorText(err) }),
-          })
+          // mutateAsync: the toast outlives the page, and so must its answer.
+          void revert.mutateAsync(changeSetId).then(
+            (res) => {
+              const now = qc.getQueryData(bookingsQuery(bookId).queryKey)?.items.find((b) => b.id === undone?.from.id)
+              if (now && now.version === undone?.version && res.results.every((r) => r.outcome === 'reverted'))
+                update(now.id, (waiting) => movedOn(waiting, undone.from, now, me))
+              const message = revertMessage(res)
+              toast.show({ message: hidden && left.current ? t.waitingLost(message) : message })
+            },
+            (err: unknown) => toast.show({ message: errorText(err) }),
+          )
       : undefined
 
   /** `write` is what I asked for, `sent` what of it goes out. */
@@ -80,8 +93,13 @@ export function useBookingRowActions(bookId: string) {
       .mutateAsync({ booking, write: sent })
       .then(
         ({ booking: saved, changeSetId }) => {
-          toast.show({ message: opts.message ?? t[write.kind], onUndo: undo(changeSetId) })
-          update(booking.id, (waiting) => afterSaved(waiting, write, saved))
+          const from = saved ?? booking
+          const after = (waiting: readonly Conflict[]) => afterSaved(waiting, write, booking, from, me)
+          const hidden = !saved && after(conflicts.get(booking.id) ?? []).length > 0
+          // Every write is one version on, and so is a delete, which answers without the booking.
+          const undone = { from, version: (saved?.version ?? booking.version + 1) + 1 }
+          toast.show({ message: opts.message ?? t[write.kind], onUndo: undo(changeSetId, undone, hidden) })
+          update(booking.id, after)
           opts.onSettled?.()
           opts.onSuccess?.(saved)
         },
@@ -92,7 +110,7 @@ export function useBookingRowActions(bookId: string) {
             putBookingInCache(qc, bookId, current)
             toast.show({ message: copy.error.conflictLate })
           } else {
-            update(booking.id, (waiting) => afterConflict(waiting, write, current))
+            update(booking.id, (waiting) => afterConflict(waiting, write, current, me))
             if (opts.isCovered?.()) toast.show({ message: copy.error.conflictLate })
             opts.onSettled?.()
           }

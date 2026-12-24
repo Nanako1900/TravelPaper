@@ -169,7 +169,8 @@ function undoWrite(cs: StoredChangeSet, op: OpRecord, now: string, by: string): 
   const restored = op.before
     ? ({
         ...op.before,
-        version: (current?.version ?? op.before.version) + 1,
+        // Like the server, the deletion was a version too.
+        version: (current?.version ?? op.before.version + 1) + 1,
         updated_at: now,
         updated_by_member_id: by,
       } as Entity)
