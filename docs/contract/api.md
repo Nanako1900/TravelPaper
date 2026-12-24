@@ -2,7 +2,7 @@
 
 > **状态** v0.7（2026-12-22）。B11 补充提醒、确认、转账、收款、退税、存储和导出规则。B9 补充原生 App 会话与邀请通用链接。本文提供约定和接口清单。请求和返回的结构、状态码、规则名以 [`openapi.yaml`](openapi.yaml)（0.13.0）为准。
 > v0.3 按 `openapi.yaml` 改正了 v0.2 里和后端不一致的地方：分页的默认值、两人同意的规则和返回、路段的 `leg_id`、附件与配图的上传字段、快照、对比与恢复的结构、等确认改动的确认结果、CSV 的列。
-> v0.4 跟上 0.7.0：登录失败回首页带 `login_error`；提醒可按书筛选、待整理每本书一条带 `count`；未认领的名字直接移除；最后一个已认领的人退出时删书并可由这个人恢复；名字规则；转账的代标、代确认、代撤和离书付款人自撤；汇率并发首设返回 409；到账退税不超过含税价；CSV 新格式；快照可同时定稿；对比返回 `change_sets`；本人配图可省略原址和许可；只读的 AI 连接不能开书。
+> v0.4 跟上 0.7.0：登录失败回首页带 `login_error`；提醒可按书筛选、待整理每本书一条带 `count`；未认领的名字直接移除；最后一个已认领的人退出时删书并可由这个人恢复；名字规则；转账的代标、代确认、代撤和离书付款人自撤；汇率并发首设返回 409；到账退税不超过含税价；CSV 新格式；快照可同时定稿；对比返回 `change_sets`；本人配图可省略原址；只读的 AI 连接不能开书。
 > 字段说明见 [data-model.md](data-model.md)。
 
 ## 约定
@@ -203,7 +203,7 @@ MCP 服务在 `/mcp`，授权相关的端点在 `/oauth` 和 `/.well-known` 下�
 | GET DELETE | `/books/{book_id}/attachments/{attachment_id}` | `DELETE` 带 `If-Match`，进回收站，返回 204 和 `X-Change-Set` |
 | GET | `/books/{book_id}/attachments/{attachment_id}/content`、`/thumb` | 文件本身和缩略图，过权限检查，靠网页或 App 会话。网页不把这两个地址直接放进 `<img src>` 给别人，也没有可以猜到的公开地址 |
 | POST | `/books/{book_id}/attachments/{attachment_id}/file` | 把我的待整理归到某笔账、某个预订或某条日程。带 `If-Match`（附件的版本）。请求体 `FileAttachmentInput`：`{"target": {"type": …, "id": …}}`。归到账上 `role` 变成 `receipt`，其余变成 `voucher`。已经归档过返回 422 `attachment_already_filed` |
-| POST | `/books/{book_id}/photos` | 加配图，`multipart/form-data`，字段见 `AddPhotoInput`：`file`（必填，只能是图片）、`target`（JSON 部分：`{"type": "book" \| "item" \| "day", "id": …}`，`day` 的 `id` 是日期）、`photo`（JSON 部分，`PhotoSourceInput`：`origin` 必填；`external` 和 `ai_generated` 还必须有 `source_name`、`source_url`（https）、`author`、`license`；本人拍的 `own` 可以省略 `source_url` 和 `license`（或传 `null`），省略的 `source_name`、`author` 取上传当时自己在书里的名字）、`taken_at`（可选）。**不带** `If-Match`。每个目标最多 6 张（`photo_limit`），默认显示最早的一张。AI 生成的图不能放到住宿或景点的日程项上（`photo_origin_restricted`）。返回 201 和 `Attachment` |
+| POST | `/books/{book_id}/photos` | 用 `multipart/form-data` 上传配图（`AddPhotoInput`）。必填 `file`（只能是图片）、`target`（JSON，`PhotoTarget` 的 `{type, id}`，`day` 的 `id` 是日期）和 `photo`（JSON，`PhotoSourceInput`），可选 `taken_at`。`photo.origin` 必填。`external` 和 `ai_generated` 还须提供真实来源名 `source_name` 和 HTTPS 原址 `source_url`。`own` 的这两项都可省略或传 `null`，缺少来源名时取上传者当时在书里的名字。**不带** `If-Match`。每个目标最多 6 张（`photo_limit`），默认显示最早的一张。AI 生成的图不能放到住宿或景点的日程项上（`photo_origin_restricted`）。返回 201 和 `Attachment` |
 | GET | `/rules/{country}` | 规则资料：退税门槛、订票开售时间、核实日期、来源。不用登录 |
 
 ### 旅书阅读、页面、分享、导出（里程碑 5）

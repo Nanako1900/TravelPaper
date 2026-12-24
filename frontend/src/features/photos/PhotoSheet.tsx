@@ -2,7 +2,7 @@ import { zodResolver } from '@hookform/resolvers/zod'
 import { useId, useState } from 'react'
 import { useForm, useWatch } from 'react-hook-form'
 import type { PhotoTarget, PhotoUploadParts } from '@/api/attachments.types'
-import { BottomSheet, Button, Choice, Field, FieldGroup, inputClass } from '@/components/ui'
+import { BottomSheet, Button, Choice, Field, FieldGroup, FormFields, inputClass } from '@/components/ui'
 import { copy } from '@/copy'
 import { ACCEPT_IMAGES, checkFile } from '@/features/attachments'
 import { blankPhotoValues, fieldsFor, ORIGINS, photoSchema, toPhotoParts, type PhotoFormValues } from './photoForm'
@@ -58,46 +58,49 @@ export default function PhotoSheet(props: PhotoSheetProps) {
       <form
         id={formId}
         noValidate
-        className="flex flex-col gap-4"
         onSubmit={(e) => {
           if (!file) setFileError(t.fileRequired)
           void submit(e)
         }}
       >
-        {error && (
-          <p role="alert" className="m-0 text-secondary text-payable">
-            {error}
-          </p>
-        )}
-        <Field label={t.file} hint={t.fileHint} error={fileError ?? undefined}>
-          {(f) => <input {...f} type="file" accept={ACCEPT_IMAGES} className={inputClass} onChange={pickFile} />}
-        </Field>
-        <FieldGroup legend={t.origin} error={errors.origin?.message}>
-          <div className="flex flex-wrap gap-2">
-            {ORIGINS.map((o) => (
-              <Choice
-                key={o}
-                type="radio"
-                value={o}
-                checked={origin === o}
-                label={copy.photos.origin[o]}
-                {...register('origin')}
-              />
-            ))}
-          </div>
-        </FieldGroup>
-        {shows.source && (
-          <>
-            <Field label={t.sourceName} hint={t.sourceNameHint[origin]} error={errors.sourceName?.message}>
-              {(f) => <input {...f} autoComplete="off" className={inputClass} {...register('sourceName')} />}
-            </Field>
-            <Field label={t.sourceUrl} hint={t.sourceUrlHint} error={errors.sourceUrl?.message}>
-              {(f) => <input {...f} type="url" autoComplete="off" className={inputClass} {...register('sourceUrl')} />}
-            </Field>
-          </>
-        )}
-        {origin === 'external' && <p className="m-0 text-label text-ink-3">{t.externalNote}</p>}
-        {origin === 'ai_generated' && <p className="m-0 text-label text-ink-3">{t.aiNote}</p>}
+        <FormFields saving={busy} className="flex flex-col gap-4">
+          {error && (
+            <p role="alert" className="m-0 text-secondary text-payable">
+              {error}
+            </p>
+          )}
+          <Field label={t.file} hint={t.fileHint} error={fileError ?? undefined}>
+            {(f) => <input {...f} type="file" accept={ACCEPT_IMAGES} className={inputClass} onChange={pickFile} />}
+          </Field>
+          <FieldGroup legend={t.origin} error={errors.origin?.message}>
+            <div className="flex flex-wrap gap-2">
+              {ORIGINS.map((o) => (
+                <Choice
+                  key={o}
+                  type="radio"
+                  value={o}
+                  checked={origin === o}
+                  label={copy.photos.origin[o]}
+                  {...register('origin')}
+                />
+              ))}
+            </div>
+          </FieldGroup>
+          {shows.source && (
+            <>
+              <Field label={t.sourceName} hint={t.sourceNameHint[origin]} error={errors.sourceName?.message}>
+                {(f) => <input {...f} autoComplete="off" className={inputClass} {...register('sourceName')} />}
+              </Field>
+              <Field label={t.sourceUrl} hint={t.sourceUrlHint} error={errors.sourceUrl?.message}>
+                {(f) => (
+                  <input {...f} type="url" autoComplete="off" className={inputClass} {...register('sourceUrl')} />
+                )}
+              </Field>
+            </>
+          )}
+          {origin === 'external' && <p className="m-0 text-label text-ink-3">{t.externalNote}</p>}
+          {origin === 'ai_generated' && <p className="m-0 text-label text-ink-3">{t.aiNote}</p>}
+        </FormFields>
       </form>
     </BottomSheet>
   )

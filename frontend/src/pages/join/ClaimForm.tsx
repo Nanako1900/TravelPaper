@@ -61,7 +61,11 @@ export function ClaimForm({ token, cover, me, onTaken }: ClaimFormProps) {
         <p className="m-0 text-body text-ink-2">{t.lead}</p>
       </div>
       <form noValidate onSubmit={submit} className="flex flex-col gap-4">
-        <fieldset className="m-0 flex flex-col gap-2 border-0 p-0" aria-describedby={hintId}>
+        <fieldset
+          disabled={accept.isPending}
+          className="m-0 flex flex-col gap-2 border-0 p-0 disabled:opacity-60"
+          aria-describedby={hintId}
+        >
           <legend className="sr-only">{t.listLabel}</legend>
           {cover.unclaimed.map((m) => (
             <Choice key={m.id} value={m.id} pick={pick} onPick={setPick} member={m} meta={t.unclaimedMeta}>

@@ -16,7 +16,7 @@ export function AddExpenseButton({ onClick }: { onClick: () => void }) {
     }
   }, [])
   return (
-    <div className="pointer-events-none fixed inset-x-0 bottom-[calc(76px+env(safe-area-inset-bottom))] z-30 mx-auto flex w-full max-w-content justify-end px-page print:hidden">
+    <div className="pointer-events-none fixed inset-x-0 bottom-[calc(76px+env(safe-area-inset-bottom)+var(--nav-status-h,0px))] z-30 mx-auto flex w-full max-w-content justify-end px-page print:hidden">
       <Button variant="primary" pill className="pointer-events-auto shadow-lg" onClick={onClick}>
         {copy.ledger.add}
       </Button>

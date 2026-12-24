@@ -61,6 +61,10 @@ export function toPatch(f: ScopeForm): AiConnectionPatch {
   return patch
 }
 
+/** It only takes access back: the same books, and nothing opened. Safe without having seen the list of books. */
+export const onlyTakesBack = (p: AiConnectionPatch) =>
+  !p.book_ids && p.access !== 'write' && p.can_create_books !== true
+
 /** I only ticked 能替我开新书, and they made it read-only: 可以改 is for me to choose, never implied. */
 export const needsWrite = (f: ScopeForm) =>
   f.theirs !== null && f.base.access === 'read' && !mayCreate(f) && f.canCreate

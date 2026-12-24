@@ -81,7 +81,11 @@ func checkHEVCConfig(data []byte) (*checkedHEVC, error) {
 		if !ok {
 			return nil, ErrDecodeBudget
 		}
-		if nal.Type == hevc.NALSPS {
+		switch {
+		case nal.Type.IsVCL():
+			// Pictures belong in the item, not in its configuration.
+			return nil, ErrDecodeBudget
+		case nal.Type == hevc.NALSPS:
 			if !c.matches(nal) {
 				return nil, ErrDecodeBudget
 			}
@@ -99,7 +103,7 @@ func (c *checkedHEVC) matches(nal hevc.NALUnit) bool {
 // HEIF uses length-prefixed NALs. A later in-band SPS can replace the
 // configuration, so check every SPS, including those after a slice.
 func (c *checkedHEVC) checkSample(sample *heifSample, remaining *int) error {
-	seen := c.hasSPS
+	seen, pictures := c.hasSPS, 0
 	for len(sample.spans) > 0 {
 		if *remaining == 0 {
 			return ErrDecodeBudget
@@ -116,7 +120,22 @@ func (c *checkedHEVC) checkSample(sample *heifSample, remaining *int) error {
 		}
 		typ := hevc.NALType(header[4] >> 1 & 63)
 		if typ != hevc.NALSPS {
-			if typ.IsVCL() && !seen {
+			// The decoder skips every layer but the first.
+			layer := header[4]&1<<5 | header[5]>>3
+			if typ.IsVCL() && layer == 0 {
+				if !seen || size < 3 {
+					return ErrDecodeBudget
+				}
+				first, err := sample.startsPicture(typ)
+				if err != nil {
+					return err
+				}
+				if first {
+					pictures++
+				}
+				size--
+			}
+			if pictures > 1 {
 				return ErrDecodeBudget
 			}
 			if err := sample.take(size-2, nil); err != nil {
@@ -142,6 +161,17 @@ func (c *checkedHEVC) checkSample(sample *heifSample, remaining *int) error {
 		return ErrDecodeBudget
 	}
 	return nil
+}
+
+// An image item is one self-contained picture, so it must be IDR. It may
+// span several slices. The first bit after the NAL header marks the first.
+func (s *heifSample) startsPicture(typ hevc.NALType) (bool, error) {
+	if !typ.IsIDR() {
+		return false, ErrDecodeBudget
+	}
+	var b [1]byte
+	err := s.take(1, b[:])
+	return b[0]&0x80 != 0, err
 }
 
 // An item's length prefixes and SPS may straddle extents. A nil destination

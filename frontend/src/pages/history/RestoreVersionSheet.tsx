@@ -1,6 +1,6 @@
 import { useId, useState } from 'react'
 import type { RestoreScope } from '@/api/history.types'
-import { BottomSheet, Button, Choice, FieldGroup } from '@/components/ui'
+import { BottomSheet, Button, Choice, FieldGroup, FormFields } from '@/components/ui'
 import { history as historyCopy } from '@/copy/history'
 
 const t = historyCopy.restoreSheet
@@ -41,20 +41,21 @@ export function RestoreVersionSheet({ name, busy, onRestore, onClose }: Props) {
       <form
         id={formId}
         noValidate
-        className="flex flex-col gap-4"
         onSubmit={(e) => {
           e.preventDefault()
           if (!none) onRestore(SCOPES.filter((s) => scopes.has(s)))
         }}
       >
-        <p className="m-0 text-secondary text-ink-2">{t.body}</p>
-        <FieldGroup legend={t.scopes} hint={t.ledgerHint} error={none ? t.noScope : undefined}>
-          <div className="flex flex-wrap gap-2">
-            {SCOPES.map((s) => (
-              <Choice key={s} type="checkbox" label={t.scope[s]} checked={scopes.has(s)} onChange={() => toggle(s)} />
-            ))}
-          </div>
-        </FieldGroup>
+        <FormFields saving={busy} className="flex flex-col gap-4">
+          <p className="m-0 text-secondary text-ink-2">{t.body}</p>
+          <FieldGroup legend={t.scopes} hint={t.ledgerHint} error={none ? t.noScope : undefined}>
+            <div className="flex flex-wrap gap-2">
+              {SCOPES.map((s) => (
+                <Choice key={s} type="checkbox" label={t.scope[s]} checked={scopes.has(s)} onChange={() => toggle(s)} />
+              ))}
+            </div>
+          </FieldGroup>
+        </FormFields>
       </form>
     </BottomSheet>
   )

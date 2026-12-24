@@ -30,13 +30,28 @@ export function useBooks(enabled = true) {
 /**
  * Read the list again now, for a caller that has to wait for it. One try, unlike
  * a refetch: without a network that keeps trying and never says it failed.
+ * Of several reads at once, the one that began last wins, whenever they answer.
  */
 export async function readBooksAgain(qc: QueryClient): Promise<BookListEntry[]> {
-  const fresh = await getAllPages<BookListEntry>('/books')
-  // A read that began earlier must not put its older answer over this one.
-  await qc.cancelQueries({ queryKey: keys.books, exact: true })
-  qc.setQueryData(booksQuery().queryKey, fresh)
-  return fresh.items
+  const { queryKey } = booksQuery()
+  const list = { queryKey, exact: true }
+  const interrupted = qc.getQueryState(queryKey)?.fetchStatus !== 'idle'
+  // Any other read that answers after this began later.
+  await qc.cancelQueries(list)
+  const began = Date.now()
+  try {
+    const fresh = await getAllPages<BookListEntry>('/books')
+    const now = qc.getQueryState(queryKey)
+    if (now?.data && now.dataUpdatedAt > began) return now.data.items
+    qc.setQueryData(queryKey, fresh, { updatedAt: began })
+    // Out of date meanwhile (a book was opened): that still holds, the next page to show the list reads it again.
+    if (now?.isInvalidated) void qc.invalidateQueries({ ...list, refetchType: 'none' })
+    return fresh.items
+  } catch (err) {
+    // Nobody else would read it again: the page may still be waiting for its first list.
+    if (interrupted) void qc.invalidateQueries(list)
+    throw err
+  }
 }
 
 /** GET /books/{id} — the overview every in-book page shares. */

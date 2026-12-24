@@ -2,7 +2,7 @@ import { zodResolver } from '@hookform/resolvers/zod'
 import { useId } from 'react'
 import { Controller, useForm } from 'react-hook-form'
 import { z } from 'zod'
-import { BottomSheet, Button, Field, inputClass, Switch } from '@/components/ui'
+import { BottomSheet, Button, Field, FormFields, inputClass, Switch } from '@/components/ui'
 import { history as historyCopy } from '@/copy/history'
 
 const t = historyCopy.saveSheet
@@ -38,22 +38,19 @@ export function SaveVersionSheet({ busy, onSave, onClose }: Props) {
         </Button>
       }
     >
-      <form
-        id={formId}
-        noValidate
-        className="flex flex-col gap-4"
-        onSubmit={handleSubmit((v) => onSave(v.name.trim(), v.final))}
-      >
-        <Field label={t.name} hint={t.nameHint} error={formState.errors.name?.message}>
-          {(f) => <input {...f} className={inputClass} placeholder={t.namePlaceholder} {...register('name')} />}
-        </Field>
-        <Controller
-          control={control}
-          name="final"
-          render={({ field }) => (
-            <Switch checked={field.value} onChange={field.onChange} label={t.final} description={t.finalHint} />
-          )}
-        />
+      <form id={formId} noValidate onSubmit={handleSubmit((v) => onSave(v.name.trim(), v.final))}>
+        <FormFields saving={busy} className="flex flex-col gap-4">
+          <Field label={t.name} hint={t.nameHint} error={formState.errors.name?.message}>
+            {(f) => <input {...f} className={inputClass} placeholder={t.namePlaceholder} {...register('name')} />}
+          </Field>
+          <Controller
+            control={control}
+            name="final"
+            render={({ field }) => (
+              <Switch checked={field.value} onChange={field.onChange} label={t.final} description={t.finalHint} />
+            )}
+          />
+        </FormFields>
       </form>
     </BottomSheet>
   )

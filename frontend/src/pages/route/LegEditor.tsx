@@ -2,7 +2,16 @@ import { zodResolver } from '@hookform/resolvers/zod'
 import { useId, useState } from 'react'
 import { useForm, useWatch } from 'react-hook-form'
 import type { Leg, Member } from '@/api/types'
-import { Button, Choice, ConflictNotice, Field, FieldGroup, inputClass, textareaClass } from '@/components/ui'
+import {
+  Button,
+  Choice,
+  ConflictNotice,
+  Field,
+  FieldGroup,
+  FormFields,
+  inputClass,
+  textareaClass,
+} from '@/components/ui'
 import { copy } from '@/copy'
 import { LEG_MODES, legSchema, onlyMine, toLegUpsert, toLegValues, type LegFormValues } from './legForm'
 import type { Gap } from './routeSequence'
@@ -66,49 +75,58 @@ export function LegEditor({ actions, gap, date, currency, me, members }: Props) 
       <form
         id={formId}
         noValidate
-        className="flex flex-col gap-4"
         onSubmit={(e) => {
           e.preventDefault()
           void save(seen)
         }}
       >
-        <Field label={t.mode}>
-          {(f) => (
-            <select {...f} className={inputClass} {...register('mode')}>
-              {LEG_MODES.map((m) => (
-                <option key={m} value={m}>
-                  {copy.ui.leg.modes[m]}
-                </option>
-              ))}
-            </select>
-          )}
-        </Field>
-        <Field label={t.line} hint={t.lineHint} error={err.line?.message}>
-          {(f) => <input {...f} autoComplete="off" className={inputClass} {...register('line')} />}
-        </Field>
-        <Field label={t.minutes} error={err.minutes?.message}>
-          {(f) => (
-            <input {...f} inputMode="numeric" autoComplete="off" className={inputClass} {...register('minutes')} />
-          )}
-        </Field>
-        <Field label={t.cost(cur)} error={err.cost?.message}>
-          {(f) => <input {...f} inputMode="decimal" autoComplete="off" className={inputClass} {...register('cost')} />}
-        </Field>
-        <FieldGroup legend={t.costScope}>
-          <div className="flex gap-2">
-            <Choice
-              type="radio"
-              value="person"
-              checked={scope === 'person'}
-              label={t.perPerson}
-              {...register('costScope')}
-            />
-            <Choice type="radio" value="total" checked={scope === 'total'} label={t.total} {...register('costScope')} />
-          </div>
-        </FieldGroup>
-        <Field label={t.note} hint={t.noteHint} error={err.note?.message}>
-          {(f) => <textarea {...f} rows={2} className={textareaClass} {...register('note')} />}
-        </Field>
+        <FormFields saving={actions.saving} className="flex flex-col gap-4">
+          <Field label={t.mode}>
+            {(f) => (
+              <select {...f} className={inputClass} {...register('mode')}>
+                {LEG_MODES.map((m) => (
+                  <option key={m} value={m}>
+                    {copy.ui.leg.modes[m]}
+                  </option>
+                ))}
+              </select>
+            )}
+          </Field>
+          <Field label={t.line} hint={t.lineHint} error={err.line?.message}>
+            {(f) => <input {...f} autoComplete="off" className={inputClass} {...register('line')} />}
+          </Field>
+          <Field label={t.minutes} error={err.minutes?.message}>
+            {(f) => (
+              <input {...f} inputMode="numeric" autoComplete="off" className={inputClass} {...register('minutes')} />
+            )}
+          </Field>
+          <Field label={t.cost(cur)} error={err.cost?.message}>
+            {(f) => (
+              <input {...f} inputMode="decimal" autoComplete="off" className={inputClass} {...register('cost')} />
+            )}
+          </Field>
+          <FieldGroup legend={t.costScope}>
+            <div className="flex gap-2">
+              <Choice
+                type="radio"
+                value="person"
+                checked={scope === 'person'}
+                label={t.perPerson}
+                {...register('costScope')}
+              />
+              <Choice
+                type="radio"
+                value="total"
+                checked={scope === 'total'}
+                label={t.total}
+                {...register('costScope')}
+              />
+            </div>
+          </FieldGroup>
+          <Field label={t.note} hint={t.noteHint} error={err.note?.message}>
+            {(f) => <textarea {...f} rows={2} className={textareaClass} {...register('note')} />}
+          </Field>
+        </FormFields>
       </form>
       <div className="flex gap-2">
         <Button

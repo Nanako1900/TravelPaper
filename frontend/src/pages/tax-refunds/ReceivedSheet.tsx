@@ -3,7 +3,7 @@ import { useId } from 'react'
 import { useForm } from 'react-hook-form'
 import { z } from 'zod'
 import type { Expense, Money } from '@/api/types'
-import { BottomSheet, Button, Field, inputClass } from '@/components/ui'
+import { BottomSheet, Button, Field, FormFields, inputClass } from '@/components/ui'
 import { taxRefunds as taxRefundsCopy } from '@/copy/taxRefunds'
 import { minorToDecimalString, parseMoney } from '@/lib/money'
 
@@ -50,11 +50,19 @@ export function ReceivedSheet({ expense, busy, onSubmit, onClose }: Props) {
       }
     >
       <form id={formId} noValidate onSubmit={(e) => void submit(e)}>
-        <Field label={t.field(currency)} hint={t.hint} error={form.formState.errors.amount?.message}>
-          {(f) => (
-            <input {...f} inputMode="decimal" autoComplete="off" className={inputClass} {...form.register('amount')} />
-          )}
-        </Field>
+        <FormFields saving={busy}>
+          <Field label={t.field(currency)} hint={t.hint} error={form.formState.errors.amount?.message}>
+            {(f) => (
+              <input
+                {...f}
+                inputMode="decimal"
+                autoComplete="off"
+                className={inputClass}
+                {...form.register('amount')}
+              />
+            )}
+          </Field>
+        </FormFields>
       </form>
     </BottomSheet>
   )

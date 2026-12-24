@@ -2,7 +2,7 @@ import { zodResolver } from '@hookform/resolvers/zod'
 import { useId } from 'react'
 import { useForm } from 'react-hook-form'
 import type { NewBooking } from '@/api/bookings'
-import { BottomSheet, Button, Field, inputClass, textareaClass } from '@/components/ui'
+import { BottomSheet, Button, Field, FormFields, inputClass, textareaClass } from '@/components/ui'
 import { copy } from '@/copy'
 import { addSchema, type AddValues } from './forms'
 
@@ -36,21 +36,23 @@ export function AddBookingSheet({ busy, error, onSubmit, onClose }: AddBookingSh
         </Button>
       }
     >
-      <form id={formId} noValidate className="flex flex-col gap-3" onSubmit={handleSubmit(submit)}>
-        <Field label={f.title} error={formState.errors.title?.message}>
-          {(a11y) => <input {...a11y} autoComplete="off" className={inputClass} {...register('title')} />}
-        </Field>
-        <Field label={f.due}>
-          {(a11y) => <input {...a11y} type="date" className={inputClass} {...register('due_date')} />}
-        </Field>
-        <Field label={f.note} error={formState.errors.note?.message}>
-          {(a11y) => <textarea {...a11y} className={textareaClass} {...register('note')} />}
-        </Field>
-        {error && (
-          <p role="alert" className="m-0 text-secondary text-payable">
-            {error}
-          </p>
-        )}
+      <form id={formId} noValidate onSubmit={handleSubmit(submit)}>
+        <FormFields saving={busy} className="flex flex-col gap-3">
+          <Field label={f.title} error={formState.errors.title?.message}>
+            {(a11y) => <input {...a11y} autoComplete="off" className={inputClass} {...register('title')} />}
+          </Field>
+          <Field label={f.due}>
+            {(a11y) => <input {...a11y} type="date" className={inputClass} {...register('due_date')} />}
+          </Field>
+          <Field label={f.note} error={formState.errors.note?.message}>
+            {(a11y) => <textarea {...a11y} className={textareaClass} {...register('note')} />}
+          </Field>
+          {error && (
+            <p role="alert" className="m-0 text-secondary text-payable">
+              {error}
+            </p>
+          )}
+        </FormFields>
       </form>
     </BottomSheet>
   )

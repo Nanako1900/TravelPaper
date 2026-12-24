@@ -3,7 +3,7 @@ import { useEffect, useId, useRef, useState } from 'react'
 import { useForm, type FieldErrors } from 'react-hook-form'
 import type { ExpenseFields, ExpenseWriteResult } from '@/api/expenses'
 import type { Attachment, Book, Expense, Member } from '@/api/types'
-import { BottomSheet, ConflictNotice, useUndoToast } from '@/components/ui'
+import { BottomSheet, ConflictNotice, FormFields, useUndoToast } from '@/components/ui'
 import { copy } from '@/copy'
 import { offlineMore } from '@/copy/offlineMore'
 import { Attachments, AuthImage } from '@/features/attachments'
@@ -172,6 +172,7 @@ export function ExpenseSheet({ book, members, target, actions, onClose }: Props)
   const [receipt, setReceipt] = useState<File | null>(null)
   const [receiptProblem, setReceiptProblem] = useState<string | null>(null)
   const upload = useReceiptUpload(book.id)
+  const busy = actions.busy || upload.state === 'uploading'
   const [saved, setSaved] = useState<{ res: ExpenseWriteResult; values: ExpenseFormValues; file: File | null } | null>(
     null,
   )
@@ -258,7 +259,7 @@ export function ExpenseSheet({ book, members, target, actions, onClose }: Props)
       setNoChange(false)
       setInvalid(false)
       setTwice(false)
-      if (actions.busy || upload.state === 'uploading') return
+      if (busy) return
       const fields = toFields(values, ctx, link, expense)
       if (!expense || !on) return create(values, fields)
       // 算谁的 not touched: keep the stored split and do not send it (B10).
@@ -326,7 +327,7 @@ export function ExpenseSheet({ book, members, target, actions, onClose }: Props)
       formId={formId}
       editing={expense}
       saved={done}
-      busy={actions.busy || upload.state === 'uploading'}
+      busy={busy}
       error={done ? null : (actions.error ?? problem)}
       onAgain={again}
       onFinish={finish}
@@ -402,7 +403,7 @@ export function ExpenseSheet({ book, members, target, actions, onClose }: Props)
             void save(expense)
           }}
         >
-          <fieldset disabled={readOnly} className="m-0 flex min-w-0 flex-col gap-4 border-0 p-0">
+          <FormFields saving={busy} disabled={readOnly} className="flex flex-col gap-4">
             <AmountField form={form} book={book} amountRef={amountRef} />
             <PayerRow form={form} people={people} me={book.me} />
             <SharersRow form={form} people={people} me={book.me} book={book} />
@@ -430,7 +431,7 @@ export function ExpenseSheet({ book, members, target, actions, onClose }: Props)
               estimateTouched={estimateTouched}
               onEstimateTouched={setEstimateTouched}
             />
-          </fieldset>
+          </FormFields>
         </form>
         {expense && (
           <Attachments
