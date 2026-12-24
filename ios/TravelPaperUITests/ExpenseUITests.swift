@@ -104,6 +104,66 @@ final class ExpenseUITests: TPUITestCase {
         XCTAssertTrue(element("ledger.expense.示例便当").waitForNonExistence(timeout: 10))
     }
 
+    /// 存的途中关掉面板、打开另一笔：晚到的回答不收起后来的这一笔，撞上别人改过的另说一句（NNK-51 AC-5）。
+    @MainActor
+    func testALateAnswerLeavesTheNextExpenseOpen() async throws {
+        try await open()
+        for (n, name) in ["甲的一笔", "乙的一笔"].enumerated() {
+            openSheet()
+            record("1\(n)00", name)
+            waitFor(element("expense.saved"))
+            app.buttons["关闭面板"].firstMatch.tap()
+            XCTAssertTrue(element("expense.saved").waitForNonExistence(timeout: Self.timeout))
+        }
+        // 第一轮把它改成了「甲的一笔改」。
+        let first = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'ledger.expense.甲的一笔'")).firstMatch
+        let second = element("ledger.expense.乙的一笔")
+        for conflict in [false, true] {
+            scrollTo(first)
+            tapVisible(first)
+            let field = waitFor(element("expense.description"))
+            field.tap()
+            app.typeText("改")
+            if conflict { try await changeOnServer("甲的一笔") }
+            try await mock(.hold, "/expenses/[^/]+$", method: "PATCH")
+            element("expense.submit").tap()
+            waitFor(button("正在保存…"))
+            app.buttons["关闭面板"].firstMatch.tap()
+            XCTAssertTrue(field.waitForNonExistence(timeout: Self.timeout))
+            scrollTo(second)
+            tapVisible(second)
+            XCTAssertEqual(waitFor(element("expense.description")).value as? String, "乙的一笔")
+            element("expense.description").tap()
+            app.typeText("写到一半")
+            try await mock(.hold)
+            waitFor(text(conflict ? "刚才的改动没有保存，有人先改过。" : "已保存"))
+            // 收起有动画：等它走完再看。
+            try await Task.sleep(for: .seconds(1))
+            XCTAssertTrue(element("expense.description").exists, "后来打开的这一笔被收起了")
+            XCTAssertEqual(element("expense.description").value as? String, "乙的一笔写到一半")
+            XCTAssertFalse(button("还是用我的").exists, "上一笔的冲突落到了这一笔上")
+            app.buttons["关闭面板"].firstMatch.tap()
+            XCTAssertTrue(element("expense.description").waitForNonExistence(timeout: Self.timeout))
+        }
+    }
+
+    /// 别人在另一台手机上改了这一笔（类别）。
+    @MainActor
+    private func changeOnServer(_ prefix: String) async throws {
+        let list = URL(string: "\(Self.mockURL)/api/v1/books/\(Self.book)/expenses")!
+        let (data, _) = try await URLSession.shared.data(from: list)
+        let items = (try JSONSerialization.jsonObject(with: data) as? [String: Any])?["items"] as? [[String: Any]] ?? []
+        let e = try XCTUnwrap(items.first { ($0["description"] as? String)?.hasPrefix(prefix) == true })
+        var request = URLRequest(url: list.appending(path: try XCTUnwrap(e["id"] as? String)))
+        request.httpMethod = "PATCH"
+        request.setValue("\"\(try XCTUnwrap(e["version"] as? Int))\"", forHTTPHeaderField: "If-Match")
+        request.setValue("mock-csrf-token", forHTTPHeaderField: "X-TP-CSRF")
+        request.setValue("application/merge-patch+json", forHTTPHeaderField: "Content-Type")
+        request.httpBody = Data(#"{"category":"shop"}"#.utf8)
+        let (_, response) = try await URLSession.shared.data(for: request)
+        XCTAssertEqual((response as? HTTPURLResponse)?.statusCode, 200)
+    }
+
     @MainActor
     func testUndoToastShowsAboveTheSheet() async throws {
         try await open()
