@@ -1,0 +1,34 @@
+name: automerge
+
+# 低风险的 PR 自动合并（docs/process.md「风险分级」）。默认关着：
+# 仓库变量 AUTO_MERGE_LOW_RISK 设成 true 才工作，删掉或改成别的值就停。
+# 定时跑的总是 main 上的代码，不检出也不执行 PR 里的内容。
+on:
+  schedule:
+    - cron: '*/30 * * * *'
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: automerge
+
+jobs:
+  merge:
+    if: ${{ vars.AUTO_MERGE_LOW_RISK == 'true' && github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      pull-requests: write
+      issues: write
+      actions: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: python3 .github/scripts/automerge.py
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TEAM_LOGIN: ${{ vars.TEAM_LOGIN }}
+          REVIEWER_LOGIN: ${{ vars.REVIEWER_LOGIN }}
