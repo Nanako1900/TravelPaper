@@ -119,10 +119,8 @@ final class BookPagesStore {
         conflicts.removeAll { $0.theirs.id == write.page?.id }
         pending = write
         defer { pending = nil }
-        let key = unanswered.flatMap { $0.write == write ? $0.key : nil } ?? APIClient.idempotencyKey()
-        unanswered = (write, key)
         do {
-            let changeSet = try await send(write, key: key, api: api)
+            let changeSet = try await sendOnce(write, api: api)
             unanswered = nil
             if case .move = write {} else { forget(write.page?.id) }
             Haptics.success()
@@ -162,46 +160,64 @@ final class BookPagesStore {
         return outcome
     }
 
-    private func send(_ write: Write, key: String, api: APIClient) async throws(APIError) -> String? {
+    /// 发一次。加一页用的是上次没等到回答的键时，服务端回的可能是上一次的结果，而那一页后来被撤回了（在「动态」里、
+    /// 在别的手机上）：重新读一遍列表，它不在就换新的键真的加。列表没读到的不说加上了。
+    private func sendOnce(_ write: Write, api: APIClient) async throws(APIError) -> String? {
+        let old = unanswered.flatMap { $0.write == write ? $0.key : nil }, key = old ?? APIClient.idempotencyKey()
+        unanswered = (write, key)
+        let sent = try await send(write, key: key, api: api)
+        guard old != nil, let made = sent.created else { return sent.changeSet }
+        await list.load()
+        if let error = list.error { throw error }
+        if list.value?.items.contains(where: { $0.id == made }) == true { return sent.changeSet }
+        let fresh = APIClient.idempotencyKey()
+        unanswered = (write, fresh)
+        return try await send(write, key: fresh, api: api).changeSet
+    }
+
+    /// `created`：新加的那一页。
+    private func send(_ write: Write, key: String,
+                      api: APIClient) async throws(APIError) -> (changeSet: String?, created: String?) {
         let bookID = bookID, csrf = APIClient.csrfFromSession
         switch write {
         case .create(let body):
             let raw = JSONValue.data(body)
-            return try await Self.replacing("createPage", raw) { () async throws(APIError) -> String? in
+            return try await Self.replacing("createPage", raw) { () async throws(APIError) -> (String?, String?) in
                 try await api.call {
-                    try await $0.createPage(path: .init(bookId: bookID),
+                    let made = try await $0.createPage(path: .init(bookId: bookID),
                                             headers: .init(xTpCsrf: csrf, idempotencyKey: key),
                                             // 真正的请求体是上面的 `raw`（能写 null），这里只占个位置。
-                                            body: .json(.init(title: ""))).created.headers.xChangeSet
+                                            body: .json(.init(title: ""))).created
+                    return (made.headers.xChangeSet, try made.body.json.id)
                 }
             }
         case .edit(let page, let patch):
             let raw = JSONValue.data(patch), ifMatch = APIClient.ifMatch(page.version)
             do {
-                return try await MergePatchBodyMiddleware.$body.withValue(raw) {
+                return (try await MergePatchBodyMiddleware.$body.withValue(raw) {
                     try await api.call {
                         try await $0.patchPage(path: .init(bookId: bookID, pageId: page.id),
                                                headers: .init(xTpCsrf: csrf, ifMatch: ifMatch),
                                                body: .json(.init())).ok.headers.xChangeSet
                     }
-                }
+                }, nil)
             } catch { throw error.asAPIError }
         case .move(let page, let after):
             let raw = JSONValue.data(["after_page_id": after.map(JSONValue.string) ?? .null])
             let ifMatch = APIClient.ifMatch(page.version)
-            return try await Self.replacing("movePage", raw) { () async throws(APIError) -> String? in
+            return (try await Self.replacing("movePage", raw) { () async throws(APIError) -> String? in
                 try await api.call {
                     try await $0.movePage(path: .init(bookId: bookID, pageId: page.id),
                                           headers: .init(xTpCsrf: csrf, ifMatch: ifMatch, idempotencyKey: key),
                                           body: .json(.init())).ok.headers.xChangeSet
                 }
-            }
+            }, nil)
         case .delete(let page):
             let ifMatch = APIClient.ifMatch(page.version)
-            return try await api.call {
+            return (try await api.call {
                 try await $0.deletePage(path: .init(bookId: bookID, pageId: page.id),
                                         headers: .init(xTpCsrf: csrf, ifMatch: ifMatch)).noContent.headers.xChangeSet
-            }
+            }, nil)
         }
     }
 
