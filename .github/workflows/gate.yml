@@ -1,0 +1,79 @@
+name: gate
+
+# 每个 PR 都跑，main 的保护只要求 `gate` 这一项。
+# 各目录的检查按改到的文件决定跑不跑；没轮到的算通过，跑了的必须全部通过。
+#
+# 只对目标是 main 的 PR 跑。叠在别的分支上的 PR 没有 gate；把目标改成 main 以后要关掉再打开（或再推一次）
+# 才会跑，在那之前合不进去：之前对着别的分支得到的绿灯不能算数。
+# 不要给下面的 gate 任务加会让它跳过的条件：被跳过的必需检查在 GitHub 上算通过。
+on:
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: gate-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  changes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      frontend: ${{ steps.pick.outputs.frontend }}
+      backend: ${{ steps.pick.outputs.backend }}
+      ios: ${{ steps.pick.outputs.ios }}
+      ops: ${{ steps.pick.outputs.ops }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - name: Tests of the scripts themselves
+        run: python3 -m unittest discover -s .github/scripts -p 'test_*.py'
+      - id: pick
+        name: Which checks, and how risky
+        # 检出的是合并提交，第一个父提交就是目标分支。
+        run: python3 .github/scripts/risk.py HEAD^1 HEAD
+
+  frontend:
+    needs: changes
+    if: needs.changes.outputs.frontend == 'true'
+    uses: ./.github/workflows/frontend.yml
+
+  backend:
+    needs: changes
+    if: needs.changes.outputs.backend == 'true'
+    uses: ./.github/workflows/backend.yml
+
+  ios:
+    needs: changes
+    if: needs.changes.outputs.ios == 'true'
+    uses: ./.github/workflows/ios.yml
+
+  backup:
+    needs: changes
+    if: needs.changes.outputs.ops == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Back up, lose everything, restore
+        run: ops/backup/test.sh
+
+  gate:
+    if: always()
+    needs: [changes, frontend, backend, ios, backup]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Everything that ran has passed
+        env:
+          RESULTS: ${{ toJSON(needs) }}
+        run: |
+          echo "$RESULTS" | jq -r 'to_entries[] | "\(.key): \(.value.result)"'
+          echo "$RESULTS" | jq -e '.changes.result == "success" and all(.[]; .result == "success" or .result == "skipped")' > /dev/null
