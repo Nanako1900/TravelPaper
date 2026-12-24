@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from '@testing-library/react'
+import { act, screen, waitFor, within } from '@testing-library/react'
 import { http } from 'msw'
 import { describe, expect, it } from 'vitest'
 import { routes } from '@/app/paths'
@@ -6,6 +6,7 @@ import { db } from '@/mocks/db'
 import { DAYS_UNTIL_START, SAMPLE } from '@/mocks/fixtures/sampleTrip'
 import { apiError } from '@/mocks/http'
 import { server } from '@/mocks/server'
+import { holdResponse } from '@/test/holdResponse'
 import { renderApp } from '@/test/render'
 
 const path = routes.today(SAMPLE.bookId)
@@ -91,6 +92,35 @@ describe('TodayPage (before departure)', () => {
     expect(within(bookingRow('星原手作工坊')).queryByRole('alert')).not.toBeInTheDocument()
     expect(within(bookingRow('星原手作工坊')).getByText(/小禾 负责/)).toBeInTheDocument()
     expect(within(bookingRow('星原手作工坊')).queryByRole('button')).not.toBeInTheDocument()
+  })
+
+  it('says who marked it booked first, not who is responsible, and 还是标为已订 keeps their amount', async () => {
+    const TRAIN = '雾川到星原的特急'
+    const train = () => db.bookings.find((b) => b.id === SAMPLE.bookings.train)
+    const theirs = { status: 'booked', paid: { amount: 900, currency: 'JPY' }, confirmation_no: 'THEIRS-1' } as const
+    const { user } = renderApp(path)
+    await screen.findByText(TRAIN)
+    Object.assign(train() ?? {}, { ...theirs, version: 2, updated_by_member_id: SAMPLE.members.he })
+    await user.click(within(bookingRow(TRAIN)).getByRole('button', { name: '标为已订' }))
+    const alert = await within(bookingRow(TRAIN)).findByRole('alert')
+    expect(alert).toHaveTextContent('小禾刚改过这条')
+    expect(train()).toMatchObject({ ...theirs, version: 2 })
+    await user.click(within(alert).getByRole('button', { name: '还是标为已订' }))
+    await waitFor(() => expect(within(bookingRow(TRAIN)).queryByRole('alert')).not.toBeInTheDocument())
+    expect(train()).toMatchObject(theirs)
+  })
+
+  it('says 标为已订 was not saved when the conflict comes after I left the page', async () => {
+    const { user, router } = renderApp(path)
+    await screen.findByText('雾川到星原的特急')
+    const train = db.bookings.find((b) => b.id === SAMPLE.bookings.train)
+    Object.assign(train ?? {}, { status: 'booked', version: 2, updated_by_member_id: SAMPLE.members.he })
+    const { answered, release } = holdResponse('POST')
+    await user.click(within(bookingRow('雾川到星原的特急')).getByRole('button', { name: '标为已订' }))
+    expect(await answered).toBe(409)
+    await act(() => router.navigate(routes.bookings(SAMPLE.bookId)))
+    await release()
+    expect(screen.getByText('刚才的改动没有保存，有人先改过。')).toBeInTheDocument()
   })
 
   it('previews the departure day with its check hint', async () => {

@@ -32,7 +32,13 @@ describe('writes to a booking that wait for a choice', () => {
     expect(afterSaved(title, edit({ title: 'C' }), at(3, me))).toEqual([])
     const assigned = afterConflict([], edit({ title: 'A', assignee_member_id: he }), at(2, he))
     expect(afterSaved(assigned, { kind: 'claim' }, at(3, me))).toMatchObject([{ write: edit({ title: 'A' }) }])
-    expect(afterSaved(title, { kind: 'delete' }, null)).toEqual([])
+  })
+
+  it('a delete leaves the edit waiting, for when it is taken back', () => {
+    const waiting = afterConflict(title, { kind: 'delete' }, at(3, he))
+    expect(afterSaved(waiting, { kind: 'delete' }, at(3, he))).toMatchObject([
+      { write: edit({ title: 'A' }), theirs: { version: 3 } },
+    ])
   })
 
   describe('标为已订: only what the later write sets no longer waits', () => {
