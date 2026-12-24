@@ -184,7 +184,8 @@ func TestHEIFPreflightSkipsSlicesButChecksLaterSPS(t *testing.T) {
 	if err = cfg.checkSample(&sample, &remaining); !errors.Is(err, ErrDecodeBudget) {
 		t.Fatal("missed changed SPS after a slice")
 	}
-	if probe.bytesRead != 6+4+n {
-		t.Fatalf("preflight must read only framing and the SPS, got %d bytes", probe.bytesRead)
+	// One more byte than the slice's framing says whether it starts a picture.
+	if probe.bytesRead != 7+4+n {
+		t.Fatalf("preflight must read only framing, one slice byte and the SPS, got %d bytes", probe.bytesRead)
 	}
 }
