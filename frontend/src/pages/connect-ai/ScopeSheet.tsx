@@ -57,6 +57,23 @@ export function ScopeSheet({ conn, onClose }: ScopeSheetProps) {
     }
   }, [])
 
+  /** The list as last read again here; null while that is on its way, or when it failed. */
+  const reread = useRef<{ books: BookListEntry[] | null }>({ books: null })
+  const readAgain = async () => {
+    const read: typeof reread.current = { books: null }
+    // An earlier one that answers later says nothing about the scope as it is now.
+    reread.current = read
+    read.books = await readBooksAgain(qc).catch(() => null)
+    return read.books
+  }
+
+  /** Every book of a scope is on the form, or one I am no longer in: missing from the list read again too. */
+  const seesAll = (scope: AiConnection) => {
+    const again = reread.current.books
+    const has = (books: BookListEntry[], id: string) => books.some((b) => b.id === id)
+    return scope.book_ids.every((id) => has(mine, id) || (again !== null && !has(inList(again), id)))
+  }
+
   const undo = (next: AiConnection, patch: AiConnectionPatch) => () =>
     update.mutateAsync({ id: next.id, version: next.version, patch }).then(
       () => toast.show({ message: aiCopy.toast.undone }),
@@ -71,7 +88,7 @@ export function ScopeSheet({ conn, onClose }: ScopeSheetProps) {
   const allSeen = async () => {
     const unseen = form.bookIds.filter((id) => !mine.some((b) => b.id === id))
     if (unseen.length === 0) return true
-    const fresh = await readBooksAgain(qc).catch(() => null)
+    const fresh = await readAgain()
     if (fresh && !inList(fresh).some((b) => unseen.includes(b.id))) return true
     toast.show({ message: fresh ? t.booksUpdated : t.booksUnread })
     return false
@@ -81,7 +98,7 @@ export function ScopeSheet({ conn, onClose }: ScopeSheetProps) {
     // The card behind shows what is stored now, whatever I choose.
     putConnectionInCache(qc, current)
     const next = withConflict(form, current)
-    const reading = here.current ? readBooksAgain(qc).catch(() => null) : null
+    const reading = here.current ? readAgain() : null
     // Ask only once the form can show every book in their scope, unless mine only takes access back. Until
     // then the next 保存 conflicts again.
     const ready = onlyTakesBack(toPatch(next)) || (await reading)
@@ -93,10 +110,12 @@ export function ScopeSheet({ conn, onClose }: ScopeSheetProps) {
   const send = async (on: AiConnection, patch: AiConnectionPatch) => {
     try {
       if (!onlyTakesBack(patch) && !(await allSeen())) return
+      // 撤回 after taking access back gives it again: not with a book in the scope that I have not seen.
+      const undoable = seesAll(on)
       // mutateAsync, not mutate's callbacks: those do not run once the sheet is gone.
       const next = await update.mutateAsync({ id: on.id, version: on.version, patch })
       if (here.current) onClose()
-      toast.show({ message: aiCopy.toast.scopeSaved, onUndo: undo(next, previousOf(on, patch)) })
+      toast.show({ message: aiCopy.toast.scopeSaved, onUndo: undoable ? undo(next, previousOf(on, patch)) : undefined })
     } catch (err) {
       const current = isApiError(err) ? (err.details.current as AiConnection | undefined) : undefined
       if (isConflict(err) && current) await onConflict(current)
