@@ -2,7 +2,7 @@ import { zodResolver } from '@hookform/resolvers/zod'
 import { useEffect, useId, useState } from 'react'
 import { useForm } from 'react-hook-form'
 import type { Item, Member } from '@/api/types'
-import { Button, ConflictNotice } from '@/components/ui'
+import { Button, ConflictNotice, FormFields } from '@/components/ui'
 import { copy } from '@/copy'
 import { Attachments } from '@/features/attachments'
 import { ItemPhoto } from '@/features/photos'
@@ -100,9 +100,9 @@ export function ItemEditor(props: ItemEditorProps) {
           void save(seen.item)
         }}
       >
-        <fieldset disabled={readOnly} className="m-0 flex flex-col gap-4 border-0 p-0">
+        <FormFields saving={actions.saving} disabled={readOnly} className="flex flex-col gap-4">
           <ItemFormFields form={form} members={active} />
-        </fieldset>
+        </FormFields>
       </form>
       {item && <ItemPhoto item={item} readOnly={readOnly} />}
       {item && (

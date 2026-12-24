@@ -4,7 +4,16 @@ import { useForm } from 'react-hook-form'
 import { useNavigate } from 'react-router'
 import type { Book, Member } from '@/api/types'
 import { routes } from '@/app/paths'
-import { Button, ConflictNotice, Field, inputClass, MemberAvatar, SectionHeading, StatusTag } from '@/components/ui'
+import {
+  Button,
+  ConflictNotice,
+  Field,
+  FormFields,
+  inputClass,
+  MemberAvatar,
+  SectionHeading,
+  StatusTag,
+} from '@/components/ui'
 import { copy } from '@/copy'
 import { activeInOrder, nameOf } from '@/features/ledger/people'
 import { leftBookState } from '@/features/ledger/leftBook'
@@ -266,9 +275,11 @@ function AddMember({ actions }: { actions: SettingsActions }) {
   )
   return (
     <form noValidate onSubmit={(e) => void submit(e)} className="flex flex-col gap-2">
-      <Field label={t.addLabel} hint={t.addHint} error={form.formState.errors.name?.message}>
-        {(f) => <input {...f} className={inputClass} {...form.register('name')} />}
-      </Field>
+      <FormFields saving={actions.pendingKey === 'add-member'}>
+        <Field label={t.addLabel} hint={t.addHint} error={form.formState.errors.name?.message}>
+          {(f) => <input {...f} className={inputClass} {...form.register('name')} />}
+        </Field>
+      </FormFields>
       <Button type="submit" busy={actions.pendingKey === 'add-member'} className="self-start">
         {t.add}
       </Button>

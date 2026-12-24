@@ -29,7 +29,7 @@ export const ai = {
     neverUsed: '还没用过',
     books: (titles: string) => `能碰：${titles}`,
     noBooks: '还没选书，它什么都碰不到',
-    unknownBook: '一本你已经不在的书',
+    unknownBook: '一本没能显示书名的书',
     bookSeparator: '、',
     canCreate: '能替你开新书',
     hold: '改动先等我确认',

@@ -3,7 +3,7 @@ import { useId, useState } from 'react'
 import { useForm } from 'react-hook-form'
 import type { BookingWrite } from '@/api/bookings'
 import type { Booking, Member } from '@/api/types'
-import { BottomSheet, Button, Field, inputClass, textareaClass } from '@/components/ui'
+import { BottomSheet, Button, Field, FormFields, inputClass, textareaClass } from '@/components/ui'
 import { copy } from '@/copy'
 import { Attachments } from '@/features/attachments'
 import { editDefaults, editPatch, editSchema, sameContent, type EditValues } from './forms'
@@ -41,6 +41,8 @@ export function EditBookingSheet({ booking, me, members, currencies, busy, onWri
   // says the same (I added a file) is as good as seen.
   const [seen, setSeen] = useState(booking)
   if (booking.version > seen.version && sameContent(booking, seen)) setSeen(booking)
+  // `busy` can also be a save from before this sheet was opened: that one does not lock it.
+  const [sent, setSent] = useState(false)
   const { register, handleSubmit, formState } = useForm<EditValues>({
     resolver: zodResolver(editSchema),
     defaultValues: editDefaults(seen, currencies[0] ?? ''),
@@ -48,7 +50,10 @@ export function EditBookingSheet({ booking, me, members, currencies, busy, onWri
   const submit = (v: EditValues) => {
     const patch = editPatch(seen, v)
     if (Object.keys(patch).length === 0) onClose()
-    else onWrite(seen, { kind: 'edit', patch })
+    else {
+      setSent(true)
+      onWrite(seen, { kind: 'edit', patch })
+    }
   }
   const active = members.filter((m) => m.status === 'active')
   const currencyOptions = [...new Set([...(seen.paid ? [seen.paid.currency] : []), ...currencies])]
@@ -63,34 +68,36 @@ export function EditBookingSheet({ booking, me, members, currencies, busy, onWri
         </Button>
       }
     >
-      <form id={formId} noValidate className="flex flex-col gap-3" onSubmit={handleSubmit(submit)}>
-        <Field label={f.title} error={formState.errors.title?.message}>
-          {(x) => <input {...x} autoComplete="off" className={inputClass} {...register('title')} />}
-        </Field>
-        <Field label={f.assignee}>
-          {(x) => (
-            <select {...x} className={inputClass} {...register('assignee')}>
-              <option value="">{f.nobody}</option>
-              {active.map((m) => (
-                <option key={m.id} value={m.id}>
-                  {m.id === me ? f.youSuffix(m.name) : m.name}
-                </option>
-              ))}
-            </select>
+      <form id={formId} noValidate onSubmit={handleSubmit(submit)}>
+        <FormFields saving={busy && sent} className="flex flex-col gap-3">
+          <Field label={f.title} error={formState.errors.title?.message}>
+            {(x) => <input {...x} autoComplete="off" className={inputClass} {...register('title')} />}
+          </Field>
+          <Field label={f.assignee}>
+            {(x) => (
+              <select {...x} className={inputClass} {...register('assignee')}>
+                <option value="">{f.nobody}</option>
+                {active.map((m) => (
+                  <option key={m.id} value={m.id}>
+                    {m.id === me ? f.youSuffix(m.name) : m.name}
+                  </option>
+                ))}
+              </select>
+            )}
+          </Field>
+          <Field label={f.due}>
+            {(x) => <input {...x} type="date" className={inputClass} {...register('due_date')} />}
+          </Field>
+          <Field label={f.freeCancel}>
+            {(x) => <input {...x} type="date" className={inputClass} {...register('free_cancel_until')} />}
+          </Field>
+          {seen.status === 'booked' && (
+            <PaidFields register={register} errors={formState.errors} currencies={currencyOptions} />
           )}
-        </Field>
-        <Field label={f.due}>
-          {(x) => <input {...x} type="date" className={inputClass} {...register('due_date')} />}
-        </Field>
-        <Field label={f.freeCancel}>
-          {(x) => <input {...x} type="date" className={inputClass} {...register('free_cancel_until')} />}
-        </Field>
-        {seen.status === 'booked' && (
-          <PaidFields register={register} errors={formState.errors} currencies={currencyOptions} />
-        )}
-        <Field label={f.note} error={formState.errors.note?.message}>
-          {(x) => <textarea {...x} className={textareaClass} {...register('note')} />}
-        </Field>
+          <Field label={f.note} error={formState.errors.note?.message}>
+            {(x) => <textarea {...x} className={textareaClass} {...register('note')} />}
+          </Field>
+        </FormFields>
       </form>
       <div className="mt-5 border-t border-divider pt-4">
         <Attachments target={{ type: 'booking', id: booking.id }} attachmentIds={booking.attachment_ids} />
