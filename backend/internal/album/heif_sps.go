@@ -3,6 +3,7 @@ package album
 import (
 	"bytes"
 	"encoding/binary"
+	"image"
 	"io"
 	"math"
 	"slices"
@@ -56,12 +57,39 @@ func (h *heifLayout) checkHEVC(r *io.SectionReader) error {
 			return err
 		}
 	}
+	return checkSizes(configs)
+}
+
+// Tiles share one coded size. Thumbnails and auxiliary images add a few
+// smaller ones.
+func checkSizes(configs map[uint16]*checkedHEVC) error {
+	sizes := make(map[image.Point]bool)
+	total, largest := 0, 0
+	for _, cfg := range configs {
+		for size := range cfg.sizes {
+			if !sizes[size] {
+				sizes[size] = true
+				total += size.X * size.Y
+				largest = max(largest, size.X*size.Y)
+			}
+		}
+	}
+	if total-largest > maxOtherSizes {
+		return ErrDecodeBudget
+	}
 	return nil
 }
+
+const (
+	// Pixels in all coded sizes but the largest.
+	maxOtherSizes = 8_000_000
+	maxHEIFSlices = 64
+)
 
 type checkedHEVC struct {
 	*hevc.Config
 	hasSPS bool
+	sizes  map[image.Point]bool
 }
 
 func checkHEVCConfig(data []byte) (*checkedHEVC, error) {
@@ -73,7 +101,7 @@ func checkHEVCConfig(data []byte) (*checkedHEVC, error) {
 	if err != nil || len(config.NALUnits) > maxHEIFEntries {
 		return nil, ErrDecodeBudget
 	}
-	c := &checkedHEVC{Config: config}
+	c := &checkedHEVC{Config: config, sizes: make(map[image.Point]bool)}
 	for _, raw := range config.NALUnits {
 		// Read the NAL's own type, just as DecodeNAL does. An array label
 		// in the container cannot vouch for the units it contains.
@@ -97,13 +125,20 @@ func checkHEVCConfig(data []byte) (*checkedHEVC, error) {
 
 func (c *checkedHEVC) matches(nal hevc.NALUnit) bool {
 	chroma, lumaBits, chromaBits, ok := hevc.SPSFormat(nal.RBSP)
-	return ok && chroma == c.ChromaFormat && lumaBits == c.BitDepthLuma && chromaBits == c.BitDepthChroma
+	if !ok || chroma != c.ChromaFormat || lumaBits != c.BitDepthLuma || chromaBits != c.BitDepthChroma {
+		return false
+	}
+	size, ok := spsSize(nal.RBSP)
+	if ok {
+		c.sizes[size] = true
+	}
+	return ok
 }
 
 // HEIF uses length-prefixed NALs. A later in-band SPS can replace the
 // configuration, so check every SPS, including those after a slice.
 func (c *checkedHEVC) checkSample(sample *heifSample, remaining *int) error {
-	seen, pictures := c.hasSPS, 0
+	seen, pictures, segments := c.hasSPS, 0, 0
 	for len(sample.spans) > 0 {
 		if *remaining == 0 {
 			return ErrDecodeBudget
@@ -133,9 +168,10 @@ func (c *checkedHEVC) checkSample(sample *heifSample, remaining *int) error {
 				if first {
 					pictures++
 				}
+				segments++
 				size--
 			}
-			if pictures > 1 {
+			if pictures > 1 || segments > maxHEIFSlices {
 				return ErrDecodeBudget
 			}
 			if err := sample.take(size-2, nil); err != nil {
