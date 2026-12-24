@@ -19,6 +19,7 @@ import { ItemDetail } from './ItemDetail'
 import { ItemEditor, type ItemEditorProps } from './ItemEditor'
 import { ItinerarySkeleton, TimelineSkeleton } from '@/features/itinerary/ItinerarySkeleton'
 import { useItemActions } from './useItemActions'
+import { useOpening } from './useOpening'
 import { useExpenseSheet } from '@/features/ledger/sheet/useExpenseSheet'
 import { AlbumEntry } from '@/features/album/AlbumEntry'
 
@@ -61,9 +62,10 @@ export function DayView({ book, members, dates, date, summary, wide, itemId }: P
   const openItem = (id: string, replace = false) =>
     navigate(routes.item(book.id, date, id), { replace, preventScrollReset: wide })
 
+  const opening = useOpening()
   const actions = useItemActions(book.id, {
     onSaved: (item: Item, created: boolean) => {
-      actions.clearConflict()
+      opening.finish()
       // A new item opens beside the day on a wide screen; a saved one goes back from 编辑 to its detail.
       if (created && wide) openItem(item.id, true)
       else setParams({}, { replace: true, preventScrollReset: true })
@@ -106,11 +108,11 @@ export function DayView({ book, members, dates, date, summary, wide, itemId }: P
   }
 
   const { items, checks } = day.data
-  const creating = legacy === 'new' && !readOnly
+  const creating = legacy === 'new' && !opening.isFinished && !readOnly
   const selected = itemId ? (items.find((i) => i.id === itemId) ?? null) : null
   // An item that is not (or no longer) on this day: show the day.
   if (itemId && !selected) return <Navigate to={routes.day(book.id, date)} replace />
-  const editing = selected !== null && params.get('edit') === '1' && !readOnly
+  const editing = selected !== null && params.get('edit') === '1' && !opening.isFinished && !readOnly
   const editorProps: ItemEditorProps = {
     actions,
     me: book.me,
@@ -121,7 +123,9 @@ export function DayView({ book, members, dates, date, summary, wide, itemId }: P
     dayItems: items,
     dates,
   }
-  const editor = (creating || editing) && <ItemEditor key={creating ? 'new' : selected?.id} {...editorProps} />
+  const editor = (creating || editing) && (
+    <ItemEditor key={`${creating ? 'new' : selected?.id} ${opening.formKey}`} {...editorProps} />
+  )
 
   const timeline = (
     <div className="flex flex-col gap-3 px-page pt-3">
@@ -182,10 +186,7 @@ export function DayView({ book, members, dates, date, summary, wide, itemId }: P
             editor={editor}
             bookings={bookings.data?.items ?? (bookings.isError ? [] : null)}
             onEdit={() => setParams({ edit: '1' }, { replace: true, preventScrollReset: true })}
-            onCloseEditor={() => {
-              actions.clearConflict()
-              setParams({}, { replace: true, preventScrollReset: true })
-            }}
+            onCloseEditor={() => setParams({}, { replace: true, preventScrollReset: true })}
             onRecordExpense={(item) => expenseSheet.open({ kind: 'create', prefill: expensePrefill(item) })}
           />
         )}

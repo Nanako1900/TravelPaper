@@ -1,12 +1,12 @@
 import { zodResolver } from '@hookform/resolvers/zod'
-import { useId } from 'react'
+import { useId, useState } from 'react'
 import { useForm } from 'react-hook-form'
 import type { BookingWrite } from '@/api/bookings'
 import type { Booking, Member } from '@/api/types'
 import { BottomSheet, Button, Field, inputClass, textareaClass } from '@/components/ui'
 import { copy } from '@/copy'
 import { Attachments } from '@/features/attachments'
-import { editDefaults, editPatch, editSchema, type EditValues } from './forms'
+import { editDefaults, editPatch, editSchema, sameContent, type EditValues } from './forms'
 import { PaidFields } from './PaidFields'
 
 const f = copy.bookings.form
@@ -18,7 +18,8 @@ interface EditBookingSheetProps {
   members: Member[]
   currencies: string[]
   busy: boolean
-  onWrite: (write: BookingWrite) => void
+  /** `seen`: the booking as the sheet showed it, which is what the write is about. */
+  onWrite: (seen: Booking, write: BookingWrite) => void
   onClose: () => void
 }
 
@@ -35,17 +36,22 @@ function otherWrites(b: Booking, me: string): { write: BookingWrite; label: stri
 /** Edit any field, or give up / drop / reopen / delete. Everything is undoable. */
 export function EditBookingSheet({ booking, me, members, currencies, busy, onWrite, onClose }: EditBookingSheetProps) {
   const formId = useId()
+  // The booking as the form was filled from it. `booking` moves on when the list is read again behind the
+  // sheet: what I changed is measured against this, and its version is the one I saw. A newer version that
+  // says the same (I added a file) is as good as seen.
+  const [seen, setSeen] = useState(booking)
+  if (booking.version > seen.version && sameContent(booking, seen)) setSeen(booking)
   const { register, handleSubmit, formState } = useForm<EditValues>({
     resolver: zodResolver(editSchema),
-    defaultValues: editDefaults(booking, currencies[0] ?? ''),
+    defaultValues: editDefaults(seen, currencies[0] ?? ''),
   })
   const submit = (v: EditValues) => {
-    const patch = editPatch(booking, v)
+    const patch = editPatch(seen, v)
     if (Object.keys(patch).length === 0) onClose()
-    else onWrite({ kind: 'edit', patch })
+    else onWrite(seen, { kind: 'edit', patch })
   }
   const active = members.filter((m) => m.status === 'active')
-  const currencyOptions = [...new Set([...(booking.paid ? [booking.paid.currency] : []), ...currencies])]
+  const currencyOptions = [...new Set([...(seen.paid ? [seen.paid.currency] : []), ...currencies])]
   return (
     <BottomSheet
       open
@@ -79,7 +85,7 @@ export function EditBookingSheet({ booking, me, members, currencies, busy, onWri
         <Field label={f.freeCancel}>
           {(x) => <input {...x} type="date" className={inputClass} {...register('free_cancel_until')} />}
         </Field>
-        {booking.status === 'booked' && (
+        {seen.status === 'booked' && (
           <PaidFields register={register} errors={formState.errors} currencies={currencyOptions} />
         )}
         <Field label={f.note} error={formState.errors.note?.message}>
@@ -90,8 +96,8 @@ export function EditBookingSheet({ booking, me, members, currencies, busy, onWri
         <Attachments target={{ type: 'booking', id: booking.id }} attachmentIds={booking.attachment_ids} />
       </div>
       <section aria-label={f.otherActions} className="mt-5 flex flex-wrap gap-2 border-t border-divider pt-4">
-        {otherWrites(booking, me).map(({ write, label }) => (
-          <Button key={write.kind} disabled={busy} onClick={() => onWrite(write)}>
+        {otherWrites(seen, me).map(({ write, label }) => (
+          <Button key={write.kind} disabled={busy} onClick={() => onWrite(seen, write)}>
             {label}
           </Button>
         ))}

@@ -23,13 +23,14 @@ TravelPaper（旅书）是一个开源的多人旅行站点：一趟旅行是一
 | `backend/` | backend-engineer |
 | `frontend/` | frontend-engineer |
 | `ios/` | ios-engineer |
+| `ops/`、`docker-compose.coolify.yml`、`.github/`（各端自己的工作流归各端） | backend-engineer 提，所有者确认 |
 | `docs/contract/openapi.yaml` | backend-engineer 写，所有者确认 |
 | `docs/contract/` 的其余文件、`rules/` | backend-engineer 提，所有者确认 |
 | `docs/design/`、`docs/architecture.md`、`docs/process.md`、`docs/prompts/`、`AGENTS.md` | 所有者定；agent 只在任务点名时改，同样走 PR |
 
 不要改不归你的目录。需要对方改什么，在任务的 issue 里写清要谁做什么，由 delivery-lead 安排。唯一的例外是红线 12：你的改动让哪份文档过时了，就在同一个 PR 里改那一处。
 
-合并到 `main`、部署、App 的签名和上传 TestFlight 只由所有者来做。
+合并到 `main`、部署、App 的签名和上传 TestFlight 只由所有者来做。唯一的例外是低风险 PR 的自动合并，规则见 [协作方式](docs/process.md)「风险分级」；agent 不自己合并。
 
 ## 红线
 
@@ -53,6 +54,7 @@ TravelPaper（旅书）是一个开源的多人旅行站点：一趟旅行是一
 | `backend/` | `make vet` · `make lint` · `make test`（带 `-race`） |
 | `frontend/` | `npx tsc -b` · `npm run lint` · `npm run format:check` · `npm test` · `npm run build` |
 | `ios/` | `ios/scripts/quick.sh`（编译和单元测试），加上改到的页面的界面测试。整套只在大更新时跑，见 `ios/README.md`「检查」 |
+| `ops/`、`.github/` | `actionlint` · `ops/backup/test.sh`（要 Docker）· `python3 -m unittest discover -s .github/scripts -p 'test_*.py'` |
 
 以实际的 Makefile、`package.json` 和 `ios/scripts/` 为准，并保持这张表同步。
 
