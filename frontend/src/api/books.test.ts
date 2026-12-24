@@ -1,3 +1,4 @@
+import { QueryObserver } from '@tanstack/react-query'
 import { http, HttpResponse } from 'msw'
 import { describe, expect, it, vi } from 'vitest'
 import { createQueryClient } from '@/app/queryClient'
@@ -56,6 +57,18 @@ describe('readBooksAgain — the read that began last wins', () => {
     expect(titles()).toEqual(NEW)
   })
 
+  it('still has the list read again by the next page when it went out of date meanwhile', async () => {
+    const { qc, sent, answer } = setup()
+    const again = readBooksAgain(qc)
+    await sent(1)
+    qc.setQueryData(booksQuery().queryKey, { items: [], next_cursor: null }, { updatedAt: 1 })
+    // A book was opened on a page that does not show the list.
+    await qc.invalidateQueries({ queryKey: booksQuery().queryKey })
+    answer(1, OLD)
+    expect(await titlesOf(again)).toEqual(OLD)
+    expect(qc.getQueryState(booksQuery().queryKey)?.isInvalidated).toBe(true)
+  })
+
   it('is not overwritten by a read that began earlier', async () => {
     const { qc, titles, sent, answer } = setup()
     const earlier = qc.fetchQuery(booksQuery()).catch(() => undefined)
@@ -96,5 +109,18 @@ describe('readBooksAgain — without a network', () => {
     server.use(http.get('*/api/v1/books', () => HttpResponse.error()))
     await expect(readBooksAgain(qc)).rejects.toMatchObject({ code: 'network' })
     expect(qc.getQueryState(booksQuery().queryKey)).toEqual(before)
+  })
+
+  it('does not leave a page without its first list when it stopped that read', async () => {
+    const { qc, titles, sent, answer } = setup()
+    const page = new QueryObserver(qc, booksQuery())
+    const leave = page.subscribe(() => undefined)
+    await sent(1)
+    server.use(http.get('*/api/v1/books', () => HttpResponse.error(), { once: true }))
+    await expect(readBooksAgain(qc)).rejects.toMatchObject({ code: 'network' })
+    await sent(2)
+    answer(2, NEW)
+    await vi.waitFor(() => expect(titles()).toEqual(NEW))
+    leave()
   })
 })
