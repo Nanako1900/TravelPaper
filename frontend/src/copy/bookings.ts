@@ -60,6 +60,8 @@ export const bookings = {
     reopen: '已改回待订',
     delete: '已删除',
     create: '已加上',
+    /** A delete taken back from another page; `undone` is how that went. */
+    waitingLost: (undone: string) => `${undone.replace(/。$/, '')}。之前等着选的改动没有保存。`,
   },
   form: {
     editTitle: '改预订项',

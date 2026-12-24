@@ -96,7 +96,7 @@ export function BookingListRow({
       {conflict && theirs && (
         <ConflictNotice
           by={memberName(conflict.by, me, members)}
-          theirs={conflictSummary(theirs, me, members)}
+          theirs={conflictSummary(theirs, book, me, members)}
           onUseTheirs={onUseTheirs}
           onUseMine={onUseMine}
           mineLabel={t.anyway[conflict.action]}

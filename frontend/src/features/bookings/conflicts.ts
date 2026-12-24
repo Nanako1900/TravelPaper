@@ -82,9 +82,12 @@ export function afterConflict(waiting: readonly Conflict[], write: BookingWrite,
   return [{ action: first.kind, write: first, theirs: current, by }, ...rest.map((c) => ({ ...c, by }))]
 }
 
-/** `write` was saved: what else waits is now measured against `saved` (null = deleted). */
-export function afterSaved(waiting: readonly Conflict[], write: BookingWrite, saved: Booking | null): Conflict[] {
-  return saved ? remaining(waiting, write, saved) : []
+/**
+ * `write` was saved: what else waits is now measured against `saved`. After a
+ * delete that is the booking as it was deleted: 撤回 brings it back.
+ */
+export function afterSaved(waiting: readonly Conflict[], write: BookingWrite, saved: Booking): Conflict[] {
+  return remaining(waiting, write, saved)
 }
 
 /**

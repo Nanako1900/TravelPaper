@@ -159,7 +159,7 @@ function BookingsView({ book, members, bookings }: { book: Book; members: Member
           booking={open}
           currencies={currencies}
           busy={actions.pending.has(open.id)}
-          onSubmit={(body) => markBooked(open, body)}
+          onSubmit={markBooked}
           onClose={close}
         />
       )}
