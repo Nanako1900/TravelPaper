@@ -2,7 +2,7 @@
 
 > **状态** v0.5（2026-12-22）。`openapi.yaml`（0.13.0）是字段和结构的唯一权威。本文只给人看，说明各个实体是什么、字段什么意思；和 `openapi.yaml` 有出入时以 `openapi.yaml` 为准，并改本文。结构名和 `openapi.yaml` 的 `components.schemas` 一致。
 > v0.3 按 `openapi.yaml` 改正了：转账的存储字段、附件与配图的上传结构（`UploadAttachmentInput`、`FileAttachmentInput`、`AddPhotoInput`）、快照、对比（`Compare`）和恢复（`RestoreResult`）的结构、确认等确认改动的返回（`ChangeSet` 加 `skipped`）、手记不公开、提醒的 `inbox_pending`。
-> v0.4 跟上 0.7.0：名字规则（`NameInput`）、缺汇率的到账退税和 `effective`、结清的条件、转账的权限、配图署名（`PhotoSource`、`PhotoSourceInput`、`PublicPhoto` 加 `author` `license`）、对比的 `change_sets`（`CompareChangeSet`）、提醒的 `count`、只读的 AI 连接不能开书。字符串长度一律按 Unicode 码点算。
+> v0.4 跟上 0.7.0：名字规则（`NameInput`）、缺汇率的到账退税和 `effective`、结清的条件、转账的权限、配图来源字段、对比的 `change_sets`（`CompareChangeSet`）、提醒的 `count`、只读的 AI 连接不能开书。字符串长度一律按 Unicode 码点算。
 > 字段名用 `snake_case`。标 `计算` 的字段由服务端算出，只读。
 
 ## 通用约定
@@ -251,7 +251,7 @@
 | `uploaded_by_member_id` | 标识 | |
 | `visibility` | 计算：`book` `private` | 待整理和个人花费的小票是 `private`。按现在挂在哪里算：一笔账改成个人花费，它的小票随之变成 `private` |
 | `target` | 对象，可空 | 凭证和小票是 `AttachmentTarget`：`{type, id}`，`type` 为 `expense` `booking` `item`；配图是 `PhotoTarget`：`type` 为 `book` `item` `day`，`day` 的 `id` 是日期 `YYYY-MM-DD`。待整理为 `null` |
-| `photo` | 对象，仅配图 | `PhotoSource`：`source_name`（1–200 个码点）、`source_url`（原始的 `https` 地址，只用来标注来源，可空）、`origin`（`external` `own` `ai_generated`）、`author`（1–200 个码点）、`license`（1–200 个码点，可空）。`external` 和 `ai_generated` 五项都有；本人拍的（`own`）上传时没给原址或许可，对应字段为 `null`，没给来源名或作者时是上传当时上传者在书里的名字。上传用的是 `PhotoSourceInput`（见组合结构）。一个目标最多 6 张配图，默认显示最早的一张 |
+| `photo` | 对象，仅配图 | `PhotoSource` 只含 `source_name`（1–200 个码点）、`source_url`（HTTPS 原址，仅 `own` 可为 `null`）和 `origin`（`external`、`own`、`ai_generated`）。外部和 AI 生成的配图只在书内显示，不进入只读链接或导出。上传用 `PhotoSourceInput`（见组合结构）。一个目标最多 6 张配图，默认显示最早的一张 |
 | `urls` | 计算 | `content`、`thumb`：`/api/v1/books/{book_id}/attachments/{id}/content` 和 `/thumb`，读取都过权限检查 |
 
 谁能看到：待整理里的只有上传的人；挂在个人花费上的只有那笔账的主人（那笔账进了回收站也一样）；其余同行人都能看到。看不到的，对这个人来说不存在（404，列表、动态、回收站、对比、导出、只读链接里都没有）。
@@ -365,7 +365,7 @@
 | `enabled` `token` | 关闭时 `token` 为 `null` |
 | `expires_at` `expires_on` | 失效的时刻，和按书的时区算的最后可见日期，都可空；都为 `null` 表示不限期 |
 | `mode` | `live`（跟着现在走）、`final`（停在定稿） |
-| `include` | `stay_names`、`external_photos`、`ledger`、`tax_refunds`，都默认 `false`；`journals` 固定为 `false`：手记不公开，写 `true` 返回 400 |
+| `include` | `ShareInclude` 中的 `stay_names`、`ledger`、`tax_refunds` 都默认 `false`。手记不公开，`journals` 固定为 `false`，写 `true` 返回 400。外部和 AI 生成的配图不公开，旧的分享开关无效 |
 
 ## 提醒 `Attention`（计算）
 
@@ -409,12 +409,12 @@
 | `UploadAttachmentInput` | `POST /books/{book_id}/attachments` 的 `multipart/form-data` 字段 | `file`（必填，只一个，文件名取自它）；`target`（可选，一个 `application/json` 部分，`{"type": "expense" \| "booking" \| "item", "id": "…"}`）；`taken_at`（可选，RFC 3339）。不带 `target` 进待整理，`role` 为 `inbox`；带了直接挂上去，账上是 `receipt`，其余是 `voucher`。没有别的字段 |
 | `FileAttachmentInput` | `POST …/attachments/{attachment_id}/file` 的请求体 | `{"target": {"type": "expense" \| "booking" \| "item", "id": "…"}}`。返回归档后的 `Attachment` |
 | `AddPhotoInput` | `POST /books/{book_id}/photos` 的 `multipart/form-data` 字段 | `file`（必填，只能是图片）；`target`（JSON 部分，`PhotoTarget`：`type` 为 `book` `item` `day`，`day` 的 `id` 是日期）；`photo`（JSON 部分，`PhotoSourceInput`）；`taken_at`（可选）。不带 `If-Match`。一个目标最多 6 张，默认显示最早的一张 |
-| `PhotoSourceInput` | `AddPhotoInput.photo` | `origin` 必填。`external` 和 `ai_generated` 还必须有 `source_name`、`source_url`（https）、`author`、`license`。`own` 可以省略 `source_url` 和 `license` 或传 `null`；省略的 `source_name`、`author` 取上传当时自己在书里的名字（这两项不能传 `null`） |
+| `PhotoSourceInput` | `AddPhotoInput.photo` | `origin` 必填。`external` 和 `ai_generated` 还必须提供真实来源名 `source_name` 和 HTTPS 原址 `source_url`。本人拍摄（`own`）须上传图片文件，`source_url` 可省略或传 `null`，提供时只作来源记录。`own` 的 `source_name` 省略或为 `null` 时取上传者当时在书里的名字 |
 | `DayJournal` | `GET`、`PUT /books/{book_id}/journal/{date}` | `date`、`entries`（`Journal` 的数组，每个写过的同行人一项，按加入顺序） |
-| `ShareSettings` | `GET`、`PUT /books/{book_id}/share` | `enabled`；`token`（关闭时为 `null`）；`url`（完整的公开地址 `https://<站点>/s/<token>`，关闭时为 `null`）；`expires_at`（时刻，可空）、`expires_on`（日期，可空）；`mode`（`live` `final`）；`include`（`stay_names` `external_photos` `ledger` `tax_refunds`，布尔；`journals` 固定为 `false`）；`version`（从没保存过为 0）；`updated_at`、`updated_by_member_id`（从没保存过为 `null`）。关掉后 `token` 作废；再打开发一个新的 `token`，不会恢复旧的 |
+| `ShareSettings` | `GET`、`PUT /books/{book_id}/share` | `enabled`；`token`（关闭时为 `null`）；`url`（完整的公开地址 `https://<站点>/s/<token>`，关闭时为 `null`）；`expires_at`（时刻，可空）、`expires_on`（日期，可空）；`mode`（`live` `final`）；`include`（`ShareInclude`，见「只读链接」）；`version`（从没保存过为 0）；`updated_at`、`updated_by_member_id`（从没保存过为 `null`）。关掉后 `token` 作废；再打开发一个新的 `token`，不会恢复旧的 |
 | `PublicBook` | `GET /public/books/{token}` | **白名单，只有下面列出的字段**：`title`、`start_date`、`end_date`、`timezone`、`local_currency`、`settle_currency`、`mode`、`final_set_at`（`mode` 为 `final` 时定稿的时间，否则 `null`）、`members`（`PublicMember` 的数组，只有 `status` 为 `active` 的，按加入顺序）、`cover_photo`（`PublicPhoto`，可空）、`days`（`PublicDay` 的数组，每天一项）、`pages`（`PublicPage` 的数组，只有 `kind` 为 `page` 的，按 `sort`）、`spending`（`PublicSpending`，`include.ledger` 关时为 `null`）、`tax_refunds`（`PublicTaxRefunds`，`include.tax_refunds` 关时为 `null`） |
 | `PublicMember` | `PublicBook.members` | `id`、`name`、`color`。没有 `avatar_url`、`claimed`、账号 |
-| `PublicPhoto` | 只读链接里的配图 | `url`（`/api/v1/public/books/{token}/photos/{photo_id}`，跟着 token 走）、`source_name`、`source_url`（可空）、`origin`、`author`、`license`（可空）。外部和 AI 的图原址和许可都有，本人拍的可能为 `null`。`origin` 为 `external` 的只在 `include.external_photos` 打开时出现，否则为 `null`；名字不公开的住宿（`PublicItem.withheld`）的配图也为 `null`；只有 `role` 为 `photo` 的附件能出现，凭证、小票、待整理永远不出现 |
+| `PublicPhoto` | 只读链接里的配图 | 只公开本人拍摄且允许分享的配图（`role` 为 `photo`）。返回 `url`（`/api/v1/public/books/{token}/photos/{photo_id}`）、`source_name`、`source_url`（可空）和 `origin`（固定为 `own`）。隐藏住处时（`PublicItem.withheld` 为 `true`），其配图为 `null`。凭证、小票、待整理永远不出现 |
 | `PublicDay` | `PublicBook.days` | `date`、`city`、`title`、`stay_title`（`include.stay_names` 关时为 `null`）、`stay_withheld`（当晚有住处但名字不公开时为 `true`）、`photo`（`PublicPhoto`，可空）、`items`（`PublicItem` 的数组，按 `sort`）、`legs`（`PublicLeg` 的数组）、`journals`（手记不公开，始终是空数组） |
 | `PublicItem` | `PublicDay.items` | `id`、`time`、`type`、`title`、`note`、`place`（`name`、`address`、`maps_url`）、`links`、`highlight`、`transport`（只有 `from`、`to`、`service`、`number`、`depart_time`、`arrive_time`）、`stay`（只有 `check_in_date`、`check_out_date`）、`withheld`、`photo`。`type` 为 `stay` 且 `include.stay_names` 关时：`withheld` 为 `true`，`title`、`note`、`place` 为 `null`，`links` 为空。没有估价、参与人、`booking_id`、`attachment_ids`、确认号、预约号、座位、取票方式、票价 |
 | `PublicLeg` | `PublicDay.legs` | `from_item_id`、`to_item_id`、`mode`、`minutes`、`note`。没有 `cost` 和 `maps_url`（两端是住处时地图链接会暴露地址） |
@@ -441,7 +441,7 @@
 | `AlbumSelection` | 勾选下载 | `ids` 为1 至 10000 个不重复的照片编号 |
 | `AlbumTicket` | 勾选下载凭据 | `selection` 为 32 字节随机值的无填充 base64url 编码，单次使用，按书、账号和当前会话校验。`expires_at` 为五分钟后的到期时间 |
 | `AlbumCoverResult` | 配图结果 | 只返回配图的 `id`、`version`、`origin` 和 `source_name` |
-| `AlbumCover` | 设为配图 | `target` 只接受某一天或日程项。以大图预览制作独立配图，`origin` 为 `own`，来源名为上传人。独立配图只保存 `origin` 和 `source_name`。读取旧版附件或公开配图时按既有结构返回，`author` 取来源名，`license` 和 `source_url` 为 `null` |
+| `AlbumCover` | 设为配图 | `target` 只接受某一天或日程项。以大图预览制作独立配图，来源只保存 `origin`（`own`）和 `source_name`（上传人在书里的名字）。读取这张配图时，`PhotoSource` 和 `PublicPhoto` 中的 `source_url` 均为 `null` |
 | `AlbumActivity` | 上传动态 | `id`、`member_id`、完成时的 `date`、`item_id`、`count`、`last_uploaded_at`，不携带文件内容、地址或摘要 |
 | `AlbumActivityList` | 上传动态分页 | `items` 为上传动态，`next_cursor` 为空时结束 |
 
