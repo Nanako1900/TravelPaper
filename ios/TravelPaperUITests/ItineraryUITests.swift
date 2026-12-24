@@ -148,6 +148,31 @@ final class ItineraryUITests: TPUITestCase {
         XCTAssertTrue(button("记这一项的花费").exists)
     }
 
+    /// 配图没读到：留在这一页下拉，或者切出去马上回来，都补读；不用退出来再进（NNK-55）。
+    @MainActor
+    func testAPhotoThatDidNotLoadIsReadAgainInPlace() async throws {
+        for pull in [true, false] {
+            try await openItinerary()
+            waitFor(element("itinerary.item.入住河畔旅舍"))
+            try await mock(.down, "/attachments/[^/]+$", method: "GET")
+            openItem("入住河畔旅舍")
+            waitFor(text("RS-2048"))
+            let source = text("来源：")
+            XCTAssertFalse(source.waitForExistence(timeout: 2), "配图应该没读到")
+            try await mock(.down)
+            if pull {
+                // 从图下面起手：图自己接左右滑。
+                let from = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.55))
+                from.press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.9)))
+            } else {
+                XCUIDevice.shared.press(.home)
+                XCTAssertTrue(app.wait(for: .runningBackground, timeout: Self.timeout))
+                app.activate()
+            }
+            XCTAssertTrue(source.waitForExistence(timeout: 10), pull ? "下拉没有补读" : "回到前台没有补读")
+        }
+    }
+
     @MainActor
     func testTransport() async throws {
         try await openItinerary()
