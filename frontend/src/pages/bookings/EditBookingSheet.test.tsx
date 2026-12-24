@@ -4,7 +4,7 @@ import { http, HttpResponse } from 'msw'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { Booking } from '@/api/types'
 import { routes } from '@/app/paths'
-import { db } from '@/mocks/db'
+import { bumped, commit, db, takeFromTrash } from '@/mocks/db'
 import { SAMPLE } from '@/mocks/fixtures/sampleTrip'
 import { api } from '@/mocks/http'
 import { server } from '@/mocks/server'
@@ -695,5 +695,85 @@ describe('删除, then 撤回, while an earlier change still waits for a choice'
     await undo()
     expect(await screen.findByText('已撤回。之前等着选的改动没有保存。')).toBeInTheDocument()
     expect(sim().title).toBe(SIM)
+  })
+})
+
+describe('撤回 of what I did while an earlier change still waits — is the newest version the one the 撤回 wrote?', () => {
+  const MINE = '办两张电话卡'
+  const THEIRS = '买当地电话卡'
+  const { me, he } = SAMPLE.members
+
+  /** They change the title in a change set of their own, first taking the booking back from the trash when it is there. */
+  function theyRename() {
+    const trashed = db.trash.find((t) => t.value.id === SAMPLE.bookings.sim)?.value as Booking | undefined
+    if (trashed) takeFromTrash('bookings', trashed.id)
+    const before = trashed ? bumped(trashed, {}, he) : sim()
+    const op = { collection: 'bookings', id: before.id, action: 'update', before } as const
+    commit(before.book_id, [{ ...op, after: bumped(before, { title: THEIRS }, he) }], {
+      actor: { member_id: he, via: 'web', ai_connection_id: null, client_name: null },
+    })
+  }
+
+  /** My title waits on the row, the list was read again; then I did `what`, and may take it back. */
+  async function didThen(what: string) {
+    Object.assign(sim(), { assignee_member_id: me })
+    const app = await openBooking()
+    await app.write(TITLE, MINE)
+    theySave({ note: '机场柜台' })
+    await app.press('保存')
+    await closed()
+    await within(row(SIM)).findByRole('alert')
+    await readAgain('机场柜台')
+    if (what === '删除') await (await app.open()).press('删除')
+    else {
+      await app.user.click(within(row(SIM)).getByRole('button', { name: '标为已订' }))
+      const sheet = within(await screen.findByRole('dialog', { name: `标为已订：${SIM}` }))
+      await app.user.click(sheet.getByRole('button', { name: '标为已订' }))
+    }
+    await closed()
+    const undo = async () => app.user.click(await screen.findByRole('button', { name: '撤回' }))
+    const mine = async () =>
+      app.user.click(within(await screen.findByRole('alert')).getByRole('button', { name: '还是用我的' }))
+    /** My choice does not write over their title: I am asked about it, and can still have mine. */
+    const asksAgain = async () => {
+      expect(await screen.findByText(THEIRS)).toBeInTheDocument()
+      await mine()
+      await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent(THEIRS))
+      expect(sim().title).toBe(THEIRS)
+      await mine()
+      await waitFor(() => expect(screen.queryByRole('alert')).not.toBeInTheDocument())
+      expect(sim().title).toBe(MINE)
+    }
+    return { undo, mine, asksAgain }
+  }
+
+  describe.each(['标为已订', '删除'])('%s', (what) => {
+    it('no: they changed it first, so nothing was taken back', async () => {
+      const { undo, asksAgain } = await didThen(what)
+      theyRename()
+      await undo()
+      expect(await screen.findByText('这期间有人又改过，没能撤回。')).toBeInTheDocument()
+      await asksAgain()
+    })
+
+    it('no: they changed it after the 撤回, before the list was read again', async () => {
+      const { undo, asksAgain } = await didThen(what)
+      const { answered, release } = holdResponse('POST')
+      await undo()
+      expect(await answered).toBe(200)
+      theyRename()
+      await release()
+      expect(await screen.findByText('已撤回')).toBeInTheDocument()
+      await asksAgain()
+    })
+
+    it('yes: one choice settles it', async () => {
+      const { undo, mine } = await didThen(what)
+      await undo()
+      expect(await screen.findByText('已撤回')).toBeInTheDocument()
+      await mine()
+      await waitFor(() => expect(screen.queryByRole('alert')).not.toBeInTheDocument())
+      expect(sim()).toMatchObject({ title: MINE, status: 'todo', note: '机场柜台' })
+    })
   })
 })
