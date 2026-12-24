@@ -7,12 +7,12 @@ import type { ReceiptState } from './SavedView'
 /**
  * Upload the receipt picked in 记一笔 onto the new expense, in the expense's
  * own change set: one 撤回 takes back the expense and its receipt together.
- * `run` resolves to whether it went up; a failure is kept as plain words.
+ * `run` resolves to null once it is up, or why it is not in plain words.
  */
 export function useReceiptUpload(bookId: string) {
   const qc = useQueryClient()
   const [state, setState] = useState<ReceiptState>('none')
-  const run = async (file: File, expenseId: string, changeSet: string | null): Promise<boolean> => {
+  const run = async (file: File, expenseId: string, changeSet: string | null): Promise<string | null> => {
     setState('uploading')
     try {
       await uploadAttachment(bookId, file, {
@@ -21,10 +21,11 @@ export function useReceiptUpload(bookId: string) {
       })
       refreshAttachments(qc, bookId, true)
       setState('done')
-      return true
+      return null
     } catch (err) {
-      setState({ error: errorText(err) })
-      return false
+      const error = errorText(err)
+      setState({ error })
+      return error
     }
   }
   return { state, run, reset: () => setState('none') }

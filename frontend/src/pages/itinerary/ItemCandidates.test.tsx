@@ -8,6 +8,7 @@ import { SAMPLE_CANDIDATES as C } from '@/mocks/fixtures/sampleCandidates'
 import { SAMPLE } from '@/mocks/fixtures/sampleTrip'
 import { api, apiError } from '@/mocks/http'
 import { server } from '@/mocks/server'
+import { holdResponse } from '@/test/holdResponse'
 import { renderApp } from '@/test/render'
 import { tripDay } from '@/test/sampleData'
 
@@ -75,6 +76,49 @@ describe('an item still being decided', () => {
     expect(stay().candidates?.map((c) => c.id)).toEqual([C.cabin, C.starInn, C.stayOn])
     expect(versions).toEqual([`"${before}"`, `"${before + 1}"`, `"${before + 2}"`])
     server.events.removeAllListeners()
+  })
+
+  describe.each([
+    ['定下', '定下这家：湖畔小木屋', 'PUT', '湖畔小木屋'],
+    ['改选', '改选这个：星光旅店', 'PUT', '星光旅店'],
+    ['撤回决定', '撤回决定', 'DELETE', '还在选：3 个备选'],
+  ])('%s', (_what, button, method, shown) => {
+    /** On the page, with the cabin chosen already unless this is the first choice. */
+    async function ready() {
+      if (!button.startsWith('定下')) {
+        const c = stay().candidates?.find((x) => x.id === C.cabin)
+        Object.assign(stay(), { undecided: false, chosen_candidate_id: C.cabin, title: c?.name })
+      }
+      const { user } = renderApp(stayPath())
+      const title = stay().title
+      await screen.findByRole('heading', { level: 1, name: title })
+      if (button.startsWith('改选')) await user.click(screen.getByRole('button', { name: '看另外 2 个备选' }))
+      return { user, title }
+    }
+
+    it('is drawn before the server answers', async () => {
+      const { user } = await ready()
+      const { answered, release } = holdResponse(method)
+      await user.click(screen.getByRole('button', { name: button }))
+      expect(await answered).toBe(200)
+      expect(await screen.findByRole('heading', { name: shown })).toBeInTheDocument()
+      await release()
+      expect(screen.getByRole('heading', { name: shown })).toBeInTheDocument()
+    })
+
+    it('is taken back when the server refuses', async () => {
+      const refuse = () => apiError('rule_violation', { rule: 'candidate_limit' })
+      const path = api('/books/:bookId/items/:itemId/choice')
+      server.use(http.put(path, refuse), http.delete(path, refuse))
+      const { user, title } = await ready()
+      const { answered, release } = holdResponse(method)
+      await user.click(screen.getByRole('button', { name: button }))
+      expect(await answered).toBeGreaterThanOrEqual(400)
+      expect(await screen.findByRole('heading', { name: shown })).toBeInTheDocument()
+      await release()
+      expect(screen.queryByRole('heading', { name: shown })).not.toBeInTheDocument()
+      expect(screen.getByRole('heading', { level: 1, name: title })).toBeInTheDocument()
+    })
   })
 
   it('puts the options back and shows the latest when someone else changed the item first', async () => {

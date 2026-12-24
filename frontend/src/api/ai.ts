@@ -1,4 +1,4 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query'
 import type { AiConnection, AiConnectionPatch } from './ai.types'
 import { getAllPages, request } from './client'
 import { keys } from './keys'
@@ -17,6 +17,13 @@ export function useAiConnections() {
     queryKey: keys.aiConnections,
     queryFn: ({ signal }) => getAllPages<AiConnection>(path, { signal }),
   })
+}
+
+/** Put a connection the server answered with in the cache, unless a newer one is there already. */
+export function putConnectionInCache(qc: QueryClient, conn: AiConnection): void {
+  qc.setQueryData<{ items: AiConnection[] }>(keys.aiConnections, (old) =>
+    old ? { ...old, items: old.items.map((c) => (c.id === conn.id && c.version < conn.version ? conn : c)) } : old,
+  )
 }
 
 export interface UpdateAiConnectionInput {

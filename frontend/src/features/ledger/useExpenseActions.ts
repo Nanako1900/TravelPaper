@@ -1,11 +1,11 @@
 import { useQueryClient } from '@tanstack/react-query'
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { isApiError } from '@/api/errors'
 import {
+  putExpenseInCache,
   useExpenseWrite,
   writeExpense,
   type ExpenseFields,
-  type ExpensePatch,
   type ExpenseWrite,
   type ExpenseWriteResult,
 } from '@/api/expenses'
@@ -22,12 +22,16 @@ const t = copy.ledger.sheet.toast
 export interface ExpenseConflict {
   kind: 'edit' | 'delete'
   theirs: Expense
-  patch: ExpensePatch | null
 }
+
+/** Whether the sheet that sent the write is still the one open: an answer can come after it was closed. */
+export type Here = () => boolean
 
 export interface RunOptions {
   /** After a successful write (the toast is already shown). */
-  onDone?: (res: ExpenseWriteResult) => void
+  onDone?: (res: ExpenseWriteResult, here: Here) => void
+  /** After a write that failed (already said). */
+  onFailed?: () => void
   /** No toast: the caller says it itself (the 记一笔 sheet's 已记下 view). */
   quiet?: boolean
   /**
@@ -35,7 +39,7 @@ export interface RunOptions {
    * (features/outbox) instead of failing; called with its key. Without this
    * option a create is sent once, as any other write.
    */
-  onQueued?: (key: string) => void
+  onQueued?: (key: string, here: Here) => void
   /** The receipt picked with it, kept with the expense if it is queued. */
   receipt?: File | null
 }
@@ -45,6 +49,8 @@ export interface RunOptions {
  * If-Match with the version the person saw, an undo toast that reverts the
  * change set, both versions kept on a conflict, any other error said in Chinese.
  * Lives in the page that hosts the sheet, so the undo outlives the sheet.
+ * An answer that comes after the sheet was closed, or the page left, is said
+ * in a toast and never touches the sheet opened since.
  */
 export function useExpenseActions(bookId: string) {
   const toast = useUndoToast()
@@ -61,45 +67,58 @@ export function useExpenseActions(bookId: string) {
   const [conflict, setConflict] = useState<ExpenseConflict | null>(null)
   const [error, setError] = useState<string | null>(null)
 
+  // Counts the times the sheet was opened or closed, and the page left.
+  const turns = useRef(0)
+  useEffect(
+    () => () => {
+      turns.current += 1
+    },
+    [],
+  )
+
   const run = (w: ExpenseWrite, opts: RunOptions = {}) => {
     setConflict(null)
     setError(null)
     queueing.current = opts.onQueued ? { receipt: opts.receipt ?? null } : null
-    mutation.mutate(w, {
-      onSuccess: (res) => {
-        if (res.queued) return opts.onQueued?.(res.queued)
+    const from = turns.current
+    const here = () => turns.current === from
+    // mutateAsync, not mutate: mutate's per-call callbacks only run for the latest call, on a page still open.
+    mutation.mutateAsync(w).then(
+      (res) => {
+        if (res.queued) return opts.onQueued?.(res.queued, here)
         if (!opts.quiet) toast.show({ message: t[w.kind], onUndo: undo(res.changeSetId) })
-        opts.onDone?.(res)
+        opts.onDone?.(res, here)
       },
-      onError: (err) => {
+      (err: unknown) => {
+        opts.onFailed?.()
         const current = isApiError(err) ? (err.details.current as Expense | undefined) : undefined
-        if (isConflict(err) && current && w.kind !== 'create') {
-          setConflict({ kind: w.kind, theirs: current, patch: w.kind === 'edit' ? w.patch : null })
-        } else setError(errorText(err))
+        if (!isConflict(err) || !current || w.kind === 'create') {
+          if (here()) setError(errorText(err))
+          else toast.show({ message: errorText(err) })
+        } else if (here()) setConflict({ kind: w.kind, theirs: current })
+        else {
+          putExpenseInCache(qc, bookId, current)
+          toast.show({ message: copy.error.conflictLate })
+        }
       },
-    })
+    )
   }
 
-  /** Keep theirs: the sheet shows their version from here on. */
-  const useTheirs = (): Expense | null => {
-    const theirs = conflict?.theirs ?? null
+  /** Keep theirs: the sheet and the lists show their version from here on. */
+  const useTheirs = (theirs: Expense) => {
+    putExpenseInCache(qc, bookId, theirs)
     setConflict(null)
-    return theirs
   }
 
-  /** Keep mine: send my change again, on top of their version. */
-  const useMine = (opts: RunOptions = {}) => {
-    if (!conflict) return
-    if (conflict.kind === 'delete') run({ kind: 'delete', expense: conflict.theirs }, opts)
-    else run({ kind: 'edit', expense: conflict.theirs, patch: conflict.patch ?? {} }, opts)
-  }
-
+  /** Call when the sheet opens or closes. */
   const reset = () => {
+    turns.current += 1
     setConflict(null)
     setError(null)
+    mutation.reset()
   }
 
-  return { run, conflict, error, useTheirs, useMine, reset, undo, busy: mutation.isPending }
+  return { run, conflict, error, useTheirs, reset, undo, busy: mutation.isPending }
 }
 
 export type ExpenseActions = ReturnType<typeof useExpenseActions>

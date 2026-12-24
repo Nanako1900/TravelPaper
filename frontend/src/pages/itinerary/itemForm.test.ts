@@ -57,6 +57,25 @@ describe('item form mapping', () => {
     expect(Object.keys(diffItem(item, toItemFields({ ...v, note: '傍晚去' }, ids)))).toEqual(['note'])
   })
 
+  it('leaves what someone else changed since the form was filled', () => {
+    const item = dbItem('老街散步')
+    const was = toItemFields(toFormValues(item, ids), ids)
+    const on = { ...item, note: '走东口', place: { name: '老街东口', address: '老街 3', maps_url: null } }
+    const mine = (v: Partial<ReturnType<typeof toFormValues>>) =>
+      diffItem(on, toItemFields({ ...toFormValues(item, ids), ...v }, ids), was)
+    expect(mine({})).toEqual({})
+    expect(mine({ placeName: '老街入口' })).toEqual({ place: { name: '老街入口', address: '老街 3', maps_url: null } })
+    // Taking the whole place out is my change, whatever they did to its parts.
+    expect(mine({ placeName: '' })).toEqual({ place: null })
+  })
+
+  it('does not count someone joining the trip while the form is open as a change of who goes', () => {
+    const item = { ...dbItem('老街散步'), participant_ids: [] }
+    const values = toFormValues(item, ids)
+    const now = [...ids, 'm4']
+    expect(diffItem(item, toItemFields(values, now), toItemFields(values, now))).toEqual({})
+  })
+
   it('reports every problem at once', () => {
     const r = itemSchema.safeParse({ ...toFormValues(null, ids), timeKind: 'exact', participants: [] })
     expect(r.success).toBe(false)

@@ -15,3 +15,7 @@ export function sameValue(a: unknown, b: unknown): boolean {
   for (const k of keys) if (!sameValue(x[k], y[k])) return false
   return true
 }
+
+/** Do `a` and `b` agree on each of `keys`? */
+export const sameFields = <T>(a: T, b: T, keys: readonly (keyof T)[]): boolean =>
+  keys.every((k) => sameValue(a[k] ?? null, b[k] ?? null))

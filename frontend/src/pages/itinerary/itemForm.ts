@@ -2,7 +2,7 @@ import { z } from 'zod'
 import type { ItemFields, ItemPatch } from '@/api/items'
 import type { Item, ItemTime, ItemType } from '@/api/types'
 import { copy } from '@/copy'
-import { sameValue } from '@/lib/equal'
+import { sameFields, sameValue } from '@/lib/equal'
 import { isGoogleMapsUrl } from '@/lib/maps'
 
 const t = copy.itinerary.editor
@@ -97,19 +97,49 @@ export function toItemFields(v: ItemFormValues, activeMemberIds: string[]): Item
   }
 }
 
-/**
- * Only the fields that changed — a merge patch, so the change record stays
- * small. Compared by value: the server's key order is not a change. A new
- * type clears transport or stay details that only the old type could have.
- */
-export function diffItem(item: Item, fields: ItemFields): ItemPatch {
-  const patch: Record<string, unknown> = {}
-  for (const [k, value] of Object.entries(fields)) {
-    if (!sameValue(item[k as keyof Item] ?? null, value)) patch[k] = value
+/** What someone can change in an item that the form shows, or that a new type clears. */
+const CONTENT = [
+  'title',
+  'type',
+  'time',
+  'note',
+  'place',
+  'participant_ids',
+  'needs_booking',
+  'highlight',
+  'transport',
+  'stay',
+] as const satisfies readonly (keyof Item)[]
+
+/** Nobody changed what the form is about: the item was only moved, or got a file or a picture. */
+export const sameContent = (a: Item, b: Item): boolean => sameFields(a, b, CONTENT)
+
+/** The place's parts are fields of their own in the form: the ones I did not touch stay as they are in `on`. */
+function mergePlace(on: Item['place'], mine: Item['place'], was: Item['place']): Item['place'] {
+  if (!on || !mine) return mine
+  const { name, address, maps_url } = mine
+  return {
+    name: name === was?.name ? on.name : name,
+    address: address === (was?.address ?? null) ? on.address : address,
+    maps_url: maps_url === (was?.maps_url ?? null) ? on.maps_url : maps_url,
   }
+}
+
+/**
+ * Only the fields I changed — a merge patch onto `on`, the item as it is now.
+ * `was` is what the form was filled with, so what someone else changed in `on`
+ * meanwhile stays. Compared by value: the server's key order is not a change.
+ * A new type clears transport or stay details that only the old type could have.
+ */
+export function diffItem(on: Item, mine: ItemFields, was: ItemFields = on): ItemPatch {
+  const patch: Record<string, unknown> = {}
+  for (const [k, value] of Object.entries(mine)) {
+    if (!sameValue(was[k as keyof ItemFields] ?? null, value)) patch[k] = value
+  }
+  if (patch.place) patch.place = mergePlace(on.place, mine.place, was.place)
   if (patch.type !== undefined) {
-    if (fields.type !== 'transport' && item.transport) patch.transport = null
-    if (fields.type !== 'stay' && item.stay) patch.stay = null
+    if (mine.type !== 'transport' && on.transport) patch.transport = null
+    if (mine.type !== 'stay' && on.stay) patch.stay = null
   }
   return patch as ItemPatch
 }
