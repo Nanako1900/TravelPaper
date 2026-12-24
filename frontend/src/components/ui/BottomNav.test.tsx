@@ -1,7 +1,8 @@
-import { render, screen } from '@testing-library/react'
+import { act, render, screen } from '@testing-library/react'
 import { createMemoryRouter, RouterProvider } from 'react-router'
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { routes } from '@/app/paths'
+import { setOutboxSummary } from '@/lib/outboxSummary'
 import { BottomNav } from './BottomNav'
 
 const BOOK = 'b1'
@@ -41,5 +42,42 @@ describe('BottomNav', () => {
   ])('%s lights only %s', (path, tab) => {
     renderAt(path)
     expect(current()).toEqual([tab])
+  })
+})
+
+describe('BottomNav with the status line', () => {
+  const waiting = (count: number) =>
+    setOutboxSummary({ count, syncing: false, needsLogin: false, othersWaiting: false })
+  const lift = () => document.documentElement.style.getPropertyValue('--nav-status-h')
+  afterEach(() => {
+    act(() => waiting(0))
+    vi.unstubAllGlobals()
+  })
+
+  it('keeps it out of the row of tabs, and tells what floats above the bar how tall it is', async () => {
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        changed: () => void
+        constructor(changed: () => void) {
+          this.changed = changed
+        }
+        observe() {
+          this.changed()
+        }
+        disconnect() {}
+      },
+    )
+    vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockReturnValue(28)
+    waiting(1)
+    renderAt(`/b/${BOOK}`)
+    const status = await screen.findByRole('status')
+    const row = screen.getByRole('link', { name: '今天' }).parentElement
+    expect(row?.children).toHaveLength(5)
+    expect(row).not.toContainElement(status)
+    expect(lift()).toBe('28px')
+    act(() => waiting(0))
+    expect(screen.queryByRole('status')).not.toBeInTheDocument()
+    expect(lift()).toBe('')
   })
 })
