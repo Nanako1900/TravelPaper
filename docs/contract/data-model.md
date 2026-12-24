@@ -250,7 +250,7 @@
 | `taken_at` | 时间戳，可空 | 拍的时间。服务端优先读图片自带的拍摄时间，没有时用上传时的 `taken_at` 字段 |
 | `uploaded_by_member_id` | 标识 | |
 | `visibility` | 计算：`book` `private` | 待整理和个人花费的小票是 `private`。按现在挂在哪里算：一笔账改成个人花费，它的小票随之变成 `private` |
-| `target` | 对象，可空 | 凭证和小票是 `AttachmentTarget`：`{type, id}`，`type` 为 `expense` `booking` `item`；配图是 `PhotoTarget`：`type` 为 `book` `item` `day`，`day` 的 `id` 是日期 `YYYY-MM-DD`。待整理为 `null` |
+| `target` | 对象，可空 | 凭证和小票用 `AttachmentTarget`（`{type, id}`），`type` 为 `expense`、`booking` 或 `item`。配图用 `PhotoTarget`（`{type, id}`）。`book` 的 `id` 取路径中的 `book_id`，`item` 用本书的日程项标识，`day` 用旅书当地日期 `YYYY-MM-DD`，`candidate` 用本书日程项内的候选标识。待整理为 `null` |
 | `photo` | 对象，仅配图 | `PhotoSource` 只含 `source_name`（1–200 个码点）、`source_url`（HTTPS 原址，仅 `own` 可为 `null`）和 `origin`（`external`、`own`、`ai_generated`）。外部和 AI 生成的配图只在书内显示，不进入只读链接或导出。上传用 `PhotoSourceInput`（见组合结构）。一个目标最多 6 张配图，默认显示最早的一张 |
 | `urls` | 计算 | `content`、`thumb`：`/api/v1/books/{book_id}/attachments/{id}/content` 和 `/thumb`，读取都过权限检查 |
 
@@ -408,7 +408,7 @@
 | `InboxList` | `GET /books/{book_id}/inbox` | 列表格式，`Attachment` 的数组，分页。只有我自己的、还没归档的（`role` 为 `inbox`），新的在前。`BookOverview.counts.inbox` 是它的总数 |
 | `UploadAttachmentInput` | `POST /books/{book_id}/attachments` 的 `multipart/form-data` 字段 | `file`（必填，只一个，文件名取自它）；`target`（可选，一个 `application/json` 部分，`{"type": "expense" \| "booking" \| "item", "id": "…"}`）；`taken_at`（可选，RFC 3339）。不带 `target` 进待整理，`role` 为 `inbox`；带了直接挂上去，账上是 `receipt`，其余是 `voucher`。没有别的字段 |
 | `FileAttachmentInput` | `POST …/attachments/{attachment_id}/file` 的请求体 | `{"target": {"type": "expense" \| "booking" \| "item", "id": "…"}}`。返回归档后的 `Attachment` |
-| `AddPhotoInput` | `POST /books/{book_id}/photos` 的 `multipart/form-data` 字段 | `file`（必填，只能是图片）；`target`（JSON 部分，`PhotoTarget`：`type` 为 `book` `item` `day`，`day` 的 `id` 是日期）；`photo`（JSON 部分，`PhotoSourceInput`）；`taken_at`（可选）。不带 `If-Match`。一个目标最多 6 张，默认显示最早的一张 |
+| `AddPhotoInput` | `POST /books/{book_id}/photos` 的 `multipart/form-data` 字段 | 必填 `file`（只能是图片）、`target`（JSON，`PhotoTarget`）和 `photo`（JSON，`PhotoSourceInput`），可选 `taken_at`。`target.type` 为 `book`、`item`、`day` 或 `candidate`，`id` 分别为路径中的 `book_id`、本书的日程项标识、旅书当地日期 `YYYY-MM-DD` 或本书日程项内的候选标识。有候选的日程项即使已经选定，也要用 `candidate`，传 `item` 返回 400 `invalid_request`。不带 `If-Match`。一个目标最多 6 张，默认显示最早的一张 |
 | `PhotoSourceInput` | `AddPhotoInput.photo` | `origin` 必填。`external` 和 `ai_generated` 还必须提供真实来源名 `source_name` 和 HTTPS 原址 `source_url`。本人拍摄（`own`）须上传图片文件，`source_url` 可省略或传 `null`，提供时只作来源记录。`own` 的 `source_name` 省略或为 `null` 时取上传者当时在书里的名字 |
 | `DayJournal` | `GET`、`PUT /books/{book_id}/journal/{date}` | `date`、`entries`（`Journal` 的数组，每个写过的同行人一项，按加入顺序） |
 | `ShareSettings` | `GET`、`PUT /books/{book_id}/share` | `enabled`；`token`（关闭时为 `null`）；`url`（完整的公开地址 `https://<站点>/s/<token>`，关闭时为 `null`）；`expires_at`（时刻，可空）、`expires_on`（日期，可空）；`mode`（`live` `final`）；`include`（`ShareInclude`，见「只读链接」）；`version`（从没保存过为 0）；`updated_at`、`updated_by_member_id`（从没保存过为 `null`）。关掉后 `token` 作废；再打开发一个新的 `token`，不会恢复旧的 |
