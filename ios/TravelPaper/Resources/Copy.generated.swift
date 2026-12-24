@@ -250,6 +250,8 @@ enum Copy {
             static var books: String { L("ai.scope.books") }
             static var booksHint: String { L("ai.scope.booksHint") }
             static var booksLoadFailed: String { L("ai.scope.booksLoadFailed") }
+            static var booksUnread: String { L("ai.scope.booksUnread") }
+            static var booksUpdated: String { L("ai.scope.booksUpdated") }
             static var canCreate: String { L("ai.scope.canCreate") }
             static var canCreateNeedsWrite: String { L("ai.scope.canCreateNeedsWrite") }
             static var noBooksYet: String { L("ai.scope.noBooksYet") }
@@ -1962,6 +1964,7 @@ enum Copy {
             static var add: String { L("ledger.sheet.add") }
             static var addTitle: String { L("ledger.sheet.addTitle") }
             static var adding: String { L("ledger.sheet.adding") }
+            static var alreadySent: String { L("ledger.sheet.alreadySent") }
             static var amount: String { L("ledger.sheet.amount") }
             static func amountInvalid(_ a1: some CustomStringConvertible) -> String { L("ledger.sheet.amountInvalid", a1) }
             static var amountRequired: String { L("ledger.sheet.amountRequired") }
@@ -2064,6 +2067,7 @@ enum Copy {
             static func sharesPreview(_ a1: some CustomStringConvertible) -> String { L("ledger.sheet.sharesPreview", a1) }
             static var sharesRequired: String { L("ledger.sheet.sharesRequired") }
             static var split: String { L("ledger.sheet.split") }
+            static var stillSending: String { L("ledger.sheet.stillSending") }
             static var store: String { L("ledger.sheet.store") }
             static var storeRequired: String { L("ledger.sheet.storeRequired") }
             static var storeTooLong: String { L("ledger.sheet.storeTooLong") }

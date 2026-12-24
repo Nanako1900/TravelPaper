@@ -2113,6 +2113,28 @@
         }
       }
     },
+    "ai.scope.booksUnread": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "没有保存：书的列表没能加载出来，再试一次。"
+          }
+        }
+      }
+    },
+    "ai.scope.booksUpdated": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "还没有保存：书的列表刚更新，看一下再保存。"
+          }
+        }
+      }
+    },
     "ai.scope.canCreate": {
       "extractionState": "manual",
       "localizations": {
@@ -16105,6 +16127,17 @@
         }
       }
     },
+    "ledger.sheet.alreadySent": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "这一笔刚才已经发出去了，关掉这里看结果。"
+          }
+        }
+      }
+    },
     "ledger.sheet.amount": {
       "extractionState": "manual",
       "localizations": {
@@ -17124,6 +17157,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "算谁的"
+          }
+        }
+      }
+    },
+    "ledger.sheet.stillSending": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "这一项刚才记的那笔还没有结果，等一下再记。"
           }
         }
       }
