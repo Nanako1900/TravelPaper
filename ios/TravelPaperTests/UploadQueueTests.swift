@@ -435,7 +435,7 @@ final class QueueHarness {
         let full = APIError(status: 422, code: .ruleViolation, message: "", details: Data(#"{"rule":"storage_quota_exceeded"}"#.utf8))
         #expect(c(full, .register, 0) == .fail(UploadFailure(.ruleViolation, rule: "storage_quota_exceeded"), retryable: true))
         #expect(UploadText.error(UploadFailure(.ruleViolation, rule: "storage_quota_exceeded"))
-            == Copy.ios.rules.storage_quota_exceeded)
+            == Copy.ruleMessages.storage_quota_exceeded)
         #expect(UploadErrors.classify(CancellationError(), step: .content, tries: 0, online: true) == .aborted)
         #expect(UploadErrors.classify(CocoaError(.fileReadNoSuchFile), step: .register, tries: 0, online: true)
             == .fail(UploadFailure(.unknown), retryable: true))

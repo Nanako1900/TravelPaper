@@ -77,6 +77,14 @@ enum TextFit {
     }
 }
 
+extension XCUIElementSnapshot {
+    /// 字实际占的框。iOS 27 上能长按选中的字（`selectableText`），系统报的框四周各大 16。
+    @MainActor var textFrame: CGRect {
+        if #available(iOS 27, *), identifier == "selectable" { return frame.insetBy(dx: 16, dy: 16) }
+        return frame
+    }
+}
+
 /// 从截图里量一块字和底的对比度。
 enum Contrast {
     /// 底是最多的颜色，字是离底最远、又占得到四百分之一的颜色。底不到四成（字压在图上、量错了地方）时量不出：nil。

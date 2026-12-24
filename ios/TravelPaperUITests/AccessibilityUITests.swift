@@ -191,7 +191,7 @@ final class AccessibilityUITests: AccessibilityPages {
                 // 最大的字，正文一个字约 48 点宽：窄过两个字、又高过四行，就是一个字一行了。
                 if e.frame.width < 96, e.frame.height > e.frame.width * 3 { bad.append("一个字一行：\(e.label) \(e.frame)") }
                 if e.identifier != "excerpt", TextFit.isDrawnText(e, in: parent),
-                   TextFit.check(e.label, in: e.frame.size, at: Self.largest, reader: reader) == .cut { bad.append("放不下：\(e.label) \(e.frame)") }
+                   TextFit.check(e.label, in: e.textFrame.size, at: Self.largest, reader: reader) == .cut { bad.append("放不下：\(e.label) \(e.frame)") }
                 if !sideways, e.frame.minX < screen.minX - 1 || e.frame.maxX > screen.maxX + 1 {
                     bad.append("伸出屏幕：\(e.label) \(e.frame)")
                 }
@@ -389,7 +389,7 @@ final class AccessibilityAuditUITests: AccessibilityPages {
         case .textClipped:
             if e.identifier == "excerpt" { return .fine("只露个头，全文点开看") }
             // 系统说的是「字再大时可能放不下」；现在就放不下的更是问题。
-            return TextFit.check(e.label, in: e.frame.size, at: .large) == .cut ? .problem : .atLargest
+            return TextFit.check(e.label, in: e.textFrame.size, at: .large) == .cut ? .problem : .atLargest
         case .dynamicType:
             // 系统导航栏里的按钮：系统自己不放大，长按有大字的提示。
             if e.elementType == .button, inBar(e) { return .fine("系统导航栏的按钮") }
@@ -492,7 +492,7 @@ final class AccessibilityAuditUITests: AccessibilityPages {
                 case .fine(let why): print("AUDIT 放过（\(why)） \(line)")
                 case .problem: found.append(line)
                 case .atLargest:
-                    later.append(Later(line: line, label: finding.seen?.label ?? "", height: finding.seen?.frame.height ?? 0))
+                    later.append(Later(line: line, label: finding.seen?.label ?? "", height: finding.seen?.textFrame.height ?? 0))
                 }
             }
         }
@@ -511,7 +511,7 @@ final class AccessibilityAuditUITests: AccessibilityPages {
             if n > 0 { scrollOn() }
             func walk(_ e: any XCUIElementSnapshot, in parent: (any XCUIElementSnapshot)?) {
                 if wanted.contains(e.label), !e.frame.isEmpty {
-                    boxes[e.label, default: []].append((e.frame.size, TextFit.isDrawnText(e, in: parent)))
+                    boxes[e.label, default: []].append((e.textFrame.size, TextFit.isDrawnText(e, in: parent)))
                 }
                 for child in e.children { walk(child, in: e) }
             }
