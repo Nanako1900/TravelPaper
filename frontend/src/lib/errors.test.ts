@@ -17,11 +17,19 @@ describe('errorText', () => {
   })
 
   it('has a sentence for every rule in openapi RuleName, and says which rule was broken', () => {
-    expect(Object.keys(copy.rules)).toHaveLength(39)
+    expect(Object.keys(copy.rules)).toHaveLength(42)
     for (const text of Object.values(copy.rules)) expect(text).toMatch(/[\u4e00-\u9fff]/)
     const err = new ApiError(422, 'rule_violation', 'rule violation', { rule: 'item_type_details_mismatch' })
     expect(errorText(err)).toBe(copy.rules.item_type_details_mismatch)
     expect(ruleOf(err)).toBe('item_type_details_mismatch')
+  })
+
+  it('words what openapi 0.12.0 and 0.13.0 added', () => {
+    const rule = (name: string) => errorText(new ApiError(422, 'rule_violation', 'x', { rule: name }))
+    expect(rule('storage_quota_exceeded')).toContain('上传空间不够')
+    expect(rule('tax_included_exceeds_amount')).toBe('含税金额不能超过这笔账的金额。')
+    expect(rule('receipt_exceeds_balance')).toContain('超过了现在还欠的数')
+    expect(errorText(new ApiError(422, 'transfer_already_sent', 'x'))).toContain('已经有一笔已转在等确认')
   })
 
   it('falls back to the generic rule sentence for a rule it does not know', () => {

@@ -5,6 +5,8 @@ import { routes } from '@/app/paths'
 import { ButtonLink, Card, ErrorState, LoadingRegion, SectionHeading, Skeleton } from '@/components/ui'
 import { copy } from '@/copy'
 import { nameOf } from '@/features/ledger/people'
+import { anyRefunds } from '@/features/ledger/taxRefund/anyRefunds'
+import { RefundSummaryTable } from '@/features/ledger/taxRefund/RefundSummaryTable'
 import { useSettled } from '@/features/ledger/useSettled'
 import { formatMoney } from '@/lib/money'
 import { formatDayLabel } from '@/lib/time'
@@ -63,12 +65,11 @@ interface SettleProps {
 
 function LeftToSettle({ book, members, summary, settlement }: SettleProps) {
   const waiting = settlement.transfers.filter((x) => x.status === 'sent' && x.to_member_id === book.me)
-  const mine = summary.balances.find((b) => b.member_id === book.me)
-  const refunds = mine?.pending_refunds.amount ? mine.pending_refunds : null
+  const refunds = summary.refund_summary
   const net = summary.my_net.amount
   const money = (m: Parameters<typeof formatMoney>[0]) => formatMoney(m, book)
   const settled = useSettled(book.id, summary.settled)
-  const clear = settled && waiting.length === 0 && summary.pending_refunds.amount === 0
+  const clear = settled && waiting.length === 0 && !anyRefunds(refunds)
   if (clear) return <p className="m-0 px-page pt-4 text-body text-done">{t.allClear}</p>
   return (
     <>
@@ -95,13 +96,11 @@ function LeftToSettle({ book, members, summary, settlement }: SettleProps) {
           </Link>
         </Card>
       </section>
-      {summary.pending_refunds.amount > 0 && (
+      {anyRefunds(refunds) && (
         <section aria-labelledby="after-refunds-h" className="flex flex-col gap-3 px-page pt-6">
           <SectionHeading id="after-refunds-h">{t.refundsHeading}</SectionHeading>
           <Card className="flex flex-col gap-1">
-            <p className="m-0 text-body">
-              {refunds ? t.refundsMine(money(refunds)) : t.refundsBook(money(summary.pending_refunds))}
-            </p>
+            <RefundSummaryTable book={book} refunds={refunds} />
             <Link to={routes.taxRefunds(book.id)} className="flex min-h-target items-center text-[14px] font-semibold">
               {t.toRefunds}
             </Link>

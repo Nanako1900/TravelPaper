@@ -214,7 +214,7 @@ ios/scripts/perf.sh
 
 CI（`.github/workflows/ios.yml`）分两档：
 
-- **平时**：改了 `ios/` 的 PR，以及合并以后，只编译和跑单元测试（`ios/scripts/quick.sh`）。
+- **平时**：改了 `ios/` 的 PR（由 `gate.yml` 调用），以及合并以后，只编译和跑单元测试（`ios/scripts/quick.sh`）。
 - **整套**：下面的 `ci.sh` 加发布版编译，一个多小时，不自动跑。iOS 大更新合并前、发 TestFlight 前手动跑一次：`gh workflow run ios.yml --ref <分支>`。
 
 平时那一档不查生成的接口代码和文案：契约或网页文案变了，下次动 iOS 时在本机跑表里的前两条。iOS 的改动尽量攒成一次大的。

@@ -20,6 +20,7 @@ const STATUS: Record<ServerErrorCode, number> = {
   book_archived: 409,
   method_not_allowed: 405,
   rule_violation: 422,
+  transfer_already_sent: 422,
   rate_limited: 429,
   payload_too_large: 413,
   internal: 500,

@@ -1,10 +1,13 @@
 import { fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { describe, expect, it } from 'vitest'
+import type { Book } from '@/api/types'
 import { routes } from '@/app/paths'
 import { pngFile, useFetchUploads } from '@/features/attachments/testUtils'
 import { db } from '@/mocks/db'
-import { SAMPLE } from '@/mocks/fixtures/sampleTrip'
-import { formatDayLabel, formatMonthDay } from '@/lib/time'
+import { seedPayee } from '@/mocks/fixtures/payee'
+import { SAMPLE, TIMEZONE } from '@/mocks/fixtures/sampleTrip'
+import { balanceSummary } from '@/mocks/ledger'
+import { addDays, formatDayLabel, formatMonthDay, todayIn } from '@/lib/time'
 import { renderApp } from '@/test/render'
 import { tripDay } from '@/test/sampleData'
 import { setToday } from '@/test/today'
@@ -165,7 +168,9 @@ describe('今天 — the phase follows the date at the destination', () => {
       'href',
       routes.ledger(SAMPLE.bookId),
     )
-    expect(region('退税')).toHaveTextContent(/退税在路上/)
+    const refunds = within(region('退税'))
+    expect(refunds.getByRole('row', { name: '我的 CN¥97.00 CN¥20.37' })).toBeInTheDocument()
+    expect(refunds.getByRole('row', { name: '共同的 CN¥72.75 CN¥20.37' })).toBeInTheDocument()
     expect(within(region('这趟的旅书')).getByRole('link', { name: '翻开旅书' })).toHaveAttribute(
       'href',
       routes.book(SAMPLE.bookId),
@@ -173,6 +178,37 @@ describe('今天 — the phase follows the date at the destination', () => {
     expect(actions()).not.toBeInTheDocument()
     // The reminder for the transfer is listed too, worded by lib/attention.
     expect(await screen.findByRole('link', { name: '小禾说已经转给你了，等你确认收到' })).toBeInTheDocument()
+  })
+
+  it('after the trip, a refund that could only be counted still keeps it from being all clear', async () => {
+    const book = db.books[0] as Book
+    const zero = { amount: 0, currency: 'CNY' }
+    const none = { in_transit: zero, below_threshold: zero, missing_rate_count: 0, unknown_threshold_count: 0 }
+    const { server } = await import('@/mocks/server')
+    const { http, HttpResponse } = await import('msw')
+    const { api } = await import('@/mocks/http')
+    let mine = { ...none, missing_rate_count: 2 }
+    // Every expense converts, so the page takes the server's word that the book is settled.
+    db.expenses = db.expenses.filter((e) => e.amount.currency !== 'USD')
+    server.use(
+      http.get(api('/books/:bookId/balances'), () =>
+        HttpResponse.json({
+          ...balanceSummary(book),
+          settled: true,
+          pending_refunds: zero,
+          refund_summary: { mine, shared: none },
+        }),
+      ),
+    )
+    setToday(tripDay(LAST + 1))
+    const { unmount } = renderApp(path)
+    expect(await screen.findByText('还没有汇率，没算进来：我的 2 笔。')).toBeInTheDocument()
+    expect(screen.queryByText('账都结清了，退税也都到了。')).not.toBeInTheDocument()
+    unmount()
+
+    mine = none
+    renderApp(path)
+    expect(await screen.findByText('账都结清了，退税也都到了。')).toBeInTheDocument()
   })
 
   it('keeps an archived book read-only on the road: no trip buttons', async () => {
@@ -200,6 +236,7 @@ describe('今天 — the phase follows the date at the destination', () => {
 describe('今天 — 和你有关', () => {
   it("lists this book's reminders, each leading to its page", async () => {
     const train = db.bookings.find((b) => b.id === SAMPLE.bookings.train)
+    if (train) train.due_date = addDays(todayIn(TIMEZONE), 3)
     renderApp(path)
     const list = await screen.findByRole('region', { name: '和你有关' })
     const link = within(list).getByRole('link', {
@@ -211,6 +248,45 @@ describe('今天 — 和你有关', () => {
       'href',
       `${routes.activity(SAMPLE.bookId)}#held`,
     )
+  })
+
+  it('tells the payer their money arrived, and leads to 账本', async () => {
+    seedPayee()
+    renderApp(path)
+    const list = within(await screen.findByRole('region', { name: '和你有关' }))
+    expect(list.getByRole('link', { name: '阿树确认收到了你转的钱' })).toHaveAttribute(
+      'href',
+      routes.ledger(SAMPLE.bookId),
+    )
+    // 团团 has not logged in, so the overdue booking goes to everyone; one nobody claimed does too.
+    expect(list.getByRole('link', { name: /^「河边食堂订位」.*已经过期了，原来指给团团，现在没人接手$/ })).toBeVisible()
+    expect(list.getByRole('link', { name: /^「星原山庄 2 晚」最晚 .* 要订，还没人认领$/ })).toBeVisible()
+  })
+
+  it('leaves out a kind of reminder it does not know: no empty line, and no empty card', async () => {
+    const { server } = await import('@/mocks/server')
+    const { http, HttpResponse } = await import('msw')
+    const { api } = await import('@/mocks/http')
+    const later = {
+      kind: 'something_new',
+      target: { book_id: SAMPLE.bookId, type: 'something', id: 'x' },
+      subject: null,
+      date: null,
+      actor_member_id: null,
+    }
+    const known = { ...later, kind: 'final_set', target: { ...later.target, type: 'snapshot' } }
+    let items: object[] = [later, known]
+    server.use(http.get(api('/me/attention'), () => HttpResponse.json({ items, next_cursor: null })))
+    const { unmount } = renderApp(path)
+    const list = await screen.findByRole('region', { name: '和你有关' })
+    expect(within(list).getAllByRole('listitem')).toHaveLength(1)
+    expect(within(list).getByRole('link', { name: '有人定了稿' })).toBeInTheDocument()
+    unmount()
+
+    items = [later]
+    renderApp(path)
+    await screen.findByText('星原山庄 2 晚')
+    expect(screen.queryByRole('region', { name: '和你有关' })).not.toBeInTheDocument()
   })
 
   it('reminds of a choice due soon, and opens that item on its day', async () => {
@@ -236,7 +312,7 @@ describe('今天 — 和你有关', () => {
   })
 
   it('shows nothing when there is nothing for me', async () => {
-    db.bookings = db.bookings.filter((b) => b.assignee_member_id !== SAMPLE.members.me)
+    for (const b of db.bookings) b.due_date = null
     db.changeSets = db.changeSets.filter((c) => c.status !== 'held')
     for (const i of db.items) if (i.undecided) i.decide_by = null
     renderApp(path)

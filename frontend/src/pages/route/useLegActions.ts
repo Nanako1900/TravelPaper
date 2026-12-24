@@ -1,5 +1,5 @@
 import { useQueryClient } from '@tanstack/react-query'
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { useRevertChangeSet } from '@/api/changes'
 import { isApiError } from '@/api/errors'
 import { keys } from '@/api/keys'
@@ -12,7 +12,7 @@ import { revertMessage } from '@/features/changes/revertMessage'
 
 const t = copy.route.legEditor
 
-export type LegConflict = { kind: 'save'; theirs: Leg; body: LegUpsert } | { kind: 'delete'; theirs: Leg }
+export type LegConflict = { kind: 'save' | 'delete'; theirs: Leg }
 
 /**
  * Leg writes, same pattern as useItemActions. Kept on RoutePage (always
@@ -26,8 +26,22 @@ export function useLegActions(bookId: string, onDone: () => void) {
   const del = useDeleteLeg(bookId)
   const [conflict, setConflict] = useState<LegConflict | null>(null)
 
-  const done = (message: string, changeSetId: string | null) => {
-    onDone()
+  // Counts the times the sheet was opened or closed: an answer that comes later is not for the leg opened since.
+  const turns = useRef(0)
+  const reset = () => {
+    turns.current += 1
+    setConflict(null)
+    upsert.reset()
+    del.reset()
+  }
+
+  /** Show what is stored now, unless a newer version is there already. */
+  const putInCache = (leg: Leg) =>
+    qc.setQueryData<DayDetail>(keys.day(bookId, leg.date), (old) =>
+      old ? { ...old, legs: old.legs.map((l) => (l.id === leg.id && l.version < leg.version ? leg : l)) } : old,
+    )
+
+  const report = (message: string, changeSetId: string | null) =>
     toast.show({
       message,
       onUndo: changeSetId
@@ -38,55 +52,55 @@ export function useLegActions(bookId: string, onDone: () => void) {
             })
         : undefined,
     })
-  }
 
-  const failed = (err: unknown, onConflict: (theirs: Leg) => LegConflict) => {
-    const current = isApiError(err) ? (err.details.current as Leg | undefined) : undefined
-    if (isConflict(err) && current) setConflict(onConflict(current))
-    else toast.show({ message: errorText(err) })
-  }
-
-  const save = (body: LegUpsert, existing: Leg | null) => {
-    setConflict(null)
-    upsert.mutate(
-      { body, existing },
-      {
-        onSuccess: ({ changeSetId }) => done(t.saved, changeSetId),
-        onError: (err) => failed(err, (theirs) => ({ kind: 'save', theirs, body })),
+  /** The promise (mutateAsync), not mutate's per-call callbacks: those only run for the latest call. */
+  const run = (kind: LegConflict['kind'], sent: Promise<{ changeSetId: string | null }>) => {
+    const from = turns.current
+    const here = () => turns.current === from
+    sent.then(
+      ({ changeSetId }) => {
+        if (here()) onDone()
+        report(kind === 'save' ? t.saved : t.deleted, changeSetId)
+      },
+      (err: unknown) => {
+        const current = isApiError(err) ? (err.details.current as Leg | undefined) : undefined
+        if (!isConflict(err) || !current) toast.show({ message: errorText(err) })
+        else if (here()) setConflict({ kind, theirs: current })
+        else {
+          putInCache(current)
+          toast.show({ message: copy.error.conflictLate })
+        }
       },
     )
   }
 
+  /** `body` null = nothing changed. After a conflict `existing` is what is stored now: show that from here on. */
+  const save = (body: LegUpsert | null, existing: Leg | null) => {
+    setConflict(null)
+    if (body) return run('save', upsert.mutateAsync({ body, existing }))
+    if (existing) putInCache(existing)
+    onDone()
+    report(copy.itinerary.editor.noChange, null)
+  }
+
   const remove = (leg: Leg) => {
     setConflict(null)
-    del.mutate(leg, {
-      onSuccess: ({ changeSetId }) => done(t.deleted, changeSetId),
-      onError: (err) => failed(err, (theirs) => ({ kind: 'delete', theirs })),
-    })
+    run('delete', del.mutateAsync(leg))
   }
 
   const useTheirs = () => {
     if (!conflict) return
-    const theirs = conflict.theirs
-    qc.setQueryData<DayDetail>(keys.day(bookId, theirs.date), (old) =>
-      old ? { ...old, legs: old.legs.map((l) => (l.id === theirs.id ? theirs : l)) } : old,
-    )
+    putInCache(conflict.theirs)
     setConflict(null)
-  }
-
-  const useMine = () => {
-    if (!conflict) return
-    if (conflict.kind === 'save') save(conflict.body, conflict.theirs)
-    else remove(conflict.theirs)
   }
 
   return {
     save,
     remove,
     conflict,
-    clearConflict: () => setConflict(null),
+    /** Call when the sheet opens or closes. */
+    reset,
     useTheirs,
-    useMine,
     busy: upsert.isPending || del.isPending || revert.isPending,
     saving: upsert.isPending,
     removing: del.isPending,

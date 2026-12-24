@@ -10,6 +10,7 @@ export const API_ERROR_CODES = [
   'book_archived',
   'method_not_allowed',
   'rule_violation',
+  'transfer_already_sent',
   'payload_too_large',
   'rate_limited',
   'internal',

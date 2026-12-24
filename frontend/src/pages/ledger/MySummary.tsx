@@ -4,6 +4,7 @@ import type { BalanceSummary, Book } from '@/api/types'
 import { routes } from '@/app/paths'
 import { Card, Money, StatusTag } from '@/components/ui'
 import { copy } from '@/copy'
+import { RefundSummaryTable } from '@/features/ledger/taxRefund/RefundSummaryTable'
 import { useSettled } from '@/features/ledger/useSettled'
 import { PendingBalanceNote } from '@/features/outbox/PendingBalanceNote'
 import { formatMoney } from '@/lib/money'
@@ -45,9 +46,7 @@ export function MySummary({ book, summary }: { book: Book; summary: BalanceSumma
           />
         )}
         <PendingBalanceNote book={book} summary={summary} />
-        {summary.pending_refunds.amount > 0 && (
-          <p className="m-0 text-secondary text-ink-2">{t.pending(formatMoney(summary.pending_refunds, book))}</p>
-        )}
+        <RefundSummaryTable book={book} refunds={summary.refund_summary} />
         {unconverted > 0 && (
           <p className="m-0 text-secondary text-attention">
             {t.unconverted(unconverted)}{' '}

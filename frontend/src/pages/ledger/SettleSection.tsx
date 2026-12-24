@@ -2,6 +2,7 @@ import type { Book, Member, Settlement, Transfer } from '@/api/types'
 import { Button, ConflictNotice, Money, SectionHeading, StatusTag } from '@/components/ui'
 import { copy } from '@/copy'
 import { nameOf } from '@/features/ledger/people'
+import { formatMoney } from '@/lib/money'
 import { useSettled } from '@/features/ledger/useSettled'
 import { useTransferActions } from './useTransferActions'
 import { peopleMore } from '@/copy/peopleMore'
@@ -19,11 +20,12 @@ const keyOf = (x: Transfer, i: number) => x.id ?? `suggested-${i}-${x.from_membe
 
 /**
  * 怎么结清 (product design §6.4): the fewest transfers, then the ones already
- * marked. The payer marks 已转, the recipient confirms; to a name nobody has
- * claimed, the payer's mark is the whole thing.
+ * marked. The payer marks 已转 and the recipient confirms, or the recipient
+ * records it as 已收到 at once; to a name nobody has claimed, the payer's
+ * mark is the whole thing.
  */
 export function SettleSection({ book, members, settlement }: Props) {
-  const actions = useTransferActions(book.id)
+  const actions = useTransferActions(book.id, settlement)
   const suggested = settlement.transfers.filter((x) => x.status === 'suggested')
   const marked = settlement.transfers.filter((x) => x.status !== 'suggested')
   const name = (id: string) => nameOf(id, book.me, members)
@@ -42,6 +44,15 @@ export function SettleSection({ book, members, settlement }: Props) {
           ))}
         </ul>
       )}
+      {actions.alreadySent && (
+        <AlreadySentNotice
+          sent={actions.alreadySent}
+          book={book}
+          from={name(actions.alreadySent.from_member_id)}
+          listed={marked.some((x) => x.id === actions.alreadySent?.id)}
+          onDismiss={actions.dismissAlreadySent}
+        />
+      )}
       {marked.length > 0 && (
         <>
           <h3 className="m-0 text-secondary font-semibold text-ink-2">{t.marked}</h3>
@@ -53,6 +64,40 @@ export function SettleSection({ book, members, settlement }: Props) {
         </>
       )}
     </section>
+  )
+}
+
+const rowId = (transferId: string | null) => (transferId ? `transfer-${transferId}` : undefined)
+
+/** 已收到 was not recorded: the payer already marked another amount. Points at that one; nothing is retried. */
+function AlreadySentNotice({
+  sent,
+  book,
+  from,
+  listed,
+  onDismiss,
+}: {
+  sent: Transfer
+  book: Book
+  from: string
+  /** The page has read the ledger again and shows it below. */
+  listed: boolean
+  onDismiss: () => void
+}) {
+  const see = () => {
+    const row = document.getElementById(rowId(sent.id) ?? '')
+    row?.scrollIntoView?.({ block: 'center' })
+    row?.focus({ preventScroll: true })
+  }
+  return (
+    <div role="alert" className="flex flex-col gap-2 rounded-control bg-attention-faint px-3 py-2.5 text-attention">
+      <p className="m-0 text-[14px] font-semibold">{more.alreadySentTitle}</p>
+      <p className="m-0 text-secondary">{more.alreadySent(from, formatMoney(sent.amount, book))}</p>
+      <div className="flex flex-wrap gap-2">
+        {listed && <Button onClick={see}>{more.seeAlreadySent}</Button>}
+        <Button onClick={onDismiss}>{more.dismiss}</Button>
+      </div>
+    </div>
   )
 }
 
@@ -68,7 +113,11 @@ interface RowProps {
 function TransferRow({ rowKey, x, book, members, actions, name }: RowProps) {
   const conflict = actions.conflict?.key === rowKey ? actions.conflict : null
   return (
-    <li className="flex flex-col gap-2 border-b border-divider px-4 py-3 last:border-b-0">
+    <li
+      id={rowId(x.id)}
+      tabIndex={x.id ? -1 : undefined}
+      className="flex flex-col gap-2 border-b border-divider px-4 py-3 last:border-b-0 focus:bg-attention-faint focus:outline-none"
+    >
       <div className="flex items-center justify-between gap-3">
         <span className="text-body">
           {t.line(name(x.from_member_id), name(x.to_member_id))}{' '}
@@ -103,6 +152,7 @@ const departed = (m: Member | undefined): m is Member => m !== undefined && m.st
 /**
  * Who may do what (openapi markTransferSent / confirmTransfer / cancelTransfer, 0.7.0; backend payments):
  * - mark: the payer; anyone when the payer has no account or is gone. To such a recipient it is done in one step.
+ * - 已收到 (openapi 0.13.0 recordTransferReceived): the recipient, on a payment nobody marked; done in one step.
  * - confirm: the recipient; anyone when the recipient has no account any more or is gone.
  * - take back a 已转: the payer or whoever marked it; anyone when the payer is gone.
  * - take back a one-step confirmation: only whoever marked it. The page knows the marker only while
@@ -117,15 +167,17 @@ function RowAction({ rowKey, x, book, members, actions }: RowProps) {
   if (x.status === 'suggested') return <MarkAction {...{ rowKey, x, book, members, actions, from, to, busy }} />
   if (x.status === 'confirmed') {
     if (x.version !== 1 || x.updated_by_member_id !== me) return null
+    // Recorded by me as the recipient (已收到), not marked by me for someone who is not here.
+    const receipt = x.to_member_id === me
     return (
       <div className="flex flex-col gap-1">
-        <p className="m-0 text-label text-ink-3">{more.cancelOneStepHint}</p>
+        <p className="m-0 text-label text-ink-3">{receipt ? more.cancelReceivedHint : more.cancelOneStepHint}</p>
         <Button
           className="self-start"
           disabled={busy}
-          onClick={() => actions.run(rowKey, { kind: 'cancel', transfer: x })}
+          onClick={() => actions.run(rowKey, { kind: 'cancel', transfer: x, receipt })}
         >
-          {t.cancelSent}
+          {receipt ? more.cancelReceived : t.cancelSent}
         </Button>
       </div>
     )
@@ -178,8 +230,10 @@ function MarkAction({
 }: Omit<RowProps, 'name'> & { from: Member | undefined; to: Member | undefined; busy: boolean }) {
   const me = book.me
   const forOther = from !== undefined && from.id !== me && away(from)
-  if (x.from_member_id !== me && !forOther)
-    return <p className="m-0 text-secondary text-ink-3">{t.waitMark(nameOf(x.from_member_id, me, members))}</p>
+  const receivable = x.to_member_id === me
+  const payer = nameOf(x.from_member_id, me, members)
+  if (x.from_member_id !== me && !forOther && !receivable)
+    return <p className="m-0 text-secondary text-ink-3">{t.waitMark(payer)}</p>
   const write = { kind: 'mark' as const, ...x, onBehalfOf: forOther ? from.name : null }
   return (
     <div className="flex flex-col gap-1">
@@ -193,9 +247,23 @@ function MarkAction({
           {to.status === 'active' ? t.oneStep(to.name) : t.oneStepLeft(to.name)}
         </p>
       )}
-      <Button variant="accent" className="self-start" disabled={busy} onClick={() => actions.run(rowKey, write)}>
-        {forOther ? t.markFor(from.name) : t.markSent}
-      </Button>
+      {receivable && !forOther && <p className="m-0 text-label text-ink-3">{more.receivedHint(payer)}</p>}
+      <div className="flex flex-wrap gap-2">
+        {receivable && (
+          <Button variant="accent" busy={busy} onClick={() => actions.run(rowKey, { ...x, kind: 'receive' })}>
+            {more.received}
+          </Button>
+        )}
+        {(x.from_member_id === me || forOther) && (
+          <Button
+            variant={receivable ? 'secondary' : 'accent'}
+            disabled={busy}
+            onClick={() => actions.run(rowKey, write)}
+          >
+            {forOther ? t.markFor(from.name) : t.markSent}
+          </Button>
+        )}
+      </div>
     </div>
   )
 }

@@ -5,18 +5,21 @@ import type { DateString, Id, Leg } from './types'
 
 const enc = encodeURIComponent
 
-/** PUT /books/{id}/legs body: the two ends identify the leg (null = that night's stay). */
+/**
+ * PUT /books/{id}/legs body: the two ends identify the leg (null = that night's stay).
+ * On an existing leg, a field left out keeps its stored value; `mode` is always needed.
+ */
 export interface LegUpsert {
   date: DateString
   from_item_id: Id | null
   to_item_id: Id | null
   mode: Leg['mode']
   /** Line, flight or train name; null clears it. */
-  line: string | null
-  minutes: number | null
-  cost: Leg['cost']
-  cost_per_person: boolean
-  note: string | null
+  line?: string | null
+  minutes?: number | null
+  cost?: Leg['cost']
+  cost_per_person?: boolean
+  note?: string | null
 }
 
 export interface LegWriteResult {

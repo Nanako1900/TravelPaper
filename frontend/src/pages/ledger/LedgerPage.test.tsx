@@ -2,6 +2,7 @@ import { screen, waitFor, within } from '@testing-library/react'
 import { describe, expect, it } from 'vitest'
 import { routes } from '@/app/paths'
 import { db } from '@/mocks/db'
+import { seedPayee } from '@/mocks/fixtures/payee'
 import { SAMPLE_LEDGER } from '@/mocks/fixtures/sampleLedger'
 import { SAMPLE } from '@/mocks/fixtures/sampleTrip'
 import { setScenario } from '@/mocks/scenario'
@@ -16,7 +17,10 @@ describe('账本 at a glance', () => {
     renderApp(path)
     expect(await screen.findByText('你还欠大家 CN¥1,142.02')).toBeInTheDocument()
     expect(screen.getByText('你还欠大家 CN¥1,142.02').parentElement).toHaveTextContent('应付 -CN¥1,142.02')
-    expect(screen.getByText('还有 CN¥190.12 退税在路上')).toBeInTheDocument()
+    const refunds = within(screen.getByRole('table', { name: '还没到账的退税' }))
+    expect(refunds.getByRole('row', { name: '我的 CN¥97.00 CN¥20.37' })).toBeInTheDocument()
+    expect(refunds.getByRole('row', { name: '共同的 CN¥72.75 CN¥20.37' })).toBeInTheDocument()
+    expect(screen.getByText('两行有重叠，不能相加。')).toBeInTheDocument()
     expect(await screen.findByText(/有 1 笔换算不了，没算进余额。/)).toBeInTheDocument()
     expect(screen.getByRole('link', { name: '退税清单' })).toHaveAttribute('href', routes.taxRefunds(SAMPLE.bookId))
     await expectNet('阿树（你）', '垫了 CN¥827.42 · 该出 CN¥1,969.44')
@@ -26,6 +30,23 @@ describe('账本 at a glance', () => {
     expect(
       within(await screen.findByRole('button', { name: '看「雾川百货的外套」' })).getByText('只算你自己的'),
     ).toBeInTheDocument()
+  })
+
+  it('shows 小禾 their own part of the refunds, not my personal purchase, and what could not be counted', async () => {
+    seedPayee()
+    renderApp(path)
+    const refunds = within(await screen.findByRole('table', { name: '还没到账的退税' }))
+    expect(refunds.getByRole('row', { name: '我的 CN¥72.75 CN¥0.00' })).toBeInTheDocument()
+    expect(refunds.getByRole('row', { name: '共同的 CN¥72.75 CN¥20.37' })).toBeInTheDocument()
+    expect(screen.getByText('还没有汇率，没算进来：我的 1 笔，共同的 1 笔。')).toBeInTheDocument()
+    expect(screen.getByText('不知道退税门槛，没算进来：我的 1 笔，共同的 1 笔。')).toBeInTheDocument()
+  })
+
+  it('shows no refund table when no refund is still to come', async () => {
+    for (const e of db.expenses) e.tax_refund = null
+    renderApp(path)
+    expect(await screen.findByText(/^你还欠大家/)).toBeInTheDocument()
+    expect(screen.queryByRole('table', { name: '还没到账的退税' })).not.toBeInTheDocument()
   })
 
   it('tells 小禾 how much the others owe them', async () => {

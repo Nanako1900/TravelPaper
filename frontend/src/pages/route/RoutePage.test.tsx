@@ -272,6 +272,12 @@ describe('RoutePage — editing legs', () => {
     expect(alert).toHaveTextContent('巴士 · 约 20 分钟')
     await user.click(within(alert).getByRole('button', { name: '还是用我的' }))
     expect(await screen.findByText('走东口')).toBeInTheDocument()
-    expect(legBetween('到雾川站', '入住河畔旅舍')).toMatchObject({ mode: 'walk', note: '走东口', version: 3 })
+    // Only my note is written; their mode and minutes stay.
+    expect(legBetween('到雾川站', '入住河畔旅舍')).toMatchObject({
+      mode: 'bus',
+      minutes: 20,
+      note: '走东口',
+      version: 3,
+    })
   })
 })

@@ -17,6 +17,8 @@ import type {
   MoneyRange,
   RateTable,
   Settlement,
+  RefundSummary,
+  TaxRefund,
   TaxRefundHint,
   TaxRefundOverview,
   Transfer,
@@ -28,6 +30,7 @@ import {
   fullyPriced,
   memberBalances,
   owedShares,
+  paidShares,
   pendingRefundOf,
   rateMap,
   suggestedPayer,
@@ -73,26 +76,28 @@ export function bookTransfers(bookId: Id): StoredTransfer[] {
 
 // --- one expense -------------------------------------------------------------
 
+/** Tax-excluded, what this passport bought in this shop that day, among `all` (failed refunds left out). */
+function shopDayTotal(tr: TaxRefund, all: Expense[]): number {
+  return all.reduce((n, { tax_refund: o }) => {
+    const same =
+      o &&
+      o.status !== 'failed' &&
+      o.passport_member_id === tr.passport_member_id &&
+      o.store === tr.store &&
+      o.purchase_date === tr.purchase_date &&
+      o.tax_included.currency === tr.tax_included.currency
+    return same ? n + (taxExcluded(o.tax_included, o.tax_rate)?.amount ?? 0) : n
+  }, 0)
+}
+
 function hintsFor(e: Expense, all: Expense[]): TaxRefundHint[] {
   const tr = e.tax_refund
   if (!tr || tr.status !== 'pending_customs') return []
   const hints: TaxRefundHint[] = []
-  if (tr.tax_included.currency === JP_RULES.thresholdCurrency) {
-    const sameShopDay = all.filter(
-      (o) =>
-        o.tax_refund &&
-        o.tax_refund.status !== 'failed' &&
-        o.tax_refund.passport_member_id === tr.passport_member_id &&
-        o.tax_refund.store === tr.store &&
-        o.tax_refund.purchase_date === tr.purchase_date &&
-        o.tax_refund.tax_included.currency === tr.tax_included.currency,
-    )
-    const total = sameShopDay.reduce(
-      (n, o) => n + (o.tax_refund ? (taxExcluded(o.tax_refund.tax_included, o.tax_refund.tax_rate)?.amount ?? 0) : 0),
-      0,
-    )
+  const cur = tr.tax_included.currency
+  if (cur === JP_RULES.thresholdCurrency) {
+    const total = shopDayTotal(tr, all)
     if (total < JP_RULES.threshold) {
-      const cur = tr.tax_included.currency
       hints.push({
         kind: 'below_threshold',
         store_day_total: { amount: total, currency: cur },
@@ -107,7 +112,7 @@ function hintsFor(e: Expense, all: Expense[]): TaxRefundHint[] {
 
 /** The expense as the API returns it: `effective` and the refund `hints` computed now. */
 export function viewExpense(e: Expense, book: Book): Expense {
-  const all = bookExpenses(book.id)
+  const all = bookExpenses(book.id).filter((o) => canSee(o, book.me))
   return {
     ...e,
     effective: effectiveOf(e, book.settle_currency, ratesOf(book.id)),
@@ -136,27 +141,92 @@ function ledgerInput(book: Book) {
   }
 }
 
+/** Everyone's balance as the engine has it (net: what they are owed). */
+export const balancesOf = (book: Book) => memberBalances(ledgerInput(book))
+
+interface RefundAcc {
+  transit: number
+  below: number
+  missing: number
+  unknown: number
+}
+
+/**
+ * Refunds not here yet, as the backend adds them up (`summarizeRefunds`): `shared` judges the threshold by the
+ * shared purchases, `mine` (my part as a payer, plus my personal ones) by all I can see. A confirmed one needs no
+ * threshold; one with no threshold rule for its currency, or no rate, is only counted.
+ */
+function refundReport(book: Book) {
+  const cur = book.settle_currency
+  const rates = ratesOf(book.id)
+  const visible = bookExpenses(book.id).filter((e) => canSee(e, book.me))
+  const sharedOnly = visible.filter((e) => e.split.mode !== 'personal')
+  const blankAcc = (): RefundAcc => ({ transit: 0, below: 0, missing: 0, unknown: 0 })
+  const shared = blankAcc()
+  const mine = blankAcc()
+  const byPayer = new Map<Id, number>()
+  let inTransit = 0
+  const add = (acc: RefundAcc, reached: boolean, n: number) => {
+    if (reached) acc.transit += n
+    else acc.below += n
+  }
+  for (const e of visible) {
+    const tr = e.tax_refund
+    if (tr?.status !== 'pending_customs' && tr?.status !== 'customs_confirmed') continue
+    const pending = tr.status === 'pending_customs'
+    const personal = e.split.mode === 'personal'
+    const known = !pending || tr.tax_included.currency === JP_RULES.thresholdCurrency
+    const amount = known ? pendingRefundOf(e, cur, rates) : null
+    if (!amount) {
+      const field = known ? 'missing' : 'unknown'
+      if (!personal) shared[field]++
+      if (personal || e.payers.some((p) => p.member_id === book.me)) mine[field]++
+      continue
+    }
+    const reachedShared = !pending || shopDayTotal(tr, sharedOnly) >= JP_RULES.threshold
+    const reachedVisible = !pending || shopDayTotal(tr, visible) >= JP_RULES.threshold
+    if (reachedVisible) inTransit += amount.amount
+    if (personal) {
+      add(mine, reachedVisible, amount.amount)
+      continue
+    }
+    add(shared, reachedShared, amount.amount)
+    for (const [id, n] of paidShares(e, amount.amount, bookMembers(book.id))) {
+      if (reachedShared) byPayer.set(id, (byPayer.get(id) ?? 0) + n)
+      if (id === book.me) add(mine, reachedVisible, n)
+    }
+  }
+  const render = (a: RefundAcc) => ({
+    in_transit: money(a.transit, cur),
+    below_threshold: money(a.below, cur),
+    missing_rate_count: a.missing,
+    unknown_threshold_count: a.unknown,
+  })
+  const summary: RefundSummary = { shared: render(shared), mine: render(mine) }
+  return { summary, byPayer, inTransit }
+}
+
 export function balanceSummary(book: Book): BalanceSummary {
   const input = ledgerInput(book)
   const cur = book.settle_currency
   const raw = memberBalances(input)
+  const refunds = refundReport(book)
   const balances: Balance[] = raw.map((b) => ({
     member_id: b.member_id,
     paid: money(b.paid, cur),
     owed: money(b.owed, cur),
     net: money(b.net, cur),
-    pending_refunds: money(b.pending_refunds, cur),
+    pending_refunds: money(refunds.byPayer.get(b.member_id) ?? 0, cur),
   }))
   const mine = raw.find((b) => b.member_id === book.me)
   const myPersonal = bookExpenses(book.id).filter((e) => e.split.mode === 'personal' && canSee(e, book.me))
   const personalSpent = myPersonal.reduce((n, e) => n + (effectiveOf(e, cur, input.rates)?.amount ?? 0), 0)
-  const personalPending = myPersonal.reduce((n, e) => n + (pendingRefundOf(e, cur, input.rates)?.amount ?? 0), 0)
-  const pending = raw.reduce((n, b) => n + b.pending_refunds, 0) + personalPending
   return {
     balances,
     my_net: money(mine?.net ?? 0, cur),
     my_spent: money((mine?.owed ?? 0) + personalSpent, cur),
-    pending_refunds: money(pending, cur),
+    pending_refunds: money(refunds.inTransit, cur),
+    refund_summary: refunds.summary,
     suggested_payer_member_id: input.expenses.length > 0 ? suggestedPayer(raw, input.members) : null,
     settled: isSettled(book),
   }
@@ -441,5 +511,6 @@ export function taxRefundOverview(book: Book): TaxRefundOverview {
     }),
     departure_date: book.end_date,
     rules: JP_RULES.key,
+    refund_summary: refundReport(book).summary,
   }
 }
