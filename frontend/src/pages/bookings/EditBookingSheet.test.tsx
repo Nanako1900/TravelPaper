@@ -698,7 +698,7 @@ describe('删除, then 撤回, while an earlier change still waits for a choice'
   })
 })
 
-describe('撤回 of what I did while an earlier change still waits — is the newest version the one the 撤回 wrote?', () => {
+describe('what I did, and its 撤回, while an earlier change still waits — is the newest version only mine on top?', () => {
   const MINE = '办两张电话卡'
   const THEIRS = '买当地电话卡'
   const { me, he } = SAMPLE.members
@@ -714,8 +714,8 @@ describe('撤回 of what I did while an earlier change still waits — is the ne
     })
   }
 
-  /** My title waits on the row, the list was read again; then I did `what`, and may take it back. */
-  async function didThen(what: string) {
+  /** My title waits on the row, the list was read again (maybe with their title by then); then I did `what`. */
+  async function didThen(what: string, renamedFirst = false) {
     Object.assign(sim(), { assignee_member_id: me })
     const app = await openBooking()
     await app.write(TITLE, MINE)
@@ -724,11 +724,17 @@ describe('撤回 of what I did while an earlier change still waits — is the ne
     await closed()
     await within(row(SIM)).findByRole('alert')
     await readAgain('机场柜台')
-    if (what === '删除') await (await app.open()).press('删除')
-    else {
-      await app.user.click(within(row(SIM)).getByRole('button', { name: '标为已订' }))
-      const sheet = within(await screen.findByRole('dialog', { name: `标为已订：${SIM}` }))
+    if (renamedFirst) theyRename()
+    if (renamedFirst) await rereadBehindSheet()
+    const title = renamedFirst ? THEIRS : SIM
+    if (what === '标为已订') {
+      await app.user.click(within(row(title)).getByRole('button', { name: '标为已订' }))
+      const sheet = within(await screen.findByRole('dialog', { name: `标为已订：${title}` }))
       await app.user.click(sheet.getByRole('button', { name: '标为已订' }))
+    } else {
+      const again = await app.open(title)
+      if (what === '改备注') await again.write(NOTE, '提前买')
+      await again.press(what === '改备注' ? '保存' : '删除')
     }
     await closed()
     const undo = async () => app.user.click(await screen.findByRole('button', { name: '撤回' }))
@@ -746,6 +752,16 @@ describe('撤回 of what I did while an earlier change still waits — is the ne
     }
     return { undo, mine, asksAgain }
   }
+
+  it.each(['标为已订', '改备注', '标为已订、撤回', '删除、撤回'])(
+    'they changed it before I did this, and I had not chosen: %s',
+    async (what) => {
+      const { undo, asksAgain } = await didThen(what.replace('、撤回', ''), true)
+      if (what.endsWith('撤回')) await undo()
+      if (what.endsWith('撤回')) await screen.findByText('已撤回')
+      await asksAgain()
+    },
+  )
 
   describe.each(['标为已订', '删除'])('%s', (what) => {
     it('no: they changed it first, so nothing was taken back', async () => {
