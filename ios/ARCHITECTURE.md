@@ -25,7 +25,7 @@ final class DayStore {
 - `Resource` 先拿离线副本（如果 `CachePolicy` 允许存这个键），再取新的；取不到时保留旧的并记下 `savedAt`。正在读时又 `load()`（写完之后重读，而页面的读还在路上）：不另发，等这一次读完再读一次才返回，写之后的重读不会被跳过。读在自己的任务里，页面的 `.task` 被取消不会把读到一半的变成「没有网络」。
 - 视图里：`StaleNote(resource:)` 放在内容最上面（显示「没连上网络 · 显示的是…的内容」）；`ResourceView(resource:) { 骨架 } content: { value in … }` 处理加载、出错（带重试）、没有权限（回到我的旅书）。书里的一部分（某一天）用 `ResourceView(resource:, scope: .part)`：不存在只说读不到（日期改了），没有权限才回到我的旅书——回到我的旅书时会删掉这本书存下的凭证。**空**和**归档**由页面按内容判断（ui.md §7 的六种状态）。
 - 缓存键照网页的 React Query 键（`frontend/src/api/keys.ts`）写成 `CacheKey`，白名单在 `Store/CachePolicy.swift`（照 `app/localCache/policy.ts`）。新的键要先在白名单里加，并在 `LocalCacheTests.policyIsAnAllowList` 里加一行。
-- 页面出现时 `.task { await store.x.load() }`；下拉刷新 `.pageRefresh { … }`（不直接用 `.refreshable`，见下面「回到前台和现在」）。
+- 页面出现时 `.task { await store.x.load() }`；**挂在一直画着的东西上**：`Group` 或自定义视图里只有一个不成立的 `if` 时什么也没画，`.task`、`.onAppear` 不运行（`EmptyHostTests`）；下拉刷新 `.pageRefresh { … }`（不直接用 `.refreshable`，见下面「回到前台和现在」）。
 - 同一个接口在书里只建一个 `Resource`：预订清单在 `BookStore.bookings.list`（今天、行程、详情、这一天怎么走、预订清单共用），某一天在 `BookStore.itinerary.day(date)`。新的仓库对象要用它们时在 init 里传进去，不要自己再建一个同键的（两个对象各自在内存里，写完一个另一个不变）。
 
 ### 回到前台和「现在」（`App/Foreground.swift`、`AppClock`）
@@ -49,7 +49,7 @@ final class DayStore {
   - 直接发的那次有结果之前，键在 `outbox.inFlight` 里：发件箱不同时再发，也不能丢掉（`isSending(key)` 包括它和发件箱在发的）。面板说了「待同步」之后才到的拒收标成「没记上」。撤回用 `withdraw(key)`，已经到了的返回改动组。
   - 有小票时 `.created` 之后必须接着调 `uploadReceipt(key:)`，传完才把这一笔交还给发件箱；没传上的小票留着由发件箱接着传，键是 `<账的键>-r`（改动组关上了单独传，用 `-r2`）。
   - 读不出不等于空：读不出时不写、不清理，之后 `reread()`；逐条解码，坏的原样另存到 `broken/`，账本「还没同步」里说一声。磁盘格式没变。
-  - 发之前和回来后都核对是谁的（`outbox.owner()`）。没等到回答的转账记在 `outbox.transferTries`：重试用同一个键，失败后先重读，读到已经变了就不发。
+  - 发之前和回来后都核对是谁的（`outbox.owner()`）。没等到回答的转账记在 `outbox.transferTries`：重试用同一个键，失败后先重读，读到已经变了就不发。**同一个键照回第一次的回答，哪怕那一笔后来撤回了**：用旧键发的，回来以后核对（转账 `record`，记一笔 `Outbox.create(plan:)`）：点之前列表里就有它的、或者现在不在了的，都不是这一次的，换新的键再记。发件箱自己再发的例外：记上过又不在了的不加回去，转成 `check` 问人。改这里先看 `AgainTable` 那张表。发件箱的每个请求也都带着 `SendAs.stillMe`。转账还带着 `SendAs.stillMe`：鉴权层拿到凭据以后再问一次是不是点它的那个人，换了人就不发出去。
   - 存在 Application Support/Outbox（`index.json` + 每张小票一个文件，不进 iCloud 备份，文件保护到第一次解锁）。每一笔记着 `owner`（记的人）和 `bookID`。只有服务端收下、或者人丢掉才删：换了人、登录过期、App 升级都留着（别人的不显示、不发，登录页说一句「这台手机上有没同步的账」）；退出登录前提醒有几笔，确认「仍然退出」才删他自己的（`discardOwner`）；界面测试 `TP_RESET=1` 全部清空。书打不开了也留着，我的旅书「发不出去的账」里一笔一笔丢。
   - 发：`env.outbox.run(force:)`，一次一轮、旧的在前、一笔一笔发，每一次都是同样的请求体和键；没回答就停下（后面的也会失败），按 5 秒、10 秒…最多 5 分钟再来；拒收的标成「没记上」并记下原因，接着发下一笔；401 全部停下等登录；一次发出可能在 23 小时前就到了的不自己重发（「请核对」）。账记上后小票（≤ 10 MB 才存）用 `<键>-r` 传进那笔账的改动组。什么时候跑：登录（`RootView` 看 `session.account?.id`，force）、系统网络回来（`NetworkState.systemOffline` 变 false，force）、回到前台、账本出现、刚放进去一笔、「现在同步」、到了下一次该发的时候。
   - 看：`env.outbox.mine(in: bookID)`（账本的「还没同步」和余额下的估算，`PendingExpenses.swift`）、`mine(outside:)`（我的旅书）、`count(owner:)`、`othersWaiting`、`sending`。收下一笔后 `outbox.synced[bookID]` 加一，`BookShell` 看到它变就重新读整本账。
@@ -84,6 +84,7 @@ final class DayStore {
 - 记一笔：任何地方 `bookStore.ledger.presentAddExpense(ExpensePrefill(...))`（日程项用 `ExpensePrefill(item:)`，退税 `.init(taxRefund: true)`），点一笔账 `presentEdit(expense)`，「还没同步」里的「改一改」`presentQueued(item)`；`BookShell` 用 `.sheet(item: ledger.expenseSheet)` 打开 `ExpenseSheet`（`Features/Ledger/ExpenseSheet*.swift`、`ExpenseQuickFields`、`ExpenseMoreFields`、`ReceiptPicker`）。表单的值、校验、变成契约的字段、改一笔的补丁在 `ExpenseForm`（照网页 expenseForm.ts，纯函数，有单元测试）；面板的状态和动作在 `ExpenseSheetModel`；写入在 `ExpenseWrites.swift`（`createExpense` 经过发件箱、`editExpense`、`deleteExpense`、`uploadReceipt`、`fetchExpense`）。
 - 合并补丁（PATCH）要写 `null` 清掉字段时：生成的请求体类型写不出 null，把拼好的 JSON（`JSONValue.data(patch)`）放进 `MergePatchBodyMiddleware.$body.withValue(...)` 再调接口，这一层换掉 PATCH 的请求体（例子：`LedgerStore.editExpense`）。
 - 上传文件（multipart）：生成的代码给文件那一部分写 `text/plain`，服务端按这一部分的类型收；文件部分用 `.undocumented(MultipartRawPart(name: "file", filename:, headerFields: [Content-Type], body:))` 自己拼（例子：`Outbox.upload`、`AttachmentAPI.upload`）。`MultipartLikeBrowserMiddleware` 把每一部分的头写成浏览器 `FormData` 的样子（`name` 在前，JSON 部分带 `filename="blob"`）。
+- 退税能退多少一律用 `RefundEstimates`（`refund_summary` 的两个口径，不自己加），「没算进来」的共同账笔数用 `LedgerLogic.unconverted`；两个数不能混用。
 - 退税清单：`BookDestination.taxRefunds`，`router.follow(.taxRefunds)` 换到账本标签再推入。
 - 选择框（网页 `<select>`）：`TPSelect(label:options:selection:identifier:)`，系统菜单，样子照网页的选择框。单选的胶囊：`ChoiceChip(…, radio: true)`。行内的小链接放大可点范围：`.expandedTapTarget()`。分享文件：`ShareSheet(items:)`。
 - 契约类型的短名字（`Item`、`Booking`、`DayDetail`…）在 `API/SchemaAliases.swift`，新的也加在那里，免得两段重名。
@@ -91,8 +92,9 @@ final class DayStore {
 - 看大图：`.fullScreenCover(item:)` 里放 `PhotoViewer`（左右滑、双指和双击放大，读屏有放大缩小动作）。图册的大图另有 `AlbumViewer`（信息和操作），放大的那一层共用 `ZoomableImage`。页面里的配图左右滑（`Figure`）是自己排一行图、按手指横移，不用嵌套的横向滚动视图或 `TabView` 的分页：放在导航栏下的竖向滚动里，它们会按安全区挪动每一页。
 - 详情一类的页面：`DetailSection`（标题 15 半粗 + 内容）、`FactList`（中性底的标签和值，号码可复制）、`CopyButton`，在 `Features/Itinerary/DetailParts.swift`。没有内容的块整块不画。
 - 预订的写入一律 `BookStore.bookings.run(booking, .claim / .unclaim / .markBooked(body), env:, overview:)`，返回 `.saved / .conflict / .failed / .busy`；冲突在 `bookings.conflict` 上，页面在那一行画 `ConflictNotice`，「用对方的」`useTheirs()`，「还是…」`useMine`。「刚操作过的行留在原位」是各页自己的状态，只在那一页开着时算（和网页一样）：预订清单写之前 `BookingsLogic.pin(_:me:in:)` 钉进页面的 `@State`；今天页点过的行 `TodayStore.touch(_:)`。
-- 地图链接（Google Maps URLs）一律 `Support/Maps.swift`（照网页 lib/maps.ts，值都编码）；日程详情的「在地图中打开」仍只用这一项自己的 `maps_url`（假设 25）。
-- 凭证的方块 `VoucherGrid`（`Features/Vouchers/`），点开 `router.follow(.voucher(id))`。
+- 地图链接（Google Maps URLs）一律 `Support/Maps.swift`（照网页 lib/maps.ts，值都编码）；「导航」用 `Maps.navigateURL(place)`（人贴的链接优先，服务端按名字生成的不算）；日程详情的「在地图中打开」仍只用这一项自己的 `maps_url`（假设 25）。
+- 凭证的方块 `VoucherGrid`（`Features/Vouchers/`），点开 `router.follow(.voucher(id))`；同一项的几张一起看 `.vouchers(ids)`。
+- 路上的今天页只照 `TodayPlan` 画（`Features/Today/TodayPlan.swift`，纯值：我参加的、下一站、要出示的、今晚住）。悬浮的「拍一张」「记一笔」挂在导航栈外面，安全区传不进它里面的页面：书里新加的页面走 `bookDestinations()` 就自带 `onTheRoadRoom()`，底部空出按钮的高度。
 
 ### 图册（`Features/Album/`，第 4 段）
 
@@ -129,11 +131,14 @@ final class DayStore {
 
 - 入口一律 `router.follow(.newItem(date:) / .editItem(date:id:) / .editDay / .editLeg(date:from:to:))`，它设 `router.edit`（`EditRequest`），`BookShell` 在各个标签之上用系统面板打开 `EditSheet`（和记一笔一样）。收起：`router.edit = nil`。归档的书不画入口。
 - 表单是纯函数（有单元测试）：`ItemForm`（网页 itemForm.ts：值、`validate` 一次说出全部问题、`fields` 变成契约字段、`diff` 只发改了的字段的合并补丁、`applying` 先画出来的样子、`clock` 整理手打的钟点）、`Moves`（moves.ts：上移下移、拖放、挪到另一天、按服务端的 `sort` 放进一天）、`LegForm`、`DayForm`。补丁和请求体都是 `[String: JSONValue]`（能写 null）。
-- 写入在 `BookStore.edits`（`ItineraryEdits` + `ItemWrites.swift`、`DayLegWrites.swift`），面板收起后撤回提示还要能撤回。每个写入返回 `.done / .conflict / .failed`：`.done` 面板收起；`.conflict` 时 `itemConflict` / `dayConflict` / `legConflict` 上是服务端现在的版本，面板顶上 `ConflictNotice`，「用对方的」`useTheirs…()` 返回对方的版本给面板重填表单，「还是用我的」`useMine…(env:)` 带对方的版本再发我的；`.failed` 时原因在 `edits.error`（面板底部，填的不丢）。`busy` 是在做什么（按钮转圈、都不能点）。
+- 写入在 `BookStore.edits`（`ItineraryEdits` + `ItemWrites.swift`、`DayLegWrites.swift`），面板收起后撤回提示还要能撤回。每个写入返回 `.done / .conflict / .failed`：`.done` 面板收起；`.conflict` 时 `itemConflict` / `dayConflict` / `legConflict` 上是服务端现在的版本，面板顶上 `ConflictNotice`，「用对方的」`useTheirs…()` 返回对方的版本给面板重填表单，「还是用我的」`useMine…(env:)` 带对方的版本再发我的（日程项是 `ItemEditorModel.keepMine`）；`.failed` 时原因在 `edits.error`（面板底部，填的不丢）。`busy` 是在做什么（按钮转圈、都不能点）。
 - 先画出来再发：改一项、同一天里挪、改这一天、改或删一段路先改 `itinerary.day(date)`（和概览里这一天的摘要），不成就放回原来的；加一项、删一项等服务端回答。成功后 `done(...)` 出撤回提示（`ChangeSets.revert` 整组撤回，再重读那几天），`refresh(dates)` 重读概览、那几天、预订清单、缺口。
 - 请求体：PATCH 用 `MergePatchBodyMiddleware.$body`，POST 新的一项和 PUT 路段用 `RawJSONBodyMiddleware.$override`（操作名 `createItem` / `upsertLeg`），生成的请求体只占位。头照契约：改、删、挪带 If-Match（看到的版本；这一天从没改过是 "0"），加一项、挪带 Idempotency-Key，都带 X-TP-CSRF；路段已经有的带 If-Match 和 `leg_id`。
 - 面板打开时记下看到的那一项（`base`），保存时和它比、带它的版本：面板开着时别人改了就是冲突，不会悄悄盖掉。面板里上移、下移成功后 `base` 换成挪过之后的（版本变了）。在面板里换主图、删主图后 `base` 只在面板管的字段没被别人改过时换成新的（`ItemForm.sameFormFields`）。冲突出现时 `SheetContainer(revealTop:)` 滚回最上面。
 - 幂等键：会重试的「加」在面板里留一个键（`@State`，请求体变了才换新的），传给 `edits.add(…, key:)`、`bookings.create(…, key:)`、`AttachmentAPI.addPhoto(…, key:)`；附件的键和改动组存在待传队列里（见上面「待传队列」），重试原样再用。
+- 日程项的面板背后是 `ItemEditorModel`（填的东西、校验、保存、用对方的、还是用我的），单元测试和真后端测试也走它。预估花费、链接、住宿、交通在 `ItemDetailValues.swift`。「还是用我的」先用 `ItemForm.merged` 把我改过的合到对方的版本上，再存一次；改没改过是和打开面板以来看到过的每一版（`seen`）比，按会写到服务端的样子比。
+- 改入住日是另一个请求（`POST …/move`）：`ItemForm.nextStep` 决定先存哪一步，`ItineraryEdits.save` 最多两步，第二步带第一步的 `X-Change-Set`；每存好一步面板的 `base` 就换成新的。整个过程包在 `SendAs.me` 里：嵌套时外层的人也要还在，换了人第二步不发。
+- 改旅行日期被拒（`date_outside_book`）后由 `OutsideTrip` 去找是哪几天，规矩照后端 `books/settings.go` 的 `checkContentDates`；后端那边加了一种内容，这里也要加。
 - 冲突说明用 `ConflictText.text(概括, 不同的几栏)`（`ConflictDiff.swift`），列出双方不同的每一栏；表单加了一栏，`ItemForm.differences`、`LegForm.differences`、`BookingsLogic.differences` 里也要加。
 - 改地点名时，服务端自动生成的地图链接（只搜旧地点名的那种）当成没填，不存回去（`ItemForm`、`Support/Maps.swift`）。
 - 时间线上直接挪：`ReorderRow`（拖到另一条上、长按菜单和读屏动作的上移下移、编辑），日期条的 `onDrop` 收拖过来的一项挪到那一天（`ItemDrag` 的前缀文字）。都走 `edits.move(…, inSheet: false)`：冲突时换上最新的并说一句。

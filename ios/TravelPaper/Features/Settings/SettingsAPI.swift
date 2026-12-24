@@ -1,7 +1,7 @@
 import Foundation
 
 /// 设置页每一种写入对应的请求（网页 api/settings.ts 的 callFor），头照契约：
-/// - 改书名 PATCH、改名字 PATCH：X-TP-CSRF、If-Match；
+/// - 改书名、改日期 PATCH、改名字 PATCH：X-TP-CSRF、If-Match；
 /// - 归档、取消归档、发起删除、同意删除、退出、发起移出、同意移出：再加 Idempotency-Key；
 /// - 撤销删除、撤销移出：X-TP-CSRF、If-Match；加一个名字：X-TP-CSRF、Idempotency-Key；
 /// - 邀请链接 PUT：只有 X-TP-CSRF（不带版本，契约 setInvite）；
@@ -12,7 +12,7 @@ enum SettingsAPI {
     static func send(_ w: SettingsWrite, bookID: String,
                      api: APIClient) async throws(APIError) -> (Sent, String?) {
         switch w {
-        case .renameBook, .archive, .unarchive, .requestDeletion, .approveDeletion, .cancelDeletion:
+        case .renameBook, .changeDates, .archive, .unarchive, .requestDeletion, .approveDeletion, .cancelDeletion:
             return try await bookCall(w, bookID: bookID, api: api)
         case .renameMember, .leave, .requestRemoval, .approveRemoval, .cancelRemoval:
             return try await memberCall(w, bookID: bookID, api: api)
@@ -44,6 +44,13 @@ enum SettingsAPI {
             return try await api.call {
                 let ok = try await $0.patchBook(path: .init(bookId: bookID), headers: .init(xTpCsrf: csrf, ifMatch: ifMatch),
                                                 body: .json(body)).ok
+                return (.book(try ok.body.json), ok.headers.xChangeSet)
+            }
+        case .changeDates(let b, let start, let end):
+            let ifMatch = APIClient.ifMatch(b.version)
+            return try await api.call {
+                let ok = try await $0.patchBook(path: .init(bookId: bookID), headers: .init(xTpCsrf: csrf, ifMatch: ifMatch),
+                                                body: .json(.init(startDate: start, endDate: end))).ok
                 return (.book(try ok.body.json), ok.headers.xChangeSet)
             }
         case .archive(let b):

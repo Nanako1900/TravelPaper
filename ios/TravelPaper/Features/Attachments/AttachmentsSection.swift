@@ -10,6 +10,7 @@ struct AttachmentsSection: View {
     var readOnly = false
     /// 只算我自己的账：小票只有我能看到。
     var personal = false
+    @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(AppEnvironment.self) private var env
     @Environment(BookStore.self) private var bookStore
     @State private var uploads: AttachmentUploads?
@@ -68,7 +69,7 @@ struct AttachmentsSection: View {
     private func grid(_ items: [Attachment], locked: Bool) -> some View {
         let t = Copy.attachments.self
         let saved = env.vouchers.saved(owner: env.cache.owner)
-        return LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8, alignment: .top), count: 3),
+        return LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8, alignment: .top), count: VoucherTile.columns(typeSize)),
                          alignment: .leading, spacing: 8) {
             ForEach(items, id: \.id) { a in
                 VStack(spacing: 4) {

@@ -177,10 +177,17 @@ struct RealTrip {
     var friendID: String { theirs.book?.me ?? "" }
     var activeIDs: [String] { store.members.filter { $0.status == .active }.map(\.id) }
 
-    static func make(_ title: String = "示例之旅", background: Bool = false) async throws -> RealTrip {
+    /// `phones`：已经登录着的两台（阿树、小禾）。开发登录有限额，一组里开好几本书时共用。
+    static func make(_ title: String = "示例之旅", background: Bool = false,
+                     phones: (me: RealPhone, friend: RealPhone)? = nil) async throws -> RealTrip {
         try await RealBackend.reset()
-        let me = try await RealPhone.signedIn("阿树", background: background)
-        let friend = try await RealPhone.signedIn("小禾")
+        let me: RealPhone, friend: RealPhone
+        if let phones {
+            (me, friend) = phones
+        } else {
+            me = try await RealPhone.signedIn("阿树", background: background)
+            friend = try await RealPhone.signedIn("小禾")
+        }
         let book = try await me.call(.post, "/books", [
             "title": .string(title), "start_date": .string(days[0]), "end_date": .string(days[2]),
             "timezone": .string("Asia/Tokyo"), "local_currency": .string("JPY"), "settle_currency": .string("CNY"),
@@ -202,6 +209,16 @@ struct RealTrip {
         return RealTrip(me: me, friend: friend, id: book.id, store: store, theirs: theirs)
     }
 
+    private static var shared: (me: RealPhone, friend: RealPhone)?
+
+    /// 阿树和小禾各一台登录着的手机，不换人、不断网的几组共用（开发登录有限额）。
+    static func pair() async throws -> (me: RealPhone, friend: RealPhone) {
+        if let shared { return shared }
+        let made = (me: try await RealPhone.signedIn("阿树"), friend: try await RealPhone.signedIn("小禾"))
+        shared = made
+        return made
+    }
+
     static func inviteToken(_ phone: RealPhone, _ book: String) async throws -> String {
         let url = try await phone.call(.put, "/books/\(book)/invite", ["enabled": .bool(true)])["url"].text
         return try #require(url.flatMap { URL(string: $0)?.lastPathComponent })
@@ -217,13 +234,18 @@ struct RealTrip {
                                                   date: Self.days[0], env: me.env))
     }
 
+    /// 我打开这一项的编辑面板。
+    func editor(_ item: Item) -> ItemEditorModel {
+        ItemEditorModel(item: item, date: item.date, activeIDs: activeIDs, book: store.book, edits: store.edits)
+    }
+
     /// 服务端现在的这一项。
     func server(_ item: Item) async throws -> Item { try await theirs.itinerary.item(item.id) }
 
     func expense(_ amount: String, _ description: String,
                  _ change: (inout ExpenseForm.Values) -> Void = { _ in }) throws -> ExpenseSheetModel {
         let model = ExpenseSheetModel(request: .create(ExpensePrefill()), book: try #require(store.book),
-                                      members: store.members, today: Self.days[0])
+                                      members: store.members, today: Self.days[0], seen: store.ledger.listedExpenses)
         model.values.amount = amount
         model.values.description = description
         model.values.category = "food"

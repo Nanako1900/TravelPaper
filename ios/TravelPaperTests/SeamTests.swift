@@ -206,7 +206,7 @@ import Testing
         _ = store.insert(item)
         var sent = 0
         _ = await OutboxSync.run(.init(store: store, owner: { "u1" }, now: { now },
-                                       createExpense: { _, _, _ throws(APIError) in sent += 1; throw APIError.network },
+                                       createExpense: { _, _, _, _ throws(APIError) in sent += 1; throw APIError.network },
                                        uploadReceipt: { _, _, _, _, _ throws(APIError) in }))
         return (sent, store.item(item.key)?.state)
     }

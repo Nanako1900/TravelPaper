@@ -45,7 +45,14 @@ enum Maps {
         return URL(string: url)
     }
 
-    /// 「导航」：从现在的位置坐公共交通到这个地方（产品设计 §5.4）。
+    /// 「导航」：有人贴了地图链接就用它（贴的往往是准确的门口）；没有，或者只是服务端按名字生成的搜索，就从现在的
+    /// 位置坐公共交通过去。
+    static func navigateURL(_ place: Components.Schemas.Place) -> URL? {
+        if !isAutomaticSearch(place.mapsUrl, name: place.name), let pasted = DetailFacts.placeMapURL(place) { return pasted }
+        return navigateURL(PlaceLike(name: place.name, address: place.address))
+    }
+
+    /// 从现在的位置坐公共交通到这个地方（产品设计 §5.4）。
     static func navigateURL(_ place: PlaceLike) -> URL? {
         directionsURL(destination: placeQuery(place), mode: .transit)
     }
@@ -70,11 +77,6 @@ enum Maps {
     static func legURL(from: PlaceLike, to: PlaceLike, mode: Components.Schemas.LegMode) -> URL? {
         guard !placeQuery(from).isEmpty else { return nil }
         return directionsURL(origin: placeQuery(from), destination: placeQuery(to), mode: travelMode(mode))
-    }
-
-    /// 「导航」，只知道名字和地址时。
-    static func navigateURL(name: String, address: String?) -> URL? {
-        navigateURL(PlaceLike(name: name, address: address))
     }
 
     /// 只有 http(s) 的地址会画成链接（AGENTS.md 红线 7）。

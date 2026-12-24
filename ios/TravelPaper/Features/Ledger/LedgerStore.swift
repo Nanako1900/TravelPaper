@@ -32,6 +32,8 @@ final class LedgerStore {
     var pendingKey: String?
     /// 转账的版本冲突：两边都留着，由用户选（网页 TransferConflict）。
     var transferConflict: TransferConflict?
+    /// 点「已收到」时，付款人那边等确认的是另一个金额（422 `transfer_already_sent`）：让人去确认那一笔。
+    var otherReceipt: OtherReceipt?
     /// 退税往前推一步时的版本冲突（网页 RefundConflict）。
     var refundConflict: RefundConflict?
 
@@ -44,6 +46,13 @@ final class LedgerStore {
         let key: String
         let write: TransferWrite
         let theirs: LedgerTransfer
+    }
+
+    struct OtherReceipt: Equatable {
+        /// 点的那一笔。
+        let asked: LedgerTransfer
+        /// 在等确认的那一笔（`details.current`）。
+        let waiting: LedgerTransfer
     }
 
     struct RefundConflict: Equatable {
@@ -106,6 +115,11 @@ final class LedgerStore {
             guard let api else { throw APIError.network }
             return try await api.call(get)
         }
+    }
+
+    /// 现在明细里看得到的账。
+    var listedExpenses: Set<String> {
+        Set((expenses.value?.items ?? []).map(\.id) + pages.values.flatMap { $0.items.map(\.id) })
     }
 
     /// 明细（按筛选条件，一页 30 条，「再看更多」接着取）。同样的条件只建一个。

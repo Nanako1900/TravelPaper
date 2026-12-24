@@ -103,8 +103,10 @@ final class TodayUITests: TPUITestCase {
         try await open(.init(tripDay: "5"))
         waitFor(text("还有这些没了结"))
         waitFor(text("你还欠大家 CN¥1,142.02"))
-        // 契约 0.13：我付款的共同份额 20.37 加我的个人购买 97.00。
-        waitFor(text("你还有 CN¥117.37 退税在路上"))
+        // 我的：个人买的外套 97.00 在路上，药妆 20.37 没到门槛。共同的：陶杯 72.75 在路上。
+        waitFor(element("refunds.mine"))
+        XCTAssertTrue(element("refunds.mine").label.contains("在路上 CN¥97.00 · 没到门槛 CN¥20.37"))
+        XCTAssertTrue(element("refunds.shared").label.contains("在路上 CN¥72.75 · 没到门槛 CN¥20.37"))
         XCTAssertFalse(button("记一笔").exists)
         snap("reading", "today--back")
     }

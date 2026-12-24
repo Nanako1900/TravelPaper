@@ -155,6 +155,7 @@ struct TPSelect: View {
     @Binding var selection: String
     /// 界面测试找这个选择框用（加在按钮本身上，不加在标签上）。
     var identifier: String?
+    var error: String?
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     var body: some View {
@@ -178,13 +179,15 @@ struct TPSelect: View {
                 .background(Color.tp(.surface), in: RoundedRectangle(cornerRadius: TPRadius.control, style: .continuous))
                 .overlay {
                     RoundedRectangle(cornerRadius: TPRadius.control, style: .continuous)
-                        .strokeBorder(Color.tp(.lineStrong), lineWidth: 1)
+                        .strokeBorder(Color.tp(error == nil ? .lineStrong : .payable), lineWidth: 1)
                 }
                 .contentShape(Rectangle())
             }
             .accessibilityLabel(label)
             .accessibilityValue(current)
+            .accessibilityHint(error ?? "")
             .accessibilityIdentifier(identifier ?? "")
+            if let error { Text(error).tpFont(.secondary).foregroundStyle(.tp(.payable)) }
         }
     }
 }

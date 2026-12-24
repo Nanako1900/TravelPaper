@@ -68,8 +68,29 @@ struct RootView: View {
         .environment(router)
         .environment(env.toasts)
         .environment(foreground)
+        #if DEBUG
+        .modifier(ShownLinks())
+        #endif
     }
 }
+
+#if DEBUG
+/// 界面测试（`TP_SHOW_LINKS=1`）：要在别的 App 里打开的网址不真的打开，写在提示里，测试看得到是哪一个。
+private struct ShownLinks: ViewModifier {
+    @Environment(AppEnvironment.self) private var env
+
+    func body(content: Content) -> some View {
+        if ProcessInfo.processInfo.environment["TP_SHOW_LINKS"] == "1" {
+            content.environment(\.openURL, OpenURLAction { url in
+                env.toasts.show(url.absoluteString)
+                return .handled
+            })
+        } else {
+            content
+        }
+    }
+}
+#endif
 
 extension RootView {
     /// 启动：接上退出 / 丢了一本书时的清理，调试版打开 `TP_OPEN_LINK` 的地址，再看登录状态。
@@ -92,7 +113,11 @@ extension RootView {
 
     /// 登录状态变了：退出时书里的位置不要了（看着的邀请留着），登录后回到邀请或去没登录时打开的链接。
     fileprivate func sessionChanged(from old: SessionStore.State, to state: SessionStore.State) {
-        if case .loggedOut = state { router.loggedOut() }
+        if case .loggedOut = state {
+            router.loggedOut()
+            // 上一个人的提示（和它的「撤回」）不留给下一个人。
+            env.toasts.dismiss()
+        }
         if case .loggedIn = state, old != state { router.loggedIn() }
         #if DEBUG
         // 界面测试直接打开某一本书：TP_OPEN_BOOK=<书的 id>，可以再用 TP_OPEN_TAB=itinerary 指定标签。

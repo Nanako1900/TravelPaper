@@ -69,10 +69,7 @@ private struct LeftToSettle: View {
             guard case .StoredTransfer(let s) = t, s.status == .sent, s.toMemberId == book.me else { return nil }
             return s
         }
-        // 「你的」和「全书的」有重叠，不能相加：有我的先说我的，否则说共同的。
-        let refund = summary.refundSummary
-        let mine = refund.mine.inTransit, shared = refund.shared.inTransit
-        let waitingRefunds = mine.amount > 0 || shared.amount > 0 || refund.incomplete
+        let waitingRefunds = RefundEstimate.list(summary.refundSummary).contains(where: \.stillWaiting)
         let net = summary.myNet.amount
         let settled = store.settled
         if settled && waiting.isEmpty && !waitingRefunds {
@@ -107,14 +104,7 @@ private struct LeftToSettle: View {
                 TodaySection(title: Copy.today.after.refundsHeading, identifier: "today.refunds") {
                     Card {
                         VStack(alignment: .leading, spacing: 4) {
-                            if mine.amount > 0 || shared.amount > 0 {
-                                Text(mine.amount > 0 ? Copy.today.after.refundsMine(MoneyFormat.format(mine.value, book: money))
-                                     : Copy.today.after.refundsBook(MoneyFormat.format(shared.value, book: money)))
-                                    .tpFont(.body).foregroundStyle(.tp(.ink))
-                            }
-                            if refund.incomplete {
-                                Text(Copy.ios.refunds.incomplete).tpFont(.secondary).foregroundStyle(.tp(.attention))
-                            }
+                            RefundEstimates(summary: summary.refundSummary, money: money)
                             RowLink(title: Copy.today.after.toRefunds) { router.follow(.taxRefunds) }
                         }
                     }
@@ -125,18 +115,17 @@ private struct LeftToSettle: View {
 }
 
 /// 回程当天和前一天，今天页顶上钉着「出境前先办退税」（产品设计 §6.8，网页 TaxRefundPin）。
-/// 只在这两天读退税清单。
+/// 只在这两天读退税清单，读由 `OnTheRoad` 做：这里没读到时什么也不画，挂在空的视图上的 `.task` 不会运行。
 struct TaxRefundPin: View {
     let overview: BookOverview
     let today: String
     @Environment(TodayStore.self) private var store
 
     var body: some View {
-        if TodayLogic.departureCountdown(today: today, departure: overview.book.endDate) != nil {
-            Group {
-                if let data = store.taxRefunds.value { DepartureBlock(overview: overview, data: data, today: today) }
-            }
-            .task { await store.taxRefunds.load() }
+        if TodayLogic.departureCountdown(today: today, departure: overview.book.endDate) != nil,
+           let data = store.taxRefunds.value {
+            DepartureBlock(overview: overview, data: data, today: today)
+                .accessibilityIdentifier("today.taxRefunds")
         }
     }
 }

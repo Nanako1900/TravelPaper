@@ -19,9 +19,11 @@ extension LedgerStore {
     }
 
     /// 记一笔。拍了小票的话，没网时小票跟着账一起存在手机上（不超过 10 MB）。
-    func createExpense(_ body: ExpenseFields, receipt: ReceiptFile?, env: AppEnvironment) async -> ExpenseOutcome {
+    /// `seen`：打开面板那一刻明细里有哪些账（`listedExpenses`）。
+    func createExpense(_ body: ExpenseFields, receipt: ReceiptFile?, seen: Set<String> = [],
+                       env: AppEnvironment) async -> ExpenseOutcome {
         do {
-            switch try await env.outbox.createOrQueue(bookID: bookID, body: body, receipt: receipt) {
+            switch try await env.outbox.createOrQueue(bookID: bookID, body: body, receipt: receipt, seen: seen) {
             case .created(let e, let cs, let key):
                 Task { await reloadAfterExpenseWrite() }
                 return .created(e, changeSetID: cs, key: key)

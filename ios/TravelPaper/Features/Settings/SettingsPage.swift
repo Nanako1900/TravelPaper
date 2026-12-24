@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// 这本书（网页 pages/settings/SettingsPage，产品设计 §4）：书名、同行人、邀请链接、归档、删除。故意朴素。
+/// 这本书（网页 pages/settings/SettingsPage，产品设计 §4）：书名、旅行日期（网页没有）、同行人、邀请链接、归档、删除。故意朴素。
 /// 从今天页右上的「设置」推入（书里的任何人都能改，平权）；归档的书只看，写的入口都不画。
 struct SettingsPage: View {
     @Environment(BookStore.self) private var bookStore
@@ -15,6 +15,8 @@ struct SettingsPage: View {
                     PageTitle(eyebrow: overview.book.title, title: Copy.settings.title)
                     BookNameSection(book: overview.book, members: members)
                         .padding(.top, 24)
+                    TripDatesSection(book: overview.book, members: members)
+                        .padding(.top, 28)
                     SettingsMembersSection(book: overview.book, members: members, sheet: $sheet)
                         .padding(.top, 28)
                     InviteSection(book: overview.book)
@@ -65,13 +67,20 @@ struct SettingsConflictNotice: View {
     let conflict: SettingsStore.Conflict
     let book: Book
     let members: [Member]
+    /// 「用对方的」重读完之后。
+    var usedTheirs: () -> Void = {}
     @Environment(BookStore.self) private var bookStore
 
     var body: some View {
         let store = bookStore.settings
         ConflictNotice(by: LedgerLogic.nameOf(conflict.current.updatedBy, me: book.me, members: members),
-                       theirs: Copy.settings.theirsName(conflict.current.name),
-                       useTheirs: { Task { await store.useTheirs() } },
+                       theirs: SettingsLogic.theirs(conflict),
+                       useTheirs: {
+                           Task {
+                               await store.useTheirs()
+                               usedTheirs()
+                           }
+                       },
                        keepMine: { Task { await store.useMine() } })
             .disabled(store.busy)
             .accessibilityIdentifier("settings.conflict")

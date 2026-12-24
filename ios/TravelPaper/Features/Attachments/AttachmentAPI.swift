@@ -150,12 +150,19 @@ extension ChangeSets {
     static func undoAction(_ changeSetID: String?, bookID: String, env: AppEnvironment,
                            after: @escaping @MainActor () async -> Void) -> (@MainActor () async -> Void)? {
         guard let changeSetID, let api = env.api else { return nil }
+        let outbox = env.outbox, owner = outbox.owner()
         return {
-            do {
-                env.toasts.show(try await revert(changeSetID, bookID: bookID, api: api))
-            } catch {
-                env.toasts.show(ErrorText.text(for: error, offline: !env.network.isOnline))
+            // 只替当时写的那个人撤回：换了人登录的不发，途中换了的不拿结果给新的人看。
+            guard outbox.owner() == owner else { return }
+            let sent = await SendAs.me(outbox) { () async -> String in
+                do {
+                    return try await revert(changeSetID, bookID: bookID, api: api)
+                } catch {
+                    return ErrorText.text(for: error, offline: !env.network.isOnline)
+                }
             }
+            guard sent.stillMe else { return }
+            env.toasts.show(sent.result)
             await after()
         }
     }

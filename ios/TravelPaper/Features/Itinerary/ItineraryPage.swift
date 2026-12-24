@@ -30,6 +30,13 @@ struct ItineraryPage: View {
             async let a: Void = bookStore.itinerary.album.load()
             _ = await (b, a)
         }
+        // 整趟还是空的：看看是不是 AI 填好了在等确认。
+        .task(id: bookStore.overview.value.map(HeldNotice.isEmpty)) { await loadHeld() }
+    }
+
+    private func loadHeld() async {
+        guard let value = bookStore.overview.value, HeldNotice.isEmpty(value) else { return }
+        await bookStore.activity.held.load()
     }
 
     @ViewBuilder private func content(proxy: ScrollViewProxy) -> some View {
@@ -50,6 +57,7 @@ struct ItineraryPage: View {
                       onDrop: book.archived ? nil : { payload, day in dropOnDay(payload, day: day, from: date) })
                 .padding(.top, 12)
                 .accessibilityIdentifier("itinerary.dateStrip")
+            HeldNotice(overview: value)
             ZStack(alignment: .top) {
                 DayView(overview: value, date: date) {
                     withAnimation(reduceMotion ? nil : .easeOut(duration: 0.3)) { proxy.scrollTo(DayView.headID, anchor: .top) }
@@ -109,6 +117,7 @@ struct ItineraryPage: View {
         async let b: Void = store.bookings.load()
         async let a: Void = store.album.load()
         _ = await (o, b, a)
+        await loadHeld()
         if let value = bookStore.overview.value, let date = selectedDate(value) {
             async let d: Void = store.day(date).load()
             async let g: Void = store.completeness(date).load()

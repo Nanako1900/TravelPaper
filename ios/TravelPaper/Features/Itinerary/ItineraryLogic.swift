@@ -74,7 +74,24 @@ enum TimeOrder {
         ends.first { words, _ in words.contains { label.contains($0) } }?.1
     }
 
-    private static func minutes(_ hhmm: String) -> Int {
+    /// 这个时段几点过完，给今天页判断「还算不算下一站」用（分钟）。认识的名字按参考时刻对应的那一段（英文也认），
+    /// 自己起的名字看里面常见的字，都认不出就到半夜。
+    static func periodOver(_ label: String) -> Int {
+        let hour = switch periodReference(label) {
+        case "03:00": 6
+        case "06:00": 9
+        case "08:00": 10
+        case "09:00": 12
+        case "12:00": 14
+        case "15:00": 18
+        case "18:00": 20
+        case "20:00", "23:00": 24
+        default: periodEndHour(label) ?? 24
+        }
+        return hour * 60
+    }
+
+    static func minutes(_ hhmm: String) -> Int {
         let parts = hhmm.split(separator: ":")
         return (Int(parts.first ?? "0") ?? 0) * 60 + (Int(parts.dropFirst().first ?? "0") ?? 0)
     }

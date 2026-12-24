@@ -1,55 +1,62 @@
 import Foundation
 
-/// 今天页的纯函数，逐条照网页 pages/today/{dayPosition,routeSegments,myTurn}.ts、lib/attention.ts、
-/// features/ledger/taxRefund/departure.ts 和 features/ledger/people.ts。测试在 TodayLogicTests。
+/// 今天页的纯函数，照网页 pages/today/{dayPosition,routeSegments,myTurn}.ts、lib/attention.ts、
+/// features/ledger/taxRefund/departure.ts 和 features/ledger/people.ts。「下一站」比网页多认时段、只看我参加的
+/// （iOS 03 第二部分 A）。测试在 TodayTests、TodayPlanTests。
 enum TodayLogic {
-    // MARK: - 路上：现在在哪一项（dayPosition.ts）
+    // MARK: - 路上：现在在哪一项
 
     struct DayPosition: Equatable {
-        /// 正在进行的一项：最后一个已经开始的（结束了的时段不算）。
+        /// 正在进行的一项：最后一个已经开始的（写了结束、已经结束的不算）。
         var currentID: String?
         /// 下一个还没开始的。
         var nextID: String?
     }
 
-    /// `clock` 是目的地的钟点 `HH:MM`。没写钟点的项既不是「现在」也不是「下一站」。
+    /// 时段没有准点。后面写了钟点的一项还剩这么多分钟时，「下一站」让给它。
+    static let handOver = 30
+
+    /// `clock` 是目的地的钟点 `HH:MM`，`items` 按这一天的次序。写了钟点的照钟点。只写了时段的（「上午」「傍晚」）
+    /// 不知道几点动身，所以到这个时段过完之前都算下一站，除非排在它后面的已经开始了，或者后面写了钟点的那一项
+    /// 不到半小时了：这时它算「现在」。什么都没写的既不是「现在」也不是「下一站」。
     static func nowAndNext(_ items: [Item], clock: String) -> DayPosition {
-        var current: Item?
-        for item in items {
-            if let start = item.time.start, start <= clock { current = item }
+        let now = TimeOrder.minutes(clock)
+        func start(_ item: Item) -> Int? { item.time.start.map(TimeOrder.minutes) }
+        let started = items.lastIndex { start($0).map { $0 <= now } ?? false }
+        var position = DayPosition()
+        if let started, items[started].time.end.map({ TimeOrder.minutes($0) > now }) ?? true {
+            position.currentID = items[started].id
         }
-        let next = items.first { item in item.time.start.map { $0 > clock } ?? false }
-        let over = current?.time.end.map { $0 <= clock } ?? false
-        return DayPosition(currentID: over ? nil : current?.id, nextID: next?.id)
-    }
-
-    /// 通往某一项的路段：从前一项来，或者当天第一项从住处来。
-    static func legTo(_ legs: [Leg], items: [Item], itemID: String) -> Leg? {
-        if let direct = legs.first(where: { $0.toItemId == itemID }) { return direct }
-        guard items.first?.id == itemID else { return nil }
-        return legs.first { $0.fromItemId == nil && $0.toItemId == itemID }
-    }
-
-    /// 今天要出示的：今天各项的预订，按当天的顺序；不含今晚的住处（它有自己的卡）和不用了的。
-    static func todaysBookings(_ bookings: [Booking], items: [Item], stayItemID: String?) -> [Booking] {
-        let order = Dictionary(items.enumerated().map { ($1.id, $0) }, uniquingKeysWith: { a, _ in a })
-        return bookings
-            .filter { b in
-                guard let item = b.itemId, order[item] != nil else { return false }
-                return item != stayItemID && b.status != .dropped
+        for (i, item) in items.enumerated() {
+            if let start = start(item) {
+                if start > now, position.nextID == nil { position.nextID = item.id }
+            } else if let label = item.time.periodLabel, i > started ?? -1, now < TimeOrder.periodOver(label) {
+                if let following = items[(i + 1)...].compactMap(start).first(where: { $0 > now }), following - now <= handOver {
+                    position.currentID = item.id
+                } else if position.nextID == nil {
+                    position.nextID = item.id
+                }
             }
-            .enumerated()
-            .sorted { a, b in
-                let x = order[a.element.itemId ?? ""] ?? 0, y = order[b.element.itemId ?? ""] ?? 0
-                return x != y ? x < y : a.offset < b.offset
-            }
-            .map(\.element)
+        }
+        return position
     }
 
-    /// 今晚住处的预订。
-    static func stayBooking(_ bookings: [Booking], stayItemID: String?) -> Booking? {
-        guard let stayItemID else { return nil }
-        return bookings.first { $0.itemId == stayItemID && $0.status != .dropped }
+    /// 没有下一站了，但后面还有没写时间的（按顺序走）；都没有就是走完了。
+    static func untimedLeft(_ items: [Item], clock: String) -> Bool {
+        let now = TimeOrder.minutes(clock)
+        let started = items.lastIndex { $0.time.start.map { TimeOrder.minutes($0) <= now } ?? false } ?? -1
+        return items.indices.contains { $0 > started && items[$0].time.isNone }
+    }
+
+    /// 我参加的（产品设计 §5.3）。没写谁去的算所有人都去。
+    static func joins(_ item: Item, _ me: String) -> Bool {
+        item.participantIds.isEmpty || item.participantIds.contains(me)
+    }
+
+    /// 通往某一项的路段。从一项我没去的安排出发的那一段不是我要走的，不算。
+    static func legTo(_ legs: [Leg], items: [Item], itemID: String, me: String) -> Leg? {
+        let others = Set(items.filter { !joins($0, me) }.map(\.id))
+        return legs.first { leg in leg.toItemId == itemID && !(leg.fromItemId.map(others.contains) ?? false) }
     }
 
     // MARK: - 出发前：按城市分段（routeSegments.ts）

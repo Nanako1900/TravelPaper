@@ -14,7 +14,7 @@ struct MySummary: View {
         let ledger = bookStore.ledger
         let all = ledger.expenses.value?.items
         let shared = (all ?? []).filter { $0.split.mode != .personal }
-        let unconverted = shared.filter { $0.effective == nil }.count
+        let unconverted = LedgerLogic.unconverted(shared)
         Card {
             VStack(alignment: .leading, spacing: 8) {
                 if ledger.settled {
@@ -29,13 +29,7 @@ struct MySummary: View {
                 }
                 // 还没发出去的账：上面的数还没算上，估算算上之后大概在哪（网页 PendingBalanceNote）。
                 PendingBalanceNote(book: book, money: money, summary: summary)
-                if summary.pendingRefunds.amount > 0 {
-                    Text(t.pending(MoneyFormat.format(summary.pendingRefunds.value, book: money)))
-                        .tpFont(.secondary).foregroundStyle(.tp(.ink2))
-                }
-                if summary.refundSummary.incomplete {
-                    Text(Copy.ios.refunds.incomplete).tpFont(.secondary).foregroundStyle(.tp(.attention))
-                }
+                RefundEstimates(summary: summary.refundSummary, money: money)
                 if unconverted > 0 {
                     FlowRow(spacing: 6) {
                         Text(t.unconverted(unconverted)).tpFont(.secondary).foregroundStyle(.tp(.attention))

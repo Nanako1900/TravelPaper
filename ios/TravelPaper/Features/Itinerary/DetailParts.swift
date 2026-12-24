@@ -95,7 +95,8 @@ struct FactList: View {
 }
 
 /// 详情顶上的配图（网页 DetailPhotos）：整宽 4:3，几张时左右滑、右下「1 / 2」，点开看大图；
-/// 下面是正在看的那张的来源（自己拍的不写）。没有图时什么也不画，详情从标题开始。
+/// 下面是正在看的那张的来源（自己拍的不写）。没有图、都没读到时什么也不画，详情从标题开始。
+/// 读由 `ItemDetail` 做：挂在空的视图上的 `.task` 不会运行，上次没读到的再也不会读。
 struct DetailPhotos: View {
     let ids: [String]
     let title: String
@@ -126,9 +127,6 @@ struct DetailPhotos: View {
                 SkeletonBlock(height: 0, radius: 0).aspectRatio(4.0 / 3.0, contentMode: .fit)
                     .frame(maxWidth: .infinity)
             }
-        }
-        .task(id: ids) {
-            await ItineraryStore.loadAll(entries)
         }
         .fullScreenCover(item: $viewer) { PhotoViewer(photos: $0.photos, index: $0.index) }
     }

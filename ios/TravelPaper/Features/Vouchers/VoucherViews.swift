@@ -9,6 +9,7 @@ struct VoucherGrid: View {
     @Environment(BookStore.self) private var bookStore
     @Environment(AppRouter.self) private var router
     @Environment(\.voucherOpened) private var opened
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         let entries = ids.map { bookStore.itinerary.attachment($0) }
@@ -26,7 +27,7 @@ struct VoucherGrid: View {
                 }
             }
             if !loaded.isEmpty {
-                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 3), spacing: 8) {
+                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: VoucherTile.columns(typeSize)), spacing: 8) {
                     ForEach(loaded, id: \.id) { a in
                         Button { opened?(); router.follow(.voucher(a.id)) } label: {
                             VoucherTile(attachment: a, saved: saved.contains(a.id))
@@ -66,9 +67,13 @@ struct VoucherTile: View {
     let attachment: Attachment
     var saved = false
 
+    /// 一行几张。字开到最大的几档时两张：三张的话文件名放不下。
+    static func columns(_ size: DynamicTypeSize) -> Int { size.isAccessibilitySize ? 2 : 3 }
+    @Environment(\.dynamicTypeSize) private var typeSize
+
     var body: some View {
         Color.clear
-            .aspectRatio(1, contentMode: .fit)
+            .aspectRatio(typeSize.isAccessibilitySize ? 0.7 : 1, contentMode: .fit)
             .overlay {
                 if attachment.mime == .applicationPdf {
                     VStack(spacing: 4) {

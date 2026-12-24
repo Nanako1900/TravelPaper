@@ -109,7 +109,9 @@ private struct LedgerContent: View {
             .padding(.horizontal, TPSpace.page)
             .padding(.top, 20)
         MembersSection(book: book, money: money, members: members, summary: balances)
-        SettleSection(book: book, money: money, members: members, settlement: settlement)
+        SettleSection(book: book, money: money, members: members, settlement: settlement) {
+            scrollTo(LedgerAnchor.rates)
+        }
         RatesSection(book: book, members: members, table: rates)
             .id(LedgerAnchor.rates)
         BudgetSection(book: book, money: money, members: members, budget: budget) { f in

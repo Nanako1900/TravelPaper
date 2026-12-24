@@ -1,7 +1,7 @@
 # TravelPaper iOS
 
 旅书的原生 iPhone App。SwiftUI，Swift 6 严格并发，最低 iOS 18，只做 iPhone 竖屏。
-产品和界面以网页版为准：[设计文档](../docs/design/2026-12-21-ios-app.md)、[ui.md](../docs/design/ui.md)、[逐页视觉规格](../docs/design/reference/README.md)。进度见 [PROGRESS.md](PROGRESS.md)。
+行为以[产品设计](../docs/design/2026-12-19-product-design.md)、[App 的设计文档](../docs/design/2026-12-21-ios-app.md)和[契约](../docs/contract/)为准，网页版只作参考；样子照 [ui.md](../docs/design/ui.md) 和[逐页视觉规格](../docs/design/reference/README.md)。进度见 [PROGRESS.md](PROGRESS.md)。
 
 ## 从一台干净的 Mac 到在模拟器里登录
 
@@ -42,6 +42,8 @@
 
      然后复制 `ios/Config/Signing.example.xcconfig` 为 `ios/Config/Signing.local.xcconfig`（不进仓库），写一行 `TP_DEBUG_SERVER_URL = http:/$()/127.0.0.1:5318`，再 `(cd ios && xcodegen generate)`。（在 Xcode 的 Scheme 里加环境变量也行，但每次 `xcodegen generate` 会被重置。）
 
+     「直接登录」填 `阿树` 或 `小禾`，看到的就是那位的书；填别的名字仍是阿树的。一次只有一个人登录着。
+
    - **本机的开发后端**（需要 Go 和 Docker，细节见 [backend/README.md](../backend/README.md)），监听 `127.0.0.1:8080`，调试版默认就连这里，不用设置：
 
      ```sh
@@ -68,6 +70,7 @@
 | `TP_IN_MEMORY_STORE=1` | 离线缓存只放内存，凭证放临时目录（断网重开的界面测试不设它） |
 | `TP_OPEN_BOOK` | 登录后直接打开这本书（书的 id） |
 | `TP_OPEN_LINK` | 启动时打开一个站点地址，和通用链接走同一条路，例如 `http://127.0.0.1:5318/join/sample-invite-token`（没登录也能看邀请的封面；要登录的页面登录后再去）。和 `TP_OPEN_BOOK` 一起时写 `activity` / `history` 是推入那一页 |
+| `TP_SHOW_LINKS=1` | 要在别的 App 里打开的网址（「导航」等）不真的打开，写在提示里（界面测试用） |
 | `TP_PICKER_SAMPLES` | 图册「从相册选」不开系统选择器，直接上传画出来的几张图，例如 `示例-湖.png:120,170,210`（界面测试的参考图用） |
 
 ### 真机和发布版
@@ -76,7 +79,7 @@
 
 ### 正式登录（「用 Nanako 登录」）
 
-App 这一侧写好了，后端给 App 的会话接口（B9）也合并了，地址和字段照契约对过；**还没有和真的 Nanako 联调过**，只用假的服务端测过。
+App 这一侧写好了，后端给 App 的会话接口（B9）也合并了，地址和字段照契约对过；所有者在 TestFlight 上试过，没有问题；自动测试只用假的服务端。
 
 一个开关：xcconfig 的 `TP_APP_LOGIN`，仓库里是 `NO`。关着时发布版不放登录按钮，只说「这个版本还不能用 Nanako 登录」；调试版用开发登录。打开之后只有正式登录，没有开发登录。它只对 `https` 的站点有用（调试版另外准许本机）。
 
@@ -234,6 +237,8 @@ ios/scripts/ci.sh
 
 另有一次不签名的发布版编译（警告即错误），不在 `ci.sh` 里，CI 的整套里用单独一台机器跑一遍（`release build (unsigned)`）：`ios/scripts/release-build.sh`。
 
+假数据后端（`Tools/MockServer/`）跑的是网页的假数据；契约里有、网页假数据还没有的，账本在 `ledger.mjs`、日程和旅行日期在 `itinerary.mjs` 里补，网页有了就删掉。
+
 界面测试失败时：`build/xcodebuild.log` 里搜「失败时的界面」，是那个用例第一次失败那一刻的提示、键盘和界面树；`build/mock.log` 里是假后端每个请求的时刻、方法、路径、状态和耗时（`server.mjs --log-requests`，`ci.sh` 会带上，不记参数、请求头和内容）。CI 失败时这两个文件在 `ios-test-results` 里。`ci.sh` 后面可以跟 `-only-testing:…`、`-skip-testing:…`，只跑一部分测试。
 
 `build.sh` 默认用 `iPhone 17e` 模拟器（390 点宽，和规格截图一样），可以用 `TP_DESTINATION` 换。跑测试前它还会把十张画出来的示例风景（`scripts/sample-photos.swift`，没有人）放进那台模拟器的相册（已经有了就不放），图册「选十张上传」的界面测试要用。
@@ -254,6 +259,7 @@ ios/scripts/real-backend.sh serve    # 只起后端，一直开着；把打印�
 - 每次都是新的：自己的 Postgres 容器（`tp-ios-walk`，用 `TP_REAL_NAME` 换）、随机端口（`TP_REAL_PORT` 可以指定）、示例之旅。只监听本机，结束时都删掉；后端的日志留在 `build/real-backend/server.log`。不碰别的数据库，后端目录里什么也不写。
 - App 和后端之间有一个小代理（`Tools/RealBackend/proxy.mjs`），测试让它把某一次的答案丢掉（服务端已经做完），或者根本不送到，然后去服务端数：账、小票、附件、照片、转账是不是正好一份。
 - 测试是单元测试里的 `RealBackend*Tests.swift`，用 App 真的那一套对象，两台「手机」两个人；环境里没有 `TP_REAL_URL` 时跳过。
+- 手动编辑（改旅行日期、改入住日、换类型、两个人同时改每一栏）在 `RealBackendEditTests.swift`；只跑这一组：`ios/scripts/real-backend.sh run scripts/build.sh test -only-testing:TravelPaperTests/RealBackendTests/EditComplete`。
 - 界面测试 `RealBackendUITests` 用调试版把今天、行程、账本、图册、阅读页走一遍，要单独点名跑；给了 `TP_REAL_SHOTS` 就把截图写到那个目录（不进仓库）。
 
 ## 契约或网页文案变了以后

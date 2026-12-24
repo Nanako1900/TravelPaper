@@ -62,7 +62,7 @@ enum Sample {
     }
 }
 
-/// pages/today/dayPosition.test.ts
+/// pages/today/dayPosition.test.ts，加上时段（`c`）也能是下一站（iOS 03 第二部分 A）。
 @Suite struct DayPositionTests {
     let day: [Item]
 
@@ -78,29 +78,19 @@ enum Sample {
     @Test func findsTheItemUnderWayAndTheNextOne() {
         #expect(TodayLogic.nowAndNext(day, clock: "08:00") == .init(currentID: nil, nextID: "a"))
         #expect(TodayLogic.nowAndNext(day, clock: "09:30") == .init(currentID: "a", nextID: "b"))
-        #expect(TodayLogic.nowAndNext(day, clock: "11:00") == .init(currentID: "b", nextID: "d"))
+        #expect(TodayLogic.nowAndNext(day, clock: "11:00") == .init(currentID: "b", nextID: "c"))
         #expect(TodayLogic.nowAndNext(day, clock: "15:00") == .init(currentID: "d", nextID: nil))
     }
 
     @Test func treatsARangeThatHasEndedAsOver() {
-        #expect(TodayLogic.nowAndNext(day, clock: "13:00") == .init(currentID: nil, nextID: "d"))
+        #expect(TodayLogic.nowAndNext(day, clock: "13:00") == .init(currentID: nil, nextID: "c"))
     }
 
     @Test func legToTakesTheLegThatEndsAtTheItemFromTheStayForTheFirst() throws {
         let legs = [try Sample.leg("l1", from: nil, to: "a"), try Sample.leg("l2", from: "a", to: "b")]
-        #expect(TodayLogic.legTo(legs, items: day, itemID: "b")?.id == "l2")
-        #expect(TodayLogic.legTo(legs, items: day, itemID: "a")?.id == "l1")
-        #expect(TodayLogic.legTo(legs, items: day, itemID: "d") == nil)
-    }
-
-    @Test func todaysBookingsInDayOrderWithoutTheStayOrDroppedOnes() throws {
-        let list = [
-            try Sample.booking("x", item: "d"), try Sample.booking("y", item: "a"), try Sample.booking("stay", item: "b"),
-            try Sample.booking("gone", item: "c", status: "dropped"), try Sample.booking("free"),
-        ]
-        #expect(TodayLogic.todaysBookings(list, items: day, stayItemID: "b").map(\.id) == ["y", "x"])
-        #expect(TodayLogic.stayBooking(list, stayItemID: "b")?.id == "stay")
-        #expect(TodayLogic.stayBooking(list, stayItemID: nil) == nil)
+        #expect(TodayLogic.legTo(legs, items: day, itemID: "b", me: "me")?.id == "l2")
+        #expect(TodayLogic.legTo(legs, items: day, itemID: "a", me: "me")?.id == "l1")
+        #expect(TodayLogic.legTo(legs, items: day, itemID: "d", me: "me") == nil)
     }
 }
 
@@ -251,11 +241,11 @@ enum Sample {
     }
 
     @Test func navigateLinkEncodesEveryValue() {
-        let url = Maps.navigateURL(name: " 雾川 汤屋&#? ", address: "1-2 河畔/东")
+        let url = Maps.navigateURL(PlaceLike(name: " 雾川 汤屋&#? ", address: "1-2 河畔/东"))
         #expect(url?.absoluteString == "https://www.google.com/maps/dir/?api=1&destination="
                 + "%E9%9B%BE%E5%B7%9D%20%E6%B1%A4%E5%B1%8B%26%23%3F%201-2%20%E6%B2%B3%E7%95%94%2F%E4%B8%9C"
                 + "&travelmode=transit")
-        #expect(Maps.navigateURL(name: "  ", address: nil) == nil)
+        #expect(Maps.navigateURL(PlaceLike(name: "  ", address: nil)) == nil)
         #expect(Maps.safeHTTPURL("javascript:alert(1)") == nil)
         #expect(Maps.safeHTTPURL("https://maps.app.goo.gl/x") != nil)
     }

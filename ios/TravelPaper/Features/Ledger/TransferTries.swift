@@ -20,7 +20,12 @@ final class TransferTries {
             let x = w.transfer
             self.owner = owner
             self.bookID = bookID
-            action = w.isMark ? "mark" : w.isCancel ? "cancel" : "confirm"
+            action = switch w {
+            case .mark: "mark"
+            case .confirm: "confirm"
+            case .cancel: "cancel"
+            case .receive: "receive"
+            }
             id = x.id
             version = x.version
             from = x.from
@@ -41,6 +46,9 @@ final class TransferTries {
         keys[write] = (key, now)
         return key
     }
+
+    /// 上次发过、没等到回答：再发用的还是那个键。
+    func isUnanswered(_ write: Write) -> Bool { keys[write] != nil }
 
     /// 有了回答（记上了，或者被拒收）：下一次是另一次写入。
     func answered(_ write: Write) { keys[write] = nil }

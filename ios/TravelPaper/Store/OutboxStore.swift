@@ -3,8 +3,8 @@ import Foundation
 
 /// 一笔还没被服务端收下的账（网页 features/outbox/store.ts 的 QueuedExpense）。
 struct QueuedExpense: Codable, Equatable, Sendable, Identifiable {
-    /// `waiting`：要发；`failed`：服务端没收下（`error` 说为什么）；`check`：一次发出可能在一天多以前到了服务端，
-    /// 超过了服务端记得幂等键的时间，由人决定，免得记两次。
+    /// `waiting`：要发；`failed`：服务端没收下（`error` 说为什么）；`check`：由人决定。一次发出可能在一天多以前到了服务端，
+    /// 超过了服务端记得幂等键的时间，再发可能记两次；或者它记上过、后来在账本里被删掉了（`removed`）。
     enum State: String, Codable, Sendable { case waiting, failed, check }
 
     struct Failure: Codable, Equatable, Sendable {
@@ -43,6 +43,14 @@ struct QueuedExpense: Codable, Equatable, Sendable, Identifiable {
     var error: Failure?
     var receipt: Receipt?
     var created: Created?
+    /// 人把以前那一笔又记了一次（撤回之后重新记，或者在「请核对」里点了再发）：以前的键可能已经记过一笔，要跳过去。
+    /// 打开面板那一刻明细里有哪些账；别的是 nil。见 `Outbox.create(plan:)`。
+    var seen: [String]?
+    /// 上面这种，现在用到第几个键，和这一次用它发过没有。
+    var step: Int?
+    var stepSent: Bool?
+    /// 记上过，后来在账本里被删掉了（状态是 `check`）。
+    var removed: Bool?
 
     var id: String { key }
 }

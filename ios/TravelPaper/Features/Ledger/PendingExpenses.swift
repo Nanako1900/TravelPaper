@@ -150,7 +150,7 @@ private struct PendingSheet: View {
         switch item.state {
         case .failed where item.created != nil: return t.receiptFailed(PendingExpenses.reason(item.error))
         case .failed: return t.failedBody(PendingExpenses.reason(item.error))
-        case .check: return t.checkBody
+        case .check: return item.removed == true ? Copy.ios.outbox.removed : t.checkBody
         case .waiting: return t.waitingBody
         }
     }
@@ -180,7 +180,9 @@ private struct PendingSheet: View {
             .buttonStyle(.tp(.primary))
             discard
         case .check:
-            Button(t.sendAnyway) { outbox.retry(item.key); close() }.buttonStyle(.tp(.secondary))
+            Button(item.removed == true ? Copy.ios.outbox.recordAgain : t.sendAnyway) { outbox.retry(item.key); close() }
+                .buttonStyle(.tp(.secondary))
+                .accessibilityIdentifier("pending.sendAnyway")
             discard
         case .waiting:
             Button(Copy.offlineMore.status.syncNow) {

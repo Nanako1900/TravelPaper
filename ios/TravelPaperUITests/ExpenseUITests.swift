@@ -176,11 +176,77 @@ final class ExpenseUITests: TPUITestCase {
         waitFor(text(Self.summaryLine(net)), 15)
     }
 
+    /// 记上了、回答丢了，又在账本里被删掉（同行人在别处删的）：同步时不加回去，说清是怎么回事，由人决定再记还是丢掉。
+    @MainActor
+    func testWhatWasRemovedElsewhereAsksBeforeRecordingAgain() async throws {
+        for largest in [false, true] {
+            try await reset(Mock())
+            app = XCUIApplication()
+            app.launchArguments = largest ? ReceiptUITests.largest : []
+            app.launchEnvironment = [
+                "TP_SERVER_URL": Self.mockURL, "TP_FIXED_NOW": Self.clock(for: Mock()), "TP_RESET": "1", "TP_IN_MEMORY_STORE": "1",
+                "TP_OPEN_BOOK": Self.book, "TP_OPEN_TAB": "ledger",
+            ]
+            app.launch()
+            let before = try await serverExpenses()
+            try await post("/__mock/lose", "{}")
+            openSheet()
+            record("1100", "面包")
+            waitFor(element("expense.queued"))
+            scroll(to: element("expense.done"), 12)
+            element("expense.done").tap()
+            let made = try await serverExpenses().first { $0.description == "面包" }
+            try await remove(try XCTUnwrap(made))
+
+            let row = scrollTo(element("ledger.pending.面包"))
+            row.tap()
+            let sync = element("pending.syncNow")
+            // 打开以前它自己也会到时候再发：那样已经在问了。
+            if sync.waitForExistence(timeout: 3) {
+                sync.tap()
+                waitFor(app.staticTexts.matching(NSPredicate(format: "identifier == 'ledger.pending.tag' OR label CONTAINS '请核对'")).firstMatch)
+                XCTAssertTrue(sync.waitForNonExistence(timeout: Self.timeout))
+                scrollTo(element("ledger.pending.面包")).tap()
+            }
+            let body = waitFor(element("pending.body"))
+            XCTAssertEqual(body.label, "这笔之前记上过，后来在账本里被删掉了。还要就再记一次，不要就丢掉。")
+            var now = try await serverExpenses()
+            XCTAssertEqual(now.count, before.count, "自己加回去了")
+            snap("ledger", largest ? "pending--removed--largest" : "pending--removed")
+
+            element(largest ? "pending.discard" : "pending.sendAnyway").tap()
+            XCTAssertTrue(element("ledger.pending").waitForNonExistence(timeout: 20))
+            now = try await serverExpenses()
+            XCTAssertEqual(now.filter { $0.description == "面包" }.count, largest ? 0 : 1)
+            XCTAssertEqual(now.count, before.count + (largest ? 0 : 1))
+        }
+    }
+
+    @MainActor
+    private func post(_ path: String, _ body: String) async throws {
+        var r = URLRequest(url: URL(string: Self.mockURL + path)!)
+        r.httpMethod = "POST"
+        r.httpBody = Data(body.utf8)
+        _ = try await URLSession.shared.data(for: r)
+    }
+
+    /// 像同行人在另一台手机上删掉这笔。
+    @MainActor
+    private func remove(_ e: ServerExpense) async throws {
+        var r = URLRequest(url: URL(string: "\(Self.mockURL)/api/v1/books/\(Self.book)/expenses/\(e.id)")!)
+        r.httpMethod = "DELETE"
+        r.setValue("\"\(e.version)\"", forHTTPHeaderField: "If-Match")
+        r.setValue("mock-csrf-token", forHTTPHeaderField: "X-TP-CSRF")
+        let (_, response) = try await URLSession.shared.data(for: r)
+        XCTAssertEqual((response as? HTTPURLResponse)?.statusCode, 204)
+    }
+
     // MARK: - 直接问假后端
 
     struct ServerExpense: Decodable {
         struct Money: Decodable { let amount: Int }
         let id: String
+        let version: Int
         let description: String?
         let amount: Money
     }

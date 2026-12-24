@@ -23,14 +23,14 @@ final class ItineraryEdits {
     }
 
     enum ItemConflict: Equatable {
-        /// `patch`：只有这个人相对他看到的版本改了的字段。
-        case save(theirs: Item, patch: [String: JSONValue])
+        /// 面板里存的时候。「还是用我的」由面板来做：把我改的合到对方的版本上再存（`ItemForm.merged`）。
+        case save(theirs: Item)
         case delete(theirs: Item)
         case move(theirs: Item, target: MoveTarget)
 
         var theirs: Item {
             switch self {
-            case .save(let t, _), .delete(let t), .move(let t, _): t
+            case .save(let t), .delete(let t), .move(let t, _): t
             }
         }
 
@@ -60,6 +60,16 @@ final class ItineraryEdits {
         }
     }
 
+    /// 一次保存要发两步（改入住日，和改别的）时，已经存好的那一步。再点「保存」接着存剩下的，撤回时两步一起撤。
+    struct Half: Equatable {
+        let itemID: String
+        var changeSet: String?
+        /// 存好的是挪到这一天；nil：存好的是别的字段。
+        var movedTo: String?
+        /// 有一步存好了，但不在 `changeSet` 里（回答丢了、找不回它的改动组）：「撤回」撤不到它。
+        var missed = false
+    }
+
     let bookID: String
     // 下面几个只由写入（这个文件和 ItemWrites、DayLegWrites）改，页面只读。
     var busy: Busy?
@@ -67,16 +77,30 @@ final class ItineraryEdits {
     var itemConflict: ItemConflict?
     var dayConflict: DayConflict?
     var legConflict: LegConflict?
+    @ObservationIgnored var half: Half?
+    /// 上一次存没等到回答：可能已经存上了。
+    @ObservationIgnored var unanswered = false
+    /// 上一次没等到回答的挪动，和它的幂等键：原样再挪一次时用同一个键，服务端只挪一次。
+    @ObservationIgnored var unansweredMove: (move: Move, key: String)?
+
+    struct Move: Equatable {
+        let itemID: String
+        let version: Int
+        let target: MoveTarget
+        let group: String?
+    }
 
     @ObservationIgnored let itinerary: ItineraryStore
     @ObservationIgnored let overview: Resource<BookOverview>
-    @ObservationIgnored private let api: APIClient?
+    @ObservationIgnored let api: APIClient?
+    @ObservationIgnored let outbox: Outbox
 
     init(bookID: String, env: AppEnvironment, itinerary: ItineraryStore, overview: Resource<BookOverview>) {
         self.bookID = bookID
         self.itinerary = itinerary
         self.overview = overview
         api = env.api
+        outbox = env.outbox
     }
 
     /// 打开或收起一个面板时：上一次的错误和冲突不带过去。
@@ -85,30 +109,38 @@ final class ItineraryEdits {
         itemConflict = nil
         dayConflict = nil
         legConflict = nil
+        half = nil
     }
 
     // MARK: - 共用
 
-    /// 跑一次写入：记下在忙什么，清掉上一次的错误。
-    func perform<T: Sendable>(_ what: Busy, _ op: (APIClient) async throws -> T) async -> Result<T, APIError> {
+    /// 跑一次写入：记下在忙什么，清掉上一次的错误。只用点它的那个人的身份发（`SendAs`）。
+    func perform<T: Sendable>(_ what: Busy, _ op: @MainActor (APIClient) async throws -> T) async -> Result<T, APIError> {
         guard busy == nil else { return .failure(Self.busyError) }
         guard let api else { return .failure(.network) }
         busy = what
         error = nil
         defer { busy = nil }
-        do {
-            return .success(try await op(api))
-        } catch {
-            return .failure(error.asAPIError)
+        let sent = await SendAs.me(outbox) { () async -> Result<T, APIError> in
+            do {
+                return .success(try await op(api))
+            } catch {
+                return .failure(error.asAPIError)
+            }
         }
+        return sent.stillMe ? sent.result : .failure(Self.ownerChanged)
     }
 
     /// 上一次写入还没回来时又点了一次（例如时间线上连着拖）：这一次不发，也不说什么。
     static let busyError = APIError(status: 0, code: .unknown, message: "busy")
+    /// 路上换了人登录：什么也不说，也不动新的人看到的。
+    static let ownerChanged = APIError(status: 0, code: .unknown, message: "owner changed")
+
+    static func isQuiet(_ e: APIError) -> Bool { e == busyError || e == ownerChanged }
 
     /// 没写成的原因（中文；完全没网时说「这一步需要联网」）。
     func fail(_ error: APIError, env: AppEnvironment) -> Outcome {
-        guard error.message != Self.busyError.message || error.status != 0 else { return .failed }
+        guard !Self.isQuiet(error) else { return .failed }
         self.error = ErrorText.text(for: error, offline: !env.network.isOnline)
         return .failed
     }
@@ -118,18 +150,26 @@ final class ItineraryEdits {
         Haptics.success()
         var undo: (@MainActor () async -> Void)?
         if let changeSetID {
-            undo = { [weak self] in await self?.undo(changeSetID, dates: dates, env: env) }
+            let outbox = outbox, owner = outbox.owner()
+            undo = { [weak self] in
+                // 只替当时存的那个人撤回：换了人登录的不发，途中换了的不拿结果给新的人看。
+                guard let self, outbox.owner() == owner else { return }
+                _ = await SendAs.me(outbox) { await self.undo(changeSetID, dates: dates, env: env) }
+            }
         }
         env.toasts.show(message, undo: undo)
     }
 
     private func undo(_ changeSetID: String, dates: [String], env: AppEnvironment) async {
         guard let api else { return }
+        let said: String
         do {
-            env.toasts.show(try await ChangeSets.revert(changeSetID, bookID: bookID, api: api))
+            said = try await ChangeSets.revert(changeSetID, bookID: bookID, api: api)
         } catch {
-            env.toasts.show(ErrorText.text(for: error, offline: !env.network.isOnline))
+            said = ErrorText.text(for: error, offline: !env.network.isOnline)
         }
+        guard await SendAs.isStillMe() else { return }
+        env.toasts.show(said)
         // 撤回删掉的一项时，它在图册里的那一组也回来了（删的时候也重新读了图册的计数）。
         async let days: Void = refresh(dates)
         async let album: Void = itinerary.album.load()
