@@ -78,6 +78,31 @@ final class BookingEditUITests: TPUITestCase {
     }
 
     /// 要订什么空着：中文说一句，不发。
+    /// 存的途中关掉、打开另一项：晚到的回答不收起后来的面板；没存上的说一句（E-7）。
+    @MainActor
+    func testALateAnswerLeavesTheNextBookingOpen() async throws {
+        try await openBookings()
+        for refused in [false, true] {
+            edit("星原山庄 2 晚")
+            type("booking.note", "两间")
+            try await mock(.hold, "/bookings/[^/]+$", method: "PATCH")
+            if refused { try await mock(.down, "/bookings/[^/]+$", method: "PATCH") }
+            element("booking.save").tap()
+            button("关闭面板").tap()
+            XCTAssertTrue(element("booking.title").waitForNonExistence(timeout: Self.timeout))
+            edit("办电话卡")
+            type("booking.note", "写到一半")
+            try await mock(.hold)
+            waitFor(refused ? app.staticTexts.matching(NSPredicate(format: "label CONTAINS '再试'")).firstMatch : text("已保存"))
+            try await Task.sleep(for: .seconds(1))
+            XCTAssertEqual(element("booking.title").value as? String, "办电话卡", "后来打开的面板被收起了")
+            XCTAssertEqual(element("booking.note").value as? String, "写到一半")
+            try await mock(.down)
+            button("关闭面板").tap()
+            XCTAssertTrue(element("booking.title").waitForNonExistence(timeout: Self.timeout))
+        }
+    }
+
     @MainActor
     func testTitleIsRequired() async throws {
         try await openBookings()

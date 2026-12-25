@@ -206,6 +206,35 @@ final class BookPagesUITests: TPUITestCase {
         XCTAssertEqual(saved?["body_md"] as? String, "别处改的正文")
     }
 
+    /// 存的途中关掉、打开另一页：晚到的回答不收起后来的面板，写到一半的还在；没存上的说一句（E-7）。
+    @MainActor
+    func testALateAnswerLeavesTheNextPageOpen() async throws {
+        try await openPages()
+        for refused in [false, true] {
+            tapVisible(button("改「留意」"))
+            waitFor(element("page.body")).tap()
+            app.typeText("x")
+            try await mock(.hold, "/pages/[^/]+$", method: "PATCH")
+            if refused { try await mock(.down, "/pages/[^/]+$", method: "PATCH") }
+            element("page.submit").tap()
+            button("关闭面板").tap()
+            XCTAssertTrue(element("page.title").waitForNonExistence(timeout: Self.timeout))
+            // 存的时候各行的「改」点不了，「加一页」可以。
+            tapVisible(element("pages.add"))
+            waitFor(element("page.title")).tap()
+            app.typeText("y")
+            let typed = element("page.title").value as? String
+            try await mock(.hold)
+            waitFor(refused ? app.staticTexts.matching(NSPredicate(format: "label CONTAINS '再试'")).firstMatch : text("已保存"))
+            try await Task.sleep(for: .seconds(1))
+            XCTAssertTrue(element("page.title").exists, "后来打开的面板被收起了")
+            XCTAssertEqual(element("page.title").value as? String, typed)
+            try await mock(.down)
+            button("关闭面板").tap()
+            XCTAssertTrue(element("page.title").waitForNonExistence(timeout: Self.timeout))
+        }
+    }
+
     @MainActor
     func testWriteAJournalEntryThenUndo() async throws {
         try await openJournal("2026-12-11")
