@@ -11,6 +11,18 @@ final class AlbumUITests: TPUITestCase {
         try await launch(mock, extraEnv: ["TP_OPEN_BOOK": Self.book, "TP_OPEN_TAB": "album"])
     }
 
+    /// 照片墙是懒加载的：字最大时滑下去才有那一格，先等页头。
+    @MainActor
+    func open(largest: Bool) async throws {
+        try await open()
+        if largest {
+            app.terminate()
+            app.launchArguments = TodayFirstUITests.largest
+            app.launch()
+        }
+        waitFor(button("从相册选"))
+    }
+
     /// 墙上的一张（读屏念「看大图：文件名，谁拍的，…」，选择时「选中 文件名，…」）。
     @MainActor
     func tile(_ name: String, selecting: Bool = false) -> XCUIElement {
@@ -140,14 +152,7 @@ final class AlbumUITests: TPUITestCase {
     func testPutAPhotoInTheReader() async throws {
         for largest in [false, true] {
             let suffix = largest ? "--largest" : ""
-            try await open()
-            if largest {
-                app.terminate()
-                app.launchArguments = TodayFirstUITests.largest
-                app.launch()
-            }
-            // 照片墙是懒加载的：字最大时滑下去才有这一格。
-            waitFor(button("从相册选"))
+            try await open(largest: largest)
             let photo = tile("IMG_1004.JPG")
             scroll(to: photo, 14)
             tapVisible(photo)
@@ -191,8 +196,6 @@ final class AlbumUITests: TPUITestCase {
     /// 放不成的三种都说清楚，不会像放好了一样：大图还没生成好、出不了大图、对方刚改过同一天。
     @MainActor
     func testAPhotoThatCannotGoInTheReader() async throws {
-        try await open()
-        waitForWall()
         func choose(_ name: String) {
             let photo = tile(name)
             scrollTo(photo)
@@ -210,15 +213,19 @@ final class AlbumUITests: TPUITestCase {
             element("album.viewer.close").tap()
         }
         // 对方刚改过同一天：先说，再点一次才放。
-        choose("IMG_1001.HEIC")
-        element("readerPhoto.onTheDay").tap()
-        try await changeDay("2026-12-10", version: 0)
-        put()
-        waitFor(app.staticTexts.matching(NSPredicate(format: "label CONTAINS '刚改过这里，这张还没放进去'")).firstMatch)
-        XCTAssertFalse(text("已放进阅读页").exists)
-        snap("album", "album--reader-photo-changed")
-        put()
-        waitFor(text("已放进阅读页"))
+        for largest in [true, false] {
+            try await open(largest: largest)
+            choose("IMG_1001.HEIC")
+            tapVisible(element("readerPhoto.onTheDay"))
+            XCTAssertTrue(element("readerPhoto.onTheDay").isSelected)
+            try await changeDay("2026-12-10", version: 0)
+            put()
+            waitFor(app.staticTexts.matching(NSPredicate(format: "label CONTAINS '刚改过这里，这张还没放进去'")).firstMatch)
+            XCTAssertFalse(text("已放进阅读页").exists)
+            snap("album", "album--reader-photo-changed\(largest ? "--largest" : "")")
+            put()
+            waitFor(text("已放进阅读页"))
+        }
         element("album.viewer.close").tap()
 
         choose("DSC_0420.DNG")
@@ -248,17 +255,18 @@ final class AlbumUITests: TPUITestCase {
     /// 在大图上删自己的一张：先问，说明放进阅读页的会留着；「取消」不删。
     @MainActor
     func testDeletingSaysTheReaderKeepsItsCopy() async throws {
-        try await open()
-        waitForWall()
-        for (n, answer) in ["取消", "删除"].enumerated() {
-            tapVisible(tile("IMG_2001.HEIC"))
+        for (n, (answer, largest)) in [("取消", true), ("取消", false), ("删除", false)].enumerated() {
+            if n < 2 { try await open(largest: largest) }
+            let mine = tile("IMG_2001.HEIC")
+            scroll(to: mine, 12)
+            tapVisible(mine)
             tapVisible(waitFor(element("album.viewer.delete")))
             let alert = waitFor(app.alerts.firstMatch)
             XCTAssertEqual(alert.label, "删除这张照片？")
             XCTAssertTrue(alert.staticTexts.matching(NSPredicate(format: "label CONTAINS '已经放进阅读页的是单独的一份，会留着。'")).firstMatch.exists)
-            if n == 0 { snap("album", "album--delete-confirm") }
+            if n < 2 { snap("album", "album--delete-confirm\(largest ? "--largest" : "")") }
             alert.buttons[answer].tap()
-            if n == 0 {
+            if n < 2 {
                 XCTAssertTrue(alert.waitForNonExistence(timeout: Self.timeout))
                 XCTAssertFalse(toast.exists)
                 element("album.viewer.close").tap()
