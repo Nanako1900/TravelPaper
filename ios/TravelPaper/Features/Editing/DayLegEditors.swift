@@ -5,7 +5,7 @@ struct DayEditorSheet: View {
     let date: String
     @Environment(AppEnvironment.self) private var env
     @Environment(BookStore.self) private var bookStore
-    @Environment(AppRouter.self) private var router
+    @Environment(\.sheetTurn) private var turn
     @State private var base: DaySummary?
     @State private var city = ""
     @State private var title = ""
@@ -51,7 +51,7 @@ struct DayEditorSheet: View {
         guard base == nil else { return }
         bookStore.edits.reset()
         let day = bookStore.itinerary.day(date).value?.day ?? bookStore.overview.value?.days.first { $0.date == date }
-        guard let day else { router.edit = nil; return }
+        guard let day else { turn?.close(); return }
         fill(day)
     }
 
@@ -65,7 +65,7 @@ struct DayEditorSheet: View {
         errors = DayForm.validate(city: city, title: title)
         guard errors.isEmpty, let base else { return }
         if await bookStore.edits.saveDay(base, patch: DayForm.patch(base, city: city, title: title), env: env) == .done {
-            router.edit = nil
+            turn?.close()
         }
     }
 
@@ -78,7 +78,7 @@ struct DayEditorSheet: View {
         // 我的又都改回去了：没有要写的，就是对方的。
         if patch.isEmpty { return useTheirs() }
         edits.dayConflict = .init(theirs: theirs, patch: patch)
-        if await edits.useMineDay(env: env) == .done { router.edit = nil }
+        if await edits.useMineDay(env: env) == .done { turn?.close() }
     }
 
     private func useTheirs() {
@@ -94,7 +94,7 @@ struct LegEditorSheet: View {
     let toItemID: String?
     @Environment(AppEnvironment.self) private var env
     @Environment(BookStore.self) private var bookStore
-    @Environment(AppRouter.self) private var router
+    @Environment(\.sheetTurn) private var turn
     @State private var target: LegTarget?
     @State private var values = LegFormValues()
     @State private var errors: [LegField: String] = [:]
@@ -140,7 +140,7 @@ struct LegEditorSheet: View {
             .accessibilityIdentifier("legEditor.save")
             if let leg = target.leg {
                 Button {
-                    Task { if await edits.removeLeg(leg, env: env) == .done { router.edit = nil } }
+                    Task { if await edits.removeLeg(leg, env: env) == .done { turn?.close() } }
                 } label: {
                     HStack(spacing: 6) {
                         if edits.busy == .removing { ProgressView() }
@@ -173,7 +173,7 @@ struct LegEditorSheet: View {
         errors = LegForm.validate(values, currency: cur)
         guard errors.isEmpty, let body = LegForm.upsertBody(values, target: target, currency: cur) else { return }
         if await bookStore.edits.saveLeg(body, existing: target.leg, date: date, env: env) == .done {
-            router.edit = nil
+            turn?.close()
         }
     }
 
@@ -193,7 +193,7 @@ struct LegEditorSheet: View {
             guard errors.isEmpty, let body = LegForm.upsertBody(values, target: target, currency: cur) else { return }
             edits.legConflict = .save(theirs: theirs, body: LegForm.onto(theirs, mine: body, base: target.leg))
         }
-        if await edits.useMineLeg(env: env) == .done { router.edit = nil }
+        if await edits.useMineLeg(env: env) == .done { turn?.close() }
     }
 
     private func useTheirs() {

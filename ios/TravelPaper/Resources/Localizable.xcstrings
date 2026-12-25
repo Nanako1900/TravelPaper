@@ -11089,6 +11089,39 @@
         }
       }
     },
+    "ios.editor.lateConflict": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "有人先改过。"
+          }
+        }
+      }
+    },
+    "ios.editor.latePartMoved": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "入住日已经改到 %1$@，别的改动没有存上：%2$@"
+          }
+        }
+      }
+    },
+    "ios.editor.latePartSaved": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "别的改动已经存好了，入住日没有改成：%1$@"
+          }
+        }
+      }
+    },
     "ios.editor.linkAdd": {
       "extractionState": "manual",
       "localizations": {

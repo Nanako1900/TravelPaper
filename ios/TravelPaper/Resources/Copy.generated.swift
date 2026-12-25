@@ -1340,6 +1340,9 @@ enum Copy {
             static var estimateToHint: String { L("ios.editor.estimateToHint") }
             static var from: String { L("ios.editor.from") }
             static var fromRequired: String { L("ios.editor.fromRequired") }
+            static var lateConflict: String { L("ios.editor.lateConflict") }
+            static func latePartMoved(_ a1: some CustomStringConvertible, _ a2: some CustomStringConvertible) -> String { L("ios.editor.latePartMoved", a1, a2) }
+            static func latePartSaved(_ a1: some CustomStringConvertible) -> String { L("ios.editor.latePartSaved", a1) }
             static var linkAdd: String { L("ios.editor.linkAdd") }
             static var linkInvalid: String { L("ios.editor.linkInvalid") }
             static func linkName(_ a1: some CustomStringConvertible) -> String { L("ios.editor.linkName", a1) }

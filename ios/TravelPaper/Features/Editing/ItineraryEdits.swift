@@ -90,6 +90,10 @@ final class ItineraryEdits {
         let group: String?
     }
 
+    /// 面板打开、收起过几次。写之前记下，回答来的时候对不上：点它的那个面板已经不在了，冲突和错误不落到后来的面板上，
+    /// 改用提示说（`LedgerStore.expenseSheetTurn` 是同一个做法）。
+    @ObservationIgnored private(set) var turn = 0
+
     @ObservationIgnored let itinerary: ItineraryStore
     @ObservationIgnored let overview: Resource<BookOverview>
     @ObservationIgnored let api: APIClient?
@@ -105,6 +109,7 @@ final class ItineraryEdits {
 
     /// 打开或收起一个面板时：上一次的错误和冲突不带过去。
     func reset() {
+        turn += 1
         error = nil
         itemConflict = nil
         dayConflict = nil
@@ -138,11 +143,18 @@ final class ItineraryEdits {
 
     static func isQuiet(_ e: APIError) -> Bool { e == busyError || e == ownerChanged }
 
-    /// 没写成的原因（中文；完全没网时说「这一步需要联网」）。
-    func fail(_ error: APIError, env: AppEnvironment) -> Outcome {
+    /// 没写成的原因（中文；完全没网时说「这一步需要联网」）。`turn`：开始写的时候是第几次打开。
+    func fail(_ error: APIError, turn: Int, env: AppEnvironment) -> Outcome {
         guard !Self.isQuiet(error) else { return .failed }
-        self.error = ErrorText.text(for: error, offline: !env.network.isOnline)
+        let text = ErrorText.text(for: error, offline: !env.network.isOnline)
+        if turn == self.turn { self.error = text } else { env.toasts.show(text) }
         return .failed
+    }
+
+    /// 别人先改过：面板还开着就放上去让人选（`put`），已经关掉的说一句没有保存。
+    func ask(turn: Int, env: AppEnvironment, _ put: () -> Void) -> Outcome {
+        if turn == self.turn { put() } else { env.toasts.show(Copy.errorCopy.conflictLate) }
+        return .conflict
     }
 
     /// 写好了：轻触感，「已保存 · 撤回」。撤回整组改动之后说撤回了多少，再重新读那几天。
