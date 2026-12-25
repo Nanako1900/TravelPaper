@@ -9,6 +9,8 @@ struct ItemDetailPage: View {
     @Environment(BookStore.self) private var bookStore
     @Environment(AppRouter.self) private var router
     @Environment(\.dismiss) private var dismiss
+    @Environment(Foreground.self) private var foreground: Foreground?
+    @State private var imageRetry = 0
 
     var body: some View {
         let store = bookStore.itinerary
@@ -47,8 +49,12 @@ struct ItemDetailPage: View {
                 async let b: Void = store.bookings.load()
                 async let a: Void = store.album.load()
                 _ = await (d, b, a)
+                await readMissingPhotos()
             }
         }
+        // 切出去一小会儿不整页重读（`Foreground`），没读到的配图照样补上。
+        .onChange(of: foreground?.lastAway) { Task { await readMissingPhotos() } }
+        .environment(\.imageRetry, imageRetry)
         .background(Color.tp(.ground))
         .navigationTitle("")
         .navigationBarTitleDisplayMode(.inline)
@@ -68,6 +74,16 @@ struct ItemDetailPage: View {
             async let a: Void = store.album.load()
             _ = await (d, b, a)
         }
+    }
+}
+
+extension ItemDetailPage {
+    /// 这一项没读到的配图补读一次：没读到描述的，和描述有了、图没取到的。
+    private func readMissingPhotos() async {
+        imageRetry += 1
+        let store = bookStore.itinerary
+        guard let item = store.day(date).value?.items.first(where: { $0.id == itemID }) else { return }
+        await store.loadMissing(DetailFacts.orderedPhotoIDs(item.photoIds, main: item.coverPhotoId))
     }
 }
 

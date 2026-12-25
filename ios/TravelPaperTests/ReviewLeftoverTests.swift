@@ -5,7 +5,7 @@ import Testing
 @testable import TravelPaper
 
 /// NNK-55：换了人登录以后，上一个人的「撤回」和小票不发；撤回过的一页再加一次是真的加上。
-@Suite @MainActor struct ReviewLeftoverTests {
+@Suite(.timeLimit(.minutes(1))) @MainActor struct ReviewLeftoverTests {
     let t = FakeTransport()
     static let changed = ["X-Change-Set": "cs-1"]
 
@@ -24,6 +24,29 @@ import Testing
         #expect(count("/revert") == (before ? 0 : 1))
         #expect(t.requests.count == sent + (before ? 0 : 1), "替新的人重读了")
         #expect(env.toasts.current?.message == said, "给新的人看了结果")
+    }
+
+    // MARK: - 1 配图
+
+    /// 只补没读到的：读到的不再读一遍，已经删掉的（404）也不读。
+    @Test func onlyThePhotosThatDidNotLoadAreReadAgain() async {
+        let store = ItineraryStore(bookID: "b", env: LedgerSafetyTests().env(t)), failing = Mutex(true)
+        t.respond = { request, _ in
+            let id = request.path?.split(separator: "/").last.map(String.init) ?? ""
+            if id == "gone" { return PagesSample.error(404, "not_found") }
+            if id == "p2", failing.withLock({ $0 }) { return PagesSample.error(503, "unavailable") }
+            return .init(status: 200, body: EditBSample.attachment(id, role: "photo"))
+        }
+        let ids = ["p1", "p2", "gone"]
+        await ItineraryStore.loadAll(ids.map(store.attachment))
+        #expect(ids.map { store.attachment($0).value != nil } == [true, false, false])
+        failing.withLock { $0 = false }
+        let before = t.requests.count
+        await store.loadMissing(ids)
+        #expect(t.requests.dropFirst(before).map { $0.0.path } == ["/api/v1/books/b/attachments/p2"])
+        #expect(store.attachment("p2").value != nil)
+        await store.loadMissing(ids)
+        #expect(t.requests.count == before + 1)
     }
 
     // MARK: - 2 撤回

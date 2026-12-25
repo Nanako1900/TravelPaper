@@ -5,7 +5,14 @@ struct RemoteImage: View {
     let path: String?
     var contentMode: ContentMode = .fill
     @Environment(AppEnvironment.self) private var env
+    @Environment(\.imageRetry) private var retry
     @State private var image: UIImage?
+    @State private var shown: String?
+
+    private struct Attempt: Equatable {
+        let path: String?
+        let retry: Int
+    }
 
     var body: some View {
         ZStack {
@@ -15,11 +22,18 @@ struct RemoteImage: View {
             }
         }
         .clipped()
-        .task(id: path) {
-            guard let path else { return }
+        .task(id: Attempt(path: path, retry: retry)) {
+            // 取到了的不再取。
+            guard let path, image == nil || shown != path else { return }
             image = await env.images.image(path)
+            shown = path
         }
     }
+}
+
+extension EnvironmentValues {
+    /// 页面重读时加一：这一页上没取到的图再取一次。
+    @Entry var imageRetry = 0
 }
 
 /// 配图（ui.md §6，reference/components/figure.md）。日程详情：整宽 4:3，可左右滑，右下「1 / 2」，点开看大图；

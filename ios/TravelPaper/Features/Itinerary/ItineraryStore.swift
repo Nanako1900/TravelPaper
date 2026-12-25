@@ -119,6 +119,13 @@ final class ItineraryStore {
         for task in tasks { await task.value }
     }
 
+    /// 没读到的配图再读一次。已经读到的、正在读的、已经删掉的不读。
+    func loadMissing(_ ids: [String]) async {
+        await Self.loadAll(ids.map(attachment).filter {
+            $0.value == nil && !$0.isLoading && $0.error?.code != .notFound
+        })
+    }
+
     // MARK: - 定下、改选、撤回
 
     /// 定下（或改选）一个备选；`candidate` 为 nil 是撤回决定（网页 useChoice + ItemCandidates 的 send）。
