@@ -4,8 +4,8 @@ import Observation
 /// 我的 AI 连接（网页 api/ai.ts、pages/connect-ai/useConnectionActions.ts）：列表（每一页都取）、
 /// 我的书（给书名和范围面板用），和每条连接上的写入。连接属于看的人自己，不存手机（网页 policy.ts）。
 ///
-/// 写入：改范围、「改动先等我确认」都是 PATCH（带看到的版本），成功后提示里能「撤回」（把原来的值 PATCH 回去）；
-/// 版本冲突留在那张卡片上由人选；断开（DELETE）马上生效，不能撤回。
+/// 写入：改范围（`ScopeEditor`）、「改动先等我确认」都是 PATCH（带看到的版本），成功后提示里能「撤回」（把原来的值
+/// PATCH 回去）；开关的版本冲突留在那张卡片上由人选，改范围的留在面板里；断开（DELETE）马上生效，不能撤回。
 @MainActor
 @Observable
 final class AIConnectionsStore {
@@ -20,8 +20,10 @@ final class AIConnectionsStore {
     let books: Resource<BookList>
     /// 正在写的那几条连接（卡片上的按钮转圈、开关不能点）。
     private(set) var busy: Set<String> = []
-    /// 每条连接的版本冲突。
+    /// 每条连接上「改动先等我确认」的版本冲突。
     private(set) var conflicts: [String: Conflict] = [:]
+    /// 打开着的面板（改范围、断开）。每打开一次都是新的一个：晚到的回答认得出它还是不是自己那一个。
+    var sheet: AISheet?
 
     @ObservationIgnored private let env: AppEnvironment
 
@@ -66,12 +68,7 @@ final class AIConnectionsStore {
 
     func setHold(_ conn: AIConnection, on: Bool) async {
         let t = Copy.ai.toast.self
-        _ = await save(conn, patch: AIConnectionPatch(holdChanges: on), message: on ? t.holdOn : t.holdOff)
-    }
-
-    /// 改范围。成功或冲突时返回 true（面板收起，冲突画在卡片上）；别的错误面板留着，提示里说原因。
-    func saveScope(_ conn: AIConnection, patch: AIConnectionPatch) async -> Bool {
-        await save(conn, patch: patch, message: Copy.ai.toast.scopeSaved) != .failed
+        await save(conn, patch: AIConnectionPatch(holdChanges: on), message: on ? t.holdOn : t.holdOff)
     }
 
     /// 冲突时「用对方的」：收起说明，重新读。
@@ -83,7 +80,7 @@ final class AIConnectionsStore {
     /// 冲突时「还是用我的」：按对方的版本再发我的那一份。
     func keepMine(_ conn: AIConnection) async {
         guard let c = conflicts[conn.id] else { return }
-        _ = await save(conn, patch: c.patch, message: c.message, version: c.current.version)
+        await save(conn, patch: c.patch, message: c.message, version: c.current.version)
     }
 
     /// 断开：马上生效，它的令牌就不能用了。成功、失败都收起确认面板，提示里说。
@@ -106,42 +103,93 @@ final class AIConnectionsStore {
         await connections.load()
     }
 
-    enum SaveOutcome: Equatable { case saved, conflict, failed }
-
-    private func save(_ conn: AIConnection, patch: AIConnectionPatch, message: String,
-                      version: Int? = nil) async -> SaveOutcome {
-        guard !busy.contains(conn.id), let api = requireAPI() else { return .failed }
+    private func save(_ conn: AIConnection, patch: AIConnectionPatch, message: String, version: Int? = nil) async {
         // 撤回时放回去的：有冲突时是对方的那一版上的值（网页 previousOf(conflict?.current ?? conn)）。
-        let back = AILogic.previous(of: conflicts[conn.id]?.current ?? conn, patch: patch)
-        busy.insert(conn.id)
-        defer { busy.remove(conn.id) }
-        do {
-            let next = try await Self.patch(conn.id, version: version ?? conn.version, patch: patch, api: api)
+        let on = conflicts[conn.id]?.current ?? conn
+        switch await write(on, patch: patch, version: version ?? conn.version) {
+        case .saved(let next):
             conflicts[conn.id] = nil
-            Haptics.success()
-            env.toasts.show(message, undo: undo(next, back: back))
-            await connections.load()
-            return .saved
-        } catch {
-            if error.isConflict, let current = error.current(as: AIConnection.self) {
-                conflicts[conn.id] = Conflict(current: current, patch: patch, message: message)
-                return .conflict
-            }
-            env.toasts.show(ErrorText.text(for: error, offline: !env.network.isOnline))
-            return .failed
+            env.toasts.show(message, undo: undo(next, back: AILogic.previous(of: on, patch: patch)))
+        case .conflict(let current):
+            conflicts[conn.id] = Conflict(current: current, patch: patch, message: message)
+        case .failed(let text):
+            say(text)
+        case .notSent:
+            break
         }
     }
 
-    /// 提示里的「撤回」：把原来的值按改完之后的版本 PATCH 回去。
-    private func undo(_ next: AIConnection, back: AIConnectionPatch) -> @MainActor () async -> Void {
-        { [weak self, env] in
-            guard let api = env.api else { return }
+    enum Written: Equatable {
+        case saved(AIConnection)
+        /// 别人先改过：服务端现在的那一份（卡片上已经换成它）。
+        case conflict(AIConnection)
+        case failed(String)
+        /// 没发（这一条正在写），或者等的时候换了人登录：什么也不说。
+        case notSent
+    }
+
+    /// 写一次，带看到的版本。只用点它的那个人的身份发。
+    func write(_ on: AIConnection, patch: AIConnectionPatch, version: Int? = nil) async -> Written {
+        guard !busy.contains(on.id) else { return .notSent }
+        guard let api = env.api else { return .failed(ErrorText.text(for: APIError.network, offline: true)) }
+        busy.insert(on.id)
+        defer { busy.remove(on.id) }
+        let sent = await SendAs.me(env.outbox) { () async -> Result<AIConnection, APIError> in
             do {
-                _ = try await Self.patch(next.id, version: next.version, patch: back, api: api)
-                env.toasts.show(Copy.ai.toast.undone)
+                return .success(try await Self.patch(on.id, version: version ?? on.version, patch: patch, api: api))
             } catch {
-                env.toasts.show(ErrorText.text(for: error, offline: !env.network.isOnline))
+                return .failure(error.asAPIError)
             }
+        }
+        guard sent.stillMe else { return .notSent }
+        switch sent.result {
+        case .success(let next):
+            Haptics.success()
+            put(next)
+            await connections.load()
+            return .saved(next)
+        case .failure(let error):
+            if error.isConflict, let current = error.current(as: AIConnection.self) {
+                put(current)
+                return .conflict(current)
+            }
+            return .failed(ErrorText.text(for: error, offline: !env.network.isOnline))
+        }
+    }
+
+    /// 卡片换成现在存着的。
+    private func put(_ conn: AIConnection) {
+        connections.update { list in list.items = list.items.map { $0.id == conn.id ? conn : $0 } }
+    }
+
+    func say(_ text: String) { env.toasts.show(text) }
+
+    /// 「范围已保存」。`back`：撤回时放回去的，没有就不给「撤回」。
+    func saidSaved(_ next: AIConnection, back: AIConnectionPatch?) {
+        env.toasts.show(Copy.ai.toast.scopeSaved, undo: back.map { undo(next, back: $0) })
+    }
+
+    /// 重新读我的旅书，要等它的结果。没读到是 nil。
+    func readBooksAgain() async -> [BookListEntry]? {
+        await books.load()
+        return books.error == nil ? books.value?.items : nil
+    }
+
+    /// 提示里的「撤回」：把原来的值按改完之后的版本 PATCH 回去。换了人登录就不发。
+    private func undo(_ next: AIConnection, back: AIConnectionPatch) -> @MainActor () async -> Void {
+        let outbox = env.outbox, owner = outbox.owner()
+        return { [weak self, env] in
+            guard let api = env.api, outbox.owner() == owner else { return }
+            let sent = await SendAs.me(outbox) { () async -> String in
+                do {
+                    _ = try await Self.patch(next.id, version: next.version, patch: back, api: api)
+                    return Copy.ai.toast.undone
+                } catch {
+                    return ErrorText.text(for: error, offline: !env.network.isOnline)
+                }
+            }
+            guard sent.stillMe else { return }
+            env.toasts.show(sent.result)
             await self?.connections.load()
         }
     }

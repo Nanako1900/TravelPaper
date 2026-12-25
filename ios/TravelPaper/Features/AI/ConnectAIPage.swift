@@ -7,7 +7,6 @@ import UIKit
 struct ConnectAIPage: View {
     @Environment(AppEnvironment.self) private var env
     @State private var store: AIConnectionsStore?
-    @State private var sheet: AISheet?
 
     var body: some View {
         ScrollView {
@@ -16,7 +15,7 @@ struct ConnectAIPage: View {
                 Text(Copy.ai.intro).tpFont(.secondary).foregroundStyle(.tp(.ink3))
                     .padding(.horizontal, TPSpace.page).padding(.top, 8)
                 if let store {
-                    ConnectionList(store: store, sheet: $sheet)
+                    ConnectionList(store: store)
                         .padding(.horizontal, TPSpace.page).padding(.top, 24)
                     // 列表还在读时当作已经有一条（常见的情况），三步那一块的标题不跳。
                     ConnectSteps(more: !store.items.isEmpty || store.connections.value == nil && store.connections.error == nil,
@@ -34,11 +33,14 @@ struct ConnectAIPage: View {
             if store == nil { store = AIConnectionsStore(env: env) }
             await store?.load()
         }
-        .sheet(item: $sheet) { sheet in
+        .sheet(item: Binding(get: { store?.sheet }, set: { store?.sheet = $0 })) { sheet in
             if let store {
-                switch sheet {
-                case .scope(let conn): ScopeSheet(store: store, conn: conn) { self.sheet = nil }
-                case .disconnect(let conn): DisconnectSheet(store: store, conn: conn) { self.sheet = nil }
+                // 晚到的回答不收起后来打开的面板。
+                let isOpen = { store.sheet?.id == sheet.id }
+                let done = { if isOpen() { store.sheet = nil } }
+                switch sheet.kind {
+                case .scope: ScopeSheet(store: store, conn: sheet.conn, isOpen: isOpen, done: done)
+                case .disconnect: DisconnectSheet(store: store, conn: sheet.conn, done: done)
                 }
             }
         }
@@ -48,22 +50,17 @@ struct ConnectAIPage: View {
 }
 
 /// 卡片上打开的面板：改范围、断开。
-enum AISheet: Identifiable {
-    case scope(AIConnection)
-    case disconnect(AIConnection)
+struct AISheet: Identifiable {
+    enum Kind { case scope, disconnect }
 
-    var id: String {
-        switch self {
-        case .scope(let c): "scope-\(c.id)"
-        case .disconnect(let c): "disconnect-\(c.id)"
-        }
-    }
+    let id = UUID()
+    let kind: Kind
+    let conn: AIConnection
 }
 
 /// 我的连接：标题和件数、加载骨架、出错重试、空、卡片。
 private struct ConnectionList: View {
     let store: AIConnectionsStore
-    @Binding var sheet: AISheet?
     @Environment(AppEnvironment.self) private var env
 
     var body: some View {
@@ -79,7 +76,7 @@ private struct ConnectionList: View {
                     EmptyState(message: t.empty)
                 } else {
                     ForEach(store.items, id: \.id) { conn in
-                        ConnectionCard(store: store, conn: conn, sheet: $sheet)
+                        ConnectionCard(store: store, conn: conn)
                     }
                 }
             } else if let error = store.connections.error {
@@ -99,7 +96,6 @@ private struct ConnectionList: View {
 private struct ConnectionCard: View {
     let store: AIConnectionsStore
     let conn: AIConnection
-    @Binding var sheet: AISheet?
 
     var body: some View {
         let t = Copy.ai.card.self
@@ -128,10 +124,10 @@ private struct ConnectionCard: View {
                     .disabled(busy)
             }
             HStack(spacing: 8) {
-                Button(t.editScope) { sheet = .scope(conn) }
+                Button(t.editScope) { store.sheet = AISheet(kind: .scope, conn: conn) }
                     .buttonStyle(.tp(.secondary))
                     .accessibilityIdentifier("ai.scope.\(conn.clientName)")
-                Button(t.disconnect) { sheet = .disconnect(conn) }
+                Button(t.disconnect) { store.sheet = AISheet(kind: .disconnect, conn: conn) }
                     .buttonStyle(.tp(.destructiveLink))
                     .accessibilityIdentifier("ai.disconnect.\(conn.clientName)")
             }

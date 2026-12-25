@@ -39,18 +39,6 @@ enum AILogic {
         "\(accessText(conn.access)) · \(booksLine(conn.bookIds, titles: titles))"
     }
 
-    /// 改范围面板保存时发的补丁：只读时永远不会带着「能替我开新书」（开书是写入）。
-    /// 书的次序照原来的，新勾上的排在后面；列表里没显示的（还在加载）也留着，不会悄悄丢掉。
-    static func scopePatch(bookIDs: [String], access: AIConnection.AccessPayload, canCreate: Bool) -> AIConnectionPatch {
-        AIConnectionPatch(bookIds: bookIDs, access: AIConnectionPatch.AccessPayload(rawValue: access.rawValue),
-                          canCreateBooks: access == .write && canCreate)
-    }
-
-    /// 勾上或取消一本书（保持次序）。
-    static func toggled(_ ids: [String], _ id: String) -> [String] {
-        ids.contains(id) ? ids.filter { $0 != id } : ids + [id]
-    }
-
     /// 撤回时放回去的：这条连接在补丁碰到的那几项上原来的值（useConnectionActions previousOf）。
     static func previous(of conn: AIConnection, patch: AIConnectionPatch) -> AIConnectionPatch {
         AIConnectionPatch(
