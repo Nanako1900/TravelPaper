@@ -47,8 +47,9 @@ struct PagesPage: View {
         .navigationBarTitleDisplayMode(.inline)
         .pageRefresh { await load() }
         .task { await load() }
-        .sheet(item: $editing) { target in
-            PageEditorSheet(page: target.page, draft: store.draft(target.page), dates: bookStore.overview.value?.days.map(\.date) ?? []) { editing = nil }
+        .turnSheet(item: $editing) { target, turn in
+            PageEditorSheet(page: target.page, draft: store.draft(target.page), dates: bookStore.overview.value?.days.map(\.date) ?? [],
+                            close: turn.close)
                 .environment(bookStore)
         }
         // 人自己关掉面板（或者存好了）才走到这里；登录过期、跟着链接离开时整页都没了，草稿留着。

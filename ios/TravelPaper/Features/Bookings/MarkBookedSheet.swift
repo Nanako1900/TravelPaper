@@ -10,6 +10,7 @@ struct MarkBookedSheet: View {
     let close: () -> Void
     @Environment(AppEnvironment.self) private var env
     @Environment(BookStore.self) private var bookStore
+    @Environment(\.sheetTurn) private var turn
     @State private var form: BookingsLogic.MarkForm?
     @State private var error: BookingsLogic.MarkError?
     @State private var failure: String?
@@ -117,9 +118,14 @@ struct MarkBookedSheet: View {
                                           message: body.recordExpense == true ? Copy.ledger.entry.recorded : nil)
             switch outcome {
             case .saved(let saved):
+                // 关掉以后才存好的不再弹出记账面板：后来可能正开着别的，提示里已经说了记到了账本。
+                let open = turn.isOpen
                 close()
-                if body.recordExpense == true, let id = saved.expenseId { openRecorded(id) }
-            case .conflict, .removed: close()
+                if open, body.recordExpense == true, let id = saved.expenseId { openRecorded(id) }
+            case .conflict:
+                if !turn.isOpen { env.toasts.show(Copy.errorCopy.conflictLate) }
+                close()
+            case .removed: close()
             case .failed(let text): failure = text
             case .busy: break
             }

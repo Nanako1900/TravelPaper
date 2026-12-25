@@ -283,7 +283,7 @@ import Testing
         let model = ReaderPhotoModel(try Self.photo(), book: book)
         let putting = Task { await model.confirm(env: env) }
         await gate.arrived()
-        model.closed = true
+        model.isOpen = { false }
         await gate.release()
         #expect(await putting.value == false)
         #expect(env.toasts.current?.message == (ok ? Copy.ios.readerPhoto.done : Copy.ios.readerPhoto.pending))

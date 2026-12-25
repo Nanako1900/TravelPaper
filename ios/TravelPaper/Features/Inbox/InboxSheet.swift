@@ -44,7 +44,6 @@ struct InboxSheet: View {
             attachment = bookStore.inbox.items.first { $0.id == attachmentID }
             if attachment == nil { close() }
         }
-        .onDisappear { bookStore.inbox.reset() }
         .fullScreenCover(item: $viewer) { PhotoViewer(photos: $0.photos, index: $0.index) }
         .sheet(item: $viewing) { AttachmentViewerSheet(id: $0.id).environment(bookStore) }
     }

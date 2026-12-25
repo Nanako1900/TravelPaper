@@ -96,8 +96,16 @@ final class InboxStore {
         }
     }
 
+    /// 面板打开、收起过几次：晚到的冲突和错误不落到后来那一张上（同 `ItineraryEdits.turn`）。
+    @ObservationIgnored private var turn = 0
+
     /// 打开、收起一张时：上一次的错误和冲突不带过去。
     func reset() {
+        turn += 1
+        clear()
+    }
+
+    private func clear() {
         conflict = nil
         error = nil
         removal.reset()
@@ -109,7 +117,8 @@ final class InboxStore {
     func file(_ attachment: Attachment, to target: AttachmentTarget, changeSet: String? = nil,
               message: String? = nil) async -> Bool {
         guard !filing else { return false }
-        reset()
+        clear()
+        let turn = turn
         guard let api = env.api else {
             error = ErrorText.text(for: APIError.network, offline: true)
             return false
@@ -135,6 +144,7 @@ final class InboxStore {
             } else {
                 self.error = ErrorText.text(for: error, offline: !env.network.isOnline)
             }
+            sayIfClosed(turn)
             return false
         }
     }
@@ -142,10 +152,19 @@ final class InboxStore {
     /// 删掉（进回收站，可以撤回）。
     @discardableResult
     func remove(_ attachment: Attachment) async -> Bool {
-        reset()
+        clear()
+        let turn = turn
         let done = await removal.remove(attachment)
         if done { drop(attachment.id) }
+        sayIfClosed(turn)
         return done
+    }
+
+    /// 点它的那个面板已经不在了：冲突和错误改用提示说，不留给后来那一张。
+    private func sayIfClosed(_ turn: Int) {
+        guard turn != self.turn else { return }
+        if shownConflict != nil { env.toasts.show(Copy.errorCopy.conflictLate) } else if let shownError { env.toasts.show(shownError) }
+        clear()
     }
 
     /// 冲突、出错时显示的（删的冲突在 `removal` 上）。

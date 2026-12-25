@@ -7,6 +7,7 @@ struct ReaderPhotoSheet: View {
     let done: () -> Void
     @Environment(AppEnvironment.self) private var env
     @Environment(BookStore.self) private var bookStore
+    @Environment(\.sheetTurn) private var turn
     @State private var model: ReaderPhotoModel
     @State private var asking = false
 
@@ -54,7 +55,7 @@ struct ReaderPhotoSheet: View {
         .presentationDetents([.large])
         .interactiveDismissDisabled(model.busy)
         .task(id: model.place?.date) { await model.load() }
-        .onDisappear { model.closed = true }
+        .onAppear { if let turn { model.isOpen = { turn.isOpen } } }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("readerPhoto.sheet")
     }

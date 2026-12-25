@@ -48,16 +48,16 @@ struct AlbumViewer: View {
         .background(Color.tp(.ink).ignoresSafeArea())
         .toastHost()
         .exportsFile($export, toasts: env.toasts)
-        .sheet(item: $sheet) { sheet in
+        .turnSheet(item: $sheet) { sheet, turn in
             switch sheet {
             case .move(let photos):
                 DestinationSheet(mode: .move, title: Copy.album.dest.moveTitle(photos.count),
                                  initial: AlbumPlace.current(of: photos.first),
                                  names: names, busy: bookStore.album.writing) { place in
-                    Task { if await bookStore.album.move(photos, to: place) { self.sheet = nil } }
+                    Task { if await bookStore.album.move(photos, to: place) { turn.close() } }
                 }
             case .reader(let photo):
-                ReaderPhotoSheet(photo, book: bookStore, names: names) { self.sheet = nil }.environment(bookStore)
+                ReaderPhotoSheet(photo, book: bookStore, names: names, done: turn.close).environment(bookStore)
             case .destination:
                 EmptyView()
             }

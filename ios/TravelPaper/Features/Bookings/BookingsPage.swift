@@ -68,18 +68,18 @@ struct BookingsPage: View {
         }
         .pageRefresh { await load() }
         .task { await load() }
-        .sheet(item: $sheet) { sheet in
+        .turnSheet(item: $sheet) { sheet, turn in
             switch sheet {
             case .mark(let booking):
-                MarkBookedSheet(booking: booking, pin: pin) { self.sheet = nil }
+                MarkBookedSheet(booking: booking, pin: pin, close: turn.close)
                     .presentationDetents([.medium, .large])
             case .vouchers(let booking):
                 BookingVoucherSheet(booking: booking)
                     .presentationDetents([.medium, .large])
             case .add:
-                AddBookingSheet { self.sheet = nil }
+                AddBookingSheet(close: turn.close)
             case .edit(let id):
-                EditBookingSheet(bookingID: id, pin: pin) { self.sheet = nil }
+                EditBookingSheet(bookingID: id, pin: pin, close: turn.close)
             }
         }
         .accessibilityIdentifier("bookings.page")

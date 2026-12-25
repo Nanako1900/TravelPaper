@@ -38,10 +38,10 @@ struct InboxPage: View {
         .navigationBarTitleDisplayMode(.inline)
         .pageRefresh(onReturn: { await load(onReturn: true) }, { await load() })
         .task { await load() }
-        .sheet(item: $open, onDismiss: recordAfterClose) { request in
-            InboxSheet(attachmentID: request.id, close: { open = nil }) { a in
+        .turnSheet(item: $open, onDismiss: recordAfterClose, closed: { bookStore.inbox.reset() }) { request, turn in
+            InboxSheet(attachmentID: request.id, close: turn.close) { a in
                 recording = a
-                open = nil
+                turn.close()
             }
             .environment(bookStore)
         }

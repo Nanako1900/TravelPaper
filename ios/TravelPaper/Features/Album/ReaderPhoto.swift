@@ -173,8 +173,8 @@ final class ReaderPhotoModel {
     private(set) var place: AlbumPlace?
     private(set) var busy = false
     private(set) var error: String?
-    /// 面板关掉了：晚到的结果改用提示说，不去收起后来打开的面板。
-    @ObservationIgnored var closed = false
+    /// 面板还开着吗。关掉以后才到的结果改用提示说。
+    @ObservationIgnored var isOpen: () -> Bool = { true }
 
     @ObservationIgnored private let book: BookStore
 
@@ -226,7 +226,7 @@ final class ReaderPhotoModel {
         error = nil
         defer { busy = false }
         switch await book.putInReader(photo, at: place, version: spot.version, env: env) {
-        case .done: return !closed
+        case .done: return isOpen()
         case .changed(let who): say(Copy.ios.readerPhoto.changed(who ?? Copy.candidates.someone), env: env)
         case .failed(let text): say(text, env: env)
         case .ownerChanged: break
@@ -235,6 +235,6 @@ final class ReaderPhotoModel {
     }
 
     private func say(_ text: String, env: AppEnvironment) {
-        if closed { env.toasts.show(text) } else { error = text }
+        if isOpen() { error = text } else { env.toasts.show(text) }
     }
 }

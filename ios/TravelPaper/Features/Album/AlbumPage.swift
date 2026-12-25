@@ -59,7 +59,7 @@ struct AlbumPage: View {
         .task(id: scope.filter) { await load(refresh: false) }
         .onChange(of: router.albumWantsUpload, initial: true) { _, wants in if wants { consumeUpload() } }
         .sheet(item: Bindable(store).pickerRequest) { AlbumPickerSheet(request: $0, store: store) }
-        .sheet(item: $sheet) { sheetView($0) }
+        .turnSheet(item: $sheet) { sheetView($0, $1) }
         .confirmsAlbumDeletion($deleting) { photos in
             Task { if await bookStore.album.delete(photos) { selected = [] } }
         }
@@ -271,7 +271,7 @@ struct AlbumPage: View {
         }
     }
 
-    @ViewBuilder private func sheetView(_ sheet: AlbumSheet) -> some View {
+    @ViewBuilder private func sheetView(_ sheet: AlbumSheet, _ turn: SheetTurn) -> some View {
         let names = bookStore.overview.value.map(names) ?? AlbumNames(dates: [], days: [], members: [], timezone: "UTC")
         switch sheet {
         case .reader:
@@ -280,7 +280,7 @@ struct AlbumPage: View {
         case .destination(let place):
             DestinationSheet(mode: .upload, title: Copy.album.dest.title, initial: place, names: names, busy: false) { p in
                 uploadPlace = (scope, p)
-                self.sheet = nil
+                turn.close()
             }
             .environment(bookStore)
         case .move(let photos):
@@ -289,7 +289,7 @@ struct AlbumPage: View {
                              busy: bookStore.album.writing) { place in
                 Task {
                     if await bookStore.album.move(photos, to: place) {
-                        self.sheet = nil
+                        turn.close()
                         selected = []
                     }
                 }

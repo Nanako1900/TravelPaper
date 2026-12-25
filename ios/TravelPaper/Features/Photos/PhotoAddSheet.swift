@@ -11,6 +11,7 @@ struct PhotoAddSheet: View {
     let close: () -> Void
     @Environment(AppEnvironment.self) private var env
     @Environment(BookStore.self) private var bookStore
+    @Environment(\.sheetTurn) private var turn
     @State private var file: LocalFile?
     @State private var fileError: String?
     @State private var values = PhotoForm.Values()
@@ -115,7 +116,7 @@ struct PhotoAddSheet: View {
             close()
             await book.refreshAfterAttachments()
         } catch {
-            failure = AttachmentAPI.photoFailureText(error, offline: !env.network.isOnline)
+            turn.tell(AttachmentAPI.photoFailureText(error, offline: !env.network.isOnline), env: env) { failure = $0 }
         }
     }
 }
