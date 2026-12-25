@@ -37,6 +37,9 @@ final class AlbumStore {
     /// 「我删掉的」里正在恢复的一张。
     private(set) var restoring: String?
 
+    /// 放进阅读页没等到回答的那一次（`ReaderPhoto.swift`）。
+    @ObservationIgnored var readerPhotoTry: ReaderPhotoTry?
+
     @ObservationIgnored private var pageSets: [AlbumFilter: AlbumPages] = [:]
     @ObservationIgnored private let api: APIClient?
     @ObservationIgnored private let cache: LocalCache

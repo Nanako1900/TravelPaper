@@ -10253,6 +10253,39 @@
         }
       }
     },
+    "ios.album.deleteBody": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "30 天内可以恢复。已经放进阅读页的是单独的一份，会留着。不想要了，到那一天或那一项的配图里删。"
+          }
+        }
+      }
+    },
+    "ios.album.deleteTitle": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "删除这张照片？"
+          }
+        }
+      }
+    },
+    "ios.album.deleteTitleMany": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "删除 %1$@ 张照片？"
+          }
+        }
+      }
+    },
     "ios.album.exported": {
       "extractionState": "manual",
       "localizations": {
@@ -12108,6 +12141,248 @@
           "stringUnit": {
             "state": "translated",
             "value": "按 %1$@ 的定稿，之后没有改动。"
+          }
+        }
+      }
+    },
+    "ios.readerPhoto.action": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "放进阅读页"
+          }
+        }
+      }
+    },
+    "ios.readerPhoto.by": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "这张是%1$@拍的。"
+          }
+        }
+      }
+    },
+    "ios.readerPhoto.changed": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@刚改过这里，这张还没放进去。现在是最新的了，看一下再放。"
+          }
+        }
+      }
+    },
+    "ios.readerPhoto.confirm": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "放进去"
+          }
+        }
+      }
+    },
+    "ios.readerPhoto.confirmTitle": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "放到「%1$@」？"
+          }
+        }
+      }
+    },
+    "ios.readerPhoto.done": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已放进阅读页"
+          }
+        }
+      }
+    },
+    "ios.readerPhoto.gone": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "选的那一项已经不在这一天了，换一个地方。"
+          }
+        }
+      }
+    },
+    "ios.readerPhoto.hasOptions": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "「%1$@」有几个备选，配图跟着备选走，放不到这一项上。"
+          }
+        }
+      }
+    },
+    "ios.readerPhoto.keeps": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "这是单独的一份。以后在图册里删掉原图，阅读页这张还在。"
+          }
+        }
+      }
+    },
+    "ios.readerPhoto.lodging": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "拍到住处的也一样，没打开「住处的名字和地址」也看得到。"
+          }
+        }
+      }
+    },
+    "ios.readerPhoto.noPreview": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "这张出不了大图，放不进阅读页。"
+          }
+        }
+      }
+    },
+    "ios.readerPhoto.onTheDay": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "这一天"
+          }
+        }
+      }
+    },
+    "ios.readerPhoto.pending": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "大图还没生成好，这张还没放进去。过一会儿再试。"
+          }
+        }
+      }
+    },
+    "ios.readerPhoto.pickFirst": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "先选一天，再选放在哪。"
+          }
+        }
+      }
+    },
+    "ios.readerPhoto.pickPlace": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "放在哪"
+          }
+        }
+      }
+    },
+    "ios.readerPhoto.publicFinal": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "只读链接停在定稿。再定一次稿以后，外面的人也看得到这张。"
+          }
+        }
+      }
+    },
+    "ios.readerPhoto.publicLater": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "只读链接现在打不开（没开，或者到期了），外面的人看不到。打开以后就看得到。"
+          }
+        }
+      }
+    },
+    "ios.readerPhoto.publicNow": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "只读链接开着，外面的人也看得到这张。"
+          }
+        }
+      }
+    },
+    "ios.readerPhoto.publicUnknown": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "只读链接开着的时候，外面的人也看得到这张。"
+          }
+        }
+      }
+    },
+    "ios.readerPhoto.replaces": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "会换下那里现在的主图，换下的还在配图里。"
+          }
+        }
+      }
+    },
+    "ios.readerPhoto.stayHidden": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "这一项是住宿。只读链接没打开「住处的名字和地址」，外面的人看不到这张。打开以后就看得到。"
+          }
+        }
+      }
+    },
+    "ios.readerPhoto.stayUnknown": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "这一项是住宿。只读链接开着，又打开了「住处的名字和地址」时，外面的人看得到这张。"
           }
         }
       }

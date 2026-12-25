@@ -16,6 +16,8 @@ struct AlbumPage: View {
     @State private var selected: Set<String> = []
     @State private var viewing: AlbumViewerRequest?
     @State private var sheet: AlbumSheet?
+    /// 要删的几张，等确认。
+    @State private var deleting: [AlbumPhoto]?
     /// 上传面板里选的「传到哪」，只对选它时的那个范围算（网页 dest 的 key）。
     @State private var uploadPlace: (scope: AlbumScope, place: AlbumPlace)?
     @State private var export: ExportFile?
@@ -58,6 +60,9 @@ struct AlbumPage: View {
         .onChange(of: router.albumWantsUpload, initial: true) { _, wants in if wants { consumeUpload() } }
         .sheet(item: Bindable(store).pickerRequest) { AlbumPickerSheet(request: $0, store: store) }
         .sheet(item: $sheet) { sheetView($0) }
+        .confirmsAlbumDeletion($deleting) { photos in
+            Task { if await bookStore.album.delete(photos) { selected = [] } }
+        }
         .fullScreenCover(item: $viewing) { request in
             if let overview = bookStore.overview.value {
                 AlbumViewer(request: request, pages: pages, names: names(overview), readOnly: overview.book.archived,
@@ -140,7 +145,7 @@ struct AlbumPage: View {
                 }
             },
             onMove: { sheet = .move(chosen) },
-            onDelete: { Task { if await store.delete(chosen) { selected = [] } } },
+            onDelete: { deleting = chosen },
             onDone: {
                 selecting = false
                 selected = []
@@ -269,6 +274,9 @@ struct AlbumPage: View {
     @ViewBuilder private func sheetView(_ sheet: AlbumSheet) -> some View {
         let names = bookStore.overview.value.map(names) ?? AlbumNames(dates: [], days: [], members: [], timezone: "UTC")
         switch sheet {
+        case .reader:
+            // 只在大图上打开（`AlbumViewer`）。
+            EmptyView()
         case .destination(let place):
             DestinationSheet(mode: .upload, title: Copy.album.dest.title, initial: place, names: names, busy: false) { p in
                 uploadPlace = (scope, p)

@@ -4,11 +4,14 @@ import SwiftUI
 enum AlbumSheet: Identifiable {
     case destination(AlbumPlace)
     case move([AlbumPhoto])
+    /// 把一张放进阅读页（在大图上面打开）。
+    case reader(AlbumPhoto)
 
     var id: String {
         switch self {
         case .destination: "destination"
         case .move(let photos): "move|" + photos.map(\.id).joined(separator: ",")
+        case .reader(let photo): "reader|\(photo.id)"
         }
     }
 }

@@ -33,7 +33,7 @@ struct PhotoSlot: View {
     /// 点了小图、正在看的那一张；nil 是主图。
     @State private var shownID: String?
 
-    static let maxPhotos = 6
+    nonisolated static let maxPhotos = 6
 
     /// 选主图的状态（网页 usePrimary）。
     struct PrimaryState {

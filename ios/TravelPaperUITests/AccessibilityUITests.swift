@@ -93,6 +93,13 @@ class AccessibilityPages: TPUITestCase {
                  press(t, t.app.buttons.matching(NSPredicate(format: "label BEGINSWITH '看大图：IMG_1001.HEIC'")).firstMatch)
                  t.waitFor(t.element("album.viewer.close"))
              }),
+        Page(name: "album--reader-photo", link: inBook("/album"), screens: 2,
+             ready: { $0.app.buttons["从相册选"].firstMatch },
+             then: { t in
+                 press(t, t.app.buttons.matching(NSPredicate(format: "label BEGINSWITH '看大图：IMG_1001.HEIC'")).firstMatch)
+                 press(t, t.element("album.viewer.reader"))
+                 t.waitFor(t.element("readerPhoto.onTheDay"))
+             }),
         Page(name: "inbox--default", link: inBook("/inbox"), ready: { $0.element("inbox.page") }),
         Page(name: "inbox--open", link: inBook("/inbox"), ready: { $0.element("inbox.page") },
              then: { t in press(t, t.element("inbox.tile.IMG_0412.png")); t.waitFor(t.element("inbox.newExpense")) }),
@@ -117,7 +124,7 @@ class AccessibilityPages: TPUITestCase {
     static let outsideTheBookPages = ["login--default", "home--default", "new-book--default", "connect-ai--default", "connect-ai--scope-sheet", "join--logged-out"]
     static let readingPages = ["today--before", "today--on-the-road", "itinerary--day1", "itinerary--day4-candidates", "item--stay", "item--candidates", "route--day1", "bookings--default"]
     static let ledgerPages = ["ledger--default", "ledger--add-expense", "tax-refunds--default"]
-    static let albumAndInboxPages = ["album--by-day", "album--viewer", "inbox--default", "inbox--open"]
+    static let albumAndInboxPages = ["album--by-day", "album--viewer", "album--reader-photo", "inbox--default", "inbox--open"]
     static let editingPages = ["item-editor--new", "item-editor--stay", "item-editor--transport", "itinerary--held", "day-editor--default", "booking-editor--default"]
     static let activityHistorySettingsPages = ["activity--default", "history--default", "settings--default"]
     static let bookPages = ["reader--default", "reader--export-sheet", "book-pages--default", "book-pages--editor", "page-editor--new", "journal--default", "share-settings--default"]
@@ -265,6 +272,7 @@ final class AccessibilityUITests: AccessibilityPages {
     @MainActor func testTaxRefunds() async throws { try await look("tax-refunds--default") }
     @MainActor func testAlbum() async throws { try await look("album--by-day") }
     @MainActor func testAlbumViewer() async throws { try await look("album--viewer") }
+    @MainActor func testAlbumReaderPhoto() async throws { try await look("album--reader-photo") }
 
     /// 没有预览的格子（格式、文件名、一句说明）在前几屏的下面：滚到它，字比平常的大，也没有截断。
     @MainActor
