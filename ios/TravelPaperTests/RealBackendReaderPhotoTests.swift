@@ -42,7 +42,7 @@ extension RealBackendTests {
         }
 
         @Test func aFriendsPhotoOnTheDayUndoneAndKeptAfterTheOriginalIsDeleted() async throws {
-            let trip = try await RealTrip.make(), day = AlbumPlace.day(RealTrip.days[1])
+            let trip = try await RealTrip.make("示例之旅：放进阅读页", phones: try await RealTrip.pair()), day = AlbumPlace.day(RealTrip.days[1])
             // 那一天原来就有一张配图。
             _ = try await AttachmentAPI.addPhoto(api: trip.me.api, bookID: trip.id,
                                                  file: LocalFile(data: Self.other, name: "原来的.jpg", mime: "image/jpeg"),
@@ -73,7 +73,7 @@ extension RealBackendTests {
 
         /// 有备选的一项服务端真的不收；对方刚改过同一天时没放，说是谁。
         @Test func whatTheServerRefuses() async throws {
-            let trip = try await RealTrip.make(), date = RealTrip.days[1]
+            let trip = try await RealTrip.make("示例之旅：放进阅读页", phones: try await RealTrip.pair()), date = RealTrip.days[1]
             let photo = try await upload(trip, Self.landscape, "湖.jpg")
             let open = try await trip.me.call(.post, "\(trip.path)/items", [
                 "date": .string(date), "type": .string("food"), "title": .string("晚饭吃什么"),
@@ -92,7 +92,7 @@ extension RealBackendTests {
 
         /// 确认前说的，对着真的只读链接看一遍：放在某一天上外面看得到，放在住宿上、没打开住处名字时看不到。
         @Test func outsidersSeeWhatTheConfirmationSays() async throws {
-            let trip = try await RealTrip.make(), date = RealTrip.days[1]
+            let trip = try await RealTrip.make("示例之旅：放进阅读页", phones: try await RealTrip.pair()), date = RealTrip.days[1]
             let lake = try await upload(trip, Self.landscape, "湖.jpg"), room = try await upload(trip, Self.other, "房间.jpg")
             let stay = try await trip.me.call(.post, "\(trip.path)/items", [
                 "date": .string(date), "type": .string("stay"), "title": .string("示例旅舍"),

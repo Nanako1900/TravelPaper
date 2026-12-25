@@ -7,7 +7,7 @@ extension RealBackendTests {
     @Suite(.serialized) @MainActor struct Together {
         /// 小禾标了「海关已确认」、改了退回方式，阿树同时改店名：都留着，不再是 422 存不上。
         @Test func aRefundConfirmedByTheOtherPersonStaysConfirmed() async throws {
-            let trip = try await RealTrip.make()
+            let trip = try await RealTrip.make("示例之旅：同时改", phones: try await RealTrip.pair())
             let made = try trip.expense("4620", "药妆") {
                 ($0.taxRefund, $0.trStore, $0.trIncluded, $0.trEstimate) = (true, "雾川药妆", "4620", "420")
                 $0.trDate = RealTrip.days[0]
@@ -30,7 +30,7 @@ extension RealBackendTests {
 
         /// 同时新写同一段路：小禾选了巴士，阿树只填分钟。
         @Test func aLegBothAddedKeepsTheOtherPersonsMode() async throws {
-            let trip = try await RealTrip.make(), date = RealTrip.days[0]
+            let trip = try await RealTrip.make("示例之旅：同时改", phones: try await RealTrip.pair()), date = RealTrip.days[0]
             let a = try await trip.item("老街"), b = try await trip.item("码头")
             let target = LegTarget(date: date, fromItemID: a.id, toItemID: b.id, leg: nil)
             await trip.theirs.itinerary.day(date).load()
