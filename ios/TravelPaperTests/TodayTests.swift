@@ -148,7 +148,7 @@ enum Sample {
         #expect(text(try Sample.attention("booking_due")) == "「雾川到星原的特急」最晚 3/1 要订")
         var late = try Sample.attention("booking_due")
         late.overdue = true
-        #expect(text(late) == "「雾川到星原的特急」3/1 就该订好，还没订")
+        #expect(text(late) == "「雾川到星原的特急」3/1 前要订，已经过期了")
         #expect(text(try Sample.attention("transfer_received", type: "transfer", id: "t", actor: "he")) == "小禾确认收到你的转账了")
         #expect(text(try Sample.attention("free_cancel_due")) == "「雾川到星原的特急」3/1 前可以免费取消")
         #expect(text(try Sample.attention("sale_opens", date: nil)) == "「雾川到星原的特急」快开售了")

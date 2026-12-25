@@ -200,6 +200,28 @@ final class TodayFirstUITests: TPUITestCase {
         snap("today", "voucher-offline--largest")
     }
 
+    /// `tapVisible` 点的那一处离悬浮按钮只差一点时（CI 上差 2.65 点），点中过「拍一张」：先挪开再点。
+    @MainActor
+    func testTapVisibleKeepsClearOfTheFloatingButtons() async throws {
+        try await open("1 09:30", largest: true)
+        let ticket = waitFor(element("today.open.雾川博物馆门票"))
+        scroll(to: ticket, 8)
+        // 慢慢拖到它的正中间正好在按钮上沿的上面一点点。
+        let x = app.frame.width * 0.05
+        for _ in 0..<12 {
+            let off = ticket.frame.midY - (button("拍一张").frame.minY - 2)
+            if abs(off) < 1.5 { break }
+            // 头 10 点左右系统还没当成拖动，补上。
+            let from = app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: x, dy: app.frame.height * 0.5))
+            from.press(forDuration: 0.05, thenDragTo: from.withOffset(CGVector(dx: 0, dy: -off - (off > 0 ? 10 : -10))),
+                       withVelocity: .slow, thenHoldForDuration: 0.3)
+        }
+        let gap = button("拍一张").frame.minY - ticket.frame.midY
+        XCTAssertTrue((0...5).contains(gap), "没有摆到按钮边上：差 \(gap)")
+        tapVisible(ticket)
+        waitFor(element("voucher.viewer"), 10)
+    }
+
     @MainActor
     func testWithoutAVoucherItOpensTheItem() async throws {
         try await open("3 13:00")

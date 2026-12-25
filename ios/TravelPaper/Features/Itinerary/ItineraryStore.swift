@@ -119,6 +119,13 @@ final class ItineraryStore {
         for task in tasks { await task.value }
     }
 
+    /// 没读到的配图再读一次。已经读到的、正在读的、已经删掉的不读。
+    func loadMissing(_ ids: [String]) async {
+        await Self.loadAll(ids.map(attachment).filter {
+            $0.value == nil && !$0.isLoading && $0.error?.code != .notFound
+        })
+    }
+
     // MARK: - 定下、改选、撤回
 
     /// 定下（或改选）一个备选；`candidate` 为 nil 是撤回决定（网页 useChoice + ItemCandidates 的 send）。
@@ -139,9 +146,10 @@ final class ItineraryStore {
             if let current = day.value { day.set(ItineraryLogic.replacing(saved, in: current)) }
             Haptics.success()
             ok = true
-            var undo: (@MainActor () async -> Void)?
-            if let changeSetID {
-                undo = { [weak self] in await self?.undo(changeSetID, date: item.date, env: env, overview: overview) }
+            // 换了人登录不发（`ChangeSets.undoAction`）。
+            let undo = ChangeSets.undoAction(changeSetID, bookID: bookID, env: env) { [weak self] in
+                await self?.day(item.date).load()
+                await self?.refreshAfterWrite(date: item.date, overview: overview)
             }
             env.toasts.show(candidate.map { Copy.candidates.done($0.name) } ?? Copy.candidates.withdrawn, undo: undo)
         } catch {
@@ -184,17 +192,6 @@ final class ItineraryStore {
         guard let value = overview.value else { return Copy.candidates.someone }
         if id == value.book.me { return Copy.common.you }
         return value.members.first { $0.id == id }?.name ?? Copy.candidates.someone
-    }
-
-    private func undo(_ changeSetID: String, date: String, env: AppEnvironment, overview: Resource<BookOverview>) async {
-        guard let api else { return }
-        do {
-            env.toasts.show(try await ChangeSets.revert(changeSetID, bookID: bookID, api: api))
-        } catch {
-            env.toasts.show(ErrorText.text(for: error, offline: !env.network.isOnline))
-        }
-        await day(date).load()
-        await refreshAfterWrite(date: date, overview: overview)
     }
 
     /// 预订、缺口、提醒和书的概览都跟着一次选择变（网页 onSettled）。

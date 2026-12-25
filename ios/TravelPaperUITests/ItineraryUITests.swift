@@ -148,6 +148,40 @@ final class ItineraryUITests: TPUITestCase {
         XCTAssertTrue(button("记这一项的花费").exists)
     }
 
+    /// 配图没读到（描述没读到，或者图本身没取到）：留在这一页下拉，或者切出去马上回来，都补读；不用退出来再进（NNK-55）。
+    @MainActor
+    func testAPhotoThatDidNotLoadIsReadAgainInPlace() async throws {
+        for (path, pull) in [("/attachments/[^/]+$", true), ("/attachments/[^/]+$", false), ("/attachments/[^/]+/content$", true)] {
+            try await openItinerary()
+            waitFor(element("itinerary.item.入住河畔旅舍"))
+            try await mock(.down, path, method: "GET")
+            openItem("入住河畔旅舍")
+            waitFor(text("RS-2048"))
+            let photo = app.buttons.matching(NSPredicate(format: "label BEGINSWITH '看大图'")).firstMatch
+            try await Task.sleep(for: .seconds(1.5))
+            XCTAssertFalse(drawn(photo), "配图应该没读到")
+            try await mock(.down)
+            if pull {
+                // 从图下面起手：图自己接左右滑。
+                let from = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.55))
+                from.press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.9)))
+            } else {
+                XCUIDevice.shared.press(.home)
+                XCTAssertTrue(app.wait(for: .runningBackground, timeout: Self.timeout))
+                app.activate()
+            }
+            let end = Date().addingTimeInterval(10)
+            while !drawn(photo), Date() < end { try await Task.sleep(for: .seconds(0.5)) }
+            XCTAssertTrue(drawn(photo), "\(path) \(pull ? "下拉" : "回到前台")没有补读")
+        }
+    }
+
+    /// 图真的画出来了：没取到时是一整块灰底，存成 PNG 只有几 KB。
+    @MainActor
+    private func drawn(_ photo: XCUIElement) -> Bool {
+        photo.exists && photo.isHittable && photo.screenshot().pngRepresentation.count > 40_000
+    }
+
     @MainActor
     func testTransport() async throws {
         try await openItinerary()

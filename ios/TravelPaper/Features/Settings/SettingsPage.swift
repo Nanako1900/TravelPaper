@@ -37,8 +37,8 @@ struct SettingsPage: View {
         .navigationBarTitleDisplayMode(.inline)
         .pageRefresh { await load() }
         .task { await load() }
-        .sheet(item: $sheet) { sheet in
-            SettingsSheetView(sheet: sheet) { self.sheet = nil }
+        .turnSheet(item: $sheet) { sheet, turn in
+            SettingsSheetView(sheet: sheet, close: turn.close)
                 .environment(bookStore)
         }
         .onDisappear { bookStore.settings.dismissConflict() }

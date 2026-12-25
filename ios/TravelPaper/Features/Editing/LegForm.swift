@@ -81,13 +81,15 @@ enum LegForm {
     /// 还是用我的：我改过的（和打开时看到的 `base` 比）用我的，没动的用对方的，不把对方改的改回去。
     /// 多少钱和「每人还是合计」是一件事，一起算。
     static func onto(_ theirs: Leg, mine: [String: JSONValue], base: Leg?) -> [String: JSONValue] {
-        // 两个人同时写了新的一段：我空着的算没动。
-        let blank: [String: JSONValue] = ["line": .null, "minutes": .null, "note": .null, "cost": .null,
-                                          "cost_per_person": .bool(false)]
-        let old = base.map(stored) ?? blank, now = stored(theirs)
+        let old = base.map(stored), now = stored(theirs)
+        // 两个人同时写了新的一段：我空着的算没动，停在一开始那个方式（步行）上的也算（网页 onlyMine）。
+        // 只点了「每人」没写多少钱，也是没动。
+        func untouched(_ keys: [String]) -> Bool {
+            if let old { return keys.allSatisfy { mine[$0] == old[$0] } }
+            return keys == ["mode"] ? mine["mode"] == .string(LegFormValues().mode.rawValue) : mine[keys[0]] == .null
+        }
         var out = mine
-        for keys in [["mode"], ["line"], ["minutes"], ["note"], ["cost", "cost_per_person"]]
-        where keys.allSatisfy({ mine[$0] == old[$0] }) {
+        for keys in [["mode"], ["line"], ["minutes"], ["note"], ["cost", "cost_per_person"]] where untouched(keys) {
             for key in keys { out[key] = now[key] }
         }
         return out

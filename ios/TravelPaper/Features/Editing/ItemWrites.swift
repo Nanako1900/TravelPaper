@@ -7,7 +7,7 @@ extension ItineraryEdits {
     /// 取回第一次的结果，不会多出一项。
     func add(_ body: [String: JSONValue], date: String, key: String = APIClient.idempotencyKey(),
              env: AppEnvironment) async -> Item? {
-        let bookID = bookID
+        let bookID = bookID, turn = turn
         let raw = JSONValue.data(body)
         let result = await perform(.saving) { (api) async throws -> (Item, String?) in
             try await RawJSONBodyMiddleware.$override.withValue(.init(operationID: "createItem", data: raw)) {
@@ -28,7 +28,7 @@ extension ItineraryEdits {
             Task { await refresh([date]) }
             return item
         case .failure(let e):
-            _ = fail(e, env: env)
+            _ = fail(e, turn: turn, env: env)
             return nil
         }
     }
@@ -39,39 +39,51 @@ extension ItineraryEdits {
     func save(_ base: Item, _ values: ItemFormValues, activeIDs: [String], env: AppEnvironment,
               stepped: (Item) -> Void = { _ in }) async -> Outcome {
         // 从头到尾是同一个人：两步之间换了人登录，第二步不发。
-        await SendAs.me(outbox) { await steps(base, values, activeIDs: activeIDs, env: env, stepped: stepped) }.result
+        let turn = turn
+        return await SendAs.me(outbox) {
+            await steps(base, values, activeIDs: activeIDs, turn: turn, env: env, stepped: stepped)
+        }.result
     }
 
-    private func steps(_ base: Item, _ values: ItemFormValues, activeIDs: [String], env: AppEnvironment,
+    private func steps(_ base: Item, _ values: ItemFormValues, activeIDs: [String], turn: Int, env: AppEnvironment,
                        stepped: (Item) -> Void) async -> Outcome {
         itemConflict = nil
         unanswered = false
-        if half?.itemID != base.id { half = nil }
+        // 存到哪一步了自己带着：面板关掉时 `half` 会清掉，第二步还要加进同一组改动。
+        var soFar = half?.itemID == base.id ? half : nil
+        /// 面板还开着就留给它：再点「保存」从这里接着。
+        func keep() { if turn == self.turn { half = soFar } }
+        keep()
         // `previous`：最后一步之前它在哪天。
         var item = base, sent = 0, previous = base.date
         while sent < 2, let step = ItemForm.nextStep(item, values, activeIDs: activeIDs) {
-            let result = await send(step, item, wanted: values, activeIDs: activeIDs)
+            let result = await send(step, item, wanted: values, activeIDs: activeIDs, half: &soFar)
+            keep()
             guard case .success(let (saved, changeSet)) = result else {
-                if case .failure(let e) = result { return stopped(e, dates: [base.date, item.date], env: env) }
+                if case .failure(let e) = result {
+                    return stopped(e, half: soFar, dates: [base.date, item.date], turn: turn, env: env)
+                }
                 return .failed
             }
             sent += 1
             previous = item.date
             place(saved, from: item.date)
-            var next = half ?? Half(itemID: base.id)
+            var next = soFar ?? Half(itemID: base.id)
             // 前面有一步不在任何一组里，或者不在这一组里：「撤回」撤不到它。
-            if next.changeSet != changeSet, half != nil { next.missed = true }
+            if next.changeSet != changeSet, soFar != nil { next.missed = true }
             next.changeSet = changeSet
             if case .move(let date) = step { next.movedTo = date }
-            half = next
+            soFar = next
+            keep()
             item = saved
             stepped(saved)
         }
-        guard let all = half else {
+        guard let all = soFar else {
             env.toasts.show(Copy.itinerary.editor.noChange)
             return .done
         }
-        half = nil
+        soFar = nil
+        keep()
         let dates = Array(Set([base.date, item.date]))
         done(Self.savedText(all, lastMoved: item.date != previous), changeSetID: all.changeSet, dates: dates, env: env)
         Task { await refresh(dates) }
@@ -87,33 +99,46 @@ extension ItineraryEdits {
         return lastMoved ? t.undoOnlyMove(day) : t.undoOnlyRest(day)
     }
 
-    /// 没存成。前一步已经存好的话，说清哪一半存了、哪一半没有。
-    private func stopped(_ e: APIError, dates: [String], env: AppEnvironment) -> Outcome {
+    /// 没存成。前一步已经存好的话，说清哪一半存了、哪一半没有。面板已经关掉的用提示说，不叫人再点「保存」。
+    private func stopped(_ e: APIError, half: Half?, dates: [String], turn: Int, env: AppEnvironment) -> Outcome {
         guard !Self.isQuiet(e) else { return .failed }
-        unanswered = OutboxSync.failureOf(e) == .retry
         let theirs = e.isConflict ? e.current(as: Item.self) : nil
+        guard turn == self.turn else {
+            env.toasts.show(Self.lateText(half, theirs == nil ? ErrorText.text(for: e, offline: !env.network.isOnline) : nil))
+            if half != nil { Task { await refresh(dates) } }
+            return theirs == nil ? .failed : .conflict
+        }
+        unanswered = OutboxSync.failureOf(e) == .retry
         if let theirs { itemConflict = .save(theirs: theirs) }
         if let half {
             let why = theirs == nil ? ErrorText.text(for: e, offline: !env.network.isOnline) : Copy.ios.editor.partConflict
             error = half.movedTo.map { Copy.ios.editor.partMoved(DateText.dayLabel($0), why) } ?? Copy.ios.editor.partSaved(why)
             Task { await refresh(dates) }
         } else if theirs == nil {
-            return fail(e, env: env)
+            return fail(e, turn: turn, env: env)
         }
         return theirs == nil ? .failed : .conflict
     }
 
+    /// 面板关掉以后才知道没存上。`why` 是 nil：别人先改过。
+    private static func lateText(_ half: Half?, _ why: String?) -> String {
+        guard let half else { return why ?? Copy.errorCopy.conflictLate }
+        let t = Copy.ios.editor.self, why = why ?? t.lateConflict
+        return half.movedTo.map { t.latePartMoved(DateText.dayLabel($0), why) } ?? t.latePartSaved(why)
+    }
+
     /// 发一步。上一次其实存好了、回答丢了的：这次会是版本冲突，而服务端现在的就是我要的样子——算存好了，不拿自己的改动问人。
-    private func send(_ step: ItemForm.Step, _ item: Item, wanted: ItemFormValues,
-                      activeIDs: [String]) async -> Result<(Item, String?), APIError> {
+    /// `half`：前一步存好了的，和它在哪一组改动里。
+    private func send(_ step: ItemForm.Step, _ item: Item, wanted: ItemFormValues, activeIDs: [String],
+                      half: inout Half?) async -> Result<(Item, String?), APIError> {
         let result: Result<(Item, String?), APIError> = switch step {
-        case .patch(let patch): await sendPatch(item, patch)
-        case .move(let date): await sendMove(item, to: date)
+        case .patch(let patch): await sendPatch(item, patch, group: half?.changeSet)
+        case .move(let date): await sendMove(item, to: date, group: half?.changeSet)
         }
         // 前一步那组改动这期间被人撤回了，不能再往里加：另起一组。
         if case .failure(let e) = result, e.rule == "change_set_not_appendable", let old = half, old.changeSet != nil {
             half = Half(itemID: old.itemID, movedTo: old.movedTo, missed: true)
-            return await send(step, item, wanted: wanted, activeIDs: activeIDs)
+            return await send(step, item, wanted: wanted, activeIDs: activeIDs, half: &half)
         }
         guard case .failure(let e) = result, e.isConflict, let now = e.current(as: Item.self), now.id == item.id,
               now.version == item.version + 1, now.updatedByMemberId == overview.value?.book.me else { return result }
@@ -123,13 +148,13 @@ extension ItineraryEdits {
         case .move(let date): now.date == date && ItemForm.sameFormFields(now, ItemForm.shifted(item, to: date), activeIDs: activeIDs)
         }
         guard there else { return result }
-        return .success((now, await SendAs.isStillMe() ? await lostGroup(now) : nil))
+        return .success((now, await SendAs.isStillMe() ? await lostGroup(now, known: half?.changeSet) : nil))
     }
 
     /// 回答丢了的那一步在哪组改动里（响应头跟着丢了），接着存的加进同一组，「撤回」才能一起撤。
     /// 带着组发的就是那一组；另起的一组和这一项的这一版是同一刻记下的，在动态里找得到。找不到是 nil。
-    private func lostGroup(_ now: Item) async -> String? {
-        if let known = half?.changeSet { return known }
+    private func lostGroup(_ now: Item, known: String?) async -> String? {
+        if let known { return known }
         guard let api else { return nil }
         let bookID = bookID
         let recent = try? await api.call {
@@ -143,11 +168,12 @@ extension ItineraryEdits {
     }
 
     /// `PATCH /items/{id}`（合并补丁，能写 null），带看到的版本。先画出来，不成再放回。
-    private func sendPatch(_ item: Item, _ patch: [String: JSONValue]) async -> Result<(Item, String?), APIError> {
+    private func sendPatch(_ item: Item, _ patch: [String: JSONValue],
+                           group: String?) async -> Result<(Item, String?), APIError> {
         let day = itinerary.day(item.date)
         let before = day.value
         day.update { $0 = ItineraryLogic.replacing(ItemForm.applying(patch, to: item), in: $0) }
-        let bookID = bookID, group = half?.changeSet
+        let bookID = bookID
         let raw = JSONValue.data(patch)
         let result = await perform(.saving) { (api) async throws -> (Item, String?) in
             try await MergePatchBodyMiddleware.$body.withValue(raw) {
@@ -166,7 +192,7 @@ extension ItineraryEdits {
     }
 
     /// 改入住日：挪到那一天，排在那一天最后一项之后（和「挪到另一天」一样）。
-    private func sendMove(_ item: Item, to date: String) async -> Result<(Item, String?), APIError> {
+    private func sendMove(_ item: Item, to date: String, group: String?) async -> Result<(Item, String?), APIError> {
         guard busy == nil else { return .failure(Self.busyError) }
         let day = itinerary.day(date)
         busy = .saving
@@ -174,7 +200,7 @@ extension ItineraryEdits {
         busy = nil
         guard await SendAs.isStillMe() else { return .failure(Self.ownerChanged) }
         guard let items = day.value?.items else { return .failure(day.error ?? .network) }
-        return await postMove(item, to: Moves.toDay(item, date: date, targetItems: items), group: half?.changeSet, .saving)
+        return await postMove(item, to: Moves.toDay(item, date: date, targetItems: items), group: group, .saving)
     }
 
     /// `POST …/move`，带看到的版本和幂等键。没等到回答时留着键：原样再挪用同一个。
@@ -214,7 +240,7 @@ extension ItineraryEdits {
     /// 删掉一项（`DELETE`，带看到的版本）。等服务端说好了才从这一天拿掉（详情页在它下面，先拿掉会先退回去）。
     func remove(_ item: Item, env: AppEnvironment) async -> Outcome {
         itemConflict = nil
-        let bookID = bookID
+        let bookID = bookID, turn = turn
         let result = await perform(.removing) { (api) async throws -> String? in
             try await api.call {
                 try await $0.deleteItem(
@@ -233,14 +259,17 @@ extension ItineraryEdits {
             }
             return .done
         case .failure(let e):
-            return failed(e, env: env) { .delete(theirs: $0) }
+            return failed(e, turn: turn, env: env) { .delete(theirs: $0) }
         }
     }
 
     /// 挪动（`POST …/move`，带看到的版本和幂等键）。同一天里先按新的次序画出来；挪到别的天，成功后从这一天拿掉。
     /// `inSheet`：在编辑面板里挪的，冲突留给面板选；在时间线上拖的、读屏的「上移」，冲突时换上最新的并说一句。
-    func move(_ item: Item, to target: MoveTarget, inSheet: Bool = true, env: AppEnvironment) async -> Outcome {
+    /// `turn`：点的时候是第几次打开（挪到另一天先要读那一天），不写就是现在。
+    func move(_ item: Item, to target: MoveTarget, inSheet: Bool = true, turn: Int? = nil,
+              env: AppEnvironment) async -> Outcome {
         itemConflict = nil
+        let turn = turn ?? self.turn
         let day = itinerary.day(item.date)
         let before = day.value
         if target.date == item.date {
@@ -270,7 +299,7 @@ extension ItineraryEdits {
                 env.toasts.show(ErrorText.text(for: e, offline: !env.network.isOnline))
                 return .failed
             }
-            return failed(e, env: env) { .move(theirs: $0, target: target) }
+            return failed(e, turn: turn, env: env) { .move(theirs: $0, target: target) }
         }
     }
 
@@ -281,17 +310,18 @@ extension ItineraryEdits {
 
     private func readThenMove(_ item: Item, date: String, inSheet: Bool, env: AppEnvironment) async -> Outcome {
         guard busy == nil else { return .failed }
-        let target = itinerary.day(date)
+        let target = itinerary.day(date), turn = turn
         busy = .moving
         await target.load()
         busy = nil
         guard await SendAs.isStillMe() else { return .failed }
         guard let items = target.value?.items else {
-            let outcome = fail(target.error ?? .network, env: env)
-            if !inSheet, let error { env.toasts.show(error) }
-            return outcome
+            let why = target.error ?? .network
+            if inSheet { return fail(why, turn: turn, env: env) }
+            env.toasts.show(ErrorText.text(for: why, offline: !env.network.isOnline))
+            return .failed
         }
-        return await move(item, to: Moves.toDay(item, date: date, targetItems: items), inSheet: inSheet, env: env)
+        return await move(item, to: Moves.toDay(item, date: date, targetItems: items), inSheet: inSheet, turn: turn, env: env)
     }
 
     /// 用对方的：这一天换上对方的版本，面板里的表单也换成它（返回给面板）。
@@ -312,11 +342,10 @@ extension ItineraryEdits {
     }
 
     /// 没写成：版本冲突且服务端给了现在的这一项时留给人选；其他的说原因。
-    private func failed(_ e: APIError, env: AppEnvironment, conflict: (Item) -> ItemConflict) -> Outcome {
+    private func failed(_ e: APIError, turn: Int, env: AppEnvironment, conflict: (Item) -> ItemConflict) -> Outcome {
         if e.isConflict, let theirs = e.current(as: Item.self) {
-            itemConflict = conflict(theirs)
-            return .conflict
+            return ask(turn: turn, env: env) { itemConflict = conflict(theirs) }
         }
-        return fail(e, env: env)
+        return fail(e, turn: turn, env: env)
     }
 }

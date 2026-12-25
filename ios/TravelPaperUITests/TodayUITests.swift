@@ -72,9 +72,9 @@ final class TodayUITests: TPUITestCase {
             if largest { app.launchArguments = TodayFirstUITests.largest }
             app.launch()
             let payment = button("小禾标了一笔转给团团的已转，对方现在确认不了，等同行人替TA确认")
-            // 最后一条是指给阿树自己的：说法不变。
+            // 最后一条是指给阿树自己的：同一句，不加原来是谁的。
             for line in ["「河边食堂订位」12/9 前要订，已经过期了，原来指给团团，现在没人接手",
-                         "「办电话卡」12/9 前要订，已经过期了，还没人认领", "「雾川到星原的特急」12/7 就该订好，还没订"] {
+                         "「办电话卡」12/9 前要订，已经过期了，还没人认领", "「雾川到星原的特急」12/7 前要订，已经过期了"] {
                 waitFor(button(line))
             }
             waitFor(payment)

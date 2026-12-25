@@ -25,11 +25,11 @@ enum EditRequest: Identifiable, Hashable, Sendable {
     }
 }
 
-/// 编辑面板的外层：按请求换成加一项、改这一条、改这一天、这一段怎么走。收起时清掉冲突和错误。
+/// 编辑面板的外层：按请求换成加一项、改这一条、改这一天、这一段怎么走。`BookShell` 用 `turnSheet` 打开它，
+/// 一收起就清掉冲突和错误（`ItineraryEdits.reset`）。
 struct EditSheet: View {
     let request: EditRequest
-    @Environment(BookStore.self) private var bookStore
-    @Environment(AppRouter.self) private var router
+    @Environment(\.sheetTurn) private var turn
 
     var body: some View {
         Group {
@@ -38,9 +38,8 @@ struct EditSheet: View {
             case .item(let date, let id): ItemEditorSheet(date: date, itemID: id)
             case .day(let date): DayEditorSheet(date: date)
             case .leg(let date, let from, let to): LegEditorSheet(date: date, fromItemID: from, toItemID: to)
-            case .cover: CoverSheet { router.edit = nil }
+            case .cover: CoverSheet { turn?.close() }
             }
         }
-        .onDisappear { bookStore.edits.reset() }
     }
 }

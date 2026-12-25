@@ -136,6 +136,8 @@ enum PagesSample {
         t.reply("createPage", PagesSample.error(500, "internal"))
         _ = await store.run(.create(body))
         t.reply("createPage", PagesSample.written(201, PagesSample.pageJSON("p9", "新的一页")))
+        // 用的是没等到回答的键：说加上了之前会去列表里核对这一页真的在。
+        t.reply("listPages", .init(status: 200, body: PagesSample.list(PagesSample.pageJSON("p9", "新的一页"))))
         #expect(await store.run(.create(body)) == .done)
         t.reply("createPage", PagesSample.written(201, PagesSample.pageJSON("p8", "新的一页")))
         #expect(await store.run(.create(body)) == .done)

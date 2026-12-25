@@ -67,13 +67,13 @@ struct HistoryPage: View {
             }
             await load()
         }
-        .sheet(item: $sheet) { sheet in
+        .turnSheet(item: $sheet) { sheet, turn in
             switch sheet {
             case .save:
-                SaveVersionSheet { self.sheet = nil }
+                SaveVersionSheet(done: turn.close)
             case .restore(let snapshot, let name):
                 RestoreVersionSheet(snapshot: snapshot, name: name) {
-                    self.sheet = nil
+                    turn.close()
                     params = CompareParams(from: snapshot.id, ai: params.ai)
                 }
             }

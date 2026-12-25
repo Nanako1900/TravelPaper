@@ -7,7 +7,9 @@ struct PageEditorSheet: View {
     let page: Page?
     let dates: [String]
     let close: () -> Void
+    @Environment(AppEnvironment.self) private var env
     @Environment(BookStore.self) private var bookStore
+    @Environment(\.sheetTurn) private var turn
     @State private var values: PageForm.Values
     @State private var errors: [PageForm.Field: String] = [:]
     @State private var submitted = false
@@ -117,8 +119,11 @@ struct PageEditorSheet: View {
         }
         failure = nil
         switch await bookStore.pages.run(write) {
-        case .done, .conflict: close()
-        case .failed(let why): failure = why
+        case .done: close()
+        case .conflict:
+            if !turn.isOpen { env.toasts.show(Copy.errorCopy.conflictLate) }
+            close()
+        case .failed(let why): turn.tell(why, env: env) { failure = $0 }
         case .busy: break
         }
     }

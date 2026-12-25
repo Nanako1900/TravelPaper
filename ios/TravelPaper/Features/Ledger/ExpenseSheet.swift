@@ -8,11 +8,12 @@ struct ExpenseSheet: View {
     @Environment(AppEnvironment.self) private var env
     @Environment(BookStore.self) private var bookStore
     @State private var model: ExpenseSheetModel?
+    @State private var turn = 0
 
     var body: some View {
         Group {
             if let model {
-                ExpenseSheetBody(model: model) { bookStore.ledger.expenseSheet = nil }
+                ExpenseSheetBody(model: model) { bookStore.ledger.closeExpenseSheet(turn) }
             } else {
                 SheetContainer(title: Copy.ledger.sheet.addTitle) { EmptyView() }
             }
@@ -21,10 +22,13 @@ struct ExpenseSheet: View {
         .presentationDragIndicator(.hidden)
         .onAppear {
             guard model == nil, let overview = bookStore.overview.value else { return }
-            let book = overview.book
-            model = ExpenseSheetModel(request: request, book: book, members: bookStore.ledger.named(overview.members),
+            let book = overview.book, ledger = bookStore.ledger, turn = ledger.expenseSheetTurn
+            self.turn = turn
+            let model = ExpenseSheetModel(request: request, book: book, members: bookStore.ledger.named(overview.members),
                                       today: DateText.today(in: book.timezone, now: env.clock.now()),
-                                      seen: bookStore.ledger.listedExpenses)
+                                      seen: ledger.listedExpenses)
+            model.isOpen = { ledger.expenseSheetTurn == turn }
+            self.model = model
         }
     }
 }

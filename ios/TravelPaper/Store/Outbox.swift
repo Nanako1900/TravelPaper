@@ -387,13 +387,16 @@ final class Outbox {
         }
         inFlight.insert(key)
         let deps = self.deps(api: api, force: true)
-        var failure: APIError?
-        do {
-            try await OutboxSync.upload(deps, key: key, bookID: bookID, file: file, expenseID: expenseID,
-                                        changeSetID: changeSetID)
-        } catch {
-            failure = error
-        }
+        // 发出之前再问一次是不是这个人：账刚记上、正要传的那一刻换了人登录，不用新的人的身份传。
+        let failure = await SendAs.me(self) { () async -> APIError? in
+            do {
+                try await OutboxSync.upload(deps, key: key, bookID: bookID, file: file, expenseID: expenseID,
+                                            changeSetID: changeSetID)
+                return nil
+            } catch {
+                return error.asAPIError
+            }
+        }.result
         if let item { OutboxSync.settleReceipt(deps, item, error: failure) }
         release(key)
         return failure

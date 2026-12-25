@@ -26,14 +26,14 @@ struct PhotoSlot: View {
     @Environment(BookStore.self) private var bookStore
     @State private var removal: AttachmentRemoval?
     @State private var primary = PrimaryState()
-    @State private var adding = false
+    @State private var adding: PhotoAdding?
     @State private var width: CGFloat = 350
     @State private var viewer: ViewerRequest?
     @State private var expanded = false
     /// 点了小图、正在看的那一张；nil 是主图。
     @State private var shownID: String?
 
-    static let maxPhotos = 6
+    nonisolated static let maxPhotos = 6
 
     /// 选主图的状态（网页 usePrimary）。
     struct PrimaryState {
@@ -51,9 +51,9 @@ struct PhotoSlot: View {
                 .task(id: ids) { await ItineraryStore.loadAll(ids.map { bookStore.itinerary.attachment($0) }) }
                 .onAppear(perform: start)
                 .fullScreenCover(item: $viewer) { PhotoViewer(photos: $0.photos, index: $0.index) }
-                .sheet(isPresented: $adding) {
+                .turnSheet(item: $adding) { _, turn in
                     PhotoAddSheet(title: cover ? Copy.photos.sheet.titleCover : Copy.photos.sheet.titleAdd, target: target,
-                                  isPlace: isPlace) { adding = false }
+                                  isPlace: isPlace, close: turn.close)
                         .environment(bookStore)
                 }
         }
@@ -91,7 +91,7 @@ struct PhotoSlot: View {
             notices
             if controls {
                 if ids.count < Self.maxPhotos {
-                    Button(ids.isEmpty ? word("add") : word("addMore")) { adding = true }
+                    Button(ids.isEmpty ? word("add") : word("addMore")) { adding = PhotoAdding() }
                         .buttonStyle(.tp(.link))
                         .frame(minHeight: TPSpace.target)
                         .accessibilityIdentifier("photos.add")
@@ -283,6 +283,9 @@ struct PhotoSlot: View {
         }
     }
 }
+
+/// 正在加一张配图。
+private struct PhotoAdding: Identifiable { let id = UUID() }
 
 /// 版本冲突时服务端现在的版本里我们要的两样：版本号和谁改的。
 struct VersionedBy: Decodable {

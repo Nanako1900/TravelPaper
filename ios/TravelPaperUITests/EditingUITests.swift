@@ -283,6 +283,36 @@ final class EditingUITests: TPUITestCase {
         XCTAssertEqual(element("editor.title").value as? String, "老街和码头")
     }
 
+    /// 存的途中关掉面板、打开另一个（E-7）：晚到的回答不收起后来的面板，前一项的冲突不出现在上面，另说一句。
+    @MainActor
+    func testALateAnswerLeavesTheNextSheetAlone() async throws {
+        try await openItinerary()
+        for conflict in [false, true] {
+            openEditor("老街散步")
+            type("editor.note", "带伞")
+            if conflict { try await patchItem(title: "老街散步", body: #"{"highlight":false}"#) }
+            try await mock(.hold, "/items/[^/]+$", method: "PATCH")
+            element("editor.submit").tap()
+            button("关闭面板").tap()
+            XCTAssertTrue(element("editor.title").waitForNonExistence(timeout: Self.timeout))
+            app.navigationBars.buttons.firstMatch.tap()
+            let edit = waitFor(button("改这一天"))
+            scroll(to: edit, 4)
+            tapVisible(edit)
+            type("dayEditor.title", "写到一半")
+            let typed = element("dayEditor.title").value as? String
+            try await mock(.hold)
+            waitFor(text(conflict ? "刚才的改动没有保存，有人先改过。" : "已保存"))
+            // 收起有动画：等它走完再看。
+            try await Task.sleep(for: .seconds(1))
+            XCTAssertTrue(element("dayEditor.title").exists, "后来打开的面板被收起了")
+            XCTAssertEqual(element("dayEditor.title").value as? String, typed)
+            XCTAssertFalse(button("还是用我的").exists, "前一项的冲突落到了后来的面板上")
+            button("关闭面板").tap()
+            XCTAssertTrue(element("dayEditor.title").waitForNonExistence(timeout: Self.timeout))
+        }
+    }
+
     /// 回到前台重读正在看的一天（iOS 03 第 8 条）；开着的面板里填到一半的字还在。
     @MainActor
     func testReturningRereadsTheDayAndKeepsWhatIsBeingTyped() async throws {

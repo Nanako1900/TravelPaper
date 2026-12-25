@@ -189,7 +189,7 @@ struct BookShell: View {
                     }
                 }
                 .tint(.tp(.accent))
-                .sheet(item: $router.edit) { request in
+                .turnSheet(item: $router.edit, closed: { store.edits.reset() }) { request, _ in
                     // 加一项、改这一条、改这一天、这一段怎么走（网页各页里的 BottomSheet）。归档的书没有入口。
                     EditSheet(request: request).environment(store)
                 }

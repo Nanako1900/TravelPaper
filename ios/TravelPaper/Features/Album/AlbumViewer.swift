@@ -7,7 +7,7 @@ struct AlbumViewerRequest: Identifiable, Hashable {
 
 /// 看大图（网页 PhotoViewer）：全屏墨底，左右滑换一张（双指、双击放大，放大时不翻页），
 /// 上面关闭、「1 / 15」、上一张、下一张；下面谁拍的、什么时候、归在哪、原图的格式和大小，
-/// 和「下载原图」「存到手机」「改归属」「删除」。用 `.fullScreenCover` 打开。
+/// 和「放进阅读页」「下载原图」「存到手机」「改归属」「删除」。用 `.fullScreenCover` 打开。
 struct AlbumViewer: View {
     let pages: AlbumPages
     let names: AlbumNames
@@ -19,6 +19,8 @@ struct AlbumViewer: View {
     @State private var export: ExportFile?
     /// 改归属的面板（在大图上面打开，网页也是叠在大图上）。
     @State private var sheet: AlbumSheet?
+    /// 要删的那一张，等确认。
+    @State private var deleting: [AlbumPhoto]?
     @Environment(AppEnvironment.self) private var env
     @Environment(BookStore.self) private var bookStore
     @Environment(\.dismiss) private var dismiss
@@ -40,21 +42,27 @@ struct AlbumViewer: View {
             if let index {
                 topBar(index: index, count: photos.count, photos: photos)
                 strip(photos)
-                info(photos[index])
+                details(photos[index])
             }
         }
         .background(Color.tp(.ink).ignoresSafeArea())
         .toastHost()
         .exportsFile($export, toasts: env.toasts)
-        .sheet(item: $sheet) { sheet in
-            if case .move(let photos) = sheet {
+        .turnSheet(item: $sheet) { sheet, turn in
+            switch sheet {
+            case .move(let photos):
                 DestinationSheet(mode: .move, title: Copy.album.dest.moveTitle(photos.count),
                                  initial: AlbumPlace.current(of: photos.first),
                                  names: names, busy: bookStore.album.writing) { place in
-                    Task { if await bookStore.album.move(photos, to: place) { self.sheet = nil } }
+                    Task { if await bookStore.album.move(photos, to: place) { turn.close() } }
                 }
+            case .reader(let photo):
+                ReaderPhotoSheet(photo, book: bookStore, names: names, done: turn.close).environment(bookStore)
+            case .destination:
+                EmptyView()
             }
         }
+        .confirmsAlbumDeletion($deleting) { photos in Task { await bookStore.album.delete(photos) } }
         // 这一张不在了（删掉了、移到别处）：关掉（网页 viewIndex < 0）。
         .onChange(of: index == nil) { _, gone in if gone { dismiss() } }
         .accessibilityElement(children: .contain)
@@ -125,6 +133,17 @@ struct AlbumViewer: View {
         }
     }
 
+    /// 辅助功能的大字时几行字和五个按钮比屏幕还高：最多占六成，里面能滚，照片一直看得到。
+    @ViewBuilder private func details(_ photo: AlbumPhoto) -> some View {
+        if dynamicTypeSize.isAccessibilitySize {
+            ScrollView { info(photo) }
+                .containerRelativeFrame(.vertical) { height, _ in height * 0.6 }
+                .background(Color.tp(.surface).ignoresSafeArea(edges: .bottom))
+        } else {
+            info(photo)
+        }
+    }
+
     private func info(_ photo: AlbumPhoto) -> some View {
         let v = Copy.album.viewer.self
         let work = bookStore.album.fetching[photo.id]
@@ -141,6 +160,10 @@ struct AlbumViewer: View {
                     .tpFont(.secondary).foregroundStyle(.tp(.ink3))
             }
             FlowRow(spacing: 8) {
+                if !readOnly {
+                    Button(Copy.ios.readerPhoto.action) { sheet = .reader(photo) }.buttonStyle(.tp(.secondary))
+                        .accessibilityIdentifier("album.viewer.reader")
+                }
                 Button(work?.kind == .download ? v.saving(work?.percent ?? 0) : v.download) {
                     Task { if let url = await bookStore.album.original(photo) { export = ExportFile(url: url) } }
                 }
@@ -158,7 +181,7 @@ struct AlbumViewer: View {
                         .accessibilityIdentifier("album.viewer.move")
                 }
                 if !readOnly && photo.uploadedByMemberId == me {
-                    Button(v.delete) { Task { await bookStore.album.delete([photo]) } }.buttonStyle(.tp(.secondaryRemoved))
+                    Button(v.delete) { deleting = [photo] }.buttonStyle(.tp(.secondaryRemoved))
                         .disabled(bookStore.album.writing)
                         .accessibilityIdentifier("album.viewer.delete")
                 }

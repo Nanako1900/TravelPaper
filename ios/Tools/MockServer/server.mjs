@@ -48,6 +48,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url'
 import { createRequire } from 'node:module'
 import { Script } from 'node:vm'
 import { emptyTrip, itinerary, settleHeld } from './itinerary.mjs'
+import { albumCover } from './albumCover.mjs'
 import { addRefundGaps, markSent } from './ledger.mjs'
 
 const here = dirname(fileURLToPath(import.meta.url))
@@ -143,6 +144,22 @@ let refundsDown = false
 const lostAnswers = new Map() // 幂等键 -> 那一次的回答
 let photosLeft = Infinity // 还收几张原件，之后的扣着
 let heldPhotos = []
+let down = null // 对得上的请求一律 503（`POST /__mock/down`）
+let hold = null // 对得上的请求扣着不回答（`POST /__mock/hold`），换规则或者重置时放行
+let heldRequests = []
+
+/** 界面测试给的规则：{ method?, path } 里的 path 是正则；空的是没有规则。 */
+const rule = (body) => {
+  const r = body.length ? JSON.parse(body.toString('utf8')) : {}
+  return r.path ? { method: r.method, path: new RegExp(r.path) } : null
+}
+const matches = (r, req, url) => r !== null && (!r.method || r.method === req.method) && r.path.test(url.pathname)
+
+function setHold(next) {
+  hold = next
+  for (const go of heldRequests) go()
+  heldRequests = []
+}
 
 function releasePhotos() {
   photosLeft = Infinity
@@ -209,6 +226,8 @@ function load(settings = {}) {
   loseNext = false
   lostAnswers.clear()
   refundsDown = settings.refundsDown === true
+  down = null
+  setHold(null)
   releasePhotos()
   photosLeft = settings.photosHeldAfter ?? Infinity
   fixedAt = new RealDate(settings.now ?? SPEC_NOW).getTime()
@@ -329,6 +348,18 @@ const server = createHttpServer(async (req, res) => {
       if (JSON.parse(body.toString('utf8')).held === false) releasePhotos()
       return json(res, 200, { status: 'ok' })
     }
+    if (url.pathname === '/__mock/down' && req.method === 'POST') {
+      down = rule(body)
+      return json(res, 200, { status: 'ok' })
+    }
+    if (url.pathname === '/__mock/hold' && req.method === 'POST') {
+      setHold(rule(body))
+      return json(res, 200, { status: 'ok' })
+    }
+    if (matches(hold, req, url)) await new Promise((go) => heldRequests.push(go))
+    if (matches(down, req, url)) {
+      return json(res, 503, { error: { code: 'unavailable', message: 'x', details: {} } })
+    }
     if (req.method === 'PUT' && /\/album\/photos\/[^/]+\/content$/.test(url.pathname) && --photosLeft < 0) {
       await new Promise((go) => heldPhotos.push(go))
     }
@@ -356,6 +387,11 @@ const server = createHttpServer(async (req, res) => {
       headers,
       body: req.method === 'GET' || req.method === 'HEAD' || body.length === 0 ? undefined : body,
     })
+    const cover = await albumCover(mocks, request, url.pathname, (r) => getResponse(handlers, r), svgToPng)
+    if (cover) {
+      res.writeHead(cover.status, Object.fromEntries(cover.headers))
+      return res.end(Buffer.from(await cover.arrayBuffer()))
+    }
     const ruled = body.length ? await itinerary(mocks, request, url.pathname) : null
     const response = ruled?.response ?? (await getResponse(handlers, ruled?.request ?? request))
     if (!response) {

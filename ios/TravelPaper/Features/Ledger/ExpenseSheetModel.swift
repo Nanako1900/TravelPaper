@@ -62,6 +62,8 @@ final class ExpenseSheetModel {
     private(set) var conflict: (theirs: Expense, kind: ConflictKind)?
     /// 金额框要拿到焦点（打开、再记一笔、撤回之后）。视图看到它变就把焦点放过去。
     private(set) var focusAmount = 0
+    /// 面板还开着吗。关掉以后才到的回答没有地方画，改用提示说，也不动后来打开的那一笔。
+    @ObservationIgnored var isOpen: () -> Bool = { true }
 
     init(request: ExpenseSheetRequest, book: Book, members: [Member], today: String, seen: Set<String> = []) {
         self.seen = seen
@@ -234,7 +236,8 @@ final class ExpenseSheetModel {
         }
         // 没动「算谁的」：分摊照存着的，不发（退出的人的那份留着，B10）。
         let patch = ExpenseForm.editPatch(ExpenseFields(stored: expense), fields,
-                                          keepSplit: !ExpenseForm.splitTouched(initial, values))
+                                          keepSplit: !ExpenseForm.splitTouched(initial, values),
+                                          on: base.map(ExpenseFields.init(stored:)))
         if patch.isEmpty {
             noChange = true
             return
@@ -245,7 +248,8 @@ final class ExpenseSheetModel {
     private func create(_ fields: ExpenseFields, ledger: LedgerStore, env: AppEnvironment,
                         close: @escaping () -> Void) async {
         busy = true
-        let file = receipt, me = env.outbox.owner()
+        // 记上以后要做的事（把那张图挂上去）是这一次的：等回答的时候可能换成了后来打开的那一张的。
+        let file = receipt, me = env.outbox.owner(), after = fromAttachment == nil ? nil : ledger.afterCreate
         let outcome = await ledger.createExpense(fields, receipt: file, seen: seen, env: env)
         busy = false
         switch outcome {
@@ -264,31 +268,35 @@ final class ExpenseSheetModel {
                 }
             }
             guard env.outbox.owner() == me else { return }
-            if staysOpen || !receiptOK {
+            if staysOpen || !receiptOK, isOpen() {
                 saved = Saved(expense: e, changeSetID: cs, key: key, values: values, receipt: file)
                 return
             }
             env.toasts.show(Copy.ledger.sheet.toast.create, undo: ledger.undo(cs, env: env))
+            if isOpen() { ledger.afterCreate = nil }
             close()
-            if fromAttachment != nil, let after = ledger.afterCreate {
-                ledger.afterCreate = nil
-                await after(e, cs)
-            }
+            await after?(e, cs)
         case .queued(let key):
             Haptics.success()
             LastCategory.remember(book.id, values.category)
             replaceQueued(env)
-            if staysOpen {
+            if !isOpen() {
+                env.toasts.show(Copy.offlineMore.outbox.queuedTitle)
+            } else if staysOpen {
                 queued = Queued(key: key, body: fields, values: values, receipt: file,
                                 receiptKept: env.outbox.keepsReceipt(key))
             } else {
                 close()
             }
         case .failed(let text):
-            error = text
+            fail(text, env: env)
         case .saved, .conflict, .ownerChanged:
             break
         }
+    }
+
+    private func fail(_ text: String, env: AppEnvironment) {
+        if isOpen() { error = text } else { env.toasts.show(text) }
     }
 
     private func edit(_ e: Expense, patch: [String: JSONValue], ledger: LedgerStore, env: AppEnvironment,
@@ -320,9 +328,9 @@ final class ExpenseSheetModel {
             env.toasts.show(kind == .delete ? toast.delete : toast.edit, undo: ledger.undo(cs, env: env))
             close()
         case .conflict(let theirs):
-            conflict = (theirs, kind)
+            if isOpen() { conflict = (theirs, kind) } else { env.toasts.show(Copy.errorCopy.conflictLate) }
         case .failed(let text):
-            error = text
+            fail(text, env: env)
         case .created, .queued, .ownerChanged:
             break
         }

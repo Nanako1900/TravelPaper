@@ -6,6 +6,7 @@ struct AddBookingSheet: View {
     let close: () -> Void
     @Environment(AppEnvironment.self) private var env
     @Environment(BookStore.self) private var bookStore
+    @Environment(\.sheetTurn) private var turn
     @State private var values = BookingForm.AddValues()
     @State private var errors: [BookingForm.Field: String] = [:]
     @State private var submitted = false
@@ -55,10 +56,11 @@ struct AddBookingSheet: View {
             return
         }
         busy = true
-        failure = await bookStore.bookings.create(BookingForm.addBody(values), key: key, env: env,
+        failure = nil
+        let why = await bookStore.bookings.create(BookingForm.addBody(values), key: key, env: env,
                                                   overview: bookStore.overview)
         busy = false
-        if failure == nil { close() }
+        if let why { turn.tell(why, env: env) { failure = $0 } } else { close() }
     }
 }
 
@@ -72,6 +74,7 @@ struct EditBookingSheet: View {
     let close: () -> Void
     @Environment(AppEnvironment.self) private var env
     @Environment(BookStore.self) private var bookStore
+    @Environment(\.sheetTurn) private var turn
     /// 打开时看到的这一项（版本也是它的）。
     @State private var base: Booking?
     @State private var values = BookingForm.EditValues()
@@ -220,8 +223,12 @@ struct EditBookingSheet: View {
         failure = nil
         pin(base)
         switch await bookStore.bookings.run(base, write, env: env, overview: bookStore.overview, quiet: true) {
-        case .saved, .removed, .conflict: close()
-        case .failed(let text): failure = text
+        case .saved, .removed: close()
+        case .conflict:
+            // 冲突在清单那一行上；面板已经关掉的另说一句，那一行可能被后来的面板盖着。
+            if !turn.isOpen { env.toasts.show(Copy.errorCopy.conflictLate) }
+            close()
+        case .failed(let text): turn.tell(text, env: env) { failure = $0 }
         case .busy: break
         }
     }

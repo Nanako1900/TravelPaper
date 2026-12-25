@@ -124,11 +124,8 @@ final class BookingsStore {
             let (saved, changeSetID) = try await send(write, booking: booking, api: api)
             if let saved { put(saved) } else { drop(booking.id) }
             Haptics.success()
-            var undo: (@MainActor () async -> Void)?
-            if let id = changeSetID {
-                undo = { [weak self] in await self?.undo(id, env: env, overview: overview) }
-            }
-            env.toasts.show(message ?? Copy.bookings.toast[write.kind.rawValue], undo: undo)
+            env.toasts.show(message ?? Copy.bookings.toast[write.kind.rawValue],
+                            undo: undo(changeSetID, env: env, overview: overview))
             await overview.load()
             if saved?.expenseId != booking.expenseId { await expenseChanged?() }
             return saved.map(Outcome.saved) ?? .removed
@@ -212,17 +209,15 @@ final class BookingsStore {
         }
     }
 
-    private func undo(_ changeSetID: String, env: AppEnvironment, overview: Resource<BookOverview>) async {
-        guard let api else { return }
-        do {
-            env.toasts.show(try await ChangeSets.revert(changeSetID, bookID: bookID, api: api))
-        } catch {
-            env.toasts.show(ErrorText.text(for: error, offline: !env.network.isOnline))
+    /// 换了人登录不发（`ChangeSets.undoAction`）。
+    private func undo(_ changeSetID: String?, env: AppEnvironment,
+                      overview: Resource<BookOverview>) -> (@MainActor () async -> Void)? {
+        ChangeSets.undoAction(changeSetID, bookID: bookID, env: env) { [weak self] in
+            // 撤回改的可能不止这一行（网页让这本书的全部查询重新取）：标为已订时记的那笔账也一起撤了，账也重新读。
+            await self?.list.load()
+            await overview.load()
+            await self?.expenseChanged?()
         }
-        // 撤回改的可能不止这一行（网页让这本书的全部查询重新取）：标为已订时记的那笔账也一起撤了，账也重新读。
-        await list.load()
-        await overview.load()
-        await expenseChanged?()
     }
 
     /// 加一项（不挂在日程项上的一件事，网页 useCreateBooking）：带幂等键；成功后「已加上 · 撤回」，清单和概览重新读。
@@ -240,9 +235,7 @@ final class BookingsStore {
                     body: .json(body)).created.headers.xChangeSet
             }
             Haptics.success()
-            var undo: (@MainActor () async -> Void)?
-            if let cs { undo = { [weak self] in await self?.undo(cs, env: env, overview: overview) } }
-            env.toasts.show(Copy.bookings.toast.create, undo: undo)
+            env.toasts.show(Copy.bookings.toast.create, undo: undo(cs, env: env, overview: overview))
             async let l: Void = list.load()
             async let o: Void = overview.load()
             _ = await (l, o)

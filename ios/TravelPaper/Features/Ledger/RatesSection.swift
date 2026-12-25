@@ -33,11 +33,9 @@ struct RatesSection: View {
                 }
             }
         }
-        .sheet(item: $editing) { target in
-            RateSheet(book: book, members: members, currency: target.currency, current: target.current) {
-                editing = nil
-            }
-            .presentationDetents([.medium, .large])
+        .turnSheet(item: $editing) { target, turn in
+            RateSheet(book: book, members: members, currency: target.currency, current: target.current, close: turn.close)
+                .presentationDetents([.medium, .large])
         }
     }
 
@@ -87,6 +85,7 @@ struct RateSheet: View {
     let close: () -> Void
     @Environment(AppEnvironment.self) private var env
     @Environment(BookStore.self) private var bookStore
+    @Environment(\.sheetTurn) private var turn
     @State private var text = ""
     @State private var base: Rate?
     @State private var theirs: Rate?
@@ -147,8 +146,8 @@ struct RateSheet: View {
         let value = MoneyFormat.typed(text).trimmingCharacters(in: .whitespaces)
         switch await bookStore.ledger.setRate(currency, rate: value, current: rate, env: env) {
         case .saved: close()
-        case .conflict(let now): theirs = now
-        case .failed(let message): failure = message
+        case .conflict(let now): if turn.isOpen { theirs = now } else { env.toasts.show(Copy.errorCopy.conflictLate) }
+        case .failed(let message): turn.tell(message, env: env) { failure = $0 }
         }
     }
 

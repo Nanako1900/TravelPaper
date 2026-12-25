@@ -8,6 +8,7 @@ extension ItineraryEdits {
     /// 先画出来（这一天的标题、书的概览里的摘要），不成再放回。
     func saveDay(_ day: DaySummary, patch: [String: JSONValue], env: AppEnvironment) async -> Outcome {
         dayConflict = nil
+        let turn = turn
         if patch.isEmpty {
             env.toasts.show(Copy.itinerary.editor.noChange)
             return .done
@@ -39,10 +40,9 @@ extension ItineraryEdits {
             if let d = before.0 { resource.set(d) }
             if let o = before.1 { overview.set(o) }
             if e.isConflict, let theirs = e.current(as: DaySummary.self) {
-                dayConflict = DayConflict(theirs: theirs, patch: patch)
-                return .conflict
+                return ask(turn: turn, env: env) { dayConflict = DayConflict(theirs: theirs, patch: patch) }
             }
-            return fail(e, env: env)
+            return fail(e, turn: turn, env: env)
         }
     }
 
@@ -78,6 +78,7 @@ extension ItineraryEdits {
     /// `PUT /legs`：有就改，没有就加。改已经有的一段时带它的标识和版本（If-Match），先画出来。
     func saveLeg(_ body: [String: JSONValue], existing: Leg?, date: String, env: AppEnvironment) async -> Outcome {
         legConflict = nil
+        let turn = turn
         let day = itinerary.day(date)
         let before = day.value
         if let existing {
@@ -119,18 +120,20 @@ extension ItineraryEdits {
                         env.toasts.show(Copy.route.legEditor.saved)
                         return .done
                     }
-                    legConflict = .save(theirs: theirs, body: LegForm.onto(theirs, mine: body, base: nil))
-                    return .conflict
+                    return ask(turn: turn, env: env) {
+                        legConflict = .save(theirs: theirs, body: LegForm.onto(theirs, mine: body, base: nil))
+                    }
                 }
             }
             // 「还是用我的」只带我改过的。
-            return legFailed(e, env: env) { .save(theirs: $0, body: LegForm.onto($0, mine: body, base: existing)) }
+            return legFailed(e, turn: turn, env: env) { .save(theirs: $0, body: LegForm.onto($0, mine: body, base: existing)) }
         }
     }
 
     /// 删掉一段（`DELETE /legs/{id}`，带看到的版本）。先从这一天拿掉，不成再放回。
     func removeLeg(_ leg: Leg, env: AppEnvironment) async -> Outcome {
         legConflict = nil
+        let turn = turn
         let day = itinerary.day(leg.date)
         let before = day.value
         day.update { d in d.legs.removeAll { $0.id == leg.id } }
@@ -151,7 +154,7 @@ extension ItineraryEdits {
         case .failure(let e):
             guard e != Self.ownerChanged else { return .failed }
             if let before { day.set(before) }
-            return legFailed(e, env: env) { .delete(theirs: $0) }
+            return legFailed(e, turn: turn, env: env) { .delete(theirs: $0) }
         }
     }
 
@@ -175,11 +178,10 @@ extension ItineraryEdits {
         }
     }
 
-    private func legFailed(_ e: APIError, env: AppEnvironment, conflict: (Leg) -> LegConflict) -> Outcome {
+    private func legFailed(_ e: APIError, turn: Int, env: AppEnvironment, conflict: (Leg) -> LegConflict) -> Outcome {
         if e.isConflict, let theirs = e.current(as: Leg.self) {
-            legConflict = conflict(theirs)
-            return .conflict
+            return ask(turn: turn, env: env) { legConflict = conflict(theirs) }
         }
-        return fail(e, env: env)
+        return fail(e, turn: turn, env: env)
     }
 }

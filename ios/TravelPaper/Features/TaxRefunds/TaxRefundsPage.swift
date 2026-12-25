@@ -92,8 +92,8 @@ private struct TaxRefundsContent: View {
             }
         }
         RulesSection(money: money)
-            .sheet(item: $receiving) { expense in
-                ReceivedSheet(expense: expense) { receiving = nil }
+            .turnSheet(item: $receiving) { expense, turn in
+                ReceivedSheet(expense: expense, close: turn.close)
                     .presentationDetents([.medium])
             }
     }

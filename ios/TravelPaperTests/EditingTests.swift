@@ -672,6 +672,34 @@ enum EditSample {
         #expect(s.env.toasts.current?.message == "已保存")
     }
 
+    /// 两个人同时新写同一段（NNK-47）：乙先存了巴士，甲的「还是用我的」只带甲填过的，没动过的方式是乙的。
+    @Test(arguments: [
+        // 甲填的，和存进去应该是什么（方式、分钟、备注）。乙存的是巴士、35 分钟、每人 230。
+        (LegFormValues(minutes: "16"), LegMode.bus, 16, "沿河往北"),
+        (LegFormValues(mode: .taxi, minutes: "16"), .taxi, 16, "沿河往北"),
+        (LegFormValues(), .bus, 35, "沿河往北"),
+        (LegFormValues(costScope: .person, note: "坐左边"), .bus, 35, "坐左边"),
+        (LegFormValues(costScope: .total), .bus, 35, "沿河往北"),
+    ]) func useMineOnALegWeBothAddedKeepsWhatIDidNotFillIn(_ mine: LegFormValues, _ mode: LegMode, _ minutes: Int,
+                                                           _ note: String) async throws {
+        let s = await setup()
+        let target = LegTarget(date: "2026-12-10", fromItemID: "a", toItemID: "b", leg: nil)
+        let theirs = EditSample.legJSON(from: "a", to: "b", minutes: "35").replacingOccurrences(of: #""walk""#, with: #""bus""#)
+        s.t.reply("upsertLeg", .init(
+            status: 400, body: #"{"error":{"code":"invalid_request","message":"x","details":{"fields":["If-Match"]}}}"#))
+        s.t.reply("getDay", .init(status: 200, body: EditSample.day([EditSample.museum, EditSample.lunch], legs: [theirs])))
+        let body = try #require(LegForm.upsertBody(mine, target: target, currency: "JPY"))
+        #expect(await s.edits.saveLeg(body, existing: nil, date: "2026-12-10", env: s.env) == .conflict)
+        s.t.reply("upsertLeg", .init(status: 200, body: theirs))
+        #expect(await s.edits.useMineLeg(env: s.env) == .done)
+        let raw = try #require(s.request("/books/b/legs", .put)).1
+        let sent = try #require(json(raw))
+        #expect(sent["mode"] == .string(mode.rawValue) && sent["minutes"] == .int(minutes) && sent["note"] == .string(note))
+        // 没填多少钱：乙写的金额和「每人」都留着。
+        #expect(sent["cost"] == .object(["amount": .int(230), "currency": .string("JPY")]))
+        #expect(sent["cost_per_person"] == .bool(true))
+    }
+
     @Test func aNewLegIsAPutWithoutIfMatch() async throws {
         let s = await setup()
         let target = LegTarget(date: "2026-12-10", fromItemID: "a", toItemID: "b", leg: nil)

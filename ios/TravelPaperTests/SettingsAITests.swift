@@ -52,24 +52,28 @@ enum SettingsSample {
         #expect(AILogic.booksLine(["gone"], titles: [:]) == "能碰：一本没能显示书名的书")
     }
 
-    @Test func readOnlyIsNeverSavedWithOpeningNewBooks() {
-        let read = AILogic.scopePatch(bookIDs: ["b"], access: .read, canCreate: true)
-        #expect(read.access == .read && read.canCreateBooks == false && read.bookIds == ["b"])
-        let write = AILogic.scopePatch(bookIDs: [], access: .write, canCreate: true)
-        #expect(write.access == .write && write.canCreateBooks == true && write.bookIds == [])
-        #expect(write.holdChanges == nil)
+    @Test func readOnlyIsNeverSavedWithOpeningNewBooks() throws {
+        var form = ScopeForm(try SettingsSample.connection())
+        form.pick(.read)
+        #expect(form.fields.canCreate && !form.mayCreate)
+        #expect(form.patch == .init(access: .read, canCreateBooks: false))
+        form.pick(.write)
+        #expect(form.patch.changesNothing)
     }
 
-    @Test func togglingABookKeepsTheOrder() {
-        #expect(AILogic.toggled(["a", "b"], "c") == ["a", "b", "c"])
-        #expect(AILogic.toggled(["a", "b", "c"], "b") == ["a", "c"])
+    @Test func tickingABookOffAndOnIsNoChange() throws {
+        var form = ScopeForm(try SettingsSample.connection(books: ["b", "a"]))
+        form.toggle(book: "b")
+        #expect(form.patch == .init(bookIds: ["a"]))
+        form.toggle(book: "b")
+        #expect(form.patch.changesNothing)
     }
 
     @Test func undoPutsBackOnlyTheFieldsThePatchTouched() throws {
         let conn = try SettingsSample.connection(hold: false)
         let back = AILogic.previous(of: conn, patch: AIConnectionPatch(holdChanges: true))
         #expect(back == AIConnectionPatch(holdChanges: false))
-        let scope = AILogic.previous(of: conn, patch: AILogic.scopePatch(bookIDs: [], access: .read, canCreate: false))
+        let scope = AILogic.previous(of: conn, patch: .init(bookIds: [], access: .read, canCreateBooks: false))
         #expect(scope == AIConnectionPatch(bookIds: ["b"], access: .write, canCreateBooks: true))
     }
 
@@ -142,19 +146,6 @@ enum SettingsSample {
         let last = try #require(t.requests.filter { $0.0.method == .patch }.last)
         #expect(SettingsSample.header(last.0, "If-Match") == "\"2\"")
         #expect(store.conflicts["c1"] == nil)
-    }
-
-    @Test func scopeSaveClosesOnSuccessAndConflictButNotOnOtherErrors() async throws {
-        let t = FakeTransport()
-        let conn = try SettingsSample.connection()
-        let store = AIConnectionsStore(env: EditBSample.env(t))
-        let patch = AILogic.scopePatch(bookIDs: ["b"], access: .read, canCreate: true)
-        t.reply("patchAIConnection", .init(status: 200, body: SettingsSample.connectionJSON(access: "read", create: false)))
-        #expect(await store.saveScope(conn, patch: patch))
-        let sent = try EditBSample.json(t.requests.last { $0.0.method == .patch }?.1)
-        #expect(sent["access"] as? String == "read" && sent["can_create_books"] as? Bool == false)
-        t.reply("patchAIConnection", .init(status: 400, body: #"{"error":{"code":"invalid_request","message":"x","details":{"fields":["can_create_books"]}}}"#))
-        #expect(await store.saveScope(conn, patch: patch) == false)
     }
 
     @Test func disconnectDeletesWithTheVersionAndSays() async throws {

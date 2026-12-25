@@ -10,7 +10,7 @@ struct ItemEditorSheet: View {
     let itemID: String?
     @Environment(AppEnvironment.self) private var env
     @Environment(BookStore.self) private var bookStore
-    @Environment(AppRouter.self) private var router
+    @Environment(\.sheetTurn) private var turn
     @State private var model: ItemEditorModel?
 
     var body: some View {
@@ -111,9 +111,7 @@ struct ItemEditorSheet: View {
         if outcome == .done { close() }
     }
 
-    private func close() {
-        router.edit = nil
-    }
+    private func close() { turn?.close() }
 }
 
 /// 位置（网页 ItemMoveControls）：上移、下移两个按钮，「挪到另一天」选一天再「挪过去」。不用拖也能挪，读屏和键盘都能用。

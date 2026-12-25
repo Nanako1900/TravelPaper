@@ -815,6 +815,7 @@ enum Copy {
             static var edit: String { L("bookings.toast.edit") }
             static var reopen: String { L("bookings.toast.reopen") }
             static var unclaim: String { L("bookings.toast.unclaim") }
+            static func waitingLost(_ a1: some CustomStringConvertible) -> String { L("bookings.toast.waitingLost", a1) }
         }
         static var unclaimed: String { L("bookings.unclaimed") }
         enum urgency {
@@ -1233,6 +1234,9 @@ enum Copy {
         }
         enum album {
             static subscript(_ key: String) -> String { L("ios.album.\(key)") }
+            static var deleteBody: String { L("ios.album.deleteBody") }
+            static var deleteTitle: String { L("ios.album.deleteTitle") }
+            static func deleteTitleMany(_ a1: some CustomStringConvertible) -> String { L("ios.album.deleteTitleMany", a1) }
             static var exported: String { L("ios.album.exported") }
             static var here: String { L("ios.album.here") }
             static func hereCount(_ a1: some CustomStringConvertible) -> String { L("ios.album.hereCount", a1) }
@@ -1262,7 +1266,6 @@ enum Copy {
         enum attention {
             static subscript(_ key: String) -> String { L("ios.attention.\(key)") }
             static func bookingDueSoon(_ a1: some CustomStringConvertible) -> String { L("ios.attention.bookingDueSoon", a1) }
-            static func bookingOverdue(_ a1: some CustomStringConvertible, _ a2: some CustomStringConvertible) -> String { L("ios.attention.bookingOverdue", a1, a2) }
             static func decisionDueOpen(_ a1: some CustomStringConvertible) -> String { L("ios.attention.decisionDueOpen", a1) }
             static func freeCancelDueSoon(_ a1: some CustomStringConvertible) -> String { L("ios.attention.freeCancelDueSoon", a1) }
             static func saleOpensSoon(_ a1: some CustomStringConvertible) -> String { L("ios.attention.saleOpensSoon", a1) }
@@ -1337,6 +1340,9 @@ enum Copy {
             static var estimateToHint: String { L("ios.editor.estimateToHint") }
             static var from: String { L("ios.editor.from") }
             static var fromRequired: String { L("ios.editor.fromRequired") }
+            static var lateConflict: String { L("ios.editor.lateConflict") }
+            static func latePartMoved(_ a1: some CustomStringConvertible, _ a2: some CustomStringConvertible) -> String { L("ios.editor.latePartMoved", a1, a2) }
+            static func latePartSaved(_ a1: some CustomStringConvertible) -> String { L("ios.editor.latePartSaved", a1) }
             static var linkAdd: String { L("ios.editor.linkAdd") }
             static var linkInvalid: String { L("ios.editor.linkInvalid") }
             static func linkName(_ a1: some CustomStringConvertible) -> String { L("ios.editor.linkName", a1) }
@@ -1469,6 +1475,31 @@ enum Copy {
             static var routeSeparator: String { L("ios.reader.routeSeparator") }
             static func ticketNoNumber(_ a1: some CustomStringConvertible, _ a2: some CustomStringConvertible, _ a3: some CustomStringConvertible) -> String { L("ios.reader.ticketNoNumber", a1, a2, a3) }
             static func versionFinalNone(_ a1: some CustomStringConvertible) -> String { L("ios.reader.versionFinalNone", a1) }
+        }
+        enum readerPhoto {
+            static subscript(_ key: String) -> String { L("ios.readerPhoto.\(key)") }
+            static var action: String { L("ios.readerPhoto.action") }
+            static func by(_ a1: some CustomStringConvertible) -> String { L("ios.readerPhoto.by", a1) }
+            static func changed(_ a1: some CustomStringConvertible) -> String { L("ios.readerPhoto.changed", a1) }
+            static var confirm: String { L("ios.readerPhoto.confirm") }
+            static func confirmTitle(_ a1: some CustomStringConvertible) -> String { L("ios.readerPhoto.confirmTitle", a1) }
+            static var done: String { L("ios.readerPhoto.done") }
+            static var gone: String { L("ios.readerPhoto.gone") }
+            static func hasOptions(_ a1: some CustomStringConvertible) -> String { L("ios.readerPhoto.hasOptions", a1) }
+            static var keeps: String { L("ios.readerPhoto.keeps") }
+            static var lodging: String { L("ios.readerPhoto.lodging") }
+            static var noPreview: String { L("ios.readerPhoto.noPreview") }
+            static var onTheDay: String { L("ios.readerPhoto.onTheDay") }
+            static var pending: String { L("ios.readerPhoto.pending") }
+            static var pickFirst: String { L("ios.readerPhoto.pickFirst") }
+            static var pickPlace: String { L("ios.readerPhoto.pickPlace") }
+            static var publicFinal: String { L("ios.readerPhoto.publicFinal") }
+            static var publicLater: String { L("ios.readerPhoto.publicLater") }
+            static var publicNow: String { L("ios.readerPhoto.publicNow") }
+            static var publicUnknown: String { L("ios.readerPhoto.publicUnknown") }
+            static var replaces: String { L("ios.readerPhoto.replaces") }
+            static var stayHidden: String { L("ios.readerPhoto.stayHidden") }
+            static var stayUnknown: String { L("ios.readerPhoto.stayUnknown") }
         }
         enum refunds {
             static subscript(_ key: String) -> String { L("ios.refunds.\(key)") }

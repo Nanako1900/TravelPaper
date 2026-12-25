@@ -106,6 +106,19 @@ class TPUITestCase: XCTestCase {
         }
     }
 
+    /// 假后端从现在起对得上的请求怎么办（`path` 是正则，`method` 不写是全部）：`down` 一律回 503，`hold` 扣着不回答。
+    /// 再调一次换成新的规则；不带 `path` 是恢复（扣着的都放行）。
+    enum MockRule: String { case down, hold }
+
+    @MainActor
+    func mock(_ rule: MockRule, _ path: String? = nil, method: String? = nil) async throws {
+        var request = URLRequest(url: URL(string: "\(Self.mockURL)/__mock/\(rule.rawValue)")!)
+        request.httpMethod = "POST"
+        request.httpBody = try JSONEncoder().encode(["path": path, "method": method].compactMapValues { $0 })
+        let (_, response) = try await URLSession.shared.data(for: request)
+        XCTAssertEqual((response as? HTTPURLResponse)?.statusCode, 200)
+    }
+
     /// 截一张图存进 ios/Screenshots/<segment>/<name>.png，同时附在测试结果里。
     @MainActor
     func snap(_ segment: String, _ name: String) {
@@ -163,6 +176,20 @@ class TPUITestCase: XCTestCase {
             && !bar.buttons.allElementsBoundByIndex.contains { $0.frame == frame }
     }
 
+    /// 悬浮的「拍一张」「记一笔」那一条（`OnTheRoadBar`）上下多避开这么多：离得只有两三点时系统说点得到，点下去点中的是按钮。
+    private static let floatingMargin: CGFloat = 16
+
+    /// 这一点在悬浮的按钮后面，或者紧挨着它（按钮自己不算）。面板盖着它们时不算。
+    @MainActor
+    private func byFloatingButtons(_ e: XCUIElement, y: CGFloat? = nil) -> Bool {
+        // 标识被外面标签的名字盖掉了，按读屏的名字找。
+        let bar = app.otherElements["路上随手记"].firstMatch
+        guard bar.exists, e.exists else { return false }
+        let buttons = bar.buttons.allElementsBoundByIndex, frame = e.frame
+        guard buttons.first?.isHittable == true, !buttons.contains(where: { $0.frame == frame }) else { return false }
+        return bar.frame.insetBy(dx: -Self.floatingMargin, dy: -Self.floatingMargin).contains(CGPoint(x: frame.midX, y: y ?? frame.midY))
+    }
+
     /// 点得到：在屏幕上，正中间没有被提示盖住。
     @MainActor
     func reachable(_ e: XCUIElement) -> Bool { e.exists && e.isHittable && !coveredByToast(e) }
@@ -199,14 +226,14 @@ class TPUITestCase: XCTestCase {
             .press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: to)))
     }
 
-    /// 点一个可能被提示、浮着的标签栏或屏幕边挡住的元素。点得到就直接点；只露出上半截就点上半截；
+    /// 点一个可能被提示、浮着的标签栏、悬浮的按钮或屏幕边挡住的元素。点得到就直接点；只露出上半截就点上半截；
     /// 被提示盖住、整个在屏幕下面或上面就拖一小段再看。
     @MainActor
     func tapVisible(_ e: XCUIElement, file: StaticString = #filePath, line: UInt = #line) {
         waitFor(e, file: file, line: line)
         let screen = app.frame
         for _ in 0..<6 {
-            if underTabBar(e) {
+            if underTabBar(e) || byFloatingButtons(e) {
                 drag(down: false)
                 continue
             }
@@ -215,7 +242,8 @@ class TPUITestCase: XCTestCase {
                 return
             }
             let frame = e.frame
-            if !coveredByToast(e), frame.minY + 12 < screen.maxY * 0.85, frame.minY > screen.minY + 60 {
+            if !coveredByToast(e), !byFloatingButtons(e, y: frame.minY + 12), frame.minY + 12 < screen.maxY * 0.85,
+               frame.minY > screen.minY + 60 {
                 e.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: min(0.25, 12 / max(frame.height, 1)))).tap()
                 return
             }
