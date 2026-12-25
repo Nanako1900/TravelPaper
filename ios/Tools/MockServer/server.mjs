@@ -48,6 +48,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url'
 import { createRequire } from 'node:module'
 import { Script } from 'node:vm'
 import { emptyTrip, itinerary, settleHeld } from './itinerary.mjs'
+import { albumCover } from './albumCover.mjs'
 import { addRefundGaps, markSent } from './ledger.mjs'
 
 const here = dirname(fileURLToPath(import.meta.url))
@@ -386,6 +387,11 @@ const server = createHttpServer(async (req, res) => {
       headers,
       body: req.method === 'GET' || req.method === 'HEAD' || body.length === 0 ? undefined : body,
     })
+    const cover = await albumCover(mocks, request, url.pathname, (r) => getResponse(handlers, r), svgToPng)
+    if (cover) {
+      res.writeHead(cover.status, Object.fromEntries(cover.headers))
+      return res.end(Buffer.from(await cover.arrayBuffer()))
+    }
     const ruled = body.length ? await itinerary(mocks, request, url.pathname) : null
     const response = ruled?.response ?? (await getResponse(handlers, ruled?.request ?? request))
     if (!response) {
