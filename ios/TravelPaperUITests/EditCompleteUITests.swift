@@ -35,9 +35,11 @@ final class EditCompleteUITests: TPUITestCase {
     @discardableResult
     func reveal(_ id: String, _ times: Int = 30) -> XCUIElement {
         let e = waitFor(element(id)), height = app.frame.height
+        let footer = element("sheet.footer"), keyboard = app.keyboards.firstMatch
         for _ in 0..<times {
-            let keyboard = app.keyboards.firstMatch
-            let bottom = (keyboard.exists ? min(keyboard.frame.minY, height * 0.87) : height * 0.87) - 10, top = height * 0.14
+            // 面板底部的按钮在最大的字时叠成两行，比平常高得多：按它真的在哪算。没有面板的页面留出标签栏。
+            let covers = [footer, keyboard].filter(\.exists).map(\.frame.minY)
+            let bottom = min(covers.min() ?? height, height * 0.87) - 10, top = height * 0.14
             let frame = e.frame
             let off = frame.minY < top ? top + 20 - frame.minY : frame.maxY > bottom ? max(bottom - 20 - frame.maxY, top + 20 - frame.minY) : 0
             guard off != 0 else { break }
